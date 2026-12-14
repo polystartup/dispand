@@ -88,7 +88,7 @@ test("keeps French aliases and matching resource and conversation groups in menu
   fake.search.resources.mockResolvedValue({
     ...empty,
     pages: [{ id: "p", name: "Outils marketing" }],
-    agents: [{ id: "a", name: "Outils QA", builtIn: null }],
+    agents: [{ id: "a", name: "Outils QA" }],
   });
   const run = {
     id: "r",

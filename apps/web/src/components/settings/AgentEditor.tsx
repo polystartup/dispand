@@ -99,9 +99,7 @@ export function AgentEditor({
   /** A field went back to its plugin's value: the form is stale. */ onReset?: () => void;
 }) {
   const { t, i18n } = useTranslation("agents");
-  const { t: tm } = useTranslation("messages");
   const { t: tc } = useTranslation();
-  const assistantName = tm("agent.assistant.name");
   // The fields a plugin gives an agent, as this form names them.
   const fieldLabels = t("fields", { returnObjects: true });
   const format = useFormat();
@@ -127,7 +125,7 @@ export function AgentEditor({
   const labels = {
     name: t("editor.name"),
     description: t("editor.description"),
-    systemPrompt: assistant ? t("editor.stemPrompt", { assistant: assistantName }) : t("editor.systemPrompt"),
+    systemPrompt: t("editor.systemPrompt"),
   };
   const form = useForm({
     defaultValues,
@@ -152,7 +150,6 @@ export function AgentEditor({
   const tables = useQuery(orpc.tables.list.queryOptions());
   const agents = useQuery(orpc.agents.list.queryOptions());
   const people = useQuery(orpc.agents.people.queryOptions());
-  const promptHint = assistant ? t("editor.stemPromptHint", { assistant: assistantName }) : t("editor.systemPromptHint");
   const busy = create.isPending || update.isPending;
   // What its CLI sessions will leave out: as the last save returned it, else as the page read it.
   const leftOut = (update.data ?? agent)?.leftOut;
@@ -204,7 +201,7 @@ export function AgentEditor({
           void form.handleSubmit();
         }}
       >
-        {assistant && <StemIntro name={assistantName} />}
+        {assistant && <p className="text-[13px] text-muted">{t("editor.builtIn", { assistant: agent.name })}</p>}
         {agent?.plugin && (
           <>
             <Overridden
@@ -222,33 +219,29 @@ export function AgentEditor({
             {reason(reset.error, t("editor.resetFailed"))}
           </p>
         )}
-        {/* Stem's name is the product's, and nothing consults a Stem, so nobody reads its description. */}
-        {!assistant && (
-          <>
-            <form.Field name="name">
-              {(field) => (
-                <FormField label={labels.name} htmlFor="agent-name" error={field.state.meta.errors[0]}>
-                  <Input
-                    id="agent-name"
-                    value={field.state.value}
-                    onChange={(e) => field.handleChange(e.target.value)}
-                    maxLength={100}
-                    required
-                    // eslint-disable-next-line jsx-a11y/no-autofocus -- focus moves into the editor the person asked for
-                    autoFocus={!agent}
-                  />
-                </FormField>
-              )}
-            </form.Field>
-            <form.Field name="description">
-              {(field) => (
-                <FormField label={labels.description} htmlFor="agent-description" hint={t("editor.descriptionHint")} error={field.state.meta.errors[0]}>
-                  <Textarea id="agent-description" value={field.state.value} onChange={(e) => field.handleChange(e.target.value)} maxLength={2000} rows={2} />
-                </FormField>
-              )}
-            </form.Field>
-          </>
-        )}
+        <form.Field name="name">
+          {(field) => (
+            <FormField label={labels.name} htmlFor="agent-name" error={field.state.meta.errors[0]}>
+              <Input
+                id="agent-name"
+                value={field.state.value}
+                onChange={(e) => field.handleChange(e.target.value)}
+                maxLength={100}
+                required
+                disabled={assistant}
+                // eslint-disable-next-line jsx-a11y/no-autofocus -- focus moves into the editor the person asked for
+                autoFocus={!agent}
+              />
+            </FormField>
+          )}
+        </form.Field>
+        <form.Field name="description">
+          {(field) => (
+            <FormField label={labels.description} htmlFor="agent-description" hint={t("editor.descriptionHint")} error={field.state.meta.errors[0]}>
+              <Textarea id="agent-description" value={field.state.value} onChange={(e) => field.handleChange(e.target.value)} maxLength={2000} rows={2} />
+            </FormField>
+          )}
+        </form.Field>
         <HarnessModelPicker
           harnessId={values.harnessId}
           model={values.model}
@@ -277,7 +270,6 @@ export function AgentEditor({
                       type="checkbox"
                       className="mt-1"
                       checked={skillPackageIds.includes(p.packageId)}
-                      disabled={assistant && p.builtIn}
                       onChange={(e) =>
                         form.setFieldValue(
                           "skillPackageIds",
@@ -291,12 +283,6 @@ export function AgentEditor({
                         {p.plugin ? `${t("editor.fromPlugin", { plugin: p.plugin.name })} ` : ""}
                         {p.description}
                       </span>
-                      {assistant && p.builtIn && (
-                        <span className="flex items-center gap-1.5 text-[13px] text-muted">
-                          <Lock aria-hidden className="size-3.5" />
-                          {t("editor.keepsSkill", { assistant: assistantName })}
-                        </span>
-                      )}
                     </span>
                   </label>
                 </li>
@@ -383,18 +369,16 @@ export function AgentEditor({
         </section>
         {agent && (
           <>
-            {assistant ? <StemNativePlugins agentId={agent.id} harnessId={values.harnessId} /> : <NativePlugins agentId={agent.id} />}
+            <NativePlugins agentId={agent.id} />
             <AgentCliRules agentId={agent.id} />
           </>
         )}
-        {!assistant && (
-          <JobRights
-            rights={rights}
-            tables={(tables.data ?? []).map((t) => ({ id: t.id, name: qualifiedName(t.plugin?.name ?? null, t.name) }))}
-            onChange={(next) => form.setFieldValue("rights", next)}
-          />
-        )}
-        {agent && <AgentSpending agentId={agent.id} name={assistant ? assistantName : agent.name} />}
+        <JobRights
+          rights={rights}
+          tables={(tables.data ?? []).map((t) => ({ id: t.id, name: qualifiedName(t.plugin?.name ?? null, t.name) }))}
+          onChange={(next) => form.setFieldValue("rights", next)}
+        />
+        {agent && <AgentSpending agentId={agent.id} name={agent.name} />}
         {assistant && <EditInSpending />}
         <SelfLearning targets={values.selfLearning} onChange={(next) => form.setFieldValue("selfLearning", next)} />
         <ConsultList
@@ -423,7 +407,7 @@ export function AgentEditor({
         )}
         <form.Field name="systemPrompt">
           {(field) => (
-            <FormField label={labels.systemPrompt} htmlFor="agent-prompt" hint={promptHint} error={field.state.meta.errors[0]}>
+            <FormField label={labels.systemPrompt} htmlFor="agent-prompt" hint={t("editor.systemPromptHint")} error={field.state.meta.errors[0]}>
               <Textarea
                 id="agent-prompt"
                 value={field.state.value}
@@ -460,27 +444,6 @@ export function AgentEditor({
       </form>
     </>
   );
-}
-
-/** What Stem is, and what its fixed rights let it do: in place of a name and of locked rights controls. */
-function StemIntro({ name }: { name: string }) {
-  const { t } = useTranslation("agents");
-  return (
-    <div className="space-y-1 text-[13px] text-muted">
-      <p>{t("editor.builtIn", { assistant: name })}</p>
-      <p>{t("editor.stemRights", { assistant: name })}</p>
-    </div>
-  );
-}
-
-/** Stem's native plugins, only where they run, a CLI harness on a container runner, or while it is granted some: a community one steers it anywhere. */
-function StemNativePlugins({ agentId, harnessId }: { agentId: string; harnessId: string }) {
-  const harnesses = useQuery(orpc.harnesses.list.queryOptions());
-  const runners = useQuery(orpc.runners.list.queryOptions());
-  const harness = harnesses.data?.find((h) => h.id === harnessId);
-  const container = harness?.type === "cli" && runners.data?.find((r) => r.id === harness.runnerId)?.kind === "container";
-  const granted = useQuery(orpc.agents.nativePlugins.queryOptions({ input: { agentId } }));
-  return container || granted.data?.length ? <NativePlugins agentId={agentId} /> : null;
 }
 
 /** Stem's budget is read on its page: managers change it in Settings › Spending. */

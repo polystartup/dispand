@@ -6,7 +6,7 @@ import { agents, eventFires, fields, plugins, pollItems, polls, tables, triggerF
 import { triggerHold } from "../spending/holds.ts";
 import { deleteTriggers } from "../spending/kept.ts";
 import { lockFires } from "../engine/step-rows.ts";
-import { assistantGuard, type AgentChange } from "../agents/builtin.ts";
+import { reviewGuard } from "../agents/builtin.ts";
 import { newId } from "../ids.ts";
 import { message, stored } from "../messages/index.ts";
 import { memberProcedure, type Admitted, type InitialContext } from "../rpc/context.ts";
@@ -198,12 +198,6 @@ async function view(db: Db, row: Row, forJob: boolean) {
   };
 }
 
-/** Refuses a change of the Assistant's chat (`agents/builtin.ts`), with its reason. */
-async function guard(db: Db | Tx, agentId: string, change: Extract<AgentChange, { kind: "trigger" }>) {
-  const refused = await assistantGuard(db, agentId, change);
-  if (refused) throw new ORPCError("FORBIDDEN", message(refused.key, refused.values));
-}
-
 /**
  * A trigger's Audit row, in its change's transaction: its agent, name and kind, never its config or instructions.
  * A person's Assistant's trigger is theirs alone and managers read the Audit: its row keeps only the kind.
@@ -307,7 +301,6 @@ const update = memberProcedure
       ) {
         throw new ORPCError("CONFLICT", message("triggers.fieldChanged"));
       }
-      await guard(tx, previous.agentId, { kind: "trigger", triggerId: previous.id, enabled: input.enabled, config: input.config });
       const config = input.config ?? previous.config;
       if (config.kind !== previous.kind) throw new ORPCError("BAD_REQUEST", message("triggers.kindFixed"));
       // A primitive or poll trigger can always be turned off, even once what it watches has changed
@@ -366,7 +359,8 @@ const update = memberProcedure
 const remove = memberProcedure.input(z.object({ id: z.string() })).handler(async ({ input, context }) => {
   const row = await find(context.db, context.access.workspaceId, await viewerOf(context), input.id);
   await refuseOwnDelete(context.db, row.pluginId);
-  await guard(context.db, row.agentId, { kind: "trigger", triggerId: row.id, delete: true });
+  const refused = await reviewGuard(context.db, row.id);
+  if (refused) throw new ORPCError("FORBIDDEN", message(refused.key, refused.values));
   // Its budget goes on holding its Jobs until its period ends, and its limit per Job stays theirs (`deleteTriggers`).
   await context.db.transaction(async (tx) => {
     // What this call deleted, under the lock: a concurrent delete or rename isn't recorded as this one's.

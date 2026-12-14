@@ -124,8 +124,8 @@
   the owner is shown every item whole. The agents an agent may consult, and its description
   (which agents that may consult it read), change the same way: a person on the agent's page,
   or an approved `agents_create` or `agents_update` item. An entry pairs only two agents that
-  both have `configure` or neither has, and never an agent with itself, but for Stem, which pairs
-  with agents on both sides (below).
+  both have `configure` or neither has, and never an agent with itself, but for Stem, which, while
+  it has `configure`, pairs with agents on both sides (below).
   "Let Stem deal with it" hands an update's conflicts to one Job of the Assistant that holds a
   single tool, `plugin_decide`, and nothing else of Dispand's (no row, configuration, proposal or
   memory tool, no skill, installed tool or consult), because its prompt carries the plugin's new
@@ -177,7 +177,7 @@
   Stem, whose auto reaches both sides, the card's words are still those: a known limit), or on
   a Stem when it is made: we decided Stem answers for the whole workspace, so it is made on auto,
   and migration 0164 moved every Stem to auto and turned its escalation off. Stem is the one asker
-  whose auto and whitelist reach agents on both sides of `configure` (`crossesSides`), from a cloud
+  whose auto and whitelist reach agents on both sides of `configure` (`crossesSides`), only while it has `configure` itself, from a cloud
   harness or a runner that takes steered starts (protocol 46, `takesSteering`); an answer from the
   other side makes its Job steered (below). A runner sends an ask only to someone
   its session's start listed, so a session never names one the server didn't offer. At the call the engine checks that the agent is in
@@ -356,7 +356,7 @@
   item too, and can't be proposed. A person's direct chat with an agent (`agents.chat`) may
   make its chat trigger, with the right that starts its Jobs (`requireAgent`, as `triggers.create`
   and `jobs.start` check): it refuses a Job (`notJob`), so it is no way around this gate. Deleting an agent runs a member's `agents.delete` (its
-  Jobs still going stop, its triggers go), and is refused when proposed for the built-in agent
+  Jobs still going stop, its triggers go), and is refused when proposed for Stem
   (`assistantGuard`) and for the Job's own agent. Accepted: a consulted Job may propose deleting
   its asker's agent; applied, that stops the asker and so, down the consult chain, the
   consulted Job too, as any stop of the asker does. An
@@ -426,13 +426,12 @@
   item once the agent lost the tool. Its call takes the tool's own path (the connector's address
   guard and redaction, or the runner's own checks), and what it reads (items, arguments,
   results) never reaches telemetry.
-- **No agent makes, unmakes or strips the Assistant.** The workspace's Assistant is the agent
+- **No agent makes, unmakes or renames Stem.** Stem is the agent
   marked `built_in = 'assistant'`, one per person and workspace (a unique index). That mark is in no
-  procedure's input: only `agents.ensureAssistant`, a person's for their own Assistant and not a tool, makes it. One
-  check (`assistantGuard`, `agents/builtin.ts`) refuses deleting it, taking `data` or
-  `configure` from it, limiting it to some tables, and deleting, turning off or changing the
-  kind of its chat, or dropping its platform skill, in the owner's procedures and in a
-  proposal's items alike. The platform skill is the application's: its files come from the
+  procedure's input: only `agents.ensureAssistant`, a person's for their own Stem and not a tool, makes it. One
+  check (`assistantGuard`, `agents/builtin.ts`) refuses deleting or renaming it, in the owner's
+  procedures and in a proposal's items alike. Its other settings are changed as any agent's: by
+  its person, or by a proposal item they approve. The platform skill is the application's: its files come from the
   build, nobody can change or delete the package, and each start puts the build's files back.
   It holds no
   more than any agent given those bundles: its writes that grant go through proposals.

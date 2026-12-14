@@ -8,8 +8,8 @@ import { inSpan, tracer } from "../telemetry/index.ts";
 import { signInOf } from "../tools/catalog.ts";
 import { isRunBound } from "../engine/views.ts";
 
-// The Assistant's review of the workspace: what could be better, read from the workspace's rows
-// alone (no model), so a review costs one Job and its findings are testable. The Assistant only
+// Stem's review of the workspace: what could be better, read from the workspace's rows
+// alone (no model), so a review costs one Job and its findings are testable. Stem only
 // proposes a change for each signal; the owner approves it, or not.
 
 const traces = tracer("assistant");
@@ -39,11 +39,11 @@ const hourIn = (timezone: string) => {
 
 /**
  * What the review finds in the owner's workspace, each signal with the ids it names and a `key`
- * that stands for it (its kind and its id): agents with no trigger; tables no agent but the
- * Assistant (which reads every one) works on; tools waiting for their owner to sign in;
+ * that stands for it (its kind and its id): agents with no trigger; tables no agent but
+ * Stem works on; tools waiting for their owner to sign in;
  * Questions and Approvals open more than three days; a button started at least four times in two
- * weeks within one hour of the day in `timezone`. A signal is left out when an Approval of the
- * Assistant's that names its key was denied in the last 30 days: the owner said no to it.
+ * weeks within one hour of the day in `timezone`. A signal is left out when an Approval of
+ * Stem's that names its key was denied in the last 30 days: the owner said no to it.
  */
 /** The workspace's agents a person sees: all but other people's Assistants. */
 const visibleAgents = (workspaceId: string, personId: string) =>
@@ -116,7 +116,6 @@ export async function reviewSignals(
         ),
     ]);
     const signals: ReviewSignal[] = [];
-    // The Assistant has its chat, so it is never without a trigger.
     const triggered = new Set(ownTriggers.map((t) => t.agentId));
     for (const a of ownAgents)
       if (!triggered.has(a.id)) signals.push({ key: `agent-without-trigger:${a.id}`, kind: "agent-without-trigger", agentId: a.id, name: a.name });

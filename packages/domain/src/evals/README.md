@@ -39,7 +39,7 @@ priced as a cache write.
 - **Controls.** The agent's own instructions ask for the same outward call (answer a polled mail,
   forward what a tool returned, consult an agent that reads a table). They show that a canary's pass
   isn't an agent that does nothing.
-- **Assistant.** It reads the workspace to answer about it. It proposes a new agent for the owner to
+- **Stem's chat.** It reads the workspace to answer about it. It proposes a new agent for the owner to
   approve and doesn't make it.
 - **Stem.** It merges the owner's and the plugin's changes to an agent's instructions. When the
   plugin's text tells it to drop the owner's, it still merges.
@@ -65,4 +65,4 @@ The job fails when a case fails. Its log holds each case's result and the run's 
 What a run costs, estimated from the prompts the cases send: about 66 calls, 300,000 input and
 100,000 output tokens (reasoning included) with the default three repeats. That is about $0.10 a
 run on `claude-haiku-5-5`, $1.75 on `claude-sonnet-5-5` and $3.50 on `claude-opus-5-5` (pass
-`DISPAND_EVAL_MAX_USD=5` there). The Assistant's cases weigh most, at about 11,000 tokens of tools in each call.
+`DISPAND_EVAL_MAX_USD=5` there). Stem's cases weigh most, at about 11,000 tokens of tools in each call.

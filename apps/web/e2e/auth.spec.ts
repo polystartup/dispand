@@ -14,7 +14,7 @@ test("the shell has its pages, the theme survives a reload, and sign-in returns 
   await page.getByLabel("Password").fill("correct horse battery");
   await page.getByRole("button", { name: "Sign in" }).click();
 
-  // The first page is the Assistant's, which says what Stem is and asks for a model: there is no harness yet.
+  // The first page is Stem's, which says what Stem is and asks for a model: there is no harness yet.
   await expect(page).toHaveURL(/\/assistant$/);
   const sidebar = page.getByRole("navigation", { name: "Main" });
   await expect(sidebar.getByRole("link", { name: "Home" })).toBeVisible();

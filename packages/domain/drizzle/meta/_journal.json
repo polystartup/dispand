@@ -1226,6 +1226,13 @@
       "when": 1797263904652,
       "tag": "0174_community_plugins",
       "breakpoints": true
+    },
+    {
+      "idx": 175,
+      "version": "7",
+      "when": 1797271356624,
+      "tag": "0175_stem_row_settings",
+      "breakpoints": true
     }
   ]
 }

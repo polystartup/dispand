@@ -2,19 +2,18 @@ import { call } from "@orpc/server";
 import type { ServerToRunner } from "@dispand/runner-protocol";
 import { eq } from "drizzle-orm";
 import { expect, onTestFinished, test, vi } from "vitest";
-import { agentSkills, organizationMembers, proposals, runs, skillFiles, skillPackages, user, workspaces } from "../db/schema.ts";
+import { organizationMembers, runs, skillFiles, skillPackages, user, workspaces } from "../db/schema.ts";
 import { ASK_USER, READ_SKILL, REQUEST_APPROVAL, SUBMIT_OUTPUTS } from "../cloud/builtins.ts";
 import { fakeModel, say, use } from "../cloud/test-model.ts";
 import { CliHarnessAdapter, createEngine } from "../engine/cli-harness.ts";
 import { Engine } from "../engine/engine.ts";
 import { toolingOf } from "../engine/tooling.ts";
-import { ALL_TOOLS, callPlatformTool } from "../platform/call.ts";
+import { ALL_TOOLS } from "../platform/call.ts";
 import { router } from "../rpc/router.ts";
-import { runnerWithClis, asCli, ownerContext, recordingHub } from "../runners/test-support.ts";
+import { runnerWithClis, asCli, ownerContext, recordingHub, stemOf } from "../runners/test-support.ts";
 import { packageForRunner } from "../skills/runner-access.ts";
 import { PLATFORM_SKILL } from "../skills/package.ts";
-import { PLATFORM_SKILL_FILES, syncPlatformSkill, syncPlatformSkills } from "./skill.ts";
-import { ASSISTANT_NAME } from "../engine/job-def.ts";
+import { PLATFORM_SKILL_FILES, STEM_NAME, syncPlatformSkill, syncPlatformSkills } from "./skill.ts";
 
 const text = (content: Uint8Array) => new TextDecoder().decode(content);
 
@@ -29,7 +28,7 @@ async function withAssistant() {
   const context = await ownerContext();
   const { runnerId } = await runnerWithClis(context);
   const harness = asCli(await call(router.harnesses.create, { name: "Claude", runnerId, kind: "claude-code", permissionMode: "default" }, { context }));
-  const ids = await call(router.agents.ensureAssistant, { harnessId: harness.id }, { context });
+  const ids = await stemOf(context, harness.id);
   const agent = await call(router.agents.get, { id: ids.agentId }, { context });
   const fields = {
     id: agent.id,
@@ -54,7 +53,7 @@ test("the build's files are a valid package of one skill, and name only tools Di
 
 test("the skill names the built-in agent by its shown name, never as the Assistant", () => {
   const text = Object.values(build).join("\n");
-  expect(build[`${PLATFORM_SKILL}/references/concepts.md`]).toContain(`## ${ASSISTANT_NAME}\n\n${ASSISTANT_NAME} is the workspace's built-in agent`);
+  expect(build[`${PLATFORM_SKILL}/references/concepts.md`]).toContain(`## ${STEM_NAME}\n\n${STEM_NAME} is the workspace's built-in agent`);
   expect(text).not.toMatch(/\{\{assistant\}\}|the Assistant/);
 });
 
@@ -122,36 +121,10 @@ test("the platform skill is read-only to the owner, and its name is kept for it"
   expect(await filesOf(context, packageId)).toEqual(build);
 });
 
-test("the Assistant has the platform skill, and neither the owner nor a proposal takes it away", async () => {
-  const { context, agentId, triggerId, agent, fields } = await withAssistant();
+test("Stem is made with the platform skill", async () => {
+  const { context, agent } = await withAssistant();
   const [pkg] = await context.db.select().from(skillPackages).where(eq(skillPackages.builtIn, true));
   expect(agent.skills).toEqual([{ packageId: pkg!.id, name: PLATFORM_SKILL }]);
-
-  const mine = await call(router.skills.create, { name: "mine", description: "Mine.", instructions: "x", requiredToolIds: [] }, { context });
-  const reason = "The Assistant keeps its platform skill.";
-  await expect(call(router.agents.update, { ...fields, skillPackageIds: [] }, { context })).rejects.toMatchObject({ code: "FORBIDDEN", message: reason });
-  await expect(call(router.agents.update, { ...fields, skillPackageIds: [mine.packageId] }, { context })).rejects.toMatchObject({
-    code: "FORBIDDEN",
-    message: reason,
-  });
-  // Left out, the list is empty: that drops it too.
-  await expect(call(router.agents.update, { ...fields, skillPackageIds: undefined }, { context })).rejects.toMatchObject({
-    code: "FORBIDDEN",
-    message: reason,
-  });
-  // Other skills come and go beside it.
-  await call(router.agents.update, { ...fields, skillPackageIds: [pkg!.id, mine.packageId] }, { context });
-  await call(router.agents.update, fields, { context });
-
-  const job = { runId: (await call(router.jobs.start, { triggerId }, { context })).runId, ownerId: context.ownerId, workspaceId: context.workspaceId, agentId };
-  const proposed = await callPlatformTool(context, job, "propose", {
-    outcome: "Set it up",
-    difference: "It works once approved.",
-    items: [{ tool: "agents_update", input: { ...fields, skillPackageIds: [] } }],
-  });
-  expect(JSON.stringify(proposed)).toContain(`Item 1 (agents_update): ${reason}`);
-  expect(await context.db.select().from(proposals).where(eq(proposals.runId, job.runId))).toEqual([]);
-  expect(await context.db.select().from(agentSkills).where(eq(agentSkills.agentId, agentId))).toEqual([{ agentId, packageId: pkg!.id }]);
 });
 
 test("the Assistant's Job gets the platform skill, on a runner and on a cloud harness", async () => {

@@ -82,7 +82,11 @@ const makesStale: Partial<Record<OrpcPath, OrpcPath[]>> = {
   "questions.consent": ["questions", "runs.conversations"],
   "questions.letGoOn": ["questions", "runs"],
   "questions.stopJobLimit": ["questions", "runs"],
-  // The Assistant's commands follow its agent.
+  // Stem's answer names its chat trigger, which its person may turn off, delete or make again.
+  "triggers.create": ["triggers", "agents.assistant"],
+  "triggers.update": ["triggers", "agents.assistant"],
+  "triggers.delete": ["triggers", "agents.assistant"],
+  // Stem's commands follow its agent.
   "agents.update": ["agents", "assistantCommands"],
   // It makes an agent, its chat, the platform skill and the trigger of its weekly review.
   "agents.ensureAssistant": ["agents", "assistantCommands", "skills", "triggers"],

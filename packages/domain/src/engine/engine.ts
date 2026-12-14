@@ -65,7 +65,7 @@ import { attachProposal } from "../platform/proposals.ts";
 import { scopeOf } from "../platform/rights.ts";
 import { issueJobToken } from "../platform/token.ts";
 import type { SecretBox } from "../secrets.ts";
-import { jobDef, jobSystemPrompt } from "./job-def.ts";
+import { jobDef } from "./job-def.ts";
 import { closeStemJob } from "../plugins/resolve.ts";
 import { consultProblem, lockConsults } from "./consults.ts";
 import { nextActions, outputsFor } from "./next-actions.ts";
@@ -577,7 +577,7 @@ export class Engine {
       id: agent.id,
       name: agent.name,
       harnessId: chatSelection?.harnessId ?? agent.harnessId,
-      systemPrompt: jobSystemPrompt(agent),
+      systemPrompt: agent.systemPrompt,
       ...(model ? { model } : {}),
       ...(effort ? { effort } : {}),
       skills,

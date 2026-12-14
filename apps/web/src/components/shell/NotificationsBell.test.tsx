@@ -150,7 +150,7 @@ test("the open tab's notification names the newest item's agent and kind, under 
   renderBell();
   push(0); // learns what already waits
   await waitFor(() => expect(fake.questions.list).toHaveBeenCalled());
-  fake.questions.list.mockResolvedValue([questionRow({ id: "q2", kind: "approval", agent: { id: "a1", name: "Drafting", builtIn: null } })]);
+  fake.questions.list.mockResolvedValue([questionRow({ id: "q2", kind: "approval", agent: { id: "a1", name: "Drafting" } })]);
   push(1);
   await waitFor(() => expect(shown).toEqual([["Dispand", { body: "Drafting needs your decision.", tag: "dispand-inbox" }]]));
 });
@@ -182,7 +182,7 @@ test("a browser that gets pushes shows no second notification from the open tab"
   renderBell();
   push(0);
   await waitFor(() => expect(fake.questions.list).toHaveBeenCalledTimes(1));
-  fake.questions.list.mockResolvedValue([questionRow({ id: "q2", kind: "question", agent: { id: "a1", name: "Drafting", builtIn: null } })]);
+  fake.questions.list.mockResolvedValue([questionRow({ id: "q2", kind: "question", agent: { id: "a1", name: "Drafting" } })]);
   push(1);
   await waitFor(() => expect(fake.questions.list).toHaveBeenCalledTimes(2));
   await new Promise((resolve) => setTimeout(resolve, 50));

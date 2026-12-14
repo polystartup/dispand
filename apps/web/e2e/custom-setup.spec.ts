@@ -12,7 +12,7 @@ const expect = baseExpect.configure({ timeout: 20_000 });
 let runner: FakeRunner | undefined;
 test.afterAll(() => runner?.close());
 
-test("first launch: setup, the Assistant's page adds a harness and Stem starts on it, then Home is Home", async ({ page }) => {
+test("first launch: setup, Stem's page adds a harness and Stem starts on it, then Home is Home", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto("/");
   await expect(page).toHaveURL(/\/setup$/);
@@ -23,7 +23,7 @@ test("first launch: setup, the Assistant's page adds a harness and Stem starts o
   await page.getByLabel("Password").fill("correct horse battery");
   await page.getByRole("button", { name: "Create account" }).click();
 
-  // The first page is the Assistant's: no harness yet, so it says what Stem is and asks for a model.
+  // The first page is Stem's: no harness yet, so it says what Stem is and asks for a model.
   await expect(page).toHaveURL(/\/assistant$/);
   await expect(page.getByText("One API key and we can start chatting.")).toBeVisible();
   await expect(page.getByRole("button", { name: /guided tour/ })).toHaveCount(0);
@@ -51,12 +51,18 @@ test("first launch: setup, the Assistant's page adds a harness and Stem starts o
   await page.screenshot({ path: test.info().outputPath("assistant-welcome.png"), animations: "disabled" });
   const [harness] = await rpc<{ id: string }[]>(page, "harnesses/list");
   const harnessId = harness!.id;
+  const { agentId } = await rpc<{ agentId: string }>(page, "agents/assistant");
+  expect(await rpc(page, "agents/get", { id: agentId })).toMatchObject({
+    name: "Stem",
+    harnessId,
+    systemPrompt: expect.stringMatching(/^You are Stem, the built-in agent of this Dispand workspace/),
+  });
 
   // Its platform skill is there at once, without a restart.
   await openWorkspacePage(page, "Skills");
   await expect(page.getByText("dispand-platform")).toBeVisible();
 
-  // With an Assistant, Home is Home again.
+  // With a Stem, Home is Home again.
   await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Home" }).click();
   await expect(page).toHaveURL(/\/$/);
   await expect(page.getByRole("heading", { name: "Welcome, Ada" })).toBeVisible();

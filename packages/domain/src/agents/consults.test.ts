@@ -291,7 +291,7 @@ describe("consult modes", () => {
       workspaceId: context.workspaceId,
       id: "agent_eve_stem",
       ownerId: "user_other",
-      name: "Assistant",
+      name: "Stem",
       harnessId: harness.id,
       systemPrompt: "",
       bundles: ["data", "configure"],
@@ -299,6 +299,21 @@ describe("consult modes", () => {
     });
     const stem = await ensureAssistant(context.db, context.ownerId, harness.id, context.workspaceId);
     expect((await consultRights(context.db, stem.agentId)).map((a) => a.name)).toEqual(["Builder"]);
+  });
+
+  test("Stem reaches both sides of `configure` only while it has it", async () => {
+    const { context, harness, base, make } = await setup();
+    const builder = await make("Builder", ["configure"]);
+    const clerk = await make("Clerk");
+    const { agentId } = await ensureAssistant(context.db, context.ownerId, harness.id, context.workspaceId);
+    const reached = async () => ({
+      listed: (await consultRights(context.db, agentId)).map((a) => a.name),
+      builder: await pairProblem(context.db, context.workspaceId, agentId, builder.id),
+      clerk: await pairProblem(context.db, context.workspaceId, agentId, clerk.id),
+    });
+    expect(await reached()).toEqual({ listed: ["Builder", "Clerk"], builder: null, clerk: null });
+    await call(router.agents.update, { ...base, id: agentId, name: "Stem", bundles: ["data"] }, { context });
+    expect(await reached()).toEqual({ listed: ["Clerk"], builder: expect.objectContaining({ key: "agent.consult.sides" }), clerk: null });
   });
 
   test("auto lists no agent of another workspace", async () => {

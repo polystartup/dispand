@@ -137,7 +137,7 @@ test("rows that share their time list in the order they were written", async () 
   expect([...first.rows, ...second.rows].map((r) => r.details.item)).toEqual(Array.from({ length: 100 }, (_, i) => 99 - i));
 });
 
-test("a row of the built-in agent says so, so the page shows its label rather than the stored name", async () => {
+test("a row of the built-in agent shows its name", async () => {
   const context = await ownerContext();
   const { ownerId } = context;
   const { runnerId } = await runnerWithClis(context);
@@ -153,7 +153,7 @@ test("a row of the built-in agent says so, so the page shows its label rather th
     resource: { type: "job", id: "run_1" },
   });
   const [row] = (await call(router.audit.list, {}, { context })).rows;
-  expect(row).toMatchObject({ agentName: "Assistant", agentBuiltIn: "assistant" });
+  expect(row).toMatchObject({ agentName: "Stem" });
 });
 
 test("the Budgets family lists budget rows only, and a Stem's rows by their actor", async () => {

@@ -3,7 +3,7 @@ import { and, eq } from "drizzle-orm";
 import { expect, test } from "vitest";
 import { audit, triggers, workspaceMembers } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
-import { asCli, ownerContext, personContext, runnerWithClis, secondWorkspace } from "../runners/test-support.ts";
+import { asCli, ownerContext, personContext, runnerWithClis, secondWorkspace, stemOf } from "../runners/test-support.ts";
 
 async function setup() {
   const owner = await ownerContext();
@@ -57,10 +57,24 @@ test("no chat without the right to start the agent's Jobs", async () => {
   const outsider = await personContext(owner, "user_cy", "member");
   await owner.db.delete(workspaceMembers).where(and(eq(workspaceMembers.userId, "user_cy"), eq(workspaceMembers.workspaceId, owner.workspaceId)));
   await expect(call(router.agents.chat, { agentId: agent.id }, { context: outsider })).rejects.toMatchObject({ code: "NOT_FOUND" });
-  // A built-in agent's chat is its own: another person's Assistant isn't seen, one's own isn't made here.
-  const assistant = await call(router.agents.ensureAssistant, { harnessId: agent.harnessId }, { context: a });
+  // Another person's Stem.
+  const stem = await call(router.agents.ensureAssistant, { harnessId: agent.harnessId }, { context: a });
   const member = await personContext(owner, "user_di", "member");
-  await expect(call(router.agents.chat, { agentId: assistant.agentId }, { context: member })).rejects.toMatchObject({ code: "NOT_FOUND" });
-  await expect(call(router.agents.chat, { agentId: assistant.agentId }, { context: a })).rejects.toMatchObject({ code: "NOT_FOUND" });
+  await expect(call(router.agents.chat, { agentId: stem.agentId }, { context: member })).rejects.toMatchObject({ code: "NOT_FOUND" });
   expect(await chatsOf(owner, agent.id)).toEqual([]);
+});
+
+test("Stem's chat, deleted, is made again when its person opens it; the Audit keeps only its kind", async () => {
+  const { owner, harness } = await setup();
+  const stem = await stemOf(owner, harness.id);
+  expect(await call(router.agents.chat, { agentId: stem.agentId }, { context: owner })).toEqual({ triggerId: stem.triggerId });
+  await call(router.triggers.delete, { id: stem.triggerId }, { context: owner });
+  const { triggerId } = await call(router.agents.chat, { agentId: stem.agentId }, { context: owner });
+  expect(await owner.db.select({ enabled: triggers.enabled, name: triggers.name }).from(triggers).where(eq(triggers.id, triggerId))).toEqual([
+    { enabled: true, name: "Chat" },
+  ]);
+  // A person's Stem is theirs alone, and managers read the Audit.
+  expect(await owner.db.select({ resourceId: audit.resourceId, details: audit.details }).from(audit).where(eq(audit.action, "trigger.created"))).toEqual([
+    { resourceId: null, details: { triggerKind: "manual" } },
+  ]);
 });

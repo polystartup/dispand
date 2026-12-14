@@ -3,7 +3,7 @@ import { eq } from "drizzle-orm";
 import { expect, test } from "vitest";
 import { workspaceMembers } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
-import { approveAs, asCli, ownerContext, personContext, runnerWithClis } from "../runners/test-support.ts";
+import { approveAs, asCli, ownerContext, personContext, runnerWithClis, stemOf } from "../runners/test-support.ts";
 import { callPlatformTool, type JobIdentity } from "./call.ts";
 import { proposalView } from "./proposals.ts";
 
@@ -22,7 +22,7 @@ async function setup() {
     workspaceId: owner.workspaceId,
     agentId,
   });
-  const assistant = await call(router.agents.ensureAssistant, { harnessId: harness.id }, { context: mia });
+  const assistant = await stemOf(mia, harness.id);
   const stem = await job(assistant.triggerId, assistant.agentId);
   const builder = await call(router.agents.create, { name: "Builder", harnessId: harness.id, systemPrompt: "", bundles: ["configure"] }, { context: mia });
   const trigger = await call(

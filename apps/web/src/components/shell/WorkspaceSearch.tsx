@@ -5,7 +5,6 @@ import { ArrowUpRight, Search, X } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Dialog, DialogClose, DialogContent, DialogTitle } from "@/components/ui/dialog";
-import { useAgentName } from "../../lib/agent-name.ts";
 import { orpc } from "../../lib/api.ts";
 import { conversationTarget } from "../../lib/conversation-link.ts";
 import { useWorkspaces } from "../../lib/workspace.tsx";
@@ -67,7 +66,6 @@ type SearchContext = Pick<Props, "person"> & { workspace: ShellWorkspace };
 function useSearchResults({ workspace, person }: SearchContext, normalized: string) {
   const { t } = useTranslation(["search", "shell"]);
   const shellText = useShellText();
-  const agentName = useAgentName();
   const navigateTo = useNavigate();
   const navigate: typeof navigateTo = async (options) => {
     await navigateTo(options);
@@ -129,11 +127,7 @@ function useSearchResults({ workspace, person }: SearchContext, normalized: stri
       groups[group].push(...rows.map(({ id, name }) => ({ key: `${group}-${id}`, label: name, select: () => select(id) })));
     };
     add("pages", found.pages, (id) => void navigate({ to: "/p/$pageId", params: { pageId: id } }));
-    add(
-      "agents",
-      found.agents.map((agent) => ({ ...agent, name: agentName(agent) })),
-      (id) => void navigate({ to: "/settings/agents/$id", params: { id } }),
-    );
+    add("agents", found.agents, (id) => void navigate({ to: "/settings/agents/$id", params: { id } }));
     for (const memory of found.memories) {
       const search = { tab: "memory" as const, memory: memory.id };
       const { tableId, agentId } = memory;
@@ -168,10 +162,7 @@ function useSearchResults({ workspace, person }: SearchContext, normalized: stri
       groups[row.scope === "personal" ? "personalConversations" : "workspaceConversations"].push({
         key: `conversation-${row.id}`,
         label: row.title ?? t("shell:history.untitled"),
-        detail: [
-          row.agentName ? agentName({ name: row.agentName, builtIn: row.isStem ? "assistant" : null }) : t("shell:history.unknownAgent"),
-          t(`shell:history.state.${row.state}`),
-        ].join(" · "),
+        detail: [row.agentName ?? t("shell:history.unknownAgent"), t(`shell:history.state.${row.state}`)].join(" · "),
         select: () => void navigate(conversationTarget(row)),
       });
     }

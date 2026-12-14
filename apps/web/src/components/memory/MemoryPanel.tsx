@@ -8,7 +8,6 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "
 import { Textarea } from "@/components/ui/textarea";
 import type { api } from "../../lib/api.ts";
 import { orpc } from "../../lib/api.ts";
-import { useAgentName } from "../../lib/agent-name.ts";
 import { useFormat } from "../../lib/format.ts";
 import { useResourceEditor } from "../../lib/resource-editor.ts";
 import { refusal } from "../../lib/refusal.ts";
@@ -25,10 +24,8 @@ const TYPES = ["business", "practice", "fact", "reference"] as const;
 function useByline() {
   const { t } = useTranslation("memory");
   const { dateTime } = useFormat();
-  const agentName = useAgentName();
   return (e: Pick<Entry, "author" | "updatedAt">): string => {
-    const who =
-      e.author.type === "user" ? t("byline.you") : e.author.name ? agentName({ name: e.author.name, builtIn: e.author.builtIn }) : t("byline.deletedAgent");
+    const who = e.author.type === "user" ? t("byline.you") : (e.author.name ?? t("byline.deletedAgent"));
     return t("byline.line", { who, when: dateTime(e.updatedAt) });
   };
 }

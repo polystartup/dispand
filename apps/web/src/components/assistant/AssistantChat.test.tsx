@@ -25,7 +25,7 @@ const { WorkspaceScope } = await import("../../lib/workspace.tsx");
 const { ORPCError } = await import("@orpc/client");
 
 beforeEach(() => {
-  fake.agents.list.mockResolvedValue([agentRow({ id: "agent_a", name: "Assistant", builtIn: "assistant", harnessId: "h1" })]);
+  fake.agents.list.mockResolvedValue([agentRow({ id: "agent_a", name: "Stem", builtIn: "assistant", harnessId: "h1" })]);
   fake.harnesses.list.mockResolvedValue([cloudHarness({ id: "h1", name: "Cloud", model: "gpt" })]);
   fake.harnesses.models.mockResolvedValue([]);
 });
@@ -157,7 +157,7 @@ test("the Assistant's chat starts a Job of its chat trigger with the first messa
 test("choosing an agent switches the conversation, defaults and start trigger together", async () => {
   fake.agents.assistant.mockResolvedValue({ agentId: "agent_a", triggerId: "trigger_chat", reviewTriggerId: null });
   fake.agents.list.mockResolvedValue([
-    agentRow({ id: "agent_a", name: "Assistant", builtIn: "assistant", harnessId: "h1" }),
+    agentRow({ id: "agent_a", name: "Stem", builtIn: "assistant", harnessId: "h1" }),
     agentRow({ id: "clerk", name: "Clerk", model: "clerk-model", harnessId: "h1" }),
   ]);
   fake.triggers.list.mockResolvedValue([
@@ -195,7 +195,7 @@ test("choosing an agent switches the conversation, defaults and start trigger to
 test("an agent without a chat trigger is talked to straight away, in the chat the server opens for it", async () => {
   fake.agents.assistant.mockResolvedValue({ agentId: "agent_a", triggerId: "trigger_chat", reviewTriggerId: null });
   fake.agents.list.mockResolvedValue([
-    agentRow({ id: "agent_a", name: "Assistant", builtIn: "assistant", harnessId: "h1" }),
+    agentRow({ id: "agent_a", name: "Stem", builtIn: "assistant", harnessId: "h1" }),
     agentRow({ id: "writer", name: "Spec Writer", harnessId: "h1" }),
   ]);
   const made = triggerRow({ id: "made", name: "Chat", config: { kind: "manual", placement: "chat" } });
@@ -215,6 +215,27 @@ test("an agent without a chat trigger is talked to straight away, in the chat th
   expect(fake.agents.chat.mock.calls.map((c) => c[0])).toEqual([{ agentId: "writer" }]);
   await user.type(screen.getByLabelText("Message"), "Draft the spec{Enter}");
   await waitFor(() => expect(fake.jobs.start.mock.calls[0]?.[0]).toEqual({ triggerId: "made", timezone: localTimezone() }));
+});
+
+test("Stem without a chat gets one when its page opens, never the first run", async () => {
+  fake.agents.assistant
+    .mockResolvedValueOnce({ agentId: "agent_a", triggerId: null, reviewTriggerId: null })
+    .mockResolvedValue({ agentId: "agent_a", triggerId: "made", reviewTriggerId: null });
+  fake.agents.chat.mockResolvedValue({ triggerId: "made" });
+  fake.runs.list.mockResolvedValue([]);
+  mount();
+  expect(await screen.findByRole("region", { name: "Stem" })).toBeTruthy();
+  expect(fake.agents.chat.mock.calls.map((c) => c[0])).toEqual([{ agentId: "agent_a" }]);
+  expect(fake.runs.list.mock.calls[0]![0]).toEqual({ triggerId: "made", kind: "chat" });
+  expect(fake.agents.ensureAssistant).not.toHaveBeenCalled();
+});
+
+test("Stem's chat that can't be made says so once, without asking again", async () => {
+  fake.agents.assistant.mockResolvedValue({ agentId: "agent_a", triggerId: null, reviewTriggerId: null });
+  fake.agents.chat.mockRejectedValue(new Error("network"));
+  mount();
+  expect(await screen.findByText("Stem could not be loaded. Reload the page.")).toBeTruthy();
+  expect(fake.agents.chat).toHaveBeenCalledTimes(1);
 });
 
 test("Stem's composer takes files: an image pasted before the first message goes with it", async () => {

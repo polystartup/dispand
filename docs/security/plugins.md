@@ -301,7 +301,7 @@
   plugin's foreign keys never cascade into the owner's data. The owner's explicit removal
   checklist can delete only packages, tools and agents currently owned by that plugin. Selected
   skills and tools are unlinked from kept agents and skill requirements; workflow tool references
-  still block deletion. Assistant and workflow agent guards remain enforced, and selected agents
+  still block deletion. Stem's and workflow agents' guards remain enforced, and selected agents
   go through `Engine.deleteAgents` so their Jobs and history remain. Unticked components are
   detached and kept. Native removals use the runner's reviewed, account-scoped lifecycle before
   workspace removal; partial native success is shown and never retried automatically. Generated

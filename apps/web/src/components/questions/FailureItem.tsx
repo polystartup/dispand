@@ -3,7 +3,6 @@ import { Link } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { type api, orpc } from "../../lib/api.ts";
-import { useAgentName } from "../../lib/agent-name.ts";
 import { useFormat } from "../../lib/format.ts";
 import { useStored } from "../../lib/message.ts";
 
@@ -19,10 +18,9 @@ export function FailureItem({ failure }: { failure: FailureEntry }) {
   const { t } = useTranslation("questions");
   const format = useFormat();
   const stored = useStored();
-  const agentName = useAgentName();
   const acknowledge = useMutation(orpc.runs.acknowledge.mutationOptions());
   // A workflow run is named by its workflow, a Job by its agent.
-  const from = failure.workflow?.name ?? (failure.agent ? agentName(failure.agent) : t("run"));
+  const from = failure.workflow?.name ?? failure.agent?.name ?? t("run");
   return (
     <article aria-label={t("failure.label", { from })} className="rounded-2xl bg-surface p-5 shadow-card">
       <p className="mb-3 flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-muted">

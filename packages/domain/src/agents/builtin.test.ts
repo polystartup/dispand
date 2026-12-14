@@ -4,13 +4,13 @@ import { and, eq, sql } from "drizzle-orm";
 import { expect, onTestFinished, test, vi } from "vitest";
 import type { Db } from "../db/client.ts";
 import { agents, agentSkills, memories, proposals, runs, skillPackages, triggers, workspaces } from "../db/schema.ts";
-import { ASSISTANT_PROMPT } from "../engine/job-def.ts";
 import { jobMemoryPrompt } from "../memory/read.ts";
 import { callPlatformTool } from "../platform/call.ts";
 import { router } from "../rpc/router.ts";
-import { runnerWithClis, approveAs, asCli, ownerContext } from "../runners/test-support.ts";
+import { runnerWithClis, approveAs, asCli, ownerContext, stemOf } from "../runners/test-support.ts";
 import { ORGANIZATION_HEADER, WORKSPACE_HEADER } from "../workspace/authorize.ts";
-import { ASSISTANT_BUNDLES, ensureAssistant, ensureAssistants } from "./builtin.ts";
+import { syncPlatformSkills } from "../assistant/skill.ts";
+import { ensureAssistant, STARTING_INSTRUCTIONS } from "./builtin.ts";
 
 async function setup() {
   const context = await ownerContext();
@@ -19,10 +19,10 @@ async function setup() {
   return { context, harness };
 }
 
-/** The Assistant made through the owner's procedure, with what `agents.update` needs to keep it as it is. */
+/** Stem made through the owner's procedure, with what `agents.update` needs to keep it as it is. */
 async function withAssistant() {
   const s = await setup();
-  const ids = await call(router.agents.ensureAssistant, { harnessId: s.harness.id }, { context: s.context });
+  const ids = await stemOf(s.context, s.harness.id);
   const agent = await call(router.agents.get, { id: ids.agentId }, { context: s.context });
   const fields = {
     id: agent.id,
@@ -35,7 +35,7 @@ async function withAssistant() {
   return { ...s, ...ids, agent, fields };
 }
 
-test("an owner has no Assistant until one is made, then exactly one, however many times and at once", async () => {
+test("an owner has no Stem until one is made, then exactly one, however many times and at once", async () => {
   const { context, harness } = await setup();
   expect(await call(router.agents.assistant, undefined, { context })).toBeNull();
   const first = await call(router.agents.ensureAssistant, { harnessId: harness.id }, { context });
@@ -51,11 +51,11 @@ test("an owner has no Assistant until one is made, then exactly one, however man
   expect(rows).toEqual([
     expect.objectContaining({
       id: first.agentId,
-      name: "Assistant",
+      name: "Stem",
       builtIn: "assistant",
       bundles: ["data", "configure"],
       allTables: true,
-      systemPrompt: "",
+      systemPrompt: STARTING_INSTRUCTIONS,
     }),
   ]);
   const made = await context.db.select().from(triggers).where(eq(triggers.agentId, first.agentId));
@@ -69,15 +69,15 @@ test("an owner has no Assistant until one is made, then exactly one, however man
   expect(await call(router.agents.get, { id: first.agentId }, { context })).toMatchObject({ builtIn: "assistant" });
 });
 
-test("two at once make one Assistant even when the second doesn't see the first", async () => {
+test("two at once make one Stem even when the second doesn't see the first", async () => {
   const { context, harness } = await setup();
   await context.db.insert(agents).values({
     workspaceId: context.workspaceId,
     id: "agent_made",
     ownerId: context.ownerId,
-    name: "Assistant",
+    name: "Stem",
     harnessId: harness.id,
-    systemPrompt: "",
+    systemPrompt: "Be brief.",
     builtIn: "assistant",
   });
   // The partial unique index is what stops a second row.
@@ -86,18 +86,22 @@ test("two at once make one Assistant even when the second doesn't see the first"
       workspaceId: context.workspaceId,
       id: "agent_twice",
       ownerId: context.ownerId,
-      name: "Assistant",
+      name: "Stem",
       harnessId: harness.id,
       systemPrompt: "",
       builtIn: "assistant",
     }),
   ).rejects.toThrow();
-  // An existing Assistant keeps its harness and gets the chat it lacked.
-  const ids = await ensureAssistant(context.db, context.ownerId, harness.id, context.workspaceId);
-  expect(ids.agentId).toBe("agent_made");
+  // The one there is, is given as it is: what it lacks isn't put back.
+  expect(await ensureAssistant(context.db, context.ownerId, harness.id, context.workspaceId)).toEqual({
+    agentId: "agent_made",
+    triggerId: null,
+    reviewTriggerId: null,
+  });
+  expect((await call(router.agents.get, { id: "agent_made" }, { context })).systemPrompt).toBe("Be brief.");
 });
 
-test("an Assistant is made only on one of the owner's own harnesses", async () => {
+test("Stem is made only on one of the owner's own harnesses", async () => {
   const { context } = await setup();
   await expect(call(router.agents.ensureAssistant, { harnessId: "harness_someone_elses" }, { context })).rejects.toMatchObject({ code: "NOT_FOUND" });
   expect(await call(router.agents.assistant, undefined, { context })).toBeNull();
@@ -130,7 +134,7 @@ test("with no harness named, Stem goes on the oldest cloud harness, else the old
   expect(await stemOn()).toBe(cloud.id);
 });
 
-test("no input makes or unmakes an Assistant: builtIn is in no agent schema", async () => {
+test("no input makes or unmakes a Stem: builtIn is in no agent schema", async () => {
   const { context, harness } = await setup();
   const made = await call(router.agents.create, { name: "Fake", harnessId: harness.id, systemPrompt: "", builtIn: "assistant" } as never, { context });
   expect(made).not.toHaveProperty("builtIn");
@@ -138,138 +142,80 @@ test("no input makes or unmakes an Assistant: builtIn is in no agent schema", as
   const ids = await call(router.agents.ensureAssistant, { harnessId: harness.id }, { context });
   const { skills } = await call(router.agents.get, { id: ids.agentId }, { context });
   const skillPackageIds = skills.map((s) => s.packageId);
-  await call(router.agents.update, { id: ids.agentId, name: "Assistant", harnessId: harness.id, systemPrompt: "", skillPackageIds, builtIn: null } as never, {
+  await call(router.agents.update, { id: ids.agentId, name: "Stem", harnessId: harness.id, systemPrompt: "", skillPackageIds, builtIn: null } as never, {
     context,
   });
   expect((await call(router.agents.get, { id: ids.agentId }, { context })).builtIn).toBe("assistant");
 });
 
-test("the owner can't delete the Assistant or strip its bundles, tables or chat", async () => {
+test("Stem can't be deleted or renamed, by its person or by a proposal of its own Job", async () => {
   const { context, agentId, triggerId, fields } = await withAssistant();
   const refused = (p: Promise<unknown>, message: string) => expect(p).rejects.toMatchObject({ code: "FORBIDDEN", message });
-  await refused(call(router.agents.delete, { id: agentId }, { context }), "The Assistant can't be deleted.");
-  await refused(call(router.agents.update, { ...fields, bundles: ["data"] }, { context }), "The Assistant keeps working on data and changing tables.");
-  await refused(call(router.agents.update, { ...fields, bundles: [] }, { context }), "The Assistant keeps working on data and changing tables.");
-  const { id: tableId } = await call(router.tables.create, { name: "Matters" }, { context });
-  await refused(call(router.agents.update, { ...fields, dataTables: [tableId] }, { context }), "The Assistant keeps working on all tables.");
-  await refused(call(router.triggers.delete, { id: triggerId }, { context }), "The Assistant's chat can't be deleted.");
-  await refused(call(router.triggers.update, { id: triggerId, enabled: false }, { context }), "The Assistant's chat can't be turned off.");
-  await refused(
-    call(router.triggers.update, { id: triggerId, config: { kind: "manual", placement: "button" } }, { context }),
-    "The Assistant's chat stays a chat.",
-  );
+  await refused(call(router.agents.delete, { id: agentId }, { context }), "Stem can't be deleted.");
+  await refused(call(router.agents.update, { ...fields, name: "Concierge" }, { context }), "Stem can't be renamed.");
 
-  const [row] = await context.db.select().from(agents).where(eq(agents.id, agentId));
-  expect(row).toMatchObject({ bundles: ["data", "configure"], allTables: true });
-  expect((await context.db.select().from(triggers).where(eq(triggers.id, triggerId)))[0]).toMatchObject({
-    enabled: true,
-    config: { kind: "manual", placement: "chat" },
-  });
-});
-
-test("the owner changes the Assistant's name, harness, model and instructions, and its other triggers", async () => {
-  const { context, agentId, triggerId, fields } = await withAssistant();
-  const { runnerId } = await runnerWithClis(context, "Laptop");
-  const laptop = asCli(await call(router.harnesses.create, { name: "Codex", runnerId, kind: "codex", permissionMode: "default" }, { context }));
-  const updated = await call(
-    router.agents.update,
-    {
-      ...fields,
-      name: "Concierge",
-      harnessId: laptop.id,
-      model: "sonnet",
-      systemPrompt: "We are a law firm.",
-      bundles: ["data", "configure"],
-      dataTables: "all",
-    },
-    { context },
-  );
-  expect(updated).toMatchObject({ name: "Concierge", harnessId: laptop.id, model: "sonnet", systemPrompt: "We are a law firm.", builtIn: "assistant" });
-  await call(router.triggers.update, { id: triggerId, name: "Talk", instructions: "Be brief." }, { context });
-  const button = await call(
-    router.triggers.create,
-    { agentId, name: "Review", instructions: "Review the workspace.", config: { kind: "manual", placement: "button" } },
-    { context },
-  );
-  await call(router.triggers.update, { id: button.id, enabled: false }, { context });
-  await call(router.triggers.delete, { id: button.id }, { context });
-  // Another agent's chat is the owner's to remove.
-  const other = await call(router.agents.create, { name: "Clerk", harnessId: laptop.id, systemPrompt: "" }, { context });
-  const chat = await call(router.triggers.create, { agentId: other.id, name: "Chat", config: { kind: "manual", placement: "chat" } }, { context });
-  await call(router.triggers.delete, { id: chat.id }, { context });
-  await call(router.agents.delete, { id: other.id }, { context });
-});
-
-test("the Assistant's own Job can't propose stripping it: refused when proposed, with the reason", async () => {
-  const { context, agentId, triggerId, fields } = await withAssistant();
   const job = { runId: (await call(router.jobs.start, { triggerId }, { context })).runId, ownerId: context.ownerId, workspaceId: context.workspaceId, agentId };
-  const propose = (items: unknown) => callPlatformTool(context, job, "propose", { outcome: "Set it up", difference: "It works once approved.", items });
-  const errorOf = (result: unknown) => JSON.stringify(result);
-
-  expect(errorOf(await propose([{ tool: "agents_update", input: { ...fields, bundles: ["data"] } }]))).toContain(
-    "Item 1 (agents_update): The Assistant keeps working on data and changing tables",
-  );
-  expect(errorOf(await propose([{ tool: "agents_update", input: { ...fields, dataTables: [] } }]))).toContain(
-    "Item 1 (agents_update): The Assistant keeps working on all tables",
-  );
-  expect(errorOf(await propose([{ tool: "triggers_delete", input: { id: triggerId } }]))).toContain(
-    "Item 1 (triggers_delete): The Assistant's chat can't be deleted",
-  );
-  expect(errorOf(await propose([{ tool: "triggers_update", input: { id: triggerId, enabled: false } }]))).toContain(
-    "Item 1 (triggers_update): The Assistant's chat can't be turned off",
-  );
-  expect(errorOf(await propose([{ tool: "agents_delete", input: { id: agentId } }]))).toContain("Item 1 (agents_delete): The Assistant can't be deleted");
+  const propose = async (items: unknown) =>
+    JSON.stringify(await callPlatformTool(context, job, "propose", { outcome: "Set it up", difference: "It works once approved.", items }));
+  expect(await propose([{ tool: "agents_delete", input: { id: agentId } }])).toContain("Item 1 (agents_delete): Stem can't be deleted");
+  expect(await propose([{ tool: "agents_update", input: { ...fields, name: "Concierge" } }])).toContain("Item 1 (agents_update): Stem can't be renamed");
   expect(await context.db.select().from(proposals).where(eq(proposals.runId, job.runId))).toEqual([]);
+  expect((await call(router.agents.get, { id: agentId }, { context })).name).toBe("Stem");
 
-  // What it may change is proposed as any write.
-  const allowed = await propose([
-    { tool: "agents_update", input: { ...fields, systemPrompt: "We are a law firm.", bundles: ["data", "configure"], dataTables: "all" } },
-  ]);
-  expect(errorOf(allowed)).toContain("proposalId");
-  // An agent it proposes is never an Assistant: the schema drops the key.
-  const made = await propose([{ tool: "agents_create", input: { name: "Fake", harnessId: fields.harnessId, systemPrompt: "", builtIn: "assistant" } }]);
-  expect(errorOf(made)).toContain("proposalId");
+  // Its other settings are proposed as any agent's, its chat included.
+  expect(await propose([{ tool: "agents_update", input: { ...fields, bundles: ["data"], dataTables: [], skillPackageIds: [] } }])).toContain("proposalId");
+  expect(await propose([{ tool: "triggers_update", input: { id: triggerId, enabled: false } }])).toContain("proposalId");
+  expect(await propose([{ tool: "triggers_delete", input: { id: triggerId } }])).toContain("proposalId");
+  // An agent it proposes is never a second Stem: the schema drops the key.
+  expect(await propose([{ tool: "agents_create", input: { name: "Fake", harnessId: fields.harnessId, systemPrompt: "", builtIn: "assistant" } }])).toContain(
+    "proposalId",
+  );
   const items = (await context.db.select().from(proposals).where(eq(proposals.runId, job.runId))).flatMap((p) => p.items);
   expect(items.find((i) => i.tool === "agents_create")!.input).not.toHaveProperty("builtIn");
 });
 
-test("an Assistant Job's system prompt starts with the fixed text, then the owner's instructions", async () => {
+test("Stem's settings are its row's: changed as any agent's, and a start puts nothing back", async () => {
+  const { context, agentId, triggerId, fields } = await withAssistant();
+  const { runnerId } = await runnerWithClis(context, "Laptop");
+  const laptop = asCli(await call(router.harnesses.create, { name: "Codex", runnerId, kind: "codex", permissionMode: "default" }, { context }));
+  const { id: tableId } = await call(router.tables.create, { name: "Matters" }, { context });
+  const changes = { harnessId: laptop.id, model: "sonnet", systemPrompt: "We are a law firm.", bundles: ["data" as const], dataTables: [tableId] };
+  await call(router.agents.update, { ...fields, ...changes, skillPackageIds: [] }, { context });
+  await call(router.triggers.update, { id: triggerId, name: "Talk", instructions: "Be brief.", enabled: false }, { context });
+
+  await syncPlatformSkills(context.db);
+  await call(router.agents.ensureAssistant, { harnessId: fields.harnessId }, { context });
+  expect(await call(router.agents.get, { id: agentId }, { context })).toMatchObject({ ...changes, name: "Stem", builtIn: "assistant", skills: [] });
+  expect(await call(router.triggers.get, { id: triggerId }, { context })).toMatchObject({ name: "Talk", enabled: false });
+});
+
+test("Stem is found without a chat, and one is made when its person opens it", async () => {
+  const { context, agentId, triggerId, reviewTriggerId } = await withAssistant();
+  await call(router.triggers.delete, { id: triggerId }, { context });
+  expect(await call(router.agents.assistant, undefined, { context })).toEqual({ agentId, triggerId: null, reviewTriggerId });
+  expect(await call(router.onboarding.status, undefined, { context })).toMatchObject({ assistant: { agentId } });
+
+  const chat = await call(router.agents.chat, { agentId }, { context });
+  expect(chat.triggerId).not.toBe(triggerId);
+  expect(await call(router.agents.assistant, undefined, { context })).toEqual({ agentId, triggerId: chat.triggerId, reviewTriggerId });
+  // Turned off, it is no more the one to open than a deleted one.
+  await call(router.triggers.update, { id: chat.triggerId, enabled: false }, { context });
+  expect(await call(router.agents.assistant, undefined, { context })).toMatchObject({ agentId, triggerId: null });
+});
+
+test("a Job's system prompt is the agent's instructions, Stem's too", async () => {
   const { context, triggerId, fields } = await withAssistant();
   const promptOf = async () => {
     const { runId } = await call(router.jobs.start, { triggerId }, { context });
     return (await context.db.select().from(runs).where(eq(runs.id, runId)))[0]!.snapshot!.systemPrompt;
   };
-  expect(await promptOf()).toBe(ASSISTANT_PROMPT);
+  expect(await promptOf()).toBe(STARTING_INSTRUCTIONS);
   await call(router.agents.update, { ...fields, systemPrompt: "We are a law firm." }, { context });
-  expect(await promptOf()).toBe(`${ASSISTANT_PROMPT}\n\nWe are a law firm.`);
-  // Another agent's prompt is its own.
-  const other = await call(router.agents.create, { name: "Clerk", harnessId: fields.harnessId, systemPrompt: "Be brief." }, { context });
-  const chat = await call(router.triggers.create, { agentId: other.id, name: "Chat", config: { kind: "manual", placement: "chat" } }, { context });
-  const { runId } = await call(router.jobs.start, { triggerId: chat.id }, { context });
-  expect((await context.db.select().from(runs).where(eq(runs.id, runId)))[0]!.snapshot!.systemPrompt).toBe("Be brief.");
+  expect(await promptOf()).toBe("We are a law firm.");
 });
 
-test("at start, every owner's Assistant gets the chat it lacks, on its own harness", async () => {
-  const { context, harness } = await setup();
-  await context.db.insert(agents).values({
-    workspaceId: context.workspaceId,
-    id: "agent_old",
-    ownerId: context.ownerId,
-    name: "Assistant",
-    harnessId: harness.id,
-    systemPrompt: "",
-    bundles: ["data", "configure"],
-    builtIn: "assistant",
-  });
-  await ensureAssistants(context.db);
-  const ids = await call(router.agents.assistant, undefined, { context });
-  expect(ids).toEqual({ agentId: "agent_old", triggerId: expect.stringMatching(/^trigger_/), reviewTriggerId: expect.stringMatching(/^trigger_/) });
-  await ensureAssistants(context.db);
-  expect(await context.db.select().from(triggers).where(eq(triggers.agentId, "agent_old"))).toHaveLength(2);
-});
-
-test("the Assistant's review exists off, Mondays at 09:00, one at a time; the owner switches and edits it, never deletes it", async () => {
-  const { context, harness, agentId, reviewTriggerId } = await withAssistant();
+test("Stem's review exists off, Mondays at 09:00, one at a time; the owner switches and edits it, never deletes it", async () => {
+  const { context, harness, agentId, triggerId, reviewTriggerId } = await withAssistant();
   const review = await call(router.triggers.get, { id: reviewTriggerId! }, { context });
   expect(review).toMatchObject({
     name: "Review the workspace",
@@ -290,27 +236,26 @@ test("the Assistant's review exists off, Mondays at 09:00, one at a time; the ow
   expect(on).toMatchObject({ enabled: true, config: { timezone: "America/New_York" } });
   expect(on.nextFireAt).toBeInstanceOf(Date);
   await call(router.triggers.update, { id: reviewTriggerId!, name: "Monday review", instructions: "Look at the tables only." }, { context });
-  // Made again at start, it stays as the owner left it, and is not doubled.
+  // Asked for again, Stem's review stays as the owner left it, and is not doubled.
   await ensureAssistant(context.db, context.ownerId, harness.id, context.workspaceId);
   const rows = await context.db.select().from(triggers).where(eq(triggers.agentId, agentId));
   expect(rows.filter((t) => t.kind === "schedule")).toEqual([expect.objectContaining({ id: reviewTriggerId, name: "Monday review", enabled: true })]);
 
   await expect(call(router.triggers.delete, { id: reviewTriggerId! }, { context })).rejects.toMatchObject({
     code: "FORBIDDEN",
-    message: "The Assistant's review can't be deleted: turn it off instead.",
+    message: "Stem's review can't be deleted: turn it off instead.",
   });
   await call(router.triggers.update, { id: reviewTriggerId!, enabled: false }, { context });
   expect((await call(router.triggers.get, { id: reviewTriggerId! }, { context })).enabled).toBe(false);
   // Nor through a proposal.
-  const { triggerId } = await call(router.agents.assistant, undefined, { context }).then((a) => a!);
   const job = { runId: (await call(router.jobs.start, { triggerId }, { context })).runId, ownerId: context.ownerId, workspaceId: context.workspaceId, agentId };
   const proposed = await callPlatformTool(context, job, "propose", {
     outcome: "Set it up",
     difference: "It works once approved.",
     items: [{ tool: "triggers_delete", input: { id: reviewTriggerId } }],
   });
-  expect(JSON.stringify(proposed)).toContain("The Assistant's review can't be deleted");
-  // A schedule the owner adds to the Assistant is theirs to delete.
+  expect(JSON.stringify(proposed)).toContain("Stem's review can't be deleted");
+  // A schedule the owner adds to Stem is theirs to delete.
   const extra = await call(
     router.triggers.create,
     { agentId, name: "Daily", instructions: "Look.", config: { kind: "schedule", cron: "0 8 * * *", timezone: "Europe/Paris" } },
@@ -322,9 +267,7 @@ test("the Assistant's review exists off, Mondays at 09:00, one at a time; the ow
 test("Stem learns into the workspace's memory: made so, given so once by the migration, and the owner can untick it", async () => {
   const { context, agentId, fields } = await withAssistant();
   expect((await call(router.agents.get, { id: agentId }, { context })).selfLearning).toEqual(["workspace"]);
-  // Not locked by the guard: the owner turns it off, and a start doesn't turn it on again.
   await call(router.agents.update, { ...fields, selfLearning: [] }, { context });
-  await ensureAssistants(context.db);
   expect((await call(router.agents.get, { id: agentId }, { context })).selfLearning).toEqual([]);
 
   // A Stem from before (no target): the migration gives it `workspace`; one whose owner set a target keeps it.
@@ -340,11 +283,10 @@ test("Stem learns into the workspace's memory: made so, given so once by the mig
   expect(await learning()).toEqual(["agent"]);
 });
 
-test("a new Stem consults every agent; its person sets None and a start doesn't turn it back", async () => {
+test("a new Stem consults every agent, until its person sets None", async () => {
   const { context, agentId, fields } = await withAssistant();
   expect(await call(router.agents.get, { id: agentId }, { context })).toMatchObject({ consultMode: "auto", escalateMode: "disabled" });
   await call(router.agents.update, { ...fields, consultMode: "disabled" }, { context });
-  await ensureAssistants(context.db);
   expect((await call(router.agents.get, { id: agentId }, { context })).consultMode).toBe("disabled");
 });
 
@@ -395,7 +337,7 @@ test("the day-one proposal's memory_add, approved and applied, writes the busine
   const next = await start();
   const [run] = await context.db.select().from(runs).where(eq(runs.id, next.runId));
   expect((await jobMemoryPrompt(context.db, run!)).prompt).toContain("SENTINEL-BUSINESS: a law firm.");
-  expect((await call(router.agents.get, { id: agentId }, { context })).systemPrompt).toBe("");
+  expect((await call(router.agents.get, { id: agentId }, { context })).systemPrompt).toBe(STARTING_INSTRUCTIONS);
 });
 
 test("a memory_add outside the Job's learning targets is refused when proposed, with the reason", async () => {
@@ -470,7 +412,7 @@ async function confineAgents(db: Db) {
   };
 }
 
-test("a person in two workspaces gets one Assistant in each, made once per workspace however many times and at once", async () => {
+test("a person in two workspaces gets one Stem in each, made once per workspace however many times and at once", async () => {
   const { db, ownerId, a, b } = await twoWorkspaces();
   const inA = await call(router.agents.ensureAssistant, { harnessId: a.harness.id }, { context: a.context });
   expect(await call(router.agents.assistant, undefined, { context: b.context })).toBeNull();
@@ -510,7 +452,7 @@ test("a person in two workspaces gets one Assistant in each, made once per works
   );
 });
 
-test("with rows kept to the workspace in scope, the second workspace gets its own Assistant, not an internal error", async () => {
+test("with rows kept to the workspace in scope, the second workspace gets its own Stem, not an internal error", async () => {
   const { db, a, b } = await twoWorkspaces();
   const confined = await confineAgents(db);
   const inA = await confined(a.context.workspaceId, () => call(router.agents.ensureAssistant, { harnessId: a.harness.id }, { context: a.context }));
@@ -520,23 +462,4 @@ test("with rows kept to the workspace in scope, the second workspace gets its ow
   expect(await confined("ws_b", () => call(router.agents.ensureAssistant, { harnessId: b.harness.id }, { context: b.context }))).toEqual(inB);
   expect(await confined("ws_b", () => call(router.agents.assistant, undefined, { context: b.context }))).toEqual(inB);
   expect(await confined(a.context.workspaceId, () => call(router.agents.assistant, undefined, { context: a.context }))).toEqual(inA);
-});
-
-test("at start, a person's Assistant in each workspace gets what it lacks, there", async () => {
-  const { db, ownerId, a, b } = await twoWorkspaces();
-  const bare = (id: string, w: typeof a) => ({
-    id,
-    workspaceId: w.context.workspaceId,
-    ownerId,
-    name: "Assistant",
-    harnessId: w.harness.id,
-    systemPrompt: "",
-    bundles: ASSISTANT_BUNDLES,
-    builtIn: "assistant" as const,
-  });
-  await db.insert(agents).values([bare("agent_a", a), bare("agent_b", b)]);
-  await ensureAssistants(db);
-  expect(await call(router.agents.assistant, undefined, { context: a.context })).toMatchObject({ agentId: "agent_a" });
-  expect(await call(router.agents.assistant, undefined, { context: b.context })).toMatchObject({ agentId: "agent_b" });
-  for (const id of ["agent_a", "agent_b"]) expect(await db.select().from(triggers).where(eq(triggers.agentId, id))).toHaveLength(2);
 });

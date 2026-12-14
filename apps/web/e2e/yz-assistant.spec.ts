@@ -104,11 +104,11 @@ test("a conversation started in the sidebar reaches its Job", async ({ page }) =
   await expect(chat.getByText("A trigger does.")).toBeVisible();
   await expect(chat.getByText("Stopping it does.")).toBeHidden();
 
-  // It is listed with the other agents; its page says what its fixed rights are, with no controls for them.
+  // It is listed with the other agents; its page is an agent's, its name kept.
   const assistant = await rpc<{ agentId: string }>(page, "agents/assistant");
   await page.goto(`/settings/agents/${assistant.agentId}`);
-  await expect(page.getByText(/Stem works on every table and can create and change tables\./)).toBeVisible();
-  await expect(page.getByRole("checkbox", { name: /Change tables and fields/ })).toHaveCount(0);
+  await expect(page.getByLabel("Name")).toBeDisabled();
+  await expect(page.getByRole("checkbox", { name: /Change tables and fields/ })).toBeChecked();
 });
 
 test("a proposal in the Assistant's chat: approved or revised on its card while the message draft stays intact", async ({ page }) => {

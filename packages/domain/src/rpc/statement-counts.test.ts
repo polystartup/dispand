@@ -101,7 +101,7 @@ test("a Stem load and a chat open send a set number of statements", { tags: ["pg
   const { context, stem, statements } = await fixture();
   expect({
     assistant: await statements(() => call(router.agents.assistant, undefined, { context })),
-    runs: await statements(() => call(router.runs.list, { triggerId: stem.triggerId, kind: "chat" }, { context })),
+    runs: await statements(() => call(router.runs.list, { triggerId: stem.triggerId!, kind: "chat" }, { context })),
     job: await statements(() => call(router.spending.job, { runId: "run_1" }, { context })),
     count: await statements(() => call(router.questions.count, undefined, { context })),
     inbox: await statements(() => call(router.questions.list, { status: "pending" }, { context })),

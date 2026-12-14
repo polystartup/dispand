@@ -13,7 +13,7 @@ Status: Prototype
   workflows that run by hand or on a schedule, and works with them from dashboards. Plugins
   bring skills, agents and tools from Git repositories and skill sites, in the Claude plugin
   layout or the Agent Plugins standard's, whose Dispand extension also defines tables, agents
-  and triggers a workspace can be set up from. The **Assistant**, a
+  and triggers a workspace can be set up from. **Stem**, a
   built-in agent at the top of the sidebar, is a chat with an agent that may work on the data
   and configure the workspace, and keeps what it learns about the business in the workspace's
   memory (the owner may turn that off on its page).
@@ -180,12 +180,12 @@ Status: Prototype
     answered stays in the Inbox, with who answered and when.
   - An agent can ask for an approval in its own words before it acts; each request waits for
     its own answer, whatever the agent's permission mode.
-  - The Assistant can't be deleted, nor lose its rights (working on data and changing tables, on
-    every table), its platform skill or its chat, by the owner or through a proposal; its
-    harness, model and instructions are the owner's to change. Its page shows only what fits its
-    role: no name, description, escalation or rights controls (one line says what its rights are),
-    native plugins only on a CLI harness on a container runner, and its budget read there, and changed in Settings › Spending. It consults **Every agent**
-    by default, on both sides of `configure` (on its own side only from a CLI harness whose runner
+  - Stem can't be deleted or renamed, by its person or through a proposal. Everything else on its
+    page is theirs to change, as any agent's, and stays as they leave it: its instructions (it starts
+    with some), harness, model, skills (the platform skill too), rights, tables and chat (deleted or
+    turned off, it is made again when they open Stem). It starts working on data and changing tables, on
+    every table. Its page has no escalation controls, and its budget is read there, and changed in Settings › Spending. It consults **Every agent**
+    by default, on both sides of `configure` while it has `configure` itself (on its own side only from a CLI harness whose runner
     predates steered sessions; **Only these** and **None** are the person's to pick). Once an agent without `configure`
     has answered it, the conversation is steered: every change it makes waits for its person's
     approval, it consults no one more, and on Claude Code or Codex it goes on in a new session that
@@ -196,7 +196,7 @@ Status: Prototype
     conversation (one that would steer it asks again); **Don't consult** refuses them all, and a
     new conversation asks again. Outside a chat this waits in their Inbox. Its questions
     outside a chat go to its person. Until a person has one, Home
-    opens the Assistant's page, a fresh install's first page. It looks like the chat about to
+    opens Stem's page, a fresh install's first page. It looks like the chat about to
     start, short of the one thing it needs. While the workspace has no harness, a person who manages it
     pastes an API key in place (the key step of a new cloud harness). Connect checks the key and
     saves the harness with the values the form would start from: the provider's default model,
@@ -209,11 +209,11 @@ Status: Prototype
     harness, else its oldest CLI harness whose runner is connected, else its oldest harness.
     Its conversations are listed beside the chat, newest first, each named by its first
     message; "New conversation" starts another, and the page's address reopens one. The chat fills
-    the page beside the sidebar. "Assistant settings" changes its harness and model for new
+    the page beside the sidebar. "Stem settings" changes its harness and model for new
     conversations and Jobs; existing conversations keep theirs. Leaving the model empty uses
     the harness default, and picking another harness clears the model override.
-  - The Assistant's **weekly review** is off until the owner turns it on, on the Assistant's
-    page (Mondays at 09:00 in their time zone; the schedule stays editable on the Assistant's
+  - Stem's **weekly review** is off until the owner turns it on, on Stem's
+    page (Mondays at 09:00 in their time zone; the schedule stays editable on Stem's
     agent page, and the review can be turned off but not deleted). It looks for agents with no
     trigger, tables no agent works on, tools waiting for a sign-in, Questions open more than
     three days and buttons pressed at the same hour often enough to be a schedule, and asks for
@@ -222,7 +222,7 @@ Status: Prototype
     can be asked for in the chat.
   - The **platform skill** (`dispand-platform`, in Settings › Skills, built in and read-only)
     tells an agent how Dispand works and how to propose a setup. It comes with each version of
-    Dispand. The Assistant always has it; any other agent may be given it, which grants nothing.
+    Dispand. Stem starts with it; any other agent may be given it, which grants nothing.
   - Before writing an agent from scratch, Stem looks for **community skills** in the skill
     directory (skills.sh by default; a self-hosted install sets another address or turns it off,
     `DISPAND_SKILLS_DIRECTORY`). Each search is a proposal showing its exact words, and only those

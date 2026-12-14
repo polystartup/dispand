@@ -14,7 +14,7 @@ import { Canvas } from "../components/workflow/Canvas.tsx";
 import { WorkflowTabs } from "../components/workflow/Runs.tsx";
 import { StepPanel } from "../components/workflow/StepPanel.tsx";
 import { Autosaver, saverFor, type SaveState } from "../components/workflow/autosave.ts";
-import { shownAgentName } from "../lib/agent-name.ts";
+import { qualifiedName } from "@dispand/domain/plugins/names";
 import { api, orpc } from "../lib/api.ts";
 
 export const Route = createFileRoute("/_app/settings/workflows/$id")({ component: EditWorkflow });
@@ -43,7 +43,6 @@ type SaveInput = { id: string; name: string; def: WorkflowDef };
 
 function Editor({ workflow }: { workflow: Workflow }) {
   const { t } = useTranslation("workflows");
-  const { t: tm } = useTranslation("messages");
   const [name, setName] = useState(workflow.name);
   const [def, setDef] = useState<WorkflowDef>(workflow.def);
   const [selected, setSelected] = useState<string | null>(workflow.def.trigger.field.id);
@@ -132,7 +131,7 @@ function Editor({ workflow }: { workflow: Workflow }) {
     for (const i of issues) counts.set(i.nodeId, (counts.get(i.nodeId) ?? 0) + 1);
     return counts;
   }, [issues]);
-  const agentNames = useMemo(() => new Map(agents.data?.map((a) => [a.id, shownAgentName(tm, a)])), [agents.data, tm]);
+  const agentNames = useMemo(() => new Map(agents.data?.map((a) => [a.id, qualifiedName(a.plugin?.name ?? null, a.name)])), [agents.data]);
   const onAdd = useCallback((at: AddAt, type: StepType) => {
     const nodeId = `node_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
     setDef((d) => addStep(d, at, nodeId, type));

@@ -2,7 +2,7 @@ import { AUDIT_FAMILIES, AUDIT_RESOURCES, AUDIT_RESULTS } from "@dispand/domain/
 import { useQuery } from "@tanstack/react-query";
 import { Fragment } from "react";
 import { useTranslation } from "react-i18next";
-import { useAgentName } from "../../lib/agent-name.ts";
+import { qualifiedName } from "@dispand/domain/plugins/names";
 import { type api, orpc } from "../../lib/api.ts";
 import { selectClass } from "../data/NewFieldPopover.tsx";
 
@@ -22,7 +22,6 @@ export function auditFilter(search: AuditSearch) {
 /** The Audit page's filters: who, which agent, what, on what, how it ended, when, and one Job. */
 export function AuditFilters({ value, onChange }: { value: AuditSearch; onChange: (next: AuditSearch) => void }) {
   const { t } = useTranslation("audit");
-  const agentName = useAgentName();
   const agents = useQuery(orpc.agents.list.queryOptions());
   const set = (key: keyof AuditSearch) => (e: { target: { value: string } }) => onChange({ ...value, [key]: e.target.value || undefined });
   const pick = (name: keyof AuditSearch, label: string, options: [string, string][]) => (
@@ -56,7 +55,7 @@ export function AuditFilters({ value, onChange }: { value: AuditSearch; onChange
     pick(
       "agentId",
       t("filters.agent"),
-      (agents.data ?? []).map((a) => [a.id, agentName(a)]),
+      (agents.data ?? []).map((a) => [a.id, qualifiedName(a.plugin?.name ?? null, a.name)]),
     ),
     pick(
       "action",

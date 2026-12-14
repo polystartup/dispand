@@ -18,7 +18,7 @@ import {
 } from "../db/schema.ts";
 import { STOPPED } from "../engine/errors.ts";
 import { router } from "../rpc/router.ts";
-import { harnessIn, ownerContext, personContext, secondWorkspace } from "../runners/test-support.ts";
+import { harnessIn, ownerContext, personContext, secondWorkspace, stemOf } from "../runners/test-support.ts";
 import { defaultWorkflowDef, type WorkflowDef } from "./model.ts";
 
 async function setup() {
@@ -47,8 +47,8 @@ test("classifies by readership, opens only current chat targets, and reads the s
   const { owner, db, harnessId, trigger, shared } = await setup();
   const peer = await personContext(owner, "pat", "member");
   const { a, b } = await secondWorkspace(owner);
-  const mine = await call(router.agents.ensureAssistant, { harnessId }, { context: a });
-  const theirs = await call(router.agents.ensureAssistant, { harnessId }, { context: peer });
+  const mine = await stemOf(a, harnessId);
+  const theirs = await stemOf(peer, harnessId);
   const secondTrigger = await call(
     router.triggers.create,
     { agentId: mine.agentId, name: "Other", instructions: "", config: { kind: "manual", placement: "chat" } },

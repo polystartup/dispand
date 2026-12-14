@@ -6,7 +6,6 @@ import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { type api, orpc } from "../../lib/api.ts";
 import { Empty } from "../settings/parts.tsx";
-import { useAgentName } from "../../lib/agent-name.ts";
 import { useFormat } from "../../lib/format.ts";
 import { Status } from "../workflow/Runs.tsx";
 
@@ -24,9 +23,8 @@ const wordsFor = (row: Row) => (row.actor.type === "stem" ? "stem" : row.action 
 
 function Actor({ row }: { row: Row }) {
   const { t } = useTranslation("audit");
-  const agentName = useAgentName();
   if (row.actor.type === "user") return <span>{row.byYou ? t("actor.you") : (row.actorName ?? t("actor.formerMember"))}</span>;
-  const agent = row.actorAgentId ? (row.agentName ? agentName({ name: row.agentName, builtIn: row.agentBuiltIn }) : t("actor.deletedAgent")) : null;
+  const agent = row.actorAgentId ? (row.agentName ?? t("actor.deletedAgent")) : null;
   if (row.actor.type === "scheduler") return <span>{t("actor.scheduler")}</span>;
   if (row.actor.type === "stem") return <span>{t("actor.stem")}</span>;
   // An agent's unattended work (a trigger's firing, a poll): the agent itself.

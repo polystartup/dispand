@@ -23,7 +23,7 @@ const item = (status: string, items: unknown[], answer: unknown = null) => ({
   createdAt: new Date("2026-11-16T09:00:00Z"),
   orphaned: false,
   workflow: null,
-  agent: { id: "agent_stem", name: "Stem", builtIn: "assistant" },
+  agent: { id: "agent_stem", name: "Stem" },
   trigger: null,
   run: { id: "run_1" },
   step: { name: "Stem" },

@@ -8,7 +8,7 @@ import { expect, onTestFinished, test, vi } from "vitest";
 import { closeDb, createDb, type Db } from "../db/client.ts";
 import { harnesses, messages, questions, runs, skills, stepRuns, type RunTrigger } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
-import { runnerWithClis, asCli, ownerContext } from "../runners/test-support.ts";
+import { runnerWithClis, asCli, ownerContext, stemOf } from "../runners/test-support.ts";
 import { captureTelemetry } from "../telemetry/testing.ts";
 import type { WorkflowDef } from "../workflows/model.ts";
 import { Engine } from "./engine.ts";
@@ -579,7 +579,7 @@ async function assistantChat(s: Awaited<ReturnType<typeof setup>>) {
   const { context, harness } = s;
   const pkg = await call(router.skills.create, { name: "tidy", description: "Tidy", instructions: "Trim cells.", requiredToolIds: [] }, { context });
   const [skill] = await context.db.select().from(skills).where(eq(skills.packageId, pkg.packageId));
-  const { triggerId } = await call(router.agents.ensureAssistant, { harnessId: harness.id }, { context });
+  const { triggerId } = await stemOf(context, harness.id);
   return { chat: await openChat(s, triggerId), skill: skill! };
 }
 

@@ -12,7 +12,7 @@ const agents = [
   { id: "agent_self", name: "Product owner", bundles: ["data"] },
   { id: "agent_arch", name: "Architect", bundles: ["data"] },
   { id: "agent_sec", name: "Security", bundles: [] },
-  { id: "agent_asst", name: "Assistant", bundles: ["data", "configure"] },
+  { id: "agent_admin", name: "Admin", bundles: ["data", "configure"] },
   // A Stem on this side: nothing consults a Stem, so it is never offered.
   { id: "agent_stem", name: "Stem", bundles: ["data"], builtIn: "assistant" },
 ];
@@ -94,14 +94,14 @@ describe("ConsultList", () => {
 
   test("whitelist: one row per pick with Remove and no switch; an entry across the configure line shows inactive", async () => {
     const seen = vi.fn();
-    render(<Harness initial={[{ agentId: "agent_asst" }]} onChange={seen} />);
+    render(<Harness initial={[{ agentId: "agent_admin" }]} onChange={seen} />);
     const user = userEvent.setup();
     expect(screen.queryByRole("switch")).toBeNull();
-    expect(screen.getByText(/^Inactive:/).closest("li")!.textContent).toContain("Assistant");
+    expect(screen.getByText(/^Inactive:/).closest("li")!.textContent).toContain("Admin");
     await user.click(screen.getByRole("combobox", { name: "Add an agent to consult" }));
     await user.click(screen.getByRole("option", { name: "Architect" }));
-    expect(seen).toHaveBeenLastCalledWith([{ agentId: "agent_asst" }, { agentId: "agent_arch" }]);
-    await user.click(screen.getByRole("button", { name: "Remove Assistant" }));
+    expect(seen).toHaveBeenLastCalledWith([{ agentId: "agent_admin" }, { agentId: "agent_arch" }]);
+    await user.click(screen.getByRole("button", { name: "Remove Admin" }));
     expect(seen).toHaveBeenLastCalledWith([{ agentId: "agent_arch" }]);
   });
 
@@ -113,7 +113,7 @@ describe("ConsultList", () => {
     render(<Harness initial={[{ agentId: "agent_arch" }]} stem />);
     expect(screen.queryByText(/^Inactive:/)).toBeNull();
     await userEvent.setup().click(screen.getByRole("combobox", { name: "Add an agent to consult" }));
-    expect(screen.getAllByRole("option").map((o) => o.textContent)).toEqual(["Security", "Assistant"]);
+    expect(screen.getAllByRole("option").map((o) => o.textContent)).toEqual(["Security", "Admin"]);
   });
 
   test("the mode control switches between the three modes and keeps the picks", async () => {

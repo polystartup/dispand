@@ -30,7 +30,7 @@ const mine: Memories["entries"][number] = {
   removedAt: null,
   updatedAt: when,
 };
-const clerk = { type: "agent" as const, agentId: "agt_1", runId: "run_1", configure: false, name: "Clerk", builtIn: null };
+const clerk = { type: "agent" as const, agentId: "agt_1", runId: "run_1", configure: false, name: "Clerk" };
 const agents: Memories["entries"][number] = {
   id: "mem_2",
   path: "clients/acme.md",
@@ -174,10 +174,10 @@ test("an entry agents that configure don't read says so, with Accept; an accepte
   }
 });
 
-test("the memory is in French, its built-in agent author shown as Stem", async () => {
+test("the memory is in French", async () => {
   fake.memories.list.mockResolvedValue({
     index: "",
-    entries: [{ ...agents, author: { ...clerk, name: "Assistant", builtIn: "assistant" } }],
+    entries: [{ ...agents, author: { ...clerk, name: "Stem" } }],
     removed: [],
   });
   render(
@@ -191,5 +191,4 @@ test("the memory is in French, its built-in agent author shown as Stem", async (
   expect(screen.getByRole("region", { name: "Faits" })).toBeTruthy();
   expect(screen.getByText(/Stem · /)).toBeTruthy();
   expect(screen.getByText(/Non lue par les agents qui configurent/)).toBeTruthy();
-  expect(screen.queryByText(/Assistant/)).toBeNull();
 });

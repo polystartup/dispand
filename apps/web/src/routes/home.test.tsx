@@ -48,7 +48,7 @@ test("Home's guard asks nothing of someone with no workspace left: the shell sho
   expect(getFirstLaunch).not.toHaveBeenCalled();
 });
 
-test("Home's guard asks in the workspace ?w names, and its first launch lands on the Assistant with ?w kept", async () => {
+test("Home's guard asks in the workspace ?w names, and its first launch lands on Stem's page with ?w kept", async () => {
   getFirstLaunch.mockResolvedValue(true);
   expect(await serverLoad([workspaceA, workspaceB], "/?w=ws_b")).toEqual({ status: 307, location: "/assistant?w=ws_b" });
   expect(getFirstLaunch).toHaveBeenCalledWith({ data: { organizationId: "org_b", workspaceId: "ws_b" } });

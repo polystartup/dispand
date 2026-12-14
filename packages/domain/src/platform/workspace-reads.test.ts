@@ -6,7 +6,7 @@ import { fakeModel, say, use, type Script } from "../cloud/test-model.ts";
 import { runs } from "../db/schema.ts";
 import { createEngine } from "../engine/cli-harness.ts";
 import { router } from "../rpc/router.ts";
-import { runnerWithClis, asCli, ownerContext, runEnded, whenRun } from "../runners/test-support.ts";
+import { runnerWithClis, asCli, ownerContext, runEnded, whenRun, stemOf } from "../runners/test-support.ts";
 import type { Bundle, TableScope } from "./bundles.ts";
 import { callPlatformTool, type JobIdentity } from "./call.ts";
 import { platformToolCaller } from "./cloud.ts";
@@ -35,7 +35,7 @@ async function setup(script: Script[]) {
   const cli = asCli(await call(router.harnesses.create, { name: "Claude", runnerId, kind: "claude-code", permissionMode: "default" }, { context }));
   // The test endpoint doesn't charge: what these tests read is never held at Stem's budget, however long the tools' texts grow.
   await call(router.spending.setPrice, { harnessId: cloud.id, model: "m-large", price: { free: true } }, { context });
-  const assistant = await call(router.agents.ensureAssistant, { harnessId: cloud.id }, { context });
+  const assistant = await stemOf(context, cloud.id);
   const until = async (runId: string, status: string) => expect((await runEnded(engine, runId)).status).toBe(status);
   /** Sends the Assistant one message, in a new conversation, and waits for its model's `turns` calls. */
   const ask = async (text: string, turns: number) => {

@@ -1,7 +1,6 @@
 import { and, asc, eq, exists, isNull, or, sql, type SQLWrapper } from "drizzle-orm";
 import { z } from "zod";
 import { agents, fields, harnesses, memories, pages, plugins, runners, skillPackages, tables, tools, user } from "../db/schema.ts";
-import { ASSISTANT_NAME } from "../engine/job-def.ts";
 import { memberProcedure, notJob } from "../rpc/context.ts";
 import { StorableText } from "../text.ts";
 import { workspacePeopleRows } from "../workspace/people.ts";
@@ -21,7 +20,7 @@ export const searchResources = memberProcedure
         // A literal substring, including SQL wildcard characters typed by the user.
         const matches = (...columns: SQLWrapper[]) => or(...columns.map((column) => sql`strpos(lower(${column}), lower(${input.query})) > 0`));
         const readableAgent = and(eq(agents.workspaceId, workspaceId), or(isNull(agents.builtIn), eq(agents.ownerId, actorId)));
-        const agentLabel = sql<string>`case when ${agents.builtIn} = 'assistant' then ${ASSISTANT_NAME} else concat_ws('/', ${plugins.name}, ${agents.name}) end`;
+        const agentLabel = sql<string>`concat_ws('/', ${plugins.name}, ${agents.name})`;
         const catalog = (table: typeof plugins | typeof harnesses | typeof tools | typeof skillPackages, ...extra: SQLWrapper[]) =>
           db
             .select({ id: table.id, name: table.name })
@@ -37,7 +36,7 @@ export const searchResources = memberProcedure
             .orderBy(asc(pages.title), asc(pages.id))
             .limit(LIMIT),
           agents: await db
-            .select({ id: agents.id, name: agentLabel, builtIn: agents.builtIn })
+            .select({ id: agents.id, name: agentLabel })
             .from(agents)
             .leftJoin(plugins, and(eq(plugins.id, agents.pluginId), eq(plugins.workspaceId, workspaceId)))
             .where(and(readableAgent, matches(agentLabel, agents.name, agents.description)))

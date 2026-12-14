@@ -52,9 +52,10 @@ async function rightsProblem(db: Db | Tx, run: Pick<RunRow, "id" | "workspaceId"
   // Only where its session takes steering (`takesSteering`): an older runner's gets no answer from the other side.
   const steerable = await takesSteering(db, run.id);
   const [asker] = await db.select({ builtIn: agents.builtIn }).from(agents).where(eq(agents.id, run.agentId));
-  const crosses = steerable && !!asker && crossesSides(asker);
   // The Job keeps the side of `configure` its snapshot took, as its inbox does (`ownInbox`): its agent crossing since doesn't move it.
-  if (!crosses && (run.snapshot?.bundles ?? []).includes("configure") !== consulted!.bundles.includes("configure")) return NOT_LISTED;
+  const bundles = run.snapshot?.bundles ?? [];
+  const crosses = steerable && !!asker && crossesSides({ builtIn: asker.builtIn, bundles });
+  if (!crosses && bundles.includes("configure") !== consulted!.bundles.includes("configure")) return NOT_LISTED;
   return (await consultRights(db, run.agentId, consultedId, !steerable)).length ? null : NOT_LISTED;
 }
 

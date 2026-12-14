@@ -406,7 +406,7 @@ export const agents = pgTable(
     // A plugin's element: the plugin's values of its fields, and the fields its owner changed (`plugins/overrides.ts`).
     upstream: jsonb("upstream").$type<Record<string, unknown>>(),
     overridden: jsonb("overridden").$type<string[]>().notNull().default([]),
-    // `"assistant"`: the workspace's Assistant (`agents/builtin.ts`), one per person and workspace. No input sets it.
+    // `"assistant"`: Stem (`agents/builtin.ts`), one per person and workspace. No input sets it.
     builtIn: text("built_in", { enum: BUILT_IN_AGENTS }),
     // Raised by every configuration write (`agents.update`): strict permissions bind remembered choices to it.
     revision: integer("revision").notNull().default(0),

@@ -6,7 +6,7 @@ import type { RunEvent } from "../engine/views.ts";
 import { newId } from "../ids.ts";
 import { callPlatformTool } from "../platform/call.ts";
 import { router } from "../rpc/router.ts";
-import { asCli, ownerContext, personContext, runnerWithClis, secondWorkspace } from "../runners/test-support.ts";
+import { asCli, ownerContext, personContext, runnerWithClis, secondWorkspace, stemOf } from "../runners/test-support.ts";
 import { stopTelemetry } from "../telemetry/index.ts";
 import { captureTelemetry } from "../telemetry/testing.ts";
 
@@ -38,7 +38,7 @@ async function setup() {
 
 /** The owner's Assistant and one of its chats. */
 async function assistantChat(context: Context, harnessId: string) {
-  const { agentId, triggerId } = await call(router.agents.ensureAssistant, { harnessId }, { context });
+  const { agentId, triggerId } = await stemOf(context, harnessId);
   const { runId } = await call(router.jobs.start, { triggerId }, { context });
   return { agentId, runId };
 }

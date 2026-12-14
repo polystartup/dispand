@@ -3,7 +3,6 @@ import { eq } from "drizzle-orm";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, onTestFinished, test, vi } from "vitest";
-import { ensureAssistant, ensureAssistants } from "../agents/builtin.ts";
 import { syncPlatformSkills } from "../assistant/skill.ts";
 import { sweepAudit } from "../audit/sweep.ts";
 import { sweepAttachments } from "../data/files.ts";
@@ -95,11 +94,6 @@ async function background(tenancy: Tenancy) {
   await mkdir(join(base.filesDir, base.ownerId), { recursive: true });
   await writeFile(join(base.filesDir, base.ownerId, "att_held"), "x");
 
-  const { runnerId } = await runnerWithClis(base);
-  const harness = await call(router.harnesses.create, { name: "Claude", runnerId, kind: "claude-code", permissionMode: "default" }, { context: base });
-  // The owner's Assistant, as an earlier version left it: startup gives it what this one adds.
-  await ensureAssistant(base.db, base.ownerId, harness.id, base.workspaceId);
-
   // B: an agent on its own runner with a schedule trigger due, and an Audit row past the retention.
   const inB = (await secondWorkspace(base, b.workspaceId)).b;
   const onB = await runnerWithClis(inB);
@@ -109,7 +103,6 @@ async function background(tenancy: Tenancy) {
     { context: inB },
   );
   const agent = await call(router.agents.create, { name: "Writer", harnessId: harnessB.id, systemPrompt: "" }, { context: inB });
-  await base.db.delete(triggers).where(eq(triggers.builtIn, "review"));
   const past = new Date(now.getTime() - 3_600_000);
   await base.db.insert(triggers).values({
     id: "trigger_due",
@@ -157,7 +150,6 @@ async function background(tenancy: Tenancy) {
   const isWrite = (sql: string) => /^\s*(insert|update|delete)\b/i.test(sql);
   const steps: [string, () => Promise<unknown>][] = [
     ["platform skills", () => syncPlatformSkills(recorder.db)],
-    ["Assistants", () => ensureAssistants(recorder.db)],
     ["header reseal", () => resealToolHeaders(recorder.db, base.secrets)],
     ["recover", () => engine.recover()],
     ["scheduler tick", () => new Scheduler(recorder.db, engine, { now: () => now }).tick()],

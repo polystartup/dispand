@@ -2,7 +2,7 @@ import { call } from "@orpc/server";
 import { expect, test } from "vitest";
 import { spendingCalls } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
-import { asCli, ownerContext, personContext, runnerWithClis } from "../runners/test-support.ts";
+import { asCli, ownerContext, personContext, runnerWithClis, stemOf } from "../runners/test-support.ts";
 import type { Bundle } from "./bundles.ts";
 import { callPlatformTool, type JobIdentity, toolsOf } from "./call.ts";
 
@@ -37,8 +37,8 @@ async function setup() {
     );
     return start(mia, "mia", trigger.id, made.id);
   };
-  const miaStem = await call(router.agents.ensureAssistant, { harnessId: harness.id }, { context: mia });
-  const leaStem = await call(router.agents.ensureAssistant, { harnessId: harness.id }, { context: lea });
+  const miaStem = await stemOf(mia, harness.id);
+  const leaStem = await stemOf(lea, harness.id);
   const stems = {
     mia: { ...miaStem, job: await start(mia, "mia", miaStem.triggerId, miaStem.agentId) },
     lea: { ...leaStem, job: await start(lea, "lea", leaStem.triggerId, leaStem.agentId) },

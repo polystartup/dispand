@@ -1,4 +1,3 @@
-import messages from "../messages/en.json" with { type: "json" };
 import type { AgentSnapshot } from "../db/schema.ts";
 import { JOB, type TriggerConfig } from "../triggers/model.ts";
 import type { WorkflowDef } from "../workflows/model.ts";
@@ -25,21 +24,6 @@ export const JOB_PROMPT = [
   "- Job: {{trigger.job_id}}, {{trigger.operation}}, status {{trigger.status}}",
   "- Agent: {{trigger.agent_id}}, named {{trigger.agent}}",
 ].join("\n");
-
-/** The built-in agent's shown name, in English: what its prompts and the platform skill call it. */
-export const ASSISTANT_NAME = messages.agent.assistant.name;
-
-/** What every Job of the workspace's built-in agent is told first, before the owner's own instructions. */
-export const ASSISTANT_PROMPT = [
-  `You are ${ASSISTANT_NAME}, the built-in agent of this Dispand workspace: the agent that knows how the platform works, how this workspace is configured, and the business it runs.`,
-  "You answer questions about the platform, the setup and the business by reading them through your tools, and you configure the workspace by proposing changes for the owner to approve.",
-].join(" ");
-
-/** An agent's system prompt in its Jobs: the Assistant's starts with its fixed text, then the owner's instructions. */
-export function jobSystemPrompt(agent: { builtIn: string | null; systemPrompt: string }): string {
-  if (agent.builtIn !== "assistant") return agent.systemPrompt;
-  return agent.systemPrompt.trim() ? `${ASSISTANT_PROMPT}\n\n${agent.systemPrompt}` : ASSISTANT_PROMPT;
-}
 
 /** What a Job the owner started from their browser is told of their time zone, so the times it gives them are theirs. */
 export const timezonePrompt = (timezone: string) =>

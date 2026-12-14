@@ -224,8 +224,7 @@
   Vite's server to the same hub.
 - **App startup** (`src/server/app.ts`): `buildApp(db, config)` constructs the app around an
   open, migrated database (auth, the hub, the engine, the scheduler, the push sender, one of each
-  per app) without starting anything; `startApp(app)` then syncs the platform skills, ensures the
-  Assistants, reseals tool headers, settles overdue idle chats, recovers the engine, starts the scheduler, the hourly sweep
+  per app) without starting anything; `startApp(app)` then syncs the platform skills, reseals tool headers, settles overdue idle chats, recovers the engine, starts the scheduler, the hourly sweep
   and the push sender, in that order. `getApp()` first holds `DATABASE_URL`'s database for the
   process (`lockDatabase`, `db/client.ts`): a session advisory lock (key 28263442198654564,
   "dispand" in ASCII, past the 32-bit `hashtext` keys the transaction locks take) on a connection

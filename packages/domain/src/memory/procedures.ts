@@ -34,15 +34,15 @@ function done<T extends { id: string }>(result: T | Refusal): T {
 /** Each agent author's name, for the page (an agent deleted since has none). */
 async function authorNames(db: Parameters<typeof scopeExists>[0], workspaceId: string, authors: MemoryAuthor[]) {
   const ids = [...new Set(authors.flatMap((a) => (a.type === "agent" ? [a.agentId] : [])))];
-  if (ids.length === 0) return new Map<string, { name: string; builtIn: "assistant" | null }>();
+  if (ids.length === 0) return new Map<string, string>();
   const rows = await db
-    .select({ id: agents.id, name: agents.name, builtIn: agents.builtIn })
+    .select({ id: agents.id, name: agents.name })
     .from(agents)
     .where(and(eq(agents.workspaceId, workspaceId), inArray(agents.id, ids)));
-  return new Map(rows.map((r) => [r.id, { name: r.name, builtIn: r.builtIn }]));
+  return new Map(rows.map((r) => [r.id, r.name]));
 }
 
-const authorView = (a: MemoryAuthor, names: Map<string, { name: string; builtIn: "assistant" | null }>) =>
+const authorView = (a: MemoryAuthor, names: Map<string, string>) =>
   a.type === "user"
     ? { type: "user" as const }
     : {
@@ -50,8 +50,7 @@ const authorView = (a: MemoryAuthor, names: Map<string, { name: string; builtIn:
         agentId: a.agentId,
         runId: a.runId,
         configure: a.configure,
-        name: names.get(a.agentId)?.name ?? null,
-        builtIn: names.get(a.agentId)?.builtIn ?? null,
+        name: names.get(a.agentId) ?? null,
       };
 
 /** A scope's index, its live entries and its removed ones. */

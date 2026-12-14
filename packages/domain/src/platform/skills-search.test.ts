@@ -3,7 +3,7 @@ import { and, eq } from "drizzle-orm";
 import { expect, onTestFinished, test, vi } from "vitest";
 import { audit, directorySkills, proposals, runs } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
-import { approveAs, asCli, onCloudSession, ownerContext, runnerWithClis } from "../runners/test-support.ts";
+import { approveAs, asCli, onCloudSession, ownerContext, runnerWithClis, stemOf } from "../runners/test-support.ts";
 import type { SkillsDirectory } from "../plugins/skills-directory.ts";
 import { callPlatformTool, type JobIdentity } from "./call.ts";
 import { proposalView, takeItem } from "./proposals.ts";
@@ -39,7 +39,7 @@ async function setup(directory: SkillsDirectory | null = fakeDirectory()) {
   const context: typeof base & { skillsDirectory?: SkillsDirectory } = { ...base, ...(directory ? { skillsDirectory: directory } : {}) };
   const { runnerId } = await runnerWithClis(context);
   const harness = asCli(await call(router.harnesses.create, { name: "Claude", runnerId, kind: "claude-code", permissionMode: "default" }, { context }));
-  const stem = await call(router.agents.ensureAssistant, { harnessId: harness.id }, { context });
+  const stem = await stemOf(context, harness.id);
   const job: JobIdentity = {
     runId: (await call(router.jobs.start, { triggerId: stem.triggerId }, { context })).runId,
     ownerId: context.ownerId,
