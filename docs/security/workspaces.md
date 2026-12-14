@@ -67,8 +67,9 @@
   once it covers at least three people besides the reader. In a smaller workspace the month's total
   less the rest still gives it by subtraction: we accept that, since spend isn't among what an
   Assistant keeps private (its triggers and memory). Among the limits on some work, another
-  person's Stem's budget is only "another limit", and Stem's row says how many people's Stems it
-  holds now, naming none: in a workspace of two, that count tells a member whether the other
+  person's Stem's budget is only "another limit", except on that Stem's own runs, which say what
+  holds them as any run does: whoever reads one already reads whose it is, what was said and its cost.
+  Stem's row says how many people's Stems it holds now, naming none: in a workspace of two, that count tells a member whether the other
   person's Stem is held, which we accept for the same reason. Another person's Stem's agent and
   triggers aren't found by the agent and trigger reads, nor its memory by `memory_read`; the Audit,
   which managers read, records a change of an Assistant's trigger (`trigger.*`) by its kind alone, with
@@ -105,7 +106,7 @@
   may open its workspace (`readableRun`, one condition; an agent's Job reads the other Jobs among them, through the
   tools its agent was given, [Agents](agents.md)): the definition it ran
   (what started it and its instructions then, a person's Assistant's trigger included), its steps and what each gave, its
-  transcript as it streams, its artifacts and its cost, whoever started it, and lists name who did. A
+  transcript as it streams, its artifacts, its cost and the limits that hold it, whoever started it, and lists name who did. A
   run of another workspace answers like one that doesn't exist, to a person, a Job or a shared link. What a reader doesn't get: the messages
   still queued in a chat, the items of a proposal (its addressee's, [Agents](agents.md)), a file
   held or queued and not sent yet, and a tool's result kept as a file, which only its person downloads. A file sent in a message is
