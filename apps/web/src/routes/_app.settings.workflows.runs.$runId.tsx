@@ -113,10 +113,11 @@ function RunPage() {
 
   const agentNames = new Map(agents.data?.map((a) => [a.id, qualifiedName(a.plugin?.name ?? null, a.name)]));
   const peopleNames = new Map(people.data?.map((p) => [p.id, p.name]));
-  // A Job of a deleted agent names it as it kept it, on its steps too.
-  if (job.data)
+  // A Job of a deleted agent, or of another person's Stem, names it on its steps too.
+  const jobAgent = check.data?.agentName;
+  if (job.data && jobAgent)
     for (const node of nodesOf(job.data)) {
-      if (node.agentId && !agentNames.has(node.agentId)) agentNames.set(node.agentId, run.deletedAgentName ?? node.name);
+      if (node.agentId && !agentNames.has(node.agentId)) agentNames.set(node.agentId, jobAgent);
     }
 
   return (
@@ -124,7 +125,7 @@ function RunPage() {
       <Back
         run={run}
         archived={!!workflow.data?.archived}
-        agentName={run.agentId && (agentNames.get(run.agentId) ?? conversation?.agentName)}
+        agentName={run.agentId && (agentNames.get(run.agentId) ?? jobAgent)}
         listed={!agents.data || agents.data.some((a) => a.id === run.agentId)}
       />
       <header className="mb-6">

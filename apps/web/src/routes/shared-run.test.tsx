@@ -16,11 +16,12 @@ const { Route } = await import("./_app.settings.workflows.runs.$runId.tsx");
 const { agentRow, workflowView } = await import("../test/fixtures.ts");
 type Outputs = import("../test/fake-api.ts").Outputs;
 type Run = Outputs["runs"]["get"]["run"];
+type Step = Outputs["runs"]["get"]["steps"][number];
 
 afterEach(cleanup);
 
 /** `runs.stream` gives a running Job, then stays open; once `finish` settles, the Job succeeds. */
-function streamJob(finish?: Promise<void>, given: Partial<Run> = {}) {
+function streamJob(finish?: Promise<void>, given: Partial<Run> = {}, steps: Step[] = []) {
   fake.runs.stream.mockImplementation(async (_input, options) =>
     (async function* () {
       const signal = options!.signal!;
@@ -39,7 +40,7 @@ function streamJob(finish?: Promise<void>, given: Partial<Run> = {}) {
         trigger: { type: "manual" as const },
         ...given,
       };
-      yield { type: "snapshot", steps: [], messages: [], queue: [], questions: [], run };
+      yield { type: "snapshot", steps, messages: [], queue: [], questions: [], run };
       if (finish) {
         await finish;
         const over: typeof run = { ...run, status: "succeeded", finishedAt: new Date(1) };
@@ -53,7 +54,7 @@ function streamJob(finish?: Promise<void>, given: Partial<Run> = {}) {
 }
 
 test("someone else's Job opens read-only, says whose it is, and a denied refetch clears the cached result", async () => {
-  fake.runs.access.mockResolvedValue({ canManage: false, startedBy: "Ana", acknowledged: null, canAcknowledge: false });
+  fake.runs.access.mockResolvedValue({ canManage: false, startedBy: "Ana", agentName: null, acknowledged: null, canAcknowledge: false });
   streamJob();
   fake.spending.job.mockRejectedValue(new Error("Not found"));
   fake.jobs.def.mockResolvedValue({
@@ -81,7 +82,7 @@ test("someone else's Job opens read-only, says whose it is, and a denied refetch
 });
 
 test("a paused Job's page says so, with each limit holding it and its cost", async () => {
-  fake.runs.access.mockResolvedValue({ canManage: false, startedBy: "Ana", acknowledged: null, canAcknowledge: false });
+  fake.runs.access.mockResolvedValue({ canManage: false, startedBy: "Ana", agentName: null, acknowledged: null, canAcknowledge: false });
   streamJob();
   fake.jobs.def.mockResolvedValue({ trigger: { type: "manual", field: { id: "f", key: "mail", type: "button", label: "New mail" } }, steps: [], edges: [] });
   fake.spending.job.mockResolvedValue({
@@ -107,7 +108,7 @@ test("a paused Job's page says so, with each limit holding it and its cost", asy
 });
 
 test("a Job that finishes while its page is open reads its spend once more: the poll stops then, after its last calls", async () => {
-  fake.runs.access.mockResolvedValue({ canManage: false, startedBy: "Ana", acknowledged: null, canAcknowledge: false });
+  fake.runs.access.mockResolvedValue({ canManage: false, startedBy: "Ana", agentName: null, acknowledged: null, canAcknowledge: false });
   let done!: () => void;
   streamJob(new Promise<void>((resolve) => (done = resolve)));
   fake.jobs.def.mockResolvedValue({ trigger: { type: "manual", field: { id: "f", key: "mail", type: "button", label: "New mail" } }, steps: [], edges: [] });
@@ -141,7 +142,7 @@ test.each([
   ["every run, once its workflow is archived", { source: "workflow", workflowId: "wf_1", agentId: null }, true, "Runs", "/settings/workflows/runs"],
   ["its agent's Jobs, for an agent the reader may open", { agentId: "agent_1" }, false, "Clerk", "/settings/agents/agent_1?tab=jobs"],
 ] as const)("a former member's run goes back to %s", async (_where, given, archived, name, href) => {
-  fake.runs.access.mockResolvedValue({ canManage: false, startedBy: null, acknowledged: null, canAcknowledge: false });
+  fake.runs.access.mockResolvedValue({ canManage: false, startedBy: null, agentName: null, acknowledged: null, canAcknowledge: false });
   streamJob(undefined, given);
   fake.agents.list.mockResolvedValue([agentRow({ id: "agent_1", name: "Clerk" })]);
   fake.workflows.get.mockResolvedValue(workflowView({ name: "Invoices", archived }));
@@ -160,6 +161,48 @@ test.each([
   expect(screen.getByText("Read-only: this run belongs to a former member.")).toBeTruthy();
 });
 
+test.each([
+  ["another person's Stem is named", { agentId: "agent_stem" }, "Nova"],
+  ["a deleted agent is named as the Job kept it", { agentId: null, deletedAgentName: "Clerk (Deleted)" }, "Clerk (Deleted)"],
+])("%s on its Job's page and step, with no page to go back to", async (_what, given, agentName) => {
+  fake.runs.access.mockResolvedValue({ canManage: false, startedBy: "Ana", agentName, acknowledged: null, canAcknowledge: false });
+  const step: Step = {
+    id: "s",
+    runId: "job",
+    nodeId: "t",
+    iteration: 0,
+    status: "running",
+    outputs: null,
+    error: null,
+    startedAt: new Date(0),
+    finishedAt: null,
+    queuedAt: null,
+    interactive: true,
+    turnStatus: "unknown",
+    turnId: null,
+    interruptible: false,
+    prompt: null,
+  };
+  streamJob(undefined, { ...given, triggerId: "t" }, [step]);
+  fake.agents.list.mockResolvedValue([agentRow({ id: "agent_1", name: "Clerk" })]);
+  fake.jobs.def.mockResolvedValue({
+    trigger: { type: "manual", field: { id: "t", key: "review", type: "chat", label: "Weekly review", agentId: "agent_stem", prompt: "" } },
+    steps: [],
+    edges: [],
+  });
+  fake.runs.conversations.mockResolvedValue([]);
+  fake.spending.job.mockRejectedValue(new Error("Not found"));
+  const Page = Route.options.component as () => React.JSX.Element;
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <Page />
+    </QueryClientProvider>,
+  );
+  expect(await screen.findByRole("heading", { name: "Weekly review", level: 1 })).toBeTruthy();
+  await waitFor(() => expect(screen.getAllByText(agentName)).toHaveLength(2));
+  expect(screen.queryByRole("link")).toBeNull();
+});
+
 const chat = {
   id: "job",
   state: "completed" as const,
@@ -171,7 +214,7 @@ const chat = {
   activityAt: new Date(0),
 };
 async function openChat(canContinue: boolean) {
-  fake.runs.access.mockResolvedValue({ canManage: true, startedBy: null, acknowledged: null, canAcknowledge: false });
+  fake.runs.access.mockResolvedValue({ canManage: true, startedBy: null, agentName: null, acknowledged: null, canAcknowledge: false });
   streamJob();
   fake.spending.job.mockRejectedValue(new Error("Not found"));
   fake.jobs.def.mockResolvedValue({ trigger: { type: "manual", field: { id: "f", key: "mail", type: "button", label: "Old chat" } }, steps: [], edges: [] });

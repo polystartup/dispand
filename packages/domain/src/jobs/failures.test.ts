@@ -240,7 +240,7 @@ test("a run's page reads who acknowledged its failure, and whether the reader ma
   const s = await setup();
   const job = await s.run({ ownerId: "user_mia" });
   const access = (as: typeof s.context, runId = job) => call(router.runs.access, { runId }, { context: as });
-  expect(await access(s.mia)).toEqual({ canManage: true, startedBy: null, acknowledged: null, canAcknowledge: true });
+  expect(await access(s.mia)).toEqual({ canManage: true, startedBy: null, agentName: "Clerk", acknowledged: null, canAcknowledge: true });
   expect(await access(s.max)).toMatchObject({ canManage: false, startedBy: "user_mia", acknowledged: null, canAcknowledge: true });
   expect(await access(s.bob)).toMatchObject({ canManage: false, acknowledged: null, canAcknowledge: false });
   await s.acknowledge(s.max, job);
@@ -248,9 +248,10 @@ test("a run's page reads who acknowledged its failure, and whether the reader ma
   // A member who only reads the Job doesn't see who saw to it.
   expect(await access(s.bob)).toMatchObject({ acknowledged: null, canAcknowledge: false });
   // Acknowledged on upgrade, or by a person deleted since: by nobody.
-  const old = await s.run({ failureAcknowledgedAt: new Date("2026-01-01T00:00:00Z") });
+  const old = await s.run({ failureAcknowledgedAt: new Date("2026-01-01T00:00:00Z"), agentId: null, agentName: "Archivist" });
   expect(await access(s.context, old)).toMatchObject({
     canManage: true,
+    agentName: "Archivist (Deleted)",
     acknowledged: { at: new Date("2026-01-01T00:00:00Z"), by: null },
     canAcknowledge: false,
   });

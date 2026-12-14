@@ -39,6 +39,7 @@ import { proposalView } from "../platform/proposals.ts";
 import { loadToolSchemas } from "../tools/executor.ts";
 import { newId } from "../ids.ts";
 import { message } from "../messages/index.ts";
+import { jobAgentNameSql } from "../jobs/agent-name.ts";
 import { acknowledgeFailure, failureOf, failuresOf, mayAcknowledge } from "../jobs/failures.ts";
 import { type InitialContext, inPlacedScope, inStreamScope, untilRefused, memberProcedure, signedInProcedure, notJob } from "../rpc/context.ts";
 import { prepared } from "../db/prepared.ts";
@@ -496,8 +497,9 @@ const access = signedInProcedure.input(runInput).handler(async ({ input, context
   const placed = await placeOfRun(context.db, input.runId);
   return inPlacedScope(context, placed, runNotFound, async () => {
     const [row] = await context.db
-      .select({ ownerId: runsTable.ownerId, startedBy: user.name })
+      .select({ ownerId: runsTable.ownerId, startedBy: user.name, agentName: jobAgentNameSql })
       .from(runsTable)
+      .leftJoin(agents, eq(agents.id, runsTable.agentId))
       .leftJoin(user, otherStarter(context.ownerId))
       .where(and(eq(runsTable.id, input.runId), readableRun(context)));
     if (!row) throw new ORPCError("NOT_FOUND", message("workflows.runNotFound"));
@@ -511,6 +513,8 @@ const access = signedInProcedure.input(runInput).handler(async ({ input, context
     return {
       canManage: row.ownerId === context.ownerId,
       startedBy: row.startedBy,
+      // A Job's agent, which the reader's own list lacks when it is deleted or another person's Stem.
+      agentName: row.agentName,
       acknowledged: may && failure?.at ? { at: failure.at, by: failure.by } : null,
       canAcknowledge: may && !!failure?.open,
     };

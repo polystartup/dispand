@@ -58,7 +58,7 @@ export const conversations = memberProcedure
     const asksReader = db
       .select({ id: questions.runId })
       .from(questions)
-      .where(and(eq(questions.addresseeId, actorId), eq(questions.status, "pending")));
+      .where(and(eq(questions.addresseeId, actorId), eq(questions.status, "pending"), inArray(questions.kind, ["question", "approval"])));
     const latestEnded = db
       .select({ id: runs.id })
       .from(runs)

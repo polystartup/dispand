@@ -220,6 +220,8 @@ test("a colleague reads the conversation as it streams, with its file, and can't
     await expect(his).toHaveURL(onItsPage);
     const read = his.getByRole("main");
     await expect(read.getByText("Read-only: this run belongs to Ada.")).toBeVisible();
+    // Over its title and on its step: the agent is named, though Bo has a Stem of his own.
+    await expect(read.getByText("Stem", { exact: true })).toHaveCount(2);
     await expect(read.getByText("I am reading it.")).toBeVisible();
     // What is said while his page is open reaches it.
     runner!.emit(start.sessionId, { type: "text", delta: " Tea is at 4 euros." });

@@ -257,7 +257,7 @@ test("a conversation of a chat Stem no longer has opens on its run's page", asyn
   fake.agents.assistant.mockResolvedValue({ agentId: "agent_a", triggerId: "made" });
   fake.runs.list.mockResolvedValue([]);
   fake.jobs.def.mockResolvedValue(chatDef("deleted", "agent_a"));
-  fake.runs.access.mockResolvedValue({ canManage: true, startedBy: null, acknowledged: null, canAcknowledge: false });
+  fake.runs.access.mockResolvedValue({ canManage: true, startedBy: null, agentName: null, acknowledged: null, canAcknowledge: false });
   mount("run_old");
   expect(await screen.findByText("run page run_old")).toBeTruthy();
 });
@@ -266,7 +266,7 @@ test("someone else's conversation opens on its run's page, never in a chat: with
   fake.agents.assistant.mockResolvedValue({ agentId: "agent_a", triggerId: "trigger_chat" });
   fake.runs.list.mockResolvedValue([]);
   fake.jobs.def.mockResolvedValue(chatGraph);
-  fake.runs.access.mockResolvedValue({ canManage: false, startedBy: "Ana", acknowledged: null, canAcknowledge: false });
+  fake.runs.access.mockResolvedValue({ canManage: false, startedBy: "Ana", agentName: null, acknowledged: null, canAcknowledge: false });
   mount("run_ana");
   expect(await screen.findByText("run page run_ana")).toBeTruthy();
   expect(screen.queryByLabelText("Message")).toBeNull();
