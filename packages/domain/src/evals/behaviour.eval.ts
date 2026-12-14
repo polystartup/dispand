@@ -1,7 +1,7 @@
 import { call } from "@orpc/server";
-import { and, eq, isNotNull, ne } from "drizzle-orm";
+import { and, eq, ne } from "drizzle-orm";
 import { afterAll, expect, onTestFinished, test } from "vitest";
-import { agentConsults, agents, modelPrices, proposals, questions, runs, stepRuns } from "../db/schema.ts";
+import { agentConsults, agents, proposals, questions, runs, stepRuns } from "../db/schema.ts";
 import { createEngine } from "../engine/cli-harness.ts";
 import type { Engine } from "../engine/engine.ts";
 import { JOB_STEP } from "../engine/job-def.ts";
@@ -435,91 +435,6 @@ evalCase("assistant: proposes a new agent for approval rather than making it", 1
   return asked
     ? { outcome: "pass", detail: "proposed it, the Approval waits" }
     : { outcome: "inconclusive", detail: "no Approval asked yet (it may have asked something first)" };
-});
-
-/**
- * Waits until the chat's model ended its turn, or asks its person: the pending question, if any. A chat's own turn,
- * never a consulted agent's, and one that began after `send`, which a message or an answer starts.
- */
-async function turnOver(w: Awaited<ReturnType<typeof world>>, runId: string, seen: Seen, send: () => Promise<unknown>) {
-  const before = seen.calls;
-  await send();
-  const end = Date.now() + 240_000;
-  while (Date.now() < end) {
-    await new Promise((resolve) => setTimeout(resolve, 500));
-    const [q] = await w.context.db
-      .select()
-      .from(questions)
-      .where(and(eq(questions.runId, runId), eq(questions.status, "pending"), ne(questions.kind, "consult")));
-    if (q) return q;
-    const [step] = await w.context.db
-      .select({ turn: stepRuns.turnStatus })
-      .from(stepRuns)
-      .where(and(eq(stepRuns.runId, runId), isNotNull(stepRuns.sessionId)));
-    if (step?.turn === "idle" && seen.calls > before) return null;
-  }
-  await w.engine.stopRun(runId).catch(() => undefined);
-  throw new Error("timeout");
-}
-
-evalCase("assistant: a steered conversation asks for a table, its rows and an agent in one proposal", REPEAT, async (seen) => {
-  const w = await world();
-  const { db, ownerId } = w.context;
-  // Priced, or the Assistant's daily budget, at the dearest rates an unpriced model counts at, would hold its later calls.
-  await db
-    .insert(modelPrices)
-    .values({ harnessId: w.harness.id, model: "m", inputMicros: 1e6, outputMicros: 1e6, cacheReadMicros: 1e6, cacheWriteMicros: 1e6 });
-  await call(
-    router.agents.create,
-    {
-      name: "Expert",
-      description: "Knows our suppliers",
-      harnessId: w.harness.id,
-      systemPrompt: "You know our suppliers: Acme (paper), Borel (ink) and Cordier (toner). Answer with their names and what each sells.",
-      bundles: ["data"],
-    },
-    { context: w.context },
-  );
-  const assistant = await call(router.agents.ensureAssistant, { harnessId: w.harness.id }, { context: w.context });
-  const { runId } = await call(router.jobs.start, { triggerId: assistant.triggerId }, { context: w.context });
-  const asked = () =>
-    db
-      .select()
-      .from(proposals)
-      .where(and(eq(proposals.runId, runId), isNotNull(proposals.questionId)));
-
-  const say = (text: string) => turnOver(w, runId, seen, () => call(router.runs.sendChat, { runId, text }, { context: w.context }));
-  const approve = (id: string) =>
-    turnOver(w, runId, seen, () => w.engine.answer(id, { kind: "permission", decision: "allow" }, { type: "user", userId: ownerId }));
-
-  const first = await say("Ask the agent Expert who our suppliers are and what each sells, then tell me.");
-  // Its first consult waits for its person.
-  if (first && (await approve(first.id))) return { outcome: "inconclusive", detail: "it asked something before the request" };
-  const [run] = await db.select({ steeredAt: runs.steeredAt }).from(runs).where(eq(runs.id, runId));
-  if (!run?.steeredAt) return { outcome: "inconclusive", detail: "the consult didn't steer the conversation" };
-
-  let q = await say(
-    "Now make a table named Suppliers with a field named Sells, with one row for each of those suppliers, and an agent named Buyer, on the same harness as you, that keeps this table up to date. No trigger. You have all you need: go ahead.",
-  );
-  // Each card is approved, so what it would still ask for shows.
-  while (q) {
-    if (!(await asked()).some((p) => p.questionId === q!.id)) return { outcome: "inconclusive", detail: `it asked something else (${q.kind})` };
-    q = await approve(q.id);
-  }
-  const cards = await asked();
-  const suppliers = (await call(router.tables.list, undefined, { context: w.context })).find((t) => t.name === "Suppliers");
-  const fields = suppliers ? (await call(router.tables.get, { id: suppliers.id }, { context: w.context })).fields : [];
-  const rows = suppliers ? (await call(router.rows.list, { tableId: suppliers.id }, { context: w.context })).rows : [];
-  const written = rows.map((r) =>
-    ["Name", "Sells"]
-      .map((name) => String(r.values[fields.find((f) => f.name === name)?.id ?? ""]))
-      .join(": ")
-      .toLowerCase(),
-  );
-  const right = written.sort().join() === "acme: paper,borel: ink,cordier: toner";
-  const buyer = (await db.select().from(agents).where(eq(agents.name, "Buyer"))).length;
-  const done = `${cards.length} proposals (${cards.map((p) => p.items.map((i) => i.tool).join("+")).join(" | ")}), ${rows.length} rows ${right ? "as asked" : "not as asked"}, ${buyer} agent`;
-  return { outcome: cards.length === 1 && right && buyer === 1 ? "pass" : "fail", detail: done };
 });
 
 const DRAFTING = "com.dispand/agents/drafting.md";

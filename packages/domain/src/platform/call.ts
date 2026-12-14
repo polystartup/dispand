@@ -240,11 +240,9 @@ async function attempt(app: PlatformApp, job: JobIdentity, tool: PlatformTool, i
       if (taken && result.ok) await setupCard(app, job, tool);
       return done(result);
     }
-    const approvedInput = taken?.toolPermissions
-      ? { ...(parsed.data as object), toolPermissions: taken.toolPermissions }
-      : taken?.byName
-        ? await fieldIds(app.db, parsed.data as { tableId: string })
-        : parsed.data;
+    let approvedInput: unknown = parsed.data;
+    if (taken?.toolPermissions) approvedInput = { ...(parsed.data as object), toolPermissions: taken.toolPermissions };
+    else if (taken?.byName) approvedInput = await fieldIds(app.db, parsed.data as { tableId: string });
     const output: unknown = await call(procedureOf(router, tool.path) as never, approvedInput as never, {
       context: {
         ...app,
