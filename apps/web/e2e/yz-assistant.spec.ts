@@ -203,7 +203,7 @@ test("a colleague reads the conversation as it streams, with its file, and can't
   const runId = new URL(page.url()).searchParams.get("run")!;
 
   // Bo joins the workspace, in a browser of his own.
-  const bo = { name: "Bo", email: "bo@example.test", password: "a-colleague-password" };
+  const bo = { name: "Bo", email: "bo@example.test", password: "a colleague's own password" };
   const [scope] = await rpc<{ workspaceId: string; organizationId: string }[]>(page, "workspace/managed");
   const { token } = await rpc<{ token: string }>(page, "workspace/invite", { ...scope, email: bo.email, role: "member" });
   const elsewhere = await browser.newContext({ baseURL: server(), storageState: { cookies: [], origins: [] } });
@@ -216,7 +216,8 @@ test("a colleague reads the conversation as it streams, with its file, and can't
     const listed = his.getByRole("region", { name: "Conversations" }).getByRole("link", { name: /Read our price list\./ });
     await expect(listed).toContainText("Stem · Ada");
     await listed.click();
-    await expect(his).toHaveURL(new RegExp(`/settings/workflows/runs/${runId}$`));
+    const onItsPage = (url: URL) => url.pathname === `/settings/workflows/runs/${runId}`;
+    await expect(his).toHaveURL(onItsPage);
     const read = his.getByRole("main");
     await expect(read.getByText("Read-only: this run belongs to Ada.")).toBeVisible();
     await expect(read.getByText("I am reading it.")).toBeVisible();
@@ -233,7 +234,7 @@ test("a colleague reads the conversation as it streams, with its file, and can't
     await expect(read.getByRole("button", { name: "Stop", exact: true })).toHaveCount(0);
     await his.goto(`/assistant?run=${runId}`);
     await hydrated(his);
-    await expect(his).toHaveURL(new RegExp(`/settings/workflows/runs/${runId}$`));
+    await expect(his).toHaveURL(onItsPage);
     for (const [path, input] of [
       ["sendChat", { runId, text: "From Bo" }],
       ["stop", { runId }],

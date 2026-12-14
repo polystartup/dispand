@@ -44,7 +44,7 @@ test("JobList shows the agent's Jobs newest first with their trigger name, and w
   const rows = await screen.findAllByRole("listitem");
   expect(rows.map((r) => r.textContent)).toEqual([expect.stringContaining("Morning mail"), expect.stringContaining("Deleted trigger")]);
   expect(rows[0]!.textContent).toContain("running");
-  expect(rows.map((r) => r.textContent!.includes("Ana · "))).toEqual([false, true]);
+  expect(rows.map((r) => r.textContent.includes("Ana · "))).toEqual([false, true]);
   expect(fake.runs.list.mock.calls[0]![0]).toEqual({ agentId: "agent_1" });
 });
 

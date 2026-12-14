@@ -157,6 +157,7 @@ test("Stem lists an agent's Jobs and reads one's transcript", async () => {
     "id",
     "messages",
     "questions",
+    "startedBy",
     "status",
     "totalMessages",
     "triggerId",

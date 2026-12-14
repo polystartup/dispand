@@ -191,13 +191,18 @@ test("a step's transcript is the chat's thread, read-only: the owner's words wit
     msg("m2", "tool", "Read agenda.pdf", 2),
     msg("m3", "assistant", "Here is **the plan**.\n\n![tracker](https://evil.example/pixel.png)\n\n[see](https://evil.example/page)", 3),
   ];
-  const page = (def?: WorkflowDef) => <RunSteps state={{ ...snapshot([row("s0", "n_brief", 0)]), messages }} def={def} agentNames={new Map()} />;
+  const page = (def?: WorkflowDef, step = row("s0", "n_brief", 0)) => <RunSteps state={{ ...snapshot([step]), messages }} def={def} agentNames={new Map()} />;
   const { container, rerender } = render(page());
   const fold = screen.getByText("Transcript (3)").closest("details")!;
-  // Folded under what the step gave, unless the step is a chat.
+  // Folded under what the step gave, unless the step is the workflow's chat.
   expect(fold.open).toBe(false);
   rerender(page(workflow()));
   expect(fold.open).toBe(true);
+  rerender(page(workflow(), row("s0", "n_wrap", 0)));
+  expect(screen.getByText("Transcript (3)").closest("details")!.open).toBe(false);
+  // With no definition to read (another workspace's is open), the step's own word.
+  rerender(page(undefined, row("s0", "n_brief", 0, { interactive: true })));
+  expect(screen.getByText("Transcript (3)").closest("details")!.open).toBe(true);
   const items = within(fold).getAllByRole("listitem");
   // The tool's trace is the turn's work, folded into a line over the answer.
   expect(items).toHaveLength(2);

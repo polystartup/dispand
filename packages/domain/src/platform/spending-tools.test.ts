@@ -91,17 +91,24 @@ test("tool › offered with configure, refused without", async () => {
   });
 });
 
-test("tool › folds another person's Stem", async () => {
+test("tool › folds another person's Stem, but for what one of its Jobs cost", async () => {
   const s = await setup();
   // Builder's Job is the workspace's to read: it tells no person's Stem apart, not even Mia's, who started it.
   const builderMonth = await s.tool(s.builder, "spending_month");
   expect(builderMonth).toMatchObject({ ok: true, output: { stem: { people: 2, total: null, own: null } } });
   const builderModels = (builderMonth as { output: { byModel: { model: string }[] } }).output.byModel.map((m) => m.model);
   expect(builderModels).toEqual(["m"]);
-  for (const stem of [s.stems.mia, s.stems.lea]) {
+  for (const [stem, estimatedMicros] of [
+    [s.stems.mia, 1_000_000],
+    [s.stems.lea, 2_000_000],
+  ] as const) {
     expect(await s.tool(s.builder, "spending_agent", { agentId: stem.agentId })).toEqual(NOT_FOUND);
     expect(await s.tool(s.builder, "spending_trigger", { triggerId: stem.triggerId })).toEqual(NOT_FOUND);
-    expect(await s.tool(s.builder, "spending_job", { runId: stem.job.runId })).toEqual(NOT_FOUND);
+    // Its Job is the workspace's to read, its cost with it.
+    expect(await s.tool(s.builder, "spending_job", { runId: stem.job.runId })).toMatchObject({
+      ok: true,
+      output: { spend: { estimatedMicros, subscriptionMicros: 0 } },
+    });
   }
   // Among the limits on the workspace's work, every Stem's budget is only "another limit".
   const builderAgent = await s.tool(s.builder, "spending_agent", { agentId: s.builder.agentId });
@@ -123,7 +130,10 @@ test("tool › folds another person's Stem", async () => {
   });
   expect(await s.tool(s.stems.mia.job, "spending_agent", { agentId: s.stems.lea.agentId })).toEqual(NOT_FOUND);
   expect(await s.tool(s.stems.mia.job, "spending_trigger", { triggerId: s.stems.lea.triggerId })).toEqual(NOT_FOUND);
-  expect(await s.tool(s.stems.mia.job, "spending_job", { runId: s.stems.lea.job.runId })).toEqual(NOT_FOUND);
+  expect(await s.tool(s.stems.mia.job, "spending_job", { runId: s.stems.lea.job.runId })).toMatchObject({
+    ok: true,
+    output: { spend: { estimatedMicros: 2_000_000, subscriptionMicros: 0 } },
+  });
   expect(JSON.stringify(stemMonth)).not.toContain("leas-pick");
 });
 

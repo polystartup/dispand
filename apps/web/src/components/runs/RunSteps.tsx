@@ -65,7 +65,7 @@ export function RunSteps({
         unpriced={unpriced.has(step.id)}
         zone={zone}
         manages={manages}
-        chat={def?.trigger.field.type === "chat" && def.trigger.field.id === step.nodeId}
+        chat={def ? def.trigger.field.type === "chat" && def.trigger.field.id === step.nodeId : step.interactive}
       />
     );
   };

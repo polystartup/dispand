@@ -82,8 +82,8 @@
   own Stem, never as a shared Job they started (`privateViewer`). A Stem proposes and applies a price
   only on a model its person sees, checked in the write's transaction before the write, with the
   same refusal whether a price is set or not, so its refusals never tell another person's price
-  (`platform/stem-spending.ts`); a manager in Settings › Spending prices any model, as before. What a reached budget holds (`spending.waits`) counts and links for a reader every
-  run it holds, a trigger's Jobs under that trigger's name, whoever it is; the items that wait for another person's Assistant are only
+  (`platform/stem-spending.ts`); a manager in Settings › Spending prices any model, as before. What a reached budget holds (`spending.waits`) counts for a reader every run it
+  holds, a trigger's Jobs under that trigger's name, whoever it is, and gives the ids of only those the reader may stop; the items that wait for another person's Assistant are only
   counted, as "other", which in a quiet workspace can tell that such work waits: we
   accept that for the same reason. From it, a person stops the Jobs a budget holds that are their
   own, and a manager any other but another person's chat or workflow run, which only that person
