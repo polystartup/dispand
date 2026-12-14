@@ -44,7 +44,9 @@ test("an explicit choice loads the package and its references only in this conve
   await vi.waitFor(() => expect(s.sent.some((m) => m.type === "session.start")).toBe(true));
   const start = s.sent.flatMap((m) => (m.type === "session.start" ? [m.start] : []))[0]!;
   expect(start.skills).toContainEqual({ name: "tidy", packageId: s.pkg.packageId });
-  expect((await packageForRunner(s.context.db, s.runnerId, s.pkg.packageId))?.files.some((f) => f.path === "tidy/references/rules.md")).toBe(true);
+  expect(await packageForRunner(s.context.db, s.runnerId, s.pkg.packageId)).toMatchObject({
+    files: expect.arrayContaining([expect.objectContaining({ path: "tidy/references/rules.md" })]),
+  });
   expect((await readSkill(s.context.db, start.sessionId, { skill: "tidy", path: "references/rules.md" })).text).toBe("Trim cells");
   const permanent = await call(router.agents.get, { id: s.assistant.agentId }, { context: s.context });
   expect(permanent.skills.some((p) => p.packageId === s.pkg.packageId)).toBe(false);

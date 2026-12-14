@@ -111,7 +111,7 @@ describe.skipIf(!RUNTIME)(`skills on ${RUNTIME}`, () => {
           server: "https://dispand.test",
           token: "runner-token",
           stateDir: skillsState,
-          fetch: async (_server, _token, refs) => refs.map((ref) => packages[ref.packageId]!),
+          fetch: async (_server, _token, { skills }) => skills.map((ref) => packages[ref.packageId]!),
         },
       },
     );

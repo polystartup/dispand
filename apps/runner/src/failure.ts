@@ -1,7 +1,7 @@
 // What Dispand hears of a session that failed on this runner: a sentence that holds nothing of
 // this machine (no path, command line, argument list or process output), chosen by what failed.
 // The error itself is logged here, where the machine's owner reads it.
-import type { HarnessEvent } from "@dispand/runner-protocol";
+import { type HarnessEvent, SESSION_NOT_RUNNING } from "@dispand/runner-protocol";
 import { NothingToResume, WorkdirRefused } from "./workdir.ts";
 
 /**
@@ -10,6 +10,9 @@ import { NothingToResume, WorkdirRefused } from "./workdir.ts";
  * reach Dispand as they are; any other error reaches it only as its kind's sentence.
  */
 export class Told extends Error {}
+
+/** A start Dispand must send anew, steered (a skill of it became a community one since): reported as a session this runner lost. */
+export class StartAgain extends Error {}
 
 /** Where a session failed, each with its sentence. */
 const SENTENCES = {
@@ -30,6 +33,10 @@ const WHY = "the runner's log says why";
 export function failure(kind: FailureKind, err: unknown, sessionId: string): Extract<HarnessEvent, { type: "error" }> {
   const detail = err instanceof Error ? err.message : String(err);
   if (err instanceof Told) return { type: "error", message: err.message };
+  if (err instanceof StartAgain) {
+    console.error(`dispand-runner: session ${sessionId} starts again:`, detail);
+    return SESSION_NOT_RUNNING;
+  }
   const sentence =
     err instanceof NothingToResume
       ? "can't resume: this runner no longer has the run's folder"

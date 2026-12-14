@@ -1,5 +1,5 @@
 import { createRunner, inScope, pair, SYSTEM } from "@dispand/domain";
-import { ownerContext, recordScopes } from "@dispand/domain/test-support";
+import { jobIdentity, launchedStep, ownerContext, recordScopes } from "@dispand/domain/test-support";
 import { expect, test } from "vitest";
 import { handlePackage } from "./packages.ts";
 
@@ -29,4 +29,26 @@ test("a runner's package request runs in the runner's scope on the guarded db, w
   expect(recorder.statements[0]!.scope).toBe(SYSTEM);
   expect(recorder.statements.length).toBeGreaterThan(1);
   for (const { scope } of recorder.statements.slice(1)) expect(scope).toEqual({ organizationId, workspaceId });
+});
+
+test("a community package goes only to the session the request names, once that session was started steered", async () => {
+  const context = await ownerContext();
+  const { db, ownerId, organizationId, workspaceId } = context;
+  const { runnerId, pairingCode } = await createRunner(db, ownerId, "Workstation", { organizationId, workspaceId });
+  const { token } = await pair(db, pairingCode);
+  const { runId, agentId } = await jobIdentity(context);
+  const { id: stepId, sessionId } = await launchedStep(db, runId);
+  // Its agent's harness and its session are on this runner.
+  await db.execute(`update harnesses set runner_id = '${runnerId}'`);
+  await db.execute(`update step_runs set runner_id = '${runnerId}' where id = '${stepId}'`);
+  await db.execute(
+    `insert into skill_packages (id, owner_id, workspace_id, name, description, community) values ('skillpkg_c', '${ownerId}', '${workspaceId}', 'review-code', '', true)`,
+  );
+  await db.execute(`insert into agent_skills (agent_id, package_id) values ('${agentId}', 'skillpkg_c')`);
+  const status = async (query: string) => (await handlePackage(get(`skillpkg_c${query}`, token), db, "skillpkg_c")).status;
+  expect(await status("")).toBe(404);
+  expect(await status("?session=ses_other")).toBe(404);
+  expect(await status(`?session=${sessionId}`)).toBe(409);
+  await db.execute(`update step_runs set start = start || '{"steered":true}' where id = '${stepId}'`);
+  expect(await status(`?session=${sessionId}`)).toBe(200);
 });

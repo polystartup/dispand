@@ -214,7 +214,7 @@ synced at once for results, errors, questions and turn ends, within a second for
 again after a restart. Restart the unit after editing the config.
 
 Skills: a session that asks for skill packages gets each one from Dispand
-(`GET /runner/packages/<id>`, with the runner's token) before its folder is made; a failure ends
+(`GET /runner/packages/<id>?session=<session id>`, with the runner's token) before its folder is made; a failure ends
 it with an `error` and no folder. They are written read-only (files 0444, folders 0555), as
 plugins holding only the runner's own `.claude-plugin/plugin.json` and `skills/`, under
 `$XDG_STATE_HOME/dispand-runner/sessions/` (else `~/.local/state/dispand-runner/`). That

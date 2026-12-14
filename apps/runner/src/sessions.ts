@@ -685,7 +685,7 @@ export class Sessions {
       }
       launched = true;
       // Fetched before the run folder exists: a failed fetch leaves nothing behind.
-      const packages = skills && pluginsDir && !start.restricted ? await (skills.fetch ?? fetchPackages)(skills.server, skills.token, start.skills) : [];
+      const packages = skills && pluginsDir && !start.restricted ? await (skills.fetch ?? fetchPackages)(skills.server, skills.token, start) : [];
       const cwd = await resolveWorkdir(this.config, start.cwd, this.options.forbidden, resuming);
       if (!resuming) created = cwd;
       // Native installations (Skillshare) are the bare install's: in a worker, or a steered session (no user settings), files.

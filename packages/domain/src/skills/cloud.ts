@@ -1,6 +1,6 @@
 import { isSafeRelativePath, TEXT } from "@dispand/runner-protocol";
 import { and, asc, eq, inArray, like } from "drizzle-orm";
-import type { Db } from "../db/client.ts";
+import type { Db, Tx } from "../db/client.ts";
 import { skillFiles, skillPackages, skills as skillsTable } from "../db/schema.ts";
 import { storableText } from "../cloud/builtins.ts";
 import { sessionTooling } from "../engine/tooling.ts";
@@ -18,7 +18,16 @@ const counts = meter("skills");
 /** A skill the session may read. `id` is its name, or `<package>:<name>` when two of its packages have a skill of that name. */
 export type CloudSkill = { id: string; packageId: string; name: string; description: string };
 
-export async function sessionSkills(db: Db, sessionId: string): Promise<CloudSkill[]> {
+/**
+ * `read` under one snapshot of the database: whether a skill may reach the session (`toolingOf`) and its text are of one
+ * moment, so a package that becomes a community one between the two never reaches an unsteered Job.
+ */
+const inSnapshot = <T>(db: Db, read: (tx: Tx) => Promise<T>): Promise<T> =>
+  db.transaction(read, { isolationLevel: "repeatable read", accessMode: "read only" });
+
+export const sessionSkills = (db: Db, sessionId: string): Promise<CloudSkill[]> => inSnapshot(db, (tx) => skillsOf(tx, sessionId));
+
+async function skillsOf(db: Tx, sessionId: string): Promise<CloudSkill[]> {
   const { skills: packages } = await sessionTooling(db, sessionId);
   if (packages.length === 0) return [];
   const rows = await db
@@ -60,7 +69,7 @@ const NOT_FOUND = (skill: string, path: string, files: string[]): Read => ({
 export function readSkill(db: Db, sessionId: string, args: unknown): Promise<Read> {
   // In a span with how it ended; never the skill's name, the path or the text.
   return traces.startActiveSpan("skill.read", async (span) => {
-    const read = await readFile(db, sessionId, args);
+    const read = await inSnapshot(db, (tx) => readFile(tx, sessionId, args));
     span.setAttribute("dispand.result", read.result);
     span.end();
     counts.counter("dispand.skill.reads").add(1, { "dispand.result": read.result });
@@ -68,13 +77,13 @@ export function readSkill(db: Db, sessionId: string, args: unknown): Promise<Rea
   });
 }
 
-async function readFile(db: Db, sessionId: string, args: unknown): Promise<Read & { result: string }> {
+async function readFile(db: Tx, sessionId: string, args: unknown): Promise<Read & { result: string }> {
   const refused = (text: string) => ({ text, isError: true, result: "refused" });
   const { skill, path } = (args ?? {}) as { skill?: unknown; path?: unknown };
   if (typeof skill !== "string" || typeof path !== "string")
     return refused("read_skill needs a skill (its name, as listed) and a path inside it (SKILL.md first).");
   if (!isSafeRelativePath(path)) return refused("The path must be relative to the skill's folder, without .. or . parts: SKILL.md, or a file it names.");
-  const found = (await sessionSkills(db, sessionId)).find((s) => s.id === skill);
+  const found = (await skillsOf(db, sessionId)).find((s) => s.id === skill);
   if (!found) return refused(`There is no skill ${skill} among yours.`);
   const folder = `${found.name}/`;
   const [file] = await db

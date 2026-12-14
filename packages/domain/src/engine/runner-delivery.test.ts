@@ -1,11 +1,12 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { type HarnessEvent, TEXT } from "@dispand/runner-protocol";
+import { type HarnessEvent, SESSION_NOT_RUNNING, TEXT } from "@dispand/runner-protocol";
 import { and, eq, sql } from "drizzle-orm";
 import { expect, test, vi } from "vitest";
 import { attachments, messages, questions, roots, runners, runs, skillPackages, stepRuns } from "../db/schema.ts";
 import { pendingQuestion } from "../runners/test-support.ts";
 import { type Numbered, type ScriptedRunner, startedJob, waitFor } from "../runners/test-support-runner.ts";
+import { packageForRunner } from "../skills/runner-access.ts";
 import { answerText, RESUME_PROMPT } from "./answers.ts";
 import type { CliHarness, HarnessAdapter } from "./harness.ts";
 
@@ -93,6 +94,29 @@ test("a start sent again under its number never carries a skill that became a co
   await s.reconnect([]);
   await waitFor(async () => expect(await s.row()).toMatchObject({ status: "failed" }));
   expect(s.machine.took.map((m) => m.type)).toEqual(["session.start"]);
+});
+
+test("a package that became a community one after its session's start went unsteered is refused to that session, and served to its steered resume", async () => {
+  const s = await startedJob({ skill: true });
+  const fetched = () => packageForRunner(s.context.db, s.runnerId, "skillpkg_1", s.sessionId);
+  const starts = () => s.machine.took.filter((m): m is Extract<Numbered, { type: "session.start" }> => m.type === "session.start");
+  expect(starts()[0]!.start).toMatchObject({ skills: [{ packageId: "skillpkg_1" }] });
+  expect(starts()[0]!.start).not.toHaveProperty("steered");
+  expect(await fetched()).toMatchObject({ name: "review-code" });
+  // A manager's update read it from a repository the skill directory gave (`plugins.update`), before the runner fetched it.
+  await s.context.db.update(skillPackages).set({ community: true }).where(eq(skillPackages.id, "skillpkg_1"));
+  expect(await fetched()).toBe("unsteered");
+  // Its Job steered by something else meanwhile: the session itself still isn't.
+  await s.context.db.update(runs).set({ steeredAt: new Date() }).where(eq(runs.id, s.runId));
+  expect(await fetched()).toBe("unsteered");
+  await s.context.db.update(runs).set({ steeredAt: null }).where(eq(runs.id, s.runId));
+  // Without a session of this runner named, nobody says it may have it.
+  for (const other of [undefined, "ses_other"]) expect(await packageForRunner(s.context.db, s.runnerId, "skillpkg_1", other)).toBeNull();
+  // The runner says it has no such session (`Sessions.start`): the Job goes on in a steered start, which gets the package.
+  s.runner().emit(s.sessionId, SESSION_NOT_RUNNING);
+  await waitFor(() => expect(starts()).toHaveLength(2));
+  expect(starts()[1]!.start).toMatchObject({ steered: true, skills: [{ packageId: "skillpkg_1" }] });
+  expect(await fetched()).toMatchObject({ name: "review-code" });
 });
 
 test("a lost chat's resume carries its message's files in its start (protocol 44), and goes again with them under its number", async () => {

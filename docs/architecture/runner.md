@@ -165,6 +165,11 @@
   and no grant lasting the session. The server sends one, and any steering text, only to a runner
   whose protocol is 46 or later; a session of a steered Job started before is ended and resumed
   steered first ([sessions.md](../security/sessions.md)).
+- **A fetch names its session (protocol 47):** `GET /runner/packages/<id>?session=<session id>`. A
+  package that became a community one since the session's start went unsteered is refused to it
+  (409, `packageForRunner`): the runner reports that session not running (`StartAgain` in
+  `failure.ts`), and the engine resumes the conversation in a steered start, which gets the package.
+  47 turns older runners away: they name no session, so no community package could go to them.
 - **A plugin's stdio server on a runner (runner side):** the runner runs plugin code only
   when its own record allows exactly that code. `allowedPlugins` in the machine's config holds,
   per plugin name, the content digest and the launch entry; `dispand-runner allow-plugin <tool
