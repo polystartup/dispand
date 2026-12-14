@@ -53,16 +53,24 @@ function WorkspaceEntries({ workspace, onNavigate, onSwitch }: { workspace: Shel
   const { t } = useTranslation("shell");
   const { workspaces } = useWorkspaces();
   const pathname = useRouterState({ select: (state) => state.location.pathname });
+  const identity = (
+    <span className="block min-w-0 flex-1">
+      <span className="block truncate text-base font-semibold" title={workspace.name}>
+        {workspace.name}
+      </span>
+      <span className="block text-xs font-normal text-muted-foreground group-focus:text-inherit">{t("workspace.current")}</span>
+    </span>
+  );
   return (
     <>
       <DropdownMenuSeparator />
       {hasWorkspacePicker(workspaces.length) ? (
-        <DropdownMenuItem onSelect={onSwitch} aria-label={t("workspace.switch", { name: workspace.name })}>
-          <span className="min-w-0 flex-1 truncate font-medium">{workspace.name}</span>
-          <ArrowLeftRight aria-hidden />
+        <DropdownMenuItem className="group" onSelect={onSwitch} aria-label={t("workspace.switch", { name: workspace.name })}>
+          {identity}
+          <ArrowLeftRight className="text-muted-foreground group-focus:text-inherit" aria-hidden />
         </DropdownMenuItem>
       ) : (
-        <DropdownMenuLabel className="truncate">{workspace.name}</DropdownMenuLabel>
+        <DropdownMenuLabel>{identity}</DropdownMenuLabel>
       )}
       {visibleWorkspaceDestinations(workspace.role !== "member").map((item) => {
         const selected = [item, ...item.aliases].some(({ to }) => pathname === to || pathname.startsWith(to + "/"));

@@ -97,8 +97,12 @@ test("workspace settings follow account preferences and a single picker restores
   ]);
   const dividers = within(menu).getAllByRole("separator");
   expect(dividers).toHaveLength(2);
-  expect(dividers.map((x) => x.nextElementSibling?.textContent)).toEqual(["Alpha", "Help"]);
-  await user.click(within(menu).getByRole("menuitem", { name: /switch workspace/ }));
+  const switcher = within(menu).getByRole("menuitem", { name: /switch workspace/ });
+  expect(dividers[0]?.nextElementSibling).toBe(switcher);
+  expect(within(switcher).getByText("Alpha")).toBeTruthy();
+  expect(within(switcher).getByText("Current workspace")).toBeTruthy();
+  expect(dividers[1]?.nextElementSibling?.textContent).toBe("Help");
+  await user.click(switcher);
   const picker = await screen.findByRole("dialog", { name: "Switch workspace" });
   expect(screen.queryByRole("menu")).toBeNull();
   expect(within(picker).getByRole("button", { name: "Beta" })).toBeTruthy();
@@ -112,6 +116,7 @@ test("members see workspace resources and a single workspace has no switch contr
   const menu = await screen.findByRole("menu");
   for (const name of ["Audit", "People", "System", /switch workspace/]) expect(within(menu).queryByRole("menuitem", { name })).toBeNull();
   expect(within(menu).getByRole("menuitem", { name: "Agents" })).toBeTruthy();
+  expect(within(menu).getByText("Current workspace")).toBeTruthy();
   expect(within(menu).getByText("Beta")).toBeTruthy();
 });
 

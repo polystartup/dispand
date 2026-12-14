@@ -62,6 +62,7 @@
     "counter": "{{used}} / {{max}}"
   },
   "workspace": {
+    "current": "Current workspace",
     "pickerTitle": "Switch workspace",
     "switch": "Workspace {{name}}, switch workspace"
   },
