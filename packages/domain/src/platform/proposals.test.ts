@@ -1,5 +1,7 @@
 import { call } from "@orpc/server";
 import { and, eq, sql } from "drizzle-orm";
+import { ensureAssistant } from "../agents/builtin.ts";
+import { ORGANIZATION_HEADER, WORKSPACE_HEADER } from "../workspace/authorize.ts";
 import { JOB_STEP } from "../engine/job-def.ts";
 import { say } from "../messages/index.ts";
 import { expect, onTestFinished, test, vi } from "vitest";
@@ -33,8 +35,6 @@ import { captureTelemetry } from "../telemetry/testing.ts";
 import { PLATFORM_TOOLS } from "./tools.ts";
 import { CONSEQUENCES, consequencesOf, harnessDetail, itemsView, proposable, proposalView } from "./proposals.ts";
 import { ALL_TOOLS } from "./call.ts";
-import { ensureAssistant } from "../agents/builtin.ts";
-import { ORGANIZATION_HEADER, WORKSPACE_HEADER } from "../workspace/authorize.ts";
 import { retarget } from "../tools/store.ts";
 
 /** An agent with `bundles`, a Job of it still going, and what its tools answer. */
@@ -740,6 +740,109 @@ test("a Job limited to some tables can't propose a trigger watching another tabl
   });
   expect(await s.propose([{ tool: "triggers_create", input: watch(other.id) }], job)).toMatchObject({ ok: false, error: expect.stringContaining("Not found") });
   expect(await s.propose([{ tool: "triggers_create", input: watch(mine.id) }], job)).toMatchObject({ ok: true });
+});
+
+/**
+ * A Job of Builder that Bo started, then Bo lost the workspace: its Approval goes to Mia, who made
+ * Builder. Cara is another member. The items point at what Cara made, and at Cara's own Assistant.
+ */
+async function asksFallback() {
+  const s = await setup(["configure", "data"]);
+  const { db, workspaceId } = s.context;
+  const [bo, mia, cara] = [
+    await personContext(s.context, "bo", "member"),
+    await personContext(s.context, "mia", "member"),
+    await personContext(s.context, "cara", "member"),
+  ];
+  await db.update(agents).set({ ownerId: "mia" }).where(eq(agents.id, s.agent.id));
+  const table = await call(router.tables.create, { name: "Clients" }, { context: cara });
+  const field = (await call(router.tables.get, { id: table.id }, { context: cara })).fields[0]!.id;
+  const { agentId: carasAssistant } = await ensureAssistant(db, "cara", s.harness.id, workspaceId);
+  const job = { runId: (await call(router.jobs.start, { triggerId: s.trigger.id }, { context: bo })).runId, ownerId: "bo", workspaceId, agentId: s.agent.id };
+  const leave = () => db.delete(workspaceMembers).where(eq(workspaceMembers.userId, "bo"));
+  const comeBack = () => db.insert(workspaceMembers).values({ workspaceId, userId: "bo", role: "member" });
+  const input = { tableId: table.id, values: { [field]: "Acme" } };
+  const proposalId = s.idOf(
+    await s.propose(
+      [
+        { tool: "rows_create", input },
+        { tool: "agents_set_tool_permission", input: { agentId: carasAssistant, toolId: "tool_none", action: "send", permission: "ask" } },
+      ],
+      job,
+    ),
+  );
+  await leave();
+  const q = await s.ask({ message: "Add Acme?", proposal: proposalId }, job);
+  const inInbox = async (context: typeof bo) => (await call(router.questions.list, { status: "all" }, { context })).find((i) => i.id === q);
+  const inRun = async (context: typeof bo) => (await call(router.runs.get, { runId: job.runId }, { context })).questions.find((i) => i.id === q)!;
+  const inJob = async (context: typeof bo) => (await call(router.jobs.get, { id: job.runId }, { context })).questions.find((i) => i.id === q)!;
+  return { ...s, bo, mia, cara, table, input, job, q, proposalId, carasAssistant, comeBack, inInbox, inRun, inJob };
+}
+
+test("fallback approver › whoever an Approval goes to once its starter is gone reads its proposal in the Inbox and the chat, and decides on it", async () => {
+  const s = await asksFallback();
+  const abort = new AbortController();
+  onTestFinished(() => abort.abort());
+  const stream = (await call(router.runs.stream, { runId: s.job.runId }, { context: s.mia, signal: abort.signal }))[Symbol.asyncIterator]();
+  const first = (await stream.next()).value as { type: "snapshot"; questions: Awaited<ReturnType<typeof s.inRun>>[] };
+  const shown = [(await s.inInbox(s.mia))!, await s.inRun(s.mia), await s.inJob(s.mia), first.questions.find((i) => i.id === s.q)!].map((i) => i.proposal);
+  for (const proposal of shown) {
+    expect(proposal).toMatchObject({ id: s.proposalId, status: "asked", outcome: "Set it up", items: [{ tool: "rows_create", input: s.input }, {}] });
+    // What she may open herself is named, whoever made it; another person's Assistant isn't.
+    expect(proposal!.names).toMatchObject({ [s.table.id]: { kind: "table", name: "Clients" } });
+    expect(proposal!.names).not.toHaveProperty(s.carasAssistant);
+  }
+  await call(router.questions.answer, { questionId: s.q, answer: { kind: "permission", decision: "allow" } }, { context: s.mia });
+  for (;;) {
+    const { value } = (await stream.next()) as { value: { type: string; question?: Awaited<ReturnType<typeof s.inRun>> } };
+    if (value.type !== "question" || value.question?.id !== s.q) continue;
+    expect(value.question).toMatchObject({ status: "answered", proposal: { id: s.proposalId, status: "approved" } });
+    break;
+  }
+  // Decided, it stays in her history.
+  expect((await s.inInbox(s.mia))!.proposal).toMatchObject({ status: "approved" });
+});
+
+test("fallback approver › nobody else reads the proposal: not its starter back in the workspace, a member, a former addressee or another workspace", async () => {
+  const s = await asksFallback();
+  const { db } = s.context;
+  await s.comeBack();
+  // Bo's Job made it and Bo reads the run, but the Approval isn't Bo's any more; Cara reads the run as any member.
+  for (const context of [s.bo, s.cara, s.context]) {
+    expect(await s.inInbox(context)).toBeUndefined();
+    expect((await s.inRun(context)).proposal).toBeNull();
+    expect((await s.inJob(context)).proposal).toBeNull();
+  }
+  // Another workspace: Mia's own Inbox there doesn't list it, and a member of it alone doesn't find the run.
+  const elsewhere = { organizationId: "org_b", workspaceId: "ws_b" };
+  const dan = await personContext(s.context, "dan", "member");
+  await db.insert(organizations).values({ id: "org_b" });
+  await db.insert(workspaces).values({ id: "ws_b", organizationId: "org_b" });
+  await db.delete(workspaceMembers).where(eq(workspaceMembers.userId, "dan"));
+  for (const userId of ["dan", "mia"]) {
+    await db.insert(organizationMembers).values({ organizationId: "org_b", userId, role: "member" });
+    await db.insert(workspaceMembers).values({ workspaceId: "ws_b", userId, role: "member" });
+  }
+  const at = (context: typeof s.mia, place: typeof elsewhere) => ({
+    ...context,
+    headers: new Headers([...context.headers, [ORGANIZATION_HEADER, place.organizationId], [WORKSPACE_HEADER, place.workspaceId]]),
+  });
+  const mia = at(s.mia, s.context);
+  expect((await s.inInbox(mia))!.proposal).toMatchObject({ id: s.proposalId });
+  expect(await s.inInbox(at(s.mia, elsewhere))).toBeUndefined();
+  for (const context of [at(dan, elsewhere), at(dan, s.context)]) {
+    await expect(s.inRun(context)).rejects.toMatchObject({ code: "NOT_FOUND" });
+    await expect(s.inJob(context)).rejects.toMatchObject({ code: "NOT_FOUND" });
+  }
+  expect(await s.inInbox(at(dan, elsewhere))).toBeUndefined();
+  // Mia is archived: the Approval moves on, to Bo, whose Job it is; back, Mia reads it no more.
+  await db.update(user).set({ archivedAt: new Date() }).where(eq(user.id, "mia"));
+  expect(await s.context.engine.sweepEscalations(new Date())).toBe(1);
+  await db.update(user).set({ archivedAt: null }).where(eq(user.id, "mia"));
+  expect(await s.inInbox(mia)).toBeUndefined();
+  expect((await s.inRun(mia)).proposal).toBeNull();
+  expect((await s.inRun(s.bo)).proposal).toMatchObject({ id: s.proposalId, status: "asked" });
+  expect((await s.inInbox(s.bo))!.proposal).toMatchObject({ id: s.proposalId });
 });
 
 test("a name shows for the table, the field, the agent and the tool an item points at; what isn't the workspace's has none", async () => {
@@ -1649,107 +1752,4 @@ test.each(["allow", "deny"] as const)("run snapshots retain proposal scope after
   await s.answer(questionId, decision);
   const run = await call(router.runs.get, { runId: s.job.runId }, { context: s.context });
   expect(run.questions.find((q) => q.id === questionId)?.proposal?.items[0]?.input).toEqual(input);
-});
-
-/**
- * A Job of Builder that Bo started, then Bo lost the workspace: its Approval goes to Mia, who made
- * Builder. Cara is another member. The items point at what Cara made, and at Cara's own Assistant.
- */
-async function asksFallback() {
-  const s = await setup(["configure", "data"]);
-  const { db, workspaceId } = s.context;
-  const [bo, mia, cara] = [
-    await personContext(s.context, "bo", "member"),
-    await personContext(s.context, "mia", "member"),
-    await personContext(s.context, "cara", "member"),
-  ];
-  await db.update(agents).set({ ownerId: "mia" }).where(eq(agents.id, s.agent.id));
-  const table = await call(router.tables.create, { name: "Clients" }, { context: cara });
-  const field = (await call(router.tables.get, { id: table.id }, { context: cara })).fields[0]!.id;
-  const { agentId: carasAssistant } = await ensureAssistant(db, "cara", s.harness.id, workspaceId);
-  const job = { runId: (await call(router.jobs.start, { triggerId: s.trigger.id }, { context: bo })).runId, ownerId: "bo", workspaceId, agentId: s.agent.id };
-  const leave = () => db.delete(workspaceMembers).where(eq(workspaceMembers.userId, "bo"));
-  const comeBack = () => db.insert(workspaceMembers).values({ workspaceId, userId: "bo", role: "member" });
-  const input = { tableId: table.id, values: { [field]: "Acme" } };
-  const proposalId = s.idOf(
-    await s.propose(
-      [
-        { tool: "rows_create", input },
-        { tool: "agents_set_tool_permission", input: { agentId: carasAssistant, toolId: "tool_none", action: "send", permission: "ask" } },
-      ],
-      job,
-    ),
-  );
-  await leave();
-  const q = await s.ask({ message: "Add Acme?", proposal: proposalId }, job);
-  const inInbox = async (context: typeof bo) => (await call(router.questions.list, { status: "all" }, { context })).find((i) => i.id === q);
-  const inRun = async (context: typeof bo) => (await call(router.runs.get, { runId: job.runId }, { context })).questions.find((i) => i.id === q)!;
-  const inJob = async (context: typeof bo) => (await call(router.jobs.get, { id: job.runId }, { context })).questions.find((i) => i.id === q)!;
-  return { ...s, bo, mia, cara, table, input, job, q, proposalId, carasAssistant, comeBack, inInbox, inRun, inJob };
-}
-
-test("fallback approver › whoever an Approval goes to once its starter is gone reads its proposal in the Inbox and the chat, and decides on it", async () => {
-  const s = await asksFallback();
-  const abort = new AbortController();
-  onTestFinished(() => abort.abort());
-  const stream = (await call(router.runs.stream, { runId: s.job.runId }, { context: s.mia, signal: abort.signal }))[Symbol.asyncIterator]();
-  const first = (await stream.next()).value as { type: "snapshot"; questions: Awaited<ReturnType<typeof s.inRun>>[] };
-  const shown = [(await s.inInbox(s.mia))!, await s.inRun(s.mia), await s.inJob(s.mia), first.questions.find((i) => i.id === s.q)!].map((i) => i.proposal);
-  for (const proposal of shown) {
-    expect(proposal).toMatchObject({ id: s.proposalId, status: "asked", outcome: "Set it up", items: [{ tool: "rows_create", input: s.input }, {}] });
-    // What she may open herself is named, whoever made it; another person's Assistant isn't.
-    expect(proposal!.names).toMatchObject({ [s.table.id]: { kind: "table", name: "Clients" } });
-    expect(proposal!.names).not.toHaveProperty(s.carasAssistant);
-  }
-  await call(router.questions.answer, { questionId: s.q, answer: { kind: "permission", decision: "allow" } }, { context: s.mia });
-  for (;;) {
-    const { value } = (await stream.next()) as { value: { type: string; question?: Awaited<ReturnType<typeof s.inRun>> } };
-    if (value.type !== "question" || value.question?.id !== s.q) continue;
-    expect(value.question).toMatchObject({ status: "answered", proposal: { id: s.proposalId, status: "approved" } });
-    break;
-  }
-  // Decided, it stays in her history.
-  expect((await s.inInbox(s.mia))!.proposal).toMatchObject({ status: "approved" });
-});
-
-test("fallback approver › nobody else reads the proposal: not its starter back in the workspace, a member, a former addressee or another workspace", async () => {
-  const s = await asksFallback();
-  const { db } = s.context;
-  await s.comeBack();
-  // Bo's Job made it and Bo reads the run, but the Approval isn't Bo's any more; Cara reads the run as any member.
-  for (const context of [s.bo, s.cara, s.context]) {
-    expect(await s.inInbox(context)).toBeUndefined();
-    expect((await s.inRun(context)).proposal).toBeNull();
-    expect((await s.inJob(context)).proposal).toBeNull();
-  }
-  // Another workspace: Mia's own Inbox there doesn't list it, and a member of it alone doesn't find the run.
-  const elsewhere = { organizationId: "org_b", workspaceId: "ws_b" };
-  const dan = await personContext(s.context, "dan", "member");
-  await db.insert(organizations).values({ id: "org_b" });
-  await db.insert(workspaces).values({ id: "ws_b", organizationId: "org_b" });
-  await db.delete(workspaceMembers).where(eq(workspaceMembers.userId, "dan"));
-  for (const userId of ["dan", "mia"]) {
-    await db.insert(organizationMembers).values({ organizationId: "org_b", userId, role: "member" });
-    await db.insert(workspaceMembers).values({ workspaceId: "ws_b", userId, role: "member" });
-  }
-  const at = (context: typeof s.mia, place: typeof elsewhere) => ({
-    ...context,
-    headers: new Headers([...context.headers, [ORGANIZATION_HEADER, place.organizationId], [WORKSPACE_HEADER, place.workspaceId]]),
-  });
-  const mia = at(s.mia, s.context);
-  expect((await s.inInbox(mia))!.proposal).toMatchObject({ id: s.proposalId });
-  expect(await s.inInbox(at(s.mia, elsewhere))).toBeUndefined();
-  for (const context of [at(dan, elsewhere), at(dan, s.context)]) {
-    await expect(s.inRun(context)).rejects.toMatchObject({ code: "NOT_FOUND" });
-    await expect(s.inJob(context)).rejects.toMatchObject({ code: "NOT_FOUND" });
-  }
-  expect(await s.inInbox(at(dan, elsewhere))).toBeUndefined();
-  // Mia is archived: the Approval moves on, to Bo, whose Job it is; back, Mia reads it no more.
-  await db.update(user).set({ archivedAt: new Date() }).where(eq(user.id, "mia"));
-  expect(await s.context.engine.sweepEscalations(new Date())).toBe(1);
-  await db.update(user).set({ archivedAt: null }).where(eq(user.id, "mia"));
-  expect(await s.inInbox(mia)).toBeUndefined();
-  expect((await s.inRun(mia)).proposal).toBeNull();
-  expect((await s.inRun(s.bo)).proposal).toMatchObject({ id: s.proposalId, status: "asked" });
-  expect((await s.inInbox(s.bo))!.proposal).toMatchObject({ id: s.proposalId });
 });
