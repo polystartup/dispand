@@ -848,6 +848,28 @@ test("fallback approver › nobody else reads the proposal: not its starter back
   expect((await s.inInbox(s.bo))!.proposal).toMatchObject({ id: s.proposalId });
 });
 
+test("jobs_get gives a Job the proposals it made itself, and no other: they are for whom their Approval is sent to", async () => {
+  const s = await setup(["configure", "data"]);
+  const clerk = await call(router.agents.create, { ...s.base, name: "Clerk" }, { context: s.context });
+  const maker = await s.start();
+  const id = s.idOf(await s.propose([{ tool: "agents_update", input: { ...s.base, id: clerk.id, name: "Clerk 2" } }], maker));
+  const q = await s.ask({ message: "May I?", proposal: id }, maker);
+  const inApp = async () => (await call(router.jobs.get, { id: maker.runId }, { context: s.context })).questions[0]!;
+  const readBy = async (job: JobIdentity) =>
+    ((await s.tool("jobs_get", { id: maker.runId }, job)) as { output: { questions: [Awaited<ReturnType<typeof inApp>>] } }).output.questions[0];
+  const whole = { id, status: "asked", items: [{ tool: "agents_update", input: { name: "Clerk 2" }, before: { name: "Clerk" } }] };
+
+  expect((await inApp()).proposal).toMatchObject(whole);
+  // Another Job of the same person reads that the Job asked, not what the person was sent.
+  expect(await readBy(s.job)).toMatchObject({ id: q, proposalId: id, status: "pending", proposal: null });
+  expect((await readBy(maker)).proposal).toMatchObject(whole);
+  // Sent to someone else, it is theirs, and still the Job's that made it.
+  await personContext(s.context, "mia", "member");
+  await s.context.db.update(questions).set({ addresseeId: "mia" }).where(eq(questions.id, q));
+  expect((await inApp()).proposal).toBeNull();
+  expect((await readBy(maker)).proposal).toMatchObject(whole);
+});
+
 test("a name shows for the table, the field, the agent and the tool an item points at; what isn't the workspace's has none", async () => {
   const s = await setup();
   const { context } = s;

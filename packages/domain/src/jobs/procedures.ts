@@ -175,7 +175,7 @@ const get = signedInProcedure
           asked.filter(isRunBound).map((q) =>
             runQuestion(
               context.db,
-              context.ownerId,
+              context.job ?? context.ownerId,
               questionView(
                 q,
                 steps.find((s) => s.id === q.stepRunId),
