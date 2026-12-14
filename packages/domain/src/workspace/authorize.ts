@@ -38,6 +38,19 @@ export async function authorize(db: Db | Tx, userId: string, organizationId: str
   return row ? roleOf(row) : null;
 }
 
+/**
+ * Whether the person manages the workspace now: its manager, or its organization's owner. The one
+ * gate on what a proposal changes of what the workspace may spend (a budget, a limit per Job, a
+ * price, the budget time zone, the checkpoint): whoever approved the item, read in the write's
+ * transaction (`platform/spending-proposals.ts`, `workspace.setCheckpoint`). No one never does.
+ */
+export async function manages(db: Db | Tx, workspaceId: string, userId: string | null | undefined): Promise<boolean> {
+  if (!userId) return false;
+  const [ws] = await db.select({ organizationId: workspaces.organizationId }).from(workspaces).where(eq(workspaces.id, workspaceId));
+  const role = ws ? await authorize(db, userId, ws.organizationId, workspaceId) : null;
+  return role === "manager" || role === "owner";
+}
+
 /** `authorize` as a condition another statement embeds: true when it would give a role (`roleOf` not null). */
 export function hasRole(db: Db | Tx, userId: string, organizationId: string, workspaceId: string) {
   return exists(

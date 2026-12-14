@@ -452,7 +452,7 @@ UPDATE`, records nothing when the trigger was turned off or changed meanwhile, e
   question's `rootId`, never by its tool name): the root, its Jobs, the agents and since when, with
   "Go on", "Don't ask again for this goal" and "Stop this work". The checkpoint is set on
   Settings › Spending, in This workspace (`workspace.checkpoint`, `workspace.setCheckpoint`, 1 to
-  100,000) and by a person's Stem alone, through a proposal that person approved
+  100,000) and by an agent with `configure`, through a proposal a person who manages the workspace approved
   (`workspace_set_checkpoint`, a grant whose item names the checkpoint it changes from, compared in
   the write: [Agents](../security/agents.md); `workspace_checkpoint` reads it); each root's next
   Job is counted against it as it is then.

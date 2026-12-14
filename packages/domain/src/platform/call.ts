@@ -31,7 +31,7 @@ import type { TableScope } from "./bundles.ts";
 import { addSetupCard, setupReadiness } from "./readiness.ts";
 import { rightsOf, type JobIdentity } from "./rights.ts";
 import { workspaceRefusal } from "../workspace/gate.ts";
-import { STEM_SPENDING } from "./stem-spending.ts";
+import { SPENDING_PROPOSALS } from "./spending-proposals.ts";
 import { isSteered, markSteered, onCloudHarness } from "../engine/steering.ts";
 import { STEERED_NEEDS_PROPOSAL, STEERED_REFUSED, STEERING_TOOL_ON_CLI, steeredAsks, steeredFree } from "./steered.ts";
 import {
@@ -72,7 +72,7 @@ export const ALL_TOOLS = [
   JOBS_SHOW,
   SETUP_READINESS,
   SKILLS_SEARCH,
-  ...STEM_SPENDING,
+  ...SPENDING_PROPOSALS,
 ];
 const NEEDS_PROPOSAL =
   "This change needs the owner's approval: list it in a proposal (propose), ask for it (request_approval with the proposal's id), then have proposal_apply make it, or make the call exactly as listed, once.";

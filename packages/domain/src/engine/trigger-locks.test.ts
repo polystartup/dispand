@@ -242,7 +242,7 @@ const LISTED: Record<string, string[]> = {
   // One agent, then its run, when a Job makes a table (`joinCreatedTable`); then their rows.
   "platform/rights.ts": ["insert agentTables", "lock agents update", "lock runs update", "update agents", "update runs"],
   // Another table: a harness's row, shared while a price is applied (`endpointOf`).
-  "platform/stem-spending.ts": ["lock ? share"],
+  "platform/spending-proposals.ts": ["lock ? share"],
   // Another table: a plugin's row.
   "plugins/common.ts": ["lock ? update"],
   // A plugin's setup: rows of the agents it has just made.

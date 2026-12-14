@@ -7,13 +7,14 @@ import { approveAs, asCli, ownerContext, personContext, runnerWithClis, stemOf }
 import { callPlatformTool, type JobIdentity } from "./call.ts";
 import { proposalView } from "./proposals.ts";
 
-// We decided only a person's Stem proposes a change to the workspace's checkpoint, and the write
-// applies it only as that person approved it, while they manage the workspace.
+// Any agent with `configure` proposes a change to the workspace's checkpoint, and the write applies
+// it only as someone who manages the workspace then approved it (`spending-gate.test.ts` too).
 
 /** Mia manages the workspace: her Stem has a chat going, and so has Builder, another agent with `configure` she started. */
 async function setup() {
   const owner = await ownerContext();
   const mia = await personContext(owner, "mia", "manager");
+  await personContext(owner, "lea", "member");
   const { runnerId } = await runnerWithClis(owner);
   const harness = asCli(await call(router.harnesses.create, { name: "Claude", runnerId, kind: "claude-code", permissionMode: "default" }, { context: owner }));
   const job = async (triggerId: string, agentId: string): Promise<JobIdentity> => ({
@@ -51,31 +52,25 @@ async function setup() {
 
 const change = { tool: "workspace_set_checkpoint", input: { checkpoint: 500, before: 100 } };
 
-test("checkpoint › another agent with configure can't propose or make it", async () => {
+test("checkpoint › without an item a manager approved, no agent changes it", async () => {
   const s = await setup();
-  expect(await s.tool(s.other, "propose", { outcome: "Set it up", difference: "It works once approved.", items: [change] })).toMatchObject({
-    ok: false,
-    error: expect.stringMatching(/not a write you can propose/),
-  });
-  expect(await s.tool(s.other, "workspace_set_checkpoint", change.input)).toMatchObject({ ok: false, error: expect.stringMatching(/may not use/) });
-  // Nor through the procedure, even with an item approved by a manager and a manager behind it.
-  await expect(s.write(s.other, change.input, "mia")).rejects.toMatchObject({ code: "FORBIDDEN" });
+  for (const job of [s.stem, s.other]) {
+    expect(await s.tool(job, "workspace_set_checkpoint", change.input)).toMatchObject({
+      ok: false,
+      error: expect.stringMatching(/needs the owner's approval/),
+    });
+    // Its person manages, but no item is being made; nor is a member's approval enough, whoever started the Job.
+    await expect(s.write(job, change.input)).rejects.toMatchObject({ code: "FORBIDDEN" });
+    await expect(s.write(job, change.input, "lea")).rejects.toMatchObject({ code: "FORBIDDEN" });
+  }
   expect(await s.checkpoint()).toBe(100);
 });
 
-test("checkpoint › a manager's Stem without an approved item can't change it", async () => {
+test("checkpoint › any agent with configure changes it as a manager approved it, whoever started its Job", async () => {
   const s = await setup();
-  expect(await s.tool(s.stem, "workspace_set_checkpoint", change.input)).toMatchObject({
-    ok: false,
-    error: expect.stringMatching(/needs the owner's approval/),
-  });
-  // Its person manages, but no item of theirs is being made.
-  await expect(s.write(s.stem, change.input)).rejects.toMatchObject({ code: "FORBIDDEN" });
-  // An item someone else approved is not its person's approval.
-  await s.approved(s.stem, [change], s.owner.ownerId);
-  expect(await s.tool(s.stem, "workspace_set_checkpoint", change.input)).toMatchObject({ ok: false });
-  await expect(s.write(s.stem, change.input, s.owner.ownerId)).rejects.toMatchObject({ code: "FORBIDDEN" });
-  expect(await s.checkpoint()).toBe(100);
+  await s.approved(s.other, [change], s.owner.ownerId);
+  expect(await s.tool(s.other, "workspace_set_checkpoint", change.input)).toMatchObject({ ok: true, output: { checkpoint: 500 } });
+  expect(await s.checkpoint()).toBe(500);
 });
 
 test("checkpoint › an approval by someone who no longer manages applies nothing", async () => {

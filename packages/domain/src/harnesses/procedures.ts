@@ -166,8 +166,8 @@ const update = managerProcedure
     }
     const row = await context.db.transaction(async (tx) => {
       // The harness is locked before its prices go, and they go when this save changes its provider or
-      // address as it is now, whatever was read before: a price a person's Stem applies locks it before
-      // writing (`platform/stem-spending.ts`), so one never outlives the address it was approved for.
+      // address as it is now, whatever was read before: a price a proposal applies locks it before
+      // writing (`platform/spending-proposals.ts`), so one never outlives the address it was approved for.
       const where = and(eq(harnessesTable.id, id), eq(harnessesTable.workspaceId, context.access.workspaceId));
       const [locked] = await tx.select({ kind: harnessesTable.kind, baseUrl: harnessesTable.baseUrl }).from(harnessesTable).where(where).for("update");
       const [updated] = await tx.update(harnessesTable).set(values).where(where).returning();

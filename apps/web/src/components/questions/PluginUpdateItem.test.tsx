@@ -7,7 +7,11 @@ import { afterEach, expect, test, vi } from "vitest";
 
 vi.mock("../../lib/api.ts", async () => (await import("../../test/fake-api.ts")).apiModule());
 const { fake } = await import("../../test/fake-api.ts");
-vi.mock("@tanstack/react-router", () => ({ Link: ({ children }: { children: unknown }) => <a>{children as never}</a> }));
+vi.mock("@tanstack/react-router", () => ({
+  Link: ({ children }: { children: unknown }) => <a>{children as never}</a>,
+  // `lib/workspace.tsx`'s search middleware is made as it loads.
+  retainSearchParams: () => () => ({}),
+}));
 const { InboxItem } = await import("./InboxItem.tsx");
 
 afterEach(() => {

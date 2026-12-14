@@ -42,10 +42,9 @@ function candidates(file: string, source: ts.SourceFile): ts.Node[] {
 type Kind = "identity" | "copy" | "caller";
 /** [file, the function its statement is in (`owner`'s path), the statement, how many such statements there, why it stays]. */
 const ALLOWED: [string, string, string, number, Kind][] = [
-  // The person a proposal goes to: what it shows is counted among what they may read, and checked against their rights.
-  ["platform/stem-spending.ts", "shown", "const person = job.ownerId;", 1, "identity"],
   // Whose private prices a Stem's person sees (`privateViewer`): its price proposal tells no other.
-  ["platform/stem-spending.ts", "seen", "const sees = await privateViewer({ db: tx, job, ownerId: job.ownerId });", 1, "caller"],
+  ["platform/spending-proposals.ts", "seen", "const sees = await privateViewer({ db: tx, job, ownerId: job.ownerId });", 1, "caller"],
+  // The person a proposal goes to: what it shows is counted among what they may read.
   ["platform/tools.ts", "deletedTriggerBudget", "const person = job.ownerId;", 1, "identity"],
   ["platform/tools.ts", "deletedAgentHolds", "const person = job.ownerId;", 1, "identity"],
   ["platform/token.ts", "jobOfToken", "if (!run?.agentId || !run.tokenHash || !run.ownerId) return null;", 1, "identity"],

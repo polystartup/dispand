@@ -371,8 +371,11 @@ type Price = { free: true } | { input: number; output: number; cacheRead: number
 /** What a proposed lowering would pause now: running Jobs past a limit per Job, or a budget's work once its spend reaches it. */
 type Pauses = { jobs: number } | { spentMicros: number; resetsAt: string };
 
-/** Stem's proposals of what the workspace may spend: each is one line, the setting as it is now and as it becomes. */
+/** Proposals of what the workspace may spend: each is one line, the setting as it is now and as it becomes. */
 export const SPENDING = new Set(["spending_set_budget", "spending_set_job_limit", "spending_set_price", "spending_set_time_zone"]);
+
+/** Whether an item is a change only someone who manages the workspace can approve: the checkpoint too, though it shows as any other item. */
+export const forManagers = (item: Items[number]) => SPENDING.has(item.tool) || item.tool === "workspace_set_checkpoint";
 
 /**
  * A change of what the workspace may spend, as one sentence with its before and after ("Raise Mail

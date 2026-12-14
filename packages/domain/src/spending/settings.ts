@@ -62,8 +62,8 @@ export async function workspaceSpending(db: Db | Tx, workspaceId: string, now: D
   };
 }
 
-/** Who writes, where; `via`: their Stem applied it, as they approved it. */
-export type Setter = { workspaceId: string; by: string; via?: "stem" };
+/** Who writes, where: the person, or who approved the proposal an agent applies. */
+export type Setter = { workspaceId: string; by: string };
 
 /** One setting a person changed, with its value before and after (amounts in cents, rates in millionths of a dollar). */
 export type Change =
@@ -135,7 +135,7 @@ async function changed(tx: Tx, at: Setter, change: Change): Promise<Change> {
     ...("agentId" in change && { agentId: change.agentId }),
     action: "budget.set",
     resource: { type: "budget" },
-    details: { ...detailsOf(change), ...(at.via ? { via: at.via } : {}) },
+    details: detailsOf(change),
   });
   return change;
 }

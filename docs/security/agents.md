@@ -19,12 +19,10 @@
   it acts for (who started it by hand, or its Assistant's person) or the person who approved the
   proposal item it makes manages the workspace, read at each call (`manager`, `rpc/context.ts`).
   Of these, the Audit read is no grant; the others write, and a Job makes them only as an item of
-  an approved proposal. We decided one of them, the checkpoint, is changed by no agent but a
-  person's Stem: `workspace_set_checkpoint` is offered to the built-in Assistant alone (its
-  `assistant` right, read from its agent at each call), and the write itself
-  (`personOrTheirStem`, `rpc/context.ts`) admits a Job only as the Assistant of the person who
-  approved the item it makes, whoever else stands behind it, while that person manages the
-  workspace. The item names the checkpoint it changes from, checked against the checkpoint when it
+  an approved proposal. For one of them, the checkpoint, the person the Job acts for isn't
+  enough: the write itself admits a Job only while the person who approved the item it makes
+  manages the workspace, read in its transaction (`manages`, `workspace/authorize.ts`), as for
+  what the workspace may spend (below). The item names the checkpoint it changes from, checked against the checkpoint when it
   is proposed and compared again in the write, so the person approves the before they read and an
   item whose before has moved applies nothing. The calls of the bundles ask the
   owner no question: the bundles are the permission. `configure` changes fields, not the rows
@@ -330,20 +328,25 @@
   first (`rootGoing`). A declined root makes no Job and none of its sessions works again, after a
   reconnect or a restart included. Changing the checkpoint is a grant: an agent does it only
   through a proposal a person approved.
-- **No agent changes what the workspace may spend, but a person's own Stem as they approved it.** Its monthly budget, its limit per Job, Stem's
+- **An agent changes what the workspace may spend only as a person who manages it approved.** Its monthly budget, its limit per Job, Stem's
   budget, each agent's and trigger's budget and limit per Job, the budget time zone and its models' prices are written by a person who manages the
   workspace, from their own session: every procedure of `spending/procedures.ts` refuses a Job
-  (`notJob`), even one whose person manages it. We decided Stem, which acts for its person, is the
-  one exception: its spending tools (`platform/stem-spending.ts`) are offered to the built-in
-  Assistant alone, each is a grant, so it runs only on an item of a proposal, and the proposal is
-  refused unless its person manages the workspace and the setting is still the `before` it names.
-  At apply, the approver must be that Stem's person; then the same writes run as the approver,
+  (`notJob`), even one whose person manages it. The one way for an agent is its spending tools
+  (`platform/spending-proposals.ts`), which any agent with `configure` has: each is a grant, so it
+  runs only on an item of an approved proposal. One gate stands before every write: the person who
+  approved the item manages the workspace (`manages`, `workspace/authorize.ts`). Who started the
+  Job, who steered it, what fired it and which agent it is give it nothing. A proposal holding one
+  of these changes, or the checkpoint, is refused when it is made if its Approval would go to
+  someone who doesn't manage the workspace (`addresseeOf`), and the agent is told the names of
+  those who do, which every member reads anyway; that check only spares a useless question, since
+  the Approval can move and roles change. It is refused too unless the setting is still the
+  `before` it names. At apply, the same writes run as the approver,
   one workspace's at a time, in one transaction that also checks that the approver still manages
   the workspace, that the setting is still its `before`, that a price's harness still has the
   provider and address the person approved and its model is one the person sees, and that the limit per Job an agent's or a trigger's
   Jobs inherit is still the one the person read (a removed override, or one set where there was
-  none); any of these failing undoes the write, and Stem proposes again. `budget.set` records the
-  approver, "through their Stem", and no id of the Stem's chat or proposal. A proposal lists these
+  none); any of these failing undoes the write, and the agent proposes again. `budget.set` records the
+  approver. A proposal lists these
   changes and the checkpoint before any other write, so a raise is never one line among many.
 - **What can't be undone, what removes a question and what starts Jobs are grants too.**
   Deleting a table, a field or an agent, changing a field's type, changing an action's asking flag, and creating, changing or
