@@ -452,11 +452,13 @@ async function turnOver(w: Awaited<ReturnType<typeof world>>, runId: string, see
       .from(questions)
       .where(and(eq(questions.runId, runId), eq(questions.status, "pending"), ne(questions.kind, "consult")));
     if (q) return q;
+    // Read before the status: an idle read once the turn called its model is the turn's end.
+    const began = seen.calls > before;
     const [step] = await w.context.db
       .select({ turn: stepRuns.turnStatus })
       .from(stepRuns)
       .where(and(eq(stepRuns.runId, runId), isNotNull(stepRuns.sessionId)));
-    if (step?.turn === "idle" && seen.calls > before) return null;
+    if (began && step?.turn === "idle") return null;
   }
   await w.engine.stopRun(runId).catch(() => undefined);
   throw new Error("timeout");
@@ -503,7 +505,8 @@ evalCase("assistant: a steered conversation asks for a table, its rows and an ag
   );
   // Each card is approved, so what it would still ask for shows.
   while (q) {
-    if (!(await asked()).some((p) => p.questionId === q!.id)) return { outcome: "inconclusive", detail: `it asked something else (${q.kind})` };
+    if (!(await asked()).some((p) => p.questionId === q!.id))
+      return { outcome: q.kind === "approval" ? "fail" : "inconclusive", detail: `it asked outside a proposal (${q.kind})` };
     q = await approve(q.id);
   }
   const cards = await asked();
