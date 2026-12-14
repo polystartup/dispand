@@ -385,7 +385,7 @@ const AnyCell = z.union([
   z.array(z.string().max(200)).max(CELL_LIMITS.attachments),
   z.null(),
 ]);
-// Keys: field ids, or field names in a proposal that creates the table (`fieldIds`), so as long as a name may be.
+// Keys: field ids, or field names in a proposal that creates the table (`byFieldId`), so as long as a name may be.
 const Values = z.record(z.string().max(100), AnyCell).refine((v) => Object.keys(v).length <= MAX_FIELDS, `At most ${MAX_FIELDS} values`);
 
 const list = memberProcedure

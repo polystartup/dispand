@@ -13,9 +13,9 @@ import { emitLog, meter, recordError, tracer } from "../telemetry/index.ts";
 import {
   approvedItems,
   approverOf,
+  byFieldId,
   createProposal,
   cutOff,
-  fieldIds,
   issues,
   proposable,
   proposeCall,
@@ -242,7 +242,7 @@ async function attempt(app: PlatformApp, job: JobIdentity, tool: PlatformTool, i
     }
     let approvedInput: unknown = parsed.data;
     if (taken?.toolPermissions) approvedInput = { ...(parsed.data as object), toolPermissions: taken.toolPermissions };
-    else if (taken?.byName) approvedInput = await fieldIds(app.db, parsed.data as { tableId: string });
+    else if (taken?.added) approvedInput = await byFieldId(app.db, parsed.data as { tableId: string }, taken.added);
     const output: unknown = await call(procedureOf(router, tool.path) as never, approvedInput as never, {
       context: {
         ...app,

@@ -94,8 +94,9 @@ make directly. Don't ask for them one at a time:
    fields' names: `{ "tool": "rows_create", "input": { "tableId": { "$item": 0 }, "values": { "Name": "Acme", "Status": "open" } } }`.
 3. Ask once, and apply it once approved.
 
-Only what can't be in it waits for a proposal of its own: a skill search, and what needs the
-result of another proposal (a community skill's install before the agents that use it).
+Only what can't be in it waits for a proposal of its own: what is past its limits, a skill
+search, and what needs the result of another proposal (a community skill's install before the
+agents that use it).
 
 ## Plugins first
 

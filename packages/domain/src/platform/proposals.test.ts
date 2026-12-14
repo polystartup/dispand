@@ -1187,6 +1187,30 @@ test("a table, its rows by their fields' names, and an agent are made by one pro
   expect(await s.tool("rows_create", { tableId: table.id, values: { Name: "Borel" } })).toMatchObject({ ok: false });
 });
 
+test("a proposed row's value goes only to the field the proposal made, never to another that took its name", async () => {
+  const s = await setup(["configure", "data"]);
+  // Name is the field its table starts with, Phone one the proposal adds.
+  for (const name of ["Name", "Phone"]) {
+    const table = { tableId: { $item: 0 } };
+    const items = [
+      { tool: "tables_create", input: { name: `Suppliers by ${name}` } },
+      { tool: "fields_create", input: { ...table, name: "Phone", type: "text" } },
+      { tool: "rows_create", input: { ...table, values: { [name]: "Acme" } } },
+    ];
+    const id = s.idOf(await s.propose(items));
+    await s.settle(id, "approved");
+    // The table and its field are made, then someone gives the field's name to another before the row is.
+    const made = (await s.tool("tables_create", items[0]!.input)) as { output: { id: string } };
+    const tableId = made.output.id;
+    await s.tool("fields_create", { ...items[1]!.input, tableId });
+    const field = (await call(router.tables.get, { id: tableId }, { context: s.context })).fields.find((f) => f.name === name)!;
+    await call(router.fields.update, { id: field.id, name: "Old" }, { context: s.context });
+    await call(router.fields.create, { tableId, name, type: "text" }, { context: s.context });
+    expect(await s.tool("proposal_apply", { proposalId: id })).toMatchObject({ output: { next: expect.stringContaining(`no field “${name}”`) } });
+    expect((await call(router.rows.list, { tableId }, { context: s.context })).rows).toEqual([]);
+  }
+});
+
 test("apply stops at a refused item, never runs what names it, and goes on from the first item not made", async () => {
   const s = await setup();
   const { context } = s;

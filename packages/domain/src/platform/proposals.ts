@@ -166,27 +166,40 @@ export function parseWithRefs(schema: z.ZodType, input: unknown): { data: unknow
   return { data: kept };
 }
 
-/** Whether an item adds a row to a table an earlier item creates: its fields have no id yet, so its values are keyed by their names. */
-const inNewTable = (item: ProposalItem): boolean => item.tool === "rows_create" && isRef((item.input as { tableId?: unknown }).tableId);
+/**
+ * For a row of a table an earlier item creates, the fields the proposal adds to it: each name with its id, once made.
+ * Those fields have no id when proposed, so the row's values are keyed by their names. Null for any other item.
+ */
+function newTableFields(items: ProposalItem[], item: ProposalItem): Map<string, string | undefined> | null {
+  const { tableId } = item.input as { tableId?: unknown };
+  if (item.tool !== "rows_create" || !isRef(tableId)) return null;
+  const added = items.filter((i) => i.tool === "fields_create" && canonical((i.input as { tableId: unknown }).tableId) === canonical(tableId));
+  return new Map(added.map((i) => [(i.input as { name: string }).name, i.createdId]));
+}
 
 /** Why a row of a table the proposal creates can't be added as listed, or null: each value goes under the name of a field the table will have by then. */
 function rowRefusal(prior: ProposalItem[], item: ProposalItem): string | null {
-  if (!inNewTable(item)) return null;
-  const { tableId, values } = item.input as { tableId: ItemRef; values?: Record<string, unknown> };
-  const added = prior.filter((p) => p.tool === "fields_create" && canonical((p.input as { tableId: unknown }).tableId) === canonical(tableId));
+  const added = newTableFields(prior, item);
+  if (!added) return null;
   // Every table starts with Name (`tables.create`).
-  const names = ["Name", ...added.map((p) => (p.input as { name: string }).name)];
-  const unknown = Object.keys(values ?? {}).find((key) => !names.includes(key));
+  const names = ["Name", ...added.keys()];
+  const unknown = Object.keys((item.input as { values?: object }).values ?? {}).find((key) => !names.includes(key));
   return unknown === undefined
     ? null
     : `a row of a table this proposal creates is keyed by the names of its fields (${names.join(", ")}), and "${unknown}" isn't one: list its fields_create before the row`;
 }
 
-/** The input of a row taken from such an item, its values by the ids of the fields made since. */
-export async function fieldIds(db: Db, input: { tableId: string; values?: Record<string, unknown> }) {
-  const made = await db.select({ id: fields.id, name: fields.name }).from(fields).where(eq(fields.tableId, input.tableId));
-  const ids = new Map(made.map((f) => [f.name, f.id]));
-  return { ...input, values: Object.fromEntries(Object.entries(input.values ?? {}).map(([name, value]) => [ids.get(name) ?? name, value])) };
+/**
+ * The input of a row taken from such an item, its values by field id. A name stands only for the field the proposal
+ * made under it (`added`), or the Name its table started with: renamed since, it is left as it is, which the write refuses.
+ */
+export async function byFieldId(db: Db, input: { tableId: string; values?: Record<string, unknown> }, added: Map<string, string | undefined>) {
+  const now = await db.select({ id: fields.id, name: fields.name }).from(fields).where(eq(fields.tableId, input.tableId)).orderBy(asc(fields.id));
+  const made = new Set(added.values());
+  // Ids sort by when they were made: of the fields the proposal didn't add, the table's own came first.
+  const own = now.find((f) => !made.has(f.id))?.id;
+  const idOf = (name: string) => now.find((f) => f.name === name && f.id === (added.has(name) ? added.get(name) : own))?.id ?? name;
+  return { ...input, values: Object.fromEntries(Object.entries(input.values ?? {}).map(([name, value]) => [idOf(name), value])) };
 }
 
 /** Freeze an agent item's effective permissions when it is prepared, on the caller's proposal/setup span. */
@@ -516,7 +529,7 @@ export type ItemAt = {
   index: number;
   toolPermissions?: { toolId: string; unasked: string[]; target: string; strictTarget?: string }[];
   shown?: unknown;
-  /** A row whose values are keyed by field names (`inNewTable`). */ byName?: true;
+  /** For a row whose values are keyed by field names: the fields they stand for (`newTableFields`). */ added?: Map<string, string | undefined>;
 };
 
 /**
@@ -558,12 +571,13 @@ export async function takeItem(db: Db, job: JobIdentity, tool: string, input: un
       const items = proposal.items.map((item, i) => (i === index ? { ...item, usedAt: new Date().toISOString(), pending: true as const } : item));
       await tx.update(proposals).set({ items }).where(eq(proposals.id, proposal.id));
       const { toolPermissions: permissions, shown } = proposal.items[index]!;
+      const added = newTableFields(proposal.items, proposal.items[index]!);
       return {
         proposalId: proposal.id,
         index,
         ...(permissions ? { toolPermissions: resolveRefs(proposal.items, permissions) as ItemAt["toolPermissions"] } : {}),
         ...(shown !== undefined ? { shown } : {}),
-        ...(inNewTable(proposal.items[index]!) ? { byName: true as const } : {}),
+        ...(added ? { added } : {}),
       };
     }
     return null;

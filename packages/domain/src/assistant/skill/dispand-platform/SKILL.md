@@ -41,7 +41,7 @@ command:
   text from outside it, the conversation asks before **every** change, rows and memory
   included, and you can consult no one more. So consult first and finish it. Then put every change the request still
   needs (tables, fields, rows, agents, triggers, memory) in **one** proposal, never one after
-  the other. Connected tools still ask for each action.
+  the other (several only past its limits). Connected tools still ask for each action.
 - What widens what agents may do, or can't be undone, is a **proposal** first: list the exact
   calls with `propose`, ask with `request_approval` giving the proposal's id, and once a person
   approved it, call `proposal_apply` with that id. Your own words never approve anything.
