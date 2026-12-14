@@ -1,14 +1,13 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { Maximize2, Minimize2, MoreHorizontal, MessageSquarePlus, X } from "lucide-react";
+import { Loader2, LockKeyhole, Maximize2, Minimize2, MoreHorizontal, MessageSquarePlus } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
 import { useAgentName } from "../../lib/agent-name.ts";
-import { Trans, useTranslation } from "react-i18next";
+import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from "@/components/ui/sheet";
 import { api, orpc } from "../../lib/api.ts";
 import { localTimezone } from "../agents/TriggerSheet.tsx";
-import { useFormat } from "../../lib/format.ts";
 import { useWorkspaces } from "../../lib/workspace.tsx";
 import { CloudConnect } from "../settings/CloudConnect.tsx";
 import { HarnessSheet } from "../settings/HarnessSheet.tsx";
@@ -17,6 +16,7 @@ import { ChatPanel } from "../widgets/ChatPanel.tsx";
 // This page always shows a chat: its code arrives with the page, not one request after it.
 import "../widgets/ChatSessionHost.tsx";
 import { ReviewSwitch } from "./ReviewSwitch.tsx";
+import { StemGreeting } from "./StemGreeting.tsx";
 
 import { NEW_CONVERSATION } from "../../lib/chat-sessions-context.ts";
 
@@ -51,6 +51,8 @@ export function AssistantChat({ run, onOpen, agent, trigger, onTarget }: Props) 
       },
     }),
   );
+  // Stem was started on this page: its chat takes over from the first run.
+  const [justMet, setJustMet] = useState(false);
   const lacksChat = !!selected && !trigger && chats?.length === 0;
   const openFailed = opening.isError && opening.variables?.agentId === agent;
   useEffect(() => {
@@ -112,6 +114,7 @@ export function AssistantChat({ run, onOpen, agent, trigger, onTarget }: Props) 
         key={assistant.data.triggerId}
         {...assistant.data}
         stem
+        justMet={justMet}
         assistantName={assistantName}
         agentPicker={agentPicker}
         onPickAgent={onTarget}
@@ -119,14 +122,14 @@ export function AssistantChat({ run, onOpen, agent, trigger, onTarget }: Props) 
         onOpen={onOpen}
       />
     );
+  if (!agent && assistant.data === null && !assistant.error)
+    return <FirstRun agentPicker={agents.data?.some((item) => !item.builtIn) && agentPicker} onStart={() => setJustMet(true)} />;
   return (
     <div className="min-h-0 space-y-4 overflow-y-auto p-4">
       {agentPicker}
       {triggerPicker}
       {(agent ? agents.error || triggers.error || openFailed : assistant.error) ? (
         <p role="alert">{t("loadFailed", { assistant: selected ? nameOf(selected) : assistantName })}</p>
-      ) : !agent && assistant.data === null ? (
-        <FirstRun />
       ) : agent && agents.data && (!selected || (chats && !chat && !lacksChat)) ? (
         <div className="space-y-2">
           <p role="status">{t("chatUnavailable")}</p>
@@ -148,6 +151,7 @@ function Conversation({
   agentId,
   reviewTriggerId,
   stem,
+  justMet,
   assistantName,
   agentPicker,
   triggerPicker,
@@ -159,6 +163,7 @@ function Conversation({
   agentId: string;
   reviewTriggerId?: string | null;
   stem?: boolean;
+  justMet?: boolean;
   assistantName: string;
   agentPicker: ReactNode;
   triggerPicker?: ReactNode;
@@ -196,6 +201,12 @@ function Conversation({
         {agentPicker}
         <p role="alert">{t("conversationsFailed", { assistant: assistantName })}</p>
       </div>
+    );
+  if (!jobs.data && justMet)
+    return (
+      <FirstMeeting title={assistantName}>
+        <Starting assistantName={assistantName} />
+      </FirstMeeting>
     );
   if (!jobs.data || (unlisted && definition.isPending)) return <p>{t("common:loading")}</p>;
   if (!matches)
@@ -250,7 +261,6 @@ function Conversation({
           </SheetContent>
         </Sheet>
       )}
-      {stem && jobs.data.length === 0 && <HarnessLine agentId={agentId} assistantName={assistantName} />}
       <section aria-label={t("chat", { assistant: assistantName })} className="flex min-h-0 flex-1 flex-col">
         <ChatPanel
           surfaceKey={surfaceKey}
@@ -266,56 +276,60 @@ function Conversation({
             onOpen(id, { replace: true });
           }}
           welcome={stem ? t("welcome") : undefined}
+          firstMeeting={justMet && jobs.data.length === 0}
         />
       </section>
     </div>
   );
 }
 
-/** Above a Stem with no conversation yet: the harness it runs on, and where to change it. Closed, it stays closed while the page is open. */
-function HarnessLine({ agentId, assistantName }: { agentId: string; assistantName: string }) {
-  const { t } = useTranslation(["assistant", "common"]);
-  const [shown, setShown] = useState(true);
-  const agents = useQuery(orpc.agents.list.queryOptions());
-  const harnesses = useQuery(orpc.harnesses.list.queryOptions());
-  const harnessId = agents.data?.find((a) => a.id === agentId)?.harnessId;
-  const harness = harnesses.data?.find((h) => h.id === harnessId);
-  if (!shown || !harness) return null;
+/** The page before Stem's chat, laid out as that chat: its header, the greeting, and in the composer's place what is still missing. */
+function FirstMeeting({ title, actions, greeting, children }: { title: string; actions?: ReactNode; greeting?: ReactNode; children?: ReactNode }) {
+  const { t } = useTranslation("assistant");
   return (
-    <div className="flex shrink-0 items-center gap-2 border-b border-line px-4 text-[13px] text-muted">
-      <p className="flex-1 py-2">
-        <Trans
-          t={t}
-          i18nKey="usesHarness"
-          values={{ assistant: assistantName, harness: harness.name }}
-          components={[<Link key="settings" to="/settings/harnesses" className="underline" />]}
-        />
-      </p>
-      <Button variant="ghost" size="icon" aria-label={t("common:actions.close")} onClick={() => setShown(false)}>
-        <X aria-hidden />
-      </Button>
+    <div className="flex min-h-0 flex-1 flex-col bg-surface">
+      <header className="flex min-h-16 shrink-0 items-center justify-between gap-3 border-b border-line px-3">
+        <div>
+          <h1 className="text-sm font-semibold min-[521px]:text-base">{title}</h1>
+          <span className="text-[13px] text-muted">{t("privateChat")}</span>
+        </div>
+        {actions}
+      </header>
+      <div className="flex min-h-0 flex-1 flex-col items-center justify-center-safe overflow-y-auto px-4 py-6">
+        {greeting ?? <StemGreeting folded />}
+        <div className="mt-7 flex min-h-37 w-full max-w-xl flex-col items-center gap-3 text-center">{children}</div>
+      </div>
     </div>
   );
 }
 
+/** In the key's place while Stem starts. */
+function Starting({ assistantName }: { assistantName: string }) {
+  const { t } = useTranslation("assistant");
+  return (
+    <p role="status" className="flex min-h-[3.625rem] w-full items-center justify-center gap-2 rounded-[1.75rem] border border-line text-muted">
+      <Loader2 size={17} className="animate-spin motion-reduce:animate-none" aria-hidden />
+      {t("starting", { assistant: assistantName })}
+    </p>
+  );
+}
+
 /**
- * First launch, before the person has a Stem: what Stem is, then the one thing it needs. While the
+ * First launch, before the person has a Stem: its chat, short of the one thing it needs. While the
  * workspace has no harness, a manager connects one in place with the harness form's key step:
  * Connect saves the harness with the values the form's next step would start from, without showing
  * it (the model too, unless none was found for the key). A member waits for a manager. Once a
  * harness exists, Stem is made with no choice: on the one just connected, else on the server's
  * default (`agents.ensureAssistant`). The page then becomes the chat.
  */
-function FirstRun() {
-  const { t } = useTranslation(["assistant", "harnesses", "messages", "common"]);
+function FirstRun({ agentPicker, onStart }: { agentPicker: ReactNode; onStart: () => void }) {
+  const { t } = useTranslation(["assistant", "messages", "common"]);
   const assistantName = t("messages:agent.assistant.name");
-  const format = useFormat();
   const { current } = useWorkspaces();
   const manages = current !== undefined && current.role !== "member";
   // A member waits for a manager's harness: the page moves on by itself once there is one.
   const harnesses = useQuery({ ...orpc.harnesses.list.queryOptions(), refetchInterval: (q) => (!manages && q.state.data?.length === 0 ? 5000 : false) });
-  const spending = useQuery({ ...orpc.spending.workspace.queryOptions(), enabled: manages });
-  const ensure = useMutation(orpc.agents.ensureAssistant.mutationOptions());
+  const ensure = useMutation(orpc.agents.ensureAssistant.mutationOptions({ onMutate: onStart }));
   const [onRunner, setOnRunner] = useState(false);
   const runners = useQuery({ ...orpc.runners.list.queryOptions({ refetchInterval: 5000 }), enabled: onRunner });
   const exists = !!harnesses.data?.length;
@@ -323,27 +337,27 @@ function FirstRun() {
     if (exists && ensure.isIdle && !onRunner) ensure.mutate({});
   }, [exists, ensure, onRunner]);
 
-  const budget = spending.data?.budget;
+  let greeting: ReactNode;
   let body: ReactNode;
   if (harnesses.error && !harnesses.data)
     body = (
-      <div className="space-y-3">
+      <>
         <p role="alert">{t("modelsFailed")}</p>
         <Button onClick={() => void harnesses.refetch()}>{t("common:routeError.retry")}</Button>
-      </div>
+      </>
     );
   else if (!harnesses.data)
     body = (
-      <div role="status" className="h-56 rounded-2xl bg-soft motion-safe:animate-pulse">
+      <div role="status" className="h-[3.625rem] w-full rounded-[1.75rem] bg-soft motion-safe:animate-pulse">
         <span className="sr-only">{t("common:loading")}</span>
       </div>
     );
   else if (ensure.isError)
     body = (
-      <div className="space-y-3">
+      <>
         <p role="alert">{t("notStarted", { assistant: assistantName })}</p>
         <Button onClick={() => ensure.mutate(ensure.variables ?? {})}>{t("common:routeError.retry")}</Button>
-      </div>
+      </>
     );
   // Kept open while the harness it makes shows up in the list: it says when it is done.
   else if (onRunner)
@@ -358,38 +372,35 @@ function FirstRun() {
         }}
       />
     );
-  else if (exists || !ensure.isIdle) body = <p role="status">{t("starting", { assistant: assistantName })}</p>;
+  else if (exists || !ensure.isIdle) body = <Starting assistantName={assistantName} />;
   else if (!manages)
-    body = (
-      <div role="status" className="space-y-1">
-        <p className="font-medium">{t("managerConnects", { assistant: assistantName })}</p>
-        <p className="text-muted">{t("askManager")}</p>
+    greeting = (
+      <div role="status">
+        <StemGreeting folded title={t("managerConnects", { assistant: assistantName })}>
+          {t("askManager")}
+        </StemGreeting>
       </div>
     );
-  else
+  else {
+    greeting = <StemGreeting folded>{t("oneKey")}</StemGreeting>;
     body = (
-      <div className="space-y-3">
-        <div className="rounded-2xl bg-surface p-6 shadow-card">
-          {/* Its failure is the page's "connected, but Stem didn't start". */}
-          <CloudConnect onConnected={(harnessId) => ensure.mutateAsync({ harnessId }).catch(() => undefined)} />
-          <Button variant="link" className="mt-3 px-0" onClick={() => setOnRunner(true)}>
-            {t("useRunner")}
-          </Button>
-        </div>
-        <p className="text-[13px] text-muted">
-          {t("keyStored")} {budget === undefined ? null : budget ? t("budget", { budget: format.money.limit(budget.cents) }) : t("noBudget")}
+      <>
+        {/* Its failure is the page's "connected, but Stem didn't start". */}
+        <CloudConnect inline onConnected={(harnessId) => ensure.mutateAsync({ harnessId }).catch(() => undefined)} />
+        <p className="text-balance text-[13px] text-muted">
+          <LockKeyhole size={14} className="mr-1.5 inline align-[-2px]" aria-hidden />
+          {t("keyStored")}
         </p>
-      </div>
+        <Button variant="link" onClick={() => setOnRunner(true)}>
+          {t("useRunner")}
+        </Button>
+      </>
     );
+  }
 
   return (
-    <div className="max-w-xl space-y-5">
-      <header className="space-y-2">
-        <h1 className="text-[20px] font-semibold tracking-tight">{assistantName}</h1>
-        <p>{t("intro", { assistant: assistantName })}</p>
-        {manages && !exists && harnesses.data && ensure.isIdle && <p className="text-muted">{t("needsModel", { assistant: assistantName })}</p>}
-      </header>
+    <FirstMeeting title={assistantName} actions={agentPicker} greeting={greeting}>
       {body}
-    </div>
+    </FirstMeeting>
   );
 }

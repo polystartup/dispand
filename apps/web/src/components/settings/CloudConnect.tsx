@@ -32,7 +32,16 @@ function keyError(t: TFunction<["assistant", "harnesses"]>, key: CloudKey): stri
  * from, without showing it (the model too, unless none was found for the key). The key goes from
  * here to `harnesses.create` only. From a setup card, `runId` names its conversation, which wakes.
  */
-export function CloudConnect({ runId, onConnected }: { runId?: string; onConnected: (harnessId: string) => Promise<unknown> }) {
+export function CloudConnect({
+  runId,
+  inline,
+  onConnected,
+}: {
+  runId?: string;
+  /** The key, its provider and Connect on one line, as the chat's composer. */
+  inline?: boolean;
+  onConnected: (harnessId: string) => Promise<unknown>;
+}) {
   const { t } = useTranslation(["assistant", "harnesses"]);
   const { current } = useWorkspaces();
   const create = useMutation(orpc.harnesses.create.mutationOptions());
@@ -78,7 +87,7 @@ export function CloudConnect({ runId, onConnected }: { runId?: string; onConnect
   }
 
   return (
-    <CloudKeyStep onNext={connect} submitLabel={t("connect")} error={error}>
+    <CloudKeyStep inline={inline} onNext={connect} submitLabel={t("connect")} error={error}>
       {listed && (
         <ModelEffortPicker
           models={listed.models}

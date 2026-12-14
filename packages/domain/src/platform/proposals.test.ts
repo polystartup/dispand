@@ -35,6 +35,7 @@ import { captureTelemetry } from "../telemetry/testing.ts";
 import { PLATFORM_TOOLS } from "./tools.ts";
 import { CONSEQUENCES, consequencesOf, harnessDetail, itemsView, proposable, proposalView } from "./proposals.ts";
 import { ALL_TOOLS } from "./call.ts";
+import { sweepContent } from "../retention/sweep.ts";
 import { retarget } from "../tools/store.ts";
 
 /** An agent with `bundles`, a Job of it still going, and what its tools answer. */
@@ -1752,4 +1753,27 @@ test.each(["allow", "deny"] as const)("run snapshots retain proposal scope after
   await s.answer(questionId, decision);
   const run = await call(router.runs.get, { runId: s.job.runId }, { context: s.context });
   expect(run.questions.find((q) => q.id === questionId)?.proposal?.items[0]?.input).toEqual(input);
+});
+
+test("once its Job's content is swept, a proposal decided, asked or never asked holds no row value, and the Inbox still lists it", async () => {
+  const s = await setup(["configure", "data"]);
+  const table = await call(router.tables.create, { name: "Clients" }, { context: s.context });
+  const field = (await call(router.tables.get, { id: table.id }, { context: s.context })).fields[0]!.id;
+  const row = [{ tool: "rows_create", input: { tableId: table.id, values: { [field]: "sentinel-value" } } }];
+  const [approved, asked, draft] = [s.idOf(await s.propose(row)), s.idOf(await s.propose(row)), s.idOf(await s.propose(row))];
+  const q = await s.ask({ message: "Add sentinel-value?", proposal: approved });
+  await s.answer(q, "allow");
+  await s.ask({ message: "And sentinel-value again?", proposal: asked });
+  await s.context.engine.stopRun(s.job.runId);
+  expect(await Promise.all([approved, asked, draft].map(s.statusOf))).toEqual(["approved", "draft", "draft"]);
+  expect((await sweepContent(s.context.db, new Date(Date.now() + 91 * 24 * 60 * 60_000))).runs).toBe(1);
+  const stored = [await s.context.db.select().from(proposals), await s.context.db.select().from(questions)];
+  expect(JSON.stringify(stored)).not.toContain("sentinel-value");
+  const item = (await call(router.questions.list, { status: "all" }, { context: s.context })).find((i) => i.id === q)!;
+  expect(item).toMatchObject({ status: "answered", answer: { kind: "permission", decision: "allow" } });
+  expect(item.proposal).toMatchObject({
+    status: "approved",
+    items: [{ tool: "rows_create", input: { tableId: table.id }, contentRemoved: true }],
+    names: { [table.id]: { kind: "table", name: "Clients" } },
+  });
 });

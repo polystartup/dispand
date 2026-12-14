@@ -15,6 +15,7 @@
   "expiredRestarted": "Expirée : l’agent a été redémarré et a posé la question à nouveau.",
   "expiredEnded": "Expirée : son exécution s’est terminée avant une réponse.",
   "asked": {
+    "approval": "A demandé votre approbation.",
     "checkpoint": {
       "user_one": "Point de contrôle : Un lancement de votre part avait mené à {{count}} Job",
       "user_other": "Point de contrôle : Un lancement de votre part avait mené à {{count}} Jobs",
@@ -174,6 +175,7 @@
     "changeCount_other": "{{count}} modifications proposées",
     "refusedCount_one": "{{count}} modification a été refusée.",
     "refusedCount_other": "{{count}} modifications ont été refusées.",
+    "contentRemoved": "La conservation des données a effacé le contenu de cette modification.",
     "requestChanges": "Demander des modifications",
     "decline": "Refuser",
     "feedback": "Que faut-il modifier ?",

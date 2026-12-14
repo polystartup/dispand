@@ -15,6 +15,9 @@
   --selected: #dce5f4;
   --accent: #3c518f;
   --spectrum: linear-gradient(90deg, #ba4555, #c87824, #c8ac35, #6d963e, #2e9792, #477ac1, #8056b1);
+  --stem-left: #88ab49;
+  --stem-right: #2e9792;
+  --stem-vein: #316d52;
   --accent-fg: #ffffff;
   --danger: #d70015;
   --success: #1d7934;
@@ -40,6 +43,9 @@
     --selected: #334b6b;
     --accent: #b5c7f5;
     --spectrum: linear-gradient(90deg, #de8490, #dca262, #cfc47d, #a3bd7a, #7fbbb4, #91ade1, #baa0d5);
+    --stem-left: #a3bd7a;
+    --stem-right: #7fbbb4;
+    --stem-vein: #588f72;
     --accent-fg: #172744;
     --danger: #ff453a;
     --success: #30d158;
@@ -62,6 +68,9 @@
   --selected: #334b6b;
   --accent: #b5c7f5;
   --spectrum: linear-gradient(90deg, #de8490, #dca262, #cfc47d, #a3bd7a, #7fbbb4, #91ade1, #baa0d5);
+  --stem-left: #a3bd7a;
+  --stem-right: #7fbbb4;
+  --stem-vein: #588f72;
   --accent-fg: #172744;
   --danger: #ff453a;
   --success: #30d158;

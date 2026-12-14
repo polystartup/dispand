@@ -255,7 +255,10 @@
         // A class Tailwind doesn't know makes no CSS (`bg-surface-2` didn't). The root `settings` point it at
         // apps/web's own Tailwind and entry CSS, so its tokens are known. Ignored: plain CSS of `styles.css`,
         // and the names React Flow (nodrag, nopan) and the dashboard's drag handle (widget-drag) look for.
-        "better-tailwindcss/no-unknown-classes": ["error", { "ignore": ["^spectrum-header$", "^dashboard-editing$", "^nodrag$", "^nopan$", "^widget-drag$"] }]
+        "better-tailwindcss/no-unknown-classes": [
+          "error",
+          { "ignore": ["^spectrum-header$", "^stem-(mark|leaf-left|leaf-right)$", "^dashboard-editing$", "^nodrag$", "^nopan$", "^widget-drag$"] }
+        ]
       }
     },
     // Small functions and few parameters: a long one is split, many parameters become an options object.

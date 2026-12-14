@@ -7,6 +7,7 @@ import { heldAttachments, type QueueActions, textOf, useRunThread } from "../../
 import { nodesOf, type WorkflowDef } from "@dispand/domain/workflows/model";
 import { useIsMutating, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, CircleAlert, Loader2 } from "lucide-react";
+import type { TFunction } from "i18next";
 import { useCallback, useLayoutEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
 import { api, orpc } from "../../lib/api.ts";
@@ -43,6 +44,12 @@ function takesMessages(run: RunSnapshot | null, runId: string | null | undefined
   if (run?.run.contentRemovedAt) return false;
   return !runId || !run || canReopen(run) || (!!chatStep && ["running", "waiting", "pending"].includes(chatStep.status));
 }
+
+/** What Stem offers to start with, in an empty conversation. */
+const starters = (t: TFunction<"chat">) => [
+  { title: t("starterAgent"), prompt: t("starterAgentPrompt") },
+  { title: t("starterReview"), prompt: t("starterReviewPrompt") },
+];
 
 /** Keeps unsent choices with the draft; established conversations read their saved step settings. */
 function useConversationPicker(
@@ -102,7 +109,7 @@ function useChatDefinition(workflowId: string | undefined, runId: string | null,
 /** Mounted until sign-out: background operations remain attached to their original composer. */
 export function ChatSessionHost({ session }: { session: ChatSession }) {
   const sessions = useChatSessions();
-  const { workflowId, start, runId, onRunStarted, onNewConversation, welcome, composerTools, assistantAgentId, pickerAgentId, onPickAgent } =
+  const { workflowId, start, runId, onRunStarted, onNewConversation, welcome, firstMeeting, composerTools, assistantAgentId, pickerAgentId, onPickAgent } =
     useSyncExternalStore(session.subscribe, session.getOptions, session.getOptions);
   const active = useSyncExternalStore(session.subscribe, session.getActive, session.getActive);
   const { state: run, interrupted, unavailable } = useRunWatch(active ? runId : null);
@@ -129,8 +136,7 @@ export function ChatSessionHost({ session }: { session: ChatSession }) {
       sessions.begin(session);
       setHolding((n) => n + 1);
       try {
-        const held = await api.files.hold({ file });
-        return held;
+        return await api.files.hold({ file });
       } catch (err) {
         setError(err instanceof Error ? err.message : t("attachFailed"));
         throw err;
@@ -269,12 +275,7 @@ export function ChatSessionHost({ session }: { session: ChatSession }) {
     onCancel: canStop ? stop : undefined,
     attachments,
     queue,
-    suggestions: assistantAgentId
-      ? [
-          { title: t("starterAgent"), prompt: t("starterAgentPrompt") },
-          { title: t("starterReview"), prompt: t("starterReviewPrompt") },
-        ]
-      : [],
+    suggestions: assistantAgentId ? starters(t) : [],
   });
   const view = (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -290,11 +291,13 @@ export function ChatSessionHost({ session }: { session: ChatSession }) {
         onSend={send}
         onAttach={hold}
         welcome={welcome}
+        firstMeeting={firstMeeting}
         starterPrompts={!!assistantAgentId}
         centeredWelcome={!!composerTools || !!assistantAgentId}
         composer={
           <ChatComposer
             runId={runId}
+            firstMeeting={firstMeeting}
             assistantAgentId={assistantAgentId}
             draftHarnessId={draftSelection?.harnessId}
             tools={composerTools ?? picker}

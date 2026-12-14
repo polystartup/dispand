@@ -54,6 +54,7 @@ import { SetupPart } from "./SetupPart.tsx";
 import { EventPart } from "./EventPart.tsx";
 import { WorkPart } from "./WorkPart.tsx";
 import { MessageAttachment } from "./Attachment.tsx";
+import { StemGreeting } from "../assistant/StemGreeting.tsx";
 
 type Question = RunSnapshot["questions"][number];
 
@@ -457,6 +458,8 @@ type Props = {
   /** The invitation an empty conversation shows in place of the plain hello. */
   welcome?: string;
   centeredWelcome?: boolean;
+  /** The person's first sight of Stem, just started: its mark unfurls. */
+  firstMeeting?: boolean;
 };
 
 /** The conversation of a run's chat step, on assistant-ui's thread: the owner's and the agent's words, the tools it used, its questions. */
@@ -494,6 +497,7 @@ function ChatThreadView({
   composer,
   welcome,
   centeredWelcome,
+  firstMeeting,
   starterPrompts,
 }: Props & { runtime: AssistantRuntime }) {
   const { t } = useTranslation("chat");
@@ -536,10 +540,7 @@ function ChatThreadView({
                         {t("contentRemoved", { when: format.date(removed) })}
                       </p>
                     ) : welcome ? (
-                      <>
-                        <p className="text-balance text-[23px] leading-tight font-medium tracking-[-0.025em] text-fg sm:text-[25px]">{t("howCanIHelp")}</p>
-                        <p className="max-w-md text-sm">{welcome}</p>
-                      </>
+                      <StemGreeting unfurl={firstMeeting}>{welcome}</StemGreeting>
                     ) : (
                       <>
                         <p className="text-[16px] font-medium text-fg">{t("sayHello")}</p>

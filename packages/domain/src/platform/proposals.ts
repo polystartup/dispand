@@ -1029,6 +1029,7 @@ function itemView(item: ProposalItem, before: Record<string, unknown> | undefine
     createdId: createdId ?? null,
     ...(toolPermissions ? { tools: toolPermissions.map((p) => ({ toolId: p.toolId, runs: p.unasked })) } : {}),
     ...(shown !== undefined ? { shown: seenOf(tool, shown) } : {}),
+    ...(item.contentRemoved ? { contentRemoved: true } : {}),
     ...(before ? { before } : {}),
   };
 }

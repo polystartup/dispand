@@ -12,6 +12,9 @@ import { type About, approvalWords, checkpointInput, checkpointKind, consultConf
 
 export type InboxEntry = Awaited<ReturnType<typeof api.questions.list>>[number];
 
+/** An approval an agent asked for with `request_approval`, also once retention removed its words (`approvalWords` gives null then). */
+const askedInWords = (payload: QuestionPayload) => payload.kind === "permission" && payload.toolName === "request_approval";
+
 /** The inbox's lines in the page's language: what was asked, and the answer in the owner's words. */
 function useInboxText() {
   const { t } = useTranslation("questions");
@@ -31,6 +34,7 @@ function useInboxText() {
     }
     const words = approvalWords(payload);
     if (words !== null) return t("asked.words", { words });
+    if (askedInWords(payload)) return t("asked.approval");
     if (payload.kind === "permission") {
       const input = typeof payload.input === "string" ? payload.input : JSON.stringify(payload.input);
       const what = about ? `${about.tool}: ${about.action}` : payload.toolName;
@@ -43,7 +47,7 @@ function useInboxText() {
     if (rootId && answer.kind === "permission") return t(`answer.checkpoint.${answer.decision}`);
     if (consultConfirm && answer.kind === "permission") return answer.decision === "deny" ? t("consultConfirm.declined") : t("consultConfirm.continued");
     // An approval asked in words is approved or denied; a tool call is allowed or denied.
-    if (payload && approvalWords(payload) !== null && answer.kind === "permission" && answer.decision !== "deny") return t("answer.approved");
+    if (payload && askedInWords(payload) && answer.kind === "permission" && answer.decision !== "deny") return t("answer.approved");
     if (answer.kind === "choice") {
       return Object.entries(answer.answers)
         .map(([question, given]) => t("answer.choice", { question, answer: list(given) }))
