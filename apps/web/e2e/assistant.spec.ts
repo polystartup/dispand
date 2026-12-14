@@ -109,7 +109,7 @@ test("the lawyer: a fresh install's Assistant sets up the whole workspace from o
   await page.getByRole("button", { name: "Create account" }).click();
   await expect(page).toHaveURL(/\/assistant$/);
   await hydrated(page);
-  await expect(page.getByText(/^Stem is your way into this workspace/)).toBeVisible();
+  await expect(page.getByText("One API key and we can start chatting.")).toBeVisible();
   await page.getByLabel("Provider").click();
   await page.getByRole("option", { name: "OpenAI-compatible" }).click();
   await page.getByLabel("Base URL").fill(model.baseUrl);

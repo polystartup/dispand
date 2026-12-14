@@ -1,6 +1,7 @@
 import type { ChatSelection } from "@dispand/domain/harnesses/model";
 import { useLayoutEffect, useState, useSyncExternalStore, type ReactNode } from "react";
 import type { ChatSession } from "../../lib/chat-sessions.tsx";
+import { StemGreeting } from "../assistant/StemGreeting.tsx";
 import { useChatSessions } from "../../lib/chat-sessions-context.ts";
 
 // What a page showing a chat imports: no part of the chat stack, which `ChatSessionHost.tsx` brings once a session needs it.
@@ -17,6 +18,8 @@ export type ChatPanelOptions = {
   onNewConversation?: () => void;
   /** What an empty conversation invites the owner to say (default: a plain hello). */
   welcome?: string;
+  /** The person's first sight of Stem, just started: its mark unfurls, and the message field takes the focus. */
+  firstMeeting?: boolean;
   composerTools?: ReactNode;
   assistantAgentId?: string;
   pickerAgentId?: string;
@@ -34,9 +37,22 @@ export function ChatPanel({ surfaceKey, ...options }: ChatPanelOptions & { surfa
     () => 0,
   );
   const [session, setSession] = useState<ChatSession | null>(null);
-  const { workflowId, start, runId, onRunStarted, onNewConversation, welcome, composerTools, assistantAgentId, pickerAgentId, onPickAgent } = options;
+  const { workflowId, start, runId, onRunStarted, onNewConversation, welcome, firstMeeting, composerTools, assistantAgentId, pickerAgentId, onPickAgent } =
+    options;
   useLayoutEffect(() => {
-    const options = { workflowId, start, runId, onRunStarted, onNewConversation, welcome, composerTools, assistantAgentId, pickerAgentId, onPickAgent };
+    const options = {
+      workflowId,
+      start,
+      runId,
+      onRunStarted,
+      onNewConversation,
+      welcome,
+      firstMeeting,
+      composerTools,
+      assistantAgentId,
+      pickerAgentId,
+      onPickAgent,
+    };
     const next = sessions.get(surfaceKey, options);
     next.setActive(true);
     next.update({ ...options, runId: runId ?? next.options.runId });
@@ -56,6 +72,7 @@ export function ChatPanel({ surfaceKey, ...options }: ChatPanelOptions & { surfa
     onRunStarted,
     onNewConversation,
     welcome,
+    firstMeeting,
     composerTools,
     assistantAgentId,
     pickerAgentId,
@@ -65,5 +82,12 @@ export function ChatPanel({ surfaceKey, ...options }: ChatPanelOptions & { surfa
 }
 
 function SessionView({ session }: { session: ChatSession }) {
-  return useSyncExternalStore(session.subscribe, session.getView, session.getView);
+  const view = useSyncExternalStore(session.subscribe, session.getView, session.getView);
+  if (view || !session.options.firstMeeting) return view;
+  // The chat is still mounting: its greeting holds its place over the room the composer takes, so the page doesn't blink empty.
+  return (
+    <div className="flex min-h-0 flex-1 flex-col items-center justify-center overflow-hidden px-4 pb-62">
+      <StemGreeting folded />
+    </div>
+  );
 }

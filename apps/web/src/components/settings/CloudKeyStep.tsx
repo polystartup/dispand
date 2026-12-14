@@ -1,7 +1,7 @@
 import { ORPCError } from "@orpc/client";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Loader2 } from "lucide-react";
-import { type ReactNode, useState } from "react";
+import { ArrowRight, KeyRound, Loader2 } from "lucide-react";
+import { type AriaAttributes, type ReactNode, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -44,6 +44,8 @@ type Props = {
   submitLabel?: string;
   /** Why the last try failed, under the key. */
   error?: string | null;
+  /** The key, its provider and the action on one line, as the chat's composer; the other fields show under it when needed. */
+  inline?: boolean;
   /** Fields the page adds after the provider's, such as a model when none was found. */
   children?: ReactNode;
 };
@@ -53,8 +55,8 @@ type Props = {
  * Anthropic), and the base URL of an OpenAI-compatible server. Next asks the provider for its models
  * through the server; the key is saved only with the harness.
  */
-export function CloudKeyStep({ onNext, onCancel, submitLabel, error, children }: Props) {
-  const { t } = useTranslation("harnesses");
+export function CloudKeyStep({ onNext, onCancel, submitLabel, error, inline, children }: Props) {
+  const { t } = useTranslation(["harnesses", "assistant"]);
   const queryClient = useQueryClient();
   const [apiKey, setApiKey] = useState("");
   const [kind, setKind] = useState<Kind | "">("");
@@ -104,74 +106,127 @@ export function CloudKeyStep({ onNext, onCancel, submitLabel, error, children }:
     }
   }
 
+  const errorId = useId();
+  const keyLabel = compatible ? t("cloud.apiKeyOptional") : t("cloud.apiKey");
+  const keyInput = (
+    <Input
+      id="harness-api-key"
+      type="password"
+      autoComplete="off"
+      value={apiKey}
+      onChange={(e) => changeKey(e.target.value)}
+      // eslint-disable-next-line jsx-a11y/no-autofocus -- focus moves into the sheet just opened
+      autoFocus={!!onCancel}
+      placeholder={inline ? (compatible ? keyLabel : t("assistant:pasteKey")) : undefined}
+      className={inline ? "flex-1 border-0 px-2 outline-none! md:text-[15px]" : undefined}
+      aria-invalid={(inline && !!error) || undefined}
+      aria-describedby={inline && error ? errorId : undefined}
+    />
+  );
+  const providerSelect = (
+    <ProviderSelect
+      id="harness-provider"
+      kind={kind}
+      inline={inline}
+      onPick={(picked) => {
+        setKind(picked);
+        setFromKey(false);
+        setPicked(true);
+      }}
+    />
+  );
+  const submit = (
+    <Button type="submit" disabled={!ready || checking} className={inline ? "ml-auto rounded-full px-5" : undefined}>
+      {checking && <Loader2 className="animate-spin motion-reduce:animate-none" aria-hidden />}
+      {checking ? t("sheet.checking") : (submitLabel ?? t("sheet.next"))}
+      {inline && !checking && <ArrowRight aria-hidden />}
+    </Button>
+  );
+  const baseUrlField = compatible && (
+    <FormField label={t("cloud.baseUrl")} htmlFor="harness-base-url" hint={t("cloud.baseUrlHint")}>
+      <Input id="harness-base-url" type="url" value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} aria-required />
+    </FormField>
+  );
+
   return (
     <form
-      className="space-y-5"
+      className={inline ? "w-full text-left" : "space-y-5"}
       onSubmit={(e) => {
         e.preventDefault();
         void next();
       }}
     >
-      <fieldset disabled={checking} className="space-y-5">
-        <FormField
-          label={compatible ? t("cloud.apiKeyOptional") : t("cloud.apiKey")}
-          htmlFor="harness-api-key"
-          hint={t("cloud.apiKeyHint")}
-          error={error ?? undefined}
-        >
-          <Input
-            id="harness-api-key"
-            type="password"
-            autoComplete="off"
-            value={apiKey}
-            onChange={(e) => changeKey(e.target.value)}
-            // eslint-disable-next-line jsx-a11y/no-autofocus -- focus moves into the sheet just opened
-            autoFocus={!!onCancel}
-          />
-        </FormField>
-
-        <FormField label={t("cloud.provider")} htmlFor="harness-provider" hint={fromKey && kind === "anthropic" ? t("cloud.providerFromKey") : undefined}>
-          <Select
-            value={kind}
-            onValueChange={(v) => {
-              setKind(v as Kind);
-              setFromKey(false);
-              setPicked(true);
-            }}
-          >
-            <SelectTrigger id="harness-provider" className="w-full">
-              <SelectValue placeholder={t("cloud.pickProvider")} />
-            </SelectTrigger>
-            <SelectContent>
-              {CLOUD_PROVIDERS.map((value) => (
-                <SelectItem key={value} value={value}>
-                  {t(`provider.${value}`)}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </FormField>
-
-        {compatible && (
-          <FormField label={t("cloud.baseUrl")} htmlFor="harness-base-url" hint={t("cloud.baseUrlHint")}>
-            <Input id="harness-base-url" type="url" value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} aria-required />
-          </FormField>
-        )}
-        {children}
-      </fieldset>
-
-      <div className="flex items-center gap-2 pt-1">
-        <Button type="submit" disabled={!ready || checking}>
-          {checking && <Loader2 className="animate-spin motion-reduce:animate-none" aria-hidden />}
-          {checking ? t("sheet.checking") : (submitLabel ?? t("sheet.next"))}
-        </Button>
-        {onCancel && (
-          <Button type="button" variant="ghost" onClick={onCancel}>
-            {t("sheet.cancel")}
-          </Button>
-        )}
-      </div>
+      {inline ? (
+        <fieldset disabled={checking} className="space-y-4">
+          <div className="flex flex-wrap items-center gap-1 rounded-[1.75rem] border border-input bg-surface p-1.5 has-[input:focus-visible]:border-accent has-[input:focus-visible]:ring-1 has-[input:focus-visible]:ring-accent has-[input[aria-invalid]]:border-danger">
+            <div className="flex min-w-0 basis-full items-center pl-3 sm:flex-1 sm:basis-0">
+              <KeyRound size={17} className="shrink-0 text-muted" aria-hidden />
+              <label htmlFor="harness-api-key" className="sr-only">
+                {keyLabel}
+              </label>
+              {keyInput}
+            </div>
+            <label htmlFor="harness-provider" className="sr-only">
+              {t("cloud.provider")}
+            </label>
+            {providerSelect}
+            {submit}
+          </div>
+          {error && (
+            <p id={errorId} role="alert" className="px-4 text-[13px] text-danger">
+              {error}
+            </p>
+          )}
+          {baseUrlField}
+          {children}
+        </fieldset>
+      ) : (
+        <>
+          <fieldset disabled={checking} className="space-y-5">
+            <FormField label={keyLabel} htmlFor="harness-api-key" hint={t("cloud.apiKeyHint")} error={error ?? undefined}>
+              {keyInput}
+            </FormField>
+            <FormField label={t("cloud.provider")} htmlFor="harness-provider" hint={fromKey && kind === "anthropic" ? t("cloud.providerFromKey") : undefined}>
+              {providerSelect}
+            </FormField>
+            {baseUrlField}
+            {children}
+          </fieldset>
+          <div className="flex items-center gap-2 pt-1">
+            {submit}
+            {onCancel && (
+              <Button type="button" variant="ghost" onClick={onCancel}>
+                {t("sheet.cancel")}
+              </Button>
+            )}
+          </div>
+        </>
+      )}
     </form>
+  );
+}
+
+/** Passes its id and what FormField gives it (the hint) on to the trigger. */
+function ProviderSelect({
+  kind,
+  inline,
+  onPick,
+  ...trigger
+}: { id: string; kind: Kind | ""; inline?: boolean; onPick: (kind: Kind) => void } & AriaAttributes) {
+  const { t } = useTranslation("harnesses");
+  return (
+    <Select value={kind} onValueChange={(v) => onPick(v as Kind)}>
+      <SelectTrigger {...trigger} className={inline ? "border-0 font-medium hover:bg-hover" : "w-full"}>
+        <SelectValue placeholder={t("cloud.pickProvider")} />
+      </SelectTrigger>
+      <SelectContent>
+        {CLOUD_PROVIDERS.map((value) => (
+          <SelectItem key={value} value={value}>
+            {t(`provider.${value}`)}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
   );
 }
 

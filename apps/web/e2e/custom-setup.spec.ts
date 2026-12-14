@@ -25,11 +25,11 @@ test("first launch: setup, the Assistant's page adds a harness and Stem starts o
 
   // The first page is the Assistant's: no harness yet, so it says what Stem is and asks for a model.
   await expect(page).toHaveURL(/\/assistant$/);
-  await expect(page.getByText(/^Stem is your way into this workspace/)).toBeVisible();
+  await expect(page.getByText("One API key and we can start chatting.")).toBeVisible();
   await expect(page.getByRole("button", { name: /guided tour/ })).toHaveCount(0);
   await page.screenshot({ path: test.info().outputPath("first-launch.png"), animations: "disabled" });
   await hydrated(page);
-  await page.getByRole("button", { name: "Use Claude Code or Codex on your own machine instead" }).click();
+  await page.getByRole("button", { name: "Use Claude Code or Codex instead" }).click();
 
   // The harness sheet, on a CLI through a paired runner.
   const sheet = page.getByRole("dialog");
