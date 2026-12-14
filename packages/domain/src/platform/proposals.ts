@@ -165,6 +165,37 @@ export function parseWithRefs(schema: z.ZodType, input: unknown): { data: unknow
   return { data: kept };
 }
 
+/**
+ * For a row of a table one of the `prior` items creates, the fields the table has by then: each name with its id, once
+ * made. They have no id when proposed, so the row's values are keyed by their names. Null for any other item.
+ */
+function newTableFields(prior: ProposalItem[], item: ProposalItem): Map<string, string | undefined> | null {
+  const { tableId } = item.input as { tableId?: unknown };
+  if (item.tool !== "rows_create" || !isRef(tableId)) return null;
+  const added = prior.filter((i) => i.tool === "fields_create" && canonical((i.input as { tableId: unknown }).tableId) === canonical(tableId));
+  // Every table starts with Name (`tables.create`).
+  return new Map([...added.map((i) => [(i.input as { name: string }).name, i.createdId] as const), ["Name", prior[tableId.$item]?.nameFieldId]]);
+}
+
+/** Why a row of a table the proposal creates can't be added as listed, or null: each value goes under the name of a field the table will have by then. */
+function rowRefusal(prior: ProposalItem[], item: ProposalItem): string | null {
+  const named = newTableFields(prior, item);
+  const unknown = named && Object.keys((item.input as { values?: object }).values ?? {}).find((key) => !named.has(key));
+  return unknown == null
+    ? null
+    : `a row of a table this proposal creates is keyed by the names of its fields (${[...named!.keys()].join(", ")}), and "${unknown}" isn't one: list its fields_create before the row`;
+}
+
+/**
+ * The input of a row taken from such an item, its values by field id. A name stands only for the field the proposal
+ * made under it (`named`): renamed since, it is left as it is, which the write refuses.
+ */
+export async function byFieldId(db: Db, input: { tableId: string; values?: Record<string, unknown> }, named: Map<string, string | undefined>) {
+  const now = await db.select({ id: fields.id, name: fields.name }).from(fields).where(eq(fields.tableId, input.tableId));
+  const idOf = (name: string) => now.find((f) => f.name === name && f.id === named.get(name))?.id ?? name;
+  return { ...input, values: Object.fromEntries(Object.entries(input.values ?? {}).map(([name, value]) => [idOf(name), value])) };
+}
+
 /** Freeze an agent item's effective permissions when it is prepared, on the caller's proposal/setup span. */
 export async function snapshotToolPermissions(db: Db, workspaceId: string, prior: ProposalItem[], item: ProposalItem): Promise<ProposalItem | string> {
   if (item.tool === "agents_set_tool_permission") {
@@ -381,6 +412,8 @@ export async function createProposal(
     const kept = restoreRefs(given.data, placeholders);
     // A reference stands only where its text was kept whole: an id, not inside another text.
     if (!everyString(kept, (s) => !s.includes(nonce))) return { error: `${at}: a reference stands only where an id goes` };
+    const unfitRow = rowRefusal(items, { tool: tool.name, input: kept });
+    if (unfitRow) return { error: `${at}: ${unfitRow}` };
     const prepared = await snapshotToolPermissions(db, run!.workspaceId, items, { tool: tool.name, input: kept });
     if (typeof prepared === "string") return { error: `${at}: ${prepared}` };
     const shown = tool.shown ? await tool.shown(app, job, kept) : undefined;
@@ -468,6 +501,7 @@ export type ItemAt = {
   index: number;
   toolPermissions?: { toolId: string; unasked: string[]; target: string; strictTarget?: string }[];
   shown?: unknown;
+  /** For a row whose values are keyed by field names: the fields they stand for (`newTableFields`). */ named?: Map<string, string | undefined>;
 };
 
 /**
@@ -509,11 +543,13 @@ export async function takeItem(db: Db, job: JobIdentity, tool: string, input: un
       const items = proposal.items.map((item, i) => (i === index ? { ...item, usedAt: new Date().toISOString(), pending: true as const } : item));
       await tx.update(proposals).set({ items }).where(eq(proposals.id, proposal.id));
       const { toolPermissions: permissions, shown } = proposal.items[index]!;
+      const named = newTableFields(proposal.items.slice(0, index), proposal.items[index]!);
       return {
         proposalId: proposal.id,
         index,
         ...(permissions ? { toolPermissions: resolveRefs(proposal.items, permissions) as ItemAt["toolPermissions"] } : {}),
         ...(shown !== undefined ? { shown } : {}),
+        ...(named ? { named } : {}),
       };
     }
     return null;
@@ -531,7 +567,7 @@ export async function approverOf(db: Db, proposalId: string): Promise<string | u
 }
 
 /** Records how a used item's call ended: made (with what it created, for the items that name it), or failed. */
-export async function recordOutcome(db: Db, at: ItemAt, outcome: { createdId?: string } | { failed: true }): Promise<void> {
+export async function recordOutcome(db: Db, at: ItemAt, outcome: { createdId?: string; nameFieldId?: string } | { failed: true }): Promise<void> {
   await db.transaction(async (tx) => {
     const [row] = await tx.select({ items: proposals.items }).from(proposals).where(eq(proposals.id, at.proposalId)).for("update");
     if (!row) return;

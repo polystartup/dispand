@@ -229,7 +229,8 @@
   steered Job calls without an approved proposal item only the reads and asking tools of
   `platform/steered.ts`; every other call, a row, table, field or memory write among them, needs
   that item, and `questions_answer` and `plugin_decide` are refused. A Job with `propose` lists the
-  change in a proposal. A Job without it (an agent without `configure` carrying a community skill)
+  change in a proposal, and is told to list every change left in one (`STEERED_NEEDS_PROPOSAL`, the
+  platform skill): words, not a check, and several proposals stay allowed. A Job without it (an agent without `configure` carrying a community skill)
   gets the exact call it made stored as a one-item proposal (`proposeCall`, Dispand's words on its
   card, never the agent's), and asks its person with `request_approval`: the card shows that one
   write, a person's yes approves it, and only that call, the same tool with the same input, runs

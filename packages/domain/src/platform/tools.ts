@@ -435,7 +435,12 @@ export const PLATFORM_TOOLS: PlatformTool[] = [
     filter: referencesWithin,
   }),
   // Row writes need no proposal but may be items of one: a steered Job's must be (`platform/steered.ts`).
-  tool("rows.create", "data", "Creates a row in a table. Values are keyed by field id; fields left out stay empty.", { tables: named("tableId"), write: true }),
+  tool(
+    "rows.create",
+    "data",
+    "Creates a row in a table. Values are keyed by field id, or by field name in a proposal that also creates the table; fields left out stay empty.",
+    { tables: named("tableId"), write: true },
+  ),
   tool("rows.update", "data", "Changes values of a row. Only the fields given change.", {
     tables: (db, workspaceId, input) => tablesOfRows(db, workspaceId, [str(input, "id") ?? ""]),
     write: true,
@@ -447,10 +452,15 @@ export const PLATFORM_TOOLS: PlatformTool[] = [
       return withReferring(db, workspaceId, tablesOfRows(db, workspaceId, Array.isArray(ids) ? ids.filter((id): id is string => typeof id === "string") : []));
     },
   }),
-  tool("tables.create", "configure", "Creates a table: it joins the tables you may work on. Add its fields next with fields_create.", {
-    tables: none,
-    write: true,
-  }),
+  tool(
+    "tables.create",
+    "configure",
+    "Creates a table: it joins the tables you may work on. It starts with one text field, Name: add the others next with fields_create.",
+    {
+      tables: none,
+      write: true,
+    },
+  ),
   tool("tables.rename", "configure", "Renames a table.", { tables: named("id"), write: true }),
   tool(
     "tables.setPrimitive",
@@ -688,7 +698,7 @@ export const PROPOSE: PlatformTool = {
   name: "propose",
   bundle: "configure",
   description:
-    'Lists configuration writes for the owner to approve at once: those that need it (the tools that say so) and any other you want shown with them, each with the exact input. Where an id goes, { "$item": n } names what the earlier item n (from 0) creates. Then ask with request_approval, giving the proposal\'s id; once approved, call proposal_apply with it.',
+    'Lists configuration writes for the owner to approve at once: those that need it (the tools that say so) and any other you want shown with them, each with the exact input. Where an id goes, { "$item": n } names what the earlier item n (from 0) creates. In a conversation that asks before every change, list all the changes left to make in one proposal, rows and memory included. Then ask with request_approval, giving the proposal\'s id; once approved, call proposal_apply with it.',
   input: ProposeInput,
   tables: none,
 };

@@ -127,7 +127,7 @@ Status: Prototype
     That list is saved with the approval, so changing a tool's defaults later does not change
     the grant. Plugin setup shows the same lists and asks for the updated review if they change
     before setup runs.
-    A proposal may also list the tables and fields to create, so a whole setup is shown and
+    A proposal may also list the tables, fields and rows to create, so a whole setup is shown and
     approved at once (up to 60 changes), a later change naming what an earlier one creates
     ("the table item 1 creates"); once approved, the agent has Dispand make them in order, and
     a change refused on the way stops the rest, with what was made kept. A proposal may name
@@ -188,7 +188,8 @@ Status: Prototype
     by default, on both sides of `configure` while it has `configure` itself (on its own side only from a CLI harness whose runner
     predates steered sessions; **Only these** and **None** are the person's to pick). Once an agent without `configure`
     has answered it, the conversation is steered: every change it makes waits for its person's
-    approval, it consults no one more, and on Claude Code or Codex it goes on in a new session that
+    approval, it consults no one more, it is told to ask for all the changes left in one proposal
+    (so is any agent that may configure the workspace), and on Claude Code or Codex it goes on in a new session that
     asks before every command and file edit. Before its first
     consult in a conversation, its person sees the agent and the exact question, and that people
     who can read that agent's Jobs will see it (and, when the answer would steer it, that every

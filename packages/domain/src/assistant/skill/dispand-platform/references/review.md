@@ -11,7 +11,9 @@ review in the chat. Either way:
 3. Make **one proposal per signal** (`propose`), and ask for it with `request_approval`, giving
    the proposal's id. Write the signal's `key` at the end of the message, in brackets
    (`[agent-without-trigger:agent_…]`): once the owner declines it, the review leaves that signal
-   out for 30 days.
+   out for 30 days. Only when the conversation asks before every change (an agent that can't
+   change the workspace answered you in it), put all the changes in one proposal instead, with
+   each signal's `key` in the message.
 4. Apply each approved proposal with `proposal_apply`. A declined one is done: don't propose it
    again in other words.
 

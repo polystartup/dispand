@@ -82,6 +82,22 @@ in a memory your self-learning lets you write.
    may also make the calls yourself, exactly as listed (with the created ids in place of the
    references), once each.
 
+## When the conversation asks before every change
+
+After an answer from an agent that can't change the workspace, or text from outside it, each
+call that changes something is refused until a person approved it, also those you may otherwise
+make directly. Don't ask for them one at a time:
+
+1. Finish reading first (`tables_get`, `agents_get`, `harnesses_limits`): reads stay free.
+2. List everything the request still needs in one proposal: tables and their fields, then rows,
+   then agents, triggers and memory. A row of a table the proposal creates is keyed by its
+   fields' names: `{ "tool": "rows_create", "input": { "tableId": { "$item": 0 }, "values": { "Name": "Acme", "Status": "open" } } }`.
+3. Ask once, and apply it once approved.
+
+Only what can't be in it waits for a proposal of its own: what is past its limits, a skill
+search, and what needs the result of another proposal (a community skill's install before the
+agents that use it).
+
 ## Plugins first
 
 Before writing definitions of your own, look for a plugin that already holds them:
