@@ -241,7 +241,8 @@ function StepCard({
             // Its words went with retention: how many messages there were stays.
             <p className="text-[13px] text-muted">{t("transcriptRemoved", { count: transcript.length })}</p>
           ) : (
-            <Fold title={t("transcript", { count: transcript.length })}>
+            // A chat is read for what was said in it; another step, for what it gave.
+            <Fold title={t("transcript", { count: transcript.length })} open={step.interactive}>
               <ChatTranscript messages={transcript} />
             </Fold>
           ))}

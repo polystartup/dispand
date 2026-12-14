@@ -83,7 +83,7 @@
   only on a model its person sees, checked in the write's transaction before the write, with the
   same refusal whether a price is set or not, so its refusals never tell another person's price
   (`platform/stem-spending.ts`); a manager in Settings › Spending prices any model, as before. What a reached budget holds (`spending.waits`) names to a reader every
-  run and the triggers they may see; the items that wait for another person's Assistant are only
+  run, with the trigger that started it, and the triggers they may see; the items that wait for another person's Assistant are only
   counted, as "other", which in a quiet workspace can tell that such work waits: we
   accept that for the same reason. From it, a person stops the Jobs a budget holds that are their
   own, and a manager any other but another person's chat or workflow run, which only that person
@@ -102,11 +102,12 @@
   (`spending/procedures.ts`, `reader`).
 - **Every run of a workspace is readable in it, and reading one opens no control.** A run (an agent's
   Job, a chat, a person's chat with their Assistant included, a workflow's run) is read by everyone who
-  may open its workspace and by that workspace's Jobs (`readableRun`, one condition): its steps, its
+  may open its workspace and by that workspace's Jobs (`readableRun`, one condition): the definition it ran
+  (what started it and its instructions then, a person's Assistant's trigger included), its steps and what each gave, its
   transcript as it streams, its artifacts and its cost, whoever started it, and lists name who did. A
   run of another workspace answers like one that doesn't exist, to a person, a Job or a shared link. What a reader doesn't get: the messages
   still queued in a chat, the items of a proposal (its addressee's, [Agents](agents.md)), a file
-  held or queued and not sent yet, and a tool's raw result, its person's. A file sent in a message is
+  held or queued and not sent yet, and a tool's result kept as a file, which only its person downloads. A file sent in a message is
   read with that message.
   Nothing that acts takes reading for a right. Only a run's person sends in it, changes its model,
   interrupts or stops it, edits, steers or drops its queue, goes on with it once it ended, and signs a tool in from its setup

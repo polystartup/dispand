@@ -191,8 +191,15 @@ test("a step's transcript is the chat's thread, read-only: the owner's words wit
     msg("m2", "tool", "Read agenda.pdf", 2),
     msg("m3", "assistant", "Here is **the plan**.\n\n![tracker](https://evil.example/pixel.png)\n\n[see](https://evil.example/page)", 3),
   ];
-  const { container } = render(<RunSteps state={{ ...snapshot([row("s0", "n_brief", 0)]), messages }} def={workflow()} agentNames={new Map()} />);
+  const page = (interactive: boolean) => (
+    <RunSteps state={{ ...snapshot([{ ...row("s0", "n_brief", 0), interactive }]), messages }} def={workflow()} agentNames={new Map()} />
+  );
+  const { container, rerender } = render(page(false));
   const fold = screen.getByText("Transcript (3)").closest("details")!;
+  // Folded under what the step gave, unless the step is a chat.
+  expect(fold.open).toBe(false);
+  rerender(page(true));
+  expect(fold.open).toBe(true);
   const items = within(fold).getAllByRole("listitem");
   // The tool's trace is the turn's work, folded into a line over the answer.
   expect(items).toHaveLength(2);

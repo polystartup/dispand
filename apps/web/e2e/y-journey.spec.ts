@@ -37,7 +37,6 @@ test("a Job chat completes without asking the owner to confirm empty outputs", a
     local.emit(start.sessionId, { type: "outputs-accepted", values: {} });
     await expect.poll(async () => (await rpc<{ status: string }>(page, "jobs/get", { id: runId })).status).toBe("succeeded");
     await page.goto(`/settings/workflows/runs/${runId}`);
-    await page.getByText("Transcript (1)", { exact: true }).click();
     await expect(page.getByText("All done.", { exact: true })).toBeVisible();
     await expect(page.getByRole("button", { name: "Go ahead", exact: true })).toHaveCount(0);
     await expect(page.getByText(/End this chat/)).toHaveCount(0);
