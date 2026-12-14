@@ -118,7 +118,7 @@ export function CloudKeyStep({ onNext, onCancel, submitLabel, error, inline, chi
       // eslint-disable-next-line jsx-a11y/no-autofocus -- focus moves into the sheet just opened
       autoFocus={!!onCancel}
       placeholder={inline ? (compatible ? keyLabel : t("assistant:pasteKey")) : undefined}
-      className={inline ? "flex-1 border-0 px-2 outline-none! md:text-[15px]" : undefined}
+      className={inline ? "flex-1 border-0 px-2 outline-hidden! md:text-[15px]" : undefined}
       aria-invalid={(inline && !!error) || undefined}
       aria-describedby={inline && error ? errorId : undefined}
     />
