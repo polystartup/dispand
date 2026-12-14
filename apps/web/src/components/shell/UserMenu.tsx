@@ -2,7 +2,7 @@ import shell from "#web-shell";
 import { useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import { ArrowLeftRight, ChevronsUpDown, CircleHelp, LogOut, UserRound } from "lucide-react";
-import { useRef, useState, type ReactNode } from "react";
+import { useId, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import {
   DropdownMenu,
@@ -53,16 +53,22 @@ function WorkspaceEntries({ workspace, onNavigate, onSwitch }: { workspace: Shel
   const { t } = useTranslation("shell");
   const { workspaces } = useWorkspaces();
   const pathname = useRouterState({ select: (state) => state.location.pathname });
+  const currentLabel = useId();
   return (
     <>
       <DropdownMenuSeparator />
-      {hasWorkspacePicker(workspaces.length) ? (
-        <DropdownMenuItem onSelect={onSwitch} aria-label={t("workspace.switch", { name: workspace.name })}>
-          <span className="min-w-0 flex-1 truncate font-medium">{workspace.name}</span>
-          <ArrowLeftRight aria-hidden />
+      {hasWorkspacePicker(workspaces.length) && (
+        <DropdownMenuItem className="group" onSelect={onSwitch} aria-describedby={currentLabel} aria-label={t("workspace.switch", { name: workspace.name })}>
+          <span className="block min-w-0 flex-1">
+            <span className="block truncate text-base font-semibold" title={workspace.name}>
+              {workspace.name}
+            </span>
+            <span id={currentLabel} className="block text-xs font-normal text-muted-foreground group-focus:text-inherit">
+              {t("workspace.current")}
+            </span>
+          </span>
+          <ArrowLeftRight className="text-muted-foreground group-focus:text-inherit" aria-hidden />
         </DropdownMenuItem>
-      ) : (
-        <DropdownMenuLabel className="truncate">{workspace.name}</DropdownMenuLabel>
       )}
       {visibleWorkspaceDestinations(workspace.role !== "member").map((item) => {
         const selected = [item, ...item.aliases].some(({ to }) => pathname === to || pathname.startsWith(to + "/"));

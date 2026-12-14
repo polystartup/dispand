@@ -62,6 +62,7 @@
     "counter": "{{used}} / {{max}}"
   },
   "workspace": {
+    "current": "Espace de travail actuel",
     "pickerTitle": "Changer d’espace de travail",
     "switch": "Espace de travail {{name}}, changer d’espace de travail"
   },
