@@ -397,12 +397,13 @@ test.skipIf(!onPostgres)("one snapshot determines both the eligibility of a rout
   expect(await forViewer(peer)).toMatchObject([{ id: "shared", state: "working" }]);
 });
 
-test("without a search, the reader's own older failure still outranks a hundred newer completions, another person's doesn't; a search reaches older ones", async () => {
+test("without a search, the reader's own older failure and decision still outrank a hundred newer completions, another person's don't; a search reaches older ones", async () => {
   const { owner, db, shared, feed } = await setup();
   const peer = await personContext(owner, "pat", "member");
   const old = new Date("2020-01-01T10:00:00Z");
   await db.insert(runs).values([
     { ...shared, id: "old-failure", status: "failed", createdAt: old, finishedAt: old },
+    { ...shared, id: "old-decision", status: "failed", error: STOPPED, createdAt: old, finishedAt: old },
     { ...shared, id: "old-success", status: "succeeded", createdAt: old, finishedAt: old, agentId: null, agentName: "Archivist" },
     ...Array.from({ length: 100 }, (_, i) => ({
       ...shared,
@@ -411,10 +412,23 @@ test("without a search, the reader's own older failure still outranks a hundred 
       finishedAt: new Date(Date.UTC(2021, 0, 1, 0, i)),
     })),
   ]);
+  // A checkpoint's Approval outlives the chat it was in, once stopped.
+  await db.insert(questions).values({
+    id: "checkpoint",
+    runId: "old-decision",
+    ownerId: owner.ownerId,
+    addresseeId: owner.ownerId,
+    placement: "chat",
+    kind: "approval",
+    payload: { kind: "permission", toolName: "checkpoint", input: {}, canAlwaysAllow: true },
+    status: "pending",
+  });
   const ids = (await feed()).map((s) => s.id);
-  expect(ids).toContain("old-failure");
+  expect(ids.slice(0, 2)).toEqual(["old-decision", "old-failure"]);
   expect(ids).not.toContain("old-success");
-  expect((await call(router.runs.conversations, {}, { context: peer })).map((s) => s.id)).not.toContain("old-failure");
+  const theirs = (await call(router.runs.conversations, {}, { context: peer })).map((s) => s.id);
+  expect(theirs).not.toContain("old-failure");
+  expect(theirs).not.toContain("old-decision");
   expect((await feed("Archivist")).map((s) => s.id)).toEqual(["old-success"]);
 });
 

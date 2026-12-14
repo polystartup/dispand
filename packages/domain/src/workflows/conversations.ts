@@ -52,8 +52,13 @@ export const conversations = memberProcedure
     const searchText = search ? sql`strpos(lower(title), lower(${search})) > 0 or strpos(lower("agentName"), lower(${search})) > 0` : undefined;
     const selected = input.states?.length ? inArray(sql`state`, input.states) : undefined;
     const filter = or(searchText, selected);
-    // Without a search, only open runs and the latest ended ones (the reader's own failures first, as they
-    // rank) can reach the top: summarizing every run of the workspace would grow with its history.
+    // Without a search, only open runs, those with a decision waiting for the reader (a stopped chat keeps its
+    // checkpoint's) and the latest ended ones (the reader's own failures first, as they rank) can reach the top:
+    // summarizing every run of the workspace would grow with its history.
+    const asksReader = db
+      .select({ id: questions.runId })
+      .from(questions)
+      .where(and(eq(questions.addresseeId, actorId), eq(questions.status, "pending")));
     const latestEnded = db
       .select({ id: runs.id })
       .from(runs)
@@ -65,7 +70,8 @@ export const conversations = memberProcedure
       )
       .limit(100);
     // One run asked by id (a conversation outside the lists) skips the shortlist and the ranking cut.
-    const shortlist = filter || input.runId ? undefined : or(inArray(runs.status, ["running", "waiting"]), inArray(runs.id, latestEnded));
+    const shortlist =
+      filter || input.runId ? undefined : or(inArray(runs.status, ["running", "waiting"]), inArray(runs.id, asksReader), inArray(runs.id, latestEnded));
     const stale: string[] = [];
     // The hop check and ranking see one snapshot. A failed check hides just that decision.
     const result = await db.transaction(

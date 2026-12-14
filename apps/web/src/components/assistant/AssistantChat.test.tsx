@@ -263,7 +263,7 @@ test("a conversation of a chat Stem no longer has opens on its run's page", asyn
 });
 
 test("someone else's conversation opens on its run's page, never in a chat: with the same agent and trigger, or without a Stem of one's own", async () => {
-  fake.agents.assistant.mockResolvedValue({ agentId: "agent_a", triggerId: "trigger_chat", reviewTriggerId: null });
+  fake.agents.assistant.mockResolvedValue({ agentId: "agent_a", triggerId: "trigger_chat" });
   fake.runs.list.mockResolvedValue([]);
   fake.jobs.def.mockResolvedValue(chatGraph);
   fake.runs.access.mockResolvedValue({ canManage: false, startedBy: "Ana", acknowledged: null, canAcknowledge: false });
@@ -277,7 +277,7 @@ test("someone else's conversation opens on its run's page, never in a chat: with
 });
 
 test("a conversation whose owner can't be read gets no composer", async () => {
-  fake.agents.assistant.mockResolvedValue({ agentId: "agent_a", triggerId: "trigger_chat", reviewTriggerId: null });
+  fake.agents.assistant.mockResolvedValue({ agentId: "agent_a", triggerId: "trigger_chat" });
   fake.runs.list.mockResolvedValue([]);
   fake.jobs.def.mockResolvedValue(chatGraph);
   fake.runs.access.mockRejectedValue(new Error("network"));
