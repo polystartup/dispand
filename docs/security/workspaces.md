@@ -84,7 +84,9 @@
   A run's id alone tells that a conversation exists and when it started, so what names a run (what caused a Job, who
   wrote a memory entry, whose question it is and who answered it, a schedule's fires) gives the id only to who can open that run
   (`readableIds`), and a consulted agent isn't told which Job asks. Two places keep it, for managers: the Audit, whose rows link only the Jobs their reader can open,
-  and the limit per Job's item.
+  and the limit per Job's item. One more keeps it for every reader: a Job started by a trigger on other agents' Jobs holds the id of the Job that fired it,
+  in its prompt and on its page (the runs list leaves it out). That is an id its reader can't open when a person's Stem's scheduled Job fired it, or
+  a conversation did before conversations were private: it tells that it exists, never what it says.
   **Whoever may change an agent receives what people tell it.** A new conversation takes the agent as it is then, and any
   member may edit an ordinary agent. An open one with an agent keeps the instructions it started with, on a cloud model, Claude Code and Codex
   alike, and of the skills and tools it started with those the agent still has (`AgentSnapshot`, `engine/tooling.ts`). On a runner, a skill taken away
