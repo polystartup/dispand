@@ -154,7 +154,8 @@ test("the Runners tab adds, renames and deletes runners, and keeps a runner a ha
   await page.keyboard.press("Escape");
 
   // Workstation still runs the harness: deleting it is refused, after a confirmation.
-  await page.getByRole("button", { name: /Workstation/ }).click();
+  // From its start: the harnesses' list, shown until this page is, has "Claude on Workstation".
+  await page.getByRole("button", { name: /^Workstation/ }).click();
   const sheet = page.getByRole("dialog");
   await sheet.getByRole("button", { name: "Delete" }).click();
   await sheet.getByRole("button", { name: "Delete runner" }).click();
