@@ -153,7 +153,7 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   "private memory › a private conversation writes no shared memory but as a proposal its person approved; what it consults writes none";
   [`two-conversations.test.ts`](apps/runner/test/sandbox/two-conversations.test.ts), on gVisor, for each CLI: "each sees only its own workspace and transcript, and a shell write waits for its answer";
   [`memory-readers.test.ts`](packages/domain/src/db/memory-readers.test.ts) lists every file that may read memory, with what keeps a private entry its person's;
-  [`private-memory-migration.test.ts`](packages/domain/src/db/private-memory-migration.test.ts): "0180 makes each Stem's own memory its person's private memory with it, whatever state its rows are in, and moves nothing else".
+  [`private-memory-migration.test.ts`](packages/domain/src/db/private-memory-migration.test.ts): "0181 makes each Stem's own memory its person's private memory with it, whatever state its rows are in, and moves nothing else".
 - **A steered Job asks before every change, and consults nobody; on a runner, steering text reaches only a session started steered, the runner's strictest.**
   [`steering.test.ts`](packages/domain/src/engine/steering.test.ts): "steered › Stem consults an agent without configure, and its conversation asks before every change from the answer on",
   "steered › a Stem on an older runner keeps the same-side reach: refused at the ask, at delivery and in its ask list; on one that takes steered starts it reaches both sides",

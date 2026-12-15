@@ -5,7 +5,7 @@ import { closeDb, openDb } from "./client.ts";
 import { memories, memoryRevisions } from "./schema.ts";
 import { migrateTo } from "./upgrade-fixture.ts";
 
-test("0180 makes each Stem's own memory its person's private memory with it, whatever state its rows are in, and moves nothing else", async () => {
+test("0181 makes each Stem's own memory its person's private memory with it, whatever state its rows are in, and moves nothing else", async () => {
   const db = await openDb("pglite://memory");
   onTestFinished(() => closeDb(db));
   await migrateTo(db, "0179_conversation_reads");
@@ -55,7 +55,7 @@ test("0180 makes each Stem's own memory its person's private memory with it, wha
     ('chat_quill', 'space', 'ana', 'quill', 'agent', 1, 'running', 'chat_quill'),
     ('chat_none', 'space', 'ana', 'stem_none', 'agent', 1, 'running', 'chat_none')`);
 
-  await migrateTo(db, "0180_private_memory");
+  await migrateTo(db, "0181_private_memory");
   const rows = await db.select().from(memories).orderBy(asc(memories.id));
   expect(rows).toHaveLength(107);
   const scopes = Object.fromEntries(rows.filter((r) => !r.id.startsWith("more_")).map((r) => [r.id, [r.scope, r.agentId, r.personId]]));
