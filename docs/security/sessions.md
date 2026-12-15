@@ -71,10 +71,10 @@
   that machine can read them, private in Dispand or not. The transcript also holds what the session was given of its person's
   private memory, in its instructions or by `memory_read`. In the image, a session's worker mounts its own conversation's alone
   (`test/sandbox/two-conversations.test.ts`).
-  On the bare install, every conversation's are in folders of one user. Codex's sandbox there reads the machine but the CLIs'
-  homes (below): another person's run folder, not their transcript. Any command outside that sandbox runs as that user, so it
-  can read both, with the private memory in the transcript: one that someone allows in their own session, or, without being
-  asked, any under `bypassPermissions`, with either CLI. An organization that needs them kept from colleagues runs the image.
+  On the bare install, every conversation's are in folders of one user. A Codex command there, approved or not, reads the machine but
+  the CLIs' homes (below): another person's run folder, not their transcript. A command that someone allows in their own Claude
+  Code session and, without being asked, any command of either CLI under `bypassPermissions` run as that user, so they can read
+  both, with the private memory in the transcript. An organization that needs them kept from colleagues runs the image.
   A conversation that moves to another runner is sent there whole, and its copy on the former one stays.
 - **A personal subscription is spent only by its subscriber's own attended actions, checked at
   each use, and never enters a worker** (`apps/runner/src/subscriptions/`,
