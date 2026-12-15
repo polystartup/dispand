@@ -24,7 +24,8 @@ export function nativeTwins<S extends Skill>(skills: S[], aliases: { alias: stri
   for (const native of skills) {
     const pkg = aliases.find((a) => a.namespace === native.pluginId)?.alias;
     // An import keeps a skill's folder, without those above it. The longest match: a skill can hold another (`review/docs`).
-    const file = (s: S) => (pkg && !s.pluginId ? s.path.split(`/plugins/${pkg}/skills/`)[1] : undefined);
+    // Never one of the session's checkout ("repo"), whose folders could be named like the runner's.
+    const file = (s: S) => (pkg && !s.pluginId && s.scope !== "repo" ? s.path.split(`/plugins/${pkg}/skills/`)[1] : undefined);
     const [own] = skills.filter((s) => file(s) && native.path.endsWith(`/${file(s)}`)).sort((a, b) => b.path.length - a.path.length);
     if (own) twins.set(native, own);
   }

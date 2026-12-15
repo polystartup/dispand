@@ -93,6 +93,8 @@ test("a skill the session holds and Codex's home too is one skill, the session's
   const other = { ...native, pluginId: "other@mk", name: "other:tidy" };
   const skills = [native, own, alone, other];
   expect([...nativeTwins(skills, aliases)]).toEqual([[native, own]]);
+  const checkout = { ...own, path: "/run/.agents/skills/plugins/office/skills/skills/tidy/SKILL.md", scope: "repo" };
+  expect([...nativeTwins([native, checkout, own], aliases).values()]).toEqual([own]);
   // An import drops the folders above a skill's own, wherever the plugin keeps it; one inside another skill stays there.
   const at = (s: typeof native | typeof own, path: string) => ({ ...s, path: s.path.replace("skills/tidy/", path) });
   const inner = at(own, "skills/docs/tidy/");
