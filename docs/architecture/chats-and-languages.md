@@ -61,7 +61,8 @@ sends the mark it showed with the message (`changeSeen`): after another change, 
 or starts a Job (`agent.changedUnseen`), and the message stays in the field, under the line, until it is sent again. A send without
 `changeSeen` (a Job's, another client's) is never held back: the check is for the page that shows the line, not a lock. The line leaves out a
 change made while a message waits in the queue or a turn goes on, one whose row is past the Audit's retention, a skill, tool, table or
-plugin deleted from the workspace (it only takes away), and what others wrote in a shared memory, a table or an agent it consults.
+plugin deleted from the workspace (it only takes away), a permission that strict permissions had stopped honouring, saved again as it was
+(a save is compared by what it stores), and what others wrote in a shared memory, a table or an agent it consults.
 
 A continued chat's visible messages, attachments, and questions keep
 their IDs. A failed workflow's steps after the chat that never started wait for it again; steps
