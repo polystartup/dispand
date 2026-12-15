@@ -49,7 +49,7 @@ export class CodexCopies {
   }
 
   /** The program a session runs for `codexPath`: itself, unless it is a release inside a `hidden` path. `done` once the session ended. */
-  async use(codexPath: string, hidden: string[]): Promise<{ path: string; done: () => Promise<void> }> {
+  async use(codexPath: string, hidden: string[]): Promise<{ path: string; copiesDir?: string; done: () => Promise<void> }> {
     const program = realOf(codexPath);
     const [, release, name] = RELEASE.exec(program) ?? [];
     if (!release || !name || !hidden.some((path) => inside(program, realOf(path)))) return { path: codexPath, done: async () => {} };
@@ -66,7 +66,7 @@ export class CodexCopies {
       copy.users--;
       if (copy.users === 0 && copy !== this.current) await remove(copy.dir);
     };
-    return { path: join(copy.dir, name), done };
+    return { path: join(copy.dir, name), copiesDir: this.dir, done };
   }
 
   private async take(program: string, release: string): Promise<Copy> {

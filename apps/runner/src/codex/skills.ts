@@ -15,7 +15,6 @@ function commandName(s: Skill, skills: Skill[]): string {
   return skills.some((other) => other !== s && base(other) === name) ? `${name}~${createHash("sha256").update(s.path).digest("hex").slice(0, 12)}` : name;
 }
 
-const folder = (s: Skill) => basename(dirname(s.path));
 /**
  * Each skill of a plugin installed in Codex's home whose package (`aliases`) the runner wrote into the session too, with
  * that copy. The session uses its own copy only: its sandbox hides Codex's home, so there it reads no file of the skill.
@@ -24,7 +23,9 @@ export function nativeTwins<S extends Skill>(skills: S[], aliases: { alias: stri
   const twins = new Map<S, S>();
   for (const native of skills) {
     const pkg = aliases.find((a) => a.namespace === native.pluginId)?.alias;
-    const own = pkg && skills.find((s) => !s.pluginId && staged(s) && qualified(s).startsWith(`${pkg}:`) && folder(s) === folder(native));
+    // The same file of the same package: two of its skills can share a folder's name (`docs/review`, `code/review`).
+    const file = (s: S) => (pkg && !s.pluginId ? s.path.split(`/plugins/${pkg}/skills/`)[1] : undefined);
+    const own = skills.find((s) => file(s) && native.path.endsWith(`/skills/${file(s)}`));
     if (own) twins.set(native, own);
   }
   return twins;

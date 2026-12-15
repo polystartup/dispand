@@ -54,6 +54,8 @@ export type CodexSessionStart = Extract<SessionStart, { harness: "codex" }>;
 export type CodexDeps = {
   /** The signed-in `codex` binary to run. */
   codexPath: string;
+  /** The folder `codexPath` is in, when the runner made it a copy (`CodexCopies`): no session writes there. */
+  copiesDir?: string;
   /** Where it runs: a worker's launch (`sandbox/worker.ts`), else here. */
   launch?: Launch;
   /** The worker's model route through the supervisor (`Worker.openaiBaseUrl`). */
@@ -624,6 +626,7 @@ export function codexThreadOptions(ctx: {
         codexHome: (deps.env ?? process.env).CODEX_HOME,
         denied: sandboxDenied(denied, deps.codexPath, programs),
         ...(deps.pluginsDir ? { pluginsDir: deps.pluginsDir } : {}),
+        ...(deps.copiesDir ? { copiesDir: deps.copiesDir } : {}),
         bypass,
         restricted,
         ...(start.steered ? { steered: true } : {}),
@@ -631,6 +634,7 @@ export function codexThreadOptions(ctx: {
       }),
       ...(start.effort ? { model_reasoning_effort: start.effort } : {}),
       ...(Object.keys(nativePrompts).length ? { plugins: nativePrompts } : {}),
+      // Beside the skills the user turned off, which Codex reads from each layer (checked with codex 0.177.4).
       ...(skillsOff.length ? { skills: { config: skillsOff.map((path) => ({ path, enabled: false })) } } : {}),
     },
     developerInstructions: start.systemPrompt || null,

@@ -700,8 +700,6 @@ export class Sessions {
         }
       }
       launched = true;
-      // In a worker, Codex is the image's own.
-      if (codex && start.harness === "codex" && !sandbox) program = await this.options.codexCopies?.use(codex.codexPath, this.options.forbidden ?? []);
       // Fetched before the run folder exists: a failed fetch leaves nothing behind.
       const packages = skills && pluginsDir && !start.restricted ? await (skills.fetch ?? fetchPackages)(skills.server, skills.token, start) : [];
       const cwd = await resolveWorkdir(this.config, start.cwd, this.options.forbidden, resuming);
@@ -759,6 +757,8 @@ export class Sessions {
         memoryIn = cwd;
         await writeMemoryFiles(cwd, start.memory ?? []);
       }
+      // In a worker, Codex is the image's own.
+      if (codex && start.harness === "codex" && !sandbox) program = await this.options.codexCopies?.use(codex.codexPath, this.options.forbidden ?? []);
       // Checked again right before launching: shutdown, stopAll or its own stop may have come, or the backlog filled, meanwhile.
       if (this.shuttingDown || stopped()) return await halt();
       if (this.options.accepting && !this.options.accepting()) return refuse();
@@ -787,6 +787,7 @@ export class Sessions {
         start.harness === "codex"
           ? startCodexSession(start, cwd, emit, {
               codexPath: program?.path ?? codex!.codexPath,
+              ...(program?.copiesDir ? { copiesDir: program.copiesDir } : {}),
               ...(codex!.env ? { env: codex!.env } : {}),
               ...(worker
                 ? {

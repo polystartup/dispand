@@ -154,9 +154,11 @@
   still hides where it leads. Codex's own installer puts the program
   inside its home, where the sandbox hides it. The home stays hidden whole, and sessions run a copy of that release
   (`codex/standalone.ts`), under the runner's state folder: only a release folder of that installer's layout is ever copied
-  (it holds no credential), as files of their own (a hard link would be the hidden file itself), read-only. No sandboxed command can write there;
-  one the owner approved outside the sandbox could, as it could to any other Codex on the machine, so a copy that changed
-  in any way since it was made runs no new session. An update of Codex gets a new copy at the next session, and the old one is removed with its last session;
+  (it holds no credential), as files of their own (a hard link would be the hidden file itself), and every session's profile makes the folder
+  of copies read-only, wherever it is. A command the owner approved outside the sandbox (below) can still write there, as it can to
+  an npm, Homebrew or mise Codex, to Claude Code and to anything else the machine user owns: only a denied path resists it, and the sandbox
+  must read this one to run it. We accept that for sessions already open; a copy that changed in any way since it was made
+  runs no new session (checked right before it starts). An update of Codex gets a new copy at the next session, and the old one is removed with its last session;
   the runner removes what is left when it starts. File changes are still refused against the whole list. The rest of the machine (other
   repositories, `~/.ssh`) stays readable, and Codex's known-safe read-only commands run without
   a question: accepted, the price of Codex's own

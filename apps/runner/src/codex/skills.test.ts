@@ -93,6 +93,9 @@ test("a skill the session holds and Codex's home too is one skill, the session's
   const other = { ...native, pluginId: "other@mk", name: "other:tidy" };
   const skills = [native, own, alone, other];
   expect([...nativeTwins(skills, aliases)]).toEqual([[native, own]]);
+  const nested = (s: typeof native | typeof own, at: string) => ({ ...s, path: s.path.replace("tidy/", `${at}/tidy/`) });
+  const [docs, code] = [nested(own, "docs"), nested(own, "code")];
+  expect([...nativeTwins([nested(native, "code"), docs, code], aliases).values()]).toEqual([code]);
   expect(skillCommands(skills, aliases).map((c) => c.name)).toEqual(["office:tidy", "acme-office:sort", "other:tidy"]);
   expect(skillCommands(skills)).toHaveLength(4);
   for (const text of ["/office:tidy", "/acme-office:tidy", "/acme-office@mk:tidy"]) {

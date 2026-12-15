@@ -860,7 +860,8 @@ test("Codex from its own installer runs from one read-only copy outside its hidd
   // Its home is hidden whole, the program it runs isn't.
   const filesystem = (await codex.received()).filter((m) => m.method === "thread/start").map((m) => JSON.stringify(m.params))[0];
   expect(filesystem).toContain(`"${home}":"deny"`);
-  expect(filesystem).not.toContain(join(base, "copies"));
+  expect(filesystem).not.toContain(`${join(base, "copies")}/`);
+  expect(filesystem).toContain(`"${join(base, "copies")}":"read"`);
 
   await ownCodex(home, "0.177.4-linux", script);
   await sessions.handle({ type: "session.start", start: codexStart("ses_c", "run_c") });
