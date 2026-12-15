@@ -205,8 +205,9 @@
       "finished": "One finishes",
       "failed": "One fails or is stopped"
     },
-    "summary": "Another agent's Job",
-    "summaryPaused": "Another agent's Job · Paused"
+    "scope": "Only the workspace's Jobs and shared conversations. A private conversation's Jobs never fire it.",
+    "summary": "Another agent's Job (workspace and shared conversations)",
+    "summaryPaused": "Another agent's Job (workspace and shared conversations) · Paused"
   },
   "jobs": {
     "failed": "Could not load the Jobs.",

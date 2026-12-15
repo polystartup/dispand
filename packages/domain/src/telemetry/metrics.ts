@@ -36,6 +36,8 @@ export const METRICS = {
   "dispand.scheduler.lag": ["dispand.fire.kind"],
   // An outbox row appended: a table's row write (`table`) or a Question's or an Approval's (`interaction`).
   "dispand.events.recorded": ["dispand.event.kind", "dispand.event.operation"],
+  // A Job event not recorded: its run is in a conversation that isn't shared (`engine/jobs-events.ts`).
+  "dispand.events.skipped": ["dispand.event.operation"],
   "dispand.polls": ["dispand.tool.kind", "dispand.result"],
   "dispand.poll.items": ["dispand.tool.kind"],
   // A poll item handed back for another Job after its Job failed transiently (`engine/poll-retry.ts`).

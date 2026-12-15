@@ -4,7 +4,7 @@ import type { Db } from "../db/client.ts";
 import { audit } from "../db/schema.ts";
 import type { TableScope } from "../platform/bundles.ts";
 import { knownTimezone } from "../workflows/schedule.ts";
-import { jobView } from "./list.ts";
+import { jobView, readableRows } from "./list.ts";
 
 /**
  * A range of days, both ends included, on the calendar of `timeZone`: `UTC` or an Area/Location
@@ -39,9 +39,15 @@ const counted = (where: SQL) => sql<number>`(count(*) filter (where ${where}))::
 /**
  * The workspace's Audit rows counted per day of the range, each day starting at midnight in its
  * zone, every day of it listed (none counted: zeros). The rows a list of `tables`' Job reads
- * (`jobView`). Counts only: no row's id, name or trace. The range is bounded by the caller.
+ * (`jobView`, `readableRows`). Counts only: no row's id, name or trace. The range is bounded by the caller.
  */
-export async function dailyAudit(db: Db, workspaceId: string, range: DailyRange, tables: TableScope): Promise<{ date: string; counts: DailyCounts }[]> {
+export async function dailyAudit(
+  db: Db,
+  workspaceId: string,
+  range: DailyRange,
+  tables: TableScope,
+  readable?: SQL,
+): Promise<{ date: string; counts: DailyCounts }[]> {
   const { from, to, timeZone } = range;
   const rows = await db
     .select({
@@ -62,6 +68,7 @@ export async function dailyAudit(db: Db, workspaceId: string, range: DailyRange,
         gte(audit.at, sql`(${from}::date - 1)::timestamp at time zone ${timeZone}`),
         lt(audit.at, sql`(${to}::date + 2)::timestamp at time zone ${timeZone}`),
         ...jobView(tables),
+        readable ? readableRows(readable) : undefined,
       ),
     )
     // By position: the day's expression holds a parameter, which the database wouldn't match twice.

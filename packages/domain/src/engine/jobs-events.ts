@@ -1,12 +1,15 @@
+import { and, eq, isNotNull, isNull, or } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import type { Tx } from "../db/client.ts";
-import { events, type runs } from "../db/schema.ts";
+import { events, runs } from "../db/schema.ts";
 import { newId } from "../ids.ts";
 import { meter } from "../telemetry/index.ts";
 import { JOB } from "../triggers/model.ts";
 
 // Jobs as built-in primitives: a Job created, finished or failed appends an `events`
 // row in the same transaction, so a `primitive` trigger on `job` can react to another agent's Job.
-// Events, not Audit rows: the engine already audits a Job's life.
+// Events, not Audit rows: the engine already audits a Job's life. A Job in a conversation that isn't
+// shared records none: a trigger on Jobs would tell the workspace that a private conversation exists.
 
 const counts = meter("engine");
 
@@ -19,6 +22,17 @@ type JobRow = Pick<typeof runs.$inferSelect, "id" | "workspaceId" | "ownerId" | 
  * firing on Jobs is counted against that root's checkpoint.
  */
 export async function recordJobEvent(tx: Tx, run: JobRow, operation: "created" | "finished" | "failed"): Promise<void> {
+  // Read at the event, in the transaction that changes the Job: from the moment it is shared, never before.
+  const conversation = alias(runs, "conversation");
+  const [told] = await tx
+    .select({ id: runs.id })
+    .from(runs)
+    .leftJoin(conversation, eq(conversation.id, runs.conversationId))
+    .where(and(eq(runs.id, run.id), or(isNull(runs.conversationId), isNotNull(conversation.sharedAt))));
+  if (!told) {
+    counts.counter("dispand.events.skipped").add(1, { "dispand.event.operation": operation });
+    return;
+  }
   await tx.insert(events).values({
     id: newId("evt"),
     ownerId: run.ownerId,

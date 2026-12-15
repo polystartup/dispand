@@ -220,7 +220,7 @@
       "updated": "a row is changed",
       "deleted": "a row is deleted"
     },
-    "job": "A Job of another agent",
+    "job": "A Job of another agent, in the workspace or a shared conversation",
     "jobOperations": {
       "created": "one is created",
       "finished": "one finishes",

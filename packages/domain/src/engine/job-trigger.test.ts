@@ -6,6 +6,7 @@ import { callPlatformTool } from "../platform/call.ts";
 import { router } from "../rpc/router.ts";
 import { runnerWithClis, approveAs, asCli, launchedStep, ownerContext, inDataBlock } from "../runners/test-support.ts";
 import { JOB } from "../triggers/model.ts";
+import { recordJobEvent } from "./jobs-events.ts";
 import { Engine } from "./engine.ts";
 import { FakeAdapter } from "./test-support.ts";
 import { Scheduler } from "./scheduler.ts";
@@ -175,4 +176,26 @@ test("two agents firing on each other's Jobs stay in one root and pause at its c
   const chain = await s.context.db.select().from(runs).where(eq(runs.rootId, rootId));
   expect(chain).toHaveLength(4);
   expect(await s.scheduler.tick()).toEqual([]);
+});
+
+test("a private conversation's Job records no event, so no trigger on Jobs fires; shared, its next one is recorded, and nothing from before", async () => {
+  const s = await setup();
+  const watcher = await s.agent("Watcher");
+  const on = await s.onJobs(watcher.id, ["created", "finished", "failed"]);
+  const chat = await call(
+    router.triggers.create,
+    { agentId: s.worker.id, name: "Chat", instructions: "Talk.", config: { kind: "manual", placement: "chat" } },
+    { context: s.context },
+  );
+  const runId = await s.start(chat.id);
+  expect((await s.runOf(runId)).conversationId).toBe(runId);
+  expect(await s.jobEvents(runId)).toEqual([]);
+  expect(await s.scheduler.tick()).toEqual([]);
+  expect(await s.firesOf(on.id)).toEqual([]);
+
+  // Shared (by hand: nothing shares yet): the next event is recorded, the one before stays unrecorded.
+  await s.context.db.update(runs).set({ sharedAt: new Date() }).where(eq(runs.id, runId));
+  const run = await s.runOf(runId);
+  await s.context.db.transaction((tx) => recordJobEvent(tx, { ...run, status: "succeeded" }, "finished"));
+  expect((await s.jobEvents(runId)).map((e) => e.operation)).toEqual(["finished"]);
 });

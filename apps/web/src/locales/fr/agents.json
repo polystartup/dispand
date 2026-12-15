@@ -205,8 +205,9 @@
       "finished": "Un se termine",
       "failed": "Un échoue ou est arrêté"
     },
-    "summary": "Job d’un autre agent",
-    "summaryPaused": "Job d’un autre agent · En pause"
+    "scope": "Seulement les Jobs de l’espace de travail et des conversations partagées. Les Jobs d’une conversation privée ne le déclenchent jamais.",
+    "summary": "Job d’un autre agent (espace de travail et conversations partagées)",
+    "summaryPaused": "Job d’un autre agent (espace de travail et conversations partagées) · En pause"
   },
   "jobs": {
     "failed": "Impossible de charger les Jobs.",

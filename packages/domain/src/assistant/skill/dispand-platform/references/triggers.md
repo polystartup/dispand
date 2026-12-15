@@ -10,7 +10,7 @@ kinds:
 | --- | --- | --- |
 | `manual` | `{ "kind": "manual", "placement": "chat" }` or `"button"` | The owner opens a chat with the agent, or presses its button. A button's instructions say what the agent does; a chat starts with the owner's words. |
 | `schedule` | `{ "kind": "schedule", "cron": "0 8 * * 1", "timezone": "Europe/Paris" }` | The cron expression falls due in that timezone: an IANA zone named after a city, the owner's own (the one your instructions name when they chat with you, else ask). A time missed while Dispand was down fires once when it is back. |
-| `primitive` | `{ "kind": "primitive", "tableId": "…", "operations": ["created", "updated"], "fields": ["…"] }` | A row of that primitive table is created, updated (a change to one of `fields`, or any field without them) or deleted. |
+| `primitive` | `{ "kind": "primitive", "tableId": "…", "operations": ["created", "updated"], "fields": ["…"] }` | A row of that primitive table is created, updated (a change to one of `fields`, or any field without them) or deleted. With `tableId` `job`, another agent's Job is `created`, `finished` or `failed` (no `fields`): the workspace's Jobs and those of a shared conversation, never a private conversation's. |
 | `poll` | `{ "kind": "poll", "toolId": "…", "action": "…", "arguments": {}, "itemsPath": "…", "idPath": "…", "interval": 300 }` | Every `interval` seconds (60 to 86400) the server calls the tool's action with `arguments` (`{{lastPoll}}` stands for the time of the newest item found), takes the list at `itemsPath` and starts one Job per item whose `idPath` it hasn't seen. |
 
 The Job is told what fired it: a primitive trigger gives the operation, the row's id, the

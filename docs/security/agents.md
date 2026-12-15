@@ -47,7 +47,8 @@
   the server resolved (a table of the owner's within the Job's, what the call created or
   returned); never the call's input or output, and a failure to write it never changes the
   call's result. A Job with `configure` whose person manages the workspace reads the Audit (`audit_list`), without the rows naming a table
-  outside the Job's (left out in the query, so a page and its cursor say nothing of them); the
+  outside the Job's, nor those of a run it can't read (`readableRun`: another conversation's, such as a colleague's
+  private chat; a manager's Job would otherwise repeat them in a transcript every member reads): both left out in the query, so a page and its cursor say nothing of them. The
   trace link's address (`audit.traceUrl`) is no tool. How long Audit keeps its rows is the organization's owner's
   only: shortening it erases the trail of what agents did, so its procedures are no tool
   and no proposal can carry them.
@@ -385,7 +386,10 @@
   consulted Job too, as any stop of the asker does. An
   item is also checked against the Job's tables when it is proposed, like any call: a Job
   limited to some tables can't put another table's deletion in front of the owner.
-- **A trigger on Jobs gets no content.** A Job created, finished or failed is an event of
+- **A trigger on Jobs gets no content, and never fires for a private conversation.** A Job in a conversation
+  records no event until that conversation is shared, read in the transaction that changes it: the trigger would
+  otherwise tell the workspace that a private chat exists (`engine/jobs-events.ts`; `job-trigger.test.ts`). A Job
+  created, finished or failed is an event of
   ids, its cause's kind and its status, never its result, error or transcript, and the Job it
   starts is told only those and its agent's name, so any agent may have such a trigger without
   a bundle. Reading what the Job did stays `jobs_get`'s, under `configure` and every table. A

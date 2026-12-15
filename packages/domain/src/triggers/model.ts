@@ -39,7 +39,7 @@ export const TriggerConfig = z.discriminatedUnion("kind", [
   /**
    * Fired by a write of a row of a primitive table: these operations, and for updates, a change
    * to one of `fields` (any field when absent). Or, with the built-in `job`, by another agent's
-   * Job created, finished or failed (no fields).
+   * Job created, finished or failed (no fields), of the workspace or a shared conversation, never of a private one.
    */
   z
     .object({

@@ -220,7 +220,7 @@
       "updated": "une ligne est modifiée",
       "deleted": "une ligne est supprimée"
     },
-    "job": "Un Job d’un autre agent",
+    "job": "Un Job d’un autre agent, de l’espace de travail ou d’une conversation partagée",
     "jobOperations": {
       "created": "un est créé",
       "finished": "un se termine",
