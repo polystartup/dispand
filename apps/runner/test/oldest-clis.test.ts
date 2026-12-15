@@ -29,17 +29,16 @@ const START = {
   mcpServers: [],
 };
 
-/** A session's own folders, and the CLI's Linux x64 package from npm unpacked beside them, once its bytes match `sha512`. */
-async function setup(tarball: string, sha512: string) {
+/** A session's own folders, and the CLI's Linux x64 package unpacked beside them, once the bytes npm sent match `sha512`. */
+async function setup(res: Response, sha512: string) {
   const dir = await realpath(await mkdtemp(join(tmpdir(), "oldest-cli-")));
   // Codex may still be writing to its home.
   onTestFinished(() => rm(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }));
   const [cwd, home] = [join(dir, "work"), join(dir, "home")];
   await mkdir(cwd);
   await mkdir(home);
-  const res = await fetch(`https://registry.npmjs.org/${tarball}`);
   const bytes = Buffer.from(await res.arrayBuffer());
-  expect(createHash("sha512").update(bytes).digest("base64"), `${tarball} (${res.status}): not the pinned bytes`).toBe(sha512);
+  expect(createHash("sha512").update(bytes).digest("base64"), `${res.url} (${res.status}): not the pinned bytes`).toBe(sha512);
   await writeFile(join(dir, "cli.tgz"), bytes);
   await promisify(execFile)("tar", ["xzf", "cli.tgz"], { cwd: dir });
   return { cwd, home, cli: join(dir, "package") };
@@ -66,7 +65,7 @@ async function modelApi(path: string, reply: (body: string) => string) {
 
 test.skipIf(skip)(`Claude Code ${MIN_CLAUDE}, the oldest accepted, runs the runner's sessions`, { timeout: 300_000 }, async () => {
   const { cwd, home, cli } = await setup(
-    `@anthropic-ai/claude-code-linux-x64/-/claude-code-linux-x64-${MIN_CLAUDE}.tgz`,
+    await fetch(`https://registry.npmjs.org/@anthropic-ai/claude-code-linux-x64/-/claude-code-linux-x64-${MIN_CLAUDE}.tgz`),
     "EQibNNADnC614QB4rV8UmDoCBdGx43P+yyojwd9ZzzRClQbJivPvudCqKPv0s+mTDNgZrDNE72oaWAGYt/x+bA==",
   );
   // Its first answer writes a file, which the owner allows; every other one ends the turn.
@@ -133,7 +132,7 @@ test.skipIf(skip)(`Claude Code ${MIN_CLAUDE}, the oldest accepted, runs the runn
 
 test.skipIf(skip)(`Codex ${MIN_CODEX}, the oldest accepted, runs a session`, { timeout: 300_000 }, async () => {
   const { cwd, home, cli } = await setup(
-    `@openai/codex/-/codex-${MIN_CODEX}-linux-x64.tgz`,
+    await fetch(`https://registry.npmjs.org/@openai/codex/-/codex-${MIN_CODEX}-linux-x64.tgz`),
     "CxDm3+D1cpbGJeHrdzINoG+3wn9BVncP4qpZaaNYkxe8iPtRJOYyCJnnPoVjWRIBvI9vPKbRoifsMSA5xDaUpw==",
   );
   // Its first answer calls the MCP server's tool, which the owner allows; the next one ends the turn.

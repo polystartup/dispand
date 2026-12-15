@@ -8,7 +8,7 @@ export const MIN_CODEX = "0.166.0";
 
 /** Whether dotted version `v` is at least `min` (numeric parts; anything unparsable is too old). */
 export function atLeast(v: string | undefined, min: string): boolean {
-  const parts = (s: string) => s.split(".").map((p) => (/^\d+$/.test(p) ? Number(p) : NaN));
+  const parts = (s: string) => s.split(".").map((p) => (/^\d+$/.test(p) ? Number(p) : Number.NaN));
   if (!v) return false;
   const [a, b] = [parts(v), parts(min)];
   for (let i = 0; i < b.length; i++) {
