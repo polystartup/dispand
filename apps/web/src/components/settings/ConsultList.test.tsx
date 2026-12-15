@@ -23,9 +23,9 @@ function Harness({
   others = agents,
   onChange = () => {},
   onMode = () => {},
-  stem = false,
+  bundles = ["data"],
 }: {
-  stem?: boolean;
+  bundles?: string[];
   initial: ConsultEntry[];
   mode?: ConsultMode;
   others?: typeof agents;
@@ -37,8 +37,7 @@ function Harness({
   return (
     <ConsultList
       agentId="agent_self"
-      bundles={stem ? ["data", "configure"] : ["data"]}
-      stem={stem}
+      bundles={bundles}
       mode={mode}
       entries={entries}
       agents={others}
@@ -69,9 +68,9 @@ describe("ConsultList", () => {
     expect(screen.getByText("Turn on Whitelist to use these again.")).toBeTruthy();
   });
 
-  test("auto: any same-side agent, with the count loaded", () => {
+  test("auto: every agent that doesn't change the workspace, with the count loaded", () => {
     render(<Harness initial={[{ agentId: "agent_arch" }]} mode="auto" />);
-    expect(screen.getByText("Any agent of this workspace on its side")).toBeTruthy();
+    expect(screen.getByText("Any agent of this workspace that doesn't change it")).toBeTruthy();
     expect(screen.getByText("2 agents offered.")).toBeTruthy();
     expect(screen.queryByText(/^Only the first 50/)).toBeNull();
     expect(screen.queryByRole("combobox")).toBeNull();
@@ -84,7 +83,7 @@ describe("ConsultList", () => {
     expect(screen.getByText("Only the first 50 are offered. Pick them instead.")).toBeTruthy();
   });
 
-  test("whitelist with an empty list: no agents, and the add picker offers only same-side agents, never itself", async () => {
+  test("whitelist with an empty list: no agents, and the add picker leaves out agents that change the workspace, and itself", async () => {
     render(<Harness initial={[]} />);
     expect(screen.getByText("It can steer this agent with its questions, and its answers may quote what it reads in tables this agent can't.")).toBeTruthy();
     expect(screen.getByText("No agents.")).toBeTruthy();
@@ -92,7 +91,7 @@ describe("ConsultList", () => {
     expect(screen.getAllByRole("option").map((o) => o.textContent)).toEqual(["Architect", "Security"]);
   });
 
-  test("whitelist: one row per pick with Remove and no switch; an entry across the configure line shows inactive", async () => {
+  test("whitelist: one row per pick with Remove and no switch; an agent that changes the workspace shows inactive", async () => {
     const seen = vi.fn();
     render(<Harness initial={[{ agentId: "agent_admin" }]} onChange={seen} />);
     const user = userEvent.setup();
@@ -112,12 +111,12 @@ describe("ConsultList", () => {
     expect(seen).toHaveBeenLastCalledWith([]);
   });
 
-  test("Stem: every agent on both sides of configure, never a Stem", async () => {
-    render(<Harness initial={[{ agentId: "agent_arch" }]} mode="auto" stem />);
+  test("an agent that changes the workspace: every agent, whether it changes it or not, never a Stem", async () => {
+    render(<Harness initial={[{ agentId: "agent_arch" }]} mode="auto" bundles={["data", "configure"]} />);
     expect(screen.getByText("Any agent of this workspace")).toBeTruthy();
     expect(screen.getByText("3 agents offered.")).toBeTruthy();
     cleanup();
-    render(<Harness initial={[{ agentId: "agent_arch" }]} stem />);
+    render(<Harness initial={[{ agentId: "agent_arch" }]} bundles={["configure"]} />);
     expect(screen.queryByText(/^Inactive:/)).toBeNull();
     await userEvent.setup().click(screen.getByRole("combobox", { name: "Add an agent to consult" }));
     expect(screen.getAllByRole("option").map((o) => o.textContent)).toEqual(["Security", "Admin"]);

@@ -39,7 +39,7 @@ test("an agent's description and consult list are saved, given back, and left as
   expect(await call(router.agents.get, { id: owner.id }, { context })).toMatchObject({ description: "", consults: [] });
 });
 
-test("an entry naming the agent itself or an agent across the configure line is refused with the reason; another member's agent is not", async () => {
+test("an entry naming the agent itself, or one with configure on an agent without it, is refused with the reason; another member's agent is not", async () => {
   const { context, harness, base, make } = await setup();
   const clerk = await make("Clerk");
   const builder = await make("Builder", ["data", "configure"]);
@@ -48,14 +48,11 @@ test("an entry naming the agent itself or an agent across the configure line is 
   await expect(update([{ agentId: clerk.id }])).rejects.toMatchObject({ code: "BAD_REQUEST", message: "An agent can't consult itself." });
   await expect(update([{ agentId: builder.id }])).rejects.toMatchObject({
     code: "BAD_REQUEST",
-    message: "Builder changes the workspace and Clerk doesn't: an agent that changes the workspace and one that doesn't never consult each other.",
+    message: "Builder changes the workspace and Clerk doesn't: an agent that doesn't change the workspace can't consult one that does.",
   });
   await expect(
-    call(router.agents.create, { ...base, name: "Admin", bundles: ["configure"], consults: [{ agentId: clerk.id }] }, { context }),
-  ).rejects.toMatchObject({
-    code: "BAD_REQUEST",
-    message: expect.stringContaining("Admin changes the workspace and Clerk doesn't"),
-  });
+    call(router.agents.create, { ...base, name: "Reader", bundles: ["data"], consults: [{ agentId: builder.id }] }, { context }),
+  ).rejects.toMatchObject({ code: "BAD_REQUEST", message: expect.stringContaining("Reader doesn't") });
   // Refused in the agent's own transaction: nothing of the refused create is left.
   expect((await context.db.select({ name: agents.name }).from(agents).where(eq(agents.ownerId, context.ownerId))).map((a) => a.name).sort()).toEqual([
     "Builder",
@@ -85,8 +82,12 @@ test("an entry naming the agent itself or an agent across the configure line is 
   await update([{ agentId: "agent_eve" }]);
   expect((await context.db.select().from(agentConsults)).map((c) => c.consultedId)).toEqual(["agent_eve"]);
   await update([]);
-  // Both with configure, or both without: allowed.
-  const admin = await call(router.agents.create, { ...base, name: "Admin", bundles: ["configure"], consults: [{ agentId: builder.id }] }, { context });
+  // With configure, an agent lists both sides.
+  const admin = await call(
+    router.agents.create,
+    { ...base, name: "Admin", bundles: ["configure"], consults: [{ agentId: builder.id }, { agentId: clerk.id }] },
+    { context },
+  );
   expect(await pairProblem(context.db, context.workspaceId, admin.id, builder.id)).toBeNull();
   const [first] = await context.db.select().from(workspaces);
   // The same pair, its other end in another workspace: not found.
@@ -226,7 +227,7 @@ test("an agent that reads an agent through agents_get gets why an entry is inact
       consults: [
         {
           agentId: architect.id,
-          inactive: "Architect changes the workspace and Owner doesn't: an agent that changes the workspace and one that doesn't never consult each other.",
+          inactive: "Architect changes the workspace and Owner doesn't: an agent that doesn't change the workspace can't consult one that does.",
         },
       ],
     },
@@ -255,7 +256,7 @@ describe("consult modes", () => {
     expect(await consultsOf(context.db, owner.id)).toEqual([{ agentId: architect.id }]);
   });
 
-  test("auto honours pairProblem: the agents of its workspace on its side of configure, whoever made them, never itself", async () => {
+  test("auto honours pairProblem: without configure, the agents of its workspace without it, whoever made them, never itself", async () => {
     const { context, harness, base, make } = await setup();
     await make("Builder", ["configure"]);
     const clerk = await make("Clerk");
@@ -301,18 +302,21 @@ describe("consult modes", () => {
     expect((await consultRights(context.db, stem.agentId)).map((a) => a.name)).toEqual(["Builder"]);
   });
 
-  test("Stem reaches both sides of `configure` only while it has it", async () => {
+  test.each(["Stem", "Operator"])("%s reaches both sides of `configure` only while it has it", async (name) => {
     const { context, harness, base, make } = await setup();
     const builder = await make("Builder", ["configure"]);
     const clerk = await make("Clerk");
-    const { agentId } = await ensureAssistant(context.db, context.ownerId, harness.id, context.workspaceId);
+    const agentId =
+      name === "Stem"
+        ? (await ensureAssistant(context.db, context.ownerId, harness.id, context.workspaceId)).agentId
+        : (await call(router.agents.create, { ...base, name, bundles: ["configure"], consultMode: "auto" }, { context })).id;
     const reached = async () => ({
       listed: (await consultRights(context.db, agentId)).map((a) => a.name),
       builder: await pairProblem(context.db, context.workspaceId, agentId, builder.id),
       clerk: await pairProblem(context.db, context.workspaceId, agentId, clerk.id),
     });
     expect(await reached()).toEqual({ listed: ["Builder", "Clerk"], builder: null, clerk: null });
-    await call(router.agents.update, { ...base, id: agentId, name: "Stem", bundles: ["data"] }, { context });
+    await call(router.agents.update, { ...base, id: agentId, name, bundles: ["data"] }, { context });
     expect(await reached()).toEqual({ listed: ["Clerk"], builder: expect.objectContaining({ key: "agent.consult.sides" }), clerk: null });
   });
 

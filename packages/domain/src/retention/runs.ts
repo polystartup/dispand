@@ -52,8 +52,6 @@ export const RUN_ROWS = [
       "contentRemovedAt",
       // When it became steered: a time, no content.
       "steeredAt",
-      // Whether its person let Stem consult: a kind, no content.
-      "consultDecision",
       // Whose conversation it is, and since when it is shared: who reads the record.
       "conversationId",
       "sharedAt",

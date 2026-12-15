@@ -314,7 +314,7 @@
   `canUseTool` or Codex's approval requests, and the owner. The server sends a steered start, or any
   answer from the other side of `configure`, only to a runner whose protocol, as it last said, is
   46 or later (`runnerTakesSteering`): a steered Job's session on an older one fails
-  (`STEERED_ON_CLI`), and a Stem Job there keeps the same-side reach.
+  (`STEERED_ON_CLI`), and a Job with `configure` there keeps the same-side reach.
 
 Protocol 20 carries an optional `remember: run | always` on permission answers. Runner MCP
 action names in grant lists are bounded raw server-local names, including punctuation. The

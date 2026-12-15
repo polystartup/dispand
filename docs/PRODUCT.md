@@ -193,19 +193,17 @@ Status: Prototype
     page is theirs to change, as any agent's, and stays as they leave it: its instructions (it starts
     with some), harness, model, skills (the platform skill too), rights, tables and chat (deleted or
     turned off, it is made again when they open Stem). It starts working on data and changing tables, on
-    every table. Its page has no escalation controls, and its budget is read there, and changed in Settings › Spending. It consults **Every agent**
-    by default, on both sides of `configure` while it has `configure` itself (on its own side only from a CLI harness whose runner
-    predates steered sessions; **Only these** and **None** are the person's to pick). Once an agent without `configure`
-    has answered it, the conversation is steered: every change it makes waits for its person's
-    approval, it consults no one more, it is told to ask for all the changes left in one proposal
-    (so is any agent that may configure the workspace), and on Claude Code or Codex it goes on in a new session that
-    asks before every command and file edit. Before its first
-    consult in a conversation, its person sees the agent and the exact question, and that people
-    who can read that agent's Jobs will see it (and, when the answer would steer it, that every
-    change asks first from then on). **Continue** lets its consults go for the rest of the
-    conversation (one that would steer it asks again); **Don't consult** refuses them all, and a
-    new conversation asks again. Outside a chat this waits in their Inbox. Its questions
-    outside a chat go to its person. Until a person has one, Home
+    every table. Its budget is read on its page, and changed in Settings › Spending. Its "May consult"
+    and "May escalate" start on **Auto**.
+  - An agent that can change the workspace (`configure`), Stem or another, may consult any agent but
+    Stem; one that can't may consult only agents that can't either. (From a CLI harness whose runner
+    predates steered sessions, the first consults only agents that can change it too.) Nobody is
+    asked first: what an agent does when asked from a conversation is as private as the conversation,
+    and its own questions go to that person. Once an agent without `configure` has answered it, the conversation is steered:
+    every change it makes waits for its person's approval, it consults no one more, it is told to ask
+    for all the changes left in one proposal (so is any agent that may configure the workspace), and
+    on Claude Code or Codex it goes on in a new session that asks before every command and file edit.
+  - Until a person has a Stem, Home
     opens Stem's page, a fresh install's first page. It looks like the chat about to
     start, short of the one thing it needs. While the workspace has no harness, a person who manages it
     pastes an API key in place (the key step of a new cloud harness). Connect checks the key and
@@ -317,11 +315,11 @@ Choosing another agent opens that agent’s manual chat and its history. Any mem
 A new cloud harness starts from its API key and provider (a key starting `sk-ant` picks Anthropic until the person picks a provider; OpenAI compatible asks for its base URL). A new Anthropic or OpenAI harness goes to the provider's own API: only a harness saved earlier with another base URL shows and keeps it. Next checks the key with the provider and opens the form preset with the provider's default model and a name such as "Anthropic (API)", numbered when the workspace already has it; when the check fails, the form says why and the fields are filled by hand.
 
 
-In Stem's chat, type `/` to find commands and skills from its harness, supplemented with
+In the chat of Stem, or of any agent that can change the workspace (`configure`), type `/` to find commands and skills from its harness, supplemented with
 skills installed in Dispand. Search by name or description, use arrows and Enter/Tab to select,
 or click an entry. Add arguments and send when ready; Escape closes the picker. Tab leaves
 a loading or empty picker without submitting anything. Dispand-only
-skills load for that conversation without changing Stem's permanent settings. Their
+skills load for that conversation without changing the agent's permanent settings. Their
 required tools retain normal approvals. Wait for a running turn to finish before adding a new
 skill package. Harness discovery failures are shown explicitly; Codex currently exposes its
 skills through this integration, but not its built-in command menu. Built-in Claude commands

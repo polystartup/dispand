@@ -66,24 +66,12 @@
     "notConfirmed": "Non confirmé"
   },
   "orphaned": "L’agent a été redémarré depuis sa question. Votre réponse lui parviendra sous forme de message.",
-  "anAgent": "un agent",
   "consultLine": "Il peut orienter cet agent avec ses questions, et ses réponses peuvent citer ce qu’il lit dans des tables que cet agent ne peut pas lire.",
   "allow": "Autoriser",
   "deny": "Refuser",
   "dontAskAgain": "Ne plus demander",
   "alwaysAllow": "Toujours autoriser",
   "approve": "Approuver",
-  "consultConfirm": {
-    "intro": "{{assistant}} veut poser cette question à <0>{{agent}}</0> :",
-    "visible": "Les personnes qui peuvent lire les Jobs de {{agent}} verront cette question.",
-    "steers": "{{agent}} ne peut pas modifier les réglages de l’espace de travail. Une fois qu’il aura répondu, chaque changement dans cette conversation vous sera d’abord demandé.",
-    "holds": "Votre réponse vaut pour le reste de cette conversation.",
-    "continue": "Continuer",
-    "dontConsult": "Ne pas consulter",
-    "asked": "Voulait demander à {{agent}} : {{question}}",
-    "continued": "Consultations autorisées dans cette conversation",
-    "declined": "Aucune consultation dans cette conversation"
-  },
   "checkpoint": {
     "agents": "Agents : {{agents}}",
     "goOn": "Continuer",
@@ -472,7 +460,7 @@
     "removed": "Retiré :",
     "consultModes": {
       "disabled": "Ne consulte aucun agent",
-      "auto": "Tout agent de l’espace de travail du même côté de configure",
+      "auto": "Tout agent de l’espace de travail qu’il peut consulter",
       "whitelist": "Seulement les agents choisis"
     },
     "escalateModes": {

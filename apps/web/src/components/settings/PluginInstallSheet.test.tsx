@@ -83,7 +83,7 @@ test("the plugin's definitions are set up with the install: each agent's rights 
   expect(rights.textContent).toContain("What its Jobs may do: Work on data");
   expect(rights.textContent).toContain("Tables: Matters");
   // consultMode auto with no entries: the grant shows in the preview too.
-  expect(rights.textContent).toContain("May consult: every agent of the workspace on its side");
+  expect(rights.textContent).toContain("May consult: every agent of the workspace it may consult");
   expect(rights.textContent).toContain("steers every agent of the workspace");
   await waitFor(() => expect(screen.getByRole("combobox", { name: "Harness of Drafting" }).textContent).toContain("Claude API"));
   await userEvent.click(screen.getByRole("button", { name: /Install/ }));

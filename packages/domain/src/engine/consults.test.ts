@@ -280,12 +280,12 @@ test("each refusal at the call answers the consult with its reason and makes no 
   await s.list(s.asker.id, []);
   await s.consult(asker.sessionId, s.expert.id);
   expect(await s.answered(asker.sessionId)).toEqual([{ kind: "consult", outcome: "failed", text: NOT_LISTED }]);
-  // One side of `configure` since the Job started: the pair no longer passes. (A Job started after it isn't offered the agent.)
+  // The other has `configure` since the Job started: the pair no longer passes. (A Job started after it isn't offered the agent.)
   await s.list(s.asker.id, [s.expert.id]);
   const across = await s.start();
   await s.set(s.expert.id, { bundles: ["configure"] });
   await s.consult(across.sessionId, s.expert.id);
-  expect((await s.answered(across.sessionId))[0]).toMatchObject({ outcome: "failed", text: expect.stringContaining("never consult each other") });
+  expect((await s.answered(across.sessionId))[0]).toMatchObject({ outcome: "failed", text: expect.stringContaining("can't consult one that does") });
   await s.engine().stopRun(across.runId);
   // A root stopped meanwhile.
   await s.set(s.expert.id, { bundles: [] });
@@ -311,7 +311,7 @@ test("a Job stays on the side of `configure` its snapshot took: agents crossing 
   expect((await s.question(q.id)).consultRunId).toBeNull();
   expect(await s.answered(before.sessionId)).toEqual([{ kind: "consult", outcome: "failed", text: NOT_LISTED }]);
   await s.engine().stopRun(before.runId);
-  // And back: a Job started with `configure` doesn't consult once both agents dropped it.
+  // And back: a Job started with `configure`, on a runner that takes no steered start, doesn't consult once both agents dropped it.
   const configuring = await s.start();
   await s.edit(s.asker.id, { bundles: [] });
   await s.edit(s.expert.id, { bundles: [] });
@@ -551,6 +551,19 @@ test("restarts: a consult with no Job yet is opened, one whose Job ended is answ
   expect(await s.context.db.select().from(agentConsults)).toHaveLength(3);
 });
 
+test.each(["restart", "tick"] as const)("a consult an older build held behind an Approval that is gone opens at the next %s", async (by) => {
+  const s = await setup();
+  const asker = await s.start();
+  const rootId = (await s.run(asker.runId)).rootId!;
+  // Held as it was then: pending, with no Job and in no inbox.
+  await s.context.db.update(roots).set({ state: "paused" }).where(eq(roots.id, rootId));
+  const q = await s.consult(asker.sessionId, s.expert.id);
+  await s.context.db.update(roots).set({ state: "going" }).where(eq(roots.id, rootId));
+  if (by === "restart") await s.restart();
+  else await s.engine().redrain();
+  expect(await s.run(await s.consulted(q.id))).toMatchObject({ agentId: s.expert.id });
+});
+
 test('a former "ask before use" entry consults without an Approval', async () => {
   const s = await setup();
   const asker = await s.start();
@@ -614,7 +627,7 @@ test("each right taken back while a consult is in flight stops its consulted Job
   await s.edit(s.asker.id, { consults: [{ agentId: s.expert.id }] });
   c = await inFlight();
   await s.edit(s.expert.id, { bundles: ["configure"] });
-  expect(await ended(c)).toContain("never consult each other");
+  expect(await ended(c)).toContain("can't consult one that does");
 });
 
 test("deleting the consulted agent while its Job runs ends the consult once, and the asker gets why", async () => {

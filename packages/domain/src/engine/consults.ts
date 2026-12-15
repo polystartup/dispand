@@ -2,7 +2,7 @@ import { type Answer, TEXT } from "@dispand/runner-protocol";
 import { and, eq, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
 import { agents, roots, runs, stepRuns } from "../db/schema.ts";
-import { consultRights, crossesSides, pairProblem } from "../agents/consults.ts";
+import { consultRights, pairProblem } from "../agents/consults.ts";
 import { sentence, storedSentence } from "../messages/index.ts";
 import { storableText } from "../text.ts";
 import { stoppedByHand } from "./errors.ts";
@@ -23,8 +23,6 @@ export const NOT_LISTED = "Your agent may not consult this agent";
 export const IN_CHAIN = "This agent already waits higher in this chain of consults: consulting it would wait on itself";
 /** A steered Job asks before every change, and consults nobody (`engine/steering.ts`). */
 export const STEERED = "This conversation received text from outside the workspace's settings, so it consults no agent from now on";
-/** Stem's person chose Don't consult for this conversation (`engine/consult-gate.ts`): every later consult in it is refused. */
-export const DECLINED = "The person chose not to consult other agents in this conversation";
 /** An answer that would steer a Job whose session can't run steered (a runner older than protocol 46). */
 export const STEERING_ON_CLI = "This answer can't reach this Claude Code or Codex session: update its runner, or ask from a cloud harness";
 
@@ -36,8 +34,8 @@ export const CONSULTED_FAILED = "The consulted Job failed";
 
 /**
  * Why the asking Job may not consult `consultedId` as its rights are now: the agent must be in
- * the Job's snapshot, the pair must pass `pairProblem`, the Job's snapshot must be on the
- * consulted agent's side of `configure` too (Stem's may cross it where its session takes steering), and the
+ * the Job's snapshot, the pair must pass `pairProblem`, the Job's snapshot must have
+ * `configure` too if the consulted agent has it (and crosses to one without only where its session takes steering), and the
  * agent's mode must allow it now (`consultRights`). Checked at the call and again before the
  * answer reaches the asker, so a right taken back meanwhile, or a move to an older runner, turns the
  * answer into this reason.
@@ -51,11 +49,9 @@ async function rightsProblem(db: Db | Tx, run: Pick<RunRow, "id" | "workspaceId"
   if (pair) return sentence(pair);
   // Only where its session takes steering (`takesSteering`): an older runner's gets no answer from the other side.
   const steerable = await takesSteering(db, run.id);
-  const [asker] = await db.select({ builtIn: agents.builtIn }).from(agents).where(eq(agents.id, run.agentId));
   // The Job keeps the side of `configure` its snapshot took, as its inbox does (`ownInbox`): its agent crossing since doesn't move it.
-  const bundles = run.snapshot?.bundles ?? [];
-  const crosses = steerable && !!asker && crossesSides({ builtIn: asker.builtIn, bundles });
-  if (!crosses && bundles.includes("configure") !== consulted!.bundles.includes("configure")) return NOT_LISTED;
+  const configures = (run.snapshot.bundles ?? []).includes("configure");
+  if (configures !== consulted!.bundles.includes("configure") && !(configures && steerable)) return NOT_LISTED;
   return (await consultRights(db, run.agentId, consultedId, !steerable)).length ? null : NOT_LISTED;
 }
 
@@ -94,7 +90,6 @@ export async function consultProblem(db: Db | Tx, askingRunId: string, consulted
   if (!run || run.source !== "agent") return NOT_LISTED;
   // Checked here, at the ask, and never at delivery: the answer that steered it is not taken back.
   if (run.steeredAt) return STEERED;
-  if (run.consultDecision === "decline") return DECLINED;
   const rights = await rightsProblem(db, run, consultedId);
   if (rights) return rights;
   if ((await chainAgents(db, askingRunId)).includes(consultedId)) return IN_CHAIN;

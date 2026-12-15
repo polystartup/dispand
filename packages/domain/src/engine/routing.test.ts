@@ -9,7 +9,7 @@ import { asCli, ownerContext, runnerWithClis } from "../runners/test-support.ts"
 import { Engine } from "./engine.ts";
 import { FakeAdapter } from "./test-support.ts";
 import { JOB_STEP } from "./job-def.ts";
-import { firstHop, HOP_MS, NOBODY_TEXT, REFUSED_TEXT } from "./routing.ts";
+import { firstHop, HOP_MS, nextMove, NOBODY_TEXT, REFUSED_TEXT } from "./routing.ts";
 import { escalationScopes } from "./discovery.ts";
 import { NOT_LISTED } from "./consults.ts";
 import { ensureAssistant } from "../agents/builtin.ts";
@@ -264,16 +264,16 @@ describe("routing", () => {
       expect(await s.ask(sessionId, choice())).toMatchObject({ status: "answered", answer: { answers: { "Which region?": REFUSED_TEXT } } });
     });
 
-    test("a person's Stem asks them first, even in a Job no person started, with the same fallback", async () => {
+    test("Stem's scheduled Job, which no person started, asks its creator only while it may ask people, and never the organization's owner, who can't read it", async () => {
       const s = await setup();
       const { agentId } = await inScope({ userId: "user_bob", organizationId: s.context.organizationId, workspaceId: s.context.workspaceId }, () =>
         ensureAssistant(s.context.db, "user_bob", s.agent.harnessId, s.context.workspaceId),
       );
-      // Its scheduled review: a Job with no person on its run.
+      // Ann made the schedule: its Job is hers, and she started nothing.
       await s.context.db.insert(runs).values({
         id: "run_stem",
         workspaceId: s.context.workspaceId,
-        ownerId: null,
+        ownerId: "user_ann",
         agentId,
         source: "agent",
         cause: { kind: "schedule", scheduledFor: new Date(0).toISOString(), depth: 0 },
@@ -283,17 +283,20 @@ describe("routing", () => {
       });
       const hop = () =>
         inScope({ organizationId: s.context.organizationId, workspaceId: s.context.workspaceId }, () =>
-          s.context.db.transaction((tx) => firstHop(tx, "run_stem", "user_ann")),
+          s.context.db.transaction((tx) => firstHop(tx, "run_stem", undefined)),
         );
-      expect(await hop()).toEqual({ addresseeId: "user_bob", route: { hop: 0, reason: "starter", tried: ["user_bob"] } });
-      // Bob gone: with "May escalate" off (a Stem's default), the agent gets the refusal; on, normal routing takes over.
-      await s.context.db.delete(workspaceMembers).where(eq(workspaceMembers.userId, "user_bob"));
+      expect(await hop()).toEqual({ addresseeId: "user_bob", route: { hop: 2, reason: "noFit", tried: ["user_bob"] } });
+      // Their hop lapsed: no one else is asked.
+      const asked = { runId: "run_stem", addresseeId: "user_bob", route: { hop: 2 as const, reason: "noFit" as const, tried: ["user_bob"] } };
+      expect(await s.context.db.transaction((tx) => nextMove(tx, asked))).toEqual({ settle: NOBODY_TEXT });
+      await s.context.db.update(agents).set({ escalateMode: "disabled" }).where(eq(agents.id, agentId));
       expect(await hop()).toBeNull();
       await s.context.db.update(agents).set({ escalateMode: "auto" }).where(eq(agents.id, agentId));
-      expect(await hop()).toEqual({ addresseeId: s.context.ownerId, route: { hop: 3, reason: "orgOwner", tried: [s.context.ownerId] } });
+      await s.context.db.delete(workspaceMembers).where(eq(workspaceMembers.userId, "user_bob"));
+      expect(await hop()).toBeNull();
     });
 
-    test("a Stem Job is offered no ask, even with both modes on auto: a consult it sends is refused, a question goes to its person", async () => {
+    test("a Stem Job is offered no ask, even with both modes on auto: a consult it sends is refused, a question goes to the person who handed it the conflicts", async () => {
       const s = await setup();
       const { agentId } = await inScope({ userId: "user_bob", organizationId: s.context.organizationId, workspaceId: s.context.workspaceId }, () =>
         ensureAssistant(s.context.db, "user_bob", s.agent.harnessId, s.context.workspaceId),
@@ -302,10 +305,10 @@ describe("routing", () => {
       // Any other Job of that Stem could consult the Clerk (with the Stem's bundles, it passes the pairing rule).
       await s.set({ bundles: ["configure"] });
       expect((await consultRights(s.context.db, agentId)).map((a) => a.id)).toContain(s.agent.id);
-      // A plugin update's conflicts handed to Bob's Stem.
+      // A plugin update's conflicts, handed to Bob's Stem by Ann.
       const runId = await s.context.db.transaction((tx) =>
         s.engine.createJob(tx, {
-          ownerId: "user_bob",
+          ownerId: "user_ann",
           agentId,
           cause: { kind: "stem", pluginId: "plugin_x", depth: 0 },
           firing: { type: "stem", pluginId: "plugin_x", outputs: { conflicts: "[]" } },
@@ -333,11 +336,11 @@ describe("routing", () => {
         answer: { kind: "consult", outcome: "failed", text: NOT_LISTED },
       });
       await vi.waitFor(() => expect(s.adapter.answers.some(([, id]) => id === consult.runnerQuestionId)).toBe(true));
-      // A question to a person goes to Bob, whose Stem it is, whatever it names.
-      expect(await s.ask(step.sessionId!, choice("user_ann"))).toMatchObject({
+      // A question to a person goes to Ann, who started it, whatever it names.
+      expect(await s.ask(step.sessionId!, choice("user_bob"))).toMatchObject({
         status: "pending",
-        addresseeId: "user_bob",
-        route: { hop: 0, reason: "starter", tried: ["user_bob"] },
+        addresseeId: "user_ann",
+        route: { hop: 0, reason: "starter", tried: ["user_ann"] },
       });
     });
 

@@ -9,7 +9,7 @@ import "../../test/jsdom-shims.ts";
 
 vi.mock("../../lib/api.ts", async () => (await import("../../test/fake-api.ts")).apiModule());
 const { fake } = await import("../../test/fake-api.ts");
-const { attachment, workflowView } = await import("../../test/fixtures.ts");
+const { agentRow, attachment, chatDef } = await import("../../test/fixtures.ts");
 
 const { ChatPanel } = await import("./ChatPanel.tsx");
 // Loaded up front, or the first chat's wait would include transforming the whole chat stack.
@@ -59,7 +59,8 @@ function snapshot(runId: string): RunSnapshot {
 }
 
 beforeEach(() => {
-  fake.workflows.get.mockResolvedValue(workflowView());
+  fake.agents.list.mockResolvedValue([agentRow({ bundles: ["configure"] })]);
+  fake.jobs.def.mockResolvedValue(chatDef());
   fake.runs.stream.mockImplementation(async ({ runId }: { runId: string }, { signal }: { signal?: AbortSignal } = {}) =>
     (async function* () {
       yield { type: "snapshot", ...snapshot(runId) };
@@ -99,6 +100,8 @@ function deferred<T>() {
   return { promise, resolve, reject };
 }
 
+const startJob = () => fake.runs.start({ workflowId: "" });
+
 type Surface = { surfaceKey: string; runId: string | null };
 function mountSession(initial: Surface[] = [{ surfaceKey: "left", runId: "run_1" }]) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -108,14 +111,7 @@ function mountSession(initial: Surface[] = [{ surfaceKey: "left", runId: "run_1"
       <ChatSessionsProvider key={session}>
         {surfaces.map(({ surfaceKey, runId }) => (
           <section aria-label={surfaceKey} key={surfaceKey}>
-            <ChatPanel
-              surfaceKey={surfaceKey}
-              workflowId="wf_1"
-              assistantAgentId="assistant"
-              runId={runId}
-              onRunStarted={started}
-              composerTools={<QuoteAction />}
-            />
+            <ChatPanel surfaceKey={surfaceKey} start={startJob} pickerAgentId="agent_1" runId={runId} onRunStarted={started} composerTools={<QuoteAction />} />
           </section>
         ))}
       </ChatSessionsProvider>

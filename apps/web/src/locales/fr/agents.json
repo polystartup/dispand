@@ -75,7 +75,7 @@
     "line": "Il peut orienter cet agent par ses questions, et ses réponses peuvent citer ce qu’il lit dans des tables auxquelles cet agent n’a pas accès.",
     "none": "Aucun agent.",
     "remove": "Retirer {{name}}",
-    "inactive": "Inactif : l’un des deux modifie l’espace de travail et l’autre non, ils ne peuvent donc pas se consulter.",
+    "inactive": "Inactif : il modifie l’espace de travail et cet agent non, cet agent ne peut donc pas le consulter.",
     "add": "Ajouter un agent à consulter",
     "modes": {
       "disabled": {
@@ -84,31 +84,17 @@
       },
       "auto": {
         "label": "Auto",
-        "text": "Tout agent de son côté."
+        "text": "Tout agent qu’il peut consulter."
       },
       "whitelist": {
         "label": "Liste",
         "text": "Seulement les agents choisis."
       }
     },
-    "stemModes": {
-      "auto": {
-        "label": "Tous les agents",
-        "text": "Tout agent qu’il peut consulter."
-      },
-      "whitelist": {
-        "label": "Seulement ceux-ci",
-        "text": "Seulement les agents choisis."
-      },
-      "disabled": {
-        "label": "Aucun",
-        "text": "Ne consulte aucun agent."
-      }
-    },
     "disabled": "Cet agent ne consulte aucun agent.",
     "kept": "Passez en {{mode}} pour les utiliser à nouveau.",
-    "auto": "Tout agent de cet espace de travail de son côté",
-    "stemAuto": "Tout agent de cet espace de travail",
+    "auto": "Tout agent de cet espace de travail",
+    "autoLimited": "Tout agent de cet espace de travail qui ne le modifie pas",
     "autoCount_one": "{{count}} agent proposé.",
     "autoCount_other": "{{count}} agents proposés.",
     "autoCapped": "Seuls les {{max}} premiers sont proposés. Choisissez-les plutôt."

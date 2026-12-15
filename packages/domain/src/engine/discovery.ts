@@ -23,7 +23,6 @@ import {
 import { inScope, SYSTEM, type Scope } from "../db/scope.ts";
 import { hasRole } from "../workspace/authorize.ts";
 import { ACTIVE_STEP, OPEN_STEP } from "./step-status.ts";
-import { CONSULT_CONFIRM } from "./views.ts";
 
 // Background work that spans workspaces runs per workspace through `eachScope`: these listings say
 // which workspaces have work due, read under SYSTEM (ids, workspace ids, status and scheduling
@@ -125,13 +124,8 @@ export const limitHeldStep = and(
 );
 /** A consult asked while its root was paused or its organization refused: no consulted Job yet (`Consulting.openWaitingConsults`). */
 export const waitingConsult = and(eq(questions.kind, "consult"), eq(questions.status, "pending"), isNull(questions.consultRunId));
-// Its Job's person still to answer Stem's first Approval (`askConfirm`, one at a time): their answer opens it.
-// Once they decided, `openConsult` checks each consult against that decision again.
-const behindConfirm = sql`(${runs.consultDecision} is null and exists (select 1 from ${questions} c where c.run_id = ${questions.runId} and c.status = 'pending' and c.session_id is null and c.payload->>'toolName' = ${CONSULT_CONFIRM}))`;
-/** One that may open: its asking run (`runs`) going, its root (`roots`, joined) too. What the listings read under SYSTEM. */
-const consultMayOpen = and(waitingConsult, activeRun, eq(roots.state, "going"));
-/** One to open now, read in its workspace's scope (`Engine.openConsultsHere`): no Approval of its person's ahead of it either. */
-export const consultToOpen = and(consultMayOpen, not(behindConfirm));
+/** One to open now: its asking run (`runs`) going, its root (`roots`, joined) too. */
+export const consultToOpen = and(waitingConsult, activeRun, eq(roots.state, "going"));
 /** Whose addressee may no longer open its run's workspace: archived, removed from it, or deleted. */
 const goneAddressee = (db: Db | Tx) =>
   not(hasRole(db, questions.addresseeId, sql`(select ${runs.workspaceId} from ${runs} where ${runs.id} = ${questions.runId})`));
@@ -305,9 +299,8 @@ export function redrainScopes(db: Db): Promise<Scope[]> {
   );
 }
 
-// Ids and statuses only: whether one is behind its person's Approval is content, read in the workspace (`consultToOpen`).
 const consultsToOpen = (db: Db) => () =>
-  ofRuns(db).innerJoin(questions, eq(questions.runId, runs.id)).innerJoin(roots, eq(roots.id, runs.rootId)).where(consultMayOpen);
+  ofRuns(db).innerJoin(questions, eq(questions.runId, runs.id)).innerJoin(roots, eq(roots.id, runs.rootId)).where(consultToOpen);
 
 /** Workspaces with a consult to open (`Engine.redrain`, on every tick, gate or not). */
 export function consultScopes(db: Db): Promise<Scope[]> {

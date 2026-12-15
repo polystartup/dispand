@@ -37,6 +37,8 @@ function closedBy(err: unknown, runId: string | null | undefined): boolean {
   return closed;
 }
 
+const conflict = (err: unknown) => (err as { code?: string }).code === "CONFLICT";
+
 /**
  * Whether the chat takes a message: a new one, or one going or that may continue. Never once
  * retention removed its content, whatever its steps were left as.
@@ -121,6 +123,12 @@ function useChatDefinition(workflowId: string | undefined, runId: string | null,
   return workflowId ? versionDef : jobDef;
 }
 
+/** The chat's agent when it has `configure`, whose chats take skill commands; null when it hasn't, undefined when not asked. */
+function useCommandsAgent(agentId: string | undefined, enabled: boolean): string | null | undefined {
+  const agents = useQuery({ ...orpc.agents.list.queryOptions(), enabled });
+  return enabled ? (agents.data?.find((a) => a.id === agentId && a.bundles.includes("configure"))?.id ?? null) : undefined;
+}
+
 /** Whom these questions wait for when none is the reader's to answer: their name if it is one member, else null. */
 function useWaitsFor(pending: { waitsFor?: string | null }[]): string | null | undefined {
   const theirs = pending.length > 0 && pending.every((q) => q.waitsFor !== undefined);
@@ -138,6 +146,8 @@ export function ChatSessionHost({ session }: { session: ChatSession }) {
   const active = useSyncExternalStore(session.subscribe, session.getActive, session.getActive);
   const { state: run, interrupted, unavailable } = useRunWatch(active ? runId : null);
   const runDef = useChatDefinition(workflowId, active ? runId : null, run?.run.version);
+  // `start` makes an agent's Job: a workflow's chat takes no skill command.
+  const commandsAgentId = useCommandsAgent(pickerAgentId, !!start);
   const queryClient = useQueryClient();
   const [error, setError] = useState<string | { closed: true } | null>(null);
   const [sending, setSending] = useState(false);
@@ -264,7 +274,6 @@ export function ChatSessionHost({ session }: { session: ChatSession }) {
     composer.setText(current.trim() ? `${current}\n\n${words}` : words);
   }
 
-  const conflict = (err: unknown) => (err as { code?: string }).code === "CONFLICT";
   const queue: QueueActions | undefined = runId
     ? {
         // Sent while a turn runs: the server queues it. The library cleared the draft already, so a failure gives the words back.
@@ -328,7 +337,7 @@ export function ChatSessionHost({ session }: { session: ChatSession }) {
           <ChatComposer
             runId={runId}
             firstMeeting={firstMeeting}
-            assistantAgentId={assistantAgentId}
+            commandsAgentId={commandsAgentId}
             draftHarnessId={draftSelection?.harnessId}
             tools={composerTools ?? picker}
             open={open}

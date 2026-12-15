@@ -38,7 +38,7 @@
     },
     "consult": {
       "self": "Un agent ne peut pas se consulter lui-même.",
-      "sides": "{{changes}} modifie l’espace de travail et {{keeps}} ne le modifie pas : un agent qui modifie l’espace de travail et un agent qui ne le modifie pas ne se consultent jamais."
+      "sides": "{{changes}} modifie l’espace de travail et {{keeps}} ne le modifie pas : un agent qui ne modifie pas l’espace de travail ne peut pas en consulter un qui le modifie."
     },
     "guard": {
       "delete": "Stem ne peut pas être supprimé.",
@@ -552,8 +552,8 @@
     "queuedGone": "Ce message en attente a déjà été envoyé ou retiré.",
     "steerUnavailable": "Ce message ne peut pas rejoindre le tour de l’agent maintenant : il partira à la fin du tour.",
     "chatRunnerGone": "Le runner de la conversation n’est plus disponible.",
-    "skillChatOnly": "Les compétences ne peuvent être invoquées que dans les conversations de Stem.",
-    "skillWait": "Attendez que Stem ait fini son tour avant de charger une autre compétence.",
+    "skillChatOnly": "Une compétence ne peut être invoquée que dans la conversation d’un agent qui modifie l’espace de travail.",
+    "skillWait": "Attendez que l’agent ait fini son tour avant de charger une autre compétence.",
     "skillCodexTools": "Cette compétence apporte des outils que cette conversation Codex ne peut pas charger en cours de route : démarrez une nouvelle conversation pour l’utiliser.",
     "fail": {
       "stopped": "Arrêté.",

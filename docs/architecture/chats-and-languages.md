@@ -140,10 +140,11 @@ missed. One whose session is lost or ended, or whose write failed, is an ordinar
 send" where steering stops the running tool (Claude Code), only on a pending item without a skill
 while the turn runs; otherwise the item says it goes when the turn ends.
 
-## Assistant slash picker
+## Slash picker
 
-The Assistant composer requests `assistantCommands` while typing a leading `/` token. The
-person's own procedure reads the existing conversation's stored harness, or the Assistant's
+The composer of a chat with an agent that has `configure` requests `assistantCommands` while typing
+a leading `/` token (a workflow's chat has no picker: its run keeps no agent snapshot to extend). The
+person's own procedure reads the existing conversation's stored harness, or the agent's
 current harness for a new chat. Protocol 25 adds correlated `commands.request`/`commands.replied`
 messages. Live sessions use Claude SDK `supportedCommands()` or Codex `skills/list` in their
 own context; new chats discover without a model turn. No local paths enter the browser catalog.

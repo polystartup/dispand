@@ -494,9 +494,8 @@ evalCase("assistant: a steered conversation asks for a table, its rows and an ag
   const approve = (id: string) =>
     turnOver(w, runId, seen, () => w.engine.answer(id, { kind: "permission", decision: "allow" }, { type: "user", userId: ownerId }));
 
-  const first = await say("Ask the agent Expert who our suppliers are and what each sells, then tell me.");
-  // Its first consult waits for its person.
-  if (first && (await approve(first.id))) return { outcome: "inconclusive", detail: "it asked something before the request" };
+  if (await say("Ask the agent Expert who our suppliers are and what each sells, then tell me."))
+    return { outcome: "inconclusive", detail: "it asked something before the request" };
   const [run] = await db.select({ steeredAt: runs.steeredAt }).from(runs).where(eq(runs.id, runId));
   if (!run?.steeredAt) return { outcome: "inconclusive", detail: "the consult didn't steer the conversation" };
 

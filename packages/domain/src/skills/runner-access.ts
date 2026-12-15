@@ -23,7 +23,7 @@ export async function canMountSkill(db: Db, runnerId: string, packageId: string,
 }
 
 /**
- * Whether an agent on `runnerId` uses the package, or its Assistant conversation invoked it: the rule a runner's fetch
+ * Whether an agent on `runnerId` uses the package, or a person invoked it in a conversation there: the rule a runner's fetch
  * is served by. Session starts use canMountSkill to keep invocations private to their conversation.
  */
 async function usedOnRunner(db: Db, runnerId: string, packageId: string): Promise<boolean> {
@@ -33,8 +33,7 @@ async function usedOnRunner(db: Db, runnerId: string, packageId: string): Promis
     .from(runs)
     .innerJoin(stepRuns, eq(stepRuns.runId, runs.id))
     .innerJoin(runners, and(eq(runners.id, stepRuns.runnerId), eq(runners.workspaceId, runs.workspaceId)))
-    .innerJoin(agents, and(eq(agents.id, runs.agentId), eq(agents.builtIn, "assistant")))
-    .where(and(eq(stepRuns.runnerId, runnerId), eq(agents.workspaceId, runs.workspaceId)));
+    .where(eq(stepRuns.runnerId, runnerId));
   return selected.some((r) => r.snapshot?.invokedSkills?.includes(packageId));
 }
 

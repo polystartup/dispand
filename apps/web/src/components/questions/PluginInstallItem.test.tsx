@@ -51,7 +51,7 @@ test("a proposed install names the plugin, what it brings in and what each agent
 test("plugins › an install with consultMode auto and no entries shows the auto grant in the approval", () => {
   fake.harnesses.list.mockResolvedValue([]);
   mount({ agents: [{ ...upkeep, consultMode: "auto" }] });
-  expect(screen.getByRole("list", { name: "What Matter upkeep may do" }).textContent).toContain("May consult: every agent of the workspace on its side");
+  expect(screen.getByRole("list", { name: "What Matter upkeep may do" }).textContent).toContain("May consult: every agent of the workspace it may consult");
 });
 
 test("an agent whose rights weren't read says to decline", () => {

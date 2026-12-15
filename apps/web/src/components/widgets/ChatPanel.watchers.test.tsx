@@ -205,11 +205,6 @@ beforeEach(() => {
       await new Promise((resolve) => signal!.addEventListener("abort", resolve, { once: true }));
     })(),
   );
-  fake.assistantCommands.mockResolvedValue({
-    entries: [{ name: "tidy", description: "Tidy tables", source: "dispand", skillId: "skill_tidy" }],
-    nativeUnavailable: false,
-    skillsOnly: false,
-  });
   fake.files.hold.mockResolvedValue(attachment({ id: "att_notes", name: "notes.txt", mime: "application/octet-stream", size: 2, image: false }));
   fake.runs.sendChat.mockResolvedValue({});
 });

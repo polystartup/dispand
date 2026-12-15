@@ -75,7 +75,7 @@ export function Consults({ value, items, names }: { value: unknown; items: Items
 }
 type Items = ProposalView["items"];
 
-/** An agent's consult or escalation mode in words: auto grants every same-side agent, or every member with a profile, so it says so. */
+/** An agent's consult or escalation mode in words: auto grants every agent it may consult, or every member with a profile, so it says so. */
 export function ConsultMode({ value, people }: { value: unknown; people?: boolean }) {
   const word = useWord();
   return <span>{people ? word(`proposal.escalateModes.${String(value)}`, String(value)) : word(`proposal.consultModes.${String(value)}`, String(value))}</span>;

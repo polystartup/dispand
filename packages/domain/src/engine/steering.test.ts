@@ -1,23 +1,9 @@
 import { call } from "@orpc/server";
-import { and, eq, isNotNull, sql } from "drizzle-orm";
+import { and, eq, isNotNull } from "drizzle-orm";
 import { expect, onTestFinished, test, vi } from "vitest";
 import type { ModelTurn, TurnInput } from "../cloud/model-client.ts";
 import { STEERED_START_PROTOCOL } from "@dispand/runner-protocol";
-import {
-  agents,
-  agentSkills,
-  agentTools,
-  audit,
-  modelPrices,
-  proposals,
-  questions,
-  runners,
-  runs,
-  skillPackages,
-  stepRuns,
-  tools,
-  triggers,
-} from "../db/schema.ts";
+import { agents, agentSkills, agentTools, audit, modelPrices, proposals, questions, runners, runs, skillPackages, stepRuns, tools } from "../db/schema.ts";
 import { offerForQuestion } from "../agents/remember.ts";
 import { exposedName } from "../platform/exposed.ts";
 import { sessionTooling, toolingOf } from "./tooling.ts";
@@ -26,18 +12,16 @@ import { platformToolCaller } from "../platform/cloud.ts";
 import { STEERED_NEEDS_PROPOSAL, STEERED_REFUSED, steeredAsks } from "../platform/steered.ts";
 import { proposalView } from "../platform/proposals.ts";
 import { router } from "../rpc/router.ts";
-import { approveAs, jobStepOf, ownerContext, runEnded, runnerWithClis, stopsBeforeEmptied, whenRun, stemOf } from "../runners/test-support.ts";
+import { approveAs, jobStepOf, ownerContext, personContext, runEnded, runnerWithClis, stopsBeforeEmptied, whenRun, stemOf } from "../runners/test-support.ts";
 import { stopTelemetry } from "../telemetry/index.ts";
 import { captureTelemetry } from "../telemetry/testing.ts";
 import { createEngine } from "./cli-harness.ts";
-import { Scheduler } from "./scheduler.ts";
-import { CONSULT_CONFIRM, isConsultConfirm } from "./views.ts";
-import { CONSULTED_FAILED, consultProblem, DECLINED, deliveryProblem, NOT_LISTED, STEERED } from "./consults.ts";
+import { CONSULTED_FAILED, consultProblem, deliveryProblem, NOT_LISTED, STEERED } from "./consults.ts";
 
-// Steered Jobs (SECURITY.md): Stem consults agents on both sides of `configure`; an answer from
-// an agent without it steers the conversation, which then asks before every change, consults
-// nobody, and reads freely. A CLI Stem reaches both sides on a runner that takes steered starts (protocol 46), the same side
-// on an older one, and ordinary agents keep theirs.
+// Steered Jobs (SECURITY.md): an agent with `configure`, Stem or another, consults agents on both sides of it; an
+// answer from an agent without it steers the conversation, which then asks before every change, consults
+// nobody, and reads freely. A CLI session reaches both sides on a runner that takes steered starts (protocol 46), the same side
+// on an older one, and an agent without `configure` never consults one that has it.
 
 type Turn = (input: TurnInput) => Partial<ModelTurn>;
 
@@ -90,23 +74,6 @@ const ask =
   () => ({ toolCalls: [{ id: `c_${question}`, name: "ask", args: { to: to(), questions: [{ question }] } }] });
 
 type Setup = Awaited<ReturnType<typeof setup>>;
-
-/** Stem's Approval that holds its consult, once asked (`engine/consult-gate.ts`). */
-const confirmOf = (s: Setup, runId: string) =>
-  whenRun(s.engine, runId, async () => {
-    const [q] = await s.context.db
-      .select()
-      .from(questions)
-      .where(and(eq(questions.runId, runId), eq(questions.kind, "approval"), eq(questions.status, "pending")));
-    return q;
-  });
-
-/** Its person answers it: Continue (allow) or Don't consult (deny). */
-async function answerConfirm(s: Setup, runId: string, decision: "allow" | "deny") {
-  const q = await confirmOf(s, runId);
-  await s.engine.answer(q.id, { kind: "permission", decision }, { type: "user", userId: s.context.ownerId });
-  return q;
-}
 
 const consultRows = (s: Setup, runId: string) =>
   s.context.db
@@ -193,7 +160,6 @@ test("steered › Stem consults an agent without configure, and its conversation
   await s.context.db.insert(agentTools).values({ agentId: s.stem.agentId, toolId: "tool_mail", unasked: ["read"] });
   const { runId } = await call(router.jobs.start, { triggerId: s.stem.triggerId }, { context: s.context });
   await s.engine.sendChat(runId, "Ask Expert which plan.");
-  await answerConfirm(s, runId, "allow");
   const run = await whenRun(s.engine, runId, async () => {
     const [row] = await s.context.db.select().from(runs).where(eq(runs.id, runId));
     const step = await sessionStep(s.context.db, runId);
@@ -427,7 +393,6 @@ test("steered › a failed consult across the line tells Stem only that it faile
   ids.expert = s.expert.id;
   const { runId } = await call(router.jobs.start, { triggerId: s.stem.triggerId }, { context: s.context });
   await s.engine.sendChat(runId, "Ask Expert.");
-  await answerConfirm(s, runId, "allow");
   const answer = await whenRun(s.engine, runId, async () => {
     const [q] = await consultRows(s, runId);
     return q?.status === "answered" ? q.answer : undefined;
@@ -444,7 +409,6 @@ test("steered › Stem's answer from an agent with configure steers nothing", as
   ids.builder = s.builder.id;
   const { runId } = await call(router.jobs.start, { triggerId: s.stem.triggerId }, { context: s.context });
   await s.engine.sendChat(runId, "Ask Builder.");
-  await answerConfirm(s, runId, "allow");
   await whenRun(s.engine, runId, async () => {
     const [q] = await consultRows(s, runId);
     return q?.status === "answered" || undefined;
@@ -504,7 +468,7 @@ test("steered › a Stem session on a runner that takes steered starts lists the
   expect(step.start!.steered).toBeUndefined();
 });
 
-test("steered › an ordinary agent's consult on its own side steers nothing", async () => {
+test("steered › an agent without configure consults its own side only, and the answer steers nothing", async () => {
   const ids = { expert: "" };
   // Asker's prompt isn't Expert's: its turns come from the first script.
   const s = await setup({ stem: [ask(() => ids.expert), () => ({ text: "Going with it." })], expert: [() => ({ text: "Plan B." })] });
@@ -523,179 +487,111 @@ test("steered › an ordinary agent's consult on its own side steers nothing", a
   const run = await runEnded(s.engine, runId);
   expect(run.status).toBe("succeeded");
   expect(run.steeredAt).toBeNull();
-  // Its own side only, as before: Builder (configure) isn't offered to it.
+  // Builder, which has `configure`, isn't offered to it.
   expect(run.snapshot!.consults!.map((c) => c.agentId)).toEqual([s.expert.id]);
   expect(await s.context.db.select().from(audit).where(eq(audit.action, "job.steered"))).toEqual([]);
-  // Nobody was asked first: only Stem's consults wait for its person.
+  // Nobody was asked first.
   expect(await s.context.db.select().from(questions).where(eq(questions.kind, "approval"))).toEqual([]);
 });
 
-test("consult confirm › Stem's first consult waits for its person; Continue lets the next go, and a consult that would steer asks again", async () => {
+test("steered › any agent with configure consults both sides at once, with nobody asked first, and only the other side's answer steers it", async () => {
   const ids = { expert: "", builder: "" };
-  const secret = "sentinel-confirm-question";
-  // Builder's turns come from Stem's script, in call order.
+  // Operator's and Builder's turns come from the first script, in call order.
+  const s = await setup({
+    stem: [ask(() => ids.builder, "First?"), () => ({ text: "Plan A." }), ask(() => ids.expert, "Second?"), () => ({ text: "Done." })],
+    expert: [() => ({ text: "Plan B." })],
+  });
+  Object.assign(ids, { expert: s.expert.id, builder: s.builder.id });
+  const operator = await call(
+    router.agents.create,
+    { name: "Operator", harnessId: s.harness.id, systemPrompt: "You are Operator.", bundles: ["configure"], consultMode: "auto" },
+    { context: s.context },
+  );
+  const trigger = await call(
+    router.triggers.create,
+    { agentId: operator.id, name: "Go", instructions: "Find out the plan.", config: { kind: "manual", placement: "button" } },
+    { context: s.context },
+  );
+  const { runId } = await call(router.jobs.start, { triggerId: trigger.id }, { context: s.context });
+  const run = await runEnded(s.engine, runId);
+  expect(run.status).toBe("succeeded");
+  expect(run.snapshot!.consults!.map((c) => c.agentId).sort()).toEqual([s.builder.id, s.expert.id].sort());
+  const [first, second] = await consultRows(s, runId);
+  expect([first!.answer, second!.answer]).toMatchObject([
+    { outcome: "answered", text: "Plan A." },
+    { outcome: "answered", text: "Plan B." },
+  ]);
+  expect(await s.context.db.select().from(questions).where(eq(questions.kind, "approval"))).toEqual([]);
+  const steered = await s.context.db.select({ jobId: audit.jobId, details: audit.details }).from(audit).where(eq(audit.action, "job.steered"));
+  expect(steered).toEqual([{ jobId: runId, details: { reason: "consult-answer", questionId: second!.id, consultedJobId: second!.consultRunId } }]);
+  expect(await consultProblem(s.context.db, runId, s.builder.id)).toBe(STEERED);
+});
+
+test("consults › from a private chat with any agent that has configure, what it consults is its person's alone: nobody else reads or answers it, and it reads only itself and saves nothing", async () => {
+  const ids = { expert: "", builder: "" };
+  // Operator's and Builder's turns come from the first script, in call order: Builder asks a question of its own before it answers.
+  const which = { questions: [{ question: "Which client?", header: "Client", options: [{ label: "Acme" }] }] };
   const s = await setup({
     stem: [
-      ask(() => ids.builder, `First ${secret}?`),
-      () => ({ text: "Answer one." }),
-      ask(() => ids.builder, "Second?"),
-      () => ({ text: "Answer two." }),
-      ask(() => ids.expert, "Third?"),
+      ask(() => ids.builder, "First?"),
+      () => ({ toolCalls: [{ id: "c_which", name: "ask_user", args: which }] }),
+      () => ({ text: "Plan A." }),
+      ask(() => ids.expert, "Second?"),
       () => ({ text: "Done." }),
     ],
     expert: [() => ({ text: "Plan B." })],
   });
   Object.assign(ids, { expert: s.expert.id, builder: s.builder.id });
-  const telemetry = await captureTelemetry();
-  onTestFinished(() => stopTelemetry());
-  const { runId } = await call(router.jobs.start, { triggerId: s.stem.triggerId }, { context: s.context });
-  await s.engine.sendChat(runId, "Ask around.");
-
-  // Nothing is sent before Continue: no Job of Builder, and the question is in no agent's inbox.
-  const first = await confirmOf(s, runId);
-  const [consult] = await consultRows(s, runId);
-  expect(first).toMatchObject({ placement: "chat", addresseeId: s.context.ownerId, sessionId: null });
-  expect(first.payload).toMatchObject({
-    toolName: "consult_confirm",
-    input: { consultId: consult!.id, agentId: s.builder.id, agent: "Builder", question: `First ${secret}?`, steers: false },
-  });
-  expect(consult).toMatchObject({ status: "pending", consultRunId: null, addresseeAgentId: null });
-  expect(await s.context.db.select().from(runs).where(eq(runs.agentId, s.builder.id))).toEqual([]);
-
-  // Continue: the first goes, the second goes without asking, the third would steer and asks.
-  await s.engine.answer(first.id, { kind: "permission", decision: "allow" }, { type: "user", userId: s.context.ownerId });
-  const third = await confirmOf(s, runId);
-  expect(third.payload).toMatchObject({ input: { agentId: s.expert.id, agent: "Expert", question: "Third?", steers: true } });
-  expect((await consultRows(s, runId)).map((q) => q.status)).toEqual(["answered", "answered", "pending"]);
-  expect(await s.context.db.select().from(runs).where(eq(runs.agentId, s.builder.id))).toHaveLength(2);
-  expect(await s.context.db.select().from(runs).where(eq(runs.agentId, s.expert.id))).toEqual([]);
-
-  await s.engine.answer(third.id, { kind: "permission", decision: "allow" }, { type: "user", userId: s.context.ownerId });
-  const run = await whenRun(s.engine, runId, async () => {
-    const [row] = await s.context.db.select().from(runs).where(eq(runs.id, runId));
-    const step = await sessionStep(s.context.db, runId);
-    return row?.steeredAt && step?.turnStatus === "idle" ? row : undefined;
-  });
-  expect(run.consultDecision).toBe("continue-steering");
-
-  // Audited with ids and kinds, counted, and the question in neither.
-  const rows = await s.context.db
-    .select()
-    .from(audit)
-    .where(sql`${audit.action} like 'consult.%'`)
-    .orderBy(audit.id);
-  expect(rows.filter((r) => r.action.startsWith("consult.c") || r.action === "consult.declined").map((r) => [r.action, r.details])).toEqual([
-    ["consult.confirmAsked", { questionId: first.id, agentId: s.builder.id }],
-    ["consult.continued", { questionId: first.id, agentId: s.builder.id }],
-    ["consult.confirmAsked", { questionId: third.id, agentId: s.expert.id, reason: "steers" }],
-    ["consult.continued", { questionId: third.id, agentId: s.expert.id, reason: "steers" }],
-  ]);
-  expect(JSON.stringify(await s.context.db.select({ details: audit.details }).from(audit))).not.toContain(secret);
-  expect(await telemetry.metrics()).toContainEqual({ name: "dispand.consults.confirmed", attributes: { "dispand.consult.confirm": "continued" } });
-  expect(await telemetry.all()).not.toContain(secret);
-});
-
-test("consult confirm › only the server's own Approval is one: a session's permission of that name is an ordinary one", () => {
-  const payload = { kind: "permission" as const, toolName: CONSULT_CONFIRM, input: { steers: true }, canAlwaysAllow: false };
-  expect(isConsultConfirm({ payload, sessionId: null })).toBe(true);
-  expect(isConsultConfirm({ payload, sessionId: "session_1" })).toBe(false);
-});
-
-test("consult confirm › Don't consult refuses this consult and every later one in the conversation; a new conversation asks again", async () => {
-  const ids = { builder: "" };
-  const s = await setup({
-    stem: [ask(() => ids.builder, "First?"), ask(() => ids.builder, "Second?"), () => ({ text: "Carrying on." }), ask(() => ids.builder, "Again?")],
-    expert: [],
-  });
-  ids.builder = s.builder.id;
-  const { runId } = await call(router.jobs.start, { triggerId: s.stem.triggerId }, { context: s.context });
-  await s.engine.sendChat(runId, "Ask Builder.");
-  await answerConfirm(s, runId, "deny");
-  await whenRun(s.engine, runId, async () => {
-    const step = await sessionStep(s.context.db, runId);
-    return step?.turnStatus === "idle" || undefined;
-  });
-  const refused = { kind: "consult", outcome: "failed", text: DECLINED };
-  expect((await consultRows(s, runId)).map((q) => q.answer)).toEqual([refused, refused]);
-  expect(await s.context.db.select().from(questions).where(eq(questions.kind, "approval"))).toHaveLength(1);
-  expect(await s.context.db.select().from(runs).where(eq(runs.agentId, s.builder.id))).toEqual([]);
-  const [run] = await s.context.db.select({ decision: runs.consultDecision }).from(runs).where(eq(runs.id, runId));
-  expect(run!.decision).toBe("decline");
-  expect((await s.context.db.select({ action: audit.action }).from(audit).where(eq(audit.action, "consult.declined"))).length).toBe(1);
-
-  const next = await call(router.jobs.start, { triggerId: s.stem.triggerId }, { context: s.context });
-  await s.engine.sendChat(next.runId, "Ask Builder again.");
-  expect((await confirmOf(s, next.runId)).payload).toMatchObject({ input: { question: "Again?" } });
-});
-
-test("consult confirm › a consult waiting behind another's Approval is asked once that one ends without an answer", async () => {
-  const ids = { expert: "", builder: "" };
-  const s = await setup({
-    stem: [ask(() => ids.builder, "First?"), () => ({ text: "Carrying on." }), () => ({ text: "Done." })],
-    expert: [() => ({ text: "Plan B." })],
-  });
-  Object.assign(ids, { expert: s.expert.id, builder: s.builder.id });
-  const { runId } = await call(router.jobs.start, { triggerId: s.stem.triggerId }, { context: s.context });
-  await s.engine.sendChat(runId, "Ask around.");
-  // One Approval at a time: the first consult's, the second waits behind it.
-  expect((await confirmOf(s, runId)).payload).toMatchObject({ input: { agentId: s.builder.id } });
-  // A second consult asked meanwhile, as a CLI session's concurrent asks do: pending, with no Job and no Approval of its own.
-  const [first] = await consultRows(s, runId);
-  await s.context.db.insert(questions).values({
-    ...first!,
-    id: "q_second",
-    runnerQuestionId: "cq_second",
-    payload: { ...first!.payload, agentId: s.expert.id, question: "Second?" } as never,
-    createdAt: new Date(first!.createdAt.getTime() + 1),
-  });
-  // Builder deleted: its consult ends and its Approval goes, unanswered. The second is asked now.
-  await call(router.agents.delete, { id: s.builder.id }, { context: s.context });
-  expect((await confirmOf(s, runId)).payload).toMatchObject({ input: { agentId: s.expert.id, question: "Second?" } });
-});
-
-test("consult confirm › a consult whose opening failed after its person's Continue opens on the next tick, with no restart", async () => {
-  const ids = { builder: "" };
-  // Builder's turn comes from Stem's script, in call order.
-  const s = await setup({ stem: [ask(() => ids.builder, "First?"), () => ({ text: "Builder's answer." }), () => ({ text: "Done." })], expert: [] });
-  ids.builder = s.builder.id;
-  const { runId } = await call(router.jobs.start, { triggerId: s.stem.triggerId }, { context: s.context });
-  await s.engine.sendChat(runId, "Ask around.");
-  const first = await confirmOf(s, runId);
-  // Behind its person's Approval, the tick leaves it: no Job, no second Approval.
-  await s.engine.redrain();
-  expect(await consultRows(s, runId)).toMatchObject([{ status: "pending", consultRunId: null }]);
-  expect(await confirmOf(s, runId)).toMatchObject({ id: first.id });
-
-  const consults = (s.engine as unknown as { consults: { openWaitingConsults(runIds: string[]): Promise<void> } }).consults;
-  const open = vi.spyOn(consults, "openWaitingConsults").mockRejectedValueOnce(new Error("connection lost"));
-  onTestFinished(() => open.mockRestore());
-  // Recorded, and the person isn't told of a failure that isn't theirs; the consult still waits.
-  await answerConfirm(s, runId, "allow");
-  expect(open).toHaveBeenCalledTimes(1);
-  expect(await consultRows(s, runId)).toMatchObject([{ status: "pending", consultRunId: null }]);
-
-  // The scheduler's tick, on this engine and with no organization gate, opens it.
-  await s.engine.redrain();
-  const [opened] = await consultRows(s, runId);
-  expect(opened!.consultRunId).toEqual(expect.any(String));
-  expect(await s.context.db.select({ id: runs.id }).from(runs).where(eq(runs.agentId, s.builder.id))).toEqual([{ id: opened!.consultRunId }]);
-});
-
-test("consult confirm › an unattended Stem Job's consult waits on a question in its person's Inbox", async () => {
-  const ids = { builder: "" };
-  const s = await setup({ stem: [ask(() => ids.builder, "Which plan?")], expert: [] });
-  ids.builder = s.builder.id;
-  await call(
-    router.triggers.update,
-    { id: s.stem.reviewId, enabled: true, config: { kind: "schedule", cron: "0 9 * * 1", timezone: "Europe/Paris" } },
+  const { db, workspaceId } = s.context;
+  // Builder may ask people (in a conversation, that names nobody else), reads Jobs and learns.
+  const rights = { escalateMode: "auto" as const, selfLearning: ["workspace" as const], bundles: ["data" as const, "configure" as const], allTables: true };
+  await db.update(agents).set(rights).where(eq(agents.id, s.builder.id));
+  const operator = await call(
+    router.agents.create,
+    { name: "Operator", harnessId: s.harness.id, systemPrompt: "You are Operator.", bundles: ["configure"], consultMode: "auto" },
     { context: s.context },
   );
-  const [review] = await s.context.db.select({ at: triggers.nextFireAt }).from(triggers).where(eq(triggers.id, s.stem.reviewId));
-  const [runId] = await new Scheduler(s.context.db, s.engine, { now: () => new Date(review!.at!.getTime() + 30_000) }).tick();
-  if (!runId) throw new Error("the review didn't fire");
-  const q = await confirmOf(s, runId);
-  expect(q).toMatchObject({ placement: "notifications", addresseeId: s.context.ownerId });
-  const [run] = await s.context.db.select({ status: runs.status }).from(runs).where(eq(runs.id, runId));
-  expect(run!.status).toBe("waiting");
-  expect(await s.context.db.select().from(runs).where(eq(runs.agentId, s.builder.id))).toEqual([]);
+  const chat = await call(
+    router.triggers.create,
+    { agentId: operator.id, name: "Talk", instructions: "", config: { kind: "manual", placement: "chat" } },
+    { context: s.context },
+  );
+  const ana = await personContext(s.context, "ana", "member");
+  const others = [await personContext(s.context, "bo", "member"), await personContext(s.context, "mia", "manager"), s.context];
+  const { runId } = await call(router.jobs.start, { triggerId: chat.id }, { context: ana });
+  await s.engine.sendChat(runId, "Ask them which plan.");
+  const question = await vi.waitFor(async () => {
+    const [row] = await db.select().from(questions).where(eq(questions.kind, "question"));
+    expect(row).toBeDefined();
+    return row!;
+  });
+  // Ana is asked, and nobody after her.
+  expect(question).toMatchObject({ status: "pending", addresseeId: "ana", route: { hop: 0 } });
+  const answer = { kind: "choice" as const, answers: { "Which client?": "Acme" } };
+  for (const other of others) {
+    expect(await call(router.questions.list, { status: "all" }, { context: other })).toEqual([]);
+    await expect(call(router.questions.answer, { questionId: question.id, answer }, { context: other })).rejects.toMatchObject({ code: "NOT_FOUND" });
+  }
+  // Builder finds its own run among the Jobs, not the chat that asked, and saves no memory.
+  const job = { runId: question.runId!, ownerId: "ana", workspaceId, agentId: s.builder.id };
+  expect(await callPlatformTool(s.context, job, "jobs_list", {})).toMatchObject({ ok: true, output: [{ id: job.runId }] });
+  expect(await callPlatformTool(s.context, job, "jobs_get", { id: runId })).toMatchObject({ ok: false });
+  const entry = { scope: "workspace", path: "plan.md", name: "Plan", description: "The plan", type: "fact", body: "Plan A." };
+  expect(await callPlatformTool(s.context, job, "memory_add", entry)).toEqual({ ok: false, error: expect.stringContaining("writes to no memory") });
+  await call(router.questions.answer, { questionId: question.id, answer }, { context: ana });
+  // Expert, without configure, is consulted next, and its answer steers the chat.
+  await whenRun(s.engine, runId, async () => {
+    const [run] = await db.select().from(runs).where(eq(runs.id, runId));
+    return run?.steeredAt && (await sessionStep(db, runId))?.turnStatus === "idle" ? run : undefined;
+  });
+  const consulted = (await consultRows(s, runId)).map((q) => q.consultRunId!);
+  expect(consulted).toHaveLength(2);
+  for (const id of [runId, ...consulted]) {
+    expect((await call(router.jobs.get, { id }, { context: ana })).id).toBe(id);
+    for (const other of others) await expect(call(router.jobs.get, { id }, { context: other })).rejects.toMatchObject({ code: "NOT_FOUND" });
+  }
+  for (const other of others) expect(await call(router.jobs.list, {}, { context: other })).toEqual([]);
+  // No card came first, and the Audit never holds a question.
+  expect(await db.select().from(questions).where(eq(questions.kind, "approval"))).toEqual([]);
+  expect(JSON.stringify(await db.select().from(audit))).not.toMatch(/First\?|Second\?|Which client/);
 });

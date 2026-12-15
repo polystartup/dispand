@@ -66,24 +66,12 @@
     "notConfirmed": "Not confirmed"
   },
   "orphaned": "The agent was restarted since it asked. Your answer will reach it as a message.",
-  "anAgent": "an agent",
   "consultLine": "It can steer this agent with its questions, and its answers may quote what it reads in tables this agent can't.",
   "allow": "Allow",
   "deny": "Deny",
   "dontAskAgain": "Don't ask again",
   "alwaysAllow": "Always allow",
   "approve": "Approve",
-  "consultConfirm": {
-    "intro": "{{assistant}} wants to ask <0>{{agent}}</0>:",
-    "visible": "People who can read {{agent}}'s Jobs will see this question.",
-    "steers": "{{agent}} can't change the workspace's settings. Once it answers, every change in this conversation will ask you first.",
-    "holds": "Your answer holds for the rest of this conversation.",
-    "continue": "Continue",
-    "dontConsult": "Don't consult",
-    "asked": "Wanted to ask {{agent}}: {{question}}",
-    "continued": "Consults allowed in this conversation",
-    "declined": "No consults in this conversation"
-  },
   "checkpoint": {
     "agents": "Agents: {{agents}}",
     "goOn": "Go on",
@@ -472,7 +460,7 @@
     "removed": "Removed:",
     "consultModes": {
       "disabled": "Consults no agent",
-      "auto": "Every agent of the workspace on its side of configure",
+      "auto": "Every agent of the workspace it may consult",
       "whitelist": "Only the agents picked"
     },
     "escalateModes": {

@@ -1,14 +1,14 @@
 import { and, eq } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type { Db, Tx } from "../db/client.ts";
-import { agents, type AnsweredBy, organizationMembers, type Route, runs, workflows, workspaces } from "../db/schema.ts";
+import { agents, type AnsweredBy, type JobCause, organizationMembers, type Route, runs, workflows, workspaces } from "../db/schema.ts";
 import { escalationRights } from "../agents/escalations.ts";
 import { authorize } from "../workspace/authorize.ts";
 
 // Routing: a question a run asks a person outside a chat goes to one person, hop by hop. A run a
-// person started, or a Job of their Stem, asks them first (0), whatever its agent's "May escalate"
-// says: asking the starter isn't escalation, as in a chat. A run in a conversation asks its person
-// only: no hop follows. Past them, or for a run no person started, it is an escalation:
+// person started asks them first (0), whatever its agent's "May escalate" says: asking the starter
+// isn't escalation, as in a chat. A run in a conversation asks its person only: no hop follows.
+// Past them, or for a run no person started, it is an escalation:
 // the member the agent picked (1), else the agent's creator (2), else the organization's owner
 // (3), and only while escalation is on. A workflow run has no agent: its creator, then the owner.
 // Each hop's rule is read live, here only: when the question is recorded, and at each later use
@@ -33,6 +33,8 @@ type Place = {
   starter: string | null;
   /** In a conversation, its person is the only hop. */
   inConversation: boolean;
+  /** A Job of a person's Stem, which nobody else reads (`readableRun`): it never reaches the organization's owner. */
+  ofStem: boolean;
 };
 
 async function placeOf(tx: Tx, runId: string): Promise<Place> {
@@ -43,8 +45,8 @@ async function placeOf(tx: Tx, runId: string): Promise<Place> {
       organizationId: workspaces.organizationId,
       agentId: runs.agentId,
       mode: agents.escalateMode,
-      agentCreator: agents.ownerId,
       builtIn: agents.builtIn,
+      agentCreator: agents.ownerId,
       workflowCreator: workflows.ownerId,
       snapshot: runs.snapshot,
       person: runs.ownerId,
@@ -69,29 +71,31 @@ async function placeOf(tx: Tx, runId: string): Promise<Place> {
     snapshot: (run.snapshot?.escalations ?? []).map((e) => e.userId),
     starter: starterOf(run),
     inConversation: run.conversationId !== null,
+    ofStem: run.builtIn === "assistant",
   };
 }
 
 /**
- * Who a run is for, asked first outside a chat: a run in a conversation (a chat, what it consulted)
- * is its conversation's person's; a person's Stem (their Assistant) acts for them, so its Jobs are
- * theirs whatever started them (its scheduled review, a plugin update's conflicts); any other run,
- * the person who started it by hand. A run records a person in other cases too (a schedule's
- * workflow run): those have none.
+ * Whether a person started this Job themselves: by hand, from a chat, or by handing a plugin
+ * update's conflicts to Stem. Only then does it act for them. A Job records a person in other cases
+ * too (its schedule's or its poll's creator, a consult's): it has none of their rights.
+ */
+export const startedByHand = (cause: JobCause | null): boolean => cause?.kind === "user" || cause?.kind === "stem";
+
+/**
+ * Who a run is for, asked first outside a chat: a run in a conversation (a chat, what it consulted) is its
+ * conversation's person's; any other, the person who started it themselves, if one did.
  */
 function starterOf(run: {
   conversationId: string | null;
   conversationPerson: string | null;
   agentId: string | null;
-  builtIn: string | null;
-  agentCreator: string | null;
   person: string | null;
-  cause: { kind: string } | null;
+  cause: JobCause | null;
   trigger: { type: string };
 }): string | null {
   if (run.conversationId) return run.conversationPerson;
-  if (run.builtIn === "assistant") return run.agentCreator;
-  return (run.agentId ? run.cause?.kind === "user" : run.trigger.type === "manual") ? run.person : null;
+  return (run.agentId ? startedByHand(run.cause) : run.trigger.type === "manual") ? run.person : null;
 }
 
 /** The organization's owner: whom an item goes to when nobody nearer may answer it. */
@@ -103,6 +107,9 @@ export async function orgOwner(tx: Db | Tx, organizationId: string): Promise<str
   return owner?.userId ?? null;
 }
 
+/** The last hop: the organization's owner, unless only its person may read the run. */
+const lastHop = async (tx: Tx, place: Place) => (place.ofStem ? null : orgOwner(tx, place.organizationId));
+
 /** Whether escalation is on for the run: always for a workflow run, which has no agent to set it. */
 const enabled = (place: Place) => place.agentId === null || place.mode !== "disabled";
 
@@ -113,14 +120,14 @@ async function allowed(tx: Tx, place: Place, hop: Route["hop"], userId: string):
   if (!enabled(place)) return false;
   if (hop === 1) return place.agentId !== null && (await escalationRights(tx, place.agentId, userId)).length > 0;
   if (hop === 2 && userId !== place.creator) return false;
-  if (hop === 3 && userId !== (await orgOwner(tx, place.organizationId))) return false;
+  if (hop === 3 && userId !== (await lastHop(tx, place))) return false;
   return (await authorize(tx, userId, place.organizationId, place.workspaceId)) !== null;
 }
 
 /** The first hop from `from` on whose person may be asked and wasn't yet, or null when none is left. */
 async function hopFrom(tx: Tx, place: Place, from: 2 | 3, reason: Route["reason"], tried: string[]): Promise<{ addresseeId: string; route: Route } | null> {
   for (const hop of from === 2 ? ([2, 3] as const) : ([3] as const)) {
-    const userId = hop === 2 ? place.creator : await orgOwner(tx, place.organizationId);
+    const userId = hop === 2 ? place.creator : await lastHop(tx, place);
     if (!userId || tried.includes(userId) || !(await allowed(tx, place, hop, userId))) continue;
     const why: Route["reason"] = hop === 3 ? "orgOwner" : place.agentId === null ? "workflow" : reason;
     return { addresseeId: userId, route: { hop, reason: why, tried: [...tried, userId] } };

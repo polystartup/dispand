@@ -8,7 +8,8 @@ import { ChatInput } from "../chat/Thread.tsx";
 type Entry = { name: string; description: string; source: "harness" | "dispand"; skillId?: string };
 
 type Props = {
-  agentId: string;
+  /** Null: an agent whose chat takes no commands. The same input either way, so learning which it is never takes the focus. */
+  agentId: string | null;
   draftHarnessId?: string;
   runId: string | null;
   inputProps: ComponentProps<typeof ChatInput>;
@@ -42,9 +43,9 @@ function CommandInput({ empty, ...props }: ComponentProps<typeof ChatInput> & { 
 /** The stock slash picker edits the draft and records skill identity, never submits it. */
 export function AssistantInput({ agentId, draftHarnessId, runId, inputProps, onTextChange, onSkillChange }: Props) {
   const { t } = useTranslation("assistant");
-  const query = /^\/([^\s]*)$/.exec(String(inputProps.value ?? ""))?.[1];
+  const query = agentId === null ? undefined : /^\/([^\s]*)$/.exec(String(inputProps.value ?? ""))?.[1];
   const catalog = useQuery({
-    ...orpc.assistantCommands.queryOptions({ input: { agentId, ...(runId ? { runId } : draftHarnessId ? { harnessId: draftHarnessId } : {}) } }),
+    ...orpc.assistantCommands.queryOptions({ input: { agentId: agentId ?? "", ...(runId ? { runId } : draftHarnessId ? { harnessId: draftHarnessId } : {}) } }),
     enabled: query !== undefined && !inputProps.disabled,
     retry: false,
   });
@@ -67,7 +68,7 @@ export function AssistantInput({ agentId, draftHarnessId, runId, inputProps, onT
         <ComposerPrimitive.TriggerPopover
           char="/"
           matcher={matchLeadingSlash}
-          adapter={inputProps.disabled ? undefined : slash.adapter}
+          adapter={inputProps.disabled || agentId === null ? undefined : slash.adapter}
           isLoading={catalog.isPending}
           aria-label={t("commandsLabel")}
           className="absolute bottom-full z-50 mb-2 max-h-72 w-full min-w-64 overflow-y-auto rounded-xl border border-line bg-surface p-1 shadow-lg"

@@ -187,3 +187,43 @@ test("a proposal in Stem's chat: approved or revised on its card while the messa
   await expect(done.getByRole("article").filter({ hasText: "May the harness run 2 at once?" })).toContainText("Approved");
   await expect(done.getByRole("article").filter({ hasText: "May the harness run 5 at once?" })).toContainText("Denied: Approve it, but three at most");
 });
+
+test("a skill command in the chat of another agent that changes the workspace, and none in one that doesn't", async ({ page }) => {
+  test.skip(!runner || !harnessId, "needs the fake runner, from the first test above");
+  await openApp(page);
+  const { packageId } = await rpc<{ packageId: string }>(page, "skills/create", {
+    name: "greet-client",
+    description: "How we greet a client",
+    instructions: "Say hello.",
+    requiredToolIds: [],
+  });
+  const chatOf = async (name: string, bundles: string[]) => {
+    const { id } = await rpc<{ id: string }>(page, "agents/create", { name, harnessId, systemPrompt: "", bundles });
+    const { triggerId } = await rpc<{ triggerId: string }>(page, "agents/chat", { agentId: id });
+    await page.goto(`/assistant?run=new&trigger=${triggerId}&agent=${id}`);
+    return page.getByLabel("Message", { exact: true });
+  };
+  const option = page.getByRole("option", { name: /greet-client/ });
+  const box = await chatOf("Operator", ["data", "configure"]);
+  // Typed before the agents are read, "/" offers nothing yet: again until it does.
+  await expect(async () => {
+    await box.fill("/greet");
+    await expect(option).toBeVisible({ timeout: 2_000 });
+  }).toPass();
+  await box.press("Enter");
+  await expect(box).toHaveValue("/greet-client:greet-client ");
+  await box.pressSequentially("Acme");
+  await box.press("Enter");
+  expect(JSON.stringify((await runner!.waitFor("session.start", WAIT_MS)).start.skills)).toContain(packageId);
+  expect((await runner!.waitFor("session.send", WAIT_MS)).text).toContain("greet-client Acme");
+
+  const plain = await chatOf("Clerk only", ["data"]);
+  // Its name read, so are its rights: "/" opens no picker, not even an empty one.
+  await page
+    .getByRole("button", { name: /Clerk only/ })
+    .first()
+    .waitFor();
+  await plain.fill("/greet");
+  await expect(plain).toHaveValue("/greet");
+  await expect(page.getByRole("listbox", { name: "Commands and skills" })).toHaveCount(0);
+});

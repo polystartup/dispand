@@ -104,18 +104,18 @@ test("a failed CLI removal keeps the rule visible and gives a retry message", as
   expect(fake.agents.update).not.toHaveBeenCalled();
 });
 
-test("Stem's page is an agent's, without renaming, escalation or the prefer switch; what it changes is saved", async () => {
+test("Stem's page is an agent's, escalation and the prefer switch included, without renaming; what it changes is saved", async () => {
   fake.agents.update.mockResolvedValue(agent);
   const user = mount({ ...agent, consultMode: "auto", escalateMode: "auto", preferAgents: true, escalations: [] } as unknown as Agent);
   expect((await screen.findByLabelText<HTMLInputElement>("Name")).disabled).toBe(true);
   expect(screen.getByText("Stem is the workspace's built-in agent: it can't be renamed or deleted.")).toBeTruthy();
   expect(screen.getByLabelText("Description")).toBeTruthy();
   expect(screen.getByRole("region", { name: "Native plugins" })).toBeTruthy();
-  expect(screen.queryByRole("heading", { name: "May escalate" })).toBeNull();
-  expect(screen.queryByRole("switch", { name: "Prefer to ask agents over humans" })).toBeNull();
+  expect(screen.getByRole("heading", { name: "May escalate" })).toBeTruthy();
+  expect(screen.getByRole("switch", { name: "Prefer to ask agents over humans" })).toBeTruthy();
   const consult = within(screen.getByRole("radiogroup", { name: "May consult" }));
-  expect(consult.getAllByRole("radio").map((r) => r.closest("label")!.querySelector("span")!.textContent)).toEqual(["Every agent", "Only these", "None"]);
-  expect(consult.getByRole<HTMLInputElement>("radio", { name: /^Every agent/ }).checked).toBe(true);
+  expect(consult.getAllByRole("radio").map((r) => r.closest("label")!.querySelector("span")!.textContent)).toEqual(["Disabled", "Auto", "Whitelist"]);
+  expect(consult.getByRole<HTMLInputElement>("radio", { name: /^Auto/ }).checked).toBe(true);
   expect(screen.getByText("Edit in Spending")).toBeTruthy();
 
   await user.click(await screen.findByRole("checkbox", { name: /dispand-platform/ }));
@@ -131,7 +131,7 @@ test("Stem's page is an agent's, without renaming, escalation or the prefer swit
   });
 });
 
-test("an ordinary agent's page keeps its name, description, rights, escalation and native plugins, and the usual mode names", async () => {
+test("an ordinary agent's page keeps its name, description, rights, escalation and native plugins", async () => {
   mount({ ...agent, builtIn: undefined, consultMode: "auto", escalateMode: "auto", escalations: [] } as unknown as Agent);
   expect(await screen.findByLabelText("Name")).toBeTruthy();
   expect(screen.getByLabelText("Description")).toBeTruthy();
@@ -140,7 +140,6 @@ test("an ordinary agent's page keeps its name, description, rights, escalation a
   expect(screen.getByRole("heading", { name: "May escalate" })).toBeTruthy();
   expect(screen.getByRole("switch", { name: "Prefer to ask agents over humans" })).toBeTruthy();
   expect(screen.getByRole("region", { name: "Native plugins" })).toBeTruthy();
-  expect(within(screen.getByRole("radiogroup", { name: "May consult" })).getByRole("radio", { name: /^Auto/ })).toBeTruthy();
   expect(screen.queryByText("Edit in Spending")).toBeNull();
 });
 
@@ -267,7 +266,7 @@ test("the agent form is in French, the built-in agent shown as Stem", async () =
     </I18nextProvider>,
   );
   expect(await screen.findByText("Stem est l’agent intégré de l’espace de travail : il ne peut être ni renommé ni supprimé.")).toBeTruthy();
-  expect(within(screen.getByRole("radiogroup", { name: "Peut consulter" })).getByRole("radio", { name: /^Tous les agents/ })).toBeTruthy();
+  expect(within(screen.getByRole("radiogroup", { name: "Peut consulter" })).getByRole("radio", { name: /^Auto/ })).toBeTruthy();
   expect(screen.getByRole("button", { name: "Enregistrer" })).toBeTruthy();
 });
 

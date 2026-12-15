@@ -720,23 +720,51 @@ test.each(["succeeded", "failed"] as const)("a %s Job chat sends to the same con
   expect(fake.jobs.start).not.toHaveBeenCalled();
 });
 
-test("Stem slash picker selects without sending and passes a Dispand skill on submission", async () => {
+const startJob = () => Promise.resolve({ runId: "run_1" });
+
+/** A chat of `agent_1`, whichever agent it is, as its page and its trigger's widget mount it. */
+function mountAgentChat(bundles: ReturnType<typeof agentRow>["bundles"] = ["data", "configure"]) {
+  fake.agents.list.mockResolvedValue([agentRow({ bundles })]);
+  fake.jobs.def.mockResolvedValue(chatDef());
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <ChatSessionsProvider>
+        <ChatPanel surfaceKey="test" start={startJob} pickerAgentId="agent_1" runId="run_1" onRunStarted={() => {}} onNewConversation={() => {}} />
+      </ChatSessionsProvider>
+    </QueryClientProvider>,
+  );
+  return userEvent.setup();
+}
+
+test("an agent that can't change the workspace has no slash picker, and what is typed stays a plain message", async () => {
+  fake.runs.stream.mockImplementation(streamOf(snapshot()));
+  fake.runs.sendChat.mockResolvedValue({});
+  const user = mountAgentChat(["data"]);
+  await waitFor(() => expect(fake.agents.list).toHaveBeenCalled());
+  await user.type(screen.getByLabelText("Message"), "/tidy{Enter}");
+  await waitFor(() => expect(fake.runs.sendChat).toHaveBeenCalledWith({ runId: "run_1", text: "/tidy", changeSeen: null }));
+  expect(fake.assistantCommands).not.toHaveBeenCalled();
+  expect(screen.queryByRole("listbox")).toBeNull();
+});
+
+test("a workflow's chat has no slash picker, even one held by an agent that changes the workspace", async () => {
+  fake.agents.list.mockResolvedValue([agentRow({ bundles: ["configure"] })]);
+  fake.runs.stream.mockImplementation(streamOf(snapshot()));
+  const user = mount("run_1");
+  await user.type(await screen.findByLabelText("Message"), "/ti");
+  expect(fake.assistantCommands).not.toHaveBeenCalled();
+  expect(screen.queryByRole("listbox")).toBeNull();
+});
+
+test("The slash picker selects without sending and passes a Dispand skill on submission", async () => {
   fake.assistantCommands.mockResolvedValue({
     entries: [{ name: "office:tidy", description: "Tidy tables", source: "dispand", skillId: "skill_tidy" }],
     nativeUnavailable: false,
     skillsOnly: false,
   });
-  fake.workflows.get.mockResolvedValue(workflowView());
   fake.runs.stream.mockImplementation(streamOf(snapshot()));
   fake.runs.sendChat.mockResolvedValue({});
-  render(
-    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-      <ChatSessionsProvider>
-        <ChatPanel surfaceKey="test" assistantAgentId="assistant" workflowId="wf_1" runId="run_1" onRunStarted={() => {}} onNewConversation={() => {}} />
-      </ChatSessionsProvider>
-    </QueryClientProvider>,
-  );
-  const user = userEvent.setup();
+  const user = mountAgentChat();
   const box = screen.getByLabelText("Message");
   await user.type(box, "/ti");
   expect(await screen.findByRole("option", { name: /office:tidy/ })).toBeTruthy();
@@ -749,7 +777,7 @@ test("Stem slash picker selects without sending and passes a Dispand skill on su
   );
 });
 
-test("Stem picker supports arrows, Tab, mouse, Escape and discovery fallback", async () => {
+test("The slash picker supports arrows, Tab, mouse, Escape and discovery fallback", async () => {
   fake.assistantCommands.mockResolvedValue({
     entries: [
       { name: "first", description: "First", source: "harness" },
@@ -758,16 +786,8 @@ test("Stem picker supports arrows, Tab, mouse, Escape and discovery fallback", a
     nativeUnavailable: true,
     skillsOnly: false,
   });
-  fake.workflows.get.mockResolvedValue(workflowView());
   fake.runs.stream.mockImplementation(streamOf(snapshot()));
-  render(
-    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-      <ChatSessionsProvider>
-        <ChatPanel surfaceKey="test" assistantAgentId="assistant" workflowId="wf_1" runId="run_1" onRunStarted={() => {}} onNewConversation={() => {}} />
-      </ChatSessionsProvider>
-    </QueryClientProvider>,
-  );
-  const user = userEvent.setup();
+  const user = mountAgentChat();
   const box = screen.getByLabelText("Message");
   await user.type(box, "/");
   expect(await screen.findByText(/Harness commands unavailable/)).toBeTruthy();
@@ -976,20 +996,12 @@ test("dropping files cannot attach to a proposal answer", async () => {
   expect(fake.questions.answer).not.toHaveBeenCalled();
 });
 
-test.each(["loading", "empty"])("Stem slash %s results allow Tab to leave the input", async (state) => {
+test.each(["loading", "empty"])("slash %s results allow Tab to leave the input", async (state) => {
   fake.assistantCommands.mockImplementation(() =>
     state === "loading" ? new Promise(() => {}) : Promise.resolve({ entries: [], nativeUnavailable: false, skillsOnly: false }),
   );
-  fake.workflows.get.mockResolvedValue(workflowView());
   fake.runs.stream.mockImplementation(streamOf(snapshot()));
-  render(
-    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-      <ChatSessionsProvider>
-        <ChatPanel surfaceKey="test" assistantAgentId="assistant" workflowId="wf_1" runId="run_1" onRunStarted={() => {}} onNewConversation={() => {}} />
-      </ChatSessionsProvider>
-    </QueryClientProvider>,
-  );
-  const user = userEvent.setup();
+  const user = mountAgentChat();
   const box = screen.getByLabelText("Message");
   expect(fake.assistantCommands).not.toHaveBeenCalled();
   await user.type(box, "/missing");
@@ -1002,22 +1014,14 @@ test.each(["loading", "empty"])("Stem slash %s results allow Tab to leave the in
   expect(fake.questions.answer).not.toHaveBeenCalled();
 });
 
-test("Stem slash choice during approval never submits or approves, including IME Enter", async () => {
+test("a slash choice during approval never submits or approves, including IME Enter", async () => {
   fake.assistantCommands.mockResolvedValue({
     entries: [{ name: "tidy", description: "Tidy tables", source: "dispand", skillId: "skill_tidy" }],
     nativeUnavailable: false,
     skillsOnly: false,
   });
-  fake.workflows.get.mockResolvedValue(workflowView());
   fake.runs.stream.mockImplementation(streamOf(snapshot([proposalQuestion()])));
-  render(
-    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-      <ChatSessionsProvider>
-        <ChatPanel surfaceKey="test" assistantAgentId="assistant" workflowId="wf_1" runId="run_1" onRunStarted={() => {}} onNewConversation={() => {}} />
-      </ChatSessionsProvider>
-    </QueryClientProvider>,
-  );
-  const user = userEvent.setup();
+  const user = mountAgentChat();
   const box = await screen.findByLabelText<HTMLTextAreaElement>("Message");
   await user.type(box, "/ti");
   await screen.findByRole("option");
@@ -1030,7 +1034,7 @@ test("Stem slash choice during approval never submits or approves, including IME
   expect(fake.questions.answer).not.toHaveBeenCalled();
 });
 
-test("Stem same-name commands retain their source identity and manual edits do not reuse a different skill", async () => {
+test("same-name commands retain their source identity and manual edits do not reuse a different skill", async () => {
   fake.assistantCommands.mockResolvedValue({
     entries: [
       { name: "tidy", description: "Native tidy", source: "harness" },
@@ -1039,17 +1043,9 @@ test("Stem same-name commands retain their source identity and manual edits do n
     nativeUnavailable: false,
     skillsOnly: false,
   });
-  fake.workflows.get.mockResolvedValue(workflowView());
   fake.runs.stream.mockImplementation(streamOf(snapshot()));
   fake.runs.sendChat.mockResolvedValue({});
-  render(
-    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-      <ChatSessionsProvider>
-        <ChatPanel surfaceKey="test" assistantAgentId="assistant" workflowId="wf_1" runId="run_1" onRunStarted={() => {}} onNewConversation={() => {}} />
-      </ChatSessionsProvider>
-    </QueryClientProvider>,
-  );
-  const user = userEvent.setup();
+  const user = mountAgentChat();
   const box = screen.getByLabelText<HTMLTextAreaElement>("Message");
   await user.type(box, "/ti");
   await user.click(await screen.findByRole("option", { name: /Dispand tidy/ }));

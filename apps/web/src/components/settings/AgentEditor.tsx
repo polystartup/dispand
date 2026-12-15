@@ -385,24 +385,20 @@ export function AgentEditor({
           {...(agent ? { agentId: agent.id } : {})}
           bundles={rights.bundles}
           mode={consultMode}
-          stem={assistant}
           entries={values.consults}
           agents={agents.data ?? []}
           onModeChange={(next) => form.setFieldValue("consultMode", next)}
           onChange={(next) => form.setFieldValue("consults", next)}
         />
-        {/* Stem's questions outside a chat go to its person. */}
-        {!assistant && (
-          <EscalationList
-            mode={escalateMode}
-            entries={values.escalations}
-            members={people.data ?? []}
-            onModeChange={(next) => form.setFieldValue("escalateMode", next)}
-            onChange={(next) => form.setFieldValue("escalations", next)}
-          />
-        )}
+        <EscalationList
+          mode={escalateMode}
+          entries={values.escalations}
+          members={people.data ?? []}
+          onModeChange={(next) => form.setFieldValue("escalateMode", next)}
+          onChange={(next) => form.setFieldValue("escalations", next)}
+        />
         {/* Shown only when it may ask both; hidden, it keeps its value. */}
-        {!assistant && consultMode !== "disabled" && escalateMode !== "disabled" && (
+        {consultMode !== "disabled" && escalateMode !== "disabled" && (
           <PreferAgents checked={values.preferAgents} onChange={(next) => form.setFieldValue("preferAgents", next)} />
         )}
         <form.Field name="systemPrompt">

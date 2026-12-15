@@ -213,9 +213,9 @@ scheduled_for)`, so a time never fires twice: `skipped-overlap` while a run of t
   created. An agent's `description` says what it is for, its `consult_mode` which agents it may
   consult (`consultRights` in `agents/consults.ts`): none, every agent the pair rule allows in its
   workspace (auto, at most 50 by name), or those `agent_consults` lists (whitelist; the list is
-  kept in every mode). An entry is made only
-  between two agents that both have `configure` or neither has (`pairProblem`), and goes with
-  either agent; one a later bundle change puts across that line is kept and shown inactive.
+  kept in every mode). An entry never names
+  an agent with `configure` for one without it (`pairProblem`), and goes with
+  either agent; one a later bundle change makes so is kept and shown inactive.
   A Job's session gets an `ask` tool listing them (`StartParams.askTargets`, kind `agent`; a runner
   session's start carries at most 50, by name; since protocol 35 the one tool for agents and
   people, made once in `packages/runner-protocol/src/ask.ts` and offered as a tool of the runner's
@@ -234,7 +234,7 @@ scheduled_for)`, so a time never fires twice: `skipped-overlap` while a run of t
   Jobs (an event's) may be the workspace's. A consult asked while its root is paused waits with no Job until the
   root goes on (or `recover()`). When that Job ends, `finishRun` answers the row in the same
   transaction (`answerConsult`); every read of answers to send checks the rights again
-  (`deliveryProblem`), the asking Job's snapshot on the consulted agent's side of `configure` too. A consult row that expires (its asker stopped, failed, or a resumed session
+  (`deliveryProblem`), the asking Job's snapshot against the consulted agent's `configure` too. A consult row that expires (its asker stopped, failed, or a resumed session
   asked again) stops its consulted run, recursively. `agents.update`
   calls `Engine.endConsults` in its transaction: the consults on either side of the agent that its
   pair no longer allows end there, with the reason, each decided as it is under its runs' locks;
