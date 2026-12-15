@@ -1,7 +1,7 @@
 import { call } from "@orpc/server";
 import { and, eq, isNotNull } from "drizzle-orm";
 import { expect, onTestFinished, test, vi } from "vitest";
-import { agents, audit, chatQueue, messages, plugins, runs, stepRuns } from "../db/schema.ts";
+import { agents, agentSkillToolPermissions, audit, chatQueue, messages, plugins, runs, stepRuns } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
 import { jobIdentity, ownerContext, personContext, runnerWithClis } from "../runners/test-support.ts";
 import { startFakeMcp } from "../tools/test-server.ts";
@@ -192,7 +192,10 @@ test("a tool a skill brought, given its own permissions, says so where the conve
   await q.write(q.carol, open);
   await q.save({ toolIds: [q.tool.id, q.otherTool.id] });
   expect(await q.inOpen(q.carol, open)).toBeNull();
+  // Its skill kept the same choice, for a target the tool has no longer: only the agent's own makes it run unasked.
   await q.save({});
+  const kept = { agentId: q.agent.id, skillPackageId: q.packageId, toolId: q.otherTool.id, target: "gone", unasked: ["post"] };
+  await q.ben.db.insert(agentSkillToolPermissions).values(kept);
   await q.write(q.carol, open);
   const permissions = [{ toolId: q.otherTool.id, unasked: ["post"], denied: [] }];
   await call(router.agents.update, { ...q.fields, id: q.agent.id, toolIds: [q.tool.id, q.otherTool.id], toolPermissions: permissions }, { context: q.ben });

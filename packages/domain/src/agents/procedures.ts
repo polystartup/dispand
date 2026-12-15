@@ -487,7 +487,9 @@ async function settingsOf(tx: Tx, agentId: string) {
   const permissions = (toolId: string) => {
     const mine = own.find((t) => t.toolId === toolId);
     const rows = mine ? [mine] : brought.filter((t) => t.toolId === toolId);
-    return { unasked: [...new Set(rows.flatMap((t) => t.unasked))].sort(), denied: [...new Set(rows.flatMap((t) => t.denied))].sort() };
+    const [unasked, denied] = [rows.flatMap((t) => t.unasked), rows.flatMap((t) => t.denied)].map((names) => [...new Set(names)].sort());
+    // A choice kept with a skill may not hold any more (its tool changed since): the same one, made on the agent, is another.
+    return { unasked, denied, own: !!mine && mine.unasked.length + mine.denied.length > 0 };
   };
   return { ...(await agentValues(tx, agent)), permissions };
 }

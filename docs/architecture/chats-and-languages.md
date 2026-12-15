@@ -54,7 +54,8 @@ message; `engine/moved.ts`, `ChatMoved.tsx`), where that reaches it:
 
 A workflow's chat takes all of its agent again at each session, so it says all of these once its person wrote in it. Nothing is stored for
 it: the Audit's rows say which kinds of settings each save changed (`agent.updated`, `skill.updated`, `tool.updated`…), and the line shows
-while one by someone else is newer than the person's last message: to that agent for a new conversation, in it for an open one. A queued
+while one by someone else is newer than the person's last message: to that agent for a new conversation, in it for an open one. A message in
+an open one that keeps the old instructions counts for the next new one, which then says nothing of them. A queued
 message counts from when it was written. The page gets the line and an opaque mark of the changes it covers, nothing else of the Audit. It
 sends the mark it showed with the message (`changeSeen`): after another change, the server holds the message back before it writes anything
 or starts a Job (`agent.changedUnseen`), and the message stays in the field, under the line, until it is sent again. A send without
