@@ -21,7 +21,7 @@ type Facts = {
 
 const MODES = ClaudePermissionMode.options;
 
-const verdict = (mode: (typeof MODES)[number], name: string, facts: Facts = {}, steered = false): Promise<ToolVerdict> =>
+const verdict = (mode: (typeof MODES)[number], name: string, facts: Facts = {}, steered = false, input: Record<string, unknown> = {}): Promise<ToolVerdict> =>
   toolVerdict(
     {
       start: { permissionMode: mode, ...(steered ? { steered: true as const } : {}) },
@@ -38,7 +38,7 @@ const verdict = (mode: (typeof MODES)[number], name: string, facts: Facts = {}, 
       isRelayed: (name) => name.startsWith("mcp__relayed__"),
     },
     name,
-    {},
+    input,
     "/work",
   );
 
@@ -46,6 +46,8 @@ const deny = (reason: string): ToolVerdict => ({ decision: "deny", reason });
 const ALLOW: ToolVerdict = { decision: "allow" };
 const NATIVE_DENIAL = "This native CLI rule is denied for this session.";
 const SHELL_ASK = "Dispand asks the owner about every shell command.";
+const OUTSIDE_TOOL = "This tool reaches outside the session, or isn't one Dispand knows: it is off here.";
+const OUTSIDE_AGENT = "A subagent runs inside this session: leave isolation out, or use worktree.";
 const MCP_ASK = "Dispand asks the owner about every MCP tool call.";
 
 /**
@@ -72,6 +74,10 @@ const ROWS: [string, string, Facts, ToolVerdict | { bypass: ToolVerdict; others:
   // 5. Any other MCP call: one question each, whatever a rule says; one the policy allows is the CLI's, then the policy's.
   ["an MCP call the policy asks about", "mcp__srv__act", { policy: "ask" }, { decision: "ask", reason: MCP_ASK, question: "mcp" }],
   ["an MCP call the policy allows", "mcp__srv__act", { policy: "allow" }, { decision: "cli", then: "mcp" }],
+  // 5b. A tool of the CLI's that reaches outside the session, or that nobody has classified: no rule or bypass lets it run.
+  ...["ListAgents", "SendMessage", "RemoteTrigger", "CronCreate", "PushNotification", "Artifact", "Workflow", "AddedByALaterVersion"].map(
+    (name): (typeof ROWS)[number] => [name, name, { native: "allow", read: "allow" }, deny(OUTSIDE_TOOL)],
+  ),
   // 6. The file boundary's refusals and allowed reads.
   ["an edit outside the folder", "Edit", { edit: "deny", native: "allow" }, deny(PROTECTED_DENIAL)],
   ["a read outside the allowlist", "Read", { read: "deny" }, deny(READ_DENIAL)],
@@ -89,7 +95,6 @@ const ROWS: [string, string, Facts, ToolVerdict | { bypass: ToolVerdict; others:
   ["an edit in the folder a native rule allows", "Edit", { edit: "allow", native: "allow" }, ALLOW],
   // 11. Every shell command goes to the owner outside bypass; 12. bypass, then the CLI's mode.
   ["a command", "Bash", {}, { bypass: { decision: "cli", then: "allow" }, others: { decision: "ask", reason: SHELL_ASK, question: "tool" } }],
-  ["a script", "Workflow", {}, { bypass: { decision: "cli", then: "allow" }, others: { decision: "ask", reason: SHELL_ASK, question: "tool" } }],
   ["an edit in the folder", "Edit", { edit: "allow" }, { bypass: { decision: "cli", then: "allow" }, others: { decision: "cli", then: "tool" } }],
   ["a fetch", "WebFetch", {}, { bypass: { decision: "cli", then: "allow" }, others: { decision: "cli", then: "tool" } }],
   ["any other tool", "TodoWrite", {}, { bypass: { decision: "cli", then: "allow" }, others: { decision: "cli", then: "tool" } }],
@@ -129,6 +134,18 @@ test("the policy is read after the turn's approval is known: a narrowing that ca
   disabled = true;
   expect(await decided).toEqual(deny(TOOL_DISABLED));
 });
+
+test.each(["Agent", "Task"])(
+  "a subagent (%s) runs inside the session: one sent to the cloud, or anywhere later versions add, is refused in every mode",
+  async (name) => {
+    for (const mode of MODES) {
+      for (const isolation of ["remote", "somewhere-new"]) {
+        expect(await verdict(mode, name, { native: "allow" }, false, { isolation })).toEqual(deny(OUTSIDE_AGENT));
+      }
+      for (const input of [{}, { isolation: "worktree" }]) expect(await verdict(mode, name, {}, false, input)).toMatchObject({ decision: "cli" });
+    }
+  },
+);
 
 test("a steered session's edit inside the boundary asks the owner, whatever else would allow it; its reads stay free", async () => {
   const ask = { decision: "ask", reason: "Dispand asks the owner about every file edit in this conversation.", question: "tool" };

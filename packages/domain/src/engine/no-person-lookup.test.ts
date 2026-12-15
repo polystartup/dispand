@@ -74,6 +74,8 @@ const ALLOWED: [string, string, string, number, Kind][] = [
     1,
     "caller",
   ],
+  // What a conversation read of its person's others: told to that person alone.
+  ["workflows/procedures.ts", "getRun", "const theirs = run.conversationId === run.id && run.ownerId === context.ownerId && !context.job;", 1, "caller"],
   [
     "workflows/procedures.ts",
     "changed",

@@ -97,7 +97,7 @@ test("data steps: fields wired to the chat, rewired between agents, and a run wr
   await node("Brief").click();
   await expect(outputs.getByRole("listitem")).toHaveCount(4);
   await expect(outputs).toContainText("For “Repository URL” in Ventures: an http(s) URL");
-  await expect(page.getByRole("status")).toHaveText(/^Saved/, { timeout: 5_000 });
+  await expect(page.getByRole("status")).toHaveText(/^Saved/);
 
   // Phone width: the panel sits under the canvas, nothing scrolls sideways.
   await node("Save repository").click();

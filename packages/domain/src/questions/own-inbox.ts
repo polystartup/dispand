@@ -27,7 +27,7 @@ export async function ownInbox(db: Db | Tx, runId: string, questionId?: string) 
   const ownerId = caller.ownerId ?? "";
   const configure = caller.snapshot?.bundles?.includes("configure") ?? false;
   const items = await db
-    .select({ q: questions, agentId: runs.agentId, agentName: jobAgentNameSql })
+    .select({ q: questions, agentId: runs.agentId, agentName: jobAgentNameSql, conversationId: runs.conversationId })
     .from(questions)
     .innerJoin(runs, eq(runs.id, questions.runId))
     .innerJoin(roots, eq(roots.id, runs.rootId))

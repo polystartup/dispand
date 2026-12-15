@@ -1,6 +1,6 @@
 {
-  "id": "66b999c2-1569-488a-bff7-e7d263598ac4",
-  "prevId": "54351500-f56d-4825-90fb-504407669efc",
+  "id": "468365f3-3145-43d3-9135-31816a15f7dd",
+  "prevId": "1a2602e1-6343-499d-9b8b-d6424d55f000",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -1874,6 +1874,53 @@
           "value": "\"cloud_sessions\".\"effort\" in ('low', 'medium', 'high')"
         }
       },
+      "isRLSEnabled": false
+    },
+    "public.conversation_reads": {
+      "name": "conversation_reads",
+      "schema": "",
+      "columns": {
+        "conversation_id": {
+          "name": "conversation_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "source": {
+          "name": "source",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "conversation_reads_conversation_id_runs_id_fk": {
+          "name": "conversation_reads_conversation_id_runs_id_fk",
+          "tableFrom": "conversation_reads",
+          "tableTo": "runs",
+          "columnsFrom": [
+            "conversation_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "conversation_reads_conversation_id_source_pk": {
+          "name": "conversation_reads_conversation_id_source_pk",
+          "columns": [
+            "conversation_id",
+            "source"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
       "isRLSEnabled": false
     },
     "public.directory_skills": {

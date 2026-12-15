@@ -1009,9 +1009,8 @@ test.each(["default", "acceptEdits", "plan"] as const)("in %s mode, every shell 
       ["Bash", { command: "cp a b" }],
       ["Monitor", { command: "tail -f log" }],
       ["PowerShell", { command: "Copy-Item a b" }],
-      ["Workflow", { script: "run.js" }],
     ]),
-  ).toEqual([ask, ask, ask, ask]);
+  ).toEqual([ask, ask, ask]);
 });
 
 test("bypassPermissions, where the machine allows it, asks for nothing", async () => {
@@ -2163,7 +2162,7 @@ test("Dispand's own tools wait on the owner past the CLI's default and the user'
   expect(DISPAND_TOOL_TIMEOUT_MS).toBe(2 ** 31 - 1);
 });
 
-test("an action the agent lets run unasked isn't asked about; the Job's other tools and look-alikes still ask", async () => {
+test("an action the agent lets run unasked isn't asked about; the Job's other tools and another server's still ask, and a look-alike with no server is refused", async () => {
   const decisions: unknown[] = [];
   const outputs: unknown[] = [];
   const names = [
@@ -2201,7 +2200,7 @@ test("an action the agent lets run unasked isn't asked about; the Job's other to
   );
   await session.done;
   expect(decisions).toEqual(["allow", "deny", "deny", "deny"]);
-  expect(events.filter((e) => e.type === "question").map((e) => (e as { payload: { toolName: string } }).payload.toolName)).toEqual(names.slice(1));
+  expect(events.filter((e) => e.type === "question").map((e) => (e as { payload: { toolName: string } }).payload.toolName)).toEqual(names.slice(1, 3));
   expect(outputs[0]).toEqual({});
   expect(outputs[1]).toMatchObject({ hookSpecificOutput: { permissionDecision: "ask" } });
 });

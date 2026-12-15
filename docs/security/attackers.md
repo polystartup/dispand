@@ -147,8 +147,8 @@ Assistant holds `data` and `configure`):
 
 **It needs a person for:** every other tool action and shell command, any change of an agent, a
 trigger or a tool (but turning off its own agent's trigger), and a deletion of a table, a field or
-an agent. A runner's CLI keeps its machine user's own settings, which can allow or enable more of
-its built-in tools (a web fetch or search, say).
+an agent. A runner's CLI keeps its machine user's own settings, which can allow more of the
+built-in tools a session has (a web fetch or search, say), never one that reaches outside it ([sessions.md](sessions.md)).
 
 **What Dispand does:** it holds those limits, read at each call; the question shows the person the call
 whole; an agent's text loads nothing in the browser, and an artifact runs only on a click; a poll

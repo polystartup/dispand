@@ -2,6 +2,7 @@ import { TEXT } from "@dispand/runner-protocol";
 import { z } from "zod";
 import type { JobIdentity, PlatformApp, ToolResult } from "../platform/call.ts";
 import { meter, recordError, tracer } from "../telemetry/index.ts";
+import { recordingReads } from "../workspace/private-reads.ts";
 import { ownInbox } from "./own-inbox.ts";
 
 // Every actor's own inbox: an agent's Job lists, reads and answers the consults addressed to its
@@ -48,10 +49,17 @@ function traced(tool: string, job: JobIdentity, work: () => Promise<ToolResult>)
   });
 }
 
+/** The items of the Job's agent's own inbox (or the one `questionId`) for the Job to read: the conversations that asked them are recorded as read. */
+const readInbox = (app: PlatformApp, job: JobIdentity, questionId?: string) =>
+  recordingReads({ db: app.db, job }, async (db) => {
+    const items = await ownInbox(db, job.runId, questionId);
+    return { value: items, from: items?.map((i) => i.conversationId) ?? [] };
+  });
+
 /** `questions_list`: the items of the Job's agent's own inbox, newest first. */
 export function listQuestions(app: PlatformApp, job: JobIdentity): Promise<ToolResult> {
   return traced("list", job, async () => {
-    const items = await ownInbox(app.db, job.runId);
+    const items = await readInbox(app, job);
     return items ? { ok: true, output: items.map(view) } : { ok: false, error: OVER };
   });
 }
@@ -59,7 +67,7 @@ export function listQuestions(app: PlatformApp, job: JobIdentity): Promise<ToolR
 /** `questions_get`: one item of the Job's agent's own inbox. */
 export function getQuestion(app: PlatformApp, job: JobIdentity, input: z.infer<typeof GetInput>): Promise<ToolResult> {
   return traced("get", job, async () => {
-    const items = await ownInbox(app.db, job.runId, input.questionId);
+    const items = await readInbox(app, job, input.questionId);
     if (!items) return { ok: false, error: OVER };
     return items[0] ? { ok: true, output: view(items[0]) } : { ok: false, error: NOT_FOUND };
   });

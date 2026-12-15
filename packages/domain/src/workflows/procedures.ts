@@ -10,6 +10,7 @@ import {
   chatQueue,
   messages,
   questions,
+  type RunTrigger,
   runs as runsTable,
   scheduleFires,
   schedules,
@@ -47,11 +48,13 @@ import { authorize, hasRole, placeOfRun } from "../workspace/authorize.ts";
 import { loadTableSchemas } from "../data/tables.ts";
 import { runMarks } from "../spending/job.ts";
 import { consultMarks } from "../jobs/consults.ts";
+import { JOB } from "../triggers/model.ts";
 import { tableIdsOf } from "./data-steps.ts";
 import { structuralIssues } from "./derive.ts";
 import { agentIdsOf, defaultWorkflowDef, StorableText, WorkflowDef } from "./model.ts";
 import { cronProblem, nextFireAfter } from "./schedule.ts";
 import { inReadableRun, readableIds, readableRun, runNotFound, type RunReader } from "../workspace/access.ts";
+import { privateReadsOf } from "../workspace/private-reads.ts";
 import { toolIdsOf } from "./tool-steps.ts";
 import { conversations, TITLE_LENGTH } from "./conversations.ts";
 
@@ -332,8 +335,38 @@ async function readRun(context: RunReader, runId: string) {
   return run;
 }
 
+/**
+ * The Jobs that started these runs, by their triggers, and that the reader can't open: a private conversation's no
+ * longer starts one nor says it consults, but rows made before that name it, in the trigger and in the steps it fed.
+ */
+async function hiddenJobs(reader: RunReader, triggers: RunTrigger[]): Promise<string[]> {
+  const named = triggers.flatMap((t) => {
+    if (t.type === "event" && t.outputs.table_id === JOB) return t.outputs.job_id ?? [];
+    return (t.type === "consult" && t.outputs.asking_job_id) || [];
+  });
+  const readable = await readableIds(reader, named);
+  return named.filter((id) => !readable.has(id));
+}
+const withoutJobs = (text: string, hidden: string[]) => hidden.reduce((left, id) => left.replaceAll(id, "(private)"), text);
+const outputsWithoutJobs = (outputs: Record<string, string>, hidden: string[]) =>
+  Object.fromEntries(Object.entries(outputs).map(([name, value]) => [name, withoutJobs(value, hidden)]));
+/** A run and a step as their reader sees them: without the ids `hidden` (`hiddenJobs`). */
+function shownRun(run: ReturnType<typeof runView>, hidden: string[]) {
+  const { trigger } = run;
+  return hidden.length && "outputs" in trigger ? { ...run, trigger: { ...trigger, outputs: outputsWithoutJobs(trigger.outputs, hidden) } } : run;
+}
+function shownStep(step: ReturnType<typeof stepView>, hidden: string[]) {
+  if (!hidden.length) return step;
+  return {
+    ...step,
+    outputs: step.outputs && outputsWithoutJobs(step.outputs, hidden),
+    prompt: step.prompt && withoutJobs(step.prompt, hidden),
+  };
+}
+
 /** Hydrate only an authorized run. The actor's own permissions still apply to related proposals. */
-async function snapshot({ db, ownerId }: RunReader, run: typeof runsTable.$inferSelect) {
+async function snapshot(reader: RunReader, run: typeof runsTable.$inferSelect) {
+  const { db, ownerId } = reader;
   const runId = run.id;
   const [steps, transcript, asked, queued] = await Promise.all([
     db.select().from(stepRuns).where(eq(stepRuns.runId, runId)),
@@ -349,9 +382,10 @@ async function snapshot({ db, ownerId }: RunReader, run: typeof runsTable.$infer
   ]);
   // A workflow run keeps no def: its version's says whether its chat can continue.
   const def = await definitionOf(db, run);
+  const hidden = await hiddenJobs(reader, [run.trigger]);
   return {
-    run: runView(run, def),
-    steps: steps.map(stepView),
+    run: shownRun(runView(run, def), hidden),
+    steps: steps.map((s) => shownStep(stepView(s), hidden)),
     messages: transcript.map(messageView),
     queue: queued.map(queuedView),
     // Each with its step's state (`recovery`), and, for the reader, read now, whether it is theirs to consent to.
@@ -514,7 +548,13 @@ const access = signedInProcedure.input(runInput).handler(async ({ input, context
   });
 });
 
-const getRun = signedInProcedure.input(runInput).handler(({ input, context }) => inReadableRun(context, input.runId, (run) => snapshot(context, run)));
+/** The run as it is; its own person's conversation also with what it read of their others (`privateReadsOf`), which nobody else is told. */
+const getRun = signedInProcedure.input(runInput).handler(({ input, context }) =>
+  inReadableRun(context, input.runId, async (run) => {
+    const theirs = run.conversationId === run.id && run.ownerId === context.ownerId && !context.job;
+    return { ...(await snapshot(context, run)), ...(theirs ? { privateReads: await privateReadsOf(context.db, run.id) } : {}) };
+  }),
+);
 
 /** Whether the person's conversation goes elsewhere from now on (`movedOf`); null for anyone else, who doesn't write there. Polled by the open chat. */
 const moved = signedInProcedure
@@ -588,12 +628,20 @@ const stream = signedInProcedure.input(runInput).handler(async function* ({ inpu
   });
   const stop = () => wake?.();
   signal?.addEventListener("abort", stop);
+  // What started the run never changes: kept from the snapshot, for the rows that come after it.
+  let trigger: RunTrigger;
+  const whole = () =>
+    scoped(async () => {
+      const run = await readRun(context, input.runId);
+      trigger = run.trigger;
+      return snapshot(context, run);
+    });
   try {
-    yield { type: "snapshot" as const, ...(await scoped(async () => snapshot(context, await readRun(context, input.runId)))) };
+    yield { type: "snapshot" as const, ...(await whole()) };
     while (!signal?.aborted) {
       if (behind) {
         behind = false;
-        yield { type: "snapshot" as const, ...(await scoped(async () => snapshot(context, await readRun(context, input.runId)))) };
+        yield { type: "snapshot" as const, ...(await whole()) };
       } else if (queue.length > 0) {
         const change = queue.shift()! satisfies RunEvent;
         if (change.type === "changed") {
@@ -613,7 +661,10 @@ const stream = signedInProcedure.input(runInput).handler(async function* ({ inpu
         const out = await scoped(async ({ view }) => {
           if (!view?.readable) throw runNotFound();
           if (change.type === "queued" && view.ownerId !== context.ownerId) return null;
-          return change.type === "question" ? { ...change, question: await runQuestion(context.db, context.ownerId, change.question) } : change;
+          if (change.type === "question") return { ...change, question: await runQuestion(context.db, context.ownerId, change.question) };
+          if (change.type === "run") return { ...change, run: shownRun(change.run, await hiddenJobs(context, [trigger])) };
+          if (change.type === "step") return { ...change, step: shownStep(change.step, await hiddenJobs(context, [trigger])) };
+          return change;
         });
         if (out) yield out;
       } else
@@ -733,8 +784,12 @@ const listRuns = memberProcedure
     const marks = await consultMarks(asReader(context), rows);
     // Each run's spend by kind, and whether it is paused (`spending/job.ts`).
     const spent = await runMarks(context.db, ids);
+    const hidden = await hiddenJobs(
+      asReader(context),
+      rows.map((r) => r.trigger),
+    );
     return page.map(({ run: r, workflowName, queued, title }) => ({
-      ...runView(r),
+      ...shownRun(runView(r), hidden),
       workflowName: r.workflowId ? workflowName : null,
       queued,
       ...spent.get(r.id)!,

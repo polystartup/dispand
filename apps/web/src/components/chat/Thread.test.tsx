@@ -102,7 +102,7 @@ test("a changed agent is said where the conversation is: after the invitation or
       <ChatThread run={snap} chatStepId="s_chat" canSend onSend={async () => {}} changed={changed} welcome={welcome} />
     </QueryClientProvider>
   );
-  const says = /^Quill's instructions, tools or skills were changed/;
+  const says = /^Quill's instructions, or what it can use, were changed/;
   const after = (text: string) => screen.getByText(text).compareDocumentPosition(screen.getByText(says)) & Node.DOCUMENT_POSITION_FOLLOWING;
   const { rerender } = render(thread(run([])));
   expect(after("Say hello to start.")).toBeTruthy();

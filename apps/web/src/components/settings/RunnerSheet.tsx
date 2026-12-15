@@ -1,3 +1,4 @@
+import { cliTooOld } from "@dispand/runner-protocol";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import type { TFunction } from "i18next";
 import { useState } from "react";
@@ -9,18 +10,23 @@ import { orpc } from "../../lib/api.ts";
 import { AddRunner } from "./AddRunner.tsx";
 import type { Runner } from "./HarnessSheet.tsx";
 import { MoveRunner, RunnerWork } from "./MoveRunner.tsx";
-import { FormField } from "./parts.tsx";
+import { cliLabels, FormField } from "./parts.tsx";
 import { Subscriptions } from "./Subscriptions.tsx";
 import { useWorkspaces } from "../../lib/workspace.tsx";
 
 /** What the runner reported about its CLIs, in words. */
 export function cliSummary(t: TFunction<"harnesses">, { clis, lastSeenAt }: Runner): string {
-  const parts = clis.claude ? [t("runners.claude", { version: clis.claude })] : [];
+  const tooOld = (kind: "claude-code" | "codex", version: string) => {
+    const min = cliTooOld(kind, clis);
+    return min && t("runners.tooOld", { cli: cliLabels[kind], version, min });
+  };
+  const parts = clis.claude ? [tooOld("claude-code", clis.claude) ?? t("runners.claude", { version: clis.claude })] : [];
   if (clis.codex)
     parts.push(
-      t(clis.modelKeys?.includes("openai") ? "runners.codexKey" : clis.codex.signedIn ? "runners.codex" : "runners.codexSignedOut", {
-        version: clis.codex.version,
-      }),
+      tooOld("codex", clis.codex.version) ??
+        t(clis.modelKeys?.includes("openai") ? "runners.codexKey" : clis.codex.signedIn ? "runners.codex" : "runners.codexSignedOut", {
+          version: clis.codex.version,
+        }),
     );
   return parts.length ? parts.join(" · ") : t(lastSeenAt ? "runners.noneDetected" : "runners.noCli");
 }

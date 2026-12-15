@@ -128,6 +128,30 @@ export function earlierConversation(rows: (Pick<MessageRow, "role" | "text"> & P
   return kept.length ? [head, ...kept].join("\n\n") : "";
 }
 
+/** What ends a conversation told again to a fresh CLI session, which answers every prompt: what to answer in this one. */
+const RECAP_ENDS = {
+  /** Messages it carries follow in the same prompt. */
+  asked: "New since then, to answer now:",
+  /** A slash command follows as its own input: after other text it wouldn't run, and the conversation is no argument of it. */
+  command: "The owner's next message, a command, follows this one. Nothing is to be answered here: reply with only “Ready.”",
+  /** Nothing is owed: the last session was lost in the middle of a turn. */
+  nothing: RESUME_PROMPT,
+};
+/** The most room a recap's end takes, with the blank line before it. */
+export const RECAP_END = 2 + Math.max(...Object.values(RECAP_ENDS).map((end) => end.length));
+
+/** A recap's prompt (`earlierConversation`), ended for what goes with it (`carried`) or comes after it (`next`, the first message owed). */
+export function recapPrompt(recap: string, carried: boolean, next: Pick<MessageRow, "text"> | undefined): string {
+  return `${recap}\n\n${RECAP_ENDS[carried ? "asked" : next?.text.startsWith("/") ? "command" : "nothing"]}`;
+}
+
+/** Of the messages owed, oldest first, those a recap's start carries: up to a slash command; Codex, one input a turn. */
+export function withRecap(kind: string, owed: MessageRow[]): MessageRow[] {
+  const command = owed.findIndex((m) => m.text.startsWith("/"));
+  const plain = command < 0 ? owed : owed.slice(0, command);
+  return kind === "codex" ? plain.slice(0, 1) : plain;
+}
+
 /**
  * The first message of a resumed session: what it missed while it was gone, as much as fits the
  * protocol's prompt limit (oldest first). What doesn't fit is returned, to follow as messages.
