@@ -26,7 +26,8 @@ import { ModelName } from "../harnesses/procedures.ts";
 import { newId } from "../ids.ts";
 import { managerProcedure, memberProcedure, notJob, type Admitted, type InitialContext } from "../rpc/context.ts";
 import { privateViewer } from "../workspace/access.ts";
-import { recordAudit } from "../audit/record.ts";
+import { calledBy, recordAudit } from "../audit/record.ts";
+import { recordAgentUpdated } from "./audit.ts";
 import { lockAgents, lockTables } from "../engine/step-rows.ts";
 import { MAX_SESSION_NATIVE_PLUGINS } from "../engine/tooling.ts";
 import { enabledActions, defaultUnasked } from "../tools/catalog.ts";
@@ -528,6 +529,7 @@ const update = memberProcedure.input(AgentFields.extend({ id: z.string() })).han
     await escalations(tx, row.workspaceId, id, people);
     // A right taken back (an entry removed, a mode narrowed, a bundle change across `configure`) ends the consults in flight on it, at once.
     const ended = await context.engine.endConsults(tx, row.workspaceId, [id]);
+    await recordAgentUpdated(tx, calledBy(context), id);
     // As saved: its row and its tables, read together.
     const [saved] = await agentsWithTables(tx).where(eq(agentsTable.id, id));
     return { row: saved!, ended };
@@ -638,7 +640,10 @@ const setToolPermission = memberProcedure
   .handler(async ({ input, context }) => {
     // The caller's agent, as the other agent procedures find it; the write then checks its workspace.
     const agent = await find(context, input.agentId);
-    if (!(await setPermission(context.db, agent.workspaceId, input))) throw new ORPCError("NOT_FOUND", message("agent.notFound"));
+    await context.db.transaction(async (tx) => {
+      if (!(await setPermission(tx, agent.workspaceId, input))) throw new ORPCError("NOT_FOUND", message("agent.notFound"));
+      await recordAgentUpdated(tx, calledBy(context), agent.id);
+    });
     if (input.permission !== "run") await context.engine.narrowSessions(input.agentId, context.db);
     return { ok: true as const };
   });
@@ -715,7 +720,7 @@ const removeCliRule = memberProcedure
     const seen = await visible(context);
     await context.db.transaction(async (tx) => {
       const [agent] = await tx
-        .select({ cliRules: agentsTable.cliRules })
+        .select({ id: agentsTable.id, cliRules: agentsTable.cliRules })
         .from(agentsTable)
         .where(and(eq(agentsTable.id, input.id), seen))
         .for("update");
@@ -725,6 +730,7 @@ const removeCliRule = memberProcedure
         .update(agentsTable)
         .set({ cliRules })
         .where(and(eq(agentsTable.id, input.id), seen));
+      await recordAgentUpdated(tx, calledBy(context), agent.id);
     });
     return { ok: true as const };
   });

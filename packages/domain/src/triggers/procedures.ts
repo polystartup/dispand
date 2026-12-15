@@ -14,7 +14,7 @@ import { tableScope } from "../platform/rights.ts";
 import { pollProblem } from "../tools/pollable.ts";
 import { cronProblem, nextFireAfter } from "../workflows/schedule.ts";
 import { overriddenAfter, refuseOwnDelete, sameValue } from "../plugins/overrides.ts";
-import { recordAudit } from "../audit/record.ts";
+import { calledBy, recordAudit } from "../audit/record.ts";
 import type { AuditAction } from "../audit/model.ts";
 import { canonicalJson, Concurrency, JOB, RateCap, TriggerConfig, TriggerFields } from "./model.ts";
 
@@ -211,10 +211,7 @@ async function recordTrigger(
   const [agent] = await tx.select({ builtIn: agents.builtIn }).from(agents).where(eq(agents.id, row.agentId));
   const named = !agent?.builtIn;
   await recordAudit(tx, {
-    workspaceId: context.access.workspaceId,
-    ownerId: context.actorId,
-    actor: context.job ? { type: "job", runId: context.job.runId } : { type: "user", userId: context.actorId },
-    ...(context.job ? { jobId: context.job.runId } : {}),
+    ...calledBy(context),
     action,
     resource: { type: "trigger", id: named ? row.id : null },
     details: {

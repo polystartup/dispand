@@ -5,6 +5,7 @@ import type { Db } from "../db/client.ts";
 import { agents, memories } from "../db/schema.ts";
 import { ID as MAX_ID } from "@dispand/runner-protocol";
 import { memberProcedure } from "../rpc/context.ts";
+import { readableIds } from "../workspace/access.ts";
 import { type MemoryAuthor, MemoryEntryShape } from "./model.ts";
 import { acceptMemory, memoryIndex, NOT_FOUND, type Refusal, removeMemoryById, restoreMemory, revertMemory, scopeExists, writeMemory } from "./store.ts";
 import { external, message } from "../messages/index.ts";
@@ -42,13 +43,14 @@ async function authorNames(db: Parameters<typeof scopeExists>[0], workspaceId: s
   return new Map(rows.map((r) => [r.id, r.name]));
 }
 
-const authorView = (a: MemoryAuthor, names: Map<string, string>) =>
+/** `readable`: the author runs the reader can open; another's id isn't given. */
+const authorView = (a: MemoryAuthor, names: Map<string, string>, readable: Set<string>) =>
   a.type === "user"
     ? { type: "user" as const }
     : {
         type: "agent" as const,
         agentId: a.agentId,
-        runId: a.runId,
+        runId: readable.has(a.runId) ? a.runId : null,
         configure: a.configure,
         name: names.get(a.agentId) ?? null,
       };
@@ -98,6 +100,10 @@ const list = memberProcedure.input(Scope).handler(async ({ input, context }) => 
     workspaceId,
     rows.map((r) => r.author),
   );
+  const readable = await readableIds(
+    { db: context.db, job: context.job, ownerId: context.actorId },
+    rows.map((r) => (r.author.type === "agent" ? r.author.runId : null)),
+  );
   const view = rows.map((r) => ({
     id: r.id,
     path: r.path,
@@ -105,7 +111,7 @@ const list = memberProcedure.input(Scope).handler(async ({ input, context }) => 
     description: r.description,
     type: r.type,
     body: r.body,
-    author: authorView(r.author, names),
+    author: authorView(r.author, names, readable),
     acceptedAt: r.acceptedAt,
     removedAt: r.removedAt,
     updatedAt: r.updatedAt,

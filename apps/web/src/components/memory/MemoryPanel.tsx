@@ -1,4 +1,5 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import { Plus } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -153,6 +154,11 @@ function EntrySheet({ where, entry, onClose }: { where: MemoryScope; entry?: Ent
           <SheetDescription>{entry ? byline(entry) : t("addText")}</SheetDescription>
         </SheetHeader>
         <div className="space-y-5 px-6 pb-6">
+          {entry?.author.type === "agent" && entry.author.runId && (
+            <Link to="/settings/workflows/runs/$runId" params={{ runId: entry.author.runId }} className="text-[13px] text-accent hover:underline">
+              {t("byline.openJob")}
+            </Link>
+          )}
           {editing ? (
             <form
               className="space-y-5"

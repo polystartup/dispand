@@ -14,7 +14,8 @@
   "byline": {
     "you": "You",
     "deletedAgent": "A deleted agent",
-    "line": "{{who}} · {{when}}"
+    "line": "{{who}} · {{when}}",
+    "openJob": "Open the Job that wrote it"
   },
   "notRead": "Not read by agents that configure",
   "acceptText": "Accepting lets this entry instruct agents that configure the workspace.",

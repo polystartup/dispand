@@ -369,3 +369,11 @@ test("a decided approval whose words retention removed still reads as an approva
   expect(screen.getByText("Approved")).toBeTruthy();
   expect(screen.getByRole("button", { name: "1 proposed change" })).toBeTruthy();
 });
+
+test("an item of a Job the reader can't open, answered by one they can't either, links to neither", () => {
+  const answeredBy = { type: "agent", agentId: "agent_2", runId: null, name: "Answerer" };
+  const answer = { kind: "choice", answers: { "Which tone?": "Formal" } };
+  mount({ ...base, runId: null, run: { id: null }, kind: "question", status: "answered", payload: choice, answer, answeredAt: at, answeredBy });
+  expect(screen.getByText(/Answered by the agent Answerer/)).toBeTruthy();
+  expect(screen.queryByRole("link")).toBeNull();
+});

@@ -319,3 +319,11 @@ test("a Stem's row and a budget's amounts in French", async () => {
   expect(screen.getByText("Un Stem")).toBeTruthy();
   expect(screen.getByText("50,00 $US")).toBeTruthy();
 });
+
+test("a Job the reader can't open is its id, with no link", async () => {
+  fake.audit.traceUrl.mockResolvedValue({ traceUrl: null });
+  fake.audit.list.mockResolvedValue({ rows: [row("aud_1", { openable: [], resourceType: "job", resourceId: "run_1" })], next: null });
+  mount(<AuditList />);
+  expect(await screen.findAllByText("run_1")).toHaveLength(2);
+  expect(screen.queryByRole("link")).toBeNull();
+});

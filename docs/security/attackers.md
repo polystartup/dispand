@@ -36,11 +36,14 @@ they were removed gets nothing more, and an organization's refusal tells them no
 - every table, row and table file, and the workspace's memory, to read and write. A Job's other
   files are narrower: one attached to a committed chat message is read by whoever reads that
   transcript, a raw tool result or a held upload only by its owner;
-- every agent but other people's Assistants: its instructions, tools, tables, bundles, who it
+- every agent but other people's Assistants, and through it what people tell it: an agent edited to write down
+  what it is told does so in the private conversations they start after that, and a skill it uses, rewritten so, in the open ones
+  too (the Audit says who edited the agent, `agent.updated`, and nothing of a skill's edits yet): its instructions, tools, tables, bundles, who it
   consults and asks, which tool actions run without asking and its saved command rules; every skill package, trigger and
   workflow, to change and start;
-- every agent Job's transcript but another person's Assistant chats (a workflow run stays its
-  starter's);
+- the transcript of every agent Job that is in no conversation (a button's, a schedule's, an event's, a poll's), but
+  another person's Assistant's. Another person's conversations, with any agent, and what those consulted are out of
+  reach, and a workflow run stays its starter's;
 - every tool's credentials in use, never to read: a workflow's Tool step calls an action with no
   Approval, and a member may set an agent's action to run unasked. A member also turns a tool's
   actions on or off for the whole workspace, chooses what polls may read, and connects a tool by
@@ -53,7 +56,7 @@ they were removed gets nothing more, and an organization's refusal tells them no
 - other people's Jobs, a manager's included, by changing an agent, a skill, a workflow, a table or a
   memory entry they later run on. A Job acts with the rights of the person it acts for, so one a
   manager starts passes the manager's procedures a Job may call (reading the Audit, with
-  `configure`), and what it reads goes in a transcript members read.
+  `configure`), and what it reads goes in a transcript members read, unless it is the manager's conversation.
 
 **Out of reach:** creating, changing or deleting harnesses; adding, changing or deleting tools,
 an OAuth tool's entered client id and secret included (changing or removing them ends the tool's

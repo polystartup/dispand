@@ -7,6 +7,9 @@ import { afterEach, expect, test, vi } from "vitest";
 
 vi.mock("../../lib/api.ts", async () => (await import("../../test/fake-api.ts")).apiModule());
 const { fake } = await import("../../test/fake-api.ts");
+vi.mock("@tanstack/react-router", () => ({
+  Link: ({ children, params }: { children: string; params: { runId: string } }) => <a href={`/runs/${params.runId}`}>{children}</a>,
+}));
 type Memories = import("../../test/fake-api.ts").Outputs["memories"]["list"];
 const { MemoryPanel } = await import("./MemoryPanel.tsx");
 const { createI18n } = await import("../../lib/i18n.ts");
@@ -93,7 +96,7 @@ test("an agent's entry offers Accept and Revert with what accepting does; a pers
   show({ index: "", entries: [mine, agents], removed: [] });
   fake.memories.accept.mockResolvedValue({ id: "mem_2" });
   const user = userEvent.setup();
-  await user.click(await screen.findByRole("button", { name: /Acme/ }));
+  await user.click(await screen.findByRole("button", { name: /^Acme/ }));
   expect(screen.getByText(/^Clerk · /)).toBeTruthy();
   expect(screen.getByText("Accepting lets this entry instruct agents that configure the workspace.")).toBeTruthy();
   expect(screen.getByRole("button", { name: "Revert" })).toBeTruthy();
@@ -106,7 +109,7 @@ test("an agent's entry offers Accept and Revert with what accepting does; a pers
 
 test("an entry whose agent is gone says a deleted agent wrote it", async () => {
   show({ index: "", entries: [{ ...agents, author: { ...clerk, name: null } }], removed: [] });
-  await userEvent.setup().click(await screen.findByRole("button", { name: /Acme/ }));
+  await userEvent.setup().click(await screen.findByRole("button", { name: /^Acme/ }));
   expect(screen.getByText(/^A deleted agent · /)).toBeTruthy();
 });
 
@@ -149,10 +152,10 @@ test.each(scopes)("%s: lists its entries, and adds, edits, accepts, reverts and 
   await user.click(screen.getByRole("button", { name: "Save" }));
   expect(fake.memories.write.mock.calls[1]![0]).toMatchObject({ where, entry: { path: "billing.md", body: "Monthly. More." } });
 
-  await user.click(await screen.findByRole("button", { name: /Acme/ }));
+  await user.click(await screen.findByRole("button", { name: /^Acme/ }));
   await user.click(screen.getByRole("button", { name: "Accept" }));
   expect(fake.memories.accept.mock.calls[0]![0]).toEqual({ id: "mem_2" });
-  await user.click(await screen.findByRole("button", { name: /Acme/ }));
+  await user.click(await screen.findByRole("button", { name: /^Acme/ }));
   await user.click(screen.getByRole("button", { name: "Revert" }));
   expect(fake.memories.revert.mock.calls[0]![0]).toEqual({ id: "mem_2" });
 
@@ -166,7 +169,7 @@ test("an entry agents that configure don't read says so, with Accept; an accepte
   const configured = { ...agents, id: "mem_4", path: "b.md", name: "Configured", description: "Kept", author: { ...clerk, configure: true } };
   show({ index: "", entries: [mine, agents, accepted, configured], removed: [] }, { scope: "agent", agentId: "agt_1" });
   const user = userEvent.setup();
-  expect(within(await screen.findByRole("button", { name: /Acme/ })).getByText(/Not read by agents that configure/)).toBeTruthy();
+  expect(within(await screen.findByRole("button", { name: /^Acme/ })).getByText(/Not read by agents that configure/)).toBeTruthy();
   expect(screen.getAllByText(/Not read by agents that configure/)).toHaveLength(1);
   await user.click(screen.getByRole("button", { name: /Acme/ }));
   expect(within(screen.getByRole("dialog")).getByText("Not read by agents that configure")).toBeTruthy();
@@ -197,4 +200,16 @@ test("the memory is in French", async () => {
   expect(screen.getByRole("region", { name: "Faits" })).toBeTruthy();
   expect(screen.getByText(/Stem · /)).toBeTruthy();
   expect(screen.getByText(/Non lue par les agents qui configurent/)).toBeTruthy();
+});
+
+test("an agent's entry links to the Job that wrote it, only when the reader may open it", async () => {
+  const unopened = { ...agents, id: "mem_3", path: "clients/zeta.md", name: "Zeta", author: { ...clerk, runId: null } };
+  show({ index: "", entries: [agents, unopened], removed: [] });
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("button", { name: /^Acme/ }));
+  expect(screen.getByRole("link").getAttribute("href")).toBe("/runs/run_1");
+  await user.keyboard("{Escape}");
+  await user.click(await screen.findByRole("button", { name: /^Zeta/ }));
+  expect(await screen.findByText("Write to Jo.")).toBeTruthy();
+  expect(screen.queryByRole("link")).toBeNull();
 });

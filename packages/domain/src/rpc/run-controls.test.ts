@@ -1,6 +1,6 @@
 import { call } from "@orpc/server";
 import type { ServerToRunner } from "@dispand/runner-protocol";
-import { eq } from "drizzle-orm";
+import { and, eq, isNotNull } from "drizzle-orm";
 import { expect, onTestFinished, test, vi } from "vitest";
 import { z } from "zod";
 import { openAttachment } from "../data/files.ts";
@@ -8,6 +8,8 @@ import * as schema from "../db/schema.ts";
 import { agentConsults, agents, artifacts, attachments, chatQueue, messages, proposals, questions, runs, stepRuns, workspaceMembers } from "../db/schema.ts";
 import { CliHarnessAdapter } from "../engine/cli-harness.ts";
 import { Engine } from "../engine/engine.ts";
+import { writeMemory } from "../memory/store.ts";
+import { readMemory } from "../memory/tools.ts";
 import { PLATFORM_TOOLS, procedureOf, procedurePaths } from "../platform/tools.ts";
 import { harnessIn, ownerContext, personContext, recordingHub, runnerWithClis, secondWorkspace, stemOf } from "../runners/test-support.ts";
 import { defaultWorkflowDef } from "../workflows/model.ts";
@@ -26,7 +28,18 @@ const OF_A_RUN = /"(runIds?|jobId|stepRunId|stepId|questionIds?|queuedId|turnId|
 const BY_ID = ["jobs.get", "artifacts.get"];
 
 /** Gives what it names to whoever reads the run. */
-const READS = ["runs.get", "runs.stream", "runs.access", "runs.conversations", "jobs.get", "jobs.def", "jobs.consults", "artifacts.get", "spending.job"];
+const READS = [
+  "runs.get",
+  "runs.stream",
+  "runs.access",
+  "runs.moved",
+  "runs.conversations",
+  "jobs.get",
+  "jobs.def",
+  "jobs.consults",
+  "artifacts.get",
+  "spending.job",
+];
 /** The workspace's Audit, its managers' to read, narrowed to one Job. */
 const AUDIT = ["audit.list"];
 /** Acts on the run, or on what a person has in it: its person's alone. */
@@ -208,7 +221,7 @@ async function conversation() {
 async function answered(path: string, input: object, as: Reader) {
   try {
     const out: unknown = await call(procedureOf(router, path) as never, input as never, { context: as as never });
-    if (!out || typeof out !== "object" || !("next" in out)) return { out };
+    if (typeof (out as { next?: unknown } | undefined)?.next !== "function") return { out };
     const events = out as AsyncGenerator<unknown>;
     const first = await events.next();
     await events.return(undefined);
@@ -242,6 +255,7 @@ test(
         ["runs.get", { runId }],
         ["runs.stream", { runId }],
         ["runs.access", { runId }],
+        ["runs.moved", { runId }],
         ["jobs.get", { id: runId }],
         ["jobs.def", { runId }],
         ["jobs.consults", { runId }],
@@ -407,4 +421,91 @@ test("run controls › each kind of run the engine makes points to its conversat
   );
   const { runId: flowRun } = await call(router.runs.start, { workflowId: flow.id }, { context: s.owner });
   expect(await conversationOf(flowRun)).toBe(flowRun);
+});
+
+test("run controls › a private conversation's ids reach nobody who can't open it: not in what it caused, the memory it wrote, the Inbox or a list", async () => {
+  const s = await conversation();
+  const { db, workspaceId } = s.owner;
+  const { runId, consultedId } = s;
+  const [{ rootId }] = (await db.select({ rootId: runs.rootId }).from(runs).where(eq(runs.id, runId))) as [{ rootId: string }];
+  // The consulted agent isn't told which conversation asks: it could write the id where others read.
+  const [told] = await db
+    .select({ trigger: runs.trigger, start: stepRuns.start })
+    .from(runs)
+    .innerJoin(stepRuns, and(eq(stepRuns.runId, runs.id), isNotNull(stepRuns.sessionId)))
+    .where(eq(runs.id, consultedId));
+  expect(told!.start?.prompt).toContain("An agent consults you.");
+  expect(JSON.stringify(told)).not.toContain(runId);
+  // Its write started a Job of Bo's agent; so did a Job of that chain, and Expert wrote a memory.
+  const reaction = (id: string, jobId: string) => ({
+    ...{ id, ownerId: "bo", workspaceId, agentId: "agent_bo", source: "agent" as const, version: 1, status: "succeeded" as const },
+    cause: { kind: "event" as const, eventId: `evt_${id}`, jobId, rootJobId: runId, depth: 1 },
+  });
+  await db.insert(runs).values([reaction("reaction", runId), reaction("reaction_2", "reaction")]);
+  const wrote = { type: "agent" as const, agentId: s.clerk.id, runId, configure: false };
+  const entry = { path: "plan.md", name: "Plan", description: "Which plan", type: "fact" as const, body: "The yearly one." };
+  await writeMemory(db, { ownerId: "ana", workspaceId, where: { scope: "workspace" }, entry, author: wrote, mode: "add" });
+  // The checkpoint of its root cause went to Bo, and an agent answered another of his: items he keeps, of a run he can't open.
+  const item = { runId, ownerId: "bo", addresseeId: "bo", placement: "notifications" as const, kind: "approval" as const, status: "answered" as const, rootId };
+  const payload = { kind: "permission" as const, toolName: "checkpoint", input: {}, canAlwaysAllow: false };
+  await db.insert(questions).values({
+    ...{ ...item, id: "checkpoint", payload, answer: { kind: "permission", decision: "allow" }, answeredAt: new Date(), consultRunId: consultedId },
+    answeredBy: { type: "agent", agentId: "agent_bo", runId: consultedId, name: "Expert" },
+  });
+
+  const lists: [string, object | undefined][] = [
+    ["jobs.list", {}],
+    ["jobs.list", { agentId: "agent_bo" }],
+    ["jobs.get", { id: "reaction" }],
+    ["jobs.get", { id: "reaction_2" }],
+    ["jobs.consults", { runId: "reaction" }],
+    ["runs.get", { runId: "reaction" }],
+    ["runs.list", {}],
+    ["runs.conversations", {}],
+    ["runs.failures", undefined],
+    ["memories.list", { scope: "workspace" }],
+    ["questions.list", { status: "all" }],
+    ["questions.list", { status: "all", agentId: "agent_bo" }],
+    ["questions.notices", { status: "all" }],
+    ["triggers.list", { agentId: "agent_bo" }],
+    ["agents.list", undefined],
+    ["workflows.list", undefined],
+    ["search.resources", { query: "Clerk" }],
+    ["runners.work", { runnerId: s.runnerId }],
+  ];
+  for (const as of [s.bo, s.mia, s.job])
+    for (const [path, input] of lists) {
+      const got = await answered(path, input as object, as);
+      // A Job reads its person's own runs, and an approval's question goes to a person.
+      if ("refused" in got) expect(got, `${path} as ${who(as)}`).toMatchObject({ refused: expect.stringMatching(/^(FORBIDDEN|NOT_FOUND)$/) });
+      for (const id of [runId, consultedId]) expect(JSON.stringify(got), `${path} as ${who(as)}`).not.toContain(id);
+    }
+  // Bo still sees what happened, without where; Ana sees both.
+  expect((await answered("jobs.get", { id: "reaction" }, s.bo)).out).toMatchObject({ cause: { kind: "event", eventId: "evt_reaction", depth: 1 } });
+  expect((await answered("jobs.get", { id: "reaction_2" }, s.bo)).out).toMatchObject({ cause: { jobId: "reaction" } });
+  expect((await answered("jobs.get", { id: "reaction" }, s.ana)).out).toMatchObject({ cause: { jobId: runId, rootJobId: runId } });
+  const authorFor = async (as: Reader) =>
+    ((await answered("memories.list", { scope: "workspace" }, as)).out as { entries: { author: object }[] }).entries[0]!.author;
+  expect(await authorFor(s.bo)).toMatchObject({ agentId: s.clerk.id, name: "Clerk", runId: null });
+  expect(await authorFor(s.ana)).toMatchObject({ runId });
+  expect((await answered("questions.list", { status: "all" }, s.bo)).out).toContainEqual(
+    expect.objectContaining({
+      id: "checkpoint",
+      runId: null,
+      run: { id: null },
+      consultRunId: null,
+      answeredBy: expect.objectContaining({ name: "Expert", runId: null }),
+    }),
+  );
+  // An agent reading that memory as Bo's Job isn't told either, and Clerk in Ana's conversation is.
+  const read = (job: NonNullable<Reader["job"]>) =>
+    readMemory(s.owner, job, { scope: "workspace", path: "plan.md" }, { bundles: [], tables: "all", selfLearning: [] } as never);
+  expect(JSON.stringify(await read(s.job.job!))).not.toContain(runId);
+  expect(await read(s.inside.job!)).toMatchObject({ ok: true, output: { author: { jobId: runId } } });
+  // A manager keeps the ids in the Audit, told which of them open; a private one doesn't.
+  const audited = async (as: Reader, resourceId: string) =>
+    ((await answered("audit.list", { resourceType: "job", resourceId }, as)).out as { rows: { openable: string[] }[] }).rows;
+  expect((await audited(s.mia, runId)).length).toBeGreaterThan(0);
+  for (const row of await audited(s.mia, runId)) expect(row.openable).toEqual([]);
+  expect((await audited(s.ana, runId)).every((row) => row.openable.includes(runId))).toBe(true);
 });

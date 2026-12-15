@@ -33,9 +33,13 @@ function Actor({ row }: { row: Row }) {
     <span>
       {agent ?? t("actor.anAgent")}
       {" · "}
-      <Link to="/settings/workflows/runs/$runId" params={{ runId: row.actor.runId }} className="text-accent underline underline-offset-2">
-        {t("actor.itsJob")}
-      </Link>
+      {row.openable.includes(row.actor.runId) ? (
+        <Link to="/settings/workflows/runs/$runId" params={{ runId: row.actor.runId }} className="text-accent underline underline-offset-2">
+          {t("actor.itsJob")}
+        </Link>
+      ) : (
+        <span className="font-mono break-all">{row.actor.runId}</span>
+      )}
     </span>
   );
 }
@@ -67,7 +71,7 @@ function Trace({ traceId, traceUrl }: { traceId: string; traceUrl: string | null
 /**
  * Audit rows, newest first, as `filter` narrows them: when, who, what, on what, how
  * it ended, the ids and names it names, and its trace, with a link where traces are opened
- * (`DISPAND_TRACE_URL`). "Load more" reads the next page.
+ * (`DISPAND_TRACE_URL`). A Job the reader can't open is its id, with no link. "Load more" reads the next page.
  */
 export function AuditList({ filter = {}, live = false }: { filter?: Filter; live?: boolean }) {
   const { t } = useTranslation("audit");
@@ -120,7 +124,7 @@ export function AuditList({ filter = {}, live = false }: { filter?: Filter; live
               {row.result !== "ok" && <Status status={row.result} />}
               <span className="text-muted">
                 {t(`resource.${row.resourceType}`)}
-                {row.resourceId && row.resourceType === "job" ? (
+                {row.resourceId && row.openable.includes(row.resourceId) ? (
                   <>
                     {" "}
                     <Link

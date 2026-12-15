@@ -672,8 +672,7 @@
   },
   "jobs": {
     "manualOnly": "Seul un déclencheur manuel peut être lancé à la main.",
-    "disabled": "Ce déclencheur est désactivé.",
-    "notFound": "Ce Job n’existe pas."
+    "disabled": "Ce déclencheur est désactivé."
   },
   "skills": {
     "toolsUnavailable": "Cette compétence exige des outils indisponibles sur ce harnais.",

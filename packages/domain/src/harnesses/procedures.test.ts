@@ -1,7 +1,7 @@
 import { call } from "@orpc/server";
-import { eq } from "drizzle-orm";
+import { asc, eq } from "drizzle-orm";
 import { expect, test, vi } from "vitest";
-import { harnesses, organizations, runners, user, workspaces } from "../db/schema.ts";
+import { audit, harnesses, organizations, runners, user, workspaces } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
 import { runnerWithClis, ownerContext, personContext } from "../runners/test-support.ts";
 import { SecretError } from "../secrets.ts";
@@ -463,4 +463,37 @@ test("a base URL with a user name or password is refused, and one already saved 
   // Pointed elsewhere, it is the new address that is stored.
   await call(router.harnesses.update, { ...local, id: created.id, baseUrl: "https://other.example.test/v1" }, { context });
   expect((await context.db.select().from(harnesses).where(eq(harnesses.id, created.id)))[0]).toMatchObject({ baseUrl: "https://other.example.test/v1" });
+});
+
+test("an edit of a harness is in the Audit with ids and kinds alone: whether its address changed, and the runner it moved to", async () => {
+  const { context, runnerId } = await setup();
+  const { runnerId: other } = await runnerWithClis(context, "Other");
+  const cli = await call(router.harnesses.create, { ...fields, runnerId }, { context });
+  const local = {
+    type: "cloud",
+    name: "Local",
+    kind: "openai-compatible",
+    baseUrl: "https://llm.example.test/v1",
+    apiKey: KEY,
+    model: "qwen",
+    systemPrompt: "",
+  } as const;
+  const compatible = await call(router.harnesses.create, local, { context });
+  const changedAt = async () => (await context.db.select({ at: harnesses.addressChangedAt }).from(harnesses).where(eq(harnesses.id, compatible.id)))[0]!.at;
+
+  await call(router.harnesses.update, { ...fields, id: cli.id, runnerId, name: "Renamed" }, { context });
+  await call(router.harnesses.update, { ...fields, id: cli.id, runnerId: other }, { context });
+  await call(router.harnesses.update, { ...local, id: compatible.id, model: "qwen-2" }, { context });
+  expect(await changedAt()).toBeNull();
+  await call(router.harnesses.update, { ...local, id: compatible.id, baseUrl: "https://other.example.test/v1" }, { context });
+  expect(await changedAt()).toBeInstanceOf(Date);
+
+  const rows = await context.db.select().from(audit).where(eq(audit.action, "harness.updated")).orderBy(asc(audit.at), asc(audit.id));
+  expect(rows.map((r) => [r.resourceId, r.details])).toEqual([
+    [cli.id, { harnessKind: "claude-code" }],
+    [cli.id, { harnessKind: "claude-code", runnerId: other }],
+    [compatible.id, { harnessKind: "openai-compatible" }],
+    [compatible.id, { harnessKind: "openai-compatible", address: "changed" }],
+  ]);
+  expect(rows.map((r) => r.actor)).toEqual(rows.map(() => ({ type: "user", userId: context.ownerId })));
 });

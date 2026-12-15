@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { orpc } from "../../lib/api.ts";
 import { refreshRun } from "../../lib/run-watch.ts";
 
-type Consenting = { id: string; runId: string; consent?: "awaiting" | "given" | "ended"; recovery?: boolean; yoursToConsent?: boolean };
+type Consenting = { id: string; runId: string | null; consent?: "awaiting" | "given" | "ended"; recovery?: boolean; yoursToConsent?: boolean };
 
 /**
  * Another person's answer to a personal action: its subscriber continues it with one action of their
@@ -41,7 +41,7 @@ function Continue({ question }: { question: Consenting }) {
     orpc.questions.consent.mutationOptions({
       // A success reads the questions in `lib/query-client.ts`.
       onError: () => void queryClient.invalidateQueries({ queryKey: orpc.questions.key() }),
-      onSettled: () => void refreshRun(question.runId).catch(() => undefined),
+      onSettled: () => void (question.runId && refreshRun(question.runId).catch(() => undefined)),
     }),
   );
   return (

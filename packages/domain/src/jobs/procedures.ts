@@ -3,16 +3,15 @@ import { ORPCError } from "@orpc/server";
 import { and, asc, count, desc, eq, inArray, isNull, or } from "drizzle-orm";
 import { z } from "zod";
 import type { Db } from "../db/client.ts";
-import { agents, messages, questions, runs, stepRuns, triggers } from "../db/schema.ts";
+import { agents, type JobCause, messages, questions, runs, stepRuns, triggers } from "../db/schema.ts";
 import { messageRow } from "../engine/message-parts.ts";
 import { isRunBound, messageView, questionView } from "../engine/views.ts";
-import { inPlacedScope, memberProcedure, signedInProcedure, type Admitted, type InitialContext } from "../rpc/context.ts";
-import { placeOfRun } from "../workspace/authorize.ts";
+import { memberProcedure, signedInProcedure, type Admitted, type InitialContext } from "../rpc/context.ts";
 import { knownTimezone } from "../workflows/schedule.ts";
 import { engineError, runQuestion } from "../workflows/procedures.ts";
 import { jobAgentNameSql } from "./agent-name.ts";
 import { consultsOfJob } from "./consults.ts";
-import { readableRun } from "../workspace/access.ts";
+import { inReadableRun, readableIds, readableRun, runNotFound, type RunReader } from "../workspace/access.ts";
 import { message } from "../messages/index.ts";
 
 /** A member procedure's caller as a run reader: its person is the actor. */
@@ -59,14 +58,9 @@ const start = memberProcedure
   });
 
 /** A Job's definition, as it was created: what its run page and its conversation name the steps from. */
-const runNotFound = () => new ORPCError("NOT_FOUND", message("workflows.runNotFound"));
-const def = signedInProcedure.input(z.object({ runId: z.string() })).handler(async ({ input, context }) =>
-  inPlacedScope(context, await placeOfRun(context.db, input.runId), runNotFound, async () => {
-    const [run] = await context.db
-      .select({ def: runs.def })
-      .from(runs)
-      .where(and(eq(runs.id, input.runId), readableRun(context)));
-    if (!run?.def) throw runNotFound();
+const def = signedInProcedure.input(z.object({ runId: z.string() })).handler(({ input, context }) =>
+  inReadableRun(context, input.runId, async (run) => {
+    if (!run.def) throw runNotFound();
     return run.def;
   }),
 );
@@ -77,7 +71,7 @@ const consults = memberProcedure.input(z.object({ runId: z.string() })).handler(
     .select({ id: runs.id, workspaceId: runs.workspaceId, cause: runs.cause })
     .from(runs)
     .where(and(eq(runs.id, input.runId), visibleJobs(context)));
-  if (!run) throw new ORPCError("NOT_FOUND", message("workflows.runNotFound"));
+  if (!run) throw runNotFound();
   return consultsOfJob(asReader(context), run);
 });
 
@@ -85,13 +79,30 @@ const consults = memberProcedure.input(z.object({ runId: z.string() })).handler(
  * A Job as `jobs.list` and `jobs.get` show it: what made it, how it went, never its token or
  * snapshot. A poll item's id is what the tool read (it may be a subject line), so it stays out,
  * as in a trigger's polls for a Job. `agentId` is null once its agent was deleted, and
- * `agentName` then says so (`agent-name.ts`).
+ * `agentName` then says so (`agent-name.ts`). `readable`: the Jobs of its cause that the reader can open.
  */
-function jobView({ run: r, agentName }: { run: typeof runs.$inferSelect; agentName: string | null }) {
+function jobView({ run: r, agentName }: JobRow, readable: Set<string>) {
   const { id, agentId, triggerId, status, error, createdAt, finishedAt } = r;
-  const cause = r.cause?.kind === "poll" ? { kind: r.cause.kind, triggerId: r.cause.triggerId, depth: r.cause.depth } : r.cause;
-  return { id, agentId, agentName, triggerId, status, cause, error, createdAt, finishedAt };
+  return { id, agentId, agentName, triggerId, status, cause: r.cause && causeView(r.cause, readable), error, createdAt, finishedAt };
 }
+
+/** What made a Job, as its reader sees it: another Job by its id only when they can open that one (`readableIds`). */
+function causeView(cause: JobCause, readable: Set<string>) {
+  if (cause.kind === "poll") return { kind: cause.kind, triggerId: cause.triggerId, depth: cause.depth };
+  if (cause.kind !== "event" && cause.kind !== "consult") return cause;
+  // The question is the asking Job's: it goes with its id.
+  if (cause.kind === "consult") return readable.has(cause.jobId) ? cause : { kind: cause.kind, depth: cause.depth };
+  const { jobId, rootJobId, ...event } = cause;
+  return { ...event, ...(jobId && readable.has(jobId) ? { jobId } : {}), ...(rootJobId && readable.has(rootJobId) ? { rootJobId } : {}) };
+}
+
+type JobRow = Awaited<ReturnType<typeof selectJobs>>[number];
+/** The Jobs the causes of `rows` name that the reader can open. */
+const readableCauses = (reader: RunReader, rows: JobRow[]) =>
+  readableIds(
+    reader,
+    rows.flatMap(({ run: { cause } }) => (cause?.kind === "event" ? [cause.jobId, cause.rootJobId] : cause?.kind === "consult" ? [cause.jobId] : [])),
+  );
 
 /** Jobs with their agent's name, as `jobView` takes them. */
 const selectJobs = (db: Db) => db.select({ run: runs, agentName: jobAgentNameSql }).from(runs).leftJoin(agents, eq(agents.id, runs.agentId));
@@ -131,13 +142,12 @@ const list = memberProcedure
           .where(and(inArray(questions.runId, ids), eq(questions.status, "pending")))
           .orderBy(asc(questions.createdAt))
       : [];
-    return rows.map((r) => ({ ...jobView(r), openQuestionIds: open.filter((q) => q.runId === r.run.id).map((q) => q.id) }));
+    const readable = await readableCauses(asReader(context), rows);
+    return rows.map((r) => ({ ...jobView(r, readable), openQuestionIds: open.filter((q) => q.runId === r.run.id).map((q) => q.id) }));
   });
 
 /** How many messages of a transcript `jobs.get` gives at most at once. */
 export const MAX_MESSAGES = 200;
-
-const jobNotFound = () => new ORPCError("NOT_FOUND", message("jobs.notFound"));
 
 /**
  * One Job with its transcript (a page of its messages, oldest first, and how many it has) and
@@ -151,11 +161,10 @@ const get = signedInProcedure
       limit: z.number().int().min(1).max(MAX_MESSAGES).default(50),
     }),
   )
-  .handler(async ({ input, context }) =>
-    inPlacedScope(context, await placeOfRun(context.db, input.id), jobNotFound, async () => {
-      const [job] = await selectJobs(context.db).where(and(eq(runs.id, input.id), readableRun(context), eq(runs.source, "agent")));
-      if (!job) throw jobNotFound();
-      const { run } = job;
+  .handler(({ input, context }) =>
+    inReadableRun(context, input.id, async (run) => {
+      const [job] = run.source === "agent" ? await selectJobs(context.db).where(eq(runs.id, run.id)) : [];
+      if (!job) throw runNotFound();
       const [transcript, [total], asked, steps] = await Promise.all([
         context.db.select(messageRow).from(messages).where(eq(messages.runId, run.id)).orderBy(asc(messages.position)).offset(input.offset).limit(input.limit),
         context.db.select({ n: count() }).from(messages).where(eq(messages.runId, run.id)),
@@ -163,7 +172,7 @@ const get = signedInProcedure
         context.db.select().from(stepRuns).where(eq(stepRuns.runId, run.id)),
       ]);
       return {
-        ...jobView(job),
+        ...jobView(job, await readableCauses(context, [job])),
         messages: transcript.map(messageView),
         totalMessages: total?.n ?? 0,
         // Each with its step, as `runs.get` reads it: an answer's consent says whether its Job ended.
