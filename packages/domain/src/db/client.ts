@@ -2,7 +2,7 @@ import { fileURLToPath } from "node:url";
 import { sql } from "drizzle-orm";
 import type { NodePgDatabase, NodePgSession } from "drizzle-orm/node-postgres";
 import type { PgDatabase, PgDialect, PgQueryResultHKT } from "drizzle-orm/pg-core";
-import type { Client, Pool } from "pg";
+import type { Client, ClientBase, Pool } from "pg";
 import { errorCode, errorKind, logError } from "../log.ts";
 import { meter } from "../telemetry/index.ts";
 import * as schema from "./schema.ts";
@@ -45,8 +45,10 @@ function keepUp(pool: Pool): void {
  * a list then took seconds where running it takes a tenth of one.
  */
 function uncompiled(pool: Pool): void {
-  const { onConnect } = pool.options;
-  pool.options.onConnect = async (client) => {
+  // The pool waits for the hook's promise; its types say it returns nothing.
+  const options = pool.options as { onConnect?: (client: ClientBase) => Promise<void> | void };
+  const { onConnect } = options;
+  options.onConnect = async (client) => {
     await onConnect?.(client);
     await client.query("set jit = off");
   };
