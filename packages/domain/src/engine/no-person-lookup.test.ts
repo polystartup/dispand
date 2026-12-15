@@ -115,7 +115,7 @@ const ALLOWED: [string, string, string, number, Kind][] = [
     1,
     "identity",
   ],
-  ["engine/addressee.ts", "addresseeOf", 'if (run.builtIn === "assistant" && run.ownerId) return run.ownerId;', 1, "identity"],
+  ["engine/addressee.ts", "addresseeOf", 'if (run.builtIn === "assistant" && run.ownerId && !checkpoint) return run.ownerId;', 1, "identity"],
   [
     "memory/tools.ts",
     "writeMemoryTool",

@@ -221,7 +221,7 @@ test("an item held at a checkpoint is invisible", async () => {
     .select()
     .from(roots)
     .where(eq(roots.id, (await s.runOf(asking.runId)).rootId!));
-  await s.context.db.transaction((tx) => pause(tx, root!, root!.jobs, asking.runId));
+  await s.context.db.transaction((tx) => pause(tx, root!, asking.runId));
   const q = await s.consult(asking.runId, s.expert.id);
   // Not addressed until its root goes on and it opens: consent and rights are checked again then.
   expect(await s.questionOf(q.id)).toMatchObject({ status: "pending", consultRunId: null, addresseeAgentId: null });

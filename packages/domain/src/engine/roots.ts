@@ -65,12 +65,11 @@ export async function refusedRun(db: Db | Tx, runId: string, refused: Refused): 
 }
 
 /**
- * The root reached its checkpoint with the Job `reachedBy` (its row is locked by the caller): it
- * pauses and one Approval asks a person, on that Job (in the chat, for a chat message), naming
- * the root, its Jobs, the agents involved and since when. Names and counts only; no content.
+ * The one Approval a paused root waits on (its row is locked by the caller), asked of a person on
+ * the Job `onJob` (in the chat, for a chat message), naming the root, its Jobs, the agents involved
+ * and since when. Names and counts only; no content.
  */
-export async function pause(tx: Tx, root: typeof roots.$inferSelect, jobs: number, reachedBy: string): Promise<string> {
-  await tx.update(roots).set({ state: "paused" }).where(eq(roots.id, root.id));
+export async function askCheckpoint(tx: Tx, root: typeof roots.$inferSelect, onJob: string): Promise<string> {
   const involved = await tx
     .selectDistinct({ name: jobAgentNameSql })
     .from(runs)
@@ -89,17 +88,18 @@ export async function pause(tx: Tx, root: typeof roots.$inferSelect, jobs: numbe
   const payload: QuestionPayload = {
     kind: "permission",
     toolName: CHECKPOINT,
-    input: { rootKind: root.kind, jobs, agents: involved.flatMap((a) => (a.name ? [a.name] : [])), since: root.createdAt.toISOString() },
+    input: { rootKind: root.kind, jobs: root.jobs, agents: involved.flatMap((a) => (a.name ? [a.name] : [])), since: root.createdAt.toISOString() },
     canAlwaysAllow: true,
   };
   const id = newId("q");
+  const runId = chat ? root.runId! : onJob;
   // It holds agents' names and counts, and moves on as before: the workspace's Jobs behind it never wait for someone who left.
-  const addressee = await addresseeOf(tx, chat ? root.runId! : reachedBy, { checkpoint: true });
+  const addressee = await addresseeOf(tx, runId, { checkpoint: true });
   await tx.insert(questions).values({
     id,
     ownerId: addressee,
     addresseeId: addressee,
-    runId: chat ? root.runId! : reachedBy,
+    runId,
     stepRunId: chat?.id ?? null,
     placement: chat ? "chat" : "notifications",
     kind: "approval",
@@ -107,7 +107,19 @@ export async function pause(tx: Tx, root: typeof roots.$inferSelect, jobs: numbe
     status: "pending",
     rootId: root.id,
   });
-  await recordInteraction(tx, { id, ownerId: addressee, runId: chat ? root.runId! : reachedBy, stepRunId: chat?.id ?? null, kind: "approval" }, "created");
+  await recordInteraction(tx, { id, ownerId: addressee, runId, stepRunId: chat?.id ?? null, kind: "approval" }, "created");
+  counts.counter("dispand.questions.opened").add(1, { "dispand.question.kind": "approval" });
+  return id;
+}
+
+/**
+ * The root reached its checkpoint with the Job `reachedBy` (its row is locked by the caller, its
+ * Jobs counted): it pauses and asks a person (`askCheckpoint`).
+ */
+export async function pause(tx: Tx, root: typeof roots.$inferSelect, reachedBy: string): Promise<string> {
+  await tx.update(roots).set({ state: "paused" }).where(eq(roots.id, root.id));
+  const id = await askCheckpoint(tx, root, reachedBy);
+  const { jobs } = root;
   // The root's own row, besides its Approval's: the Job that reached it, and how many it counts.
   await recordAudit(tx, {
     ownerId: root.ownerId,
@@ -118,7 +130,6 @@ export async function pause(tx: Tx, root: typeof roots.$inferSelect, jobs: numbe
     details: { questionId: id, jobs },
   });
   counts.counter("dispand.checkpoints.reached").add(1);
-  counts.counter("dispand.questions.opened").add(1, { "dispand.question.kind": "approval" });
   spanEvent("engine.checkpoint", { "dispand.root.id": root.id, "dispand.root.kind": root.kind, "dispand.root.jobs": jobs });
   await pausedGauge(tx);
   return id;

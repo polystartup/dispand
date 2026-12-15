@@ -112,9 +112,9 @@ export class QuestionFlow {
    */
   async sweepEscalations(now: Date): Promise<number> {
     let moved = 0;
-    const due = (await this.db.select({ id: questions.id, runId: questions.runId, kind: questions.kind }).from(questions).where(lapsedEscalation(now))).filter(
-      isRunBound,
-    );
+    const due = (
+      await this.db.select({ id: questions.id, runId: questions.runId, kind: questions.kind }).from(questions).where(lapsedEscalation(this.db, now))
+    ).filter(isRunBound);
     for (const { id, runId } of due) {
       await inRunScope(this.db, runId, async () => {
         const out: Out[] = [];
@@ -122,13 +122,13 @@ export class QuestionFlow {
           const [row] = await tx
             .select()
             .from(questions)
-            .where(and(eq(questions.id, id), lapsedEscalation(now)))
+            .where(and(eq(questions.id, id), lapsedEscalation(tx, now)))
             .for("update");
           if (!row) return;
           const q = runBound(row);
           const lapsed = q.answerBy !== null && q.answerBy <= now;
           if (q.route) await this.moveOn(tx, { ...q, route: q.route }, { actor: { type: "scheduler" }, left: lapsed ? "timeout" : "notAllowed" }, out, now);
-          // Its addressee was deleted or archived: to whom the Job's questions go now, if anyone is left.
+          // Its addressee is gone: to whom the Job's questions go now, if anyone is left.
           else if (!(await this.readdress(tx, q, out))) return;
           moved++;
         });
@@ -138,7 +138,7 @@ export class QuestionFlow {
     return moved;
   }
 
-  /** A pending question with no route whose addressee was deleted, locked in `tx`: to whom its run's questions go (`addresseeOf`). */
+  /** A pending question with no route whose addressee is gone, locked in `tx`: to whom its run's questions go (`addresseeOf`). */
   private async readdress(tx: Tx, q: QuestionRow, out: Out[]): Promise<boolean> {
     // An organization whose owner was deleted has no one to ask: the question waits, and the tick goes on.
     const to = await addresseeOf(tx, q.runId, { checkpoint: q.rootId !== null }).catch(

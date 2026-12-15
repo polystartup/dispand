@@ -537,7 +537,7 @@ const slot = (name: string) => sql.placeholder(name) as unknown as string;
 const viewOf = (db: Db | Tx, job: boolean) =>
   db
     .select({
-      admitted: sql<boolean>`${hasRole(db, slot("ownerId"), slot("organizationId"), slot("workspaceId"))}`,
+      admitted: sql<boolean>`${hasRole(db, slot("ownerId"), slot("workspaceId"), slot("organizationId"))}`,
       readable: sql<boolean>`(${readableRun({ db, ownerId: slot("ownerId"), job: job ? { runId: slot("jobId"), agentId: slot("agentId"), ownerId: slot("ownerId"), workspaceId: slot("workspaceId") } : undefined })}) is true`,
       ownerId: runsTable.ownerId,
     })

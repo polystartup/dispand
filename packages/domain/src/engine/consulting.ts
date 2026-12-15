@@ -22,8 +22,8 @@ import { isRunBound, type Out, type QuestionRow, questionView, runBound, type Ru
 
 const counts = meter("engine");
 
-/** Why a Job was stopped, as its `job.failed` Audit row says (the engine's `StopReason`). */
-type StopReason = "stopped" | "stopped-checkpoint" | "consult-revoked";
+/** Why a Job was stopped, as its `job.failed` Audit row says: a person, a declined checkpoint, a consult taken back, its conversation's person gone. */
+export type StopReason = "stopped" | "stopped-checkpoint" | "consult-revoked" | "stopped-left";
 
 /** What consults call on the engine and its parts, looked up when called. */
 type Host = {

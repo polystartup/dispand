@@ -1,4 +1,4 @@
-import { and, asc, eq, exists, isNotNull, isNull, or } from "drizzle-orm";
+import { and, asc, type Column, eq, exists, isNotNull, isNull, or, type SQL, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
 import { inScope, SYSTEM } from "../db/scope.ts";
 import { organizationMembers, runs, user, workspaceMembers, workspaces } from "../db/schema.ts";
@@ -13,6 +13,12 @@ export type Access = { organizationId: string; workspaceId: string; userId: stri
 export const ORGANIZATION_HEADER = "dispand-organization";
 export const WORKSPACE_HEADER = "dispand-workspace";
 
+/** What `openable` and `hasRole` join to `workspaces`: the person's membership of its organization, and of it. */
+const inOrganization = (userId: string | Column) =>
+  and(eq(organizationMembers.organizationId, workspaces.organizationId), eq(organizationMembers.userId, userId));
+const inWorkspace = (userId: string | Column) => and(eq(workspaceMembers.workspaceId, workspaces.id), eq(workspaceMembers.userId, userId));
+const notArchived = and(eq(user.id, organizationMembers.userId), isNull(user.archivedAt));
+
 /** The workspaces this person can open, with their organization role and workspace role: none once they are archived. */
 function openable(db: Db | Tx, userId: string) {
   return db
@@ -24,9 +30,9 @@ function openable(db: Db | Tx, userId: string) {
       workspaceRole: workspaceMembers.role,
     })
     .from(workspaces)
-    .innerJoin(organizationMembers, and(eq(organizationMembers.organizationId, workspaces.organizationId), eq(organizationMembers.userId, userId)))
-    .innerJoin(user, and(eq(user.id, organizationMembers.userId), isNull(user.archivedAt)))
-    .leftJoin(workspaceMembers, and(eq(workspaceMembers.workspaceId, workspaces.id), eq(workspaceMembers.userId, userId)));
+    .innerJoin(organizationMembers, inOrganization(userId))
+    .innerJoin(user, notArchived)
+    .leftJoin(workspaceMembers, inWorkspace(userId));
 }
 
 const roleOf = (row: { organizationRole: string; workspaceRole: string | null }): Role | null =>
@@ -51,16 +57,25 @@ export async function manages(db: Db | Tx, workspaceId: string, userId: string |
   return role === "manager" || role === "owner";
 }
 
-/** `authorize` as a condition another statement embeds: true when it would give a role (`roleOf` not null). */
-export function hasRole(db: Db | Tx, userId: string, organizationId: string, workspaceId: string) {
+/**
+ * `authorize` as a condition another statement embeds: true when it would give a role (`roleOf` not null), in the
+ * workspace's own organization when none is given. It names ids, times and roles only, so a listing may read it under SYSTEM.
+ */
+export function hasRole(db: Db | Tx, userId: string | Column, workspaceId: string | Column | SQL, organizationId?: string) {
   return exists(
-    openable(db, userId).where(
-      and(
-        eq(workspaces.id, workspaceId),
-        eq(workspaces.organizationId, organizationId),
-        or(eq(organizationMembers.role, "owner"), isNotNull(workspaceMembers.role)),
+    db
+      .select({ one: sql`1` })
+      .from(workspaces)
+      .innerJoin(organizationMembers, inOrganization(userId))
+      .innerJoin(user, notArchived)
+      .leftJoin(workspaceMembers, inWorkspace(userId))
+      .where(
+        and(
+          eq(workspaces.id, workspaceId),
+          organizationId === undefined ? undefined : eq(workspaces.organizationId, organizationId),
+          or(eq(organizationMembers.role, "owner"), isNotNull(workspaceMembers.userId)),
+        ),
       ),
-    ),
   );
 }
 
