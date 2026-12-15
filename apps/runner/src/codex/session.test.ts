@@ -8,6 +8,7 @@ import { afterEach, expect, onTestFinished, test, vi } from "vitest";
 import { machineConfigPaths } from "../config.ts";
 import { CODEX_DENIAL_UNSUPPORTED } from "../native-permissions.ts";
 import { fakeCodex } from "../fixtures/fake-codex-bin.ts";
+import { npmCodex, runningCodex } from "../fixtures/npm-codex.ts";
 import { BypassRefused, type HarnessSession } from "../outcome.ts";
 import { type CodexDeps, type CodexSessionStart, mcpNameRefused, PROFILE_REFUSED, startCodexSession } from "./session.ts";
 
@@ -320,6 +321,20 @@ test("where a symlink inside a machine config path leads is denied too", async (
   const filesystem = (thread!.params as { config: { permissions: { dispand: { filesystem: Record<string, unknown> } } } }).config.permissions.dispand
     .filesystem;
   expect(filesystem[join(home, "vault", "auth.json")]).toBe("deny");
+});
+
+test("a session started while another one runs, with npm's Codex, may run the program that one links to", async () => {
+  const home = await realpath(await mkdtemp(join(tmpdir(), "codex-home-")));
+  made.push(home);
+  const { program } = await npmCodex(join(home, "prefix"));
+  await runningCodex(join(home, ".codex"), program);
+  const s = await run({ deps: { secrets: [join(home, ".codex")] } });
+  await s.ended();
+  const [thread] = await s.sent("thread/start");
+  const filesystem = (thread!.params as { config: { permissions: { dispand: { filesystem: Record<string, unknown> } } } }).config.permissions.dispand
+    .filesystem;
+  expect(filesystem[join(home, ".codex")]).toBe("deny");
+  expect(filesystem).not.toHaveProperty([program]);
 });
 
 test("a Codex that fails reaches Dispand as a sentence, never its own words; the runner logs them", async () => {

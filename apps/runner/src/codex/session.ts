@@ -150,7 +150,8 @@ export function prepareSandbox(start: CodexSessionStart, cwd: string, deps: Code
   const restricted = start.restricted === true;
   const bypass = start.permissionMode === "bypassPermissions" && !restricted;
   /** What the session may neither read nor write, symlinks inside followed: its profile and file changes deny it. */
-  const denied = codexDenied(deps.secrets);
+  const programs = new Set<string>();
+  const denied = codexDenied(deps.secrets, programs);
   const mcpDenied = [...denied, ...codexDenied([join(cwd, ".claude"), join(cwd, ".codex"), join(cwd, ".mcp.json"), ...(deps.pluginRoots ?? [])])];
   const tools = toolPolicy(start, {
     harness: "codex",
@@ -161,7 +162,7 @@ export function prepareSandbox(start: CodexSessionStart, cwd: string, deps: Code
     ...(deps.permissionsCurrent ? { current: deps.permissionsCurrent } : {}),
   });
   const native = nativePermissions("codex", start.jobToken ? start.rules : undefined);
-  return { restricted, bypass, denied, tools, native };
+  return { restricted, bypass, denied, programs, tools, native };
 }
 
 /**
@@ -592,11 +593,13 @@ export function codexThreadOptions(ctx: {
   restricted: boolean;
   bypass: boolean;
   denied: ReturnType<typeof codexDenied>;
+  /** The programs of the Codexes running on the machine (`codexDenied`). */
+  programs: ReadonlySet<string>;
   /** The MCP servers the user's config.toml names. */
   configured: string[];
   nativePrompts: Awaited<ReturnType<typeof installNativePlugins>>;
 }) {
-  const { start, cwd, deps, restricted, bypass, denied, configured, nativePrompts } = ctx;
+  const { start, cwd, deps, restricted, bypass, denied, programs, configured, nativePrompts } = ctx;
   // Codex starts MCP servers alongside the first turn: the Job's own is required, so that turn
   // waits for the Job's tools (and the session fails if they can't start) instead of going without them.
   const job = deps.jobServer === undefined ? undefined : deps.mcp?.servers[deps.jobServer];
@@ -615,7 +618,7 @@ export function codexThreadOptions(ctx: {
         ...(deps.modelBaseUrl ? { modelBaseUrl: deps.modelBaseUrl } : {}),
         ...(start.grant && deps.subscriptionRelay ? { subscriptionRelay: deps.subscriptionRelay } : {}),
         codexHome: (deps.env ?? process.env).CODEX_HOME,
-        denied: sandboxDenied(denied, deps.codexPath),
+        denied: sandboxDenied(denied, deps.codexPath, programs),
         ...(deps.pluginsDir ? { pluginsDir: deps.pluginsDir } : {}),
         bypass,
         restricted,
@@ -649,6 +652,24 @@ export function codexThreadOptions(ctx: {
   return { overrides, approvalSpec, spec, askSpec };
 }
 
+/** Codex's sandbox tripping on the `AGENTS.md` or `AGENTS.override.md` another one put there. */
+const PLACEHOLDER = /\bbwrap: .*\/AGENTS(\.override)?\.md\b/s;
+
+/**
+ * Opens a thread, again when Codex's sandbox trips on a placeholder of its own. While it opens one, Codex runs several
+ * sandboxes at once in the session's folder. Each puts an empty file where the profile protects a missing `AGENTS.md`, and
+ * removes it when it ends, so another can take it for a real one and find it gone (openai/codex#65781). No thread was
+ * opened then, so trying again is safe.
+ */
+export async function pastPlaceholders<T>(open: () => Promise<T>, tries = 5): Promise<T> {
+  try {
+    return await open();
+  } catch (err) {
+    if (tries <= 1 || !PLACEHOLDER.test((err as Error).message)) throw err;
+    return pastPlaceholders(open, tries - 1);
+  }
+}
+
 /**
  * Opens the session's thread, its native plugins installed and its servers checked: what Codex
  * loaded may not take a name of the session's. Nothing when it stopped the session instead.
@@ -662,12 +683,13 @@ async function openThread(
     restricted: boolean;
     bypass: boolean;
     denied: ReturnType<typeof codexDenied>;
+    programs: ReadonlySet<string>;
     asks: boolean;
     emit: (e: HarnessEvent) => void;
     finish: (event: HarnessEvent) => void;
   },
 ): Promise<{ opening: string; model: string; provider: string } | void> {
-  const { start, cwd, deps, restricted, bypass, denied, asks, emit, finish } = ctx;
+  const { start, cwd, deps, restricted, bypass, denied, programs, asks, emit, finish } = ctx;
   // In the thread's own config, which nothing in the worker can rewrite: each native plugin's tools ask.
   const nativePrompts =
     deps.nativePlugins?.names.length && !restricted
@@ -687,14 +709,16 @@ async function openThread(
   // A reserved name is Dispand's alone, Job or not: a server of the user's taking it would get its exemptions.
   const clash = configured.find((name) => ours.includes(name) || RESERVED_SERVERS.includes(name));
   if (clash !== undefined) return finish({ type: "error", message: mcpNameRefused(clash) });
-  const { overrides, approvalSpec, spec, askSpec } = codexThreadOptions({ start, cwd, deps, restricted, bypass, denied, configured, nativePrompts });
+  const { overrides, approvalSpec, spec, askSpec } = codexThreadOptions({ start, cwd, deps, restricted, bypass, denied, programs, configured, nativePrompts });
   // `Sessions` passes a CLI session id only for a thread the runner recorded for this run folder.
-  const opened = start.resumeCliSessionId
-    ? await codex.request("thread/resume", { threadId: start.resumeCliSessionId, ...overrides })
-    : await codex.request("thread/start", {
-        ...overrides,
-        dynamicTools: [...(restricted ? [spec] : [spec, approvalSpec, ...(asks ? [askSpec] : [])]), ...(deps.sessionTools?.codex() ?? [])],
-      });
+  const opened = await pastPlaceholders(() =>
+    start.resumeCliSessionId
+      ? codex.request("thread/resume", { threadId: start.resumeCliSessionId, ...overrides })
+      : codex.request("thread/start", {
+          ...overrides,
+          dynamicTools: [...(restricted ? [spec] : [spec, approvalSpec, ...(asks ? [askSpec] : [])]), ...(deps.sessionTools?.codex() ?? [])],
+        }),
+  );
   // A `sandbox_mode` in the user's config.toml makes Codex ignore profiles: no turn runs then.
   if (opened.activePermissionProfile?.id !== (bypass ? BYPASS_PROFILE : PROFILE)) return finish({ type: "error", message: PROFILE_REFUSED });
   const opening = opened.thread.id;
@@ -805,7 +829,7 @@ async function cutTurn(state: CodexState) {
  * `submit_outputs` dynamic tool.
  */
 export function startCodexSession(start: CodexSessionStart, cwd: string, sessionEmit: (e: HarnessEvent) => void, deps: CodexDeps): HarnessSession {
-  const { restricted, bypass, denied, tools, native } = prepareSandbox(start, cwd, deps);
+  const { restricted, bypass, denied, programs, tools, native } = prepareSandbox(start, cwd, deps);
   const state: CodexState = {
     finished: false,
     rpc: undefined,
@@ -900,7 +924,7 @@ export function startCodexSession(start: CodexSessionStart, cwd: string, session
       codex.onServerRequest(requests);
       // Before any turn: its calls are reported with the right login.
       plan ||= await chatGptLogin(codex);
-      const thread = await openThread(codex, { start, cwd, deps, restricted, bypass, denied, asks, emit, finish });
+      const thread = await openThread(codex, { start, cwd, deps, restricted, bypass, denied, programs, asks, emit, finish });
       // It stopped the session before any turn.
       if (!thread) return;
       state.threadId = thread.opening;

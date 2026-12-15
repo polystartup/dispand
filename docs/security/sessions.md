@@ -146,12 +146,18 @@
   anything inside Codex's own socket folder (`/tmp/codex-daemon-<uid>`, which Codex's home links
   into): Codex hides that folder itself, under an empty read-only one, so nothing can be mounted
   there (checked with a real session: it can't be listed or connected to); the Codex executable, which a running Codex links to from its home, isn't a secret and
-  must stay runnable. File changes are still refused against the whole list. The rest of the machine (other
+  must stay runnable. With npm or mise, the `codex` the runner starts is a launcher of another file: that file is known
+  by those links alone (`tmp/arg0*/*/codex-linux-sandbox`, `apply_patch` and `applypatch`), in the hidden homes
+  themselves, and only an executable file named `codex` that no other link leads to counts; any other link in the home
+  still hides where it leads. Codex's own installer puts the program
+  inside its home, where the sandbox hides it, so Codex sessions don't start with it yet: install Codex with npm,
+  Homebrew or mise. File changes are still refused against the whole list. The rest of the machine (other
   repositories, `~/.ssh`) stays readable, and Codex's known-safe read-only commands run without
   a question: accepted, the price of Codex's own
   sandbox; writes, only the run folder, minus
   its `.codex`, `.agents`, `AGENTS.md` and `AGENTS.override.md` (read-only, as `.claude/` and
-  `.mcp.json` are denied for Claude); skill packages, readable only. The sandbox applies to every
+  `.mcp.json` are denied for Claude; opening a thread, Codex's own sandboxes can trip on each other's placeholder for a
+  missing `AGENTS.md`, openai/codex#65781, and the runner then asks for the thread again, up to five times in all); skill packages, readable only. The sandbox applies to every
   command the owner hasn't approved. An approved command is approved as Claude's Bash is: Codex
   lets the agent ask for `require_escalated`, its approval request doesn't say so (so the runner
   can't refuse it alone), and Codex then runs it writing anywhere but the denied entries, which
