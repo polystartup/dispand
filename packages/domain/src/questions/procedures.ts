@@ -23,7 +23,7 @@ import { waitingCounts } from "../spending/waits.ts";
 import { approvalView, PLUGIN_UPDATE } from "../plugins/resolve.ts";
 import { message } from "../messages/index.ts";
 import { inStreamScope, untilRefused, managerProcedure, memberProcedure, notJob } from "../rpc/context.ts";
-import { readableRun, type RunReader } from "../workspace/access.ts";
+import { readableIds, readableRun, type RunReader } from "../workspace/access.ts";
 import { authorize } from "../workspace/authorize.ts";
 import { awaitingPersonalConsent } from "./consent.ts";
 import { nodesOf, type WorkflowDef } from "../workflows/model.ts";
@@ -244,10 +244,17 @@ const list = memberProcedure.input(z.object({ status: z.enum(["pending", "all"])
     }
     return versions.get(key)!.get(r.nodeId);
   };
+  // A checkpoint's Approval and one's own may be of a run the caller can't open: it and those it names go without their ids.
+  const opens = await readableIds(
+    { db: context.db, job: context.job, ownerId: context.actorId },
+    rows.flatMap(({ q }) => [q.runId, q.consultRunId, q.answeredBy?.type === "agent" ? q.answeredBy.runId : null]),
+  );
+  const openable = (id: string | null) => (id !== null && opens.has(id) ? id : null);
   const out = [];
   for (const r of rows) {
     out.push({
       ...questionView(r.q, r.step),
+      runId: openable(r.q.runId),
       // For the caller, read now: theirs to consent to (`questions.consent`).
       ...(awaitsConsentOf(r.q, r.step, context.actorId) ? { yoursToConsent: true } : {}),
       escalation: await escalationOf(context.db, r.q),
@@ -258,10 +265,10 @@ const list = memberProcedure.input(z.object({ status: z.enum(["pending", "all"])
       trigger: r.triggerId ? { id: r.triggerId, name: r.triggerName! } : null,
       kind: r.q.kind,
       answeredAt: r.q.answeredAt,
-      answeredBy: r.q.answeredBy,
+      answeredBy: r.q.answeredBy?.type === "agent" ? { ...r.q.answeredBy, runId: openable(r.q.answeredBy.runId) } : r.q.answeredBy,
       // A consult's: the Job started to answer it, once made.
-      consultRunId: r.q.consultRunId,
-      run: { id: r.q.runId },
+      consultRunId: openable(r.q.consultRunId),
+      run: { id: openable(r.q.runId) },
       step: { name: (await stepName(r)) ?? r.nodeId ?? "" },
       // What the addressee approves when the Approval is for a proposal: its items, from the server's row.
       proposal: r.q.proposalId ? await proposalView(context.db, context.actorId, r.q.proposalId) : null,

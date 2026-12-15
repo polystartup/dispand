@@ -310,6 +310,7 @@ test("every procedure called into a refused organization answers its refusal, bu
     "jobs.def": { runId },
     "jobs.get": { id: runId },
     "runs.access": { runId },
+    "runs.moved": { runId },
     "runs.acknowledge": { runId },
     "runs.get": { runId },
     "artifacts.get": { id: "art_refused" },

@@ -323,3 +323,34 @@ test("conversation selection refuses a missing harness and a running turn", asyn
   await expect(change((await c.chatStep()).harnessId!)).rejects.toMatchObject({ code: "CONFLICT" });
   expect(c.adapter.starts).toHaveLength(1);
 });
+
+const movedIn = (c: Chat, context: Awaited<ReturnType<typeof personContext>> = c.context) => call(router.runs.moved, { runId: c.runId }, { context });
+
+test("a chat says its agent moved to another runner: at once when its session is over, after a pause while one goes on, and no longer once a message went there", async () => {
+  const c = await chat();
+  expect(await movedIn(c)).toBeNull();
+  await c.move(c.newRunner);
+  expect(await movedIn(c)).toEqual({ agent: "Writer", to: "runner", runner: "New", later: true });
+  await finish(c);
+  expect(await movedIn(c)).toEqual({ agent: "Writer", to: "runner", runner: "New", later: false });
+  // Back where it was: nothing moved.
+  await c.move(c.oldRunner);
+  expect(await movedIn(c)).toBeNull();
+  await c.move(c.newRunner);
+  await c.engine.sendChat(c.runId, "Third");
+  await freshOnNewRunner(c, "Third");
+  expect(await movedIn(c)).toBeNull();
+});
+
+test("a chat whose harness its person picked themselves doesn't say its agent moved, and nobody else may ask", async () => {
+  const c = await chat();
+  await c.move(c.newRunner);
+  await expect(movedIn(c, await personContext(c.context, "another", "manager"))).rejects.toMatchObject({ code: "NOT_FOUND" });
+  const other = await call(
+    router.harnesses.create,
+    { name: "Mine", kind: "claude-code", permissionMode: "acceptEdits", runnerId: c.oldRunner },
+    { context: c.context },
+  );
+  await c.engine.setChatSelection(c.runId, { harnessId: other.id, model: "opus", effort: null }, c.context.ownerId);
+  expect(await movedIn(c)).toBeNull();
+});

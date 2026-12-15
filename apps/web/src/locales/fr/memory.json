@@ -14,7 +14,8 @@
   "byline": {
     "you": "Vous",
     "deletedAgent": "Un agent supprimé",
-    "line": "{{who}} · {{when}}"
+    "line": "{{who}} · {{when}}",
+    "openJob": "Ouvrir le Job qui l’a écrite"
   },
   "notRead": "Non lue par les agents qui configurent",
   "acceptText": "Accepter permet à cette entrée de donner des instructions aux agents qui configurent l’espace de travail.",

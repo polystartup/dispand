@@ -47,6 +47,7 @@ import { approvalWords, QuestionForm } from "../questions/QuestionForm.tsx";
 import { Button } from "../ui/button.tsx";
 import { Textarea } from "../ui/textarea.tsx";
 import { AgentText } from "./AgentText.tsx";
+import { ChatMoved } from "./ChatMoved.tsx";
 import { ChatSpending } from "./ChatSpending.tsx";
 import { ArtifactPart, DraftPrompt } from "./ArtifactPart.tsx";
 import { JobPart } from "./JobPart.tsx";
@@ -569,6 +570,9 @@ function ChatThreadView({
                   <ThreadPrimitive.Messages>{threadMessage}</ThreadPrimitive.Messages>
                 </div>
                 <div className={`mx-auto w-full max-w-3xl ${centeredWelcome ? "px-4" : ""}`}>
+                  {run && !removed && !empty && (
+                    <ChatMoved runId={run.run.id} messages={run.messages.length} status={run.steps.find((s) => s.id === chatStepId)?.status} />
+                  )}
                   {run && !removed && (
                     <ChatSpending
                       runId={run.run.id}

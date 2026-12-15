@@ -671,8 +671,7 @@
   },
   "jobs": {
     "manualOnly": "Only a manual trigger can be started by hand.",
-    "disabled": "This trigger is disabled.",
-    "notFound": "This Job doesn't exist."
+    "disabled": "This trigger is disabled."
   },
   "skills": {
     "toolsUnavailable": "This skill requires tools unavailable on this harness.",

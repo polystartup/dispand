@@ -126,10 +126,14 @@ export function InboxItem({
             <span aria-hidden>·</span> <span className="rounded-full bg-hover px-2 py-0.5 text-[12px]">{t("askedInChat")}</span>
           </>
         )}
-        <span aria-hidden>·</span>
-        <Link to="/settings/workflows/runs/$runId" params={{ runId: item.run.id }} className="text-accent hover:underline">
-          {t("openRun")}
-        </Link>
+        {item.run.id && (
+          <>
+            <span aria-hidden>·</span>
+            <Link to="/settings/workflows/runs/$runId" params={{ runId: item.run.id }} className="text-accent hover:underline">
+              {t("openRun")}
+            </Link>
+          </>
+        )}
       </p>
       {item.escalation && open && (
         <div className="mb-3 space-y-1 text-[13px]">
@@ -183,10 +187,15 @@ export function InboxItem({
               <p className="text-[13px] text-faint">
                 {item.answeredBy?.type === "agent" ? (
                   <>
-                    {t("answeredByAgent", { name: item.answeredBy.name })} ·{" "}
-                    <Link to="/settings/workflows/runs/$runId" params={{ runId: item.answeredBy.runId }} className="text-accent hover:underline">
-                      {t("openJob")}
-                    </Link>
+                    {t("answeredByAgent", { name: item.answeredBy.name })}
+                    {item.answeredBy.runId && (
+                      <>
+                        {" · "}
+                        <Link to="/settings/workflows/runs/$runId" params={{ runId: item.answeredBy.runId }} className="text-accent hover:underline">
+                          {t("openJob")}
+                        </Link>
+                      </>
+                    )}
                   </>
                 ) : (
                   <>{item.answeredBy?.type === "user" ? t(item.yoursToConsent ? "consent.answeredByOther" : "answeredByYou") : t("answered")}</>

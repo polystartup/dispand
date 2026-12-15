@@ -1067,6 +1067,7 @@ export const NOT_TOOLS: string[] = [
   "runs.stop",
   "runs.get",
   "runs.access",
+  "runs.moved",
   "runs.stream",
   "search.resources",
   "runs.list",
