@@ -15,29 +15,46 @@ function commandName(s: Skill, skills: Skill[]): string {
   return skills.some((other) => other !== s && base(other) === name) ? `${name}~${createHash("sha256").update(s.path).digest("hex").slice(0, 12)}` : name;
 }
 
+/**
+ * Each skill of a plugin installed in Codex's home whose package (`aliases`) the runner wrote into the session too, with
+ * that copy. The session uses its own copy only: its sandbox hides Codex's home, so there it reads no file of the skill.
+ */
+export function nativeTwins<S extends Skill>(skills: S[], aliases: { alias: string; namespace: string }[] = []): Map<S, S> {
+  const twins = new Map<S, S>();
+  for (const native of skills) {
+    const pkg = aliases.find((a) => a.namespace === native.pluginId)?.alias;
+    // An import keeps a skill's folder, without those above it. The longest match: a skill can hold another (`review/docs`).
+    // Never one of the session's checkout ("repo"), whose folders could be named like the runner's.
+    const file = (s: S) => (pkg && !s.pluginId && s.scope !== "repo" ? s.path.split(`/plugins/${pkg}/skills/`)[1] : undefined);
+    const [own] = skills.filter((s) => file(s) && native.path.endsWith(`/${file(s)}`)).sort((a, b) => b.path.length - a.path.length);
+    if (own) twins.set(native, own);
+  }
+  return twins;
+}
+
 const SLASH = /^\/([^\s]+)(?:\s+([\s\S]*))?$/;
 
 /** A package alias (`native-skills.ts`) applies only when no catalog name matches exactly. */
 export function skillInputs(text: string, skills: Skill[], aliases: { alias: string; namespace: string }[] = []): UserInput[] {
-  const enabled = skills.filter((s) => s.enabled);
+  const twins = nativeTwins(skills, aliases);
+  const enabled = skills.filter((s) => s.enabled && !twins.has(s));
   const exactly = (t: string) => enabled.filter((s) => commandName(s, enabled) === SLASH.exec(t)?.[1]);
   if (!exactly(text).length) text = resolveSkillAlias(text, aliases);
   const match = SLASH.exec(text);
   const exact = exactly(text);
-  const found = exact.length
-    ? exact
-    : match
-      ? enabled.filter(
-          (s) => s.name === match[1] || qualified(s) === match[1] || (s.pluginId?.includes("@") && `${s.pluginId.split("@")[0]}:${s.name}` === match[1]),
-        )
-      : [];
+  const named = (s: Skill): boolean =>
+    s.name === match?.[1] ||
+    qualified(s) === match?.[1] ||
+    [s.pluginId, s.pluginId?.split("@")[0]].some((id) => !!id && `${id}:${s.name.slice(s.name.lastIndexOf(":") + 1)}` === match?.[1]);
+  const found = exact.length ? exact : enabled.filter((s) => named(s) || [...twins].some(([native, own]) => own === s && named(native)));
   if (found.length !== 1) return [{ type: "text", text, text_elements: [] }];
   const selected = found[0]!;
   return [{ type: "skill", name: selected.name, path: selected.path }, ...(match?.[2] ? [{ type: "text" as const, text: match[2], text_elements: [] }] : [])];
 }
 
 /** Catalog and invocation use the same identity, including scope collisions. */
-export function skillCommands(skills: (Skill & { description: string })[]) {
-  const enabled = skills.filter((s) => s.enabled);
+export function skillCommands(skills: (Skill & { description: string })[], aliases: { alias: string; namespace: string }[] = []) {
+  const twins = nativeTwins(skills, aliases);
+  const enabled = skills.filter((s) => s.enabled && !twins.has(s));
   return enabled.map((s) => ({ name: commandName(s, enabled), description: s.description, ...(s.pluginId ? { nativeNamespace: s.pluginId } : {}) }));
 }

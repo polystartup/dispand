@@ -34,6 +34,7 @@ import { Connection } from "./connection.ts";
 import { atLeast, ID, INPUT_GAP, MIN_CLAUDE, type PluginServer } from "@dispand/runner-protocol";
 import { protocolString } from "./sanitize.ts";
 import { Sessions, withCleanup } from "./sessions.ts";
+import { CodexCopies } from "./codex/standalone.ts";
 import { codexRequired, codexStatus } from "./codex/version.ts";
 import { NativePlugins } from "./plugins.ts";
 import { prepareSkillshare } from "./skillshare.ts";
@@ -322,6 +323,16 @@ async function enroll(args: string[]) {
   console.log(answer.message);
 }
 
+/** Removes the files of sessions a crash left behind: no session runs yet. Where this run's copies of Codex go. */
+async function clearLeft(state: string): Promise<CodexCopies> {
+  const codexCopies = new CodexCopies(join(state, "codex"));
+  const failed = (what: string) => (err: unknown) => console.error(`dispand-runner: can't clear old ${what}:`, (err as Error).message);
+  await clearSessions(state).catch(failed("skill files"));
+  await codexCopies.clear().catch(failed("copies of Codex"));
+  await sweepNativePlugins(state).catch(failed("native plugin files"));
+  return codexCopies;
+}
+
 async function run(args: string[]) {
   const { values } = parseArgs({ args, options: { config: { type: "string" } } });
   const dir = values.config ? resolve(values.config) : configDir();
@@ -385,10 +396,8 @@ async function run(args: string[]) {
     return source;
   };
 
-  // Skill files of sessions a crash left behind: no session runs yet.
   const skillsState = runnerStateDir(env);
-  await clearSessions(skillsState).catch((err: unknown) => console.error("dispand-runner: can't clear old skill files:", (err as Error).message));
-  await sweepNativePlugins(skillsState).catch((err: unknown) => console.error("dispand-runner: can't clear old native plugin files:", (err as Error).message));
+  const codexCopies = await clearLeft(skillsState);
 
   // The machine's own MCP servers (runner tools): the only commands started for a session's tools.
   const local = config.mcpServers ?? {};
@@ -581,6 +590,7 @@ async function run(args: string[]) {
     accepting: () => !conn.backlogFull,
     onGap: () => conn.reconnect(INPUT_GAP, "input gap"),
     skills: { server: config.server, token, stateDir: skillsState },
+    codexCopies,
     personal: { checks: grantChecks, credential },
   });
   // Stopping (within 10 s, well inside systemd's stop timeout): live CLIs are
