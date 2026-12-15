@@ -275,6 +275,8 @@ The app listens on port 3000 over plain HTTP. Put a reverse proxy in front of it
   and `Dispand-Protocol` headers on;
 - turns response buffering off and allows a read timeout above 30 s: run and question streams
   are server-sent events with a heartbeat every 25 s, and a runner pings its WebSocket as often;
+- keeps an idle connection to the app for 2 minutes at most, as Caddy, nginx and Traefik do by default:
+  the app closes it after 2 min 30 s, and a request sent at that moment fails with a 502;
 - serves HTTP/2, so several browser tabs with live streams don't exhaust the browser's
   connections.
 
