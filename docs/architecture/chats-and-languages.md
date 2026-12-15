@@ -13,6 +13,10 @@ guard (continuing a chat with its Audit row, span and stream events too); the en
 
 A chat is a conversation: its run points to itself (`runs.conversation_id`), and what it consults, at any
 depth, points to it. Its person alone reads it and writes in it ([People and workspaces](../security/workspaces.md)).
+Its agent may read that person's other private chats with it: each one read is kept once in `conversation_reads`
+(`recordingReads`, `workspace/private-reads.ts`), by its id, which stays once that chat is erased. A chat that began before
+migration `0179` has the source `before` instead: what it read until then wasn't kept. The read's `platform.call` Audit row is the only one;
+`dispand.conversation.reads` counts what is kept, by kind (`dispand.read.kind`), never which.
 
 An owner can continue a chat in the same run after it ended: a Job chat that finished, failed
 or was stopped, and a workflow run whose chat trigger is where it failed, stopped or finished,

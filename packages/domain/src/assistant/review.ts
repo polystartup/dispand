@@ -8,6 +8,7 @@ import { inSpan, tracer } from "../telemetry/index.ts";
 import { signInOf } from "../tools/catalog.ts";
 import { isRunBound } from "../engine/views.ts";
 import { readableRun, type RunReader } from "../workspace/access.ts";
+import { recordingReads } from "../workspace/private-reads.ts";
 
 // Stem's review of the workspace: what could be better, read from the workspace's rows
 // alone (no model), so a review costs one Job and its findings are testable. Stem only
@@ -64,9 +65,8 @@ export async function reviewSignals(
   timezone: string,
 ): Promise<ReviewSignal[]> {
   const { id: personId, sees, job } = typeof person === "string" ? { id: person, sees: person, job: undefined } : person;
-  const readable = readableRun({ db, ownerId: personId, job });
   return inSpan(traces, "assistant.review", {}, errorKind, async (span) => {
-    const [ownAgents, ownTables, ownTools, ownTriggers, stale, declined] = await Promise.all([
+    const [ownAgents, ownTables, ownTools, ownTriggers] = await Promise.all([
       db
         .select({ id: agents.id, name: agents.name, bundles: agents.bundles, dataTables: tableScope, builtIn: agents.builtIn })
         .from(agents)
@@ -78,42 +78,6 @@ export async function reviewSignals(
         .select({ id: triggers.id, agentId: triggers.agentId, name: triggers.name, config: triggers.config })
         .from(triggers)
         .where(inArray(triggers.agentId, db.select({ id: agents.id }).from(agents).where(visibleAgents(workspaceId, sees)))),
-      db
-        .select({ id: questions.id, runId: questions.runId, kind: questions.kind, createdAt: questions.createdAt })
-        .from(questions)
-        // A consult asks no person: it is no Inbox item.
-        .where(
-          and(
-            eq(questions.addresseeId, personId),
-            inArray(
-              questions.runId,
-              db
-                .select({ id: runs.id })
-                .from(runs)
-                .where(and(eq(runs.workspaceId, workspaceId), readable)),
-            ),
-            eq(questions.status, "pending"),
-            ne(questions.kind, "consult"),
-            lt(questions.createdAt, new Date(now.getTime() - STALE_QUESTION_DAYS * DAY)),
-          ),
-        )
-        .orderBy(asc(questions.createdAt), asc(questions.id)),
-      db
-        .select({ payload: questions.payload, answer: questions.answer })
-        .from(questions)
-        .innerJoin(runs, eq(runs.id, questions.runId))
-        .where(
-          and(
-            eq(questions.addresseeId, personId),
-            eq(runs.workspaceId, workspaceId),
-            eq(runs.source, "agent"),
-            // The decisions the reader may see; a deleted agent's still count: its Job keeps the answer.
-            readable,
-            eq(questions.kind, "approval"),
-            eq(questions.status, "answered"),
-            gte(questions.answeredAt, new Date(now.getTime() - DECLINED_DAYS * DAY)),
-          ),
-        ),
     ]);
     const signals: ReviewSignal[] = [];
     const triggered = new Set(ownTriggers.map((t) => t.agentId));
@@ -133,12 +97,56 @@ export async function reviewSignals(
           signInPath: `/settings/tools?tool=${encodeURIComponent(t.id)}`,
         });
     }
-    for (const q of stale.filter(isRunBound))
-      signals.push({ key: `question-open:${q.id}`, kind: "question-open", questionId: q.id, runId: q.runId, since: q.createdAt });
-    signals.push(...(await recurringButtons(db, workspaceId, personId, ownTriggers, now, timezone)));
-
-    const denied = declined.filter((q) => q.answer?.kind === "permission" && q.answer.decision === "deny").map((q) => JSON.stringify(q.payload));
-    const kept = signals.filter((s) => !denied.some((text) => text.includes(s.key)));
+    const buttons = await recurringButtons(db, workspaceId, personId, ownTriggers, now, timezone);
+    // Of the runs the reader may read: what a conversation's review tells of its person's others is recorded.
+    const kept = await recordingReads({ db, job }, async (tx) => {
+      const readable = readableRun({ db: tx, ownerId: personId, job });
+      const stale = await tx
+        .select({ q: questions, conversationId: runs.conversationId })
+        .from(questions)
+        .innerJoin(runs, eq(runs.id, questions.runId))
+        // A consult asks no person: it is no Inbox item.
+        .where(
+          and(
+            eq(questions.addresseeId, personId),
+            eq(runs.workspaceId, workspaceId),
+            readable,
+            eq(questions.status, "pending"),
+            ne(questions.kind, "consult"),
+            lt(questions.createdAt, new Date(now.getTime() - STALE_QUESTION_DAYS * DAY)),
+          ),
+        )
+        .orderBy(asc(questions.createdAt), asc(questions.id));
+      const declined = await tx
+        .select({ payload: questions.payload, answer: questions.answer, conversationId: runs.conversationId })
+        .from(questions)
+        .innerJoin(runs, eq(runs.id, questions.runId))
+        .where(
+          and(
+            eq(questions.addresseeId, personId),
+            eq(runs.workspaceId, workspaceId),
+            eq(runs.source, "agent"),
+            // The decisions the reader may see; a deleted agent's still count: its Job keeps the answer.
+            readable,
+            eq(questions.kind, "approval"),
+            eq(questions.status, "answered"),
+            gte(questions.answeredAt, new Date(now.getTime() - DECLINED_DAYS * DAY)),
+          ),
+        );
+      const open = stale.flatMap(({ q, conversationId }) =>
+        isRunBound(q)
+          ? [{ conversationId, signal: { key: `question-open:${q.id}`, kind: "question-open" as const, questionId: q.id, runId: q.runId, since: q.createdAt } }]
+          : [],
+      );
+      signals.push(...open.map((o) => o.signal), ...buttons);
+      const denied = declined
+        .filter((q) => q.answer?.kind === "permission" && q.answer.decision === "deny")
+        .map((q) => ({ text: JSON.stringify(q.payload), conversationId: q.conversationId }));
+      const value = signals.filter((s) => !denied.some((d) => d.text.includes(s.key)));
+      // What the answer tells: a question it lists, or a refusal that left a signal out.
+      const told = [...open.filter((o) => value.includes(o.signal)), ...denied.filter((d) => signals.some((s) => d.text.includes(s.key)))];
+      return { value, from: told.map((t) => t.conversationId) };
+    });
     span.setAttributes({ "dispand.review.signals": kept.length, "dispand.review.declined": signals.length - kept.length });
     return kept;
   });

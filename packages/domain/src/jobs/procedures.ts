@@ -2,7 +2,7 @@ import { ChatSelection } from "../harnesses/model.ts";
 import { ORPCError } from "@orpc/server";
 import { and, asc, count, desc, eq, inArray, isNull, or } from "drizzle-orm";
 import { z } from "zod";
-import type { Db } from "../db/client.ts";
+import type { Db, Tx } from "../db/client.ts";
 import { agents, type JobCause, messages, questions, runs, stepRuns, triggers } from "../db/schema.ts";
 import { messageRow } from "../engine/message-parts.ts";
 import { isRunBound, messageView, questionView } from "../engine/views.ts";
@@ -12,6 +12,7 @@ import { engineError, runQuestion } from "../workflows/procedures.ts";
 import { jobAgentNameSql } from "./agent-name.ts";
 import { consultsOfJob } from "./consults.ts";
 import { inReadableRun, readableIds, readableRun, runNotFound, type RunReader } from "../workspace/access.ts";
+import { recordingReads } from "../workspace/private-reads.ts";
 import { message } from "../messages/index.ts";
 
 /** A member procedure's caller as a run reader: its person is the actor. */
@@ -59,10 +60,13 @@ const start = memberProcedure
 
 /** A Job's definition, as it was created: what its run page and its conversation name the steps from. */
 const def = signedInProcedure.input(z.object({ runId: z.string() })).handler(({ input, context }) =>
-  inReadableRun(context, input.runId, async (run) => {
-    if (!run.def) throw runNotFound();
-    return run.def;
-  }),
+  inReadableRun(context, input.runId, ({ id }) =>
+    recordingReads(context, async (db) => {
+      const [run] = await db.select({ def: runs.def, conversationId: runs.conversationId }).from(runs).where(eq(runs.id, id));
+      if (!run?.def) throw runNotFound();
+      return { value: run.def, from: [run.conversationId] };
+    }),
+  ),
 );
 
 /** The consults of a Job, for its page: those it asked, and the one it answers (`consults.ts`). */
@@ -105,7 +109,7 @@ const readableCauses = (reader: RunReader, rows: JobRow[]) =>
   );
 
 /** Jobs with their agent's name, as `jobView` takes them. */
-const selectJobs = (db: Db) => db.select({ run: runs, agentName: jobAgentNameSql }).from(runs).leftJoin(agents, eq(agents.id, runs.agentId));
+const selectJobs = (db: Db | Tx) => db.select({ run: runs, agentName: jobAgentNameSql }).from(runs).leftJoin(agents, eq(agents.id, runs.agentId));
 
 /** How many Jobs `jobs.list` gives, newest first. */
 export const JOBS_PAGE = 50;
@@ -122,29 +126,35 @@ const list = memberProcedure
       status: z.enum(["running", "waiting", "succeeded", "failed"]).optional(),
     }),
   )
-  .handler(async ({ input, context }) => {
-    const rows = await selectJobs(context.db)
-      .where(
-        and(
-          visibleJobs(context),
-          input.agentId ? eq(runs.agentId, input.agentId) : undefined,
-          input.triggerId ? eq(runs.triggerId, input.triggerId) : undefined,
-          input.status ? eq(runs.status, input.status) : undefined,
-        ),
-      )
-      .orderBy(desc(runs.createdAt), desc(runs.id))
-      .limit(JOBS_PAGE);
-    const ids = rows.map((r) => r.run.id);
-    const open = ids.length
-      ? await context.db
-          .select({ id: questions.id, runId: questions.runId })
-          .from(questions)
-          .where(and(inArray(questions.runId, ids), eq(questions.status, "pending")))
-          .orderBy(asc(questions.createdAt))
-      : [];
-    const readable = await readableCauses(asReader(context), rows);
-    return rows.map((r) => ({ ...jobView(r, readable), openQuestionIds: open.filter((q) => q.runId === r.run.id).map((q) => q.id) }));
-  });
+  .handler(({ input, context }) =>
+    recordingReads(context, async (db) => {
+      const reader = { ...context, db };
+      const rows = await selectJobs(db)
+        .where(
+          and(
+            visibleJobs(reader),
+            input.agentId ? eq(runs.agentId, input.agentId) : undefined,
+            input.triggerId ? eq(runs.triggerId, input.triggerId) : undefined,
+            input.status ? eq(runs.status, input.status) : undefined,
+          ),
+        )
+        .orderBy(desc(runs.createdAt), desc(runs.id))
+        .limit(JOBS_PAGE);
+      const ids = rows.map((r) => r.run.id);
+      const open = ids.length
+        ? await db
+            .select({ id: questions.id, runId: questions.runId })
+            .from(questions)
+            .where(and(inArray(questions.runId, ids), eq(questions.status, "pending")))
+            .orderBy(asc(questions.createdAt))
+        : [];
+      const readable = await readableCauses(asReader(reader), rows);
+      return {
+        value: rows.map((r) => ({ ...jobView(r, readable), openQuestionIds: open.filter((q) => q.runId === r.run.id).map((q) => q.id) })),
+        from: rows.map((r) => r.run.conversationId),
+      };
+    }),
+  );
 
 /** How many messages of a transcript `jobs.get` gives at most at once. */
 export const MAX_MESSAGES = 200;
@@ -162,34 +172,45 @@ const get = signedInProcedure
     }),
   )
   .handler(({ input, context }) =>
-    inReadableRun(context, input.id, async (run) => {
-      const [job] = run.source === "agent" ? await selectJobs(context.db).where(eq(runs.id, run.id)) : [];
-      if (!job) throw runNotFound();
-      const [transcript, [total], asked, steps] = await Promise.all([
-        context.db.select(messageRow).from(messages).where(eq(messages.runId, run.id)).orderBy(asc(messages.position)).offset(input.offset).limit(input.limit),
-        context.db.select({ n: count() }).from(messages).where(eq(messages.runId, run.id)),
-        context.db.select().from(questions).where(eq(questions.runId, run.id)).orderBy(asc(questions.createdAt)),
-        context.db.select().from(stepRuns).where(eq(stepRuns.runId, run.id)),
-      ]);
-      return {
-        ...jobView(job, await readableCauses(context, [job])),
-        messages: transcript.map(messageView),
-        totalMessages: total?.n ?? 0,
+    inReadableRun(context, input.id, (run) =>
+      recordingReads(context, async (db) => {
+        const [job] = run.source === "agent" ? await selectJobs(db).where(eq(runs.id, run.id)) : [];
+        if (!job) throw runNotFound();
+        // One after the other: a Job's are on one connection.
+        const transcript = await db
+          .select(messageRow)
+          .from(messages)
+          .where(eq(messages.runId, run.id))
+          .orderBy(asc(messages.position))
+          .offset(input.offset)
+          .limit(input.limit);
+        const [total] = await db.select({ n: count() }).from(messages).where(eq(messages.runId, run.id));
+        const asked = await db.select().from(questions).where(eq(questions.runId, run.id)).orderBy(asc(questions.createdAt));
+        const steps = await db.select().from(stepRuns).where(eq(stepRuns.runId, run.id));
         // Each with its step, as `runs.get` reads it: an answer's consent says whether its Job ended.
-        questions: await Promise.all(
-          asked.filter(isRunBound).map((q) =>
-            runQuestion(
-              context.db,
+        const views = [];
+        for (const q of asked.filter(isRunBound))
+          views.push(
+            await runQuestion(
+              db,
               context.job ?? context.ownerId,
               questionView(
                 q,
                 steps.find((s) => s.id === q.stepRunId),
               ),
             ),
-          ),
-        ),
-      };
-    }),
+          );
+        return {
+          value: {
+            ...jobView(job, await readableCauses({ ...context, db }, [job])),
+            messages: transcript.map(messageView),
+            totalMessages: total?.n ?? 0,
+            questions: views,
+          },
+          from: [job.run.conversationId],
+        };
+      }),
+    ),
   );
 
 export const jobs = { start, def, consults, list, get };

@@ -74,6 +74,8 @@ const ALLOWED: [string, string, string, number, Kind][] = [
     1,
     "caller",
   ],
+  // What a conversation read of its person's others: told to that person alone.
+  ["workflows/procedures.ts", "getRun", "const theirs = run.conversationId === run.id && run.ownerId === context.ownerId && !context.job;", 1, "caller"],
   // Whose private prices a Stem's person sees (`privateViewer`): its price proposal tells no other.
   ["platform/spending-proposals.ts", "seen", "const sees = await privateViewer({ db: tx, job, ownerId: job.ownerId });", 1, "caller"],
   // The person a proposal goes to: what it shows is counted among what they may read.

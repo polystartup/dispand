@@ -40,6 +40,7 @@ const LISTED: Record<string, [Kind, string]> = {
   "event_fires.event_id → events": ["checked", "Scheduler: events of the trigger's agent's workspace"],
   "event_fires.run_id → runs": ["written", "Engine.createJob: the trigger's agent's workspace"],
   "event_fires.trigger_id → triggers": ["child", "the trigger's fires"],
+  "conversation_reads.conversation_id → runs": ["child", "the conversation's reads"],
   "events.root_id → roots": ["written", "recordJobEvent: the run's root and workspace"],
   "fields.references_table_id → tables": ["checked", "writeRow: a referenced row's table"],
   "fields.table_id → tables": ["child", "the table's fields"],
