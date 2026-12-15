@@ -128,31 +128,40 @@ export function earlierConversation(rows: (Pick<MessageRow, "role" | "text"> & P
   return kept.length ? [head, ...kept].join("\n\n") : "";
 }
 
+/** After a conversation told again (`earlierConversation`), before what its new session is to answer. */
+const GOES_ON = "New since then, to answer now:";
+
 /**
  * The first message of a resumed session: what it missed while it was gone, as much as fits the
  * protocol's prompt limit (oldest first). What doesn't fit is returned, to follow as messages.
+ * A `recap` as its start is the conversation told again to a fresh session, which answers what follows it, in one turn.
  * `withFiles` (a runner's start, protocol 44): a message's files go in the start, as a send carries
  * them, and its words name their paths; otherwise a message with files follows, with those after it.
  */
 export function resumePrompt(
-  original: string | null,
+  start: string | null | { recap: string },
   answered: QuestionRow[],
   unsent: MessageRow[],
   waiting: QuestionRow[],
   withFiles = false,
 ): { prompt: string; files: SessionFile[]; answers: QuestionRow[]; messages: MessageRow[]; laterAnswers: QuestionRow[]; laterMessages: MessageRow[] } {
+  const recap = start !== null && typeof start === "object";
+  const original = recap ? start.recap : start;
   // A native command must be the first text the harness sees, not quoted transcript prose: its file lines follow it, as a send's do.
   // Only while it fits a start (the protocol's text and its files): otherwise it follows the start as itself, as a send carries it.
+  // A conversation told again comes after it, as its file lines do.
   const first = unsent[0];
   const command =
-    original === null && !answered.length && !waiting.length && first?.text.startsWith("/") && (withFiles || !first.files?.length)
+    (original === null || recap) && !answered.length && !waiting.length && first?.text.startsWith("/") && (withFiles || !first.files?.length)
       ? chatFiles(first.text, first.files ?? [])
       : undefined;
-  if (command && command.text.length <= TEXT && (command.files?.length ?? 0) <= MAX_RESULT_FILES)
-    return { prompt: command.text, files: command.files ?? [], answers: [], messages: [first!], laterAnswers: [], laterMessages: unsent.slice(1) };
+  const native = command && [command.text, ...(original ? [original] : [])].join("\n\n");
+  if (native && native.length <= TEXT && (command.files?.length ?? 0) <= MAX_RESULT_FILES)
+    return { prompt: native, files: command.files ?? [], answers: [], messages: [first!], laterAnswers: [], laterMessages: unsent.slice(1) };
   // An empty original (a chat whose trigger has no instructions) adds nothing.
   const parts = original === "" ? [] : [original ?? RESUME_PROMPT];
-  let length = parts[0]?.length ?? 0;
+  if (recap && answered.length + unsent.length) parts.push(GOES_ON);
+  let length = parts.join("\n\n").length;
   const waitingLine = waiting.length > 0 ? `Still waiting for the owner: ${waiting.map(questionText).join("; ")}. Their answer will come as a message.` : "";
   const room = TEXT - (waitingLine ? waitingLine.length + 2 : 0);
   let full = false;

@@ -95,6 +95,10 @@ const CLASSIFIED: Record<string, [Kind, string]> = {
   "delivery.ts#Delivery.unconfirm": ["holder", "a lost session, found by its holder"],
   "delivery.ts#Delivery.receipt": ["holder", "a session's own receipt, from its holder: an event's, or what its runner's hello lists"],
   "delivery.ts#Delivery.receivedAtHello": ["holder", "reconcile's, for a step its gate admitted"],
+  "session-starts.ts#SessionStarts.carrying": [
+    "holder",
+    "records what a start of resumeHere or launchHere carries, in the session's write turn, past their gates",
+  ],
   "session-starts.ts#SessionStarts.startAgain": ["holder", "runs in launchHere, in the session's write turn, past its gated caller's gate"],
   "delivery.ts#Delivery.oweAgain": ["holder", "runs in resumeHere and startAgain, in the session's write turn, past their gated callers' gates"],
   "cli-harness.ts#CliHarnessAdapter.numberStart": [
