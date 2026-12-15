@@ -89,21 +89,18 @@ async function finishFlow(
     return { ...back, ok: false };
   };
   if (params.has("error")) return fail(stored("tools.fail.signInRefused"));
+  // What its agents send goes to this person's account from the moment its tokens are saved.
+  const store = oauthStore(app.db, app.secrets, row, (tx) =>
+    recordSignedIn(tx, { workspaceId: row.workspaceId, ownerId, actor: { type: "user", userId: ownerId } }, row.id),
+  );
   try {
-    await oauthStep("callback", row.id, () =>
-      app.tools.finishAuthorization({ ...toolTarget(row, app.secrets), oauth: oauthStore(app.db, app.secrets, row) }, pending, params),
-    );
+    await oauthStep("callback", row.id, () => app.tools.finishAuthorization({ ...toolTarget(row, app.secrets), oauth: store }, pending, params));
   } catch (error) {
     if (!(error instanceof ToolError)) logError("tools.oauth callback failed", error, { ref: row.id });
     return fail(error instanceof ToolError ? error.stored : stored("tools.fail.signInUnfinished"));
   }
   // Only while the tool still signs in to the server the flow was for: one pointed elsewhere meanwhile isn't connected by it.
-  const connected = await app.db.transaction(async (tx) => {
-    const [connected] = await tx.update(toolsTable).set({ oauthStatus: "connected", actionsError: null }).where(sameTarget(row)).returning();
-    // What its agents send goes to this person's account from now on.
-    if (connected) await recordSignedIn(tx, { workspaceId: row.workspaceId, ownerId, actor: { type: "user", userId: ownerId } }, row.id);
-    return connected;
-  });
+  const [connected] = await app.db.update(toolsTable).set({ oauthStatus: "connected", actionsError: null }).where(sameTarget(row)).returning();
   if (!connected) return { ...back, ok: false };
   // A fresh connection, with the tokens just saved.
   const fresh = await refreshActions(app.db, app.secrets, app.tools, connected).catch((error: unknown) => {

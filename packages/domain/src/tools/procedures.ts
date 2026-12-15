@@ -371,7 +371,8 @@ const update = managerProcedure
     const moved = target !== was || transport !== current.transport;
     // A sign-in is for the server it was made with: another server, or another way, starts over.
     const oauthColumns = !oauth ? NO_OAUTH : current.auth !== "oauth" || moved ? { ...NO_OAUTH, oauthStatus: "authorize" as const } : {};
-    const resigned = input.headers !== undefined && Object.keys(input.headers).length > 0;
+    // An empty value takes a header away: no other account gets what its agents send.
+    const resigned = Object.values(input.headers ?? {}).some(Boolean);
     const row = await context.db.transaction(async (tx) => {
       const [row] = await tx
         .update(toolsTable)
@@ -404,7 +405,7 @@ const update = managerProcedure
       return row;
     });
     if (moved) await context.engine.narrowWorkspaceSessions(context.access.workspaceId, context.db);
-    const changed = moved || resigned || row.auth !== current.auth;
+    const changed = moved || (input.headers !== undefined && Object.keys(input.headers).length > 0) || row.auth !== current.auth;
     // An OAuth tool lists its actions once connected.
     const listable = row.auth !== "oauth" || row.oauthStatus === "connected";
     return view(context.db, changed && listable ? await refreshActions(context.db, context.secrets, context.tools, row) : row);

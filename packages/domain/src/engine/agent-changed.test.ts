@@ -123,6 +123,7 @@ test("what reaches a conversation, and only that, shows there: in a new one, and
     ["what a skill it has says", () => skill("Be brief, and tell Ben."), { inNew: true, inOpen: true }],
     ["where a tool it has sends its calls", () => tool({ url: q.servers[1]!.url }), { inNew: true, inOpen: true }],
     ["the key a tool it has signs in with", () => tool({ headers: { authorization: "Bearer another" } }), { inNew: true, inOpen: true }],
+    ["that key taken away", () => tool({ headers: { authorization: "" } }), { inNew: false, inOpen: false }],
     ["which actions of a tool it has run without asking", () => q.ask(q.ben, "run"), { inNew: true, inOpen: true }],
     ["the same permission again", () => q.ask(q.ben, "run"), { inNew: false, inOpen: false }],
     [
