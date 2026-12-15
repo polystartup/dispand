@@ -66,7 +66,7 @@
   anyone reads it once it is shared, which nothing does yet (`runs.shared_at`). A run in no conversation (a
   button's, a schedule's, an event's, a poll's, a workflow's not opened by its chat, and what those consulted) is the workspace's:
   every member and every Job read it, whoever started it. The one exception is another person's Stem's Jobs (its schedules, its review).
-  That holds for the runs made before this rule too: what someone typed in a workflow's form is read by the whole workspace. A Job reads those, itself
+  That holds for the runs made before this rule too, their prompts, outputs, transcripts and questions included. A Job reads those, itself
   and, when it is itself a conversation that isn't shared, its person's others with its own agent. A consulted Job reads no conversation but
   itself, its asker's included; a Job in no conversation reads none. `workspace/run-starts.test.ts` goes through every way a run starts and says who reads each.
   A Job an event started because a conversation wrote something is the workspace's, as what was written is: it names that conversation to its person alone.

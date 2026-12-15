@@ -38,7 +38,7 @@ test("a run keeps the trigger of its own version: the chat stays a chat after it
     (async function* () {
       yield {
         type: "snapshot" as const,
-        run,
+        run: { ...run, trigger: { type: "manual" as const } },
         steps: [],
         messages: [],
         questions: [],

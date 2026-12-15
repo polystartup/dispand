@@ -264,8 +264,8 @@ function Budget({ budget, manages, waits: w, failed, ask }: { budget: WaitsBudge
         {g.runIds.length > 0 && <Opener label={t("waits.stop.open")} onClick={ask.stop(g.runIds)} />}
       </Group>
     );
-  // Started work the reader reads but can't stop: another person's chat to a manager, anyone else's to a member.
-  const theirs = !!w?.started && w.started.runIds.length < w.started.count;
+  // Work the reader reads but can't stop: another person's chat to a manager, anyone else's to a member; a workflow run, to all but its starter.
+  const theirs = (g: JobGroup | null | undefined) => !!g && g.runIds.length < g.count;
   const other = w
     ? [...(w.other.jobs ? [t("waits.otherJobs", { count: w.other.jobs })] : []), ...(w.other.items ? [t("waits.otherItems", { count: w.other.items })] : [])]
     : [];
@@ -282,9 +282,9 @@ function Budget({ budget, manages, waits: w, failed, ask }: { budget: WaitsBudge
       {w && !failed && !holdsAny(w) && <p className="text-[14px]">{t("waits.nothing")}</p>}
       {w && (
         <>
-          {jobs(w.started, t("waits.started"), theirs ? [t(manages ? "waits.chatsTheirs" : "waits.ownOnly")] : [])}
+          {jobs(w.started, t("waits.started"), theirs(w.started) ? [t(manages ? "waits.chatsTheirs" : "waits.ownOnly")] : [])}
           {w.triggers.map((g) => jobs(g, t("waits.jobsFrom", { name: g.deleted ? t("deleted", { name: g.name }) : g.name }), [], g.triggerId))}
-          {jobs(w.workflowRuns, t("waits.workflowRuns"))}
+          {jobs(w.workflowRuns, t("waits.workflowRuns"), theirs(w.workflowRuns) ? [t("waits.ownOnly")] : [])}
           {jobs(w.consults, t("waits.consults"))}
           {w.items.map((i) => (
             <Group

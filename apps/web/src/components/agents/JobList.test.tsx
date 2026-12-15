@@ -66,7 +66,7 @@ test("JobList says when the agent has no Job yet", async () => {
 
 test("JobList shows an asker waiting on the agent it consulted, and a consulted Job's origin in place of its trigger", async () => {
   fake.runs.list.mockResolvedValue([
-    { ...job("run_2", null, "running", "2026-11-05T10:00:00Z"), trigger: { type: "consult", questionId: "q1", outputs: {} }, consultedBy: "Asker" },
+    { ...job("run_2", null, "running", "2026-11-05T10:00:00Z"), trigger: { type: "consult" }, consultedBy: "Asker" },
     { ...job("run_1", "trigger_1", "waiting", "2026-11-05T09:00:00Z"), waitingOn: "Architect" },
   ]);
   fake.triggers.list.mockResolvedValue([triggerRow({ id: "trigger_1", name: "Morning mail" })]);

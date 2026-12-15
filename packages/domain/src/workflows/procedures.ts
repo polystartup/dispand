@@ -736,6 +736,8 @@ const listRuns = memberProcedure
     const spent = await runMarks(context.db, ids);
     return page.map(({ run: r, workflowName, startedBy, queued, title }) => ({
       ...runView(r),
+      // What started it, without what that firing gave: an event's or a consult's may name a run its reader can't open.
+      trigger: r.trigger.type === "schedule" ? r.trigger : { type: r.trigger.type },
       workflowName: r.workflowId ? workflowName : null,
       startedBy,
       queued,

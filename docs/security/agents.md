@@ -34,7 +34,7 @@
   conversation of theirs with another agent, and no other agent reads their Stem's. A consulted Job reads itself alone,
   neither its asker's conversation nor its person's with it, since its answer goes to another agent; a Job in no
   conversation reads none that isn't shared.
-  Reading the workspace's other runs doesn't steer a Job, as we decided: what a colleague typed in a workflow's form, or what an outside page
+  Reading the workspace's other runs doesn't steer a Job, as we decided: what a colleague answered in one of them, or what an outside page
   put in a scheduled Job's transcript, reaches it like a row does, and the rights above hold whatever it says.
   A conversation is private to its person, but that doesn't bind what its agent writes: a row, a file, an e-mail
   or a memory entry made in it is the workspace's, and what the agent reads in the conversation (a document, an

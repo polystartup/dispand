@@ -310,6 +310,8 @@ test(
       const as = { ...owner, ownerId: job.ownerId, headers: new Headers(), job };
       const [runList, jobList] = [await listed(as, "runs.list"), await listed(as, "jobs.list")];
       const tool = (tool: string, input: object) => callPlatformTool(owner, job, tool, input);
+      // It says what started each, not what that firing gave, which may name a run its reader can't open.
+      expect(runList, name).not.toMatch(/"(outputs|questionId|eventId)"/);
       const told = [jobList, JSON.stringify(await tool("jobs_list", {}))];
       for (const { how, id, whose } of all) {
         const may = whose === "workspace" || conversations.includes(id) || (whose === "stem" && !!stem);
