@@ -17,8 +17,8 @@ const server = (port: number, extra: Record<string, string> = {}) => ({
     DATABASE_URL: "pglite://memory",
     BETTER_AUTH_URL: `http://localhost:${port}`,
     DISPAND_GIT_FILE_URLS: "1",
-    // Instrumented as in production, and exporting often.
-    NODE_OPTIONS: "--import ./telemetry-preload.mjs",
+    // Instrumented as in production, and exporting often; its idle connections kept (`e2e/keep-alive.mjs`).
+    NODE_OPTIONS: "--import ./telemetry-preload.mjs --import ./e2e/keep-alive.mjs",
     OTEL_EXPORTER_OTLP_ENDPOINT: COLLECTOR,
     OTEL_BSP_SCHEDULE_DELAY: "200",
     OTEL_BLRP_SCHEDULE_DELAY: "200",
@@ -78,6 +78,10 @@ export default defineConfig({
   // Required: more workers would share an app, its owner and its data (and zzz-telemetry.spec.ts
   // must stay last in its chain).
   workers: 1,
+  // Playwright's 5 s and 30 s are too short on a slow CI machine (seen three times slower than usual). A wait ends as
+  // soon as its condition holds, so these only matter to a test that fails.
+  timeout: 120_000,
+  expect: { timeout: 15_000 },
   // A failed test keeps its trace in test-results/: a flake leaves more than its call log.
   // E2E_BROWSER runs the specs in another of Playwright's browsers: the artifact frame's isolation
   // is checked in "firefox" and "webkit" too (docs/security/browser.md).

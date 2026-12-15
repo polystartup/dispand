@@ -1747,8 +1747,9 @@ test("a chat message being written to a cloud session when a resume of it is dec
   await sending.reached;
   // The resume waits for the write under way: it neither carries the message nor reads its row before that write lands.
   const resuming = resumeHanded(engine, step.id);
+  await vi.waitFor(async () => expect((await stepOf(engine, runId, "n_chat")).pendingAction).toBeNull());
+  // Handed over, it is given time to go wrong: nothing reaches the model.
   await new Promise((resolve) => setTimeout(resolve, 100));
-  expect((await stepOf(engine, runId, "n_chat")).pendingAction).toBeNull();
   expect(model.inputs).toHaveLength(1);
   sending.go();
   await resuming;

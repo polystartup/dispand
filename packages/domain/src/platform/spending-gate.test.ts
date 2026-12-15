@@ -2,6 +2,7 @@ import { call } from "@orpc/server";
 import { and, eq, sql } from "drizzle-orm";
 import { expect, test } from "vitest";
 import type { Db } from "../db/client.ts";
+import { inScope } from "../db/scope.ts";
 import { agents, audit, modelPrices, proposals, questions, runs, spendingLimits, user, workspaceMembers, workspaceSettings } from "../db/schema.ts";
 import { markSteered } from "../engine/steering.ts";
 import { router } from "../rpc/router.ts";
@@ -89,7 +90,11 @@ async function ask(as: JobIdentity, proposalId: string): Promise<string> {
 }
 const allow = (context: Setup["mia"], questionId: string) =>
   call(router.questions.answer, { questionId, answer: { kind: "permission", decision: "allow" } }, { context });
-const demote = (userId: string) => s.owner.db.update(workspaceMembers).set({ role: "member" }).where(eq(workspaceMembers.userId, userId));
+/** In the organization's scope, as the product changes a role: a tool's own, the workspace's, may not under row-level security. */
+const demote = (userId: string) =>
+  inScope({ userId: s.owner.ownerId, organizationId: s.owner.organizationId }, () =>
+    s.owner.db.update(workspaceMembers).set({ role: "member" }).where(eq(workspaceMembers.userId, userId)),
+  );
 const started = (as: JobIdentity, cause: Record<string, unknown>) =>
   s.owner.db
     .update(runs)

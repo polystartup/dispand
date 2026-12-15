@@ -84,8 +84,9 @@ test("checkpoint › an approval by someone who no longer manages applies nothin
 test("checkpoint › a role lost while the write waits for its row refuses it", async () => {
   const s = await setup();
   // Stands for another transaction that takes the role as the write gets its lock: a check read before the write would miss it.
+  // As the tables' owner (`security definer`): the write's own scope, the workspace's, changes no role under row-level security.
   await s.owner.db.execute(
-    sql`create function lose_role() returns trigger language plpgsql as $$ begin update workspace_members set role = 'member' where user_id = 'mia' and workspace_id = new.workspace_id; return new; end $$`,
+    sql`create function lose_role() returns trigger language plpgsql security definer set search_path = pg_catalog, public, pg_temp as $$ begin update public.workspace_members set role = 'member' where user_id = 'mia' and workspace_id = new.workspace_id; return new; end $$`,
   );
   // Of this test's workspace alone: the next tests share the database.
   await s.owner.db.execute(
