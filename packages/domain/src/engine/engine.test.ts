@@ -3549,7 +3549,7 @@ test.each([
   });
   const after = await runOf(engine, runId);
   expect(after.run).toMatchObject({ status: "failed", error: STOPPED });
-  expect(Object.values(after.steps).map((step) => step!.status)).toEqual(Object.values(after.steps).map(() => "failed"));
+  expect(Object.values(after.steps).map((step) => step.status)).toEqual(Object.values(after.steps).map(() => "failed"));
   expect(
     await context.db
       .select()

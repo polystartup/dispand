@@ -34,23 +34,25 @@ async function namesOf(db: Db, workspaceId: string, ids: string[]): Promise<Map<
 }
 
 /**
- * The consults each of `jobIds` works on, nearest first: the one it answers, the one the Job that
+ * The consults each of `jobs` works on, nearest first: the one it answers, the one the Job that
  * asked it answers, and so on up. Ids only, and none for a Job that answers no consult.
  */
-export async function consultsAbove(db: Db, workspaceId: string, jobIds: string[]): Promise<Map<string, string[]>> {
-  const asked = new Map<string, { questionId: string; jobId: string }>();
-  for (let next = jobIds; next.length;) {
-    const rows = await db
-      .select({ id: runs.id, cause: runs.cause })
-      .from(runs)
-      .where(and(eq(runs.workspaceId, workspaceId), inArray(runs.id, next)));
-    next = rows.flatMap(({ id, cause }) => (cause?.kind === "consult" ? (asked.set(id, cause), [cause.jobId]) : []));
+export async function consultsAbove(db: Db, workspaceId: string, jobs: Pick<RunRow, "id" | "cause">[]): Promise<Map<string, string[]>> {
+  const answers = new Map<string, { questionId: string; jobId: string }>();
+  for (let level = jobs; level.length;) {
+    const askers = level.flatMap(({ id, cause }) => (cause?.kind === "consult" ? (answers.set(id, cause), [cause.jobId]) : []));
+    level = askers.length
+      ? await db
+          .select({ id: runs.id, cause: runs.cause })
+          .from(runs)
+          .where(and(eq(runs.workspaceId, workspaceId), inArray(runs.id, askers)))
+      : [];
   }
   const above = (jobId: string): string[] => {
-    const consult = asked.get(jobId);
+    const consult = answers.get(jobId);
     return consult ? [consult.questionId, ...above(consult.jobId)] : [];
   };
-  return new Map(jobIds.map((id) => [id, above(id)]));
+  return new Map(jobs.map(({ id }) => [id, above(id)]));
 }
 
 /**

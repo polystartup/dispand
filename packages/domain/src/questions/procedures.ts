@@ -178,6 +178,7 @@ const list = memberProcedure.input(z.object({ status: z.enum(["pending", "all"])
         agentName: jobAgentNameSql,
         triggerId: triggers.id,
         triggerName: triggers.name,
+        cause: runs.cause,
         version: runs.version,
         def: runs.def,
         nodeId: stepRuns.nodeId,
@@ -254,7 +255,7 @@ const list = memberProcedure.input(z.object({ status: z.enum(["pending", "all"])
   const working = await consultsAbove(
     context.db,
     context.access.workspaceId,
-    open.flatMap(({ q }) => openable(q.runId) ?? []),
+    open.flatMap(({ q, cause }) => (q.runId && openable(q.runId) ? [{ id: q.runId, cause }] : [])),
   );
   const out = [];
   for (const r of rows) {

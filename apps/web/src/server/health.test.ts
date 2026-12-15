@@ -33,6 +33,8 @@ test("a process that runs the scheduler is unready once no tick completed for 5 
   const settleIdleChats = () => (held.length === 2 ? Promise.resolve() : new Promise<void>((resolve, reject) => held.push({ resolve, reject })));
   const engine = {
     settleIdleChats,
+    endLeft: async () => {},
+    askCheckpointsAgain: async () => {},
     sweepEscalations: async () => {},
     redrain: async () => {},
     announceCheckpoints: async () => {},
