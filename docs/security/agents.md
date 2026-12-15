@@ -29,11 +29,13 @@
   under them: a Job can't remove a choice of a field, since that clears the rows that use it.
   `configure` lists Jobs; a Job's transcript and definition hold whatever that Job read (rows,
   other transcripts, answers, from tables deleted since), so only a Job on every table reads
-  them, and only those `readableRun` gives it: its person's runs in no conversation, the shared conversations,
+  them, and only those `readableRun` gives it: the workspace's runs in no conversation, whoever started them, but another person's Stem's; the shared conversations,
   itself and, when it is itself a conversation that isn't shared, its person's others with its own agent. It reads no
   conversation of theirs with another agent, and no other agent reads their Stem's. A consulted Job reads itself alone,
   neither its asker's conversation nor its person's with it, since its answer goes to another agent; a Job in no
   conversation reads none that isn't shared.
+  Reading the workspace's other runs doesn't steer a Job, as we decided: what a colleague typed in a workflow's form, or what an outside page
+  put in a scheduled Job's transcript, reaches it like a row does, and the rights above hold whatever it says.
   A conversation is private to its person, but that doesn't bind what its agent writes: a row, a file, an e-mail
   or a memory entry made in it is the workspace's, and what the agent reads in the conversation (a document, an
   instruction a colleague wrote into the agent) can have it write there what that person told that same agent.

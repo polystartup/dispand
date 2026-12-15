@@ -584,16 +584,14 @@ test("a workflow run held at its person's Stem's budget tells its other readers 
   await owner.db
     .insert(runs)
     .values({ id: "run_flow", workspaceId: owner.workspaceId, ownerId: "mia", source: "workflow", version: 1, def, status: "running" });
-  await owner.db
-    .insert(stepRuns)
-    .values({
-      id: "s_flow",
-      runId: "run_flow",
-      nodeId: "n_note",
-      status: "running",
-      harnessId,
-      pendingAction: { kind: "start", paused: "budget", by } as never,
-    });
+  await owner.db.insert(stepRuns).values({
+    id: "s_flow",
+    runId: "run_flow",
+    nodeId: "n_note",
+    status: "running",
+    harnessId,
+    pendingAction: { kind: "start", paused: "budget", by } as never,
+  });
   const read = async (context: Owner) => ({
     spending: await call(router.spending.job, { runId: "run_flow" }, { context }),
     step: (await call(router.runs.get, { runId: "run_flow" }, { context })).steps[0]!,

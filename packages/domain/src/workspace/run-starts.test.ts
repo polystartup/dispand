@@ -28,7 +28,7 @@ async function workspace() {
   const engine = new Engine(base.db, new CliHarnessAdapter(base.db, recordingHub(sent), base.secrets), undefined, undefined, undefined, base.secrets);
   onTestFinished(() => engine.stop());
   const owner = { ...base, engine };
-  const { db, workspaceId } = owner;
+  const { db } = owner;
   // Ana starts everything here; Bo is a colleague, Mia a manager.
   const ana = await personContext(owner, "ana", "member");
   const bo = await personContext(owner, "bo", "member");
