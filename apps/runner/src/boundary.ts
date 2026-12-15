@@ -91,11 +91,15 @@ function userConfigRoots(home: string, env: NodeJS.ProcessEnv): string[] {
 /**
  * The real locations of the protected roots and the transitive closure of the symlinks inside
  * them (every link's real target, walked in turn; each real directory once). Null when that is
- * more than `limit` entries to walk. `programs` gets the Codex programs found running (`CODEX_ALIAS`).
+ * more than `limit` entries to walk. `programs` gets the Codex programs found running: those that a
+ * running Codex's own links lead to (`CODEX_ALIAS`), in the roots themselves and not in a folder they
+ * link to, and that no other link leads to.
  */
 function protectedLocations(roots: string[], limit = MAX_WALK, programs?: Set<string>): string[] | null {
   const locations: string[] = [];
   const visited = new Set<string>();
+  const trees = roots.map((root) => realOf(root));
+  const linked = new Set<string>();
   let seen = 0;
   const walk = (path: string): boolean => {
     if (++seen > limit) return false;
@@ -108,7 +112,9 @@ function protectedLocations(roots: string[], limit = MAX_WALK, programs?: Set<st
     if (entry.isSymbolicLink()) {
       const target = realOf(path);
       locations.push(target);
-      if (programs && CODEX_ALIAS.test(path) && isCodexProgram(target)) programs.add(target);
+      const alias = CODEX_ALIAS.test(path) && trees.some((tree) => inside(path, tree));
+      if (alias && isCodexProgram(target)) programs?.add(target);
+      else linked.add(target);
       return walk(target);
     }
     if (!entry.isDirectory() || visited.has(path)) return true;
@@ -116,11 +122,11 @@ function protectedLocations(roots: string[], limit = MAX_WALK, programs?: Set<st
     for (const name of list(path)) if (!walk(join(path, name))) return false;
     return true;
   };
-  for (const root of roots) {
-    const real = realOf(root);
-    locations.push(real);
-    if (!walk(real)) return null;
+  for (const tree of trees) {
+    locations.push(tree);
+    if (!walk(tree)) return null;
   }
+  for (const target of linked) programs?.delete(target);
   return locations;
 }
 
@@ -306,10 +312,14 @@ export function permissionBoundary(
  */
 const CODEX_ALIAS = /\/tmp\/arg0[^/]*\/[^/]+\/(codex-linux-sandbox|apply_patch|applypatch)$/;
 
-/** Whether `path`, where such a link leads, is a program named as Codex's, and not some other file. */
+/** Whether `path`, where such a link leads, is a program named as Codex's, and not some other file, or one out of reach. */
 function isCodexProgram(path: string): boolean {
-  const entry = lstatSync(path, { throwIfNoEntry: false });
-  return basename(path) === "codex" && !!entry?.isFile() && (entry.mode & 0o111) !== 0;
+  try {
+    const entry = lstatSync(path);
+    return basename(path) === "codex" && entry.isFile() && (entry.mode & 0o111) !== 0;
+  } catch {
+    return false;
+  }
 }
 
 /**

@@ -147,8 +147,9 @@
   into): Codex hides that folder itself, under an empty read-only one, so nothing can be mounted
   there (checked with a real session: it can't be listed or connected to); the Codex executable, which a running Codex links to from its home, isn't a secret and
   must stay runnable. With npm or mise, the `codex` the runner starts is a launcher of another file: that file is known
-  by those links alone (`tmp/arg0*/*/codex-linux-sandbox`, `apply_patch` and `applypatch`), and only an executable file
-  named `codex` counts; any other link in the home still hides where it leads. Codex's own installer puts the program
+  by those links alone (`tmp/arg0*/*/codex-linux-sandbox`, `apply_patch` and `applypatch`), in the hidden homes
+  themselves, and only an executable file named `codex` that no other link leads to counts; any other link in the home
+  still hides where it leads. Codex's own installer puts the program
   inside its home, where the sandbox hides it, so Codex sessions don't start with it yet: install Codex with npm,
   Homebrew or mise. File changes are still refused against the whole list. The rest of the machine (other
   repositories, `~/.ssh`) stays readable, and Codex's known-safe read-only commands run without

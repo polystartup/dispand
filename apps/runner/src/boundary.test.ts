@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -398,10 +398,38 @@ test("only the program a running Codex links to is left out of what its sandbox 
   const elsewhere = await executable(join(outside, "elsewhere", "codex"));
   await symlink(elsewhere, join(codexHome, "codex-linux-sandbox"));
   await symlink(elsewhere, join(codexHome, "tmp", "arg0-linux", "codex-arg0AbCdEf", "other"));
+  // The links of a running Codex, in a folder the home only links to.
+  const checkout = join(outside, "checkout");
+  const planted = await executable(join(outside, "planted", "codex"));
+  await runningCodex(checkout, planted);
+  await symlink(checkout, join(codexHome, "skills"));
+  // A program another link leads to as well.
+  const shared = await executable(join(outside, "shared", "codex"));
+  await runningCodex(codexHome, shared, "codex-arg0Shared");
+  await symlink(shared, join(codexHome, "hook"));
+  // One in a folder another link hides whole.
+  const inVault = await executable(join(vault, "codex"));
+  await runningCodex(codexHome, inVault, "codex-arg0InVault");
   const programs = new Set<string>();
   const denied = codexDenied([codexHome], programs);
-  expect([...programs]).toEqual([program]);
-  expect(sandboxDenied(denied, launcher, programs).sort()).toEqual([codexHome, other, notes, vault, elsewhere].sort());
+  expect([...programs].sort()).toEqual([program, inVault].sort());
+  expect(sandboxDenied(denied, launcher, programs).sort()).toEqual([codexHome, other, notes, vault, elsewhere, checkout, planted, shared].sort());
+});
+
+// Root looks up everything, so the folder it can't enter isn't one.
+test.skipIf(process.geteuid!() === 0)("a running Codex's link to a file the runner can't look up leaves it hidden, and stops nothing", async () => {
+  const { home, outside } = await setup();
+  const codexHome = join(home, ".codex");
+  const closed = join(outside, "closed");
+  await runningCodex(codexHome, await executable(join(closed, "codex")));
+  await chmod(closed, 0o000);
+  try {
+    const programs = new Set<string>();
+    expect(codexDenied([codexHome], programs)).toContain(join(closed, "codex"));
+    expect([...programs]).toEqual([]);
+  } finally {
+    await chmod(closed, 0o755);
+  }
 });
 
 test("what the sandbox is asked to hide is only what it can hide: no entry inside another, no socket, nothing in Codex's socket folder, never the Codex binary", async () => {
