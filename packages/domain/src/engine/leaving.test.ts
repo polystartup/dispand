@@ -211,14 +211,15 @@ test("someone back once the pass has listed their chat, before it ends it, keeps
   expect(await s.run(runId)).toMatchObject({ status: "running" });
 });
 
-test("a conversation someone shared isn't ended when they leave", async () => {
+test("a conversation someone shared stops too when they leave, and stays readable", async () => {
   const s = await setup();
   const left = await s.inTheMiddle();
   await s.db.update(runs).set({ sharedAt: new Date() }).where(eq(runs.id, left.runId));
   await s.archive();
   await s.scheduler.tick();
-  expect(await s.run(left.runId)).toMatchObject({ status: "waiting" });
-  expect(await s.run(left.consulted)).toMatchObject({ status: "waiting" });
+  expect(await s.question(left.approval.id)).toMatchObject({ status: "expired" });
+  for (const runId of [left.runId, left.consulted])
+    expect(await call(router.runs.get, { runId }, { context: s.context })).toMatchObject({ run: { status: "failed", error: STOPPED } });
 });
 
 test("an Approval with no deadline that waits in a conversation that is over ends too, with its proposal", async () => {

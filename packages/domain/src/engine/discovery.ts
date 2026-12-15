@@ -158,16 +158,13 @@ export const lapsedEscalation = (db: Db | Tx, now: Date) =>
     ),
   );
 const conversation = alias(runs, "left_conversation");
-/**
- * A run of a conversation whose person may no longer open its workspace (`Engine.endLeft`). One they shared is left
- * alone: what someone shared outlives their leaving.
- */
+/** A run of a conversation, shared or not, whose person may no longer open its workspace (`Engine.endLeft`): it stops, and one they shared stays readable. */
 export const leftConversation = (db: Db | Tx) =>
   exists(
     db
       .select({ id: conversation.id })
       .from(conversation)
-      .where(and(eq(conversation.id, runs.conversationId), isNull(conversation.sharedAt), not(hasRole(db, conversation.ownerId, conversation.workspaceId)))),
+      .where(and(eq(conversation.id, runs.conversationId), not(hasRole(db, conversation.ownerId, conversation.workspaceId)))),
   );
 /** A step at work or waiting: its run may be over, a branch's turn being left to finish (`Engine.closeEnded`). */
 export const activeStep = inArray(stepRuns.status, ACTIVE_STEP);

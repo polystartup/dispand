@@ -85,10 +85,10 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
 - **A conversation's questions go to its person alone, then end unanswered.** The agent's creator and the organization's owner are never asked,
   whatever "May ask people" says.
   [`routing.test.ts`](packages/domain/src/engine/routing.test.ts): "a consulted Job asks the conversation's person, the only hop, with May ask people on and off".
-- **Nobody who left keeps an agent working in a private conversation**, however they left: the scheduler's next tick stops it, with what it
-  consulted, its questions and its queue. What they shared isn't ended.
+- **Nobody who left keeps an agent working in their conversations**, shared or not, however they left: the scheduler's next tick stops them, with
+  what they consulted, their questions and their queues. A shared one can still be read.
   [`leaving.test.ts`](packages/domain/src/engine/leaving.test.ts): "someone archived: their chat stops in the middle of its turn, with its questions, its queue, whom it consulted and the proposal behind"
-  (and the same for someone removed from the workspace, and out of the organization), "a conversation someone shared isn't ended when they leave",
+  (and the same for someone removed from the workspace, and out of the organization), "a conversation someone shared stops too when they leave, and stays readable",
   "a checkpoint whose Approval was erased with its person is asked of whoever the Job's questions go to now, once".
 - **Deleting a person erases their conversations that aren't shared**, with what they consulted.
   [`private-conversations-migration.test.ts`](packages/domain/src/db/private-conversations-migration.test.ts): "after 0177, deleting a person deletes their conversations that aren't shared and what those consulted; their shared ones and workspace Jobs stay".

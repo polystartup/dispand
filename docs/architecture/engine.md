@@ -419,7 +419,7 @@ UPDATE`, records nothing when the trigger was turned off or changed meanwhile, e
   Editing, regeneration, branching, uploads and cancellation are not exposed by this frontend
   integration: they need separate run semantics and API support. A Job's
   questions are listed in the Inbox with its agent.
-- **When someone leaves** (`Engine.endLeft`): each tick takes the conversations that aren't shared whose person may no longer open
+- **When someone leaves** (`Engine.endLeft`): each tick takes the conversations, shared or not, whose person may no longer open
   the workspace (`leftConversation`, which reads the membership as `authorize` does, so archived, removed and deleted people are
   one case) and that are going or have a question pending. Each is ended in a transaction of its own: its chat's run
   locked first, then what it consulted, and all of it read again, so a second scheduler finds nothing left. Those going stop as `runs.stop`
