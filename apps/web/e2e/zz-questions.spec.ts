@@ -112,7 +112,7 @@ test("questions of three kinds reach the Inbox and the answers reach their sessi
 test("tool approvals offer run-only and future-run memory and deliver the selected scope", async ({ page }) => {
   await openApp(page);
   const created = await rpc<{ runnerId: string; pairingCode: string }>(page, "runners/create", { name: "Mail test" });
-  const local = await FakeRunner.pair(page, created.pairingCode, { claude: "2.1.0" }, ["mail"]);
+  const local = await FakeRunner.pair(page, created.pairingCode, { claude: "2.1.248" }, ["mail"]);
   try {
     const pending = rpc<{ id: string }>(page, "tools/create", { kind: "runner", name: "Mail", runnerId: created.runnerId, runnerTool: "mail" });
     const discovery = await local.waitFor("tool.discover");

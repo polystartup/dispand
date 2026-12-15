@@ -32,6 +32,7 @@
   "runners": {
     "claude": "Claude Code {{version}}",
     "codex": "Codex {{version}}",
+    "tooOld": "{{cli}} {{version}} (too old: needs {{min}} or later)",
     "codexSignedOut": "Codex {{version}} (not signed in)",
     "add": "Add runner",
     "title": "Runners",
@@ -66,6 +67,7 @@
       }
     },
     "cliNotReported": "{{runner}} hasn’t reported {{cli}}.",
+    "cliTooOld": "{{cli}} {{version}} is too old to run Jobs or chats: update it to {{min}} or later on {{runner}}, then refresh the CLIs in runner settings.",
     "codexSignedIn": "Codex {{version}}, signed in.",
     "codexSignedOut": "Codex {{version}}. Not signed in: run `codex login` on {{runner}}, then refresh the CLIs in runner settings.",
     "saveFailed": "Could not save the harness. Check the details and try again.",

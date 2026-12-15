@@ -92,6 +92,11 @@ test("an app-server that fails reports no status, not signed out", async () => {
   expect(await codexStatus(codex.path, codex.env)).toBeUndefined();
 });
 
+test("a Codex too old to run sessions is reported with its version, even when its app-server fails", async () => {
+  const codex = await fakeCodex({ FAKE_CODEX_VERSION: "0.99.0", FAKE_CODEX_EXIT_ON: "account/read" });
+  expect(await codexStatus(codex.path, codex.env)).toEqual({ version: "0.99.0", signedIn: false });
+});
+
 test("an app-server that doesn't answer in time reports no status and is killed", async () => {
   for (const method of ["initialize", "account/read"]) {
     const codex = await fakeCodex({ FAKE_CODEX_HANG_ON: method });

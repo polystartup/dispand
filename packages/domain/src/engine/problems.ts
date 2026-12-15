@@ -1,4 +1,4 @@
-import { SessionStart, TEXT } from "@dispand/runner-protocol";
+import { cliTooOld, SessionStart, TEXT } from "@dispand/runner-protocol";
 import type { Db, Tx } from "../db/client.ts";
 import type { Placement, runners } from "../db/schema.ts";
 import { personalOnly, PROVIDER } from "../runners/grants.ts";
@@ -49,6 +49,8 @@ export function cliProblem(kind: string, runner: Pick<RunnerRow, "name" | "clis"
   if (runner.lastSeenAt === null) return null;
   const { codex, modelKeys, sandboxed } = runner.clis;
   if (kind === "codex" && !codex) return stored("engine.fail.codexMissing", { runner: runner.name });
+  const min = cliTooOld(kind, runner.clis);
+  if (min) return stored("engine.fail.cliTooOld", { runner: runner.name, cli: kind === "codex" ? "Codex" : "Claude Code", min });
   const provider = kind in PROVIDER ? PROVIDER[kind as keyof typeof PROVIDER] : null;
   const keyed = provider !== null && !!modelKeys?.includes(provider);
   if (sandboxed) return provider && !keyed ? stored("engine.fail.modelKeyMissing", { runner: runner.name, provider }) : null;
