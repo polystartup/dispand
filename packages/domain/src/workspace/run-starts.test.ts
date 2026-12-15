@@ -1,6 +1,6 @@
 import { call } from "@orpc/server";
 import type { ServerToRunner } from "@dispand/runner-protocol";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, isNotNull } from "drizzle-orm";
 import { expect, onTestFinished, test, vi } from "vitest";
 import { agentConsults, agents, type JobCause, messages, questions, runs, type RunTrigger, stepRuns, triggers, workspaceMembers } from "../db/schema.ts";
 import { CliHarnessAdapter } from "../engine/cli-harness.ts";
@@ -65,8 +65,12 @@ async function workspace() {
   const consult = async (runId: string) => {
     const id = `rq_${++seq}`;
     const step = await vi.waitFor(async () => {
-      const [row] = await db.select().from(stepRuns).where(eq(stepRuns.runId, runId));
-      if (!row?.sessionId || !row.runnerId) throw new Error("not started");
+      // Its trigger is a step too, and never has a session.
+      const [row] = await db
+        .select()
+        .from(stepRuns)
+        .where(and(eq(stepRuns.runId, runId), isNotNull(stepRuns.sessionId)));
+      if (!row?.runnerId) throw new Error("not started");
       return row;
     });
     await engine.onHarnessEvent(

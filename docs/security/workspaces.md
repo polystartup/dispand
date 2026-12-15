@@ -115,7 +115,8 @@
   conversation is held at it says that a private conversation paused, and since when: no agent, person, title or link (`spending/budget-item.test.ts`). What a conversation's agent wrote
   in a row, a file or an e-mail is not made private by this: it is the workspace's.
 - **A person's Assistant is theirs alone.** Other members neither see nor change it, its triggers, its chats or its memory, and no Job of another person reads its chats or memory. We decided that no Job consults an Assistant, whoever runs it, whatever the asking agent's consult mode, since a consult's answer lands in a Job the workspace reads; an Assistant still consults other agents. The check runs when a consult opens and again when its answer is delivered. A Stem's question becomes the input of the consulted agent's Job. Asked in a conversation, that Job belongs to it and only its person reads it; asked by a scheduled review, it is in none and the workspace's members read it; Stem consults every agent on its side by default (we decided Stem answers for the whole workspace), and none it isn't allowed to.
-  Its spend is folded into the workspace's figures and never shown apart to anyone else: Settings ›
+  Its spend is folded into the workspace's figures and not shown apart to anyone else, but for a step it worked on in a
+  workflow run the workspace reads, whose page gives what each step cost: Settings ›
   Spending names a person's Stem's spend and models only to that person, and the Stems' sum only
   once it covers at least three people besides the reader. In a smaller workspace the month's total
   less the rest still gives it by subtraction: we accept that, since spend isn't among what an
