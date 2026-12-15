@@ -13,6 +13,7 @@ import { nodesOf } from "../workflows/model.ts";
 import { EngineError } from "./errors.ts";
 import { foldParts } from "./message-parts.ts";
 import { CLOUD_SOURCE, isCloud, type StartParams } from "./harness.ts";
+import { hasAgents, runIssues } from "./problems.ts";
 import { newRoot } from "./roots.ts";
 import { sessionHarness } from "./session-harness.ts";
 import type { Refused } from "./slots.ts";
@@ -377,6 +378,12 @@ export async function reopen(
           .set({ status: "pending", error: null, finishedAt: null, queuedAt: null, queueClass: null, pendingAction: null })
           .where(and(eq(stepRuns.runId, run.id), ne(stepRuns.id, step.id), isNull(stepRuns.startedAt), inArray(stepRuns.status, ["failed", "skipped"])))
           .returning();
+  // They run on what is there now, checked as a start checks it: what they use may have been deleted once the run was over.
+  if (waiting.length) {
+    if (!(await hasAgents(tx, run.ownerId, run.workspaceId, def))) throw new EngineError("INVALID", message("engine.laterAgentGone"));
+    const [issue] = await runIssues(tx, run.workspaceId, def);
+    if (issue) throw new EngineError("INVALID", message(issue.message.key, issue.message.values));
+  }
   for (const row of waiting) out.push({ type: "step", step: stepView(row) });
   if (job)
     await recordAudit(tx, {

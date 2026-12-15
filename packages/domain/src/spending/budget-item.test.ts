@@ -21,7 +21,7 @@ import { PushSender, type PushPayload, type Send } from "../push/sender.ts";
 import { router } from "../rpc/router.ts";
 import { ownerContext, personContext } from "../runners/test-support.ts";
 import { recordReached } from "./audit.ts";
-import { closeRelieved, toldOf, topUp } from "./items.ts";
+import { closeRelieved, type ReachedPayload, toldOf, topUp } from "./items.ts";
 import { recordCall } from "./ledger.ts";
 import { periodOf } from "./periods.ts";
 import type { Applying } from "./scopes.ts";
@@ -608,7 +608,7 @@ test("a person's own chat or button Job paused after the item closed opens it ag
       version: 1,
       agentId,
       status: "running",
-      ...(chat ? {} : { cause: { kind: "user", depth: 0 } }),
+      ...(chat ? { conversationId: id } : { cause: { kind: "user", depth: 0 } }),
     });
     await context.db
       .insert(stepRuns)
@@ -628,8 +628,10 @@ test("a person's own chat or button Job paused after the item closed opens it ag
   await reachFor(context, workspaceBudget(1000), "chat_pat_2");
   let items = await reachedItems(context);
   expect(items).toHaveLength(2);
-  expect(items[0]).toMatchObject({ status: "pending", notice: { reopened: { kind: "chat" } } });
-  expect(JSON.stringify(items[0])).not.toContain("pat");
+  // Pat's conversation is Pat's: the owner learns only that one paused, and since when.
+  expect(items[0]).toMatchObject({ status: "pending", notice: { reopened: { kind: "private", since: expect.any(String) } } });
+  expect(Object.keys((items[0]!.notice as ReachedPayload).reopened!).sort()).toEqual(["kind", "since"]);
+  expect(JSON.stringify(items[0])).not.toMatch(/chat_pat|"pat"|step_|Writer/);
   await sender.flush();
 
   // Another person's button Job: once more. A Job a schedule started: none.
@@ -638,9 +640,9 @@ test("a person's own chat or button Job paused after the item closed opens it ag
   await reachFor(context, workspaceBudget(1000), "job_mia");
   await reachFor(context, workspaceBudget(1000), "run_1");
   items = await reachedItems(context);
-  expect(items.map((i) => i.notice.notice === "reached" && i.notice.reopened?.kind)).toEqual(["job", "chat", undefined]);
+  expect(items.map((i) => i.notice.notice === "reached" && i.notice.reopened?.kind)).toEqual(["job", "private", undefined]);
   await sender.flush();
-  // Zoe's own Assistant chat stays hers: it opens nothing for whoever the item goes to.
+  // Another person's Stem Job, in no conversation, stays theirs: it opens nothing for whoever the item goes to.
   await call(router.questions.acknowledge, { questionId: items[0]!.id }, { context });
   await context.db.insert(agents).values({
     id: "stem_zoe",
@@ -651,12 +653,21 @@ test("a person's own chat or button Job paused after the item closed opens it ag
     systemPrompt: "",
     builtIn: "assistant",
   });
+  await run("stem_job_zoe", "zoe", false, "stem_zoe");
+  await reachFor(context, workspaceBudget(1000), "stem_job_zoe");
+  expect(await reachedItems(context)).toHaveLength(3);
+  // Their chat with it is a private conversation like any other.
   await run("stem_chat_zoe", "zoe", true, "stem_zoe");
   await reachFor(context, workspaceBudget(1000), "stem_chat_zoe");
-  expect(await reachedItems(context)).toHaveLength(3);
+  expect((await reachedItems(context))[0]).toMatchObject({ status: "pending", notice: { reopened: { kind: "private" } } });
   await sender.flush();
-  expect(sent).toHaveLength(3);
-  expect(await context.db.select({ details: audit.details }).from(audit).where(eq(audit.action, "question.asked"))).toHaveLength(2);
+  expect(sent).toHaveLength(4);
+  // Nor does the Audit name whose, or which.
+  const asked = await context.db
+    .select({ details: audit.details, ownerId: audit.ownerId, jobId: audit.jobId })
+    .from(audit)
+    .where(eq(audit.action, "question.asked"));
+  expect(asked).toEqual(Array.from({ length: 3 }, () => ({ details: { questionKind: "notice", scope: "workspace" }, ownerId: null, jobId: null })));
 });
 
 test("an item opened again for a person's own work never moves: its addressee gone, it closes as waited, and tells no one else", async () => {
@@ -671,7 +682,7 @@ test("an item opened again for a person's own work never moves: its addressee go
   const chat = async (id: string) => {
     await owner.db
       .insert(runs)
-      .values({ id, workspaceId: owner.workspaceId, ownerId: "pat", source: "agent", version: 1, agentId: agent.id, status: "running" });
+      .values({ id, workspaceId: owner.workspaceId, ownerId: "pat", source: "agent", conversationId: id, version: 1, agentId: agent.id, status: "running" });
     await owner.db.insert(stepRuns).values({ id: `step_${id}`, runId: id, nodeId: "job", status: "running", start: { interactive: true } as never });
   };
   await chat("chat_pat");

@@ -214,6 +214,21 @@ test("a conversation someone shared isn't ended when they leave", async () => {
   expect(await s.run(left.consulted)).toMatchObject({ status: "waiting" });
 });
 
+test("an Approval with no deadline that waits in a conversation that is over ends too, with its proposal", async () => {
+  const s = await setup();
+  const left = await s.inTheMiddle();
+  await s.db.update(runs).set({ status: "succeeded" }).where(eq(runs.conversationId, left.runId));
+  await s.db.update(stepRuns).set({ status: "succeeded" });
+  await s.scheduler.tick();
+  expect(await s.question(left.approval.id)).toMatchObject({ status: "pending", answerBy: null });
+  await s.archive();
+  await s.scheduler.tick();
+  expect(await s.question(left.approval.id)).toMatchObject({ status: "expired" });
+  expect(await s.db.select({ status: proposals.status }).from(proposals)).toEqual([{ status: "draft" }]);
+  expect(await s.run(left.runId)).toMatchObject({ status: "succeeded" });
+  expect(await s.reasons()).toEqual([]);
+});
+
 test("two passes at once stop a chat once", async () => {
   const s = await setup();
   const left = await s.inTheMiddle();

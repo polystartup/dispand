@@ -12,6 +12,7 @@ import { eachScope, inRunScope, inScope, refusalOf, refuses, SYSTEM } from "../d
 import {
   ACTIVE_RUN,
   activeRun,
+  asksInRun,
   handedStep,
   leftConversation,
   consultToOpen,
@@ -712,27 +713,35 @@ export class Engine {
    * in their chat and it goes on. What a conversation set off outside it is the workspace's and goes on.
    */
   async endLeft(): Promise<void> {
-    const left = await this.db.selectDistinct({ id: runs.conversationId }).from(runs).where(leftConversation(this.db));
-    for (const { id } of left)
-      await inRunScope(this.db, id!, () => this.endConversation(id!)).catch((err: unknown) => logError("engine.endLeft failed", err, { ref: id! }));
+    const inLeft = leftConversation(this.db);
+    const going = await this.db.selectDistinct({ id: runs.conversationId }).from(runs).where(and(activeRun, inLeft));
+    const asking = await this.db
+      .selectDistinct({ id: runs.conversationId })
+      .from(runs)
+      .innerJoin(questions, eq(questions.runId, runs.id))
+      .where(and(asksInRun, inLeft));
+    for (const id of new Set([...going, ...asking].map((r) => r.id!)))
+      await inRunScope(this.db, id, () => this.endConversation(id)).catch((err: unknown) => logError("engine.endLeft failed", err, { ref: id }));
   }
 
   private endConversation(id: string): Promise<void> {
     return this.stopAll(async (tx, out) => {
       // First: a consult opens under its asker's lock, so nothing joins the conversation from here on.
       await lockRun(tx, id);
-      // Read under that lock: another scheduler's pass ended it, or its person is back.
-      const going = await tx
-        .select({ id: runs.id })
-        .from(runs)
-        .where(and(eq(runs.conversationId, id), leftConversation(tx)));
-      if (going.length) spanEvent("engine.conversation.left", { "dispand.run.id": id, "dispand.jobs.count": going.length });
+      // Read under that lock: its person may be back. Once they are gone, all its runs, those over too (none once another pass ended them).
+      const all = (
+        await tx
+          .select({ id: runs.id })
+          .from(runs)
+          .where(and(eq(runs.conversationId, id), leftConversation(tx)))
+      ).map((r) => r.id);
+      if (!all.length) return [];
+      const going = await lockRuns(tx, all);
+      spanEvent("engine.conversation.left", { "dispand.run.id": id, "dispand.jobs.count": going.length });
       const ended: StepRow[] = [];
-      const locked = await lockRuns(
-        tx,
-        going.map((r) => r.id),
-      );
-      for (const runId of locked) ended.push(...(await this.stopIn(tx, runId, out, "stopped-left")));
+      for (const runId of going) ended.push(...(await this.stopIn(tx, runId, out, "stopped-left")));
+      // What waits in a run that was over.
+      await this.consults.expire(tx, inArray(questions.runId, all), out, "stopped-left");
       return ended;
     });
   }

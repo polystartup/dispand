@@ -159,19 +159,18 @@ export const lapsedEscalation = (db: Db | Tx, now: Date) =>
   );
 const conversation = alias(runs, "left_conversation");
 /**
- * A run going on in a conversation whose person may no longer open its workspace (`Engine.endLeft`). One they shared is
- * left alone: what someone shared outlives their leaving.
+ * A run of a conversation whose person may no longer open its workspace (`Engine.endLeft`). One they shared is left
+ * alone: what someone shared outlives their leaving.
  */
 export const leftConversation = (db: Db | Tx) =>
-  and(
-    activeRun,
-    exists(
-      db
-        .select({ id: conversation.id })
-        .from(conversation)
-        .where(and(eq(conversation.id, runs.conversationId), isNull(conversation.sharedAt), not(hasRole(db, conversation.ownerId, conversation.workspaceId)))),
-    ),
+  exists(
+    db
+      .select({ id: conversation.id })
+      .from(conversation)
+      .where(and(eq(conversation.id, runs.conversationId), isNull(conversation.sharedAt), not(hasRole(db, conversation.ownerId, conversation.workspaceId)))),
   );
+/** What still waits for an answer in a run, whether it goes on or not; a checkpoint's Approval is its root's. */
+export const asksInRun = and(eq(questions.status, "pending"), isNull(questions.rootId));
 /** A root paused with no Approval pending (`Checkpoints.askAgain`): its Approval went with the conversation it was asked in. */
 export const unaskedRoot = (db: Db | Tx) =>
   and(
@@ -250,9 +249,15 @@ export function escalationScopes(db: Db, now: Date): Promise<Scope[]> {
   return listed(() => ofRuns(db).innerJoin(questions, eq(questions.runId, runs.id)).where(lapsedEscalation(db, now)));
 }
 
-/** Workspaces with a conversation going on for someone who left (`Engine.endLeft`). */
+/** Workspaces with a conversation of someone who left that goes on, or that a question still waits in (`Engine.endLeft`). */
 export function leftScopes(db: Db): Promise<Scope[]> {
-  return listed(() => ofRuns(db).where(leftConversation(db)));
+  return listed(
+    () => ofRuns(db).where(and(activeRun, leftConversation(db))),
+    () =>
+      ofRuns(db)
+        .innerJoin(questions, eq(questions.runId, runs.id))
+        .where(and(asksInRun, leftConversation(db))),
+  );
 }
 
 /** Workspaces with a checkpoint nobody is asked about (`Checkpoints.askAgain`). */

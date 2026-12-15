@@ -1,13 +1,14 @@
 import { SessionStart, TEXT } from "@dispand/runner-protocol";
+import { and, eq, inArray, isNull, or } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
-import type { Placement, runners } from "../db/schema.ts";
+import { agents, type Placement, type runners } from "../db/schema.ts";
 import { personalOnly, PROVIDER } from "../runners/grants.ts";
 import { type MessageKey, stored } from "../messages/index.ts";
 import { loadTableSchemas } from "../data/tables.ts";
 import { loadToolSchemas } from "../tools/executor.ts";
 import { tableIdsOf, validateDataSteps } from "../workflows/data-steps.ts";
 import { validateWorkflow, type WorkflowIssue } from "../workflows/derive.ts";
-import type { WorkflowDef } from "../workflows/model.ts";
+import { agentIdsOf, type WorkflowDef } from "../workflows/model.ts";
 import { toolIdsOf, validateToolSteps } from "../workflows/tool-steps.ts";
 import type { CliHarness, StartParams } from "./harness.ts";
 
@@ -81,4 +82,15 @@ export async function runIssues(db: Db | Tx, workspaceId: string, def: WorkflowD
     ...validateDataSteps(def, await loadTableSchemas(db, workspaceId, tableIdsOf(def))),
     ...validateToolSteps(def, await loadToolSchemas(db, workspaceId, toolIdsOf(def))),
   ];
+}
+
+/** Whether every agent `def` names is the workspace's still, and no other person's Assistant than `actorId`'s. */
+export async function hasAgents(db: Db | Tx, actorId: string | null, workspaceId: string, def: WorkflowDef): Promise<boolean> {
+  const ids = agentIdsOf(def);
+  if (ids.length === 0) return true;
+  const rows = await db
+    .select({ id: agents.id })
+    .from(agents)
+    .where(and(eq(agents.workspaceId, workspaceId), or(isNull(agents.builtIn), actorId ? eq(agents.ownerId, actorId) : undefined), inArray(agents.id, ids)));
+  return rows.length === ids.length;
 }

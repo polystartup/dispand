@@ -22,7 +22,7 @@ import {
 import { EngineError, passOn } from "../engine/errors.ts";
 import { messageRow } from "../engine/message-parts.ts";
 import { movedOf } from "../engine/moved.ts";
-import { runIssues } from "../engine/problems.ts";
+import { hasAgents, runIssues } from "../engine/problems.ts";
 import {
   awaitsConsentOf,
   isRunBound,
@@ -125,13 +125,7 @@ const definitionOf = async (db: Db, run: typeof runsTable.$inferSelect) => run.d
 
 /** Every agent the definition names must be the workspace's, and no other person's Assistant. */
 async function requireAgents(db: Db, actorId: string, workspaceId: string, def: WorkflowDef) {
-  const ids = agentIdsOf(def);
-  if (ids.length === 0) return;
-  const rows = await db
-    .select({ id: agents.id })
-    .from(agents)
-    .where(and(eq(agents.workspaceId, workspaceId), or(isNull(agents.builtIn), eq(agents.ownerId, actorId)), inArray(agents.id, ids)));
-  if (rows.length !== ids.length) throw new ORPCError("NOT_FOUND", message("workflows.agentNotFound"));
+  if (!(await hasAgents(db, actorId, workspaceId, def))) throw new ORPCError("NOT_FOUND", message("workflows.agentNotFound"));
 }
 
 /** Every table the definition's data steps name must be one of the owner's. */
