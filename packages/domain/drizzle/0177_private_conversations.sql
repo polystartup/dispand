@@ -32,17 +32,18 @@ FROM "chain" WHERE "runs"."id" = "chain"."id" AND "chain"."conversation_id" IS N
 DELETE FROM "runs" r
 WHERE r."conversation_id" = r."id" AND r."owner_id" IS NULL AND r."status" IN ('succeeded', 'failed')
   AND NOT EXISTS (SELECT 1 FROM "runs" x WHERE x."conversation_id" = r."id" AND x."status" NOT IN ('succeeded', 'failed'));--> statement-breakpoint
--- A conversation's question waiting for someone else goes back to its person, with a new 72 hours when it is routed.
+-- A conversation's question waiting for someone else goes back to its person, with a new 72 hours when it is routed; a
+-- deleted person's goes to no one (a routed one then ends unanswered).
 -- A checkpoint's Approval (`root_id`), a consult (asked of an agent) and a spending notice stay where they are.
 UPDATE "questions" q
 SET "owner_id" = c."owner_id",
   "addressee_id" = c."owner_id",
   "route" = CASE WHEN q."route" IS NULL THEN NULL
-    ELSE jsonb_build_object('hop', 0, 'reason', 'starter', 'tried', jsonb_build_array(c."owner_id")) END,
+    ELSE jsonb_build_object('hop', 0, 'reason', 'starter', 'tried', CASE WHEN c."owner_id" IS NULL THEN '[]'::jsonb ELSE jsonb_build_array(c."owner_id") END) END,
   "answer_by" = CASE WHEN q."route" IS NULL THEN q."answer_by" ELSE now() + interval '72 hours' END
 FROM "runs" r JOIN "runs" c ON c."id" = r."conversation_id"
 WHERE r."id" = q."run_id" AND q."status" = 'pending' AND q."root_id" IS NULL AND q."kind" IN ('question', 'approval')
-  AND c."owner_id" IS NOT NULL AND q."addressee_id" IS DISTINCT FROM c."owner_id";--> statement-breakpoint
+  AND q."addressee_id" IS DISTINCT FROM c."owner_id";--> statement-breakpoint
 -- A deleted person's conversations that aren't shared go with them, and the key takes what they consulted. Their
 -- Stem and its runs still go too. The names are schema-qualified: it also fires inside the purge, whose search_path is pinned.
 CREATE OR REPLACE FUNCTION dispand_person_deleted() RETURNS trigger LANGUAGE plpgsql AS $$

@@ -85,6 +85,7 @@ async function seed(db: Db) {
       ${route(2, "creator", ["bo"])}::jsonb, ${lapses}),
     ('ask_1', 'ana', 'chat', null, 'chat', 'consult', ${JSON.stringify({ kind: "consult", agentId: "expert", question: "Which?" })}::jsonb, 'pending', null, 'expert', null, null),
     ('checkpoint', 'bo', 'chat', 'root_chat', 'notifications', 'approval', ${permission}::jsonb, 'pending', 'bo', null, ${route(2, "creator", ["bo"])}::jsonb, ${lapses}),
+    ('of_gone', 'bo', 'gone_going', null, 'chat', 'approval', ${permission}::jsonb, 'pending', 'bo', null, null, null),
     ('of_schedule', 'bo', 'schedule_consult', null, 'notifications', 'question', ${JSON.stringify({ kind: "free", question: "Which?" })}::jsonb, 'pending', 'bo', null,
       ${route(2, "creator", ["bo"])}::jsonb, ${lapses})`);
   return { lapses };
@@ -128,6 +129,8 @@ test("0177 places every past run in its conversation, erases the ended ones of d
   const given = questions.to_creator!;
   expect(given).toMatchObject({ owner_id: "ana", addressee_id: "ana", route: { hop: 0, reason: "starter", tried: ["ana"] } });
   expect(Math.abs((given.answer_by as number) - (Date.now() + 72 * HOUR))).toBeLessThan(5 * 60_000);
+  // A deleted person's conversation still going: to no one, never to whoever the old rule picked.
+  expect(questions.of_gone).toEqual({ owner_id: null, addressee_id: null, route: null, answer_by: null });
   // Unrouted, it gets no deadline.
   expect(questions.unrouted).toEqual({ owner_id: "ana", addressee_id: "ana", route: null, answer_by: null });
   // Already hers, answered, a consult, a checkpoint's Approval, and a question of a Job in no conversation stay as they were.
