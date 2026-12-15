@@ -1,9 +1,11 @@
 import { call } from "@orpc/server";
-import { eq, sql } from "drizzle-orm";
-import { expect, test } from "vitest";
-import { workspaceMembers } from "../db/schema.ts";
+import { eq } from "drizzle-orm";
+import { expect, test, vi } from "vitest";
+import { workspaceMembers, workspaceSettings } from "../db/schema.ts";
+import { settled, waitingSessions } from "../db/test-support.ts";
 import { router } from "../rpc/router.ts";
 import { approveAs, asCli, ownerContext, personContext, runnerWithClis, stemOf } from "../runners/test-support.ts";
+import { onPostgres } from "../runners/test-tags.ts";
 import { callPlatformTool, type JobIdentity } from "./call.ts";
 import { proposalView } from "./proposals.ts";
 
@@ -81,24 +83,17 @@ test("checkpoint › an approval by someone who no longer manages applies nothin
   expect(await s.checkpoint()).toBe(100);
 });
 
-test("checkpoint › a role lost while the write waits for its row refuses it", async () => {
+// On PostgreSQL only: PGlite's one connection never waits on another.
+test.skipIf(!onPostgres)("checkpoint › a role lost while the write waits for its row refuses it", async () => {
   const s = await setup();
-  // Stands for another transaction that takes the role as the write gets its lock: a check read before the write would miss it.
-  // As the tables' owner (`security definer`): the write's own scope, the workspace's, changes no role under row-level security.
-  await s.owner.db.execute(
-    sql`create function lose_role() returns trigger language plpgsql security definer set search_path = pg_catalog, public, pg_temp as $$ begin update public.workspace_members set role = 'member' where user_id = 'mia' and workspace_id = new.workspace_id; return new; end $$`,
-  );
-  // Of this test's workspace alone: the next tests share the database.
-  await s.owner.db.execute(
-    sql.raw(
-      `create trigger lose_role before insert or update on workspace_settings for each row when (new.workspace_id = '${s.owner.workspaceId}') execute function lose_role()`,
-    ),
-  );
-  try {
-    await expect(s.write(s.stem, change.input, "mia")).rejects.toMatchObject({ code: "FORBIDDEN" });
-  } finally {
-    await s.owner.db.execute(sql`drop function lose_role() cascade`);
-  }
+  let write!: Promise<unknown>;
+  await s.owner.db.transaction(async (tx) => {
+    await tx.insert(workspaceSettings).values({ workspaceId: s.owner.workspaceId, checkpoint: 100 });
+    write = settled(s.write(s.stem, change.input, "mia"));
+    await vi.waitFor(async () => expect(await waitingSessions(s.owner.db)).toBe(1));
+    await s.owner.db.update(workspaceMembers).set({ role: "member" }).where(eq(workspaceMembers.userId, "mia"));
+  });
+  expect(await write).toMatchObject({ code: "FORBIDDEN" });
   expect(await s.checkpoint()).toBe(100);
 });
 

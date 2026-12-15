@@ -26,7 +26,7 @@ import { platformToolCaller } from "../platform/cloud.ts";
 import { STEERED_NEEDS_PROPOSAL, STEERED_REFUSED, steeredAsks } from "../platform/steered.ts";
 import { proposalView } from "../platform/proposals.ts";
 import { router } from "../rpc/router.ts";
-import { approveAs, jobStepOf, ownerContext, runEnded, runnerWithClis, stopsBeforeEmptied, whenRun, stemOf } from "../runners/test-support.ts";
+import { approveAs, ownerContext, runEnded, runnerWithClis, stopsBeforeEmptied, whenRun, stemOf } from "../runners/test-support.ts";
 import { stopTelemetry } from "../telemetry/index.ts";
 import { captureTelemetry } from "../telemetry/testing.ts";
 import { createEngine } from "./cli-harness.ts";
@@ -162,8 +162,8 @@ test("steered › an agent carrying a community skill starts steered on a runner
   );
   const settled = (runId: string) =>
     whenRun(context.engine, runId, async () => {
-      const step = await jobStepOf(context.db, runId);
-      return step.status === "failed" || step.start?.steered ? step : undefined;
+      const [step] = await context.db.select().from(stepRuns).where(eq(stepRuns.runId, runId));
+      return step?.status === "failed" || step?.start?.steered ? step : undefined;
     });
   // An older runner would run it as an ordinary session: it fails instead, and its skill never reaches it.
   const old = await settled((await call(router.jobs.start, { triggerId: trigger.id }, { context })).runId);

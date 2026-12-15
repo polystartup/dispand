@@ -1726,13 +1726,22 @@ function stallFirst(target: object, name: string) {
   return { reached, go };
 }
 
-/** A slot handed to resume the step's session (`handOver`), as one is for a session found lost while held. */
+/**
+ * A slot handed to resume the step's session (`handOver`), as one is for a session found lost while held. Returned once
+ * the resume has taken it and had time to go wrong; `done` settles with the resume.
+ */
 async function resumeHanded(engine: Engine, stepId: string) {
   await engine.db
     .update(stepRuns)
     .set({ pendingAction: { kind: "resume" } })
     .where(eq(stepRuns.id, stepId));
-  return (engine as unknown as { handOver(stepId: string): Promise<void> }).handOver(stepId);
+  const done = (engine as unknown as { handOver(stepId: string): Promise<void> }).handOver(stepId);
+  await vi.waitFor(async () => {
+    const [step] = await engine.db.select().from(stepRuns).where(eq(stepRuns.id, stepId));
+    expect(step!.pendingAction).toBeNull();
+  });
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  return { done };
 }
 
 test("a chat message being written to a cloud session when a resume of it is decided reaches the model once", async () => {
@@ -1746,13 +1755,10 @@ test("a chat message being written to a cloud session when a resume of it is dec
   await engine.sendChat(runId, "Make it small.");
   await sending.reached;
   // The resume waits for the write under way: it neither carries the message nor reads its row before that write lands.
-  const resuming = resumeHanded(engine, step.id);
-  await vi.waitFor(async () => expect((await stepOf(engine, runId, "n_chat")).pendingAction).toBeNull());
-  // Handed over, it is given time to go wrong: nothing reaches the model.
-  await new Promise((resolve) => setTimeout(resolve, 100));
+  const { done: resumed } = await resumeHanded(engine, step.id);
   expect(model.inputs).toHaveLength(1);
   sending.go();
-  await resuming;
+  await resumed;
   await engine.idle();
   // Everything queued was taken in (the resume's prompt joins the turn under way, or starts the next).
   const session = async () => (await engine.db.select().from(cloudSessions).where(eq(cloudSessions.id, step.sessionId!)))[0]!;
@@ -1785,12 +1791,11 @@ test("an answer read before a cloud resume whose prompt would owe it as words re
   const answering = engine.answer(q.id, { kind: "choice", answers: { "Which stack?": text } });
   await checking.reached;
   const step = await stepOf(engine, runId, "n_note");
-  const resuming = resumeHanded(engine, step.id);
-  await new Promise((resolve) => setTimeout(resolve, 100));
+  const { done: resumed } = await resumeHanded(engine, step.id);
   expect(model.inputs).toHaveLength(1);
   checking.go();
   await answering;
-  await resuming;
+  await resumed;
   await until(engine, runId, "succeeded");
   await engine.idle();
   const [row] = await engine.db.select().from(questions).where(eq(questions.id, q.id));

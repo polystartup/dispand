@@ -78,14 +78,14 @@ export default defineConfig({
   // Required: more workers would share an app, its owner and its data (and zzz-telemetry.spec.ts
   // must stay last in its chain).
   workers: 1,
-  // Playwright's 5 s and 30 s are too short on a slow CI machine (seen three times slower than usual). A wait ends as
-  // soon as its condition holds, so these only matter to a test that fails.
+  // Playwright's 5 s and 30 s are too short for pages the dev server still compiles on a slow CI machine. No single
+  // expectation or action takes longer than 15 s there (`actionTimeout` below), so a page that hangs still fails.
   timeout: 120_000,
   expect: { timeout: 15_000 },
   // A failed test keeps its trace in test-results/: a flake leaves more than its call log.
   // E2E_BROWSER runs the specs in another of Playwright's browsers: the artifact frame's isolation
   // is checked in "firefox" and "webkit" too (docs/security/browser.md).
-  use: { trace: "retain-on-failure", browserName: (process.env.E2E_BROWSER ?? "chromium") as "chromium" | "firefox" | "webkit" },
+  use: { actionTimeout: 15_000, trace: "retain-on-failure", browserName: (process.env.E2E_BROWSER ?? "chromium") as "chromium" | "firefox" | "webkit" },
   // "main-1" to "main-4": the chains of specs that share one app and one owner, run in file order,
   // each on its own server and database so CI runs them in parallel. Each starts with its setup
   // (auth.setup.ts: the owner), then auth.spec.ts and settings.spec.ts, and ends with yz-audit.spec.ts

@@ -3,7 +3,7 @@ import { and, eq } from "drizzle-orm";
 import { expect, test, vi } from "vitest";
 import { agentTools, runs, stepRuns, tools } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
-import { jobStepOf, launchedStep, pendingQuestion } from "../runners/test-support.ts";
+import { launchedStep, pendingQuestion } from "../runners/test-support.ts";
 import { type Numbered, startedJob, waitFor } from "../runners/test-support-runner.ts";
 import { narrowServers } from "./cli-harness.ts";
 import type { PlaceWork } from "./places.ts";
@@ -156,18 +156,18 @@ test("a start built before a drop isn't written on the next connection: it goes 
   const mark = s.machine.seen.length;
   const { runId } = await call(router.jobs.start, { triggerId: s.triggerId }, { context: s.context });
   await reached.opened;
-  const step = await jobStepOf(s.context.db, runId);
+  const [step] = await s.context.db.select().from(stepRuns).where(eq(stepRuns.runId, runId));
   expect(step).toMatchObject({ startInput: 1, startDeliveredAt: null });
   await runOnly(s, ["read"]);
   await s.reconnect([{ id: s.sessionId, received: 1 }]);
   release.open();
-  await waitFor(async () => expect((await s.context.db.select().from(stepRuns).where(eq(stepRuns.id, step.id)))[0]!.startDeliveredAt).not.toBeNull());
+  await waitFor(async () => expect((await s.context.db.select().from(stepRuns).where(eq(stepRuns.id, step!.id)))[0]!.startDeliveredAt).not.toBeNull());
   await s.context.engine.idle();
   const starts = s.machine.seen.slice(mark).filter((m): m is Extract<Numbered, { type: "session.start" }> => m.type === "session.start");
-  expect(starts).toEqual([expect.objectContaining({ n: 1, start: expect.objectContaining({ sessionId: step.sessionId }) })]);
+  expect(starts).toEqual([expect.objectContaining({ n: 1, start: expect.objectContaining({ sessionId: step!.sessionId }) })]);
   expect(starts[0]!.start.mcpServers).toEqual([expect.objectContaining({ name: s.server, unasked: ["read"] })]);
   // What the runner's session has is that build's.
-  expect(await stored(s, step.sessionId!)).toEqual([{ name: s.server, unasked: ["read"] }]);
+  expect(await stored(s, step!.sessionId!)).toEqual([{ name: s.server, unasked: ["read"] }]);
 });
 
 test.each([
@@ -189,28 +189,28 @@ test.each([
   vi.spyOn(s.context.hub, "sendInput").mockImplementationOnce(async (...args) => (reached.open(), await release.opened, write(...args)));
   const { runId } = await call(router.jobs.start, { triggerId: s.triggerId }, { context: s.context });
   await reached.opened;
-  const step = await jobStepOf(s.context.db, runId);
+  const [step] = await s.context.db.select().from(stepRuns).where(eq(stepRuns.runId, runId));
   await runOnly(s, ["read"]);
   const cli = (s.context.engine as unknown as { adapter: { cli: Record<string, (...args: unknown[]) => Promise<unknown>> } }).adapter.cli;
   const numberStart = cli.numberStart!.bind(cli);
   // Once its retry is built: read is revoked.
-  vi.spyOn(cli, "numberStart").mockImplementationOnce(async (...args) => (await revoke(s, step.id), numberStart(...args)));
+  vi.spyOn(cli, "numberStart").mockImplementationOnce(async (...args) => (await revoke(s, step!.id), numberStart(...args)));
   const seenBeforeReconnect = s.machine.seen.length;
   const takenBeforeReconnect = s.machine.took.length;
   await s.reconnect([{ id: s.sessionId, received: 1 }]);
   release.open();
-  const isRetriedStart = (m: Numbered) => m.type === "session.start" && m.start.sessionId === step.sessionId && m.n === 1;
+  const isRetriedStart = (m: Numbered) => m.type === "session.start" && m.start.sessionId === step!.sessionId && m.n === 1;
   await waitFor(async () => {
     expect(s.machine.seen.slice(seenBeforeReconnect).some(isRetriedStart), "runner saw the retried start").toBe(true);
     expect(s.machine.took.slice(takenBeforeReconnect).some(isRetriedStart), "runner accepted the retried start").toBe(true);
-    const [row] = await s.context.db.select({ at: stepRuns.startDeliveredAt }).from(stepRuns).where(eq(stepRuns.id, step.id));
+    const [row] = await s.context.db.select({ at: stepRuns.startDeliveredAt }).from(stepRuns).where(eq(stepRuns.id, step!.id));
     expect(row?.at, "engine recorded the receipt for the retried start").toBeInstanceOf(Date);
   });
   await s.context.engine.idle();
   const starts = s.machine.seen.slice(seenBeforeReconnect).filter((m): m is Extract<Numbered, { type: "session.start" }> => m.type === "session.start");
-  expect(starts).toEqual([expect.objectContaining({ n: 1, start: expect.objectContaining({ sessionId: step.sessionId }) })]);
+  expect(starts).toEqual([expect.objectContaining({ n: 1, start: expect.objectContaining({ sessionId: step!.sessionId }) })]);
   expect(starts[0]!.start.mcpServers).toEqual([expect.objectContaining({ name: s.server, unasked: [] })]);
-  expect(await stored(s, step.sessionId!)).toEqual([{ name: s.server, unasked: [] }]);
+  expect(await stored(s, step!.sessionId!)).toEqual([{ name: s.server, unasked: [] }]);
 });
 
 test("a session lost and resumed under a new number has what its start carries again: an action re-enabled before stays unasked", async () => {
