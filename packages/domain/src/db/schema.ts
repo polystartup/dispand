@@ -808,7 +808,10 @@ export const runs = pgTable(
       .where(sql`${t.sharedAt} is not null`),
     // A chat is a conversation from its creation: one without a pointer would be read as the workspace's. A workflow's
     // chat (its trigger is in its version) and a consulted run are the tests' (`rpc/run-controls.test.ts`).
-    check("runs_chat_conversation_check", sql`${t.source} <> 'agent' or ${t.def} #>> '{trigger,field,type}' is distinct from 'chat' or ${t.conversationId} is not null`),
+    check(
+      "runs_chat_conversation_check",
+      sql`${t.source} <> 'agent' or ${t.def} #>> '{trigger,field,type}' is distinct from 'chat' or ${t.conversationId} is not null`,
+    ),
     // The runs whose content retention hasn't removed: what its sweep looks through.
     index("runs_content_idx")
       .on(t.finishedAt)

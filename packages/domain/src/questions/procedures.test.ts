@@ -8,10 +8,10 @@ import { expect, onTestFinished, test, vi } from "vitest";
 import { Engine } from "../engine/engine.ts";
 import { answerText } from "../engine/answers.ts";
 import { FakeAdapter } from "../engine/test-support.ts";
-import { organizationMembers, questions, stepRuns, user, workspaces } from "../db/schema.ts";
+import { organizationMembers, questions, roots, runs, stepRuns, user, workspaces } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
 import { callOf, match, named, optional, owner, parse, shape, statement, statementOf, where } from "../test-support-source.ts";
-import { runnerWithClis, ownerContext } from "../runners/test-support.ts";
+import { runnerWithClis, ownerContext, personContext } from "../runners/test-support.ts";
 import { ORGANIZATION_HEADER, WORKSPACE_HEADER } from "../workspace/authorize.ts";
 
 /** A run of a one-step workflow whose session asked `payload` (the question is the run's first). */
@@ -475,4 +475,46 @@ test("remember cannot be smuggled into choice or output-confirmation answers", a
     ),
   ).rejects.toMatchObject({ code: "BAD_REQUEST" });
   expect(s.adapter.answers).toHaveLength(0);
+});
+
+test("the history and an agent's inbox list only questions of runs the person may read, a checkpoint's Approval excepted", async () => {
+  const context = await ownerContext();
+  await personContext(context, "mia", "member");
+  const harness = await call(
+    router.harnesses.create,
+    { type: "cloud", name: "API", kind: "openai-compatible", baseUrl: "https://llm.test/v1", model: "m", systemPrompt: "" } as never,
+    { context },
+  );
+  const agent = await call(router.agents.create, { name: "Writer", harnessId: harness.id, systemPrompt: "" }, { context });
+  // Mia's chat and the Job it consulted are her conversation; a Job of hers in none is the workspace's.
+  const run = (id: string, conversationId?: string) =>
+    context.db
+      .insert(runs)
+      .values({ id, workspaceId: context.workspaceId, ownerId: "mia", source: "agent", version: 1, agentId: agent.id, status: "running", conversationId });
+  await run("run_chat", "run_chat");
+  await run("run_asked", "run_chat");
+  await run("run_job");
+  await context.db.insert(roots).values({ id: "root_chat", workspaceId: context.workspaceId, ownerId: "mia", kind: "chat", runId: "run_chat" });
+  const done = {
+    ownerId: context.ownerId,
+    addresseeId: context.ownerId,
+    placement: "notifications" as const,
+    status: "answered" as const,
+    answeredAt: new Date(),
+  };
+  const outputs: QuestionPayload = { kind: "confirm-outputs", values: {} };
+  // Each once received by the owner, before her conversation became hers alone.
+  await context.db.insert(questions).values([
+    { id: "q_chat", runId: "run_chat", kind: "question", payload: outputs, ...done },
+    { id: "q_asked", runId: "run_asked", kind: "question", payload: outputs, ...done },
+    { id: "q_job", runId: "run_job", kind: "question", payload: outputs, ...done },
+    { id: "q_checkpoint", runId: "run_chat", rootId: "root_chat", kind: "approval", payload: { ...permission, toolName: "checkpoint" }, ...done },
+  ]);
+  const consult = { kind: "consult" as const, placement: "chat" as const, status: "pending" as const, payload: outputs, addresseeAgentId: agent.id };
+  await context.db.insert(questions).values([
+    { id: "q_consult_chat", runId: "run_chat", ...consult },
+    { id: "q_consult_job", runId: "run_job", ...consult },
+  ]);
+  expect((await all(context as never)).map((q) => q.id).sort()).toEqual(["q_checkpoint", "q_job"]);
+  expect((await call(router.questions.list, { status: "all", agentId: agent.id }, { context })).map((q) => q.id)).toEqual(["q_consult_job"]);
 });

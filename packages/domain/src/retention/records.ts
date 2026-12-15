@@ -26,13 +26,16 @@ export const RECORD_BATCH = 100;
  * started with a Job still going, a change still to match or a fire deferred (a checkpoint of that
  * root asks in this chat, `roots.ts`; other roots ask in the Job that reaches it); and no polled
  * item it was a Job of still deferred, or started with a Job still going (its Jobs are what
- * `retryPollItem` counts).
+ * `retryPollItem` counts). A conversation keeps its record while another run points to it: deleting
+ * it would take them with it (the key cascades).
  */
 export const runRecordDue = (now: Date) =>
   and(
     runPast(pastRecordPeriod, now),
     notExists(sql`(select 1 from ${audit} where ${audit.workspaceId} = ${runs.workspaceId} and ${audit.jobId} = ${runs.id})`),
     notExists(sql`(select 1 from ${questions} where ${questions.runId} = ${runs.id} and ${questions.status} = 'pending')`),
+    // The run itself left out: a chat points to itself.
+    notExists(sql`(select 1 from runs inside where inside.conversation_id = ${runs.id} and inside.id <> ${runs.id})`),
     notExists(sql`(select 1 from ${events} where ${events.processedAt} is null and ${events.actor}->>'runId' = ${runs.id})`),
     notExists(
       sql`(select 1 from ${eventFires} join ${events} on ${events.id} = ${eventFires.eventId} where ${eventFires.status} = 'deferred' and ${events.actor}->>'runId' = ${runs.id})`,

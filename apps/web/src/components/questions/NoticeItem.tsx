@@ -217,7 +217,7 @@ function useNoticeWords() {
       // Jobs held at their limit per Job: answered by letting them go on or stopping them, never acknowledged.
       case "jobLimit": {
         const jobs = entry.jobLimit?.jobs ?? [];
-        const count = jobs.length + (entry.jobLimit?.others ?? 0);
+        const count = jobs.length;
         const limit = format.money.limit(jobs[0]?.limitCents ?? 0);
         const answer = entry.answer;
         return {

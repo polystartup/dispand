@@ -14,9 +14,9 @@ import { newId } from "../ids.ts";
 import { router } from "../rpc/router.ts";
 import { handleRunnerAttachment } from "../runners/attachments.ts";
 import { pair } from "../runners/pairing.ts";
-import { ownerContext, recordingHub, recordScopes, refusing, runnerWithClis, stemOf } from "../runners/test-support.ts";
+import { ownerContext, personContext, recordingHub, recordScopes, refusing, runnerWithClis, stemOf } from "../runners/test-support.ts";
 import { inScope, SYSTEM } from "../db/scope.ts";
-import { MAX_FILE_BYTES, MAX_JOB_BYTES, sweepAttachments } from "./files.ts";
+import { MAX_FILE_BYTES, MAX_JOB_BYTES, openAttachment, sweepAttachments } from "./files.ts";
 
 // The smallest valid PNG header: signature, then the IHDR chunk's start.
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52]);
@@ -34,7 +34,7 @@ async function setup() {
   onTestFinished(() => engine.stop());
   const context = { ...base, engine };
   const hold = (name: string, bytes: Buffer = PNG, as = context) => call(router.files.hold, { file: new File([new Uint8Array(bytes)], name) }, { context: as });
-  return { context, runnerId, token, assistant, sent, engine, hold };
+  return { context, runnerId, token, harness, assistant, sent, engine, hold };
 }
 
 async function createRunnerWithToken(context: Awaited<ReturnType<typeof ownerContext>>) {
@@ -42,9 +42,9 @@ async function createRunnerWithToken(context: Awaited<ReturnType<typeof ownerCon
   return pair(context.db, pairingCode);
 }
 
-/** Starts the chat's Job and lets its session start, as a first message does. */
-async function started(s: Awaited<ReturnType<typeof setup>>) {
-  const { runId } = await call(router.jobs.start, { triggerId: s.assistant.triggerId }, { context: s.context });
+/** Starts the chat's Job (Stem's, by the owner, unless said) and lets its session start, as a first message does. */
+async function started(s: Awaited<ReturnType<typeof setup>>, triggerId = s.assistant.triggerId, as = s.context) {
+  const { runId } = await call(router.jobs.start, { triggerId }, { context: as });
   await vi.waitFor(() => expect(s.sent.some((m) => m.type === "session.start")).toBe(true));
   const start = s.sent.flatMap((m) => (m.type === "session.start" ? [m.start] : []))[0]!;
   await s.engine.onHarnessEvent(start.sessionId, { type: "cli-session", cliSessionId: "cli_1" }, { runnerId: s.runnerId, seq: 1 });
@@ -229,6 +229,28 @@ test("an oversized file, too many files, or files past the Job's or the install'
     code: "BAD_REQUEST",
     data: { key: "data.file.installFull", values: { limit: 200 } },
   });
+});
+
+test("a file sent in a person's chat with any agent is read through that chat: no colleague, manager or organization's owner downloads it", async () => {
+  const s = await setup();
+  const [mia] = await Promise.all([
+    personContext(s.context, "user_mia", "member"),
+    personContext(s.context, "user_bob", "member"),
+    personContext(s.context, "user_max", "manager"),
+  ]);
+  const clerk = await call(router.agents.create, { name: "Clerk", harnessId: s.harness.id, systemPrompt: "" }, { context: s.context });
+  const chat = await call(
+    router.triggers.create,
+    { agentId: clerk.id, name: "Talk", instructions: "Talk.", config: { kind: "manual", placement: "chat" } },
+    { context: s.context },
+  );
+  const runId = await started(s, chat.id, mia);
+  const held = await s.hold("photo.png", PNG, mia);
+  await call(router.runs.sendChat, { runId, text: "What is this?", attachmentIds: [held.id] }, { context: mia });
+  const open = (userId: string) => openAttachment(s.context.db, s.context.files, userId, held.id);
+  const hers = await open("user_mia");
+  expect(new Uint8Array(await new Response(hers!.body).arrayBuffer())).toEqual(new Uint8Array(PNG));
+  for (const userId of ["user_bob", "user_max", s.context.ownerId]) expect(await open(userId)).toBeNull();
 });
 
 test("a file is taken only from its owner's own held files: never another person's, nor one another chat took", async () => {

@@ -128,3 +128,37 @@ test("a Job's runs.stream ends at the next event once its person's workspace ass
     missing,
   );
 });
+
+test("runs.stream of a person's chat gives a colleague and the organization's owner nothing, and its person the chat", async () => {
+  const owner = await ownerContext();
+  const reader = await personContext(owner, "reader", "member");
+  const colleague = await personContext(owner, "colleague", "member");
+  const def = { trigger: { type: "manual", field: { type: "chat", id: "chat", key: "chat", label: "Chat", agentId: "worker" } }, steps: [], edges: [] };
+  await owner.db.insert(runs).values({
+    id: "chat",
+    workspaceId: owner.workspaceId,
+    ownerId: "reader",
+    source: "agent",
+    version: 0,
+    status: "running",
+    def: def as never,
+    conversationId: "chat",
+  });
+  /** The stream's first event, or why it ended. */
+  const first = async (as: Reader | Owner) => {
+    const abort = new AbortController();
+    try {
+      const stream = await call(router.runs.stream, { runId: "chat" }, { context: as, signal: abort.signal });
+      onTestFinished(async () => {
+        await stream.return?.(undefined);
+      });
+      return (await stream.next()).value;
+    } catch (err) {
+      return err;
+    } finally {
+      abort.abort();
+    }
+  };
+  for (const as of [colleague, owner]) expect(await first(as), as.ownerId).toMatchObject(missing);
+  expect(await first(reader)).toMatchObject({ type: "snapshot", run: { id: "chat" } });
+});

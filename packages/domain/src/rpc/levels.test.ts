@@ -183,6 +183,34 @@ test("levels › a member triggers and starts another person's agent, and sees i
   expect((await owner.db.select({ ownerId: triggers.ownerId }).from(triggers).where(eq(triggers.id, button.id)))[0]!.ownerId).toBe("pat");
 });
 
+test("levels › a person's chat with an ordinary agent is theirs alone: no colleague, manager or organization owner reads it; their button's Job, everyone", async () => {
+  const owner = await ownerContext();
+  const { runnerId } = await runnerWithClis(owner);
+  const harness = await call(router.harnesses.create, { name: "Claude", runnerId, kind: "claude-code", permissionMode: "default" }, { context: owner });
+  const agent = await call(router.agents.create, { name: "Clerk", harnessId: harness.id, systemPrompt: "" }, { context: owner });
+  const pat = await personContext(owner, "pat", "member");
+  const sam = await personContext(owner, "sam", "member");
+  const mia = await personContext(owner, "mia", "manager");
+  const trigger = (placement: "chat" | "button") =>
+    call(router.triggers.create, { agentId: agent.id, name: placement, instructions: "Work.", config: { kind: "manual", placement } }, { context: pat });
+  const chat = await call(router.jobs.start, { triggerId: (await trigger("chat")).id }, { context: pat });
+  const job = await call(router.jobs.start, { triggerId: (await trigger("button")).id }, { context: pat });
+  for (const as of [pat, sam, mia, owner]) {
+    const seen = (await call(router.jobs.list, {}, { context: as })).map((j) => j.id);
+    expect(seen, as.ownerId).toContain(job.runId);
+    await expect(call(router.jobs.get, { id: job.runId }, { context: as })).resolves.toMatchObject({ id: job.runId });
+    if (as === pat) {
+      expect(seen).toContain(chat.runId);
+      await expect(call(router.jobs.get, { id: chat.runId }, { context: as })).resolves.toMatchObject({ id: chat.runId });
+      await expect(call(router.runs.get, { runId: chat.runId }, { context: as })).resolves.toMatchObject({ run: { id: chat.runId } });
+      continue;
+    }
+    expect(seen, as.ownerId).not.toContain(chat.runId);
+    for (const read of [() => call(router.jobs.get, { id: chat.runId }, { context: as }), () => call(router.runs.get, { runId: chat.runId }, { context: as })])
+      await expect(read(), as.ownerId).rejects.toMatchObject({ code: "NOT_FOUND" });
+  }
+});
+
 test("levels › a shared agent's Job, started by a person, can't read that person's Assistant chats", async () => {
   const owner = await ownerContext();
   const { runnerId } = await runnerWithClis(owner);

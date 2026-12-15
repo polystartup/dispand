@@ -13,7 +13,7 @@ import { FakeAdapter } from "../engine/test-support.ts";
 import type { Bundle, TableScope } from "../platform/bundles.ts";
 import { callPlatformTool, toolsOf, type JobIdentity } from "../platform/call.ts";
 import { router } from "../rpc/router.ts";
-import { runnerWithClis, asCli, ownerContext, recordingHub, untagged } from "../runners/test-support.ts";
+import { runnerWithClis, asCli, ownerContext, personContext, recordingHub, untagged } from "../runners/test-support.ts";
 
 const SECRET = "Should the merger with the other firm go ahead?";
 const choice: QuestionPayload = {
@@ -43,16 +43,16 @@ async function setup() {
   await context.db.update(agents).set({ consultMode: "whitelist" }).where(eq(agents.id, asker.id));
   await context.db.insert(agentConsults).values([expert, other].map((a) => ({ agentId: asker.id, consultedId: a.id })));
   const set = (agentId: string, values: Partial<typeof agents.$inferInsert>) => context.db.update(agents).set(values).where(eq(agents.id, agentId));
-  /** A Job of `a`, started by a button, once its session started. */
-  const jobOf = async (a: { id: string }): Promise<JobIdentity> => {
+  /** A Job of `a`, started by a button (by `as`), once its session started. */
+  const jobOf = async (a: { id: string }, as = context): Promise<JobIdentity> => {
     const trigger = await call(
       router.triggers.create,
       { agentId: a.id, name: "Go", instructions: "Work.", config: { kind: "manual", placement: "button" } },
       { context },
     );
-    const { runId } = await call(router.jobs.start, { triggerId: trigger.id }, { context });
+    const { runId } = await call(router.jobs.start, { triggerId: trigger.id }, { context: as });
     await sessionOf(runId);
-    return { runId, ownerId: context.ownerId, workspaceId: context.workspaceId, agentId: a.id };
+    return { runId, ownerId: as.ownerId, workspaceId: context.workspaceId, agentId: a.id };
   };
   const stepOf = async (runId: string) =>
     (
@@ -155,6 +155,28 @@ test("an agent's tools list and answer only items addressed to its agent, never 
   // Answered, it is gone; answering again is told so.
   expect(await s.tool(job, "questions_list")).toEqual({ ok: true, output: [] });
   expect(await s.tool(job, "questions_answer", { questionId: mine.id, text: "Plan C." })).toEqual(NOT_FOUND);
+});
+
+test("an agent's inbox gives a Job a consult asked from a person's conversation only when it is in one of theirs", async () => {
+  const s = await setup();
+  const [bob, max] = await Promise.all([personContext(s.context, "user_bob", "member"), personContext(s.context, "user_max", "manager")]);
+  // A conversation of its own: the pointer is what makes one.
+  const conversation = async (job: JobIdentity) => {
+    await s.context.db.update(runs).set({ conversationId: job.runId }).where(eq(runs.id, job.runId));
+    return job;
+  };
+  const asking = await conversation(await s.jobOf(s.asker));
+  const q = await s.consult(asking.runId, s.expert.id);
+  expect((await s.runOf(await s.consulted(q.id))).conversationId).toBe(asking.runId);
+  const inside = await conversation(await s.jobOf(s.expert));
+  expect(await s.tool(inside, "questions_list")).toMatchObject({ ok: true, output: [{ id: q.id }] });
+  // The same person's Job in no conversation, a colleague's and a manager's in theirs.
+  const others = [await s.jobOf(s.expert), await conversation(await s.jobOf(s.expert, bob)), await conversation(await s.jobOf(s.expert, max))];
+  for (const job of others) {
+    expect(await s.tool(job, "questions_list")).toEqual({ ok: true, output: [] });
+    expect(await s.tool(job, "questions_answer", { questionId: q.id, text: "Plan B." })).toEqual(NOT_FOUND);
+  }
+  expect((await s.questionOf(q.id)).status).toBe("pending");
 });
 
 test("an item answered by a running Job stops the Job started for it, raced against that Job finishing", async () => {

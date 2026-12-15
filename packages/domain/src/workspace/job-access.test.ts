@@ -117,3 +117,30 @@ test("losing workspace access revokes manual starts on the author's existing sou
   await expect(call(router.plugins.uninstall, { id: "plugin", reviewed: "a".repeat(64), choices: {} }, { context })).rejects.toMatchObject(gone);
   expect(await db.select({ id: runs.id }).from(runs)).toEqual([]);
 });
+
+test("a Job in a person's conversation reads their conversations and what those consulted; their scheduled Job reads neither, only their runs in none", async () => {
+  const context = await ownerContext();
+  const { db, ownerId, workspaceId } = context;
+  const chatDef: WorkflowDef = {
+    trigger: { type: "manual", field: { type: "chat", id: "chat", key: "chat", label: "Chat", agentId: "worker", prompt: "" } },
+    steps: [],
+    edges: [],
+  };
+  const run = (id: string, conversationId: string | null, def?: WorkflowDef) =>
+    db.insert(runs).values({ id, workspaceId, ownerId, source: "agent", version: 0, status: "running", conversationId, ...(def ? { def } : {}) });
+  await run("chat", "chat", chatDef);
+  await run("consulted", "chat");
+  await run("other-chat", "other-chat", chatDef);
+  await run("scheduled", null);
+  await run("button", null);
+  const as = (runId: string) => ({ ...context, job: { runId, ownerId, workspaceId, agentId: "worker" } });
+  const opens = (runId: string, id: string) =>
+    call(router.jobs.get, { id }, { context: as(runId) }).then(
+      () => id,
+      () => null,
+    );
+  const reads = async (runId: string) => (await Promise.all(["chat", "consulted", "other-chat", "button"].map((id) => opens(runId, id)))).filter(Boolean);
+  expect(await reads("chat")).toEqual(["chat", "consulted", "other-chat", "button"]);
+  expect(await reads("consulted")).toEqual(["chat", "consulted", "other-chat", "button"]);
+  expect(await reads("scheduled")).toEqual(["button"]);
+});

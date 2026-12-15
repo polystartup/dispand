@@ -68,6 +68,22 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   [`system-reads.test.ts`](packages/domain/src/db/system-reads.test.ts): "what runs under SYSTEM names only ids, kinds, statuses, times and hashes, and writes nothing".
   Work SYSTEM hands to a function it doesn't show (a listing, the scheduler's tick) is listed there, so a new one fails until it is;
   "what the listings, a tick, a recovery and the startup send under SYSTEM reads only ids, kinds, statuses, times and hashes" replays that SQL as a role granted only those columns, raw `sql` text included.
+- **One condition decides who reads a run.** `readableRun` (`workspace/access.ts`): a run in a conversation (it points
+  to the run that began it: a chat to itself, a consulted run to its asker's) is read by that conversation's person, or by
+  anyone once it is shared (nothing shares one yet); a run in no conversation by the old rule, never another person's Stem.
+  A missing pointer would publish a chat, so the database refuses a chat Job without one.
+  [`run-controls.test.ts`](packages/domain/src/rpc/run-controls.test.ts): "a person's chat with an agent, and the Job it consulted, are read by that person and the Jobs in their conversation alone",
+  "only its person sends in a chat, changes its model or its queue, interrupts, stops, answers or sets it up: never a colleague, a manager, the owner or a Job",
+  "each kind of run the engine makes points to its conversation: a chat and a workflow chat to themselves, a consult to its asker's, any other to none";
+  [`private-conversations-migration.test.ts`](packages/domain/src/db/private-conversations-migration.test.ts): "0177 places every past run in its conversation, erases the ended ones of deleted people, gives questions back and refuses a chat without one".
+- **A conversation's questions go to its person alone, then end unanswered.** The agent's creator and the organization's owner are never asked,
+  whatever "May ask people" says.
+  [`routing.test.ts`](packages/domain/src/engine/routing.test.ts): "a consulted Job asks the conversation's person, the only hop, with May ask people on and off".
+- **Deleting a person erases their conversations that aren't shared**, with what they consulted.
+  [`private-conversations-migration.test.ts`](packages/domain/src/db/private-conversations-migration.test.ts): "after 0177, deleting a person deletes their conversations that aren't shared and what those consulted; their shared ones and workspace Jobs stay".
+- **A manager no longer stops another person's private conversation, or what it consulted, from What waits**, and decides a
+  limit per Job's item by the Jobs' ids, with no text and no link.
+  [`run-controls.test.ts`](packages/domain/src/rpc/run-controls.test.ts): "a manager, not a member, sees to a failure and stops a Job at a budget only in runs they read: never a colleague's conversation".
 - **A run reads its workspace's catalog, never its starter's.**
   [`no-person-lookup.test.ts`](packages/domain/src/engine/no-person-lookup.test.ts): "no code finds a run's rows by the run's person, but the listed sites".
 - **An organization's refusal tells an outsider nothing.**

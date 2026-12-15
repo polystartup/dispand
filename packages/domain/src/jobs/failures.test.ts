@@ -137,6 +137,15 @@ test("a manager acknowledges a member's shared Job; no member but its person, an
   expect(await s.count(s.mia)).toEqual({ count: 0 });
 });
 
+test("a member's private chat's failure is theirs alone to see to: no manager, colleague or organization's owner reads it", async () => {
+  const s = await setup();
+  const chat = await s.run({ ownerId: "user_mia" });
+  await s.context.db.update(runs).set({ conversationId: chat }).where(eq(runs.id, chat));
+  for (const as of [s.max, s.bob, s.context]) await expect(s.acknowledge(as, chat)).rejects.toMatchObject({ code: "NOT_FOUND" });
+  expect(await s.count(s.mia)).toEqual({ count: 1 });
+  expect(await s.acknowledge(s.mia, chat)).toEqual({ acknowledged: true });
+});
+
 test("a failure seen in its chat is acknowledged by its own person only, never by a manager looking on", async () => {
   const s = await setup();
   const job = await s.run({ ownerId: "user_mia" });

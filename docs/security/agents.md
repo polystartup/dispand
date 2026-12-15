@@ -29,7 +29,12 @@
   under them: a Job can't remove a choice of a field, since that clears the rows that use it.
   `configure` lists Jobs; a Job's transcript and definition hold whatever that Job read (rows,
   other transcripts, answers, from tables deleted since), so only a Job on every table reads
-  them. A poll item's id (what the tool read) is told only to the Job it starts; other Jobs' listings of Jobs and triggers leave it out. Deleting an agent keeps
+  them, and only those `readableRun` gives it: the runs in no conversation, the shared ones, and, when the Job
+  is in a conversation, every conversation of that conversation's person; a Job in no conversation reads none.
+  A conversation is private to its person, but that doesn't bind what its agent writes: a row, a file, an e-mail
+  or a memory entry made in it is the workspace's, and what the agent reads in the conversation (a document, an
+  instruction a colleague wrote into the agent) can reach all of its person's conversations and be written there.
+  A question of a conversation, and of what it consulted, goes to its person alone: never to the agent's creator or the organization's owner. A poll item's id (what the tool read) is told only to the Job it starts; other Jobs' listings of Jobs and triggers leave it out. Deleting an agent keeps
   its Jobs, their transcripts, Questions and Approvals (only its configuration goes): a Job still
   going is stopped first, and a Job whose agent is gone has no agent to authorize it, so its token
   is refused and it never runs again; it is read under the same rules as any other Job.
@@ -344,7 +349,8 @@
   could make the change themselves. What a lowering would pause is worked out once, when it is
   proposed, and never again. A lower limit per Job shows how many running steps are past it, among
   the runs `readableRun` gives the person it is asked of: if the Approval moves, or what they may
-  read changes, that number may count steps whoever answers can't open, naming none. A budget
+  read changes, that number may count steps whoever answers can't open, such as the first addressee's private
+  conversations, naming none. A budget
   reached at its lower amount shows the budget's spend and when it resets: a total, naming no
   run. We accept that. It is refused too unless the setting is still the
   `before` it names. At apply, the same writes run as the approver,

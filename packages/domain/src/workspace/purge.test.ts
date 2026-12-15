@@ -2,7 +2,7 @@ import { call } from "@orpc/server";
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { expect, onTestFinished, test, vi } from "vitest";
 import { ensureAssistant } from "../agents/builtin.ts";
-import { agents, audit, eventFires, events, organizationMembers, organizations, tables, triggers, user } from "../db/schema.ts";
+import { agents, audit, eventFires, events, organizationMembers, organizations, runs, tables, triggers, user } from "../db/schema.ts";
 import { forced } from "../db/test-support.ts";
 import { Scheduler } from "../engine/scheduler.ts";
 import { router } from "../rpc/router.ts";
@@ -62,6 +62,36 @@ test("the purge deletes people archived longer than their organization's retenti
   expect(await people()).toEqual([]);
   expect((await db.select().from(user).where(eq(user.id, owner.ownerId))).length).toBe(1);
   expect(await db.select({ days: organizations.personRetentionDays }).from(organizations)).toEqual([{ days: 7 }]);
+});
+
+test("the purge takes a person's conversations that aren't shared, with what they consulted; their shared ones and their Jobs in none stay", async () => {
+  const owner = await ownerContext();
+  const { db, organizationId, workspaceId } = owner;
+  const named = { ...owner, headers: new Headers([...owner.headers, [ORGANIZATION_HEADER, organizationId]]) };
+  await personContext(owner, "pat", "manager");
+  const run = (id: string, conversationId: string | null, sharedAt: Date | null = null) => ({
+    id,
+    workspaceId,
+    ownerId: "pat",
+    source: "agent" as const,
+    version: 0,
+    status: "succeeded" as const,
+    conversationId,
+    sharedAt,
+  });
+  await db.insert(runs).values([run("private", "private"), run("shared", "shared", new Date()), run("job", null)]);
+  await db.insert(runs).values([run("private_consult", "private"), run("shared_consult", "shared")]);
+  await call(router.organization.archiveMember, { userId: "pat" }, { context: named });
+  await db
+    .update(user)
+    .set({ archivedAt: new Date(Date.now() - 100 * day) })
+    .where(eq(user.id, "pat"));
+  expect(await purgeArchivedPeople(owner, new Date())).toEqual({ purged: 1 });
+  expect(await db.select({ id: runs.id, ownerId: runs.ownerId }).from(runs).orderBy(runs.id)).toEqual([
+    { id: "job", ownerId: null },
+    { id: "shared", ownerId: null },
+    { id: "shared_consult", ownerId: null },
+  ]);
 });
 
 test("only the organization's owner reads and sets its data retention, within 1 to 3650 days", async () => {

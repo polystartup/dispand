@@ -10,8 +10,8 @@ import { newId } from "../ids.ts";
 import { callPlatformTool } from "../platform/call.ts";
 import { platformToolCaller } from "../platform/cloud.ts";
 import { router } from "../rpc/router.ts";
-import { runnerWithClis, asCli, ownerContext, pendingQuestion, runEnded, stemOf } from "../runners/test-support.ts";
-import type { ReviewSignal } from "./review.ts";
+import { runnerWithClis, asCli, ownerContext, pendingQuestion, personContext, runEnded, stemOf } from "../runners/test-support.ts";
+import { reviewSignals, type ReviewSignal } from "./review.ts";
 
 // The Assistant's review of the workspace: each signal found and not found, read from the rows
 // alone, and a scheduled review that proposes in the Inbox and applies only what is approved.
@@ -195,6 +195,58 @@ test.each(["Stem", "another agent"])(
     expect(await s.kinds()).toEqual([key]);
   },
 );
+
+test("a conversation's open questions and declined proposals are signals only to its person and a Job in one of their conversations", async () => {
+  const s = await setup();
+  const [mia] = await Promise.all([personContext(s.context, "user_mia", "member"), personContext(s.context, "user_max", "manager")]);
+  const clerk = await s.agent("Clerk");
+  const idle = await s.agent("Idle");
+  const trigger = (placement: "chat" | "button") =>
+    call(router.triggers.create, { agentId: clerk.id, name: "Go", instructions: "Work.", config: { kind: "manual", placement } }, { context: s.context });
+  const [chat, button] = [await trigger("chat"), await trigger("button")];
+  const start = async (triggerId: string) => (await call(router.jobs.start, { triggerId }, { context: mia })).runId;
+  const chatId = await start(chat.id);
+  const ask = async (addresseeId: string, values: Partial<typeof questions.$inferInsert> = {}) =>
+    (
+      await s.context.db
+        .insert(questions)
+        .values({
+          id: newId("q"),
+          ownerId: "user_mia",
+          addresseeId,
+          runId: chatId,
+          placement: "notifications",
+          kind: "question",
+          status: "pending",
+          createdAt: new Date(NOW.getTime() - 4 * DAY),
+          payload: { kind: "permission", toolName: "Bash", input: {}, canAlwaysAllow: false },
+          ...values,
+        })
+        .returning()
+    )[0]!;
+  const hers = await ask("user_mia");
+  // Routed to a manager before a conversation's questions stayed with its person.
+  const routed = await ask("user_max");
+  const declinedKey = `agent-without-trigger:${idle.id}`;
+  await ask("user_mia", {
+    kind: "approval",
+    status: "answered",
+    payload: { kind: "permission", toolName: "request_approval", input: { message: `Give Idle a button? [${declinedKey}]` }, canAlwaysAllow: false },
+    answer: { kind: "permission", decision: "deny" },
+    answeredAt: new Date(NOW.getTime() - DAY),
+  });
+  const asJob = (runId: string) => ({ runId, ownerId: "user_mia", workspaceId: s.context.workspaceId, agentId: clerk.id });
+  const keys = async (id: string, job?: ReturnType<typeof asJob>) =>
+    (await reviewSignals(s.context.db, s.context.workspaceId, { id, sees: job ? "" : id, job }, NOW, "UTC")).map((x) => x.key);
+  for (const job of [undefined, asJob(await start(chat.id))]) {
+    expect(await keys("user_mia", job)).toContain(`question-open:${hers.id}`);
+    expect(await keys("user_mia", job)).not.toContain(declinedKey);
+  }
+  const outside = await keys("user_mia", asJob(await start(button.id)));
+  expect(outside).not.toContain(`question-open:${hers.id}`);
+  expect(outside).toContain(declinedKey);
+  expect(await keys("user_max")).not.toContain(`question-open:${routed.id}`);
+});
 
 test("workspace_review is a configure read; a Job limited to some tables isn't told of the others", async () => {
   const s = await setup();

@@ -547,7 +547,7 @@ export async function reopenFor(
   if (items.length === 0 || items.some((i) => i.status === "pending")) return null;
   const to = await budgetRecipient(tx, workspaceId, b);
   if (!to) return null;
-  // Only work its recipient may read: another person's Assistant chats stay theirs.
+  // Only work its recipient may read: another person's conversations stay theirs.
   const [run] = await tx
     .select({
       ownerId: runs.ownerId,

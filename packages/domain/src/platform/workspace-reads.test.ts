@@ -6,7 +6,7 @@ import { fakeModel, say, use, type Script } from "../cloud/test-model.ts";
 import { runs } from "../db/schema.ts";
 import { createEngine } from "../engine/cli-harness.ts";
 import { router } from "../rpc/router.ts";
-import { runnerWithClis, asCli, ownerContext, runEnded, whenRun, stemOf } from "../runners/test-support.ts";
+import { runnerWithClis, asCli, ownerContext, personContext, runEnded, whenRun, stemOf } from "../runners/test-support.ts";
 import type { Bundle, TableScope } from "./bundles.ts";
 import { callPlatformTool, type JobIdentity } from "./call.ts";
 import { platformToolCaller } from "./cloud.ts";
@@ -228,6 +228,40 @@ test("Jobs are read with configure only, and a transcript only by a Job on every
   const polled = await all("jobs_list", { agentId: clerk.id });
   expect(polled).toMatchObject({ ok: true, output: [{ id: runId, cause: { kind: "poll", triggerId: go.id, depth: 0 } }] });
   expect(JSON.stringify(polled)).not.toContain("confidential");
+});
+
+test("a person's chat is listed and read through the jobs tools only by a Job in one of their conversations", async () => {
+  const s = await setup([]);
+  const bob = await personContext(s.context, "user_bob", "member");
+  const reader = await call(
+    router.agents.create,
+    { name: "Reader", harnessId: s.cli.id, systemPrompt: "", bundles: ["configure"], dataTables: "all" },
+    { context: s.context },
+  );
+  const trigger = (placement: "chat" | "button") =>
+    call(router.triggers.create, { agentId: reader.id, name: "Go", instructions: "Read.", config: { kind: "manual", placement } }, { context: s.context });
+  const [chat, button] = [await trigger("chat"), await trigger("button")];
+  const jobOf = async (triggerId: string, as = s.context) => {
+    const { runId } = await call(router.jobs.start, { triggerId }, { context: as });
+    const job: JobIdentity = { runId, ownerId: as.ownerId, workspaceId: s.context.workspaceId, agentId: reader.id };
+    return (name: string, input: unknown = {}) => callPlatformTool(s.context, job, name, input);
+  };
+  const { runId } = await call(router.jobs.start, { triggerId: chat.id }, { context: s.context });
+  const inside = await jobOf(chat.id);
+  expect(await inside("jobs_list", { triggerId: chat.id })).toMatchObject({
+    ok: true,
+    output: expect.arrayContaining([expect.objectContaining({ id: runId })]),
+  });
+  expect(await inside("jobs_get", { id: runId })).toMatchObject({ ok: true, output: { id: runId } });
+  expect(await inside("jobs_def", { runId })).toMatchObject({ ok: true });
+  // The same person's Job in no conversation, and a colleague's in theirs.
+  for (const other of [await jobOf(button.id), await jobOf(chat.id, bob)]) {
+    const listed = await other("jobs_list", { triggerId: chat.id });
+    expect(listed).toMatchObject({ ok: true });
+    expect(JSON.stringify(listed)).not.toContain(runId);
+    expect(await other("jobs_get", { id: runId })).toEqual({ ok: false, error: "Not found" });
+    expect(await other("jobs_def", { runId })).toEqual({ ok: false, error: "Not found" });
+  }
 });
 
 test("a Job of a deleted agent is still read through jobs_list and jobs_get, its agent named as deleted", async () => {

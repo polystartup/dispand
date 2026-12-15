@@ -229,7 +229,7 @@ function Conversation({
           <h1 className="truncate text-sm font-semibold min-[521px]:text-base" title={title}>
             {title}
           </h1>
-          <span className="text-[13px] text-muted">{t(stem ? "privateChat" : "sharedChat")}</span>
+          <span className="text-[13px] text-muted">{t("privateChat")}</span>
           {triggerPicker}
         </div>
         <Button variant="ghost" size="icon" aria-label={t("newConversation")} onClick={() => open(NEW_CONVERSATION)}>

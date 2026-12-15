@@ -319,6 +319,7 @@ test("scopes › a chat not started yet, queued or held at its start, has no lim
   const { context, harness, a } = await workspace();
   const chat = await step(context, harness.id, "n_chat", {
     agentId: a,
+    conversationId: "run_n_chat",
     def: {
       trigger: { type: "manual", field: { id: "n_chat", key: "chat", type: "chat", label: "Chat", agentId: a, prompt: "" } },
       steps: [],

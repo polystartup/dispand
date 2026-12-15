@@ -112,7 +112,7 @@ test("keeps French aliases and matching resource and conversation groups in menu
     "Agents",
     "Paramètres",
     "Conversations personnelles",
-    "Conversations de l’espace",
+    "Conversations partagées par d’autres",
   ]);
   await user.click(screen.getByRole("option", { name: "Outils" }));
   expect(navigate).toHaveBeenCalledWith({ to: "/settings/tools" });

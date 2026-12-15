@@ -4,8 +4,9 @@ import { expect, test } from "vitest";
 import { eq } from "drizzle-orm";
 import { account, organizationMembers, messages, questions, runs as runsTable, user, workspaceMembers } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
-import { runnerWithClis, asCli, jobStepOf, ownerContext } from "../runners/test-support.ts";
+import { runnerWithClis, asCli, jobStepOf, ownerContext, personContext } from "../runners/test-support.ts";
 import type { TriggerConfig } from "../triggers/model.ts";
+import { consultMarks } from "./consults.ts";
 
 async function setup() {
   const context = await ownerContext();
@@ -196,4 +197,89 @@ test("runs.list keeps the chat Jobs of a trigger, each titled by its first messa
   expect((await call(router.runs.list, { triggerId: chat.id }, { context })).map((r) => r.id)).toEqual([third, second, first]);
   expect((await call(router.runs.list, {}, { context })).map((r) => r.id)).toContain(press);
   await expect(call(router.runs.list, { kind: "button" as never }, { context })).rejects.toBeDefined();
+});
+
+/**
+ * Mia's chat with the Clerk, which consulted the Clerk (its question `SECRET`), her button Job (in no
+ * conversation) and another chat of hers; a colleague, a manager and the organization's owner.
+ */
+async function privateChat() {
+  const s = await setup();
+  const { context, agent } = s;
+  const [mia, bob, max] = await Promise.all([
+    personContext(context, "user_mia", "member"),
+    personContext(context, "user_bob", "member"),
+    personContext(context, "user_max", "manager"),
+  ]);
+  const chat = await s.trigger({ kind: "manual", placement: "chat" });
+  const button = await s.trigger({ kind: "manual", placement: "button" });
+  const start = async (triggerId: string) => (await call(router.jobs.start, { triggerId }, { context: mia })).runId;
+  const chatId = await start(chat.id);
+  const consulted = await consult(context.db, chatId, agent.id, chatId);
+  const asJob = (runId: string) => ({ ...mia, job: { runId, ownerId: "user_mia", workspaceId: context.workspaceId, agentId: agent.id } });
+  return { ...s, mia, bob, max, chatId, consulted, outside: asJob(await start(button.id)), inside: asJob(await start(chat.id)) };
+}
+
+const SECRET = "Should the merger go ahead?";
+
+/** `askerId` consulted the Clerk, asking `SECRET`: its question and the consulted Job, in `conversationId`. */
+async function consult(db: Awaited<ReturnType<typeof ownerContext>>["db"], askerId: string, agentId: string, conversationId: string | null) {
+  const [asker] = await db.select().from(runsTable).where(eq(runsTable.id, askerId));
+  const consulted = `${askerId}_consulted`;
+  await db.insert(runsTable).values({
+    id: consulted,
+    workspaceId: asker!.workspaceId,
+    ownerId: asker!.ownerId,
+    source: "agent",
+    agentId,
+    version: 0,
+    status: "running",
+    cause: { kind: "consult", questionId: `q_${askerId}`, jobId: askerId, depth: 1 },
+    conversationId,
+  });
+  await db.insert(questions).values({
+    id: `q_${askerId}`,
+    ownerId: asker!.ownerId,
+    runId: askerId,
+    placement: "chat",
+    kind: "consult",
+    payload: { kind: "consult", agentId, question: SECRET },
+    status: "pending",
+    consultRunId: consulted,
+    addresseeAgentId: agentId,
+  });
+  return consulted;
+}
+
+test("a person's chat and what it consulted are listed, and their consults read, only by that person and a Job in one of their conversations", async () => {
+  const s = await privateChat();
+  const listed = async (as: typeof s.mia) => (await call(router.jobs.list, {}, { context: as })).map((j) => j.id);
+  const consults = (as: typeof s.mia, runId: string) => call(router.jobs.consults, { runId }, { context: as });
+  for (const as of [s.mia, s.inside]) {
+    expect(await listed(as)).toEqual(expect.arrayContaining([s.chatId, s.consulted]));
+    expect((await consults(as, s.chatId)).asked).toMatchObject([{ runId: s.consulted, question: SECRET }]);
+    expect((await consults(as, s.consulted)).answering).toMatchObject({ runId: s.chatId, question: SECRET });
+  }
+  for (const as of [s.bob, s.max, s.context, s.outside]) {
+    expect(await listed(as)).not.toEqual(expect.arrayContaining([s.chatId]));
+    expect(await listed(as)).not.toEqual(expect.arrayContaining([s.consulted]));
+    for (const runId of [s.chatId, s.consulted]) await expect(consults(as, runId)).rejects.toMatchObject({ code: "NOT_FOUND" });
+  }
+  // Mia's Jobs in no conversation stay the workspace's.
+  expect(await listed(s.bob)).toContain(s.outside.job.runId);
+});
+
+test("a consult says what it knows of its asker only to a reader of that asker", async () => {
+  const s = await privateChat();
+  // A workflow run of Mia's in no conversation, only hers to read, consulted the Clerk: the workspace reads that Job.
+  await s.context.db
+    .insert(runsTable)
+    .values({ id: "flow", workspaceId: s.context.workspaceId, ownerId: "user_mia", source: "workflow", agentId: s.agent.id, version: 0, status: "running" });
+  const consulted = await consult(s.context.db, "flow", s.agent.id, null);
+  const [row] = await s.context.db.select().from(runsTable).where(eq(runsTable.id, consulted));
+  const marks = async (ownerId: string) => (await consultMarks({ db: s.context.db, ownerId }, [row!])).get(consulted);
+  expect(await marks("user_mia")).toEqual({ waitingOn: null, consultedBy: "Clerk" });
+  expect(await marks("user_bob")).toEqual({ waitingOn: null, consultedBy: null });
+  expect((await call(router.jobs.consults, { runId: consulted }, { context: s.mia })).answering).toMatchObject({ runId: "flow", question: SECRET });
+  expect((await call(router.jobs.consults, { runId: consulted }, { context: s.bob })).answering).toBeNull();
 });

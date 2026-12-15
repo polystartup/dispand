@@ -348,6 +348,83 @@ describe("routing", () => {
     });
   });
 
+  describe("a run in a conversation", () => {
+    const later = () => new Date(Date.now() + HOP_MS + 1000);
+    const sweep = (s: Awaited<ReturnType<typeof setup>>, now: Date) =>
+      inScope({ organizationId: s.context.organizationId, workspaceId: s.context.workspaceId }, () => s.engine.sweepEscalations(now));
+    /** Ann's chat with another agent consulted the Clerk: the consulted Job is in her conversation, and no person started it. */
+    const consulted = async (s: Awaited<ReturnType<typeof setup>>) => {
+      await s.context.db.insert(runs).values({
+        id: "run_chat",
+        workspaceId: s.context.workspaceId,
+        ownerId: "user_ann",
+        agentId: s.agent.id,
+        source: "agent",
+        conversationId: "run_chat",
+        version: 0,
+        status: "running",
+      });
+      const job = await s.start();
+      await s.context.db
+        .update(runs)
+        .set({ conversationId: "run_chat", cause: { kind: "consult", questionId: "q_consult", jobId: "run_chat", depth: 1 } })
+        .where(eq(runs.id, job.runId));
+      return job;
+    };
+
+    test("a consulted Job asks the conversation's person, the only hop, with May ask people on and off", async () => {
+      const s = await setup();
+      const { sessionId } = await consulted(s);
+      const toAnn = { status: "pending", addresseeId: "user_ann", ownerId: "user_ann", route: { hop: 0, reason: "starter", tried: ["user_ann"] } };
+      // Neither the agent's creator nor the organization's owner, whatever it names.
+      expect(await s.ask(sessionId, choice())).toMatchObject(toAnn);
+      expect(await s.ask(sessionId, choice("user_bob"))).toMatchObject(toAnn);
+      await s.set({ escalateMode: "disabled" });
+      expect(await s.ask(sessionId, choice())).toMatchObject(toAnn);
+    });
+
+    test("its hop lapsed, the question ends unanswered rather than going on", async () => {
+      const s = await setup();
+      const { sessionId } = await consulted(s);
+      const on = await s.ask(sessionId, choice());
+      await s.set({ escalateMode: "disabled" });
+      const off = await s.ask(sessionId, choice());
+      expect(await sweep(s, later())).toBe(2);
+      for (const q of [on, off]) {
+        expect(await s.row(q.id)).toMatchObject({
+          status: "answered",
+          addresseeId: "user_ann",
+          answeredBy: { type: "nobody" },
+          answer: { kind: "choice", answers: { "Which region?": NOBODY_TEXT } },
+        });
+        await vi.waitFor(() => expect(s.adapter.answers.some(([, id]) => id === q.runnerQuestionId)).toBe(true));
+      }
+    });
+
+    test("its person archived or removed, the question ends unanswered rather than going on", async () => {
+      const s = await setup();
+      const { sessionId } = await consulted(s);
+      const waiting = await s.ask(sessionId, choice());
+      await s.context.db.update(user).set({ archivedAt: new Date() }).where(eq(user.id, "user_ann"));
+      // The sweep ends it before its deadline.
+      expect(await sweep(s, new Date())).toBe(1);
+      expect(await s.row(waiting.id)).toMatchObject({
+        status: "answered",
+        addresseeId: null,
+        answeredBy: { type: "nobody" },
+        answer: { answers: { "Which region?": NOBODY_TEXT } },
+      });
+      // Asked now, it goes to no one else.
+      expect(await s.ask(sessionId, choice())).toMatchObject({ status: "answered", addresseeId: "user_ann", route: null, answeredBy: { type: "nobody" } });
+      // Removed from the workspace: its next use ends it.
+      await s.context.db.update(user).set({ archivedAt: null }).where(eq(user.id, "user_ann"));
+      const removed = await s.ask(sessionId, choice());
+      await s.context.db.delete(workspaceMembers).where(eq(workspaceMembers.userId, "user_ann"));
+      expect(await s.engine.checkEscalation(removed.id, { type: "scheduler" })).toBeNull();
+      expect(await s.row(removed.id)).toMatchObject({ status: "answered", answer: { answers: { "Which region?": NOBODY_TEXT } } });
+    });
+  });
+
   describe("the 72 h deadline", () => {
     const later = (ms = HOP_MS + 1000) => new Date(Date.now() + ms);
     const sweep = (s: Awaited<ReturnType<typeof setup>>, now: Date) =>

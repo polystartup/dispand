@@ -16,10 +16,11 @@ type Job = NonNullable<NoticeEntry["jobLimit"]>["jobs"][number];
 const control = "min-h-11 w-full sm:min-h-0 sm:w-auto";
 
 /**
- * A limit-per-Job item's Jobs and its answers: each Job with what it spent, those that joined since
- * the person opened it marked as new; "Let them go on, up to [$10] each" for these Jobs only, and
- * "Stop these 3 Jobs" once confirmed. Each answer names the Jobs shown, and acts on no other. A
- * workflow run's limit holds all its agent steps, so its item is only stopped here.
+ * A limit-per-Job item's Jobs and its answers: each Job by when it started, what it spent and its
+ * limit, those that joined since the person opened it marked as new; "Let them go on, up to [$10]
+ * each" for these Jobs only, and "Stop these 3 Jobs" once confirmed. Each answer names the Jobs
+ * shown, and acts on no other. A workflow run's limit holds all its agent steps, so its item is only
+ * stopped here.
  */
 export function JobLimitItem({ questionId, notice, jobs, onDone }: { questionId: string; notice: JobLimit; jobs: Job[]; onDone?: (said: string) => void }) {
   const { t, i18n } = useTranslation("questions");
@@ -60,14 +61,9 @@ export function JobLimitItem({ questionId, notice, jobs, onDone }: { questionId:
       <ul aria-label={t("jobLimit.jobs")} className="flex flex-col">
         {jobs.map((j) => (
           <li key={j.runId} className="flex flex-wrap items-center gap-x-2 text-[13px]">
-            <Link
-              to="/settings/workflows/runs/$runId"
-              params={{ runId: j.runId }}
-              className="inline-flex min-h-11 items-center text-accent hover:underline sm:min-h-0"
-            >
-              {t("jobLimit.job", { time: format.dateTimeSeconds(j.startedAt) })}
-            </Link>
-            <span className="text-muted">{t("jobLimit.spent", { amount: format.money.spend(j.spentMicros) })}</span>
+            {/* No link: a Job a private conversation consulted is its person's to read, and its addressee decides on it all the same. */}
+            <span className="inline-flex min-h-11 items-center sm:min-h-0">{t("jobLimit.job", { time: format.dateTimeSeconds(j.startedAt) })}</span>
+            <span className="text-muted">{t("jobLimit.spent", { amount: format.money.spend(j.spentMicros), limit: format.money.limit(j.limitCents) })}</span>
             {!first.has(j.runId) && <span className="rounded-full bg-hover px-2 py-0.5 text-[12px] font-medium">{t("jobLimit.new")}</span>}
           </li>
         ))}

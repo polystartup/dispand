@@ -110,7 +110,13 @@ const review = memberProcedure.handler(async ({ context }) => {
   // Whose Assistant the reader sees: a shared Job doesn't read its signals.
   const sees = await privateViewer({ db: context.db, job: context.job, ownerId: context.actorId });
   const { timeZone } = await limitsOf(context.db, context.access.workspaceId);
-  return reviewSignals(context.db, context.access.workspaceId, { id: context.actorId, sees }, (context.now ?? (() => new Date()))(), timeZone);
+  return reviewSignals(
+    context.db,
+    context.access.workspaceId,
+    { id: context.actorId, sees, job: context.job },
+    (context.now ?? (() => new Date()))(),
+    timeZone,
+  );
 });
 
 export const workspace = {

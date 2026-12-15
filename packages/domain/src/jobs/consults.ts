@@ -3,10 +3,11 @@ import type { Db } from "../db/client.ts";
 import { agents, questions, runs } from "../db/schema.ts";
 import { jobAgentName } from "./agent-name.ts";
 import { isRunBound } from "../engine/views.ts";
+import { readableRun, type RunReader } from "../workspace/access.ts";
 
 // How a consult shows on the Jobs' pages and in the Jobs list: the Job that asks
 // waits on a `consult` question row, and the Job that answers it carries that row in its cause.
-// Read-only views for the owner; nothing here changes a consult.
+// Read-only views; what they say of an asker, only to a reader who may read it (`readableRun`). Nothing here changes a consult.
 
 type RunRow = typeof runs.$inferSelect;
 type QuestionRow = typeof questions.$inferSelect;
@@ -35,9 +36,10 @@ async function namesOf(db: Db, workspaceId: string, ids: string[]): Promise<Map<
 /**
  * One Job's consults: those it asked (the agent, the state, the consulted Job once there is one,
  * the question and the answer or the reason there is none), and the consult it answers (the
- * asking agent and Job, and the question).
+ * asking agent and Job, and the question) when `reader` may read the asking Job.
  */
-export async function consultsOfJob(db: Db, run: Pick<RunRow, "id" | "workspaceId" | "cause">) {
+export async function consultsOfJob(reader: RunReader, run: Pick<RunRow, "id" | "workspaceId" | "cause">) {
+  const { db } = reader;
   const rows = await db
     .select()
     .from(questions)
@@ -48,7 +50,7 @@ export async function consultsOfJob(db: Db, run: Pick<RunRow, "id" | "workspaceI
     ? await db
         .select()
         .from(runs)
-        .where(and(eq(runs.id, cause.jobId), eq(runs.workspaceId, run.workspaceId)))
+        .where(and(eq(runs.id, cause.jobId), eq(runs.workspaceId, run.workspaceId), readableRun(reader)))
     : [];
   const [row] =
     cause && asking
@@ -105,9 +107,11 @@ export async function consultsOfJob(db: Db, run: Pick<RunRow, "id" | "workspaceI
 
 /**
  * What the Jobs list says of each Job in `rows`: the agent a pending consult of it waits on, and
- * the agent that consulted it. Both by name, as the agent is now (or as a Job of it kept it).
+ * the agent that consulted it, when `reader` may read the asking Job. Both by name, as the agent is
+ * now (or as a Job of it kept it).
  */
-export async function consultMarks(db: Db, rows: Pick<RunRow, "id" | "workspaceId" | "cause">[]) {
+export async function consultMarks(reader: RunReader, rows: Pick<RunRow, "id" | "workspaceId" | "cause">[]) {
+  const { db } = reader;
   const ids = rows.map((r) => r.id);
   const workspaceId = rows[0]?.workspaceId;
   if (!workspaceId) return new Map<string, { waitingOn: string | null; consultedBy: string | null }>();
@@ -121,7 +125,7 @@ export async function consultMarks(db: Db, rows: Pick<RunRow, "id" | "workspaceI
     ? await db
         .select({ id: runs.id, agentId: runs.agentId, agentName: runs.agentName })
         .from(runs)
-        .where(and(eq(runs.workspaceId, workspaceId), inArray(runs.id, askers)))
+        .where(and(eq(runs.workspaceId, workspaceId), inArray(runs.id, askers), readableRun(reader)))
     : [];
   const waitingOn = new Map<string, string>();
   for (const q of waiting.filter(isRunBound)) if (q.payload.kind === "consult" && !waitingOn.has(q.runId)) waitingOn.set(q.runId, q.payload.agentId);
@@ -131,12 +135,13 @@ export async function consultMarks(db: Db, rows: Pick<RunRow, "id" | "workspaceI
   return new Map(
     rows.map((r) => {
       const on = waitingOn.get(r.id);
-      const by = r.cause?.kind === "consult" ? askerAgent.get(r.cause.jobId) : undefined;
+      const asker = r.cause?.kind === "consult" ? r.cause.jobId : undefined;
+      const by = asker ? askerAgent.get(asker) : undefined;
       return [
         r.id,
         {
           waitingOn: on === undefined ? null : (names.get(on) ?? DELETED),
-          consultedBy: r.cause?.kind !== "consult" ? null : (jobAgentName(by && names.get(by), askerKept.get(r.cause.jobId) ?? null) ?? DELETED),
+          consultedBy: !asker || !askerAgent.has(asker) ? null : (jobAgentName(by && names.get(by), askerKept.get(asker) ?? null) ?? DELETED),
         },
       ] as const;
     }),

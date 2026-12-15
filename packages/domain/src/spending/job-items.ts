@@ -228,40 +228,34 @@ export async function reconcileJobLimits(
   return changed;
 }
 
-/** The members of a source's item that `reader` may read (`readable`), and how many more there are. */
-export async function itemJobs(db: Db | Tx, workspaceId: string, q: { payload: unknown }, readable: Parameters<typeof and>[number], now = new Date()) {
+/**
+ * The Jobs on a source's item, one each, with its limit, its spend, when it started and its agent: what its addressee
+ * decides on by id, whether or not they may read the Job (a run a private conversation consulted is its person's).
+ */
+export async function itemJobs(db: Db | Tx, workspaceId: string, q: { payload: unknown }, now = new Date()) {
   const p = q.payload as JobLimitPayload;
   const ofSource = (await members(db, workspaceId, now)).filter((m) => keyOf(m.source) === keyOf(p.source));
   const ids = ofSource.map((m) => m.runId);
-  // When each readable Job started and its agent: for the Inbox to name it and link to it.
-  const may = new Map(
+  const started = new Map(
     ids.length
-      ? (
-          await db
-            .select({ id: runs.id, createdAt: runs.createdAt, agentId: runs.agentId })
-            .from(runs)
-            .where(and(inArray(runs.id, ids), readable))
-        ).map((r) => [r.id, r] as const)
+      ? (await db.select({ id: runs.id, createdAt: runs.createdAt, agentId: runs.agentId }).from(runs).where(inArray(runs.id, ids))).map(
+          (r) => [r.id, r] as const,
+        )
       : [],
   );
   // One per Job: a workflow run's agent steps held at once are one Job, shown by the step that spent most (its limit is each step's).
   const byRun = new Map<string, Member>();
-  for (const m of ofSource) if (may.has(m.runId) && (byRun.get(m.runId)?.spentMicros ?? -1) < m.spentMicros) byRun.set(m.runId, m);
-  const shown = [...byRun.values()];
-  return {
-    jobs: shown.flatMap(({ runId, limitCents, spentMicros }) => {
-      const run = may.get(runId);
-      return run ? [{ runId, limitCents, spentMicros, startedAt: run.createdAt, agentId: run.agentId }] : [];
-    }),
-    others: new Set(ofSource.filter((m) => !may.has(m.runId)).map((m) => m.runId)).size,
-  };
+  for (const m of ofSource) if ((byRun.get(m.runId)?.spentMicros ?? -1) < m.spentMicros) byRun.set(m.runId, m);
+  return [...byRun.values()].flatMap(({ runId, limitCents, spentMicros }) => {
+    const run = started.get(runId);
+    return run ? [{ runId, limitCents, spentMicros, startedAt: run.createdAt, agentId: run.agentId }] : [];
+  });
 }
 
-/** The Jobs of item `q`'s source among `runIds` that a limit per Job still holds, and that `readable` lets the caller read. */
-export async function answerable(db: Db | Tx, workspaceId: string, q: { payload: unknown }, runIds: string[], readable: Parameters<typeof and>[number]) {
-  const { jobs } = await itemJobs(db, workspaceId, q, readable);
+/** The Jobs of item `q`'s source among `runIds` that a limit per Job still holds: no other run, whatever the caller names. */
+export async function answerable(db: Db | Tx, workspaceId: string, q: { payload: unknown }, runIds: string[]) {
   const asked = new Set(runIds);
-  return [...new Set(jobs.map((j) => j.runId).filter((id) => asked.has(id)))];
+  return (await itemJobs(db, workspaceId, q)).map((j) => j.runId).filter((id) => asked.has(id));
 }
 
 /**

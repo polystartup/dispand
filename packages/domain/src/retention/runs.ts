@@ -54,6 +54,9 @@ export const RUN_ROWS = [
       "steeredAt",
       // Whether its person let Stem consult: a kind, no content.
       "consultDecision",
+      // Whose conversation it is, and since when it is shared: who reads the record.
+      "conversationId",
+      "sharedAt",
     ],
   ),
   rows(

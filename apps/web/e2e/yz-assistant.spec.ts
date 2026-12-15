@@ -79,7 +79,7 @@ test("a conversation started in the sidebar reaches its Job", async ({ page }) =
   await expect(personal).toHaveAttribute("aria-expanded", "true");
   await personal.click();
   await expect(personal).toHaveAttribute("aria-expanded", "false");
-  await expect(recent.getByRole("button", { name: "Workspace", exact: true })).toHaveAttribute("aria-expanded", "true");
+  await expect(recent.getByRole("button", { name: "Shared by others", exact: true })).toHaveAttribute("aria-expanded", "true");
   await personal.click();
   await expect(personal).toHaveAttribute("aria-expanded", "true");
 
