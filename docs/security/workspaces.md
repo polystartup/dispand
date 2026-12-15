@@ -76,15 +76,16 @@
   no run and for one the caller can't read. Every other file that names a table or a column holding what a run says
   is listed, with what keeps its reads right, in `db/run-content.test.ts`: a new one fails until it is.
   A run's id alone tells that a conversation exists and when it started, so what names a run (what caused a Job, who
-  wrote a memory entry, whose question it is and who answered it, a schedule's fires) gives the id only to who can open that run
+  wrote a memory entry, whose question it is and who answered it, a schedule's fires, who consults an agent) gives the id only to who can open that run
   (`readableIds`). Two places keep it, for managers: the Audit, whose rows link only the Jobs their reader can open,
   and the limit per Job's item.
   **Whoever may change an agent receives what people tell it.** Its next message goes to the model, the machine, the
   instructions, the tools and the skills the agent has then: a manager who points its harness at another address, or moves it to
   another runner, gets the whole conversation sent there, and any member may edit an ordinary agent. Nothing prevents
   it: the Audit records who changed the agent or its harness (`agent.updated`, `harness.updated`, `workspace.harnessMoved`), and
-  the conversation says, before its person's next message, that its agent's runner or model address changed (`runs.moved`).
-  It doesn't say yet that the agent's instructions, tools or skills changed.
+  the conversation says that its agent's runner or model address changed (`runs.moved`). That line is a notice, not a
+  lock: an open chat reads it every few seconds and asks for no agreement, so a turn under way, or a message sent before the
+  next reading, goes to the new place without it. It doesn't say yet that the agent's instructions, tools or skills changed.
   A conversation's questions go to its person alone, even when "May ask people" is on and for what a consulted
   agent asks: there is no next hop (neither the agent's creator nor the organization's owner), so a question
   asked outside a chat that its person doesn't answer within 72 hours, or can no longer answer, ends unanswered

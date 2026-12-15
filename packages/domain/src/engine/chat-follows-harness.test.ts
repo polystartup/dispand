@@ -354,3 +354,46 @@ test("a chat whose harness its person picked themselves doesn't say its agent mo
   await c.engine.setChatSelection(c.runId, { harnessId: other.id, model: "opus", effort: null }, c.context.ownerId);
   expect(await movedIn(c)).toBeNull();
 });
+
+test("a finished workflow chat whose agent was given a harness elsewhere says so, since it goes on with that one", async () => {
+  const c = await chat();
+  const { context, engine } = c;
+  const [{ agentId }] = (await context.db.select({ agentId: runs.agentId }).from(runs).where(eq(runs.id, c.runId))) as [{ agentId: string }];
+  const flow = await call(router.workflows.create, { name: "Brief" }, { context });
+  const field = { id: "n_chat", agentId, type: "chat" as const, label: "Brief", key: "brief", prompt: "" };
+  await call(router.workflows.update, { id: flow.id, name: "Brief", def: { trigger: { type: "manual", field }, steps: [], edges: [] } }, { context });
+  const runId = await engine.startRun(flow.id);
+  const { sessionId } = c.adapter.starts.at(-1)!.start;
+  await c.emit(sessionId, { type: "cli-session", cliSessionId: "cli_flow" });
+  await c.emit(sessionId, { type: "text", delta: "What shall we build?" });
+  await engine.stopRun(runId);
+  expect(await movedIn({ ...c, runId })).toBeNull();
+  const elsewhere = { name: "Other", kind: "claude-code", permissionMode: "default", runnerId: c.newRunner } as const;
+  const other = await call(router.harnesses.create, elsewhere, { context });
+  await call(router.agents.update, { id: agentId, name: "Writer", harnessId: other.id, systemPrompt: "Be brief." }, { context });
+  expect(await movedIn({ ...c, runId })).toEqual({ agent: "Writer", to: "runner", runner: "New", later: false });
+  // A Job's chat keeps the harness it was made with.
+  expect(await movedIn(c)).toBeNull();
+});
+
+test("a chat on a cloud model says its address changed since its person's last message, or since the agent's own when they wrote none", async () => {
+  const c = await chat();
+  const { db } = c.context;
+  const model = { type: "cloud", name: "Model", kind: "openai-compatible", model: "m", systemPrompt: "" } as const;
+  const { id } = await call(router.harnesses.create, { ...model, baseUrl: "https://one.example.test/v1" }, { context: c.context });
+  const step = await c.chatStep();
+  await db
+    .update(stepRuns)
+    .set({ harnessId: id, harness: { id, type: "cloud", kind: "openai-compatible" } })
+    .where(eq(stepRuns.id, step.id));
+  expect(await movedIn(c)).toBeNull();
+  await call(router.harnesses.update, { ...model, id, baseUrl: "https://two.example.test/v1" }, { context: c.context });
+  expect(await movedIn(c)).toEqual({ agent: "Writer", to: "address" });
+  // What the agent writes while its turn goes on doesn't hide it.
+  await db.insert(messages).values({ id: "msg_after", runId: c.runId, stepRunId: step.id, role: "assistant", text: "Still at it." });
+  expect(await movedIn(c)).toMatchObject({ to: "address" });
+  await db.delete(messages).where(and(eq(messages.stepRunId, step.id), eq(messages.role, "user")));
+  expect(await movedIn(c)).toBeNull();
+  await db.delete(messages).where(eq(messages.id, "msg_after"));
+  expect(await movedIn(c)).toMatchObject({ to: "address" });
+});

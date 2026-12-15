@@ -1,6 +1,6 @@
 import { call } from "@orpc/server";
 import type { ServerToRunner } from "@dispand/runner-protocol";
-import { eq } from "drizzle-orm";
+import { and, eq, isNotNull } from "drizzle-orm";
 import { expect, onTestFinished, test, vi } from "vitest";
 import { z } from "zod";
 import { openAttachment } from "../data/files.ts";
@@ -428,6 +428,14 @@ test("run controls › a private conversation's ids reach nobody who can't open 
   const { db, workspaceId } = s.owner;
   const { runId, consultedId } = s;
   const [{ rootId }] = (await db.select({ rootId: runs.rootId }).from(runs).where(eq(runs.id, runId))) as [{ rootId: string }];
+  // The consulted agent isn't told which conversation asks: it can't read it, and could write the id where others read.
+  const [told] = await db
+    .select({ trigger: runs.trigger, start: stepRuns.start })
+    .from(runs)
+    .innerJoin(stepRuns, and(eq(stepRuns.runId, runs.id), isNotNull(stepRuns.sessionId)))
+    .where(eq(runs.id, consultedId));
+  expect(told!.start?.prompt).toContain("in Job of a conversation");
+  expect(JSON.stringify(told)).not.toContain(runId);
   // Its write started a Job of Bo's agent; so did a Job of that chain, and Expert wrote a memory.
   const reaction = (id: string, jobId: string) => ({
     ...{ id, ownerId: "bo", workspaceId, agentId: "agent_bo", source: "agent" as const, version: 1, status: "succeeded" as const },

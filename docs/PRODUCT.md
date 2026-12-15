@@ -38,8 +38,8 @@ Status: Prototype
   - **A conversation is private**: with any agent, only the person who started it reads it, with what its agent asked
     other agents. Managers see in the Audit that it exists, never what it says. What an agent writes
     from it (a row, a file, a memory entry) is the workspace's, and shows a link to the conversation only to its person. Nothing shares one yet.
-  - A chat says when **its agent moved** to another runner or model address, before the next message goes there: the
-    whole conversation is sent with it.
+  - A chat says when **its agent moved** to another runner or model address: the next
+    message takes the whole conversation there. It is a notice, and asks for no agreement.
   - An agent's schedule trigger set to **one at a time** skips a time that comes while its Job
     is still going, and the skip shows in the trigger's recent fires; set to parallel, every
     time starts a Job. (Firings from data events, when they exist, will wait instead of being

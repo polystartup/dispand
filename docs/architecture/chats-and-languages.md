@@ -32,10 +32,10 @@ explicit continuation, and also when an open chat's lost session gets its next m
 replaces its session (`followHarness`). An open chat whose gone session still has a question
 open, or an answer given after the agent's last message, resumes where it ran instead: only that
 transcript can take it. A personal step follows only when its owner continues it explicitly,
-which chooses its credential again. A live session is never moved. Before its person's next message, a chat says under its
+which chooses its credential again. A live session is never moved. An open chat says under its
 last one that its agent moved (`runs.moved`, `engine/moved.ts`, `ChatMoved.tsx`): to another runner, from the next message or, while its
 session is still open, after a pause; or to another model address (`harnesses.address_changed_at`, which a cloud session reads
-at each call). It is read from the harness as it is, never stored with the chat, so it goes once a message went there, and isn't shown to a
+at each call). It is read from the harness the chat goes on with, as it is, never stored with the chat, so it goes once a message went there, and isn't shown to a
 person who picked another harness themselves. Its visible messages, attachments, and questions keep
 their IDs. A failed workflow's steps after the chat that never started wait for it again; steps
 that already ran, or a finished run's skipped branches, don't run again. A send racing a failure

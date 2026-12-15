@@ -203,7 +203,11 @@ export class Consulting {
         ownerId: q.ownerId,
         agentId: consultedId,
         cause: { kind: "consult", questionId: q.id, jobId: q.runId, depth: (asker!.cause?.depth ?? 0) + 1 },
-        firing: { type: "consult", questionId: q.id, outputs: consultOutputs({ question: q.payload.question, askingAgent, askingJobId: q.runId }) },
+        firing: {
+          type: "consult",
+          questionId: q.id,
+          outputs: consultOutputs({ question: q.payload.question, askingAgent, askingJobId: asker!.conversationId ? null : q.runId }),
+        },
         rootId: asker!.rootId!,
       });
     } catch (err) {

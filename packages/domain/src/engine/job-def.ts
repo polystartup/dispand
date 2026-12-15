@@ -84,9 +84,12 @@ export const CONSULT_PROMPT = [
   "- Question: {{trigger.question}}",
 ].join("\n");
 
-/** A consulted Job's trigger node outputs: the question, the asking agent's name and its Job's id. */
-export function consultOutputs(input: { question: string; askingAgent: string; askingJobId: string }): Record<string, string> {
-  return { question: input.question, asking_agent: input.askingAgent, asking_job_id: input.askingJobId };
+/**
+ * A consulted Job's trigger node outputs: the question, the asking agent's name and its Job's id, which it isn't given
+ * for a conversation: it can't read that one, and could write the id where others read it.
+ */
+export function consultOutputs(input: { question: string; askingAgent: string; askingJobId: string | null }): Record<string, string> {
+  return { question: input.question, asking_agent: input.askingAgent, asking_job_id: input.askingJobId ?? "of a conversation" };
 }
 
 /** The trigger node of a Stem Job, which has no trigger row: its firing is the owner's hand-off. */
