@@ -93,7 +93,12 @@ function contentOf(source: ts.SourceFile): string[] {
   const found = new Set<string>();
   const runs = new Set<string>();
   for (const s of source.statements) {
-    if (!ts.isImportDeclaration(s) || s.importClause?.phaseModifier === ts.SyntaxKind.TypeKeyword || !(s.moduleSpecifier as ts.StringLiteral).text.endsWith("db/schema.ts")) continue;
+    if (
+      !ts.isImportDeclaration(s) ||
+      s.importClause?.phaseModifier === ts.SyntaxKind.TypeKeyword ||
+      !(s.moduleSpecifier as ts.StringLiteral).text.endsWith("db/schema.ts")
+    )
+      continue;
     const bindings = s.importClause?.namedBindings;
     // `* as schema` could name any of them.
     if (bindings && ts.isNamespaceImport(bindings)) found.add("*");
