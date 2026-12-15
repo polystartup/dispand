@@ -14,7 +14,8 @@ export function ChatMoved({ runId, messages, status }: { runId: string; messages
   const { data, refetch } = useQuery({
     ...orpc.runs.moved.queryOptions({ input: { runId } }),
     retry: false,
-    refetchInterval: (q) => (q.state.error ? false : POLL_MS),
+    // Asked again after a failed read, but not once the run is refused.
+    refetchInterval: (q) => ((q.state.error as { code?: unknown } | null)?.code === "NOT_FOUND" ? false : POLL_MS),
   });
   useEffect(() => {
     void refetch();

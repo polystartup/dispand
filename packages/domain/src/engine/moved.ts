@@ -53,6 +53,8 @@ export async function movedOf(db: Db, run: RunRow, def: WorkflowDef | null): Pro
   }
   // A CLI session goes on where it runs until it ends, or its person changes its settings (`movedRunner`).
   const later = open && !picked;
+  // One on its person's own subscription never follows by itself (`movedRunner`).
+  if (later && step.placement?.kind === "personal") return null;
   if (next.runner !== null && next.runnerId !== step.runnerId) return { agent: agent.name, to: "runner", runner: next.runner, later };
   return !later && next.kind !== was.kind ? { agent: agent.name, to: "address" } : null;
 }

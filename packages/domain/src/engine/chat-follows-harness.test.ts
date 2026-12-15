@@ -342,6 +342,19 @@ test("a chat says its agent moved to another runner: at once when its session is
   expect(await movedIn(c)).toBeNull();
 });
 
+test("an open chat on its person's own subscription doesn't say it will move: it stays on that runner until they go on with it", async () => {
+  const c = await chat();
+  const placement = { kind: "personal", enrollmentId: "enr_1", actorId: c.context.ownerId } as const;
+  await c.context.db
+    .update(stepRuns)
+    .set({ placement })
+    .where(eq(stepRuns.id, (await c.chatStep()).id));
+  await c.move(c.newRunner);
+  expect(await movedIn(c)).toBeNull();
+  await finish(c);
+  expect(await movedIn(c)).toEqual({ agent: "Writer", to: "runner", runner: "New", later: false });
+});
+
 test("a chat whose harness its person picked themselves doesn't say its agent moved, and nobody else may ask", async () => {
   const c = await chat();
   await c.move(c.newRunner);

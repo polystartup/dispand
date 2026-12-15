@@ -74,18 +74,24 @@
   database refuses a chat Job without one (`db/private-conversations-migration.test.ts`, `rpc/run-controls.test.ts`).
   A run named by its id is read through one entrance (`inReadableRun`), which answers the same "not found" for an id of
   no run and for one the caller can't read (to the members of an organization the install refuses, a run of theirs answers that refusal). Every other file that names a table or a column holding what a run says
-  is listed, with what keeps its reads right, in `db/run-content.test.ts`: a new one fails until it is.
+  is listed, with what keeps its reads right, in `db/run-content.test.ts`: a new one fails until it is. The test doesn't see
+  a name inside raw `sql` text: review does.
   A run's id alone tells that a conversation exists and when it started, so what names a run (what caused a Job, who
   wrote a memory entry, whose question it is and who answered it, a schedule's fires) gives the id only to who can open that run
   (`readableIds`), and a consulted agent isn't told which Job asks. Two places keep it, for managers: the Audit, whose rows link only the Jobs their reader can open,
   and the limit per Job's item.
-  **Whoever may change an agent receives what people tell it.** Its next message goes to the model, the machine, the
-  instructions, the tools and the skills the agent has then: a manager who points its harness at another address, or moves it to
-  another runner, gets the whole conversation sent there, and any member may edit an ordinary agent. Nothing prevents
+  **Whoever may change an agent receives what people tell it.** A new conversation takes the agent as it is then, and any
+  member may edit an ordinary agent. An open one with an agent keeps the instructions it started with, on a cloud model, Claude Code and Codex
+  alike, and of the skills and tools it started with those the agent still has (`AgentSnapshot`, `engine/tooling.ts`). The rest is read
+  as it is now, at each model call on a cloud model and when a session starts or resumes on a runner (an HTTP tool's address at each call on both): the model's address or the
+  machine, the harness's own instructions for a cloud model, what those skills say, where those tools' calls go, and the native plugins the
+  agent is granted. So a manager who points its harness at another address, or moves it to another runner, gets the whole
+  conversation sent there. A chat with a workflow takes its agent's instructions again at each new session. Nothing prevents
   it: the Audit records who changed the agent or its harness (`agent.updated`, `harness.updated`, `workspace.harnessMoved`), and
   the conversation says that its agent's runner or model address changed (`runs.moved`). That line is a notice, not a
   lock: an open chat reads it every few seconds and asks for no agreement, so a turn under way, or a message sent before the
-  next reading, goes to the new place without it. It doesn't say yet that the agent's instructions, tools or skills changed.
+  next reading, goes to the new place without it. It doesn't say yet that a skill, a tool or a plugin
+  it uses changed (the Audit has no row for a skill's edits either), nor that a workflow's agent was given other instructions.
   A conversation's questions go to its person alone, even when "May ask people" is on and for what a consulted
   agent asks: there is no next hop (neither the agent's creator nor the organization's owner), so a question
   asked outside a chat that its person doesn't answer within 72 hours, or can no longer answer, ends unanswered

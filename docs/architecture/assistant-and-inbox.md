@@ -195,7 +195,7 @@
   `jobs_show` (`jobs/show.ts`, `JOBS_SHOW` in `platform/tools.ts`) shows a Job in the chat. It
   comes with `configure`, the bundle that lists and reads Jobs, and needs no proposal: it only
   writes to its own chat. It takes a Job's id and checks it with `readableRun` as the calling Job
-  reads (itself, the Jobs its person started outside conversations, and its person's other chats with the same agent; a workflow's run is
+  reads (itself, the Jobs its person started outside conversations, and, when it is a conversation itself and not a consulted Job, its person's other chats with the same agent; a workflow's run is
   no Job), answering one "Not found" for anything else; then, in one transaction, a tool message
   whose `result` is `{ kind: "job", runId }`, the id and nothing read from the Job, published
   through `engine.settled`. Nothing of the Job is copied: each reader reads it through `runs.get`

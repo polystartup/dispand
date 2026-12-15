@@ -227,8 +227,9 @@ scheduled_for)`, so a time never fires twice: `skipped-overlap` while a run of t
   an ask to an agent is a `questions` row of kind `consult` (protocol 11) that `Consulting.openConsult` checks
   (`consultProblem`) and answers at once when refused, or turns into a Job of the consulted agent
   with no trigger (`RunTrigger` `consult`, `cause` the asking Job, the asking Job's root; its
-  prompt is `CONSULT_PROMPT`). It inherits its asker's conversation (`runs.conversation_id`), so its person reads it and
-  nobody else does, and its questions go to that person alone (`routing.ts`); it inherits nothing from its root, whose other
+  prompt is `CONSULT_PROMPT`). It inherits its asker's conversation (`runs.conversation_id`): in one, its person reads it and
+  nobody else does, and its questions go to that person alone (`routing.ts`). Asked by a Job in no conversation (an event's,
+  a schedule's), it is in none either: it is read as that Job is, and its questions follow its own agent's rules. It inherits nothing from its root, whose other
   Jobs (an event's) may be the workspace's. A consult asked while its root is paused waits with no Job until the
   root goes on (or `recover()`). When that Job ends, `finishRun` answers the row in the same
   transaction (`answerConsult`); every read of answers to send checks the rights again
