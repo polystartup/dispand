@@ -2185,7 +2185,10 @@ test("a CLI chat continued on a cloud harness tells the cloud model the conversa
   await call(router.agents.update, { id: agent.id, name: agent.name, harnessId: cloudAgent.harnessId, systemPrompt: agent.systemPrompt }, { context });
   await engine.sendChat(runId, "Go on in the cloud", undefined, [], true);
   await vi.waitFor(() => expect(JSON.stringify(inputs)).toContain("Go on in the cloud"));
+  // One model call: the conversation is its history, with no answer of its own.
   expect(JSON.stringify(inputs[0])).toContain("You answered: Earlier answer");
+  await vi.waitFor(async () => expect((await call(router.runs.get, { runId }, { context })).messages.at(-1)?.text).toBe("Hello from the cloud"));
+  expect(inputs).toHaveLength(1);
 });
 
 test("a run whose agent uses a cloud harness completes through CloudRunner", async () => {
@@ -3417,10 +3420,12 @@ test("a transcript that cannot resume falls back to a fresh session in the same 
   const fresh = adapter.starts[2]!.start;
   expect(fresh).not.toHaveProperty("resumeCliSessionId");
   expect(fresh.runKey).not.toBe(old.runKey);
-  // The fresh CLI is told the conversation so far; the turns never answered reach it as messages, files included.
+  // The fresh CLI is told the conversation so far and asked the turns never answered, files included, in one turn.
   expect(fresh.prompt).toContain("You answered: Earlier answer");
-  expect(fresh.prompt).not.toContain("Continue");
-  await vi.waitFor(() => expect(adapter.sent.filter(([id]) => id === fresh.sessionId).map(([, text]) => text)).toEqual(["Continue", "Still here"]));
+  expect(fresh.prompt).toMatch(/New since then, to answer now:\n\nThe owner wrote: Continue\n\n[^]*The owner wrote: Still here$/);
+  expect(fresh.files).toEqual([{ attachmentId: "att_go", path: attachmentPath("att_go", "notes.txt") }]);
+  await engine.idle();
+  expect(adapter.sent.map(([id]) => id)).not.toContain(fresh.sessionId);
   const [withFile] = await context.db
     .select()
     .from(messages)

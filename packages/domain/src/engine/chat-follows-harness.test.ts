@@ -6,7 +6,9 @@ import { messages, questions, runners, runs, skills, stepRuns } from "../db/sche
 import { router } from "../rpc/router.ts";
 import { ownerContext, personContext, runnerWithClis, stemOf } from "../runners/test-support.ts";
 import { Engine } from "./engine.ts";
-import type { CliHarness } from "./harness.ts";
+import { RESUME_PROMPT } from "./answers.ts";
+import type { CliHarness, StartParams } from "./harness.ts";
+import { undeliveredMessages } from "./step-rows.ts";
 import { STEERED_ON_CLI } from "./errors.ts";
 import { FakeAdapter } from "./test-support.ts";
 
@@ -73,14 +75,29 @@ async function second(c: Chat) {
   return { runnerId: (harness as CliHarness).runnerId, start };
 }
 
-/** It started fresh on the new runner, told both turns, and was sent only what came after them. */
+/** The start carries the message itself (`where`), recorded as received with it, and nothing follows. */
+async function asksOnce(c: Chat, start: StartParams, where: (prompt: string) => boolean) {
+  expect(where(start.prompt), start.prompt.slice(-300)).toBe(true);
+  expect(start).not.toHaveProperty("recap");
+  await vi.waitFor(async () => expect(await undeliveredMessages(c.context.db, (await c.chatStep()).id)).toEqual([]));
+  expect(c.adapter.sent.filter(([id]) => id === start.sessionId)).toEqual([]);
+}
+
+/** Told both turns, it has nothing to answer but the command that follows, as itself. */
+async function commandAfter(c: Chat, start: StartParams, command: string) {
+  expect(start.prompt).not.toContain(command);
+  expect(start.prompt.endsWith("reply with only “Ready.”")).toBe(true);
+  await vi.waitFor(() => expect(c.adapter.sent.filter(([id]) => id === start.sessionId)).toEqual([[start.sessionId, command]]));
+}
+
+/** It started fresh on the new runner, told both turns and asked what came after them, in one turn: nothing else is sent. */
 async function freshOnNewRunner(c: Chat, sentAfter: string) {
   const { runnerId, start } = await second(c);
   expect(runnerId).toBe(c.newRunner);
   expect(start).not.toHaveProperty("resumeCliSessionId");
   for (const line of ["You answered: First answer.", "The owner wrote: Second question", "You answered: Second answer."]) expect(start.prompt).toContain(line);
-  expect(start.prompt).not.toContain(sentAfter);
-  await vi.waitFor(() => expect(c.adapter.sent.filter(([id]) => id === start.sessionId).map(([, text]) => text)).toEqual([sentAfter]));
+  if (sentAfter.startsWith("/")) await commandAfter(c, start, sentAfter);
+  else await asksOnce(c, start, (prompt) => prompt.endsWith(`New since then, to answer now:\n\nThe owner wrote: ${sentAfter}`));
   expect(await c.chatStep()).toMatchObject({ runnerId: c.newRunner, sessionId: start.sessionId });
 }
 
@@ -231,16 +248,15 @@ async function unansweredBeforeTheAnswer(writtenDuringTheAnswer: boolean) {
   await c.engine.reconcile(c.oldRunner, []);
   const { runnerId, start } = await second(c);
   expect(runnerId).toBe(c.newRunner);
-  // Told the turns it had, never the question it didn't: that one is sent.
+  // Told the turns it had, and asked the question it didn't: never told it as answered.
   for (const line of ["The owner wrote: Second question", "You answered: Second answer.", "You answered: Third answer."]) expect(start.prompt).toContain(line);
-  expect(start.prompt).not.toContain("Held question");
-  await vi.waitFor(() => expect(c.adapter.sent.filter(([id]) => id === start.sessionId).map(([, text]) => text)).toEqual(["Held question"]));
+  await asksOnce(c, start, (prompt) => prompt.endsWith("New since then, to answer now:\n\nThe owner wrote: Held question"));
 }
 
-test("a message held while the session started sits before the agent's last answer: a fresh session is sent it, never told it as answered", () =>
+test("a message held while the session started sits before the agent's last answer: a fresh session is asked it, never told it as answered", () =>
   unansweredBeforeTheAnswer(false));
 
-test("a message written to the old session once the agent's last answer had begun: a fresh session is sent it, never told it as answered", () =>
+test("a message written to the old session once the agent's last answer had begun: a fresh session is asked it, never told it as answered", () =>
   unansweredBeforeTheAnswer(true));
 
 test("a message a resume carried again keeps its first write: a fresh session is told it as answered, not sent it twice", async () => {
@@ -256,8 +272,37 @@ test("a message a resume carried again keeps its first write: a fresh session is
   await vi.waitFor(() => expect(c.adapter.starts).toHaveLength(3));
   const { start } = c.adapter.starts[2]!;
   expect((c.adapter.starts[2]!.harness as CliHarness).runnerId).toBe(c.newRunner);
-  expect(start.prompt).toContain("The owner wrote: Second question");
-  await vi.waitFor(() => expect(c.adapter.sent.filter(([id]) => id === start.sessionId).map(([, text]) => text)).toEqual(["Third"]));
+  expect(start.prompt.split("The owner wrote: Second question")).toHaveLength(2);
+  await asksOnce(c, start, (prompt) => prompt.endsWith("New since then, to answer now:\n\nThe owner wrote: Third"));
+});
+
+/** A chat whose session is lost while it answers, its harness moved: nothing is owed, its turn was cut. */
+async function cutMidAnswer(c: Chat) {
+  await c.emit(c.old, { type: "turn-start", turnId: "third", interruptible: true });
+  await c.emit(c.old, { type: "text", delta: "Counting." });
+  await c.move(c.newRunner);
+  await c.engine.reconcile(c.oldRunner, []);
+  return second(c);
+}
+
+test("a chat lost in the middle of a turn, its harness moved, is told to go on after the conversation", async () => {
+  const c = await chat();
+  const { start } = await cutMidAnswer(c);
+  expect(start.prompt).toContain("Counting.");
+  expect(start.prompt.endsWith(`\n\n${RESUME_PROMPT}`)).toBe(true);
+  expect(start).not.toHaveProperty("recap");
+});
+
+test("a message written while a fresh session's runner is away goes with its start, though nothing was owed when it was opened", async () => {
+  const c = await chat();
+  c.adapter.online = false;
+  const { start } = await cutMidAnswer(c);
+  await c.engine.sendChat(c.runId, "Third");
+  c.adapter.online = true;
+  await c.engine.reconcile(c.newRunner, []);
+  const again = c.adapter.starts.at(-1)!.start;
+  expect(again.sessionId).toBe(start.sessionId);
+  await asksOnce(c, again, (prompt) => prompt.endsWith("New since then, to answer now:\n\nThe owner wrote: Third"));
 });
 
 test.each([false, true])("switching harness, model and effort keeps the same conversation and transcript (ended=%s)", async (ended) => {

@@ -1,5 +1,5 @@
 import { type AskTarget, type Grant, TEXT } from "@dispand/runner-protocol";
-import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, type SQL, sql } from "drizzle-orm";
 import { consultRights, type ConsultEntry } from "../agents/consults.ts";
 import { escalationRights } from "../agents/escalations.ts";
 import type { AuditDetails } from "../audit/model.ts";
@@ -18,7 +18,7 @@ import { tableIdsOf } from "../workflows/data-steps.ts";
 import { deriveExpectedOutputs } from "../workflows/derive.ts";
 import type { WorkflowDef, WorkflowNode } from "../workflows/model.ts";
 import { toolIdsOf } from "../workflows/tool-steps.ts";
-import { earlierConversation, resumePrompt } from "./answers.ts";
+import { earlierConversation, RECAP_END, recapPrompt, RESUME_PROMPT, resumePrompt, withRecap } from "./answers.ts";
 import type { Delivery } from "./delivery.ts";
 import { STATE_UNREADABLE, STEERED_ON_CLI } from "./errors.ts";
 import { CLOUD_SOURCE, type Harness, type HarnessAdapter, isCloud, type Renumber, type StartParams } from "./harness.ts";
@@ -149,9 +149,15 @@ export class SessionStarts {
     const prompt = renderPrompt(node.prompt ?? "", values, othersValues(def, run.source === "agent", node.id));
     // A chat started again without its transcript (gone, or its harness changed) is told the
     // conversation so far: a session's own transcript is the only history it reads.
-    const earlier = node.kind === "trigger" ? earlierConversation(await deliveredTranscript(this.db, step.id), TEXT - prompt.length - 2) : "";
-    const initialPrompt = earlier ? [prompt, earlier].filter(Boolean).join("\n\n") : prompt;
-    const seedCloudChat = isCloud(harness) && step.chatSelection && step.startedAt && (await undeliveredMessages(this.db, step.id).limit(1)).length > 0;
+    const owed = node.kind === "trigger" && step.startedAt ? await undeliveredMessages(this.db, step.id) : [];
+    // A runner's start carries the messages it answers: they keep their room in its prompt.
+    const asked = isCloud(harness) ? 0 : 2 + resumePrompt("", [], withRecap(harness.kind, owed), [], true).prompt.length;
+    const room = TEXT - prompt.length - 2 - RECAP_END - asked;
+    const earlier = node.kind === "trigger" ? earlierConversation(await deliveredTranscript(this.db, step.id), room) : "";
+    const told = [prompt, earlier].filter(Boolean).join("\n\n");
+    // A cloud session takes it as history when a message is owed, else goes on with the turn its last session was lost in.
+    const seedCloudChat = isCloud(harness) && owed.length > 0;
+    const initialPrompt = isCloud(harness) && earlier && !seedCloudChat ? `${told}\n\n${RESUME_PROMPT}` : told;
     const start: StartParams = {
       sessionId: newId("ses"),
       // One folder per session: the run and the step (a resume reuses its own).
@@ -160,6 +166,7 @@ export class SessionStarts {
       systemPrompt,
       prompt: seedCloudChat ? "" : initialPrompt,
       ...(seedCloudChat && initialPrompt ? { initialContext: initialPrompt } : {}),
+      ...(!isCloud(harness) && earlier ? { recap: true as const } : {}),
       expectedOutputs:
         deriveExpectedOutputs(
           def,
@@ -293,6 +300,24 @@ export class SessionStarts {
     step: StepRow,
     { written, renumber, handed }: { written?: (() => Promise<void>) | undefined; renumber?: Renumber | undefined; handed?: (() => void) | undefined } = {},
   ) {
+    // A conversation told again goes with the messages owed, as one turn: read here, where a start that waited (its
+    // runner away) goes too. One numbered already is built again from what it carried (`startAgain`).
+    if (!renumber && start.recap && step.startInput === null) {
+      const owed = await undeliveredMessages(this.db, step.id);
+      const asked = withRecap(harness.kind, owed);
+      const built = resumePrompt(recapPrompt(start.prompt, asked.length > 0, owed[0]), [], asked, [], true);
+      const ids = built.messages.map((m) => m.id);
+      start = { ...start, prompt: built.prompt, ...(built.files.length ? { files: built.files } : {}) };
+      if (ids.length) {
+        const carry = this.carrying(step, [], ids, ids[0]!);
+        const after = written;
+        renumber = carry.renumber;
+        written = async () => {
+          await carry.recorded();
+          await after?.();
+        };
+      }
+    }
     // A runner session's start numbered and never received: on its runner's connection already, nothing more
     // (no grant, no write; its receipt is on its way); otherwise it goes again under its number, as it was.
     let again = false;
@@ -319,7 +344,9 @@ export class SessionStarts {
         .set({ start: sql`${stepRuns.start} || '{"steered":true}'::jsonb` })
         .where(and(eq(stepRuns.id, step.id), eq(stepRuns.sessionId, start.sessionId)));
     }
-    const sent = await withMemory(this.db, harness, step, start);
+    // `recap` is the stored start's, never the runner's, which refuses what it doesn't know.
+    const { recap: _recap, ...going } = start;
+    const sent = await withMemory(this.db, harness, step, going);
     // A snapshot no writer makes (a bug, a migration) fails the step rather than run on a guess.
     if (!sent) return await this.host.failNow(step, STATE_UNREADABLE);
     // Stopped while its memory was read: it never starts. A stop committed after this read is sent
@@ -342,6 +369,43 @@ export class SessionStarts {
       return;
     }
     await this.dispatch(harness, sent, step, issued?.grant, { written, renumber, handed });
+  }
+
+  /**
+   * Records what a start's prompt carries: with its number when its adapter gives one (`renumber`; its receipt then
+   * delivers them), else once it is written (`recorded`: a cloud session took them). `owedIn`: the owed input a
+   * personal worker starts for (`workerSpent`).
+   */
+  carrying(step: StepRow, answers: string[], owed: string[], owedIn: string | null): { renumber: Renumber; recorded: () => Promise<void> } {
+    const sessionId = step.sessionId!;
+    const lostBefore = this.delivery.lostCount(sessionId);
+    const startedFor = async (db: Db | Tx, where: SQL | undefined) => {
+      if (step.placement?.kind !== "personal") return;
+      await db.update(stepRuns).set({ workerStartedFor: owedIn }).where(where);
+    };
+    return {
+      renumber: {
+        expect: step.startInput,
+        carried: async (tx, n) => {
+          if (answers.length) await tx.update(questions).set({ carriedIn: n }).where(inArray(questions.id, answers));
+          if (owed.length) await tx.update(messages).set({ carriedIn: n }).where(inArray(messages.id, owed));
+          // Codex's one admitted input: its turn's start marks it delivered.
+          if (owed.length && step.harness?.kind === "codex") await tx.update(stepRuns).set({ codexInputId: owed[0]! }).where(eq(stepRuns.id, step.id));
+          await tx
+            .update(stepRuns)
+            .set({ pendingAction: null })
+            .where(and(eq(stepRuns.id, step.id), resumeOwned()));
+          await startedFor(tx, eq(stepRuns.id, step.id));
+        },
+      },
+      recorded: async () => {
+        await this.delivery.delivered(questions, answers, sessionId, lostBefore);
+        await this.delivery.delivered(messages, owed, sessionId, lostBefore);
+        // A session its adapter doesn't number (`carried` never runs): recorded once written. Never over a numbered
+        // one's, which a message sent since the frame left may have cleared.
+        await startedFor(this.db, and(eq(stepRuns.id, step.id), isNull(stepRuns.startInput)));
+      },
+    };
   }
 
   /**
@@ -453,7 +517,7 @@ export class SessionStarts {
       .where(and(eq(messages.stepRunId, step.id), eq(messages.carriedIn, n)))
       .orderBy(asc(messages.position));
     let start: StartParams = step.start!;
-    if (step.cliSessionId || answers.length || carried.length || n > 1) {
+    if (step.cliSessionId || answers.length || carried.length || n > 1 || start.recap) {
       const waiting = (
         await this.db
           .select()
@@ -462,7 +526,11 @@ export class SessionStarts {
       ).filter(isRunBound);
       // Only a runner's numbered start comes here: it carries the same files again.
       const built = resumePrompt(
-        step.cliSessionId ? null : start.prompt,
+        step.cliSessionId
+          ? null
+          : start.recap
+            ? recapPrompt(start.prompt, answers.length + carried.length > 0, (await undeliveredMessages(this.db, step.id))[0])
+            : start.prompt,
         await Promise.all(answers.map((q) => this.delivery.checkedAnswer(q))),
         carried,
         waiting,

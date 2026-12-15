@@ -19,8 +19,9 @@ The rules are the ones ESLint ran before, as Oxlint's own ports:
 - typescript-eslint's recommended rules, and its type-checked ones with `no-deprecated`.
 - The Rules of Hooks and the React Compiler's checks, from eslint-plugin-react-hooks.
 - eslint-plugin-jsx-a11y's recommended set.
-- Our own rules: OpenTelemetry stays inside `telemetry/`, at most 5 parameters, and at most 150
-  lines per function, with the older files capped where they stood.
+- Our own rules: OpenTelemetry stays inside `telemetry/`, no `crypto.randomUUID` in code a browser
+  runs (it lacks it over plain HTTP), at most 5 parameters, and at most 150 lines per function, with
+  the older files capped where they stood.
 
 Two ESLint plugins run inside Oxlint as JS plugins: eslint-plugin-i18next (no user-visible
 literal in JSX) and eslint-plugin-better-tailwindcss (no class Tailwind doesn't know). JS plugins

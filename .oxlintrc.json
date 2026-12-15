@@ -145,6 +145,21 @@
         ]
       }
     },
+    // A browser only has `crypto.randomUUID` over HTTPS and on localhost: called on a page opened over plain
+    // HTTP, it throws, and the page fails to load. The shared packages reach the browser too.
+    {
+      "files": ["apps/web/src/**/*.{ts,tsx}", "packages/*/src/**/*.ts"],
+      "excludeFiles": ["**/*.test.{ts,tsx}"],
+      "rules": {
+        "no-restricted-properties": [
+          "error",
+          {
+            "property": "randomUUID",
+            "message": "Browsers lack it over plain HTTP: use `randomId` (apps/web/src/lib/random-id.ts), or import `randomUUID` from node:crypto in server code."
+          }
+        ]
+      }
+    },
     // Translated areas: a user-visible literal in JSX text or in the attributes people read fails;
     // its text belongs in `apps/web/src/locales/`. All of apps/web/src, tests apart.
     {

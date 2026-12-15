@@ -151,12 +151,18 @@
   anything inside Codex's own socket folder (`/tmp/codex-daemon-<uid>`, which Codex's home links
   into): Codex hides that folder itself, under an empty read-only one, so nothing can be mounted
   there (checked with a real session: it can't be listed or connected to); the Codex executable, which a running Codex links to from its home, isn't a secret and
-  must stay runnable. File changes are still refused against the whole list. The rest of the machine (other
+  must stay runnable. With npm or mise, the `codex` the runner starts is a launcher of another file: that file is known
+  by those links alone (`tmp/arg0*/*/codex-linux-sandbox`, `apply_patch` and `applypatch`), in the hidden homes
+  themselves, and only an executable file named `codex` that no other link leads to counts; any other link in the home
+  still hides where it leads. Codex's own installer puts the program
+  inside its home, where the sandbox hides it, so Codex sessions don't start with it yet: install Codex with npm,
+  Homebrew or mise. File changes are still refused against the whole list. The rest of the machine (other
   repositories, `~/.ssh`) stays readable, and Codex's known-safe read-only commands run without
   a question: accepted, the price of Codex's own
   sandbox; writes, only the run folder, minus
   its `.codex`, `.agents`, `AGENTS.md` and `AGENTS.override.md` (read-only, as `.claude/` and
-  `.mcp.json` are denied for Claude); skill packages, readable only. The sandbox applies to every
+  `.mcp.json` are denied for Claude; opening a thread, Codex's own sandboxes can trip on each other's placeholder for a
+  missing `AGENTS.md`, openai/codex#65781, and the runner then asks for the thread again, up to five times in all); skill packages, readable only. The sandbox applies to every
   command the owner hasn't approved. An approved command is approved as Claude's Bash is: Codex
   lets the agent ask for `require_escalated`, its approval request doesn't say so (so the runner
   can't refuse it alone), and Codex then runs it writing anywhere but the denied entries, which
@@ -279,6 +285,35 @@
   model keys and the subscription logins stay with the supervisor, never in a session or a worker (above). AskUserQuestion questions or options
   that the cut to the protocol's limits makes identical are denied to the agent, never asked.
 
+- **A session gets none of the CLI's own tools that reach the machine user's other sessions or their account.**
+  Both CLIs offer more than the session's folder: the user's other sessions on this machine and others, cloud
+  and scheduled agents, the account's connectors, publishing. On the bare install the CLI runs with that user's
+  sign-in, so the runner turns these off for every session, whatever its mode or a saved rule.
+  **Claude Code** gets a list of what is allowed (`tools`: `CLI_TOOLS` in `apps/runner/src/claude.ts`, which its
+  subagents get too), so a tool a later version adds is off until someone adds it there; `toolVerdict` refuses any
+  other name again at the call, and a subagent whose `isolation` isn't a worktree here. The CLI's settings drop the
+  account's connectors (`disableClaudeAiConnectors`), Remote Control (`disableRemoteControl`) and messages from the
+  user's other sessions (`crossSessionInbound: "refuse"`), and `--no-chrome` their browser, and the memory
+  their other sessions may have written (`autoMemoryEnabled: false`). `SendMessage` and `Workflow` are off whole: the first reaches
+  a subagent and another session alike, the second's script can ask for a cloud agent. An agent starts a new subagent
+  instead of writing to one that ended.
+  **Codex** takes no such list: `OUTSIDE` in `apps/runner/src/codex/config.ts` turns off its apps (the account's
+  connectors, cloud automations and shared pages), the user's browser and desktop, and memories of other sessions. Its
+  subagent tools see only the session's own thread tree.
+  In the container image the same holds, and the account is out of reach anyway: a worker's only way to the provider is
+  a forwarder or relay that sends model calls alone (above), and its home is fresh.
+  Tests: `claude-parts.test.ts` (the list and the settings), `claude-verdict.test.ts` ("a subagent (%s) runs inside the
+  session…", and the refused tools in every mode), `codex/config.test.ts` ("no session (%o) reaches the machine user's
+  account, browser, desktop or other sessions"), and `codex/restricted-tools.test.ts`, which fails on a tool Codex offers
+  that nobody has classified. That one needs a Codex, which CI hasn't: `codex/config.test.ts` fails in CI when the image's
+  Codex moves to a version it wasn't run on, and an account's own tools show only in a signed-in session.
+  **What this doesn't hold:** it limits the CLI's tools and the features named here, not the machine user's own CLI
+  profile, which a session that isn't steered loads on the bare install ([runner.md](runner.md)): their MCP servers and
+  plugins, one that drives a browser included (a call asks as any MCP call does, so not in bypass; Claude Code reads a server's resources
+  without asking), the skills and plugins their account syncs, their subagent definitions with the memory or isolation
+  those set, and the CLI's environment variables. And a shell command the owner approves (or bypass lets through) runs
+  as the machine's user, so it can start the CLI itself.
+
 - **A steered Job's session starts the strictest way the runner has** (protocol 46, `steered` on a
   start; `asRun` in `apps/runner/src/native-permissions.ts`). A Job is steered once it received outside
   text ([agents.md](agents.md)), and on a runner only a session started steered gets anything more
@@ -299,8 +334,8 @@
   Job server's (which Dispand decides at each call), no native plugin and no Skillshare installation
   (its packages are written as files); Claude Code loads no user settings (`settingSources: []`,
   so neither their hooks, allow rules nor plugins) and only the servers the runner attaches
-  (`strictMcpConfig`); Codex turns off the user's MCP servers, hooks, plugins, apps and skill MCP
-  installs, keeps `approvalPolicy: "untrusted"`, and doesn't start at all while its own command rules
+  (`strictMcpConfig`); Codex turns off the user's MCP servers, hooks, plugins and skill MCP
+  installs (apps are off in every session), keeps `approvalPolicy: "untrusted"`, and doesn't start at all while its own command rules
   exist (`rules/*.rules` in its home, `/etc/codex/rules`, or on a bare runner a trusted project's
   `.codex/rules` in or above the run folder, a worker's in the run folder only: an allow rule there runs a command
   without an approval request, and no setting turns them off; checked with codex 0.175.0). No grant

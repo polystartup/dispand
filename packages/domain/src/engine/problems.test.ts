@@ -94,3 +94,10 @@ test("Codex on a container runner is told about model-key, not codex login", () 
   // A runner that never reported is judged once it does.
   expect(cliProblem("codex", { ...runner, lastSeenAt: null })).toBeNull();
 });
+
+test.each([
+  ["claude-code", { claude: "2.1.9" }, "Claude Code on Desk is too old"],
+  ["codex", { codex: { version: "0.99.0", signedIn: false } }, "Codex on Desk is too old"],
+])("a %s older than sessions run on is a problem that says to update it", (kind, clis, words) => {
+  expect(storedSentence(cliProblem(kind, { name: "Desk", clis, lastSeenAt: new Date() })!)).toContain(words);
+});
