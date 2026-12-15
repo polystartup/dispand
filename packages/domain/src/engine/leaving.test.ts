@@ -195,12 +195,19 @@ test("someone back from the archive goes on in their chat", async () => {
   expect(await s.run(runId)).toMatchObject({ status: "running", error: null });
 });
 
-test("someone back before the pass reaches their chat keeps it going", async () => {
+test("someone back once the pass has listed their chat, before it ends it, keeps it going", async () => {
   const s = await setup();
   const { runId } = await s.start(s.chat.id, s.bo.ownerId);
-  await s.db.update(user).set({ archivedAt: new Date() }).where(eq(user.id, s.bo.ownerId));
-  await s.db.update(user).set({ archivedAt: null }).where(eq(user.id, s.bo.ownerId));
+  const setArchived = (archivedAt: Date | null) => s.db.update(user).set({ archivedAt }).where(eq(user.id, s.bo.ownerId));
+  await setArchived(new Date());
+  const pass = s.engine as unknown as { endConversation(id: string): Promise<void> };
+  const end = pass.endConversation.bind(pass);
+  const reached = vi.spyOn(pass, "endConversation").mockImplementationOnce(async (id) => {
+    await setArchived(null);
+    await end(id);
+  });
   await s.scheduler.tick();
+  expect(reached).toHaveBeenCalledExactlyOnceWith(runId);
   expect(await s.run(runId)).toMatchObject({ status: "running" });
 });
 
