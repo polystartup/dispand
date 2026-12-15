@@ -9,6 +9,7 @@ import {
   useExternalStoreRuntime,
 } from "@assistant-ui/react";
 import { JOB_SERVER_NAME } from "@dispand/runner-protocol";
+import { randomId } from "./random-id.ts";
 import type { RunSnapshot } from "./run-state.ts";
 
 // The one place Dispand's runs meet assistant-ui. Dispand keeps its own messages, questions and
@@ -314,7 +315,7 @@ export function heldAttachments(hold: (file: File) => Promise<{ id: string; imag
     accept: "*",
     async *add({ file }): AsyncGenerator<PendingAttachment & { heldId?: string }> {
       const pending: PendingAttachment = {
-        id: crypto.randomUUID(),
+        id: randomId(),
         type: "file",
         name: file.name,
         file,

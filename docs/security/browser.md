@@ -82,6 +82,8 @@
   `X-Real-IP` to the peer it saw, overwriting what the client sent. That header alone is the
   sign-in rate-limit identity, so nothing but the proxy may reach the app's published port 3000
   (`deploy/README.md`): anything else reaching it could choose its identity.
+  **Accepted:** a first try over plain HTTP, straight to that port, on a network its operator trusts
+  (`deploy/README.md` › Run it): what people type crosses it unencrypted, and the throttle can be avoided.
 - **File downloads enforce the attachment's current scope and never run in the app's origin.** Each one's bytes are stored under its owner id and attachment id, both ids made
   by the server: nothing from the upload or the tool's result (name, type, URI) reaches the key (on the default local store, the path
   `<DISPAND_FILES_DIR>/<ownerId>/<attachmentId>`). The store is read only after the attachment's row; the sweep

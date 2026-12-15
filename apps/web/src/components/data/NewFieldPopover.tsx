@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { orpc } from "../../lib/api.ts";
+import { randomId } from "../../lib/random-id.ts";
 import { useFieldTypeLabel } from "./field-types.ts";
 import { qualifiedName } from "@dispand/domain/plugins/names";
 
@@ -20,7 +21,7 @@ export function choicesFromLines(text: string) {
         .filter(Boolean),
     ),
   ];
-  return labels.map((label) => ({ id: `c_${crypto.randomUUID().slice(0, 12)}`, label }));
+  return labels.map((label) => ({ id: `c_${randomId().slice(0, 12)}`, label }));
 }
 
 export const selectClass = "min-h-11 w-full rounded-md border border-input bg-transparent px-2 text-[14px]";
