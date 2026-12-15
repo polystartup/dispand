@@ -1,6 +1,7 @@
 import { call } from "@orpc/server";
-import { eq } from "drizzle-orm";
+import { desc, eq } from "drizzle-orm";
 import { expect, onTestFinished, test, vi } from "vitest";
+import type { AuditActor } from "../audit/model.ts";
 import type { TurnInput } from "../cloud/model-client.ts";
 import { fakeModel, say, type Script } from "../cloud/test-model.ts";
 import * as schema from "../db/schema.ts";
@@ -435,7 +436,18 @@ async function fileConflict({ base, mine, theirs }: { base: string; mine: string
     return f ? Buffer.from(f.content).toString() : null;
   };
   const items = async () => (await call(router.questions.list, { status: "pending" }, { context: s.ctx })).flatMap((q) => q.update?.items ?? []);
-  return { ...s, packageId: pkg!.id, base, mine, theirs, edit, hand, ended, file, items };
+  /** The last save of the skill in the Audit: whose, by whom, and what changed. */
+  const saved = async () => {
+    const [row] = await s.ctx.db
+      .select()
+      .from(schema.audit)
+      .where(eq(schema.audit.action, "skill.updated"))
+      .orderBy(desc(schema.audit.at), desc(schema.audit.id))
+      .limit(1);
+    return { resourceId: row?.resourceId, ownerId: row?.ownerId, actor: row?.actor, details: row?.details };
+  };
+  const savedBy = (actor: AuditActor) => ({ resourceId: pkg!.id, ownerId: s.ctx.ownerId, actor, details: { content: "changed" } });
+  return { ...s, packageId: pkg!.id, base, mine, theirs, edit, hand, ended, file, items, saved, savedBy };
 }
 
 const decideFile = (decision: unknown) => (input: TurnInput) => {
@@ -460,6 +472,7 @@ test("a skill file handed to Stem is given whole; its merged text waits in the u
   expect(mark).toMatchObject({ status: "approval", approvalId: expect.any(String) });
   await call(router.plugins.resolveConflict, { id: item!.id, choice: "accept", reviewed: item!.reviewed }, { context: s.ctx });
   expect(await s.file()).toBe(merged);
+  expect(await s.saved()).toEqual(s.savedBy({ type: "user", userId: s.ctx.ownerId }));
   expect(await s.ctx.db.select().from(schema.pluginConflicts)).toEqual([]);
   expect(await call(router.questions.list, { status: "pending" }, { context: s.ctx })).toEqual([]);
 });
@@ -525,6 +538,7 @@ test("Stem's reset of a skill file applies at once: the plugin's file", async ()
   const runId = await s.hand();
   await s.ended(runId);
   expect(await s.file()).toBe(s.theirs);
+  expect(await s.saved()).toEqual(s.savedBy({ type: "job", runId }));
   expect(await s.ctx.db.select().from(schema.pluginConflicts)).toEqual([]);
   expect(await s.ctx.db.select().from(schema.questions).where(eq(schema.questions.runId, runId))).toEqual([]);
 });
@@ -541,6 +555,7 @@ test("an owner edit of the file before Stem decides reopens it: the file stays t
   // Theirs to decide: the plugin's file.
   await call(router.plugins.resolveConflict, { id: mark!.id, choice: "plugin", reviewed: mark!.reviewed }, { context: s.ctx });
   expect(await s.file()).toBe(s.theirs);
+  expect(await s.saved()).toEqual(s.savedBy({ type: "user", userId: s.ctx.ownerId }));
   expect(await s.ctx.db.select().from(schema.pluginConflicts)).toEqual([]);
 });
 

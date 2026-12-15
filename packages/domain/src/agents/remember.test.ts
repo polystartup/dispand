@@ -86,9 +86,9 @@ test.each(["allow", "deny"] as const)("future-run %s changes the agent's action 
   expect(await remember(s.context.db, { questionId: "q_tool", decision, scope: "always", by: s.by })).toBe(true);
   expect(await s.saved()).toMatchObject({ unasked: decision === "allow" ? [s.subject.action] : [], denied: decision === "deny" ? [s.subject.action] : [] });
   expect(await s.state()).toEqual({ allow: [], deny: [] });
-  expect(await s.context.db.select({ agent: audit.resourceId, actor: audit.actor }).from(audit).where(eq(audit.action, "agent.updated"))).toEqual([
-    { agent: s.agent.id, actor: s.by },
-  ]);
+  expect(
+    await s.context.db.select({ agent: audit.resourceId, actor: audit.actor, details: audit.details }).from(audit).where(eq(audit.action, "agent.updated")),
+  ).toEqual([{ agent: s.agent.id, actor: s.by, details: { permissions: "changed", toolId: s.subject.toolId } }]);
 });
 
 test("only the owner may remember a scope explicitly offered by the server", async () => {

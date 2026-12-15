@@ -1,6 +1,6 @@
-import type { Db } from "../db/client.ts";
+import type { Db, Tx } from "../db/client.ts";
 import type { ToolResult } from "../tools/mcp.ts";
-import { recordAuditAfter } from "./record.ts";
+import { type AuditEntry, recordAudit, recordAuditAfter } from "./record.ts";
 
 /**
  * A Job's call of one of its agent's tools (`tool.call`), written after the call by its two
@@ -28,3 +28,10 @@ export function recordToolCall(
     details: { toolId: tool.id, toolName: tool.name, action, ...(reason ? { reason } : {}) },
   });
 }
+
+/**
+ * Records that a tool was signed in, or given other credentials, in that change's transaction: who and which tool, nothing
+ * of the account. What its agents send goes to that account from now on (`engine/moved.ts`).
+ */
+export const recordSignedIn = (tx: Tx, by: Pick<AuditEntry, "ownerId" | "actor"> & { workspaceId: string; jobId?: string | null }, toolId: string) =>
+  recordAudit(tx, { ...by, action: "tool.signedIn", resource: { type: "tool", id: toolId } });

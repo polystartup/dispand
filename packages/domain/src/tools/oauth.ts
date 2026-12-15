@@ -1,5 +1,6 @@
 import { timingSafeEqual } from "node:crypto";
 import { and, eq } from "drizzle-orm";
+import { recordSignedIn } from "../audit/tool-call.ts";
 import type { Auth } from "../auth.ts";
 import type { Db } from "../db/client.ts";
 import { inScope, SYSTEM } from "../db/scope.ts";
@@ -88,10 +89,12 @@ async function finishFlow(
     return { ...back, ok: false };
   };
   if (params.has("error")) return fail(stored("tools.fail.signInRefused"));
+  // What its agents send goes to this person's account from the moment its tokens are saved.
+  const store = oauthStore(app.db, app.secrets, row, (tx) =>
+    recordSignedIn(tx, { workspaceId: row.workspaceId, ownerId, actor: { type: "user", userId: ownerId } }, row.id),
+  );
   try {
-    await oauthStep("callback", row.id, () =>
-      app.tools.finishAuthorization({ ...toolTarget(row, app.secrets), oauth: oauthStore(app.db, app.secrets, row) }, pending, params),
-    );
+    await oauthStep("callback", row.id, () => app.tools.finishAuthorization({ ...toolTarget(row, app.secrets), oauth: store }, pending, params));
   } catch (error) {
     if (!(error instanceof ToolError)) logError("tools.oauth callback failed", error, { ref: row.id });
     return fail(error instanceof ToolError ? error.stored : stored("tools.fail.signInUnfinished"));

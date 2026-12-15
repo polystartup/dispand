@@ -76,6 +76,23 @@ const ALLOWED: [string, string, string, number, Kind][] = [
   ],
   // What a conversation read of its person's others: told to that person alone.
   ["workflows/procedures.ts", "getRun", "const theirs = run.conversationId === run.id && run.ownerId === context.ownerId && !context.job;", 1, "caller"],
+  [
+    "workflows/procedures.ts",
+    "changed",
+    "const changed = signedInProcedure .input(runInput) .handler(({ input, context }) => inReadableRun(context, input.runId, async (run) => run.ownerId === context.ownerId && !context.job ? changedIn(context.db, run, await definitionOf(context.db, run)) : null, ), );",
+    1,
+    "caller",
+  ],
+  // When its person last wrote, and what others changed since.
+  ["engine/moved.ts", "changedIn", "const personId = run.ownerId;", 1, "identity"],
+  // Who the agent's new table came from.
+  [
+    "platform/rights.ts",
+    "joinCreatedTable",
+    'const by = { workspaceId: job.workspaceId, ownerId: job.ownerId, actor: { type: "job" as const, runId: job.runId }, jobId: job.runId };',
+    1,
+    "identity",
+  ],
   // Whose private prices a Stem's person sees (`privateViewer`): its price proposal tells no other.
   ["platform/spending-proposals.ts", "seen", "const sees = await privateViewer({ db: tx, job, ownerId: job.ownerId });", 1, "caller"],
   // The person a proposal goes to: what it shows is counted among what they may read.

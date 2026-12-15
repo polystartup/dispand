@@ -9,8 +9,8 @@ import { useChatSessions } from "../../lib/chat-sessions-context.ts";
 export type ChatPanelOptions = {
   /** The workflow whose Chat field this is; absent for an agent's chat trigger, whose Job has its own definition. */
   workflowId?: string;
-  /** Starts the conversation's run (default: a run of `workflowId`). */
-  start?: (skillId?: string, selection?: ChatSelection) => Promise<{ runId: string }>;
+  /** Starts the conversation's run (default: a run of `workflowId`). `changeSeen`: the mark of the agent's change its page showed, null for none. */
+  start?: (skillId: string | undefined, selection: ChatSelection | undefined, changeSeen: string | null) => Promise<{ runId: string }>;
   /** The conversation shown; null: a new one starts with the first message. */
   runId: string | null;
   onRunStarted: (runId: string) => void;

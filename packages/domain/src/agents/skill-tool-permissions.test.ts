@@ -152,8 +152,8 @@ test("a save that keeps the package keeps the choice; dropping the package, or t
   await call(router.agents.update, { ...base, skillPackageIds: [s.packageId] }, { context: s.context });
   expect(await s.nextJob()).toBe("asks");
 
-  expect(await rememberAllowedAction(s.context.db, s.context.workspaceId, { agentId: s.agent.id, toolId: "tool_mail", action: ACTION })).toBe(true);
-  expect(await rememberAllowedAction(s.context.db, s.context.workspaceId, { agentId: s.agent.id, toolId: "tool_mail_plugin", action: ACTION })).toBe(true);
+  expect(await rememberAllowedAction(s.context.db, s.context.workspaceId, { agentId: s.agent.id, toolId: "tool_mail", action: ACTION })).not.toBeNull();
+  expect(await rememberAllowedAction(s.context.db, s.context.workspaceId, { agentId: s.agent.id, toolId: "tool_mail_plugin", action: ACTION })).not.toBeNull();
   await call(
     router.skills.update,
     { packageId: s.packageId, name: "triage", description: "Triages mail.", instructions: "x", requiredToolIds: ["tool_mail_plugin"] },
@@ -171,7 +171,7 @@ test("a save that keeps the package keeps the choice; dropping the package, or t
   expect(await s.nextJob("tool_mail_plugin")).toBe("unasked");
 
   // Chosen for the agent too, its own permissions take over; dropped again, nothing earlier comes back.
-  expect(await rememberAllowedAction(s.context.db, s.context.workspaceId, { agentId: s.agent.id, toolId: "tool_mail", action: ACTION })).toBe(true);
+  expect(await rememberAllowedAction(s.context.db, s.context.workspaceId, { agentId: s.agent.id, toolId: "tool_mail", action: ACTION })).not.toBeNull();
   await call(router.agents.update, { ...base, skillPackageIds: [s.packageId], toolIds: ["tool_mail"] }, { context: s.context });
   await call(router.agents.setToolPermission, { agentId: s.agent.id, toolId: "tool_mail", action: ACTION, permission: "off" }, { context: s.context });
   expect(await s.nextJob()).toBe("refused");
@@ -222,7 +222,7 @@ test("a skill's tool pointed at another server by an edit asks again", async () 
     const s = await launchedStep(context.db, runId);
     return (await sessionTooling(context.db, s.sessionId)).httpTools[0]!.unasked;
   };
-  expect(await rememberAllowedAction(context.db, context.workspaceId, { agentId: agent.id, toolId: tool.id, action: "echo" })).toBe(true);
+  expect(await rememberAllowedAction(context.db, context.workspaceId, { agentId: agent.id, toolId: tool.id, action: "echo" })).not.toBeNull();
   expect(await nextJob()).toEqual(["echo"]);
   await call(router.tools.update, { id: tool.id, url: second.url }, { context });
   expect(await nextJob()).toEqual([]);

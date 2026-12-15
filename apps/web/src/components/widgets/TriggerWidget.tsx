@@ -27,8 +27,14 @@ export function TriggerWidget({ widget, editing }: Props) {
   // A Job keeps the placement it started with: a chat stays a chat after the trigger became a button.
   const jobDef = useQuery({ ...orpc.jobs.def.queryOptions({ input: { runId: runId ?? "" } }), enabled: !!runId, staleTime: Infinity });
   const navigate = useNavigate();
-  const start = (skillId?: string, chatSelection?: ChatSelection) =>
-    api.jobs.start({ triggerId: widget.triggerId, timezone: localTimezone(), ...(skillId ? { skillId } : {}), ...(chatSelection ? { chatSelection } : {}) });
+  const start = (skillId: string | undefined, chatSelection: ChatSelection | undefined, changeSeen: string | null) =>
+    api.jobs.start({
+      triggerId: widget.triggerId,
+      timezone: localTimezone(),
+      changeSeen,
+      ...(skillId ? { skillId } : {}),
+      ...(chatSelection ? { chatSelection } : {}),
+    });
   // The chat sends its first message once its Job exists, so only the button waits for the lists to be read again.
   const startJob = useMutation(orpc.jobs.start.mutationOptions());
   const startFromButton = () => startJob.mutateAsync({ triggerId: widget.triggerId, timezone: localTimezone() });
