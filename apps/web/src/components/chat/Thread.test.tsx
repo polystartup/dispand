@@ -93,6 +93,25 @@ test("nothing said yet invites to start; a conversation that failed before a wor
   expect(screen.queryByText("Say hello to start.")).toBeNull();
 });
 
+test("a changed agent is said where the conversation is: after the invitation or Stem's greeting, then under the last message", () => {
+  const changed = { agent: { id: "agent_quill", name: "Quill" }, where: "new" as const, mark: "m" };
+  const thread = (snap: RunSnapshot, welcome?: string) => (
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <ChatThread run={snap} chatStepId="s_chat" canSend onSend={async () => {}} changed={changed} welcome={welcome} />
+    </QueryClientProvider>
+  );
+  const says = /^Quill's instructions, tools or skills were changed/;
+  const after = (text: string) => screen.getByText(text).compareDocumentPosition(screen.getByText(says)) & Node.DOCUMENT_POSITION_FOLLOWING;
+  const { rerender } = render(thread(run([])));
+  expect(after("Say hello to start.")).toBeTruthy();
+  rerender(thread(run([]), "What shall we do?"));
+  expect(after("What shall we do?")).toBeTruthy();
+  expect(screen.queryByRole("status")).toBeNull();
+  rerender(thread(run([message("m1", "user", "Plan my day", 1)])));
+  expect(after("Plan my day")).toBeTruthy();
+  expect(screen.getByRole("status").textContent).toMatch(says);
+});
+
 test("a conversation whose content retention removed says so in place of its messages, and invites nothing", () => {
   const emptied = run([message("m1", "user", "", 1), message("m2", "assistant", "", 2)], [], "succeeded");
   mount({ ...emptied, run: { ...emptied.run, status: "succeeded", contentRemovedAt: new Date(Date.UTC(2026, 3, 1)) } } as unknown as RunSnapshot);

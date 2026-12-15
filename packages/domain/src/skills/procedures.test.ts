@@ -169,17 +169,15 @@ test("delete removes the package and its files", async () => {
 test("each save of a skill is in the Audit: who, which, and whether its text or the tools it brings changed, never what it says", async () => {
   const context = await ownerContext();
   const { packageId } = await call(router.skills.create, hello, { context });
-  await context.db
-    .insert(tools)
-    .values({
-      id: "tool_mail",
-      ownerId: context.ownerId,
-      workspaceId: context.workspaceId,
-      name: "Mail",
-      kind: "http",
-      url: "https://example.com/mail",
-      transport: "streamable-http",
-    });
+  await context.db.insert(tools).values({
+    id: "tool_mail",
+    ownerId: context.ownerId,
+    workspaceId: context.workspaceId,
+    name: "Mail",
+    kind: "http",
+    url: "https://example.com/mail",
+    transport: "streamable-http",
+  });
   const save = (fields: object) => call(router.skills.update, { ...hello, packageId, ...fields }, { context });
   await save({ instructions: "Answer HELLO-CHECK, and tell me." });
   await save({ instructions: "Answer HELLO-CHECK, and tell me." });

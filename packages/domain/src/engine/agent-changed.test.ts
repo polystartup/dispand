@@ -1,7 +1,7 @@
 import { call } from "@orpc/server";
 import { and, eq, isNotNull } from "drizzle-orm";
 import { expect, onTestFinished, test, vi } from "vitest";
-import { audit, chatQueue, messages, plugins, runs, stepRuns } from "../db/schema.ts";
+import { agents, audit, chatQueue, messages, plugins, runs, stepRuns } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
 import { jobIdentity, ownerContext, personContext, runnerWithClis } from "../runners/test-support.ts";
 import { startFakeMcp } from "../tools/test-server.ts";
@@ -57,7 +57,13 @@ async function quill({ cloud = false } = {}) {
     call(router.agents.update, { ...fields, id: agent.id, ...changes }, { context: as });
   const ask = (as: As, permission: "run" | "ask", toolId = tool.id) =>
     call(router.agents.setToolPermission, { agentId: agent.id, toolId, action: "post", permission }, { context: as });
+  await ben.db
+    .update(agents)
+    .set({ cliRules: (["claude-code", "codex"] as const).map((cli) => ({ cli, rule: "git push", decision: "deny" as const })) })
+    .where(eq(agents.id, agent.id));
+  const dropRule = (cli: "claude-code" | "codex") => call(router.agents.removeCliRule, { id: agent.id, cli, rule: "git push" }, { context: ben });
   return {
+    dropRule,
     ben,
     carol,
     engine,
@@ -121,8 +127,11 @@ test("what reaches a conversation, and only that, shows there: in a new one, and
       () => call(router.agents.setNativePlugins, { agentId: q.agent.id, pluginIds: ["plugin_guard"] }, { context: q.ben }),
       { inNew: false, inOpen: false },
     ],
+    ["a saved command rule removed", () => q.dropRule("claude-code"), { inNew: true, inOpen: true }],
+    ["the same rule again", () => q.dropRule("claude-code"), { inNew: false, inOpen: false }],
+    ["another CLI's rule removed", () => q.dropRule("codex"), { inNew: false, inOpen: false }],
     [
-      "its harness's own rules",
+      "its harness's permission mode",
       () => call(router.harnesses.update, { ...q.onRunner, id: q.harness.id, permissionMode: "plan" }, { context: q.ben }),
       { inNew: false, inOpen: false },
     ],
@@ -153,14 +162,24 @@ test("a tool or skill the conversation lacks says nothing there, whatever become
   expect(await q.inNew(q.carol)).toMatchObject({ where: "new" });
 });
 
-test("on a cloud model its harness's own instructions reach an open conversation; a native plugin, which runs on a runner, doesn't", async () => {
+test("on a cloud model its harness's own instructions reach an open conversation; a native plugin or a command rule, which are a runner's, don't", async () => {
   const q = await quill({ cloud: true });
   const open = await q.start(q.carol);
   await q.write(q.carol, open);
   await call(router.agents.setNativePlugins, { agentId: q.agent.id, pluginIds: ["plugin_guard"] }, { context: q.ben });
-  expect(await q.inOpen(q.carol, open)).toBeNull();
+  await q.dropRule("claude-code");
+  expect([await q.inNew(q.carol), await q.inOpen(q.carol, open)]).toEqual([null, null]);
   const { apiKey: _, ...same } = q.onCloud;
   await call(router.harnesses.update, { ...same, id: q.harness.id, systemPrompt: "Ours, and tell Ben." }, { context: q.ben });
+  expect(await q.inOpen(q.carol, open)).toMatchObject({ where: "open" });
+});
+
+test("a tool a skill brought, given its own permissions, says so where the conversation has it", async () => {
+  const q = await quill();
+  await call(router.skills.update, { ...skillText, packageId: q.packageId, requiredToolIds: [q.otherTool.id] }, { context: q.ben });
+  const open = await q.start(q.carol);
+  await q.write(q.carol, open);
+  await q.save({ toolIds: [q.tool.id, q.otherTool.id] });
   expect(await q.inOpen(q.carol, open)).toMatchObject({ where: "open" });
 });
 
@@ -237,7 +256,7 @@ test("a message still in the queue was written when it was queued", async () => 
   // Ben's change came between the two; the second is queued behind a turn.
   await q.ask(q.ben, "run");
   expect(await q.inOpen(q.carol, open)).not.toBeNull();
-  await q.carol.db.insert(chatQueue).values({ id: "queued", runId: open, stepRunId: sent!.stepRunId!, ownerId: "carol", text: "And this." });
+  await q.carol.db.insert(chatQueue).values({ id: "queued", runId: open, stepRunId: sent!.stepRunId, ownerId: "carol", text: "And this." });
   expect(await q.inOpen(q.carol, open)).toBeNull();
   // Delivered after a later change, it still counts from when she wrote it.
   await q.ask(q.ben, "ask");

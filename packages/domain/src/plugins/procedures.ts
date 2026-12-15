@@ -225,7 +225,7 @@ export const install = managerProcedure.input(InstallInput).handler(({ input, co
         if (chosen && packageId) {
           const row = { id: packageId, ownerId: context.actorId, workspaceId, description, pluginId, community };
           await tx.insert(skillPackages).values({ ...row, name: await skillPackageName(tx, workspaceId, name) });
-          await store(tx, packageId, chosen.files, chosen.skills);
+          await store(tx, null, packageId, chosen.files, chosen.skills);
           await storeUpstream(tx, packageId, chosen.files);
         }
         const tools = [];

@@ -71,8 +71,21 @@ function nameTaken(name: string) {
   };
 }
 
-/** Stores the package's skills and files in place of its current ones; whether they differ. */
-export async function store(tx: Tx, packageId: string, files: SkillFile[], skills: { name: string; description: string }[]): Promise<boolean> {
+/** Who a skill's save is by (`calledBy`). */
+export type SavedBy = Pick<AuditEntry, "ownerId" | "actor"> & { workspaceId: string; jobId?: string | null };
+
+/**
+ * Stores the package's skills and files in place of its current ones, the one writer of them, and says so in the Audit: who, which
+ * package, whether its text changed and whether the tools it brings did (`access`), never what it says. `by` null, with no row: a
+ * package just made, or the platform's own skill, which a new build brings.
+ */
+export async function store(
+  tx: Tx,
+  by: (SavedBy & { access?: boolean }) | null,
+  packageId: string,
+  files: SkillFile[],
+  skills: { name: string; description: string }[],
+): Promise<void> {
   // What strict permissions bind a choice that came with the package to (`agents/tool-ask.ts`).
   const hash = createHash("sha256");
   // Two paths `localeCompare` calls equal (NFC and NFD, say) by code unit, so the fingerprint doesn't follow their read order.
@@ -86,19 +99,14 @@ export async function store(tx: Tx, packageId: string, files: SkillFile[], skill
   await tx.delete(skillsTable).where(eq(skillsTable.packageId, packageId));
   await tx.insert(skillsTable).values(skills.map((s) => ({ id: newId("skill"), packageId, ...s })));
   await tx.insert(skillFiles).values(files.map((f) => ({ packageId, path: f.path, content: f.content })));
-  return had.length !== files.length || files.some((f) => !had.some((h) => h.path === f.path && same(h.content, f.content)));
-}
-
-/** Who a skill's save is by (`calledBy`). */
-export type SavedBy = Pick<AuditEntry, "ownerId" | "actor"> & { workspaceId: string; jobId?: string | null };
-
-/** Records that a skill was saved, in the save's transaction: who, which package and what kind of change, never its text. */
-export async function recordSkillUpdated(tx: Tx, by: SavedBy, packageId: string, changed: { content: boolean; access?: boolean }): Promise<void> {
+  if (!by) return;
+  const { access, ...who } = by;
+  const content = had.length !== files.length || files.some((f) => !had.some((h) => h.path === f.path && same(h.content, f.content)));
   await recordAudit(tx, {
-    ...by,
+    ...who,
     action: "skill.updated",
     resource: { type: "skill", id: packageId },
-    details: { ...(changed.content ? { content: "changed" } : {}), ...(changed.access ? { access: "changed" } : {}) },
+    details: { ...(content ? { content: "changed" } : {}), ...(access ? { access: "changed" } : {}) },
   });
 }
 
@@ -163,7 +171,7 @@ async function writeFiles(tx: Tx, by: SavedBy, packageId: string, files: SkillFi
     .update(skillPackages)
     .set({ updatedAt: sql`now()` })
     .where(eq(skillPackages.id, packageId));
-  await recordSkillUpdated(tx, by, packageId, { content: await store(tx, packageId, files, skills) });
+  await store(tx, by, packageId, files, skills);
 }
 
 /** The plugin's package to change file by file, locked, with its files in effect. */
@@ -267,7 +275,7 @@ const create = memberProcedure.input(Fields).handler(async ({ input, context }) 
         description: input.description,
       });
       await setRequiredTools(tx, packageId, input.requiredToolIds);
-      await store(tx, packageId, files, skills);
+      await store(tx, null, packageId, files, skills);
     })
     .catch(nameTaken(input.name));
   return { packageId };
@@ -310,7 +318,7 @@ const update = memberProcedure.input(Fields.extend(PackageId.shape)).handler(asy
             ...(fields.requiredToolIds.length ? [notInArray(agentSkillToolPermissions.toolId, fields.requiredToolIds)] : []),
           ),
         );
-      await recordSkillUpdated(tx, calledBy(context), packageId, { content: await store(tx, packageId, files, skills), access });
+      await store(tx, { ...calledBy(context), access }, packageId, files, skills);
     })
     .catch(nameTaken(fields.name));
   await context.engine.narrowWorkspaceSessions(context.access.workspaceId, context.db);

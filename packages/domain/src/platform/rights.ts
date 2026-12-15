@@ -106,7 +106,7 @@ export async function joinCreatedTable(tx: Tx, job: JobIdentity, tableId: string
       .set({ overridden: overriddenAfter("agent", agent, { dataTables: [...listed.map((t) => t.id), tableId] }) })
       .where(eq(agents.id, agent.id));
     const by = { workspaceId: job.workspaceId, ownerId: job.ownerId, actor: { type: "job" as const, runId: job.runId }, jobId: job.runId };
-    await recordAgentUpdated(tx, by, agent.id, { access: "changed" });
+    await recordAgentUpdated(tx, by, agent, { access: "changed" });
     joined = true;
   }
   const tables = run?.snapshot?.tables;

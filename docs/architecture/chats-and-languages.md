@@ -44,11 +44,11 @@ message; `engine/moved.ts`, `ChatMoved.tsx`), where that reaches it:
 | Changed | A new conversation | An open one |
 | --- | --- | --- |
 | The agent's instructions | Says so | Silent: it keeps those it started with |
-| A skill, a tool, a table or a bundle given or taken; whom it may consult | Says so | Silent: it gains nothing |
+| A skill, a tool, a table or a bundle given to it or taken from it; whom it may consult | Says so | Silent: it gains nothing |
 | What a skill it has says | Says so | Says so |
 | Where a tool it has sends its calls; which of its actions are on, or run without asking | Says so | Says so |
 | On a cloud model, its harness's own instructions | Says so | Says so |
-| On a runner, a native plugin it is granted, or its new version; a saved command rule | Says so | Says so |
+| On a runner, a native plugin it is granted, or its new version; a command rule saved for that CLI | Says so | Says so |
 | Its name, description or model; whom it may ask | Silent | Silent |
 
 A workflow's chat takes all of its agent again at each session, so it says all of these once its person wrote in it. Nothing is stored for
@@ -56,9 +56,10 @@ it: the Audit's rows say which kinds of settings each save changed (`agent.updat
 while one by someone else is newer than the person's last message: to that agent for a new conversation, in it for an open one. A queued
 message counts from when it was written. The page gets the line and an opaque mark of the changes it covers, nothing else of the Audit. It
 sends the mark it showed with the message (`changeSeen`): after another change, the server holds the message back before it writes anything
-or starts a Job (`agent.changedUnseen`), and the message stays in the field, under the line, until it is sent again. The line leaves out a
-change made while a message waits in the queue or a turn goes on, one whose row is past the Audit's retention, and what others wrote in a
-shared memory, a table or an agent it consults.
+or starts a Job (`agent.changedUnseen`), and the message stays in the field, under the line, until it is sent again. A send without
+`changeSeen` (a Job's, another client's) is never held back: the check is for the page that shows the line, not a lock. The line leaves out a
+change made while a message waits in the queue or a turn goes on, one whose row is past the Audit's retention, a skill, tool, table or
+plugin deleted from the workspace (it only takes away), and what others wrote in a shared memory, a table or an agent it consults.
 
 A continued chat's visible messages, attachments, and questions keep
 their IDs. A failed workflow's steps after the chat that never started wait for it again; steps

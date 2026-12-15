@@ -1,6 +1,6 @@
 import { ORPCError } from "@orpc/server";
 import { createHash } from "node:crypto";
-import { and, count, eq, inArray, isNotNull, max, or, type SQL, sql } from "drizzle-orm";
+import { and, count, eq, inArray, isNotNull, isNull, max, or, type SQL, sql } from "drizzle-orm";
 import { skillsAndTools } from "../agents/skills-and-tools.ts";
 import type { AuditAction, AuditDetails } from "../audit/model.ts";
 import type { Db } from "../db/client.ts";
@@ -128,12 +128,32 @@ async function markOf(
   return found?.rows ? createHash("sha256").update(`${found.rows} ${found.last}`).digest("hex") : null;
 }
 
+/**
+ * What an agent has only on some harnesses: what it was allowed on one CLI (`ruleHere`, true of a row about no CLI
+ * too), and its native plugins, which a runner loads.
+ */
+async function byHarness(db: Db, agentId: string, harnessId: string, pluginIds: string[]) {
+  const [harness] = await db.select({ type: harnesses.type, kind: harnesses.kind }).from(harnesses).where(eq(harnesses.id, harnessId));
+  const cli = sql`${audit.details} ->> 'harnessKind'`;
+  return {
+    ruleHere: or(isNull(cli), eq(cli, harness?.kind ?? "")),
+    nativePlugins:
+      harness?.type === "cli" ? or(about("plugin.nativeGranted", [agentId], "access"), about("plugin.nativeApproved", pluginIds, "content")) : undefined,
+  };
+}
+
 /** All of an agent, as a session that starts now gets it on this harness. */
 async function wholeAgent(db: Db, agentId: string, harnessId: string) {
   const { skills, tools } = await skillsAndTools(db, agentId);
   const plugins = await db.select({ id: agentNativePlugins.pluginId }).from(agentNativePlugins).where(eq(agentNativePlugins.agentId, agentId));
+  const here = await byHarness(
+    db,
+    agentId,
+    harnessId,
+    plugins.map((p) => p.id),
+  );
   return or(
-    about("agent.updated", [agentId], "instructions", "access", "permissions"),
+    and(about("agent.updated", [agentId], "instructions", "access", "permissions"), here.ruleHere),
     about("harness.updated", [harnessId], "instructions"),
     about(
       "skill.updated",
@@ -147,29 +167,26 @@ async function wholeAgent(db: Db, agentId: string, harnessId: string) {
       "address",
       "permissions",
     ),
-    about("plugin.nativeGranted", [agentId], "access"),
-    about(
-      "plugin.nativeApproved",
-      plugins.map((p) => p.id),
-      "content",
-    ),
+    here.nativePlugins,
   );
 }
 
 /**
  * What reaches a Job's conversation already begun: it keeps its instructions and gains nothing (its snapshot), but
- * reads its skills, its tools' addresses and permissions, and its harness's own instructions as they are. A
- * native plugin, and a CLI's own permissions, only on a runner.
+ * reads its skills, its tools' addresses and permissions, and its harness's own instructions as they are.
  */
 async function openSession(db: Db, run: RunRow, agentId: string, harnessId: string) {
   const { skills, httpTools, runnerTools, nativePlugins } = await toolingOf(db, run, agentId);
   const tools = [...httpTools, ...runnerTools].map((t) => t.id);
-  const [harness] = await db.select({ type: harnesses.type, kind: harnesses.kind }).from(harnesses).where(eq(harnesses.id, harnessId));
+  const here = await byHarness(
+    db,
+    agentId,
+    harnessId,
+    nativePlugins.map((p) => p.pluginId),
+  );
+  const tool = sql`${audit.details} ->> 'toolId'`;
   return or(
-    and(
-      about("agent.updated", [agentId], "permissions"),
-      or(inArray(sql`${audit.details} ->> 'toolId'`, tools), eq(sql`${audit.details} ->> 'harnessKind'`, harness?.kind ?? "")),
-    ),
+    and(about("agent.updated", [agentId], "permissions"), here.ruleHere, or(isNull(tool), inArray(tool, tools))),
     about("harness.updated", [harnessId], "instructions"),
     about(
       "skill.updated",
@@ -177,16 +194,7 @@ async function openSession(db: Db, run: RunRow, agentId: string, harnessId: stri
       "content",
     ),
     about("tool.updated", tools, "address", "permissions"),
-    ...(harness?.type === "cli"
-      ? [
-          about("plugin.nativeGranted", [agentId], "access"),
-          about(
-            "plugin.nativeApproved",
-            nativePlugins.map((p) => p.pluginId),
-            "content",
-          ),
-        ]
-      : []),
+    here.nativePlugins,
   );
 }
 

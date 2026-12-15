@@ -22,7 +22,7 @@ import {
 import { newId } from "../ids.ts";
 import { calledBy, recordAudit } from "../audit/record.ts";
 import { message, reasonOf, say, type Text } from "../messages/index.ts";
-import { rebaseFiles, recordSkillUpdated, store, storeUpstream, type Tx } from "../skills/procedures.ts";
+import { rebaseFiles, store, storeUpstream, type Tx } from "../skills/procedures.ts";
 import { type After, checkChoices, inUse } from "./closure.ts";
 import { changelogSection } from "./release-notes.ts";
 import { applyTable, type TablePlan, tablePlan, tablesOf } from "./table-apply.ts";
@@ -540,7 +540,7 @@ export const update = managerProcedure
             .update(skillPackages)
             .set({ updatedAt: sql`now()` })
             .where(eq(skillPackages.id, skill.packageId));
-          await recordSkillUpdated(tx, calledBy(context), skill.packageId, { content: await store(tx, skill.packageId, skill.files, skills) });
+          await store(tx, calledBy(context), skill.packageId, skill.files, skills);
           await storeUpstream(tx, skill.packageId, skill.next);
           await reopenChanged(
             tx,

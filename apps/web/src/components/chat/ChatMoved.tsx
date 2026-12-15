@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { type api, orpc } from "../../lib/api.ts";
 import { POLL_MS } from "../../lib/run-watch.ts";
@@ -31,10 +31,14 @@ export function ChatMoved({ runId, messages, status }: { runId: string; messages
   );
 }
 
+/** Which of its messages the server refused with. */
+export const keyOf = (err: unknown) => (err as { data?: { key?: string } } | null)?.data?.key;
+
 /**
  * Whether someone else changed the agent since the person last wrote, as it reaches their conversation
  * (`runs.changed`), or the one they are about to start on `agentId` (`agents.changed`; none for a workflow's,
- * which reads no other). `enabled`: the chat is the one shown.
+ * which reads no other). `enabled`: the chat is the one shown. `seen` is what the page showed when a message
+ * goes (`changeSeen`); `holds`, whether the server held it back for a change since, which then shows (`held`).
  */
 export function useAgentChange(
   { runId, agentId, harnessId }: { runId: string | null; agentId: string | undefined; harnessId: string | undefined },
@@ -51,7 +55,21 @@ export function useAgentChange(
   useEffect(() => {
     if (enabled && runId) void refetch();
   }, [enabled, runId, refetch, messages, status]);
-  return runId ? started : fresh;
+  const { data: change, refetch: again } = runId ? started : fresh;
+  const [held, setHeld] = useState(false);
+  return {
+    change,
+    held,
+    seen: () => {
+      setHeld(false);
+      return change?.mark ?? null;
+    },
+    holds: async (err: unknown) => {
+      const holds = keyOf(err) === "agent.changedUnseen" && !!(await again()).data;
+      setHeld(holds);
+      return holds;
+    },
+  };
 }
 
 export type AgentChange = NonNullable<Awaited<ReturnType<typeof api.runs.changed>>>;

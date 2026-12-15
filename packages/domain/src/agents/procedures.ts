@@ -474,7 +474,7 @@ const create = memberProcedure.input(AgentFields).handler(async ({ input, contex
   return { ...(await withPlugins(context.db, [row]))[0]!, ...(await sessionLeftOut(context.db, row.id, harness.runnerId)) };
 });
 
-/** The agent's values and what each of its tools runs unasked or never, as they are; undefined once it is gone. */
+/** The agent's values, every tool it gets and what each of its own runs unasked or never, as they are; undefined once it is gone. */
 async function settingsOf(tx: Tx, agentId: string) {
   const [agent] = await agentsWithTables(tx).where(eq(agentsTable.id, agentId));
   if (!agent) return undefined;
@@ -483,7 +483,8 @@ async function settingsOf(tx: Tx, agentId: string) {
     .from(agentTools)
     .where(eq(agentTools.agentId, agentId))
     .orderBy(asc(agentTools.toolId));
-  return { ...(await agentValues(tx, agent)), permissions };
+  const tools = (await skillsAndTools(tx, agentId)).tools.map((t) => t.toolId);
+  return { ...(await agentValues(tx, agent)), permissions, tools };
 }
 type Settings = NonNullable<Awaited<ReturnType<typeof settingsOf>>>;
 
@@ -496,11 +497,14 @@ async function changesOf(tx: Tx, before: Settings, after: Settings): Promise<Age
   const own = async (id: string) => (await tx.select({ own: harnesses.systemPrompt }).from(harnesses).where(eq(harnesses.id, id)))[0]?.own || null;
   const instructions = differs("systemPrompt") || (differs("harnessId") && (await own(before.harnessId)) !== (await own(after.harnessId)));
   const access = (["skillPackageIds", "toolIds", "dataTables", "bundles", "selfLearning", "consultMode", "consults"] as const).some(differs);
-  const tools = after.permissions.filter((now) => {
-    const had = before.permissions.find((p) => p.toolId === now.toolId);
-    return had && !(sameValue("agent", "unasked", had.unasked, now.unasked) && sameValue("agent", "denied", had.denied, now.denied));
+  const kept = after.tools.filter((id) => before.tools.includes(id));
+  const tools = kept.filter((id) => {
+    const [had, now] = [before, after].map((s) => s.permissions.find((p) => p.toolId === id));
+    // Its own choices take the place of those its skills bring the tool with, or give way to them (`toolingOf`).
+    if (!had || !now) return had !== now;
+    return !(sameValue("agent", "unasked", had.unasked, now.unasked) && sameValue("agent", "denied", had.denied, now.denied));
   });
-  const [first, ...others] = tools.map(({ toolId }) => ({ permissions: "changed" as const, toolId }));
+  const [first, ...others] = tools.map((toolId) => ({ permissions: "changed" as const, toolId }));
   return [{ ...(instructions ? { instructions: "changed" as const } : {}), ...(access ? { access: "changed" as const } : {}), ...first }, ...others];
 }
 
@@ -557,7 +561,7 @@ const update = memberProcedure.input(AgentFields.extend({ id: z.string() })).han
     await escalations(tx, row.workspaceId, id, people);
     // A right taken back (an entry removed, a mode narrowed, a bundle change across `configure`) ends the consults in flight on it, at once.
     const ended = await context.engine.endConsults(tx, row.workspaceId, [id]);
-    for (const changes of await changesOf(tx, before!, (await settingsOf(tx, id))!)) await recordAgentUpdated(tx, calledBy(context), id, changes);
+    for (const changes of await changesOf(tx, before!, (await settingsOf(tx, id))!)) await recordAgentUpdated(tx, calledBy(context), current, changes);
     // As saved: its row and its tables, read together.
     const [saved] = await agentsWithTables(tx).where(eq(agentsTable.id, id));
     return { row: saved!, ended };
@@ -671,7 +675,7 @@ const setToolPermission = memberProcedure
     await context.db.transaction(async (tx) => {
       const written = await setPermission(tx, agent.workspaceId, input);
       if (!written) throw new ORPCError("NOT_FOUND", message("agent.notFound"));
-      await recordAgentUpdated(tx, calledBy(context), agent.id, written.changed ? { permissions: "changed", toolId: input.toolId } : {});
+      await recordAgentUpdated(tx, calledBy(context), agent, written.changed ? { permissions: "changed", toolId: input.toolId } : {});
     });
     if (input.permission !== "run") await context.engine.narrowSessions(input.agentId, context.db);
     return { ok: true as const };
@@ -753,7 +757,7 @@ const removeCliRule = memberProcedure
     const seen = await visible(context);
     await context.db.transaction(async (tx) => {
       const [agent] = await tx
-        .select({ id: agentsTable.id, cliRules: agentsTable.cliRules })
+        .select({ id: agentsTable.id, builtIn: agentsTable.builtIn, cliRules: agentsTable.cliRules })
         .from(agentsTable)
         .where(and(eq(agentsTable.id, input.id), seen))
         .for("update");
@@ -766,7 +770,7 @@ const removeCliRule = memberProcedure
       await recordAgentUpdated(
         tx,
         calledBy(context),
-        agent.id,
+        agent,
         cliRules.length === agent.cliRules.length ? {} : { permissions: "changed", harnessKind: input.cli },
       );
     });
