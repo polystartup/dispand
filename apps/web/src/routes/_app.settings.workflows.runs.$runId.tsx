@@ -134,11 +134,12 @@ function RunPage() {
             {run.finishedAt ? t("page.took", { duration: format.duration(run.createdAt, run.finishedAt) }) : t("stillGoing")}
           </span>
         </p>
-        {check.isSuccess && !canManage ? (
+        {check.isSuccess && !canManage && (
           <p role="status" className="mt-3 text-[14px] text-muted">
             {t("page.theirs", { name: check.data.startedBy ?? t("formerMember") })}
           </p>
-        ) : (
+        )}
+        {canManage &&
           conversation &&
           (conversation.canContinue ? (
             <Link {...conversationTarget(conversation)} className="mt-3 inline-flex min-h-11 items-center text-[14px] font-medium text-accent hover:underline">
@@ -148,8 +149,7 @@ function RunPage() {
             <p role="status" className="mt-3 text-[14px] text-muted">
               {t("page.readOnly")}
             </p>
-          ))
-        )}
+          ))}
         {spending.data && <JobSpend spending={spending.data} manages={manages} holdsOnSteps={run.source !== "agent"} />}
         {canManage && (
           <div className="mt-3">

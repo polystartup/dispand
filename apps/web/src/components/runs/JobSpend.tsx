@@ -36,19 +36,17 @@ export function useHoldLines() {
   const format = useFormat();
   const resetWords = useResetWords();
   const told = useTold();
+  const line = (h: Hold) => {
+    if (h.scope === "another") return t("pausedLine.another");
+    if (h.scope === "jobLimit") return t("pausedLine.jobLimit", { amount: format.money.limit(h.cents) });
+    if (h.never) return t(`pausedBy.never.${h.scope}_${h.period}`, { agent: h.name ?? "", trigger: h.name ?? "" });
+    return t(`pausedLine.${h.scope}_${h.period}`, { name: h.name ?? "", amount: format.money.limit(h.cents) });
+  };
   return (holds: Hold[], zone: string) => {
     const budgets = holds.filter(isBudget);
     const last = budgets.reduce<(typeof budgets)[number] | null>((a, b) => (!a || b.resetsAt > a.resetsAt ? b : a), null);
     return {
-      lines: holds.map((h) =>
-        h.scope === "jobLimit"
-          ? t("pausedLine.jobLimit", { amount: format.money.limit(h.cents) })
-          : h.scope === "another"
-            ? t("pausedLine.another")
-            : h.never
-              ? t(`pausedBy.never.${h.scope}_${h.period}`, { agent: h.name ?? "", trigger: h.name ?? "" })
-              : t(`pausedLine.${h.scope}_${h.period}`, { name: h.name ?? "", amount: format.money.limit(h.cents) }),
-      ),
+      lines: holds.map(line),
       goesOn: holds.some((h) => h.scope === "another" || (isBudget(h) && h.never))
         ? null
         : last
