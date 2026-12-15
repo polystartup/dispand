@@ -29,7 +29,7 @@
   (`db/value-checks.test.ts` fails on one left unvalidated).
 - **Tables (Data):** `tables`, `fields` and `rows` record who made them (`owner_id`); tables, and the roots,
   events, attachments and memories, belong to a workspace (`workspace_id`, from the table,
-  run or agent they come from; a field's and a row's is its table's), and a primitive trigger fires only on its agent's workspace's
+  run or agent they come from; a field's and a row's is its table's; a `person` memory is also its person's, `person_id`, with one agent), and a primitive trigger fires only on its agent's workspace's
   events and tables. A row's values are one
   `jsonb` object keyed by field id, so renaming a field touches no row. Field types, cell
   validation, text parsing and the retype rule live in one pure module,

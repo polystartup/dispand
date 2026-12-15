@@ -81,7 +81,7 @@ export type PlatformTool = {
   shown?(app: PlatformApp, job: JobIdentity, input: unknown): Promise<unknown>;
   /**
    * A tool that works for the Job itself, not as its owner: no procedure of the router, run here
-   * instead. `approved`: the proposal item it makes, for a grant: who approved it, and what they read of it.
+   * instead. `approved`: the proposal item it makes, if any: who approved it, and what they read of it.
    */
   run?(app: PlatformApp, job: JobIdentity, input: unknown, rights: Rights, approved?: { by: string | undefined; shown: unknown }): Promise<ToolResult>;
   /**
@@ -803,7 +803,7 @@ export const MEMORY_TOOLS: PlatformTool[] = [
     bundle: null,
     available: () => true,
     description:
-      "Reads a memory: the workspace's, your agent's, or a table's you work on. Without a path, its index (one line per entry, grouped by type); with a path, that entry, who wrote it and whether a person accepted it.",
+      "Reads a memory: the workspace's, your agent's, a table's you work on, or in a private conversation the person's private memory with you. Without a path, its index (one line per entry, grouped by type); with a path, that entry, who wrote it and whether a person accepted it.",
     input: ReadInput,
     tables: tableOfScope,
     run: (app, job, input, rights) => readMemory(app, job, input as never, rights),
@@ -814,37 +814,39 @@ export const MEMORY_TOOLS: PlatformTool[] = [
     bundle: null,
     available: learns,
     description:
-      "Adds an entry to a memory you may write (your agent's, a table's you work on, or the workspace's, as your self-learning allows): one fact the Jobs that come next need, at a path that has no entry yet. Memory is not a log.",
+      "Adds an entry to a memory you may write (your agent's, a table's you work on, or the workspace's, as your self-learning allows): one fact the Jobs that come next need, at a path that has no entry yet. In a private conversation, use the person scope: that person's private memory with you, which nobody else reads, and from which they can move an entry to a shared memory on the Memory page. Memory is not a log.",
     input: WriteInput,
     tables: tableOfScope,
     // Within its targets it needs no proposal, but may be an item of one (the day-one setup's business).
     write: true,
     shown: (app, job, input) => refuseProposedWrite(app, job, input as never),
-    run: (app, job, input, rights) => writeMemoryTool(app, job, input as never, rights, "add"),
+    run: (app, job, input, rights, approved) => writeMemoryTool(app, job, input as never, rights, { mode: "add", proposed: approved !== undefined }),
   },
   {
     path: "",
     name: "memory_update",
     bundle: null,
     available: learns,
-    description: "Rewrites the entry at a path of a memory you may write: give every field, as it should read now.",
+    description:
+      "Rewrites the entry at a path of a memory you may write (in a private conversation, the person scope): give every field, as it should read now.",
     input: WriteInput,
     tables: tableOfScope,
     write: true,
     shown: (app, job, input) => refuseProposedWrite(app, job, input as never),
-    run: (app, job, input, rights) => writeMemoryTool(app, job, input as never, rights, "update"),
+    run: (app, job, input, rights, approved) => writeMemoryTool(app, job, input as never, rights, { mode: "update", proposed: approved !== undefined }),
   },
   {
     path: "",
     name: "memory_remove",
     bundle: null,
     available: learns,
-    description: "Removes the entry at a path of a memory you may write, once it is wrong or no longer needed. The owner can bring it back.",
+    description:
+      "Removes the entry at a path of a memory you may write (in a private conversation, the person scope), once it is wrong or no longer needed. The owner can bring it back.",
     input: RemoveInput,
     tables: tableOfScope,
     write: true,
     shown: (app, job, input) => refuseProposedWrite(app, job, input as never),
-    run: (app, job, input, rights) => removeMemoryTool(app, job, input as never, rights),
+    run: (app, job, input, rights, approved) => removeMemoryTool(app, job, input as never, rights, approved !== undefined),
   },
 ];
 
@@ -1132,6 +1134,7 @@ export const NOT_TOOLS: string[] = [
   // The chat reads an artifact's code; a Job shows one with `artifact_show`.
   "artifacts.get",
   "memories.list",
+  "memories.mine",
   "memories.write",
   "memories.remove",
   "memories.accept",

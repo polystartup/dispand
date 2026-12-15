@@ -2,7 +2,7 @@ import { isMemoryPath, MAX_MEMORY_PATH_LENGTH } from "@dispand/runner-protocol";
 import { z } from "zod";
 import { english, type MessageKey } from "../messages/index.ts";
 
-// Memory: the workspace, each Data table and each agent keep entries, one fact
+// Memory: the workspace, each Data table, each agent, and each person with each agent keep entries, one fact
 // each, with a name, a one-line description and a type; the index is made from them. Pure: what
 // an entry is and its bounds, the same for the owner's procedures and the agents' tools.
 
@@ -32,7 +32,9 @@ export const MAX_MEMORY_ENTRIES = 100;
 export const MEMORY_TARGETS = ["agent", "data", "workspace"] as const;
 export type MemoryTarget = (typeof MEMORY_TARGETS)[number];
 
-export type MemoryScope = { scope: "workspace" } | { scope: "table"; tableId: string } | { scope: "agent"; agentId: string };
+/** Whose memory: `person` is a person's private memory with one agent, which nobody else reads; everyone reads the others. */
+export type MemoryScope =
+  { scope: "workspace" } | { scope: "table"; tableId: string } | { scope: "agent"; agentId: string } | { scope: "person"; personId: string; agentId: string };
 
 /** Who wrote a revision: a person, or a Job (its agent and run, and whether it had `configure`). */
 export type MemoryAuthor = { type: "user" } | { type: "agent"; agentId: string; runId: string; configure: boolean };

@@ -122,6 +122,7 @@ test("a procedure refuses a Job only through notJob, and these are the procedure
     "agents.setNativePlugins",
     "assistantCommands",
     "files.hold",
+    "memories.mine",
     "plugins.conflicts",
     "plugins.resolveConflict",
     "plugins.uninstall",

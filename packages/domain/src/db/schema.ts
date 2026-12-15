@@ -2323,11 +2323,12 @@ export const audit = pgTable(
   ],
 );
 
-const MEMORY_SCOPES = ["workspace", "table", "agent"] as const;
+const MEMORY_SCOPES = ["workspace", "table", "agent", "person"] as const;
 /**
- * Memory (`memory/`): one row per entry of the workspace's, a table's or an agent's memory, as its
- * current revision says. Exactly the scope's column is set, and a table's or an agent's memory
- * goes with it. A removed entry keeps its row (`removed_at`) so it can be restored, and a later
+ * Memory (`memory/`): one row per entry of the workspace's, a table's or an agent's memory, or of a person's private
+ * memory with an agent (`person`: `person_id` and `agent_id`), as its current revision says. Exactly the scope's columns
+ * are set, and the memory goes with each thing they name. `owner_id` says who
+ * wrote it first, never whose it is. A removed entry keeps its row (`removed_at`) so it can be restored, and a later
  * write at its path brings it back. `accepted_at`: a person accepted the current revision, written
  * by an agent; cleared by the agent's next write.
  */
@@ -2342,6 +2343,7 @@ export const memories = pgTable(
     scope: text("scope", { enum: MEMORY_SCOPES }).notNull(),
     tableId: text("table_id").references(() => tables.id, { onDelete: "cascade" }),
     agentId: text("agent_id").references(() => agents.id, { onDelete: "cascade" }),
+    personId: text("person_id").references(() => user.id, { onDelete: "cascade" }),
     path: text("path").notNull(),
     name: text("name").notNull(),
     description: text("description").notNull(),
@@ -2354,12 +2356,13 @@ export const memories = pgTable(
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
-    uniqueIndex("memories_scope_path_idx").on(t.workspaceId, t.scope, sql`coalesce(${t.tableId}, ${t.agentId}, '')`, t.path),
+    uniqueIndex("memories_scope_path_idx").on(t.workspaceId, t.scope, sql`coalesce(${t.tableId}, ${t.agentId}, '')`, sql`coalesce(${t.personId}, '')`, t.path),
     index("memories_table_idx").on(t.tableId),
     index("memories_agent_idx").on(t.agentId),
+    index("memories_person_idx").on(t.personId),
     check(
       "memories_scope_check",
-      sql`(${t.scope} = 'workspace' and ${t.tableId} is null and ${t.agentId} is null) or (${t.scope} = 'table' and ${t.tableId} is not null and ${t.agentId} is null) or (${t.scope} = 'agent' and ${t.agentId} is not null and ${t.tableId} is null)`,
+      sql`(${t.scope} = 'workspace' and ${t.tableId} is null and ${t.agentId} is null and ${t.personId} is null) or (${t.scope} = 'table' and ${t.tableId} is not null and ${t.agentId} is null and ${t.personId} is null) or (${t.scope} = 'agent' and ${t.agentId} is not null and ${t.tableId} is null and ${t.personId} is null) or (${t.scope} = 'person' and ${t.personId} is not null and ${t.agentId} is not null and ${t.tableId} is null)`,
     ),
     oneOf(t.type, MEMORY_TYPES),
   ],

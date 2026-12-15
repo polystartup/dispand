@@ -1,9 +1,10 @@
 import { MEMORY_INDEX, type MemoryFile } from "@dispand/runner-protocol";
 import { asc, eq } from "drizzle-orm";
-import type { Db } from "../db/client.ts";
+import type { Db, Tx } from "../db/client.ts";
 import { runs, tables } from "../db/schema.ts";
 import { rightsOf } from "../platform/rights.ts";
 import { meter, recordError, tracer } from "../telemetry/index.ts";
+import { privacyOf, type Privacy } from "../workspace/access.ts";
 import { MEMORY_TYPES, type MemoryScope } from "./model.ts";
 import { listMemory, type MemoryEntry, memoryIndex } from "./store.ts";
 
@@ -22,7 +23,7 @@ const filesSent = meter("memory").counter("dispand.memory.files", {
 
 /** One scope a Job reads: its label, its entries in index order, and how many were withheld from a Job that configures. */
 export type JobMemoryScope = { where: MemoryScope; label: string; entries: MemoryEntry[]; withheld: number };
-export type JobMemory = { scopes: JobMemoryScope[] };
+export type JobMemory = { scopes: JobMemoryScope[]; privacy?: Privacy["kind"] };
 
 /** A scope as filled: the entries kept, and how many of its entries didn't fit. */
 export type FittedScope = JobMemoryScope & { omitted: number };
@@ -37,13 +38,17 @@ const CLOSING_ITEMS = 20;
 /** An entry a Job without `configure` wrote, that no person accepted since: it never instructs a Job that configures. */
 export const unaccepted = (e: MemoryEntry) => e.author.type === "agent" && !e.author.configure && e.acceptedAt === null;
 
+/** Whether another Job, or a person, wrote the entry as it reads now: what a private conversation learned outside itself. */
+export const fromElsewhere = (e: MemoryEntry, runId: string) => e.author.type !== "agent" || e.author.runId !== runId;
+
 /**
- * The memory a Job reads now: the workspace's, its agent's, then with `data` the memory of every
+ * The memory a Job reads now: the workspace's, its agent's, for a private conversation its person's private one with
+ * that agent, then with `data` the memory of every
  * table within its tables (the primitive trigger's table first, the others by name). For a Job
  * that configures, an entry written by a Job that doesn't, and not accepted by a person, is left
  * out and counted. Nothing once the Job is over.
  */
-export async function memoryForJob(db: Db, run: RunRow): Promise<JobMemory> {
+export async function memoryForJob(db: Db | Tx, run: RunRow): Promise<JobMemory> {
   if (run.source !== "agent" || !run.agentId) return { scopes: [] };
   const rights = await rightsOf(db, { runId: run.id, workspaceId: run.workspaceId, agentId: run.agentId });
   if (!rights) return { scopes: [] };
@@ -51,6 +56,9 @@ export async function memoryForJob(db: Db, run: RunRow): Promise<JobMemory> {
     { where: { scope: "workspace" }, label: "Workspace" },
     { where: { scope: "agent", agentId: run.agentId }, label: "This agent" },
   ];
+  const privacy = await privacyOf(db, run.id);
+  if (privacy.kind === "private")
+    where.push({ where: { scope: "person", personId: privacy.personId, agentId: run.agentId }, label: "This person's private memory with you" });
   if (rights.bundles.includes("data")) {
     const owned = await db
       .select({ id: tables.id, name: tables.name })
@@ -69,7 +77,7 @@ export async function memoryForJob(db: Db, run: RunRow): Promise<JobMemory> {
     const entries = configure ? all.filter((e) => !unaccepted(e)) : all;
     scopes.push({ ...w, entries, withheld: all.length - entries.length });
   }
-  return { scopes };
+  return { scopes, privacy: privacy.kind };
 }
 
 /** Index order: by type, in `MEMORY_TYPES`' order, then by path, as `memoryIndex` lists them. */
@@ -105,7 +113,7 @@ function closingList(items: string[]): string[] {
 
 /**
  * The one fill rule of both renderings: every scope's whole index first (the workspace's and the
- * agent's always; a table's left out whole once it no longer fits), then the entries of the scopes
+ * agent's always; any other's left out whole once it no longer fits), then the entries of the scopes
  * kept, in order, until one doesn't fit. The closing line naming what was left out is sent too:
  * its largest possible size is kept aside before anything is filled.
  */
@@ -124,7 +132,7 @@ export function fitMemory(memory: JobMemory, budget: number, layout: MemoryLayou
   const leftOut: string[] = [];
   for (const s of scopes) {
     const size = layout.size(layout.index(s));
-    if (s.where.scope === "table" && used + size > budget) {
+    if (s.where.scope !== "workspace" && s.where.scope !== "agent" && used + size > budget) {
       leftOut.push(leftOutItem(s, "all"));
       continue;
     }
@@ -202,6 +210,9 @@ function renderPrompt(memory: JobMemory, fitted: FittedMemory, layout: MemoryLay
   return parts.join("");
 }
 
+/** What goes in files: never a person's private memory, so none of it is left on the runner's disk. The prompt and `memory_read` have it. */
+const onDisk = (memory: JobMemory): JobMemory => ({ scopes: memory.scopes.filter((s) => s.where.scope !== "person") });
+
 /** A scope's folder among the files: `workspace`, `agent` or `tables/<table id>`. */
 const folderOf = (where: MemoryScope) => (where.scope === "table" ? `tables/${where.tableId}` : where.scope);
 
@@ -240,7 +251,8 @@ const FILES_LAYOUT: MemoryLayout = {
  * fit, the closing line in the workspace's `MEMORY.md` (made for it if the workspace has none).
  */
 export function memoryFiles(memory: JobMemory, budget: number): MemoryFile[] {
-  return renderFiles(memory, fitMemory(memory, budget, FILES_LAYOUT));
+  const files = onDisk(memory);
+  return renderFiles(files, fitMemory(files, budget, FILES_LAYOUT));
 }
 
 function renderFiles(memory: JobMemory, fitted: FittedMemory): MemoryFile[] {
@@ -251,12 +263,22 @@ function renderFiles(memory: JobMemory, fitted: FittedMemory): MemoryFile[] {
   return files;
 }
 
+/** What a private conversation's Job is told of memory, and one that a private conversation consults. Instructions: `memory/tools.ts` checks. */
+const PRIVACY_LINES: Record<Privacy["kind"], string> = {
+  private:
+    "This conversation is private to the person you talk with. What you keep from it goes to the `person` scope of the memory tools: their private memory with you, which nobody else reads. They can move an entry to a shared memory from the Memory page.",
+  consulted:
+    "This question comes from a private conversation. Don't repeat it where others would read it. You can't write to memory in this Job: your answer goes back to that conversation, whose agent can keep it.",
+  workspace: "",
+};
+
 /**
  * A Job's memory as read for its session start, and its block for the prompt (`onRunner`: the one
- * that says where its files are), in a `memory.prompt` span and counted: how many scopes, entries
+ * that says where its files are), after what it is told of its privacy; `elsewhere`: the block holds a private entry this
+ * conversation didn't write (`workspace/private-reads.ts`). In a `memory.prompt` span and counted: how many scopes, entries
  * sent, withheld and left out, never a path, a name or a body.
  */
-export function jobMemoryPrompt(db: Db, run: RunRow, onRunner = false): Promise<{ prompt: string; memory: JobMemory }> {
+export function jobMemoryPrompt(db: Db | Tx, run: RunRow, onRunner = false): Promise<{ prompt: string; memory: JobMemory; elsewhere: boolean }> {
   return traces.startActiveSpan("memory.prompt", { attributes: { "dispand.job.id": run.id } }, async (span) => {
     let result = "error";
     try {
@@ -270,9 +292,11 @@ export function jobMemoryPrompt(db: Db, run: RunRow, onRunner = false): Promise<
         "dispand.memory.withheld": memory.scopes.reduce((n, s) => n + s.withheld, 0),
         "dispand.memory.left_out": fitted.leftOut.length,
       });
-      const prompt = renderPrompt(memory, fitted, layout);
-      result = prompt === "" ? "none" : fitted.leftOut.length ? "cut" : "whole";
-      return { prompt, memory };
+      const block = renderPrompt(memory, fitted, layout);
+      result = block === "" ? "none" : fitted.leftOut.length ? "cut" : "whole";
+      // Its index lists every entry of a scope it kept, whichever bodies fit.
+      const elsewhere = fitted.scopes.some((s) => s.where.scope === "person" && whole(memory, s).entries.some((e) => fromElsewhere(e, run.id)));
+      return { prompt: [PRIVACY_LINES[memory.privacy ?? "workspace"], block].filter(Boolean).join("\n\n"), memory, elsewhere };
     } catch (err) {
       recordError(span, "error");
       throw err;
@@ -290,8 +314,9 @@ export function jobMemoryPrompt(db: Db, run: RunRow, onRunner = false): Promise<
  */
 export function jobMemoryFiles(memory: JobMemory, budget: number): MemoryFile[] {
   return traces.startActiveSpan("memory.files", (span) => {
-    const fitted = fitMemory(memory, budget, FILES_LAYOUT);
-    const files = renderFiles(memory, fitted);
+    const written = onDisk(memory);
+    const fitted = fitMemory(written, budget, FILES_LAYOUT);
+    const files = renderFiles(written, fitted);
     const result = files.length === 0 ? "none" : fitted.leftOut.length ? "cut" : "whole";
     span.setAttributes({
       "dispand.memory.files": files.length,

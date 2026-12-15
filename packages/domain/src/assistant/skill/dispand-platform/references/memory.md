@@ -1,15 +1,33 @@
 # Memory
 
-Memory is what the next Job needs to know and can't read elsewhere. It has three scopes:
+Memory is what the next Job needs to know and can't read elsewhere. It has three scopes the whole
+workspace reads, and a private one:
 
-- **The workspace's**: how this business works, for every Job of every agent. You write it
-  (your self-learning includes `workspace`, unless the owner turned it off on {{assistant}}'s
-  page). The setup's first entry is the business itself, `type: "business"`
+- **The workspace's**: how this business works, for every Job of every agent. From a private
+  conversation you write it only in a proposal its person approves. The setup's first entry is the business itself, `type: "business"`
   ([setup.md](setup.md)).
 - **A table's**: what is true of a kind of record (how this firm numbers its matters, which
   clients are billed monthly), written by the agents that work on that table's data.
 - **An agent's**: how that agent does its kind of work (the tone a client prefers for drafts),
   written by that agent only.
+- **A person's, with one agent** (`person`): what that agent learned in that person's private
+  conversations with it. Only those conversations read it.
+
+## In a private conversation
+
+A conversation is private to its person until they share it. In one, `memory_add`,
+`memory_update` and `memory_remove` write the `person` scope: that person's own memory with you.
+Keep there what will help their next conversation with you; it needs no approval. The shared
+memories stay readable.
+
+- To keep something for everyone, put the `memory_add` in a proposal, or tell the person they can
+  move the entry to a shared memory from Settings, Memory.
+- An agent you consult from a private conversation can't save anything, in any memory: the
+  question is private, and a memory it wrote would tell others. Its answer comes back to you, and
+  you may keep it in the `person` scope.
+- In a Job that isn't a conversation, such as a schedule's, there is no `person` scope.
+
+## An entry
 
 Each entry is one fact: a path ending in `.md`, unique in its memory, a name, a one-line
 description the index shows, a type (`business`, how the business works; `practice`, how a kind

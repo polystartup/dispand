@@ -38,7 +38,8 @@ These calls run only as an item of a proposal a person approved, in the same Job
 The other writes of `configure` (`tables_create`, `tables_rename`, `tables_set_primitive`,
 `fields_create`, `fields_update`, `fields_reorder`) you may call directly, or list in a
 proposal so the owner sees the whole setup at once. So may `memory_add` and `memory_update`,
-in a memory your self-learning lets you write.
+in a memory your self-learning lets you write; from a private conversation, a proposal is the only
+way to write one that others read.
 
 ## How to propose
 

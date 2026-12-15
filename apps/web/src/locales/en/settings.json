@@ -25,7 +25,7 @@
   },
   "memory": {
     "title": "Memory",
-    "subtitle": "What every agent of the workspace reads when its Jobs start."
+    "subtitle": "What agents read when their Jobs start: yours alone, then what the whole workspace shares."
   },
   "overridden": {
     "text": "It is {{plugin}}'s. An update of the plugin replaces what you haven't changed, and it goes when the plugin is uninstalled.",

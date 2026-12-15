@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, isNull, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, isNull, ne, or, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
 import { agents, memories, memoryRevisions, tables } from "../db/schema.ts";
 import { recordAudit } from "../audit/record.ts";
@@ -73,32 +73,49 @@ function auditWrite(tx: Tx, ownerId: string, workspaceId: string, where: MemoryS
       memoryId,
       scope: where.scope,
       operation,
-      ...(where.scope === "table" ? { tableId: where.tableId } : where.scope === "agent" ? { agentId: where.agentId } : {}),
+      ...("tableId" in where ? { tableId: where.tableId } : "agentId" in where ? { agentId: where.agentId } : {}),
     },
   });
 }
 
-function inScope(workspaceId: string, where: MemoryScope) {
+/** The scope's own columns, the others null: what finds its entries, and what a new one is written with. */
+const columnsOf = (where: MemoryScope) => ({
+  tableId: "tableId" in where ? where.tableId : null,
+  agentId: "agentId" in where ? where.agentId : null,
+  personId: "personId" in where ? where.personId : null,
+});
+
+/** The scope's entries, and no other's: a person's private memory only by naming both of them. */
+export function inScope(workspaceId: string, where: MemoryScope) {
+  const { tableId, agentId, personId } = columnsOf(where);
   return and(
     eq(memories.workspaceId, workspaceId),
     eq(memories.scope, where.scope),
-    where.scope === "table" ? eq(memories.tableId, where.tableId) : where.scope === "agent" ? eq(memories.agentId, where.agentId) : undefined,
+    tableId === null ? isNull(memories.tableId) : eq(memories.tableId, tableId),
+    agentId === null ? isNull(memories.agentId) : eq(memories.agentId, agentId),
+    personId === null ? isNull(memories.personId) : eq(memories.personId, personId),
   );
 }
+
+/** The entry `id` for `personId`: another person's private one is as if it weren't there, whoever asks and for whatever. */
+const reachable = (workspaceId: string, personId: string, id: string) =>
+  and(eq(memories.id, id), eq(memories.workspaceId, workspaceId), or(ne(memories.scope, "person"), eq(memories.personId, personId)));
 
 function scopeOf(row: MemoryEntry): MemoryScope {
   if (row.scope === "table") return { scope: "table", tableId: row.tableId! };
   if (row.scope === "agent") return { scope: "agent", agentId: row.agentId! };
+  if (row.scope === "person") return { scope: "person", personId: row.personId!, agentId: row.agentId! };
   return { scope: "workspace" };
 }
 
 /** Serializes the writes to one scope until the transaction ends. */
 async function lockScope(tx: Tx, workspaceId: string, where: MemoryScope) {
-  const id = where.scope === "table" ? where.tableId : where.scope === "agent" ? where.agentId : "";
+  const { tableId, agentId, personId } = columnsOf(where);
+  const id = [tableId ?? agentId ?? "", ...(personId === null ? [] : [personId])].join(":");
   await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`dispand:memory:${workspaceId}:${where.scope}:${id}`}))`);
 }
 
-/** Whether the scope's table or agent is the workspace's (the workspace's own memory always is). */
+/** Whether the scope's table or agent is the workspace's (the workspace's own memory always is). Whose private memory it is, its caller says. */
 export async function scopeExists(db: Db | Tx, workspaceId: string, where: MemoryScope): Promise<boolean> {
   if (where.scope === "workspace") return true;
   const [found] =
@@ -171,8 +188,7 @@ async function commit(
       ownerId,
       workspaceId,
       scope: where.scope,
-      tableId: where.scope === "table" ? where.tableId : null,
-      agentId: where.scope === "agent" ? where.agentId : null,
+      ...columnsOf(where),
       revision,
       ...state,
     });
@@ -250,12 +266,12 @@ export async function removeMemory(
   return !("error" in (await removeMemoryById(db, ownerId, workspaceId, row.id, author)));
 }
 
-/** The workspace's entry `id` and its scope, under the scope's lock; null when it isn't the workspace's. */
-async function lockedEntry(tx: Tx, workspaceId: string, id: string): Promise<MemoryEntry | null> {
+/** The workspace's entry `id` and its scope, under the scope's lock; null when it isn't the workspace's, or is another person's private one. */
+async function lockedEntry(tx: Tx, workspaceId: string, personId: string, id: string): Promise<MemoryEntry | null> {
   const [found] = await tx
     .select()
     .from(memories)
-    .where(and(eq(memories.id, id), eq(memories.workspaceId, workspaceId)));
+    .where(reachable(workspaceId, personId, id));
   if (!found) return null;
   await lockScope(tx, workspaceId, scopeOf(found));
   // Read again under the lock: another write may have landed since.
@@ -263,22 +279,29 @@ async function lockedEntry(tx: Tx, workspaceId: string, id: string): Promise<Mem
   return row ?? null;
 }
 
-/** An entry `id`'s write under its scope's lock, recorded with that scope (`workspace` when the entry isn't the workspace's). */
-async function onEntry(db: Db | Tx, workspaceId: string, id: string, op: Op, write: (tx: Tx, row: MemoryEntry) => Promise<{ id: string } | Refusal>) {
+/** `personId`'s write of an entry `id` under its scope's lock, recorded with that scope (`workspace` when they reach no such entry). */
+async function onEntry(
+  db: Db | Tx,
+  workspaceId: string,
+  personId: string,
+  id: string,
+  op: Op,
+  write: (tx: Tx, row: MemoryEntry) => Promise<{ id: string } | Refusal>,
+) {
   const [found] = await db
     .select({ scope: memories.scope })
     .from(memories)
-    .where(and(eq(memories.id, id), eq(memories.workspaceId, workspaceId)));
+    .where(reachable(workspaceId, personId, id));
   return recorded(found?.scope ?? "workspace", op, () =>
     db.transaction(async (tx) => {
-      const row = await lockedEntry(tx, workspaceId, id);
+      const row = await lockedEntry(tx, workspaceId, personId, id);
       return row ? write(tx, row) : { error: NOT_FOUND };
     }),
   );
 }
 
 export function removeMemoryById(db: Db | Tx, ownerId: string, workspaceId: string, id: string, author: MemoryAuthor) {
-  return onEntry(db, workspaceId, id, "remove", async (tx, row) => {
+  return onEntry(db, workspaceId, ownerId, id, "remove", async (tx, row) => {
     if (row.removedAt) return refuse("memory.removed");
     return commit(tx, { ownerId, workspaceId: row.workspaceId, where: scopeOf(row), row, fields: fieldsOf(row), author, removed: true, op: "remove" });
   });
@@ -286,7 +309,7 @@ export function removeMemoryById(db: Db | Tx, ownerId: string, workspaceId: stri
 
 /** A person accepts an agent's entry as it is now, so it may instruct agents that configure the workspace. */
 export function acceptMemory(db: Db | Tx, ownerId: string, workspaceId: string, id: string) {
-  return onEntry(db, workspaceId, id, "accept", async (tx, row) => {
+  return onEntry(db, workspaceId, ownerId, id, "accept", async (tx, row) => {
     if (row.removedAt || row.author.type !== "agent") return refuse("memory.acceptOnly");
     await tx.update(memories).set({ acceptedAt: new Date() }).where(eq(memories.id, row.id));
     await auditWrite(tx, ownerId, row.workspaceId, scopeOf(row), row.id, "accept", USER);
@@ -300,7 +323,7 @@ export function acceptMemory(db: Db | Tx, ownerId: string, workspaceId: string, 
  * revision brought back waits for one again.
  */
 export function revertMemory(db: Db | Tx, ownerId: string, workspaceId: string, id: string) {
-  return onEntry(db, workspaceId, id, "revert", async (tx, row) => {
+  return onEntry(db, workspaceId, ownerId, id, "revert", async (tx, row) => {
     const where = scopeOf(row);
     if (row.revision === 1) {
       const [first] = await tx
@@ -343,7 +366,7 @@ export function revertMemory(db: Db | Tx, ownerId: string, workspaceId: string, 
 
 /** Brings a removed entry back as it last was, its author included. */
 export function restoreMemory(db: Db | Tx, ownerId: string, workspaceId: string, id: string) {
-  return onEntry(db, workspaceId, id, "restore", async (tx, row) => {
+  return onEntry(db, workspaceId, ownerId, id, "restore", async (tx, row) => {
     if (!row.removedAt) return refuse("memory.notRemoved");
     const where = scopeOf(row);
     const refused = await full(tx, workspaceId, where);

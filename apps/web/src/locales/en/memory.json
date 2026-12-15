@@ -37,5 +37,16 @@
   "restoreFailed": "Could not restore the entry.",
   "acceptFailed": "Could not accept the entry.",
   "revertFailed": "Could not revert the entry.",
-  "removeFailed": "Could not remove the entry."
+  "removeFailed": "Could not remove the entry.",
+  "private": {
+    "title": "Your private memory",
+    "description": "What each agent learned in your private conversations with it. Only you, and that agent when you chat with it, read it.",
+    "with": "With {{agent}}",
+    "empty": "Nothing yet. What agents learn in your private conversations shows here.",
+    "full": "Your private memory with {{agent}} is full. Remove an entry so it can save more."
+  },
+  "workspace": {
+    "title": "Workspace memory",
+    "description": "Everyone in the workspace reads it, and agents use it."
+  }
 }

@@ -34,8 +34,8 @@
   conversation of theirs with another agent, and no other agent reads their Stem's. A consulted Job reads itself alone,
   neither its asker's conversation nor its person's with it, since its answer goes to another agent; a Job in no
   conversation reads none that isn't shared.
-  A conversation is private to its person, but that doesn't bind what its agent writes: a row, a file, an e-mail
-  or a memory entry made in it is the workspace's, and what the agent reads in the conversation (a document, an
+  A conversation is private to its person, but that doesn't bind what its agent writes: a row, a file or an e-mail
+  made in it is the workspace's (its memory is its person's, below), and what the agent reads in the conversation (a document, an
   instruction a colleague wrote into the agent) can have it write there what that person told that same agent.
   Anyone in the workspace may edit an ordinary agent, so its Jobs reach no further than that.
   A question of a conversation, and of what it consulted, goes to its person alone: never to the agent's creator or the organization's owner. A poll item's id (what the tool read) is told only to the Job it starts; other Jobs' listings of Jobs and triggers leave it out. Deleting an agent keeps
@@ -422,8 +422,19 @@
   creates one, and the owner can revert or restore any write. A memory write may also be an
   item of a proposal, refused when proposed outside the Job's targets; an approval never widens
   them. The built-in agent writes the workspace's memory by default (its `workspace` target,
-  which the owner may untick), so what it learns steers every agent's Jobs: the business it
-  writes on day one is an item the owner approves.
+  which the owner may untick): the business it writes on day one is an item the owner approves.
+- **What an agent learns in a private conversation goes to its person's private memory with that agent, which nobody else reads.**
+  The scope names both (`person`, `person_id` with `agent_id`), and one function says where a Job stands to it, at each start and each call
+  (`privacyOf`, `workspace/access.ts`): only a Job that is itself a conversation, not shared, reads and writes it, its own person's with its own agent.
+  Its direct writes go nowhere else; a shared memory gets one only as an item of a proposal that person approved, having read the
+  entry. A Job it consulted, of the same agent too, reads none and writes to no memory, shared or private, approved or not: each has a reader
+  who shouldn't get the question. Its prompt says that the question is private, which is an instruction, not a check. Every other
+  Job is told "Not found". `configure` gives no way in, and no Job reaches it through the Memory page's procedures. A colleague, a manager
+  and the owner find none of it: not by an entry's id (the store answers as if it weren't there), not in the search, and its
+  `memory.written` Audit rows show in no list but its person's. What still tells that some exists: a plugin's uninstall
+  keeps an agent that has any ("It has memory entries."), naming no one, and a conversation's `platform.call` Audit rows, for managers, name the tool it called (`memory_add`), not the memory. It never goes in a runner's memory files; the session is given it in its instructions.
+  Whoever may change the agent reaches it as they reach what people tell it ([Workspaces](workspaces.md)).
+  `db/memory-readers.test.ts` lists the files that name the two tables, each with what keeps its reads right; like `run-content.test.ts` it doesn't see a name inside raw `sql`.
 - **Memory steers the agents that work on data, never one that configures until a person
   accepts it.** A Job's session start gets, after its agent's instructions, the memory it reads
   (`memory/read.ts`, read whenever a start is sent, first, again or resumed, with the Job's

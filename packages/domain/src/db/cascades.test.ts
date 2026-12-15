@@ -57,6 +57,8 @@ const PERSONAL = [
   "workspace_invitations",
   "push_subscriptions",
   "agent_escalations",
+  // Their private memory with each agent (`person_id`); what they wrote in the shared ones stays (`owner_id`).
+  "memories",
   "pages",
   "widgets",
   "subscription_challenges",

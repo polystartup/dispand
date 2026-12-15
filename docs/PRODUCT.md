@@ -9,14 +9,14 @@ Status: Prototype
 - **What it does today:** a web app where the owner assembles agents from harnesses (Claude
   Code and Codex CLI sessions run by the owner's own runners, or model APIs called by the
   server), skills and tools (MCP servers), gives them data tables and a memory (the
-  workspace's, each table's and each agent's, in their Jobs' prompts), wires them into
+  workspace's, each table's, each agent's, and each person's private one with each agent, in their Jobs' prompts), wires them into
   workflows that run by hand or on a schedule, and works with them from dashboards. Plugins
   bring skills, agents and tools from Git repositories and skill sites, in the Claude plugin
   layout or the Agent Plugins standard's, whose Dispand extension also defines tables, agents
   and triggers a workspace can be set up from. **Stem**, a
   built-in agent at the top of the sidebar, is a chat with an agent that may work on the data
-  and configure the workspace, and keeps what it learns about the business in the workspace's
-  memory (the owner may turn that off on its page).
+  and configure the workspace. The business it is told on day one goes in the workspace's
+  memory, once its person approves it.
 - **For whom:** a single owner per install who wants to hand recurring business work to AI
   agents, whatever the business: a law firm, a software studio, a shop.
 - **Direction:** agents own their triggers (data events, polled services, schedules, manual
@@ -37,7 +37,10 @@ Status: Prototype
     never to a private conversation's, and says so wherever it is set up or shown. An agent's own Jobs never fire it.
   - **A conversation is private**: with any agent, only the person who started it reads it, with what its agent asked
     other agents. Managers see in the Audit that it exists, never what it says. What an agent writes
-    from it (a row, a file, a memory entry) is the workspace's, and shows a link to the conversation only to its person. Nothing shares one yet.
+    from it (a row, a file) is the workspace's, and shows a link to the conversation only to its person. Nothing shares one yet.
+  - **What an agent learns in a private conversation goes to that person's private memory with it**, without asking: only
+    their private conversations with that agent read it, and they alone see it, on the Memory page. An agent that one
+    asks saves nothing. Each Stem's own memory became its person's private memory with it.
   - A chat says when **its agent moved** to another runner or model address: the next
     message takes the whole conversation there, or the first one after a pause while its session on the old runner is still open. It is a notice, and asks for no agreement.
   - An agent's schedule trigger set to **one at a time** skips a time that comes while its Job
@@ -282,7 +285,7 @@ Status: Prototype
   recorded (90 days by default): past it, the content is removed and the record of what happened
   stays: a run is deleted with its record 730 days after it ended, or once the Audit's rows go if
   they are kept longer; a shorter Audit period prunes only the Audit ([Retention](architecture/retention.md)).
-- **Memory:** workspace entries are on the Memory page; each table and agent has its own
+- **Memory:** a person's private entries, by agent, then the workspace's are on the Memory page; each table and agent has its own
   Memory tab. Entries can be added, edited, removed and restored. An agent's entry can be
   reverted; one written without `configure` is marked "Not read by agents that configure"
   until accepted. Accepting lets those agents read it too.

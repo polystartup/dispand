@@ -37,5 +37,16 @@
   "restoreFailed": "Impossible de restaurer l’entrée.",
   "acceptFailed": "Impossible d’accepter l’entrée.",
   "revertFailed": "Impossible de rétablir l’entrée.",
-  "removeFailed": "Impossible de supprimer l’entrée."
+  "removeFailed": "Impossible de supprimer l’entrée.",
+  "private": {
+    "title": "Votre mémoire privée",
+    "description": "Ce que chaque agent a appris dans vos conversations privées avec lui. Seuls vous, et cet agent quand vous discutez avec lui, pouvez le lire.",
+    "with": "Avec {{agent}}",
+    "empty": "Rien pour l’instant. Ce que des agents apprennent dans vos conversations privées s’affiche ici.",
+    "full": "Votre mémoire privée avec {{agent}} est pleine. Supprimez une entrée pour qu’il puisse en enregistrer d’autres."
+  },
+  "workspace": {
+    "title": "Mémoire de l’espace de travail",
+    "description": "Tout l’espace de travail la lit, et des agents s’en servent."
+  }
 }

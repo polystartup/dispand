@@ -25,7 +25,7 @@
   },
   "memory": {
     "title": "Mémoire",
-    "subtitle": "Ce que chaque agent de l’espace de travail lit au début de ses Jobs."
+    "subtitle": "Ce que les agents lisent au début de leurs Jobs : ce qui n’est qu’à vous, puis ce que tout l’espace de travail partage."
   },
   "overridden": {
     "text": "Il appartient à {{plugin}}. Une mise à jour du plugin remplace ce que vous n’avez pas modifié, et il disparaît quand le plugin est désinstallé.",

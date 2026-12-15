@@ -143,6 +143,14 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   [`pollable.test.ts`](packages/domain/src/tools/pollable.test.ts): "an action an agent must ask before using is never polled, whatever the owner allowed".
 - **Memory steers the agents that work on data, never one that configures until a person accepts it.**
   [`read.test.ts`](packages/domain/src/memory/read.test.ts): "a Job that configures never gets, in its prompt, an entry an agent without configure wrote, until a person accepts it".
+- **A person's private memory with an agent is read by their conversations with it that aren't shared, and by them alone.** Such a conversation
+  writes there, and to a shared memory only as a proposal its person approved; an agent it consults writes to none. Never in a runner's files.
+  [`private.test.ts`](packages/domain/src/memory/private.test.ts): "private memory › no other Job reads it, by any path: not in its prompt, its files, a tool, or the Audit",
+  "private memory › its person alone lists, finds, changes and is shown the Audit of it; for anyone else each of these says it isn't there",
+  "private memory › nothing of it goes to a runner's disk, for the conversation that reads it either",
+  "private memory › a private conversation writes no shared memory but as a proposal its person approved; what it consults writes none";
+  [`memory-readers.test.ts`](packages/domain/src/db/memory-readers.test.ts) lists every file that may read memory, with what keeps a private entry its person's;
+  [`private-memory-migration.test.ts`](packages/domain/src/db/private-memory-migration.test.ts): "0180 makes each Stem's own memory its person's private memory with it, whatever state its rows are in, and moves nothing else".
 - **A steered Job asks before every change, and consults nobody; on a runner, steering text reaches only a session started steered, the runner's strictest.**
   [`steering.test.ts`](packages/domain/src/engine/steering.test.ts): "steered › Stem consults an agent without configure, and its conversation asks before every change from the answer on",
   "steered › a Stem on an older runner keeps the same-side reach: refused at the ask, at delivery and in its ask list; on one that takes steered starts it reaches both sides",
