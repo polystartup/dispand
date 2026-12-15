@@ -26,10 +26,11 @@ export function accessibleWorkspaces({ db, ownerId: userId, job }: RunReader) {
  * The one condition on reading a run, for a person or a Job: the reader may open its workspace, and the run is in no
  * conversation and the older rule lets them read it, or its conversation is shared, or it is the reader's.
  * A run points to its conversation (`runs.conversation_id`); the conversation's own row alone says whose it is, read
- * at use, so sharing and stopping carry every run it consulted. A person's conversations are those they started. A Job's
- * are those its own conversation's person (while that one isn't shared) started with the Job's own agent: anyone who may
- * edit an agent could have it write down what it reads, so no agent reads what its person told another one, its asker
- * included. A Job in no conversation has none. What isn't shared, a Job reads only within the rule for runs in none.
+ * at use, so sharing and stopping carry every run it consulted. A person's conversations are those they started. A Job
+ * that is itself a conversation, not shared, has those its person started with its own agent: anyone who may edit an
+ * agent could have it write down what it reads, so no agent reads what its person told another one. A consulted Job has
+ * none and reads itself alone, since it answers another agent; a Job in no conversation has none either. What isn't
+ * shared, a Job reads only within the rule for runs in none.
  */
 export function readableRun(context: RunReader) {
   const assistantChat = exists(
@@ -59,14 +60,12 @@ export function readableRun(context: RunReader) {
         and(ne(runs.conversationId, runs.id), ofConversation(or(eq(conversation.ownerId, context.ownerId), isNotNull(conversation.sharedAt)))),
       ),
     );
-  // The person of the Job's own conversation, while it isn't shared: read once per statement.
+  // The Job's person, when the Job is itself a conversation that isn't shared: read once per statement.
   const caller = alias(runs, "reader_job");
-  const callerConversation = alias(runs, "reader_conversation");
   const person = sql`(${context.db
-    .select({ id: callerConversation.ownerId })
+    .select({ id: caller.ownerId })
     .from(caller)
-    .innerJoin(callerConversation, eq(callerConversation.id, caller.conversationId))
-    .where(and(eq(caller.id, job.runId), isNull(callerConversation.sharedAt)))})`;
+    .where(and(eq(caller.id, job.runId), eq(caller.conversationId, caller.id), isNull(caller.sharedAt)))})`;
   return and(
     within,
     or(

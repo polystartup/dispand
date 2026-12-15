@@ -71,7 +71,7 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
 - **One condition decides who reads a run.** `readableRun` (`workspace/access.ts`): a run in a conversation (it points
   to the run that began it: a chat to itself, a consulted run to its asker's) is read by that conversation's person, or by
   anyone once it is shared (nothing shares one yet); a run in no conversation by the old rule, never another person's Stem.
-  A Job reads only its person's runs, and of their conversations those with its own agent: never one that another agent consulted it from.
+  A Job reads only its person's runs, and of their conversations those with its own agent, when it is one itself: a consulted Job reads none.
   A missing pointer would publish a chat, so the database refuses a chat Job without one.
   [`readable-run.test.ts`](packages/domain/src/workspace/readable-run.test.ts): "an agent a colleague edited reads nothing its person told another agent: not from her chat with it, nor consulted, nor through its inbox",
   "every person and Job reads the runs the rule gives them and no other, and no Job more than its person's runs, another's Stem never";

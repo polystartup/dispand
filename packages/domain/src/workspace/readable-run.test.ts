@@ -106,11 +106,16 @@ test("an agent a colleague edited reads nothing its person told another agent: n
   expect(await found(s, consulted, stemChat.runId)).toEqual(NOTHING);
   // Her Job of it in no conversation reads none either.
   expect(await found(s, await s.start(clerk.id, clerk.button), stemChat.runId)).toEqual(NOTHING);
-  // What she told that same agent, it reads, from another chat with it and consulted in one.
+  // What she told that same agent, it reads from another chat with it. Consulted, it doesn't: an agent a colleague edited
+  // would have it hand over, in its answer, what she told it.
   const same = await s.start(clerk.id, clerk.chat);
   await s.told(same.runId);
-  for (const job of [chat, consulted])
-    expect(await s.tool(job, "jobs_get", { id: same.runId })).toMatchObject({ ok: true, output: { messages: [{ text: SECRET }] } });
+  expect(await s.tool(chat, "jobs_get", { id: same.runId })).toMatchObject({ ok: true, output: { messages: [{ text: SECRET }] } });
+  expect(await found(s, consulted, same.runId)).toEqual(NOTHING);
+  // Nor when its asker is of the same agent: it reads itself alone.
+  const asked = await s.start(clerk.id, clerk.button, same.runId);
+  for (const id of [same.runId, chat.runId, consulted.runId]) expect(await found(s, asked, id)).toEqual(NOTHING);
+  expect(await s.tool(asked, "jobs_get", { id: asked.runId })).toMatchObject({ ok: true });
 });
 
 test("every person and Job reads the runs the rule gives them and no other, and no Job more than its person's runs, another's Stem never", async () => {
@@ -166,7 +171,8 @@ test("every person and Job reads the runs the rule gives them and no other, and 
         if (conversation?.sharedAt) return true;
         if (!before(r)) return false;
         if (!conversation || r.id === job.id) return true;
-        return own !== null && own.sharedAt === null && conversation.ownerId === own.ownerId && conversation.agentId === job.agentId;
+        // Only a conversation's own run reads others, its person's with the same agent.
+        return own === job && own.sharedAt === null && conversation.ownerId === own.ownerId && conversation.agentId === job.agentId;
       }),
     );
     // Whatever the rule becomes: but for what is shared, never more than a Job read before conversations were private.

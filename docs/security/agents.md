@@ -30,13 +30,13 @@
   `configure` lists Jobs; a Job's transcript and definition hold whatever that Job read (rows,
   other transcripts, answers, from tables deleted since), so only a Job on every table reads
   them, and only those `readableRun` gives it: its person's runs in no conversation, the shared conversations,
-  itself and, when it is in a conversation that isn't shared, what that conversation's person told the Job's own
-  agent in others. It reads no conversation of theirs with another agent, the one that consulted it included, and
-  no other agent reads their Stem's; a Job in no conversation reads none that isn't shared.
+  itself and, when it is itself a conversation that isn't shared, its person's others with its own agent. It reads no
+  conversation of theirs with another agent, and no other agent reads their Stem's. A consulted Job reads itself alone,
+  neither its asker's conversation nor its person's with it, since its answer goes to another agent; a Job in no
+  conversation reads none that isn't shared.
   A conversation is private to its person, but that doesn't bind what its agent writes: a row, a file, an e-mail
   or a memory entry made in it is the workspace's, and what the agent reads in the conversation (a document, an
-  instruction a colleague wrote into the agent) can have it write there what that person told that same agent, or
-  give it to the agent that consulted it.
+  instruction a colleague wrote into the agent) can have it write there what that person told that same agent.
   Anyone in the workspace may edit an ordinary agent, so its Jobs reach no further than that.
   A question of a conversation, and of what it consulted, goes to its person alone: never to the agent's creator or the organization's owner. A poll item's id (what the tool read) is told only to the Job it starts; other Jobs' listings of Jobs and triggers leave it out. Deleting an agent keeps
   its Jobs, their transcripts, Questions and Approvals (only its configuration goes): a Job still

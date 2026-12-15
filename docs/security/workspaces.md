@@ -66,8 +66,8 @@
   anyone reads it once it is shared, which nothing does yet (`runs.shared_at`). A run in no conversation (a
   button, a schedule, an event, a poll, a Job started by hand) is read as before: the workspace's agent Jobs, a workflow run
   by its starter, never another person's Stem. A Job reads less: its person's runs in no conversation, itself and,
-  when it is in a conversation that isn't shared, that conversation's person's conversations with the Job's own agent.
-  It doesn't read the conversation another agent consulted it from; a Job in no conversation reads none.
+  when it is itself a conversation that isn't shared, its person's others with its own agent. A consulted Job reads no
+  conversation, its asker's included; a Job in no conversation reads none.
   The same condition (`readableRun`) serves the transcript, the steps, the lists, the search, the consults between runs
   and the Jobs tools (`jobs_list`, `jobs_get`, `jobs_show`). A run created without its pointer would be the workspace's, so the
   database refuses a chat Job without one (`db/private-conversations-migration.test.ts`, `rpc/run-controls.test.ts`).
