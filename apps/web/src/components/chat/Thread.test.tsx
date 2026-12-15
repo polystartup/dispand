@@ -13,7 +13,9 @@ import "../../test/jsdom-shims.ts";
 vi.mock("../../lib/api.ts", async () => (await import("../../test/fake-api.ts")).apiModule());
 vi.mock("@tanstack/react-router", async (original) => ({
   ...(await original<typeof import("@tanstack/react-router")>()),
-  Link: ({ to, search, children }: { to: string; search: { item: string }; children: ReactNode }) => <a href={`${to}?item=${search.item}`}>{children}</a>,
+  Link: ({ to, search, children }: { to: string; search?: { item: string }; children: ReactNode }) => (
+    <a href={search ? `${to}?item=${search.item}` : to}>{children}</a>
+  ),
 }));
 const { fake } = await import("../../test/fake-api.ts");
 const { agentRow, questionRow } = await import("../../test/fixtures.ts");

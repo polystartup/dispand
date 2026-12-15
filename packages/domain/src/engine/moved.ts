@@ -1,6 +1,6 @@
 import { ORPCError } from "@orpc/server";
 import { createHash } from "node:crypto";
-import { and, count, eq, inArray, isNotNull, isNull, max, or, type SQL, sql } from "drizzle-orm";
+import { and, count, eq, exists, inArray, isNotNull, isNull, max, or, type SQL, sql } from "drizzle-orm";
 import { skillsAndTools } from "../agents/skills-and-tools.ts";
 import type { AuditAction, AuditDetails } from "../audit/model.ts";
 import type { Db } from "../db/client.ts";
@@ -128,32 +128,30 @@ async function markOf(
   return found?.rows ? createHash("sha256").update(`${found.rows} ${found.last}`).digest("hex") : null;
 }
 
-/**
- * What an agent has only on some harnesses: what it was allowed on one CLI (`ruleHere`, true of a row about no CLI
- * too), and its native plugins, which a runner loads.
- */
-async function byHarness(db: Db, agentId: string, harnessId: string, pluginIds: string[]) {
-  const [harness] = await db.select({ type: harnesses.type, kind: harnesses.kind }).from(harnesses).where(eq(harnesses.id, harnessId));
+/** Whether the harness a conversation goes to, one of the workspace's, is as `is` says. */
+const onHarness = (db: Db, harnessId: string, is: SQL) =>
+  exists(
+    db
+      .select({ id: harnesses.id })
+      .from(harnesses)
+      .where(and(eq(harnesses.id, harnessId), eq(harnesses.workspaceId, audit.workspaceId), is)),
+  );
+
+/** A saved command rule is one CLI's: it says nothing on another harness. */
+function permissionsHere(db: Db, harnessId: string) {
   const cli = sql`${audit.details} ->> 'harnessKind'`;
-  return {
-    ruleHere: or(isNull(cli), eq(cli, harness?.kind ?? "")),
-    nativePlugins:
-      harness?.type === "cli" ? or(about("plugin.nativeGranted", [agentId], "access"), about("plugin.nativeApproved", pluginIds, "content")) : undefined,
-  };
+  return or(isNull(cli), onHarness(db, harnessId, eq(harnesses.kind, cli)));
 }
 
-/** All of an agent, as a session that starts now gets it on this harness. */
+const pluginRows = (agentId: string, pluginIds: string[]) =>
+  or(about("plugin.nativeGranted", [agentId], "access"), about("plugin.nativeApproved", pluginIds, "content"));
+
+/** All of an agent, as a session that starts now gets it on this harness. A plugin granted counts on a cloud model too: a community one makes its tools ask first. */
 async function wholeAgent(db: Db, agentId: string, harnessId: string) {
   const { skills, tools } = await skillsAndTools(db, agentId);
   const plugins = await db.select({ id: agentNativePlugins.pluginId }).from(agentNativePlugins).where(eq(agentNativePlugins.agentId, agentId));
-  const here = await byHarness(
-    db,
-    agentId,
-    harnessId,
-    plugins.map((p) => p.id),
-  );
   return or(
-    and(about("agent.updated", [agentId], "instructions", "access", "permissions"), here.ruleHere),
+    and(about("agent.updated", [agentId], "instructions", "access", "permissions"), permissionsHere(db, harnessId)),
     about("harness.updated", [harnessId], "instructions"),
     about(
       "skill.updated",
@@ -167,26 +165,24 @@ async function wholeAgent(db: Db, agentId: string, harnessId: string) {
       "address",
       "permissions",
     ),
-    here.nativePlugins,
+    pluginRows(
+      agentId,
+      plugins.map((p) => p.id),
+    ),
   );
 }
 
 /**
  * What reaches a Job's conversation already begun: it keeps its instructions and gains nothing (its snapshot), but
- * reads its skills, its tools' addresses and permissions, and its harness's own instructions as they are.
+ * reads its skills, its tools' addresses and permissions, and its harness's own instructions as they are. A
+ * native plugin only on a runner, which loads it.
  */
 async function openSession(db: Db, run: RunRow, agentId: string, harnessId: string) {
   const { skills, httpTools, runnerTools, nativePlugins } = await toolingOf(db, run, agentId);
   const tools = [...httpTools, ...runnerTools].map((t) => t.id);
-  const here = await byHarness(
-    db,
-    agentId,
-    harnessId,
-    nativePlugins.map((p) => p.pluginId),
-  );
   const tool = sql`${audit.details} ->> 'toolId'`;
   return or(
-    and(about("agent.updated", [agentId], "permissions"), here.ruleHere, or(isNull(tool), inArray(tool, tools))),
+    and(about("agent.updated", [agentId], "permissions"), permissionsHere(db, harnessId), or(isNull(tool), inArray(tool, tools))),
     about("harness.updated", [harnessId], "instructions"),
     about(
       "skill.updated",
@@ -194,7 +190,13 @@ async function openSession(db: Db, run: RunRow, agentId: string, harnessId: stri
       "content",
     ),
     about("tool.updated", tools, "address", "permissions"),
-    here.nativePlugins,
+    and(
+      pluginRows(
+        agentId,
+        nativePlugins.map((p) => p.pluginId),
+      ),
+      onHarness(db, harnessId, eq(harnesses.type, "cli")),
+    ),
   );
 }
 

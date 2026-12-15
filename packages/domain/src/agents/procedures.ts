@@ -474,17 +474,22 @@ const create = memberProcedure.input(AgentFields).handler(async ({ input, contex
   return { ...(await withPlugins(context.db, [row]))[0]!, ...(await sessionLeftOut(context.db, row.id, harness.runnerId)) };
 });
 
-/** The agent's values, every tool it gets and what each of its own runs unasked or never, as they are; undefined once it is gone. */
+/**
+ * The agent's values and what each of its tools runs unasked or never, as they are: by its own choices, else by those
+ * kept with its skills that bring the tool (`toolingOf`). Undefined once it is gone.
+ */
 async function settingsOf(tx: Tx, agentId: string) {
   const [agent] = await agentsWithTables(tx).where(eq(agentsTable.id, agentId));
   if (!agent) return undefined;
-  const permissions = await tx
-    .select({ toolId: agentTools.toolId, unasked: agentTools.unasked, denied: agentTools.denied })
-    .from(agentTools)
-    .where(eq(agentTools.agentId, agentId))
-    .orderBy(asc(agentTools.toolId));
-  const tools = (await skillsAndTools(tx, agentId)).tools.map((t) => t.toolId);
-  return { ...(await agentValues(tx, agent)), permissions, tools };
+  const choices = (from: typeof agentTools | typeof agentSkillToolPermissions) =>
+    tx.select({ toolId: from.toolId, unasked: from.unasked, denied: from.denied }).from(from).where(eq(from.agentId, agentId));
+  const [own, brought] = [await choices(agentTools), await choices(agentSkillToolPermissions)];
+  const permissions = (toolId: string) => {
+    const mine = own.find((t) => t.toolId === toolId);
+    const rows = mine ? [mine] : brought.filter((t) => t.toolId === toolId);
+    return { unasked: [...new Set(rows.flatMap((t) => t.unasked))].sort(), denied: [...new Set(rows.flatMap((t) => t.denied))].sort() };
+  };
+  return { ...(await agentValues(tx, agent)), permissions };
 }
 type Settings = NonNullable<Awaited<ReturnType<typeof settingsOf>>>;
 
@@ -497,13 +502,15 @@ async function changesOf(tx: Tx, before: Settings, after: Settings): Promise<Age
   const own = async (id: string) => (await tx.select({ own: harnesses.systemPrompt }).from(harnesses).where(eq(harnesses.id, id)))[0]?.own || null;
   const instructions = differs("systemPrompt") || (differs("harnessId") && (await own(before.harnessId)) !== (await own(after.harnessId)));
   const access = (["skillPackageIds", "toolIds", "dataTables", "bundles", "selfLearning", "consultMode", "consults"] as const).some(differs);
-  const kept = after.tools.filter((id) => before.tools.includes(id));
-  const tools = kept.filter((id) => {
-    const [had, now] = [before, after].map((s) => s.permissions.find((p) => p.toolId === id));
-    // Its own choices take the place of those its skills bring the tool with, or give way to them (`toolingOf`).
-    if (!had || !now) return had !== now;
-    return !(sameValue("agent", "unasked", had.unasked, now.unasked) && sameValue("agent", "denied", had.denied, now.denied));
-  });
+  // Read once the save holds its packages: the tools they bring are its tools too.
+  const packages = await tx
+    .select({ id: skillPackages.id, requiredToolIds })
+    .from(skillPackages)
+    .where(inArray(skillPackages.id, [...before.skillPackageIds, ...after.skillPackageIds]))
+    .orderBy(asc(skillPackages.id));
+  const toolsOf = (s: Settings) => new Set([...s.toolIds, ...packages.flatMap((p) => (s.skillPackageIds.includes(p.id) ? p.requiredToolIds : []))]);
+  const had = toolsOf(before);
+  const tools = [...toolsOf(after)].filter((id) => had.has(id) && !sameValue("agent", "permissions", before.permissions(id), after.permissions(id)));
   const [first, ...others] = tools.map((toolId) => ({ permissions: "changed" as const, toolId }));
   return [{ ...(instructions ? { instructions: "changed" as const } : {}), ...(access ? { access: "changed" as const } : {}), ...first }, ...others];
 }

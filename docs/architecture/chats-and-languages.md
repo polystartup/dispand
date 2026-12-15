@@ -48,7 +48,8 @@ message; `engine/moved.ts`, `ChatMoved.tsx`), where that reaches it:
 | What a skill it has says | Says so | Says so |
 | Where a tool it has sends its calls; which of its actions are on, or run without asking | Says so | Says so |
 | On a cloud model, its harness's own instructions | Says so | Says so |
-| On a runner, a native plugin it is granted, or its new version; a command rule saved for that CLI | Says so | Says so |
+| A native plugin it is granted, or its new version | Says so | On a runner |
+| On a runner, a command rule saved for that CLI | Says so | Says so |
 | Its name, description or model; whom it may ask | Silent | Silent |
 
 A workflow's chat takes all of its agent again at each session, so it says all of these once its person wrote in it. Nothing is stored for

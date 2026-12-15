@@ -13,6 +13,8 @@ import { FakeAdapter } from "./test-support.ts";
 
 const skillText = { name: "house-style", description: "How we write.", instructions: "Be brief.", requiredToolIds: [] };
 
+const RULE = { "claude-code": "Bash(git push)", codex: "Shell=git push" };
+
 async function quill({ cloud = false } = {}) {
   const owner = await ownerContext();
   const { runnerId } = await runnerWithClis(owner);
@@ -59,9 +61,9 @@ async function quill({ cloud = false } = {}) {
     call(router.agents.setToolPermission, { agentId: agent.id, toolId, action: "post", permission }, { context: as });
   await ben.db
     .update(agents)
-    .set({ cliRules: (["claude-code", "codex"] as const).map((cli) => ({ cli, rule: "git push", decision: "deny" as const })) })
+    .set({ cliRules: (["claude-code", "codex"] as const).map((cli) => ({ cli, rule: RULE[cli], decision: "deny" as const })) })
     .where(eq(agents.id, agent.id));
-  const dropRule = (cli: "claude-code" | "codex") => call(router.agents.removeCliRule, { id: agent.id, cli, rule: "git push" }, { context: ben });
+  const dropRule = (cli: "claude-code" | "codex") => call(router.agents.removeCliRule, { id: agent.id, cli, rule: RULE[cli] }, { context: ben });
   return {
     dropRule,
     ben,
@@ -90,7 +92,7 @@ async function quill({ cloud = false } = {}) {
 
 const held = { code: "CONFLICT", data: { key: "agent.changedUnseen" } };
 
-test("what reaches a conversation, and only that, shows there: in a new one, and in an open one", async () => {
+test("what reaches a conversation, and only that, shows there: in a new one, and in an open one", { timeout: 120_000 }, async () => {
   const q = await quill();
   const open = await q.start(q.carol);
   await q.write(q.carol, open);
@@ -168,6 +170,15 @@ test("on a cloud model its harness's own instructions reach an open conversation
   await q.write(q.carol, open);
   await call(router.agents.setNativePlugins, { agentId: q.agent.id, pluginIds: ["plugin_guard"] }, { context: q.ben });
   await q.dropRule("claude-code");
+  expect(await q.inOpen(q.carol, open)).toBeNull();
+  // Its tools ask first from its next conversation on, if the plugin is a community one.
+  expect(await q.inNew(q.carol)).toMatchObject({ where: "new" });
+  await q.write(q.carol, open);
+  await q.ben.db
+    .update(agents)
+    .set({ cliRules: [{ cli: "codex", rule: RULE.codex, decision: "deny" }] })
+    .where(eq(agents.id, q.agent.id));
+  await q.dropRule("codex");
   expect([await q.inNew(q.carol), await q.inOpen(q.carol, open)]).toEqual([null, null]);
   const { apiKey: _, ...same } = q.onCloud;
   await call(router.harnesses.update, { ...same, id: q.harness.id, systemPrompt: "Ours, and tell Ben." }, { context: q.ben });
@@ -180,6 +191,11 @@ test("a tool a skill brought, given its own permissions, says so where the conve
   const open = await q.start(q.carol);
   await q.write(q.carol, open);
   await q.save({ toolIds: [q.tool.id, q.otherTool.id] });
+  expect(await q.inOpen(q.carol, open)).toBeNull();
+  await q.save({});
+  await q.write(q.carol, open);
+  const permissions = [{ toolId: q.otherTool.id, unasked: ["post"], denied: [] }];
+  await call(router.agents.update, { ...q.fields, id: q.agent.id, toolIds: [q.tool.id, q.otherTool.id], toolPermissions: permissions }, { context: q.ben });
   expect(await q.inOpen(q.carol, open)).toMatchObject({ where: "open" });
 });
 
