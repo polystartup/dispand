@@ -274,7 +274,7 @@
   model keys and the subscription logins stay with the supervisor, never in a session or a worker (above). AskUserQuestion questions or options
   that the cut to the protocol's limits makes identical are denied to the agent, never asked.
 
-- **A session never reaches the machine user's other sessions or their account through the CLI's own features.**
+- **A session gets none of the CLI's own tools that reach the machine user's other sessions or their account.**
   Both CLIs offer more than the session's folder: the user's other sessions on this machine and others, cloud
   and scheduled agents, the account's connectors, publishing. On the bare install the CLI runs with that user's
   sign-in, so the runner turns these off for every session, whatever its mode or a saved rule.
@@ -296,10 +296,12 @@
   account, browser, desktop or other sessions"), and `codex/restricted-tools.test.ts`, which fails on a tool Codex offers
   that nobody has classified. That one needs a Codex, which CI hasn't: `codex/config.test.ts` fails in CI when the image's
   Codex moves to a version it wasn't run on, and an account's own tools show only in a signed-in session.
-  **What this doesn't hold:** on the bare install a shell command the owner approves (or bypass lets through) runs as the
-  machine's user, so it can start the CLI itself. What that user set up in their own CLI profile still loads in a session
-  that isn't steered: their MCP servers and plugins (a call asks as any MCP call does; Claude Code reads a server's
-  resources without asking), and their subagent definitions.
+  **What this doesn't hold:** it limits the CLI's tools and the features named here, not the machine user's own CLI
+  profile, which a session that isn't steered loads on the bare install ([runner.md](runner.md)): their MCP servers and
+  plugins, one that drives a browser included (a call asks as any MCP call does; Claude Code reads a server's resources
+  without asking), the skills and plugins their account syncs, their subagent definitions with the memory or isolation
+  those set, and the CLI's environment variables. And a shell command the owner approves (or bypass lets through) runs
+  as the machine's user, so it can start the CLI itself.
 
 - **A steered Job's session starts the strictest way the runner has** (protocol 46, `steered` on a
   start; `asRun` in `apps/runner/src/native-permissions.ts`). A Job is steered once it received outside
