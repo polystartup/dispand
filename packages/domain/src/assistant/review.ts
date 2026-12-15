@@ -171,6 +171,8 @@ async function recurringButtons(
         eq(runs.ownerId, personId),
         eq(runs.workspaceId, workspaceId),
         eq(runs.source, "agent"),
+        // A trigger that opened chats before it was a button: those are no presses, and private.
+        isNull(runs.conversationId),
         inArray(
           runs.triggerId,
           buttons.map((b) => b.id),

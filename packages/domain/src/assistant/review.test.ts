@@ -131,7 +131,11 @@ test("a button started four times in two weeks within one hour of the day is a s
       .update(runs)
       .set({ createdAt: new Date(at) })
       .where(eq(runs.id, runId));
+    return runId;
   };
+  // A chat the trigger opened while it was one: no press.
+  const chat = await startAt("2026-11-10T08:20:00Z");
+  await s.context.db.update(runs).set({ conversationId: chat }).where(eq(runs.id, chat));
   // 08:xx UTC, on four days; one of them 15 days ago, out of the window.
   for (const at of ["2026-10-28T08:10:00Z", "2026-11-02T08:05:00Z", "2026-11-04T08:40:00Z", "2026-11-09T08:55:00Z", "2026-11-12T13:00:00Z"]) await startAt(at);
   expect(await s.review()).toEqual([]);
