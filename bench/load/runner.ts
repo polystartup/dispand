@@ -45,7 +45,7 @@ export class SimRunner {
       server,
       token,
       seqPath: join(mkdtempSync(join(tmpdir(), "dispand-bench-")), "seq.json"),
-      hello: () => ({ type: "hello", runnerVersion: "0.0.0-bench", clis: { claude: "2.1.0" }, tools: [POLL_TOOL], sessions: this.inputs.listed() }),
+      hello: () => ({ type: "hello", runnerVersion: "0.0.0-bench", clis: { claude: "2.1.248" }, tools: [POLL_TOOL], sessions: this.inputs.listed() }),
       onMessage: (msg) => this.receive(msg),
     });
     this.connection.start();
@@ -72,7 +72,7 @@ export class SimRunner {
       case "models.request":
         return this.connection.reply({ type: "models.replied", requestId: msg.requestId, models: [{ id: "sonnet", label: "Sonnet" }] });
       case "clis.request":
-        return this.connection.reply({ type: "clis.replied", requestId: msg.requestId, clis: { claude: "2.1.0" } });
+        return this.connection.reply({ type: "clis.replied", requestId: msg.requestId, clis: { claude: "2.1.248" } });
       case "tool.discover":
         return this.connection.reply({
           type: "tool.discovered",

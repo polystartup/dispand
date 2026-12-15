@@ -9,7 +9,7 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, expect, test } from "vitest";
-import { atLeast } from "../versions.ts";
+import { atLeast } from "@dispand/runner-protocol";
 import { type CodexSessionStart, startCodexSession } from "./session.ts";
 import { RESTRICTED_MIN_CODEX } from "./version.ts";
 
