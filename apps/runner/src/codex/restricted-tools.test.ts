@@ -1,6 +1,7 @@
-// The real Codex on this machine (skipped without one ≥ RESTRICTED_MIN_CODEX; run it again after every Codex update): what a restricted session's model is
-// offered, read from the requests Codex sends to a stand-in Responses API, what its file tool does, and
-// what its code-mode isolate can reach.
+// The real Codex on this machine (skipped without one ≥ RESTRICTED_MIN_CODEX; run it again after every Codex update): what a session's model is
+// offered, read from the requests Codex sends to a stand-in Responses API, and, restricted, what its file tool does
+// and what its code-mode isolate can reach. The stand-in has no account, so the tools an account's apps add never
+// show here: `config.test.ts` holds that their switch is off.
 import { execFileSync } from "node:child_process";
 import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
@@ -23,7 +24,8 @@ const codexPath = (() => {
 
 const made: string[] = [];
 afterEach(async () => {
-  for (const dir of made.splice(0)) await rm(dir, { recursive: true, force: true });
+  // Codex may still be filling its plugin cache as it stops: try again until it has.
+  for (const dir of made.splice(0)) await rm(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
 });
 
 /** What the model may reach in a restricted session, besides code mode's own `exec` and `wait`. */
@@ -36,18 +38,49 @@ const ALLOWED = [
   "submit_outputs",
   "mcp__job__echo",
 ];
+/**
+ * What an ordinary session's model may have besides, each tool staying inside the session: files, shell, the web, images,
+ * goals, its own subagents, and asking its person. Codex takes no list of what is allowed, so a tool that isn't here fails
+ * the test below: add it if it stays inside the session, else turn it off in `config.ts` `OUTSIDE`.
+ */
+const INSIDE = [
+  ...ALLOWED,
+  "request_approval",
+  "exec_command",
+  "write_stdin",
+  "view_image",
+  "sleep",
+  // Names differ by version: 0.177 prefixes some with their group.
+  ...["create_goal", "get_goal", "update_goal"].flatMap((name) => [name, `goals__${name}`]),
+  "request_user_input",
+  "message_user__request_user_input",
+  "request_user_input_async",
+  // Codex's subagents, in this session's own thread tree.
+  "list_agent_models",
+  "spawn_agent",
+  "list_agents",
+  "send_message",
+  "followup_task",
+  "interrupt_agent",
+  "wait_agent",
+  // The machine user's own MCP server: the tool policy asks at each call.
+  "mcp__mine__echo",
+];
+const LIST = "text(JSON.stringify(ALL_TOOLS.map((t) => t.name)));";
 const PROBE =
-  'text(JSON.stringify(ALL_TOOLS.map((t) => t.name)));\ntry { await tools.apply_patch("*** Begin Patch\\n*** Add File: probe.txt\\n+hi\\n*** End Patch\\n"); text("written"); } catch (e) { text(String(e)); }\ntext("net:" + typeof fetch + "/" + typeof XMLHttpRequest + "/" + typeof WebSocket + "/" + typeof require + "/" + typeof process);';
+  LIST +
+  '\ntry { await tools.apply_patch("*** Begin Patch\\n*** Add File: probe.txt\\n+hi\\n*** End Patch\\n"); text("written"); } catch (e) { text(String(e)); }\ntext("net:" + typeof fetch + "/" + typeof XMLHttpRequest + "/" + typeof WebSocket + "/" + typeof require + "/" + typeof process);';
 
 type Tool = { type: string; name?: string; tools?: Tool[] };
 const names = (tools: Tool[]): string[] => tools.flatMap((t) => (t.tools ? names(t.tools) : t.name ? [t.name] : []));
 
-test.skipIf(!codexPath)("a restricted session on the real Codex offers only the Job's tools, and apply_patch reaches no file", async () => {
+/** A session on the real Codex whose model runs `probe`, then ends: the requests Codex made. */
+async function requests(probe: string, restricted: boolean) {
   const dir = await realpath(await mkdtemp(join(tmpdir(), "codex-restricted-")));
   made.push(dir);
   const cwd = join(dir, "work");
   await mkdir(cwd);
-  // The model's first answer runs PROBE in code mode, its second ends the turn.
+  // The model's first answer runs the probe in code mode, its second ends the turn.
   const bodies: { tools?: Tool[]; input: { type: string; tools?: Tool[]; output?: unknown }[] }[] = [];
   const server = createServer((req, res) => {
     let body = "";
@@ -58,7 +91,7 @@ test.skipIf(!codexPath)("a restricted session on the real Codex offers only the 
       const n = bodies.length;
       const item =
         n === 1
-          ? { type: "custom_tool_call", id: "ctc_1", call_id: "call_1", name: "exec", input: PROBE }
+          ? { type: "custom_tool_call", id: "ctc_1", call_id: "call_1", name: "exec", input: probe }
           : { type: "message", role: "assistant", id: `msg_${n}`, content: [{ type: "output_text", text: "Done" }] };
       const event = (type: string, data: object) => `event: ${type}\ndata: ${JSON.stringify({ type, ...data })}\n\n`;
       res.writeHead(200, { "content-type": "text/event-stream" });
@@ -91,8 +124,7 @@ test.skipIf(!codexPath)("a restricted session on the real Codex offers only the 
     permissionMode: "default",
     skills: [],
     mcpServers: [],
-    restricted: true,
-    jobToken: "dj_test",
+    ...(restricted ? { restricted, jobToken: "dj_test" } : {}),
   };
   try {
     const session = startCodexSession(start, cwd, () => {}, {
@@ -108,13 +140,24 @@ test.skipIf(!codexPath)("a restricted session on the real Codex offers only the 
   }
   expect(bodies.length).toBeGreaterThanOrEqual(2);
   const offered = names([...(bodies[0]!.tools ?? []), ...bodies[0]!.input.flatMap((i) => (i.type === "additional_tools" ? (i.tools ?? []) : []))]);
-  expect(offered.filter((name) => !["exec", "wait", ...ALLOWED].includes(name))).toEqual([]);
   const texts = (bodies[1]!.input.find((i) => i.type === "custom_tool_call_output")?.output ?? []) as { text?: string }[];
   const all = JSON.parse(texts.find((t) => t.text?.startsWith("["))!.text!) as string[];
+  return { offered: offered.filter((name) => !["exec", "wait"].includes(name)), all, texts };
+}
+
+test.skipIf(!codexPath)("an ordinary session on the real Codex offers only tools known to stay inside it", async () => {
+  const { offered, all } = await requests(LIST, false);
+  expect([...offered, ...all].filter((name) => !INSIDE.includes(name))).toEqual([]);
+  expect(all).toEqual(expect.arrayContaining(["exec_command", "apply_patch", "mcp__job__echo"]));
+});
+
+test.skipIf(!codexPath)("a restricted session on the real Codex offers only the Job's tools, and apply_patch reaches no file", async () => {
+  const { offered, all, texts } = await requests(PROBE, true);
+  expect(offered.filter((name) => !ALLOWED.includes(name))).toEqual([]);
   const output = JSON.stringify(texts);
   expect(all.filter((name) => !ALLOWED.includes(name))).toEqual([]);
   expect(all).toEqual(expect.arrayContaining(["submit_outputs", "mcp__job__echo"]));
-  expect(output).toContain("No usable execution environment");
+  expect(output).toMatch(/No (usable )?execution environment/);
   expect(output).not.toContain("written");
   // Code mode's isolate itself: no network or Node API.
   expect(output).toContain("net:undefined/undefined/undefined/undefined/undefined");

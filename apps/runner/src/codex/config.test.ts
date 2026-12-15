@@ -3,7 +3,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, test } from "vitest";
 import { codexDenied } from "../boundary.ts";
+import clis from "../../clis/package.json" with { type: "json" };
 import { codexConfig } from "./config.ts";
+import { RESTRICTED_CODEX } from "./version.ts";
+
+/** Off in every session: what reaches beyond it with the machine user's sign-ins. */
+const OUTSIDE = { apps: false, browser_use: false, browser_use_external: false, in_app_browser: false, computer_use: false, memories: false };
 
 const made: string[] = [];
 afterEach(async () => {
@@ -38,13 +43,26 @@ test("every denied path is denied; skill packages are readable only", async () =
         network: { enabled: true },
       },
     },
+    features: OUTSIDE,
     shell_environment_policy: { exclude: ["DISPAND_*"] },
   });
+});
+
+test.each([{}, { bypass: true }, { steered: true }, { restricted: true }])(
+  "no session (%o) reaches the machine user's account, browser, desktop or other sessions",
+  (o) => {
+    expect(codexConfig({ denied: [], bypass: false, ...o }).features).toMatchObject(OUTSIDE);
+  },
+);
+
+test("the image's Codex is the one the offered tools were checked on: after an update, run restricted-tools.test.ts on it, then move RESTRICTED_CODEX", () => {
+  expect(clis.dependencies["@openai/codex"]).toBe(RESTRICTED_CODEX);
 });
 
 test("bypass selects Codex's unsandboxed profile, still without DISPAND_* in shells", () => {
   expect(codexConfig({ denied: ["/x"], bypass: true })).toEqual({
     default_permissions: ":danger-full-access",
+    features: OUTSIDE,
     shell_environment_policy: { exclude: ["DISPAND_*"] },
   });
 });

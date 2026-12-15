@@ -2,7 +2,7 @@ import type { CanUseTool, HookCallback, McpServerConfig, SDKMessage } from "@ant
 import type { ClaudeSessionStart } from "@dispand/runner-protocol";
 import { expect, onTestFinished, test, vi } from "vitest";
 import { permissionBoundary } from "./boundary.ts";
-import { type ClaudeDeps, type ClaudeState, claudeOptions, readToEnd, turnEnded } from "./claude.ts";
+import { type ClaudeDeps, type ClaudeState, CLI_TOOLS, claudeOptions, readToEnd, turnEnded } from "./claude.ts";
 import { asRun } from "./native-permissions.ts";
 import { toolPolicy } from "./tool-policy.ts";
 import { PLANS_DIR } from "./workdir.ts";
@@ -56,7 +56,7 @@ test.each([
   expect(options.cwd).toBe(cwd);
   expect(options.abortController).toBe(given.queryAbort);
   expect(options.settingSources).toEqual(["user"]);
-  expect(options).not.toHaveProperty("tools");
+  expect(options.tools).toEqual(CLI_TOOLS);
   expect(options).not.toHaveProperty("strictMcpConfig");
   expect(options.systemPrompt).toEqual({ type: "preset", preset: "claude_code", append: start.systemPrompt });
   expect(options.includePartialMessages).toBe(true);
@@ -64,7 +64,13 @@ test.each([
   expect(options.canUseTool).toBe(given.canUseTool);
   expect(options.hooks).toEqual({ PreToolUse: [{ hooks: [given.hook] }] });
   expect(options.disallowedTools).toEqual(tools.disabled());
-  expect(options.settings).toMatchObject({ plansDirectory: PLANS_DIR, disableSkillShellExecution: true });
+  expect(options.settings).toMatchObject({
+    plansDirectory: PLANS_DIR,
+    disableSkillShellExecution: true,
+    disableClaudeAiConnectors: true,
+    disableRemoteControl: true,
+    crossSessionInbound: "refuse",
+  });
   for (const absent of ["resume", "model", "plugins", "env", "pathToClaudeCodeExecutable"]) expect(options).not.toHaveProperty(absent);
 });
 
@@ -76,7 +82,7 @@ test.each(["acceptEdits", "plan", "bypassPermissions"] as const)(
     expect(options.permissionMode).toBe("default");
     expect(options.settingSources).toEqual([]);
     expect(options.strictMcpConfig).toBe(true);
-    expect(options).not.toHaveProperty("tools");
+    expect(options.tools).toEqual(CLI_TOOLS);
     expect(options).not.toHaveProperty("plugins");
   },
 );

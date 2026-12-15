@@ -39,7 +39,7 @@
   never a run folder's `.claude/` settings, hooks, `.mcp.json` or `CLAUDE.md`, on start or
   resume. On the bare install, Claude Code and Codex run as the runner machine's user, with that user's own profile:
   its settings, instructions files, memory, hooks and sign-in; in the container image each CLI's home is fresh at every launch ([sessions.md](sessions.md)). Agents on that runner therefore see
-  and use that profile, and whoever pairs a runner chooses that user.
+  and use that profile (never the user's other sessions, nor the account's connectors, cloud agents and publishing: [sessions.md](sessions.md)), and whoever pairs a runner chooses that user.
   The server URL must be `https://` (plain http only to
   loopback), in the config, `pair` and `install.sh` (`--update` takes it from `config.json`,
   which it never changes, and checks it the same way).
