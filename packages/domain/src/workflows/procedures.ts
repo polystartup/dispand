@@ -55,6 +55,7 @@ import { agentIdsOf, defaultWorkflowDef, StorableText, WorkflowDef } from "./mod
 import { cronProblem, nextFireAfter } from "./schedule.ts";
 import { inReadableRun, readableIds, readableRun, runNotFound, type RunReader } from "../workspace/access.ts";
 import { privateReadsOf } from "../workspace/private-reads.ts";
+import { share, sharingOf, unshare } from "./sharing.ts";
 import { toolIdsOf } from "./tool-steps.ts";
 import { conversations, TITLE_LENGTH } from "./conversations.ts";
 
@@ -530,8 +531,8 @@ const runInput = z.object({ runId: z.string() });
 /**
  * What the reader may do on the run: manage it (its person: stop, consults, its Audit, as `stop`
  * checks), and see to its failure (`jobs/failures.ts`): when it was acknowledged and by whom, and
- * whether they may acknowledge it now (its person, or a manager of its workspace). Polled by the
- * run page, so an acknowledgement made elsewhere shows there.
+ * whether they may acknowledge it now (its person, or a manager of its workspace). With who reads the
+ * conversation it is in (`sharingOf`). Polled by the run page and the chat page, so what changed elsewhere shows there.
  */
 const access = signedInProcedure.input(runInput).handler(async ({ input, context }) => {
   return inReadableRun(context, input.runId, async (run, place) => {
@@ -544,6 +545,7 @@ const access = signedInProcedure.input(runInput).handler(async ({ input, context
       canManage: run.ownerId === context.ownerId,
       acknowledged: may && failure?.at ? { at: failure.at, by: failure.by } : null,
       canAcknowledge: may && !!failure?.open,
+      conversation: await sharingOf(context.db, run, context.ownerId),
     };
   });
 });
@@ -837,6 +839,8 @@ export const runs = {
   removeQueued,
   interruptChat,
   stop,
+  share,
+  unshare,
   get: getRun,
   stream,
   list: listRuns,

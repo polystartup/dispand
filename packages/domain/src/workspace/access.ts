@@ -2,7 +2,7 @@ import { ORPCError } from "@orpc/server";
 import { and, eq, exists, inArray, isNotNull, isNull, ne, not, or, sql, type SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type { Db, Tx } from "../db/client.ts";
-import { agents, organizationMembers, runs, workspaceMembers, workspaces } from "../db/schema.ts";
+import { agents, organizationMembers, runs, stepRuns, workspaceMembers, workspaces } from "../db/schema.ts";
 import { message } from "../messages/index.ts";
 import { inPlacedScope, type InitialContext } from "../rpc/context.ts";
 import { placeOfRun } from "./authorize.ts";
@@ -59,6 +59,27 @@ export async function privacyOf(db: Db | Tx, runId: string): Promise<Privacy> {
 }
 
 /**
+ * `privacyOf` for what the Job writes, with `late` when its conversation is shared but the Job's session, or the one
+ * that asked it, began before that (`step_runs.share_version`): what it holds may still be private, so it keeps it as a
+ * private conversation does, until its person's next message starts a new session. Asked at each write: sharing never
+ * waits for a turn to end.
+ */
+export async function writePrivacyOf(db: Db | Tx, runId: string): Promise<Privacy & { late?: true }> {
+  const privacy = await privacyOf(db, runId);
+  if (privacy.kind !== "workspace") return privacy;
+  const conversation = alias(runs, "run_conversation");
+  const [late] = await db
+    .select({ id: conversation.id, personId: conversation.ownerId })
+    .from(runs)
+    .innerJoin(conversation, eq(conversation.id, runs.conversationId))
+    .innerJoin(stepRuns, and(eq(stepRuns.runId, runs.id), ne(stepRuns.shareVersion, conversation.shareVersion)))
+    .where(eq(runs.id, runId))
+    .limit(1);
+  if (!late) return privacy;
+  return late.id === runId && late.personId ? { kind: "private", personId: late.personId, late: true } : { kind: "consulted", late: true };
+}
+
+/**
  * The one condition on reading a run, for a person or a Job: the reader may open its workspace, and the run is in no
  * conversation and the older rule lets them read it, or its conversation is shared, or it is the reader's.
  * A run points to its conversation (`runs.conversation_id`); the conversation's own row alone says whose it is, read
@@ -66,7 +87,7 @@ export async function privacyOf(db: Db | Tx, runId: string): Promise<Privacy> {
  * that is itself a conversation, not shared, has those its person started with its own agent: anyone who may edit an
  * agent could have it write down what it reads, so no agent reads what its person told another one. A consulted Job has
  * none and reads itself alone, since it answers another agent; a Job in no conversation has none either. What isn't
- * shared, a Job reads only within the rule for runs in none.
+ * shared, a Job reads only within the rule for runs in none; one in a shared conversation, only those the workspace reads.
  */
 export function readableRun(context: RunReader) {
   const assistantChat = exists(
@@ -96,8 +117,17 @@ export function readableRun(context: RunReader) {
         and(ne(runs.conversationId, runs.id), ofConversation(or(eq(conversation.ownerId, context.ownerId), isNotNull(conversation.sharedAt)))),
       ),
     );
-  // Read once per statement.
+  // Each read once per statement.
   const person = sql`(${privatePerson(context.db, job.runId)})`;
+  const caller = alias(runs, "shared_job");
+  const asked = alias(runs, "shared_conversation");
+  const inShared = exists(
+    context.db
+      .select({ id: caller.id })
+      .from(caller)
+      .innerJoin(asked, eq(asked.id, caller.conversationId))
+      .where(and(eq(caller.id, job.runId), isNotNull(asked.sharedAt))),
+  );
   return and(
     within,
     or(
@@ -107,7 +137,7 @@ export function readableRun(context: RunReader) {
         eq(runs.ownerId, context.ownerId),
         or(eq(runs.agentId, job.agentId), not(assistantChat)),
         or(
-          isNull(runs.conversationId),
+          and(isNull(runs.conversationId), or(not(inShared), and(eq(runs.source, "agent"), not(assistantChat)))),
           // A consulted Job reads itself.
           eq(runs.id, job.runId),
           ofConversation(and(sql`${conversation.ownerId} = ${person}`, eq(conversation.agentId, job.agentId))),
