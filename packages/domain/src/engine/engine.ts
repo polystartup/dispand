@@ -12,6 +12,7 @@ import { eachScope, inRunScope, inScope, refusalOf, refuses, SYSTEM } from "../d
 import {
   ACTIVE_RUN,
   activeRun,
+  activeStep,
   asksInRun,
   handedStep,
   leftConversation,
@@ -25,7 +26,6 @@ import {
   consultScopes,
   redrainScopes,
   sessionlessEnded,
-  stillWorks,
   unansweredConsult,
 } from "./discovery.ts";
 import {
@@ -715,16 +715,18 @@ export class Engine {
    */
   async endLeft(): Promise<void> {
     const inLeft = leftConversation(this.db);
-    const going = await this.db
+    const going = await this.db.selectDistinct({ id: runs.conversationId }).from(runs).where(and(activeRun, inLeft));
+    const working = await this.db
       .selectDistinct({ id: runs.conversationId })
       .from(runs)
-      .where(and(stillWorks(this.db), inLeft));
+      .innerJoin(stepRuns, eq(stepRuns.runId, runs.id))
+      .where(and(activeStep, inLeft));
     const asking = await this.db
       .selectDistinct({ id: runs.conversationId })
       .from(runs)
       .innerJoin(questions, eq(questions.runId, runs.id))
       .where(and(asksInRun, inLeft));
-    for (const id of new Set([...going, ...asking].map((r) => r.id!)))
+    for (const id of new Set([...going, ...working, ...asking].map((r) => r.id!)))
       await inRunScope(this.db, id, () => this.endConversation(id)).catch((err: unknown) => logError("engine.endLeft failed", err, { ref: id }));
   }
 
@@ -743,8 +745,8 @@ export class Engine {
       const going = await lockRuns(tx, all);
       spanEvent("engine.conversation.left", { "dispand.run.id": id, "dispand.jobs.count": going.length });
       const ended: StepRow[] = [];
-      // Those over too: a branch of one may still be at work.
-      for (const runId of all) ended.push(...(await this.stopIn(tx, runId, out, "stopped-left")));
+      // An asker before whom it consulted, as they were locked, or the consult would read as answered. Then those over: a branch of one may still be at work.
+      for (const runId of new Set([...going, ...all])) ended.push(...(await this.stopIn(tx, runId, out, "stopped-left")));
       // What waits in a run that was over.
       await this.consults.expire(tx, inArray(questions.runId, all), out, "stopped-left");
       return ended;

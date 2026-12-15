@@ -113,6 +113,12 @@ const RecordPart: ToolCallMessagePartComponent<{ id: string }, RecordResult> = (
   );
 };
 
+/** The question to the reader that the work of one of these consults waits on. Read again whenever their questions change (`NotificationsBell`). */
+export function useConsultsQuestion(consultIds: string[]) {
+  const waiting = useQuery({ ...orpc.questions.list.queryOptions({ input: { status: "pending" } }), enabled: consultIds.length > 0 });
+  return waiting.data?.find((item) => item.consults.some((id) => consultIds.includes(id)));
+}
+
 /** A consult of the chat's agent, as one quiet line naming the agent it asks, and the question to its reader that its work waits on. */
 const ConsultPart: ToolCallMessagePartComponent<{ questionId: string }> = ({ args }) => {
   const { t } = useTranslation("chat");
@@ -122,10 +128,8 @@ const ConsultPart: ToolCallMessagePartComponent<{ questionId: string }> = ({ arg
   const now = agents.data?.find((a) => a.id === consultedId)?.name;
   // A deleted agent is named as its consulted Job kept it: "Order drafter (Deleted)".
   const consults = useQuery({ ...orpc.jobs.consults.queryOptions({ input: { runId: q?.runId ?? "" } }), enabled: !!q && !!agents.data && !now });
-  // Read again whenever the reader's questions change (`NotificationsBell`).
-  const waiting = useQuery({ ...orpc.questions.list.queryOptions({ input: { status: "pending" } }), enabled: !!consultedId && q?.status === "pending" });
+  const waits = useConsultsQuestion(q && consultedId && q.status === "pending" ? [q.id] : []);
   if (!q || q.payload.kind !== "consult") return null;
-  const waits = q.status === "pending" ? waiting.data?.find((item) => item.consults.includes(q.id)) : undefined;
   const agent = now ?? (agents.data ? (consults.data?.asked.find((c) => c.questionId === q.id)?.agent ?? t("deletedAgent")) : t("otherAgent"));
   const failed = q.status === "answered" && q.answer?.kind === "consult" && q.answer.outcome === "failed";
   const text = waits

@@ -15,7 +15,7 @@ import { canReopen, type RunSnapshot } from "../../lib/run-state.ts";
 import { refreshRun, useRunWatch } from "../../lib/run-watch.ts";
 import { useSeenFailure } from "../../lib/seen-failure.ts";
 import { StoppedWork } from "../chat/StoppedWork.tsx";
-import { ChatThread, turnActionKey } from "../chat/Thread.tsx";
+import { ChatThread, turnActionKey, useConsultsQuestion } from "../chat/Thread.tsx";
 import { useStored } from "@/lib/message";
 import type { ChatSession } from "../../lib/chat-sessions.tsx";
 import { useChatSessions } from "../../lib/chat-sessions-context.ts";
@@ -161,7 +161,10 @@ export function ChatSessionHost({ session }: { session: ChatSession }) {
   const open = !unavailable && takesMessages(run, runId, chatStep);
   const pending = run?.questions.filter((q) => q.stepRunId === chatStep?.id && q.status === "pending") ?? [];
   const waiting = pending.some((q) => !q.proposalId || !q.proposal) ? "question" : pending.length ? "proposal" : undefined;
-  const waitsFor = useWaitsFor(pending);
+  const others = useWaitsFor(pending);
+  // A consult waits for its agent, but for the reader once that agent asks them: its line above opens the question.
+  const asksReader = useConsultsQuestion(pending.filter((q) => q.payload.kind === "consult").map((q) => q.id));
+  const waitsFor = asksReader ? undefined : others;
   const steering = chatStep?.turnStatus === "running" && chatStep.turnId ? chatStep.steering : null;
   const canSteer = !pending.some((q) => q.proposalId) && !(waiting && steering?.interruptsTools);
   const { draftSelection, picker, saving } = useConversationPicker(

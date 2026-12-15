@@ -169,17 +169,8 @@ export const leftConversation = (db: Db | Tx) =>
       .from(conversation)
       .where(and(eq(conversation.id, runs.conversationId), isNull(conversation.sharedAt), not(hasRole(db, conversation.ownerId, conversation.workspaceId)))),
   );
-/** A run that still works: one going, or over with a branch whose turn was left to finish (`Engine.closeEnded`). */
-export const stillWorks = (db: Db | Tx) =>
-  or(
-    activeRun,
-    exists(
-      db
-        .select({ id: stepRuns.id })
-        .from(stepRuns)
-        .where(and(eq(stepRuns.runId, runs.id), inArray(stepRuns.status, ACTIVE_STEP))),
-    ),
-  );
+/** A step at work or waiting: its run may be over, a branch's turn being left to finish (`Engine.closeEnded`). */
+export const activeStep = inArray(stepRuns.status, ACTIVE_STEP);
 /** What still waits for an answer in a run, whether it goes on or not; a checkpoint's Approval is its root's. */
 export const asksInRun = and(eq(questions.status, "pending"), isNull(questions.rootId));
 /** A root paused with no Approval pending (`Checkpoints.askAgain`): its Approval went with the conversation it was asked in. */
@@ -263,7 +254,11 @@ export function escalationScopes(db: Db, now: Date): Promise<Scope[]> {
 /** Workspaces with a conversation of someone who left that goes on, or that a question still waits in (`Engine.endLeft`). */
 export function leftScopes(db: Db): Promise<Scope[]> {
   return listed(
-    () => ofRuns(db).where(and(stillWorks(db), leftConversation(db))),
+    () => ofRuns(db).where(and(activeRun, leftConversation(db))),
+    () =>
+      ofRuns(db)
+        .innerJoin(stepRuns, eq(stepRuns.runId, runs.id))
+        .where(and(activeStep, leftConversation(db))),
     () =>
       ofRuns(db)
         .innerJoin(questions, eq(questions.runId, runs.id))
