@@ -62,7 +62,8 @@ test("over plain HTTP, where the browser has no clipboard, copying a trace id do
   fake.audit.list.mockResolvedValue({ rows: [row("aud_1")], next: null });
   mount(<AuditList />);
   const copy = await screen.findByRole("button", { name: "Copy the trace id" });
-  vi.spyOn(navigator, "clipboard", "get").mockReturnValue(undefined as never);
+  // jsdom has none either, until a test before this one calls `userEvent.setup()`.
+  Reflect.deleteProperty(navigator, "clipboard");
   const failed = vi.fn((event: ErrorEvent) => event.preventDefault());
   window.addEventListener("error", failed);
   onTestFinished(() => window.removeEventListener("error", failed));

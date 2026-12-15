@@ -46,9 +46,9 @@ docker compose up -d
 Run them from this folder; run both again to update, after a backup (below). Open
 `https://<DISPAND_HOST>` and create the owner account with `DISPAND_SETUP_CODE`.
 
-Dispand needs HTTPS, with HTTP/2 for several tabs. Plain HTTP is for a first try only: set
-`BETTER_AUTH_URL` in `compose.yaml` to the address you open (`http://<server>:3000`), without which
-signing in is refused.
+Dispand needs HTTPS, with HTTP/2 for several tabs. Plain HTTP is for a first try only, on a network
+you trust: your password and API keys cross it unencrypted. For that, set `BETTER_AUTH_URL` in
+`compose.yaml` to the address you open (`http://<server>:3000`), or signing in is refused.
 
 ## Back up and restore
 
