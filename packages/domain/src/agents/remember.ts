@@ -6,6 +6,7 @@ import { ASK, mcpActionName, parseRule, type QuestionPayload, REQUEST_APPROVAL }
 import { exposedName } from "../platform/exposed.ts";
 import { runnerServerName, sessionTooling } from "../engine/tooling.ts";
 import { meter, tracer } from "../telemetry/index.ts";
+import { recordAgentUpdated } from "./audit.ts";
 import { packagesRequiring, rememberAllowedAction, setPermission, strictTargets, toolPermissionTarget } from "./tool-ask.ts";
 
 /** A server-resolved tool action, bound to the target for which permission was requested. */
@@ -79,6 +80,13 @@ export async function remember(db: Db | Tx, input: Input): Promise<boolean> {
   });
 }
 
+/** Who an agent's change by an answer is by: the run's person, who alone may have it remembered. */
+const byItsPerson = (run: typeof runs.$inferSelect) => ({
+  workspaceId: run.workspaceId,
+  ownerId: run.ownerId,
+  actor: { type: "user" as const, userId: run.ownerId! },
+});
+
 async function write(db: Db | Tx, input: Input): Promise<boolean> {
   if (input.by.type !== "user") return false;
   const ownerId = input.by.userId;
@@ -143,6 +151,7 @@ async function write(db: Db | Tx, input: Input): Promise<boolean> {
         input.decision === "allow"
           ? await rememberAllowedAction(tx, run.workspaceId, to)
           : await setPermission(tx, run.workspaceId, { ...to, permission: "off" });
+      if (saved) await recordAgentUpdated(tx, byItsPerson(run), run.agentId);
       return saved && kept();
     }
     const state = {
@@ -296,6 +305,7 @@ async function writeNative(tx: Tx, q: QuestionRow, run: typeof runs.$inferSelect
     rules.push({ cli: subject.cli, rule: subject.rule, decision: input.decision });
     if (rules.filter((r) => r.cli === subject.cli && r.decision === input.decision).length > 200) return false;
     await tx.update(agents).set({ cliRules: rules }).where(eq(agents.id, agent.id));
+    await recordAgentUpdated(tx, byItsPerson(run), agent.id);
   } else {
     const state = { allow: run.remembered.allow.filter((s) => !same(s, subject)), deny: run.remembered.deny.filter((s) => !same(s, subject)) };
     state[input.decision].push(subject);

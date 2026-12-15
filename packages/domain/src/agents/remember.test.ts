@@ -3,7 +3,7 @@ import { call } from "@orpc/server";
 import { and, eq } from "drizzle-orm";
 import { JOB_STEP } from "../engine/job-def.ts";
 import { expect, onTestFinished, test } from "vitest";
-import { agentTools, questions, runs, stepRuns, tools } from "../db/schema.ts";
+import { agentTools, audit, questions, runs, stepRuns, tools } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
 import { runnerWithClis, ownerContext } from "../runners/test-support.ts";
 import { captureTelemetry } from "../telemetry/testing.ts";
@@ -86,6 +86,9 @@ test.each(["allow", "deny"] as const)("future-run %s changes the agent's action 
   expect(await remember(s.context.db, { questionId: "q_tool", decision, scope: "always", by: s.by })).toBe(true);
   expect(await s.saved()).toMatchObject({ unasked: decision === "allow" ? [s.subject.action] : [], denied: decision === "deny" ? [s.subject.action] : [] });
   expect(await s.state()).toEqual({ allow: [], deny: [] });
+  expect(await s.context.db.select({ agent: audit.resourceId, actor: audit.actor }).from(audit).where(eq(audit.action, "agent.updated"))).toEqual([
+    { agent: s.agent.id, actor: s.by },
+  ]);
 });
 
 test("only the owner may remember a scope explicitly offered by the server", async () => {
