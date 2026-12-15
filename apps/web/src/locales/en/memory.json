@@ -60,7 +60,8 @@
       "data": "Moved to the memory of the table {{table}}",
       "agent": "Moved to {{agent}}'s memory"
     },
-    "failed": "Couldn't move the entry. It is still in your private memory.",
+    "choose": "Choose a memory",
+    "unknown": "We couldn't confirm the move. Check whether the entry is still in your private memory before you try again.",
     "gone": "This memory no longer exists. Nothing was moved."
   },
   "workspace": {

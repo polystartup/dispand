@@ -1,3 +1,4 @@
+import { qualifiedName } from "@dispand/domain/plugins/names";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -12,11 +13,13 @@ const WORKSPACE = "workspace";
 
 /**
  * Moves an entry of the reader's private memory to one the workspace reads, saying who will read it before it goes.
- * `onMoved` gets the sentence that says where it went.
+ * `revision` is the one they see; `onMoved` gets the sentence that says where it went.
  */
-export function MoveEntry({ id, onMoved }: { id: string; onMoved: (said: string) => void }) {
+export function MoveEntry({ id, revision, onMoved }: { id: string; revision: number; onMoved: (said: string) => void }) {
   const { t } = useTranslation("memory");
   const [open, setOpen] = useState(false);
+  // The one read before this opened: one that lands behind the dialog isn't moved unread.
+  const [read, setRead] = useState(revision);
   const [to, setTo] = useState(WORKSPACE);
   const [error, setError] = useState<string | null>(null);
   const title = useRef<HTMLHeadingElement>(null);
@@ -25,36 +28,43 @@ export function MoveEntry({ id, onMoved }: { id: string; onMoved: (said: string)
   const move = useMutation(orpc.memories.move.mutationOptions());
   const targets = [
     { value: WORKSPACE, to: { scope: "workspace" as const }, label: t("move.workspace"), done: t("move.done.workspace") },
-    ...(tables.data ?? []).map((table) => ({
-      value: `table:${table.id}`,
-      to: { scope: "table" as const, tableId: table.id },
-      label: t("move.data", { table: table.name }),
-      done: t("move.done.data", { table: table.name }),
-    })),
+    ...(tables.data ?? []).map((table) => {
+      const name = qualifiedName(table.plugin?.name ?? null, table.name);
+      return {
+        value: `table:${table.id}`,
+        to: { scope: "table" as const, tableId: table.id },
+        label: t("move.data", { table: name }),
+        done: t("move.done.data", { table: name }),
+      };
+    }),
     // Not Stem's own: the workspace doesn't read it.
     ...(agents.data ?? [])
       .filter((agent) => !agent.builtIn)
-      .map((agent) => ({
-        value: `agent:${agent.id}`,
-        to: { scope: "agent" as const, agentId: agent.id },
-        label: t("move.agent", { agent: agent.name }),
-        done: t("move.done.agent", { agent: agent.name }),
-      })),
+      .map((agent) => {
+        const name = qualifiedName(agent.plugin?.name ?? null, agent.name);
+        return {
+          value: `agent:${agent.id}`,
+          to: { scope: "agent" as const, agentId: agent.id },
+          label: t("move.agent", { agent: name }),
+          done: t("move.done.agent", { agent: name }),
+        };
+      }),
   ];
-  // One that went since the lists were read falls back to the workspace's, which the picker then shows.
-  const target = targets.find((x) => x.value === to) ?? targets[0]!;
+  // None once the chosen one is gone: they choose again, nothing is chosen for them.
+  const target = targets.find((x) => x.value === to);
 
   async function submit() {
+    if (!target) return;
     setError(null);
     try {
-      await move.mutateAsync({ id, to: target.to });
+      await move.mutateAsync({ id, revision: read, to: target.to });
       onMoved(target.done);
     } catch (e) {
       if ((e as { code?: string }).code === "NOT_FOUND") {
         setError(t("move.gone"));
         void tables.refetch();
         void agents.refetch();
-      } else setError(refusal(e, t("move.failed"), ["BAD_REQUEST"]));
+      } else setError(refusal(e, t("move.unknown"), ["BAD_REQUEST"]));
     }
   }
 
@@ -62,6 +72,9 @@ export function MoveEntry({ id, onMoved }: { id: string; onMoved: (said: string)
     <Dialog
       open={open}
       onOpenChange={(o) => {
+        // Closing wouldn't stop a move on its way.
+        if (move.isPending) return;
+        if (o) setRead(revision);
         setOpen(o);
         setError(null);
       }}
@@ -79,7 +92,12 @@ export function MoveEntry({ id, onMoved }: { id: string; onMoved: (said: string)
           {t("move.title")}
         </DialogTitle>
         <FormField label={t("move.where")} htmlFor="memory-move">
-          <select id="memory-move" className={selectClass} value={target.value} onChange={(e) => setTo(e.target.value)}>
+          <select id="memory-move" className={selectClass} value={target?.value ?? ""} disabled={move.isPending} onChange={(e) => setTo(e.target.value)}>
+            {!target && (
+              <option value="" disabled>
+                {t("move.choose")}
+              </option>
+            )}
             {targets.map(({ value, label }) => (
               <option key={value} value={value}>
                 {label}
@@ -95,9 +113,11 @@ export function MoveEntry({ id, onMoved }: { id: string; onMoved: (said: string)
         )}
         <div className="flex justify-end gap-2">
           <DialogClose asChild>
-            <Button variant="ghost">{t("move.cancel")}</Button>
+            <Button variant="ghost" disabled={move.isPending}>
+              {t("move.cancel")}
+            </Button>
           </DialogClose>
-          <Button disabled={move.isPending} onClick={() => void submit()}>
+          <Button disabled={move.isPending || !target} onClick={() => void submit()}>
             {t("move.submit")}
           </Button>
         </div>

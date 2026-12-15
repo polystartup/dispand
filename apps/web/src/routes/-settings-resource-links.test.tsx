@@ -174,6 +174,7 @@ test("a memory link is replaced on dismissal and a new memory draft never change
         description: "",
         type: "fact",
         body: "A note.",
+        revision: 1,
         author: { type: "user" },
         acceptedAt: null,
         removedAt: null,

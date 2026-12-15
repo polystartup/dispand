@@ -19,6 +19,7 @@ const entry = {
   description: "How to sign letters",
   type: "practice" as const,
   body: "First name only.",
+  revision: 3,
   author: { type: "agent" as const, agentId: "agt_1", runId: "run_1", configure: false, name: "Quill" },
   acceptedAt: null,
   removedAt: null,
@@ -28,7 +29,10 @@ const entry = {
 beforeEach(() => {
   fake.memories.mine.mockResolvedValue([{ id: "agt_1", name: "Quill", builtIn: null }]);
   fake.memories.list.mockResolvedValue({ index: "", entries: [entry], removed: [] });
-  fake.tables.list.mockResolvedValue([{ id: "tbl_1", name: "Suppliers" }] as never);
+  fake.tables.list.mockResolvedValue([
+    { id: "tbl_1", name: "Suppliers" },
+    { id: "tbl_2", name: "Suppliers", plugin: { name: "buying" } },
+  ] as never);
   fake.agents.list.mockResolvedValue([
     { id: "agt_stem", name: "Stem", builtIn: "assistant" },
     { id: "agt_1", name: "Quill", builtIn: null },
@@ -63,7 +67,7 @@ test("says who will read the entry, takes focus on its title, and offers every m
     within(dialog)
       .getAllByRole("option")
       .map((o) => o.textContent),
-  ).toEqual(["The workspace's memory", "The memory of the table Suppliers", "Quill's memory"]);
+  ).toEqual(["The workspace's memory", "The memory of the table Suppliers", "The memory of the table buying/Suppliers", "Quill's memory"]);
   await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
   expect(fake.memories.move).not.toHaveBeenCalled();
   await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "Move to…" })));
@@ -85,7 +89,7 @@ test.each([
   const status = await screen.findByText(said);
   expect(status.getAttribute("role")).toBe("status");
   await waitFor(() => expect(document.activeElement).toBe(status));
-  expect(fake.memories.move.mock.calls[0]![0]).toEqual({ id: "mem_1", to });
+  expect(fake.memories.move.mock.calls[0]![0]).toEqual({ id: "mem_1", revision: 3, to });
   expect(screen.queryByRole("dialog")).toBeNull();
 });
 
@@ -99,12 +103,44 @@ test("a refusal keeps the dialog and the choice, and says why: a path taken, a m
     await waitFor(() => expect(within(dialog).getByRole("alert").textContent).toBe(said));
   };
   await fail(Object.assign(new Error("There is already an entry at tone.md."), { code: "BAD_REQUEST" }), "There is already an entry at tone.md.");
-  await fail(new Error("network"), "Couldn't move the entry. It is still in your private memory.");
+  // Its answer lost, the move may have gone through: the list is read again, which says.
+  const reads = fake.memories.list.mock.calls.length;
+  await fail(new Error("network"), "We couldn't confirm the move. Check whether the entry is still in your private memory before you try again.");
+  await waitFor(() => expect(fake.memories.list.mock.calls.length).toBeGreaterThan(reads));
   expect(within(dialog).getByLabelText<HTMLSelectElement>("Where").value).toBe("agent:agt_1");
   // Gone: the lists are read again, and the picker no longer offers it.
   fake.agents.list.mockResolvedValue([] as never);
   await fail(Object.assign(new Error("Not found"), { code: "NOT_FOUND" }), "This memory no longer exists. Nothing was moved.");
   await waitFor(() => expect(within(dialog).queryByRole("option", { name: "Quill's memory" })).toBeNull());
+  // Nothing is chosen in its place: the workspace's memory has more readers.
+  expect(within(dialog).getByLabelText<HTMLSelectElement>("Where").value).toBe("");
+  expect(within(dialog).getByRole<HTMLButtonElement>("button", { name: "Move" }).disabled).toBe(true);
+});
+
+test("it moves the words that were read: a change that lands behind the dialog isn't moved until it is opened again", async () => {
+  const { user, dialog } = await openDialog();
+  fake.memories.list.mockResolvedValue({ index: "", entries: [{ ...entry, body: "Both names.", revision: 4 }], removed: [] });
+  const changed = "This entry changed since you opened it.";
+  fake.memories.move.mockRejectedValue(Object.assign(new Error(changed), { code: "BAD_REQUEST" }));
+  const submit = (inside: HTMLElement) => user.click(within(inside).getByRole("button", { name: "Move" }));
+  await submit(dialog);
+  expect((await within(dialog).findByRole("alert")).textContent).toBe(changed);
+  await screen.findByText("Both names.");
+  await submit(dialog);
+  await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+  await user.click(await screen.findByRole("button", { name: "Move to…" }));
+  await submit(await screen.findByRole("dialog", { name: "Move this entry" }));
+  expect(fake.memories.move.mock.calls.map(([input]) => input.revision)).toEqual([3, 3, 4]);
+});
+
+test("once sent, it can't be dismissed as if it were cancelled", async () => {
+  const { user, dialog } = await openDialog();
+  fake.memories.move.mockReturnValue(new Promise(() => {}));
+  await user.click(within(dialog).getByRole("button", { name: "Move" }));
+  expect(within(dialog).getByRole<HTMLButtonElement>("button", { name: "Cancel" }).disabled).toBe(true);
+  expect(within(dialog).getByLabelText<HTMLSelectElement>("Where").disabled).toBe(true);
+  await user.keyboard("{Escape}");
+  expect(screen.getByRole("dialog", { name: "Move this entry" })).toBe(dialog);
 });
 
 test("the move is in French", async () => {

@@ -122,6 +122,8 @@ const staleOnFailure: Partial<Record<OrpcPath, OrpcPath[]>> = {
   "questions.consent": ["runs.conversations"],
   "questions.letGoOn": ["questions", "runs"],
   "questions.stopJobLimit": ["questions", "runs"],
+  // An entry that changed since it was read, or one whose move went through although its answer was lost.
+  "memories.move": ["memories"],
 };
 
 /** The queries to read again after the mutation with this key; oRPC's keys are `[[namespace, procedure], { type: "mutation" }]`. */

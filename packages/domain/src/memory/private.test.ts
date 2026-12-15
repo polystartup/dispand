@@ -265,6 +265,9 @@ test("private memory › its person alone lists, finds, changes and is shown the
   expect(await audited(s.mia)).toBe(0);
 });
 
+const revisionOf = async (s: Awaited<ReturnType<typeof setup>>, id: string) =>
+  (await s.db.select({ revision: memories.revision }).from(memories).where(eq(memories.id, id)))[0]!.revision;
+
 test("private memory › its person moves an entry to a shared memory, as it reads now: theirs there, removed here, its history left behind", async () => {
   const s = await setup();
   const where = { scope: "person" as const, agentId: s.quill.id };
@@ -272,7 +275,7 @@ test("private memory › its person moves an entry to a shared memory, as it rea
   const body = "As it reads now";
   await call(router.memories.write, { where, entry: { ...PRIVATE, body } as never }, { context: s.ana });
   for (const to of [{ scope: "workspace" as const }, { scope: "agent" as const, agentId: s.clerk.id }, { scope: "table" as const, tableId: table.id }]) {
-    const { id } = await call(router.memories.move, { id: s.id, to }, { context: s.ana });
+    const { id } = await call(router.memories.move, { id: s.id, revision: await revisionOf(s, s.id), to }, { context: s.ana });
     expect((await call(router.memories.list, to, { context: s.bo })).entries).toMatchObject([{ id, path: PRIVATE.path, body, author: { type: "user" } }]);
     expect(await s.db.select().from(memoryRevisions).where(eq(memoryRevisions.memoryId, id))).toMatchObject([{ revision: 1, body, removed: false }]);
     const mine = await call(router.memories.list, where, { context: s.ana });
@@ -287,8 +290,8 @@ test("private memory › its person moves an entry to a shared memory, as it rea
 test("private memory › a move that is refused changes neither memory, and nobody moves another person's", async () => {
   const s = await setup();
   const to = { scope: "workspace" as const };
-  const move = (context: typeof s.ana, id = s.id, target: typeof to | { scope: "agent"; agentId: string } = to) =>
-    call(router.memories.move, { id, to: target }, { context });
+  const move = async (context: typeof s.ana, id = s.id, target: typeof to | { scope: "agent"; agentId: string } = to, revision?: number) =>
+    call(router.memories.move, { id, revision: revision ?? (await revisionOf(s, id)), to: target }, { context });
   const shared = await call(router.memories.write, { where: to, entry: { ...PRIVATE, body: "Already here" } as never }, { context: s.bo });
   const before = await s.db.select().from(memories).orderBy(memories.id);
   const rows = await s.db.$count(audit);
@@ -301,7 +304,17 @@ test("private memory › a move that is refused changes neither memory, and nobo
   await expect(move(s.ana, s.id, { scope: "agent", agentId: "agent_gone" })).rejects.toMatchObject(NOT_FOUND);
   await call(router.memories.write, { where: { scope: "person", agentId: s.quill.id }, entry: entry("bo.md", "bo") as never }, { context: s.bo });
   const [bos] = await s.db.select().from(memories).where(eq(memories.personId, "bo"));
-  await expect(move(s.bo, bos!.id, { scope: "agent", agentId: s.stem })).rejects.toMatchObject(NOT_FOUND);
+  // Nobody's Stem has a memory the workspace reads, their own included.
+  for (const [context, id] of [
+    [s.bo, bos!.id],
+    [s.ana, s.id],
+  ] as const)
+    await expect(move(context, id, { scope: "agent", agentId: s.stem })).rejects.toMatchObject(NOT_FOUND);
+  // Nor does anyone share words that changed since they read them.
+  await expect(move(s.ana, s.id, { scope: "agent", agentId: s.clerk.id }, (await revisionOf(s, s.id)) + 1)).rejects.toMatchObject({
+    code: "BAD_REQUEST",
+    message: expect.stringContaining("changed since you opened it"),
+  });
 
   expect(await s.db.select().from(memories).where(ne(memories.id, bos!.id)).orderBy(memories.id)).toEqual(before);
   expect(await s.db.$count(audit)).toBe(rows + 1);

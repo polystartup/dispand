@@ -308,13 +308,20 @@ export function removeMemoryById(db: Db | Tx, ownerId: string, workspaceId: stri
 }
 
 /**
- * `personId` moves their private entry to a shared memory: written there as theirs, as it reads now, where its path is
- * free, then removed from their private memory, whose history stays. Refused, neither changes.
+ * `personId` moves their private entry, at the `revision` they read, to a shared memory: written there as theirs, where
+ * its path is free, then removed from their private memory, whose history stays. Refused, neither changes.
  */
-export function moveMemory(db: Db | Tx, personId: string, workspaceId: string, id: string, to: Exclude<MemoryScope, { scope: "person" }>) {
+export function moveMemory(
+  db: Db | Tx,
+  personId: string,
+  workspaceId: string,
+  { id, revision, to }: { id: string; revision: number; to: Exclude<MemoryScope, { scope: "person" }> },
+) {
   return onEntry(db, workspaceId, personId, id, "remove", async (tx, row) => {
     if (row.scope !== "person") return { error: NOT_FOUND };
     if (row.removedAt) return refuse("memory.removed");
+    // A chat may have changed it since: nobody shares words they haven't read.
+    if (row.revision !== revision) return refuse("memory.changed");
     const fields = fieldsOf(row);
     const moved = await writeMemory(tx, { ownerId: personId, workspaceId, where: to, entry: fields, author: USER, mode: "add" });
     if ("error" in moved) return moved;

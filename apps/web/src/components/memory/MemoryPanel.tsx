@@ -325,7 +325,7 @@ function EntrySheet({ where, entry, onClose, onMoved }: { where: MemoryScope; en
                       <Button variant="outline" onClick={() => setEditing(true)}>
                         {t("edit")}
                       </Button>
-                      {onMoved && <MoveEntry id={entry.id} onMoved={onMoved} />}
+                      {onMoved && <MoveEntry id={entry.id} revision={entry.revision} onMoved={onMoved} />}
                       {unread(entry) && (
                         <Button variant="outline" disabled={busy} onClick={() => void run(() => accept.mutateAsync({ id: entry.id }), t("acceptFailed"))}>
                           {t("accept")}

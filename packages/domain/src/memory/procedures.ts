@@ -122,6 +122,7 @@ async function shown(context: Caller, rows: MemoryEntry[]) {
     description: r.description,
     type: r.type,
     body: r.body,
+    revision: r.revision,
     author: authorView(r.author, names, readable),
     acceptedAt: r.acceptedAt,
     removedAt: r.removedAt,
@@ -175,16 +176,21 @@ const remove = memberProcedure
     ),
   );
 
-/** The caller's own private entry, to a memory the workspace reads. */
+/** The caller's own private entry, as they read it (`revision`), to a memory the workspace reads: no Stem's, theirs either. */
 const move = memberProcedure
   .use(notJob)
-  .input(z.object({ id: ID, to: z.discriminatedUnion("scope", [...SHARED]) }))
-  .handler(
-    async ({ input, context }) => (
-      await refuseOthers(context, input.to),
-      done(await moveMemory(context.db, context.actorId, context.access.workspaceId, input.id, input.to))
-    ),
-  );
+  .input(z.object({ id: ID, revision: z.int().positive(), to: z.discriminatedUnion("scope", [...SHARED]) }))
+  .handler(async ({ input, context }) => {
+    const { workspaceId } = context.access;
+    if (input.to.scope === "agent") {
+      const [shared] = await context.db
+        .select({ id: agents.id })
+        .from(agents)
+        .where(and(eq(agents.id, input.to.agentId), eq(agents.workspaceId, workspaceId), isNull(agents.builtIn)));
+      if (!shared) throw notFound();
+    }
+    return done(await moveMemory(context.db, context.actorId, workspaceId, input));
+  });
 
 const accept = memberProcedure
   .input(z.object({ id: ID }))

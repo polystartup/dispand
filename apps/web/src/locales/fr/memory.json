@@ -60,7 +60,8 @@
       "data": "Déplacée vers la mémoire de la table {{table}}",
       "agent": "Déplacée vers la mémoire de {{agent}}"
     },
-    "failed": "Impossible de déplacer l’entrée. Elle est toujours dans votre mémoire privée.",
+    "choose": "Choisissez une mémoire",
+    "unknown": "Nous n’avons pas pu confirmer le déplacement. Vérifiez si l’entrée est toujours dans votre mémoire privée avant de réessayer.",
     "gone": "Cette mémoire n’existe plus. Rien n’a été déplacé."
   },
   "workspace": {
