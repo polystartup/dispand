@@ -1,3 +1,4 @@
+import { cliTooOld } from "@dispand/runner-protocol";
 import { useForm, useSelector } from "@tanstack/react-form";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import type { TFunction } from "i18next";
@@ -150,6 +151,8 @@ export function HarnessSheet({ harness, runners, type: chosen, runnerId, runId, 
 function cliStatus(t: TFunction<"harnesses">, kind: CliHarness["kind"], runner?: Runner): string | undefined {
   if (!runner) return undefined;
   if (!reportedVersion(kind, runner)) return t("sheet.cliNotReported", { cli: cliLabels[kind], runner: runner.name });
+  const min = cliTooOld(kind, runner.clis);
+  if (min) return t("sheet.cliTooOld", { cli: cliLabels[kind], version: reportedVersion(kind, runner), min, runner: runner.name });
   const codex = runner.clis.codex;
   // The runner's own key, not a login: never called signed in.
   if (kind === "codex" && codex && runner.clis.modelKeys?.includes("openai")) return t("sheet.codexKey", { version: codex.version, runner: runner.name });

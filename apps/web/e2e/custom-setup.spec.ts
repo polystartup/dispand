@@ -80,7 +80,7 @@ test("first launch: setup, Stem's page adds a harness and Stem starts on it, the
   await page.getByRole("button", { name: "New workflow" }).click();
   await expect(page).toHaveURL(/\/settings\/workflows\/wf_/);
   await page.getByLabel("Workflow name").fill("xyz");
-  await expect(page.getByRole("status").filter({ hasText: "Saved" })).toBeVisible({ timeout: 5_000 });
+  await expect(page.getByRole("status").filter({ hasText: "Saved" })).toBeVisible();
 
   // CTA: add it to Home, where the owner renames the widget.
   await page.getByRole("button", { name: "Add it to Home" }).click();
