@@ -83,6 +83,8 @@ test("private memory › a private conversation writes its person's with its age
   expect(s.row).toMatchObject({ scope: "person", personId: "ana", agentId: s.quill.id, tableId: null });
   // Its own entry is nothing it learned elsewhere.
   expect(await s.tool(s.chat, "memory_read", { scope: "person" })).toMatchObject({ ok: true, output: { entries: 1 } });
+  // A model sends an empty path for none: the index, not "no entry".
+  expect(await s.tool(s.chat, "memory_read", { scope: "person", path: "" })).toMatchObject({ ok: true, output: { entries: 1 } });
   expect((await jobMemoryPrompt(s.db, await s.runRow(s.chat.runId))).elsewhere).toBe(false);
   expect(await s.recorded(s.chat)).toEqual([]);
 
@@ -148,7 +150,7 @@ test("private memory › no other Job reads it, by any path: not in its prompt, 
   }
 });
 
-test("private memory › nothing of it goes to a runner's disk, for the conversation that reads it either", async () => {
+test("private memory › nothing of it goes in a runner's memory files, for the conversation that reads it either", async () => {
   const s = await setup();
   await call(router.memories.write, { where: { scope: "workspace" }, entry: entry("shared.md", "shared") as never }, { context: s.owner });
   const { prompt, memory } = await jobMemoryPrompt(s.db, await s.runRow((await s.start(s.ana, s.quill, "chat")).runId), true);

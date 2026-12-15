@@ -432,7 +432,8 @@
   Job is told "Not found". `configure` gives no way in, and no Job reaches it through the Memory page's procedures. A colleague, a manager
   and the owner find none of it: not by an entry's id (the store answers as if it weren't there), not in the search, and its
   `memory.written` Audit rows show in no list but its person's. What still tells that some exists: a plugin's uninstall
-  keeps an agent that has any ("It has memory entries."), naming no one, and a conversation's `platform.call` Audit rows, for managers, name the tool it called (`memory_add`), not the memory. It never goes in a runner's memory files; the session is given it in its instructions.
+  keeps an agent that has any ("It has memory entries."), naming no one, and a conversation's `platform.call` Audit rows, for managers, name the tool it called (`memory_add`), not the memory. It never goes in a runner's memory files; the session is given it in its instructions,
+  which the CLI keeps in the conversation's transcript on that runner ([Sessions](sessions.md)).
   Whoever may change the agent reaches it as they reach what people tell it ([Workspaces](workspaces.md)).
   `db/memory-readers.test.ts` lists the files that name the two tables, each with what keeps its reads right; like `run-content.test.ts` it doesn't see a name inside raw `sql`.
 - **Memory steers the agents that work on data, never one that configures until a person

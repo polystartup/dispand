@@ -144,11 +144,14 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
 - **Memory steers the agents that work on data, never one that configures until a person accepts it.**
   [`read.test.ts`](packages/domain/src/memory/read.test.ts): "a Job that configures never gets, in its prompt, an entry an agent without configure wrote, until a person accepts it".
 - **A person's private memory with an agent is read by their conversations with it that aren't shared, and by them alone.** Such a conversation
-  writes there, and to a shared memory only as a proposal its person approved; an agent it consults writes to none. Never in a runner's files.
+  writes there, and to a shared memory only as a proposal its person approved; an agent it consults writes to none. Never in a runner's
+  memory files; a session's transcript, on its runner's disk, holds what that session was given of it, as it holds the conversation. With the image, a
+  session sees its own conversation's transcript alone; on the bare install, another session of that machine can read it ([Sessions](docs/security/sessions.md)).
   [`private.test.ts`](packages/domain/src/memory/private.test.ts): "private memory › no other Job reads it, by any path: not in its prompt, its files, a tool, or the Audit",
   "private memory › its person alone lists, finds, changes and is shown the Audit of it; for anyone else each of these says it isn't there",
-  "private memory › nothing of it goes to a runner's disk, for the conversation that reads it either",
+  "private memory › nothing of it goes in a runner's memory files, for the conversation that reads it either",
   "private memory › a private conversation writes no shared memory but as a proposal its person approved; what it consults writes none";
+  [`two-conversations.test.ts`](apps/runner/test/sandbox/two-conversations.test.ts), on gVisor, for each CLI: "each sees only its own workspace and transcript, and a shell write waits for its answer";
   [`memory-readers.test.ts`](packages/domain/src/db/memory-readers.test.ts) lists every file that may read memory, with what keeps a private entry its person's;
   [`private-memory-migration.test.ts`](packages/domain/src/db/private-memory-migration.test.ts): "0180 makes each Stem's own memory its person's private memory with it, whatever state its rows are in, and moves nothing else".
 - **A steered Job asks before every change, and consults nobody; on a runner, steering text reaches only a session started steered, the runner's strictest.**

@@ -130,7 +130,8 @@ function readPrivate(app: PlatformApp, job: JobIdentity, input: Read): Promise<T
 /** The scope's index, or its entry at `path`, and the entries it told of. */
 async function answer(db: Db | Tx, job: JobIdentity, where: MemoryScope, path: string | undefined): Promise<{ value: ToolResult; given: MemoryEntry[] }> {
   const entries = await listMemory(db, job.workspaceId, where);
-  if (path === undefined) return { value: { ok: true, output: { entries: entries.length, index: memoryIndex(entries) } }, given: entries };
+  // A model may send an empty path for none.
+  if (!path) return { value: { ok: true, output: { entries: entries.length, index: memoryIndex(entries) } }, given: entries };
   const entry = entries.find((e) => e.path === path);
   if (!entry) return { value: { ok: false, error: `There is no entry ${path}.` }, given: [] };
   const readable = await readableIds({ db: db as Db, job, ownerId: job.ownerId }, [entry.author.type === "agent" ? entry.author.runId : null]);
@@ -154,8 +155,7 @@ const MEMORY_OF = { workspace: "the workspace's memory", agent: "its own memory"
 
 const CONSULTED =
   "This question comes from a private conversation, so this Job writes to no memory. Give what is worth keeping in your answer: the agent that asked can save it there.";
-const PRIVATE =
-  "This conversation is private: write to the person scope, which only this person's private conversations with you read. They can move an entry to a shared memory from the Memory page.";
+const PRIVATE = "This conversation is private: write to the person scope, which only this person's private conversations with you read.";
 const NOT_PRIVATE = "Only a private conversation writes to the person scope.";
 
 /**
