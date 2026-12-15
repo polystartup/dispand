@@ -39,8 +39,8 @@ Status: Prototype
     other agents. Managers see in the Audit that it exists, never what it says. What an agent writes
     from it (a row, a file) is the workspace's, and shows a link to the conversation only to its person. Nothing shares one yet.
   - **What an agent learns in a private conversation goes to that person's private memory with it**, without asking: only
-    their private conversations with that agent read it, and they alone see it, on the Memory page. An agent that one
-    asks saves nothing. Each Stem's own memory became its person's private memory with it.
+    their private conversations with that agent read it, and they alone see it, on the Memory page, from which they may
+    move an entry to a memory the workspace reads. An agent that one asks saves nothing. Each Stem's own memory became its person's private memory with it.
   - A chat says when **its agent moved** to another runner or model address: the next
     message takes the whole conversation there, or the first one after a pause while its session on the old runner is still open. It is a notice, and asks for no agreement.
   - An agent's schedule trigger set to **one at a time** skips a time that comes while its Job
@@ -286,7 +286,7 @@ Status: Prototype
   stays: a run is deleted with its record 730 days after it ended, or once the Audit's rows go if
   they are kept longer; a shorter Audit period prunes only the Audit ([Retention](architecture/retention.md)).
 - **Memory:** a person's private entries, by agent, then the workspace's are on the Memory page; each table and agent has its own
-  Memory tab. Entries can be added, edited, removed and restored. An agent's entry can be
+  Memory tab. Entries can be added, edited, removed and restored, and a private one moved to a shared memory. An agent's entry can be
   reverted; one written without `configure` is marked "Not read by agents that configure"
   until accepted. Accepting lets those agents read it too.
 - **Data** (the owner's memory, an Airtable-like grid):

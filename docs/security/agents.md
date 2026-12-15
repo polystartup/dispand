@@ -427,7 +427,7 @@
   The scope names both (`person`, `person_id` with `agent_id`), and one function says where a Job stands to it, at each start and each call
   (`privacyOf`, `workspace/access.ts`): only a Job that is itself a conversation, not shared, reads and writes it, its own person's with its own agent.
   Its direct writes go nowhere else; a shared memory gets one only as an item of a proposal that person approved, having read the
-  entry. A Job it consulted, of the same agent too, reads none and writes to no memory, shared or private, approved or not: each has a reader
+  entry. The person themselves, never a Job, moves an entry to a shared memory from the Memory page (`memories.move`), told first who will read it. A Job it consulted, of the same agent too, reads none and writes to no memory, shared or private, approved or not: each has a reader
   who shouldn't get the question. Its prompt says that the question is private, which is an instruction, not a check. Every other
   Job is told "Not found". `configure` gives no way in, and no Job reaches it through the Memory page's procedures. A colleague, a manager
   and the owner find none of it: not by an entry's id (the store answers as if it weren't there), not in the search, and its

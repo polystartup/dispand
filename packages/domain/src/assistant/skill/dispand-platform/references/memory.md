@@ -20,7 +20,8 @@ A conversation is private to its person until they share it. In one, `memory_add
 Keep there what will help their next conversation with you; it needs no approval. The shared
 memories stay readable.
 
-- To keep something for everyone, put the `memory_add` in a proposal.
+- To keep something for everyone, put the `memory_add` in a proposal, or tell the person they can
+  move the entry to a shared memory from Settings, Memory.
 - An agent you consult from a private conversation can't save anything, in any memory: the
   question is private, and a memory it wrote would tell others. Its answer comes back to you, and
   you may keep it in the `person` scope.

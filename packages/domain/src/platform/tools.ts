@@ -814,7 +814,7 @@ export const MEMORY_TOOLS: PlatformTool[] = [
     bundle: null,
     available: learns,
     description:
-      "Adds an entry to a memory you may write (your agent's, a table's you work on, or the workspace's, as your self-learning allows): one fact the Jobs that come next need, at a path that has no entry yet. In a private conversation, use the person scope: that person's private memory with you, which nobody else reads. Memory is not a log.",
+      "Adds an entry to a memory you may write (your agent's, a table's you work on, or the workspace's, as your self-learning allows): one fact the Jobs that come next need, at a path that has no entry yet. In a private conversation, use the person scope: that person's private memory with you, which nobody else reads, and from which they can move an entry to a shared memory on the Memory page. Memory is not a log.",
     input: WriteInput,
     tables: tableOfScope,
     // Within its targets it needs no proposal, but may be an item of one (the day-one setup's business).
@@ -1136,6 +1136,7 @@ export const NOT_TOOLS: string[] = [
   "memories.list",
   "memories.mine",
   "memories.write",
+  "memories.move",
   "memories.remove",
   "memories.accept",
   "memories.revert",

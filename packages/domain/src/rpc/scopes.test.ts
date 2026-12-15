@@ -123,6 +123,7 @@ test("a procedure refuses a Job only through notJob, and these are the procedure
     "assistantCommands",
     "files.hold",
     "memories.mine",
+    "memories.move",
     "plugins.conflicts",
     "plugins.resolveConflict",
     "plugins.uninstall",

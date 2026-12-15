@@ -266,7 +266,7 @@ function renderFiles(memory: JobMemory, fitted: FittedMemory): MemoryFile[] {
 /** What a private conversation's Job is told of memory, and one that a private conversation consults. Instructions: `memory/tools.ts` checks. */
 const PRIVACY_LINES: Record<Privacy["kind"], string> = {
   private:
-    "This conversation is private to the person you talk with. What you keep from it goes to the `person` scope of the memory tools: their private memory with you, which nobody else reads.",
+    "This conversation is private to the person you talk with. What you keep from it goes to the `person` scope of the memory tools: their private memory with you, which nobody else reads. They can move an entry to a shared memory on the Memory page.",
   consulted:
     "This question comes from a private conversation. Don't repeat it where others would read it. You can't write to memory in this Job: your answer goes back to that conversation, whose agent can keep it.",
   workspace: "",

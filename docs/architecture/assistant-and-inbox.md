@@ -159,7 +159,8 @@
   the acceptance a person gave (`memories.accept`). Revert brings back the previous revision,
   author included, and restore a removed entry as it last was. The owner's procedures
   (`memories.*`, not tools) back the workspace memory page under Settings (`MemoryPanel`), the caller's private memory first,
-  one group per agent (`memories.mine`).
+  one group per agent (`memories.mine`). `memories.move` takes one of its entries to a shared memory, in one transaction: written there by the
+  person as it reads now, at a path that must be free, and removed from the private one, where its history stays.
   Every write is a `memory.write` span and `dispand.memory.writes` (scope, operation, result),
   never a path or a body, and a `memory.written` Audit row in the write's transaction (by the
   person or the Job, on the entry, with `scope`, the table or agent, and `operation`: `add`,

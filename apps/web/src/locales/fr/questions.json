@@ -131,6 +131,7 @@
   "justThisCall": "Cet appel seulement",
   "rememberRun": "Retenir pour cette exécution seulement",
   "rememberAlways": "Retenir pour cette exécution et toutes les suivantes",
+  "rememberAlwaysWho": "Ce choix s’affiche sur la page de l’agent, que tout l’espace de travail peut lire.",
   "messageLabel": "Message à l’agent",
   "messagePlaceholder": "Message facultatif à l’agent",
   "confirm": {

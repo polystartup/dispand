@@ -131,6 +131,7 @@
   "justThisCall": "Just this call",
   "rememberRun": "Remember this for this run only",
   "rememberAlways": "Remember this for this and all future runs",
+  "rememberAlwaysWho": "It shows on the agent's page, which everyone in the workspace can read.",
   "messageLabel": "Message to the agent",
   "messagePlaceholder": "Optional message to the agent",
   "confirm": {

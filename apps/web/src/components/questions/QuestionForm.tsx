@@ -355,11 +355,18 @@ function Permission({
                 value={value}
                 checked={scope === value}
                 onChange={() => setScope(value as "" | "run" | "always")}
+                aria-describedby={value === "always" ? `${radio}-who` : undefined}
                 className="mt-0.5 accent-[var(--color-accent)]"
               />
               <span>{label}</span>
             </label>
           ))}
+          {/* What it remembers can quote the conversation, which may be private. */}
+          {offer.scopes.includes("always") && (
+            <p id={`${radio}-who`} className="pl-6 text-muted">
+              {t("rememberAlwaysWho")}
+            </p>
+          )}
         </fieldset>
       )}
       <Textarea aria-label={t("messageLabel")} placeholder={t("messagePlaceholder")} value={message} onChange={(e) => setMessage(e.target.value)} />

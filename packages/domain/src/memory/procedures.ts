@@ -12,6 +12,7 @@ import {
   inScope,
   type MemoryEntry,
   memoryIndex,
+  moveMemory,
   NOT_FOUND,
   type Refusal,
   removeMemoryById,
@@ -28,10 +29,14 @@ import { external, message } from "../messages/index.ts";
 
 const ID = z.string().min(1).max(MAX_ID);
 
-const Scope = z.discriminatedUnion("scope", [
+const SHARED = [
   z.object({ scope: z.literal("workspace") }),
   z.object({ scope: z.literal("table"), tableId: ID }),
   z.object({ scope: z.literal("agent"), agentId: ID }),
+] as const;
+
+const Scope = z.discriminatedUnion("scope", [
+  ...SHARED,
   // The caller's own with the agent: nobody names another person's.
   z.object({ scope: z.literal("person"), agentId: ID }),
 ]);
@@ -170,6 +175,17 @@ const remove = memberProcedure
     ),
   );
 
+/** The caller's own private entry, to a memory the workspace reads. */
+const move = memberProcedure
+  .use(notJob)
+  .input(z.object({ id: ID, to: z.discriminatedUnion("scope", [...SHARED]) }))
+  .handler(
+    async ({ input, context }) => (
+      await refuseOthers(context, input.to),
+      done(await moveMemory(context.db, context.actorId, context.access.workspaceId, input.id, input.to))
+    ),
+  );
+
 const accept = memberProcedure
   .input(z.object({ id: ID }))
   .handler(
@@ -197,4 +213,4 @@ const restore = memberProcedure
     ),
   );
 
-export const memoriesRouter = { list, mine, write, remove, accept, revert, restore };
+export const memoriesRouter = { list, mine, write, move, remove, accept, revert, restore };

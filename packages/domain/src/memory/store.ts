@@ -307,6 +307,22 @@ export function removeMemoryById(db: Db | Tx, ownerId: string, workspaceId: stri
   });
 }
 
+/**
+ * `personId` moves their private entry to a shared memory: written there as theirs, as it reads now, where its path is
+ * free, then removed from their private memory, whose history stays. Refused, neither changes.
+ */
+export function moveMemory(db: Db | Tx, personId: string, workspaceId: string, id: string, to: Exclude<MemoryScope, { scope: "person" }>) {
+  return onEntry(db, workspaceId, personId, id, "remove", async (tx, row) => {
+    if (row.scope !== "person") return { error: NOT_FOUND };
+    if (row.removedAt) return refuse("memory.removed");
+    const fields = fieldsOf(row);
+    const moved = await writeMemory(tx, { ownerId: personId, workspaceId, where: to, entry: fields, author: USER, mode: "add" });
+    if ("error" in moved) return moved;
+    await commit(tx, { ownerId: personId, workspaceId, where: scopeOf(row), row, fields, author: USER, removed: true, op: "remove" });
+    return moved;
+  });
+}
+
 /** A person accepts an agent's entry as it is now, so it may instruct agents that configure the workspace. */
 export function acceptMemory(db: Db | Tx, ownerId: string, workspaceId: string, id: string) {
   return onEntry(db, workspaceId, ownerId, id, "accept", async (tx, row) => {

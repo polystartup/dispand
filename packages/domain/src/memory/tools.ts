@@ -155,7 +155,8 @@ const MEMORY_OF = { workspace: "the workspace's memory", agent: "its own memory"
 
 const CONSULTED =
   "This question comes from a private conversation, so this Job writes to no memory. Give what is worth keeping in your answer: the agent that asked can save it there.";
-const PRIVATE = "This conversation is private: write to the person scope, which only this person's private conversations with you read.";
+const PRIVATE =
+  "This conversation is private: write to the person scope, which only this person's private conversations with you read. They can move an entry to a shared memory on the Memory page.";
 const NOT_PRIVATE = "Only a private conversation writes to the person scope.";
 
 /**

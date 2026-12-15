@@ -126,6 +126,13 @@ test.each(["allow", "deny"] as const)("a scoped %s sends the selected owner choi
   );
   const user = userEvent.setup();
   expect(screen.queryByRole("button", { name: "Always allow" })).toBeNull();
+  // The lasting choice says who will read it.
+  expect(
+    screen.getByRole("radio", {
+      name: "Remember this for this and all future runs",
+      description: "It shows on the agent's page, which everyone in the workspace can read.",
+    }),
+  ).toBeTruthy();
   await user.click(screen.getByLabelText("Remember this for this run only"));
   await user.click(screen.getByRole("button", { name: decision === "allow" ? "Allow" : "Deny" }));
   expect(onAnswer).toHaveBeenLastCalledWith({ kind: "permission", decision, remember: "run" });
@@ -149,6 +156,7 @@ test("a run-only offer has no future-run option", () => {
   );
   expect(screen.getByLabelText("Remember this for this run only")).toBeTruthy();
   expect(screen.queryByLabelText("Remember this for this and all future runs")).toBeNull();
+  expect(screen.queryByText(/everyone in the workspace can read/)).toBeNull();
 });
 
 test("Codex remembers Allow while Deny applies only to the current call", async () => {
