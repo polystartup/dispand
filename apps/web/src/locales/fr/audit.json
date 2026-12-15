@@ -69,7 +69,8 @@
     },
     "tool": {
       "call": "Action d’outil appelée",
-      "moved": "Outil de runner déplacé vers un autre runner"
+      "moved": "Outil de runner déplacé vers un autre runner",
+      "updated": "Outil modifié"
     },
     "poll": {
       "run": "Outil interrogé",
@@ -86,6 +87,9 @@
     },
     "harness": {
       "updated": "Harnais modifié"
+    },
+    "skill": {
+      "updated": "Compétence modifiée"
     },
     "trigger": {
       "created": "Déclencheur créé",
@@ -145,6 +149,7 @@
     "question": "Question",
     "consult": "Consultation",
     "tool": "Outil",
+    "skill": "Compétence",
     "trigger": "Déclencheur",
     "poll": "Interrogation",
     "table": "Table",
@@ -198,7 +203,11 @@
     "role": "Rôle",
     "elementKind": "Type d’élément",
     "harnessKind": "Type de harnais",
-    "address": "Adresse du modèle",
+    "address": "Adresse",
+    "instructions": "Instructions",
+    "access": "Ce qu’il peut utiliser",
+    "permissions": "Autorisations",
+    "content": "Contenu",
     "triggerKind": "Type de déclencheur",
     "format": "Format",
     "item": "Élément",
@@ -270,6 +279,7 @@
     "memory": "Écritures en mémoire",
     "agent": "Agents",
     "harness": "Harnais",
+    "skill": "Compétences",
     "trigger": "Déclencheurs",
     "plugin": "Changements de plugins",
     "workspace": "Accès à l’espace de travail",

@@ -117,10 +117,16 @@
   since managers read the Audit and its triggers are that person's alone); `trigger.deleted` only
   for the row the call's delete removed; and the "Chat" trigger `agents.chat` makes for an agent that has none
   (`ensureChat`), by the person who opened it. An edit of an agent, in its transaction
-  (`agents/audit.ts`): `agent.updated`, with the agent's id and nothing of what changed, for its page's save, a tool's
-  permission, a command rule removed and an answer remembered for its next Jobs (a person's Assistant isn't named); what
-  another edit does to it (a table, a tool or a skill deleted) writes none. An edit of a harness: `harness.updated`, with its kind,
-  `address` `changed` when its provider or address did, and the runner it moved to; never the address. A native plugin's preference per runner and CLI
+  (`agents/audit.ts`): `agent.updated`, with the agent's id, for its page's save, a tool's
+  permission, a command rule removed, an answer remembered for its next Jobs and a table its Job made (a person's Assistant isn't named); what
+  another edit does to it (a table, a tool or a skill deleted) writes none. It says which kinds of settings changed, each as `changed`, never
+  what they were or became: `instructions`, `access` (its skills, tools, tables and bundles, whom it may consult) and `permissions` (with the
+  tool's id or the CLI's kind, one more row for each further tool); a new name or model writes a row with none. An edit of a harness:
+  `harness.updated`, with its kind, `address` `changed` when its provider or address did, `instructions` when its own did, and the runner it
+  moved to; never the address. A save of a skill, a plugin's update and a decided conflict included: `skill.updated`, with the package's id,
+  `content` (its text) and `access` (the tools it brings). A tool pointed elsewhere, or one of its actions turned off or on for the workspace:
+  `tool.updated`, with its id, `address` or `permissions`. A native plugin's grant says whether the agent's set changed (`access`), and its
+  approved version, by itself or with the plugin's update, whether it is another one (`content`). A native plugin's preference per runner and CLI
   (`runners/workspace-plugin.ts`): `plugin.nativeDeclined` when a person removes it there, so later
   reviews there leave it unticked, and `plugin.nativeDeclineCleared` when they install it there
   again, one row per harness whose preference changed (`runnerId`, `harnessId`), none when it

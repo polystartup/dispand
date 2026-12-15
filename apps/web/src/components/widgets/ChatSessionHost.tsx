@@ -1,5 +1,6 @@
 import type { ChatSelection } from "@dispand/domain/harnesses/model";
 import { AssistantSettings } from "../assistant/AssistantSettings.tsx";
+import { useAgentChange } from "../chat/ChatMoved.tsx";
 import { ChatComposer } from "../chat/Composer.tsx";
 import { QueuedMessages } from "../chat/QueuedMessages.tsx";
 import { MessageNotSentError, type AppendMessage, type QuoteInfo } from "@assistant-ui/react";
@@ -25,12 +26,15 @@ type Step = RunSnapshot["steps"][number];
 /** What the server answers a message for a chat that is over: an ended chat, or one retention emptied. */
 const CLOSED = new Set(["engine.chatOver", "engine.chatRemoved"]);
 
+/** Which of its messages the server refused with. */
+const keyOf = (err: unknown) => (err as { data?: { key?: string } } | null)?.data?.key;
+
 /**
  * Whether the server refused a send because the chat is over. Its page reads it again: it may have
  * been emptied while it was open, and then says so where its messages were.
  */
 function closedBy(err: unknown, runId: string | null | undefined): boolean {
-  const closed = CLOSED.has((err as { data?: { key?: string } } | null)?.data?.key ?? "");
+  const closed = CLOSED.has(keyOf(err) ?? "");
   // A failed read leaves the page as it was: the refusal is already shown.
   if (closed && runId) refreshRun(runId).catch(() => {});
   return closed;
@@ -174,6 +178,11 @@ export function ChatSessionHost({ session }: { session: ChatSession }) {
     onPickAgent,
     !open || sending || stopping || deciding || !!waiting,
   );
+  const change = useAgentChange(
+    { runId, agentId: pickerAgentId, harnessId: draftSelection?.harnessId },
+    { enabled: active && open, messages: run?.messages.length ?? 0, status: chatStep?.status },
+  );
+  const [held, setHeld] = useState(false);
   const canSend = !saving && active && (!runId || !!run) && open && !waiting && !deciding;
   const canStop =
     active && open && chatStep?.turnStatus === "running" && ["running", "waiting"].includes(chatStep.status) && chatStep.interruptible && !!chatStep.turnId;
@@ -201,12 +210,14 @@ export function ChatSessionHost({ session }: { session: ChatSession }) {
     const skillId = chosenSkill && text.split(/\s/, 1)[0] === `/${chosenSkill.name}` ? chosenSkill.skillId : undefined;
     setSending(true);
     setError(null);
+    setHeld(false);
+    const changeSeen = change.data?.mark ?? null;
     try {
       let id = runId;
       if (!id) {
         id = (
           await (start
-            ? start(skillId, draftSelection)
+            ? start(skillId, draftSelection, changeSeen)
             : api.runs.start({ workflowId: workflowId ?? "", ...(draftSelection ? { chatSelection: draftSelection } : {}) }))
         ).runId;
         if (!sessions.alive) throw new MessageNotSentError(t("sendFailed"));
@@ -225,6 +236,8 @@ export function ChatSessionHost({ session }: { session: ChatSession }) {
       await api.runs.sendChat({
         runId: id,
         text: words,
+        // One just started was checked then: held back after that, it would leave an empty conversation behind.
+        ...(runId ? { changeSeen } : {}),
         ...(canReopen(run) ? { continueChat: true } : {}),
         ...(skillId ? { skillId } : {}),
         ...(attachmentIds.length ? { attachmentIds } : {}),
@@ -233,7 +246,9 @@ export function ChatSessionHost({ session }: { session: ChatSession }) {
       void queryClient.invalidateQueries({ queryKey: orpc.runs.conversations.key() });
     } catch (err) {
       const reason = err instanceof Error ? err.message : t("sendFailed");
-      setError(closedBy(err, runId) ? { closed: true } : reason);
+      // Changed since the page last asked: its line appears, and says that the message waits.
+      if (keyOf(err) === "agent.changedUnseen" && (await change.refetch()).data) setHeld(true);
+      else setError(closedBy(err, runId) ? { closed: true } : reason);
       // The library returns the submitted draft, including files and quote, without losing newer typing.
       throw new MessageNotSentError(reason);
     } finally {
@@ -304,6 +319,8 @@ export function ChatSessionHost({ session }: { session: ChatSession }) {
         onSend={send}
         onAttach={hold}
         welcome={welcome}
+        changed={open ? change.data : null}
+        held={held}
         firstMeeting={firstMeeting}
         starterPrompts={!!assistantAgentId}
         centeredWelcome={!!composerTools || !!assistantAgentId}

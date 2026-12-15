@@ -1,8 +1,12 @@
 import { useQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import { useEffect } from "react";
 import { useTranslation } from "react-i18next";
-import { orpc } from "../../lib/api.ts";
+import { type api, orpc } from "../../lib/api.ts";
 import { POLL_MS } from "../../lib/run-watch.ts";
+
+/** Asked again while the chat is open, a failed read included, until the read is refused. */
+const untilRefused = (q: { state: { error: unknown } }) => ((q.state.error as { code?: unknown } | null)?.code === "NOT_FOUND" ? false : POLL_MS);
 
 /**
  * Under a conversation's last message, to its person: its agent now runs on another runner, or calls
@@ -14,8 +18,7 @@ export function ChatMoved({ runId, messages, status }: { runId: string; messages
   const { data, refetch } = useQuery({
     ...orpc.runs.moved.queryOptions({ input: { runId } }),
     retry: false,
-    // Asked again after a failed read, but not once the run is refused.
-    refetchInterval: (q) => ((q.state.error as { code?: unknown } | null)?.code === "NOT_FOUND" ? false : POLL_MS),
+    refetchInterval: untilRefused,
   });
   useEffect(() => {
     void refetch();
@@ -24,6 +27,54 @@ export function ChatMoved({ runId, messages, status }: { runId: string; messages
   return (
     <p role="status" className="mt-3 px-1 text-center text-[13px] text-muted">
       {data.to === "address" ? t("moved.address", { agent: data.agent }) : t(data.later ? "moved.runnerLater" : "moved.runner", data)}
+    </p>
+  );
+}
+
+/**
+ * Whether someone else changed the agent since the person last wrote, as it reaches their conversation
+ * (`runs.changed`), or the one they are about to start on `agentId` (`agents.changed`; none for a workflow's,
+ * which reads no other). `enabled`: the chat is the one shown.
+ */
+export function useAgentChange(
+  { runId, agentId, harnessId }: { runId: string | null; agentId: string | undefined; harnessId: string | undefined },
+  { enabled, messages, status }: { enabled: boolean; messages: number; status: string | undefined },
+) {
+  const polled = { retry: false, refetchInterval: untilRefused } as const;
+  const started = useQuery({ ...orpc.runs.changed.queryOptions({ input: { runId: runId ?? "" } }), ...polled, enabled: enabled && !!runId });
+  const fresh = useQuery({
+    ...orpc.agents.changed.queryOptions({ input: { agentId: agentId ?? "", ...(harnessId ? { harnessId } : {}) } }),
+    ...polled,
+    enabled: enabled && !runId && !!agentId,
+  });
+  const { refetch } = started;
+  useEffect(() => {
+    if (enabled && runId) void refetch();
+  }, [enabled, runId, refetch, messages, status]);
+  return runId ? started : fresh;
+}
+
+export type AgentChange = NonNullable<Awaited<ReturnType<typeof api.runs.changed>>>;
+
+const CHANGED = { new: "agentChanged", open: "agentChangedOpen", workflow: "agentChangedWorkflow" } as const;
+
+/**
+ * Says that someone else changed the agent, with a link to what it is now. `before` the first message it is
+ * plain text of the empty conversation; `held`, it also says that the message just sent waits in the field.
+ */
+export function ChatChanged({ change, held, before = false }: { change: AgentChange; held: boolean; before?: boolean }) {
+  const { t } = useTranslation("chat");
+  return (
+    <p role={held ? "alert" : before ? undefined : "status"} className={`text-center text-[13px] text-muted ${before ? "max-w-md" : "mt-3 px-1"}`}>
+      {t(CHANGED[change.where], { agent: change.agent.name })}{" "}
+      {held && (
+        <>
+          <strong className="font-medium text-fg">{t("notSentYet")}</strong>{" "}
+        </>
+      )}
+      <Link to="/settings/agents/$id" params={{ id: change.agent.id }} className="text-accent underline underline-offset-2">
+        {t("agentChangedSee")}
+      </Link>
     </p>
   );
 }

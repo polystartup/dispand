@@ -1009,6 +1009,7 @@ export const NOT_TOOLS: string[] = [
   "agents.ensureAssistant",
   // A person's direct chat with an agent: their own act, never a Job's (`notJob`).
   "agents.chat",
+  "agents.changed",
   "skills.create",
   "skills.update",
   "skills.delete",
@@ -1068,6 +1069,7 @@ export const NOT_TOOLS: string[] = [
   "runs.get",
   "runs.access",
   "runs.moved",
+  "runs.changed",
   "runs.stream",
   "search.resources",
   "runs.list",

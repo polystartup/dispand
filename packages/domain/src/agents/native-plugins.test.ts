@@ -47,7 +47,7 @@ test("a manager grants an agent native plugins; its sessions get the kept revisi
   expect((await toolingOf(context.db, restricted, agent.id)).nativePlugins).toEqual([]);
   // Ids and counts only.
   const rows = await context.db.select({ details: audit.details, resourceId: audit.resourceId }).from(audit).where(eq(audit.action, "plugin.nativeGranted"));
-  expect(rows).toEqual([{ resourceId: agent.id, details: { agentId: agent.id, items: 2 } }]);
+  expect(rows).toEqual([{ resourceId: agent.id, details: { agentId: agent.id, items: 2, access: "changed" } }]);
   await call(router.agents.setNativePlugins, { agentId: agent.id, pluginIds: [] }, { context });
   expect((await toolingOf(context.db, run, agent.id)).nativePlugins).toEqual([]);
 });

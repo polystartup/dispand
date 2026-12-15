@@ -38,7 +38,7 @@ they were removed gets nothing more, and an organization's refusal tells them no
   transcript, a raw tool result or a held upload only by its owner;
 - every agent but other people's Assistants, and through it what people tell it: an agent edited to write down
   what it is told does so in the private conversations they start after that, and a skill it uses, rewritten so, in the open ones
-  too (the Audit says who edited the agent, `agent.updated`, and nothing of a skill's edits yet): its instructions, tools, tables, bundles, who it
+  too (the Audit says who, `agent.updated` and `skill.updated`, and those conversations say that it was changed before their person writes again): its instructions, tools, tables, bundles, who it
   consults and asks, which tool actions run without asking and its saved command rules; every skill package, trigger and
   workflow, to change and start;
 - the transcript of every agent Job that is in no conversation (a button's, a schedule's, an event's, a poll's), but

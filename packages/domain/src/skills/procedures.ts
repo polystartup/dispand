@@ -15,6 +15,7 @@ import {
   skills as skillsTable,
   tools as toolsTable,
 } from "../db/schema.ts";
+import { type AuditEntry, calledBy, recordAudit } from "../audit/record.ts";
 import { refuseOwnDelete } from "../plugins/overrides.ts";
 import { newId } from "../ids.ts";
 import { memberProcedure } from "../rpc/context.ts";
@@ -70,8 +71,8 @@ function nameTaken(name: string) {
   };
 }
 
-/** Stores the package's skills and files in place of its current ones. */
-export async function store(tx: Tx, packageId: string, files: SkillFile[], skills: { name: string; description: string }[]) {
+/** Stores the package's skills and files in place of its current ones; whether they differ. */
+export async function store(tx: Tx, packageId: string, files: SkillFile[], skills: { name: string; description: string }[]): Promise<boolean> {
   // What strict permissions bind a choice that came with the package to (`agents/tool-ask.ts`).
   const hash = createHash("sha256");
   // Two paths `localeCompare` calls equal (NFC and NFD, say) by code unit, so the fingerprint doesn't follow their read order.
@@ -81,10 +82,24 @@ export async function store(tx: Tx, packageId: string, files: SkillFile[], skill
     .update(skillPackages)
     .set({ fingerprint: hash.digest("hex") })
     .where(eq(skillPackages.id, packageId));
-  await tx.delete(skillFiles).where(eq(skillFiles.packageId, packageId));
+  const had = await tx.delete(skillFiles).where(eq(skillFiles.packageId, packageId)).returning();
   await tx.delete(skillsTable).where(eq(skillsTable.packageId, packageId));
   await tx.insert(skillsTable).values(skills.map((s) => ({ id: newId("skill"), packageId, ...s })));
   await tx.insert(skillFiles).values(files.map((f) => ({ packageId, path: f.path, content: f.content })));
+  return had.length !== files.length || files.some((f) => !had.some((h) => h.path === f.path && same(h.content, f.content)));
+}
+
+/** Who a skill's save is by (`calledBy`). */
+export type SavedBy = Pick<AuditEntry, "ownerId" | "actor"> & { workspaceId: string; jobId?: string | null };
+
+/** Records that a skill was saved, in the save's transaction: who, which package and what kind of change, never its text. */
+export async function recordSkillUpdated(tx: Tx, by: SavedBy, packageId: string, changed: { content: boolean; access?: boolean }): Promise<void> {
+  await recordAudit(tx, {
+    ...by,
+    action: "skill.updated",
+    resource: { type: "skill", id: packageId },
+    details: { ...(changed.content ? { content: "changed" } : {}), ...(changed.access ? { access: "changed" } : {}) },
+  });
 }
 
 /** A user-made package's files: its `SKILL.md` from the fields, then `extra` (paths inside the skill). */
@@ -142,13 +157,13 @@ export function rebaseFiles(current: SkillFile[], old: SkillFile[], next: SkillF
 }
 
 /** Writes a plugin package's files in effect, checked as a whole, with the skills they make. */
-async function writeFiles(tx: Tx, packageId: string, files: SkillFile[]) {
+async function writeFiles(tx: Tx, by: SavedBy, packageId: string, files: SkillFile[]) {
   const { skills } = validatePackage(files);
   await tx
     .update(skillPackages)
     .set({ updatedAt: sql`now()` })
     .where(eq(skillPackages.id, packageId));
-  await store(tx, packageId, files, skills);
+  await recordSkillUpdated(tx, by, packageId, { content: await store(tx, packageId, files, skills) });
 }
 
 /** The plugin's package to change file by file, locked, with its files in effect. */
@@ -165,7 +180,10 @@ const FilePath = PackageId.extend({ path: z.string().min(1).max(500) });
 const setFile = memberProcedure.input(FilePath.extend({ base64: UploadedFile.shape.base64 })).handler(async ({ input, context }) => {
   await context.db.transaction(async (tx) => {
     const { files } = await pluginPackage(tx, context.access.workspaceId, input.packageId);
-    await writeFiles(tx, input.packageId, [...files.filter((f) => f.path !== input.path), { path: input.path, content: Buffer.from(input.base64, "base64") }]);
+    await writeFiles(tx, calledBy(context), input.packageId, [
+      ...files.filter((f) => f.path !== input.path),
+      { path: input.path, content: Buffer.from(input.base64, "base64") },
+    ]);
   });
   await context.engine.narrowWorkspaceSessions(context.access.workspaceId, context.db);
 });
@@ -177,6 +195,7 @@ const removeFile = memberProcedure.input(FilePath).handler(async ({ input, conte
     if (!files.some((f) => f.path === input.path)) throw new ORPCError("NOT_FOUND", message("skills.fileNotFound"));
     await writeFiles(
       tx,
+      calledBy(context),
       input.packageId,
       files.filter((f) => f.path !== input.path),
     );
@@ -185,14 +204,14 @@ const removeFile = memberProcedure.input(FilePath).handler(async ({ input, conte
 });
 
 /** Puts one path of a plugin's skill back to the plugin's: its file again, or gone when it was the owner's own. */
-export async function resetFile(tx: Tx, workspaceId: string, packageId: string, path: string) {
-  const { files } = await pluginPackage(tx, workspaceId, packageId);
+export async function resetFile(tx: Tx, by: SavedBy, packageId: string, path: string) {
+  const { files } = await pluginPackage(tx, by.workspaceId, packageId);
   const [upstream] = await tx
     .select()
     .from(skillFileUpstream)
     .where(and(eq(skillFileUpstream.packageId, packageId), eq(skillFileUpstream.path, path)));
   if (!upstream && !files.some((f) => f.path === path)) throw new ORPCError("NOT_FOUND", message("skills.fileNotFound"));
-  await putFile(tx, workspaceId, packageId, path, upstream?.content ?? null);
+  await putFile(tx, by, packageId, path, upstream?.content ?? null);
 }
 
 /** A plugin's skill's files with one path set to `content`, or without it when null; the package locked. */
@@ -202,8 +221,8 @@ async function withFile(tx: Tx, workspaceId: string, packageId: string, path: st
 }
 
 /** Writes one path of a plugin's skill, the package locked and checked as a whole: `content`, or no file when null. */
-export async function putFile(tx: Tx, workspaceId: string, packageId: string, path: string, content: Uint8Array | null) {
-  await writeFiles(tx, packageId, await withFile(tx, workspaceId, packageId, path, content));
+export async function putFile(tx: Tx, by: SavedBy, packageId: string, path: string, content: Uint8Array | null) {
+  await writeFiles(tx, by, packageId, await withFile(tx, by.workspaceId, packageId, path, content));
 }
 
 /** Whether the package would take one path set to `content`: BAD_REQUEST, with what is wrong, when it wouldn't. */
@@ -281,7 +300,7 @@ const update = memberProcedure.input(Fields.extend(PackageId.shape)).handler(asy
         .update(skillPackages)
         .set({ name: fields.name, description: fields.description, updatedAt: sql`now()` })
         .where(eq(skillPackages.id, packageId));
-      await setRequiredTools(tx, packageId, fields.requiredToolIds);
+      const access = await setRequiredTools(tx, packageId, fields.requiredToolIds);
       // What agents remembered for a tool goes when the package stops requiring it.
       await tx
         .delete(agentSkillToolPermissions)
@@ -291,7 +310,7 @@ const update = memberProcedure.input(Fields.extend(PackageId.shape)).handler(asy
             ...(fields.requiredToolIds.length ? [notInArray(agentSkillToolPermissions.toolId, fields.requiredToolIds)] : []),
           ),
         );
-      await store(tx, packageId, files, skills);
+      await recordSkillUpdated(tx, calledBy(context), packageId, { content: await store(tx, packageId, files, skills), access });
     })
     .catch(nameTaken(fields.name));
   await context.engine.narrowWorkspaceSessions(context.access.workspaceId, context.db);
@@ -314,18 +333,22 @@ type PackageRow = typeof skillPackages.$inferSelect;
 
 /**
  * The package's required tools become `ids`, each once: those it drops go, the others stay or come. Before the
- * permissions remembered for a dropped one, as a plugin's removal takes them (`removeElements`).
+ * permissions remembered for a dropped one, as a plugin's removal takes them (`removeElements`). Whether any went or came.
  */
-async function setRequiredTools(tx: Tx, packageId: string, ids: string[]) {
+async function setRequiredTools(tx: Tx, packageId: string, ids: string[]): Promise<boolean> {
   const wanted = [...new Set(ids)];
-  await tx
+  const gone = await tx
     .delete(skillPackageTools)
-    .where(and(eq(skillPackageTools.packageId, packageId), ...(wanted.length ? [notInArray(skillPackageTools.toolId, wanted)] : [])));
-  if (wanted.length)
-    await tx
-      .insert(skillPackageTools)
-      .values(wanted.map((toolId) => ({ packageId, toolId })))
-      .onConflictDoNothing();
+    .where(and(eq(skillPackageTools.packageId, packageId), ...(wanted.length ? [notInArray(skillPackageTools.toolId, wanted)] : [])))
+    .returning();
+  const come = wanted.length
+    ? await tx
+        .insert(skillPackageTools)
+        .values(wanted.map((toolId) => ({ packageId, toolId })))
+        .onConflictDoNothing()
+        .returning()
+    : [];
+  return gone.length + come.length > 0;
 }
 
 /** The list view of packages: their skills, plugin and required tools. */

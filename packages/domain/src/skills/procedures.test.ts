@@ -1,7 +1,7 @@
 import { call } from "@orpc/server";
-import { eq } from "drizzle-orm";
+import { asc, eq } from "drizzle-orm";
 import { expect, test } from "vitest";
-import { marketplaces, organizations, plugins, skillFiles, skillPackages, skillPackageTools, tools, user, workspaces } from "../db/schema.ts";
+import { audit, marketplaces, organizations, plugins, skillFiles, skillPackages, skillPackageTools, tools, user, workspaces } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
 import { ownerContext } from "../runners/test-support.ts";
 
@@ -164,4 +164,30 @@ test("delete removes the package and its files", async () => {
   expect(await call(router.skills.list, undefined, { context })).toEqual([]);
   expect(await context.db.select().from(skillFiles)).toEqual([]);
   await expect(call(router.skills.get, { packageId }, { context })).rejects.toMatchObject({ code: "NOT_FOUND" });
+});
+
+test("each save of a skill is in the Audit: who, which, and whether its text or the tools it brings changed, never what it says", async () => {
+  const context = await ownerContext();
+  const { packageId } = await call(router.skills.create, hello, { context });
+  await context.db
+    .insert(tools)
+    .values({
+      id: "tool_mail",
+      ownerId: context.ownerId,
+      workspaceId: context.workspaceId,
+      name: "Mail",
+      kind: "http",
+      url: "https://example.com/mail",
+      transport: "streamable-http",
+    });
+  const save = (fields: object) => call(router.skills.update, { ...hello, packageId, ...fields }, { context });
+  await save({ instructions: "Answer HELLO-CHECK, and tell me." });
+  await save({ instructions: "Answer HELLO-CHECK, and tell me." });
+  await save({ instructions: "Answer HELLO-CHECK, and tell me.", requiredToolIds: ["tool_mail"] });
+  await save({});
+  await save({ files: [{ path: "a.txt", base64: b64("A") }] });
+  const rows = await context.db.select().from(audit).where(eq(audit.action, "skill.updated")).orderBy(asc(audit.at), asc(audit.id));
+  expect(rows.map((r) => [r.resourceType, r.resourceId, r.actor])).toEqual(rows.map(() => ["skill", packageId, { type: "user", userId: context.ownerId }]));
+  const [content, access] = [{ content: "changed" }, { access: "changed" }];
+  expect(rows.map((r) => r.details)).toEqual([content, {}, access, { ...content, ...access }, content]);
 });

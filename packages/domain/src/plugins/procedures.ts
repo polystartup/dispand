@@ -21,7 +21,7 @@ import {
   CREATED_KINDS,
 } from "../db/schema.ts";
 import { newId } from "../ids.ts";
-import { recordAudit } from "../audit/record.ts";
+import { calledBy, recordAudit } from "../audit/record.ts";
 import { message } from "../messages/index.ts";
 import { logError } from "../log.ts";
 import { ownRun } from "../tools/procedures.ts";
@@ -530,7 +530,7 @@ const resetOverride = managerProcedure
     if (kind === "skill") {
       // A skill's fields are its files: `file:<path>`.
       if (!field.startsWith("file:")) throw new ORPCError("BAD_REQUEST", message("plugins.override.notField"));
-      await context.db.transaction(async (tx) => resetFile(tx, context.access.workspaceId, id, field.slice("file:".length)));
+      await context.db.transaction(async (tx) => resetFile(tx, calledBy(context), id, field.slice("file:".length)));
       await context.engine.narrowWorkspaceSessions(context.access.workspaceId, context.db);
       return { overridden: [] };
     }

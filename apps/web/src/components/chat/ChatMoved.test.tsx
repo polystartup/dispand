@@ -1,11 +1,16 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import type { ReactNode } from "react";
 import { afterEach, expect, test, vi } from "vitest";
 
+vi.mock("@tanstack/react-router", async (original) => ({
+  ...(await original<typeof import("@tanstack/react-router")>()),
+  Link: ({ to, params, children }: { to: string; params: { id: string }; children: ReactNode }) => <a href={to.replace("$id", params.id)}>{children}</a>,
+}));
 vi.mock("../../lib/api.ts", async () => (await import("../../test/fake-api.ts")).apiModule());
 const { fake } = await import("../../test/fake-api.ts");
-const { ChatMoved } = await import("./ChatMoved.tsx");
+const { ChatChanged, ChatMoved } = await import("./ChatMoved.tsx");
 const { POLL_MS } = await import("../../lib/run-watch.ts");
 
 afterEach(() => {
@@ -49,4 +54,21 @@ test.each([
   } finally {
     vi.useRealTimers();
   }
+});
+
+test.each([
+  ["new", true, "Quill's instructions, tools or skills were changed since you last wrote to it. It still has what you told it before."],
+  ["open", false, "Skills or tools that Quill uses in this conversation were changed since your last message. Its instructions here are the same."],
+  ["workflow", false, "Quill's instructions, tools or skills were changed since your last message."],
+] as const)("an agent changed since its person last wrote (%s) is said, with a link to what it is now", (where, before, words) => {
+  const change = { agent: { id: "agent_quill", name: "Quill" }, where, mark: "m" };
+  const { rerender } = render(<ChatChanged change={change} held={false} before={before} />);
+  const line = screen.getByText(words, { exact: false });
+  // Plain text where the conversation starts; under its messages it is announced, without interrupting.
+  expect(line.getAttribute("role")).toBe(before ? null : "status");
+  expect(line.textContent).toBe(`${words} See its settings`);
+  expect(screen.getByRole("link", { name: "See its settings" }).getAttribute("href")).toBe("/settings/agents/agent_quill");
+  // The message they just sent waits: said at once.
+  rerender(<ChatChanged change={change} held before={before} />);
+  expect(screen.getByRole("alert").textContent).toBe(`${words} Your message isn't sent yet. Send it again to go on. See its settings`);
 });

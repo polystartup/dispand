@@ -18,6 +18,7 @@
       "name": "Stem"
     },
     "effortUnavailable": "This harness does not support a reasoning effort setting.",
+    "changedUnseen": "This agent was changed since your last message. Your message isn't sent yet: send it again to go on.",
     "tablesFull": "This agent already works on {{max}} tables, the most it may have: ask the owner to take one away before you create another.",
     "notFound": "This agent doesn't exist.",
     "harnessNotFound": "This harness doesn't exist.",

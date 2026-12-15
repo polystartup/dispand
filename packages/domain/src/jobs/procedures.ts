@@ -5,6 +5,7 @@ import { z } from "zod";
 import type { Db } from "../db/client.ts";
 import { agents, type JobCause, messages, questions, runs, stepRuns, triggers } from "../db/schema.ts";
 import { messageRow } from "../engine/message-parts.ts";
+import { changedForNew, holdUnseen } from "../engine/moved.ts";
 import { isRunBound, messageView, questionView } from "../engine/views.ts";
 import { memberProcedure, signedInProcedure, type Admitted, type InitialContext } from "../rpc/context.ts";
 import { knownTimezone } from "../workflows/schedule.ts";
@@ -29,11 +30,18 @@ const start = memberProcedure
       chatSelection: ChatSelection.optional(),
       timezone: z.string().refine(knownTimezone, "workflows.schedule.unknownTimezone").optional(),
       skillId: z.string().max(64).optional(),
+      /** A chat's: the mark of the agent's change its page showed (`agents.changed`), null for none: left out, nothing is held back. */
+      changeSeen: z.string().max(64).nullable().optional(),
     }),
   )
   .handler(async ({ input, context }) => {
     const [trigger] = await context.db
-      .select({ id: triggers.id, config: triggers.config, enabled: triggers.enabled })
+      .select({
+        id: triggers.id,
+        config: triggers.config,
+        enabled: triggers.enabled,
+        agent: { id: agents.id, name: agents.name, workspaceId: agents.workspaceId, harnessId: agents.harnessId },
+      })
       .from(triggers)
       .innerJoin(agents, eq(agents.id, triggers.agentId))
       .where(
@@ -48,6 +56,8 @@ const start = memberProcedure
     if (!trigger.enabled) throw new ORPCError("BAD_REQUEST", message("jobs.disabled"));
     if (context.job && input.chatSelection) throw new ORPCError("FORBIDDEN", message("auth.ownerOnly"));
     if (context.job && input.skillId) throw new ORPCError("FORBIDDEN", message("workflows.ownerSkill"));
+    if (input.changeSeen !== undefined && trigger.config.placement === "chat")
+      holdUnseen(await changedForNew(context.db, trigger.agent, context.actorId, input.chatSelection?.harnessId), input.changeSeen);
     const runId = await context.engine.startJob(trigger.id, context.actorId, input.timezone, input.skillId, input.chatSelection).catch(engineError);
     if (trigger.config.placement !== "chat") return { runId };
     const [chat] = await context.db

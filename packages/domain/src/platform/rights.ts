@@ -1,5 +1,6 @@
 import { ORPCError } from "@orpc/server";
 import { and, eq, getTableColumns, sql } from "drizzle-orm";
+import { recordAgentUpdated } from "../agents/audit.ts";
 import type { Db, Tx } from "../db/client.ts";
 import { agents, agentTables, runs } from "../db/schema.ts";
 import type { MemoryTarget } from "../memory/model.ts";
@@ -104,6 +105,8 @@ export async function joinCreatedTable(tx: Tx, job: JobIdentity, tableId: string
       .update(agents)
       .set({ overridden: overriddenAfter("agent", agent, { dataTables: [...listed.map((t) => t.id), tableId] }) })
       .where(eq(agents.id, agent.id));
+    const by = { workspaceId: job.workspaceId, ownerId: job.ownerId, actor: { type: "job" as const, runId: job.runId }, jobId: job.runId };
+    await recordAgentUpdated(tx, by, agent.id, { access: "changed" });
     joined = true;
   }
   const tables = run?.snapshot?.tables;

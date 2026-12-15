@@ -1,7 +1,8 @@
 import { call } from "@orpc/server";
-import { eq } from "drizzle-orm";
+import { asc, eq } from "drizzle-orm";
 import { afterEach, expect, test } from "vitest";
-import { agentTools, organizations, runners, tools, user, workspaces } from "../db/schema.ts";
+import type { Db } from "../db/client.ts";
+import { agentTools, audit, organizations, runners, tools, user, workspaces } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
 import { runnerWithClis, ownerContext, personContext } from "../runners/test-support.ts";
 import { secretAad, SecretError } from "../secrets.ts";
@@ -29,6 +30,14 @@ async function fake(actions: FakeAction[] = [echo], transport: "streamable-http"
 }
 
 const SECRET = "Bearer s3cret-value";
+
+/** The Audit's rows of tools changed: which, by whom, what. */
+const updatedRows = async (db: Db) =>
+  (await db.select().from(audit).where(eq(audit.action, "tool.updated")).orderBy(asc(audit.at), asc(audit.id))).map((r) => [
+    r.resourceId,
+    r.ownerId,
+    r.details,
+  ]);
 
 test("create lists the server's actions, and the header reaches the server", async () => {
   const context = await ownerContext();
@@ -358,6 +367,8 @@ test("a tool pointed at another server asks again for everything: the unasked ac
   await call(router.tools.update, { id: tool.id, url: second.url }, { context });
   expect(await asks()).toEqual([["echo", true]]);
   expect((await context.db.select().from(tools).where(eq(tools.id, tool.id)))[0]!.permissionRevision).toBe(1);
+  // The Audit has the new address's change alone, and not the address.
+  expect(await updatedRows(context.db)).toEqual([[tool.id, context.ownerId, { address: "changed" }]]);
 });
 
 test("runner tools expose asking flags and the owner can change them", async () => {
@@ -385,6 +396,8 @@ test("workspace disabling hides an action and preserves the agent's saved Run se
   const agent = await call(router.agents.create, { ...fields, toolPermissions: [{ toolId: tool.id, unasked: ["echo"] }] }, { context });
   const toggle = (enabled: boolean) => call(router.tools.setActionEnabled, { toolId: tool.id, action: "echo", enabled }, { context });
   await toggle(false);
+  await toggle(false);
+  expect(await updatedRows(context.db)).toEqual([[tool.id, context.ownerId, { permissions: "changed" }]]);
   expect((await call(router.agents.toolAsk, { id: agent.id }, { context }))[0]!.actions).toEqual([]);
   await call(router.agents.update, { ...fields, id: agent.id, name: "Renamed", toolPermissions: [{ toolId: tool.id, unasked: [] }] }, { context });
   await toggle(true);

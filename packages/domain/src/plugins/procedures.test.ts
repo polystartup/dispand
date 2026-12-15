@@ -766,7 +766,7 @@ test("a plugin update that moves a skill's tool makes the choice remembered for 
   );
   const agent = await call(router.agents.create, { name: "Clerk", harnessId: h.id, systemPrompt: "", skillPackageIds: [packageId] }, { context: ctx });
   const unasked = async () => (await toolingOf(ctx.db, { workspaceId: ctx.workspaceId, snapshot: null }, agent.id)).httpTools[0]!.unasked;
-  expect(await rememberAllowedAction(ctx.db, ctx.workspaceId, { agentId: agent.id, toolId: toolIds[0]!, action: "echo" })).toBe(true);
+  expect(await rememberAllowedAction(ctx.db, ctx.workspaceId, { agentId: agent.id, toolId: toolIds[0]!, action: "echo" })).not.toBeNull();
   expect(await unasked()).toEqual(["echo"]);
   fx.plugin.commit({
     ".mcp.json": JSON.stringify({
@@ -1426,6 +1426,9 @@ test("a file of a plugin's skill its owner changes is theirs, and the others go 
   await call(router.skills.setFile, { packageId, path: "pdf/fill.py", base64: b64("x") }, { context: ctx });
   await call(router.skills.setFile, { packageId, path: "pdf/fill.py", base64: b64("print(2)\n") }, { context: ctx });
   expect(await marks()).toEqual({});
+  // Each save is in the Audit, the update and the reset included, and none says more than that its text changed.
+  const rows = await ctx.db.select().from(audit).where(eq(audit.action, "skill.updated"));
+  expect(rows.map((r) => [r.resourceId, r.ownerId, r.details])).toEqual(Array.from({ length: 5 }, () => [packageId, ctx.ownerId, { content: "changed" }]));
   remove();
 });
 

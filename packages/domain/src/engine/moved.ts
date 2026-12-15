@@ -1,8 +1,14 @@
-import { and, eq, isNotNull, sql } from "drizzle-orm";
+import { ORPCError } from "@orpc/server";
+import { createHash } from "node:crypto";
+import { and, count, eq, inArray, isNotNull, max, or, type SQL, sql } from "drizzle-orm";
+import { skillsAndTools } from "../agents/skills-and-tools.ts";
+import type { AuditAction, AuditDetails } from "../audit/model.ts";
 import type { Db } from "../db/client.ts";
-import { agents, harnesses, messages, runners, stepRuns } from "../db/schema.ts";
+import { agentNativePlugins, agents, audit, chatQueue, harnesses, messages, runners, runs, stepRuns } from "../db/schema.ts";
+import { message } from "../messages/index.ts";
 import { nodesOf, type WorkflowDef } from "../workflows/model.ts";
 import { OPEN_STEP } from "./step-lifecycle.ts";
+import { toolingOf } from "./tooling.ts";
 import { continuationNode, type RunRow } from "./views.ts";
 
 /** Where a conversation goes next, when that isn't where it went last. `later`: its session there is still open, and takes the next messages. */
@@ -57,4 +63,187 @@ export async function movedOf(db: Db, run: RunRow, def: WorkflowDef | null): Pro
   if (later && step.placement?.kind === "personal") return null;
   if (next.runner !== null && next.runnerId !== step.runnerId) return { agent: agent.name, to: "runner", runner: next.runner, later };
   return !later && next.kind !== was.kind ? { agent: agent.name, to: "address" } : null;
+}
+
+/**
+ * That someone else changed the agent since its person last wrote. `where` they write: in a `new`
+ * conversation, or one they haven't written in yet, all of the agent reaches them, with what they told it before; in an
+ * `open` one, only what it reads as it goes on; in a `workflow`'s chat, all of the agent again at each
+ * session. `mark` stands for the changes it covers: it is another one once there is another change.
+ */
+export type AgentChange = { agent: { id: string; name: string }; where: "new" | "open" | "workflow"; mark: string };
+
+/** The Audit's rows that say what reaches a conversation. */
+const CHANGES = [
+  "agent.updated",
+  "harness.updated",
+  "skill.updated",
+  "tool.updated",
+  "plugin.nativeGranted",
+  "plugin.nativeApproved",
+] as const satisfies readonly AuditAction[];
+
+/** The rows of `action` about one of `ids` that say one of these kinds of settings changed. */
+const about = (action: (typeof CHANGES)[number], ids: string[], ...kinds: (keyof AuditDetails)[]) =>
+  and(eq(audit.action, action), inArray(audit.resourceId, ids), or(...kinds.map((kind) => isNotNull(sql`${audit.details} ->> ${kind}::text`))));
+
+/** When the person last wrote in the runs `where` names; null when they never did. A queued message was written when it was queued. */
+function wroteAt(db: Db, personId: string, where: SQL | undefined) {
+  const sent = db
+    .select({ at: sql`max(coalesce(${chatQueue.createdAt}, ${messages.createdAt}))` })
+    .from(messages)
+    .innerJoin(runs, eq(runs.id, messages.runId))
+    .leftJoin(chatQueue, eq(chatQueue.id, messages.id))
+    .where(and(eq(messages.role, "user"), eq(messages.ownerId, personId), where));
+  const queued = db
+    .select({ at: max(chatQueue.createdAt) })
+    .from(chatQueue)
+    .innerJoin(runs, eq(runs.id, chatQueue.runId))
+    .where(and(eq(chatQueue.ownerId, personId), inArray(chatQueue.state, ["pending", "steering"]), where));
+  return sql<Date | null>`greatest(${sent}, ${queued})`;
+}
+
+/**
+ * The mark of what others changed since the person last wrote, of the Audit's rows `covers` picks; null when nothing was.
+ * A hash, as the person is told nothing else of the Audit. Of how many rows there are, so one committed late changes it too.
+ */
+async function markOf(
+  db: Db,
+  { workspaceId, personId, wrote }: { workspaceId: string; personId: string; wrote: SQL | undefined },
+  covers: () => Promise<SQL | undefined>,
+): Promise<string | null> {
+  const since = and(
+    eq(audit.workspaceId, workspaceId),
+    inArray(audit.action, CHANGES),
+    sql`${audit.at} > ${wroteAt(db, personId, wrote)}`,
+    sql`${audit.ownerId} is distinct from ${personId}`,
+  );
+  // Most often nothing was changed at all: what the conversation has is read only when something was.
+  const [any] = await db.select({ id: audit.id }).from(audit).where(since).limit(1);
+  if (!any) return null;
+  const [found] = await db
+    .select({ rows: count(), last: max(audit.id) })
+    .from(audit)
+    .where(and(since, await covers()));
+  return found?.rows ? createHash("sha256").update(`${found.rows} ${found.last}`).digest("hex") : null;
+}
+
+/** All of an agent, as a session that starts now gets it on this harness. */
+async function wholeAgent(db: Db, agentId: string, harnessId: string) {
+  const { skills, tools } = await skillsAndTools(db, agentId);
+  const plugins = await db.select({ id: agentNativePlugins.pluginId }).from(agentNativePlugins).where(eq(agentNativePlugins.agentId, agentId));
+  return or(
+    about("agent.updated", [agentId], "instructions", "access", "permissions"),
+    about("harness.updated", [harnessId], "instructions"),
+    about(
+      "skill.updated",
+      skills.map((s) => s.packageId),
+      "content",
+      "access",
+    ),
+    about(
+      "tool.updated",
+      tools.map((t) => t.toolId),
+      "address",
+      "permissions",
+    ),
+    about("plugin.nativeGranted", [agentId], "access"),
+    about(
+      "plugin.nativeApproved",
+      plugins.map((p) => p.id),
+      "content",
+    ),
+  );
+}
+
+/**
+ * What reaches a Job's conversation already begun: it keeps its instructions and gains nothing (its snapshot), but
+ * reads its skills, its tools' addresses and permissions, and its harness's own instructions as they are. A
+ * native plugin, and a CLI's own permissions, only on a runner.
+ */
+async function openSession(db: Db, run: RunRow, agentId: string, harnessId: string) {
+  const { skills, httpTools, runnerTools, nativePlugins } = await toolingOf(db, run, agentId);
+  const tools = [...httpTools, ...runnerTools].map((t) => t.id);
+  const [harness] = await db.select({ type: harnesses.type, kind: harnesses.kind }).from(harnesses).where(eq(harnesses.id, harnessId));
+  return or(
+    and(
+      about("agent.updated", [agentId], "permissions"),
+      or(inArray(sql`${audit.details} ->> 'toolId'`, tools), eq(sql`${audit.details} ->> 'harnessKind'`, harness?.kind ?? "")),
+    ),
+    about("harness.updated", [harnessId], "instructions"),
+    about(
+      "skill.updated",
+      skills.map((s) => s.packageId),
+      "content",
+    ),
+    about("tool.updated", tools, "address", "permissions"),
+    ...(harness?.type === "cli"
+      ? [
+          about("plugin.nativeGranted", [agentId], "access"),
+          about(
+            "plugin.nativeApproved",
+            nativePlugins.map((p) => p.pluginId),
+            "content",
+          ),
+        ]
+      : []),
+  );
+}
+
+/** Whether someone else changed the agent since the person last wrote to it, in any of their conversations with it: for one they are about to start. */
+export async function changedForNew(
+  db: Db,
+  agent: { id: string; name: string; workspaceId: string; harnessId: string },
+  personId: string,
+  harnessId = agent.harnessId,
+): Promise<AgentChange | null> {
+  const wrote = and(
+    eq(runs.ownerId, personId),
+    eq(runs.workspaceId, agent.workspaceId),
+    eq(runs.agentId, agent.id),
+    // A conversation's own run, not one it consulted.
+    eq(runs.conversationId, runs.id),
+  );
+  const mark = await markOf(db, { workspaceId: agent.workspaceId, personId, wrote }, () => wholeAgent(db, agent.id, harnessId));
+  return mark ? { agent: { id: agent.id, name: agent.name }, where: "new", mark } : null;
+}
+
+/** Whether someone else changed the agent of the conversation, as far as that reaches it, since its person last wrote in it. Null once it is over. */
+export async function changedIn(db: Db, run: RunRow, def: WorkflowDef | null): Promise<AgentChange | null> {
+  const personId = run.ownerId;
+  if (!personId || run.contentRemovedAt || def?.trigger.field.type !== "chat") return null;
+  const nodeId = def.trigger.field.id;
+  const [step] = await db
+    .select()
+    .from(stepRuns)
+    .where(and(eq(stepRuns.runId, run.id), eq(stepRuns.nodeId, nodeId)));
+  const open = !!step && OPEN_STEP.includes(step.status);
+  if (!open && !continuationNode(run, def)) return null;
+  const job = run.source === "agent";
+  const agentId = job ? run.agentId : nodesOf(def).find((n) => n.id === nodeId)?.agentId;
+  const [agent] = agentId
+    ? await db
+        .select({ id: agents.id, name: agents.name, workspaceId: agents.workspaceId, harnessId: agents.harnessId })
+        .from(agents)
+        .where(eq(agents.id, agentId))
+    : [];
+  if (!agent) return null;
+  // The one its next message goes to: its person's choice, its session's while that is open, else as `sessionHarness` takes it.
+  const harnessId = step?.chatSelection?.harnessId ?? (open ? step.harness?.id : undefined) ?? run.snapshot?.harnessId ?? agent.harnessId;
+  const here = eq(runs.id, run.id);
+  const [wrote] = await db.select({ at: wroteAt(db, personId, here) }).from(sql`(select 1) as one`);
+  // A workflow's chat reads no other conversation of its person: before their first message, there is nothing to reach.
+  if (!wrote?.at) return job ? changedForNew(db, agent, personId, harnessId) : null;
+  const mark = await markOf(db, { workspaceId: run.workspaceId, personId, wrote: here }, () =>
+    job ? openSession(db, run, agent.id, harnessId) : wholeAgent(db, agent.id, harnessId),
+  );
+  return mark ? { agent: { id: agent.id, name: agent.name }, where: job ? "open" : "workflow", mark } : null;
+}
+
+/**
+ * Holds a message back, before anything is written, when the agent was changed and the page it comes from hadn't shown
+ * it: `seen` is the mark it had, null for none. Sent again by a page that shows the change, it goes.
+ */
+export function holdUnseen(change: AgentChange | null, seen: string | null): void {
+  if (change && change.mark !== seen) throw new ORPCError("CONFLICT", message("agent.changedUnseen"));
 }
