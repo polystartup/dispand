@@ -84,7 +84,7 @@
   what a run says (`jobs_list`, `jobs_get`, `jobs_def`, `questions_list`, `questions_get`, `workspace_review`) records the other private
   conversation's id in the read's own transaction, so a read that can't be recorded fails (`conversation_reads`, `workspace/private-reads.ts`).
   `runs.get` tells its person alone how many there were. `platform/private-reads.test.ts` lists every tool as recording or as telling nothing of
-  a run: a new one fails until it is. A CLI that reads another conversation's files on a runner installed without its image isn't seen.
+  what a run says: a new one fails until it is. The Audit and the spending tools record nothing: of the runs a Job may read they give ids, names, outcomes, amounts and counts. A CLI that reads another conversation's files on a runner installed without its image isn't seen.
   **Whoever may change an agent receives what people tell it.** A new conversation takes the agent as it is then, and any
   member may edit an ordinary agent. An open one with an agent keeps the instructions it started with, on a cloud model, Claude Code and Codex
   alike, and of the skills and tools it started with those the agent still has (`AgentSnapshot`, `engine/tooling.ts`). On a runner, a skill taken away

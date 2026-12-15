@@ -10,8 +10,8 @@ import { captureTelemetry } from "../telemetry/testing.ts";
 import { ALL_TOOLS, callPlatformTool, type JobIdentity } from "./call.ts";
 
 // What a private conversation read of its person's others with the same agent is recorded as it reads it
-// (`workspace/private-reads.ts`). Every tool is listed: one that tells what a run says records it, and the others say
-// nothing of a run. A new tool fails until it is listed, and one listed as recording has its case below.
+// (`workspace/private-reads.ts`). Every tool is listed: one that tells what a run says records it, and the others give
+// ids, names and counts at most. A new tool fails until it is listed, and one listed as recording has its case below.
 
 type Other = { runId: string; questionId: string };
 /** The tools that tell of other runs, each with the input by which it reads `other`. */
