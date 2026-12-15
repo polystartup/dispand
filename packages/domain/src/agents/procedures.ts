@@ -487,7 +487,7 @@ async function settingsOf(tx: Tx, agentId: string) {
   const permissions = (toolId: string) => {
     const mine = own.find((t) => t.toolId === toolId);
     const rows = mine ? [mine] : brought.filter((t) => t.toolId === toolId);
-    const [unasked, denied] = [rows.flatMap((t) => t.unasked), rows.flatMap((t) => t.denied)].map((names) => [...new Set(names)].sort());
+    const [unasked, denied] = [rows.flatMap((t) => t.unasked), rows.flatMap((t) => t.denied)].map((names) => [...new Set(names)]);
     // A choice kept with a skill may not hold any more (its tool changed since): the same one, made on the agent, is another.
     return { unasked, denied, own: !!mine && mine.unasked.length + mine.denied.length > 0 };
   };
@@ -512,7 +512,11 @@ async function changesOf(tx: Tx, before: Settings, after: Settings): Promise<Age
     .orderBy(asc(skillPackages.id));
   const toolsOf = (s: Settings) => new Set([...s.toolIds, ...packages.flatMap((p) => (s.skillPackageIds.includes(p.id) ? p.requiredToolIds : []))]);
   const had = toolsOf(before);
-  const tools = [...toolsOf(after)].filter((id) => had.has(id) && !sameValue("agent", "permissions", before.permissions(id), after.permissions(id)));
+  const changed = (id: string) => {
+    const [was, now] = [before.permissions(id), after.permissions(id)];
+    return (["unasked", "denied", "own"] as const).some((field) => !sameValue("agent", field, was[field], now[field]));
+  };
+  const tools = [...toolsOf(after)].filter((id) => had.has(id) && changed(id));
   const [first, ...others] = tools.map((toolId) => ({ permissions: "changed" as const, toolId }));
   return [{ ...(instructions ? { instructions: "changed" as const } : {}), ...(access ? { access: "changed" as const } : {}), ...first }, ...others];
 }
