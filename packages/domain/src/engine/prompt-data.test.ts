@@ -93,7 +93,7 @@ const firings: {
   consult: [
     {
       def: jobDef({ agent, trigger: null }),
-      outputs: (c) => consultOutputs({ question: c("question"), askingAgent: c("asking_agent"), askingJobId: c("asking_job_id") }),
+      outputs: (c) => consultOutputs({ question: c("question"), askingAgent: c("asking_agent") }),
     },
   ],
   stem: [{ def: jobDef({ agent, trigger: null, stem: true }), outputs: (c) => ({ conflicts: c("conflicts") }) }],
@@ -171,5 +171,5 @@ test("a workflow's Tool and data step values are someone else's text, its agent 
   // A Job's trigger is its firing: all but the platform's values are someone else's.
   const job = jobDef({ agent, trigger: null });
   const consulted = othersValues(job, true, "job");
-  expect([consulted("trigger", "question"), consulted("trigger", "asking_job_id")]).toEqual([true, false]);
+  expect(consulted("trigger", "question")).toBe(true);
 });

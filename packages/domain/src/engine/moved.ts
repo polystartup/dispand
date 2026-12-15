@@ -42,7 +42,7 @@ export async function movedOf(db: Db, run: RunRow, def: WorkflowDef | null): Pro
     // Its address is read at each model call. What its person sent last went where it was then; before they wrote, the agent's own words did.
     const [last] = await db
       .select({
-        at: sql<Date | null>`coalesce(max(${messages.createdAt}) filter (where ${messages.role} = 'user'), max(${messages.createdAt}))`.mapWith(
+        at: sql<Date | null>`coalesce(max(${messages.createdAt}) filter (where ${messages.role} = 'user' and ${messages.ownerId} is not null), max(${messages.createdAt}))`.mapWith(
           messages.createdAt,
         ),
       })

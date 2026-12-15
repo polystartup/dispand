@@ -219,6 +219,6 @@
   "moved": {
     "runner": "{{agent}} s’exécute désormais sur {{runner}}. Dès votre prochain message, toute la conversation y est envoyée.",
     "runnerLater": "{{agent}} s’exécute désormais sur {{runner}}. Après une pause dans cette conversation, elle y est envoyée en entier.",
-    "address": "Un gestionnaire a changé l’adresse du modèle de {{agent}}. Dès votre prochain message, toute la conversation y est envoyée."
+    "address": "Le modèle de {{agent}} est maintenant à une autre adresse. Dès votre prochain message, toute la conversation y est envoyée."
   }
 }

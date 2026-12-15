@@ -15,7 +15,7 @@ afterEach(() => {
 test.each([
   [{ agent: "Writer", to: "runner", runner: "Studio", later: false }, "Writer now runs on Studio. From your next message, the whole conversation goes there."],
   [{ agent: "Writer", to: "runner", runner: "Studio", later: true }, "Writer now runs on Studio. After a pause in this conversation, all of it goes there."],
-  [{ agent: "Writer", to: "address" }, "A manager changed where Writer's model is. From your next message, the whole conversation goes there."],
+  [{ agent: "Writer", to: "address" }, "Writer's model is now at another address. From your next message, the whole conversation goes there."],
 ] as const)("a chat whose agent moved says where it goes, until a message went there (%#)", async (moved, words) => {
   fake.runs.moved.mockResolvedValueOnce(moved).mockResolvedValue(null);
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });

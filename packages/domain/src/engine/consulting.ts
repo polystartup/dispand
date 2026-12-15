@@ -206,7 +206,7 @@ export class Consulting {
         firing: {
           type: "consult",
           questionId: q.id,
-          outputs: consultOutputs({ question: q.payload.question, askingAgent, askingJobId: asker!.conversationId ? null : q.runId }),
+          outputs: consultOutputs({ question: q.payload.question, askingAgent }),
         },
         rootId: asker!.rootId!,
       });

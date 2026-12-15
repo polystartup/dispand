@@ -163,13 +163,13 @@ test("a Job consults an agent: a Job of that agent answers, and the asker goes o
     trigger: { type: "consult", questionId: q.id },
   });
   expect(job.cause).toMatchObject({ kind: "consult", questionId: q.id, jobId: asker.runId, depth: 1 });
-  // Its prompt holds the question, the asking agent and Job, and nothing of the asker's work.
+  // Its prompt holds the question and the asking agent, and nothing of the asker's work.
   const sessionId = await s.sessionOf(consultedId);
   const prompt = s.adapter.starts.find((x) => x.start.sessionId === sessionId)!.start.prompt;
   // The question and the asking agent's name are another agent's words: in data blocks.
   expect(prompt).toMatch(inDataBlock("Which plan?"));
   expect(prompt).toContain("An agent consults you.");
-  expect(prompt).toContain(`, in Job ${asker.runId}`);
+  expect(prompt).not.toContain(asker.runId);
   expect(prompt).toMatch(inDataBlock("Asker"));
   expect(prompt).not.toContain("Find out.");
   await s.emit(sessionId, { type: "result", text: "Plan B." });

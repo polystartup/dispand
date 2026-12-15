@@ -26,17 +26,7 @@ export function renderPrompt(
  * (which the polled result names), a row's values, an agent's name, a consult's question, a plugin
  * update's values.
  */
-export const PLATFORM_VALUES: readonly string[] = [
-  "scheduled_for",
-  "operation",
-  "table_id",
-  "row_id",
-  "changed_field_ids",
-  "job_id",
-  "agent_id",
-  "status",
-  "asking_job_id",
-];
+export const PLATFORM_VALUES: readonly string[] = ["scheduled_for", "operation", "table_id", "row_id", "changed_field_ids", "job_id", "agent_id", "status"];
 
 /**
  * Which values the prompt of `readerId` (a node of `def`) reads are someone else's text, by
