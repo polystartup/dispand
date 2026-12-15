@@ -1,7 +1,6 @@
 import { eq, inArray } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
 import { conversationReads, runs } from "../db/schema.ts";
-import type { InitialContext } from "../rpc/context.ts";
 import { meter } from "../telemetry/index.ts";
 
 // What a private conversation read of its person's other private conversations with the same agent, and of their private
@@ -21,7 +20,7 @@ const BEFORE = "before";
  * recorded in the same transaction: what can't be recorded isn't given. `read` makes every query on the `db` it gets.
  */
 export async function recordingReads<T>(
-  { db, job }: Pick<InitialContext, "db" | "job">,
+  { db, job }: { db: Db; job?: { runId: string } | undefined },
   read: (db: Db | Tx) => Promise<{ value: T; from: (string | null)[] }>,
 ): Promise<T> {
   if (!job) return (await read(db)).value;

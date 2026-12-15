@@ -134,7 +134,7 @@ async function answer(db: Db | Tx, job: JobIdentity, where: MemoryScope, path: s
   if (!path) return { value: { ok: true, output: { entries: entries.length, index: memoryIndex(entries) } }, given: entries };
   const entry = entries.find((e) => e.path === path);
   if (!entry) return { value: { ok: false, error: `There is no entry ${path}.` }, given: [] };
-  const readable = await readableIds({ db: db as Db, job, ownerId: job.ownerId }, [entry.author.type === "agent" ? entry.author.runId : null]);
+  const readable = await readableIds({ db, job, ownerId: job.ownerId }, [entry.author.type === "agent" ? entry.author.runId : null]);
   return { value: { ok: true, output: view(entry, readable) }, given: [entry] };
 }
 

@@ -53,8 +53,8 @@ const ALLOWED: [string, string, string, number, Kind][] = [
   // Which run ids a Job is given: those it may read.
   [
     "memory/tools.ts",
-    "read",
-    'const readable = await readableIds({ db: app.db, job, ownerId: job.ownerId }, [entry.author.type === "agent" ? entry.author.runId : null]);',
+    "answer",
+    'const readable = await readableIds({ db, job, ownerId: job.ownerId }, [entry.author.type === "agent" ? entry.author.runId : null]);',
     1,
     "caller",
   ],

@@ -35,7 +35,8 @@ export async function withMemory(db: Db, harness: Harness, step: StepRow, start:
   // Built from the snapshot's instructions, whatever the stored start holds. On a runner, the
   // same reading also goes as files (`CliHarnessAdapter.start`).
   const onRunner = !isCloud(harness);
-  const job = { runId: run.id, ownerId: run.ownerId ?? "", workspaceId: run.workspaceId, agentId: run.agentId ?? "" };
+  // Only a conversation reads private memory: any other Job has nothing to record, and takes no transaction.
+  const job = run.conversationId === run.id ? { runId: run.id } : undefined;
   const { prompt, memory } = await recordingReads({ db, job }, async (tx) => {
     const value = await jobMemoryPrompt(tx, run, onRunner);
     return { value, from: value.elsewhere ? [MEMORY] : [] };
