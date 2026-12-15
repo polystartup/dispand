@@ -149,7 +149,7 @@ test("a call its session can't ask about, its tool's address having changed, nam
   await call(router.tools.update, { id: s.tool.id, url: elsewhere.url, headers: { Authorization: SECRET } }, { context: s.context });
   const refused = textOf(await run());
   expect(refused).toMatch(NEEDS);
-  expect(refused).toMatch(/stop its Job and write again/);
+  expect(refused).toMatch(/stop its Job on the Job's own page .* and write again/);
   expect(refused).toMatch(/turn off asking before this action on the agent's page, for every later call/);
   await unasked();
   expect(textOf(await run())).toBe("created there");
