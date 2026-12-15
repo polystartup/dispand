@@ -1,7 +1,7 @@
 import { sql } from "drizzle-orm";
 import { expect, onTestFinished, test } from "vitest";
 import { closeDb, migrateDb, openDb } from "./client.ts";
-import { agents, audit, questions, runs } from "./schema.ts";
+import { agentEscalations, agents, audit, questions, runs } from "./schema.ts";
 import { migrateTo } from "./upgrade-fixture.ts";
 
 test("on upgrade Stem's first-consult Approvals go, with their Audit rows but the general ones, the consults behind them stay, a scheduled Stem's question stays its person's, and a Stem that asked no one may ask that person", async () => {
@@ -16,6 +16,8 @@ test("on upgrade Stem's first-consult Approvals go, with their Audit rows but th
     ('stem', 'space', 'Stem', 'harness', '', 'assistant', 'disabled', 2),
     ('stem_picked', 'space', 'Stem', 'harness', '', 'assistant', 'whitelist', 0),
     ('clerk', 'space', 'Clerk', 'harness', '', null, 'disabled', 0)`);
+  await db.execute(sql`insert into "user" (id, name, email, email_verified) values ('ada', 'Ada', 'ada@example.com', true)`);
+  await db.execute(sql`insert into agent_escalations (agent_id, user_id) values ('stem', 'ada'), ('stem_picked', 'ada'), ('clerk', 'ada')`);
   await db.execute(sql`insert into runs (id, workspace_id, agent_id, version, status, source, consult_decision) values
     ('waits', 'space', 'stem', 0, 'waiting', 'agent', null), ('declined', 'space', 'stem', 0, 'running', 'agent', 'decline')`);
   await db.execute(sql`insert into runs (id, workspace_id, agent_id, version, status, source, cause) values
@@ -53,5 +55,10 @@ test("on upgrade Stem's first-consult Approvals go, with their Audit rows but th
     { id: "clerk", escalate: "disabled", revision: 0 },
     { id: "stem", escalate: "whitelist", revision: 3 },
     { id: "stem_picked", escalate: "whitelist", revision: 0 },
+  ]);
+  // Whom a Stem that asked no one once listed isn't asked again.
+  expect((await db.select({ agentId: agentEscalations.agentId }).from(agentEscalations).orderBy(agentEscalations.agentId)).map((r) => r.agentId)).toEqual([
+    "clerk",
+    "stem_picked",
   ]);
 });

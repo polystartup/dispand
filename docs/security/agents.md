@@ -291,7 +291,7 @@
   still allows them, else the agent's creator (a workflow run's: the workflow's creator) while
   `authorize` admits them, else the organization's owner, but never for a Job of a person's Stem, which nobody else
   reads: its question ends unanswered, and it names another member only once its person picks them or chooses Auto
-  (a Stem is made on Whitelist with nobody picked, and migration 0182 sets one that asked nobody on Whitelist). A `to` that resolves to nobody is
+  (a Stem is made on Whitelist with nobody picked, and migration 0182 sets one that asked nobody so too). A `to` that resolves to nobody is
   neither stored nor audited. In a chat, the person talking is asked, whatever the mode. Being
   addressed lets a person answer a question, checked again in the transaction that records the
   answer (`QuestionFlow.answer`), so one re-addressed meanwhile refuses whom it left; it never
