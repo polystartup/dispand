@@ -251,8 +251,8 @@ function Conversation({
           assistantAgentId={stem ? agentId : undefined}
           pickerAgentId={agentId}
           onPickAgent={onPickAgent}
-          start={(skillId, chatSelection) =>
-            api.jobs.start({ triggerId, timezone: localTimezone(), ...(skillId ? { skillId } : {}), ...(chatSelection ? { chatSelection } : {}) })
+          start={(skillId, chatSelection, changeSeen) =>
+            api.jobs.start({ triggerId, timezone: localTimezone(), changeSeen, ...(skillId ? { skillId } : {}), ...(chatSelection ? { chatSelection } : {}) })
           }
           runId={runId}
           onRunStarted={(id) => {

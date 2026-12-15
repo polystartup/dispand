@@ -21,7 +21,7 @@ import {
   CREATED_KINDS,
 } from "../db/schema.ts";
 import { newId } from "../ids.ts";
-import { recordAudit } from "../audit/record.ts";
+import { calledBy, recordAudit } from "../audit/record.ts";
 import { message } from "../messages/index.ts";
 import { logError } from "../log.ts";
 import { ownRun } from "../tools/procedures.ts";
@@ -225,7 +225,7 @@ export const install = managerProcedure.input(InstallInput).handler(({ input, co
         if (chosen && packageId) {
           const row = { id: packageId, ownerId: context.actorId, workspaceId, description, pluginId, community };
           await tx.insert(skillPackages).values({ ...row, name: await skillPackageName(tx, workspaceId, name) });
-          await store(tx, packageId, chosen.files, chosen.skills);
+          await store(tx, null, packageId, chosen.files, chosen.skills);
           await storeUpstream(tx, packageId, chosen.files);
         }
         const tools = [];
@@ -530,7 +530,7 @@ const resetOverride = managerProcedure
     if (kind === "skill") {
       // A skill's fields are its files: `file:<path>`.
       if (!field.startsWith("file:")) throw new ORPCError("BAD_REQUEST", message("plugins.override.notField"));
-      await context.db.transaction(async (tx) => resetFile(tx, context.access.workspaceId, id, field.slice("file:".length)));
+      await context.db.transaction(async (tx) => resetFile(tx, calledBy(context), id, field.slice("file:".length)));
       await context.engine.narrowWorkspaceSessions(context.access.workspaceId, context.db);
       return { overridden: [] };
     }

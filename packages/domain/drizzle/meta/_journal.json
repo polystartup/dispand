@@ -1265,6 +1265,13 @@
     {
       "idx": 180,
       "version": "7",
+      "when": 1797335778505,
+      "tag": "0180_agent_changes",
+      "breakpoints": true
+    },
+    {
+      "idx": 181,
+      "version": "7",
       "when": 1797337538272,
       "tag": "0181_private_memory",
       "breakpoints": true

@@ -63,7 +63,7 @@ test("TriggerWidget with a chat placement starts the Job with the first message"
   const user = mount();
   await user.type(await screen.findByLabelText("Message"), "Anything urgent?{Enter}");
   await waitFor(() => expect(fake.runs.sendChat.mock.calls[0]![0]).toEqual({ runId: "run_1", text: "Anything urgent?" }));
-  expect(fake.jobs.start.mock.calls[0]![0]).toEqual({ triggerId: "trigger_1", timezone: localTimezone() });
+  expect(fake.jobs.start.mock.calls[0]![0]).toEqual({ triggerId: "trigger_1", timezone: localTimezone(), changeSeen: null });
   expect(fake.runs.start).not.toHaveBeenCalled();
 });
 

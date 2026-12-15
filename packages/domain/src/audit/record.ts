@@ -4,7 +4,7 @@ import { z } from "zod";
 import type { Db, Tx } from "../db/client.ts";
 import { audit, runs } from "../db/schema.ts";
 import { logError } from "../log.ts";
-import type { Admitted, InitialContext } from "../rpc/context.ts";
+import type { InitialContext } from "../rpc/context.ts";
 import { currentTraceId, isOpenedSecret, meter } from "../telemetry/index.ts";
 import {
   AUDIT_ACTIONS,
@@ -57,7 +57,7 @@ export type AuditEntry = {
 } & ({ workspaceId: string; jobId?: string | null } | { workspaceId?: undefined; jobId: string });
 
 /** Who a row of a procedure's change is for and by: the person who called it, or the Job that applied what they approved. */
-export const calledBy = (context: Pick<InitialContext, "job"> & Pick<Admitted, "actorId" | "access">) => ({
+export const calledBy = (context: Pick<InitialContext, "job"> & { actorId: string; access: { workspaceId: string } }) => ({
   workspaceId: context.access.workspaceId,
   ownerId: context.actorId,
   actor: context.job ? { type: "job" as const, runId: context.job.runId } : { type: "user" as const, userId: context.actorId },

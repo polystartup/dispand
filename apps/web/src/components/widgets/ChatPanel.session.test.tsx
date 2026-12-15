@@ -153,6 +153,7 @@ test("switching conversations retains the text, quote, held file and selected sk
   await user.click(screen.getByRole("button", { name: "Send" }));
   await waitFor(() =>
     expect(fake.runs.sendChat).toHaveBeenCalledWith({
+      changeSeen: null,
       runId: "run_1",
       text: "/tidy these rows\n\n> Quoted source",
       skillId: "skill_tidy",
@@ -199,6 +200,7 @@ test("stopping in the background retains its draft, quote, file and skill in the
   await user.click(screen.getByRole("button", { name: "Send" }));
   await waitFor(() =>
     expect(fake.runs.sendChat).toHaveBeenCalledWith({
+      changeSeen: null,
       runId: "run_1",
       text: "/tidy these rows\n\n> Quoted source",
       skillId: "skill_tidy",
@@ -242,7 +244,7 @@ test("two widgets showing the same Job have independent composers", async () => 
   await waitFor(() => expect(left.getByLabelText<HTMLTextAreaElement>("Message").value).toBe(""));
   expect(right.getByLabelText<HTMLTextAreaElement>("Message").value).toBe("Right draft");
   await user.click(right.getByRole("button", { name: "Send" }));
-  await waitFor(() => expect(fake.runs.sendChat).toHaveBeenCalledWith({ runId: "run_1", text: "Right draft" }));
+  await waitFor(() => expect(fake.runs.sendChat).toHaveBeenCalledWith({ runId: "run_1", text: "Right draft", changeSeen: null }));
   show([
     { surfaceKey: "left", runId: "run_1" },
     { surfaceKey: "right", runId: "run_1" },
@@ -278,7 +280,7 @@ test("an upload finishes in its original conversation while another conversation
   show([{ surfaceKey: "left", runId: "run_1" }]);
   await screen.findByText("notes.txt");
   await user.click(screen.getByRole("button", { name: "Send" }));
-  await waitFor(() => expect(fake.runs.sendChat).toHaveBeenCalledWith({ runId: "run_1", text: "Read this", attachmentIds: ["att_notes"] }));
+  await waitFor(() => expect(fake.runs.sendChat).toHaveBeenCalledWith({ runId: "run_1", text: "Read this", changeSeen: null, attachmentIds: ["att_notes"] }));
   expect(screen.queryByRole("alert")).toBeNull();
 });
 
@@ -298,7 +300,7 @@ test("a background send failure restores its own draft ahead of newer typing", a
   await waitFor(() => expect(box().value).toBe("First message\nNewer typing"));
   expect(await screen.findByRole("alert")).toBeTruthy();
   await user.click(screen.getByRole("button", { name: "Send" }));
-  await waitFor(() => expect(fake.runs.sendChat).toHaveBeenLastCalledWith({ runId: "run_1", text: "First message\nNewer typing" }));
+  await waitFor(() => expect(fake.runs.sendChat).toHaveBeenLastCalledWith({ runId: "run_1", text: "First message\nNewer typing", changeSeen: null }));
 });
 
 test("creating a Job keeps newer typing in the same conversation after the first send settles", async () => {
@@ -314,7 +316,7 @@ test("creating a Job keeps newer typing in the same conversation after the first
   show([{ surfaceKey: "left", runId: "run_1" }]);
   await waitFor(() => expect(box().value).toBe("Keep this next"));
   await user.click(screen.getByRole("button", { name: "Send" }));
-  await waitFor(() => expect(fake.runs.sendChat).toHaveBeenLastCalledWith({ runId: "run_1", text: "Keep this next" }));
+  await waitFor(() => expect(fake.runs.sendChat).toHaveBeenLastCalledWith({ runId: "run_1", text: "Keep this next", changeSeen: null }));
   expect(fake.runs.start).toHaveBeenCalledTimes(1);
 });
 
@@ -346,7 +348,7 @@ test("an old null route during first-send navigation does not replace the promot
   show([{ surfaceKey: "left", runId: "run_1" }]);
   await waitFor(() => expect(box().value).toBe("Draft during navigation"));
   await user.click(screen.getByRole("button", { name: "Send" }));
-  await waitFor(() => expect(fake.runs.sendChat).toHaveBeenLastCalledWith({ runId: "run_1", text: "Draft during navigation" }));
+  await waitFor(() => expect(fake.runs.sendChat).toHaveBeenLastCalledWith({ runId: "run_1", text: "Draft during navigation", changeSeen: null }));
   expect(fake.runs.start).toHaveBeenCalledTimes(1);
 });
 

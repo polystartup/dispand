@@ -1,6 +1,6 @@
 import { call } from "@orpc/server";
 import { contentDigest } from "@dispand/runner-protocol/digest";
-import { eq } from "drizzle-orm";
+import { asc, eq } from "drizzle-orm";
 import { expect, test } from "vitest";
 import { audit, pluginFiles, pluginNativeFiles, plugins as pluginsTable } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
@@ -74,6 +74,13 @@ test("an update moves the native revision, and the runner gets it only while one
     const moved = (await fx.row()).nativeDigest!;
     expect(moved).not.toBe(first);
     expect(moved).toBe(contentDigest(await fx.native()));
+    // Its agents run another version from now on: the Audit says so, as for one approved by itself.
+    const version = { resourceId: fx.pluginId, details: { items: (await fx.native()).length, content: "changed" } };
+    const rows = () => fx.ctx.db.select({ resourceId: audit.resourceId, details: audit.details }).from(audit).where(eq(audit.action, "plugin.nativeApproved"));
+    expect(await rows()).toEqual([version]);
+    // An update that finds nothing new moves nothing.
+    await updatePlugin(fx.ctx, fx.pluginId);
+    expect(await rows()).toEqual([version]);
     // The revision a start named before the update is no longer served; the new one is.
     expect(await nativePluginForRunner(fx.ctx.db, runnerId, fx.pluginId, first)).toBeNull();
     expect(await nativePluginForRunner(fx.ctx.db, runnerId, fx.pluginId, moved)).toEqual({
@@ -159,8 +166,17 @@ test("a manager approves the revision a Job's update left behind; a member or th
     expect(row.nativeDigest).not.toBe(first);
     expect(await behind()).toBe(false);
     // Ids and a count only.
-    const rows = await fx.ctx.db.select({ resourceId: audit.resourceId, details: audit.details }).from(audit).where(eq(audit.action, "plugin.nativeApproved"));
-    expect(rows).toEqual([{ resourceId: fx.pluginId, details: { items: (await fx.native()).length } }]);
+    const approved = () =>
+      fx.ctx.db
+        .select({ resourceId: audit.resourceId, details: audit.details })
+        .from(audit)
+        .where(eq(audit.action, "plugin.nativeApproved"))
+        .orderBy(asc(audit.at), asc(audit.id));
+    expect(await approved()).toEqual([{ resourceId: fx.pluginId, details: { items: (await fx.native()).length, content: "changed" } }]);
+    // The same revision again changes nothing, and its row says nothing did.
+    const again = await call(router.plugins.nativePreview, { id: fx.pluginId }, { context: fx.ctx });
+    await call(router.plugins.approveNative, { id: fx.pluginId, sha, reviewed: again.reviewed }, { context: fx.ctx });
+    expect((await approved()).at(-1)).toEqual({ resourceId: fx.pluginId, details: { items: (await fx.native()).length } });
 
     // The source moved past the plugin's commit: approving is a conflict, the plugin is updated instead.
     fx.plugin.commit({ "README.md": "Upstream again.\n" });

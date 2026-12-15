@@ -22,7 +22,7 @@ import {
 } from "../db/schema.ts";
 import { EngineError, passOn } from "../engine/errors.ts";
 import { messageRow } from "../engine/message-parts.ts";
-import { movedOf } from "../engine/moved.ts";
+import { changedIn, holdUnseen, movedOf } from "../engine/moved.ts";
 import { hasAgents, runIssues } from "../engine/problems.ts";
 import {
   awaitsConsentOf,
@@ -304,10 +304,11 @@ export const workflows = { create, update, delete: remove, list, get, setSchedul
 /** Changing a run still requires the legacy owner as well as access to its workspace. */
 async function requireOwnedRun(context: RunReader, runId: string) {
   const [row] = await context.db
-    .select({ id: runsTable.id })
+    .select()
     .from(runsTable)
     .where(and(eq(runsTable.id, runId), eq(runsTable.ownerId, context.ownerId), readableRun(context)));
   if (!row) throw runNotFound();
+  return row;
 }
 
 /**
@@ -471,10 +472,13 @@ const sendChat = memberProcedure
       continueChat: z.boolean().optional(),
       skillId: z.string().max(64).optional(),
       attachmentIds: z.array(z.string().max(64)).max(MAX_RESULT_FILES).optional(),
+      /** The mark of the agent's change its page showed (`runs.changed`), null for none: left out, nothing is held back. */
+      changeSeen: z.string().max(64).nullable().optional(),
     }),
   )
   .handler(async ({ input, context }) => {
-    await requireOwnedRun(asReader(context), input.runId);
+    const run = await requireOwnedRun(asReader(context), input.runId);
+    if (input.changeSeen !== undefined) holdUnseen(await changedIn(context.db, run, await definitionOf(context.db, run)), input.changeSeen);
     if (context.job && input.skillId) throw new ORPCError("FORBIDDEN", message("workflows.ownerSkill"));
     // Files held for the owner (`files.hold`) go only with the owner's own message.
     if (context.job && input.attachmentIds?.length) throw new ORPCError("FORBIDDEN", message("data.file.agentOnly"));
@@ -558,6 +562,15 @@ const moved = signedInProcedure
   .handler(({ input, context }) =>
     inReadableRun(context, input.runId, async (run) =>
       run.ownerId === context.ownerId && !context.job ? movedOf(context.db, run, await definitionOf(context.db, run)) : null,
+    ),
+  );
+
+/** Whether someone else changed its agent since the person last wrote in their conversation (`changedIn`); null for anyone else. Polled by the open chat. */
+const changed = signedInProcedure
+  .input(runInput)
+  .handler(({ input, context }) =>
+    inReadableRun(context, input.runId, async (run) =>
+      run.ownerId === context.ownerId && !context.job ? changedIn(context.db, run, await definitionOf(context.db, run)) : null,
     ),
   );
 
@@ -815,6 +828,7 @@ const acknowledge = signedInProcedure
 export const runs = {
   access,
   moved,
+  changed,
   start,
   sendChat,
   setChatSelection,

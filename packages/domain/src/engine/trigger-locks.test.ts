@@ -119,7 +119,7 @@ const LISTED: Record<string, string[]> = {
   "agents/consults.ts": ["insert agentConsults"],
   // An agent's save: rows of the agent it holds.
   "agents/escalations.ts": ["insert agentEscalations"],
-  // One agent each, its path's first wait among these rows: an edit's expected field, after the consult
+  // One agent each, its path's first wait among these rows: an edit, after the consult
   // lock; a native grant, after its plugins; a CLI rule's removal, alone. A creation names the agents it
   // consults by id (`lockAgents`) before its skills and tools. A save key-shares its tables after the consult
   // lock, before its agent. Then rows of the agent it holds or made.
@@ -128,7 +128,7 @@ const LISTED: Record<string, string[]> = {
     "insert agentSkills",
     "insert agentTables",
     "insert agentTools",
-    "lock agents update",
+    "lock agents no key update",
     "lock agents update",
     "lock agents update",
     "lockAgents",
