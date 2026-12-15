@@ -448,8 +448,17 @@ test("run controls › a private conversation's ids reach nobody who can't open 
   // The checkpoint of its root cause went to Bo, and an agent answered another of his: items he keeps, of a run he can't open.
   const item = { runId, ownerId: "bo", addresseeId: "bo", placement: "notifications" as const, kind: "approval" as const, status: "answered" as const, rootId };
   const payload = { kind: "permission" as const, toolName: "checkpoint", input: {}, canAlwaysAllow: false };
+  await db.insert(stepRuns).values({ id: "step_private", runId, nodeId: "n_later", status: "failed" });
   await db.insert(questions).values({
-    ...{ ...item, id: "checkpoint", payload, answer: { kind: "permission", decision: "allow" }, answeredAt: new Date(), consultRunId: consultedId },
+    ...{
+      ...item,
+      id: "checkpoint",
+      stepRunId: "step_private",
+      payload,
+      answer: { kind: "permission", decision: "allow" },
+      answeredAt: new Date(),
+      consultRunId: consultedId,
+    },
     answeredBy: { type: "agent", agentId: "agent_bo", runId: consultedId, name: "Expert" },
   });
 
@@ -478,7 +487,7 @@ test("run controls › a private conversation's ids reach nobody who can't open 
       const got = await answered(path, input as object, as);
       // A Job reads its person's own runs, and an approval's question goes to a person.
       if ("refused" in got) expect(got, `${path} as ${who(as)}`).toMatchObject({ refused: expect.stringMatching(/^(FORBIDDEN|NOT_FOUND)$/) });
-      for (const id of [runId, consultedId]) expect(JSON.stringify(got), `${path} as ${who(as)}`).not.toContain(id);
+      for (const id of [runId, consultedId, "step_private"]) expect(JSON.stringify(got), `${path} as ${who(as)}`).not.toContain(id);
     }
   // Bo still sees what happened, without where; Ana sees both.
   expect((await answered("jobs.get", { id: "reaction" }, s.bo)).out).toMatchObject({ cause: { kind: "event", eventId: "evt_reaction", depth: 1 } });
@@ -493,6 +502,8 @@ test("run controls › a private conversation's ids reach nobody who can't open 
       id: "checkpoint",
       runId: null,
       run: { id: null },
+      agent: expect.objectContaining({ id: null }),
+      trigger: null,
       consultRunId: null,
       answeredBy: expect.objectContaining({ name: "Expert", runId: null }),
     }),

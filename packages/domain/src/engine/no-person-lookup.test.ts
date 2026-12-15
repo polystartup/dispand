@@ -352,7 +352,7 @@ const ALLOWED: [string, string, string, number, Kind][] = [
   [
     "engine/step-lifecycle.ts",
     "reopen",
-    'if (!(await hasAgents(tx, run.ownerId, run.workspaceId, def))) throw new EngineError("INVALID", message("engine.laterAgentGone"));',
+    'if (!(await hasAgents(tx, run.ownerId, run.workspaceId, agentIds))) throw new EngineError("INVALID", message("engine.laterAgentGone"));',
     1,
     "identity",
   ],

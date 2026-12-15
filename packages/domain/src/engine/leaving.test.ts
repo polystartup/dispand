@@ -229,6 +229,20 @@ test("an Approval with no deadline that waits in a conversation that is over end
   expect(await s.reasons()).toEqual([]);
 });
 
+test("a turn still under way in a conversation that is over is stopped too", async () => {
+  const s = await setup();
+  const { runId, sessionId } = await s.start(s.chat.id, s.bo.ownerId);
+  await s.db.update(runs).set({ status: "failed" }).where(eq(runs.id, runId));
+  await s.scheduler.tick();
+  expect(s.adapter.stops).not.toContain(sessionId);
+  await s.archive();
+  await s.scheduler.tick();
+  expect(await s.db.select({ status: stepRuns.status, error: stepRuns.error }).from(stepRuns).where(eq(stepRuns.runId, runId))).toEqual([
+    { status: "failed", error: STOPPED },
+  ]);
+  await vi.waitFor(() => expect(s.adapter.stops).toContain(sessionId));
+});
+
 test("two passes at once stop a chat once", async () => {
   const s = await setup();
   const left = await s.inTheMiddle();

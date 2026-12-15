@@ -380,8 +380,11 @@ export async function reopen(
           .returning();
   // They run on what is there now, checked as a start checks it: what they use may have been deleted once the run was over.
   if (waiting.length) {
-    if (!(await hasAgents(tx, run.ownerId, run.workspaceId, def))) throw new EngineError("INVALID", message("engine.laterAgentGone"));
-    const [issue] = await runIssues(tx, run.workspaceId, def);
+    const ids = new Set(waiting.map((row) => row.nodeId));
+    const later = nodesOf(def).filter((n) => ids.has(n.id) || (n.loopId && ids.has(n.loopId)));
+    const agentIds = [...new Set(later.flatMap((n) => n.agentId ?? []))];
+    if (!(await hasAgents(tx, run.ownerId, run.workspaceId, agentIds))) throw new EngineError("INVALID", message("engine.laterAgentGone"));
+    const issue = (await runIssues(tx, run.workspaceId, def)).find((i) => later.some((n) => n.id === i.nodeId));
     if (issue) throw new EngineError("INVALID", message(issue.message.key, issue.message.values));
   }
   for (const row of waiting) out.push({ type: "step", step: stepView(row) });

@@ -125,7 +125,7 @@ const definitionOf = async (db: Db, run: typeof runsTable.$inferSelect) => run.d
 
 /** Every agent the definition names must be the workspace's, and no other person's Assistant. */
 async function requireAgents(db: Db, actorId: string, workspaceId: string, def: WorkflowDef) {
-  if (!(await hasAgents(db, actorId, workspaceId, def))) throw new ORPCError("NOT_FOUND", message("workflows.agentNotFound"));
+  if (!(await hasAgents(db, actorId, workspaceId, agentIdsOf(def)))) throw new ORPCError("NOT_FOUND", message("workflows.agentNotFound"));
 }
 
 /** Every table the definition's data steps name must be one of the owner's. */

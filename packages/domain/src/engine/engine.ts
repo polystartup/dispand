@@ -25,6 +25,7 @@ import {
   consultScopes,
   redrainScopes,
   sessionlessEnded,
+  stillWorks,
   unansweredConsult,
 } from "./discovery.ts";
 import {
@@ -714,7 +715,10 @@ export class Engine {
    */
   async endLeft(): Promise<void> {
     const inLeft = leftConversation(this.db);
-    const going = await this.db.selectDistinct({ id: runs.conversationId }).from(runs).where(and(activeRun, inLeft));
+    const going = await this.db
+      .selectDistinct({ id: runs.conversationId })
+      .from(runs)
+      .where(and(stillWorks(this.db), inLeft));
     const asking = await this.db
       .selectDistinct({ id: runs.conversationId })
       .from(runs)
@@ -739,7 +743,8 @@ export class Engine {
       const going = await lockRuns(tx, all);
       spanEvent("engine.conversation.left", { "dispand.run.id": id, "dispand.jobs.count": going.length });
       const ended: StepRow[] = [];
-      for (const runId of going) ended.push(...(await this.stopIn(tx, runId, out, "stopped-left")));
+      // Those over too: a branch of one may still be at work.
+      for (const runId of all) ended.push(...(await this.stopIn(tx, runId, out, "stopped-left")));
       // What waits in a run that was over.
       await this.consults.expire(tx, inArray(questions.runId, all), out, "stopped-left");
       return ended;

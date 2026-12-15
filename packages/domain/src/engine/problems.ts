@@ -8,7 +8,7 @@ import { loadTableSchemas } from "../data/tables.ts";
 import { loadToolSchemas } from "../tools/executor.ts";
 import { tableIdsOf, validateDataSteps } from "../workflows/data-steps.ts";
 import { validateWorkflow, type WorkflowIssue } from "../workflows/derive.ts";
-import { agentIdsOf, type WorkflowDef } from "../workflows/model.ts";
+import type { WorkflowDef } from "../workflows/model.ts";
 import { toolIdsOf, validateToolSteps } from "../workflows/tool-steps.ts";
 import type { CliHarness, StartParams } from "./harness.ts";
 
@@ -84,9 +84,8 @@ export async function runIssues(db: Db | Tx, workspaceId: string, def: WorkflowD
   ];
 }
 
-/** Whether every agent `def` names is the workspace's still, and no other person's Assistant than `actorId`'s. */
-export async function hasAgents(db: Db | Tx, actorId: string | null, workspaceId: string, def: WorkflowDef): Promise<boolean> {
-  const ids = agentIdsOf(def);
+/** Whether each of these agents (each id once) is the workspace's still, and no other person's Assistant than `actorId`'s. */
+export async function hasAgents(db: Db | Tx, actorId: string | null, workspaceId: string, ids: string[]): Promise<boolean> {
   if (ids.length === 0) return true;
   const rows = await db
     .select({ id: agents.id })
