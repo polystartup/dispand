@@ -146,7 +146,7 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
 - **A person's private memory with an agent is read by their conversations with it that aren't shared, and by them alone.** Such a conversation
   writes there, and to a shared memory only as a proposal its person approved; an agent it consults writes to none. Never in a runner's
   memory files; a session's transcript, on its runner's disk, holds what that session was given of it, as it holds the conversation. With the image, a
-  session sees its own conversation's transcript alone; on the bare install, another session of that machine can read it ([Sessions](docs/security/sessions.md)).
+  session sees its own conversation's transcript alone; on the bare install, a command someone allows in their own Claude Code session can read it ([Sessions](docs/security/sessions.md)).
   [`private.test.ts`](packages/domain/src/memory/private.test.ts): "private memory › no other Job reads it, by any path: not in its prompt, its files, a tool, or the Audit",
   "private memory › its person alone lists, finds, changes and is shown the Audit of it; for anyone else each of these says it isn't there",
   "private memory › nothing of it goes in a runner's memory files, for the conversation that reads it either",
