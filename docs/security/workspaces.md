@@ -73,7 +73,7 @@
   database refuses a chat Job without one (`db/private-conversations-migration.test.ts`, `rpc/run-controls.test.ts`).
   A conversation's questions go to its person alone, even when "May ask people" is on and for what a consulted
   agent asks: there is no next hop (neither the agent's creator nor the organization's owner), so a question
-  sent to its person's Inbox that they don't answer within 72 hours, or can no longer answer, ends unanswered
+  asked outside a chat that its person doesn't answer within 72 hours, or can no longer answer, ends unanswered
   (`engine/routing.test.ts`). One asked in the chat itself waits there.
   A manager no longer stops another person's private conversation, or what it consulted, from What waits, and
   decides a limit per Job's item by the Jobs' ids, with no text and no link. What a conversation's agent wrote
