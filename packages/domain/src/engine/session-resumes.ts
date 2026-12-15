@@ -9,7 +9,7 @@ import type { Paused } from "../runners/grants.ts";
 import type { HeldSession } from "../runners/hub.ts";
 import type { SecretBox } from "../secrets.ts";
 import type { Hold } from "../spending/holds.ts";
-import { resumePrompt } from "./answers.ts";
+import { recapPrompt, resumePrompt } from "./answers.ts";
 import type { Delivery } from "./delivery.ts";
 import { ACTIVE_RUN, idleChat } from "./discovery.ts";
 import { RUN_ENDED, RUNNER_REVOKED } from "./errors.ts";
@@ -458,7 +458,7 @@ export class SessionResumes {
       // Read through `checkedAnswer` (`toCarry`): a consult taken back since it was answered goes as its refusal.
       const unsent = await this.toCarry(messages, step);
       const built = resumePrompt(
-        step.cliSessionId ? null : step.start!.recap ? { recap: step.start!.prompt } : step.start!.prompt,
+        step.cliSessionId ? null : step.start!.recap ? recapPrompt(step.start!.prompt, answered.length + unsent.length > 0, undefined) : step.start!.prompt,
         answered,
         step.harness?.kind === "codex" ? unsent.slice(0, 1) : unsent,
         waiting,

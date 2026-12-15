@@ -67,7 +67,7 @@ export type StartParams = Omit<ClaudeSessionStart, "harness" | "cwd" | "permissi
   restricted?: true;
   /**
    * `prompt` is a chat's conversation so far, for a fresh session on a runner that doesn't have it: no turn of its
-   * own. The start carries the message owed with it (`SessionStarts.launchHere`). Never sent to the runner.
+   * own. What it is to answer is decided as the start goes (`SessionStarts.launchHere`). Never sent to the runner.
    */
   recap?: true;
   /** A fresh cloud chat seeds these earlier messages without starting a turn. */

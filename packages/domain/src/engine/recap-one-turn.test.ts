@@ -4,9 +4,8 @@ import { and, eq } from "drizzle-orm";
 import { expect, test } from "vitest";
 import { messages } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
-import { runnerWithClis } from "../runners/test-support.ts";
 import { type Numbered, type ScriptedRunner, startedJob, waitFor } from "../runners/test-support-runner.ts";
-import { earlierConversation, RESUME_PROMPT, resumePrompt } from "./answers.ts";
+import { withRecap } from "./answers.ts";
 
 // A fresh session told the conversation again answers the person's message, in the same turn: sent alone, the
 // conversation would get an answer of its own first. Over a real WebSocket, with each CLI's numbering rules.
@@ -155,38 +154,32 @@ test("a personal Codex worker told the conversation again records the message it
   await waitFor(async () => expect(await c.row()).toMatchObject({ workerStartedFor: (await c.message("And now?")).id }));
 });
 
-test("a chat lost in the middle of a turn with nothing owed is told to go on, after the conversation", async () => {
-  const c = await answeredChat("claude-code");
-  const { runnerId: elsewhere } = await runnerWithClis(c.context, "Elsewhere");
-  await c.context.engine.sendChat(c.runId, "Count them");
-  await waitFor(() => expect(c.sends(c.sessionId)).toEqual(["Count them"]));
-  c.runner().emit(c.sessionId, { type: "turn-start", turnId: "t1", interruptible: true });
-  c.runner().emit(c.sessionId, { type: "text", delta: "Counting." });
-  await waitFor(async () => expect(await c.row()).toMatchObject({ turnStatus: "running" }));
-  const step = await c.row();
-  await call(
-    router.harnesses.update,
-    { id: step.harnessId!, name: "CLI", kind: "claude-code", permissionMode: "default", runnerId: elsewhere },
-    { context: c.context },
-  );
-  await c.reconnect([]);
-  // Opened again for the runner its harness names now, which isn't there to take it yet.
-  await waitFor(async () => expect(await c.row()).toMatchObject({ runnerId: elsewhere, start: expect.anything() }));
-  const { start } = await c.row();
-  expect(start!.prompt).toContain("You answered: Counting.");
-  expect(start!.prompt.endsWith(`\n\n${RESUME_PROMPT}`)).toBe(true);
-  expect(start).not.toHaveProperty("recap");
-});
+test.each(["claude-code", "codex"] as const)(
+  "a slash command asked of a fresh %s session stays an input of its own: the conversation before it asks for nothing",
+  async (kind) => {
+    const c = await answeredChat(kind);
+    await c.switched();
+    const runner = c.runner();
+    runner.cut = { type: "session.start", at: "before" };
+    await c.context.engine.sendChat(c.runId, "/office:tidy these rows");
+    await runner.closed;
+    await c.reconnect([{ id: c.sessionId, received: 1 }]);
+    await waitFor(() => expect(c.starts()).toHaveLength(2));
+    // Cut and sent again alike.
+    for (const { start } of c.machine.seen.filter((f): f is Start => f.type === "session.start").slice(1)) {
+      expect(start.prompt).toContain("You answered: The first answer.");
+      expect(start.prompt.endsWith("reply with only “Ready.”")).toBe(true);
+      expect(start.prompt).not.toContain("/office:tidy");
+    }
+    const { sessionId } = c.starts()[1]!.start;
+    if (kind === "codex") await c.turn(sessionId, "t1", "Ready.");
+    await waitFor(() => expect(c.sends(sessionId)).toEqual(["/office:tidy these rows"]));
+  },
+);
 
-test("a slash command asked of a session told the conversation again stays the first text it sees, the conversation after it", () => {
-  const recap = earlierConversation([{ role: "user", text: "Hello" }], TEXT);
-  const unsent = [
-    { id: "m1", text: "/office:tidy these rows" },
-    { id: "m2", text: "Then summarize" },
-  ] as Parameters<typeof resumePrompt>[2];
-  expect(resumePrompt({ recap }, [], unsent, [], true)).toMatchObject({
-    prompt: `/office:tidy these rows\n\n${recap}`,
-    messages: [unsent[0]],
-    laterMessages: [unsent[1]],
-  });
+test("a recap's start carries the messages owed up to a slash command, which runs as itself after them; Codex's, the first one only", () => {
+  const owed = ["Hello", "And this", "/office:tidy these rows", "Then summarize"].map((text, i) => ({ id: `m${i}`, text })) as Parameters<typeof withRecap>[1];
+  expect(withRecap("claude-code", owed)).toEqual(owed.slice(0, 2));
+  expect(withRecap("codex", owed)).toEqual(owed.slice(0, 1));
+  expect(withRecap("claude-code", owed.slice(2))).toEqual([]);
 });

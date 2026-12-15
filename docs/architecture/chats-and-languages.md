@@ -24,10 +24,11 @@ the resumed CLI failed before reporting anything). When no transcript can resume
 creates a fresh session on the same step, told the conversation so far in its start prompt (the
 newest turns that fit the prompt bound) and asked the owner's messages since the agent's last
 answer in that same prompt, files included, so its first turn answers them and never the
-conversation alone. Codex gets the first of them there and the others one turn each; a slash
-command comes first in the prompt, so it runs as itself; a cloud session has the conversation
-as history instead and gets the messages as messages. A session lost in the middle of a turn
-that owes no message is told to go on. A chat follows its harness: once the harness names
+conversation alone (`recapPrompt`, decided as the start goes out). Codex gets the first of them
+there and the others one turn each. A slash command stays an input of its own, or it wouldn't
+run: the conversation before it then asks for a bare "Ready." A cloud session has the
+conversation as history instead and gets the messages as messages. A session lost in the middle
+of a turn that owes no message is told to go on. A chat follows its harness: once the harness names
 another runner, its next session starts that way on the harness's runner, with or without an
 explicit continuation, and also when an open chat's lost session gets its next message or a skill
 replaces its session (`followHarness`). An open chat whose gone session still has a question
