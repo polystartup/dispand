@@ -825,6 +825,8 @@ export const runs = pgTable(
     index("runs_root_idx").on(t.rootId),
     // A person's runs in a workspace, newest first (`runs.list`, read backwards, and its cursor).
     index("runs_owner_idx").on(t.ownerId, t.workspaceId, t.createdAt, t.id),
+    // A workspace's runs, newest first, who may read each checked on the way (`jobs.list`).
+    index("runs_workspace_idx").on(t.workspaceId, t.createdAt, t.id),
     oneOf(t.source, RUN_SOURCES),
     oneOf(t.status, RUN_STATUSES),
     oneOf(t.consultDecision, CONSULT_DECISIONS),

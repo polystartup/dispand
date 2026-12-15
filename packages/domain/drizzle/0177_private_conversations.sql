@@ -4,6 +4,7 @@ ALTER TABLE "runs" ADD COLUMN "shared_at" timestamp with time zone;--> statement
 ALTER TABLE "runs" ADD CONSTRAINT "runs_conversation_id_runs_id_fk" FOREIGN KEY ("conversation_id") REFERENCES "public"."runs"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 CREATE INDEX "runs_conversation_idx" ON "runs" USING btree ("conversation_id");--> statement-breakpoint
 CREATE INDEX "runs_shared_idx" ON "runs" USING btree ("workspace_id") WHERE "runs"."shared_at" is not null;--> statement-breakpoint
+CREATE INDEX "runs_workspace_idx" ON "runs" USING btree ("workspace_id","created_at","id");--> statement-breakpoint
 -- A chat is its own conversation: a Job whose trigger is a chat, and a workflow run whose version's trigger is one.
 UPDATE "runs" SET "conversation_id" = "id"
 WHERE ("source" = 'agent' AND "def" #>> '{trigger,field,type}' = 'chat')
