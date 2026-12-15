@@ -554,7 +554,14 @@ test("run controls › a private chat that started a Job, or consulted one, befo
     });
     await db.insert(stepRuns).values([
       { id: `${id}_trigger`, runId: id, nodeId: "trigger", status: "succeeded", outputs: trigger.outputs },
-      { id: `${id}_step`, runId: id, nodeId: "job", status: "running", outputs: { seen: s.runId }, start: { prompt: `- Job: ${s.runId}, finished` } as never },
+      {
+        id: `${id}_step`,
+        runId: id,
+        nodeId: "job",
+        status: "running",
+        outputs: { result: `Read ${s.runId}.` },
+        start: { prompt: `- Job: ${s.runId}, finished` } as never,
+      },
     ]);
   };
   await old("after", {
@@ -595,10 +602,10 @@ test("run controls › a private chat that started a Job, or consulted one, befo
   }
   // The rest of it stays.
   const { run, steps } = await call(router.runs.get, { runId: "after" }, { context: s.bo });
-  const kept = { table_id: JOB, operation: "finished", agent_id: s.clerk.id, agent: "Clerk", status: "succeeded" };
+  const kept = { table_id: JOB, operation: "finished", job_id: "(private)", agent_id: s.clerk.id, agent: "Clerk", status: "succeeded" };
   expect(run.trigger).toEqual({ type: "event", eventId: "evt", outputs: kept });
   expect(steps.find((step) => step.id === "after_trigger")).toMatchObject({ outputs: kept });
-  expect(steps.find((step) => step.id === "after_step")).toMatchObject({ prompt: "- Job: (private), finished" });
+  expect(steps.find((step) => step.id === "after_step")).toMatchObject({ prompt: "- Job: (private), finished", outputs: { result: "Read (private)." } });
   for (const as of [s.bo, s.job]) {
     const listed = await call(router.runs.list, {}, { context: as });
     expect(listed.map((r) => r.id)).toEqual(expect.arrayContaining(["after", "consulted", "polled"]));

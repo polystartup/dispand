@@ -345,19 +345,20 @@ async function hiddenJobs(reader: RunReader, triggers: RunTrigger[]): Promise<st
   const readable = await readableIds(reader, named);
   return named.filter((id) => !readable.has(id));
 }
-const withoutJobs = (outputs: Record<string, string>, hidden: string[]) =>
-  Object.fromEntries(Object.entries(outputs).filter(([, value]) => !hidden.includes(value)));
+const withoutJobs = (text: string, hidden: string[]) => hidden.reduce((left, id) => left.replaceAll(id, "(private)"), text);
+const outputsWithoutJobs = (outputs: Record<string, string>, hidden: string[]) =>
+  Object.fromEntries(Object.entries(outputs).map(([name, value]) => [name, withoutJobs(value, hidden)]));
 /** A run and a step as their reader sees them: without the ids `hidden` (`hiddenJobs`). */
 function shownRun(run: ReturnType<typeof runView>, hidden: string[]) {
   const { trigger } = run;
-  return hidden.length && "outputs" in trigger ? { ...run, trigger: { ...trigger, outputs: withoutJobs(trigger.outputs, hidden) } } : run;
+  return hidden.length && "outputs" in trigger ? { ...run, trigger: { ...trigger, outputs: outputsWithoutJobs(trigger.outputs, hidden) } } : run;
 }
 function shownStep(step: ReturnType<typeof stepView>, hidden: string[]) {
   if (!hidden.length) return step;
   return {
     ...step,
-    outputs: step.outputs && withoutJobs(step.outputs, hidden),
-    prompt: step.prompt && hidden.reduce((prompt, id) => prompt.replaceAll(id, "(private)"), step.prompt),
+    outputs: step.outputs && outputsWithoutJobs(step.outputs, hidden),
+    prompt: step.prompt && withoutJobs(step.prompt, hidden),
   };
 }
 
