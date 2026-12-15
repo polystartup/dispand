@@ -141,7 +141,9 @@ export class QuestionFlow {
   /** A pending question with no route whose addressee was deleted, locked in `tx`: to whom its run's questions go (`addresseeOf`). */
   private async readdress(tx: Tx, q: QuestionRow, out: Out[]): Promise<boolean> {
     // An organization whose owner was deleted has no one to ask: the question waits, and the tick goes on.
-    const to = await addresseeOf(tx, q.runId).catch((err: unknown) => void logError("question.readdress failed", err, { ref: q.id }));
+    const to = await addresseeOf(tx, q.runId, { checkpoint: q.rootId !== null }).catch(
+      (err: unknown) => void logError("question.readdress failed", err, { ref: q.id }),
+    );
     if (!to) return false;
     const [moved] = await tx.update(questions).set({ ownerId: to, addresseeId: to }).where(eq(questions.id, q.id)).returning();
     await recordAudit(tx, {

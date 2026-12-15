@@ -201,6 +201,9 @@ test("TriggerSheet creates a trigger on other agents' Jobs, with their operation
   await user.type(screen.getByLabelText("Instructions"), "Look into it.");
   await user.click(screen.getByRole("radio", { name: "Table change" }));
   await user.selectOptions(screen.getByLabelText("Table"), "job");
+  // Read with the choice: a private conversation's Jobs never fire it.
+  const scope = screen.getByText("Only the workspace's Jobs and shared conversations. A private conversation's Jobs never fire it.");
+  expect(screen.getByLabelText("Table").getAttribute("aria-describedby")).toBe(scope.id);
   expect(screen.queryByRole("checkbox", { name: "A row is changed" })).toBeNull();
   await user.click(screen.getByRole("checkbox", { name: "One fails or is stopped" }));
   await user.click(screen.getByRole("checkbox", { name: "One finishes" }));

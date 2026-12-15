@@ -7,6 +7,7 @@ import { tableScope } from "../platform/rights.ts";
 import { inSpan, tracer } from "../telemetry/index.ts";
 import { signInOf } from "../tools/catalog.ts";
 import { isRunBound } from "../engine/views.ts";
+import { readableRun, type RunReader } from "../workspace/access.ts";
 
 // Stem's review of the workspace: what could be better, read from the workspace's rows
 // alone (no model), so a review costs one Job and its findings are testable. Stem only
@@ -51,17 +52,19 @@ const visibleAgents = (workspaceId: string, personId: string) =>
 
 /**
  * What could be better in the workspace, as `person` sees it: its agents, tables, tools and triggers,
- * and the person's own questions and runs. `person`: who reads (`id`), and whose Assistant they see
- * (`sees`, `privateViewer`): the person, or no one for a shared Job.
+ * and the person's own questions and runs, of the runs the reader may read (`readableRun`: a Job in
+ * no conversation reads none). `person`: who reads (`id`), the Job reading for them if any (`job`),
+ * and whose Assistant they see (`sees`, `privateViewer`): the person, or no one for a shared Job.
  */
 export async function reviewSignals(
   db: Db,
   workspaceId: string,
-  person: string | { id: string; sees: string },
+  person: string | { id: string; sees: string; job: RunReader["job"] },
   now: Date,
   timezone: string,
 ): Promise<ReviewSignal[]> {
-  const { id: personId, sees } = typeof person === "string" ? { id: person, sees: person } : person;
+  const { id: personId, sees, job } = typeof person === "string" ? { id: person, sees: person, job: undefined } : person;
+  const readable = readableRun({ db, ownerId: personId, job });
   return inSpan(traces, "assistant.review", {}, errorKind, async (span) => {
     const [ownAgents, ownTables, ownTools, ownTriggers, stale, declined] = await Promise.all([
       db
@@ -82,14 +85,12 @@ export async function reviewSignals(
         .where(
           and(
             eq(questions.addresseeId, personId),
-            // Not an Assistant's chat the reader doesn't see (a workflow run has no agent).
             inArray(
               questions.runId,
               db
                 .select({ id: runs.id })
                 .from(runs)
-                .leftJoin(agents, eq(agents.id, runs.agentId))
-                .where(and(eq(runs.workspaceId, workspaceId), or(isNull(agents.builtIn), eq(agents.ownerId, sees)))),
+                .where(and(eq(runs.workspaceId, workspaceId), readable)),
             ),
             eq(questions.status, "pending"),
             ne(questions.kind, "consult"),
@@ -101,15 +102,13 @@ export async function reviewSignals(
         .select({ payload: questions.payload, answer: questions.answer })
         .from(questions)
         .innerJoin(runs, eq(runs.id, questions.runId))
-        // A deleted agent's still count: its Job keeps the answer, with no agent.
-        .leftJoin(agents, eq(agents.id, runs.agentId))
         .where(
           and(
             eq(questions.addresseeId, personId),
             eq(runs.workspaceId, workspaceId),
             eq(runs.source, "agent"),
-            // The decisions the reader may see: to a shared Job, the person's Assistant's are private.
-            or(isNull(agents.builtIn), eq(agents.ownerId, sees)),
+            // The decisions the reader may see; a deleted agent's still count: its Job keeps the answer.
+            readable,
             eq(questions.kind, "approval"),
             eq(questions.status, "answered"),
             gte(questions.answeredAt, new Date(now.getTime() - DECLINED_DAYS * DAY)),

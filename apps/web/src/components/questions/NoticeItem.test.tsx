@@ -300,10 +300,9 @@ test("Jobs at their limit per Job say how many, whose and their limit, with no A
         { runId: "run_a", limitCents: 500, spentMicros: 5_000_000, startedAt: new Date("2026-12-04T14:00:00Z"), agentId: "agt_clerk" },
         { runId: "run_b", limitCents: 500, spentMicros: 5_100_000, startedAt: new Date("2026-12-04T14:10:00Z"), agentId: "agt_clerk" },
       ],
-      others: 1,
     },
   });
-  const item = screen.getByRole("article", { name: "Notice: 3 Jobs of Invoice clerk reached their $5 limit" });
+  const item = screen.getByRole("article", { name: "Notice: 2 Jobs of Invoice clerk reached their $5 limit" });
   expect(within(item).getByText("They wait before their next model call, until someone answers: a limit per Job never resets.")).toBeTruthy();
   expect(within(item).queryByRole("button", { name: "Acknowledge" })).toBeNull();
 });

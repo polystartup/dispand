@@ -1,0 +1,410 @@
+import { call } from "@orpc/server";
+import type { ServerToRunner } from "@dispand/runner-protocol";
+import { eq } from "drizzle-orm";
+import { expect, onTestFinished, test, vi } from "vitest";
+import { z } from "zod";
+import { openAttachment } from "../data/files.ts";
+import * as schema from "../db/schema.ts";
+import { agentConsults, agents, artifacts, attachments, chatQueue, messages, proposals, questions, runs, stepRuns, workspaceMembers } from "../db/schema.ts";
+import { CliHarnessAdapter } from "../engine/cli-harness.ts";
+import { Engine } from "../engine/engine.ts";
+import { PLATFORM_TOOLS, procedureOf, procedurePaths } from "../platform/tools.ts";
+import { harnessIn, ownerContext, personContext, recordingHub, runnerWithClis, secondWorkspace, stemOf } from "../runners/test-support.ts";
+import { defaultWorkflowDef } from "../workflows/model.ts";
+import { router } from "./router.ts";
+
+// A run in a conversation is read by its conversation's person alone, and by the Jobs of the same agent in
+// their conversations (`readableRun`); reading one opens no control. Each procedure that takes the id of something of a run is listed
+// here with who may use it, and a new one fails until it is.
+
+type Context = Awaited<ReturnType<typeof ownerContext>>;
+type Reader = Context & { job?: { runId: string; ownerId: string; workspaceId: string; agentId: string } };
+
+/** An input naming a run, or something of one: a step, a question, a queued message, a turn, a proposal, an artifact or a file sent in it. */
+const OF_A_RUN = /"(runIds?|jobId|stepRunId|stepId|questionIds?|queuedId|turnId|proposalId|attachmentIds?|fileIds?|pollItemIds)":/;
+/** Those that take it as `id`. */
+const BY_ID = ["jobs.get", "artifacts.get"];
+
+/** Gives what it names to whoever reads the run. */
+const READS = ["runs.get", "runs.stream", "runs.access", "runs.conversations", "jobs.get", "jobs.def", "jobs.consults", "artifacts.get", "spending.job"];
+/** The workspace's Audit, its managers' to read, narrowed to one Job. */
+const AUDIT = ["audit.list"];
+/** Acts on the run, or on what a person has in it: its person's alone. */
+const STARTERS = [
+  "runs.sendChat",
+  "runs.setChatSelection",
+  "runs.steerQueued",
+  "runs.editQueued",
+  "runs.removeQueued",
+  "runs.interruptChat",
+  "runs.stop",
+  // The setup of a conversation, and the sign-ins and settings that wake it once done.
+  "tools.setupReadiness",
+  "tools.authorize",
+  "tools.fillSettings",
+  "harnesses.create",
+  "plugins.setUp",
+  // The skills a conversation's message box offers.
+  "assistantCommands",
+];
+/** Answers an item of the Inbox: whoever it goes to. */
+const ADDRESSEES = [
+  "questions.answer",
+  "questions.consent",
+  "questions.acknowledge",
+  "questions.mute",
+  "questions.letGoOn",
+  "questions.stopJobLimit",
+  "spending.topUp",
+];
+/** What a manager may do to a run they read: see to its failure, stop it at a budget, drop a trigger's waiting items. */
+const MANAGERS = ["runs.acknowledge", "spending.stopJobs", "spending.dropItems"];
+
+test("run controls › every procedure that takes a run, a step, a question, a queued message or a file of one says who may use it", () => {
+  const taking = procedurePaths(router).filter((path) => {
+    const input = procedureOf(router, path)["~orpc"].inputSchema;
+    return BY_ID.includes(path) || (!!input && OF_A_RUN.test(JSON.stringify(z.toJSONSchema(input, { io: "input", unrepresentable: "any" }))));
+  });
+  expect(taking.sort()).toEqual([...READS, ...AUDIT, ...STARTERS, ...ADDRESSEES, ...MANAGERS].sort());
+  // A Job reads runs, and no tool of its gives it a control of one: not even in its own person's conversation.
+  const tools = PLATFORM_TOOLS.map((t) => t.path);
+  expect(tools.filter((path) => [...STARTERS, ...ADDRESSEES, ...MANAGERS].includes(path))).toEqual([]);
+});
+
+/**
+ * Ana, a manager, in a conversation with Clerk, an agent Bo made: a turn under way, a message in her queue, a
+ * Question with a proposal's items, a notice of Jobs at their limit, and files she sent, queued and still holds.
+ * Clerk consulted Expert, an agent Mia made: that Job is in Ana's conversation. In her workspace, Bo, a member, Mia,
+ * a manager, the owner, a Job of Bo's and a Job of Ana's in no conversation. Zoe is in another workspace of the
+ * organization, with a Job of hers.
+ */
+async function conversation() {
+  const base = await ownerContext();
+  const { runnerId } = await runnerWithClis(base);
+  const harness = await call(router.harnesses.create, { name: "CLI", kind: "claude-code", runnerId, permissionMode: "default" }, { context: base });
+  const sent: ServerToRunner[] = [];
+  const engine = new Engine(base.db, new CliHarnessAdapter(base.db, recordingHub(sent), base.secrets), undefined, undefined, undefined, base.secrets);
+  onTestFinished(() => engine.stop());
+  const owner: Context = { ...base, engine };
+  const { db, workspaceId } = owner;
+  const ana = await personContext(owner, "ana", "manager");
+  const bo = await personContext(owner, "bo", "member");
+  const mia = await personContext(owner, "mia", "manager");
+  const clerk = await call(router.agents.create, { name: "Clerk", harnessId: harness.id, systemPrompt: "" }, { context: bo });
+  const expert = await call(router.agents.create, { name: "Expert", harnessId: harness.id, systemPrompt: "" }, { context: mia });
+  await db.update(agents).set({ consultMode: "whitelist" }).where(eq(agents.id, clerk.id));
+  await db.insert(agentConsults).values({ agentId: clerk.id, consultedId: expert.id });
+  const chat = await call(
+    router.triggers.create,
+    { agentId: clerk.id, name: "Chat", instructions: "", config: { kind: "manual", placement: "chat" } },
+    { context: bo },
+  );
+  const { runId } = await call(router.jobs.start, { triggerId: chat.id }, { context: ana });
+  const [step] = await db.select().from(stepRuns).where(eq(stepRuns.runId, runId));
+  // Clerk asks Expert, as its session would: the engine opens the consulted Job.
+  await engine.onHarnessEvent(
+    step!.sessionId!,
+    { type: "question", questionId: "rq_consult", payload: { kind: "consult", agentId: expert.id, question: "Which plan?" } },
+    { runnerId: step!.runnerId!, seq: 1 },
+  );
+  const consultedId = await vi.waitFor(async () => {
+    const [q] = await db.select({ consultRunId: questions.consultRunId }).from(questions).where(eq(questions.runnerQuestionId, "rq_consult"));
+    if (!q?.consultRunId) throw new Error("no consulted Job yet");
+    return q.consultRunId;
+  });
+  // Its start has gone: nothing writes to it on its own after that.
+  await engine.idle();
+  const of = { ownerId: "ana", runId, stepRunId: step!.id };
+  await db.update(stepRuns).set({ status: "running", turnId: "turn", turnStatus: "running", interruptible: true }).where(eq(stepRuns.id, step!.id));
+  const hold = async (name: string) => (await call(router.files.hold, { file: new File([name], name) }, { context: ana })).id;
+  const files = { sent: await hold("sent.txt"), queued: await hold("queued.txt"), held: await hold("held.txt") };
+  for (const id of [files.sent, files.queued]) await db.update(attachments).set({ jobId: runId }).where(eq(attachments.id, id));
+  await db.insert(messages).values([
+    { ...of, id: "msg_asked", role: "user", text: "Read this", files: [{ id: files.sent, name: "sent.txt" }] },
+    { ...of, id: "msg_shown", role: "tool", text: "artifact_show" },
+  ]);
+  await db
+    .insert(artifacts)
+    .values({ id: "art", runId, stepRunId: step!.id, messageId: "msg_shown", title: "Chart", format: "html", code: "<p>Chart</p>" } as never);
+  await db.insert(chatQueue).values({ ...of, id: "queued", text: "An unsent draft", files: [{ id: files.queued, name: "queued.txt" }] });
+  await db.insert(proposals).values({
+    id: "prop",
+    ownerId: "ana",
+    runId,
+    agentId: clerk.id,
+    items: [{ tool: "tables_create", input: { name: "Only Ana reads this" } }] as never,
+    status: "asked" as never,
+    questionId: "q",
+  });
+  await db.insert(questions).values({
+    ...of,
+    id: "q",
+    addresseeId: "ana",
+    proposalId: "prop",
+    placement: "notifications",
+    kind: "approval",
+    status: "pending",
+    payload: { kind: "permission", toolName: "Bash", input: {}, canAlwaysAllow: false },
+  });
+  await db.insert(schema.spending).values({ id: "held", workspaceId, scope: "workspace" });
+  await db.insert(questions).values({
+    id: "notice",
+    ownerId: "ana",
+    spendingId: "held",
+    addresseeId: "ana",
+    placement: "notifications",
+    kind: "notice",
+    status: "pending",
+    payload: { kind: "notice", notice: "jobLimit", source: { kind: "workflowRun", runId }, agentName: "Clerk", openedAt: new Date(0).toISOString() },
+  });
+  const { a, b } = await secondWorkspace(owner);
+  const zoe = { ...(await personContext(owner, "zoe", "member")), workspaceId: b.workspaceId };
+  await db.update(workspaceMembers).set({ workspaceId: b.workspaceId }).where(eq(workspaceMembers.userId, "zoe"));
+  const asJob = (person: string, at: string, id: string, agentId: string): Reader => ({
+    ...owner,
+    ownerId: person,
+    workspaceId: at,
+    headers: new Headers(),
+    job: { runId: id, ownerId: person, workspaceId: at, agentId },
+  });
+  /** `person`'s own Job of another agent, in `at`, in no conversation. */
+  const jobOf = async (person: string, at: string): Promise<Reader> => {
+    const id = `job_${person}`;
+    const agentId = `agent_${person}`;
+    await db.insert(agents).values({
+      id: agentId,
+      ownerId: person,
+      workspaceId: at,
+      harnessId: at === workspaceId ? harness.id : (await harnessIn(db, at, person)).harnessId,
+      name: id,
+      systemPrompt: "",
+    } as never);
+    await db.insert(runs).values({ id, ownerId: person, workspaceId: at, agentId, source: "agent", version: 1, status: "running" });
+    return asJob(person, at, id, agentId);
+  };
+  return {
+    owner: { ...a, engine },
+    ana,
+    bo,
+    mia,
+    zoe,
+    job: await jobOf("bo", workspaceId),
+    outside: await jobOf("ana", workspaceId),
+    inside: asJob("ana", workspaceId, runId, clerk.id),
+    /** Expert's Job, which Clerk consulted in Ana's conversation. */
+    asked: asJob("ana", workspaceId, consultedId, expert.id),
+    elsewhere: await jobOf("zoe", b.workspaceId),
+    runId,
+    consultedId,
+    clerk,
+    chat,
+    files,
+    harness,
+    runnerId,
+  };
+}
+
+/** What `as` gets of `path`: what it answers (a stream's first event), or its refusal's code and key. */
+async function answered(path: string, input: object, as: Reader) {
+  try {
+    const out: unknown = await call(procedureOf(router, path) as never, input as never, { context: as as never });
+    if (!out || typeof out !== "object" || !("next" in out)) return { out };
+    const events = out as AsyncGenerator<unknown>;
+    const first = await events.next();
+    await events.return(undefined);
+    return { out: first.value };
+  } catch (err) {
+    const { code, data } = err as { code?: string; data?: { key?: string } };
+    if (!code) throw err;
+    return { refused: code, key: data?.key };
+  }
+}
+
+/** Every row a control could change, to compare before and after a refused one. */
+async function state(db: Context["db"]) {
+  const tables = [schema.runs, stepRuns, chatQueue, questions, messages, proposals, attachments, schema.audit] as const;
+  return Promise.all(tables.map(async (t) => (await db.select().from(t as typeof runs)).map((r) => JSON.stringify(r)).sort()));
+}
+
+const who = (as: Reader) => `${as.job ? `a Job ${as.job.runId} of ` : ""}${as.ownerId}`;
+
+test(
+  "run controls › a person's chat with an agent, and the Job it consulted, are read by that person and their Jobs of that agent alone",
+  { timeout: 120_000 },
+  async () => {
+    const s = await conversation();
+    // The consulted Job is Ana's, in her conversation.
+    expect(await s.owner.db.select({ ownerId: runs.ownerId, conversationId: runs.conversationId }).from(runs).where(eq(runs.id, s.consultedId))).toEqual([
+      { ownerId: "ana", conversationId: s.runId },
+    ]);
+    for (const runId of [s.runId, s.consultedId]) {
+      const inputs: [string, object][] = [
+        ["runs.get", { runId }],
+        ["runs.stream", { runId }],
+        ["runs.access", { runId }],
+        ["jobs.get", { id: runId }],
+        ["jobs.def", { runId }],
+        ["jobs.consults", { runId }],
+        ["spending.job", { runId }],
+        ...(runId === s.runId ? ([["artifacts.get", { id: "art" }]] as [string, object][]) : []),
+      ];
+      for (const [path, input] of inputs) {
+        // Expert's Job reads itself, never the conversation it was consulted from.
+        for (const as of [s.ana, s.inside, ...(runId === s.consultedId ? [s.asked] : [])])
+          expect(await answered(path, input, as), `${path} of ${runId} as ${who(as)}`).toHaveProperty("out");
+        // The agent's creators included: Bo made Clerk, Mia made Expert.
+        for (const as of [s.bo, s.mia, s.owner, s.outside, s.job, s.zoe, s.elsewhere, ...(runId === s.runId ? [s.asked] : [])])
+          expect(await answered(path, input, as), `${path} of ${runId} as ${who(as)}`).toMatchObject({ refused: "NOT_FOUND" });
+      }
+    }
+    const found = async (as: Reader) => (await call(router.runs.conversations, { runId: s.runId }, { context: as })).map((c) => c.id);
+    expect(await found(s.ana)).toEqual([s.runId]);
+    for (const as of [s.bo, s.mia, s.owner, s.zoe]) expect(await found(as), who(as)).toEqual([]);
+    const opens = async (person: string, id: string) => {
+      const file = await openAttachment(s.owner.db, s.owner.files, person, id);
+      await file?.body.cancel();
+      return !!file;
+    };
+    for (const id of Object.values(s.files)) {
+      expect(await opens("ana", id)).toBe(true);
+      for (const person of ["bo", "mia", "zoe", s.owner.ownerId]) expect(await opens(person, id), person).toBe(false);
+    }
+  },
+);
+
+test("run controls › only its person sends in a chat, changes its model or its queue, interrupts, stops, answers or sets it up: never a colleague, a manager, the owner or a Job", async () => {
+  const s = await conversation();
+  const { runId } = s;
+  const reviewed = "a".repeat(64);
+  // The skills a message box offers are Stem's: on her chat with it.
+  const stem = await stemOf(s.ana, s.harness.id);
+  const { runId: stemChat } = await call(router.jobs.start, { triggerId: stem.triggerId }, { context: s.ana });
+  await s.owner.engine.idle();
+  // In an order each of which still works after the ones before it, for Ana.
+  const controls: [string, object][] = [
+    ["assistantCommands", { agentId: stem.agentId, runId: stemChat }],
+    ["tools.setupReadiness", { runId }],
+    ["tools.authorize", { id: "tool_none", runId }],
+    ["tools.fillSettings", { id: "tool_none", settings: {}, runId }],
+    ["plugins.setUp", { id: "plugin_none", pick: { agents: [], primitives: [], triggers: [] }, reviewed, runId }],
+    ["harnesses.create", { name: "Another", kind: "claude-code", runnerId: s.runnerId, permissionMode: "default", runId }],
+    ["runs.setChatSelection", { runId, chatSelection: { harnessId: s.harness.id, model: "opus", effort: null } }],
+    ["runs.editQueued", { runId, queuedId: "queued", text: "Changed" }],
+    ["runs.steerQueued", { runId, queuedId: "queued" }],
+    ["runs.removeQueued", { runId, queuedId: "queued" }],
+    ["runs.sendChat", { runId, text: "And this" }],
+    ["runs.interruptChat", { runId, turnId: "turn" }],
+    ["questions.answer", { questionId: "q", answer: { kind: "permission", decision: "allow" } }],
+    ["questions.consent", { questionId: "q" }],
+    ["questions.mute", { questionId: "notice" }],
+    ["questions.acknowledge", { questionId: "notice" }],
+    ["questions.letGoOn", { questionId: "notice", runIds: [runId], cents: 100 }],
+    ["questions.stopJobLimit", { questionId: "notice", runIds: [runId] }],
+    ["runs.stop", { runId: s.consultedId }],
+    ["runs.stop", { runId }],
+  ];
+  // Every one of the lists, but a top-up: it names a budget's item, never a run (`spending/budget-item.test.ts`).
+  expect([...new Set(controls.map(([path]) => path))].sort()).toEqual([...STARTERS, ...ADDRESSEES].filter((path) => path !== "spending.topUp").sort());
+  const before = await state(s.owner.db);
+  const refusals = new Map<string, object>();
+  for (const [path, input] of controls) {
+    for (const as of [s.bo, s.mia, s.owner, s.zoe, s.job, s.elsewhere] as Reader[]) {
+      const refusal = await answered(path, input, as);
+      expect(["NOT_FOUND", "FORBIDDEN"], `${path} as ${who(as)}: ${JSON.stringify(refusal)}`).toContain((refusal as { refused?: string }).refused);
+      if (as === s.owner) refusals.set(`${path} ${JSON.stringify(input)}`, refusal);
+    }
+  }
+  expect(await state(s.owner.db)).toEqual(before);
+  // The same calls pass that check for Ana: what stops one then is the state it finds, never whose run it is.
+  for (const [path, input] of controls.filter(([path]) => path !== "questions.consent"))
+    expect(await answered(path, input, s.ana), path).not.toEqual(refusals.get(`${path} ${JSON.stringify(input)}`));
+});
+
+test("run controls › a manager, not a member, sees to a failure and stops a Job at a budget only in runs they read: never a colleague's conversation", async () => {
+  const s = await conversation();
+  const { db, workspaceId } = s.owner;
+  const held = { kind: "start", paused: "budget", by: { scope: "workspace", period: "month" } } as never;
+  await db.insert(schema.spendingLimits).values({ id: "lim", workspaceId, kind: "budget", scope: "workspace", period: "month", amountCents: 0 });
+  await db.update(stepRuns).set({ pendingAction: held }).where(eq(stepRuns.runId, s.consultedId));
+  // A Job of Ana's in no conversation, as a schedule makes them.
+  await db.insert(runs).values({
+    id: "run_scheduled",
+    ownerId: "ana",
+    workspaceId,
+    source: "agent",
+    agentId: s.clerk.id,
+    version: 1,
+    status: "running",
+    def: defaultWorkflowDef("start"),
+  });
+  await db
+    .insert(stepRuns)
+    .values({ id: "run_scheduled_step", runId: "run_scheduled", nodeId: "job", status: "running", harnessId: s.harness.id, pendingAction: held });
+  // Her chat, ended in failure; the Job it consulted still going.
+  await db
+    .update(runs)
+    .set({ status: "failed", error: "boom" as never, finishedAt: new Date() })
+    .where(eq(runs.id, s.runId));
+  await db.update(stepRuns).set({ status: "failed", finishedAt: new Date() }).where(eq(stepRuns.runId, s.runId));
+  const named = { subject: { scope: "workspace" }, runIds: [s.consultedId, "run_scheduled"] };
+  const failure = { runId: s.runId };
+  const before = await state(db);
+  for (const as of [s.bo, s.mia, s.zoe]) {
+    expect(await answered("runs.acknowledge", failure, as), who(as)).toMatchObject({ refused: "NOT_FOUND" });
+    expect(await answered("spending.stopJobs", { ...named, runIds: [s.consultedId] }, as), who(as)).toEqual({ out: { jobs: 0 } });
+  }
+  for (const path of MANAGERS)
+    expect(await answered(path, { ...named, ...failure, pollItemIds: [], tableChangeIds: [] }, s.inside), path).toMatchObject({ refused: "FORBIDDEN" });
+  expect(await state(db)).toEqual(before);
+  // Mia stops the Job of Ana's in no conversation, as any agent's Job at a budget.
+  expect(await answered("spending.stopJobs", named, s.mia)).toEqual({ out: { jobs: 1 } });
+  expect(await answered("runs.acknowledge", failure, s.ana)).toEqual({ out: { acknowledged: true } });
+  // Ana's own: the Job her conversation consulted, which no one else could stop.
+  expect(await answered("spending.stopJobs", named, s.ana)).toEqual({ out: { jobs: 1 } });
+});
+
+test("run controls › each kind of run the engine makes points to its conversation: a chat and a workflow chat to themselves, a consult to its asker's, any other to none", async () => {
+  const s = await conversation();
+  const { db } = s.owner;
+  const conversationOf = async (id: string) => (await db.select({ conversationId: runs.conversationId }).from(runs).where(eq(runs.id, id)))[0]!.conversationId;
+  expect(await conversationOf(s.runId)).toBe(s.runId);
+  expect(await conversationOf(s.consultedId)).toBe(s.runId);
+  const button = await call(
+    router.triggers.create,
+    { agentId: s.clerk.id, name: "Go", instructions: "Go.", config: { kind: "manual", placement: "button" } },
+    { context: s.ana },
+  );
+  expect(await conversationOf((await call(router.jobs.start, { triggerId: button.id }, { context: s.ana })).runId)).toBeNull();
+  const schedule = await call(
+    router.triggers.create,
+    { agentId: s.clerk.id, name: "Daily", instructions: "Report.", config: { kind: "schedule", cron: "0 9 * * *", timezone: "UTC" } },
+    { context: s.ana },
+  );
+  const scheduledFor = new Date().toISOString();
+  const scheduled = await db.transaction((tx) =>
+    s.owner.engine.createJob(tx, {
+      ownerId: "ana",
+      agentId: s.clerk.id,
+      triggerId: schedule.id,
+      cause: { kind: "schedule", scheduledFor, depth: 0 },
+      firing: { type: "schedule", scheduledFor },
+    }),
+  );
+  expect(await conversationOf(scheduled)).toBeNull();
+  const flow = await call(router.workflows.create, { name: "Brief" }, { context: s.owner });
+  await call(
+    router.workflows.update,
+    {
+      id: flow.id,
+      name: "Brief",
+      def: {
+        trigger: { type: "manual", field: { id: s.chat.id, agentId: s.clerk.id, type: "chat", label: "Brief", key: "brief", prompt: "" } },
+        steps: [],
+        edges: [],
+      },
+    },
+    { context: s.owner },
+  );
+  const { runId: flowRun } = await call(router.runs.start, { workflowId: flow.id }, { context: s.owner });
+  expect(await conversationOf(flowRun)).toBe(flowRun);
+});

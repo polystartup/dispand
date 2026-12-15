@@ -80,7 +80,7 @@ test("shows each audience with its permitted targets and status next to the agen
   expect(agentLine.querySelector("time")).toBeNull();
   expect(screen.getByRole("link", { name: /Own dispatch/ }).getAttribute("href")).toBe("/assistant?run=own&trigger=mail&agent=clerk");
   expect(screen.getByRole("link", { name: /Peer dispatch/ }).getAttribute("href")).toBe("/settings/workflows/runs/peer");
-  fireEvent.click(screen.getByRole("button", { name: "Workspace" }));
+  fireEvent.click(screen.getByRole("button", { name: "Shared by others" }));
   expect(screen.queryByRole("link", { name: /Peer dispatch/ })).toBeNull();
   expect(screen.getByRole("link", { name: /Travel receipts/ })).toBe(personal);
   fireEvent.click(screen.getByRole("link", { name: "View All" }));

@@ -159,6 +159,14 @@ test("runners.work › the card lists only readable work; a manager's says other
   expect(await call(router.runners.work, { runnerId: s.source }, { context: mia })).toEqual({ tools: [], work: [], otherWork: true });
 });
 
+test("runners.work › a chat with any agent is its person's: to a manager, only other work remains", async () => {
+  const s = await setup();
+  const mia = await personContext(s.context, "mia", "manager");
+  await pinnedJob(s);
+  expect(await call(router.runners.work, { runnerId: s.source }, { context: s.context })).toMatchObject({ otherWork: false, work: [{ live: false }] });
+  expect(await call(router.runners.work, { runnerId: s.source }, { context: mia })).toEqual({ tools: [], work: [], otherWork: true });
+});
+
 test("runners.move › a chat continued after the move starts on the target, told the conversation", async () => {
   const s = await setup();
   const adapter = new FakeAdapter();

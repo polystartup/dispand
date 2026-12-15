@@ -1,5 +1,5 @@
 import { call } from "@orpc/server";
-import { asc, eq } from "drizzle-orm";
+import { asc, eq, inArray } from "drizzle-orm";
 import { expect, test } from "vitest";
 import type { Db } from "../db/client.ts";
 import { attachments, audit, events, messages, organizations, pollItems, questions, roots, runs, stepRuns, triggers, workspaces } from "../db/schema.ts";
@@ -196,4 +196,27 @@ test("a short Audit period prunes only the Audit: a run's content keeps to the c
   await db.insert(runs).values({ id: "run_40", workspaceId, ownerId, version: 1, status: "succeeded", error: "words", finishedAt: daysAgo(40) });
   expect(await sweepContent(db, now)).toEqual({ runs: 0, events: 0, items: 0, records: 0 });
   expect(await db.select({ error: runs.error, removed: runs.contentRemovedAt }).from(runs)).toEqual([{ error: "words", removed: null }]);
+});
+
+test("a conversation keeps its record while a run it consulted is kept: its own pointer doesn't keep it", async () => {
+  const { db, ownerId, workspaceId } = await ownerContext();
+  await endedRun(db, "run_chat", { workspaceId, ownerId }, daysAgo(800));
+  await endedRun(db, "run_consult", { workspaceId, ownerId }, daysAgo(100));
+  await endedRun(db, "run_alone", { workspaceId, ownerId }, daysAgo(800));
+  await db
+    .update(runs)
+    .set({ conversationId: "run_chat" })
+    .where(inArray(runs.id, ["run_chat", "run_consult"]));
+  await db.update(runs).set({ conversationId: "run_alone" }).where(eq(runs.id, "run_alone"));
+  expect(await sweepContent(db, now)).toMatchObject({ records: 1 });
+  expect(await ids(db, runs)).toEqual(["run_chat", "run_consult"]);
+  // Its consult past the period too: the consult goes first, then the conversation.
+  await db
+    .update(runs)
+    .set({ finishedAt: daysAgo(800) })
+    .where(eq(runs.id, "run_consult"));
+  expect(await sweepContent(db, now)).toMatchObject({ records: 1 });
+  expect(await ids(db, runs)).toEqual(["run_chat"]);
+  expect(await sweepContent(db, now)).toMatchObject({ records: 1 });
+  expect(await ids(db, runs)).toEqual([]);
 });

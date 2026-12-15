@@ -93,7 +93,8 @@ export async function pause(tx: Tx, root: typeof roots.$inferSelect, jobs: numbe
     canAlwaysAllow: true,
   };
   const id = newId("q");
-  const addressee = await addresseeOf(tx, chat ? root.runId! : reachedBy);
+  // It holds agents' names and counts, and moves on as before: the workspace's Jobs behind it never wait for someone who left.
+  const addressee = await addresseeOf(tx, chat ? root.runId! : reachedBy, { checkpoint: true });
   await tx.insert(questions).values({
     id,
     ownerId: addressee,

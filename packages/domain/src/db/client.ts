@@ -2,7 +2,7 @@ import { fileURLToPath } from "node:url";
 import { sql } from "drizzle-orm";
 import type { NodePgDatabase, NodePgSession } from "drizzle-orm/node-postgres";
 import type { PgDatabase, PgDialect, PgQueryResultHKT } from "drizzle-orm/pg-core";
-import type { Client, Pool } from "pg";
+import type { Client, ClientBase, Pool } from "pg";
 import { errorCode, errorKind, logError } from "../log.ts";
 import { meter } from "../telemetry/index.ts";
 import * as schema from "./schema.ts";
@@ -37,6 +37,21 @@ function keepUp(pool: Pool): void {
     const code = errorCode(err);
     lost.add(1, { "error.type": errorKind(err), ...(code && { "db.response.status_code": code }) });
   });
+}
+
+/**
+ * Turns PostgreSQL's just-in-time compilation off on each new connection of `pool`. It suits long analytical queries: our
+ * lists check who may read each run (`readableRun`), which the planner prices far above what it costs, and compiling
+ * a list then took seconds where running it takes a tenth of one.
+ */
+function uncompiled(pool: Pool): void {
+  // The pool waits for the hook's promise; its types say it returns nothing.
+  const options = pool.options as { onConnect?: (client: ClientBase) => Promise<void> | void };
+  const { onConnect } = options;
+  options.onConnect = async (client) => {
+    await onConnect?.(client);
+    await client.query("set jit = off");
+  };
 }
 
 /**
@@ -105,6 +120,7 @@ async function driverFor(client: string | Pool): Promise<Db> {
   const { drizzle, NodePgSession } = await import("drizzle-orm/node-postgres");
   const db = typeof client === "string" ? drizzle(client, { schema }) : drizzle(client, { schema });
   keepUp(db.$client);
+  uncompiled(db.$client);
   releaseFailedBegin(db, NodePgSession);
   return db;
 }

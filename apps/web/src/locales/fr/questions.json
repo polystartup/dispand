@@ -220,7 +220,7 @@
       "updated": "une ligne est modifiée",
       "deleted": "une ligne est supprimée"
     },
-    "job": "Un Job d’un autre agent",
+    "job": "Un Job d’un autre agent, de l’espace de travail ou d’une conversation partagée",
     "jobOperations": {
       "created": "un est créé",
       "finished": "un se termine",
@@ -644,7 +644,7 @@
     "done": { "letGoOn": "Autorisés à continuer, jusqu’à {{amount}} chacun", "stopped": "Arrêtés", "released": "Plus aucune limite par Job ne les retient" },
     "jobs": "Ses Jobs",
     "job": "Job lancé {{time}}",
-    "spent": "{{amount}} dépensés",
+    "spent": "{{amount}} dépensés sur {{limit}}",
     "new": "Nouveau",
     "limitLabel_one": "Sa nouvelle limite",
     "limitLabel_other": "Leur nouvelle limite, chacun",

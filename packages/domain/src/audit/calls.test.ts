@@ -1,7 +1,7 @@
 import { call } from "@orpc/server";
 import { eq, sql } from "drizzle-orm";
 import { expect, onTestFinished, test } from "vitest";
-import { audit } from "../db/schema.ts";
+import { audit, runs } from "../db/schema.ts";
 import { ALL_TOOLS, callPlatformTool, type JobIdentity } from "../platform/call.ts";
 import type { Bundle, TableScope } from "../platform/bundles.ts";
 import { router } from "../rpc/router.ts";
@@ -204,6 +204,10 @@ test("audit_list is a configure tool; a Job on a list of tables reads no row nam
     jobId: "run_other",
     action: "platform.call" as const,
   };
+  // The owner's run in no conversation: every Job of theirs reads it, so only the tables decide below.
+  const otherRun = (of: typeof context) =>
+    of.db.insert(runs).values({ id: "run_other", workspaceId: of.workspaceId, ownerId: of.ownerId, source: "agent", version: 0, status: "succeeded" });
+  await otherRun(context);
   // 51 rows about t2, by details or as a table resource: more than a page.
   for (let i = 0; i < 51; i++) {
     await recordAudit(
@@ -229,6 +233,7 @@ test("audit_list is a configure tool; a Job on a list of tables reads no row nam
   expect(await reader.tool("audit_list")).toMatchObject({ ok: false, error: "This agent may not use audit_list" });
   // On no table at all: only the rows naming none.
   const bare = await setup(["configure"], () => []);
+  await otherRun(bare.context);
   await recordAudit(bare.context.db, {
     ...other,
     workspaceId: bare.context.workspaceId,

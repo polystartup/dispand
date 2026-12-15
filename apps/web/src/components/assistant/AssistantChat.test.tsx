@@ -213,6 +213,7 @@ test("an agent without a chat trigger is talked to straight away, in the chat th
   await user.click(await screen.findByRole("button", { name: /Stem settings/ }));
   await user.click(await screen.findByRole("button", { name: "Spec Writer" }));
   expect(await screen.findByRole("region", { name: "Spec Writer" })).toBeTruthy();
+  expect(await screen.findByText("Private chat")).toBeTruthy();
   expect(fake.agents.chat.mock.calls.map((c) => c[0])).toEqual([{ agentId: "writer" }]);
   await user.type(screen.getByLabelText("Message"), "Draft the spec{Enter}");
   await waitFor(() => expect(fake.jobs.start.mock.calls[0]?.[0]).toEqual({ triggerId: "made", timezone: localTimezone() }));

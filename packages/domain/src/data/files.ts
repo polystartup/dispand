@@ -352,7 +352,10 @@ export async function attachmentsById(db: Db, workspaceId: string, ids: string[]
   return Object.fromEntries(found.map((a) => [a.id, attachmentView(a)]));
 }
 
-/** Other Job readers can download only a file attached to a person's committed transcript message. */
+/**
+ * A file sent in a chat is read through its run (`readableRun`): its uploader, and anyone else who may read the run
+ * only from a person's committed message. One held or queued stays its uploader's.
+ */
 export async function openAttachment(db: Db, store: FileStore, userId: string, id: string) {
   // The file's workspace, under SYSTEM; the person's membership there, then the read in its scope.
   const [placed] = await inScope(SYSTEM, () =>

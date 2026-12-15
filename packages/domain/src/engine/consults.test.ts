@@ -1118,3 +1118,51 @@ describe("consult modes", () => {
     expect(await s.context.db.select().from(agentConsults).where(eq(agentConsults.agentId, s.asker.id))).toHaveLength(1);
   });
 });
+
+test("a consult works in its asker's conversation, any depth down; a button's Job, and an event's Job set off by a row a chat's consult wrote, in none", async () => {
+  const s = await setup();
+  await s.set(s.asker.id, { bundles: ["data"] });
+  await s.set(s.expert.id, { bundles: ["data"] });
+  const backlog = await call(router.tables.create, { name: "Backlog" }, { context: s.context });
+  const title = (await call(router.tables.get, { id: backlog.id }, { context: s.context })).fields[0]!;
+  await call(router.tables.setPrimitive, { id: backlog.id, primitive: true }, { context: s.context });
+  const next = await call(
+    router.triggers.create,
+    { agentId: s.asker.id, name: "Next task", instructions: "Take it.", config: { kind: "primitive", tableId: backlog.id, operations: ["created"] } },
+    { context: s.context },
+  );
+  const chat = await call(
+    router.triggers.create,
+    { agentId: s.asker.id, name: "Chat", instructions: "", config: { kind: "manual", placement: "chat" } },
+    { context: s.context },
+  );
+  const chatRun = await s.engine().startJob(chat.id, s.context.ownerId);
+  const chatSession = await vi.waitFor(async () => {
+    const [step] = await s.context.db
+      .select()
+      .from(stepRuns)
+      .where(and(eq(stepRuns.runId, chatRun), isNotNull(stepRuns.sessionId)));
+    if (!step || !s.adapter.starts.some((x) => x.start.sessionId === step.sessionId)) throw new Error("not started");
+    return step.sessionId!;
+  });
+  await s.engine().sendChat(chatRun, "Ask the expert.");
+  const expertRun = await s.consulted((await s.consult(chatSession, s.expert.id)).id);
+  const thirdRun = await s.consulted((await s.consult(await s.sessionOf(expertRun), s.third.id)).id);
+  for (const id of [chatRun, expertRun, thirdRun]) expect((await s.run(id)).conversationId, id).toBe(chatRun);
+  // A button's Job is in no conversation, nor is what it consults.
+  const button = await s.start();
+  const buttonExpert = await s.consulted((await s.consult(button.sessionId, s.expert.id)).id);
+  for (const id of [button.runId, buttonExpert]) expect((await s.run(id)).conversationId, id).toBeNull();
+  await s.engine().idle();
+  expect(
+    await callPlatformTool(
+      s.context,
+      { runId: expertRun, ownerId: s.context.ownerId, workspaceId: s.context.workspaceId, agentId: s.expert.id },
+      "rows_create",
+      { tableId: backlog.id, values: { [title.id]: "Do it first" } },
+    ),
+  ).toMatchObject({ ok: true });
+  await new Scheduler(s.context.db, s.engine()).tick();
+  const [job] = await s.context.db.select().from(runs).where(eq(runs.triggerId, next.id));
+  expect(job).toMatchObject({ cause: { kind: "event", jobId: expertRun }, conversationId: null });
+});

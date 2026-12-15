@@ -77,6 +77,7 @@
   succeeded) or `failed` (it failed or was stopped), its `after` the Job's agent, trigger, cause's
   kind and status, never its result, error or transcript, its actor the Job itself and its
   `root_id` the Job's root. They are events, not Audit rows (the Job's life is audited already).
+  A Job in a conversation that isn't shared records none (`dispand.events.skipped`, by operation).
   We decided any agent may have a `primitive` trigger on `job` with those operations (no
   fields, no bundle: it reads ids and a status); its tools declare no table, and `lostScope`
   takes nothing from such a Job. At dispatch a Job's own agent is `skipped-same-agent` (the

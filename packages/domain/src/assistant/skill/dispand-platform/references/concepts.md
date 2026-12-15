@@ -22,8 +22,10 @@ A Job started from a chat stays open until it is stopped. Jobs started by other 
 the data they write) share a root cause; past the workspace's checkpoint
 (`workspace_checkpoint`), a person is asked before more of them go.
 
-`jobs_list` lists the latest Jobs (of an agent, a trigger, or with a status), with what made
-each and its Questions still waiting; `jobs_get` gives one Job's transcript and its Questions
+`jobs_list` lists the latest Jobs (of an agent, a trigger, or with a status) you may read: the runs
+outside any conversation that your person started, the shared ones and, from a conversation with that
+person, their others with you, never those with another agent nor another person's (none, when another
+agent consults you); it gives what made each and its Questions still waiting; `jobs_get` gives one Job's transcript and its Questions
 and Approvals with their answers, and `jobs_def` the instructions it ran on (both only for an
 agent on every table, as you are). Answer "what did the agent do" from them. `jobs_show` shows
 one Job in the chat, by its id, as a card that follows how it goes: the owner sees its status

@@ -58,7 +58,11 @@ export function PrimitiveTriggerPanel({
 
   return (
     <>
-      <FormField label={t("change.table")} htmlFor="trigger-table" hint={primitives.length === 0 && tables.isSuccess ? t("change.tableNone") : undefined}>
+      <FormField
+        label={t("change.table")}
+        htmlFor="trigger-table"
+        hint={builtIn ? t("jobTrigger.scope") : primitives.length === 0 && tables.isSuccess ? t("change.tableNone") : undefined}
+      >
         <select
           id="trigger-table"
           className={selectClass}

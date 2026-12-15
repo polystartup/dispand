@@ -277,3 +277,72 @@ test("a Job's token, its runner's token, a chat message and a Question's own-wor
     local.close();
   }
 });
+
+test("a consult's question, an attached file's name and a conversation's title reach no Audit row and no telemetry", async ({ page }) => {
+  const chatModel = await startFakeModel("audit-consult-model");
+  try {
+    await openApp(page);
+    const harness = await rpc<{ id: string }>(page, "harnesses/create", {
+      type: "cloud",
+      name: "Audit consult model",
+      kind: "openai-compatible",
+      baseUrl: chatModel.baseUrl,
+      model: "audit-consult-model",
+      systemPrompt: "",
+    });
+    const expert = await rpc<{ id: string }>(page, "agents/create", { name: "Audit expert", harnessId: harness.id, systemPrompt: "Answer briefly." });
+    const asker = await rpc<{ id: string }>(page, "agents/create", {
+      name: "Audit asker",
+      harnessId: harness.id,
+      systemPrompt: "",
+      consultMode: "whitelist",
+      consults: [{ agentId: expert.id }],
+    });
+    const trigger = await rpc<{ id: string }>(page, "triggers/create", {
+      agentId: asker.id,
+      name: "Audit consult chat",
+      instructions: "",
+      config: { kind: "manual", placement: "chat" },
+    });
+    // The asker asks the expert, then answers; the expert answers in between (one model, one queue).
+    chatModel.script(
+      () => ({ call: { name: "ask", args: { to: expert.id, questions: [{ question: AUDIT_SENTINELS.consultQuestion }] } } }),
+      () => ({ text: "Noted." }),
+      () => ({ text: "Done." }),
+    );
+    const { runId } = await rpc<{ runId: string }>(page, "jobs/start", { triggerId: trigger.id });
+    // A file held in the composer, with the sentinel for its name.
+    const held = await page.request.post("/api/rpc/files/hold", {
+      headers: { "x-csrf-token": "orpc" },
+      multipart: {
+        data: JSON.stringify({ json: { file: null }, maps: [["file"]] }),
+        "0": { name: `${AUDIT_SENTINELS.fileName}.txt`, mimeType: "text/plain", buffer: Buffer.from("hello") },
+      },
+    });
+    expect(held.ok(), `files/hold: ${held.status()}`).toBe(true);
+    const { id: fileId } = ((await held.json()) as { json: { id: string } }).json;
+    // The title is the first words of the first message.
+    await rpc(page, "runs/sendChat", { runId, text: AUDIT_SENTINELS.conversationTitle, attachmentIds: [fileId] });
+    await expect.poll(() => chatModel.requests.length).toBe(3);
+    await expect
+      .poll(
+        async () =>
+          (await rpc<{ id: string; title: string | null }[]>(page, "runs/list", { agentId: asker.id, kind: "chat" })).find((r) => r.id === runId)?.title,
+      )
+      .toBe(AUDIT_SENTINELS.conversationTitle);
+
+    await page.waitForTimeout(2_000);
+    const exported = JSON.stringify(await (await fetch(`${COLLECTOR}/dump`)).json());
+    const audited = JSON.stringify(await auditRows(page));
+    for (const [what, sentinel] of Object.entries({
+      consultQuestion: AUDIT_SENTINELS.consultQuestion,
+      fileName: AUDIT_SENTINELS.fileName,
+      conversationTitle: AUDIT_SENTINELS.conversationTitle,
+    })) {
+      expect(audited.includes(sentinel), `${what} found in an Audit row`).toBe(false);
+      expect(exported.includes(sentinel), `${what} found in exported telemetry`).toBe(false);
+    }
+  } finally {
+    await chatModel.close();
+  }
+});

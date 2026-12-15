@@ -29,7 +29,16 @@
   under them: a Job can't remove a choice of a field, since that clears the rows that use it.
   `configure` lists Jobs; a Job's transcript and definition hold whatever that Job read (rows,
   other transcripts, answers, from tables deleted since), so only a Job on every table reads
-  them. A poll item's id (what the tool read) is told only to the Job it starts; other Jobs' listings of Jobs and triggers leave it out. Deleting an agent keeps
+  them, and only those `readableRun` gives it: its person's runs in no conversation, the shared conversations,
+  itself and, when it is itself a conversation that isn't shared, its person's others with its own agent. It reads no
+  conversation of theirs with another agent, and no other agent reads their Stem's. A consulted Job reads itself alone,
+  neither its asker's conversation nor its person's with it, since its answer goes to another agent; a Job in no
+  conversation reads none that isn't shared.
+  A conversation is private to its person, but that doesn't bind what its agent writes: a row, a file, an e-mail
+  or a memory entry made in it is the workspace's, and what the agent reads in the conversation (a document, an
+  instruction a colleague wrote into the agent) can have it write there what that person told that same agent.
+  Anyone in the workspace may edit an ordinary agent, so its Jobs reach no further than that.
+  A question of a conversation, and of what it consulted, goes to its person alone: never to the agent's creator or the organization's owner. A poll item's id (what the tool read) is told only to the Job it starts; other Jobs' listings of Jobs and triggers leave it out. Deleting an agent keeps
   its Jobs, their transcripts, Questions and Approvals (only its configuration goes): a Job still
   going is stopped first, and a Job whose agent is gone has no agent to authorize it, so its token
   is refused and it never runs again; it is read under the same rules as any other Job.
@@ -38,7 +47,9 @@
   the server resolved (a table of the owner's within the Job's, what the call created or
   returned); never the call's input or output, and a failure to write it never changes the
   call's result. A Job with `configure` whose person manages the workspace reads the Audit (`audit_list`), without the rows naming a table
-  outside the Job's (left out in the query, so a page and its cursor say nothing of them); the
+  outside the Job's, nor those of a run it can't read or that is gone (`readableRun`: another conversation's, such as a
+  colleague's private chat, erased or not; a Job a manager starts would otherwise repeat them in a transcript every
+  member reads): both left out in the query, so a page and its cursor say nothing of them. The
   trace link's address (`audit.traceUrl`) is no tool. How long Audit keeps its rows is the organization's owner's
   only: shortening it erases the trail of what agents did, so its procedures are no tool
   and no proposal can carry them.
@@ -344,7 +355,8 @@
   could make the change themselves. What a lowering would pause is worked out once, when it is
   proposed, and never again. A lower limit per Job shows how many running steps are past it, among
   the runs `readableRun` gives the person it is asked of: if the Approval moves, or what they may
-  read changes, that number may count steps whoever answers can't open, naming none. A budget
+  read changes, that number may count steps whoever answers can't open, such as the first addressee's private
+  conversations, naming none. A budget
   reached at its lower amount shows the budget's spend and when it resets: a total, naming no
   run. We accept that. It is refused too unless the setting is still the
   `before` it names. At apply, the same writes run as the approver,
@@ -375,7 +387,10 @@
   consulted Job too, as any stop of the asker does. An
   item is also checked against the Job's tables when it is proposed, like any call: a Job
   limited to some tables can't put another table's deletion in front of the owner.
-- **A trigger on Jobs gets no content.** A Job created, finished or failed is an event of
+- **A trigger on Jobs gets no content, and never fires for a private conversation.** A Job in a conversation
+  records no event until that conversation is shared, read in the transaction that changes it: the trigger would
+  otherwise tell the workspace that a private chat exists (`engine/jobs-events.ts`; `job-trigger.test.ts`). A Job
+  created, finished or failed is an event of
   ids, its cause's kind and its status, never its result, error or transcript, and the Job it
   starts is told only those and its agent's name, so any agent may have such a trigger without
   a bundle. Reading what the Job did stays `jobs_get`'s, under `configure` and every table. A

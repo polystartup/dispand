@@ -261,6 +261,42 @@ test("waits › a member can't stop another person's Job through a group, and no
   expect(await stop(mia, ["run_mia_chat"])).toEqual({ jobs: 1 });
 });
 
+test("waits › a manager neither sees nor stops a colleague's private conversation, nor what it consulted", async () => {
+  const { owner, mia, harness } = await flood();
+  const run = async (id: string, over: Partial<typeof runs.$inferInsert>, start?: object) => {
+    await owner.db.insert(runs).values({
+      id,
+      workspaceId: owner.workspaceId,
+      ownerId: "mia",
+      source: "agent",
+      agentId: "agent_writer",
+      version: 1,
+      def: DEF,
+      status: "running",
+      ...over,
+    });
+    await owner.db.insert(stepRuns).values({
+      id: `${id}_step`,
+      runId: id,
+      nodeId: "job",
+      status: "running",
+      harnessId: harness.id,
+      pendingAction: held(),
+      ...(start ? { start: start as never } : {}),
+    });
+  };
+  await run("run_mia_chat", { conversationId: "run_mia_chat", cause: { kind: "user", depth: 0 } }, { prompt: "", interactive: true });
+  await run("run_mia_asked", { conversationId: "run_mia_chat", cause: { kind: "consult", questionId: "q_mia", jobId: "run_mia_chat", depth: 1 } });
+  // Counted with what the owner may not read, named nowhere.
+  const seen = await waits(owner);
+  expect(seen.other).toEqual({ jobs: 4, items: 1 });
+  expect(JSON.stringify(seen)).not.toMatch(/run_mia/);
+  expect(await stop(owner, ["run_mia_chat", "run_mia_asked"])).toEqual({ jobs: 0 });
+  for (const id of ["run_mia_chat", "run_mia_asked"]) expect(await statusOf(owner, id)).toBe("running");
+  // Mia stops both.
+  expect(await stop(mia, ["run_mia_chat", "run_mia_asked"])).toEqual({ jobs: 2 });
+});
+
 test("waits › dropping items leaves the Jobs paused, and stopping Jobs leaves the items waiting; dropped items start no Job", async () => {
   const { owner, mia } = await flood();
   expect(await stop(owner, ["run_mail_1", "run_mail_2"])).toEqual({ jobs: 2 });

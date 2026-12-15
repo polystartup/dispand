@@ -46,6 +46,22 @@ export function jobView(tables: TableScope): (SQL | undefined)[] {
   return [or(isNull(tableId), inArray(tableId, tables)), or(ne(audit.resourceType, "table"), isNull(audit.resourceId), inArray(audit.resourceId, tables))];
 }
 
+/**
+ * What a Job reads (`readable`, its `readableRun`): a row that names a run, by its Job, its Job actor, its resource or the
+ * consulted Job in its details, only if it can read that run. A Job a manager starts would otherwise put a private
+ * conversation's rows in a transcript every member reads. A run's record stays as long as its rows
+ * (`retention/records.ts`), so a run no longer there was a deleted person's: its rows are left out too.
+ */
+export function readableRows(readable: SQL): SQL {
+  const may = (id: SQL) => sql`(${id} is null or exists (select 1 from ${runs} where ${runs.id} = ${id} and ${readable}))`;
+  return and(
+    may(sql`${audit.jobId}`),
+    may(sql`${audit.actor}->>'runId'`),
+    may(sql`case when ${audit.resourceType} = 'job' then ${audit.resourceId} end`),
+    may(sql`${audit.details}->>'consultedJobId'`),
+  )!;
+}
+
 /** A cursor that isn't one of ours. */
 export class AuditCursorError extends Error {}
 
@@ -66,15 +82,18 @@ function decode(cursor: string): z.infer<typeof Cursor> {
  */
 export async function listAudit(
   db: Db | Tx,
-  /** Who reads (`id`), and whose private prices they see (`sees`, `privateViewer`): the person, or no one for a shared Job. */
-  viewer: string | { id: string; sees: string },
+  /**
+   * Who reads (`id`), and whose private prices they see (`sees`, `privateViewer`): the person, or no one for a shared Job;
+   * a Job's `readable` (`readableRun`) leaves out the rows of runs it can't read (`readableRows`).
+   */
+  viewer: string | { id: string; sees: string; readable?: SQL },
   workspaceId: string,
   filter: AuditFilter,
   cursor?: string,
   tables: TableScope = "all",
 ): Promise<{ rows: AuditRow[]; next: string | null }> {
-  const { id: viewerId, sees } = typeof viewer === "string" ? { id: viewer, sees: viewer } : viewer;
-  const where: (SQL | undefined)[] = [eq(audit.workspaceId, workspaceId), ...jobView(tables)];
+  const { id: viewerId, sees, readable } = typeof viewer === "string" ? { id: viewer, sees: viewer, readable: undefined } : viewer;
+  const where: (SQL | undefined)[] = [eq(audit.workspaceId, workspaceId), ...jobView(tables), readable ? readableRows(readable) : undefined];
   if (filter.actorType) where.push(sql`${audit.actor}->>'type' = ${filter.actorType}`);
   if (filter.agentId) where.push(eq(audit.actorAgentId, filter.agentId));
   if (filter.jobId) where.push(eq(audit.jobId, filter.jobId));

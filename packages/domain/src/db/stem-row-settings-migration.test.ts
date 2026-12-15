@@ -1,7 +1,7 @@
 import { sql } from "drizzle-orm";
 import { expect, onTestFinished, test } from "vitest";
 import { STARTING_INSTRUCTIONS } from "../agents/builtin.ts";
-import { closeDb, migrateDb, openDb } from "./client.ts";
+import { closeDb, openDb } from "./client.ts";
 import { agents, runs, spendingCalls } from "./schema.ts";
 import { migrateTo } from "./upgrade-fixture.ts";
 
@@ -29,7 +29,7 @@ test("on upgrade a Stem's row gets the name the app showed and the instructions 
     ('of_stem', 'space', now(), 'of_stem', 'step', 'claude-sonnet', 'own', 'Concierge', true, 1, 0, 0, 0, 1, 1),
     ('of_clerk', 'space', now(), 'of_clerk', 'step', 'claude-sonnet', 'clerk', 'Assistant', false, 1, 0, 0, 0, 1, 1)`);
 
-  await migrateDb(db);
+  await migrateTo(db, "0175_stem_row_settings");
   expect(await db.select({ id: agents.id, name: agents.name, prompt: agents.systemPrompt, revision: agents.revision }).from(agents).orderBy(agents.id)).toEqual(
     [
       { id: "bare", name: "Stem", prompt: STARTING_INSTRUCTIONS, revision: 3 },

@@ -24,9 +24,18 @@ async function fixture() {
   const stem = await ensureAssistant(owner.db, ownerId, harness.id, workspaceId);
   const def = { trigger: { type: "manual", field: { type: "chat", id: "chat", key: "brief", label: "Brief", agentId: stem.agentId } }, steps: [] };
   for (const id of ["run_1", "run_2"]) {
-    await owner.db
-      .insert(runs)
-      .values({ id, workspaceId, ownerId, source: "agent", agentId: stem.agentId, triggerId: stem.triggerId, version: 1, status: "running", def } as never);
+    await owner.db.insert(runs).values({
+      id,
+      workspaceId,
+      ownerId,
+      source: "agent",
+      agentId: stem.agentId,
+      triggerId: stem.triggerId,
+      version: 1,
+      status: "running",
+      def,
+      conversationId: id,
+    } as never);
     await owner.db
       .insert(stepRuns)
       .values([1, 2].map((n) => ({ id: `${id}_${n}`, runId: id, nodeId: `n${n}`, status: "running" as const, harnessId: harness.id })));

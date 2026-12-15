@@ -86,6 +86,8 @@ async function pastRun(
     def: { nodes: [] } as never,
     createdAt: finishedAt ?? now,
     finishedAt,
+    conversationId: id,
+    sharedAt: finishedAt,
   });
   await db.insert(stepRuns).values({
     id: `${id}_step`,

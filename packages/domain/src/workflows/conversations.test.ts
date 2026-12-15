@@ -63,6 +63,7 @@ test("classifies by readership, opens only current chat targets, and reads the s
     await db.insert(runs).values({
       ...run,
       id,
+      conversationId: id,
       ownerId: person.ownerId,
       agentId: target.agentId,
       triggerId: target.triggerId,
@@ -72,8 +73,15 @@ test("classifies by readership, opens only current chat targets, and reads the s
       },
     });
   }
-  await db.insert(runs).values({ ...run, id: "shared" });
+  // The owner's own chat with the Clerk (older: only a search reaches it), the peer's private one, and one the peer shared.
+  await db.insert(runs).values([
+    { ...run, id: "own", conversationId: "own", createdAt: new Date("2020-01-01") },
+    { ...run, id: "private", conversationId: "private", ownerId: peer.ownerId },
+    { ...run, id: "shared", conversationId: "shared", ownerId: peer.ownerId, sharedAt: new Date() },
+  ]);
   await db.insert(stepRuns).values([
+    { id: "own-chat", runId: "own", nodeId: trigger.id, status: "succeeded" },
+    { id: "private-chat", runId: "private", nodeId: trigger.id, status: "succeeded" },
     { id: "shared-chat", runId: "shared", nodeId: trigger.id, status: "succeeded" },
     { id: "my-chat", runId: "my-stem", nodeId: mine.triggerId, status: "succeeded" },
     { id: "peer-chat", runId: "peer-stem", nodeId: theirs.triggerId, status: "succeeded" },
@@ -87,6 +95,8 @@ test("classifies by readership, opens only current chat targets, and reads the s
   await db.insert(runs).values(
     [1, 2].map((version) => ({
       id: "legacy" + version,
+      // Version 1's trigger is a chat: a conversation.
+      conversationId: version === 1 ? "legacy1" : null,
       workflowId: "workflow",
       workspaceId: a.workspaceId,
       ownerId: a.ownerId,
@@ -97,16 +107,19 @@ test("classifies by readership, opens only current chat targets, and reads the s
   const list = (context: typeof a | typeof peer, query?: string) => call(router.runs.conversations, { query }, { context });
   expect(await list(a)).toEqual(
     expect.arrayContaining([
-      expect.objectContaining({ id: "shared", scope: "workspace", canContinue: true, isStem: false }),
+      expect.objectContaining({ id: "shared", scope: "workspace", canContinue: false, isStem: false }),
       expect.objectContaining({ id: "my-stem", scope: "personal", canContinue: true, isStem: true }),
       expect.objectContaining({ id: "extra-stem", scope: "personal", canContinue: false }),
       expect.objectContaining({ id: "legacy1", scope: "personal", canContinue: false, title: "Mail", agentName: "Clerk" }),
     ]),
   );
-  expect((await list(a, "mail")).map((s) => s.id).sort()).toEqual(["extra-stem", "legacy1", "my-stem", "shared"]);
-  expect((await list(peer, "mail")).map((s) => [s.id, s.canContinue]).sort()).toEqual([
-    ["peer-stem", true],
-    ["shared", false],
+  expect((await list(a, "mail")).map((s) => s.id).sort()).toEqual(["extra-stem", "legacy1", "my-stem", "own", "shared"]);
+  // Whose it is decides the scope, whatever the agent: the owner's chat with the Clerk is theirs.
+  expect(await list(a, "mail")).toEqual(expect.arrayContaining([expect.objectContaining({ id: "own", scope: "personal", canContinue: true, isStem: false })]));
+  expect((await list(peer, "mail")).map((s) => [s.id, s.scope, s.canContinue]).sort()).toEqual([
+    ["peer-stem", "personal", true],
+    ["private", "personal", true],
+    ["shared", "personal", true],
   ]);
   expect((await list(a, "Stem")).map((s) => s.id).sort()).toEqual(["extra-stem", "my-stem"]);
   expect(await list(b, "mail")).toEqual([]);
@@ -121,7 +134,7 @@ test("classifies by readership, opens only current chat targets, and reads the s
 test("a conversation only links to a writable chat when its step still accepts messages or can reopen", async () => {
   const { db, shared, trigger, feed } = await setup();
   const runId = "continue";
-  await db.insert(runs).values({ ...shared, id: runId, status: "running" });
+  await db.insert(runs).values({ ...shared, id: runId, conversationId: runId, status: "running" });
   const chat = { id: "chat", runId, nodeId: trigger.id };
   const canContinue = async () => (await feed("Clerk"))[0]?.canContinue;
   await db.insert(stepRuns).values({ ...chat, status: "running" });
@@ -142,15 +155,25 @@ test("one decision outranks another, meaningful activity outranks creation, and 
   const { db, owner, shared, feed, inState } = await setup();
   const past = new Date("2020-01-01T10:00:00Z");
   const recent = new Date("2020-02-01T10:00:00Z");
-  await db
-    .insert(runs)
-    .values([
-      ...["approve", "ask", "busy", "paused", "idle", "queued"].map((id) => ({ ...shared, id, status: "running" as const, createdAt: past })),
-      ...Array.from({ length: 60 }, (_, i) => ({ ...shared, id: `recent-${i}`, status: "succeeded" as const, createdAt: recent })),
-      { ...shared, id: "done", status: "succeeded", createdAt: recent },
-      { ...shared, id: "failed", status: "failed", createdAt: past },
-      { ...shared, id: "stopped", status: "failed", error: STOPPED, createdAt: past },
-    ]);
+  await db.insert(runs).values([
+    ...["approve", "ask", "busy", "paused", "idle", "queued"].map((id) => ({
+      ...shared,
+      id,
+      conversationId: id,
+      status: "running" as const,
+      createdAt: past,
+    })),
+    ...Array.from({ length: 60 }, (_, i) => ({
+      ...shared,
+      id: `recent-${i}`,
+      conversationId: `recent-${i}`,
+      status: "succeeded" as const,
+      createdAt: recent,
+    })),
+    { ...shared, id: "done", conversationId: "done", status: "succeeded", createdAt: recent },
+    { ...shared, id: "failed", conversationId: "failed", status: "failed", createdAt: past },
+    { ...shared, id: "stopped", conversationId: "stopped", status: "failed", error: STOPPED, createdAt: past },
+  ]);
   await db.insert(stepRuns).values(
     ["approve", "ask", "busy", "paused", "idle", "queued", "done"].map((runId) => ({
       id: "step-" + runId,
@@ -200,7 +223,8 @@ test("one decision outranks another, meaningful activity outranks creation, and 
   const peer = await personContext(owner, "pat", "member");
   const approvals = (context: typeof owner) => call(router.runs.conversations, { states: ["approval"] }, { context });
   expect(await approvals(owner)).toMatchObject([{ id: "approve", state: "approval" }]);
-  // A peer reads the shared run, but someone else's approval never ranks it.
+  // Once shared, a peer reads the run, but someone else's approval never ranks it.
+  await db.update(runs).set({ sharedAt: new Date() }).where(eq(runs.id, "approve"));
   expect(await approvals(peer)).toEqual([]);
   await db.update(questions).set({ status: "answered" });
   await db.update(runs).set({ status: "succeeded" }).where(eq(runs.status, "running"));
@@ -230,6 +254,8 @@ test("an open idle chat with a delivered reply is complete until another turn or
   await db.insert(messages).values({ ...turn, id: "reply", role: "assistant", text: "All done" });
   expect(await feed()).toMatchObject([{ id: runId, state: "completed" }]);
   const peer = await personContext(owner, "pat", "member");
+  // Shared, the peer reads it.
+  await db.update(runs).set({ sharedAt: new Date() }).where(eq(runs.id, runId));
   const peerFeed = () => call(router.runs.conversations, {}, { context: peer });
   const peerIn = (state: "completed" | "idle") => call(router.runs.conversations, { states: [state] }, { context: peer });
   const visible = await peerFeed();
@@ -255,12 +281,13 @@ test("only executing work counts as Working, including a sessionless local tool 
   const { owner, db, shared, feed, inState } = await setup();
   const peer = await personContext(owner, "pat", "member");
   await db.insert(runs).values([
-    { ...shared, id: "cloud", status: "waiting" },
-    { ...shared, id: "native", status: "running" },
-    { ...shared, id: "budget", status: "running" },
+    { ...shared, id: "cloud", conversationId: "cloud", status: "waiting" },
+    { ...shared, id: "native", conversationId: "native", status: "running" },
+    { ...shared, id: "budget", conversationId: "budget", status: "running" },
     {
       ...shared,
       id: "local",
+      conversationId: "local",
       status: "running",
       def: { ...shared.def, steps: [{ id: "send", key: "send", type: "tool", name: "Send", toolId: "mail", action: "send", inputs: [] }] },
     },
@@ -319,7 +346,8 @@ async function withEscalation() {
   const peer = await personContext(owner, "pat", "member");
   await db.update(agents).set({ escalateMode: "whitelist" }).where(eq(agents.id, shared.agentId));
   await db.insert(agentEscalations).values({ agentId: shared.agentId, userId: peer.ownerId });
-  await db.insert(runs).values({ ...shared, id: "shared", status: "running" });
+  // Shared: the peer it is routed to reads it.
+  await db.insert(runs).values({ ...shared, id: "shared", conversationId: "shared", sharedAt: new Date(), status: "running" });
   await db.insert(stepRuns).values({ id: "background", runId: "shared", nodeId: "background", status: "running", working: true });
   await db.insert(questions).values({
     id: "q",
@@ -340,7 +368,7 @@ async function withEscalation() {
 test("a failed eligibility check or reroute keeps other conversations visible", async () => {
   const { owner, peer, db, shared, forViewer } = await withEscalation();
   expect(await forViewer(peer)).toMatchObject([{ id: "shared", state: "question" }]);
-  await db.insert(runs).values({ ...shared, id: "other", status: "failed" });
+  await db.insert(runs).values({ ...shared, id: "other", conversationId: "other", sharedAt: new Date(), status: "failed" });
   const check = vi.spyOn(routing, "qualifies");
   onTestFinished(() => {
     check.mockRestore();
@@ -366,10 +394,8 @@ test("a failed eligibility check or reroute keeps other conversations visible", 
   expect(await forViewer(peer)).toMatchObject(unrelatedAndWorking);
   expect(await forViewer(peer)).toMatchObject(unrelatedAndWorking);
   expect(reassign).toHaveBeenCalledTimes(2);
-  expect(await forViewer(owner)).toMatchObject([
-    { id: "shared", state: "question" },
-    { id: "other", state: "failed" },
-  ]);
+  // In a conversation the question has no next hop: it never reaches the owner, who sees their run working.
+  expect(await forViewer(owner)).toMatchObject(unrelatedAndWorking);
 });
 
 test.skipIf(!onPostgres)("one snapshot determines both the eligibility of a routed question and its conversation priority", async () => {
@@ -393,11 +419,21 @@ test("without a search, an audience's older failure still outranks a hundred new
   const { db, shared, feed } = await setup();
   const old = new Date("2020-01-01T10:00:00Z");
   await db.insert(runs).values([
-    { ...shared, id: "old-failure", status: "failed", createdAt: old, finishedAt: old },
-    { ...shared, id: "old-success", status: "succeeded", createdAt: old, finishedAt: old, agentId: null, agentName: "Archivist" },
+    { ...shared, id: "old-failure", conversationId: "old-failure", status: "failed", createdAt: old, finishedAt: old },
+    {
+      ...shared,
+      id: "old-success",
+      conversationId: "old-success",
+      status: "succeeded",
+      createdAt: old,
+      finishedAt: old,
+      agentId: null,
+      agentName: "Archivist",
+    },
     ...Array.from({ length: 100 }, (_, i) => ({
       ...shared,
       id: `newer-${i}`,
+      conversationId: `newer-${i}`,
       status: "succeeded" as const,
       finishedAt: new Date(Date.UTC(2021, 0, 1, 0, i)),
     })),
@@ -413,7 +449,9 @@ test("one conversation is found by its id even when 11 newer ones push it out of
   const ids = Array.from({ length: 12 }, (_, i) => `same${i}`);
   await db
     .insert(runs)
-    .values(ids.map((id, i) => ({ ...shared, id, status: "succeeded" as const, createdAt: new Date(i * 1000), finishedAt: new Date(i * 1000) })));
+    .values(
+      ids.map((id, i) => ({ ...shared, id, conversationId: id, status: "succeeded" as const, createdAt: new Date(i * 1000), finishedAt: new Date(i * 1000) })),
+    );
   await db.insert(stepRuns).values(ids.map((id) => ({ id: `${id}-chat`, runId: id, nodeId: trigger.id, status: "succeeded" as const })));
   const found = (runId: string) => call(router.runs.conversations, { runId }, { context: owner });
   expect(await found("same0")).toMatchObject([{ id: "same0", canContinue: true }]);

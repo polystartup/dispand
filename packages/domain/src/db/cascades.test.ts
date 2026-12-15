@@ -131,6 +131,23 @@ test("deleting a person deletes their Assistant with its chats; the agents they 
   expect(await owner.db.select({ ownerId: tables.ownerId }).from(tables).where(eq(tables.id, table.id))).toEqual([{ ownerId: null }]);
 });
 
+test("deleting a conversation deletes the runs it consulted, at every depth, and no other run", async () => {
+  const { db, ownerId, workspaceId } = await ownerContext();
+  const run = (id: string, conversationId: string | null) => ({
+    id,
+    workspaceId,
+    ownerId,
+    source: "agent" as const,
+    version: 0,
+    status: "succeeded" as const,
+    conversationId,
+  });
+  await db.insert(runs).values([run("chat", "chat"), run("other", "other"), run("job", null)]);
+  await db.insert(runs).values([run("consulted", "chat"), run("consulted_again", "chat"), run("others_consult", "other")]);
+  await db.delete(runs).where(eq(runs.id, "chat"));
+  expect((await db.select({ id: runs.id }).from(runs).orderBy(runs.id)).map((r) => r.id)).toEqual(["job", "other", "others_consult"]);
+});
+
 test("deleting a person keeps the Jobs they started running, with no one's, and the questions addressed to them", async () => {
   const owner = await ownerContext();
   const pat = await personContext(owner, "pat", "manager");

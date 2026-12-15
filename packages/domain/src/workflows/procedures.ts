@@ -714,7 +714,7 @@ const listRuns = memberProcedure
     const last = found.length > RUNS_PAGE ? found[RUNS_PAGE - 1]! : null;
     const next = last ? Buffer.from(JSON.stringify({ at: last.at, id: last.run.id })).toString("base64url") : null;
     const ids = rows.map((r) => r.id);
-    const marks = await consultMarks(context.db, rows);
+    const marks = await consultMarks(asReader(context), rows);
     // Each run's spend by kind, and whether it is paused (`spending/job.ts`).
     const spent = await runMarks(context.db, ids);
     return page.map(({ run: r, workflowName, queued, title }) => ({

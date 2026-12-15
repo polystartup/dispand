@@ -168,7 +168,7 @@ export type WhatWaits = {
     pollItemIds: string[];
     tableChangeIds: string[];
   }[];
-  /** What the reader may not see: another person's workflow runs, chats and Assistant's work, and its items. */
+  /** What the reader may not see: another person's workflow runs, conversations and what they consulted, and Assistant's work, and its items. */
   other: { jobs: number; items: number };
 };
 
@@ -178,8 +178,9 @@ const chatStep = sql`(coalesce((${stepRuns.start}->>'interactive')::boolean, fal
 /**
  * Of `runIds`, those budget `by` holds that `reader` may stop: runs they may read
  * (`readableRun`), their own, or, for a person who manages the workspace, any but another person's
- * chat (their Stem's and workflow runs aren't theirs to read). Read by the steps' marks, before the
- * runs are locked, and again under their locks (`Engine.stopRuns`), with `stillHeld`.
+ * chat (another person's conversations, what those consulted, Stem's and workflow runs aren't theirs
+ * to read). Read by the steps' marks, before the runs are locked, and again under their locks
+ * (`Engine.stopRuns`), with `stillHeld`.
  */
 export async function stoppable(
   tx: Tx,

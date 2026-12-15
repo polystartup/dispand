@@ -3,6 +3,7 @@ import type { Db, Tx } from "../db/client.ts";
 import { agents, questions, roots, runs } from "../db/schema.ts";
 import { jobAgentNameSql } from "../jobs/agent-name.ts";
 import { runBound } from "../engine/views.ts";
+import { readableRun } from "../workspace/access.ts";
 
 /** The most items an agent's inbox gives, newest first. */
 export const MAX_LISTED = 50;
@@ -10,16 +11,20 @@ export const MAX_LISTED = 50;
 /**
  * The pending items of the calling Job's agent's own inbox (or the one item `questionId`), newest
  * first; null once that Job is over. One predicate: addressed to the Job's agent, asked in the
- * Job's workspace, its root going (an item held at a checkpoint is invisible), the asking Job and
+ * Job's workspace, asked by a Job the calling one may read (`readableRun`: never from a conversation
+ * with another agent), its root going (an item held at a checkpoint is invisible), the asking Job and
  * the calling one on the same side of `configure` by their snapshots, never by their agents' current
  * settings, and not the Job started for it, whose end is its answer.
  */
 export async function ownInbox(db: Db | Tx, runId: string, questionId?: string) {
   const [caller] = await db
-    .select({ agentId: runs.agentId, workspaceId: runs.workspaceId, snapshot: runs.snapshot, status: runs.status })
+    .select({ agentId: runs.agentId, ownerId: runs.ownerId, workspaceId: runs.workspaceId, snapshot: runs.snapshot, status: runs.status })
     .from(runs)
     .where(eq(runs.id, runId));
   if (!caller?.agentId || !["running", "waiting"].includes(caller.status)) return null;
+  // A Job whose person was deleted reads no run.
+  const { agentId, workspaceId } = caller;
+  const ownerId = caller.ownerId ?? "";
   const configure = caller.snapshot?.bundles?.includes("configure") ?? false;
   const items = await db
     .select({ q: questions, agentId: runs.agentId, agentName: jobAgentNameSql })
@@ -32,6 +37,7 @@ export async function ownInbox(db: Db | Tx, runId: string, questionId?: string) 
         eq(questions.addresseeAgentId, caller.agentId),
         eq(questions.status, "pending"),
         eq(runs.workspaceId, caller.workspaceId),
+        readableRun({ db, ownerId, job: { runId, agentId, ownerId, workspaceId } }),
         eq(roots.state, "going"),
         sql`coalesce(${runs.snapshot}->'bundles', '[]'::jsonb) @> '["configure"]'::jsonb = ${configure}`,
         or(isNull(questions.consultRunId), ne(questions.consultRunId, runId)),

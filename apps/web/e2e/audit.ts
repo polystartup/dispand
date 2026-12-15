@@ -8,6 +8,9 @@ export const AUDIT_SENTINELS = {
   auditDraft: "sentinel-audit-draft-44",
   chatMessage: "sentinel-chat-message-45",
   ownWordsAnswer: "sentinel-question-answer-46",
+  consultQuestion: "sentinel-consult-question-47",
+  fileName: "sentinel-file-name-48",
+  conversationTitle: "sentinel-conversation-title-49",
 };
 
 export type AuditRow = {

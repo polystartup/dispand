@@ -5,8 +5,11 @@ import type { ToolCaller } from "../cloud/runner.ts";
 import { fakeModel, say, type Script } from "../cloud/test-model.ts";
 import { audit, modelPrices, questions, runs, spendingCalls, stepRuns, triggers, workspaceMembers } from "../db/schema.ts";
 import { createEngine } from "../engine/cli-harness.ts";
+import * as stepRows from "../engine/step-rows.ts";
 import { router } from "../rpc/router.ts";
 import { jobStepOf, ownerContext, personContext } from "../runners/test-support.ts";
+import { readableRun } from "../workspace/access.ts";
+import { defaultWorkflowDef } from "../workflows/model.ts";
 import { reconcileHeldJobLimits, reconcileJobLimits } from "./job-items.ts";
 
 type Owner = Awaited<ReturnType<typeof ownerContext>>;
@@ -156,8 +159,24 @@ test("job limit item › an answer acts only on the Jobs it showed, and nothing 
   expect(item!.jobLimit!.jobs.map((j) => j.runId).sort()).toEqual([a, b].sort());
   await expect(call(router.questions.acknowledge, { questionId: item!.id }, { context: withEngine })).rejects.toMatchObject({ code: "CONFLICT" });
 
-  // Shown Job A only: B stays held, and the item stays open for it.
-  expect(await call(router.questions.letGoOn, { questionId: item!.id, runIds: [a, "run_gone"], cents: 1000 }, { context: withEngine })).toEqual({ jobs: 1 });
+  // Shown Job A only: B stays held, and the item stays open for it. A run that isn't the item's, a colleague's chat or
+  // workflow run, isn't even locked.
+  await engine.db
+    .insert(runs)
+    .values({ id: "run_other", workspaceId: context.workspaceId, ownerId: context.ownerId, source: "workflow", version: 1, status: "running" });
+  const { lockRuns } = stepRows;
+  let locked: { id: string }[] = [];
+  const locks = vi.spyOn(stepRows, "lockRuns").mockImplementationOnce(async (tx, runIds, where) => {
+    locked = await tx.select({ id: runs.id }).from(runs).where(where);
+    return lockRuns(tx, runIds, where);
+  });
+  onTestFinished(() => {
+    locks.mockRestore();
+  });
+  expect(await call(router.questions.letGoOn, { questionId: item!.id, runIds: [a, "run_gone", "run_other"], cents: 1000 }, { context: withEngine })).toEqual({
+    jobs: 1,
+  });
+  expect(locked).toEqual([{ id: a }]);
   await vi.waitFor(async () => expect((await engine.db.select({ status: runs.status }).from(runs).where(eq(runs.id, a)))[0]!.status).toBe("succeeded"));
   expect((await engine.db.select({ limit: runs.jobLimitCents }).from(runs).where(eq(runs.id, b)))[0]).toEqual({ limit: null });
   const [still] = await items(withEngine);
@@ -252,4 +271,62 @@ test("job limit item › a former manager can't answer it, and it moves to the o
   expect((await items(owner)).map((i) => i.id)).toEqual([item!.id]);
   expect(await items(ana)).toEqual([]);
   expect((await owner.db.select({ to: questions.addresseeId }).from(questions).where(eq(questions.id, item!.id)))[0]).toEqual({ to: owner.ownerId });
+});
+
+test("job limit item › a Job a member's chat consulted goes to a manager, who can't read it and still decides on it by id", async () => {
+  const owner = await ownerContext();
+  const pat = await personContext(owner, "pat", "manager");
+  await personContext(owner, "mia", "member");
+  const { agent, job } = await clerk(owner);
+  await call(router.spending.setJobLimit, { scope: "workspace", cents: 500 }, { context: pat });
+  // Mia's chat consulted two Jobs, each at its limit (running: none waits for a release) and on an item of its own: both in her conversation.
+  await owner.db.insert(runs).values({
+    id: "run_chat",
+    workspaceId: owner.workspaceId,
+    ownerId: "mia",
+    source: "agent",
+    version: 1,
+    agentId: agent.id,
+    status: "running",
+    conversationId: "run_chat",
+  });
+  for (const id of ["run_asked_a", "run_asked_b"]) {
+    await job(id, 5, { ownerId: "mia", running: true });
+    await owner.db
+      .update(runs)
+      .set({ conversationId: "run_chat", cause: { kind: "consult", jobId: "run_chat", questionId: `q_${id}` } as never, def: defaultWorkflowDef("job") })
+      .where(eq(runs.id, id));
+  }
+  await reconcileJobLimits(owner.db, owner.workspaceId);
+  expect(
+    await owner.db
+      .select({ id: runs.id })
+      .from(runs)
+      .where(and(eq(runs.workspaceId, owner.workspaceId), readableRun({ db: owner.db, ownerId: "pat" }))),
+  ).toEqual([]);
+  const held = await items(pat);
+  expect(
+    held
+      .flatMap((i) => i.jobLimit!.jobs)
+      .map((j) => j.runId)
+      .sort(),
+  ).toEqual(["run_asked_a", "run_asked_b"]);
+  expect(held[0]!.jobLimit!.jobs[0]).toEqual({
+    runId: expect.any(String),
+    limitCents: 500,
+    spentMicros: 5_000_000,
+    startedAt: expect.any(Date),
+    agentId: agent.id,
+  });
+  const of = (id: string) => held.find((i) => i.jobLimit!.jobs[0]!.runId === id)!.id;
+
+  // Her chat itself, named on the item, is no Job of it: it isn't stopped.
+  await expect(call(router.questions.stopJobLimit, { questionId: of("run_asked_a"), runIds: ["run_chat"] }, { context: pat })).rejects.toMatchObject({
+    code: "CONFLICT",
+  });
+  expect((await owner.db.select({ status: runs.status }).from(runs).where(eq(runs.id, "run_chat")))[0]).toEqual({ status: "running" });
+  expect(await call(router.questions.letGoOn, { questionId: of("run_asked_a"), runIds: ["run_asked_a"], cents: 1000 }, { context: pat })).toEqual({ jobs: 1 });
+  expect((await owner.db.select({ limit: runs.jobLimitCents }).from(runs).where(eq(runs.id, "run_asked_a")))[0]).toEqual({ limit: 1000 });
+  expect(await call(router.questions.stopJobLimit, { questionId: of("run_asked_b"), runIds: ["run_asked_b"] }, { context: pat })).toEqual({ jobs: 1 });
+  expect((await owner.db.select({ status: runs.status }).from(runs).where(eq(runs.id, "run_asked_b")))[0]).toEqual({ status: "failed" });
 });

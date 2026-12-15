@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, render, screen } from "@testing-library/react";
+import { ORPCError } from "@orpc/client";
 import { afterEach, expect, test, vi } from "vitest";
 
 vi.mock("../lib/api.ts", async () => (await import("../test/fake-api.ts")).apiModule());
@@ -168,4 +169,17 @@ test("a conversation the viewer may only read says so", async () => {
   await openChat(false);
   expect(await screen.findByText("You can read this conversation but not continue it.")).toBeTruthy();
   expect(screen.queryByRole("link", { name: "Continue in the chat" })).toBeNull();
+});
+
+test("a colleague's link to a private chat opens no transcript: the run is not found", async () => {
+  fake.runs.access.mockRejectedValue(new ORPCError("NOT_FOUND", { message: "Not found" }));
+  fake.runs.stream.mockRejectedValue(new ORPCError("NOT_FOUND", { message: "Not found" }));
+  const Page = Route.options.component as () => React.JSX.Element;
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <Page />
+    </QueryClientProvider>,
+  );
+  expect((await screen.findByRole("alert")).textContent).toBe("Could not load this run.");
+  expect(screen.queryByRole("heading")).toBeNull();
 });

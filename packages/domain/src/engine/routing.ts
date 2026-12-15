@@ -1,4 +1,5 @@
 import { and, eq } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import type { Db, Tx } from "../db/client.ts";
 import { agents, type AnsweredBy, organizationMembers, type Route, runs, workflows, workspaces } from "../db/schema.ts";
 import { escalationRights } from "../agents/escalations.ts";
@@ -6,7 +7,8 @@ import { authorize } from "../workspace/authorize.ts";
 
 // Routing: a question a run asks a person outside a chat goes to one person, hop by hop. A run a
 // person started, or a Job of their Stem, asks them first (0), whatever its agent's "May escalate"
-// says: asking the starter isn't escalation, as in a chat. Past them, or for a run no person started, it is an escalation:
+// says: asking the starter isn't escalation, as in a chat. A run in a conversation asks its person
+// only: no hop follows. Past them, or for a run no person started, it is an escalation:
 // the member the agent picked (1), else the agent's creator (2), else the organization's owner
 // (3), and only while escalation is on. A workflow run has no agent: its creator, then the owner.
 // Each hop's rule is read live, here only: when the question is recorded, and at each later use
@@ -29,9 +31,12 @@ type Place = {
   snapshot: string[];
   /** The person the run is for (`starterOf`); null for an unattended one. */
   starter: string | null;
+  /** In a conversation, its person is the only hop. */
+  inConversation: boolean;
 };
 
 async function placeOf(tx: Tx, runId: string): Promise<Place> {
+  const conversation = alias(runs, "conversation");
   const [run] = await tx
     .select({
       workspaceId: runs.workspaceId,
@@ -45,11 +50,14 @@ async function placeOf(tx: Tx, runId: string): Promise<Place> {
       person: runs.ownerId,
       cause: runs.cause,
       trigger: runs.trigger,
+      conversationId: runs.conversationId,
+      conversationPerson: conversation.ownerId,
     })
     .from(runs)
     .innerJoin(workspaces, eq(workspaces.id, runs.workspaceId))
     .leftJoin(agents, eq(agents.id, runs.agentId))
     .leftJoin(workflows, eq(workflows.id, runs.workflowId))
+    .leftJoin(conversation, eq(conversation.id, runs.conversationId))
     .where(eq(runs.id, runId));
   if (!run) throw new Error("no such run");
   return {
@@ -60,16 +68,20 @@ async function placeOf(tx: Tx, runId: string): Promise<Place> {
     creator: run.agentId ? run.agentCreator : run.workflowCreator,
     snapshot: (run.snapshot?.escalations ?? []).map((e) => e.userId),
     starter: starterOf(run),
+    inConversation: run.conversationId !== null,
   };
 }
 
 /**
- * Who a run is for, asked first outside a chat: a person's Stem (their Assistant) acts for them, so
- * its Jobs are theirs whatever started them (a chat, its scheduled review, a plugin update's
- * conflicts); any other run, the person who started it by hand. A run records a person in other
- * cases too (a consulted Job, a schedule's workflow run): those have none.
+ * Who a run is for, asked first outside a chat: a run in a conversation (a chat, what it consulted)
+ * is its conversation's person's; a person's Stem (their Assistant) acts for them, so its Jobs are
+ * theirs whatever started them (its scheduled review, a plugin update's conflicts); any other run,
+ * the person who started it by hand. A run records a person in other cases too (a schedule's
+ * workflow run): those have none.
  */
 function starterOf(run: {
+  conversationId: string | null;
+  conversationPerson: string | null;
   agentId: string | null;
   builtIn: string | null;
   agentCreator: string | null;
@@ -77,6 +89,7 @@ function starterOf(run: {
   cause: { kind: string } | null;
   trigger: { type: string };
 }): string | null {
+  if (run.conversationId) return run.conversationPerson;
   if (run.builtIn === "assistant") return run.agentCreator;
   return (run.agentId ? run.cause?.kind === "user" : run.trigger.type === "manual") ? run.person : null;
 }
@@ -117,7 +130,8 @@ async function hopFrom(tx: Tx, place: Place, from: 2 | 3, reason: Route["reason"
 
 /**
  * Where a question of `runId` outside a chat goes first: the person who started the run while they
- * are a member (hop 0), whatever the mode and whatever `to` names. Else, as an escalation: the
+ * are a member (hop 0), whatever the mode and whatever `to` names. In a conversation, nobody else:
+ * null when its person may no longer be asked. Else, as an escalation: the
  * person `to` names when the Job could ask them at its start and may still now (hop 1), else the
  * creator (hop 2, `noFit` with no `to`, `creator` for a refused one, which is never stored), else
  * the organization's owner (hop 3). Null when it would escalate and the run's agent may not ask a
@@ -127,7 +141,7 @@ export async function firstHop(tx: Tx, runId: string, to: string | undefined): P
   const place = await placeOf(tx, runId);
   if (place.starter && (await allowed(tx, place, 0, place.starter)))
     return { addresseeId: place.starter, route: { hop: 0, reason: "starter", tried: [place.starter] } };
-  if (!enabled(place)) return null;
+  if (place.inConversation || !enabled(place)) return null;
   if (to !== undefined && place.snapshot.includes(to) && (await allowed(tx, place, 1, to))) {
     return { addresseeId: to, route: { hop: 1, reason: "picked", tried: [to] } };
   }
@@ -176,10 +190,11 @@ export async function answererHolds(tx: Tx, q: Escalation & { answeredBy: Answer
  * wasn't (`route.tried` skipped, so no one is asked twice), or a text to settle it with when
  * escalation is now disabled or no hop is left. Past the starter (hop 0), it escalates as a
  * question with nobody named would: the creator, then the organization's owner, only while
- * escalation is on, else the agent gets the refusal.
+ * escalation is on, else the agent gets the refusal. In a conversation, no hop follows its person.
  */
 export async function nextMove(tx: Tx, q: Escalation & { route: Route }): Promise<{ addresseeId: string; route: Route } | { settle: string }> {
   const place = await placeOf(tx, q.runId);
+  if (place.inConversation) return { settle: NOBODY_TEXT };
   if (!enabled(place)) return { settle: REFUSED_TEXT };
   const next = q.route.hop === 3 ? null : await hopFrom(tx, place, q.route.hop === 2 ? 3 : 2, q.route.hop === 0 ? "noFit" : "creator", q.route.tried);
   return next ?? { settle: NOBODY_TEXT };

@@ -793,9 +793,25 @@ export const runs = pgTable(
     steeredAt: timestamp("steered_at", { withTimezone: true }),
     // Its person's answer to Stem's first consult in it (`engine/consult-gate.ts`): null until asked and answered.
     consultDecision: text("consult_decision", { enum: CONSULT_DECISIONS }),
+    // The conversation the run is in (`workspace/access.ts`), written once at its creation: a chat's own id, its asker's
+    // for a consulted run, null for a run of the workspace's. Deleting the conversation deletes what it consulted.
+    conversationId: text("conversation_id").references((): AnyPgColumn => runs.id, { onDelete: "cascade" }),
+    // When its person shared the conversation; null while it is theirs alone. Read on the conversation's own row.
+    sharedAt: timestamp("shared_at", { withTimezone: true }),
   },
   (t) => [
     index("runs_workflow_idx").on(t.workflowId, t.createdAt),
+    index("runs_conversation_idx").on(t.conversationId),
+    // The shared conversations, few among the runs.
+    index("runs_shared_idx")
+      .on(t.workspaceId)
+      .where(sql`${t.sharedAt} is not null`),
+    // A chat is a conversation from its creation: one without a pointer would be read as the workspace's. A workflow's
+    // chat (its trigger is in its version) and a consulted run are the tests' (`rpc/run-controls.test.ts`).
+    check(
+      "runs_chat_conversation_check",
+      sql`${t.source} <> 'agent' or ${t.def} #>> '{trigger,field,type}' is distinct from 'chat' or ${t.conversationId} is not null`,
+    ),
     // The runs whose content retention hasn't removed: what its sweep looks through.
     index("runs_content_idx")
       .on(t.finishedAt)
@@ -809,6 +825,8 @@ export const runs = pgTable(
     index("runs_root_idx").on(t.rootId),
     // A person's runs in a workspace, newest first (`runs.list`, read backwards, and its cursor).
     index("runs_owner_idx").on(t.ownerId, t.workspaceId, t.createdAt, t.id),
+    // A workspace's runs, newest first, who may read each checked on the way (`jobs.list`).
+    index("runs_workspace_idx").on(t.workspaceId, t.createdAt, t.id),
     oneOf(t.source, RUN_SOURCES),
     oneOf(t.status, RUN_STATUSES),
     oneOf(t.consultDecision, CONSULT_DECISIONS),

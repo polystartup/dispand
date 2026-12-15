@@ -54,13 +54,13 @@ export const conversations = memberProcedure
     const filter = or(searchText, selected);
     // Without a search, only open runs and each audience's latest ended ones (failures first, as they
     // rank) can reach its top three: summarizing every readable run would grow with the history.
-    const workspaceScope = sql`(${runs.source} = 'agent' and ${agents.builtIn} is distinct from 'assistant')`;
+    // `workspace`: someone else's conversation, read once they share it.
+    const workspaceScope = sql`(${runs.ownerId} is distinct from ${actorId})`;
     const latestEnded = (inWorkspace: boolean) =>
       db
         .select({ id: runs.id })
         .from(runs)
         .leftJoin(workflowVersions, savedVersion)
-        .leftJoin(agents, eq(agents.id, runs.agentId))
         .where(and(visibleChat, inArray(runs.status, ["succeeded", "failed"]), inWorkspace ? workspaceScope : sql`not ${workspaceScope}`))
         .orderBy(sql`(${runs.status} = 'failed' and ${runs.error} is distinct from ${STOPPED}) desc`, sql`coalesce(${runs.finishedAt}, ${runs.createdAt}) desc`)
         .limit(100);
@@ -94,7 +94,7 @@ export const conversations = memberProcedure
         return tx.execute(sql`
       with summary as (
         select runs.id,
-          case when runs.source = 'agent' and agents.built_in is distinct from 'assistant' then 'workspace' else 'personal' end as scope,
+          case when ${workspaceScope} then 'workspace' else 'personal' end as scope,
           coalesce(agents.built_in = 'assistant', false) as "isStem", runs.agent_id as "agentId", runs.trigger_id as "triggerId",
           coalesce(${jobAgentNameSql}, field_agent.name) as "agentName",
           coalesce(runs.content_removed_at is null and runs.owner_id = ${actorId} and agents.id = triggers.agent_id and triggers.enabled and triggers.kind = 'manual'

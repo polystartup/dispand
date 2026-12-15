@@ -4,7 +4,7 @@ import { expect, test } from "vitest";
 import { chatQueue, stepRuns, organizationMembers, organizations, runs, user, workspaceMembers, workspaces } from "../db/schema.ts";
 import { queuedView } from "../engine/views.ts";
 import { router } from "../rpc/router.ts";
-import { runnerWithClis, ownerContext } from "../runners/test-support.ts";
+import { harnessIn, runnerWithClis, ownerContext } from "../runners/test-support.ts";
 import type { WorkflowDef } from "../workflows/model.ts";
 
 test("a signed-in person's job reads follow current workspace access, including an open stream", async () => {
@@ -116,4 +116,35 @@ test("losing workspace access revokes manual starts on the author's existing sou
   await expect(call(router.agents.delete, { id: agent.id }, { context })).rejects.toMatchObject(gone);
   await expect(call(router.plugins.uninstall, { id: "plugin", reviewed: "a".repeat(64), choices: {} }, { context })).rejects.toMatchObject(gone);
   expect(await db.select({ id: runs.id }).from(runs)).toEqual([]);
+});
+
+test("a Job in a person's conversation reads their conversations with its agent and what those consulted; the Job it consulted reads itself; their scheduled Job neither", async () => {
+  const context = await ownerContext();
+  const { db, ownerId, workspaceId } = context;
+  const { harnessId } = await harnessIn(db, workspaceId, ownerId);
+  const agent = async (name: string) => (await call(router.agents.create, { name, harnessId, systemPrompt: "" }, { context })).id;
+  const [worker, helper] = [await agent("Worker"), await agent("Helper")];
+  const chatDef: WorkflowDef = {
+    trigger: { type: "manual", field: { type: "chat", id: "chat", key: "chat", label: "Chat", agentId: worker, prompt: "" } },
+    steps: [],
+    edges: [],
+  };
+  const run = (id: string, agentId: string, conversationId: string | null, def?: WorkflowDef) =>
+    db.insert(runs).values({ id, agentId, workspaceId, ownerId, source: "agent", version: 0, status: "running", conversationId, ...(def ? { def } : {}) });
+  await run("chat", worker, "chat", chatDef);
+  await run("consulted", helper, "chat");
+  await run("other-chat", worker, "other-chat", chatDef);
+  await run("scheduled", worker, null);
+  await run("button", helper, null);
+  const as = (runId: string, agentId: string) => ({ ...context, job: { runId, ownerId, workspaceId, agentId } });
+  const opens = (job: ReturnType<typeof as>, id: string) =>
+    call(router.jobs.get, { id }, { context: job }).then(
+      () => id,
+      () => null,
+    );
+  const reads = async (runId: string, agentId: string) =>
+    (await Promise.all(["chat", "consulted", "other-chat", "button"].map((id) => opens(as(runId, agentId), id)))).filter(Boolean);
+  expect(await reads("chat", worker)).toEqual(["chat", "consulted", "other-chat", "button"]);
+  expect(await reads("consulted", helper)).toEqual(["consulted", "button"]);
+  expect(await reads("scheduled", worker)).toEqual(["button"]);
 });

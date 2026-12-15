@@ -303,7 +303,7 @@ test("a trigger on Jobs reads as another agent's Job and its operations in words
     />,
   );
   const item = screen.getByRole("listitem");
-  expect(item.textContent).toContain("A Job of another agent");
+  expect(item.textContent).toContain("A Job of another agent, in the workspace or a shared conversation");
   expect(item.textContent).toContain("When one finishes or one fails or is stopped");
 });
 

@@ -220,7 +220,7 @@
       "updated": "a row is changed",
       "deleted": "a row is deleted"
     },
-    "job": "A Job of another agent",
+    "job": "A Job of another agent, in the workspace or a shared conversation",
     "jobOperations": {
       "created": "one is created",
       "finished": "one finishes",
@@ -644,7 +644,7 @@
     "done": { "letGoOn": "Let go on, up to {{amount}} each", "stopped": "Stopped", "released": "No limit per Job holds them any more" },
     "jobs": "Its Jobs",
     "job": "Job started {{time}}",
-    "spent": "{{amount}} spent",
+    "spent": "{{amount}} of {{limit}} spent",
     "new": "New",
     "limitLabel_one": "Its new limit",
     "limitLabel_other": "Their new limit, each",
