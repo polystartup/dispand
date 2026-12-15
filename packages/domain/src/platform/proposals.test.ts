@@ -541,9 +541,7 @@ test("every tool marked as a grant is refused without a proposal", async () => {
     plugins_install: { marketplaceId: "mkt_x", entryName: "x", reviewed: "r".repeat(64) },
     marketplaces_add: { url: "acme/plugins" },
   };
-  // The checkpoint's is offered to a person's Stem alone (`checkpoint.test.ts`, which pins its own refusal without a proposal).
-  for (const t of grants)
-    expect(((await s.tool(t.name, inputs[t.name])) as { error: string }).error).toMatch(t.name === "workspace_set_checkpoint" ? /may not use/ : NEEDS);
+  for (const t of grants) expect(((await s.tool(t.name, inputs[t.name])) as { error: string }).error).toMatch(NEEDS);
 });
 
 test("request_approval with a proposal's id asks for that proposal: the owner's yes approves it, and the listed write then runs", async () => {
@@ -1099,7 +1097,7 @@ test("proposals › a Job's harness limit applies only while its approver still 
   expect(await limit()).toBe(2);
 });
 
-test("any agent with configure reads the workspace's checkpoint; only a person's Stem changes it (checkpoint.test.ts)", async () => {
+test("any agent with configure reads the workspace's checkpoint; a change is a proposal's (checkpoint.test.ts)", async () => {
   const s = await setup();
   expect(await s.tool("workspace_checkpoint", {})).toMatchObject({ ok: true, output: { checkpoint: 100 } });
 });

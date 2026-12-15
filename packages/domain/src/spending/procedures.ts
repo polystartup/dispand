@@ -38,8 +38,8 @@ import {
 
 // Settings › Spending: members read what the workspace may spend; only a person who manages it
 // changes it, from their own session. Every write refuses a Job (`notJob`), whoever it acts for, and
-// releases what a budget held once it commits (`Engine.budgetChanged`). The one other writer is a
-// person's Stem applying an item they approved (`platform/stem-spending.ts`), through the same
+// releases what a budget held once it commits (`Engine.budgetChanged`). The one other writer is an
+// agent applying an item such a person approved (`platform/spending-proposals.ts`), through the same
 // functions.
 
 /** An amount in cents: up to a million dollars. */
@@ -62,8 +62,8 @@ async function reader(context: InitialContext & Admitted) {
 }
 
 /**
- * Who changes a setting, and where: a person from their own session, or their Stem as they approved
- * it (`at.via`). In the write's transaction, `first` runs before it (to lock what its checks read),
+ * Who changes a setting, and where: a person from their own session, or who approved the item an
+ * agent applies. In the write's transaction, `first` runs before it (to lock what its checks read),
  * and `check` once it is made; either throws to undo it.
  */
 export type Writer = Pick<InitialContext, "db" | "engine" | "now"> & {
@@ -78,7 +78,7 @@ const person = (context: InitialContext & Admitted): Writer => ({ ...context, at
 /**
  * Runs `write` in a transaction, then lets go on what the budgets no longer hold, and counts the
  * change. The workspace's spending writes go one at a time, so each reads its "before" after the
- * last one committed: a Stem's change checks it against what its person approved.
+ * last one committed: a proposed change checks it against what its approver read.
  */
 async function changing(w: Writer, write: (tx: Tx, at: Setter) => Promise<Change>): Promise<Change> {
   let made: Change | undefined;

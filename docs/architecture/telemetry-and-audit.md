@@ -122,8 +122,8 @@
   again, one row per harness whose preference changed (`runnerId`, `harnessId`), none when it
   didn't or when an update's move removes it. **Budgets** (migration 0147): the `budget` family records a budget's life, on the `budget` resource
   (a limit per Job's rows on its Job): `budget.set` (a person sets, changes or removes a budget, a
-  limit per Job, the budget time zone or a model's prices; `via: stem` when their Stem applied a
-  proposal they approved, the person as the actor and no id of the Stem's chat or proposal),
+  limit per Job, the budget time zone or a model's prices; when an agent applied a proposal, the
+  person who approved it is the actor and the trace is that of the Job that applied it),
   `budget.warned` (80% of the workspace budget), `budget.reached`, `budget.answered`,
   `budget.stopped` (Jobs stopped, items dropped), `budget.resumed` (`why`: a reset, a top-up, a raise
   or a removal), `budget.jobLimitReached` and `budget.jobLimitAnswered`; and `job.paused` takes the

@@ -1,10 +1,18 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
-import { afterEach, expect, test } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import type { ProposalView } from "./ProposalItems.tsx";
 import { ProposalSummary } from "./ProposalSummary.tsx";
 
-afterEach(cleanup);
+const workspace = vi.hoisted(() => ({ role: "owner" }));
+vi.mock("../../lib/workspace.tsx", () => ({
+  useWorkspaces: () => ({ workspaces: [], current: { organizationId: "o", workspaceId: "w", name: "W", role: workspace.role } }),
+}));
+
+afterEach(() => {
+  cleanup();
+  workspace.role = "owner";
+});
 
 const routing: ProposalView = {
   id: "prop_route",
@@ -254,4 +262,26 @@ test("an agent given a community skill says on the closed card that it follows t
   );
   expect(screen.getByText("Who follows third-party instructions")).toBeTruthy();
   expect(screen.getByText("Gives this agent third-party instructions: every change it makes asks you first.")).toBeTruthy();
+});
+
+test("says a change of what the workspace may spend needs a manager's yes, only to someone who isn't one", () => {
+  const checkpoint = {
+    ...routing,
+    groups: [],
+    consequences: [],
+    items: [{ tool: "workspace_set_checkpoint", input: { checkpoint: 50, before: 20 }, refs: [], used: false }],
+  } satisfies ProposalView;
+  const note = () => screen.queryByText(/Only someone who manages this workspace/);
+  render(<ProposalSummary proposal={checkpoint} />);
+  expect(note()).toBeNull();
+  cleanup();
+  workspace.role = "member";
+  render(<ProposalSummary proposal={checkpoint} />);
+  expect(note()).toBeTruthy();
+  cleanup();
+  render(<ProposalSummary proposal={{ ...checkpoint, status: "approved" }} />);
+  expect(note()).toBeNull();
+  cleanup();
+  render(<ProposalSummary proposal={routing} />);
+  expect(note()).toBeNull();
 });

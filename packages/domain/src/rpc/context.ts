@@ -8,7 +8,7 @@ import { type Access, authorize, authorizeOrganization, ORGANIZATION_HEADER, pla
 import type { Auth } from "../auth.ts";
 import type { DataEvents } from "../data/events.ts";
 import type { FileStore } from "../data/file-store.ts";
-import type { Db, Tx } from "../db/client.ts";
+import type { Db } from "../db/client.ts";
 import type { Engine } from "../engine/engine.ts";
 import type { Scheduler } from "../engine/scheduler.ts";
 import { refuseOrganization } from "../workspace/gate.ts";
@@ -388,29 +388,6 @@ export const notJob = os.$context<InitialContext>().middleware(({ context, next 
   if (context.job) throw new ORPCError("FORBIDDEN", message("auth.personOnly"));
   return next();
 });
-
-/**
- * A person, or their own Stem making an item of a proposal they approved: we decided Stem is the
- * one agent that may change such a setting, and only as its person approved it. A Job passes only
- * when its agent is the built-in Assistant of the person who approved the item it makes
- * (`approvedBy`, which only `callPlatformTool` sets, once it took that item), whoever else stands
- * behind it. It comes after `manager`, which read that person's role at this call.
- */
-export const personOrTheirStem = os.$context<InitialContext>().middleware(async ({ context, next }) => {
-  if (context.job && !(await isTheirStem(context.db, context.job.runId, context.approvedBy))) throw new ORPCError("FORBIDDEN", message("workspace.stemOnly"));
-  return next();
-});
-
-/** Whether the Job `runId` is the built-in Assistant of `personId`: that person's own Stem. */
-export async function isTheirStem(db: Db | Tx, runId: string, personId: string | undefined): Promise<boolean> {
-  if (!personId) return false;
-  const [agent] = await db
-    .select({ builtIn: agents.builtIn, ownerId: agents.ownerId })
-    .from(runs)
-    .innerJoin(agents, eq(agents.id, runs.agentId))
-    .where(eq(runs.id, runId));
-  return agent?.builtIn === "assistant" && agent.ownerId === personId;
-}
 
 // Each procedure starts from the base named for whom it admits, so its gate reads where it is defined.
 /** Anyone signed in, a person or a Job (`signedIn`): the procedure checks its own resource. */

@@ -86,7 +86,8 @@ export type PlatformTool = {
   run?(app: PlatformApp, job: JobIdentity, input: unknown, rights: Rights, approved?: { by: string | undefined; shown: unknown }): Promise<ToolResult>;
   /**
    * A change of what the workspace may spend (a budget, a limit per Job, a price, the time zone, the
-   * checkpoint): a proposal lists these first, so none is lost among the rest.
+   * checkpoint): a proposal lists these first, so none is lost among the rest, and is refused when
+   * whoever its Approval would go to doesn't manage the workspace (`createProposal`).
    */
   spending?: true;
   /** What its Audit row tells of a call that went through, beyond the tool's name: kinds and counts read from the parsed input and its output. */
@@ -284,7 +285,7 @@ async function wholeWorkspace(db: Db, workspaceId: string, input: unknown): Prom
 const NEEDS_PROPOSAL = "Needs the owner's approval first: list the call with propose, ask with request_approval, then make it exactly as listed.";
 /** What spending_month says of the figures every spending read gives: once, as each tool's text goes with every call. */
 const SPENDING =
-  "Amounts ending in Micros are millionths of a dollar, cents are cents. estimatedMicros is estimated from the models' prices (list prices, or a manager's; a model with no price counts at fallback rates, the dearest its provider lists, and spending_month marks it notSet); subscriptionMicros is what calls through a subscription would cost at those prices, never charged. Counts of paused Jobs cover only the Jobs you may read, and no person's Stem but your own is told apart. Only reads: a person changes these on Settings › Spending.";
+  "Amounts ending in Micros are millionths of a dollar, cents are cents. estimatedMicros is estimated from the models' prices (list prices, or a manager's; a model with no price counts at fallback rates, the dearest its provider lists, and spending_month marks it notSet); subscriptionMicros is what calls through a subscription would cost at those prices, never charged. Counts of paused Jobs cover only the Jobs you may read, and no person's Stem but your own is told apart. Only reads: a person who manages the workspace changes these, on Settings › Spending or by approving a proposal (spending_set_budget, spending_set_job_limit, spending_set_price, spending_set_time_zone).";
 const SPENDING_SAME = "Figures as spending_month says. Only reads.";
 
 /** The id of what a create returned: its view's `id`. */
@@ -515,14 +516,7 @@ export const PLATFORM_TOOLS: PlatformTool[] = [
     "workspace.setCheckpoint",
     "configure",
     `Sets the workspace's checkpoint: raising it lets agents spend more before a person is asked, lowering it holds back others' work. Give before, the checkpoint now (workspace_checkpoint): the change applies only while it still is. ${NEEDS_PROPOSAL}`,
-    // We decided only a person's Stem proposes it, and the write checks so again (`personOrTheirStem`).
-    {
-      tables: none,
-      grant: true,
-      spending: true,
-      available: (rights) => rights.assistant === true && rights.bundles.includes("configure"),
-      shown: checkpointBefore,
-    },
+    { tables: none, grant: true, spending: true, shown: checkpointBefore },
   ),
   tool(
     "spending.month",

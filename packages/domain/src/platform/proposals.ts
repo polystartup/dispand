@@ -9,6 +9,7 @@ import {
   type CREATED_KINDS,
   fields,
   harnesses,
+  organizationMembers,
   plugins,
   proposals,
   questions,
@@ -18,10 +19,13 @@ import {
   tables,
   tools as toolsTable,
   triggers,
+  user,
+  workspaceMembers,
   type PluginCreated,
   type ProposalItem,
 } from "../db/schema.ts";
 import { assistantGuard } from "../agents/builtin.ts";
+import { addresseeOf } from "../engine/addressee.ts";
 import { assertSameWorkspace } from "../db/same-workspace.ts";
 import { newId } from "../ids.ts";
 import { english, isMessageKey, type Message, type MessageValues, say, sentence, type Text } from "../messages/index.ts";
@@ -32,6 +36,8 @@ import type { TableScope } from "./bundles.ts";
 import { tableScope } from "./rights.ts";
 import { splitSecretUrl } from "../tools/store.ts";
 import { visible } from "../triggers/procedures.ts";
+import { manages, placeOfRun } from "../workspace/authorize.ts";
+import { workspacePeopleRows } from "../workspace/people.ts";
 import type { JobIdentity, PlatformApp } from "./call.ts";
 import type { PlatformTool } from "./tools.ts";
 
@@ -329,6 +335,22 @@ async function guardedItem(db: Db, workspaceId: string, tool: string, input: unk
   return tool === "agents_delete" ? assistantGuard(db, workspaceId, id, "delete") : null;
 }
 
+/**
+ * Why a change of what the workspace may spend could never be made as this Job would ask it: its
+ * Approval goes to someone (`addresseeOf`, as the Approval reads it) who doesn't manage the
+ * workspace. Names who does, for the agent to say; the write checks the approver again.
+ */
+async function unapprovable(db: Db, job: JobIdentity): Promise<string | null> {
+  if (await manages(db, job.workspaceId, await addresseeOf(db, job.runId))) return null;
+  const place = (await placeOfRun(db, job.runId))!;
+  const managing = await workspacePeopleRows(
+    db,
+    place,
+    and(isNull(user.archivedAt), or(eq(organizationMembers.role, "owner"), eq(workspaceMembers.role, "manager"))),
+  );
+  return `Only a person who manages the workspace can approve a change of what it may spend, and an approval you ask for goes to someone who doesn't. Tell them who can: ${managing.map((p) => p.name).join(", ")}. One of them makes the change on Settings › Spending, or asks an agent for it in a chat of their own.`;
+}
+
 const everyString = (value: unknown, ok: (s: string) => boolean): boolean =>
   typeof value === "string"
     ? ok(value)
@@ -384,6 +406,8 @@ export async function createProposal(
       return {
         error: `${at}: changes of what the workspace may spend (budgets, limits per Job, prices, the time zone, the checkpoint) come first in a proposal, before any other write: move it up`,
       };
+    const nobody = tool.spending ? await unapprovable(db, job) : null;
+    if (nobody) return { error: `${at}: ${nobody}` };
     // Each reference names an earlier item that creates something.
     const placeholders = new Map<string, number>();
     // Set in mapRefs' callback, which TypeScript can't follow: typed so it isn't narrowed to null.

@@ -16,6 +16,8 @@ const { search, navigate } = vi.hoisted(() => {
 vi.mock("@tanstack/react-router", () => ({
   createFileRoute: () => (options: { component: () => unknown }) => ({ options, useSearch: () => search, useNavigate: () => navigate }),
   Link: ({ children }: { children: unknown }) => <a href="/">{children as string}</a>,
+  // `lib/workspace.tsx`'s search middleware is made as it loads.
+  retainSearchParams: () => () => ({}),
 }));
 const { Route } = await import("./_app.inbox.tsx");
 

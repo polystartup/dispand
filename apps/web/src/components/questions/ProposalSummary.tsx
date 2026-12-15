@@ -3,6 +3,7 @@ import { Collapsible } from "radix-ui";
 import { useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { useFormat } from "../../lib/format.ts";
+import { useWorkspaces } from "../../lib/workspace.tsx";
 import { Button } from "../ui/button.tsx";
 import { useDescribeSchedule } from "../workflow/panels/ScheduleTriggerPanel.tsx";
 import { PluginInstallItem } from "./PluginInstallItem.tsx";
@@ -11,6 +12,7 @@ import {
   ConsultMode,
   Consults,
   DeletionHolds,
+  forManagers,
   Id,
   IRREVERSIBLE,
   ProposalItems,
@@ -35,6 +37,9 @@ const KINDS: Kind[] = ["access", "instructions", "information", "running", "cost
 export function ProposalSummary({ proposal }: { proposal: ProposalView }) {
   const { t } = useTranslation("questions");
   const single = proposal.items.length === 1;
+  const role = useWorkspaces().current?.role;
+  // Waiting for someone who doesn't manage the workspace (they lost the role since it was proposed): their yes wouldn't make it.
+  const notMine = proposal.status === "asked" && role === "member" && proposal.items.some(forManagers);
   return (
     <>
       {proposal.outcome ? (
@@ -45,6 +50,7 @@ export function ProposalSummary({ proposal }: { proposal: ProposalView }) {
       ) : (
         <p className="text-[15px]">{t("proposal.intro")}</p>
       )}
+      {notMine && <p className="text-[13px] font-medium text-danger">{t("proposal.forManagers")}</p>}
       {single && <ProposalItems proposal={proposal} />}
       <Consequences proposal={proposal} brief={single} />
       {!single && proposal.plugin && (

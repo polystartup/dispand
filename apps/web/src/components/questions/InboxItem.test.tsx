@@ -8,6 +8,8 @@ import { createI18n } from "../../lib/i18n.ts";
 vi.mock("../../lib/api.ts", async () => (await import("../../test/fake-api.ts")).apiModule());
 vi.mock("@tanstack/react-router", () => ({
   Link: ({ children, params }: { children: unknown; params?: { runId?: string } }) => <a href={`/runs/${params?.runId ?? ""}`}>{children as never}</a>,
+  // `lib/workspace.tsx`'s search middleware is made as it loads.
+  retainSearchParams: () => () => ({}),
 }));
 const { InboxItem } = await import("./InboxItem.tsx");
 

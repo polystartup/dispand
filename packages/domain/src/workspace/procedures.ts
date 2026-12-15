@@ -10,9 +10,10 @@ import { strictPermissionsOf } from "../agents/tool-ask.ts";
 import { organizations, workspaceSettings } from "../db/schema.ts";
 import { checkpointOf, DEFAULT_CHECKPOINT } from "../engine/roots.ts";
 import { filesLimitOf } from "../data/files.ts";
-import { managerProcedure, memberProcedure, notJob, personOrTheirStem } from "../rpc/context.ts";
+import { managerProcedure, memberProcedure, notJob } from "../rpc/context.ts";
 import { limitsOf } from "../spending/limits.ts";
 import { privateViewer } from "./access.ts";
+import { manages } from "./authorize.ts";
 
 /** How many Jobs of one root cause go before a person is asked to let them go on. */
 export const Checkpoint = z.number().int().min(1).max(100_000);
@@ -23,40 +24,42 @@ const checkpoint = memberProcedure.handler(async ({ context }) => ({ checkpoint:
 /**
  * Sets the checkpoint. Each root's next Job is counted against it as it is then: lowering it
  * pauses a root already past it at its next Job; raising it lets the roots going now go further.
- * A root already paused waits for its answer either way. A person sets it; a Job only as their own
- * Stem making an item they approved (`personOrTheirStem`), with `before`, the checkpoint the item
- * changes it from: it applies only while the checkpoint still is that, compared in the write.
+ * A root already paused waits for its answer either way. A person sets it; a Job only as an item
+ * whose approver (`approvedBy`) manages the workspace, read in the write's transaction, whoever else
+ * stands behind the Job; with `before`, the checkpoint the item changes it from: it applies only
+ * while the checkpoint still is that, compared in the write.
  */
-const setCheckpoint = managerProcedure
-  .use(personOrTheirStem)
-  .input(z.object({ checkpoint: Checkpoint, before: Checkpoint.optional() }))
-  .handler(async ({ input, context }) => {
-    const { workspaceId } = context.access;
-    const { checkpoint, before } = input;
-    if (context.job && before === undefined) throw new ORPCError("BAD_REQUEST", message("workspace.checkpointBefore"));
+const setCheckpoint = managerProcedure.input(z.object({ checkpoint: Checkpoint, before: Checkpoint.optional() })).handler(async ({ input, context }) => {
+  const { workspaceId } = context.access;
+  const { checkpoint, before } = input;
+  if (context.job && before === undefined) throw new ORPCError("BAD_REQUEST", message("workspace.checkpointBefore"));
+  await context.db.transaction(async (tx) => {
     const returning = { checkpoint: workspaceSettings.checkpoint };
     const [set] =
       before === undefined
-        ? await context.db
+        ? await tx
             .insert(workspaceSettings)
             .values({ workspaceId, checkpoint })
             .onConflictDoUpdate({ target: workspaceSettings.workspaceId, set: { checkpoint } })
             .returning(returning)
         : before === DEFAULT_CHECKPOINT
           ? // No row is the default: the row is made, or changed only while it still holds the default.
-            await context.db
+            await tx
               .insert(workspaceSettings)
               .values({ workspaceId, checkpoint })
               .onConflictDoUpdate({ target: workspaceSettings.workspaceId, set: { checkpoint }, setWhere: eq(workspaceSettings.checkpoint, before) })
               .returning(returning)
-          : await context.db
+          : await tx
               .update(workspaceSettings)
               .set({ checkpoint })
               .where(and(eq(workspaceSettings.workspaceId, workspaceId), eq(workspaceSettings.checkpoint, before)))
               .returning(returning);
-    if (!set) throw new ORPCError("CONFLICT", message("workspace.checkpointMoved", { checkpoint: await checkpointOf(context.db, workspaceId) }));
-    return { checkpoint };
+    // Read once the write holds its row, so a role lost while it waited refuses it; the refusal undoes the write.
+    if (context.job && !(await manages(tx, workspaceId, context.approvedBy))) throw new ORPCError("FORBIDDEN", message("workspace.approverOnly"));
+    if (!set) throw new ORPCError("CONFLICT", message("workspace.checkpointMoved", { checkpoint: await checkpointOf(tx, workspaceId) }));
   });
+  return { checkpoint };
+});
 
 /** How many MiB of files the organization keeps (`organizations.files_quota_bytes`): 1 MiB to 1 TiB. */
 export const FilesLimitMib = z.number().int().min(1).max(1_048_576);

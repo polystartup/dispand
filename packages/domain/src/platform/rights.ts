@@ -37,8 +37,7 @@ export type JobIdentity = { runId: string; ownerId: string; workspaceId: string;
 
 /** Bundles, the tables they apply to, and where the Job may write memory. */
 /** `only`: the only tools of Dispand's the Job may call, whatever its bundles (a Stem Job). */
-/** `assistant`: the Job is a person's Assistant's (its Stem), read from its agent at each call. */
-export type Rights = { bundles: string[]; tables: TableScope; selfLearning: MemoryTarget[]; only?: string[]; assistant?: true };
+export type Rights = { bundles: string[]; tables: TableScope; selfLearning: MemoryTarget[]; only?: string[] };
 
 /** Both lists narrowed to what is in each: "all" only when both are. */
 export function narrow(a: TableScope, b: TableScope): TableScope {
@@ -61,7 +60,6 @@ export async function rightsOf(db: Db | Tx, job: Pick<JobIdentity, "runId" | "wo
       bundles: agents.bundles,
       dataTables: tableScope,
       selfLearning: agents.selfLearning,
-      builtIn: agents.builtIn,
     })
     .from(runs)
     .innerJoin(agents, eq(agents.id, runs.agentId))
@@ -74,7 +72,6 @@ export async function rightsOf(db: Db | Tx, job: Pick<JobIdentity, "runId" | "wo
     tables: narrow(snapshot?.tables ?? "all", row.dataTables),
     selfLearning: (snapshot?.selfLearning ?? []).filter((t) => row.selfLearning.includes(t)),
     ...(snapshot?.only ? { only: snapshot.only } : {}),
-    ...(row.builtIn === "assistant" ? { assistant: true as const } : {}),
   };
 }
 

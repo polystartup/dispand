@@ -1,19 +1,20 @@
 import { call } from "@orpc/server";
 import { and, eq } from "drizzle-orm";
 import { expect, test } from "vitest";
-import { agents, audit, harnesses, spendingCalls, stepRuns, workspaceMembers } from "../db/schema.ts";
+import { agents, audit, harnesses, spendingCalls, stepRuns } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
 import { approveAs, asCli, ownerContext, personContext, runnerWithClis, stemOf } from "../runners/test-support.ts";
 import { limitsOf } from "../spending/limits.ts";
 import { callPlatformTool, type JobIdentity, toolsOf } from "./call.ts";
 import { proposalView } from "./proposals.ts";
 
-// We decided Stem is the one agent that may change what the workspace may spend: through a
-// proposal its person approves, within that person's rights, checked again when it applies.
+// Any agent with `configure` proposes what the workspace may spend; only a person who manages the
+// workspace approves it, checked when it is proposed and again in the write. No agent raises its own
+// limit any other way: `spending-gate.test.ts`.
 
 const TOOLS = ["spending_set_budget", "spending_set_job_limit", "spending_set_price", "spending_set_time_zone"];
 
-/** Mia manages the workspace and Lea is a member, each with their Stem's chat going. Mia started Builder (`configure`). */
+/** Mia manages the workspace and Lea is a member, each with their Stem's chat going. Both started Builder (`configure`), which Mia made. */
 async function setup() {
   const owner = await ownerContext();
   const mia = await personContext(owner, "mia", "manager");
@@ -37,6 +38,7 @@ async function setup() {
     { context: mia },
   );
   const builder = await start(mia, "mia", go.id, made.id);
+  const leasBuilder = await start(lea, "lea", go.id, made.id);
   const tool = (as: JobIdentity, name: string, input: unknown) => callPlatformTool(owner, as, name, input);
   /** A proposal of `as`'s, approved by `by`: its id. */
   const approved = async (as: JobIdentity, items: unknown[], by = as.ownerId) => {
@@ -52,7 +54,7 @@ async function setup() {
       .select({ actor: audit.actor, details: audit.details })
       .from(audit)
       .where(and(eq(audit.action, "budget.set"), eq(audit.workspaceId, owner.workspaceId)));
-  return { owner, mia, stem, leas, leaStem, builder, agentId: made.id, triggerId: go.id, tool, approved, budget, sets };
+  return { owner, mia, stem, leas, leaStem, builder, leasBuilder, harness, agentId: made.id, triggerId: go.id, tool, approved, budget, sets };
 }
 
 /** Builder's Job has spent `micros`. */
@@ -77,69 +79,55 @@ const spend = (s: Awaited<ReturnType<typeof setup>>, micros: number) =>
 /** Raise the workspace's monthly budget from its $50 to $250. */
 const raise = { tool: "spending_set_budget", input: { change: { scope: "workspace", cents: 25_000 }, before: { period: "month", cents: 5000 } } };
 
-test("stem proposals › only the built-in Assistant is offered them", async () => {
+test("spending proposals › every agent with configure is offered them, and no other", async () => {
   const s = await setup();
   const names = async (job: JobIdentity) => (await toolsOf(s.owner.db, job)).map((t) => t.name).filter((n) => TOOLS.includes(n));
-  expect((await names(s.stem)).sort()).toEqual(TOOLS);
+  for (const job of [s.stem, s.leas, s.builder, s.leasBuilder]) expect((await names(job)).sort()).toEqual(TOOLS);
+  // Without an item someone who manages the workspace approved, the call is refused.
+  for (const job of [s.stem, s.builder])
+    expect(await s.tool(job, "spending_set_budget", raise.input)).toMatchObject({ ok: false, error: expect.stringMatching(/needs the owner's approval/) });
+  await s.owner.db
+    .update(agents)
+    .set({ bundles: ["data"] })
+    .where(eq(agents.id, s.agentId));
   expect(await names(s.builder)).toEqual([]);
-  expect(await s.tool(s.builder, "propose", { outcome: "Set it up", difference: "It works once approved.", items: [raise] })).toMatchObject({
-    ok: false,
-    error: expect.stringMatching(/not a write you can propose/),
-  });
   expect(await s.tool(s.builder, "spending_set_budget", raise.input)).toMatchObject({ ok: false, error: expect.stringMatching(/may not use/) });
-  // Without an item its person approved, Stem's own call is refused too.
-  expect(await s.tool(s.stem, "spending_set_budget", raise.input)).toMatchObject({ ok: false, error: expect.stringMatching(/needs the owner's approval/) });
   expect(await s.budget()).toEqual({ period: "month", cents: 5000 });
   expect(await s.sets()).toEqual([]);
 });
 
-test("stem proposals › an approved raise applies once and records through their Stem", async () => {
+test("spending proposals › an approved raise applies once, as its approver's change", async () => {
   const s = await setup();
-  const id = await s.approved(s.stem, [raise]);
-  expect(await s.tool(s.stem, "proposal_apply", { proposalId: id })).toMatchObject({ ok: true, output: { items: [{ outcome: "made" }] } });
+  const id = await s.approved(s.builder, [raise]);
+  expect(await s.tool(s.builder, "proposal_apply", { proposalId: id })).toMatchObject({ ok: true, output: { items: [{ outcome: "made" }] } });
   expect(await s.budget()).toEqual({ period: "month", cents: 25_000 });
-  const rows = await s.sets();
-  expect(rows).toEqual([
-    { actor: { type: "user", userId: "mia" }, details: { setting: "budget", scope: "workspace", period: "month", before: 5000, after: 25_000, via: "stem" } },
-  ]);
-  // No id of the Stem's chat or proposal.
-  expect(JSON.stringify(rows)).not.toContain(id);
-  expect(JSON.stringify(rows)).not.toContain(s.stem.runId);
+  const set = { actor: { type: "user", userId: "mia" }, details: { setting: "budget", scope: "workspace", period: "month", before: 5000, after: 25_000 } };
+  expect(await s.sets()).toEqual([set]);
   // Once.
-  expect(await s.tool(s.stem, "spending_set_budget", raise.input)).toMatchObject({ ok: false, error: expect.stringMatching(/needs the owner's approval/) });
-  expect(await s.sets()).toHaveLength(1);
+  expect(await s.tool(s.builder, "spending_set_budget", raise.input)).toMatchObject({
+    ok: false,
+    error: expect.stringMatching(/needs the owner's approval/),
+  });
+  // It is whoever approved it who counts, not who started the Job: the owner's yes applies too.
+  const more = { ...raise, input: { change: { scope: "workspace", cents: 30_000 }, before: { period: "month", cents: 25_000 } } };
+  await s.approved(s.stem, [more], s.owner.ownerId);
+  expect(await s.tool(s.stem, "spending_set_budget", more.input)).toMatchObject({ ok: true });
+  expect(await s.sets()).toContainEqual({
+    actor: { type: "user", userId: s.owner.ownerId },
+    details: { setting: "budget", scope: "workspace", period: "month", before: 25_000, after: 30_000 },
+  });
 });
 
-test("stem proposals › a change the approver couldn't make is refused at apply", async () => {
+test("spending proposals › another person's Stem isn't found, as for the approver", async () => {
   const s = await setup();
-  // A member's Stem can't propose one: its person couldn't make it.
-  expect(await s.tool(s.leas, "propose", { outcome: "Set it up", difference: "It works once approved.", items: [raise] })).toMatchObject({
-    ok: false,
-    error: expect.stringMatching(/manage/),
-  });
-  // An item someone else approved is not its person's change.
-  await s.approved(s.stem, [raise], s.owner.ownerId);
-  expect(await s.tool(s.stem, "spending_set_budget", raise.input)).toMatchObject({ ok: false });
-  // Another person's Stem isn't found, as for its person.
   const leaStemBudget = { tool: "spending_set_budget", input: { change: { scope: "agent", agentId: s.leaStem.agentId, budget: null }, before: null } };
   expect(await s.tool(s.stem, "propose", { outcome: "Set it up", difference: "It works once approved.", items: [leaStemBudget] })).toMatchObject({
     ok: false,
     error: expect.stringMatching(/doesn't exist/),
   });
-  expect(await s.budget()).toEqual({ period: "month", cents: 5000 });
-  expect(await s.sets()).toEqual([]);
 });
 
-test("stem proposals › an approver who has since lost the role applies nothing", async () => {
-  const s = await setup();
-  await s.approved(s.stem, [raise]);
-  await s.owner.db.update(workspaceMembers).set({ role: "member" }).where(eq(workspaceMembers.userId, "mia"));
-  expect(await s.tool(s.stem, "spending_set_budget", raise.input)).toMatchObject({ ok: false, error: expect.stringMatching(/manage/) });
-  expect(await s.budget()).toEqual({ period: "month", cents: 5000 });
-  expect(await s.sets()).toEqual([]);
-});
-
-test("stem proposals › a stale before is refused", async () => {
+test("spending proposals › a stale before is refused", async () => {
   const s = await setup();
   // Proposed from another value than the budget's, it is refused before anyone is asked, with the value now.
   const stale = { ...raise, input: { ...raise.input, before: { period: "month", cents: 8000 } } };
@@ -147,15 +135,15 @@ test("stem proposals › a stale before is refused", async () => {
     ok: false,
     error: expect.stringMatching(/"cents":5000/),
   });
-  // Approved, then changed by a person before it applies: it applies nothing, and Stem proposes again.
+  // Approved, then changed by a person before it applies: it applies nothing, and the agent proposes again.
   await s.approved(s.stem, [raise]);
   await call(router.spending.setBudget, { scope: "workspace", cents: 10_000 }, { context: s.mia });
   expect(await s.tool(s.stem, "spending_set_budget", raise.input)).toMatchObject({ ok: false, error: expect.stringMatching(/"cents":10000/) });
   expect(await s.budget()).toEqual({ period: "month", cents: 10_000 });
-  expect((await s.sets()).filter((r) => (r.details as { via?: string }).via)).toEqual([]);
+  expect(await s.sets()).toHaveLength(1);
 });
 
-test("stem proposals › spending items come first", async () => {
+test("spending proposals › spending items come first", async () => {
   const s = await setup();
   const table = { tool: "tables_create", input: { name: "Leads" } };
   const checkpoint = { tool: "workspace_set_checkpoint", input: { checkpoint: 500, before: 100 } };
@@ -175,7 +163,7 @@ test("stem proposals › spending items come first", async () => {
   });
 });
 
-test("stem proposals › each change shows its before and after, its subject's name, and what a lowering would pause", async () => {
+test("spending proposals › each change shows its before and after, its subject's name, and what a lowering would pause", async () => {
   const s = await setup();
   // Builder's Job has spent $3: a limit per Job of $2 holds it.
   await spend(s, 3_000_000);
@@ -193,7 +181,7 @@ test("stem proposals › each change shows its before and after, its subject's n
   ]);
 });
 
-test("stem proposals › a removed override shows the limit its Jobs inherit, what it pauses, and applies only while it holds", async () => {
+test("spending proposals › a removed override shows the limit its Jobs inherit, what it pauses, and applies only while it holds", async () => {
   const s = await setup();
   // Go's Jobs may spend $20 each, Builder's $5; Builder's Job from Go has spent $8.
   await call(router.spending.setJobLimit, { scope: "trigger", triggerId: s.triggerId, cents: 2000 }, { context: s.mia });
@@ -203,16 +191,16 @@ test("stem proposals › a removed override shows the limit its Jobs inherit, wh
   const id = await s.approved(s.stem, [inherit]);
   const view = await proposalView(s.owner.db, "mia", id);
   expect(view!.items[0]!.shown).toEqual({ name: "Go", agent: "Builder", inherits: 500, pauses: { jobs: 1 } });
-  // Builder's limit changed before it applies: its person approved $5, not $10.
+  // Builder's limit changed before it applies: its approver read $5, not $10.
   await call(router.spending.setJobLimit, { scope: "agent", agentId: s.agentId, cents: 1000 }, { context: s.mia });
   expect(await s.tool(s.stem, "spending_set_job_limit", inherit.input)).toMatchObject({ ok: false, error: expect.stringMatching(/1000 cents now/) });
-  expect((await s.sets()).filter((r) => (r.details as { via?: string }).via)).toEqual([]);
+  expect(await s.sets()).toHaveLength(3);
   // Approved for the limit it inherits now, it applies.
   await s.approved(s.stem, [inherit]);
   expect(await s.tool(s.stem, "spending_set_job_limit", inherit.input)).toMatchObject({ ok: true });
 });
 
-test("stem proposals › a trigger deletion names its budget and held work", async () => {
+test("spending proposals › a trigger deletion names its budget and held work", async () => {
   const s = await setup();
   await call(router.spending.setBudget, { scope: "trigger", triggerId: s.triggerId, budget: { period: "day", cents: 1000 } }, { context: s.mia });
   // Builder's Job is held by Go's budget: its next call wouldn't fit.
@@ -231,7 +219,7 @@ test("stem proposals › a trigger deletion names its budget and held work", asy
   ]);
 });
 
-test("stem proposals › a price applies only to the endpoint its person approved it for", async () => {
+test("spending proposals › a price applies only to the endpoint it was approved for", async () => {
   const s = await setup();
   const endpoint = await call(
     router.harnesses.create,
@@ -245,13 +233,13 @@ test("stem proposals › a price applies only to the endpoint its person approve
   // Pointed elsewhere before it applies: the price isn't the one approved.
   await s.owner.db.update(harnesses).set({ baseUrl: "https://elsewhere.test/v1" }).where(eq(harnesses.id, endpoint.id));
   expect(await s.tool(s.stem, "spending_set_price", free.input)).toMatchObject({ ok: false, error: expect.stringMatching(/changed since/) });
-  expect((await s.sets()).filter((r) => (r.details as { via?: string }).via)).toEqual([]);
+  expect(await s.sets()).toEqual([]);
   // Approved for the endpoint as it is, it applies.
   await s.approved(s.stem, [free]);
   expect(await s.tool(s.stem, "spending_set_price", free.input)).toMatchObject({ ok: true });
 });
 
-test("stem proposals › a price is told only to a person who may see it, and applies only while they do", async () => {
+test("spending proposals › a price is told only to who may see it, and applies only while they do", async () => {
   const s = await setup();
   const cloud = { type: "cloud", name: "API", kind: "openai-compatible", baseUrl: "https://llm.test/v1", model: "m", systemPrompt: "" };
   const harness = await call(router.harnesses.create, cloud as never, { context: s.owner });
@@ -267,7 +255,7 @@ test("stem proposals › a price is told only to a person who may see it, and ap
   // Mia's Stem learns neither that price nor that there is one, whatever before it gives.
   for (const before of [null, { input: 1, output: 1, cacheRead: 1, cacheWrite: 1 }]) {
     const refused = await s.tool(s.stem, "propose", { outcome: "Set it up", difference: "It works once approved.", items: [free(before)] });
-    expect(refused).toMatchObject({ ok: false, error: expect.stringMatching(/may price a model they see/) });
+    expect(refused).toMatchObject({ ok: false, error: expect.stringMatching(/Only a model you see/) });
     expect(JSON.stringify(refused)).not.toContain("1234567");
   }
   // Once a shared agent uses it, Mia sees it: her Stem is told the price, and may propose from it.
@@ -280,7 +268,7 @@ test("stem proposals › a price is told only to a person who may see it, and ap
   // Writer moves to another model before it applies: the price is the owner's alone again, and stays as it is.
   await s.owner.db.update(agents).set({ model: "m" }).where(eq(agents.id, writer.id));
   const refused = await s.tool(s.stem, "spending_set_price", free(set).input);
-  expect(refused).toMatchObject({ ok: false, error: expect.stringMatching(/may price a model they see/) });
+  expect(refused).toMatchObject({ ok: false, error: expect.stringMatching(/Only a model you see/) });
   expect(JSON.stringify(refused)).not.toContain("1234567");
-  expect((await s.sets()).filter((r) => (r.details as { via?: string }).via)).toEqual([]);
+  expect(await s.sets()).toHaveLength(1);
 });

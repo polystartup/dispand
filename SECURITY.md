@@ -83,14 +83,16 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   [`call.test.ts`](packages/domain/src/platform/call.test.ts): "a table outside the Job's tables is refused like a missing one".
 - **An agent changes what agents may do only as a person approved it, write by write.**
   [`proposals.test.ts`](packages/domain/src/platform/proposals.test.ts): "every tool marked as a grant is refused without a proposal".
-- **Only a person's Stem changes the checkpoint, as that person approved it while they manage the workspace.**
-  [`checkpoint.test.ts`](packages/domain/src/platform/checkpoint.test.ts): "checkpoint › another agent with configure can't propose or make it",
+- **An agent changes the checkpoint only as a person who manages the workspace approved it.**
+  [`checkpoint.test.ts`](packages/domain/src/platform/checkpoint.test.ts): "checkpoint › without an item a manager approved, no agent changes it",
   "checkpoint › an approval by someone who no longer manages applies nothing", "checkpoint › an approved item whose before has moved applies nothing".
-- **Only a person changes what the workspace may spend, or their own Stem as they approved it while they manage the workspace.**
+- **An agent never raises its own limit, nor any other, unless a person who manages the workspace approved it.** Their role is read in
+  the transaction that writes, and whoever the agent's Job acts for gives it nothing.
+  [`spending-gate.test.ts`](packages/domain/src/platform/spending-gate.test.ts): every test, one per route (a direct call, a member's
+  approval, a role lost before or during the apply, a schedule, a consult, a steered conversation, an Approval that moved to someone else);
   [`procedures.test.ts`](packages/domain/src/spending/procedures.test.ts): "a Job, even one whose person manages the workspace, changes none of them";
-  [`stem-spending.test.ts`](packages/domain/src/platform/stem-spending.test.ts): "stem proposals › only the built-in Assistant is offered them",
-  "stem proposals › an approver who has since lost the role applies nothing", "stem proposals › a stale before is refused",
-  "stem proposals › a removed override shows the limit its Jobs inherit, what it pauses, and applies only while it holds".
+  [`spending-proposals.test.ts`](packages/domain/src/platform/spending-proposals.test.ts): "spending proposals › a stale before is refused",
+  "spending proposals › a removed override shows the limit its Jobs inherit, what it pauses, and applies only while it holds".
 - **Someone else's text goes into a prompt as data, in a block it can't close.** It binds no model: the rights above hold.
   [`prompt-data.test.ts`](packages/domain/src/engine/prompt-data.test.ts): "every Job prompt shows the values of its firing that the platform doesn't make in a block only";
   [`prompt-sites.test.ts`](packages/domain/src/engine/prompt-sites.test.ts): "every place a model session is given text is classified".

@@ -7,7 +7,7 @@ import { orgOwner } from "../engine/routing.ts";
 import { OPEN_STEP } from "../engine/step-lifecycle.ts";
 import { newId } from "../ids.ts";
 import { emitLog, meter, untraced } from "../telemetry/index.ts";
-import { authorize } from "../workspace/authorize.ts";
+import { manages } from "../workspace/authorize.ts";
 import type { JobLimitPayload, NoticeAnswer } from "./items.ts";
 import { limitOwner } from "./past.ts";
 import { jobSpent } from "./reservations.ts";
@@ -117,14 +117,6 @@ async function sourceRow(tx: Tx, workspaceId: string, source: Source): Promise<s
     )
     .for("update");
   return row!.id;
-}
-
-/** Whether `userId` manages the workspace now (or owns its organization). */
-async function manages(db: Db | Tx, workspaceId: string, userId: string | null): Promise<boolean> {
-  if (!userId) return false;
-  const [ws] = await db.select({ organizationId: workspaces.organizationId }).from(workspaces).where(eq(workspaces.id, workspaceId));
-  const role = ws ? await authorize(db, userId, ws.organizationId, workspaceId) : null;
-  return role === "manager" || role === "owner";
 }
 
 /**
