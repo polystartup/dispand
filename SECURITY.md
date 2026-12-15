@@ -75,7 +75,7 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   [`run-controls.test.ts`](packages/domain/src/rpc/run-controls.test.ts): "a person's chat with an agent, and the Job it consulted, are read by that person and the Jobs in their conversation alone",
   "only its person sends in a chat, changes its model or its queue, interrupts, stops, answers or sets it up: never a colleague, a manager, the owner or a Job",
   "each kind of run the engine makes points to its conversation: a chat and a workflow chat to themselves, a consult to its asker's, any other to none";
-  [`private-conversations-migration.test.ts`](packages/domain/src/db/private-conversations-migration.test.ts): "0177 places every past run in its conversation, erases the ended ones of deleted people, gives questions back and refuses a chat without one".
+  [`private-conversations-migration.test.ts`](packages/domain/src/db/private-conversations-migration.test.ts): "0177 places every past run in its conversation, erases a deleted person's, gives questions back and refuses a chat without one".
 - **A conversation's questions go to its person alone, then end unanswered.** The agent's creator and the organization's owner are never asked,
   whatever "May ask people" says.
   [`routing.test.ts`](packages/domain/src/engine/routing.test.ts): "a consulted Job asks the conversation's person, the only hop, with May ask people on and off".

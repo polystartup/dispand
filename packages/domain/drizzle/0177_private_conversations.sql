@@ -27,19 +27,16 @@ WITH RECURSIVE "chain" ("id", "conversation_id") AS (
 )
 UPDATE "runs" SET "conversation_id" = "chain"."conversation_id"
 FROM "chain" WHERE "runs"."id" = "chain"."id" AND "chain"."conversation_id" IS NOT NULL;--> statement-breakpoint
--- An ended conversation whose person was deleted is erased, with what it consulted (the key). One still going is
--- left to retention: erasing it would cascade into live work.
-DELETE FROM "runs" r
-WHERE r."conversation_id" = r."id" AND r."owner_id" IS NULL AND r."status" IN ('succeeded', 'failed')
-  AND NOT EXISTS (SELECT 1 FROM "runs" x WHERE x."conversation_id" = r."id" AND x."status" NOT IN ('succeeded', 'failed'));--> statement-breakpoint
--- A conversation's question waiting for someone else goes back to its person, with a new 72 hours when it is routed; a
--- deleted person's goes to no one (a routed one then ends unanswered).
+-- A conversation whose person was deleted is erased, going or not, with what it consulted (the key), as
+-- `dispand_person_deleted()` does below from now on: nobody reads it, and its questions could go to no one.
+DELETE FROM "runs" r WHERE r."conversation_id" = r."id" AND r."owner_id" IS NULL;--> statement-breakpoint
+-- A conversation's question waiting for someone else goes back to its person, with a new 72 hours when it is routed.
 -- A checkpoint's Approval (`root_id`), a consult (asked of an agent) and a spending notice stay where they are.
 UPDATE "questions" q
 SET "owner_id" = c."owner_id",
   "addressee_id" = c."owner_id",
   "route" = CASE WHEN q."route" IS NULL THEN NULL
-    ELSE jsonb_build_object('hop', 0, 'reason', 'starter', 'tried', CASE WHEN c."owner_id" IS NULL THEN '[]'::jsonb ELSE jsonb_build_array(c."owner_id") END) END,
+    ELSE jsonb_build_object('hop', 0, 'reason', 'starter', 'tried', jsonb_build_array(c."owner_id")) END,
   "answer_by" = CASE WHEN q."route" IS NULL THEN q."answer_by" ELSE now() + interval '72 hours' END
 FROM "runs" r JOIN "runs" c ON c."id" = r."conversation_id"
 WHERE r."id" = q."run_id" AND q."status" = 'pending' AND q."root_id" IS NULL AND q."kind" IN ('question', 'approval')

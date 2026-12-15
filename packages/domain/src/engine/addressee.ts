@@ -14,7 +14,6 @@ export async function addresseeOf(db: Db | Tx, runId: string, { checkpoint = fal
   const conversation = alias(runs, "conversation");
   const [run] = await db
     .select({
-      conversationId: runs.conversationId,
       person: conversation.ownerId,
       ownerId: runs.ownerId,
       creator: agents.ownerId,
@@ -28,11 +27,9 @@ export async function addresseeOf(db: Db | Tx, runId: string, { checkpoint = fal
     .leftJoin(conversation, eq(conversation.id, runs.conversationId))
     .where(eq(runs.id, runId));
   if (!run) throw new Error("no such run");
-  // A conversation is its person's alone: its questions never go to anyone else, not even once its person was deleted.
-  if (run.conversationId && !checkpoint) {
-    if (!run.person) throw new Error("a conversation whose person was deleted asks no one");
-    return run.person;
-  }
+  // A conversation is its person's alone: its questions never go to anyone else. Its person deleted, it goes with them
+  // (`dispand_person_deleted()`), unless it was shared.
+  if (run.person && !checkpoint) return run.person;
   // A person's Assistant chat is theirs alone: its questions never go to anyone else.
   if (run.builtIn === "assistant" && run.ownerId) return run.ownerId;
   // The run's person while they may still open its workspace (an archived or removed one counts as gone).

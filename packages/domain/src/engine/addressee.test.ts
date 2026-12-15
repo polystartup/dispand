@@ -122,9 +122,4 @@ test("an archived person's conversation with any agent stays theirs; its checkpo
     q_consulted: "user_bo",
     q_checkpoint: context.ownerId,
   });
-  // Its person deleted, it asks no one, the creator and the owner included.
-  await db.update(runs).set({ ownerId: null }).where(eq(runs.id, "bos-chat"));
-  await expect(addresseeOf(db, "bos-chat")).rejects.toThrow("asks no one");
-  await expect(addresseeOf(db, "consulted")).rejects.toThrow("asks no one");
-  expect(await addresseeOf(db, "bos-chat", { checkpoint: true })).toBe(context.ownerId);
 });

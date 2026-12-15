@@ -63,7 +63,7 @@ async function seed(db: Db) {
   // Its asker was deleted: a conversation of its own, and what it consulted follows it.
   await job("orphan", "ana", "expert", scheduled, { status: "succeeded", ...consult("ask_gone", "deleted_job", 1) });
   await job("orphan_below", "ana", "clerk", scheduled, { status: "succeeded", ...consult("ask_o", "orphan", 2) });
-  // Conversations whose person was deleted: one ended, an ended consult whose asker is gone too, one going, one ended whose consult goes on.
+  // Conversations whose person was deleted, all erased: one ended, an ended consult whose asker is gone too, one going, one ended whose consult goes on.
   await job("gone_orphan", null, "expert", scheduled, { status: "succeeded", ...consult("ask_go", "deleted_job", 1) });
   await job("gone_ended", null, "clerk", chat("clerk"), { status: "succeeded" });
   await job("gone_ended_consult", null, "expert", scheduled, { status: "failed", ...consult("ask_e", "gone_ended", 1) });
@@ -94,7 +94,7 @@ async function seed(db: Db) {
 const pointers = async (db: Db) =>
   Object.fromEntries((await read(db, sql`select id, conversation_id from runs order by id`)).map((r) => [r.id, r.conversation_id]));
 
-test("0177 places every past run in its conversation, erases the ended ones of deleted people, gives questions back and refuses a chat without one", async () => {
+test("0177 places every past run in its conversation, erases a deleted person's, gives questions back and refuses a chat without one", async () => {
   const db = await openDb("pglite://memory");
   onTestFinished(() => closeDb(db));
   await migrateTo(db, "0176_review_ordinary_trigger");
@@ -114,9 +114,6 @@ test("0177 places every past run in its conversation, erases the ended ones of d
     event_job: null,
     orphan: "orphan",
     orphan_below: "orphan",
-    gone_going: "gone_going",
-    gone_held: "gone_held",
-    gone_held_consult: "gone_held",
   });
   expect(await read(db, sql`select count(*)::int as n from runs where shared_at is not null`)).toEqual([{ n: 0 }]);
 
@@ -129,8 +126,8 @@ test("0177 places every past run in its conversation, erases the ended ones of d
   const given = questions.to_creator!;
   expect(given).toMatchObject({ owner_id: "ana", addressee_id: "ana", route: { hop: 0, reason: "starter", tried: ["ana"] } });
   expect(Math.abs((given.answer_by as number) - (Date.now() + 72 * HOUR))).toBeLessThan(5 * 60_000);
-  // A deleted person's conversation still going: to no one, never to whoever the old rule picked.
-  expect(questions.of_gone).toEqual({ owner_id: null, addressee_id: null, route: null, answer_by: null });
+  // A deleted person's conversation goes with its questions, live or not.
+  expect(questions.of_gone).toBeUndefined();
   // Unrouted, it gets no deadline.
   expect(questions.unrouted).toEqual({ owner_id: "ana", addressee_id: "ana", route: null, answer_by: null });
   // Already hers, answered, a consult, a checkpoint's Approval, and a question of a Job in no conversation stay as they were.
@@ -163,9 +160,6 @@ test("after 0177, deleting a person deletes their conversations that aren't shar
   expect(await read(db, sql`select id, owner_id from runs order by id`)).toEqual([
     { id: "event_job", owner_id: "bo" },
     { id: "flow_button", owner_id: null },
-    { id: "gone_going", owner_id: null },
-    { id: "gone_held", owner_id: null },
-    { id: "gone_held_consult", owner_id: null },
     { id: "schedule_consult", owner_id: null },
     { id: "schedule_job", owner_id: null },
     { id: "shared_chat", owner_id: null },
