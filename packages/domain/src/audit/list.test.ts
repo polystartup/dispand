@@ -240,6 +240,7 @@ test("a Job's list leaves out the rows of runs it can't read, a private conversa
     db.insert(runs).values({ id, workspaceId, ownerId, agentId: identity.agentId, source: "agent", version: 0, status: "running", conversationId });
   await run("the_chat", "the_chat");
   await run("the_consulted", "the_chat");
+  await run("the_job", null);
   const row = (id: string, values: Partial<Parameters<typeof recordAudit>[1]>) =>
     recordAudit(db, { workspaceId, ownerId, actor: { type: "user", userId: ownerId }, action: "job.created", resource: { type: "agent", id }, ...values });
   await row("by_job_id", { action: "job.finished", jobId: "the_chat" });
@@ -247,14 +248,16 @@ test("a Job's list leaves out the rows of runs it can't read, a private conversa
   await row("the_chat", { resource: { type: "job", id: "the_chat" } });
   await row("by_details", { action: "consult.ended", resource: { type: "consult", id: "by_details" }, details: { consultedJobId: "the_consulted" } });
   await row("gone", { jobId: "run_gone" });
+  await row("workspace_job", { jobId: "the_job" });
   await row("plain", {});
   const ids = async (context: typeof owner) => (await call(router.audit.list, {}, { context })).rows.map((r) => r.resourceId);
   const seen = await ids(job);
-  expect(seen).toContain("gone");
+  expect(seen).toContain("workspace_job");
   expect(seen).toContain("plain");
-  for (const hidden of ["by_job_id", "by_actor", "the_chat", "by_details"]) expect(seen).not.toContain(hidden);
+  // "gone": a deleted person's conversation, erased while its rows stay.
+  for (const hidden of ["by_job_id", "by_actor", "the_chat", "by_details", "gone"]) expect(seen).not.toContain(hidden);
   // A manager reading the Audit as a person sees each, by its ids.
-  for (const id of ["by_job_id", "by_actor", "the_chat", "by_details", "gone", "plain"]) expect(await ids(owner)).toContain(id);
+  for (const id of ["by_job_id", "by_actor", "the_chat", "by_details", "gone", "workspace_job", "plain"]) expect(await ids(owner)).toContain(id);
   // The daily counts a Job reads count what its list gives.
   const day = new Date().toISOString().slice(0, 10);
   const finished = async (context: typeof owner) =>

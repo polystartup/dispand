@@ -47,17 +47,18 @@ export function jobView(tables: TableScope): (SQL | undefined)[] {
 }
 
 /**
- * What a Job leaves out (`readable`, its `readableRun`): a row that names a run it can't read, by its Job, its Job
- * actor, its resource or the consulted Job in its details. A manager's scheduled Job would otherwise put a private
- * conversation's rows in a transcript every member reads. A run no longer there names nothing.
+ * What a Job reads (`readable`, its `readableRun`): a row that names a run, by its Job, its Job actor, its resource or the
+ * consulted Job in its details, only if it can read that run. A Job a manager starts would otherwise put a private
+ * conversation's rows in a transcript every member reads. A run's record stays as long as its rows
+ * (`retention/records.ts`), so a run no longer there was a deleted person's: its rows are left out too.
  */
 export function readableRows(readable: SQL): SQL {
-  const hidden = (id: SQL) => sql`not exists (select 1 from ${runs} where ${runs.id} = ${id} and (${readable}) is not true)`;
+  const may = (id: SQL) => sql`(${id} is null or exists (select 1 from ${runs} where ${runs.id} = ${id} and ${readable}))`;
   return and(
-    hidden(sql`${audit.jobId}`),
-    hidden(sql`${audit.actor}->>'runId'`),
-    hidden(sql`case when ${audit.resourceType} = 'job' then ${audit.resourceId} end`),
-    hidden(sql`${audit.details}->>'consultedJobId'`),
+    may(sql`${audit.jobId}`),
+    may(sql`${audit.actor}->>'runId'`),
+    may(sql`case when ${audit.resourceType} = 'job' then ${audit.resourceId} end`),
+    may(sql`${audit.details}->>'consultedJobId'`),
   )!;
 }
 
