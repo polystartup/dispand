@@ -46,6 +46,11 @@ docker compose up -d
 Run them from this folder; run both again to update, after a backup (below). Open
 `https://<DISPAND_HOST>` and create the owner account with `DISPAND_SETUP_CODE`.
 
+Dispand needs HTTPS, with HTTP/2 for several tabs. Plain HTTP is for a first try only, on a network
+you trust: your password and API keys cross it unencrypted. For that, set `BETTER_AUTH_URL` in
+`compose.yaml` to the address you open (`http://<server>:3000`), or signing in is refused. Run
+`docker compose up -d` again after changing it.
+
 ## Back up and restore
 
 An install's state is its database and its attachments, the two volumes. Back up both before
@@ -275,6 +280,8 @@ The app listens on port 3000 over plain HTTP. Put a reverse proxy in front of it
   and `Dispand-Protocol` headers on;
 - turns response buffering off and allows a read timeout above 30 s: run and question streams
   are server-sent events with a heartbeat every 25 s, and a runner pings its WebSocket as often;
+- keeps an idle connection to the app for 2 minutes at most, as Caddy, nginx and Traefik do by default:
+  the app closes it after 2 min 30 s, and a request sent at that moment fails with a 502;
 - serves HTTP/2, so several browser tabs with live streams don't exhaust the browser's
   connections.
 

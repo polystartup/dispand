@@ -32,6 +32,7 @@
   "runners": {
     "claude": "Claude Code {{version}}",
     "codex": "Codex {{version}}",
+    "tooOld": "{{cli}} {{version}} (trop ancien : version {{min}} ou ultérieure requise)",
     "codexSignedOut": "Codex {{version}} (non connecté)",
     "add": "Ajouter un runner",
     "title": "Runners",
@@ -66,6 +67,7 @@
       }
     },
     "cliNotReported": "{{runner}} n’a pas signalé {{cli}}.",
+    "cliTooOld": "{{cli}} {{version}} est trop ancien pour exécuter des Jobs ou des conversations : mettez-le à jour en version {{min}} ou ultérieure sur {{runner}}, puis actualisez les CLI dans les paramètres du runner.",
     "codexSignedIn": "Codex {{version}}, connecté.",
     "codexSignedOut": "Codex {{version}}. Non connecté : lancez `codex login` sur {{runner}}, puis actualisez les CLI dans les paramètres du runner.",
     "saveFailed": "Impossible d’enregistrer le harnais. Vérifiez les détails et réessayez.",

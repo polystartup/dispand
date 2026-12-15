@@ -1,9 +1,14 @@
 import { execFile } from "node:child_process";
+import { chmod, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { promisify } from "node:util";
-import { expect, test } from "vitest";
+import { MIN_CLAUDE } from "@dispand/runner-protocol";
+import { expect, onTestFinished, test } from "vitest";
 
-const run = (...args: string[]) =>
-  promisify(execFile)("sh", ["install/install.sh", ...args], { env: { ...process.env, DISPAND_PAIRING_CODE: "ABCD2345" } }).then(
+const run = (...args: string[]) => runWith({}, ...args);
+const runWith = (env: NodeJS.ProcessEnv, ...args: string[]) =>
+  promisify(execFile)("sh", ["install/install.sh", ...args], { env: { ...process.env, no_proxy: "*", DISPAND_PAIRING_CODE: "ABCD2345", ...env } }).then(
     () => ({ code: 0, stderr: "" }),
     (err: { code: number; stderr: string }) => ({ code: err.code, stderr: err.stderr }),
   );
@@ -38,3 +43,16 @@ test.each(["http://127.0.0.1:9", "http://localhost:9", "http://[::1]:9"])(
     expect(stderr).not.toContain("must use https");
   },
 );
+
+test("install.sh warns about a Claude Code older than the oldest sessions run on, and only then", async () => {
+  const bin = await mkdtemp(join(tmpdir(), "dispand-install-"));
+  onTestFinished(() => rm(bin, { recursive: true, force: true }));
+  const warning = async (version: string) => {
+    await writeFile(join(bin, "claude"), `#!/bin/sh\necho "${version} (Claude Code)"\n`);
+    await chmod(join(bin, "claude"), 0o755);
+    return (await runWith({ PATH: `${bin}:${process.env.PATH}` }, "--server", "http://127.0.0.1:9")).stderr;
+  };
+  const [major, minor, patch] = MIN_CLAUDE.split(".").map(Number);
+  expect(await warning(MIN_CLAUDE)).not.toContain("warning: Claude Code");
+  expect(await warning(`${major}.${minor}.${patch! - 1}`)).toContain(`warning: Claude Code ${MIN_CLAUDE} or later is needed`);
+});
