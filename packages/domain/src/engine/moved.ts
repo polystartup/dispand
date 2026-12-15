@@ -1,6 +1,6 @@
 import { ORPCError } from "@orpc/server";
 import { createHash } from "node:crypto";
-import { and, count, eq, exists, inArray, isNotNull, isNull, max, or, type SQL, sql } from "drizzle-orm";
+import { and, count, eq, exists, inArray, isNotNull, isNull, max, or, type SQL, type SQLWrapper, sql } from "drizzle-orm";
 import { skillsAndTools } from "../agents/skills-and-tools.ts";
 import type { AuditAction, AuditDetails } from "../audit/model.ts";
 import type { Db } from "../db/client.ts";
@@ -84,7 +84,7 @@ const CHANGES = [
 ] as const satisfies readonly AuditAction[];
 
 /** The rows of `action` about one of `ids` that say one of these kinds of settings changed. */
-const about = (action: (typeof CHANGES)[number], ids: string[], ...kinds: (keyof AuditDetails)[]) =>
+const about = (action: (typeof CHANGES)[number], ids: string[] | SQLWrapper, ...kinds: (keyof AuditDetails)[]) =>
   and(eq(audit.action, action), inArray(audit.resourceId, ids), or(...kinds.map((kind) => isNotNull(sql`${audit.details} ->> ${kind}::text`))));
 
 /** When the person last wrote in the runs `where` names; null when they never did. A queued message was written when it was queued. */
@@ -143,13 +143,20 @@ function permissionsHere(db: Db, harnessId: string) {
   return or(isNull(cli), onHarness(db, harnessId, eq(harnesses.kind, cli)));
 }
 
-const pluginRows = (agentId: string, pluginIds: string[]) =>
-  or(about("plugin.nativeGranted", [agentId], "access"), about("plugin.nativeApproved", pluginIds, "content"));
+/** Its native plugins, as granted: one whose new version has no native part any more included. */
+const pluginRows = (db: Db, agentId: string) =>
+  or(
+    about("plugin.nativeGranted", [agentId], "access"),
+    about(
+      "plugin.nativeApproved",
+      db.select({ id: agentNativePlugins.pluginId }).from(agentNativePlugins).where(eq(agentNativePlugins.agentId, agentId)),
+      "content",
+    ),
+  );
 
 /** All of an agent, as a session that starts now gets it on this harness. A plugin granted counts on a cloud model too: a community one makes its tools ask first. */
 async function wholeAgent(db: Db, agentId: string, harnessId: string) {
   const { skills, tools } = await skillsAndTools(db, agentId);
-  const plugins = await db.select({ id: agentNativePlugins.pluginId }).from(agentNativePlugins).where(eq(agentNativePlugins.agentId, agentId));
   return or(
     and(about("agent.updated", [agentId], "instructions", "access", "permissions"), permissionsHere(db, harnessId)),
     about("harness.updated", [harnessId], "instructions"),
@@ -165,10 +172,7 @@ async function wholeAgent(db: Db, agentId: string, harnessId: string) {
       "address",
       "permissions",
     ),
-    pluginRows(
-      agentId,
-      plugins.map((p) => p.id),
-    ),
+    pluginRows(db, agentId),
   );
 }
 
@@ -178,7 +182,7 @@ async function wholeAgent(db: Db, agentId: string, harnessId: string) {
  * native plugin only on a runner, which loads it.
  */
 async function openSession(db: Db, run: RunRow, agentId: string, harnessId: string) {
-  const { skills, httpTools, runnerTools, nativePlugins } = await toolingOf(db, run, agentId);
+  const { skills, httpTools, runnerTools } = await toolingOf(db, run, agentId);
   const tools = [...httpTools, ...runnerTools].map((t) => t.id);
   const tool = sql`${audit.details} ->> 'toolId'`;
   return or(
@@ -190,13 +194,7 @@ async function openSession(db: Db, run: RunRow, agentId: string, harnessId: stri
       "content",
     ),
     about("tool.updated", tools, "address", "permissions"),
-    and(
-      pluginRows(
-        agentId,
-        nativePlugins.map((p) => p.pluginId),
-      ),
-      onHarness(db, harnessId, eq(harnesses.type, "cli")),
-    ),
+    and(pluginRows(db, agentId), onHarness(db, harnessId, eq(harnesses.type, "cli"))),
   );
 }
 

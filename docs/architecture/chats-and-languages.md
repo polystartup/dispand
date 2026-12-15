@@ -59,10 +59,12 @@ an open one that keeps the old instructions counts for the next new one, which t
 message counts from when it was written. The page gets the line and an opaque mark of the changes it covers, nothing else of the Audit. It
 sends the mark it showed with the message (`changeSeen`): after another change, the server holds the message back before it writes anything
 or starts a Job (`agent.changedUnseen`), and the message stays in the field, under the line, until it is sent again. A send without
-`changeSeen` (a Job's, another client's) is never held back: the check is for the page that shows the line, not a lock. The line leaves out a
+`changeSeen` (a Job's, another client's) is never held back: the check is for the page that shows the line, not a lock. An edit being saved at the moment a message goes or a
+chat starts can pass it, and say nothing after. The line leaves out a
 change made while a message waits in the queue or a turn goes on, one whose row is past the Audit's retention, a skill, tool, table or
 plugin deleted from the workspace (it only takes away), a permission that strict permissions had stopped honouring, saved again as it was
-(a save is compared by what it stores), and what others wrote in a shared memory, a table or an agent it consults.
+(a save is compared by what it stores), a skill picked
+for one message, and what others wrote in a shared memory, a table or an agent it consults.
 
 A continued chat's visible messages, attachments, and questions keep
 their IDs. A failed workflow's steps after the chat that never started wait for it again; steps

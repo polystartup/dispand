@@ -1,6 +1,7 @@
 import { call } from "@orpc/server";
 import { and, eq, isNotNull } from "drizzle-orm";
 import { expect, onTestFinished, test, vi } from "vitest";
+import { recordAudit } from "../audit/record.ts";
 import { agents, agentSkillToolPermissions, audit, chatQueue, messages, plugins, runs, stepRuns } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
 import { jobIdentity, ownerContext, personContext, runnerWithClis } from "../runners/test-support.ts";
@@ -64,7 +65,14 @@ async function quill({ cloud = false } = {}) {
     .set({ cliRules: (["claude-code", "codex"] as const).map((cli) => ({ cli, rule: RULE[cli], decision: "deny" as const })) })
     .where(eq(agents.id, agent.id));
   const dropRule = (cli: "claude-code" | "codex") => call(router.agents.removeCliRule, { id: agent.id, cli, rule: RULE[cli] }, { context: ben });
+  const withdraw = async () => {
+    await ben.db.update(plugins).set({ nativeDigest: null }).where(eq(plugins.id, "plugin_guard"));
+    const by = { workspaceId: ben.workspaceId, ownerId: ben.ownerId, actor: { type: "user" as const, userId: ben.ownerId } };
+    const resource = { type: "plugin" as const, id: "plugin_guard" };
+    await recordAudit(ben.db, { ...by, action: "plugin.nativeApproved", resource, details: { content: "changed" } });
+  };
   return {
+    withdraw,
     dropRule,
     ben,
     carol,
@@ -129,6 +137,7 @@ test("what reaches a conversation, and only that, shows there: in a new one, and
       () => call(router.agents.setNativePlugins, { agentId: q.agent.id, pluginIds: ["plugin_guard"] }, { context: q.ben }),
       { inNew: false, inOpen: false },
     ],
+    ["its new version, with no native part any more", () => q.withdraw(), { inNew: true, inOpen: true }],
     ["a saved command rule removed", () => q.dropRule("claude-code"), { inNew: true, inOpen: true }],
     ["the same rule again", () => q.dropRule("claude-code"), { inNew: false, inOpen: false }],
     ["another CLI's rule removed", () => q.dropRule("codex"), { inNew: false, inOpen: false }],
