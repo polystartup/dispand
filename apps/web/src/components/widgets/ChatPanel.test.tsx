@@ -1127,3 +1127,16 @@ test("a new conversation says before its first message that the agent was change
   // Checked when it started: never held back after that, which would leave an empty conversation behind.
   expect(fake.runs.sendChat.mock.calls[0]![0]).not.toHaveProperty("changeSeen");
 });
+
+test("a workflow's chat not started yet says nothing of its agent: it reads no conversation the person had with it", async () => {
+  fake.agents.changed.mockClear().mockResolvedValue(changedAgent("first", "new"));
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <ChatSessionsProvider>
+        <ChatPanel surfaceKey="test" workflowId="wf_1" runId={null} pickerAgentId="agent_quill" onRunStarted={() => {}} />
+      </ChatSessionsProvider>
+    </QueryClientProvider>,
+  );
+  await screen.findByLabelText("Message");
+  expect(fake.agents.changed).not.toHaveBeenCalled();
+});

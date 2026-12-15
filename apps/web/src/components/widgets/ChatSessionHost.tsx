@@ -200,7 +200,8 @@ export function ChatSessionHost({ session }: { session: ChatSession }) {
     !open || sending || stopping || deciding || !!waiting,
   );
   const { change, held, seen, holds } = useAgentChange(
-    { runId, agentId: pickerAgentId, harnessId: draftSelection?.harnessId },
+    // Without `start`, it is a workflow's: it reads no conversation the person had with the agent.
+    { runId, agentId: start && pickerAgentId, harnessId: draftSelection?.harnessId },
     { enabled: active && open, messages: run?.messages.length ?? 0, status: chatStep?.status },
   );
   const canSend = !saving && active && (!runId || !!run) && open && !waiting && !deciding;

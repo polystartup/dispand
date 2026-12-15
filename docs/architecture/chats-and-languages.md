@@ -82,6 +82,8 @@ Its accepted limits:
 
 Also left out: a change whose row is past the Audit's retention, credentials taken away from a tool (that signs it in to no other account), a
 sign-in made on a runner's own machine, which Dispand doesn't see, and what others wrote in a shared memory, a table or an agent it consults.
+So are a tool moved with its runner (`tool.moved`), a new version of a plugin's own server on a runner, the instructions of the chat trigger
+a conversation starts from, and, in a new conversation, a harness's own instructions changed before the person's last one on another harness.
 
 A continued chat's visible messages, attachments, and questions keep
 their IDs. A failed workflow's steps after the chat that never started wait for it again; steps
