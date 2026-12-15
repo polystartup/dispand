@@ -755,7 +755,7 @@ export function claudeOptions(ctx: {
     // The highest-priority settings layer the user controls; disallowed edits are also refused in canUseTool.
     // Plans default to ~/.claude/plans, which the boundary denies: keep them in the run folder.
     // No skill or command runs shell commands as it loads (`!` substitutions): the owner approves every command.
-    // Nor does the machine user's account come in: its claude.ai connectors, Remote Control, and messages from its other sessions.
+    // Nor does the machine user's account come in: its claude.ai connectors, Remote Control, and its other sessions' messages and memory.
     settings: {
       ...boundary.settings(false),
       plansDirectory: PLANS_DIR,
@@ -763,6 +763,7 @@ export function claudeOptions(ctx: {
       disableClaudeAiConnectors: true,
       disableRemoteControl: true,
       crossSessionInbound: "refuse",
+      autoMemoryEnabled: false,
     },
     // Nor the user's signed-in browser (Claude in Chrome), which no setting turns off.
     extraArgs: { "no-chrome": null },

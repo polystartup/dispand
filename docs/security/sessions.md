@@ -282,7 +282,8 @@
   subagents get too), so a tool a later version adds is off until someone adds it there; `toolVerdict` refuses any
   other name again at the call, and a subagent whose `isolation` isn't a worktree here. The CLI's settings drop the
   account's connectors (`disableClaudeAiConnectors`), Remote Control (`disableRemoteControl`) and messages from the
-  user's other sessions (`crossSessionInbound: "refuse"`), and `--no-chrome` their browser. `SendMessage` and `Workflow` are off whole: the first reaches
+  user's other sessions (`crossSessionInbound: "refuse"`), and `--no-chrome` their browser, and the memory
+  their other sessions may have written (`autoMemoryEnabled: false`). `SendMessage` and `Workflow` are off whole: the first reaches
   a subagent and another session alike, the second's script can ask for a cloud agent. An agent starts a new subagent
   instead of writing to one that ended.
   **Codex** takes no such list: `OUTSIDE` in `apps/runner/src/codex/config.ts` turns off its apps (the account's
@@ -298,7 +299,7 @@
   **What this doesn't hold:** on the bare install a shell command the owner approves (or bypass lets through) runs as the
   machine's user, so it can start the CLI itself. What that user set up in their own CLI profile still loads in a session
   that isn't steered: their MCP servers and plugins (a call asks as any MCP call does; Claude Code reads a server's
-  resources without asking), their subagent definitions, and a memory folder they share between folders.
+  resources without asking), and their subagent definitions.
 
 - **A steered Job's session starts the strictest way the runner has** (protocol 46, `steered` on a
   start; `asRun` in `apps/runner/src/native-permissions.ts`). A Job is steered once it received outside

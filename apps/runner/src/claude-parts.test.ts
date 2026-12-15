@@ -70,6 +70,7 @@ test.each([
     disableClaudeAiConnectors: true,
     disableRemoteControl: true,
     crossSessionInbound: "refuse",
+    autoMemoryEnabled: false,
   });
   expect(options.extraArgs).toEqual({ "no-chrome": null });
   for (const absent of ["resume", "model", "plugins", "env", "pathToClaudeCodeExecutable"]) expect(options).not.toHaveProperty(absent);

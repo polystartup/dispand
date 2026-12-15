@@ -39,7 +39,7 @@ const ALLOWED = [
   "mcp__job__echo",
 ];
 /**
- * What an ordinary session's model may have besides, each tool staying inside the session: files, shell,
+ * What an ordinary session's model may have besides, each tool staying inside the session: files, shell, web search,
  * goals, its own subagents, and asking its person. Codex takes no list of what is allowed, so a tool that isn't here fails
  * the test below: add it if it stays inside the session, else turn it off in `config.ts` `OUTSIDE`.
  */
@@ -49,6 +49,7 @@ const INSIDE = [
   "exec_command",
   "write_stdin",
   "view_image",
+  "web_search",
   "sleep",
   // Names differ by version: 0.177 prefixes some with their group.
   ...["create_goal", "get_goal", "update_goal"].flatMap((name) => [name, `goals__${name}`]),
