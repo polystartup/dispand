@@ -1,4 +1,4 @@
-import { and, asc, eq, gt, inArray, isNotNull, isNull, or, type SQL, sql } from "drizzle-orm";
+import { and, asc, eq, gt, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
 import { recordAuditAfter } from "../audit/record.ts";
 import type { Db, Tx } from "../db/client.ts";
 import type { PendingAction } from "../db/jsonb.ts";
@@ -9,18 +9,18 @@ import type { Paused } from "../runners/grants.ts";
 import type { HeldSession } from "../runners/hub.ts";
 import type { SecretBox } from "../secrets.ts";
 import type { Hold } from "../spending/holds.ts";
-import { resumePrompt } from "./answers.ts";
+import { recapPrompt, resumePrompt } from "./answers.ts";
 import type { Delivery } from "./delivery.ts";
 import { ACTIVE_RUN, idleChat } from "./discovery.ts";
 import { RUN_ENDED, RUNNER_REVOKED } from "./errors.ts";
-import { CLOUD_SOURCE, type HarnessAdapter, isCloud, type Renumber, type StartParams } from "./harness.ts";
+import { CLOUD_SOURCE, type HarnessAdapter, isCloud, type StartParams } from "./harness.ts";
 import { admitted, type PlaceGate, type PlaceWork } from "./places.ts";
 import { rootGoing } from "./roots.ts";
 import { runnerForRun, sessionSource } from "./session-harness.ts";
 import type { SessionStarts } from "./session-starts.ts";
 import { refusedOf, take, type Refused } from "./slots.ts";
 import { followHarness, followUnseen, movedRunner, startUnseen } from "./step-lifecycle.ts";
-import { lockRun, pushStep, release, resumeOwned, undeliveredMessages } from "./step-rows.ts";
+import { lockRun, pushStep, release, undeliveredMessages } from "./step-rows.ts";
 import { ACTIVE_STEP, endingHeld, heldAtLimit, holdsSlot, turnUnderWay } from "./step-status.ts";
 import { isRunBound, type MessageRow, type Out, type QuestionRow, questionView, type StepRow } from "./views.ts";
 
@@ -458,7 +458,7 @@ export class SessionResumes {
       // Read through `checkedAnswer` (`toCarry`): a consult taken back since it was answered goes as its refusal.
       const unsent = await this.toCarry(messages, step);
       const built = resumePrompt(
-        step.cliSessionId ? null : step.start!.prompt,
+        step.cliSessionId ? null : step.start!.recap ? recapPrompt(step.start!.prompt, answered.length + unsent.length > 0, undefined) : step.start!.prompt,
         answered,
         step.harness?.kind === "codex" ? unsent.slice(0, 1) : unsent,
         waiting,
@@ -490,22 +490,6 @@ export class SessionResumes {
       // (`workerSpent`). One that follows the start was never this worker's, unless the start carries nothing: then
       // the oldest owed follows it, and is the one it was started for.
       const owedIn = built.messages.find((m) => !m.deliveredAt)?.id ?? (built.messages.length ? null : (unsent.find((m) => !m.deliveredAt)?.id ?? null));
-      const startedFor = async (db: Db | Tx, where: SQL | undefined) => {
-        if (step.placement?.kind !== "personal") return;
-        await db.update(stepRuns).set({ workerStartedFor: owedIn }).where(where);
-      };
-      const renumber: Renumber = {
-        expect: step.startInput,
-        carried: async (tx, n) => {
-          if (carriedAnswers.length) await tx.update(questions).set({ carriedIn: n }).where(inArray(questions.id, carriedAnswers));
-          if (carriedMessages.length) await tx.update(messages).set({ carriedIn: n }).where(inArray(messages.id, carriedMessages));
-          await tx
-            .update(stepRuns)
-            .set({ pendingAction: null })
-            .where(and(eq(stepRuns.id, step.id), resumeOwned()));
-          await startedFor(tx, eq(stepRuns.id, step.id));
-        },
-      };
       const files = built.files.length ? { files: built.files } : {};
       let start: StartParams;
       if (step.cliSessionId) start = { ...step.start!, prompt: built.prompt, resumeCliSessionId: step.cliSessionId, ...files };
@@ -525,14 +509,9 @@ export class SessionResumes {
       if (!now || !ACTIVE_STEP.includes(now.status)) return;
       if (await this.starts.refusedForScope(step)) return;
       await this.auditResume(step);
-      const lostBefore = this.delivery.lostCount(sessionId);
+      const { renumber, recorded } = this.starts.carrying(step, carriedAnswers, carriedMessages, owedIn);
       const written = async () => {
-        // A cloud session took what its prompt carries; a runner's start carries it until its receipt.
-        await this.delivery.delivered(questions, carriedAnswers, sessionId, lostBefore);
-        await this.delivery.delivered(messages, carriedMessages, sessionId, lostBefore);
-        // A session its adapter doesn't number (`carried` never runs): recorded once written. Never over a numbered
-        // one's, which a message sent since the frame left may have cleared.
-        await startedFor(this.db, and(eq(stepRuns.id, step.id), isNull(stepRuns.startInput)));
+        await recorded();
         if (!step.resumeAfterSession) return;
         await this.db
           .update(stepRuns)
