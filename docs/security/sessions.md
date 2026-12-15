@@ -316,6 +316,9 @@
   account, browser, desktop or other sessions"), and `codex/restricted-tools.test.ts`, which fails on a tool Codex offers
   that nobody has classified. That one needs a Codex, which CI hasn't: `codex/config.test.ts` fails in CI when the image's
   Codex moves to a version it wasn't run on, and an account's own tools show only in a signed-in session.
+  `test/oldest-clis.test.ts` covers the oldest version of each CLI the runner accepts, as a CLI ignores a setting it
+  doesn't know: in CI it runs both signed in to a stand-in account with these features on, with and without what the
+  runner turns off (Codex's apps and memories only: its browser and desktop tools come with its desktop app).
   **What this doesn't hold:** it limits the CLI's tools and the features named here, not the machine user's own CLI
   profile, which a session that isn't steered loads on the bare install ([runner.md](runner.md)): their MCP servers and
   plugins, one that drives a browser included (a call asks as any MCP call does, so not in bypass; Claude Code reads a server's resources
