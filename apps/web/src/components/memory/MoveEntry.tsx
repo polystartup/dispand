@@ -1,11 +1,11 @@
 import { qualifiedName } from "@dispand/domain/plugins/names";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { orpc } from "../../lib/api.ts";
-import { refusal } from "../../lib/refusal.ts";
+import { invalidatePaths } from "../../lib/query-client.ts";
 import { selectClass } from "../data/NewFieldPopover.tsx";
 import { FormField } from "../settings/parts.tsx";
 
@@ -13,7 +13,7 @@ const WORKSPACE = "workspace";
 
 /**
  * Moves an entry of the reader's private memory to one the workspace reads, saying who will read it before it goes.
- * `revision` is the one they see; `onMoved` gets the sentence that says where it went.
+ * `revision` is the one they see; `onMoved` gets the sentence that says where it went, or that its answer was lost.
  */
 export function MoveEntry({ id, revision, onMoved }: { id: string; revision: number; onMoved: (said: string) => void }) {
   const { t } = useTranslation("memory");
@@ -23,6 +23,7 @@ export function MoveEntry({ id, revision, onMoved }: { id: string; revision: num
   const [to, setTo] = useState(WORKSPACE);
   const [error, setError] = useState<string | null>(null);
   const title = useRef<HTMLHeadingElement>(null);
+  const client = useQueryClient();
   const tables = useQuery({ ...orpc.tables.list.queryOptions(), enabled: open });
   const agents = useQuery({ ...orpc.agents.list.queryOptions(), enabled: open });
   // Sent now or failed: offline, it would wait and go by itself later.
@@ -61,12 +62,16 @@ export function MoveEntry({ id, revision, onMoved }: { id: string; revision: num
       await move.mutateAsync({ id, revision: read, to: target.to });
       onMoved(target.done);
     } catch (e) {
-      if ((e as { code?: string }).code === "NOT_FOUND") {
+      const { code, message } = e as { code?: string; message: string };
+      if (code === "NOT_FOUND") {
         setError(t("move.gone"));
         void tables.refetch();
         void agents.refetch();
-      } else setError(refusal(e, t("move.unknown"), ["BAD_REQUEST"]));
+      } else if (code === "BAD_REQUEST") setError(message);
+      // It may have gone through: said on the page, next to the list that shows where the entry is.
+      else onMoved(t("move.unknown"));
     }
+    void invalidatePaths(client, ["memories"]);
   }
 
   return (

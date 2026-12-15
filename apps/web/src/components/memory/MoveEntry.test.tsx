@@ -93,7 +93,7 @@ test.each([
   expect(screen.queryByRole("dialog")).toBeNull();
 });
 
-test("a refusal keeps the dialog and the choice, and says why: a path taken, a memory gone, or a failure", async () => {
+test("a refusal keeps the dialog and the choice, and says why: a path taken, or a memory gone", async () => {
   const { user, dialog } = await openDialog();
   await within(dialog).findByRole("option", { name: "Quill's memory" });
   await user.selectOptions(within(dialog).getByLabelText("Where"), "Quill's memory");
@@ -103,10 +103,6 @@ test("a refusal keeps the dialog and the choice, and says why: a path taken, a m
     await waitFor(() => expect(within(dialog).getByRole("alert").textContent).toBe(said));
   };
   await fail(Object.assign(new Error("There is already an entry at tone.md."), { code: "BAD_REQUEST" }), "There is already an entry at tone.md.");
-  // Its answer lost, the move may have gone through: the list is read again, which says.
-  const reads = fake.memories.list.mock.calls.length;
-  await fail(new Error("network"), "We couldn't confirm the move. Check whether the entry is still in your private memory before you try again.");
-  await waitFor(() => expect(fake.memories.list.mock.calls.length).toBeGreaterThan(reads));
   expect(within(dialog).getByLabelText<HTMLSelectElement>("Where").value).toBe("agent:agt_1");
   // Gone: the lists are read again, and the picker no longer offers it.
   fake.agents.list.mockResolvedValue([] as never);
@@ -143,14 +139,41 @@ test("once sent, it can't be dismissed as if it were cancelled", async () => {
   expect(screen.getByRole("dialog", { name: "Move this entry" })).toBe(dialog);
 });
 
+const UNKNOWN = "We couldn't confirm the move. Check whether the entry is still in your private memory before you try again.";
+
+test("an answer that is lost is said on the page, next to the entry as the list now has it", async () => {
+  const { user, dialog } = await openDialog();
+  fake.memories.move.mockImplementation(async () => {
+    // It went through.
+    fake.memories.list.mockResolvedValue({ index: "", entries: [], removed: [{ ...entry, removedAt: new Date() }] });
+    throw new Error("network");
+  });
+  await user.click(within(dialog).getByRole("button", { name: "Move" }));
+  const status = await screen.findByText(UNKNOWN);
+  await waitFor(() => expect(document.activeElement).toBe(status));
+  expect(within(await screen.findByRole("region", { name: "Removed" })).getByRole("button", { name: /^Tone/ })).toBeTruthy();
+  expect(screen.getByText(UNKNOWN)).toBe(status);
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
 test("offline, it fails at once instead of going by itself later", async () => {
   const { user, dialog } = await openDialog();
   onlineManager.setOnline(false);
   onTestFinished(() => onlineManager.setOnline(true));
   fake.memories.move.mockRejectedValue(new Error("offline"));
   await user.click(within(dialog).getByRole("button", { name: "Move" }));
-  expect((await within(dialog).findByRole("alert")).textContent).toMatch(/^We couldn't confirm the move/);
-  expect(within(dialog).getByRole<HTMLButtonElement>("button", { name: "Cancel" }).disabled).toBe(false);
+  expect(await screen.findByText(UNKNOWN)).toBeTruthy();
+});
+
+test("once moved, it doesn't wait for the list to be read again", async () => {
+  const { user, dialog } = await openDialog();
+  fake.memories.move.mockImplementation(async () => {
+    fake.memories.list.mockReturnValue(new Promise(() => {}));
+    return { id: "mem_2" };
+  });
+  await user.click(within(dialog).getByRole("button", { name: "Move" }));
+  expect(await screen.findByText("Moved to the workspace's memory")).toBeTruthy();
+  expect(screen.queryByRole("dialog")).toBeNull();
 });
 
 test("the move is in French", async () => {

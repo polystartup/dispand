@@ -100,6 +100,8 @@ const makesStale: Partial<Record<OrpcPath, OrpcPath[]>> = {
   // Read again by What waits once the write answers, without holding its confirmation on the reads (`WhatWaits.tsx`).
   "spending.stopJobs": [],
   "spending.dropItems": [],
+  // Read again by its dialog, whatever the answer, without holding it open on the reads (`MoveEntry.tsx`).
+  "memories.move": [],
 };
 
 /**
@@ -122,8 +124,6 @@ const staleOnFailure: Partial<Record<OrpcPath, OrpcPath[]>> = {
   "questions.consent": ["runs.conversations"],
   "questions.letGoOn": ["questions", "runs"],
   "questions.stopJobLimit": ["questions", "runs"],
-  // An entry that changed since it was read, or one whose move went through although its answer was lost.
-  "memories.move": ["memories"],
 };
 
 /** The queries to read again after the mutation with this key; oRPC's keys are `[[namespace, procedure], { type: "mutation" }]`. */
