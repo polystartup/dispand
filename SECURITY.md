@@ -74,7 +74,7 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   A Job reads only its person's runs, and of their conversations those with its own agent, when it is one itself: a consulted Job reads none.
   A missing pointer would publish a chat, so the database refuses a chat Job without one. A run named by its id goes through one entrance
   (`inReadableRun`), and a run's id is given only to who can open it, but in the Audit and a limit per Job's item, for managers.
-  [`run-content.test.ts`](packages/domain/src/db/run-content.test.ts): "every file that names what a run holds is listed with what keeps another person's private conversation out of it";
+  [`run-content.test.ts`](packages/domain/src/db/run-content.test.ts) (it doesn't see names inside raw `sql` text): "every file that names what a run holds is listed with what keeps another person's private conversation out of it";
   [`readable-run.test.ts`](packages/domain/src/workspace/readable-run.test.ts): "an agent a colleague edited reads nothing its person told another agent: not from her chat with it, nor consulted, nor through its inbox",
   "every person and Job reads the runs the rule gives them and no other, and no Job more than its person's runs, another's Stem never";
   [`run-controls.test.ts`](packages/domain/src/rpc/run-controls.test.ts): "a person's chat with an agent, and the Job it consulted, are read by that person and their Jobs of that agent alone",
