@@ -157,6 +157,24 @@ test("an agent's tools list and answer only items addressed to its agent, never 
   expect(await s.tool(job, "questions_answer", { questionId: mine.id, text: "Plan C." })).toEqual(NOT_FOUND);
 });
 
+test("a colleague's Job of the same agent reads the workspace's Jobs, but neither finds nor answers in its inbox what another person's ask", async () => {
+  const s = await setup();
+  await s.set(s.expert.id, { bundles: ["configure"] });
+  await s.set(s.asker.id, { bundles: ["configure"] });
+  const asking = await s.jobOf(s.asker);
+  const item = await s.consult(asking.runId, s.expert.id);
+  await s.consulted(item.id);
+  const bob = await personContext(s.context, "bob", "member");
+  const bobs = await s.jobOf(s.expert, bob);
+  expect(await s.tool(bobs, "jobs_get", { id: asking.runId })).toMatchObject({ ok: true });
+  expect(await s.tool(bobs, "questions_list")).toMatchObject({ ok: true, output: [] });
+  expect(await s.tool(bobs, "questions_get", { questionId: item.id })).toEqual(NOT_FOUND);
+  expect(await s.tool(bobs, "questions_answer", { questionId: item.id, text: "Plan B." })).toEqual(NOT_FOUND);
+  expect(await s.questionOf(item.id)).toMatchObject({ status: "pending" });
+  // Its own person's Job does.
+  expect(await s.tool(await s.jobOf(s.expert), "questions_answer", { questionId: item.id, text: "Plan B." })).toMatchObject({ ok: true });
+});
+
 test("an agent's inbox gives a Job a consult asked from a person's conversation only when that one is theirs with the same agent", async () => {
   const s = await setup();
   const [bob, max] = await Promise.all([personContext(s.context, "user_bob", "member"), personContext(s.context, "user_max", "manager")]);

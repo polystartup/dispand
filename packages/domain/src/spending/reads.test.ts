@@ -1,6 +1,6 @@
 import { call } from "@orpc/server";
 import { eq } from "drizzle-orm";
-import { expect, test } from "vitest";
+import { expect, onTestFinished, test } from "vitest";
 import { agents, runs, spending, spendingCalls, spendingLimits, stepRuns, triggers } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
 import { ownerContext, personContext } from "../runners/test-support.ts";
@@ -243,17 +243,25 @@ test("a workflow run's held step counts under the agent its node names, only for
     ["run_own_held", owner.ownerId, atBudget],
     ["run_mias_held", "mia", atBudget],
   ] as const) {
-    await owner.db.insert(runs).values({ id, workspaceId: owner.workspaceId, ownerId, source: "workflow", version: 1, def, status: "running" });
+    await owner.db
+      .insert(runs)
+      .values({ id, workspaceId: owner.workspaceId, ownerId, source: "workflow", version: 1, def, status: "running", conversationId: id });
     await owner.db
       .insert(stepRuns)
       .values({ id: `${id}_step`, runId: id, nodeId: "n_note", status: "running", harnessId, pendingAction: pendingAction as never });
   }
-  // Each person reads their own workflow runs only: one paused at the writer's limit, one held at its budget.
-  for (const context of [owner, mia]) {
-    const jobLimits = (await call(router.spending.month, undefined, { context })).jobLimits;
-    expect(jobLimits.find((l) => l.scope === "agent")).toMatchObject({ agentId: "agent_writer", paused: 1 });
-    expect((await call(router.spending.agent, { agentId: "agent_writer" }, { context })).budget?.waiting).toMatchObject({ workflowRuns: 1 });
-  }
+  const counted = async (n: number) => {
+    for (const context of [owner, mia]) {
+      const jobLimits = (await call(router.spending.month, undefined, { context })).jobLimits;
+      expect(jobLimits.find((l) => l.scope === "agent")).toMatchObject({ agentId: "agent_writer", paused: n });
+      expect((await call(router.spending.agent, { agentId: "agent_writer" }, { context })).budget?.waiting).toMatchObject({ workflowRuns: n });
+    }
+  };
+  // Opened by their chats, each person reads only their own: one paused at the writer's limit, one held at its budget.
+  await counted(1);
+  // Started otherwise, they are the workspace's.
+  await owner.db.update(runs).set({ conversationId: null });
+  await counted(2);
   expect((await call(router.spending.job, { runId: "run_own" }, { context: owner })).limitCents).toBeNull();
 });
 
@@ -559,3 +567,49 @@ async function harness(context: Owner) {
   );
   return made.id;
 }
+
+test("a workflow run held at its person's Stem's budget tells its other readers only that another limit holds it", async () => {
+  const owner = await ownerContext();
+  const mia = await personContext(owner, "mia", "member");
+  const harnessId = await harness(owner);
+  await agentsOf(owner, harnessId, "mia");
+  await call(router.spending.setBudget, { scope: "stem", period: "day", cents: 0 }, { context: owner });
+  // A step of her workflow runs her own Stem.
+  const def = {
+    trigger: { type: "manual", field: { id: "n_go", key: "go", type: "button", label: "Go" } },
+    steps: [{ id: "n_note", key: "note", type: "agent", name: "Note", agentId: "stem_mia", prompt: "" }],
+    edges: [{ from: "n_go", to: "n_note" }],
+  } as never;
+  const by = { scope: "stem", id: "mia", period: "day" } as const;
+  await owner.db
+    .insert(runs)
+    .values({ id: "run_flow", workspaceId: owner.workspaceId, ownerId: "mia", source: "workflow", version: 1, def, status: "running" });
+  await owner.db
+    .insert(stepRuns)
+    .values({
+      id: "s_flow",
+      runId: "run_flow",
+      nodeId: "n_note",
+      status: "running",
+      harnessId,
+      pendingAction: { kind: "start", paused: "budget", by } as never,
+    });
+  const read = async (context: Owner) => ({
+    spending: await call(router.spending.job, { runId: "run_flow" }, { context }),
+    step: (await call(router.runs.get, { runId: "run_flow" }, { context })).steps[0]!,
+  });
+  const hers = await read(mia);
+  expect(hers.spending.holds).toMatchObject([{ scope: "stem", period: "day", cents: 0 }]);
+  expect(hers.step).toMatchObject({ paused: "budget", pausedBy: { scope: "stem", period: "day" } });
+  const others = await read(owner);
+  expect(others.spending.holds).toEqual([{ scope: "another" }]);
+  expect(others.spending.held).toMatchObject([{ stepRunId: "s_flow", holds: [{ scope: "another" }] }]);
+  expect(others.step).toMatchObject({ paused: "budget", pausedBy: { scope: "another" } });
+  // The stream tells them no more, at first and at each change.
+  const events = await call(router.runs.stream, { runId: "run_flow" }, { context: owner });
+  onTestFinished(async () => void (await events.return?.(undefined)));
+  expect(((await events.next()).value as { steps: object[] }).steps).toMatchObject([{ pausedBy: { scope: "another" } }]);
+  owner.engine.events.publish("run_flow", { type: "step", step: hers.step as never });
+  expect((await events.next()).value).toMatchObject({ type: "step", step: { pausedBy: { scope: "another" } } });
+  expect(JSON.stringify(others)).not.toContain('"stem"');
+});

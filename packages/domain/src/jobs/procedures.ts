@@ -111,7 +111,7 @@ const selectJobs = (db: Db) => db.select({ run: runs, agentName: jobAgentNameSql
 export const JOBS_PAGE = 50;
 
 /**
- * The owner's latest Jobs, of one agent or one trigger, or with one status: who ran, why, how it
+ * The latest Jobs the reader may read, of one agent or one trigger, or with one status: who ran, why, how it
  * went, and the ids of its Questions and Approvals still waiting. No workflow run.
  */
 const list = memberProcedure
