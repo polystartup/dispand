@@ -98,7 +98,7 @@ function userConfigRoots(home: string, env: NodeJS.ProcessEnv): string[] {
 function protectedLocations(roots: string[], limit = MAX_WALK, programs?: Set<string>): string[] | null {
   const locations: string[] = [];
   const visited = new Set<string>();
-  const trees = roots.map((root) => realOf(root));
+  const trees = programs ? roots.map((root) => realOf(root)) : [];
   const linked = new Set<string>();
   let seen = 0;
   const walk = (path: string): boolean => {
@@ -122,9 +122,10 @@ function protectedLocations(roots: string[], limit = MAX_WALK, programs?: Set<st
     for (const name of list(path)) if (!walk(join(path, name))) return false;
     return true;
   };
-  for (const tree of trees) {
-    locations.push(tree);
-    if (!walk(tree)) return null;
+  for (const root of roots) {
+    const real = realOf(root);
+    locations.push(real);
+    if (!walk(real)) return null;
   }
   for (const target of linked) programs?.delete(target);
   return locations;
