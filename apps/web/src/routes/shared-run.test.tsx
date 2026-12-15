@@ -57,6 +57,21 @@ function streamJob(finish?: Promise<void>, given: Partial<Run> = {}, steps: Step
 test("someone else's Job opens read-only, says whose it is, and a denied refetch clears the cached result", async () => {
   fake.runs.access.mockResolvedValue({ canManage: false, startedBy: "Ana", acknowledged: null, canAcknowledge: false });
   streamJob();
+  fake.jobs.consults.mockResolvedValue({
+    asked: [
+      {
+        questionId: "q",
+        agentId: "agent_2",
+        createdAt: new Date(0),
+        agent: "Scout",
+        state: "answered",
+        runId: null,
+        question: "Which pier?",
+        answer: "The north one.",
+      },
+    ],
+    answering: null,
+  });
   fake.spending.job.mockRejectedValue(new Error("Not found"));
   fake.jobs.def.mockResolvedValue({
     trigger: { type: "manual", field: { id: "f", key: "build", type: "button", label: "Engineering build" } },
@@ -73,6 +88,8 @@ test("someone else's Job opens read-only, says whose it is, and a denied refetch
   expect(await screen.findByRole("heading", { name: "Engineering build" })).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Stop" })).toBeNull();
   expect(screen.getByText("Read-only: this run belongs to Ana.")).toBeTruthy();
+  // With what it asked another agent, and the answer.
+  expect(await screen.findByText("The north one.")).toBeTruthy();
   // Its spend is read in the reader's workspace: a run of another one shows none, and no alert.
   expect(fake.spending.job).toHaveBeenCalled();
   expect(screen.queryByRole("alert")).toBeNull();

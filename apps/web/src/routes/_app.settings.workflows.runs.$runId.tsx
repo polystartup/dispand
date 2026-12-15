@@ -168,7 +168,7 @@ function RunPage() {
           </p>
         )}
       </header>
-      {canManage && run.source === "agent" && <RunConsults runId={run.id} live={!run.finishedAt} />}
+      {run.source === "agent" && <RunConsults runId={run.id} live={!run.finishedAt} />}
       <RunSteps
         state={state}
         def={def}

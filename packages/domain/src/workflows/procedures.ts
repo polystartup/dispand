@@ -493,7 +493,7 @@ const stop = memberProcedure.input(z.object({ runId: z.string() })).handler(asyn
 
 const runInput = z.object({ runId: z.string() });
 /**
- * What the reader may do on the run: manage it (its person: stop, consults, its Audit, as `stop`
+ * What the reader may do on the run: manage it (its person: stop, its Audit, as `stop`
  * checks), and see to its failure (`jobs/failures.ts`): when it was acknowledged and by whom, and
  * whether they may acknowledge it now (`mayAcknowledge`). Polled by the run page, so an
  * acknowledgement made elsewhere shows there. `startedBy`: the name of its person to anyone else.
