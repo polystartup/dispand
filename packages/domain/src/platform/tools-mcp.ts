@@ -23,7 +23,7 @@ import { jobOf, jobOfRequest, refuseListing, RESTART_HINT } from "./mcp.ts";
 const VERSION = "1.0.0";
 const GONE = "This tool is not available.";
 const NEEDS_APPROVAL =
-  "This call needs the owner's approval: the action asks before use. It is asked when the session's permission mode asks before using tools; it was not approved, or the arguments changed since. If you were not asked, don't retry: this session can't ask for it, as when the tool's address changed after it started. Tell the person the two ways to allow it: turn off asking before this action on the agent's page, which holds at once, or, in a conversation, stop its Job and write again, so that a new session asks.";
+  "This call needs the owner's approval: the action asks before use. It is asked when the session's permission mode asks before using tools; it was not approved, or the arguments changed since. If you were not asked, don't retry: this session can't ask for it, as when the tool's address changed after it started. Tell the person the two ways to allow it: in a conversation, stop its Job and write again, so that a new session asks; or turn off asking before this action on the agent's page, for every later call of it, in its other Jobs too.";
 
 const text = (t: string, isError = false) => ({ content: [{ type: "text" as const, text: t }], ...(isError ? { isError: true } : {}) });
 

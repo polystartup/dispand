@@ -136,7 +136,7 @@ test("refuses a call nobody approved, a denied one, and one whose arguments chan
   expect(s.calls).toEqual([]);
 });
 
-test("a call its session can't ask about, its tool's address having changed, names the two ways to allow it, and the first holds at once", async () => {
+test("a call its session can't ask about, its tool's address having changed, names the two ways to allow it", async () => {
   const s = await setup();
   const create = await named(s.client, "github_create_issue");
   const unasked = () =>
@@ -149,8 +149,8 @@ test("a call its session can't ask about, its tool's address having changed, nam
   await call(router.tools.update, { id: s.tool.id, url: elsewhere.url, headers: { Authorization: SECRET } }, { context: s.context });
   const refused = textOf(await run());
   expect(refused).toMatch(NEEDS);
-  expect(refused).toMatch(/turn off asking before this action on the agent's page/);
   expect(refused).toMatch(/stop its Job and write again/);
+  expect(refused).toMatch(/turn off asking before this action on the agent's page, for every later call/);
   await unasked();
   expect(textOf(await run())).toBe("created there");
 });
