@@ -88,6 +88,21 @@ async function seed(db: Db) {
     ('of_gone', 'bo', 'gone_going', null, 'chat', 'approval', ${permission}::jsonb, 'pending', 'bo', null, null, null),
     ('of_schedule', 'bo', 'schedule_consult', null, 'notifications', 'question', ${JSON.stringify({ kind: "free", question: "Which?" })}::jsonb, 'pending', 'bo', null,
       ${route(2, "creator", ["bo"])}::jsonb, ${lapses})`);
+  // Bo's trigger on Jobs: events still to match, one held back, and one long since handled.
+  await db.execute(sql`insert into triggers (id, owner_id, agent_id, kind, name, config) values
+    ('watch', 'bo', 'clerk', 'primitive', 'Watch', '{}'::jsonb)`);
+  const event = (id: string, tableId: string, rowId: string, processed: boolean) =>
+    db.execute(sql`insert into events (id, workspace_id, owner_id, table_id, row_id, operation, changed_field_ids, before, after, actor, processed_at) values
+      (${id}, 'space', 'ana', ${tableId}, ${rowId}, 'finished', '[]'::jsonb, '{}'::jsonb, '{}'::jsonb, '{"type":"user"}'::jsonb, ${processed ? new Date() : null})`);
+  await event("evt_chat", "job", "chat", false);
+  await event("evt_consult", "job", "consult_1", false);
+  await event("evt_gone", "job", "gone_ended", false);
+  await event("evt_held", "job", "consult_2", true);
+  await event("evt_handled", "job", "stem_chat", true);
+  await event("evt_workspace", "job", "schedule_job", false);
+  await event("evt_row", "tbl_1", "chat", false);
+  await db.execute(sql`insert into event_fires (id, owner_id, trigger_id, event_id, status, created_at) values
+    ('fire_held', 'bo', 'watch', 'evt_held', 'deferred', now()), ('fire_handled', 'bo', 'watch', 'evt_handled', 'started', now())`);
   return { lapses };
 }
 
@@ -135,6 +150,10 @@ test("0177 places every past run in its conversation, erases a deleted person's,
   for (const id of ["answered", "checkpoint", "of_schedule"])
     expect(questions[id], id).toEqual({ owner_id: "bo", addressee_id: "bo", route: { hop: 2, reason: "creator", tried: ["bo"] }, answer_by: lapses.getTime() });
   expect(questions.ask_1).toEqual({ owner_id: "ana", addressee_id: null, route: null, answer_by: null });
+
+  // A conversation's Job events that could still start something are gone; the workspace's, a row's and the handled one stay.
+  expect((await read(db, sql`select id from events order by id`)).map((e) => e.id)).toEqual(["evt_handled", "evt_row", "evt_workspace"]);
+  expect((await read(db, sql`select id from event_fires`)).map((f) => f.id)).toEqual(["fire_handled"]);
 
   await expect(
     db.execute(sql`insert into runs (id, workspace_id, owner_id, source, version, agent_id, def, status) values
