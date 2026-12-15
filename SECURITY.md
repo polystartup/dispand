@@ -71,8 +71,11 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
 - **One condition decides who reads a run.** `readableRun` (`workspace/access.ts`): a run in a conversation (it points
   to the run that began it: a chat to itself, a consulted run to its asker's) is read by that conversation's person, or by
   anyone once it is shared (nothing shares one yet); a run in no conversation by the old rule, never another person's Stem.
+  A Job reads only its person's runs, and of their conversations those with its own agent: never one that another agent consulted it from.
   A missing pointer would publish a chat, so the database refuses a chat Job without one.
-  [`run-controls.test.ts`](packages/domain/src/rpc/run-controls.test.ts): "a person's chat with an agent, and the Job it consulted, are read by that person and the Jobs in their conversation alone",
+  [`readable-run.test.ts`](packages/domain/src/workspace/readable-run.test.ts): "an agent a colleague edited reads nothing its person told another agent: not from her chat with it, nor consulted, nor through its inbox",
+  "every person and Job reads the runs the rule gives them and no other, and no Job more than its person's runs, another's Stem never";
+  [`run-controls.test.ts`](packages/domain/src/rpc/run-controls.test.ts): "a person's chat with an agent, and the Job it consulted, are read by that person and their Jobs of that agent alone",
   "only its person sends in a chat, changes its model or its queue, interrupts, stops, answers or sets it up: never a colleague, a manager, the owner or a Job",
   "each kind of run the engine makes points to its conversation: a chat and a workflow chat to themselves, a consult to its asker's, any other to none";
   [`private-conversations-migration.test.ts`](packages/domain/src/db/private-conversations-migration.test.ts): "0177 places every past run in its conversation, erases a deleted person's, gives questions back and refuses a chat without one".

@@ -251,7 +251,7 @@ async function consult(db: Awaited<ReturnType<typeof ownerContext>>["db"], asker
   return consulted;
 }
 
-test("a person's chat and what it consulted are listed, and their consults read, only by that person and a Job in one of their conversations", async () => {
+test("a person's chat and what it consulted are listed, and their consults read, only by that person and their Jobs of that agent in a conversation", async () => {
   const s = await privateChat();
   const listed = async (as: typeof s.mia) => (await call(router.jobs.list, {}, { context: as })).map((j) => j.id);
   const consults = (as: typeof s.mia, runId: string) => call(router.jobs.consults, { runId }, { context: as });

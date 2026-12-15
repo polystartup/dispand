@@ -90,7 +90,7 @@ test("jobs_show refuses alike every Job its Job may not read, and a Job without 
   const max = await personContext(context, "user_max", "manager");
   const bobs = await clerk.start(bob);
   const maxs = await clerk.start(max);
-  // The person's own Assistant chat: read from inside one of their conversations, never from a Job in none.
+  // The person's own Assistant chat: shown to that Assistant alone.
   const assistant = await assistantChat(context, clerk.harness.id);
   // The person's own Job in another workspace.
   // With two workspaces, the owner's requests name theirs (`a`).
@@ -108,8 +108,9 @@ test("jobs_show refuses alike every Job its Job may not read, and a Job without 
   );
   const outside = { ...job, runId: (await call(router.jobs.start, { triggerId: button.id }, { context: a })).runId };
   for (const id of [job.runId, assistant.runId]) expect(await callPlatformTool(context, outside, "jobs_show", { id })).toEqual(NOT_FOUND);
-  // A Job in another of the person's conversations, and the Assistant itself, show their other chats.
-  expect(await callPlatformTool(context, inside, "jobs_show", { id: assistant.runId })).toMatchObject({ ok: true });
+  // A Job in another of the person's conversations shows their chats with its own agent, as the Assistant does with it.
+  expect(await callPlatformTool(context, inside, "jobs_show", { id: assistant.runId })).toEqual(NOT_FOUND);
+  expect(await callPlatformTool(context, inside, "jobs_show", { id: job.runId })).toMatchObject({ ok: true });
   const other = await call(
     router.jobs.start,
     { triggerId: (await context.db.select({ t: runs.triggerId }).from(runs).where(eq(runs.id, assistant.runId)))[0]!.t! },
@@ -133,7 +134,7 @@ test("jobs_show refuses alike every Job its Job may not read, and a Job without 
     .select()
     .from(audit)
     .where(and(eq(audit.action, "platform.call"), eq(audit.result, "refused")));
-  expect(refused).toHaveLength(8);
+  expect(refused).toHaveLength(9);
   // A refused call names no Job: its input may be any id the agent wrote.
   for (const row of refused) expect(row.resourceId).toBeNull();
 });

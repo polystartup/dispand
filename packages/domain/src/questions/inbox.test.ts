@@ -157,7 +157,7 @@ test("an agent's tools list and answer only items addressed to its agent, never 
   expect(await s.tool(job, "questions_answer", { questionId: mine.id, text: "Plan C." })).toEqual(NOT_FOUND);
 });
 
-test("an agent's inbox gives a Job a consult asked from a person's conversation only when it is in one of theirs", async () => {
+test("an agent's inbox gives a Job a consult asked from a person's conversation only when that one is theirs with the same agent", async () => {
   const s = await setup();
   const [bob, max] = await Promise.all([personContext(s.context, "user_bob", "member"), personContext(s.context, "user_max", "manager")]);
   // A conversation of its own: the pointer is what makes one.
@@ -168,15 +168,17 @@ test("an agent's inbox gives a Job a consult asked from a person's conversation 
   const asking = await conversation(await s.jobOf(s.asker));
   const q = await s.consult(asking.runId, s.expert.id);
   expect((await s.runOf(await s.consulted(q.id))).conversationId).toBe(asking.runId);
+  // The same person's Job in their conversation with Expert and in none, a colleague's and a manager's in theirs.
   const inside = await conversation(await s.jobOf(s.expert));
-  expect(await s.tool(inside, "questions_list")).toMatchObject({ ok: true, output: [{ id: q.id }] });
-  // The same person's Job in no conversation, a colleague's and a manager's in theirs.
-  const others = [await s.jobOf(s.expert), await conversation(await s.jobOf(s.expert, bob)), await conversation(await s.jobOf(s.expert, max))];
+  const others = [inside, await s.jobOf(s.expert), await conversation(await s.jobOf(s.expert, bob)), await conversation(await s.jobOf(s.expert, max))];
   for (const job of others) {
     expect(await s.tool(job, "questions_list")).toEqual({ ok: true, output: [] });
     expect(await s.tool(job, "questions_answer", { questionId: q.id, text: "Plan B." })).toEqual(NOT_FOUND);
   }
   expect((await s.questionOf(q.id)).status).toBe("pending");
+  // Asked from their conversation with Expert itself.
+  await s.context.db.update(runs).set({ agentId: s.expert.id }).where(eq(runs.id, asking.runId));
+  expect(await s.tool(inside, "questions_list")).toMatchObject({ ok: true, output: [{ id: q.id }] });
 });
 
 test("an item answered by a running Job stops the Job started for it, raced against that Job finishing", async () => {

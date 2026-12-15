@@ -12,7 +12,7 @@ export const MAX_LISTED = 50;
  * The pending items of the calling Job's agent's own inbox (or the one item `questionId`), newest
  * first; null once that Job is over. One predicate: addressed to the Job's agent, asked in the
  * Job's workspace, asked by a Job the calling one may read (`readableRun`: never from a conversation
- * it isn't in), its root going (an item held at a checkpoint is invisible), the asking Job and
+ * with another agent), its root going (an item held at a checkpoint is invisible), the asking Job and
  * the calling one on the same side of `configure` by their snapshots, never by their agents' current
  * settings, and not the Job started for it, whose end is its answer.
  */

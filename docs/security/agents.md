@@ -29,11 +29,14 @@
   under them: a Job can't remove a choice of a field, since that clears the rows that use it.
   `configure` lists Jobs; a Job's transcript and definition hold whatever that Job read (rows,
   other transcripts, answers, from tables deleted since), so only a Job on every table reads
-  them, and only those `readableRun` gives it: the runs in no conversation, the shared ones, and, when the Job
-  is in a conversation, every conversation of that conversation's person; a Job in no conversation reads none.
+  them, and only those `readableRun` gives it: its person's runs in no conversation, the shared conversations,
+  itself and, when it is in a conversation that isn't shared, what that conversation's person told the Job's own
+  agent in others. It reads no conversation of theirs with another agent, the one that consulted it included, and
+  no other agent reads their Stem's; a Job in no conversation reads none that isn't shared.
   A conversation is private to its person, but that doesn't bind what its agent writes: a row, a file, an e-mail
   or a memory entry made in it is the workspace's, and what the agent reads in the conversation (a document, an
-  instruction a colleague wrote into the agent) can reach all of its person's conversations and be written there.
+  instruction a colleague wrote into the agent) can have it write there what that person told that same agent.
+  Anyone in the workspace may edit an ordinary agent, so its Jobs reach no further than that.
   A question of a conversation, and of what it consulted, goes to its person alone: never to the agent's creator or the organization's owner. A poll item's id (what the tool read) is told only to the Job it starts; other Jobs' listings of Jobs and triggers leave it out. Deleting an agent keeps
   its Jobs, their transcripts, Questions and Approvals (only its configuration goes): a Job still
   going is stopped first, and a Job whose agent is gone has no agent to authorize it, so its token

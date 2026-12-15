@@ -514,7 +514,12 @@ test("the history and an agent's inbox list only questions of runs the person ma
   await context.db.insert(questions).values([
     { id: "q_consult_chat", runId: "run_chat", ...consult },
     { id: "q_consult_job", runId: "run_job", ...consult },
+    // Answered: the agent's history, where a checkpoint's exception gives no consult, whatever names its root.
+    { id: "q_answered_chat", runId: "run_chat", ...consult, status: "answered", answeredAt: new Date() },
+    { id: "q_answered_asked", runId: "run_asked", ...consult, status: "answered", answeredAt: new Date() },
+    { id: "q_answered_root", runId: "run_chat", rootId: "root_chat", ...consult, status: "answered", answeredAt: new Date() },
+    { id: "q_answered_job", runId: "run_job", ...consult, status: "answered", answeredAt: new Date() },
   ]);
   expect((await all(context as never)).map((q) => q.id).sort()).toEqual(["q_checkpoint", "q_job"]);
-  expect((await call(router.questions.list, { status: "all", agentId: agent.id }, { context })).map((q) => q.id)).toEqual(["q_consult_job"]);
+  expect((await call(router.questions.list, { status: "all", agentId: agent.id }, { context })).map((q) => q.id)).toEqual(["q_consult_job", "q_answered_job"]);
 });

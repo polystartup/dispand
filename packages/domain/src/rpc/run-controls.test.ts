@@ -13,8 +13,8 @@ import { harnessIn, ownerContext, personContext, recordingHub, runnerWithClis, s
 import { defaultWorkflowDef } from "../workflows/model.ts";
 import { router } from "./router.ts";
 
-// A run in a conversation is read by its conversation's person alone, and by the Jobs in their conversations
-// (`readableRun`); reading one opens no control. Each procedure that takes the id of something of a run is listed
+// A run in a conversation is read by its conversation's person alone, and by the Jobs of the same agent in
+// their conversations (`readableRun`); reading one opens no control. Each procedure that takes the id of something of a run is listed
 // here with who may use it, and a new one fails until it is.
 
 type Context = Awaited<ReturnType<typeof ownerContext>>;
@@ -190,7 +190,9 @@ async function conversation() {
     zoe,
     job: await jobOf("bo", workspaceId),
     outside: await jobOf("ana", workspaceId),
-    inside: asJob("ana", workspaceId, consultedId, expert.id),
+    inside: asJob("ana", workspaceId, runId, clerk.id),
+    /** Expert's Job, which Clerk consulted in Ana's conversation. */
+    asked: asJob("ana", workspaceId, consultedId, expert.id),
     elsewhere: await jobOf("zoe", b.workspaceId),
     runId,
     consultedId,
@@ -227,7 +229,7 @@ async function state(db: Context["db"]) {
 const who = (as: Reader) => `${as.job ? `a Job ${as.job.runId} of ` : ""}${as.ownerId}`;
 
 test(
-  "run controls › a person's chat with an agent, and the Job it consulted, are read by that person and the Jobs in their conversation alone",
+  "run controls › a person's chat with an agent, and the Job it consulted, are read by that person and their Jobs of that agent alone",
   { timeout: 120_000 },
   async () => {
     const s = await conversation();
@@ -247,9 +249,11 @@ test(
         ...(runId === s.runId ? ([["artifacts.get", { id: "art" }]] as [string, object][]) : []),
       ];
       for (const [path, input] of inputs) {
-        for (const as of [s.ana, s.inside]) expect(await answered(path, input, as), `${path} of ${runId} as ${who(as)}`).toHaveProperty("out");
+        // Expert's Job reads itself, never the conversation it was consulted from.
+        for (const as of [s.ana, s.inside, ...(runId === s.consultedId ? [s.asked] : [])])
+          expect(await answered(path, input, as), `${path} of ${runId} as ${who(as)}`).toHaveProperty("out");
         // The agent's creators included: Bo made Clerk, Mia made Expert.
-        for (const as of [s.bo, s.mia, s.owner, s.outside, s.job, s.zoe, s.elsewhere])
+        for (const as of [s.bo, s.mia, s.owner, s.outside, s.job, s.zoe, s.elsewhere, ...(runId === s.runId ? [s.asked] : [])])
           expect(await answered(path, input, as), `${path} of ${runId} as ${who(as)}`).toMatchObject({ refused: "NOT_FOUND" });
       }
     }
