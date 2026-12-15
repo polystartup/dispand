@@ -47,7 +47,7 @@ async function record(tx: Tx, jobId: string, from: (string | null)[]): Promise<v
   // One erased since the read has no row, and still counts.
   const shared = new Set(rows.flatMap((r) => (r.sharedAt ? [r.id] : [])));
   // In one order, so that two calls at once never wait for each other.
-  const sources = others.filter((id) => !shared.has(id)).sort();
+  const sources = others.filter((id) => !shared.has(id)).sort((a, b) => (a < b ? -1 : 1));
   if (!sources.length) return;
   const added = await tx
     .insert(conversationReads)
