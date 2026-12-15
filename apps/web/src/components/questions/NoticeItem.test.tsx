@@ -204,10 +204,13 @@ test("an agent's or a trigger's item can be muted for the month, a workspace's c
   expect(screen.getByText(/^Not told again this month · /)).toBeTruthy();
 });
 
-test("an item opened again for a person's own work says what paused and since when, naming no one", () => {
-  show(notice(reached({ reopened: { kind: "chat", since: "2026-12-04T15:00:00.000Z" } })));
+test.each([
+  ["chat", /^A chat has been paused since .+\.$/],
+  ["private", /^A private conversation has been paused since .+\.$/],
+] as const)("an item opened again for someone's %s work says what paused and since when, naming no one", (kind, words) => {
+  show(notice(reached({ reopened: { kind, since: "2026-12-04T15:00:00.000Z" } })));
   const item = screen.getByRole("article", { name: "Notice: This workspace reached its monthly budget" });
-  expect(within(item).getByText(/^A chat has been paused since .+\.$/)).toBeTruthy();
+  expect(within(item).getByText(words)).toBeTruthy();
 });
 
 test("an open item lists its other limits and the trigger spending most, and says before a top-up what still holds its work", async () => {

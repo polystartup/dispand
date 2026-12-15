@@ -18,6 +18,7 @@ import {
 import { SHORT, type Answer } from "@dispand/runner-protocol";
 import type { RecordResult } from "@dispand/domain/messages/record-result.ts";
 import { useIsMutating, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import { ArrowDown, Check, ChevronDown, Copy, MessageSquare, Quote, Users, X } from "lucide-react";
 import { Collapsible } from "radix-ui";
 import { useTranslation } from "react-i18next";
@@ -112,7 +113,7 @@ const RecordPart: ToolCallMessagePartComponent<{ id: string }, RecordResult> = (
   );
 };
 
-/** A consult of the chat's agent, as one quiet line naming the agent it asks: the owner answers nothing. */
+/** A consult of the chat's agent, as one quiet line naming the agent it asks, and the question to its reader that its work waits on. */
 const ConsultPart: ToolCallMessagePartComponent<{ questionId: string }> = ({ args }) => {
   const { t } = useTranslation("chat");
   const q = useContext(Questions).get(args.questionId);
@@ -121,14 +122,33 @@ const ConsultPart: ToolCallMessagePartComponent<{ questionId: string }> = ({ arg
   const now = agents.data?.find((a) => a.id === consultedId)?.name;
   // A deleted agent is named as its consulted Job kept it: "Order drafter (Deleted)".
   const consults = useQuery({ ...orpc.jobs.consults.queryOptions({ input: { runId: q?.runId ?? "" } }), enabled: !!q && !!agents.data && !now });
+  // Read again whenever the reader's questions change (`NotificationsBell`).
+  const waiting = useQuery({ ...orpc.questions.list.queryOptions({ input: { status: "pending" } }), enabled: !!consultedId && q?.status === "pending" });
   if (!q || q.payload.kind !== "consult") return null;
+  const waits = q.status === "pending" ? waiting.data?.find((item) => item.consults.includes(q.id)) : undefined;
   const agent = now ?? (agents.data ? (consults.data?.asked.find((c) => c.questionId === q.id)?.agent ?? t("deletedAgent")) : t("otherAgent"));
   const failed = q.status === "answered" && q.answer?.kind === "consult" && q.answer.outcome === "failed";
-  const text = q.status === "pending" ? t("consulting", { agent }) : failed ? t("noAnswerFrom", { agent }) : t("consulted", { agent });
+  const text = waits
+    ? t("consultWaits", { agent })
+    : q.status === "pending"
+      ? t("consulting", { agent })
+      : failed
+        ? t("noAnswerFrom", { agent })
+        : t("consulted", { agent });
   return (
     <p className="flex items-start gap-2 rounded-xl border border-line bg-surface px-3 py-2 text-[13px] text-muted">
       <Users size={14} className="mt-0.5 shrink-0" aria-hidden />
-      <span className="min-w-0 break-words">{text}</span>
+      <span className="min-w-0 break-words">
+        {text}
+        {waits && (
+          <>
+            {" "}
+            <Link to="/inbox" search={{ item: waits.id }} className="text-accent hover:underline">
+              {t("openQuestion")}
+            </Link>
+          </>
+        )}
+      </span>
     </p>
   );
 };

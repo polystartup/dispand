@@ -414,6 +414,27 @@ test("a proposal declined with words in the chat: the agent is told them, the it
   await expect(call(router.questions.answer, { questionId: approval.id, answer: allow }, { context: s.context })).rejects.toMatchObject({ code: "CONFLICT" });
 });
 
+test("a question that waits carries the consults its Job works on, any depth up; a Job's own, none", async () => {
+  const s = await setup();
+  await s.set(s.expert.id, { consultMode: "whitelist" });
+  await s.context.db.insert(agentConsults).values({ agentId: s.expert.id, consultedId: s.other.id });
+  const asking = await s.jobOf(s.asker);
+  const first = await s.consult(asking.runId, s.expert.id);
+  const expertRun = await s.consulted(first.id);
+  const second = await s.consult(expertRun, s.other.id);
+  const own = await s.ask(asking.runId);
+  const below = await s.ask(expertRun);
+  const deepest = await s.ask(await s.consulted(second.id));
+  const items = await call(router.questions.list, { status: "pending" }, { context: s.context });
+  expect(new Map(items.map((i) => [i.id, i.consults]))).toEqual(
+    new Map([
+      [own.id, []],
+      [below.id, [first.id]],
+      [deepest.id, [second.id, first.id]],
+    ]),
+  );
+});
+
 test("a person reads an agent's inbox: its consults, read-only, with the Job answering each; an agent that isn't there is not found", async () => {
   const s = await setup();
   const asking = await s.jobOf(s.asker);

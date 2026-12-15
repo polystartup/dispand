@@ -3,6 +3,7 @@ import { SHORT } from "@dispand/runner-protocol";
 import { QueryClient, QueryClientProvider, QueryObserver } from "@tanstack/react-query";
 import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import type { ReactNode } from "react";
 import { I18nextProvider } from "react-i18next";
 import { afterEach, expect, test, vi } from "vitest";
 import { createQueryClient } from "../../lib/query-client.ts";
@@ -10,8 +11,12 @@ import type { RunSnapshot } from "../../lib/run-state.ts";
 import "../../test/jsdom-shims.ts";
 
 vi.mock("../../lib/api.ts", async () => (await import("../../test/fake-api.ts")).apiModule());
+vi.mock("@tanstack/react-router", async (original) => ({
+  ...(await original<typeof import("@tanstack/react-router")>()),
+  Link: ({ to, search, children }: { to: string; search: { item: string }; children: ReactNode }) => <a href={`${to}?item=${search.item}`}>{children}</a>,
+}));
 const { fake } = await import("../../test/fake-api.ts");
-const { agentRow } = await import("../../test/fixtures.ts");
+const { agentRow, questionRow } = await import("../../test/fixtures.ts");
 const { ChatThread, ChatTranscript } = await import("./Thread.tsx");
 const { orpc } = await import("../../lib/api.ts");
 const { createI18n } = await import("../../lib/i18n.ts");
@@ -398,6 +403,25 @@ test("a consult shows as a line naming the agent, with no control to answer it",
   expect(await screen.findByText("Consulted Architect")).toBeTruthy();
   update(run([message("m1", "user", "Plan my day", 1)], [consult("answered", { kind: "consult", outcome: "failed", text: "The consulted Job failed" })]));
   expect(await screen.findByText("Architect gave no answer")).toBeTruthy();
+});
+
+test("a consult whose Job, or one that works for it, waits for the reader's answer says so and opens the question; another consult doesn't", async () => {
+  fake.agents.list.mockResolvedValue([agentRow({ id: "agent_2", name: "Architect" }), agentRow({ id: "agent_3", name: "Surveyor" })]);
+  fake.questions.list.mockResolvedValue([questionRow({ id: "q_own" }), questionRow({ id: "q_deep", runId: "run_3", consults: ["q_between", "q1"] })]);
+  const consult = (id: string, agentId: string, status = "pending") =>
+    question(id, 2, {
+      status,
+      payload: { kind: "consult", agentId, question: "Which plan?" },
+      answer: status === "pending" ? null : { kind: "consult", outcome: "answered" },
+    });
+  const { update } = mount(run([], [consult("q1", "agent_2"), consult("q2", "agent_3")]));
+  expect(await screen.findByText(/^Architect is waiting for an answer\./)).toBeTruthy();
+  expect(screen.getAllByRole("link").map((a) => [a.textContent, a.getAttribute("href")])).toEqual([["Open the question", "/inbox?item=q_deep"]]);
+  expect(screen.getByText("Consulting Surveyor…")).toBeTruthy();
+  // Over, it says only how it ended, whatever the last list read held.
+  update(run([], [consult("q1", "agent_2", "answered"), consult("q2", "agent_3")]));
+  expect(await screen.findByText("Consulted Architect")).toBeTruthy();
+  expect(screen.queryByRole("link")).toBeNull();
 });
 
 test("the thread is in French: the invitation, a consult, an answer and the copy action", () => {

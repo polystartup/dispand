@@ -85,11 +85,17 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
 - **A conversation's questions go to its person alone, then end unanswered.** The agent's creator and the organization's owner are never asked,
   whatever "May ask people" says.
   [`routing.test.ts`](packages/domain/src/engine/routing.test.ts): "a consulted Job asks the conversation's person, the only hop, with May ask people on and off".
+- **Nobody who left keeps an agent working in a private conversation**, however they left: the scheduler's next tick stops it, with what it
+  consulted, its questions and its queue. What they shared isn't ended.
+  [`leaving.test.ts`](packages/domain/src/engine/leaving.test.ts): "someone archived: their chat stops in the middle of its turn, with its questions, its queue, whom it consulted and the proposal behind"
+  (and the same for someone removed from the workspace, and out of the organization), "a conversation someone shared isn't ended when they leave",
+  "a checkpoint whose Approval was erased with its person is asked of whoever the Job's questions go to now, once".
 - **Deleting a person erases their conversations that aren't shared**, with what they consulted.
   [`private-conversations-migration.test.ts`](packages/domain/src/db/private-conversations-migration.test.ts): "after 0177, deleting a person deletes their conversations that aren't shared and what those consulted; their shared ones and workspace Jobs stay".
 - **A manager no longer stops another person's private conversation, or what it consulted, from What waits**, and decides a
-  limit per Job's item by the Jobs' ids, with no text and no link.
-  [`run-controls.test.ts`](packages/domain/src/rpc/run-controls.test.ts): "a manager, not a member, sees to a failure and stops a Job at a budget only in runs they read: never a colleague's conversation".
+  limit per Job's item by the Jobs' ids, with no text and no link. A budget's item opened again for such a conversation says only that a private one paused, and since when.
+  [`run-controls.test.ts`](packages/domain/src/rpc/run-controls.test.ts): "a manager, not a member, sees to a failure and stops a Job at a budget only in runs they read: never a colleague's conversation";
+  [`budget-item.test.ts`](packages/domain/src/spending/budget-item.test.ts): "a person's own chat or button Job paused after the item closed opens it again, once per person and period, naming no one".
 - **A run reads its workspace's catalog, never its starter's.**
   [`no-person-lookup.test.ts`](packages/domain/src/engine/no-person-lookup.test.ts): "no code finds a run's rows by the run's person, but the listed sites".
 - **An organization's refusal tells an outsider nothing.**

@@ -71,7 +71,7 @@
   a consult, else the scheduler), `openSession` (`job.queued` when the start waits for a slot,
   `job.started` with the harness and runner) and `resume` (`job.started`, `status: resumed`),
   `syncWaiting` (`job.waiting`, once per change of the run into `waiting`) and `finishRun`
-  (`job.finished`, or `job.failed` with `reason` `stopped`, `stopped-checkpoint`,
+  (`job.finished`, or `job.failed` with `reason` `stopped`, `stopped-checkpoint`, `stopped-left`,
   `consult-revoked` or `failed`, threaded from `stopIn`, never the error's words); the
   scheduler's firings that end with no Job for good (`job.skipped`, on the trigger, with the fire
   status; `deferred` and `stopped` write nothing); `recordInteraction`, in the transaction of the
@@ -79,7 +79,7 @@
   with its kind and, for an answer, the decision as a kind and who answered: a person or an
   agent's Job, the actor), so a checkpoint's Approval and a consult are Questions' rows too;
   `pause` (`checkpoint.reached`, on the root, by the Job that reached it, with the count of Jobs)
-  and `settleRoot` (`checkpoint.answered`, `approve`, `dont-ask` or `decline`, and on a decline the
+  and `settleRoot` (`checkpoint.answered`, `approve`, `dont-ask` or `decline`, or `no-jobs` by the scheduler for a root with no Job left to ask on, and on these last two the
   count of held events marked processed and of Jobs stopped: one row, the events keep their own
   record); a consult asked (`consult.asked`, by the asking Job, naming the consulted agent) and
   each way it ends (`consult.ended`, `outcome` `answered`, `refused`, `failed` or `stopped`, the

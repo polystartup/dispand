@@ -10,6 +10,7 @@ import { attentionKey, failureItemsOf } from "../jobs/failures.ts";
 import { EngineError, passOn } from "../engine/errors.ts";
 import { awaitsConsentOf, isRunBound, questionView } from "../engine/views.ts";
 import { jobAgentNameSql } from "../jobs/agent-name.ts";
+import { consultsAbove } from "../jobs/consults.ts";
 import { proposalView } from "../platform/proposals.ts";
 import { acknowledgeNotice, closeRelieved, isNotice, muteNotice, noticeView, readdressNotices } from "../spending/items.ts";
 import { itemReads } from "../spending/item-reads.ts";
@@ -250,6 +251,11 @@ const list = memberProcedure.input(z.object({ status: z.enum(["pending", "all"])
     rows.flatMap(({ q }) => [q.runId, q.consultRunId, q.answeredBy?.type === "agent" ? q.answeredBy.runId : null]),
   );
   const openable = (id: string | null) => (id !== null && opens.has(id) ? id : null);
+  const working = await consultsAbove(
+    context.db,
+    context.access.workspaceId,
+    open.flatMap(({ q }) => openable(q.runId) ?? []),
+  );
   const out = [];
   for (const r of rows) {
     out.push({
@@ -268,6 +274,8 @@ const list = memberProcedure.input(z.object({ status: z.enum(["pending", "all"])
       answeredBy: r.q.answeredBy?.type === "agent" ? { ...r.q.answeredBy, runId: openable(r.q.answeredBy.runId) } : r.q.answeredBy,
       // A consult's: the Job started to answer it, once made.
       consultRunId: openable(r.q.consultRunId),
+      // On one that waits: the consults its Job works on (`consultsAbove`), for a chat to say that the agent it consults waits for an answer.
+      consults: working.get(r.q.runId) ?? [],
       run: { id: openable(r.q.runId) },
       step: { name: (await stepName(r)) ?? r.nodeId ?? "" },
       // What the addressee approves when the Approval is for a proposal: its items, from the server's row.

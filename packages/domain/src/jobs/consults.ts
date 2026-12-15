@@ -34,6 +34,26 @@ async function namesOf(db: Db, workspaceId: string, ids: string[]): Promise<Map<
 }
 
 /**
+ * The consults each of `jobIds` works on, nearest first: the one it answers, the one the Job that
+ * asked it answers, and so on up. Ids only, and none for a Job that answers no consult.
+ */
+export async function consultsAbove(db: Db, workspaceId: string, jobIds: string[]): Promise<Map<string, string[]>> {
+  const asked = new Map<string, { questionId: string; jobId: string }>();
+  for (let next = jobIds; next.length;) {
+    const rows = await db
+      .select({ id: runs.id, cause: runs.cause })
+      .from(runs)
+      .where(and(eq(runs.workspaceId, workspaceId), inArray(runs.id, next)));
+    next = rows.flatMap(({ id, cause }) => (cause?.kind === "consult" ? (asked.set(id, cause), [cause.jobId]) : []));
+  }
+  const above = (jobId: string): string[] => {
+    const consult = asked.get(jobId);
+    return consult ? [consult.questionId, ...above(consult.jobId)] : [];
+  };
+  return new Map(jobIds.map((id) => [id, above(id)]));
+}
+
+/**
  * One Job's consults: those it asked (the agent, the state, the consulted Job once there is one,
  * the question and the answer or the reason there is none), and the consult it answers (the
  * asking agent and Job, and the question) when `reader` may read the asking Job.

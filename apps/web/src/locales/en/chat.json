@@ -15,6 +15,8 @@
   "deletedAgent": "a deleted agent",
   "otherAgent": "another agent",
   "consulting": "Consulting {{agent}}…",
+  "consultWaits": "{{agent}} is waiting for an answer.",
+  "openQuestion": "Open the question",
   "noAnswerFrom": "{{agent}} gave no answer",
   "consulted": "Consulted {{agent}}",
   "answered": "Answered",

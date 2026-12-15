@@ -375,7 +375,8 @@
   `0030` moved the existing ones). An answer records who gave it (`answered_by`: a user, or an
   agent with its Job and the agent's name then) and when. `questions.list` takes `status: "pending"` (what waits) or `"all"`: what
   waits, newest first, then the 100 latest done items (answered or expired), each with its
-  workflow or its agent and trigger, its answer and its answerer. The page is `/inbox`
+  workflow or its agent and trigger, its answer and its answerer, and, while it waits, the consults its Job works on
+  (`consultsAbove`), by which a chat's consult line finds it. The page is `/inbox`
   (`routes/_app.inbox.tsx`, `components/questions/InboxItem.tsx`): "Waiting for you", where
   each item is answered in place, then "Done"; `/notifications` redirects there, and the bell
   counts what waits. The count (`questions.count`, and `questions.stream` after every change)

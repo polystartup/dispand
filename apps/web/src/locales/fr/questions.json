@@ -739,7 +739,11 @@
     },
     "mute": "Ne plus me prévenir ce mois-ci",
     "muted": "Plus d’avis ce mois-ci",
-    "reopened": { "chat": "Une conversation est en pause depuis {{time}}.", "job": "Un Job est en pause depuis {{time}}." },
+    "reopened": {
+      "chat": "Une conversation est en pause depuis {{time}}.",
+      "job": "Un Job est en pause depuis {{time}}.",
+      "private": "Une conversation privée est en pause depuis {{time}}."
+    },
     "others": {
       "title": "Également limité par :",
       "workspace": "Cet espace de travail",

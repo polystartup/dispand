@@ -60,6 +60,7 @@ const approval = (status: Question["status"], items: NonNullable<Question["updat
   proposal: null,
   escalation: null,
   consultRunId: null,
+  consults: [],
   about: null,
   proposalId: null,
   rootId: null,

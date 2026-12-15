@@ -63,7 +63,7 @@
   still there, an HTTP tool: "Tool steps run HTTP tools; use an agent for runner tools",
   required parameters wired, no unknown or doubled one, literals that fit their type).
   `workflows.update` refuses a tool that isn't the owner's, `runs.start` (and the scheduler,
-  through `runIssues`) a step it flags, and `tools.delete` (`CONFLICT`, `toolHolder`) a tool a
+  through `runIssues`) a step it flags, as does a stopped workflow chat going on with later steps (`reopen`, which checks their agents too), and `tools.delete` (`CONFLICT`, `toolHolder`) a tool a
   workflow's current version uses. At run time the engine resolves each input (`toolValues`: a
   literal; an upstream value, `""` when that node didn't give the field; or the skipped node's
   name) and `coerceArguments` (`tools/arguments.ts`) turns it into the parameter's JSON type
@@ -240,7 +240,8 @@ scheduled_for)`, so a time never fires twice: `skipped-overlap` while a run of t
   (`jobs/consults.ts`): `jobs.consults` gives a Job's page the consults it asked (the agent, the state, the
   consulted Job to open, the question and the answer or why there is none) and the one that made it;
   `runs.list` gives each Job `waitingOn` (the agent its pending consult asks) and `consultedBy`;
-  in a chat a consult is one line naming the agent, not a question to answer.
+  in a chat a consult is one line naming the agent, not a question to answer; while its Job, or one that
+  works for it, waits for the reader's answer, the line says so and opens that question in the Inbox.
   `jobs.start` starts a manual trigger's Job (with the browser's `timezone` when it has one, kept in the run's `{ type: "manual", timezone }` firing and put in the Job's system prompt by `timezonePrompt`, so the Assistant gives the owner times in their zone), `jobs.def` gives a Job's definition, `jobs.list`
   the latest 50 Jobs (no workflow run) with their cause and the ids of their pending Questions,
   `jobs.get` one Job with a page of its transcript (`offset`, `limit` up to 200, and
@@ -416,6 +417,12 @@ UPDATE`, records nothing when the trigger was turned off or changed meanwhile, e
   Editing, regeneration, branching, uploads and cancellation are not exposed by this frontend
   integration: they need separate run semantics and API support. A Job's
   questions are listed in the Inbox with its agent.
+- **When someone leaves** (`Engine.endLeft`): each tick takes the conversations that aren't shared whose person may no longer open
+  the workspace (`leftConversation`, which reads the membership as `authorize` does, so archived, removed and deleted people are
+  one case) and that are going or have a question pending. Each is ended in a transaction of its own: its chat's run
+  locked first, then what it consulted, and all of it read again, so a second scheduler finds nothing left. Those going stop as `runs.stop`
+  does, with the reason `stopped-left`; the questions that wait expire with their proposals, but a checkpoint's Approval, which
+  moves on (`sweepEscalations`). The tick lists under `SYSTEM`, from ids, statuses and times alone.
 - **Checkpoints** (`engine/roots.ts`, `engine/checkpoints.ts`): every Job has a root cause, a `roots` row (`kind`: `user`
   for a start by hand, `chat`, `schedule`, `event` for a person's or a workflow's write, `poll`),
   going, paused or stopped. `Engine.createJob`, the one place a Job is made, locks the root's row
@@ -458,10 +465,14 @@ UPDATE`, records nothing when the trigger was turned off or changed meanwhile, e
   (`workspace_set_checkpoint`, a grant whose item names the checkpoint it changes from, compared in
   the write: [Agents](../security/agents.md); `workspace_checkpoint` reads it); each root's next
   Job is counted against it as it is then.
+  An Approval can also go with its person's conversation, when they are deleted (`dispand_person_deleted()`).
+  Each scheduler tick takes the paused roots with no Approval pending (`unaskedRoot`, `Engine.askCheckpointsAgain`): with the root
+  locked and read again, it asks on the root's latest Job still there, of whoever its questions go to now, or, with no Job left, stops
+  the root as a decline does. The root's state decides, so it doesn't matter what removed the Approval.
   Migration 0044 gives every existing Job the root its chain counted it against. Telemetry:
   `dispand.checkpoints.reached`, `dispand.checkpoints.answered` (by `dispand.checkpoint.answer`:
   `approve`, `dont-ask`, `decline`), the `dispand.roots.paused` gauge, an `engine.checkpoint`
-  span event (root id, kind and Jobs counted) and `engine.slot` events with action `hold`.
+  span event (root id, kind and Jobs counted), an `engine.checkpoint.unasked` one when the scheduler asks again or ends a root, and `engine.slot` events with action `hold`.
 - **Budgets:** a workspace's monthly budget (`spending/limits.ts`, $50 until a person sets or
   removes it) holds its model calls once the month's settled spend reaches it (`spending/holds.ts`,
   read at use from the month's spending row, which every recorded call moves: `spending/ledger.ts`).
@@ -554,7 +565,7 @@ UPDATE`, records nothing when the trigger was turned off or changed meanwhile, e
   claimed on its spending row; a top-up or a raise closes the item in its own write and lets the
   period be told reached again, so a reach after it opens a new item, pushed once. A person's own
   chat or button Job paused at it after the item closed opens it again, once per person and period,
-  naming no one. "Don't tell me again this month" (an agent's or a trigger's) closes it and keeps
+  naming no one; a chat its recipient can't read is told as a private conversation, with no more than the time it paused. "Don't tell me again this month" (an agent's or a trigger's) closes it and keeps
   that budget's later reaches to the Audit until its month ends in the budget time zone (or until
   the Audit sweep removes its period's record, under an Audit period shorter than that). An item
   opened again for a person's own work never moves to another recipient, who may not read that

@@ -89,9 +89,16 @@
   A conversation's questions go to its person alone, even when "May ask people" is on and for what a consulted
   agent asks: there is no next hop (neither the agent's creator nor the organization's owner), so a question
   asked outside a chat that its person doesn't answer within 72 hours, or can no longer answer, ends unanswered
-  (`engine/routing.test.ts`). One asked in the chat itself waits there.
+  (`engine/routing.test.ts`). One asked in the chat itself waits there, for as long as its person may open the workspace.
+  **When its person leaves**, archived, removed from the workspace or out of the organization, the scheduler's next tick
+  stops their conversations that aren't shared: the turn under way, what it consulted, the queue, and every question that
+  waits, with the proposal behind it, in a conversation that was already over too (`Engine.endLeft`). It reads the membership then and
+  stores nothing, so someone back before the tick loses nothing, and someone back later goes on with a message. What they
+  shared isn't ended, nor are the workspace's Jobs they started. A checkpoint's Approval is the exception: it moves on to whoever the Job's
+  questions go to then, since the workspace's Jobs wait behind it (`engine/leaving.test.ts`).
   A manager no longer stops another person's private conversation, or what it consulted, from What waits, and
-  decides a limit per Job's item by the Jobs' ids, with no text and no link. What a conversation's agent wrote
+  decides a limit per Job's item by the Jobs' ids, with no text and no link. A budget's item opened again because such a
+  conversation is held at it says that a private conversation paused, and since when: no agent, person, title or link (`spending/budget-item.test.ts`). What a conversation's agent wrote
   in a row, a file or an e-mail is not made private by this: it is the workspace's.
 - **A person's Assistant is theirs alone.** Other members neither see nor change it, its triggers, its chats or its memory, and no Job of another person reads its chats or memory. We decided that no Job consults an Assistant, whoever runs it, whatever the asking agent's consult mode, since a consult's answer lands in a Job the workspace reads; an Assistant still consults other agents. The check runs when a consult opens and again when its answer is delivered. A Stem's question becomes the input of the consulted agent's Job, which belongs to Stem's conversation: only its person reads it; Stem consults every agent on its side by default (we decided Stem answers for the whole workspace), and none it isn't allowed to.
   Its spend is folded into the workspace's figures and never shown apart to anyone else: Settings ›

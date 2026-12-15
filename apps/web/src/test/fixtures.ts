@@ -188,6 +188,7 @@ export const questionRow = (given: Partial<Outputs["questions"]["list"][number]>
   update: null,
   escalation: null,
   consultRunId: null,
+  consults: [],
   about: null,
   proposalId: null,
   rootId: null,
