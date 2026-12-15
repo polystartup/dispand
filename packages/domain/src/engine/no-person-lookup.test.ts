@@ -42,6 +42,38 @@ function candidates(file: string, source: ts.SourceFile): ts.Node[] {
 type Kind = "identity" | "copy" | "caller";
 /** [file, the function its statement is in (`owner`'s path), the statement, how many such statements there, why it stays]. */
 const ALLOWED: [string, string, string, number, Kind][] = [
+  // Who an agent's change is by: the run's person, whose answer it is.
+  [
+    "agents/remember.ts",
+    "byItsPerson",
+    'const byItsPerson = (run: typeof runs.$inferSelect) => ({ workspaceId: run.workspaceId, ownerId: run.ownerId, actor: { type: "user" as const, userId: run.ownerId! }, });',
+    1,
+    "identity",
+  ],
+  // Which run ids a Job is given: those it may read.
+  [
+    "memory/tools.ts",
+    "read",
+    'const readable = await readableIds({ db: app.db, job, ownerId: job.ownerId }, [entry.author.type === "agent" ? entry.author.runId : null]);',
+    1,
+    "caller",
+  ],
+  // A run's own person, told apart from a manager who reads it.
+  [
+    "workflows/procedures.ts",
+    "access",
+    "return { canManage: run.ownerId === context.ownerId, acknowledged: may && failure?.at ? { at: failure.at, by: failure.by } : null, canAcknowledge: may && !!failure?.open, };",
+    1,
+    "caller",
+  ],
+  // Told to the person who writes there alone.
+  [
+    "workflows/procedures.ts",
+    "moved",
+    "const moved = signedInProcedure .input(runInput) .handler(({ input, context }) => inReadableRun(context, input.runId, async (run) => run.ownerId === context.ownerId && !context.job ? movedOf(context.db, run, await definitionOf(context.db, run)) : null, ), );",
+    1,
+    "caller",
+  ],
   // Whose private prices a Stem's person sees (`privateViewer`): its price proposal tells no other.
   ["platform/spending-proposals.ts", "seen", "const sees = await privateViewer({ db: tx, job, ownerId: job.ownerId });", 1, "caller"],
   // The person a proposal goes to: what it shows is counted among what they may read.
@@ -179,7 +211,7 @@ const ALLOWED: [string, string, string, number, Kind][] = [
   [
     "engine/consulting.ts",
     "Consulting.openConsult",
-    'runId = await this.host.createJob(tx, { ownerId: q.ownerId, agentId: consultedId, cause: { kind: "consult", questionId: q.id, jobId: q.runId, depth: (asker!.cause?.depth ?? 0) + 1 }, firing: { type: "consult", questionId: q.id, outputs: consultOutputs({ question: q.payload.question, askingAgent, askingJobId: q.runId }) }, rootId: asker!.rootId! });',
+    'runId = await this.host.createJob(tx, { ownerId: q.ownerId, agentId: consultedId, cause: { kind: "consult", questionId: q.id, jobId: q.runId, depth: (asker!.cause?.depth ?? 0) + 1 }, firing: { type: "consult", questionId: q.id, outputs: consultOutputs({ question: q.payload.question, askingAgent }) }, rootId: asker!.rootId! });',
     1,
     "identity",
   ],

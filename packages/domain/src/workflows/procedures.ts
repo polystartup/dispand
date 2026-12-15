@@ -21,6 +21,7 @@ import {
 } from "../db/schema.ts";
 import { EngineError, passOn } from "../engine/errors.ts";
 import { messageRow } from "../engine/message-parts.ts";
+import { movedOf } from "../engine/moved.ts";
 import { runIssues } from "../engine/problems.ts";
 import {
   awaitsConsentOf,
@@ -39,7 +40,7 @@ import { loadToolSchemas } from "../tools/executor.ts";
 import { newId } from "../ids.ts";
 import { message } from "../messages/index.ts";
 import { acknowledgeFailure, failureOf, failuresOf, mayAcknowledge } from "../jobs/failures.ts";
-import { type InitialContext, inPlacedScope, inStreamScope, untilRefused, memberProcedure, signedInProcedure, notJob } from "../rpc/context.ts";
+import { type InitialContext, inStreamScope, untilRefused, memberProcedure, signedInProcedure, notJob } from "../rpc/context.ts";
 import { prepared } from "../db/prepared.ts";
 import { inScope } from "../db/scope.ts";
 import { authorize, hasRole, placeOfRun } from "../workspace/authorize.ts";
@@ -50,7 +51,7 @@ import { tableIdsOf } from "./data-steps.ts";
 import { structuralIssues } from "./derive.ts";
 import { agentIdsOf, defaultWorkflowDef, StorableText, WorkflowDef } from "./model.ts";
 import { cronProblem, nextFireAfter } from "./schedule.ts";
-import { readableRun, type RunReader } from "../workspace/access.ts";
+import { inReadableRun, readableIds, readableRun, runNotFound, type RunReader } from "../workspace/access.ts";
 import { toolIdsOf } from "./tool-steps.ts";
 import { conversations, TITLE_LENGTH } from "./conversations.ts";
 
@@ -77,15 +78,25 @@ function canonical(value: unknown): string {
 }
 
 /** The workflow with its schedule (null for a manual trigger) and its latest 10 fires. */
-async function withSchedule<W extends { id: string }>(db: Db, workflow: W) {
+async function withSchedule<W extends { id: string }>(reader: RunReader, workflow: W) {
+  const { db } = reader;
   const [[schedule], fires] = await Promise.all([
     db.select().from(schedules).where(eq(schedules.workflowId, workflow.id)),
     db.select().from(scheduleFires).where(eq(scheduleFires.workflowId, workflow.id)).orderBy(desc(scheduleFires.scheduledFor)).limit(10),
   ]);
+  const readable = await readableIds(
+    reader,
+    fires.map((f) => f.runId),
+  );
   return {
     ...workflow,
     schedule: schedule ? { enabled: schedule.enabled, nextFireAt: schedule.nextFireAt } : null,
-    fires: fires.map(({ scheduledFor, status, runId, message }) => ({ scheduledFor, status, runId, message })),
+    fires: fires.map(({ scheduledFor, status, runId, message }) => ({
+      scheduledFor,
+      status,
+      runId: runId && readable.has(runId) ? runId : null,
+      message,
+    })),
   };
 }
 
@@ -108,6 +119,9 @@ async function defOf(db: Db, workflowId: string, version: number): Promise<Workf
     .where(and(eq(workflowVersions.workflowId, workflowId), eq(workflowVersions.version, version)));
   return row!.def;
 }
+
+/** A run's definition: a Job's own, or its workflow's at the version it runs. */
+const definitionOf = async (db: Db, run: typeof runsTable.$inferSelect) => run.def ?? (run.workflowId ? defOf(db, run.workflowId, run.version) : null);
 
 /** Every agent the definition names must be the workspace's, and no other person's Assistant. */
 async function requireAgents(db: Db, actorId: string, workspaceId: string, def: WorkflowDef) {
@@ -199,7 +213,7 @@ const update = memberProcedure.input(z.object({ id: z.string(), name: Name, def:
     return row!;
   });
   // As `get` gives it: the editor keeps the saved workflow as its cached `get`.
-  return withSchedule(context.db, toWorkflow(row, input.def));
+  return withSchedule(asReader(context), toWorkflow(row, input.def));
 });
 
 /**
@@ -283,7 +297,7 @@ const get = memberProcedure.input(z.object({ id: z.string(), version: z.number()
   const row = await find(context, input.id, input.version !== undefined);
   const version = input.version ?? row.currentVersion;
   if (version > row.currentVersion) throw new ORPCError("NOT_FOUND", message("workflows.versionNotFound"));
-  return { ...(await withSchedule(context.db, toWorkflow(row, await defOf(context.db, row.id, version)))), version };
+  return { ...(await withSchedule(asReader(context), toWorkflow(row, await defOf(context.db, row.id, version)))), version };
 });
 
 export const workflows = { create, update, delete: remove, list, get, setScheduleEnabled };
@@ -296,7 +310,7 @@ async function requireOwnedRun(context: RunReader, runId: string) {
     .select({ id: runsTable.id })
     .from(runsTable)
     .where(and(eq(runsTable.id, runId), eq(runsTable.ownerId, context.ownerId), readableRun(context)));
-  if (!row) throw new ORPCError("NOT_FOUND", message("workflows.runNotFound"));
+  if (!row) throw runNotFound();
 }
 
 /**
@@ -319,7 +333,7 @@ async function readRun(context: RunReader, runId: string) {
     .select()
     .from(runsTable)
     .where(and(eq(runsTable.id, runId), readableRun(context)));
-  if (!run) throw new ORPCError("NOT_FOUND", message("workflows.runNotFound"));
+  if (!run) throw runNotFound();
   return run;
 }
 
@@ -339,7 +353,7 @@ async function snapshot({ db, ownerId }: RunReader, run: typeof runsTable.$infer
           .orderBy(asc(chatQueue.position)),
   ]);
   // A workflow run keeps no def: its version's says whether its chat can continue.
-  const def = run.def ?? (run.workflowId ? await defOf(db, run.workflowId, run.version) : null);
+  const def = await definitionOf(db, run);
   return {
     run: runView(run, def),
     steps: steps.map(stepView),
@@ -366,7 +380,7 @@ async function reread(db: Db, runId: string, rows: Extract<RunEvent, { type: "ch
     if (kind === "run") {
       const [run] = await db.select().from(runsTable).where(eq(runsTable.id, id));
       if (!run) return undefined;
-      if (run.id === runId) events.push({ type: "run", run: runView(run, run.def ?? (run.workflowId ? await defOf(db, run.workflowId, run.version) : null)) });
+      if (run.id === runId) events.push({ type: "run", run: runView(run, await definitionOf(db, run)) });
     } else if (kind === "step") {
       const [step] = await db.select().from(stepRuns).where(eq(stepRuns.id, id));
       if (!step) return undefined;
@@ -481,10 +495,6 @@ const stop = memberProcedure.input(z.object({ runId: z.string() })).handler(asyn
 });
 
 const runInput = z.object({ runId: z.string() });
-const runNotFound = () => new ORPCError("NOT_FOUND", message("workflows.runNotFound"));
-/** `read` in the run's workspace, once the caller may open it there (`inPlacedScope`). */
-const inRunPlace = async <T>(context: RunReader & Parameters<typeof inPlacedScope>[0], runId: string, read: () => Promise<T>) =>
-  inPlacedScope(context, await placeOfRun(context.db, runId), runNotFound, read);
 /**
  * What the reader may do on the run: manage it (its person: stop, consults, its Audit, as `stop`
  * checks), and see to its failure (`jobs/failures.ts`): when it was acknowledged and by whom, and
@@ -492,31 +502,30 @@ const inRunPlace = async <T>(context: RunReader & Parameters<typeof inPlacedScop
  * run page, so an acknowledgement made elsewhere shows there.
  */
 const access = signedInProcedure.input(runInput).handler(async ({ input, context }) => {
-  const placed = await placeOfRun(context.db, input.runId);
-  return inPlacedScope(context, placed, runNotFound, async () => {
-    const [row] = await context.db
-      .select({ ownerId: runsTable.ownerId })
-      .from(runsTable)
-      .where(and(eq(runsTable.id, input.runId), readableRun(context)));
-    if (!row) throw new ORPCError("NOT_FOUND", message("workflows.runNotFound"));
+  return inReadableRun(context, input.runId, async (run, place) => {
     const failure = await failureOf(context.db, input.runId);
     // Its person and its workspace's managers see to a failure, and only they see who did and when;
     // a Job never does (`runs.acknowledge` refuses it).
     const may =
-      !!failure &&
-      !context.job &&
-      mayAcknowledge(row, context.ownerId, await authorize(context.db, context.ownerId, placed!.organizationId, placed!.workspaceId));
+      !!failure && !context.job && mayAcknowledge(run, context.ownerId, await authorize(context.db, context.ownerId, place.organizationId, place.workspaceId));
     return {
-      canManage: row.ownerId === context.ownerId,
+      canManage: run.ownerId === context.ownerId,
       acknowledged: may && failure?.at ? { at: failure.at, by: failure.by } : null,
       canAcknowledge: may && !!failure?.open,
     };
   });
 });
 
-const getRun = signedInProcedure
+const getRun = signedInProcedure.input(runInput).handler(({ input, context }) => inReadableRun(context, input.runId, (run) => snapshot(context, run)));
+
+/** Whether the person's conversation goes elsewhere from now on (`movedOf`); null for anyone else, who doesn't write there. Polled by the open chat. */
+const moved = signedInProcedure
   .input(runInput)
-  .handler(({ input, context }) => inRunPlace(context, input.runId, async () => snapshot(context, await readRun(context, input.runId))));
+  .handler(({ input, context }) =>
+    inReadableRun(context, input.runId, async (run) =>
+      run.ownerId === context.ownerId && !context.job ? movedOf(context.db, run, await definitionOf(context.db, run)) : null,
+    ),
+  );
 
 /** A placeholder where a condition takes an id: the prepared statement fills it in at each call. */
 const slot = (name: string) => sql.placeholder(name) as unknown as string;
@@ -744,11 +753,10 @@ const acknowledge = signedInProcedure
   .input(runInput.extend({ earlier: z.boolean().optional(), seen: z.boolean().optional() }))
   .handler(async ({ input, context }) => {
     // In the run's own workspace, with the caller's role there, as `runs.access` offers it.
-    const placed = await placeOfRun(context.db, input.runId);
-    const done = await inPlacedScope(context, placed, runNotFound, async () => {
+    const done = await inReadableRun(context, input.runId, async (_run, place) => {
       // Seen: no role, so `mayAcknowledge` admits the run's own person alone.
-      const role = input.seen ? null : await authorize(context.db, context.ownerId, placed!.organizationId, placed!.workspaceId);
-      return acknowledgeFailure(context.db, context, { workspaceId: placed!.workspaceId, role }, input.runId, input.earlier);
+      const role = input.seen ? null : await authorize(context.db, context.ownerId, place.organizationId, place.workspaceId);
+      return acknowledgeFailure(context.db, context, { workspaceId: place.workspaceId, role }, input.runId, input.earlier);
     });
     if (!done) throw runNotFound();
     if (done.acknowledged && done.ownerId) context.engine.attentionChanged(done.workspaceId, done.ownerId);
@@ -757,6 +765,7 @@ const acknowledge = signedInProcedure
 
 export const runs = {
   access,
+  moved,
   start,
   sendChat,
   setChatSelection,

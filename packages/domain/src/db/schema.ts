@@ -347,6 +347,8 @@ export const harnesses = pgTable(
     model: text("model"),
     // Cloud only. The API key is sealed (`secrets.ts`, AAD `apiKeyAad(id)`) and never leaves the server.
     baseUrl: text("base_url"),
+    // When an edit last changed its provider or address: a conversation not continued since says so (`engine/moved.ts`).
+    addressChangedAt: timestamp("address_changed_at", { withTimezone: true }),
     apiKeySealed: text("api_key_sealed"),
     systemPrompt: text("system_prompt"),
     maxTokens: integer("max_tokens"),

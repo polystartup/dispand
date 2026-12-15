@@ -1,7 +1,10 @@
+import { ORPCError } from "@orpc/server";
 import { and, eq, exists, inArray, isNotNull, isNull, ne, not, or, sql, type SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { agents, organizationMembers, runs, workspaceMembers, workspaces } from "../db/schema.ts";
-import type { InitialContext } from "../rpc/context.ts";
+import { message } from "../messages/index.ts";
+import { inPlacedScope, type InitialContext } from "../rpc/context.ts";
+import { placeOfRun } from "./authorize.ts";
 
 export type RunReader = Pick<InitialContext, "db" | "job"> & { ownerId: string };
 
@@ -83,6 +86,43 @@ export function readableRun(context: RunReader) {
       ),
     ),
   );
+}
+
+export const runNotFound = () => new ORPCError("NOT_FOUND", message("workflows.runNotFound"));
+
+/**
+ * The entrance to a run named by its id: `read` in its workspace's scope, with its row and its place, once the caller
+ * is admitted there and `readableRun` lets them read it. Every refusal answers `notFound`, as for an id of no run.
+ */
+export async function inReadableRun<T>(
+  context: InitialContext & { ownerId: string },
+  runId: string | undefined,
+  read: (run: typeof runs.$inferSelect, place: { organizationId: string; workspaceId: string }) => Promise<T>,
+  notFound = runNotFound,
+): Promise<T> {
+  const place = runId === undefined ? undefined : await placeOfRun(context.db, runId);
+  return inPlacedScope(context, place, notFound, async () => {
+    const [run] = await context.db
+      .select()
+      .from(runs)
+      .where(and(eq(runs.id, runId!), readableRun(context)));
+    if (!run) throw notFound();
+    return read(run, place!);
+  });
+}
+
+/**
+ * Those of `ids` the reader can open. A run's id alone tells that a private conversation exists and when it started,
+ * so whatever names a run to a reader (what caused a Job, who wrote a memory, who answered) names only these.
+ */
+export async function readableIds(context: RunReader, ids: (string | null | undefined)[]): Promise<Set<string>> {
+  const asked = [...new Set(ids.filter((id) => id != null))];
+  if (!asked.length) return new Set();
+  const rows = await context.db
+    .select({ id: runs.id })
+    .from(runs)
+    .where(and(inArray(runs.id, asked), readableRun(context)));
+  return new Set(rows.map((r) => r.id));
 }
 
 /**

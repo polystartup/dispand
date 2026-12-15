@@ -196,8 +196,8 @@
   and that the root isn't stopped (`engine/consults.ts`); a refusal is the answer. No Approval
   comes before a consult: picking the agent, or setting the mode, is the confirmation. The
   consulted Job is a Job of its own agent, with its own snapshot and rights, created in the
-  asking Job's root (it counts toward the checkpoint) and told the question, the asking
-  agent's name and Job id, nothing else. Its result is the answer, recorded by the engine as
+  asking Job's root (it counts toward the checkpoint) and told the question and the asking
+  agent's name, nothing else: not which Job asks, which may be a private conversation. Its result is the answer, recorded by the engine as
   that agent's; the same rights are checked again before the answer is sent, every time it is
   sent, and a right taken back turns it into the reason. A change on the agent's page or by an
   approved proposal that takes a right back (an entry removed, a mode narrowed, a bundle change

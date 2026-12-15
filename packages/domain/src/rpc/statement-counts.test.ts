@@ -114,5 +114,5 @@ test("a Stem load and a chat open send a set number of statements", { tags: ["pg
     job: await statements(() => call(router.spending.job, { runId: "run_1" }, { context })),
     count: await statements(() => call(router.questions.count, undefined, { context })),
     inbox: await statements(() => call(router.questions.list, { status: "pending" }, { context })),
-  }).toEqual({ assistant: 2, runs: 5, job: 6, count: 10, inbox: 9 });
+  }).toEqual({ assistant: 2, runs: 5, job: 6, count: 10, inbox: 10 });
 });

@@ -2,7 +2,7 @@ import { ID as MAX_ID } from "@dispand/runner-protocol";
 import { z } from "zod";
 import { and, eq, isNull, or } from "drizzle-orm";
 import { agents } from "../db/schema.ts";
-import { privateViewer } from "../workspace/access.ts";
+import { privateViewer, readableIds } from "../workspace/access.ts";
 import type { JobIdentity, PlatformApp, ToolResult } from "../platform/call.ts";
 import { type Rights, rightsOf } from "../platform/rights.ts";
 import { meter, recordError, tracer } from "../telemetry/index.ts";
@@ -55,9 +55,11 @@ export function tablesOf(input: unknown): string[] {
   return scope === "table" && typeof tableId === "string" ? [tableId] : [];
 }
 
-/** What the agent reads of an entry's author: a person, or a Job of an agent and whether it configured the workspace. */
-const authorView = (a: MemoryAuthor) =>
-  a.type === "user" ? { type: "person" as const } : { type: "agent" as const, agentId: a.agentId, jobId: a.runId, configure: a.configure };
+/** What the agent reads of an entry's author: a person, or an agent, its Job when the reading one can open it (`readable`), and whether it configured the workspace. */
+const authorView = (a: MemoryAuthor, readable: Set<string>) =>
+  a.type === "user"
+    ? { type: "person" as const }
+    : { type: "agent" as const, agentId: a.agentId, ...(readable.has(a.runId) ? { jobId: a.runId } : {}), configure: a.configure };
 
 /** `memory_read`: the workspace's, the Job's own agent's, its tables' with `data`, any agent's with `configure`. */
 export function readMemory(app: PlatformApp, job: JobIdentity, input: Read, rights: Rights): Promise<ToolResult> {
@@ -103,17 +105,18 @@ async function read(app: PlatformApp, job: JobIdentity, input: Read, rights: Rig
   if (input.path === undefined) return { ok: true, output: { entries: entries.length, index: memoryIndex(entries) } };
   const entry = entries.find((e) => e.path === input.path);
   if (!entry) return { ok: false, error: `There is no entry ${input.path}.` };
-  return { ok: true, output: view(entry) };
+  const readable = await readableIds({ db: app.db, job, ownerId: job.ownerId }, [entry.author.type === "agent" ? entry.author.runId : null]);
+  return { ok: true, output: view(entry, readable) };
 }
 
 /** An entry as the agent reads it: accepted when a person wrote it or accepted it since. */
-const view = (e: MemoryEntry) => ({
+const view = (e: MemoryEntry, readable: Set<string>) => ({
   path: e.path,
   name: e.name,
   description: e.description,
   type: e.type,
   body: e.body,
-  author: authorView(e.author),
+  author: authorView(e.author, readable),
   accepted: e.author.type === "user" || e.acceptedAt !== null,
   updatedAt: e.updatedAt,
 });

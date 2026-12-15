@@ -81,6 +81,12 @@
     "memory": {
       "written": "Mémoire écrite"
     },
+    "agent": {
+      "updated": "Agent modifié"
+    },
+    "harness": {
+      "updated": "Harnais modifié"
+    },
     "trigger": {
       "created": "Déclencheur créé",
       "updated": "Déclencheur modifié",
@@ -191,6 +197,8 @@
     "status": "Statut",
     "role": "Rôle",
     "elementKind": "Type d’élément",
+    "harnessKind": "Type de harnais",
+    "address": "Adresse du modèle",
     "triggerKind": "Type de déclencheur",
     "format": "Format",
     "item": "Élément",
@@ -260,6 +268,8 @@
     "poll": "Interrogations",
     "event": "Changements de lignes",
     "memory": "Écritures en mémoire",
+    "agent": "Agents",
+    "harness": "Harnais",
     "trigger": "Déclencheurs",
     "plugin": "Changements de plugins",
     "workspace": "Accès à l’espace de travail",

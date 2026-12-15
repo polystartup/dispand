@@ -116,7 +116,11 @@
   instructions (a person's Assistant's trigger keeps only its kind: no trigger id, agent or name,
   since managers read the Audit and its triggers are that person's alone); `trigger.deleted` only
   for the row the call's delete removed; and the "Chat" trigger `agents.chat` makes for an agent that has none
-  (`ensureChat`), by the person who opened it. A native plugin's preference per runner and CLI
+  (`ensureChat`), by the person who opened it. An edit of an agent, in its transaction
+  (`agents/audit.ts`): `agent.updated`, with the agent's id and nothing of what changed, for its page's save, a tool's
+  permission, a command rule removed and an answer remembered for its next Jobs (a person's Assistant isn't named); what
+  another edit does to it (a table, a tool or a skill deleted) writes none. An edit of a harness: `harness.updated`, with its kind,
+  `address` `changed` when its provider or address did, and the runner it moved to; never the address. A native plugin's preference per runner and CLI
   (`runners/workspace-plugin.ts`): `plugin.nativeDeclined` when a person removes it there, so later
   reviews there leave it unticked, and `plugin.nativeDeclineCleared` when they install it there
   again, one row per harness whose preference changed (`runnerId`, `harnessId`), none when it
@@ -145,7 +149,7 @@
   (`agentName`), and one to a trigger's under its agent, with the trigger's id and name then
   (`triggerId`, `triggerName`).
   `audit.list` (the workspace's rows, each person actor named, "you" for the reader; owner, or a `configure` Job as
-  `audit_list`, which gets only rows naming no table or one of its own, and no run it can't read; keyset pages of 50 on
+  `audit_list`, which gets only rows naming no table or one of its own, and no run it can't read; each row says which of the Jobs it names its reader can open (`openable`), and the page links those alone; keyset pages of 50 on
   `(at, id)`, the cursor carrying `at` to the microsecond) filters by actor type, agent, Job,
   action or family, resource, result and dates; `audit.traceUrl` gives the page
   `DISPAND_TRACE_URL`. Each row counts in `dispand.audit.rows` (by action, and `failed` for a

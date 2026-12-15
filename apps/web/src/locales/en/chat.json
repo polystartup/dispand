@@ -215,5 +215,10 @@
   "proposalStack": "{{count}} proposals for this request",
   "awaiting_zero": "none awaits a decision",
   "awaiting_one": "{{count}} awaits a decision",
-  "awaiting_other": "{{count}} await a decision"
+  "awaiting_other": "{{count}} await a decision",
+  "moved": {
+    "runner": "{{agent}} now runs on {{runner}}. From your next message, the whole conversation goes there.",
+    "runnerLater": "{{agent}} now runs on {{runner}}. After a pause in this conversation, all of it goes there.",
+    "address": "{{agent}}'s model is now at another address. From your next message, the whole conversation goes there."
+  }
 }

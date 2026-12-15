@@ -5,6 +5,7 @@ import { agents, audit, runs, user } from "../db/schema.ts";
 import { jobAgentNameSql } from "../jobs/agent-name.ts";
 import { harnessPrices } from "../spending/settings.ts";
 import type { TableScope } from "../platform/bundles.ts";
+import { readableIds, readableRun, type RunReader } from "../workspace/access.ts";
 import { AUDIT_ACTIONS, AUDIT_FAMILIES, AUDIT_RESOURCES, AUDIT_RESULTS } from "./model.ts";
 
 /** Rows per page of `listAudit`, newest first. */
@@ -37,6 +38,8 @@ export type AuditRow = Omit<typeof audit.$inferSelect, "at"> & {
   actorName: string | null;
   /** Whether the person actor is the one reading. */
   byYou: boolean;
+  /** The runs the row names that the reader can open: the page links these, and shows another's id as text. */
+  openable: string[];
 };
 
 /** What a Job sees (`tables`, its tables): rows naming no table, or one of its own (in `details.tableId`, or as a table resource). */
@@ -84,16 +87,17 @@ export async function listAudit(
   db: Db | Tx,
   /**
    * Who reads (`id`), and whose private prices they see (`sees`, `privateViewer`): the person, or no one for a shared Job;
-   * a Job's `readable` (`readableRun`) leaves out the rows of runs it can't read (`readableRows`).
+   * a Job's rows leave out those of runs it can't read (`readableRows`).
    */
-  viewer: string | { id: string; sees: string; readable?: SQL },
+  viewer: string | { id: string; sees: string; job?: RunReader["job"] },
   workspaceId: string,
   filter: AuditFilter,
   cursor?: string,
   tables: TableScope = "all",
 ): Promise<{ rows: AuditRow[]; next: string | null }> {
-  const { id: viewerId, sees, readable } = typeof viewer === "string" ? { id: viewer, sees: viewer, readable: undefined } : viewer;
-  const where: (SQL | undefined)[] = [eq(audit.workspaceId, workspaceId), ...jobView(tables), readable ? readableRows(readable) : undefined];
+  const { id: viewerId, sees, job } = typeof viewer === "string" ? { id: viewer, sees: viewer, job: undefined } : viewer;
+  const reader = { db: db as Db, ownerId: viewerId, job };
+  const where: (SQL | undefined)[] = [eq(audit.workspaceId, workspaceId), ...jobView(tables), job ? readableRows(readableRun(reader)!) : undefined];
   if (filter.actorType) where.push(sql`${audit.actor}->>'type' = ${filter.actorType}`);
   if (filter.agentId) where.push(eq(audit.actorAgentId, filter.agentId));
   if (filter.jobId) where.push(eq(audit.jobId, filter.jobId));
@@ -124,6 +128,9 @@ export async function listAudit(
     .limit(AUDIT_PAGE + 1);
   const page = rows.slice(0, AUDIT_PAGE);
   const last = page.at(-1);
+  const named = ({ row }: (typeof page)[number]) =>
+    [row.actor.type === "job" ? row.actor.runId : null, row.resourceType === "job" ? row.resourceId : null].filter((id) => id !== null);
+  const opens = await readableIds(reader, page.flatMap(named));
   // A price names its model only to whoever may see that price (`harnessPrices`: the harness's own
   // model, those of the agents the reader sees, the prices they set), or set it: never a model only
   // another person's Stem uses.
@@ -137,12 +144,13 @@ export async function listAudit(
     return { ...row, details };
   };
   return {
-    rows: page.map(({ row, at, agentName, actorName }) => ({
-      ...shown(row),
-      at,
-      agentName,
-      actorName,
-      byYou: row.actor.type === "user" && row.actor.userId === viewerId,
+    rows: page.map((r) => ({
+      ...shown(r.row),
+      at: r.at,
+      agentName: r.agentName,
+      actorName: r.actorName,
+      byYou: r.row.actor.type === "user" && r.row.actor.userId === viewerId,
+      openable: named(r).filter((id) => opens.has(id)),
     })),
     next: rows.length > AUDIT_PAGE && last ? Buffer.from(JSON.stringify({ at: last.at, id: last.row.id })).toString("base64url") : null,
   };

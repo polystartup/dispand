@@ -1,0 +1,154 @@
+import { readdirSync } from "node:fs";
+import { join, relative } from "node:path";
+import ts from "typescript";
+import { expect, test } from "vitest";
+import { parse } from "../test-support-source.ts";
+
+// Who may read what a run holds. A private conversation is its person's alone, and one query that
+// forgets the rule (`readableRun`) shows it to the workspace. So every file that names a table or a
+// column of `runs` holding a run's words is listed here with what keeps it right; a new one fails
+// until whoever adds it goes through `inReadableRun` or `readableRun`, or says why it needn't.
+//
+// shortcut: it reads the tables and columns a file names in drizzle, not the names inside a raw `sql` text or a
+// helper's result; reread those in review until one is found the wrong way round.
+
+const ROOT = join(import.meta.dirname, "..", "..", "..", "..");
+const DIRS = ["packages/domain/src", "apps/web/src"];
+
+const TABLES = ["messages", "messageParts", "artifacts", "chatQueue", "stepRuns", "questions", "proposals", "cloudSessions", "attachments"];
+const COLUMNS = ["def", "snapshot", "trigger", "cause", "error", "remembered"];
+
+/** What runs a run or removes it, and answers no reader: reads by the run, step or session it works on. */
+const RUNS_THEM = ["packages/domain/src/engine/", "packages/domain/src/cloud/", "packages/domain/src/retention/"];
+
+const RULE = "`readableRun`, `inReadableRun` or `readableIds` on every read that answers someone";
+const OWN_JOB = "reads the one Job whose id or token its caller holds, for that Job";
+const PERSON = "only what is the asking person's, or addressed to them";
+const RUNNER = "reads by the session a runner holds, for that runner";
+const COUNTS = "answers amounts, counts and ids, never a run's words";
+
+/** [file, what keeps its reads right]. */
+const LISTED: [string, string][] = [
+  ["packages/domain/src/agents/remember.ts", OWN_JOB],
+  ["packages/domain/src/artifacts/procedures.ts", RULE],
+  ["packages/domain/src/artifacts/show.ts", OWN_JOB],
+  ["packages/domain/src/assistant/commands.ts", PERSON],
+  ["packages/domain/src/assistant/review.ts", RULE],
+  ["packages/domain/src/audit/sweep.ts", COUNTS],
+  ["packages/domain/src/auth.ts", "hands Better Auth the schema; it reads its own tables"],
+  ["packages/domain/src/data/files.ts", RULE],
+  ["packages/domain/src/data/tables.ts", COUNTS],
+  ["packages/domain/src/harnesses/procedures.ts", COUNTS],
+  ["packages/domain/src/jobs/consults.ts", RULE],
+  ["packages/domain/src/jobs/failures.ts", RULE],
+  ["packages/domain/src/jobs/procedures.ts", RULE],
+  ["packages/domain/src/jobs/show.ts", RULE],
+  ["packages/domain/src/platform/approvals.ts", OWN_JOB],
+  ["packages/domain/src/platform/cloud.ts", RUNNER],
+  ["packages/domain/src/platform/exposed.ts", OWN_JOB],
+  ["packages/domain/src/platform/proposals.ts", PERSON],
+  ["packages/domain/src/platform/readiness.ts", OWN_JOB],
+  ["packages/domain/src/platform/rights.ts", OWN_JOB],
+  ["packages/domain/src/platform/token.ts", OWN_JOB],
+  ["packages/domain/src/platform/tools.ts", RULE],
+  ["packages/domain/src/plugins/resolve.ts", OWN_JOB],
+  ["packages/domain/src/push/sender.ts", PERSON],
+  ["packages/domain/src/questions/consent.ts", PERSON],
+  ["packages/domain/src/questions/own-inbox.ts", RULE],
+  ["packages/domain/src/questions/procedures.ts", RULE],
+  ["packages/domain/src/rpc/context.ts", OWN_JOB],
+  ["packages/domain/src/runners/grants.ts", RUNNER],
+  ["packages/domain/src/runners/hub.ts", RUNNER],
+  ["packages/domain/src/runners/move-tools.ts", COUNTS],
+  ["packages/domain/src/runners/move.ts", RULE],
+  ["packages/domain/src/secrets-reseal.ts", "seals a token again under the new key and answers no one"],
+  ["packages/domain/src/skills/runner-access.ts", RUNNER],
+  ["packages/domain/src/spending/audit.ts", COUNTS],
+  ["packages/domain/src/spending/holds.ts", COUNTS],
+  ["packages/domain/src/spending/items.ts", RULE],
+  ["packages/domain/src/spending/job-items.ts", COUNTS],
+  ["packages/domain/src/spending/job.ts", RULE],
+  ["packages/domain/src/spending/ledger.ts", COUNTS],
+  ["packages/domain/src/spending/past.ts", COUNTS],
+  ["packages/domain/src/spending/procedures.ts", RULE],
+  ["packages/domain/src/spending/reservations.ts", COUNTS],
+  ["packages/domain/src/spending/rows.ts", COUNTS],
+  ["packages/domain/src/spending/scopes.ts", COUNTS],
+  ["packages/domain/src/spending/waits.ts", RULE],
+  ["packages/domain/src/workflows/conversations.ts", RULE],
+  ["packages/domain/src/workflows/procedures.ts", RULE],
+  ["packages/domain/src/workspace/access.ts", RULE],
+];
+
+function sources(dir: string): string[] {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
+    const path = join(dir, e.name);
+    if (e.isDirectory()) return e.name === "node_modules" ? [] : sources(path);
+    return /\.tsx?$/.test(e.name) && !/\.(?:test|spec|eval)\.tsx?$/.test(e.name) && !e.name.startsWith("test-support") ? [path] : [];
+  });
+}
+
+/** The run content `source` names: its tables as imported, and `runs`' columns, whole rows included. */
+function contentOf(source: ts.SourceFile): string[] {
+  const found = new Set<string>();
+  const runs = new Set<string>();
+  for (const s of source.statements) {
+    if (
+      !ts.isImportDeclaration(s) ||
+      s.importClause?.phaseModifier === ts.SyntaxKind.TypeKeyword ||
+      !(s.moduleSpecifier as ts.StringLiteral).text.endsWith("db/schema.ts")
+    )
+      continue;
+    const bindings = s.importClause?.namedBindings;
+    // `* as schema` could name any of them.
+    if (bindings && ts.isNamespaceImport(bindings)) found.add("*");
+    if (bindings && ts.isNamedImports(bindings))
+      for (const e of bindings.elements) {
+        const name = (e.propertyName ?? e.name).text;
+        if (!e.isTypeOnly && TABLES.includes(name)) found.add(name);
+        if (name === "runs") runs.add(e.name.text);
+      }
+  }
+  const visit = (n: ts.Node) => {
+    // `alias(runs, …)` reads the same columns under another name.
+    if (ts.isVariableDeclaration(n) && ts.isIdentifier(n.name) && n.initializer && ts.isCallExpression(n.initializer)) {
+      const [of] = n.initializer.arguments;
+      if (n.initializer.expression.getText() === "alias" && of && runs.has(of.getText())) runs.add(n.name.text);
+    }
+    if (ts.isPropertyAccessExpression(n) && runs.has(n.expression.getText()) && COLUMNS.includes(n.name.text)) found.add(`runs.${n.name.text}`);
+    const whole =
+      (ts.isPropertyAssignment(n) && runs.has(n.initializer.getText())) ||
+      (ts.isCallExpression(n) &&
+        ts.isPropertyAccessExpression(n.expression) &&
+        n.expression.name.text === "from" &&
+        runs.has(n.arguments[0]?.getText() ?? "") &&
+        /\.select\(\)$/.test(n.expression.expression.getText()));
+    if (whole) found.add("runs.*");
+    ts.forEachChild(n, visit);
+  };
+  visit(source);
+  return [...found].sort();
+}
+
+test("every file that names what a run holds is listed with what keeps another person's private conversation out of it", () => {
+  const naming = DIRS.flatMap((d) => sources(join(ROOT, d))).flatMap((path) => {
+    const content = contentOf(parse(path));
+    return content.length ? [{ file: relative(ROOT, path), content }] : [];
+  });
+  const outside = naming.filter(({ file }) => !RUNS_THEM.some((dir) => file.startsWith(dir)));
+  const listed = LISTED.map(([file]) => file);
+  expect(outside.filter(({ file }) => !listed.includes(file))).toEqual([]);
+  expect(listed.filter((file) => !outside.some((o) => o.file === file))).toEqual([]);
+});
+
+test("the check finds a table, a column through an alias, and a whole row of runs", () => {
+  const of = (code: string) => contentOf(parse(join(ROOT, "packages/domain/src/jobs/probe.ts"), code));
+  expect(of(`import { messages as m } from "../db/schema.ts";`)).toEqual(["messages"]);
+  expect(of(`import { runs } from "../db/schema.ts";\nconst asker = alias(runs, "asker");\ndb.select({ why: asker.error }).from(asker);`)).toEqual([
+    "runs.error",
+  ]);
+  expect(of(`import { runs } from "../db/schema.ts";\ndb.select().from(runs);`)).toEqual(["runs.*"]);
+  expect(of(`import { runs as r } from "../db/schema.ts";\ndb.select({ run: r }).from(r);`)).toEqual(["runs.*"]);
+  expect(of(`import { runs } from "../db/schema.ts";\ndb.select({ id: runs.id, status: runs.status }).from(runs);`)).toEqual([]);
+  expect(of(`import { type runs, user } from "../db/schema.ts";`)).toEqual([]);
+});

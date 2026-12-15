@@ -19,8 +19,7 @@ const list = managerProcedure.input(AuditFilter.extend({ cursor: z.string().max(
   try {
     const sees = await privateViewer({ db: context.db, job: context.job, ownerId: context.actorId });
     // A Job leaves out the rows of runs it can't read; a manager reading the Audit as a person sees them, ids only.
-    const readable = context.job ? readableRun({ db: context.db, job: context.job, ownerId: context.actorId }) : undefined;
-    return await listAudit(context.db, { id: context.actorId, sees, readable }, context.access.workspaceId, filter, cursor, tables);
+    return await listAudit(context.db, { id: context.actorId, sees, job: context.job }, context.access.workspaceId, filter, cursor, tables);
   } catch (err) {
     if (err instanceof AuditCursorError) throw new ORPCError("BAD_REQUEST", message("audit.badCursor"));
     throw err;

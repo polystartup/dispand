@@ -2,6 +2,7 @@ import { ORPCError } from "@orpc/server";
 import { ClaudePermissionMode, CodexPermissionMode } from "@dispand/runner-protocol";
 import { and, asc, count, eq, inArray, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
+import { calledBy, recordAudit } from "../audit/record.ts";
 import type { Db } from "../db/client.ts";
 import { agents, harnesses as harnessesTable, modelPrices, runners, stepRuns } from "../db/schema.ts";
 import { defaultModel, listModels, ModelListError } from "../cloud/models.ts";
@@ -169,9 +170,29 @@ const update = managerProcedure
       // address as it is now, whatever was read before: a price a proposal applies locks it before
       // writing (`platform/spending-proposals.ts`), so one never outlives the address it was approved for.
       const where = and(eq(harnessesTable.id, id), eq(harnessesTable.workspaceId, context.access.workspaceId));
-      const [locked] = await tx.select({ kind: harnessesTable.kind, baseUrl: harnessesTable.baseUrl }).from(harnessesTable).where(where).for("update");
-      const [updated] = await tx.update(harnessesTable).set(values).where(where).returning();
-      if (locked && (updated!.kind !== locked.kind || updated!.baseUrl !== locked.baseUrl)) await tx.delete(modelPrices).where(eq(modelPrices.harnessId, id));
+      const [locked] = await tx
+        .select({ kind: harnessesTable.kind, baseUrl: harnessesTable.baseUrl, runnerId: harnessesTable.runnerId })
+        .from(harnessesTable)
+        .where(where)
+        .for("update");
+      const readdressed = !!locked && (values.kind !== locked.kind || ("baseUrl" in values ? values.baseUrl : null) !== locked.baseUrl);
+      const [updated] = await tx
+        .update(harnessesTable)
+        .set({ ...values, ...(readdressed ? { addressChangedAt: new Date() } : {}) })
+        .where(where)
+        .returning();
+      if (readdressed) await tx.delete(modelPrices).where(eq(modelPrices.harnessId, id));
+      // An agent's whole conversations go to its model: who pointed it elsewhere, or moved it to another runner, is recorded.
+      await recordAudit(tx, {
+        ...calledBy(context),
+        action: "harness.updated",
+        resource: { type: "harness", id },
+        details: {
+          harnessKind: updated!.kind,
+          ...(readdressed ? { address: "changed" } : {}),
+          ...(updated!.runnerId && updated!.runnerId !== locked?.runnerId ? { runnerId: updated!.runnerId } : {}),
+        },
+      });
       return updated!;
     });
     return toHarness(row);

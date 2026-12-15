@@ -120,7 +120,8 @@ left (a row written after it ended, as its content's removal or a failure seen t
 Audit's own sweep first). So the Audit never lists rows about a run that is gone, no run goes before 730 days, and lowering the Audit's period prunes only the Audit. Past its
 record period, a run is deleted with every row of it, by the same sweep after the content phases (span `retention.records`, counted as
 `run_record`): its steps, messages, streamed parts, queued messages, artifacts, questions and their
-pushes, and cloud sessions (their foreign keys cascade). A run is due once it is over and was last active longer ago
+pushes, and cloud sessions (their foreign keys cascade). A conversation's record goes the same way, whoever could read it: private or not changes no
+period. It is kept while a run it consulted is, since that run's reader is found through it (`runs.conversation_id`). A run is due once it is over and was last active longer ago
 than its organization's record period (`runPast`, as for its content: an index on `finished_at`,
 bounded first by the shortest record period of any organization) and nothing else of it is live: no
 question still to answer, no row change it wrote still to match or with a fire deferred (the

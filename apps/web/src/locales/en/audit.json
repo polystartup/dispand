@@ -81,6 +81,12 @@
     "memory": {
       "written": "Memory written"
     },
+    "agent": {
+      "updated": "Agent changed"
+    },
+    "harness": {
+      "updated": "Harness changed"
+    },
     "trigger": {
       "created": "Trigger created",
       "updated": "Trigger changed",
@@ -191,6 +197,8 @@
     "status": "Status",
     "role": "Role",
     "elementKind": "Element kind",
+    "harnessKind": "Harness kind",
+    "address": "Model address",
     "triggerKind": "Trigger kind",
     "format": "Format",
     "item": "Item",
@@ -260,6 +268,8 @@
     "poll": "Polls",
     "event": "Row changes",
     "memory": "Memory writes",
+    "agent": "Agents",
+    "harness": "Harnesses",
     "trigger": "Triggers",
     "plugin": "Plugin changes",
     "workspace": "Workspace access",

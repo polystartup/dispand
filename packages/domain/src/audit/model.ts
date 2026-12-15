@@ -46,6 +46,8 @@ export const AUDIT_ACTIONS = [
   "poll.itemRetried",
   "event.recorded",
   "memory.written",
+  "agent.updated",
+  "harness.updated",
   "trigger.created",
   "trigger.updated",
   "trigger.deleted",
@@ -201,6 +203,9 @@ export const AuditDetails = z
     /** A workspace role given: `manager` or `member`. */
     role: kind,
     elementKind: kind,
+    /** A harness's kind (`claude-code`, `anthropic`), and `changed` when an edit changed where its model is: never the address. */
+    harnessKind: kind,
+    address: z.enum(["changed"]),
     /** A trigger's kind (`manual`, `schedule`, `primitive`, `poll`): never its config. */
     triggerKind: kind,
     /** A generated artifact's format (`html`, `svg`). */

@@ -80,13 +80,16 @@ export const CONSULT_NODE = "consult";
 /** What a consulted Job is told: who asks, and the question, filled from the trigger node's outputs. Nothing else of the asking Job. */
 export const CONSULT_PROMPT = [
   "An agent consults you. Answer its question; your last message is your answer, and it gets nothing else of your work.",
-  "- Agent: {{trigger.asking_agent}}, in Job {{trigger.asking_job_id}}",
+  "- Agent: {{trigger.asking_agent}}",
   "- Question: {{trigger.question}}",
 ].join("\n");
 
-/** A consulted Job's trigger node outputs: the question, the asking agent's name and its Job's id. */
-export function consultOutputs(input: { question: string; askingAgent: string; askingJobId: string }): Record<string, string> {
-  return { question: input.question, asking_agent: input.askingAgent, asking_job_id: input.askingJobId };
+/**
+ * A consulted Job's trigger node outputs: the question and the asking agent's name. Never the asking Job's id: it may be
+ * a private conversation's, or a Stem's, and the consulted agent could write it where others read.
+ */
+export function consultOutputs(input: { question: string; askingAgent: string }): Record<string, string> {
+  return { question: input.question, asking_agent: input.askingAgent };
 }
 
 /** The trigger node of a Stem Job, which has no trigger row: its firing is the owner's hand-off. */
