@@ -18,3 +18,9 @@ export function atLeast(v: string | undefined, min: string): boolean {
   }
   return true;
 }
+
+/** The oldest version of the CLI sessions run on, when the one a runner reports (`hello.clis`) is older. */
+export function cliTooOld(kind: string, clis: { claude?: string; codex?: { version: string } }): string | undefined {
+  const [version, min] = kind === "codex" ? [clis.codex?.version, MIN_CODEX] : [clis.claude, MIN_CLAUDE];
+  return version && !atLeast(version, min) ? min : undefined;
+}

@@ -1,3 +1,4 @@
+import { cliTooOld } from "@dispand/runner-protocol";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import type { TFunction } from "i18next";
 import { useState } from "react";
@@ -7,17 +8,16 @@ import { Input } from "@/components/ui/input";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { orpc } from "../../lib/api.ts";
 import { AddRunner } from "./AddRunner.tsx";
-import { olderThan, type Runner } from "./HarnessSheet.tsx";
+import type { Runner } from "./HarnessSheet.tsx";
 import { MoveRunner, RunnerWork } from "./MoveRunner.tsx";
 import { cliLabels, FormField } from "./parts.tsx";
 import { Subscriptions } from "./Subscriptions.tsx";
 import { useWorkspaces } from "../../lib/workspace.tsx";
 
 /** What the runner reported about its CLIs, in words. */
-export function cliSummary(t: TFunction<"harnesses">, runner: Runner): string {
-  const { clis, lastSeenAt } = runner;
+export function cliSummary(t: TFunction<"harnesses">, { clis, lastSeenAt }: Runner): string {
   const tooOld = (kind: "claude-code" | "codex", version: string) => {
-    const min = olderThan(kind, runner);
+    const min = cliTooOld(kind, clis);
     return min && t("runners.tooOld", { cli: cliLabels[kind], version, min });
   };
   const parts = clis.claude ? [tooOld("claude-code", clis.claude) ?? t("runners.claude", { version: clis.claude })] : [];

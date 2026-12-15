@@ -99,7 +99,7 @@ test("a runner pairs, a harness goes online and an agent is created", async ({ p
   await sheet.getByRole("button", { name: "Create harness" }).click();
 
   const row = page.getByRole("button", { name: /Claude on Workstation/ });
-  await expect(row).toContainText("Claude Code 2.1.0 on Workstation");
+  await expect(row).toContainText("Claude Code 2.1.248 on Workstation");
   await expect(row).toContainText("Online");
 
   await page.getByRole("link", { name: "Create an agent" }).click();
@@ -253,7 +253,7 @@ test("a Codex harness shows its runner's Codex version and sign-in, and only Cod
   await sheet.getByLabel("Runner name").fill("Workstation");
   await sheet.getByRole("button", { name: "Add the runner" }).click();
   const code = (await sheet.getByLabel("Pairing code", { exact: true }).innerText()).trim();
-  const workstation = await FakeRunner.pair(page, code, { claude: "2.1.0", codex: { version: "0.166.0", signedIn: false } });
+  const workstation = await FakeRunner.pair(page, code, { claude: "2.1.248", codex: { version: "0.166.0", signedIn: false } });
   try {
     await expect(sheet.getByLabel("Runner", { exact: true })).toContainText("Workstation", { timeout: 15_000 });
     await expect(sheet).toContainText("Codex 0.166.0. Not signed in: run `codex login` on Workstation", { timeout: 15_000 });

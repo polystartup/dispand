@@ -1,9 +1,10 @@
 // The oldest CLIs sessions run on (`MIN_CLAUDE`, `MIN_CODEX`), installed from npm and run through real
 // sessions against a stand-in model API. Fails when an SDK update, a new option or a regenerated
-// protocol needs a newer CLI: raise the minimum to the first version that passes.
-// In CI, or with `OLDEST_CLIS=1` (`OLDEST_CLIS=1 pnpm exec vitest run test/oldest-clis.test.ts`): it downloads both CLIs.
+// protocol needs a newer CLI: raise the minimum to the first version that passes, with its package's
+// hash here (npm's `dist.integrity`). In CI, or with `OLDEST_CLIS=1` on Linux x64: it downloads both CLIs.
 import { execFile } from "node:child_process";
-import { mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -14,7 +15,7 @@ import { expect, onTestFinished, test } from "vitest";
 import { CLI_TOOLS, type ClaudeDeps, startClaudeSession } from "../src/claude.ts";
 import { startCodexSession } from "../src/codex/session.ts";
 
-const skip = !process.env.CI && !process.env.OLDEST_CLIS;
+const skip = !(process.env.CI || process.env.OLDEST_CLIS) || `${process.platform}-${process.arch}` !== "linux-x64";
 const ECHO = { command: process.execPath, args: [resolve("src/fixtures/echo-mcp.ts")] };
 const ALLOW = { kind: "permission", decision: "allow" } as const;
 const START = {
@@ -28,16 +29,20 @@ const START = {
   mcpServers: [],
 };
 
-/** A session's own folders, with `spec` (a CLI's package for this platform, which holds its binary) installed beside them. */
-async function setup(spec: string) {
+/** A session's own folders, and the CLI's Linux x64 package from npm unpacked beside them, once its bytes match `sha512`. */
+async function setup(tarball: string, sha512: string) {
   const dir = await realpath(await mkdtemp(join(tmpdir(), "oldest-cli-")));
   // Codex may still be writing to its home.
   onTestFinished(() => rm(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }));
   const [cwd, home] = [join(dir, "work"), join(dir, "home")];
   await mkdir(cwd);
   await mkdir(home);
-  await promisify(execFile)("npm", ["install", "--prefix", dir, "--ignore-scripts", "--no-audit", "--no-fund", spec], { timeout: 240_000 });
-  return { cwd, home, modules: join(dir, "node_modules") };
+  const res = await fetch(`https://registry.npmjs.org/${tarball}`);
+  const bytes = Buffer.from(await res.arrayBuffer());
+  expect(createHash("sha512").update(bytes).digest("base64"), `${tarball} (${res.status}): not the pinned bytes`).toBe(sha512);
+  await writeFile(join(dir, "cli.tgz"), bytes);
+  await promisify(execFile)("tar", ["xzf", "cli.tgz"], { cwd: dir });
+  return { cwd, home, cli: join(dir, "package") };
 }
 
 const sse = (type: string, data: object) => `event: ${type}\ndata: ${JSON.stringify({ type, ...data })}\n\n`;
@@ -60,8 +65,10 @@ async function modelApi(path: string, reply: (body: string) => string) {
 }
 
 test.skipIf(skip)(`Claude Code ${MIN_CLAUDE}, the oldest accepted, runs the runner's sessions`, { timeout: 300_000 }, async () => {
-  const name = `@anthropic-ai/claude-code-${process.platform}-${process.arch}`;
-  const { cwd, home, modules } = await setup(`${name}@${MIN_CLAUDE}`);
+  const { cwd, home, cli } = await setup(
+    `@anthropic-ai/claude-code-linux-x64/-/claude-code-linux-x64-${MIN_CLAUDE}.tgz`,
+    "EQibNNADnC614QB4rV8UmDoCBdGx43P+yyojwd9ZzzRClQbJivPvudCqKPv0s+mTDNgZrDNE72oaWAGYt/x+bA==",
+  );
   // Its first answer writes a file, which the owner allows; every other one ends the turn.
   const api = await modelApi("/v1/messages", (body) => {
     const write = !body.includes('"tool_result"') && body.includes('"name":"Write"');
@@ -97,7 +104,7 @@ test.skipIf(skip)(`Claude Code ${MIN_CLAUDE}, the oldest accepted, runs the runn
         if (e.type === "question") queueMicrotask(() => session.answer(e.questionId, ALLOW));
       },
       {
-        claudePath: join(modules, name, "claude"),
+        claudePath: join(cli, "claude"),
         env: { PATH: process.env.PATH, HOME: home, CLAUDE_CONFIG_DIR: home, ANTHROPIC_BASE_URL: api.url, ANTHROPIC_API_KEY: "stand-in" },
         mcpServers: { echo: { type: "stdio", ...ECHO } },
         ...deps,
@@ -125,8 +132,10 @@ test.skipIf(skip)(`Claude Code ${MIN_CLAUDE}, the oldest accepted, runs the runn
 });
 
 test.skipIf(skip)(`Codex ${MIN_CODEX}, the oldest accepted, runs a session`, { timeout: 300_000 }, async () => {
-  const { cwd, home, modules } = await setup(`@openai/codex@${MIN_CODEX}-${process.platform}-${process.arch}`);
-  const vendor = join(modules, "@openai", "codex", "vendor");
+  const { cwd, home, cli } = await setup(
+    `@openai/codex/-/codex-${MIN_CODEX}-linux-x64.tgz`,
+    "CxDm3+D1cpbGJeHrdzINoG+3wn9BVncP4qpZaaNYkxe8iPtRJOYyCJnnPoVjWRIBvI9vPKbRoifsMSA5xDaUpw==",
+  );
   // Its first answer calls the MCP server's tool, which the owner allows; the next one ends the turn.
   const api = await modelApi("/v1/responses", (body) => {
     const item = body.includes('"custom_tool_call_output"')
@@ -152,7 +161,7 @@ test.skipIf(skip)(`Codex ${MIN_CODEX}, the oldest accepted, runs a session`, { t
       if (e.type === "question") queueMicrotask(() => session.answer(e.questionId, ALLOW));
     },
     {
-      codexPath: join(vendor, (await readdir(vendor))[0]!, "bin", "codex"),
+      codexPath: join(cli, "vendor", "x86_64-unknown-linux-musl", "bin", "codex"),
       env: { PATH: process.env.PATH, HOME: home, CODEX_HOME: home },
       secrets: [],
       mcp: { servers: { echo: { ...ECHO, default_tools_approval_mode: "prompt" } }, env: {} },

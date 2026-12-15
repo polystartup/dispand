@@ -44,6 +44,8 @@ export async function codexStatus(
     return undefined;
   }
   if (!version) return undefined;
+  // Too old to run anything: reported as such, whatever its app-server answers.
+  if (!atLeast(version, MIN_CODEX)) return { version, signedIn: false };
   let rpc: CodexRpc | undefined;
   try {
     rpc = await CodexRpc.spawn(codexPath, env, tmpdir(), AbortSignal.timeout(timeoutMs));
