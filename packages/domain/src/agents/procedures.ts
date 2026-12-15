@@ -27,8 +27,9 @@ import { newId } from "../ids.ts";
 import { managerProcedure, memberProcedure, notJob, type Admitted, type InitialContext } from "../rpc/context.ts";
 import { privateViewer } from "../workspace/access.ts";
 import { calledBy, recordAudit } from "../audit/record.ts";
-import { recordAgentUpdated } from "./audit.ts";
+import { type AgentChanges, recordAgentUpdated } from "./audit.ts";
 import { lockAgents, lockTables } from "../engine/step-rows.ts";
+import { changedForNew } from "../engine/moved.ts";
 import { MAX_SESSION_NATIVE_PLUGINS } from "../engine/tooling.ts";
 import { enabledActions, defaultUnasked } from "../tools/catalog.ts";
 import { StorableText } from "../workflows/model.ts";
@@ -473,6 +474,53 @@ const create = memberProcedure.input(AgentFields).handler(async ({ input, contex
   return { ...(await withPlugins(context.db, [row]))[0]!, ...(await sessionLeftOut(context.db, row.id, harness.runnerId)) };
 });
 
+/**
+ * The agent's values and what each of its tools runs unasked or never, as they are: by its own choices, else by those
+ * kept with its skills that bring the tool (`toolingOf`). Undefined once it is gone.
+ */
+async function settingsOf(tx: Tx, agentId: string) {
+  const [agent] = await agentsWithTables(tx).where(eq(agentsTable.id, agentId));
+  if (!agent) return undefined;
+  const choices = (from: typeof agentTools | typeof agentSkillToolPermissions) =>
+    tx.select({ toolId: from.toolId, unasked: from.unasked, denied: from.denied }).from(from).where(eq(from.agentId, agentId));
+  const [own, brought] = [await choices(agentTools), await choices(agentSkillToolPermissions)];
+  const permissions = (toolId: string) => {
+    const mine = own.find((t) => t.toolId === toolId);
+    const rows = mine ? [mine] : brought.filter((t) => t.toolId === toolId);
+    const [unasked, denied] = [rows.flatMap((t) => t.unasked), rows.flatMap((t) => t.denied)].map((names) => [...new Set(names)]);
+    // A choice kept with a skill may not hold any more (its tool changed since): the same one, made on the agent, is another.
+    return { unasked, denied, own: !!mine && mine.unasked.length + mine.denied.length > 0 };
+  };
+  return { ...(await agentValues(tx, agent)), permissions };
+}
+type Settings = NonNullable<Awaited<ReturnType<typeof settingsOf>>>;
+
+/**
+ * Which kinds of settings a save changed, for its Audit rows: one row, and one more for each further tool
+ * it had and keeps whose permissions changed. A harness with other instructions of its own changes the agent's.
+ */
+async function changesOf(tx: Tx, before: Settings, after: Settings): Promise<AgentChanges[]> {
+  const differs = (field: keyof Settings) => !sameValue("agent", field, before[field], after[field]);
+  const own = async (id: string) => (await tx.select({ own: harnesses.systemPrompt }).from(harnesses).where(eq(harnesses.id, id)))[0]?.own || null;
+  const instructions = differs("systemPrompt") || (differs("harnessId") && (await own(before.harnessId)) !== (await own(after.harnessId)));
+  const access = (["skillPackageIds", "toolIds", "dataTables", "bundles", "selfLearning", "consultMode", "consults"] as const).some(differs);
+  // Read once the save holds its packages: the tools they bring are its tools too.
+  const packages = await tx
+    .select({ id: skillPackages.id, requiredToolIds })
+    .from(skillPackages)
+    .where(inArray(skillPackages.id, [...before.skillPackageIds, ...after.skillPackageIds]))
+    .orderBy(asc(skillPackages.id));
+  const toolsOf = (s: Settings) => new Set([...s.toolIds, ...packages.flatMap((p) => (s.skillPackageIds.includes(p.id) ? p.requiredToolIds : []))]);
+  const had = toolsOf(before);
+  const changed = (id: string) => {
+    const [was, now] = [before.permissions(id), after.permissions(id)];
+    return (["unasked", "denied", "own"] as const).some((field) => !sameValue("agent", field, was[field], now[field]));
+  };
+  const tools = [...toolsOf(after)].filter((id) => had.has(id) && changed(id));
+  const [first, ...others] = tools.map((toolId) => ({ permissions: "changed" as const, toolId }));
+  return [{ ...(instructions ? { instructions: "changed" as const } : {}), ...(access ? { access: "changed" as const } : {}), ...first }, ...others];
+}
+
 const update = memberProcedure.input(AgentFields.extend({ id: z.string() })).handler(async ({ input, context }) => {
   const { id, skillPackageIds, toolIds, toolPermissions, bundles, selfLearning, consults: entries, escalations: people, ...fields } = input;
   const current = await find(context, id);
@@ -486,19 +534,16 @@ const update = memberProcedure.input(AgentFields.extend({ id: z.string() })).han
     const dataTables = await ownTables(tx, current.workspaceId, input.dataTables);
     // A plugin's agent: what now differs from the plugin's values is the owner's override.
     const overridden = overriddenAfter("agent", current, { ...fields, bundles, selfLearning, dataTables, skillPackageIds, toolIds, consults: entries });
+    const [locked] = await tx
+      .select({ id: agentsTable.id })
+      .from(agentsTable)
+      .where(and(eq(agentsTable.id, id), seen))
+      .for("no key update");
+    // Read whole once held: no save changes its row or its tables meanwhile.
+    const before = locked ? await settingsOf(tx, id) : undefined;
     // A write that holds only while a field is as it was read (a Stem decision): checked with the row locked.
-    if (context.expectField) {
-      const [locked] = await tx
-        .select({ id: agentsTable.id })
-        .from(agentsTable)
-        .where(and(eq(agentsTable.id, id), seen))
-        .for("update");
-      // Read whole once held: no save changes its row or its tables meanwhile.
-      const [held] = locked ? await agentsWithTables(tx).where(eq(agentsTable.id, id)) : [];
-      const now = held ? (await agentValues(tx, held))[context.expectField.field as keyof Awaited<ReturnType<typeof agentValues>>] : undefined;
-      if (!locked || !sameValue("agent", context.expectField.field, now, context.expectField.value))
-        throw new ORPCError("CONFLICT", message("triggers.fieldChanged"));
-    }
+    if (context.expectField && !sameValue("agent", context.expectField.field, before?.[context.expectField.field as keyof Settings], context.expectField.value))
+      throw new ORPCError("CONFLICT", message("triggers.fieldChanged"));
     const [row] = await tx
       .update(agentsTable)
       .set({
@@ -529,7 +574,7 @@ const update = memberProcedure.input(AgentFields.extend({ id: z.string() })).han
     await escalations(tx, row.workspaceId, id, people);
     // A right taken back (an entry removed, a mode narrowed, a bundle change across `configure`) ends the consults in flight on it, at once.
     const ended = await context.engine.endConsults(tx, row.workspaceId, [id]);
-    await recordAgentUpdated(tx, calledBy(context), id);
+    for (const changes of await changesOf(tx, before!, (await settingsOf(tx, id))!)) await recordAgentUpdated(tx, calledBy(context), current, changes);
     // As saved: its row and its tables, read together.
     const [saved] = await agentsWithTables(tx).where(eq(agentsTable.id, id));
     return { row: saved!, ended };
@@ -641,8 +686,9 @@ const setToolPermission = memberProcedure
     // The caller's agent, as the other agent procedures find it; the write then checks its workspace.
     const agent = await find(context, input.agentId);
     await context.db.transaction(async (tx) => {
-      if (!(await setPermission(tx, agent.workspaceId, input))) throw new ORPCError("NOT_FOUND", message("agent.notFound"));
-      await recordAgentUpdated(tx, calledBy(context), agent.id);
+      const written = await setPermission(tx, agent.workspaceId, input);
+      if (!written) throw new ORPCError("NOT_FOUND", message("agent.notFound"));
+      await recordAgentUpdated(tx, calledBy(context), agent, written.changed ? { permissions: "changed", toolId: input.toolId } : {});
     });
     if (input.permission !== "run") await context.engine.narrowSessions(input.agentId, context.db);
     return { ok: true as const };
@@ -684,7 +730,7 @@ const setNativePlugins = managerProcedure
         .for("update");
       if (!agent) throw new ORPCError("NOT_FOUND", message("agent.notFound"));
       if (found.length !== input.pluginIds.length) throw new ORPCError("NOT_FOUND", message("plugins.notFound"));
-      await tx.delete(agentNativePlugins).where(eq(agentNativePlugins.agentId, agent.id));
+      const had = (await tx.delete(agentNativePlugins).where(eq(agentNativePlugins.agentId, agent.id)).returning()).map((p) => p.pluginId);
       if (input.pluginIds.length) await tx.insert(agentNativePlugins).values(input.pluginIds.map((pluginId) => ({ agentId: agent.id, pluginId })));
       await recordAudit(tx, {
         workspaceId,
@@ -692,7 +738,11 @@ const setNativePlugins = managerProcedure
         actor: { type: "user", userId: context.actorId },
         action: "plugin.nativeGranted",
         resource: { type: "agent", id: agent.id },
-        details: { agentId: agent.id, items: input.pluginIds.length },
+        details: {
+          agentId: agent.id,
+          items: input.pluginIds.length,
+          ...(sameValue("agent", "nativePlugins", had, input.pluginIds) ? {} : { access: "changed" }),
+        },
       });
     });
     return { ok: true as const };
@@ -720,7 +770,7 @@ const removeCliRule = memberProcedure
     const seen = await visible(context);
     await context.db.transaction(async (tx) => {
       const [agent] = await tx
-        .select({ id: agentsTable.id, cliRules: agentsTable.cliRules })
+        .select({ id: agentsTable.id, builtIn: agentsTable.builtIn, cliRules: agentsTable.cliRules })
         .from(agentsTable)
         .where(and(eq(agentsTable.id, input.id), seen))
         .for("update");
@@ -730,7 +780,12 @@ const removeCliRule = memberProcedure
         .update(agentsTable)
         .set({ cliRules })
         .where(and(eq(agentsTable.id, input.id), seen));
-      await recordAgentUpdated(tx, calledBy(context), agent.id);
+      await recordAgentUpdated(
+        tx,
+        calledBy(context),
+        agent,
+        cliRules.length === agent.cliRules.length ? {} : { permissions: "changed", harnessKind: input.cli },
+      );
     });
     return { ok: true as const };
   });
@@ -784,6 +839,15 @@ const chat = memberProcedure
     return { triggerId };
   });
 
+/**
+ * Whether someone else changed the agent since the person last started a conversation with it (`changedForNew`), for the conversation they
+ * are about to start on it, on the harness they picked if any. Polled by a new conversation's page.
+ */
+const changed = memberProcedure
+  .use(notJob)
+  .input(z.object({ agentId: z.string().max(64), harnessId: z.string().max(64).optional() }))
+  .handler(async ({ input, context }) => changedForNew(context.db, await find(context, input.agentId), context.actorId, input.harnessId));
+
 export const agents = {
   create,
   update,
@@ -800,4 +864,5 @@ export const agents = {
   assistant,
   ensureAssistant: ensure,
   chat,
+  changed,
 };

@@ -151,8 +151,10 @@ async function write(db: Db | Tx, input: Input): Promise<boolean> {
         input.decision === "allow"
           ? await rememberAllowedAction(tx, run.workspaceId, to)
           : await setPermission(tx, run.workspaceId, { ...to, permission: "off" });
-      if (saved) await recordAgentUpdated(tx, byItsPerson(run), run.agentId);
-      return saved && kept();
+      const [agent] = await tx.select({ id: agents.id, builtIn: agents.builtIn }).from(agents).where(eq(agents.id, run.agentId));
+      if (!saved || !agent) return false;
+      await recordAgentUpdated(tx, byItsPerson(run), agent, saved.changed ? { permissions: "changed", toolId: subject.toolId } : {});
+      return kept();
     }
     const state = {
       allow: run.remembered.allow.filter((s) => !same(s, subject)),
@@ -305,7 +307,8 @@ async function writeNative(tx: Tx, q: QuestionRow, run: typeof runs.$inferSelect
     rules.push({ cli: subject.cli, rule: subject.rule, decision: input.decision });
     if (rules.filter((r) => r.cli === subject.cli && r.decision === input.decision).length > 200) return false;
     await tx.update(agents).set({ cliRules: rules }).where(eq(agents.id, agent.id));
-    await recordAgentUpdated(tx, byItsPerson(run), agent.id);
+    const had = agent.cliRules.some((r) => r.cli === subject.cli && r.rule === subject.rule && r.decision === input.decision);
+    await recordAgentUpdated(tx, byItsPerson(run), agent, had ? {} : { permissions: "changed", harnessKind: subject.cli });
   } else {
     const state = { allow: run.remembered.allow.filter((s) => !same(s, subject)), deny: run.remembered.deny.filter((s) => !same(s, subject)) };
     state[input.decision].push(subject);

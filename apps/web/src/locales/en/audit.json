@@ -69,7 +69,9 @@
     },
     "tool": {
       "call": "Tool action called",
-      "moved": "Runner tool moved to another runner"
+      "moved": "Runner tool moved to another runner",
+      "updated": "Tool changed",
+      "signedIn": "Tool signed in to an account"
     },
     "poll": {
       "run": "Tool polled",
@@ -86,6 +88,9 @@
     },
     "harness": {
       "updated": "Harness changed"
+    },
+    "skill": {
+      "updated": "Skill changed"
     },
     "trigger": {
       "created": "Trigger created",
@@ -145,6 +150,7 @@
     "question": "Question",
     "consult": "Consult",
     "tool": "Tool",
+    "skill": "Skill",
     "trigger": "Trigger",
     "poll": "Poll",
     "table": "Table",
@@ -198,7 +204,11 @@
     "role": "Role",
     "elementKind": "Element kind",
     "harnessKind": "Harness kind",
-    "address": "Model address",
+    "address": "Address",
+    "instructions": "Instructions",
+    "access": "What it may use",
+    "permissions": "Permissions",
+    "content": "Content",
     "triggerKind": "Trigger kind",
     "format": "Format",
     "item": "Item",
@@ -270,6 +280,7 @@
     "memory": "Memory writes",
     "agent": "Agents",
     "harness": "Harnesses",
+    "skill": "Skills",
     "trigger": "Triggers",
     "plugin": "Plugin changes",
     "workspace": "Workspace access",

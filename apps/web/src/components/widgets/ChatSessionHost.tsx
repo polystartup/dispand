@@ -1,5 +1,6 @@
 import type { ChatSelection } from "@dispand/domain/harnesses/model";
 import { AssistantSettings } from "../assistant/AssistantSettings.tsx";
+import { keyOf, useAgentChange } from "../chat/ChatMoved.tsx";
 import { ChatComposer } from "../chat/Composer.tsx";
 import { QueuedMessages } from "../chat/QueuedMessages.tsx";
 import { MessageNotSentError, type AppendMessage, type QuoteInfo } from "@assistant-ui/react";
@@ -30,7 +31,7 @@ const CLOSED = new Set(["engine.chatOver", "engine.chatRemoved"]);
  * been emptied while it was open, and then says so where its messages were.
  */
 function closedBy(err: unknown, runId: string | null | undefined): boolean {
-  const closed = CLOSED.has((err as { data?: { key?: string } } | null)?.data?.key ?? "");
+  const closed = CLOSED.has(keyOf(err) ?? "");
   // A failed read leaves the page as it was: the refusal is already shown.
   if (closed && runId) refreshRun(runId).catch(() => {});
   return closed;
@@ -43,6 +44,20 @@ function closedBy(err: unknown, runId: string | null | undefined): boolean {
 function takesMessages(run: RunSnapshot | null, runId: string | null | undefined, chatStep: Step | undefined) {
   if (run?.run.contentRemovedAt) return false;
   return !runId || !run || canReopen(run) || (!!chatStep && ["running", "waiting", "pending"].includes(chatStep.status));
+}
+
+/** The message's words, then the passage it quotes. */
+function wordsOf(message: AppendMessage, text: string) {
+  const quote = message.metadata?.custom.quote as QuoteInfo | undefined;
+  if (!quote) return text;
+  const lines = quote.text.split("\n").map((line) => `> ${line}`);
+  return `${text}\n\n${lines.join("\n")}`;
+}
+
+/** The skill picked for the message, while its words still start with it. */
+function skillOf(message: AppendMessage, text: string) {
+  const chosen = message.runConfig?.custom?.skill as { name: string; skillId?: string } | undefined;
+  return chosen && text.split(/\s/, 1)[0] === `/${chosen.name}` ? chosen.skillId : undefined;
 }
 
 /** What Stem offers to start with, in an empty conversation. */
@@ -174,6 +189,10 @@ export function ChatSessionHost({ session }: { session: ChatSession }) {
     onPickAgent,
     !open || sending || stopping || deciding || !!waiting,
   );
+  const { change, held, seen, holds } = useAgentChange(
+    { runId, agentId: pickerAgentId, harnessId: draftSelection?.harnessId },
+    { enabled: active && open, messages: run?.messages.length ?? 0, status: chatStep?.status },
+  );
   const canSend = !saving && active && (!runId || !!run) && open && !waiting && !deciding;
   const canStop =
     active && open && chatStep?.turnStatus === "running" && ["running", "waiting"].includes(chatStep.status) && chatStep.interruptible && !!chatStep.turnId;
@@ -197,16 +216,16 @@ export function ChatSessionHost({ session }: { session: ChatSession }) {
     if (!text || sending || queryClient.isMutating(stopFilter) || queryClient.isMutating(proposalFilter) || !canSend)
       throw new MessageNotSentError(t("sendFailed"));
     sessions.begin(session);
-    const chosenSkill = message.runConfig?.custom?.skill as { name: string; skillId?: string } | undefined;
-    const skillId = chosenSkill && text.split(/\s/, 1)[0] === `/${chosenSkill.name}` ? chosenSkill.skillId : undefined;
+    const skillId = skillOf(message, text);
     setSending(true);
     setError(null);
+    const changeSeen = seen();
     try {
       let id = runId;
       if (!id) {
         id = (
           await (start
-            ? start(skillId, draftSelection)
+            ? start(skillId, draftSelection, changeSeen)
             : api.runs.start({ workflowId: workflowId ?? "", ...(draftSelection ? { chatSelection: draftSelection } : {}) }))
         ).runId;
         if (!sessions.alive) throw new MessageNotSentError(t("sendFailed"));
@@ -215,16 +234,11 @@ export function ChatSessionHost({ session }: { session: ChatSession }) {
         void queryClient.invalidateQueries({ queryKey: orpc.runs.list.key() });
       }
       const attachmentIds = message.attachments?.map((file) => file.id) ?? [];
-      const quote = message.metadata?.custom.quote as QuoteInfo | undefined;
-      const words = quote
-        ? `${text}\n\n${quote.text
-            .split("\n")
-            .map((line) => `> ${line}`)
-            .join("\n")}`
-        : text;
       await api.runs.sendChat({
         runId: id,
-        text: words,
+        text: wordsOf(message, text),
+        // One just started was checked then: held back after that, it would leave an empty conversation behind.
+        ...(runId ? { changeSeen } : {}),
         ...(canReopen(run) ? { continueChat: true } : {}),
         ...(skillId ? { skillId } : {}),
         ...(attachmentIds.length ? { attachmentIds } : {}),
@@ -233,7 +247,8 @@ export function ChatSessionHost({ session }: { session: ChatSession }) {
       void queryClient.invalidateQueries({ queryKey: orpc.runs.conversations.key() });
     } catch (err) {
       const reason = err instanceof Error ? err.message : t("sendFailed");
-      setError(closedBy(err, runId) ? { closed: true } : reason);
+      // Changed since the page last asked: its line appears, and says that the message waits.
+      if (!(await holds(err))) setError(closedBy(err, runId) ? { closed: true } : reason);
       // The library returns the submitted draft, including files and quote, without losing newer typing.
       throw new MessageNotSentError(reason);
     } finally {
@@ -304,6 +319,8 @@ export function ChatSessionHost({ session }: { session: ChatSession }) {
         onSend={send}
         onAttach={hold}
         welcome={welcome}
+        changed={open ? change : null}
+        held={held}
         firstMeeting={firstMeeting}
         starterPrompts={!!assistantAgentId}
         centeredWelcome={!!composerTools || !!assistantAgentId}
