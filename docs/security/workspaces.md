@@ -73,11 +73,11 @@
   and the Jobs tools (`jobs_list`, `jobs_get`, `jobs_show`). A run created without its pointer would be the workspace's, so the
   database refuses a chat Job without one (`db/private-conversations-migration.test.ts`, `rpc/run-controls.test.ts`).
   A run named by its id is read through one entrance (`inReadableRun`), which answers the same "not found" for an id of
-  no run and for one the caller can't read. Every other file that names a table or a column holding what a run says
+  no run and for one the caller can't read (to the members of an organization the install refuses, a run of theirs answers that refusal). Every other file that names a table or a column holding what a run says
   is listed, with what keeps its reads right, in `db/run-content.test.ts`: a new one fails until it is.
   A run's id alone tells that a conversation exists and when it started, so what names a run (what caused a Job, who
-  wrote a memory entry, whose question it is and who answered it, a schedule's fires, who consults an agent) gives the id only to who can open that run
-  (`readableIds`). Two places keep it, for managers: the Audit, whose rows link only the Jobs their reader can open,
+  wrote a memory entry, whose question it is and who answered it, a schedule's fires) gives the id only to who can open that run
+  (`readableIds`), and a consulted agent isn't told which Job asks. Two places keep it, for managers: the Audit, whose rows link only the Jobs their reader can open,
   and the limit per Job's item.
   **Whoever may change an agent receives what people tell it.** Its next message goes to the model, the machine, the
   instructions, the tools and the skills the agent has then: a manager who points its harness at another address, or moves it to
