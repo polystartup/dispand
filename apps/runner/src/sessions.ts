@@ -1,11 +1,13 @@
 import { mkdirSync, readFileSync, rmSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import {
+  atLeast,
   GRANT_ENDED,
   type HarnessEvent,
   JOB_FILES_PATH,
   JOB_SERVER_NAME,
   MAX_LIVE_SESSIONS,
+  MIN_CLAUDE,
   ReceivedInputs,
   type ServerToRunner,
   SESSION_ALREADY_RUNNING,
@@ -17,7 +19,6 @@ import { asRun } from "./native-permissions.ts";
 import { type CodexDeps, startCodexSession } from "./codex/session.ts";
 import type { CodexCopies } from "./codex/standalone.ts";
 import { codexRequired, RESTRICTED_CODEX } from "./codex/version.ts";
-import { atLeast } from "./versions.ts";
 import { writeDurable } from "./durable.ts";
 import type { RunnerConfig } from "./config.ts";
 import type { HarnessSession } from "./outcome.ts";
@@ -109,9 +110,6 @@ export const PERSONAL_NEEDS_GVISOR = "this runner can't run this personal action
 export { GRANT_ENDED };
 /** How long a grant waits for the runtime to confirm its run's previous worker is gone before it stays paused. */
 export const TEARDOWN_WAIT_MS = 60_000;
-
-/** The first Claude Code with `client_composed` (the SDK's documented minimum), which keeps remote text from running built-in commands. */
-export const MIN_CLAUDE = "2.1.248";
 
 /**
  * The run folders of the CLI sessions this runner started, by CLI session id. Resuming reuses

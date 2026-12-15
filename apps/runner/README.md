@@ -21,7 +21,8 @@ at startup and when a workspace manager selects **Refresh CLIs** in the runner's
 After installing a CLI or changing its login, refresh to report its current status. If you
 added a directory to your shell's `PATH`, rerun the update command below from that shell
 to give the service the new path.
-Claude Code sessions require `claude` 2.1.248 or later. When `codex` is on `PATH`, the
+Claude Code sessions require `claude` 2.1.248 or later, and the runner's settings in Dispand say
+when a CLI is too old. When `codex` is on `PATH`, the
 runner reads its version and asks its `app-server` (`account/read`) whether it is signed in (an app-server that fails or doesn't answer within 15 s is
 stopped and reported as no Codex); it never reads the account's email or tokens, never starts a login and refuses Codex's
 token-refresh and attestation requests. Codex sessions need Codex 0.166.0 or later (the
