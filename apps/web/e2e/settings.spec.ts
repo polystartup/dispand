@@ -175,6 +175,11 @@ test("the Runners tab adds, renames and deletes runners, and keeps a runner a ha
 
     await row.click();
     await sheet.getByRole("button", { name: "Refresh CLIs" }).click();
+    const outdated = await laptop.waitFor("clis.request");
+    laptop.reply({ type: "clis.replied", requestId: outdated.requestId, clis: { claude: "2.1.0" } });
+    await expect(sheet.getByRole("status").filter({ hasText: /^Claude Code 2\.1\.0 \(too old: needs 2\.1\.\d+ or later\)$/ })).toBeVisible();
+    await sheet.screenshot({ path: test.info().outputPath("outdated-runner.png") });
+    await sheet.getByRole("button", { name: "Refresh CLIs" }).click();
     const request = await laptop.waitFor("clis.request");
     laptop.reply({ type: "clis.replied", requestId: request.requestId, clis: { claude: "2.1.248" } });
     // The CLI's own status line; the sheet also shows Claude Code's subscription card now.

@@ -1,4 +1,11 @@
-// Apart from `sessions.ts`, which imports `codex/version.ts` that needs this.
+// The oldest CLIs sessions run on: the runner refuses an older one, and Settings says so. Nothing on
+// the wire. `apps/runner/test/oldest-clis.test.ts` runs each of them.
+
+/** The first Claude Code with `client_composed`, which keeps remote text from running built-in commands. */
+export const MIN_CLAUDE = "2.1.248";
+/** The Codex `apps/runner/src/codex/protocol` was generated from. */
+export const MIN_CODEX = "0.166.0";
+
 /** Whether dotted version `v` is at least `min` (numeric parts; anything unparsable is too old). */
 export function atLeast(v: string | undefined, min: string): boolean {
   const parts = (s: string) => s.split(".").map((p) => (/^\d+$/.test(p) ? Number(p) : NaN));

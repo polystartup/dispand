@@ -10,6 +10,7 @@ export {
   MAX_PATH_SEGMENTS,
 } from "./paths.ts";
 export { type CliRule, type CliRuleCall, MAX_CLI_RULE_LENGTH, matchesRule, parseRule } from "./rules.ts";
+export { atLeast, MIN_CLAUDE, MIN_CODEX } from "./cli-versions.ts";
 export { ID, PERMISSION_INPUT, SHORT, storable, TEXT } from "./bounds.ts";
 export { asData, consultAnswer, consultFailure, DATA_OVERHEAD, dataBlock, dataRule, dataTag } from "./data-block.ts";
 export {

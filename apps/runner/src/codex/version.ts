@@ -2,13 +2,9 @@
 import { execFile } from "node:child_process";
 import { tmpdir } from "node:os";
 import { promisify } from "node:util";
-import { ID } from "@dispand/runner-protocol";
+import { atLeast, ID, MIN_CODEX } from "@dispand/runner-protocol";
 import { protocolString } from "../sanitize.ts";
-import { atLeast } from "../versions.ts";
 import { CodexRpc } from "./rpc.ts";
-
-/** The oldest Codex sessions may run on, and the one `src/codex/protocol` was generated from. */
-export const MIN_CODEX = "0.166.0";
 
 /**
  * The Codex a restricted session's switches (`config.ts` `RESTRICTED`) were checked on: any other one
