@@ -94,7 +94,7 @@
   [which change reaches which](../architecture/chats-and-languages.md)). Those lines are notices, not locks: an open chat reads them every few
   seconds and asks for no agreement, so a turn under way or a queued message goes on without them, and a message sent before the next reading of
   a move goes to the new place. One sent over a change of the agent that its page hadn't shown is held back, before anything is written, and
-  goes once its person sends it again. The line doesn't name who made the change (managers read the Audit). It doesn't show when a member signs
+  goes once its person sends it again; one sent at the moment the change is being saved can still go. The line doesn't name who made the change (managers read the Audit). It doesn't show when a member signs
   in again to a tool, with an account of their own.
   A conversation's questions go to its person alone, even when "May ask people" is on and for what a consulted
   agent asks: there is no next hop (neither the agent's creator nor the organization's owner), so a question
