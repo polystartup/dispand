@@ -2,12 +2,12 @@ import { call } from "@orpc/server";
 import { type ServerToRunner, STEERED_START_PROTOCOL } from "@dispand/runner-protocol";
 import { eq } from "drizzle-orm";
 import { expect, onTestFinished, test, vi } from "vitest";
-import { audit, directorySkills, plugins, runners, runs, skillPackages, stepRuns } from "../db/schema.ts";
+import { audit, directorySkills, plugins, runners, runs, skillPackages } from "../db/schema.ts";
 import { CliHarnessAdapter } from "../engine/cli-harness.ts";
 import { Engine } from "../engine/engine.ts";
 import { steerByCommunity, toolingOf } from "../engine/tooling.ts";
 import { router } from "../rpc/router.ts";
-import { asCli, jobIdentity, ownerContext, recordingHub, runnerWithClis } from "../runners/test-support.ts";
+import { asCli, jobIdentity, jobStepOf, ownerContext, recordingHub, runnerWithClis } from "../runners/test-support.ts";
 import { nativePluginForRunner } from "./runner-servers.ts";
 import { fixtureRepo, installReviewed, lawFirm, updatePlugin } from "./test-support.ts";
 
@@ -135,8 +135,8 @@ test("community plugins › a grant with no revision kept steers too; a restrict
     .update(runs)
     .set({ steeredAt: null, snapshot: { ...run!.snapshot!, only: ["plugin_decide"] } })
     .where(eq(runs.id, runId));
-  const [step] = await s.context.db.select({ nodeId: stepRuns.nodeId }).from(stepRuns).where(eq(stepRuns.runId, runId));
-  expect(await steerByCommunity(s.context.db, runId, step!.nodeId)).toBe(false);
+  const { nodeId } = await jobStepOf(s.context.db, runId);
+  expect(await steerByCommunity(s.context.db, runId, nodeId)).toBe(false);
 });
 
 test("community plugins › approving a native revision read from a repository the directory gave since marks the plugin and its skills", async () => {

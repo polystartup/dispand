@@ -19,6 +19,16 @@ afterEach(() => {
 
 const harness = { id: "harness_1", type: "cli", name: "Claude", kind: "claude-code", runnerId: "runner_1", permissionMode: "bypassPermissions" };
 
+test("HarnessSheet › a runner whose Claude Code is too old says so, and what to do", () => {
+  fake.harnesses.models.mockResolvedValue([]);
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <HarnessSheet harness={harness as never} runners={[{ ...runnerRow(), clis: { claude: "2.1.0" } }]} onClose={() => {}} onSaved={() => {}} />
+    </QueryClientProvider>,
+  );
+  expect(screen.getByText(/^Claude Code 2\.1\.0 is too old to run Jobs or chats: update it to 2\.1\.\d+ or later/)).toBeTruthy();
+});
+
 test("HarnessSheet › the bypass hint follows the runner's kind: its container's config, the bare install's, or both", () => {
   fake.harnesses.models.mockResolvedValue([]);
   for (const [kind, shown, hidden] of [

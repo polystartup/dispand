@@ -50,11 +50,18 @@ const RESTRICTED: Record<string, JsonValue> = {
 };
 
 /**
- * What a steered session (`asRun`) turns off beyond its profile: the user's hooks, Codex's plugins and apps (their hooks,
- * servers and connectors), and MCP servers a skill would install. Its MCP comes only from the servers the runner attaches.
+ * What every session turns off, as it reaches beyond the session with the machine user's own sign-ins: the account's
+ * apps (connectors, cloud automations, shared pages), their browser and desktop, and the memories of their other
+ * sessions. Codex has no list of what is allowed, so `restricted-tools.test.ts` fails on a tool nobody has classified.
+ */
+const OUTSIDE = { apps: false, browser_use: false, browser_use_external: false, in_app_browser: false, computer_use: false, memories: false };
+
+/**
+ * What a steered session (`asRun`) turns off beyond its profile and `OUTSIDE`: the user's hooks, Codex's plugins (their hooks
+ * and servers), and MCP servers a skill would install. Its MCP comes only from the servers the runner attaches.
  */
 const STEERED: Record<string, JsonValue> = {
-  features: { hooks: false, plugins: false, apps: false, skill_mcp_dependency_install: false, tool_suggest: false },
+  features: { ...OUTSIDE, hooks: false, plugins: false, skill_mcp_dependency_install: false, tool_suggest: false },
 };
 
 /** Why a steered session doesn't start on a Codex whose own command rules would let commands run unasked (`codexRules`). */
@@ -90,7 +97,7 @@ export function codexRules(codexHome: string | undefined, cwd: string, above: bo
  * readable only, and the folder's own Codex config and instructions (`.codex`, `.agents`,
  * `AGENTS.md`, `AGENTS.override.md`) read-only. Network on, as for Claude Code's Bash. No
  * `DISPAND_*` variable reaches a shell. The runner never marks a project trusted. Restricted:
- * `:read-only` minus `denied`, no network, and `RESTRICTED`, bypass or not.
+ * `:read-only` minus `denied`, no network, and `RESTRICTED`, bypass or not. Always: `OUTSIDE`.
  */
 export function codexConfig(o: {
   denied: string[];
@@ -124,6 +131,7 @@ export function codexConfig(o: {
       : {};
   const shell = {
     ...provider,
+    features: OUTSIDE,
     shell_environment_policy: { exclude: ["DISPAND_*"] },
     ...(o.mcpServers && Object.keys(o.mcpServers).length > 0 ? { mcp_servers: o.mcpServers } : {}),
   };

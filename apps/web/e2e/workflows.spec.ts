@@ -39,7 +39,7 @@ test("a chat workflow with one agent step: expected outputs follow the prompt, e
   const outputs = panel.getByRole("list", { name: "Expected outputs" });
   await expect(outputs).toContainText("idea");
   await expect(outputs).toContainText("audience");
-  await expect(page.getByRole("status")).toHaveText(/^Saved$/, { timeout: 5_000 });
+  await expect(page.getByRole("status")).toHaveText(/^Saved$/);
   await page.setViewportSize({ width: 1440, height: 960 });
   await page.screenshot({ path: test.info().outputPath("workflow-editor-light.png") });
   await page.emulateMedia({ colorScheme: "dark" });
@@ -53,7 +53,7 @@ test("a chat workflow with one agent step: expected outputs follow the prompt, e
   await prompt.fill("Plan {{brief.idea}} with {{plan.x}}.");
   await expect(panel.getByRole("list", { name: "Issues" })).toContainText("“plan” doesn't run before this step");
   await prompt.fill("Plan {{brief.idea}} for {{brief.audience}}.");
-  await expect(page.getByRole("status")).toHaveText(/^Saved$/, { timeout: 5_000 });
+  await expect(page.getByRole("status")).toHaveText(/^Saved$/);
 
   // Saved: a reload shows the same workflow.
   await page.reload();
@@ -115,7 +115,7 @@ test('a step added from the trigger\'s "+" twice makes two branches, and linking
   await expect(page.getByRole("alert")).toHaveText("This link would make a loop.");
   await expect(edges).toHaveCount(4);
 
-  await expect(page.getByRole("status")).toHaveText(/^Saved/, { timeout: 5_000 });
+  await expect(page.getByRole("status")).toHaveText(/^Saved/);
   await page.screenshot({ path: test.info().outputPath("workflow-join.png") });
   await page.reload();
   await expect(edges).toHaveCount(4);
@@ -171,7 +171,7 @@ test("a condition with Then and Else branches autosaves both branch labels", asy
   await add("Add a step between If and Ship", "Condition");
   await expect(edges).toHaveCount(4);
   await expect(page.getByRole("button", { name: "Add a step between If 2 and Ship" })).toBeVisible();
-  await expect(page.getByRole("status")).toHaveText(/^Saved/, { timeout: 5_000 });
+  await expect(page.getByRole("status")).toHaveText(/^Saved/);
 
   await page.locator(".react-flow__pane").click();
   await page.screenshot({ path: test.info().outputPath("workflow-condition-light.png") });
@@ -228,7 +228,7 @@ test("switching the trigger to Schedule saves it and shows the next run", async 
   await panel.getByLabel("Agent").click();
   await page.getByRole("option", { name: "Writer" }).click();
   await panel.getByLabel("Prompt").fill("Report for {{start.scheduled_for}}.");
-  await expect(page.getByRole("status")).toHaveText(/^Saved$/, { timeout: 5_000 });
+  await expect(page.getByRole("status")).toHaveText(/^Saved$/);
 
   // Saved: the schedule exists, and the Paused switch drives it.
   await card.click();
@@ -320,7 +320,7 @@ test("a For each added after the trigger takes a step inside its body", async ({
   await page.getByRole("option", { name: "Writer" }).click();
   await panel.getByLabel("Prompt").fill("Done after {{for_each.count}} topics.");
   await expect(page.locator(".react-flow__edge")).toHaveCount(2);
-  await expect(page.getByRole("status")).toHaveText(/^Saved/, { timeout: 5_000 });
+  await expect(page.getByRole("status")).toHaveText(/^Saved/);
 
   await group.getByText("For each brief.items").click();
   await page.screenshot({ path: test.info().outputPath("workflow-loop-light.png") });

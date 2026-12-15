@@ -18,6 +18,7 @@ async function served(app: App | undefined) {
   });
   // The start `serve` sets off is an import away.
   await vi.dynamicImportSettled();
+  return server;
 }
 
 test("serve without an app starts its own once listening, not at the first request, and exits 1 when that one may not run", async () => {
@@ -36,4 +37,12 @@ test("serve with the entry's own app starts nothing of its own", async () => {
   await served(app);
   expect(setApp).toHaveBeenCalledWith(app);
   expect(startOwnApp).not.toHaveBeenCalled();
+});
+
+test("serve keeps an idle connection longer than a reverse proxy does, so none is closed under a request it sends", async () => {
+  const server = await served({} as App);
+  // Any answer says it: this one is a 411, given before the app is reached.
+  const answer = await fetch(server.url!, { method: "POST", body: new Blob(["{}"]).stream(), duplex: "half" } as RequestInit);
+  // Caddy's 2 minutes are the longest of the usual proxies.
+  expect(Number(/timeout=(\d+)/.exec(answer.headers.get("keep-alive")!)![1])).toBeGreaterThan(120);
 });

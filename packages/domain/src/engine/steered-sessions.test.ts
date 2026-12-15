@@ -47,9 +47,8 @@ test("a steered Job's answer never reaches its session started unsteered: it end
   expect(resumed.start).toMatchObject({ sessionId: s.sessionId, steered: true, resumeCliSessionId: "cli-1" });
   expect(resumed.start.prompt).toContain("sentinel-steered-answer");
   await waitFor(async () => expect((await s.question(id)).deliveredAt).not.toBeNull());
-  const row = await s.row();
-  expect(row).toMatchObject({ status: "running", resumeAfterSession: null });
-  expect(row.start).toMatchObject({ steered: true });
+  // The replacement's end is a write of its own, after the start went: the answer's receipt may be stored before it.
+  await waitFor(async () => expect(await s.row()).toMatchObject({ status: "running", resumeAfterSession: null, start: { steered: true } }));
   // The steered session may call Dispand again, and takes what comes next as itself.
   expect(await jobOfToken(s.context.db, await s.token())).not.toBeNull();
   await s.allow();

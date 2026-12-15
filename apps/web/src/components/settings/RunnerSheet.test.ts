@@ -1,3 +1,4 @@
+import { MIN_CLAUDE, MIN_CODEX } from "@dispand/runner-protocol";
 import { expect, test } from "vitest";
 import { cliSummary } from "./RunnerSheet.tsx";
 
@@ -8,4 +9,12 @@ test("a runner whose workers use its own OpenAI key is shown with that key, neve
   expect(cliSummary(t, runner({ codex: { version: "0.169.0", signedIn: false }, modelKeys: ["openai"] }))).toBe('runners.codexKey{"version":"0.169.0"}');
   expect(cliSummary(t, runner({ codex: { version: "0.169.0", signedIn: false } }))).toBe('runners.codexSignedOut{"version":"0.169.0"}');
   expect(cliSummary(t, runner({ codex: { version: "0.169.0", signedIn: true } }))).toBe('runners.codex{"version":"0.169.0"}');
+});
+
+test("a CLI older than sessions run on is said too old, with the version it needs", () => {
+  const codex = (version: string) => ({ codex: { version, signedIn: false } });
+  expect(cliSummary(t, runner({ claude: MIN_CLAUDE }))).toBe(`runners.claude{"version":"${MIN_CLAUDE}"}`);
+  expect(cliSummary(t, runner({ claude: "2.1.9" }))).toBe(`runners.tooOld{"cli":"Claude Code","version":"2.1.9","min":"${MIN_CLAUDE}"}`);
+  expect(cliSummary(t, runner(codex(MIN_CODEX)))).toBe(`runners.codexSignedOut{"version":"${MIN_CODEX}"}`);
+  expect(cliSummary(t, runner(codex("0.99.0")))).toBe(`runners.tooOld{"cli":"Codex","version":"0.99.0","min":"${MIN_CODEX}"}`);
 });

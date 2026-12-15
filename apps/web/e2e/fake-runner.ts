@@ -1,4 +1,12 @@
-import { type HarnessEvent, parseServerMessage, PROTOCOL_VERSION, ReceivedInputs, type RunnerToServer, type ServerToRunner } from "@dispand/runner-protocol";
+import {
+  type HarnessEvent,
+  MIN_CLAUDE,
+  parseServerMessage,
+  PROTOCOL_VERSION,
+  ReceivedInputs,
+  type RunnerToServer,
+  type ServerToRunner,
+} from "@dispand/runner-protocol";
 import { expect, type Page } from "@playwright/test";
 import { WebSocket } from "ws";
 
@@ -67,7 +75,7 @@ export class FakeRunner {
   }
 
   /** Exchanges a pairing code (any case) for a token, connects and sends `hello`. */
-  static async pair(page: Page, code: string, clis: Hello["clis"] = { claude: "2.1.0" }, tools: string[] = []): Promise<FakeRunner> {
+  static async pair(page: Page, code: string, clis: Hello["clis"] = { claude: MIN_CLAUDE }, tools: string[] = []): Promise<FakeRunner> {
     const server = new URL(page.url()).origin;
     const res = await fetch(new URL("/runner/pair", server), {
       method: "POST",

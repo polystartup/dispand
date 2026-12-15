@@ -2,6 +2,7 @@ import { lazy, Suspense, useCallback, useLayoutEffect, useState, useSyncExternal
 import type { ChatPanelOptions, ChatSessionView } from "../components/widgets/ChatPanel.tsx";
 import { ChatSessionsContext, useChatSessions } from "./chat-sessions-context.ts";
 import { failUnlessLeaving, reloadOncePerMinute } from "./chunk-reload.ts";
+import { randomId } from "./random-id.ts";
 
 // The chat stack (assistant-ui, markdown) isn't part of the signed-in layout, nor of a page that may show no chat
 // (a dashboard): it arrives with the first host, which exists only once a surface has asked for a session.
@@ -18,7 +19,7 @@ const ChatSessionHost = lazy(() =>
 
 /** A mounted stock runtime owns the draft; this record only connects it to its visible surface. */
 export class ChatSession {
-  readonly id = crypto.randomUUID();
+  readonly id = randomId();
   view: ChatSessionView | null = null;
   active = false;
   pending = 0;
