@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { I18nextProvider } from "react-i18next";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, expect, onTestFinished, test, vi } from "vitest";
 
 vi.mock("../../lib/api.ts", async () => (await import("../../test/fake-api.ts")).apiModule());
 const { fake } = await import("../../test/fake-api.ts");
@@ -55,6 +55,20 @@ test("the Job page's Audit lists its rows: the action in words, the agent and it
   expect(within(failed!).getByText("Job failed")).toBeTruthy();
   expect(within(failed!).getByText("failed")).toBeTruthy();
   expect(within(failed!).getByText("stopped")).toBeTruthy();
+});
+
+test("over plain HTTP, where the browser has no clipboard, copying a trace id does nothing", async () => {
+  fake.audit.traceUrl.mockResolvedValue({ traceUrl: null });
+  fake.audit.list.mockResolvedValue({ rows: [row("aud_1")], next: null });
+  mount(<AuditList />);
+  const copy = await screen.findByRole("button", { name: "Copy the trace id" });
+  // jsdom has none either, until a test before this one calls `userEvent.setup()`.
+  Reflect.deleteProperty(navigator, "clipboard");
+  const failed = vi.fn((event: ErrorEvent) => event.preventDefault());
+  window.addEventListener("error", failed);
+  onTestFinished(() => window.removeEventListener("error", failed));
+  fireEvent.click(copy);
+  expect(failed).not.toHaveBeenCalled();
 });
 
 test("with DISPAND_TRACE_URL set, the trace id links there", async () => {

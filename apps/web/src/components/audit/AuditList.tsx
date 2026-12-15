@@ -61,7 +61,7 @@ function Trace({ traceId, traceUrl }: { traceId: string; traceUrl: string | null
       ) : (
         <span className="font-mono break-all">{traceId}</span>
       )}
-      <Button variant="ghost" size="icon" aria-label={t("trace.copy")} onClick={() => void navigator.clipboard.writeText(traceId).catch(() => undefined)}>
+      <Button variant="ghost" size="icon" aria-label={t("trace.copy")} onClick={() => void navigator.clipboard?.writeText(traceId).catch(() => undefined)}>
         <Copy aria-hidden />
       </Button>
     </span>
