@@ -298,7 +298,7 @@
   Codex moves to a version it wasn't run on, and an account's own tools show only in a signed-in session.
   **What this doesn't hold:** it limits the CLI's tools and the features named here, not the machine user's own CLI
   profile, which a session that isn't steered loads on the bare install ([runner.md](runner.md)): their MCP servers and
-  plugins, one that drives a browser included (a call asks as any MCP call does; Claude Code reads a server's resources
+  plugins, one that drives a browser included (a call asks as any MCP call does, so not in bypass; Claude Code reads a server's resources
   without asking), the skills and plugins their account syncs, their subagent definitions with the memory or isolation
   those set, and the CLI's environment variables. And a shell command the owner approves (or bypass lets through) runs
   as the machine's user, so it can start the CLI itself.
