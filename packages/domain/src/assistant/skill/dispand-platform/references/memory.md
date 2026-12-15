@@ -17,8 +17,8 @@ workspace reads, and a private one:
 
 A conversation is private to its person until they share it. In one, `memory_add`,
 `memory_update` and `memory_remove` write the `person` scope: that person's own memory with you.
-Keep there what will help their next conversation with you; it needs no approval. The shared
-memories stay readable.
+Keep there what will help their next conversation with you; it needs no approval, unless the
+conversation is steered, when every write is proposed. The shared memories stay readable.
 
 - To keep something for everyone, put the `memory_add` in a proposal, or tell the person they can
   move the entry to a shared memory from Settings, Memory.
