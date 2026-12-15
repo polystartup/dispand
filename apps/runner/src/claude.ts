@@ -764,6 +764,8 @@ export function claudeOptions(ctx: {
       disableRemoteControl: true,
       crossSessionInbound: "refuse",
     },
+    // Nor the user's signed-in browser (Claude in Chrome), which no setting turns off.
+    extraArgs: { "no-chrome": null },
     // The boundary's authority: runs before every tool call, auto-approved ones (acceptEdits, rules) included.
     hooks: {
       PreToolUse: [

@@ -39,7 +39,7 @@ const ALLOWED = [
   "mcp__job__echo",
 ];
 /**
- * What an ordinary session's model may have besides, each tool staying inside the session: files, shell, the web, images,
+ * What an ordinary session's model may have besides, each tool staying inside the session: files, shell,
  * goals, its own subagents, and asking its person. Codex takes no list of what is allowed, so a tool that isn't here fails
  * the test below: add it if it stays inside the session, else turn it off in `config.ts` `OUTSIDE`.
  */
@@ -72,7 +72,7 @@ const PROBE =
   '\ntry { await tools.apply_patch("*** Begin Patch\\n*** Add File: probe.txt\\n+hi\\n*** End Patch\\n"); text("written"); } catch (e) { text(String(e)); }\ntext("net:" + typeof fetch + "/" + typeof XMLHttpRequest + "/" + typeof WebSocket + "/" + typeof require + "/" + typeof process);';
 
 type Tool = { type: string; name?: string; tools?: Tool[] };
-const names = (tools: Tool[]): string[] => tools.flatMap((t) => (t.tools ? names(t.tools) : t.name ? [t.name] : []));
+const names = (tools: Tool[]): string[] => tools.flatMap((t) => (t.tools ? names(t.tools) : [t.name ?? t.type]));
 
 /** A session on the real Codex whose model runs `probe`, then ends: the requests Codex made. */
 async function requests(probe: string, restricted: boolean) {

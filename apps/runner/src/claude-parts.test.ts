@@ -71,6 +71,7 @@ test.each([
     disableRemoteControl: true,
     crossSessionInbound: "refuse",
   });
+  expect(options.extraArgs).toEqual({ "no-chrome": null });
   for (const absent of ["resume", "model", "plugins", "env", "pathToClaudeCodeExecutable"]) expect(options).not.toHaveProperty(absent);
 });
 
