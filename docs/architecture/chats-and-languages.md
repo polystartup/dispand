@@ -71,8 +71,8 @@ Its accepted limits:
 - A permission that only moves from a skill to the agent shows the line for nothing. So can a plugin's new version, on a runner that doesn't
   load it.
 
-Also left out: a change whose row is past the Audit's retention, a sign-in made on a runner's own machine, which Dispand doesn't see, and what
-others wrote in a shared memory, a table or an agent it consults.
+Also left out: a change whose row is past the Audit's retention, credentials taken away from a tool (that signs it in to no other account), a
+sign-in made on a runner's own machine, which Dispand doesn't see, and what others wrote in a shared memory, a table or an agent it consults.
 
 A continued chat's visible messages, attachments, and questions keep
 their IDs. A failed workflow's steps after the chat that never started wait for it again; steps
