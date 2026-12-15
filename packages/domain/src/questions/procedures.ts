@@ -253,7 +253,7 @@ const list = memberProcedure.input(z.object({ status: z.enum(["pending", "all"])
   );
   const openable = (id: string | null) => (id !== null && opens.has(id) ? id : null);
   const working = await consultsAbove(
-    context.db,
+    { db: context.db, job: context.job, ownerId: context.actorId },
     context.access.workspaceId,
     open.flatMap(({ q, cause }) => (q.runId && openable(q.runId) ? [{ id: q.runId, cause }] : [])),
   );
