@@ -38,8 +38,8 @@
   file paths still ask the owner. Sessions load the user's own Claude Code settings only,
   never a run folder's `.claude/` settings, hooks, `.mcp.json` or `CLAUDE.md`, on start or
   resume. On the bare install, Claude Code and Codex run as the runner machine's user, with that user's own profile:
-  its settings, instructions files, memory, hooks and sign-in; in the container image each CLI's home is fresh at every launch ([sessions.md](sessions.md)). Agents on that runner therefore see
-  and use that profile, and whoever pairs a runner chooses that user.
+  its settings, instructions files, hooks and sign-in; in the container image each CLI's home is fresh at every launch ([sessions.md](sessions.md)). Agents on that runner therefore see
+  and use that profile (without the CLI's own tools for the user's other sessions and their account: [sessions.md](sessions.md)), and whoever pairs a runner chooses that user.
   The server URL must be `https://` (plain http only to
   loopback), in the config, `pair` and `install.sh` (`--update` takes it from `config.json`,
   which it never changes, and checks it the same way).

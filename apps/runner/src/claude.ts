@@ -32,7 +32,7 @@ import {
 import { ambiguousServer, ambiguousServerError, reservedTaken, reservedTakenError } from "./mcp.ts";
 import { toolPolicy } from "./tool-policy.ts";
 import { z } from "zod";
-import { codexDenied, type PermissionBoundary, permissionBoundary, PROTECTED_DENIAL, READ_ASK, READ_DENIAL } from "./boundary.ts";
+import { codexDenied, type PermissionBoundary, permissionBoundary, PROTECTED_DENIAL, READ_ASK, READ_DENIAL, TOOL_SHAPES } from "./boundary.ts";
 import {
   askChoices,
   MAX_WAITING,
@@ -136,8 +136,55 @@ export function pluginFailure(
 }
 
 const SUBMIT_OUTPUTS = "mcp__dispand__submit_outputs";
-/** Tools that run commands or scripts (Monitor runs one and streams it; PowerShell is the Windows shell; Workflow runs scripts). */
-const SHELL_TOOLS = new Set(["Bash", "Monitor", "PowerShell", "Workflow"]);
+/**
+ * The CLI's own tools a session may have: those that stay inside it. Any other is off, one a later
+ * version adds included: the CLI also offers the machine user's other sessions, cloud and scheduled
+ * agents and publishing. `SendMessage` goes with them (it reaches a subagent and another session
+ * alike), and `Workflow` too (its script can ask for a cloud agent, which no check here can read).
+ */
+export const CLI_TOOLS = [
+  "Agent",
+  "AskUserQuestion",
+  "Bash",
+  "Edit",
+  "EnterPlanMode",
+  "EnterWorktree",
+  "ExitPlanMode",
+  "ExitWorktree",
+  "Glob",
+  "Grep",
+  "ListMcpResourcesTool",
+  "LSP",
+  "McpTaskCheck",
+  "Monitor",
+  "NotebookEdit",
+  "PowerShell",
+  "Read",
+  "ReadMcpResourceDirTool",
+  "ReadMcpResourceTool",
+  "ReportFindings",
+  "Skill",
+  "SubagentHandback",
+  "TaskCreate",
+  "TaskGet",
+  "TaskList",
+  "TaskOutput",
+  "TaskStop",
+  "TaskUpdate",
+  "TodoWrite",
+  "ToolSearch",
+  "WaitForMcpServers",
+  "WebFetch",
+  "WebSearch",
+  "Write",
+];
+/** `Task`: what older versions call `Agent`. */
+const SUBAGENT_TOOLS = new Set(["Agent", "Task"]);
+const KNOWN_TOOLS = new Set([...CLI_TOOLS, ...SUBAGENT_TOOLS, ...Object.keys(TOOL_SHAPES)]);
+const OUTSIDE_TOOL = "This tool reaches outside the session, or isn't one Dispand knows: it is off here.";
+const OUTSIDE_AGENT = "A subagent runs inside this session: leave isolation out, or use worktree.";
+/** Tools that run commands (Monitor runs one and streams it; PowerShell is the Windows shell). */
+const SHELL_TOOLS = new Set(["Bash", "Monitor", "PowerShell"]);
 const SHELL_ASK = "Dispand asks the owner about every shell command.";
 const REQUEST_APPROVAL_TOOL = `mcp__dispand__${REQUEST_APPROVAL}`;
 /** The longest tool-call timeout Claude Code takes (its cap, the largest `setTimeout` delay). */
@@ -531,6 +578,7 @@ const NATIVE_DENIAL = "This native CLI rule is denied for this session.";
  * 3. Dispand's own tools (`request_approval` asks the owner itself, in the agent's words);
  * 4. a relayed tool, which the relay decides at the call;
  * 5. any other MCP call, one owner question at a time, whatever a rule says;
+ * 5b. a tool of the CLI's that isn't in `CLI_TOOLS`, and a subagent started outside the session: refused;
  * 6. the file boundary's refusals and allowed reads;
  * 7. a native rule's denial;
  * 8. a path the boundary can't decide on: the owner, never a rule or bypass;
@@ -549,6 +597,8 @@ export async function toolVerdict(ctx: PermissionContext, name: string, input: R
   if (name === SUBMIT_OUTPUTS || name === REQUEST_APPROVAL_TOOL || (name === ASK_TOOL && asks)) return { decision: "cli", then: "allow" };
   if (isRelayed(name)) return { decision: "allow" };
   if (isMcpTool(name)) return policy === "ask" ? { decision: "ask", reason: MCP_ASK, question: "mcp" } : { decision: "cli", then: "mcp" };
+  if (!name.startsWith("mcp__") && !KNOWN_TOOLS.has(name)) return { decision: "deny", reason: OUTSIDE_TOOL };
+  if (SUBAGENT_TOOLS.has(name) && input.isolation !== undefined && input.isolation !== "worktree") return { decision: "deny", reason: OUTSIDE_AGENT };
   const edit = boundary.editDecision(name, input, current);
   const read = boundary.readDecision(name, input, current);
   const unsure = edit === "ask" || read === "ask";
@@ -680,7 +730,7 @@ export function claudeOptions(ctx: {
     // hooks, .mcp.json) never loads by itself, on start or resume.
     // Restricted: not even the user's settings (their hooks, their MCP servers), no built-in tool, and only the servers given here.
     settingSources: strict ? [] : ["user"],
-    ...(restricted ? { tools: [] } : {}),
+    tools: restricted ? [] : CLI_TOOLS,
     ...(strict ? { strictMcpConfig: true } : {}),
     systemPrompt: { type: "preset", preset: "claude_code", append: start.systemPrompt },
     ...(start.resumeCliSessionId ? { resume: start.resumeCliSessionId } : {}),
@@ -705,7 +755,18 @@ export function claudeOptions(ctx: {
     // The highest-priority settings layer the user controls; disallowed edits are also refused in canUseTool.
     // Plans default to ~/.claude/plans, which the boundary denies: keep them in the run folder.
     // No skill or command runs shell commands as it loads (`!` substitutions): the owner approves every command.
-    settings: { ...boundary.settings(false), plansDirectory: PLANS_DIR, disableSkillShellExecution: true },
+    // Nor does the machine user's account come in: its claude.ai connectors, Remote Control, and its other sessions' messages and memory.
+    settings: {
+      ...boundary.settings(false),
+      plansDirectory: PLANS_DIR,
+      disableSkillShellExecution: true,
+      disableClaudeAiConnectors: true,
+      disableRemoteControl: true,
+      crossSessionInbound: "refuse",
+      autoMemoryEnabled: false,
+    },
+    // Nor the user's signed-in browser (Claude in Chrome), which no setting turns off.
+    extraArgs: { "no-chrome": null },
     // The boundary's authority: runs before every tool call, auto-approved ones (acceptEdits, rules) included.
     hooks: {
       PreToolUse: [
