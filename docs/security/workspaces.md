@@ -87,7 +87,8 @@
   a run: a new one fails until it is. A CLI that reads another conversation's files on a runner installed without its image isn't seen.
   **Whoever may change an agent receives what people tell it.** A new conversation takes the agent as it is then, and any
   member may edit an ordinary agent. An open one with an agent keeps the instructions it started with, on a cloud model, Claude Code and Codex
-  alike, and of the skills and tools it started with those the agent still has (`AgentSnapshot`, `engine/tooling.ts`). The rest is read
+  alike, and of the skills and tools it started with those the agent still has (`AgentSnapshot`, `engine/tooling.ts`). On a runner, a skill taken away
+  from the agent stays usable until the session ends, as its files are there already; a tool taken away is refused as soon as the runner is told, normally at once. The rest is read
   as it is now, at each model call on a cloud model and when a session starts or resumes on a runner (an HTTP tool's address at each call on both): the model's address or the
   machine, the harness's own instructions for a cloud model, what those skills say, where those tools' calls go, and the native plugins the
   agent is granted. So a manager who points its harness at another address, or moves it to another runner, gets the whole
