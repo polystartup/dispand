@@ -194,7 +194,8 @@ Status: Prototype
     with some), harness, model, skills (the platform skill too), rights, tables and chat (deleted or
     turned off, it is made again when they open Stem). It starts working on data and changing tables, on
     every table. Its budget is read on its page, and changed in Settings › Spending. Its "May consult"
-    and "May escalate" start on **Auto**.
+    starts on **Auto**, and its "May escalate" on **Whitelist** with nobody picked: what its scheduled Jobs ask
+    reaches its person, and nobody else until they pick them.
   - An agent that can change the workspace (`configure`), Stem or another, may consult any agent but
     Stem; one that can't may consult only agents that can't either. (From a CLI harness whose runner
     predates steered sessions, the first consults only agents that can change it too.) Nobody is

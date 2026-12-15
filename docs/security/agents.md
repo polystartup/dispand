@@ -213,7 +213,8 @@
   what it does without an approval, and the answer can carry what the consulted agent read.
   A question can carry what an agent with `configure` read into an agent with fewer tables, whose
   outward actions stay under its own tool permissions. Asked from no conversation, it is visible to whoever reads
-  that agent's Jobs.
+  that agent's Jobs: we decided a Stem's scheduled Job asks no Approval for it either, as any agent's, since such a Job reads no
+  conversation and no private memory. Its person turns that off with "May consult".
 - **A steered Job asks before every change, and consults nobody.** A Job is steered from the
   moment it receives outside text: today, an answer to its consult from a Job whose snapshot lacks
   `configure` while its own has it (the answering Job's snapshot, not its agent's bundles now),
@@ -289,7 +290,8 @@
   start listed; else the person `to` names only when the Job's start listed them and the mode
   still allows them, else the agent's creator (a workflow run's: the workflow's creator) while
   `authorize` admits them, else the organization's owner, but never for a Job of a person's Stem, which nobody else
-  reads: its question ends unanswered. A `to` that resolves to nobody is
+  reads: its question ends unanswered, and it names another member only once its person picks them or chooses Auto
+  (a Stem is made on Whitelist with nobody picked, and migration 0182 sets one that asked nobody on Whitelist). A `to` that resolves to nobody is
   neither stored nor audited. In a chat, the person talking is asked, whatever the mode. Being
   addressed lets a person answer a question, checked again in the transaction that records the
   answer (`QuestionFlow.answer`), so one re-addressed meanwhile refuses whom it left; it never

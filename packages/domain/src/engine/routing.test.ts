@@ -14,6 +14,7 @@ import { escalationScopes } from "./discovery.ts";
 import { NOT_LISTED } from "./consults.ts";
 import { ensureAssistant } from "../agents/builtin.ts";
 import { consultRights } from "../agents/consults.ts";
+import { escalationRights } from "../agents/escalations.ts";
 
 const choice = (to?: string): QuestionPayload => ({
   kind: "choice",
@@ -264,11 +265,14 @@ describe("routing", () => {
       expect(await s.ask(sessionId, choice())).toMatchObject({ status: "answered", answer: { answers: { "Which region?": REFUSED_TEXT } } });
     });
 
-    test("Stem's scheduled Job, which no person started, asks its creator only while it may ask people, and never the organization's owner, who can't read it", async () => {
+    test("Stem's scheduled Job, which no person started, asks its creator alone, only while it may ask people: nobody its creator didn't pick, and never the organization's owner, who can't read it", async () => {
       const s = await setup();
       const { agentId } = await inScope({ userId: "user_bob", organizationId: s.context.organizationId, workspaceId: s.context.workspaceId }, () =>
         ensureAssistant(s.context.db, "user_bob", s.agent.harnessId, s.context.workspaceId),
       );
+      // Members with a profile are offered only once its person says so.
+      await s.context.db.update(user).set({ description: "Knows the regions" }).where(eq(user.id, "user_ann"));
+      expect(await escalationRights(s.context.db, agentId)).toEqual([]);
       // Ann made the schedule: its Job is hers, and she started nothing.
       await s.context.db.insert(runs).values({
         id: "run_stem",

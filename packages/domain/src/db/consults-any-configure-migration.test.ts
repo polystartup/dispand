@@ -4,7 +4,7 @@ import { closeDb, migrateDb, openDb } from "./client.ts";
 import { agents, audit, questions, runs } from "./schema.ts";
 import { migrateTo } from "./upgrade-fixture.ts";
 
-test("on upgrade Stem's first-consult Approvals go, with their Audit rows but the general ones, the consults behind them stay, a scheduled Stem's question stays its person's, and a Stem that asked no one may", async () => {
+test("on upgrade Stem's first-consult Approvals go, with their Audit rows but the general ones, the consults behind them stay, a scheduled Stem's question stays its person's, and a Stem that asked no one may ask that person", async () => {
   const db = await openDb("pglite://memory");
   onTestFinished(() => closeDb(db));
   await migrateTo(db, "0181_private_memory");
@@ -51,7 +51,7 @@ test("on upgrade Stem's first-consult Approvals go, with their Audit rows but th
   expect((await db.select({ id: runs.id }).from(runs).orderBy(runs.id)).map((r) => r.id)).toEqual(["by_hand", "declined", "waits", "weekly"]);
   expect(await db.select({ id: agents.id, escalate: agents.escalateMode, revision: agents.revision }).from(agents).orderBy(agents.id)).toEqual([
     { id: "clerk", escalate: "disabled", revision: 0 },
-    { id: "stem", escalate: "auto", revision: 3 },
+    { id: "stem", escalate: "whitelist", revision: 3 },
     { id: "stem_picked", escalate: "whitelist", revision: 0 },
   ]);
 });

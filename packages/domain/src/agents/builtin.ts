@@ -78,8 +78,9 @@ export async function ensureAssistant(db: Db, ownerId: string, harnessId: string
           selfLearning: ["workspace"],
           // Every agent: Stem answers for the whole workspace.
           consultMode: "auto",
-          // So the questions of its scheduled Jobs, which nobody started, reach a person.
-          escalateMode: "auto",
+          // So the questions of its scheduled Jobs, which nobody started, reach its person. Anyone else, only once that
+          // person picks them: nobody else reads its Jobs.
+          escalateMode: "whitelist",
           builtIn: "assistant",
         })
         .onConflictDoNothing()

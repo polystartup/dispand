@@ -3,8 +3,8 @@
 DELETE FROM "questions" WHERE "session_id" IS NULL AND "payload"->>'kind' = 'permission' AND "payload"->>'toolName' = 'consult_confirm';--> statement-breakpoint
 -- The same events already have their `question.asked` and `question.answered` rows.
 DELETE FROM "audit" WHERE "action" IN ('consult.confirmAsked', 'consult.continued', 'consult.declined');--> statement-breakpoint
--- A Stem's scheduled Job is started by no one: "May ask people" on, its questions reach the Stem's person.
-UPDATE "agents" SET "escalate_mode" = 'auto', "revision" = "revision" + 1 WHERE "built_in" = 'assistant' AND "escalate_mode" = 'disabled';--> statement-breakpoint
+-- A Stem's scheduled Job is started by no one: with "May escalate" on, its questions reach the Stem's person, and no one they didn't pick.
+UPDATE "agents" SET "escalate_mode" = 'whitelist', "revision" = "revision" + 1 WHERE "built_in" = 'assistant' AND "escalate_mode" = 'disabled';--> statement-breakpoint
 -- One such question already waiting was asked of them as if they had started the Job: they keep it, as the Stem's creator. A chat's is its person's already.
 UPDATE "questions" AS q SET "route" = q."route" || '{"hop": 2, "reason": "noFit"}' FROM "runs" r JOIN "agents" a ON a."id" = r."agent_id"
 	WHERE r."id" = q."run_id" AND a."built_in" = 'assistant' AND q."status" = 'pending' AND q."route"->>'hop' = '0' AND r."conversation_id" IS NULL
