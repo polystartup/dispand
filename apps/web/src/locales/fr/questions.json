@@ -131,7 +131,7 @@
   "justThisCall": "Cet appel seulement",
   "rememberRun": "Retenir pour cette exécution seulement",
   "rememberAlways": "Retenir pour cette exécution et toutes les suivantes",
-  "rememberAlwaysWho": "La règle, avec sa commande, s’affiche sur la page de l’agent. Sauf si l’agent est votre Stem, tout l’espace de travail peut la lire.",
+  "rememberAlwaysWho": "Cette règle, avec la commande qu’elle peut contenir, s’affiche sur la page de l’agent. Sauf si l’agent est votre Stem, tout l’espace de travail peut la lire.",
   "messageLabel": "Message à l’agent",
   "messagePlaceholder": "Message facultatif à l’agent",
   "confirm": {
