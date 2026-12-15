@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
-import { QueryClientProvider } from "@tanstack/react-query";
+import { onlineManager, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { I18nextProvider } from "react-i18next";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, onTestFinished, test, vi } from "vitest";
 
 vi.mock("../../lib/api.ts", async () => (await import("../../test/fake-api.ts")).apiModule());
 const { fake } = await import("../../test/fake-api.ts");
@@ -141,6 +141,16 @@ test("once sent, it can't be dismissed as if it were cancelled", async () => {
   expect(within(dialog).getByLabelText<HTMLSelectElement>("Where").disabled).toBe(true);
   await user.keyboard("{Escape}");
   expect(screen.getByRole("dialog", { name: "Move this entry" })).toBe(dialog);
+});
+
+test("offline, it fails at once instead of going by itself later", async () => {
+  const { user, dialog } = await openDialog();
+  onlineManager.setOnline(false);
+  onTestFinished(() => onlineManager.setOnline(true));
+  fake.memories.move.mockRejectedValue(new Error("offline"));
+  await user.click(within(dialog).getByRole("button", { name: "Move" }));
+  expect((await within(dialog).findByRole("alert")).textContent).toMatch(/^We couldn't confirm the move/);
+  expect(within(dialog).getByRole<HTMLButtonElement>("button", { name: "Cancel" }).disabled).toBe(false);
 });
 
 test("the move is in French", async () => {

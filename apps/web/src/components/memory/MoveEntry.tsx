@@ -25,7 +25,8 @@ export function MoveEntry({ id, revision, onMoved }: { id: string; revision: num
   const title = useRef<HTMLHeadingElement>(null);
   const tables = useQuery({ ...orpc.tables.list.queryOptions(), enabled: open });
   const agents = useQuery({ ...orpc.agents.list.queryOptions(), enabled: open });
-  const move = useMutation(orpc.memories.move.mutationOptions());
+  // Sent now or failed: offline, it would wait and go by itself later.
+  const move = useMutation({ ...orpc.memories.move.mutationOptions(), networkMode: "always" });
   const targets = [
     { value: WORKSPACE, to: { scope: "workspace" as const }, label: t("move.workspace"), done: t("move.done.workspace") },
     ...(tables.data ?? []).map((table) => {
