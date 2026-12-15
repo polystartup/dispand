@@ -151,8 +151,8 @@ test("0177 places every past run in its conversation, erases a deleted person's,
     expect(questions[id], id).toEqual({ owner_id: "bo", addressee_id: "bo", route: { hop: 2, reason: "creator", tried: ["bo"] }, answer_by: lapses.getTime() });
   expect(questions.ask_1).toEqual({ owner_id: "ana", addressee_id: null, route: null, answer_by: null });
 
-  // A conversation's Job events that could still start something are gone; the workspace's, a row's and the handled one stay.
-  expect((await read(db, sql`select id from events order by id`)).map((e) => e.id)).toEqual(["evt_handled", "evt_row", "evt_workspace"]);
+  // A conversation's Job events start nothing more; the workspace's and a row's still may, and what one already started stays.
+  expect((await read(db, sql`select id from events where processed_at is null order by id`)).map((e) => e.id)).toEqual(["evt_row", "evt_workspace"]);
   expect((await read(db, sql`select id from event_fires`)).map((f) => f.id)).toEqual(["fire_handled"]);
 
   await expect(

@@ -27,11 +27,12 @@ WITH RECURSIVE "chain" ("id", "conversation_id") AS (
 )
 UPDATE "runs" SET "conversation_id" = "chain"."conversation_id"
 FROM "chain" WHERE "runs"."id" = "chain"."id" AND "chain"."conversation_id" IS NOT NULL;--> statement-breakpoint
--- A conversation's Job events that could still start something go, with their deferred fires (the key): a trigger on
--- Jobs would pass on what nobody else reads from now on.
-DELETE FROM "events" e USING "runs" r
-WHERE e."table_id" = 'job' AND r."id" = e."row_id" AND r."conversation_id" IS NOT NULL
-  AND (e."processed_at" IS NULL OR EXISTS (SELECT 1 FROM "event_fires" f WHERE f."event_id" = e."id" AND f."status" = 'deferred'));--> statement-breakpoint
+-- A conversation's Job events start nothing more: a trigger on Jobs would pass on what nobody else reads from now on.
+-- What they already started stays, and counts in its trigger's hourly cap.
+UPDATE "events" e SET "processed_at" = now() FROM "runs" r
+WHERE e."table_id" = 'job' AND e."processed_at" IS NULL AND r."id" = e."row_id" AND r."conversation_id" IS NOT NULL;--> statement-breakpoint
+DELETE FROM "event_fires" f USING "events" e, "runs" r
+WHERE f."status" = 'deferred' AND e."id" = f."event_id" AND e."table_id" = 'job' AND r."id" = e."row_id" AND r."conversation_id" IS NOT NULL;--> statement-breakpoint
 -- A conversation whose person was deleted is erased, going or not, with what it consulted (the key), as
 -- `dispand_person_deleted()` does below from now on: nobody reads it, and its questions could go to no one.
 DELETE FROM "runs" r WHERE r."conversation_id" = r."id" AND r."owner_id" IS NULL;--> statement-breakpoint

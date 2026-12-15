@@ -112,6 +112,8 @@ async function conversation() {
     if (!q?.consultRunId) throw new Error("no consulted Job yet");
     return q.consultRunId;
   });
+  // Its start has gone: nothing writes to it on its own after that.
+  await engine.idle();
   const of = { ownerId: "ana", runId, stepRunId: step!.id };
   await db.update(stepRuns).set({ status: "running", turnId: "turn", turnStatus: "running", interruptible: true }).where(eq(stepRuns.id, step!.id));
   const hold = async (name: string) => (await call(router.files.hold, { file: new File([name], name) }, { context: ana })).id;
