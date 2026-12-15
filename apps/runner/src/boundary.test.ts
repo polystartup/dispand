@@ -5,6 +5,7 @@ import { join } from "node:path";
 import type { PermissionUpdate } from "@anthropic-ai/claude-agent-sdk";
 import { afterEach, expect, test } from "vitest";
 import { createServer } from "node:net";
+import { executable, npmCodex, runningCodex } from "./fixtures/npm-codex.ts";
 import { codexDenied, codexDeniedEdit, permissionBoundary, sandboxDenied, TOOL_SHAPES } from "./boundary.ts";
 
 const made: string[] = [];
@@ -359,6 +360,48 @@ test("a Codex session is denied the machine's config, and wherever symlinks insi
   const denied = codexDenied([join(home, ".codex")]);
   expect(denied).toEqual(expect.arrayContaining([join(home, ".codex"), join(outside, "vault"), join(outside, "token")]));
   expect(denied).not.toContain(outside);
+});
+
+test.each(["npm", "mise"])("a session may run Codex while another one runs, installed with %s: `codex` starts another file there", async (how) => {
+  const { base, home } = await setup();
+  const { launcher, program } = await npmCodex(join(base, "prefix"));
+  // mise's shim is a link to mise itself, which starts what it installed.
+  const shim = join(base, "shims", "codex");
+  await mkdir(join(base, "shims"));
+  await symlink(await executable(join(base, "mise")), shim);
+  const codexPath = how === "npm" ? launcher : shim;
+  const codexHome = join(home, ".codex");
+  await runningCodex(codexHome, program);
+  const programs = new Set<string>();
+  const denied = codexDenied([codexHome], programs);
+  expect(sandboxDenied(denied, codexPath, programs)).toEqual([codexHome]);
+  // File changes are still checked against the whole list.
+  expect(denied).toContain(program);
+});
+
+test("only the program a running Codex links to is left out of what its sandbox hides", async () => {
+  const { base, home, outside } = await setup();
+  const { launcher, program } = await npmCodex(join(base, "prefix"));
+  const codexHome = join(home, ".codex");
+  await runningCodex(codexHome, program);
+  // The same links, to a file of another name, and to one of Codex's name that isn't a program.
+  const other = await executable(join(outside, "bin", "other"));
+  await runningCodex(codexHome, other, "codex-arg0Other");
+  await mkdir(join(outside, "notes"));
+  const notes = join(outside, "notes", "codex");
+  await writeFile(notes, "a secret");
+  await runningCodex(codexHome, notes, "codex-arg0Notes");
+  // A folder, and a program named as Codex's, linked from elsewhere in the home.
+  const vault = join(outside, "vault", "codex");
+  await mkdir(vault, { recursive: true });
+  await runningCodex(codexHome, vault, "codex-arg0Vault");
+  const elsewhere = await executable(join(outside, "elsewhere", "codex"));
+  await symlink(elsewhere, join(codexHome, "codex-linux-sandbox"));
+  await symlink(elsewhere, join(codexHome, "tmp", "arg0-linux", "codex-arg0AbCdEf", "other"));
+  const programs = new Set<string>();
+  const denied = codexDenied([codexHome], programs);
+  expect([...programs]).toEqual([program]);
+  expect(sandboxDenied(denied, launcher, programs).sort()).toEqual([codexHome, other, notes, vault, elsewhere].sort());
 });
 
 test("what the sandbox is asked to hide is only what it can hide: no entry inside another, no socket, nothing in Codex's socket folder, never the Codex binary", async () => {

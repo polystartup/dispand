@@ -7,7 +7,7 @@ import { BypassRefused } from "../outcome.ts";
 import { ASK, askDescription, ASK_INPUT_SCHEMA } from "@dispand/runner-protocol";
 import { codexConfig, STEERED_RULES_REFUSED } from "./config.ts";
 import type { Turn } from "./protocol/v2/Turn.ts";
-import { type CodexDeps, type CodexSessionStart, type CodexState, codexThreadOptions, prepareSandbox, turnCompleted } from "./session.ts";
+import { type CodexDeps, type CodexSessionStart, type CodexState, codexThreadOptions, pastPlaceholders, prepareSandbox, turnCompleted } from "./session.ts";
 
 const base: CodexSessionStart = {
   sessionId: "ses_1",
@@ -50,7 +50,8 @@ function threadOptions(
 ) {
   const start = { ...base, ...o.start } as CodexSessionStart;
   const sessionDeps = { ...deps, ...o.deps };
-  const denied = codexDenied(sessionDeps.secrets);
+  const programs = new Set<string>();
+  const denied = codexDenied(sessionDeps.secrets, programs);
   return codexThreadOptions({
     start,
     cwd,
@@ -58,6 +59,7 @@ function threadOptions(
     restricted: o.restricted ?? false,
     bypass: o.bypass ?? false,
     denied,
+    programs,
     configured: o.configured ?? [],
     nativePrompts: {},
   });
@@ -256,4 +258,23 @@ test.each([
   expect(input.steersQueued).not.toHaveBeenCalled();
   expect(input.nextTurn).not.toHaveBeenCalled();
   expect(state).toEqual(before);
+});
+
+// What Codex 0.177 answered to `thread/start` with two sandboxes of one session in its folder at once (openai/codex#65781).
+const TRIPPED =
+  "failed to load AGENTS.md: fs sandbox helper failed with status exit status: 1: bwrap: Can't get type of source /runs/run_1/AGENTS.md: No such file or directory";
+
+test("a thread whose sandbox trips on a placeholder is opened again, a few times only", async () => {
+  const open = vi.fn<() => Promise<string>>().mockRejectedValueOnce(new Error(TRIPPED)).mockRejectedValueOnce(new Error(TRIPPED)).mockResolvedValue("thr_1");
+  expect(await pastPlaceholders(open)).toBe("thr_1");
+  expect(open).toHaveBeenCalledTimes(3);
+  const never = vi.fn<() => Promise<string>>().mockRejectedValue(new Error(TRIPPED));
+  await expect(pastPlaceholders(never)).rejects.toThrow(TRIPPED);
+  expect(never).toHaveBeenCalledTimes(5);
+});
+
+test.each(["bwrap: execvp /opt/codex: Permission denied", "AGENTS.md is too large"])("a thread that fails with %j isn't opened again", async (message) => {
+  const open = vi.fn<() => Promise<string>>().mockRejectedValue(new Error(message));
+  await expect(pastPlaceholders(open)).rejects.toThrow(message);
+  expect(open).toHaveBeenCalledTimes(1);
 });

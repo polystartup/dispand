@@ -91,9 +91,9 @@ function userConfigRoots(home: string, env: NodeJS.ProcessEnv): string[] {
 /**
  * The real locations of the protected roots and the transitive closure of the symlinks inside
  * them (every link's real target, walked in turn; each real directory once). Null when that is
- * more than `limit` entries to walk.
+ * more than `limit` entries to walk. `programs` gets the Codex programs found running (`CODEX_ALIAS`).
  */
-function protectedLocations(roots: string[], limit = MAX_WALK): string[] | null {
+function protectedLocations(roots: string[], limit = MAX_WALK, programs?: Set<string>): string[] | null {
   const locations: string[] = [];
   const visited = new Set<string>();
   let seen = 0;
@@ -108,6 +108,7 @@ function protectedLocations(roots: string[], limit = MAX_WALK): string[] | null 
     if (entry.isSymbolicLink()) {
       const target = realOf(path);
       locations.push(target);
+      if (programs && CODEX_ALIAS.test(path) && isCodexProgram(target)) programs.add(target);
       return walk(target);
     }
     if (!entry.isDirectory() || visited.has(path)) return true;
@@ -300,12 +301,25 @@ export function permissionBoundary(
 }
 
 /**
+ * The links a running Codex keeps to its own program, in a folder of its own in its home (`tmp/arg0*`). They alone tell
+ * which program that is: `codex` on the PATH may be a launcher (npm's script, mise's shim) that starts another file.
+ */
+const CODEX_ALIAS = /\/tmp\/arg0[^/]*\/[^/]+\/(codex-linux-sandbox|apply_patch|applypatch)$/;
+
+/** Whether `path`, where such a link leads, is a program named as Codex's, and not some other file. */
+function isCodexProgram(path: string): boolean {
+  const entry = lstatSync(path, { throwIfNoEntry: false });
+  return basename(path) === "codex" && !!entry?.isFile() && (entry.mode & 0o111) !== 0;
+}
+
+/**
  * What a Codex session may neither read nor write: each of `secrets` (`machineConfigPaths`) as
  * given, its real path, and wherever a symlink inside it leads (followed transitively). Walked
  * whole, once per session: a CLI's home grows with its history, and a cap would refuse sessions.
+ * `programs` gets the programs of the Codexes running meanwhile, for `sandboxDenied`.
  */
-export function codexDenied(secrets: string[]): string[] {
-  return [...new Set([...secrets, ...protectedLocations(secrets, Infinity)!])];
+export function codexDenied(secrets: string[], programs?: Set<string>): string[] {
+  return [...new Set([...secrets, ...protectedLocations(secrets, Infinity, programs)!])];
 }
 
 /** The folder Codex keeps its daemons' sockets in: `/tmp/codex-daemon-<euid>` (real `/tmp`), whatever `TMPDIR`, `HOME` or `CODEX_HOME` say. */
@@ -323,12 +337,12 @@ const codexDaemonDir = () => join(realOf("/tmp"), `codex-daemon-${process.geteui
  * - an entry inside Codex's own socket folder (`codexDaemonDir`) is left out: every Codex sandbox
  *   hides that folder under an empty read-only one, so nothing can be mounted there (Codex's home
  *   links to its daemon's socket there, a missing file while the daemon is down);
- * - the Codex executable is left out (a running Codex links to itself from its home): it isn't a
- *   secret, and the sandbox must be able to run it.
+ * - the Codex executable is left out (a running Codex links to itself from its home), as `codexPath` leads to it and as
+ *   the running ones link to it (`programs`): it isn't a secret, and the sandbox must be able to run it.
  * File changes are still checked against the whole list (`codexDeniedEdit`).
  */
-export function sandboxDenied(denied: string[], codexPath: string): string[] {
-  const executable = realOf(codexPath);
+export function sandboxDenied(denied: string[], codexPath: string, programs: ReadonlySet<string> = new Set()): string[] {
+  const executables = new Set([realOf(codexPath), ...programs]);
   const daemon = codexDaemonDir();
   const real = new Map(denied.map((path) => [path, realOf(path)]));
   const mountable = (path: string) => {
@@ -340,7 +354,7 @@ export function sandboxDenied(denied: string[], codexPath: string): string[] {
       return true;
     }
   };
-  const kept = denied.filter((path) => real.get(path) !== executable && !inside(real.get(path)!, daemon) && mountable(path));
+  const kept = denied.filter((path) => !executables.has(real.get(path)!) && !inside(real.get(path)!, daemon) && mountable(path));
   return kept.filter((path) => !kept.some((other) => other !== path && real.get(other) !== real.get(path) && inside(real.get(path)!, real.get(other)!)));
 }
 
