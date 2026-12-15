@@ -83,7 +83,7 @@
   **Whoever may change an agent receives what people tell it.** A new conversation takes the agent as it is then, and any
   member may edit an ordinary agent. An open one with an agent keeps the instructions it started with, on a cloud model, Claude Code and Codex
   alike, and of the skills and tools it started with those the agent still has (`AgentSnapshot`, `engine/tooling.ts`). The rest is read
-  as it is now, at each model call on a cloud model and when a session starts or resumes on a runner: the model's address or the
+  as it is now, at each model call on a cloud model and when a session starts or resumes on a runner (an HTTP tool's address at each call on both): the model's address or the
   machine, the harness's own instructions for a cloud model, what those skills say, where those tools' calls go, and the native plugins the
   agent is granted. So a manager who points its harness at another address, or moves it to another runner, gets the whole
   conversation sent there. A chat with a workflow takes its agent's instructions again at each new session. Nothing prevents
