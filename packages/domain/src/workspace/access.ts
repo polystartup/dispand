@@ -1,4 +1,4 @@
-import { and, eq, exists, inArray, isNotNull, not, or } from "drizzle-orm";
+import { and, eq, exists, inArray, isNotNull, isNull, ne, not, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { agents, organizationMembers, runs, workspaceMembers, workspaces } from "../db/schema.ts";
 import type { InitialContext } from "../rpc/context.ts";
@@ -22,7 +22,13 @@ export function accessibleWorkspaces({ db, ownerId: userId, job }: RunReader) {
     .where(or(eq(organizationMembers.role, "owner"), isNotNull(workspaceMembers.userId)));
 }
 
-/** A Job tool keeps its existing owner's rights within its own workspace. It never inherits a person's workspace grants. */
+/**
+ * The one condition on reading a run, for a person or a Job: the reader may open its workspace, and the run is in no
+ * conversation and today's rule lets them read it, or its conversation is shared, or the reader's person started it.
+ * A run points to its conversation (`runs.conversation_id`); the conversation's own row alone says whose it is, read
+ * at use, so sharing and stopping carry every run it consulted. A Job's person here is its own conversation's, while
+ * that one isn't shared; a Job in no conversation has none, and reads no conversation that isn't shared.
+ */
 export function readableRun(context: RunReader) {
   const assistantChat = exists(
     context.db
@@ -30,18 +36,40 @@ export function readableRun(context: RunReader) {
       .from(agents)
       .where(and(eq(agents.id, runs.agentId), eq(agents.builtIn, "assistant"))),
   );
-  // A Job reads its person's runs, but an Assistant's chats only when it is that Assistant's: a
-  // shared agent started by someone never reads their private conversations.
-  if (context.job)
-    return and(
-      inArray(runs.workspaceId, accessibleWorkspaces(context)),
-      eq(runs.ownerId, context.ownerId),
-      or(eq(runs.agentId, context.job.agentId), not(assistantChat)),
-    );
-  // A person reads their own runs and the workspace's agent Jobs, but no other person's Assistant chat.
+  const { job } = context;
+  // A run in no conversation, by today's rule: a Job reads its person's runs, but an Assistant's only when it is that
+  // Assistant's; a person reads their own runs and the workspace's agent Jobs, but no other person's Assistant's.
+  const unpointed = job
+    ? and(eq(runs.ownerId, context.ownerId), or(eq(runs.agentId, job.agentId), not(assistantChat)))
+    : or(eq(runs.ownerId, context.ownerId), and(eq(runs.source, "agent"), not(assistantChat)));
+  // The Job's own conversation, and its person while it isn't shared: each read once per statement.
+  const caller = alias(runs, "reader_job");
+  const callerConversation = alias(runs, "reader_conversation");
+  const own = job ? sql`(${context.db.select({ id: caller.conversationId }).from(caller).where(eq(caller.id, job.runId))})` : null;
+  const person = job
+    ? sql`(${context.db
+        .select({ id: callerConversation.ownerId })
+        .from(callerConversation)
+        .where(and(sql`${callerConversation.id} = ${own}`, isNull(callerConversation.sharedAt)))})`
+    : sql`${context.ownerId}`;
+  const conversation = alias(runs, "run_conversation");
   return and(
     inArray(runs.workspaceId, accessibleWorkspaces(context)),
-    or(eq(runs.ownerId, context.ownerId), and(eq(runs.source, "agent"), not(assistantChat))),
+    or(
+      and(isNull(runs.conversationId), unpointed),
+      // A chat reads its own row; a consulted run, its conversation's, by its key.
+      and(eq(runs.conversationId, runs.id), or(sql`${runs.ownerId} = ${person}`, isNotNull(runs.sharedAt))),
+      and(
+        ne(runs.conversationId, runs.id),
+        exists(
+          context.db
+            .select({ id: conversation.id })
+            .from(conversation)
+            .where(and(eq(conversation.id, runs.conversationId), or(sql`${conversation.ownerId} = ${person}`, isNotNull(conversation.sharedAt)))),
+        ),
+      ),
+      own ? sql`${runs.conversationId} = ${own}` : undefined,
+    ),
   );
 }
 

@@ -132,6 +132,19 @@ const counts = meter("engine");
 /** Why a Job was stopped, as its `job.failed` Audit row says: a person, a declined checkpoint, a consult taken back. */
 type StopReason = "stopped" | "stopped-checkpoint" | "consult-revoked";
 
+/**
+ * The conversation a new Job is in (`workspace/access.ts`): a chat is its own; a consulted Job works in its asker's, any
+ * depth down, or in none when its asker is in none; any other Job is the workspace's. The consults, never the root:
+ * an event's Job set off by a row a chat wrote is in no conversation.
+ */
+async function conversationOf(tx: Tx, runId: string, def: WorkflowDef, cause: JobCause): Promise<string | null> {
+  if (cause.kind === "consult") {
+    const [asker] = await tx.select({ conversationId: runs.conversationId }).from(runs).where(eq(runs.id, cause.jobId));
+    return asker?.conversationId ?? null;
+  }
+  return def.trigger.field.type === "chat" ? runId : null;
+}
+
 /** Who made a Job, for its `job.created` row: the person who started it, the asking Job of a consult, else its agent, fired unattended. */
 function creatorOf(ownerId: string | null, agentId: string, cause: JobCause): AuditActor {
   if (cause.kind === "consult") return { type: "job", runId: cause.jobId };
@@ -467,6 +480,8 @@ export class Engine {
       id: runId,
       workspaceId: workflow.workspaceId,
       ownerId,
+      // A workflow opened by its chat is a conversation, its later steps included; one started otherwise is in none.
+      conversationId: def.trigger.field.type === "chat" ? runId : null,
       workflowId,
       version: workflow.currentVersion,
       status: "running",
@@ -603,6 +618,7 @@ export class Engine {
       id: runId,
       workspaceId: agent.workspaceId,
       ownerId,
+      conversationId: await conversationOf(tx, runId, def, cause),
       source: "agent",
       ...(token ? { tokenHash: token.hash, tokenSealed: token.sealed } : {}),
       version: 0,
