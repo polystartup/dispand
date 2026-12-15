@@ -65,12 +65,26 @@
   began it: a chat points to itself, a consulted run to its asker's) is read by that conversation's person alone;
   anyone reads it once it is shared, which nothing does yet (`runs.shared_at`). A run in no conversation (a
   button, a schedule, an event, a poll, a Job started by hand) is read as before: the workspace's agent Jobs, a workflow run
-  by its starter, never another person's Stem. A Job reads less: its person's runs in no conversation, itself and,
-  when it is itself a conversation that isn't shared, its person's others with its own agent. A consulted Job reads no
-  conversation, its asker's included; a Job in no conversation reads none.
+  by its starter, never another person's Stem. A Job reads less: itself; of the runs in no conversation, those its own
+  person started, never a colleague's, and their Stem's only when it is one of that Stem's; and, when it is itself a
+  conversation that isn't shared, its person's others with its own agent. A consulted Job reads no conversation but
+  itself, its asker's included; a Job in no conversation reads none.
   The same condition (`readableRun`) serves the transcript, the steps, the lists, the search, the consults between runs
   and the Jobs tools (`jobs_list`, `jobs_get`, `jobs_show`). A run created without its pointer would be the workspace's, so the
   database refuses a chat Job without one (`db/private-conversations-migration.test.ts`, `rpc/run-controls.test.ts`).
+  A run named by its id is read through one entrance (`inReadableRun`), which answers the same "not found" for an id of
+  no run and for one the caller can't read. Every other file that names a table or a column holding what a run says
+  is listed, with what keeps its reads right, in `db/run-content.test.ts`: a new one fails until it is.
+  A run's id alone tells that a conversation exists and when it started, so what names a run (what caused a Job, who
+  wrote a memory entry, whose question it is and who answered it, a schedule's fires) gives the id only to who can open that run
+  (`readableIds`). Two places keep it, for managers: the Audit, whose rows link only the Jobs their reader can open,
+  and the limit per Job's item.
+  **Whoever may change an agent receives what people tell it.** Its next message goes to the model, the machine, the
+  instructions, the tools and the skills the agent has then: a manager who points its harness at another address, or moves it to
+  another runner, gets the whole conversation sent there, and any member may edit an ordinary agent. Nothing prevents
+  it: the Audit records who changed the agent or its harness (`agent.updated`, `harness.updated`, `workspace.harnessMoved`), and
+  the conversation says, before its person's next message, that its agent's runner or model address changed (`runs.moved`).
+  It doesn't say yet that the agent's instructions, tools or skills changed.
   A conversation's questions go to its person alone, even when "May ask people" is on and for what a consulted
   agent asks: there is no next hop (neither the agent's creator nor the organization's owner), so a question
   asked outside a chat that its person doesn't answer within 72 hours, or can no longer answer, ends unanswered
@@ -114,8 +128,9 @@
   never lands across a budget change or a reset (`spending.topUp`). "Let them go on" reads each
   Job's limit under the same lock and never lowers one raised since it was shown. Agents with `configure` read the same figures through
   read-only tools (`spending_month`, `spending_agent`, `spending_trigger`, `spending_job`) as the
-  person their Job runs for, except that only that person's own Stem is told their Stem apart: the
-  workspace reads any other agent's Job, so to it every Stem is another person's
+  person their Job runs for, except that only that person's own Stem is told their Stem apart: any
+  other agent is the workspace's to change, and its Jobs outside conversations are the workspace's
+  to read, so to it every Stem is another person's
   (`spending/procedures.ts`, `reader`).
 - **Workspace access to a job is checked against the current membership.** The job belongs to one workspace.
   Its organization owners can read it. Other organization members need an assignment to that workspace.

@@ -67,6 +67,11 @@
   that port silently while serving another isn't told apart: a listener of its own on the host
   can't be relied on where Docker's network isn't the machine's). Until it passes, the image starts nothing the server asks for, and its log
   names the failed checks; native plugin management stays refused in the image. The bare install (`install.sh`) keeps running sessions as the machine's user.
+- **A conversation's files and transcript stay on the disk of its runner**, as of every Job there: whoever administers
+  that machine can read them, private in Dispand or not. In the image, a session's worker mounts its own conversation's alone.
+  On the bare install, every conversation's are in folders of one user: a Codex session there reads the machine
+  (below), so anyone who chats with an agent on that runner can have it read another person's. A conversation that moves to
+  another runner is sent there whole, and its copy on the former one stays.
 - **A personal subscription is spent only by its subscriber's own attended actions, checked at
   each use, and never enters a worker** (`apps/runner/src/subscriptions/`,
   `packages/domain/src/runners/grants.ts`). It must never happen that a subscription credential

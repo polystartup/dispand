@@ -35,6 +35,11 @@ Status: Prototype
     stopped): its Job is told the other Job's id, agent and status, never its result or error,
     which it reads only through `jobs_get` if it may. It reacts to the workspace's Jobs and to shared conversations,
     never to a private conversation's, and says so wherever it is set up or shown. An agent's own Jobs never fire it.
+  - **A conversation is private**: with any agent, only the person who started it reads it, with what its agent asked
+    other agents. Managers see in the Audit that it exists, never what it says. What an agent writes
+    from it (a row, a file, a memory entry) is the workspace's, and shows a link to the conversation only to its person. Nothing shares one yet.
+  - A chat says when **its agent moved** to another runner or model address, before the next message goes there: the
+    whole conversation is sent with it.
   - An agent's schedule trigger set to **one at a time** skips a time that comes while its Job
     is still going, and the skip shows in the trigger's recent fires; set to parallel, every
     time starts a Job. (Firings from data events, when they exist, will wait instead of being
