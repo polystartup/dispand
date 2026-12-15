@@ -23,9 +23,9 @@ export function nativeTwins<S extends Skill>(skills: S[], aliases: { alias: stri
   const twins = new Map<S, S>();
   for (const native of skills) {
     const pkg = aliases.find((a) => a.namespace === native.pluginId)?.alias;
-    // The same file of the same package: two of its skills can share a folder's name (`docs/review`, `code/review`).
+    // An import keeps a skill's folder, without those above it. The longest match: a skill can hold another (`review/docs`).
     const file = (s: S) => (pkg && !s.pluginId ? s.path.split(`/plugins/${pkg}/skills/`)[1] : undefined);
-    const own = skills.find((s) => file(s) && native.path.endsWith(`/skills/${file(s)}`));
+    const [own] = skills.filter((s) => file(s) && native.path.endsWith(`/${file(s)}`)).sort((a, b) => b.path.length - a.path.length);
     if (own) twins.set(native, own);
   }
   return twins;
