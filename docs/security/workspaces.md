@@ -76,7 +76,7 @@
   no run and for one the caller can't read (to the members of an organization the install refuses, a run of theirs answers that refusal). Every other file that names a table or a column holding what a run says
   is listed, with what keeps its reads right, in `db/run-content.test.ts`: a new one fails until it is. The test doesn't see
   a name inside raw `sql` text: review does.
-  A run's id alone tells that a conversation exists and when it started, so what names a run (what caused a Job, who
+  A run's id alone tells that a conversation exists and when it started, so what names a run (what caused a Job, its trigger and its prompt included, who
   wrote a memory entry, whose question it is and who answered it, a schedule's fires) gives the id only to who can open that run
   (`readableIds`), and a consulted agent isn't told which Job asks. Two places keep it, for managers: the Audit, whose rows link only the Jobs their reader can open,
   and the limit per Job's item.
