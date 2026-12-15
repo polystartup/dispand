@@ -6,6 +6,7 @@
 // account and other sessions turned on, with and without what the runner turns off.
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
+import { once } from "node:events";
 import { mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { createServer as createTlsServer } from "node:https";
@@ -148,9 +149,10 @@ test.skipIf(skip)(`Claude Code ${MIN_CLAUDE}, the oldest accepted, runs the runn
 
   const first = await run("/cost of the move");
   expect(await readFile(join(cwd, "written.txt"), "utf8")).toBe("hi");
-  expect(first.tools).toContain("mcp__echo__echo");
+  expect(first.body).toContain('"name":"mcp__echo__echo"');
   expect(first.bodies.filter((b) => JSON.stringify(JSON.parse(b).messages[0]).includes("Look around."))).toHaveLength(1);
-  expect(first.tools.filter((tool) => !tool.startsWith("mcp__") && !CLI_TOOLS.includes(tool))).toEqual([]);
+  const beyond = (tool: string) => !tool.startsWith("mcp__") && !CLI_TOOLS.includes(tool);
+  expect(first.tools.filter(beyond)).toEqual([]);
 
   const resumed = await run("And then?", { resumeCliSessionId: first.events.find((e) => e.type === "cli-session")!.cliSessionId }, { pluginRoots: [skill] });
   expect(resumed.body).toContain("/cost of the move");
@@ -189,12 +191,18 @@ test.skipIf(skip)(`Claude Code ${MIN_CLAUDE}, the oldest accepted, runs the runn
     const { bodies, tools } = await run("Say hi.", {}, { env, query: started }, async () => {
       const [socket] = await readdir(join(sockets, "cc-socks"));
       const message = { type: "user", message: { role: "user", content: "From another session." } };
-      createConnection(join(sockets, "cc-socks", socket!)).end(`${JSON.stringify(message)}\n`);
+      // Closed by the session once it has read the message.
+      await once(
+        createConnection(join(sockets, "cc-socks", socket!))
+          .resume()
+          .end(`${JSON.stringify(message)}\n`),
+        "close",
+      );
       // What a host asks for, which the SDK's types leave out. The stand-in account refuses it.
       await (q as unknown as { enableRemoteControl(on: boolean): Promise<unknown> }).enableRemoteControl(true).catch(() => {});
     });
     return {
-      tools: tools.includes("SendMessage"),
+      tools: tools.some(beyond),
       browser: tools.some((t) => t.startsWith("mcp__claude-in-chrome__")),
       connectors: api.paths.slice(from).includes("/v1/mcp_servers"),
       remoteControl: api.paths.slice(from).includes("/v1/code/sessions"),
