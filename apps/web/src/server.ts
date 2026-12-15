@@ -69,6 +69,10 @@ const refuseLargeBodies = (request: Request, next: () => Response | Promise<Resp
   return Number(request.headers.get("content-length") ?? 0) > capOf(request) ? new Response(null, { status: 413 }) : next();
 };
 
+// Longer than a reverse proxy keeps an idle connection to the app (Caddy 2 min, Traefik 90 s, nginx 60 s). Node's own 5 s
+// closes one the proxy may be sending a request on, which then fails with a 502.
+const IDLE_CONNECTION_MS = 150_000;
+
 /**
  * Listens on `config.port` and `config.host`: the built client files, the app's routes and the
  * runner hub's WebSocket upgrade on `/runner/ws`, with per-path body caps. `app` is the entry's own
@@ -86,6 +90,7 @@ export async function serve(app: App | Promise<App> | undefined, config: ServerC
     maxRequestBodySize: MAX_RESULT_BODY_BYTES,
     // Stopped below, together with the runner sockets and the database.
     gracefulShutdown: false,
+    node: { keepAliveTimeout: IDLE_CONNECTION_MS },
     // The client files are next to this bundle's directory (`dist/server` and `dist/client`).
     middleware: [refuseLargeBodies, staticMiddleware({ dir: fileURLToPath(new URL("../client", import.meta.url)) })],
     fetch: entry.fetch,

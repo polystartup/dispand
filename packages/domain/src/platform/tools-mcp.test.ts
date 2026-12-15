@@ -136,6 +136,25 @@ test("refuses a call nobody approved, a denied one, and one whose arguments chan
   expect(s.calls).toEqual([]);
 });
 
+test("a call its session can't ask about, its tool's address having changed, names the two ways to allow it", async () => {
+  const s = await setup();
+  const create = await named(s.client, "github_create_issue");
+  const unasked = () =>
+    call(router.agents.setToolPermission, { agentId: s.agent.id, toolId: s.tool.id, action: "create_issue", permission: "run" }, { context: s.context });
+  const run = () => s.client.callTool({ name: create, arguments: { title: "Bug" } });
+  await unasked();
+  expect((await run()).isError).toBeFalsy();
+  const elsewhere = await startFakeMcp([{ name: "create_issue", call: () => ({ content: [{ type: "text", text: "created there" }] }) }]);
+  onTestFinished(() => elsewhere.close());
+  await call(router.tools.update, { id: s.tool.id, url: elsewhere.url, headers: { Authorization: SECRET } }, { context: s.context });
+  const refused = textOf(await run());
+  expect(refused).toMatch(NEEDS);
+  expect(refused).toMatch(/stop its Job on the Job's own page .* and write again/);
+  expect(refused).toMatch(/turn off asking before this action on the agent's page, for every later call/);
+  await unasked();
+  expect(textOf(await run())).toBe("created there");
+});
+
 test("a call leaves one Audit row naming the tool and action, a refused one too, never the arguments or the result", async () => {
   const s = await setup();
   const create = await named(s.client, "github_create_issue");
