@@ -138,9 +138,11 @@
   line by line: reads, `:workspace`'s read-everywhere minus every `machineConfigPaths` entry
   (as given, as its real path, and wherever a symlink inside it leads, followed transitively),
   denied outright, so a session reads neither the runner's
-  token nor the CLIs' config or credentials, except, outside a restricted Job, Codex's own `plugins/cache`, `plugins/marketplaces` and `skills/`
-  in its home when they exist, readable for plugin code and skills (no credential or settings there) (Claude's allowlist is narrower; Codex can't express
-  one, and those paths are what its reads must never reach). The sandbox is asked to hide only
+  token nor the CLIs' config or credentials. On macOS, outside a restricted Job, Codex's own `plugins/cache`, `plugins/marketplaces` and `skills/`
+  in its home stay readable when they exist, for plugin code and skills (no credential or settings there). On Linux they are hidden with the rest of the
+  home: Codex's sandbox there reopens nothing inside a hidden folder but what a session may write. So, on both, a plugin's skills granted to
+  the agent are read from the runner's own copy, never from the one installed in that home (`nativeTwins` in `codex/skills.ts`, see `plugins.md`).
+  (Claude's allowlist is narrower; Codex can't express one, and those paths are what its reads must never reach.) The sandbox is asked to hide only
   what it can mount over, or it fails the session: an entry inside another one is covered by the
   outer one; a socket or a device holds no config or credential and isn't listed; nor is
   anything inside Codex's own socket folder (`/tmp/codex-daemon-<uid>`, which Codex's home links
@@ -150,8 +152,12 @@
   by those links alone (`tmp/arg0*/*/codex-linux-sandbox`, `apply_patch` and `applypatch`), in the hidden homes
   themselves, and only an executable file named `codex` that no other link leads to counts; any other link in the home
   still hides where it leads. Codex's own installer puts the program
-  inside its home, where the sandbox hides it, so Codex sessions don't start with it yet: install Codex with npm,
-  Homebrew or mise. File changes are still refused against the whole list. The rest of the machine (other
+  inside its home, where the sandbox hides it. The home stays hidden whole, and sessions run a copy of that release
+  (`codex/standalone.ts`), under the runner's state folder: only a release folder of that installer's layout is ever copied
+  (it holds no credential), as files of their own (a hard link would be the hidden file itself), read-only. No sandboxed command can write there;
+  one the owner approved outside the sandbox could, as it could to any other Codex on the machine, so a copy that changed
+  in any way since it was made runs no new session. An update of Codex gets a new copy at the next session, and the old one is removed with its last session;
+  the runner removes what is left when it starts. File changes are still refused against the whole list. The rest of the machine (other
   repositories, `~/.ssh`) stays readable, and Codex's known-safe read-only commands run without
   a question: accepted, the price of Codex's own
   sandbox; writes, only the run folder, minus

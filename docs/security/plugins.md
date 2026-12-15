@@ -149,7 +149,9 @@
   resolved commit and entry, or the standalone package content digest. The native binding must be installed,
   enabled and free of pending operations or changed account/source context on that session's
   harness. Missing, disabled, unknown, mismatched or unavailable native inventory retains the
-  stripped workspace copy. Native execution failures never trigger automatic fallback or retries.
+  stripped workspace copy. A Codex session always retains it: its sandbox hides Codex's home, so it couldn't read the installed
+  one's files. The installed plugin still loads, with its hooks, commands and servers, but each of its skills the session holds a copy of
+  is turned off for that thread (`nativeTwins` in `codex/skills.ts`), so the agent is told of one skill, the one it can read. Native execution failures never trigger automatic fallback or retries.
   A locally overridden Skillshare target must name the same CLI account sessions use.
 - **In the container runner, a native plugin runs in a conversation only when its agent holds a
   grant for it.** A workspace manager grants an agent native plugins (`agents.setNativePlugins`),

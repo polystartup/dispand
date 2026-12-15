@@ -874,6 +874,22 @@ test("skill packages are set as extra skill roots before the thread starts, read
   expect(JSON.stringify(thread)).toContain('"/state/plugins":"read"');
 });
 
+test("a skill also installed in Codex's home, which the session can't read, is off in its thread: its own copy is listed and invoked", async () => {
+  const skill = { description: "Greets", enabled: true, scope: "user" };
+  const native = { ...skill, name: "hello:greet", path: "/home/.codex/plugins/cache/mk/hello/1/skills/greet/SKILL.md", pluginId: "hello@mk" };
+  const own = { ...skill, name: "hello:greet", path: "/state/plugins/hello/skills/greet/SKILL.md", pluginId: null };
+  const other = { ...native, name: "other:greet", path: "/home/.codex/plugins/cache/mk/other/1/skills/greet/SKILL.md", pluginId: "other@mk" };
+  const s = await run({
+    start: { prompt: "/hello:greet Ada" },
+    env: { FAKE_CODEX_SKILLS: JSON.stringify([native, own, other]) },
+    deps: { pluginsDir: "/state/plugins", pluginRoots: ["/state/plugins/hello"], skillAliases: [{ alias: "hello", namespace: "hello@mk" }] },
+  });
+  await waitFor(async () => expect(await s.sent("turn/start")).toHaveLength(1));
+  const [thread] = await s.sent("thread/start");
+  expect((thread!.params as { config: { skills: unknown } }).config.skills).toEqual({ config: [{ path: native.path, enabled: false }] });
+  expect((await s.sent("turn/start"))[0]!.params).toMatchObject({ input: [{ type: "skill", name: "hello:greet", path: own.path }, { text: "Ada" }] });
+});
+
 test("a Codex that exits mid-session ends it with an error", async () => {
   const s = await run({ env: { FAKE_CODEX_EXIT_ON: "turn/start" } });
   await s.ended();

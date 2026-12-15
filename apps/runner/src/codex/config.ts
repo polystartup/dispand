@@ -146,8 +146,9 @@ export function codexConfig(o: {
     };
   }
   if (o.bypass) return { default_permissions: BYPASS_PROFILE, ...shell };
-  // Native plugin code and skills are readable; config, credentials and plugin state
+  // Native plugin code and skills are readable on macOS; config, credentials and plugin state
   // remain under the existing deny rules. Paths come only from the runner's local environment.
+  // On Linux, Codex reopens nothing it may only read inside a hidden folder: they stay hidden (`nativeTwins`).
   const home = o.codexHome || join(homedir(), ".codex");
   for (const path of [join(home, "plugins", "cache"), join(home, "plugins", "marketplaces"), join(home, "skills")]) {
     // Codex's sandbox mounts every path it is given: a missing one (a fresh Codex home) would fail every command.

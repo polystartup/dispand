@@ -15,6 +15,7 @@ import {
 import { BypassRefused, type ClaudeDeps, startClaudeSession } from "./claude.ts";
 import { asRun } from "./native-permissions.ts";
 import { type CodexDeps, startCodexSession } from "./codex/session.ts";
+import type { CodexCopies } from "./codex/standalone.ts";
 import { codexRequired, RESTRICTED_CODEX } from "./codex/version.ts";
 import { atLeast } from "./versions.ts";
 import { writeDurable } from "./durable.ts";
@@ -88,6 +89,8 @@ export type SessionsOptions = {
    * `runnerStateDir()`. Without it, a start that asks for skills is refused.
    */
   skills?: { server: string; token: string; stateDir: string; fetch?: typeof fetchPackages };
+  /** Where a Codex its own installer put inside its home is copied, for sessions to run it. */
+  codexCopies?: CodexCopies;
   /**
    * Personal subscriptions: Dispand's checks of each grant, and the credential an enrollment
    * spends (undefined when this runner holds no such enrollment). Without it, a grant is refused.
@@ -492,6 +495,18 @@ export class Sessions {
     } else await session.interrupt();
   }
 
+  /** The packages a session is given as files, and the names of those its CLI has installed natively (`native-skills.ts`). */
+  private async besideNative(packages: SkillPackage[], start: SessionStart) {
+    // Native installations (Skillshare) are the bare install's: in a worker, or a steered session (no user settings), files.
+    const listed = !this.options.sandbox && !start.steered && packages.some((pkg) => pkg.nativePlugin) && this.options.nativePlugins;
+    const native = listed ? await listed.request({ action: "list" }) : {};
+    return {
+      // A Codex session keeps every package: it can't read the one installed in Codex's home (`nativeTwins`).
+      fallback: start.harness === "codex" ? packages : fallbackPackages(packages, start.harness, native),
+      aliases: nativeSkillAliases(packages, start.harness, native),
+    };
+  }
+
   /**
    * `attempt.live`: set once the session is live, which then holds what it took until it ends.
    * `attempt.grants`: when its tool grants last came (`grantsAt`). `attempt.stops`: the `stops` count when it arrived.
@@ -630,6 +645,7 @@ export class Sessions {
     let worker: Worker | undefined;
     let relay: GrantRelay | undefined;
     let sessionTools: SessionTools | undefined;
+    let program: Awaited<ReturnType<CodexCopies["use"]>> | undefined;
     const pluginWorkers: { remove(): Promise<void> }[] = [];
     // The session's skill packages, written again at every start or resume, gone when it ends.
     const skills = this.options.skills;
@@ -654,7 +670,7 @@ export class Sessions {
       const served = pluginWorkers.splice(0).map((w) => w.remove().catch(() => undefined));
       if (created && !recorded) rmSync(created, { recursive: true, force: true });
       const memory = !(created && !recorded) && memoryIn ? removeMemoryFiles(memoryIn).catch(() => undefined) : undefined;
-      return Promise.all([memory, dropSkills(), ...(confirm ? [own, ...served] : [])]).then(() => undefined);
+      return Promise.all([memory, dropSkills(), program?.done().catch(() => undefined), ...(confirm ? [own, ...served] : [])]).then(() => undefined);
     };
     // Refused once prepared, the backlog full meanwhile: what it set up goes.
     const refuse = () => (void cleanUp(), emit({ type: "error", message: refusal }));
@@ -684,15 +700,13 @@ export class Sessions {
         }
       }
       launched = true;
+      // In a worker, Codex is the image's own.
+      if (codex && start.harness === "codex" && !sandbox) program = await this.options.codexCopies?.use(codex.codexPath, this.options.forbidden ?? []);
       // Fetched before the run folder exists: a failed fetch leaves nothing behind.
       const packages = skills && pluginsDir && !start.restricted ? await (skills.fetch ?? fetchPackages)(skills.server, skills.token, start) : [];
       const cwd = await resolveWorkdir(this.config, start.cwd, this.options.forbidden, resuming);
       if (!resuming) created = cwd;
-      // Native installations (Skillshare) are the bare install's: in a worker, or a steered session (no user settings), files.
-      const listed = !sandbox && !start.steered && packages.some((pkg) => pkg.nativePlugin) && this.options.nativePlugins;
-      const native = listed ? await this.options.nativePlugins!.request({ action: "list" }) : {};
-      const fallback = fallbackPackages(packages, start.harness, native);
-      const aliases = nativeSkillAliases(packages, start.harness, native);
+      const { fallback, aliases } = await this.besideNative(packages, start);
       // Codex resolves aliases itself, after its exact catalog names (a scope can share an alias).
       const resolve = (text: string) => (start.harness === "codex" ? text : resolveSkillAlias(text, aliases));
       // Written before the worker exists: it mounts this folder read-only, at the same path, and nothing else of the state dir.
@@ -772,7 +786,7 @@ export class Sessions {
       const session =
         start.harness === "codex"
           ? startCodexSession(start, cwd, emit, {
-              codexPath: codex!.codexPath,
+              codexPath: program?.path ?? codex!.codexPath,
               ...(codex!.env ? { env: codex!.env } : {}),
               ...(worker
                 ? {
