@@ -54,6 +54,14 @@ test("a pool that already listens for errors keeps its own listener alone", asyn
   client.emit("error", ended());
 });
 
+test.runIf(SERVER)("a pool's connections compile no query, and keep what the pool's own hook sets", async () => {
+  const pool = new pg.Pool({ connectionString: SERVER, onConnect: async (client) => void (await client.query("set application_name = 'own'")) });
+  const db = await openDb(pool);
+  onTestFinished(() => closeDb(db));
+  const { rows } = await pool.query("select current_setting('jit') as jit, current_setting('application_name') as name");
+  expect(rows).toEqual([{ jit: "off", name: "own" }]);
+});
+
 const backendPid = async (db: Db) => {
   const result = await inScope(SYSTEM, () => db.execute(sql`select pg_backend_pid() as pid`));
   return (result as unknown as { rows: { pid: number }[] }).rows[0]!.pid;

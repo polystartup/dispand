@@ -40,6 +40,19 @@ function keepUp(pool: Pool): void {
 }
 
 /**
+ * Turns PostgreSQL's just-in-time compilation off on each new connection of `pool`. It suits long analytical queries: our
+ * lists check who may read each run (`readableRun`), which the planner prices far above what it costs, and compiling
+ * a list then took seconds where running it takes a tenth of one.
+ */
+function uncompiled(pool: Pool): void {
+  const { onConnect } = pool.options;
+  pool.options.onConnect = async (client) => {
+    await onConnect?.(client);
+    await client.query("set jit = off");
+  };
+}
+
+/**
  * Gives back the pool slot of a transaction whose `begin` fails. drizzle 0.45's node-postgres
  * `transaction` sends `begin` before the `try` that releases its client, so a connection lost
  * during it (a restart, a failover) would keep its slot for good. Each transaction (`db.transaction`
@@ -105,6 +118,7 @@ async function driverFor(client: string | Pool): Promise<Db> {
   const { drizzle, NodePgSession } = await import("drizzle-orm/node-postgres");
   const db = typeof client === "string" ? drizzle(client, { schema }) : drizzle(client, { schema });
   keepUp(db.$client);
+  uncompiled(db.$client);
   releaseFailedBegin(db, NodePgSession);
   return db;
 }
