@@ -7,6 +7,7 @@ import { McpServerName } from "@dispand/runner-protocol";
 import { runs, tools as toolsTable } from "../db/schema.ts";
 import type { AuditDetails } from "../audit/model.ts";
 import { calledBy, recordAudit } from "../audit/record.ts";
+import { recordSignedIn } from "../audit/tool-call.ts";
 import type { Tx } from "../db/client.ts";
 import { newId } from "../ids.ts";
 import { logError } from "../log.ts";
@@ -237,22 +238,26 @@ const fillSettings = managerProcedure
     const headersSealed = Object.fromEntries(
       Object.entries(headers).map(([name, value]) => [name, context.secrets.seal(value, headerAad(current.id, name, entry.url))]),
     );
-    const [row] = await context.db
-      .update(toolsTable)
-      .set({ headersSealed, auth: authOf(false, headersSealed) })
-      // Only while it still calls the address checked above: a change meanwhile saves nothing.
-      .where(
-        and(
-          eq(toolsTable.id, current.id),
-          eq(toolsTable.workspaceId, context.access.workspaceId),
-          eq(toolsTable.url, entry.url),
-          isNull(toolsTable.urlSealed),
-          eq(toolsTable.transport, entry.transport),
-          eq(toolsTable.catalogId, entry.id),
-          ne(toolsTable.auth, "oauth"),
-        ),
-      )
-      .returning();
+    const row = await context.db.transaction(async (tx) => {
+      const [row] = await tx
+        .update(toolsTable)
+        .set({ headersSealed, auth: authOf(false, headersSealed) })
+        // Only while it still calls the address checked above: a change meanwhile saves nothing.
+        .where(
+          and(
+            eq(toolsTable.id, current.id),
+            eq(toolsTable.workspaceId, context.access.workspaceId),
+            eq(toolsTable.url, entry.url),
+            isNull(toolsTable.urlSealed),
+            eq(toolsTable.transport, entry.transport),
+            eq(toolsTable.catalogId, entry.id),
+            ne(toolsTable.auth, "oauth"),
+          ),
+        )
+        .returning();
+      if (row) await recordSignedIn(tx, calledBy(context), row.id);
+      return row;
+    });
     if (!row) throw new ORPCError("CONFLICT", message("tools.changed"));
     const fresh = await refreshActions(context.db, context.secrets, context.tools, row);
     // A step of the conversation's setup just done: its agent carries on. A wake that fails never fails the save.
@@ -366,6 +371,7 @@ const update = managerProcedure
     const moved = target !== was || transport !== current.transport;
     // A sign-in is for the server it was made with: another server, or another way, starts over.
     const oauthColumns = !oauth ? NO_OAUTH : current.auth !== "oauth" || moved ? { ...NO_OAUTH, oauthStatus: "authorize" as const } : {};
+    const resigned = input.headers !== undefined && Object.keys(input.headers).length > 0;
     const row = await context.db.transaction(async (tx) => {
       const [row] = await tx
         .update(toolsTable)
@@ -394,10 +400,11 @@ const update = managerProcedure
         .catch((e: unknown) => nameTaken(e, input.name ?? current.name));
       if (!row) throw context.expectField ? new ORPCError("CONFLICT", message("triggers.fieldChanged")) : new ORPCError("NOT_FOUND", message("tools.notFound"));
       if (moved) await repointed(tx, context, row.id);
+      else if (resigned) await recordSignedIn(tx, calledBy(context), row.id);
       return row;
     });
     if (moved) await context.engine.narrowWorkspaceSessions(context.access.workspaceId, context.db);
-    const changed = moved || (input.headers !== undefined && Object.keys(input.headers).length > 0) || row.auth !== current.auth;
+    const changed = moved || resigned || row.auth !== current.auth;
     // An OAuth tool lists its actions once connected.
     const listable = row.auth !== "oauth" || row.oauthStatus === "connected";
     return view(context.db, changed && listable ? await refreshActions(context.db, context.secrets, context.tools, row) : row);

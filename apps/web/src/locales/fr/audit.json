@@ -70,7 +70,8 @@
     "tool": {
       "call": "Action d’outil appelée",
       "moved": "Outil de runner déplacé vers un autre runner",
-      "updated": "Outil modifié"
+      "updated": "Outil modifié",
+      "signedIn": "Outil connecté à un compte"
     },
     "poll": {
       "run": "Outil interrogé",

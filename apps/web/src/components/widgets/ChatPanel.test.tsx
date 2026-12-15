@@ -1069,7 +1069,7 @@ test("Stem same-name commands retain their source identity and manual edits do n
   await waitFor(() => expect(fake.runs.sendChat).toHaveBeenLastCalledWith({ runId: "run_1", text: "Different prompt", changeSeen: null }));
 });
 
-const changedAgent = (mark: string, where: "new" | "open" = "open") => ({ agent: { id: "agent_quill", name: "Quill" }, where, mark });
+const changedAgent = (mark: string, reaches: "new" | "tools" = "tools") => ({ agent: { id: "agent_quill", name: "Quill" }, reaches, mark });
 const heldBack = () => Object.assign(new Error("Held."), { code: "CONFLICT", data: { key: "agent.changedUnseen" } });
 
 test("a message held back over a change its page hadn't shown stays in the field, under the line; sent again, it goes with what is shown", async () => {

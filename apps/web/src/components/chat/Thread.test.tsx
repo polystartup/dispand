@@ -96,7 +96,7 @@ test("nothing said yet invites to start; a conversation that failed before a wor
 });
 
 test("a changed agent is said where the conversation is: after the invitation or Stem's greeting, then under the last message", () => {
-  const changed = { agent: { id: "agent_quill", name: "Quill" }, where: "new" as const, mark: "m" };
+  const changed = { agent: { id: "agent_quill", name: "Quill" }, reaches: "new" as const, mark: "m" };
   const thread = (snap: RunSnapshot, welcome?: string) => (
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
       <ChatThread run={snap} chatStepId="s_chat" canSend onSend={async () => {}} changed={changed} welcome={welcome} />

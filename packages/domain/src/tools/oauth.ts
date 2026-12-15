@@ -1,5 +1,6 @@
 import { timingSafeEqual } from "node:crypto";
 import { and, eq } from "drizzle-orm";
+import { recordSignedIn } from "../audit/tool-call.ts";
 import type { Auth } from "../auth.ts";
 import type { Db } from "../db/client.ts";
 import { inScope, SYSTEM } from "../db/scope.ts";
@@ -97,7 +98,12 @@ async function finishFlow(
     return fail(error instanceof ToolError ? error.stored : stored("tools.fail.signInUnfinished"));
   }
   // Only while the tool still signs in to the server the flow was for: one pointed elsewhere meanwhile isn't connected by it.
-  const [connected] = await app.db.update(toolsTable).set({ oauthStatus: "connected", actionsError: null }).where(sameTarget(row)).returning();
+  const connected = await app.db.transaction(async (tx) => {
+    const [connected] = await tx.update(toolsTable).set({ oauthStatus: "connected", actionsError: null }).where(sameTarget(row)).returning();
+    // What its agents send goes to this person's account from now on.
+    if (connected) await recordSignedIn(tx, { workspaceId: row.workspaceId, ownerId, actor: { type: "user", userId: ownerId } }, row.id);
+    return connected;
+  });
   if (!connected) return { ...back, ok: false };
   // A fresh connection, with the tokens just saved.
   const fresh = await refreshActions(app.db, app.secrets, app.tools, connected).catch((error: unknown) => {

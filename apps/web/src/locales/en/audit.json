@@ -70,7 +70,8 @@
     "tool": {
       "call": "Tool action called",
       "moved": "Runner tool moved to another runner",
-      "updated": "Tool changed"
+      "updated": "Tool changed",
+      "signedIn": "Tool signed in to an account"
     },
     "poll": {
       "run": "Tool polled",

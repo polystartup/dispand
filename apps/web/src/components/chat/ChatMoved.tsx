@@ -74,7 +74,7 @@ export function useAgentChange(
 
 export type AgentChange = NonNullable<Awaited<ReturnType<typeof api.runs.changed>>>;
 
-const CHANGED = { new: "agentChanged", open: "agentChangedOpen", workflow: "agentChangedWorkflow" } as const;
+const CHANGED = { new: "agentChanged", tools: "agentChangedTools", instructions: "agentChangedInstructions" } as const;
 
 /**
  * Says that someone else changed the agent, with a link to what it is now. `before` the first message it is
@@ -84,7 +84,7 @@ export function ChatChanged({ change, held, before = false }: { change: AgentCha
   const { t } = useTranslation("chat");
   return (
     <p role={held ? "alert" : before ? undefined : "status"} className={`text-center text-[13px] text-muted ${before ? "max-w-md" : "mt-3 px-1"}`}>
-      {t(CHANGED[change.where], { agent: change.agent.name })}{" "}
+      {t(CHANGED[change.reaches], { agent: change.agent.name })}{" "}
       {held && (
         <>
           <strong className="font-medium text-fg">{t("notSentYet")}</strong>{" "}

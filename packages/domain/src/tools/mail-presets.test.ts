@@ -1,7 +1,7 @@
 import { call } from "@orpc/server";
 import { and, asc, eq } from "drizzle-orm";
 import { expect, onTestFinished, test } from "vitest";
-import { agentTools, pollItems, runners, runs, tools, triggers } from "../db/schema.ts";
+import { agentTools, audit, pollItems, runners, runs, tools, triggers } from "../db/schema.ts";
 import { Engine } from "../engine/engine.ts";
 import { FakeAdapter } from "../engine/test-support.ts";
 import { Scheduler } from "../engine/scheduler.ts";
@@ -168,6 +168,9 @@ test("Gmail: an OAuth tool whose sign-in asks for the read and compose scopes on
   expect(asked.searchParams.get("redirect_uri")).toBe(`${APP}/oauth/callback`);
   const back = new URL((await fetch(url, { redirect: "manual" })).headers.get("location")!);
   expect(await finishToolAuthorization(w.context, w.context.ownerId, back.searchParams)).toEqual({ toolId: id, ok: true });
+  // The Audit says who signed it in, and nothing of the account.
+  const signedIn = await w.context.db.select().from(audit).where(eq(audit.action, "tool.signedIn"));
+  expect(signedIn).toMatchObject([{ resourceId: id, ownerId: w.context.ownerId, actor: { type: "user", userId: w.context.ownerId }, details: {} }]);
   expect(await call(router.tools.get, { id }, { context: w.context })).toMatchObject({
     oauthStatus: "connected",
     signIn: "connected",

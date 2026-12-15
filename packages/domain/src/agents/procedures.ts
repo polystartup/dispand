@@ -840,7 +840,7 @@ const chat = memberProcedure
   });
 
 /**
- * Whether someone else changed the agent since the person last wrote to it (`changedForNew`), for the conversation they
+ * Whether someone else changed the agent since the person last started a conversation with it (`changedForNew`), for the conversation they
  * are about to start on it, on the harness they picked if any. Polled by a new conversation's page.
  */
 const changed = memberProcedure

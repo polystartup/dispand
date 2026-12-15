@@ -50,6 +50,7 @@ export const AUDIT_ACTIONS = [
   "harness.updated",
   "skill.updated",
   "tool.updated",
+  "tool.signedIn",
   "trigger.created",
   "trigger.updated",
   "trigger.deleted",

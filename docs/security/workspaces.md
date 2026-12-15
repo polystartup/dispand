@@ -89,13 +89,13 @@
   agent is granted. So a manager who points its harness at another address, or moves it to another runner, gets the whole
   conversation sent there. A chat with a workflow takes its agent's instructions again at each new session. Nothing prevents
   it: the Audit records who changed the agent, its harness, a skill or a tool (`agent.updated`, `harness.updated`, `workspace.harnessMoved`,
-  `skill.updated`, `tool.updated`), and the conversation says that its agent's runner or model address changed (`runs.moved`), and that someone
-  else changed what reaches it of its agent since its person last wrote (`runs.changed`, or `agents.changed` before a new one's first message;
+  `skill.updated`, `tool.updated`, `tool.signedIn`), and the conversation says that its agent's runner or model address changed (`runs.moved`), and that someone
+  else changed what reaches it of its agent, the account a tool is signed in to included (`runs.changed`, or `agents.changed` before a new one's first message;
   [which change reaches which](../architecture/chats-and-languages.md)). Those lines are notices, not locks: an open chat reads them every few
   seconds and asks for no agreement, so a turn under way or a queued message goes on without them, and a message sent before the next reading of
   a move goes to the new place. One sent over a change of the agent that its page hadn't shown is held back, before anything is written, and
-  goes once its person sends it again; one sent at the moment the change is being saved can still go. The line doesn't name who made the change (managers read the Audit). It doesn't show when a member signs
-  in again to a tool, with an account of their own.
+  goes once its person sends it again; one sent at the moment the change is being saved can still go. The line doesn't name who made the change (managers read the Audit).
+  What it leaves out is listed there too.
   A conversation's questions go to its person alone, even when "May ask people" is on and for what a consulted
   agent asks: there is no next hop (neither the agent's creator nor the organization's owner), so a question
   asked outside a chat that its person doesn't answer within 72 hours, or can no longer answer, ends unanswered

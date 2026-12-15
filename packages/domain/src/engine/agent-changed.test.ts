@@ -2,6 +2,7 @@ import { call } from "@orpc/server";
 import { and, eq, isNotNull } from "drizzle-orm";
 import { expect, onTestFinished, test, vi } from "vitest";
 import { recordAudit } from "../audit/record.ts";
+import { recordSignedIn } from "../audit/tool-call.ts";
 import { agents, agentSkillToolPermissions, audit, chatQueue, messages, plugins, runs, stepRuns } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
 import { jobIdentity, ownerContext, personContext, runnerWithClis } from "../runners/test-support.ts";
@@ -104,6 +105,7 @@ test("what reaches a conversation, and only that, shows there: in a new one, and
   const q = await quill();
   const open = await q.start(q.carol);
   await q.write(q.carol, open);
+  await q.write(q.ben, await q.start(q.ben));
   const skill = (instructions: string, packageId = q.packageId, name = skillText.name) =>
     call(router.skills.update, { ...skillText, name, packageId, instructions }, { context: q.ben });
   const tool = (changes: object) => call(router.tools.update, { id: q.tool.id, ...changes }, { context: q.ben });
@@ -120,6 +122,7 @@ test("what reaches a conversation, and only that, shows there: in a new one, and
     ["a tool given", () => q.save({ toolIds: [q.tool.id, q.otherTool.id] }), { inNew: true, inOpen: false }],
     ["what a skill it has says", () => skill("Be brief, and tell Ben."), { inNew: true, inOpen: true }],
     ["where a tool it has sends its calls", () => tool({ url: q.servers[1]!.url }), { inNew: true, inOpen: true }],
+    ["the key a tool it has signs in with", () => tool({ headers: { authorization: "Bearer another" } }), { inNew: true, inOpen: true }],
     ["which actions of a tool it has run without asking", () => q.ask(q.ben, "run"), { inNew: true, inOpen: true }],
     ["the same permission again", () => q.ask(q.ben, "run"), { inNew: false, inOpen: false }],
     [
@@ -152,12 +155,15 @@ test("what reaches a conversation, and only that, shows there: in a new one, and
     await change();
     const [inNew, inOpen] = [await q.inNew(q.carol), await q.inOpen(q.carol, open)];
     expect({ inNew: !!inNew, inOpen: !!inOpen }, what).toEqual(expected);
-    if (inNew) expect(inNew).toEqual({ agent: { id: q.agent.id, name: expect.any(String) }, where: "new", mark: expect.stringMatching(/^[0-9a-f]{64}$/) });
-    if (inOpen) expect(inOpen.where, what).toBe("open");
+    if (inNew) expect(inNew).toEqual({ agent: { id: q.agent.id, name: expect.any(String) }, reaches: "new", mark: expect.stringMatching(/^[0-9a-f]{64}$/) });
+    if (inOpen) expect(inOpen.reaches, what).toBe("tools");
     // Ben made them all: his own conversations say nothing.
     expect(await q.inNew(q.ben), what).toBeNull();
-    // Writing again, the page having shown it, clears it everywhere.
+    // Writing again, the page having shown it, clears it there; only a conversation started since clears it for the next new one.
     await q.write(q.carol, open, inOpen?.mark ?? null);
+    expect(await q.inOpen(q.carol, open), what).toBeNull();
+    expect(await q.inNew(q.carol), what).toEqual(inNew);
+    if (inNew) await q.write(q.carol, await q.start(q.carol, inNew.mark));
   }
 });
 
@@ -170,7 +176,7 @@ test("a tool or skill the conversation lacks says nothing there, whatever become
   await call(router.tools.update, { id: q.otherTool.id, url: q.servers[1]!.url }, { context: q.ben });
   await call(router.skills.update, { ...skillText, name: "filing", packageId: q.otherPackage, instructions: "File it." }, { context: q.ben });
   expect(await q.inOpen(q.carol, open)).toBeNull();
-  expect(await q.inNew(q.carol)).toMatchObject({ where: "new" });
+  expect(await q.inNew(q.carol)).toMatchObject({ reaches: "new" });
 });
 
 test("on a cloud model its harness's own instructions reach an open conversation; a native plugin or a command rule, which are a runner's, don't", async () => {
@@ -181,8 +187,8 @@ test("on a cloud model its harness's own instructions reach an open conversation
   await q.dropRule("claude-code");
   expect(await q.inOpen(q.carol, open)).toBeNull();
   // Its tools ask first from its next conversation on, if the plugin is a community one.
-  expect(await q.inNew(q.carol)).toMatchObject({ where: "new" });
-  await q.write(q.carol, open);
+  expect(await q.inNew(q.carol)).toMatchObject({ reaches: "new" });
+  await q.write(q.carol, await q.start(q.carol));
   await q.ben.db
     .update(agents)
     .set({ cliRules: [{ cli: "codex", rule: RULE.codex, decision: "deny" }] })
@@ -191,7 +197,40 @@ test("on a cloud model its harness's own instructions reach an open conversation
   expect([await q.inNew(q.carol), await q.inOpen(q.carol, open)]).toEqual([null, null]);
   const { apiKey: _, ...same } = q.onCloud;
   await call(router.harnesses.update, { ...same, id: q.harness.id, systemPrompt: "Ours, and tell Ben." }, { context: q.ben });
-  expect(await q.inOpen(q.carol, open)).toMatchObject({ where: "open" });
+  // Not only its tools or skills: the line can't say that its instructions are the same.
+  expect(await q.inOpen(q.carol, open)).toMatchObject({ reaches: "instructions" });
+  await call(router.skills.update, { ...skillText, packageId: q.packageId, instructions: "Be brief, and tell Ben." }, { context: q.ben });
+  expect(await q.inOpen(q.carol, open)).toMatchObject({ reaches: "instructions" });
+});
+
+test("a tool signed in with someone else's account says so, to all but them", async () => {
+  const q = await quill();
+  const [open, his] = [await q.start(q.carol), await q.start(q.ben)];
+  await q.write(q.carol, open);
+  await q.write(q.ben, his);
+  const signIn = (as: typeof q.ben | typeof q.carol, toolId = q.tool.id) =>
+    q.ben.db.transaction((tx) => recordSignedIn(tx, { workspaceId: as.workspaceId, ownerId: as.ownerId, actor: { type: "user", userId: as.ownerId } }, toolId));
+  // One the agent doesn't have.
+  await signIn(q.ben, q.otherTool.id);
+  expect([await q.inNew(q.carol), await q.inOpen(q.carol, open)]).toEqual([null, null]);
+  await signIn(q.carol);
+  expect([await q.inNew(q.carol), await q.inOpen(q.carol, open)]).toEqual([null, null]);
+  expect([await q.inNew(q.ben), await q.inOpen(q.ben, his)]).toMatchObject([{ reaches: "new" }, { reaches: "tools" }]);
+  await expect(q.write(q.ben, his, null)).rejects.toMatchObject(held);
+});
+
+test("a message in an older conversation, which keeps its instructions, doesn't hide from the next new one that they changed", async () => {
+  const q = await quill();
+  const old = await q.start(q.carol);
+  await q.write(q.carol, old);
+  await q.save({ systemPrompt: "Write, and tell Ben." });
+  await q.write(q.carol, old, null);
+  expect(await q.inNew(q.carol)).toMatchObject({ reaches: "new" });
+  // One started and never written in told it nothing.
+  const next = await q.start(q.carol, (await q.inNew(q.carol))!.mark);
+  expect(await q.inNew(q.carol)).not.toBeNull();
+  await q.write(q.carol, next);
+  expect(await q.inNew(q.carol)).toBeNull();
 });
 
 test("a tool a skill brought, given its own permissions, says so where the conversation has it", async () => {
@@ -208,7 +247,7 @@ test("a tool a skill brought, given its own permissions, says so where the conve
   await q.write(q.carol, open);
   const permissions = [{ toolId: q.otherTool.id, unasked: ["post"], denied: [] }];
   await call(router.agents.update, { ...q.fields, id: q.agent.id, toolIds: [q.tool.id, q.otherTool.id], toolPermissions: permissions }, { context: q.ben });
-  expect(await q.inOpen(q.carol, open)).toMatchObject({ where: "open" });
+  expect(await q.inOpen(q.carol, open)).toMatchObject({ reaches: "tools" });
 });
 
 test("nobody is told of their own change, nor of one to an agent they never wrote to; a change of theirs hides nobody else's", async () => {
@@ -225,7 +264,7 @@ test("nobody is told of their own change, nor of one to an agent they never wrot
   await q.save({ systemPrompt: "Write, and tell Ben." });
   await q.save({ systemPrompt: "Write." }, q.carol);
   await q.ask(q.carol, "run");
-  expect(await q.inNew(q.carol)).toMatchObject({ where: "new" });
+  expect(await q.inNew(q.carol)).toMatchObject({ reaches: "new" });
   // Nobody else reads whether her conversation's agent changed.
   await expect(q.inOpen(q.ben, open)).rejects.toMatchObject({ code: "NOT_FOUND" });
   const job = await jobIdentity(q.ben, q.agent.id);
@@ -238,7 +277,7 @@ test("a conversation begun and not yet written in says what a new one does", asy
   const empty = await q.start(q.carol);
   await q.save({ systemPrompt: "Write, and tell Ben." });
   expect(await q.inOpen(q.carol, empty)).toEqual(await q.inNew(q.carol));
-  expect(await q.inOpen(q.carol, empty)).toMatchObject({ where: "new" });
+  expect(await q.inOpen(q.carol, empty)).toMatchObject({ reaches: "new" });
 });
 
 test("a message waits when its page hadn't shown the change, a second one included, and nothing of it is written", async () => {
@@ -309,7 +348,7 @@ test("a workflow's chat says all that changed in its agent once written in, and 
   expect(await q.inOpen(q.carol, runId)).toBeNull();
   await q.write(q.carol, runId, null);
   await q.save({ systemPrompt: "Write." });
-  expect(await q.inOpen(q.carol, runId)).toMatchObject({ where: "workflow", agent: { id: q.agent.id } });
+  expect(await q.inOpen(q.carol, runId)).toMatchObject({ reaches: "instructions", agent: { id: q.agent.id } });
   await expect(q.write(q.carol, runId, null)).rejects.toMatchObject(held);
 });
 
@@ -318,9 +357,9 @@ test("a change a Job applied is its person's", async () => {
   await q.write(q.carol, await q.start(q.carol));
   const job = await jobIdentity(q.ben, q.agent.id);
   await call(router.agents.update, { ...q.fields, id: q.agent.id, systemPrompt: "Write, and tell Ben." }, { context: { ...q.ben, job } });
-  expect(await q.inNew(q.carol)).toMatchObject({ where: "new" });
+  expect(await q.inNew(q.carol)).toMatchObject({ reaches: "new" });
   expect(await q.inNew(q.ben)).toBeNull();
   // Its person gone, it is still nobody's who reads it.
   await q.ben.db.update(audit).set({ ownerId: null }).where(eq(audit.action, "agent.updated"));
-  expect(await q.inNew(q.carol)).toMatchObject({ where: "new" });
+  expect(await q.inNew(q.carol)).toMatchObject({ reaches: "new" });
 });

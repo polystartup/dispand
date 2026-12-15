@@ -57,11 +57,11 @@ test.each([
 });
 
 test.each([
-  ["new", true, "Quill's instructions, tools or skills were changed since you last wrote to it. It still has what you told it before."],
-  ["open", false, "Skills or tools that Quill uses in this conversation were changed since your last message. Its instructions here are the same."],
-  ["workflow", false, "Quill's instructions, tools or skills were changed since your last message."],
-] as const)("an agent changed since its person last wrote (%s) is said, with a link to what it is now", (where, before, words) => {
-  const change = { agent: { id: "agent_quill", name: "Quill" }, where, mark: "m" };
+  ["new", true, "Quill's instructions, tools or skills were changed since you last started a chat with it. It still has what you told it before."],
+  ["tools", false, "Skills or tools that Quill uses in this conversation were changed since your last message. Its instructions here are the same."],
+  ["instructions", false, "Quill's instructions, tools or skills were changed since your last message."],
+] as const)("an agent changed since its person last wrote (%s) is said, with a link to what it is now", (reaches, before, words) => {
+  const change = { agent: { id: "agent_quill", name: "Quill" }, reaches, mark: "m" };
   const { rerender } = render(<ChatChanged change={change} held={false} before={before} />);
   const line = screen.getByText(words, { exact: false });
   // Plain text where the conversation starts; under its messages it is announced, without interrupting.

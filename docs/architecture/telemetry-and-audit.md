@@ -125,7 +125,8 @@
   `harness.updated`, with its kind, `address` `changed` when its provider or address did, `instructions` when its own did, and the runner it
   moved to; never the address. A save of a skill, a plugin's update and a decided conflict included: `skill.updated`, with the package's id,
   `content` (its text) and `access` (the tools it brings). A tool pointed elsewhere, or one of its actions turned off or on for the workspace:
-  `tool.updated`, with its id, `address` or `permissions`. A native plugin's grant says whether the agent's set changed (`access`), and its
+  `tool.updated`, with its id, `address` or `permissions`. A tool signed in through OAuth, or given other credentials where it is:
+  `tool.signedIn`, with its id and nothing of the account. A native plugin's grant says whether the agent's set changed (`access`), and its
   approved version, by itself or with the plugin's update, whether it is another one (`content`). A native plugin's preference per runner and CLI
   (`runners/workspace-plugin.ts`): `plugin.nativeDeclined` when a person removes it there, so later
   reviews there leave it unticked, and `plugin.nativeDeclineCleared` when they install it there
