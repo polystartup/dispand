@@ -79,6 +79,7 @@ doesn't hide the line from the next new one. A chat made later, with instruction
 | On a cloud model, its harness's own instructions | Says so | Says so, and no longer that its instructions are the same |
 | A native plugin it is granted, or its new version | Says so | On a runner |
 | On a runner, its harness's permission mode, or a command rule saved for that CLI | Says so | Says so |
+| The workspace's strict permissions, switched on or off | Says so | Says so |
 | Its name, description or model; whom it may ask | Silent | Silent |
 
 A workflow's chat takes all of its agent again at each session, so it says all of these once its person wrote in it. Nobody is told of what
@@ -95,7 +96,6 @@ Its accepted limits:
   message waits in the queue or a turn goes on.
 - A change can be said twice, never missed, when its person saw it after the session on a harness began, then goes back to that harness
   in the same conversation.
-- Strict permissions switched on or off say nothing yet: no Audit row records it.
 - A skill picked for one message isn't covered, nor what a removal takes from a person's Stem, whose rows don't name it.
 - An agent given all the tables, or all the agents to ask, has those there are: one made or deleted changes nothing of the agent.
 - A permission that strict permissions had stopped honouring, saved again as it was, says nothing: a save is compared by what it stores.

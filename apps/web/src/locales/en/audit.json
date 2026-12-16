@@ -123,6 +123,9 @@
       "personPurged": "Deleted person purged",
       "personRestored": "Deleted person restored",
       "retentionChanged": "Data retention changed",
+      "strictPermissionsSwitched": "Strict permissions switched",
+      "strictPermissionsSwitched_on": "Strict permissions switched on",
+      "strictPermissionsSwitched_off": "Strict permissions switched off",
       "contentRemoved": "Content removed by retention"
     },
     "profile": {

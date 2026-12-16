@@ -1,8 +1,8 @@
 import { call } from "@orpc/server";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { JOB_STEP } from "../engine/job-def.ts";
 import { afterEach, expect, test, vi } from "vitest";
-import { plugins, questions, runs, stepRuns, tools } from "../db/schema.ts";
+import { audit, plugins, questions, runs, stepRuns, tools } from "../db/schema.ts";
 import { sessionTooling, toolingOf } from "../engine/tooling.ts";
 import { snapshotToolPermissions } from "../platform/proposals.ts";
 import { pollableActions } from "../tools/pollable.ts";
@@ -157,6 +157,39 @@ test("turning strict permissions on makes stored choices ask; turning them off k
   await s.strict(false);
   expect(await s.nextJob()).toEqual(GRANTED);
   expect(await s.shown()).toBe("run");
+});
+
+test("each switch of strict permissions leaves one Audit row, with who and the new state only, or nothing changes", async () => {
+  const context = await ownerContext();
+  const strict = (on: boolean) => call(router.workspace.setStrictPermissions, { strict: on }, { context });
+  const rows = async () => {
+    const found = await context.db.select().from(audit).where(eq(audit.action, "workspace.strictPermissionsSwitched")).orderBy(audit.at);
+    return found.map(({ actor, workspaceId, resourceType, resourceId, details }) => ({ actor, workspaceId, resourceType, resourceId, details }));
+  };
+  const { workspaceId } = context;
+  const row = (status: "on" | "off") => ({
+    actor: { type: "user", userId: context.ownerId },
+    workspaceId,
+    resourceType: "workspace",
+    resourceId: workspaceId,
+    details: { status },
+  });
+  // Off until set: nothing is switched.
+  await strict(false);
+  expect(await rows()).toEqual([]);
+  await strict(true);
+  await strict(true);
+  expect(await rows()).toEqual([row("on")]);
+  await strict(false);
+  await strict(false);
+  expect(await rows()).toEqual([row("on"), row("off")]);
+  // Again, its settings row there this time.
+  await strict(true);
+  expect(await rows()).toEqual([row("on"), row("off"), row("on")]);
+  // The row can't be written: the switch isn't made.
+  await context.db.execute(sql`alter table audit add constraint refused check (details ->> 'status' is distinct from 'off') not valid`);
+  await expect(strict(false)).rejects.toThrow();
+  expect(await call(router.workspace.strictPermissions, undefined, { context })).toEqual({ strict: true });
 });
 
 test("with strict permissions, a grant for an edited agent doesn't reach a Job made from its earlier configuration", async () => {

@@ -160,6 +160,7 @@ test("what reaches a conversation, and only that, shows there: in a new one, and
   const skill = (instructions: string, packageId = q.packageId, name = skillText.name) =>
     call(router.skills.update, { ...skillText, name, packageId, instructions }, { context: q.ben });
   const tool = (changes: object) => call(router.tools.update, { id: q.tool.id, ...changes }, { context: q.ben });
+  const strict = (on: boolean) => call(router.workspace.setStrictPermissions, { strict: on }, { context: q.ben });
   const changes: [string, () => Promise<unknown>, { inNew: boolean; inOpen: boolean }][] = [
     ["the same settings saved again", () => q.save({}), { inNew: false, inOpen: false }],
     ["its name", () => q.save({ name: "Feather" }), { inNew: false, inOpen: false }],
@@ -214,6 +215,9 @@ test("what reaches a conversation, and only that, shows there: in a new one, and
       () => call(router.harnesses.update, { ...q.onRunner, id: q.harness.id, permissionMode: "plan", model: "opus" }, { context: q.ben }),
       { inNew: false, inOpen: false },
     ],
+    ["strict permissions switched on", () => strict(true), { inNew: true, inOpen: true }],
+    ["strict permissions on again", () => strict(true), { inNew: false, inOpen: false }],
+    ["strict permissions switched off", () => strict(false), { inNew: true, inOpen: true }],
   ];
   for (const [what, change, expected] of changes) {
     expect([await q.inNew(q.carol), await q.inOpen(q.carol, open)], `before: ${what}`).toEqual([null, null]);

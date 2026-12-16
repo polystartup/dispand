@@ -91,6 +91,7 @@ export const CHANGES = {
   "trigger.deleted": ["instructions"],
   "plugin.nativeGranted": ["access"],
   "plugin.nativeApproved": ["content"],
+  "workspace.strictPermissionsSwitched": [],
 } as const satisfies Partial<Record<AuditAction, readonly (keyof AuditDetails)[]>>;
 type Change = keyof typeof CHANGES;
 const ACTIONS = Object.keys(CHANGES) as Change[];
@@ -252,6 +253,9 @@ const pluginRows = (db: Db, agentId: string) =>
     ),
   );
 
+/** Strict permissions, which decide what every agent of the workspace runs without asking. */
+const strictRows = eq(audit.action, "workspace.strictPermissionsSwitched" satisfies Change);
+
 /** Where its tools are, as whom they are signed in, which version of its plugin one runs and what they may do. */
 const toolRows = (ids: string[]) => or(about("tool.updated", ids, "address", "permissions", "content"), about("tool.signedIn", ids), about("tool.moved", ids));
 
@@ -289,6 +293,7 @@ async function wholeAgent(db: Db, agentId: string, harnessId: string, since: Sin
         ),
         toolRows(toolIds),
         pluginRows(db, agentId),
+        strictRows,
       ),
     ),
     after(since.harness, harnessRows(db, agentId, harnessId)),
@@ -316,6 +321,7 @@ async function openSession(db: Db, run: RunRow, agentId: string, harnessId: stri
           "content",
         ),
         toolRows(tools),
+        strictRows,
       ),
     ),
     after(since.harness, or(harnessRows(db, agentId, harnessId), and(pluginRows(db, agentId), onHarness(db, harnessId, eq(harnesses.type, "cli"))))),

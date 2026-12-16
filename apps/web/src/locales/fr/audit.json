@@ -123,6 +123,9 @@
       "personPurged": "Personne supprimée effacée",
       "personRestored": "Personne supprimée rétablie",
       "retentionChanged": "Conservation des données modifiée",
+      "strictPermissionsSwitched": "Autorisations strictes modifiées",
+      "strictPermissionsSwitched_on": "Autorisations strictes activées",
+      "strictPermissionsSwitched_off": "Autorisations strictes désactivées",
       "contentRemoved": "Contenu effacé par la conservation des données"
     },
     "profile": {

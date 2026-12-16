@@ -109,7 +109,14 @@ function mountSession(initial: Surface[] = [{ surfaceKey: "left", runId: "run_1"
       <ChatSessionsProvider key={session}>
         {surfaces.map(({ surfaceKey, runId }) => (
           <section aria-label={surfaceKey} key={surfaceKey}>
-            <ChatPanel surfaceKey={surfaceKey} triggerId="trigger_1" pickerAgentId="agent_1" runId={runId} onRunStarted={started} composerTools={<QuoteAction />} />
+            <ChatPanel
+              surfaceKey={surfaceKey}
+              triggerId="trigger_1"
+              pickerAgentId="agent_1"
+              runId={runId}
+              onRunStarted={started}
+              composerTools={<QuoteAction />}
+            />
           </section>
         ))}
       </ChatSessionsProvider>

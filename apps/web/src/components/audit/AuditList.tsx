@@ -18,8 +18,9 @@ const shownAt = (at: string) => new Date(`${at.slice(0, 23)}Z`);
 const CENTS = new Set<string>(AUDIT_CENTS);
 const PRICES = new Set<string>(AUDIT_PRICES);
 
-/** Which words a row's action takes: a pause says what paused it. */
-const wordsFor = (row: Row) => (row.action === "job.paused" ? row.details.reason : undefined);
+/** Which words a row's action takes: a pause says what paused it, strict permissions what they were switched to. */
+const wordsFor = (row: Row) =>
+  row.action === "job.paused" ? row.details.reason : row.action === "workspace.strictPermissionsSwitched" ? row.details.status : undefined;
 
 function Actor({ row }: { row: Row }) {
   const { t } = useTranslation("audit");
