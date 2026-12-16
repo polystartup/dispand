@@ -558,7 +558,13 @@ test(
       }),
     );
     expect(locked()).toEqual(["agents", "triggers"]);
-    await recording.db.transaction((tx) => context.engine.deleteAgents(tx, { workspaceId: context.workspaceId, ownerId: context.ownerId, actor: { type: "user", userId: context.ownerId }, jobId: null }, [agent.id]));
+    await recording.db.transaction((tx) =>
+      context.engine.deleteAgents(
+        tx,
+        { workspaceId: context.workspaceId, ownerId: context.ownerId, actor: { type: "user", userId: context.ownerId }, jobId: null },
+        [agent.id],
+      ),
+    );
     expect(locked()).toEqual(["agents", "triggers"]);
     // Once the delete is through, the trigger went with its agent: starting it finds nothing.
     await expect(call(router.jobs.start, { triggerId: trigger.id }, { context })).rejects.toMatchObject({ code: "NOT_FOUND" });
@@ -577,7 +583,13 @@ test("deleting an agent with a Job going locks the agent before the Job's run, a
   );
   await call(router.jobs.start, { triggerId: trigger.id }, { context });
   recording.statements.length = 0;
-  await recording.db.transaction((tx) => context.engine.deleteAgents(tx, { workspaceId: context.workspaceId, ownerId: context.ownerId, actor: { type: "user", userId: context.ownerId }, jobId: null }, [agent.id]));
+  await recording.db.transaction((tx) =>
+    context.engine.deleteAgents(
+      tx,
+      { workspaceId: context.workspaceId, ownerId: context.ownerId, actor: { type: "user", userId: context.ownerId }, jobId: null },
+      [agent.id],
+    ),
+  );
   const at = (table: string) => recording.statements.findIndex((q) => new RegExp(`^select .* from "${table}".* for (no key )?update`, "s").test(q));
   expect(at("agents")).toBeGreaterThanOrEqual(0);
   expect(at("agents")).toBeLessThan(at("runs"));

@@ -140,7 +140,7 @@ test.each(["allow", "deny"] as const)("a scoped %s sends the selected owner choi
   expect(
     screen.getByRole("radio", {
       name: "Remember this for this and all future runs",
-      description: "This rule, with any command in it, shows on the agent's page. Unless the agent is your Stem, everyone in the workspace can read it.",
+      description: "This rule, with any command in it, shows on the agent's page, where everyone in the workspace can read it.",
     }),
   ).toBeTruthy();
   await user.click(screen.getByLabelText("Remember this for this run only"));

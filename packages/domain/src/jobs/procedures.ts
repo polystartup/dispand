@@ -1,6 +1,6 @@
 import { ChatSelection } from "../harnesses/model.ts";
 import { ORPCError } from "@orpc/server";
-import { and, asc, count, desc, eq, inArray, isNull, or } from "drizzle-orm";
+import { and, asc, count, desc, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 import type { Db, Tx } from "../db/client.ts";
 import { agents, type JobCause, messages, questions, runs, stepRuns, triggers } from "../db/schema.ts";

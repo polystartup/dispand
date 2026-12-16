@@ -142,4 +142,5 @@ export async function readByJob(s: Asked, as: JobIdentity) {
 }
 
 /** The calls whose answer holds one of `texts`. */
-export const telling = (read: Map<string, string>, texts: string[]) => [...read].filter(([, out]) => texts.some((text) => out.includes(text))).map(([name]) => name);
+export const telling = (read: Map<string, string>, texts: string[]) =>
+  [...read].filter(([, out]) => texts.some((text) => out.includes(text))).map(([name]) => name);

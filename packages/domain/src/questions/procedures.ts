@@ -265,7 +265,7 @@ const list = memberProcedure.input(z.object({ status: z.enum(["pending", "all"])
       escalation: await escalationOf(context.db, r.q),
       orphaned: r.q.orphaned,
       workflow: r.workflowId ? { id: r.workflowId, name: r.workflowName! } : null,
-      // A Job's agent; `id` null once it was deleted, and its name then says so (`jobs/agent-name.ts`), or in a run the caller can't open (it may be a person's Stem).
+      // A Job's agent; `id` null once it was deleted, and its name then says so (`jobs/agent-name.ts`), or in a run the caller can't open (another person's conversation).
       agent: r.agentName !== null ? { id: openable(r.q.runId) && r.agentId, name: r.agentName } : null,
       trigger: r.triggerId && openable(r.q.runId) ? { id: r.triggerId, name: r.triggerName! } : null,
       kind: r.q.kind,

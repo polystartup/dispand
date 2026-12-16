@@ -64,9 +64,7 @@ test("MoveRunner › a manager moves the harnesses to another runner, asked once
   const done = await screen.findByText("2 harnesses moved to New box.");
   expect(done.parentElement!.textContent).toContain("Set allowBypass on New box for what runs in bypass mode: Codex.");
   expect(done.parentElement!.textContent).toContain("Ordinary Codex chats need gVisor on the other runner.");
-  expect(done.parentElement!.textContent).toContain(
-    "Local mail moved too: agents ask again before running its actions, and its polls start over (New mail)",
-  );
+  expect(done.parentElement!.textContent).toContain("Local mail moved too: agents ask again before running its actions, and its polls start over (New mail)");
   expect(done.parentElement!.textContent).toContain("Files stays here for now (a session running here has it, its poll has items waiting or a walk under way)");
 });
 

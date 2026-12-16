@@ -1,4 +1,4 @@
-import { and, asc, eq, gte, inArray, isNull, lt, ne, or } from "drizzle-orm";
+import { and, asc, eq, gte, inArray, isNull, lt, ne } from "drizzle-orm";
 import type { Db } from "../db/client.ts";
 import { agents, questions, runs, tables, tools, triggers } from "../db/schema.ts";
 import { errorKind } from "../log.ts";

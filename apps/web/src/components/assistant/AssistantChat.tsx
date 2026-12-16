@@ -420,7 +420,7 @@ function Starting({ assistantName }: { assistantName: string }) {
 }
 
 /**
- * First launch, before the person has a Stem: its chat, short of the one thing it needs. While the
+ * First launch, before the workspace has Stem: its chat, short of the one thing it needs. While the
  * workspace has no harness, a manager connects one in place with the harness form's key step:
  * Connect saves the harness with the values the form's next step would start from, without showing
  * it (the model too, unless none was found for the key). A member waits for a manager. Once a

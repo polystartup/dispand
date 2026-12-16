@@ -86,7 +86,7 @@ export const CONSULT_PROMPT = [
 
 /**
  * A consulted Job's trigger node outputs: the question and the asking agent's name. Never the asking Job's id: it may be
- * a private conversation's, or a Stem's, and the consulted agent could write it where others read.
+ * a private conversation's, and the consulted agent could write it where others read.
  */
 export function consultOutputs(input: { question: string; askingAgent: string }): Record<string, string> {
   return { question: input.question, asking_agent: input.askingAgent };

@@ -154,6 +154,16 @@ test("what waits › a reached budget's work in groups, and what the reader may 
         pollItemIds: ["item_1", "item_2"],
         tableChangeIds: [],
       },
+      {
+        triggerId: "trg_stem",
+        name: "Stem's inbox",
+        pollItems: 1,
+        tableChanges: 0,
+        firstSeen: T1,
+        lastSeen: T1,
+        pollItemIds: ["item_stem"],
+        tableChangeIds: [],
+      },
       { triggerId: "trg_mail", name: "Mail", pollItems: 0, tableChanges: 1, firstSeen: T3, lastSeen: T3, pollItemIds: [], tableChangeIds: ["fire"] },
     ],
     // Mia's workflow run and her chat.
@@ -321,7 +331,7 @@ test("waits › dropping items leaves the Jobs paused, and stopping Jobs leaves 
   expect(await statusOf(owner, "run_gone")).toBe("running");
 });
 
-test("waits › budget.stopped counts what it did, by whom, at a Stem's budget as at any agent's", async () => {
+test("waits › budget.stopped counts what it did, by whom, at Stem's budget as at any agent's", async () => {
   const { owner, mia } = await flood();
   await stop(owner, ["run_mail_1"]);
   await drop(owner, { pollItemIds: ["item_1"] });
@@ -408,8 +418,8 @@ test("waits › an item is counted, listed and dropped under the budget it names
   expect(await owner.db.select({ id: pollItems.id, status: pollItems.status }).from(pollItems).orderBy(pollItems.id)).toEqual([
     { id: "item_1", status: "deferred" },
     { id: "item_2", status: "deferred" },
-    { id: "item_stem", status: "deferred" },
     { id: "item_reader", status: "deferred" },
+    { id: "item_stem", status: "deferred" },
     { id: "item_writer", status: "stopped" },
   ]);
 });

@@ -16,6 +16,7 @@ const TABLES = ["memories", "memoryRevisions"];
 /** [file, what keeps a private entry from anyone else]. */
 const LISTED: [string, string][] = [
   ["packages/domain/src/auth.ts", "hands Better Auth the schema; it reads its own tables"],
+  ["packages/domain/src/engine/engine.ts", "counts a deleted agent's entries for the Audit, and names no one"],
   ["packages/domain/src/memory/procedures.ts", "a scope names its person, the one asking; an entry by id goes through the store"],
   ["packages/domain/src/memory/store.ts", "a scope names its person (`inScope`); an entry by id is the asking person's or not found (`reachable`)"],
   ["packages/domain/src/plugins/closure.ts", "counts an agent's or a table's entries, and names no one"],

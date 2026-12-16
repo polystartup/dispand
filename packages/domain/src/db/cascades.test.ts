@@ -116,18 +116,16 @@ test("deleting a person deletes their chats with Stem; Stem they opened, the age
   );
   const { agentId: stem } = await ensureAssistant(owner.db, "pat", harness.id, owner.workspaceId);
   const writer = await call(router.agents.create, { name: "Writer", harnessId: harness.id, systemPrompt: "" }, { context: pat });
-  await owner.db
-    .insert(runs)
-    .values({
-      id: "pats-chat",
-      conversationId: "pats-chat",
-      workspaceId: owner.workspaceId,
-      ownerId: "pat",
-      agentId: stem,
-      source: "agent",
-      version: 0,
-      status: "running",
-    });
+  await owner.db.insert(runs).values({
+    id: "pats-chat",
+    conversationId: "pats-chat",
+    workspaceId: owner.workspaceId,
+    ownerId: "pat",
+    agentId: stem,
+    source: "agent",
+    version: 0,
+    status: "running",
+  });
   const table = await call(router.tables.create, { name: "Notes" }, { context: pat });
   await owner.db.delete(user).where(eq(user.id, "pat"));
   expect(

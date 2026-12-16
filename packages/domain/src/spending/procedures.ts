@@ -216,13 +216,7 @@ const pastJobLimit = memberProcedure
     }),
   )
   .handler(async ({ input, context }) => ({
-    jobs: await jobsPast(
-      context.db,
-      context.access.workspaceId,
-      input.subject,
-      input.cents,
-      reader(context).readable,
-    ),
+    jobs: await jobsPast(context.db, context.access.workspaceId, input.subject, input.cents, reader(context).readable),
   }));
 
 /** The time zone its days and months are counted in: a named zone, never an offset. */

@@ -152,7 +152,12 @@ async function pollView(context: Caller, triggerId: string) {
       ? []
       : items
           .filter((i) => i.firstSeen.getTime() === p.at.getTime())
-          .map((i) => ({ itemId: i.itemId, status: i.status, ...(i.runId && open.has(i.runId) ? { runId: i.runId } : {}), ...(i.message ? { message: i.message } : {}) })),
+          .map((i) => ({
+            itemId: i.itemId,
+            status: i.status,
+            ...(i.runId && open.has(i.runId) ? { runId: i.runId } : {}),
+            ...(i.message ? { message: i.message } : {}),
+          })),
   }));
 }
 

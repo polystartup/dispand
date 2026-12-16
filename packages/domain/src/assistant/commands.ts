@@ -2,7 +2,7 @@ import { pluginNativeKey, workspaceNativeKey } from "../skills/native.ts";
 import { filesOverridden } from "../skills/runner-access.ts";
 import { ORPCError } from "@orpc/server";
 import type { HarnessCommand } from "@dispand/runner-protocol";
-import { and, asc, eq, isNull, or, sql } from "drizzle-orm";
+import { and, asc, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { agents, harnesses, runs, skillPackages, skills, skillFiles, plugins, stepRuns } from "../db/schema.ts";
 import { newId } from "../ids.ts";

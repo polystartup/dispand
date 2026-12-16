@@ -154,9 +154,9 @@ test("a waiting item names the budget that holds it, the first in lock order, fo
   expect(await waitingCounts(s.db, s.workspaceId)).toMatchObject({ pollItems: 0 });
 });
 
-test("a Stem's own budget names its trigger's waiting items, which only that budget lists and drops", async () => {
+test("Stem's budget names its trigger's waiting items, which only that budget lists and drops", async () => {
   const s = await setup();
-  // The workspace's budget raised: only the person's Stem's, $0 a day, holds their Stem's trigger.
+  // The workspace's budget raised: only Stem's, $0 a day, holds its trigger.
   await s.db.update(spendingLimits).set({ amountCents: 1000 }).where(eq(spendingLimits.id, "lim"));
   const stem = await call(router.agents.create, { name: "Stem", harnessId: s.agent.harnessId, systemPrompt: "" }, { context: s.context });
   await s.db.update(agents).set({ builtIn: "assistant", ownerId: s.ownerId }).where(eq(agents.id, stem.id));

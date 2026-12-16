@@ -7,14 +7,14 @@ import type { Bundle } from "./bundles.ts";
 import { callPlatformTool, type JobIdentity, toolsOf } from "./call.ts";
 
 // Agents with `configure` read what the workspace may spend and has spent, as Settings › Spending
-// shows it, and never change it. A person's Stem's spend is told apart to that person's own Stem
-// only: any other agent's Job is read by the workspace, so it reads every Stem folded.
+// shows it, and never change it. Stem's spend is any agent's; what one person's chat cost, only
+// that person's own chats read.
 
 const READS = ["spending_agent", "spending_job", "spending_month", "spending_trigger"];
 
 /**
- * Mia manages the workspace and Lea is a member, each with their Stem's chat going. Mia started
- * Builder (`configure`) and Clerk (`data` only). This month, each Stem and Builder spent.
+ * Mia manages the workspace and Lea is a member, each with a chat with Stem going. Mia started
+ * Builder (`configure`) and Clerk (`data` only). This month, each chat and Builder spent.
  */
 async function setup() {
   const owner = await ownerContext();
@@ -80,7 +80,11 @@ test("tool › offered with configure, refused without", async () => {
   // What it reads: this month, by agent.
   expect(await s.tool(s.builder, "spending_month")).toMatchObject({
     ok: true,
-    output: { byAgent: [{ agentId: s.builder.agentId, name: "Builder", spend: { estimatedMicros: 3_000_000, subscriptionMicros: 0 } }] },
+    output: {
+      byAgent: expect.arrayContaining([
+        expect.objectContaining({ agentId: s.builder.agentId, name: "Builder", spend: { estimatedMicros: 3_000_000, subscriptionMicros: 0 } }),
+      ]),
+    },
   });
   expect(await s.tool(s.builder, "spending_job", { runId: s.builder.runId })).toMatchObject({
     ok: true,
@@ -88,7 +92,7 @@ test("tool › offered with configure, refused without", async () => {
   });
 });
 
-test("tool › gives Stem's spend as any agent's, to every reader, and nobody's chat with it but to that person's Stem", async () => {
+test("tool › gives Stem's spend as any agent's, to every reader, and what a person's chat with it cost to that person's own chats alone", async () => {
   const s = await setup();
   for (const as of [s.builder, s.chats.mia]) {
     const month = await s.tool(as, "spending_month");

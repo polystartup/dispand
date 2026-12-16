@@ -1,7 +1,7 @@
 import { call, ORPCError } from "@orpc/server";
 import { expect, test } from "vitest";
 import { eq } from "drizzle-orm";
-import { agents, runs, user, workspaces } from "../db/schema.ts";
+import { runs, user, workspaces } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
 import { runnerWithClis, emptyContext, jobIdentity, ownerContext, personContext } from "../runners/test-support.ts";
 import { AUDIT_PAGE, listAudit } from "./list.ts";
@@ -156,7 +156,7 @@ test("a row of the built-in agent shows its name", async () => {
   expect(row).toMatchObject({ agentName: "Stem" });
 });
 
-test("the Budgets family lists budget rows only, and a Stem's rows by their actor", async () => {
+test("the Budgets family lists budget rows only", async () => {
   const context = await ownerContext();
   const base = { workspaceId: context.workspaceId, ownerId: null, agentId: null } as const;
   await recordAudit(context.db, {
@@ -178,53 +178,22 @@ test("the Budgets family lists budget rows only, and a Stem's rows by their acto
   expect((await call(router.audit.list, { resourceType: "budget" }, { context })).rows.map((r) => r.action)).toEqual(["budget.reached"]);
 });
 
-test("a price's row names its model only to a reader who may see that price: whoever set it, or one who sees an agent using it", async () => {
+test("a price's row names its model to every manager and to a Job, whoever set it and whatever agent uses it", async () => {
   const owner = await ownerContext();
   const max = await personContext(owner, "max", "manager");
   const cloud = { type: "cloud", name: "API", kind: "openai-compatible", baseUrl: "https://llm.test/v1", model: "m", systemPrompt: "" };
   const harness = await call(router.harnesses.create, cloud as never, { context: owner });
-  // The owner's own Stem picks a model no shared agent uses, and the owner prices it and the harness's model.
-  const stem = { id: "agent_own_stem", name: "Stem", builtIn: "assistant" as const, model: "owners-pick" };
-  await owner.db.insert(agents).values({ ...stem, workspaceId: owner.workspaceId, ownerId: owner.ownerId, harnessId: harness.id, systemPrompt: "" });
   const $1 = { input: 1e6, output: 1e6, cacheRead: 1e6, cacheWrite: 1e6 };
-  for (const model of ["owners-pick", "m"]) await call(router.spending.setPrice, { harnessId: harness.id, model, price: $1 }, { context: owner });
+  for (const model of ["no-agents", "m"]) await call(router.spending.setPrice, { harnessId: harness.id, model, price: $1 }, { context: owner });
   const prices = async (context: typeof owner | (typeof owner & { job: Awaited<ReturnType<typeof jobIdentity>> })) =>
     (await call(router.audit.list, { action: "budget.set" }, { context })).rows.map((r) => [r.details?.model, r.details?.inputPrice]);
-  // The owner reads both; Max reads the harness's own model, and the other price without its model.
-  expect(await prices(owner)).toEqual([
-    ["m", 1e6],
-    ["owners-pick", 1e6],
-  ]);
-  expect(await prices(max)).toEqual([
-    ["m", 1e6],
-    [undefined, 1e6],
-  ]);
-  // A shared Job started by the owner reads as no one's: it doesn't see the owner's private model.
-  const job = { ...owner, job: await jobIdentity(owner) };
-  expect(await prices(job)).toEqual([
-    ["m", 1e6],
-    [undefined, 1e6],
-  ]);
-  // Its price taken back and its Stem on another model, the owner still reads what they set; Max still doesn't.
-  await call(router.spending.setPrice, { harnessId: harness.id, model: "owners-pick", price: null }, { context: owner });
-  await owner.db.update(agents).set({ model: null }).where(eq(agents.id, "agent_own_stem"));
-  expect(await prices(owner)).toEqual([
-    ["owners-pick", undefined],
-    ["m", 1e6],
-    ["owners-pick", 1e6],
-  ]);
-  expect(await prices(max)).toEqual([
-    [undefined, undefined],
-    ["m", 1e6],
-    [undefined, 1e6],
-  ]);
-  // Once a shared agent picks it, Max reads it too.
-  await call(router.agents.create, { name: "Writer", harnessId: harness.id, model: "owners-pick", systemPrompt: "" }, { context: owner });
-  expect(await prices(max)).toEqual([
-    ["owners-pick", undefined],
-    ["m", 1e6],
-    ["owners-pick", 1e6],
-  ]);
+  await call(router.spending.setPrice, { harnessId: harness.id, model: "no-agents", price: null }, { context: owner });
+  for (const reader of [owner, max, { ...owner, job: await jobIdentity(owner) }])
+    expect(await prices(reader)).toEqual([
+      ["no-agents", undefined],
+      ["m", 1e6],
+      ["no-agents", 1e6],
+    ]);
 });
 
 test("a Job's list leaves out the rows of runs it can't read, a private conversation's and what it consulted; their manager sees them", async () => {

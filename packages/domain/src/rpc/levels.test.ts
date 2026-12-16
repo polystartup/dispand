@@ -2,7 +2,7 @@ import { call } from "@orpc/server";
 import { expect, test } from "vitest";
 import { runnerWithClis, jobIdentity, ownerContext, personContext, stemOf } from "../runners/test-support.ts";
 import { eq } from "drizzle-orm";
-import { agents, questions, runs, tools, triggers, workspaceMembers } from "../db/schema.ts";
+import { questions, runs, tools, triggers, workspaceMembers } from "../db/schema.ts";
 import { callPlatformTool, type JobIdentity } from "../platform/call.ts";
 import { newId } from "../ids.ts";
 import { router } from "./router.ts";
