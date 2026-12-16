@@ -1,7 +1,20 @@
 import { call } from "@orpc/server";
 import { expect, test } from "vitest";
 import { eq, sql } from "drizzle-orm";
-import { account, organizationMembers, organizations, agents, runs, schedules, tools, user, workflowVersions, workspaces } from "../db/schema.ts";
+import {
+  account,
+  organizationMembers,
+  organizations,
+  agents,
+  runs,
+  scheduleFires,
+  schedules,
+  tools,
+  user,
+  workflowVersions,
+  workspaces,
+} from "../db/schema.ts";
+import { Scheduler } from "../engine/scheduler.ts";
 import { router } from "../rpc/router.ts";
 import { runnerWithClis, asCli, harnessIn, ownerContext, secondWorkspace } from "../runners/test-support.ts";
 import { addStep, type AgentStep, type WorkflowDef } from "./model.ts";
@@ -78,6 +91,27 @@ test("a deleted workflow no longer lists, opens or runs, loses its schedule and 
   expect(await call(router.runs.list, { workflowId: wf.id }, { context })).toEqual([expect.objectContaining({ id: runId })]);
   // Its agent is no longer in use.
   await call(router.agents.delete, { id: agent.id }, { context });
+});
+
+test("a workflow whose agent no longer exists can't start, by hand or on its schedule, until its step has another", async () => {
+  const { context, agent, harness } = await setup();
+  const wf = await call(router.workflows.create, { name: "Ship" }, { context });
+  const def = withStep(wf.def, agent.id);
+  await call(router.workflows.update, { id: wf.id, name: "Ship", def: onSchedule(def, "0 9 * * *") }, { context });
+  // As the merge of the Stems left it: no procedure deletes an agent a workflow names.
+  await context.db.delete(agents).where(eq(agents.id, agent.id));
+  const start = () => call(router.runs.start, { workflowId: wf.id }, { context });
+  await expect(start()).rejects.toMatchObject({ code: "BAD_REQUEST", message: "This step's agent no longer exists" });
+  await context.db.update(schedules).set({ nextFireAt: new Date(Date.now() - 1000) });
+  await new Scheduler(context.db, context.engine).tick();
+  expect(await context.db.select({ status: scheduleFires.status, message: scheduleFires.message }).from(scheduleFires)).toEqual([
+    { status: "refused", message: stored("workflows.issue.agentGone") },
+  ]);
+  expect(await context.db.select().from(runs)).toEqual([]);
+
+  const other = await call(router.agents.create, { name: "Other", harnessId: harness.id, systemPrompt: "" }, { context });
+  await call(router.workflows.update, { id: wf.id, name: "Ship", def: withStep(wf.def, other.id) }, { context });
+  await expect(start()).resolves.toMatchObject({ runId: expect.any(String) });
 });
 
 test("an agent used by a run still going cannot be deleted, even once the workflow dropped it", async () => {

@@ -462,7 +462,6 @@ const start = memberProcedure.input(z.object({ workflowId: z.string(), chatSelec
   const def = await defOf(context.db, workflow.id, workflow.currentVersion);
   const [issue] = await runIssues(context.db, workflow.workspaceId, def);
   if (issue) throw new ORPCError("BAD_REQUEST", message(issue.message.key, issue.message.values));
-  await requireAgents(context.db, workflow.workspaceId, def);
   if (context.job && input.chatSelection) throw new ORPCError("FORBIDDEN", message("auth.ownerOnly"));
   const runId = await context.engine.startRun(workflow.id, context.actorId, input.chatSelection).catch(engineError);
   if (def.trigger.field.type !== "chat") return { runId };

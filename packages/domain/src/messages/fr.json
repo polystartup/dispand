@@ -466,6 +466,7 @@
       "nested": "Les boucles ne peuvent pas encore être imbriquées",
       "linkNowhere": "Un lien relie des étapes qui n’existent pas",
       "chooseAgent": "Choisissez un agent",
+      "agentGone": "L’agent de cette étape n’existe plus",
       "insideLoop": "{{reference}} : « {{step}} » s’exécute dans la boucle « {{loop}} » : utilisez {{results}}",
       "notBefore": "{{reference}} : « {{step}} » ne s’exécute pas avant cette étape",
       "isButton": "{{reference}} : « {{step}} » est un bouton, il n’a pas de valeurs",

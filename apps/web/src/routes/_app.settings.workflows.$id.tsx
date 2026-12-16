@@ -1,5 +1,5 @@
 import { tableIdsOf, validateDataSteps, type TableSchema } from "@dispand/domain/workflows/data-steps";
-import { deriveExpectedOutputs, validateWorkflow } from "@dispand/domain/workflows/derive";
+import { deriveExpectedOutputs, validateAgents, validateWorkflow } from "@dispand/domain/workflows/derive";
 import { addStep, type AddAt, type StepType, type WorkflowDef } from "@dispand/domain/workflows/model";
 import { useMutation, useQueries, useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
@@ -124,8 +124,15 @@ function Editor({ workflow }: { workflow: Workflow }) {
   });
   const tableNames = useMemo(() => new Map(tableList.data?.map((t) => [t.id, t.name])), [tableList.data]);
   const expected = useMemo(() => deriveExpectedOutputs(def, tables), [def, tables]);
-  // A table still loading isn't reported as gone.
-  const issues = useMemo(() => [...validateWorkflow(def), ...(settled ? validateDataSteps(def, tables) : [])], [def, tables, settled]);
+  // An agent or a table still loading isn't reported as gone.
+  const issues = useMemo(
+    () => [
+      ...validateWorkflow(def),
+      ...(agents.data ? validateAgents(def, new Set(agents.data.map((a) => a.id))) : []),
+      ...(settled ? validateDataSteps(def, tables) : []),
+    ],
+    [def, agents.data, tables, settled],
+  );
   const issueCounts = useMemo(() => {
     const counts = new Map<string, number>();
     for (const i of issues) counts.set(i.nodeId, (counts.get(i.nodeId) ?? 0) + 1);

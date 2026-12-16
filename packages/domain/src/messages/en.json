@@ -466,6 +466,7 @@
       "nested": "Loops can't be nested yet",
       "linkNowhere": "A link joins steps that don't exist",
       "chooseAgent": "Choose an agent",
+      "agentGone": "This step's agent no longer exists",
       "insideLoop": "{{reference}}: “{{step}}” runs inside the loop “{{loop}}”: use {{results}}",
       "notBefore": "{{reference}}: “{{step}}” doesn't run before this step",
       "isButton": "{{reference}}: “{{step}}” is a button, it has no values",
