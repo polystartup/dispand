@@ -238,6 +238,27 @@ test("the owner saves a page language, English or French, or none to follow the 
   expect(await saved()).toBeNull();
 });
 
+test("the workspace a person last worked in is saved with their account, read at their next sign-in, and gives no access", async () => {
+  const context = await emptyContext();
+  await call(router.auth.setup, owner, { context });
+  const signIn = async () => {
+    const signed = await context.auth.api.signInEmail({ body: { email: owner.email, password: owner.password }, returnHeaders: true });
+    return new Headers({
+      cookie: signed.headers
+        .getSetCookie()
+        .map((c) => c.split(";")[0])
+        .join("; "),
+    });
+  };
+  const headers = await signIn();
+  const own = await call(router.workspace.mine, undefined, { context: { ...context, headers } });
+  await context.auth.api.updateUser({ headers, body: { lastWorkspaceId: "ws_of_someone_else" } });
+  await expect(context.auth.api.updateUser({ headers, body: { lastWorkspaceId: "w".repeat(101) } })).rejects.toBeInstanceOf(Error);
+  const later = await signIn();
+  expect((await context.auth.api.getSession({ headers: later }))?.user.lastWorkspaceId).toBe("ws_of_someone_else");
+  expect(await call(router.workspace.mine, undefined, { context: { ...context, headers: later } })).toEqual(own);
+});
+
 test("a session is looked up in one statement, with its person (Better Auth joins)", async () => {
   const context = await emptyContext();
   await call(router.auth.setup, owner, { context });

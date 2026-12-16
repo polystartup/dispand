@@ -8,12 +8,15 @@ import { afterEach, expect, test, vi } from "vitest";
 import { useState } from "react";
 import { WorkspaceScope } from "../lib/workspace.tsx";
 import { setWorkspace, workspaceHeaders } from "../lib/api.ts";
+import { saveLastWorkspace } from "../lib/auth-call.ts";
 import { renderWorkspaceRouter, workspaceA, workspaceB } from "../test/workspace-router.tsx";
+
+vi.mock("../lib/auth-call.ts", () => ({ saveLastWorkspace: vi.fn(async () => null) }));
 
 afterEach(() => {
   cleanup();
   setWorkspace(null);
-  localStorage.clear();
+  vi.clearAllMocks();
 });
 
 const both = [workspaceA, workspaceB];
@@ -27,20 +30,39 @@ test("workspace URL › ?w survives navigation", async () => {
   expect(workspaceHeaders()).toEqual({ "dispand-organization": "org_b", "dispand-workspace": "ws_b" });
 });
 
-test("workspace URL › a tab without ?w is pinned to the remembered workspace, and one with a stale ?w too", async () => {
-  localStorage.setItem("dispand-workspace", "ws_b");
-  const router = await renderWorkspaceRouter(both, "/help", () => <p>Page</p>);
+test("workspace URL › a tab without ?w is pinned to the workspace the person last worked in, and one with a stale ?w too", async () => {
+  const router = await renderWorkspaceRouter(both, "/help", () => <p>Page</p>, "ws_b");
   await screen.findByText("Page");
   expect(router.state.location).toMatchObject({ pathname: "/help", search: { w: "ws_b" } });
   await act(() => router.navigate({ to: "/", search: { w: "ws_gone" } }));
   await screen.findByText("Page");
   expect(router.state.location.search).toEqual({ w: "ws_b" });
+  expect(saveLastWorkspace).not.toHaveBeenCalled();
+});
+
+test("workspace URL › a last workspace the person can't open any more falls back to their first", async () => {
+  const router = await renderWorkspaceRouter(both, "/", () => <p>Page</p>, "ws_gone");
+  await screen.findByText("Page");
+  expect(router.state.location.search).toEqual({ w: "ws_a" });
+});
+
+test("workspace URL › a link that names a workspace wins over the last one, and becomes the last one", async () => {
+  vi.mocked(saveLastWorkspace).mockRejectedValueOnce(new Error("offline"));
+  const router = await renderWorkspaceRouter(both, "/?w=ws_a", () => <p>Page</p>, "ws_b");
+  await screen.findByText("Page");
+  expect(router.state.location.search).toEqual({ w: "ws_a" });
+  expect(vi.mocked(saveLastWorkspace).mock.calls).toEqual([["ws_a"]]);
+  await act(() => router.navigate({ to: "/", search: { w: "ws_b" } }));
+  await screen.findByText("Page");
+  await act(() => router.navigate({ to: "/", search: { w: "ws_a" } }));
+  expect(vi.mocked(saveLastWorkspace).mock.calls).toEqual([["ws_a"], ["ws_a"]]);
 });
 
 test("workspace URL › one workspace sends its headers and leaves the URL as it is", async () => {
   const router = await renderWorkspaceRouter([workspaceA], "/", () => <p>Page</p>);
   await screen.findByText("Page");
   expect(router.state.location.search).toEqual({});
+  expect(saveLastWorkspace).not.toHaveBeenCalled();
   expect(workspaceHeaders()).toEqual({ "dispand-organization": "org_a", "dispand-workspace": "ws_a" });
 });
 

@@ -62,6 +62,8 @@ export const user = pgTable(
     image: text("image"),
     /** The page language the user chose ("en" or "fr"); null follows the browser's. */
     language: text("language"),
+    /** The workspace the person last worked in, opened at their next sign-in. Only ever looked up among those they can open, so one that is gone means nothing. */
+    lastWorkspaceId: text("last_workspace_id"),
     /** What the person does and knows, in their words; null until they write it. */
     description: text("description"),
     /** When the person was deleted: archived, they can't sign in and every check counts them as gone. */

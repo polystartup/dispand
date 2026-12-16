@@ -79,6 +79,7 @@ test("the owner invites a new person to two workspaces with a role in each, and 
     const picker = kim.getByRole("dialog", { name: "Switch workspace" });
     await expect(picker.getByRole("button", { name: "Engineering" })).toHaveAttribute("aria-current", "true");
     expect((await new AxeBuilder({ page: kim }).include('[role="dialog"]').withTags(WCAG).analyze()).violations).toEqual([]);
+    const saved = kim.waitForResponse((res) => res.url().endsWith("/api/auth/update-user") && res.ok());
     await picker.getByRole("button", { name: "Finance" }).click();
     await expect(kim).toHaveURL((url) => url.searchParams.get("w") === finance.workspaceId && url.pathname === "/assistant");
     // The newly created workspace opens the first-launch assistant after Home resolves.
@@ -86,8 +87,23 @@ test("the owner invites a new person to two workspaces with a role in each, and 
     const financeMenu = await accountMenu(kim);
     await expect(financeMenu.getByRole("menuitem", { name: "Workspace Finance, switch workspace" })).toBeVisible();
     await expect(financeMenu.getByRole("menuitem", { name: "Audit", exact: true })).toBeVisible();
+    await saved;
   } finally {
     await elsewhere.close();
+  }
+
+  // Kim's next sign-in, in a browser that has never seen them, opens the workspace they last worked in, not their first.
+  const another = await browser.newContext({ baseURL: BASE, storageState: { cookies: [], origins: [] } });
+  try {
+    const kim = await another.newPage();
+    await kim.goto("/");
+    await hydrated(kim);
+    await kim.getByLabel("Email").fill(recipient.email);
+    await kim.getByLabel("Password").fill(recipient.password);
+    await kim.getByRole("button", { name: "Sign in" }).click();
+    await expect(kim).toHaveURL((url) => url.searchParams.get("w") === finance.workspaceId);
+  } finally {
+    await another.close();
   }
 
   const directory = await page.request.post("/api/rpc/organization/directory", { headers: asOwner, data: {} });

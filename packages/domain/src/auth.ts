@@ -32,7 +32,13 @@ export function createAuth(db: Db, opts: AuthOptions) {
     database: drizzleAdapter(db, { provider: "pg", schema }),
     // The page language the user chose; null (unset) follows the browser's. Better Auth doesn't
     // check an enum's values on its own: the validator does.
-    user: { additionalFields: { language: { type: ["en", "fr"], required: false, input: true, validator: { input: z.enum(["en", "fr"]).nullable() } } } },
+    user: {
+      additionalFields: {
+        language: { type: ["en", "fr"], required: false, input: true, validator: { input: z.enum(["en", "fr"]).nullable() } },
+        // The person's own note of where they were: it opens nothing, `workspace.mine` says what they can open.
+        lastWorkspaceId: { type: "string", required: false, input: true, validator: { input: z.string().max(100).nullable() } },
+      },
+    },
     emailAndPassword: { enabled: true, disableSignUp: true, ...(opts.testPasswords && { password: opts.testPasswords }) },
     // A deleted (archived) person signs in no more: no session is made for them.
     databaseHooks: {
