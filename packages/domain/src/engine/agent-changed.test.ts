@@ -353,7 +353,7 @@ test("a tool's choice a skill's edit takes with the tool says so where the conve
     return (await toolingOf(q.ben.db, run!, q.agent.id)).httpTools.find((t) => t.id === q.otherTool.id)!.unasked;
   };
   expect([await unasked(), await q.inOpen(q.carol, open)]).toEqual([["post"], null]);
-  // Carol's Stem had one saved too, which is hers alone to know.
+  // Stem had one saved too, and no row names it.
   const stem = await ensureAssistant(q.ben.db, "carol", q.harness.id, q.ben.workspaceId);
   await q.ben.db
     .insert(agentSkillToolPermissions)

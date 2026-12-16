@@ -530,7 +530,7 @@ test("on upgrade one Stem stays, the organization owner's, and every person read
       "agents": -4,
       "artifacts": -2,
       "audit": 34,
-      "conversation_reads": 29,
+      "conversation_reads": 42,
       "event_fires": -5,
       "memories": -3,
       "memory_revisions": -6,
@@ -912,6 +912,8 @@ test("on upgrade a workspace of one keeps its Stem, one with none gains none, an
   ]);
   const reads = await db.select().from(conversationReads).orderBy(asc(conversationReads.conversationId), asc(conversationReads.source));
   expect(reads.filter((r) => r.conversationId.endsWith("sol")).map((r) => [r.conversationId, r.source])).toEqual([
+    // Its chat may quote that Stem's Job, a private conversation from here on.
+    ["chat_solo_sol", "before"],
     ["chat_solo_sol", "memory"],
     ["job_solo_sol", "before"],
     ["job_solo_sol", "memory"],

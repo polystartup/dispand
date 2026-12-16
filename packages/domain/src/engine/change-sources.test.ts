@@ -218,7 +218,7 @@ const ASKS = ["agent.updated", "permissions"] as const;
 
 /** Every function that writes a table that feeds a chat, `file#path` (`owner`'s path): the tables, and what tells it. */
 const WRITERS: Record<string, [tables: string, Verdict]> = {
-  "agents/builtin.ts#ensureAssistant": ["agentSkills agents triggers", "makes a person's Stem, which nobody else sees or changes"],
+  "agents/builtin.ts#ensureAssistant": ["agentSkills agents triggers", "makes the workspace's Stem, which nobody has talked to yet"],
   "agents/chat-trigger.ts#ensureChat": ["triggers", "makes a chat with no instructions where there was none"],
   "agents/consults.ts#setConsults": ["agentConsults", SAVED],
   "agents/escalations.ts#setEscalations": ["agentEscalations", PEOPLE],
