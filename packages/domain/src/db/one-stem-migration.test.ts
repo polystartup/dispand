@@ -343,7 +343,9 @@ async function seeded() {
       },
       name: "Mail",
     });
-    const per = { day: { period: "day", period_start: today, period_end: tomorrow }, month: { period: "month", period_start: month, period_end: nextMonth } };
+    // Still under way when the migration reads the clock, even begun just before midnight.
+    const period_end = new Date(now.getTime() + 2 * DAY_MS);
+    const per = { day: { period: "day", period_start: today, period_end }, month: { period: "month", period_start: month, period_end } };
     await put(
       db,
       "spending",

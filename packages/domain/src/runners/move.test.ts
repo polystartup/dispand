@@ -24,7 +24,7 @@ import type { CliHarness } from "../engine/harness.ts";
 import { FakeAdapter } from "../engine/test-support.ts";
 import { router } from "../rpc/router.ts";
 import { discoverUnlisted } from "../tools/store.ts";
-import { jobStepOf, ownerContext, personContext, refusing, runnerWithClis, secondWorkspace, stemOf } from "./test-support.ts";
+import { harnessIn, jobStepOf, ownerContext, personContext, refusing, runnerWithClis, secondWorkspace, stemOf } from "./test-support.ts";
 
 // A manager moves a runner's harnesses to another runner of the workspace, so the old one can be
 // revoked: steps not started yet and a chat's next session follow; live sessions stay.
@@ -142,6 +142,23 @@ test("runners.move › another workspace's runner can't be the target", async ()
   await expect(call(router.runners.move, { runnerId: elsewhere, targetId: s.target }, { context: s.context })).rejects.toMatchObject({
     code: "NOT_FOUND",
   });
+});
+
+test("runners.move › a poll of another workspace that names the tool, turned off, is neither reset nor named", async () => {
+  const s = await setup();
+  const { trigger } = await withTool(s);
+  await s.context.db.update(triggers).set({ pollCursor: null }).where(eq(triggers.id, trigger.id));
+  const { a, b } = await secondWorkspace(s.context);
+  const { harnessId } = await harnessIn(s.context.db, b.workspaceId, s.context.ownerId);
+  const agent = await call(router.agents.create, { name: "Other", harnessId, systemPrompt: "" }, { context: b });
+  const at = new Date();
+  const { ownerId, config } = (await s.context.db.select().from(triggers).where(eq(triggers.id, trigger.id)))[0]!;
+  await s.context.db
+    .insert(triggers)
+    .values({ id: "trigger_other", ownerId, agentId: agent.id, kind: "poll", name: "Secret mail", config, enabled: false, lastCheckedAt: at });
+  const moved = await call(router.runners.move, { runnerId: s.source, targetId: s.target }, { context: a });
+  expect(moved.tools.moved).toEqual([{ id: "tool_mail", name: "Local mail", polls: ["New mail"], abandoned: false }]);
+  expect((await s.context.db.select({ at: triggers.lastCheckedAt }).from(triggers).where(eq(triggers.id, "trigger_other")))[0]!.at).toEqual(at);
 });
 
 test("runners.work › the card lists only readable work; a manager's says other work remains, with no count, and a member's says nothing of it", async () => {

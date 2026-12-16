@@ -201,7 +201,8 @@ Status: Prototype
     turned off, it is made again when someone opens Stem). It starts working on data and changing tables, on
     every table. Its budget is read on its page, and changed in Settings › Spending. Its "May consult"
     starts on **Auto**, and its "May escalate" on **Whitelist** with nobody picked: what its scheduled Jobs ask
-    reaches whoever opened it first, and nobody else until someone picks them.
+    reaches whoever opened it first, then the organization's owner, and nobody else until someone picks them.
+    An Approval such a Job waits on goes to whoever made the schedule.
   - An agent that can change the workspace (`configure`), Stem or another, may consult any agent, Stem
     included; one that can't may consult only agents that can't either. (From a CLI harness whose runner
     predates steered sessions, the first consults only agents that can change it too.) Nobody is
