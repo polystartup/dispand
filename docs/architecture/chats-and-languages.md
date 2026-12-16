@@ -52,6 +52,7 @@ A chat also says that someone else changed its agent (`runs.changed`, or `agents
 with that agent. What belongs to one harness or to one chat counts from their last conversation there, or with none, from their first with
 the agent: one on another harness, or from another chat, said nothing of it. Writing in an older conversation, which keeps its instructions,
 doesn't hide the line from the next new one. A chat made later, with instructions of its own, says so to whoever knew the agent already.
+A conversation begun and not yet written in says what a new one did as it started, and what reached an open one since.
 
 | Changed | A new conversation | An open one |
 | --- | --- | --- |
@@ -70,7 +71,8 @@ they changed or signed in to themselves. Nothing is stored for the line: the Aud
 (`agent.updated`, `skill.updated`, `tool.updated`, `tool.signedIn`…), and it shows while one by someone else is newer. A queued message counts
 from when it was written. The page gets the line and an opaque mark of the changes it covers, nothing else of the Audit. It sends the mark it
 showed with the message (`changeSeen`): after another change, the server holds the message back before it writes anything or starts a Job
-(`agent.changedUnseen`), and the message stays in the field, under the line, until it is sent again. A send without `changeSeen` (a Job's,
+(`agent.changedUnseen`), and the message stays in the field, under the line, until it is sent again. A chat's first message is checked twice,
+as its Job starts and as it goes there: held then, it goes to that same conversation once sent again. A send without `changeSeen` (a Job's,
 another client's) is never held back: the check is for the page that shows the line, not a lock.
 
 Its accepted limits:
@@ -82,7 +84,8 @@ Its accepted limits:
 - Strict permissions switched on or off say nothing yet: no Audit row records it.
 - A skill picked for one message isn't covered, nor what a removal takes from a person's Stem, whose rows don't name it.
 - An agent given all the tables, or all the agents to ask, has those there are: one made or deleted changes nothing of the agent.
-- A permission that strict permissions had stopped honouring, saved again as it was, says nothing: a save is compared by what it stores.
+- A permission that strict permissions had stopped honouring, saved again as it was with the agent's settings, says nothing: that save is
+  compared by what it stores. Set by itself, it says so when a conversation begun before the agent was edited still had it.
 - A permission that only moves from a skill to the agent shows the line for nothing. So can a plugin's new version, on a runner that doesn't
   load it.
 

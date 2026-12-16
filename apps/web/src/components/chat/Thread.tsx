@@ -48,7 +48,7 @@ import { approvalWords, QuestionForm } from "../questions/QuestionForm.tsx";
 import { Button } from "../ui/button.tsx";
 import { Textarea } from "../ui/textarea.tsx";
 import { AgentText } from "./AgentText.tsx";
-import { type AgentChange, ChatChanged, ChatMoved } from "./ChatMoved.tsx";
+import { type AgentChange, ChatChanged, ChatMoved, pickedIn } from "./ChatMoved.tsx";
 import { ChatSpending } from "./ChatSpending.tsx";
 import { ArtifactPart, DraftPrompt } from "./ArtifactPart.tsx";
 import { JobPart } from "./JobPart.tsx";
@@ -483,7 +483,7 @@ type Props = {
   /** The invitation an empty conversation shows in place of the plain hello. */
   welcome?: string;
   /** Someone else changed the agent since the person last wrote (`useAgentChange`). `held`: the message they just sent waits in the field. */
-  changed?: AgentChange | null | undefined;
+  changed?: AgentChange | null;
   held?: boolean;
   centeredWelcome?: boolean;
   /** The person's first sight of Stem, just started: its mark unfurls. */
@@ -601,7 +601,12 @@ function ChatThreadView({
                 </div>
                 <div className={`mx-auto w-full max-w-3xl ${centeredWelcome ? "px-4" : ""}`}>
                   {run && !removed && !empty && (
-                    <ChatMoved runId={run.run.id} messages={run.messages.length} status={run.steps.find((s) => s.id === chatStepId)?.status} />
+                    <ChatMoved
+                      runId={run.run.id}
+                      messages={run.messages.length}
+                      status={run.steps.find((s) => s.id === chatStepId)?.status}
+                      picked={pickedIn(run.steps.find((s) => s.id === chatStepId))}
+                    />
                   )}
                   {!empty && changed && <ChatChanged change={changed} held={held} />}
                   {run && !removed && (

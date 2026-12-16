@@ -118,5 +118,5 @@ test("a button workflow follows the latest run after navigation and releases sel
   fake.runs.start.mockResolvedValue({ runId: "run_c" });
   fake.runs.sendChat.mockResolvedValue({});
   await user.type(await screen.findByLabelText("Message"), "A fresh conversation{Enter}");
-  await waitFor(() => expect(fake.runs.sendChat.mock.calls[0]?.[0]).toEqual({ runId: "run_c", text: "A fresh conversation" }));
+  await waitFor(() => expect(fake.runs.sendChat.mock.calls[0]?.[0]).toEqual({ runId: "run_c", text: "A fresh conversation", changeSeen: null }));
 });

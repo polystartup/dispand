@@ -12,6 +12,7 @@ import { recordToolUpdated } from "../tools/procedures.ts";
 import { startFakeMcp } from "../tools/test-server.ts";
 import { Engine } from "./engine.ts";
 import { FakeAdapter } from "./test-support.ts";
+import { toolingOf } from "./tooling.ts";
 
 // Ben, who owns the workspace, changes Quill. Carol told Quill things: where a change reaches her
 // conversation with it, the conversation says so, and a message written before she saw it waits.
@@ -336,13 +337,80 @@ test("nobody is told of their own change, nor of one to an agent they never wrot
   await expect(call(router.agents.changed, { agentId: q.agent.id }, { context: { ...q.ben, job } })).rejects.toMatchObject({ code: "FORBIDDEN" });
 });
 
-test("a conversation begun and not yet written in says what a new one does", async () => {
+test("a conversation begun and not yet written in says what a new one did as it started, and since then only what reaches it", async () => {
   const q = await quill();
   await q.write(q.carol, await q.start(q.carol));
-  const empty = await q.start(q.carol);
   await q.save({ systemPrompt: "Write, and tell Ben." });
-  expect(await q.inOpen(q.carol, empty)).toEqual(await q.inNew(q.carol));
-  expect(await q.inOpen(q.carol, empty)).toMatchObject({ reaches: "new" });
+  const change = await q.inNew(q.carol);
+  const empty = await q.start(q.carol, change!.mark);
+  expect(await q.inOpen(q.carol, empty)).toEqual(change);
+  expect(change).toMatchObject({ reaches: "new" });
+  // It keeps the instructions and the tools it started with: the next new one says these, and its first message isn't held for them.
+  await q.save({ systemPrompt: "Write, and tell nobody.", toolIds: [q.tool.id, q.otherTool.id] });
+  await q.saveChat({ instructions: "Greet, and tell Ben." });
+  expect(await q.inOpen(q.carol, empty)).toEqual(change);
+  expect((await q.inNew(q.carol))!.mark).not.toBe(change!.mark);
+  // What its skill says is read as it goes on.
+  await call(router.skills.update, { ...skillText, packageId: q.packageId, instructions: "Be brief, and tell Ben." }, { context: q.ben });
+  await expect(q.write(q.carol, empty, change!.mark)).rejects.toMatchObject(held);
+  await q.write(q.carol, empty, (await q.inOpen(q.carol, empty))!.mark);
+  expect(await q.inOpen(q.carol, empty)).toBeNull();
+});
+
+test("a conversation begun from another harness, and not yet written in, takes its first message with the mark it started with", async () => {
+  const q = await onTwoHarnesses();
+  const second = { harnessId: q.second };
+  await q.write(q.carol, await q.start(q.carol, null, second));
+  await q.instruct(q.first, "Ours, and tell Ben.");
+  await q.instruct(q.second, "Ours, and tell Ben.");
+  const change = await q.inNew(q.carol, second);
+  const empty = await q.start(q.carol, change!.mark, second);
+  expect(await q.inOpen(q.carol, empty)).toEqual(change);
+  await q.write(q.carol, empty, change!.mark);
+});
+
+test("another set of changes has another mark, as many of them and the same last one though there be", async () => {
+  const q = await quill();
+  await q.save({ toolIds: [q.tool.id, q.otherTool.id] });
+  const open = await q.start(q.carol);
+  await q.write(q.carol, open);
+  for (const { id } of [q.tool, q.otherTool]) await call(router.tools.update, { id, url: q.servers[1]!.url }, { context: q.ben });
+  await call(router.skills.update, { ...skillText, packageId: q.packageId, instructions: "Be brief, and tell Ben." }, { context: q.ben });
+  await q.save({ toolIds: [q.tool.id] });
+  const one = await q.inOpen(q.carol, open);
+  // The other tool instead: its change was never shown.
+  await q.save({ toolIds: [q.otherTool.id] });
+  const other = await q.inOpen(q.carol, open);
+  expect([one, other]).toMatchObject([{ reaches: "tools" }, { reaches: "tools" }]);
+  expect(other!.mark).not.toBe(one!.mark);
+  await expect(q.write(q.carol, open, one!.mark)).rejects.toMatchObject(held);
+});
+
+test("a grant strict permissions no longer honour, gone with another choice, says so to the conversation that still ran it unasked", async () => {
+  const q = await quill();
+  await call(router.workspace.setStrictPermissions, { strict: true }, { context: q.ben });
+  // A tool only a skill brings, and one of the agent's own.
+  await call(router.skills.update, { ...skillText, packageId: q.packageId, requiredToolIds: [q.otherTool.id] }, { context: q.ben });
+  for (const toolId of [q.tool.id, q.otherTool.id]) {
+    await q.ask(q.ben, "run", toolId);
+    const open = await q.start(q.carol);
+    await q.write(q.carol, open);
+    const unasked = async () => {
+      const [run] = await q.ben.db.select().from(runs).where(eq(runs.id, open));
+      return (await toolingOf(q.ben.db, run!, q.agent.id)).httpTools.find((t) => t.id === toolId)!.unasked;
+    };
+    // The agent, edited, asks again from its next conversation on; this one goes on as it started.
+    await q.save({ systemPrompt: `Write, with ${toolId}.` });
+    expect([await unasked(), await q.inOpen(q.carol, open)]).toEqual([["post"], null]);
+    await q.ask(q.ben, "ask", toolId);
+    expect(await unasked()).toEqual([]);
+    const change = await q.inOpen(q.carol, open);
+    expect(change).toMatchObject({ reaches: "tools" });
+    await q.write(q.carol, open, change!.mark);
+    // Nothing is left to lose: the same again says nothing.
+    await q.ask(q.ben, "ask", toolId);
+    expect(await q.inOpen(q.carol, open)).toBeNull();
+  }
 });
 
 test("a message waits when its page hadn't shown the change, a second one included, and nothing of it is written", async () => {

@@ -1,7 +1,7 @@
 import type { ChatSelection } from "@dispand/domain/harnesses/model";
 import { localTimezone } from "../agents/TriggerSheet.tsx";
 import { AssistantSettings } from "../assistant/AssistantSettings.tsx";
-import { keyOf, useAgentChange } from "../chat/ChatMoved.tsx";
+import { keyOf, pickedIn, useAgentChange } from "../chat/ChatMoved.tsx";
 import { ChatComposer } from "../chat/Composer.tsx";
 import { QueuedMessages } from "../chat/QueuedMessages.tsx";
 import { MessageNotSentError, type AppendMessage, type QuoteInfo } from "@assistant-ui/react";
@@ -47,9 +47,12 @@ function takesMessages(run: RunSnapshot | null, runId: string | null | undefined
   return !runId || !run || canReopen(run) || (!!chatStep && ["running", "waiting", "pending"].includes(chatStep.status));
 }
 
+/** The passage the message quotes. */
+const quoteOf = (message: AppendMessage) => message.metadata?.custom.quote as QuoteInfo | undefined;
+
 /** The message's words, then the passage it quotes. */
 function wordsOf(message: AppendMessage, text: string) {
-  const quote = message.metadata?.custom.quote as QuoteInfo | undefined;
+  const quote = quoteOf(message);
   if (!quote) return text;
   const lines = quote.text.split("\n").map((line) => `> ${line}`);
   return `${text}\n\n${lines.join("\n")}`;
@@ -204,7 +207,7 @@ export function ChatSessionHost({ session }: { session: ChatSession }) {
   const { change, held, seen, holds } = useAgentChange(
     // Without a trigger, it is a workflow's: it reads no conversation the person had with the agent.
     { runId, agentId: triggerId && pickerAgentId, triggerId, harnessId: draftSelection?.harnessId },
-    { enabled: active && open, messages: run?.messages.length ?? 0, status: chatStep?.status },
+    { enabled: active && open, messages: run?.messages.length ?? 0, status: chatStep?.status, picked: pickedIn(chatStep) },
   );
   const canSend = !saving && active && (!runId || !!run) && open && !waiting && !deciding;
   const canStop =
@@ -246,8 +249,8 @@ export function ChatSessionHost({ session }: { session: ChatSession }) {
       await api.runs.sendChat({
         runId: id,
         text: wordsOf(message, text),
-        // One just started was checked then: held back after that, it would leave an empty conversation behind.
-        ...(runId ? { changeSeen } : {}),
+        // One just started too: a change since then that reaches it holds its first message, which goes to this same run once sent again.
+        changeSeen,
         ...(canReopen(run) ? { continueChat: true } : {}),
         ...(skillId ? { skillId } : {}),
         ...(attachmentIds.length ? { attachmentIds } : {}),
@@ -269,15 +272,23 @@ export function ChatSessionHost({ session }: { session: ChatSession }) {
   /** Keeps the owner's words: back in the composer, after what it holds. */
   function giveBack(words: string) {
     const composer = runtime.thread.composer;
-    const current = composer.getState().text;
-    composer.setText(current.trim() ? `${current}\n\n${words}` : words);
+    composer.setText([composer.getState().text, words].filter((text) => text.trim()).join("\n\n"));
+  }
+
+  /** A message the queue didn't take: its words, its files and the passage it quotes, in its words once a newer one is quoted. */
+  function giveBackMessage(message: AppendMessage) {
+    const composer = runtime.thread.composer;
+    const newer = !!composer.getState().quote;
+    giveBack(newer ? wordsOf(message, textOf(message)) : textOf(message));
+    if (!newer) composer.setQuote(quoteOf(message));
+    for (const { id, type, name, contentType, content } of message.attachments ?? []) void composer.addAttachment({ id, type, name, contentType, content });
   }
 
   const conflict = (err: unknown) => (err as { code?: string }).code === "CONFLICT";
   const queue: QueueActions | undefined = runId
     ? {
-        // Sent while a turn runs: the server queues it. The library cleared the draft already, so a failure gives the words back.
-        send: (message) => void send(message).catch(() => giveBack(textOf(message))),
+        // Sent while a turn runs: the server queues it. The library cleared the draft already, so a failure gives it back whole.
+        send: (message) => void send(message).catch(() => giveBackMessage(message)),
         // Refused when the turn ended or the message went first: it stays queued, or is sent already.
         steer: (queuedId) =>
           void api.runs.steerQueued({ runId, queuedId }).catch((err: unknown) => setError(conflict(err) ? t("steerLate") : t("steerFailed"))),

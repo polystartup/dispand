@@ -1,3 +1,4 @@
+import type { ChatSelection } from "@dispand/domain/harnesses/model";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
@@ -11,9 +12,10 @@ const untilRefused = (q: { state: { error: unknown } }) => ((q.state.error as { 
 /**
  * Under a conversation's last message, to its person: its agent now runs on another runner, or calls
  * its model at another address, so the whole conversation goes there. Asked again while the chat is
- * open, so it shows before the next message, and gone once one went there (`runs.moved`).
+ * open, so it shows before the next message, and gone once one went there (`runs.moved`). At once when
+ * its person picks another harness or model (`picked`), which may be what it says.
  */
-export function ChatMoved({ runId, messages, status }: { runId: string; messages: number; status: string | undefined }) {
+export function ChatMoved({ runId, messages, status, picked }: { runId: string; messages: number; status: string | undefined; picked?: string }) {
   const { t } = useTranslation("chat");
   const { data, refetch } = useQuery({
     ...orpc.runs.moved.queryOptions({ input: { runId } }),
@@ -22,7 +24,7 @@ export function ChatMoved({ runId, messages, status }: { runId: string; messages
   });
   useEffect(() => {
     void refetch();
-  }, [refetch, messages, status]);
+  }, [refetch, messages, status, picked]);
   if (!data) return null;
   return (
     <p role="status" className="mt-3 px-1 text-center text-[13px] text-muted">
@@ -31,18 +33,22 @@ export function ChatMoved({ runId, messages, status }: { runId: string; messages
   );
 }
 
+/** What the person picked for the chat, or it runs on, as one word of it: another one once any of it changes. */
+export const pickedIn = (step: { chatSelection?: ChatSelection } | undefined) => JSON.stringify(step?.chatSelection);
+
 /** Which of its messages the server refused with. */
 export const keyOf = (err: unknown) => (err as { data?: { key?: string } } | null)?.data?.key;
 
 /**
  * Whether someone else changed the agent since the person last wrote, as it reaches their conversation
  * (`runs.changed`), or the one they are about to start on `agentId` from its chat `triggerId` (`agents.changed`; none for a workflow's,
- * which reads no other). `enabled`: the chat is the one shown. `seen` is what the page showed when a message
+ * which reads no other). `enabled`: the chat is the one shown; `picked`: what its person picked for it (`pickedIn`), as each harness
+ * has its own changes. `seen` is what the page showed when a message
  * goes (`changeSeen`); `holds`, whether the server held it back for a change since, which then shows (`held`).
  */
 export function useAgentChange(
   { runId, agentId, triggerId, harnessId }: { runId: string | null; agentId: string | undefined; triggerId: string | undefined; harnessId: string | undefined },
-  { enabled, messages, status }: { enabled: boolean; messages: number; status: string | undefined },
+  { enabled, messages, status, picked }: { enabled: boolean; messages: number; status: string | undefined; picked: string | undefined },
 ) {
   const polled = { retry: false, refetchInterval: untilRefused } as const;
   const started = useQuery({ ...orpc.runs.changed.queryOptions({ input: { runId: runId ?? "" } }), ...polled, enabled: enabled && !!runId });
@@ -54,7 +60,7 @@ export function useAgentChange(
   const { refetch } = started;
   useEffect(() => {
     if (enabled && runId) void refetch();
-  }, [enabled, runId, refetch, messages, status]);
+  }, [enabled, runId, refetch, messages, status, picked]);
   const { data: change, refetch: again } = runId ? started : fresh;
   const [held, setHeld] = useState(false);
   return {
@@ -82,8 +88,9 @@ const CHANGED = { new: "agentChanged", tools: "agentChangedTools", instructions:
  */
 export function ChatChanged({ change, held, before = false }: { change: AgentChange; held: boolean; before?: boolean }) {
   const { t } = useTranslation("chat");
+  const announced = before ? undefined : "status";
   return (
-    <p role={held ? "alert" : before ? undefined : "status"} className={`text-center text-[13px] text-muted ${before ? "max-w-md" : "mt-3 px-1"}`}>
+    <p role={held ? "alert" : announced} className={`text-center text-[13px] text-muted ${before ? "max-w-md" : "mt-3 px-1"}`}>
       {t(CHANGED[change.reaches], { agent: change.agent.name })}{" "}
       {held && (
         <>

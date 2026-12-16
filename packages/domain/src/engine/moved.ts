@@ -1,6 +1,5 @@
 import { ORPCError } from "@orpc/server";
-import { createHash } from "node:crypto";
-import { and, count, eq, exists, inArray, isNotNull, isNull, max, not, or, type SQL, type SQLWrapper, sql } from "drizzle-orm";
+import { and, eq, exists, inArray, isNotNull, isNull, max, not, or, type SQL, type SQLWrapper, sql } from "drizzle-orm";
 import { firstChatTrigger } from "../agents/chat-trigger.ts";
 import { skillsAndTools } from "../agents/skills-and-tools.ts";
 import type { AuditAction, AuditDetails } from "../audit/model.ts";
@@ -68,7 +67,7 @@ export async function movedOf(db: Db, run: RunRow, def: WorkflowDef | null): Pro
 
 /**
  * That someone else changed the agent. `reaches`: in a `new` conversation, or one its person hasn't written in yet, all of the
- * agent reaches them, with what they told it before, so it says what changed since the last one they started; in one already
+ * agent as it started reaches them, with what they told it before, so it says what changed since the last one they started; in one already
  * written in, what changed since their last message there: only the `tools` and skills it reads as it goes on, or its
  * `instructions` too (a workflow's chat, which takes all of the agent again at each session, or a harness's own).
  * `mark` stands for the changes it covers: it is another one once there is another change.
@@ -198,8 +197,8 @@ function lastThere(db: Db, personId: string, agent: { id: string; workspaceId: s
 
 /**
  * The mark of what others changed, of the Audit's rows `covers` picks by when each counts from, and whether a harness's own instructions
- * are among it; null when nothing was. A hash, as the person is told nothing else of the Audit. Of how many rows there are,
- * so one committed late changes it too.
+ * are among it; null when nothing was. A hash, as the person is told nothing else of the Audit. Of each row, so any other
+ * set of changes has another: one committed late, or a tool given back as another is taken.
  */
 async function markOf(
   db: Db,
@@ -218,14 +217,12 @@ async function markOf(
   if (!any) return null;
   const [found] = await db
     .select({
-      rows: count(),
-      last: max(audit.id),
+      mark: sql<string | null>`encode(sha256(convert_to(string_agg(${audit.id}, ' ' order by ${audit.id}), 'UTF8')), 'hex')`,
       harness: sql<boolean>`coalesce(bool_or(${audit.action} = 'harness.updated' and ${says("instructions")}), false)`,
     })
     .from(audit)
     .where(and(others, await covers()));
-  if (!found?.rows) return null;
-  return { mark: createHash("sha256").update(`${found.rows} ${found.last}`).digest("hex"), harness: found.harness };
+  return found?.mark ? { mark: found.mark, harness: found.harness } : null;
 }
 
 /** Whether the harness a conversation goes to, one of the workspace's, is as `is` says. */
@@ -324,20 +321,26 @@ async function openSession(db: Db, run: RunRow, agentId: string, harnessId: stri
 
 /**
  * Whether someone else changed the agent since the person last started a conversation with it: for one they are about to start on
- * `harnessId`, from its chat trigger `triggerId`.
+ * `harnessId`, from its chat trigger `triggerId`. With `begun`, for that one, started and not written in yet: what changed
+ * after it started counts only as far as it reaches an open one, since it keeps the rest as it was.
  */
 export async function changedForNew(
   db: Db,
   agent: { id: string; name: string; workspaceId: string; harnessId: string },
   personId: string,
-  { harnessId = agent.harnessId, triggerId }: { harnessId?: string; triggerId?: string },
+  { harnessId = agent.harnessId, triggerId, begun }: { harnessId?: string; triggerId?: string; begun?: RunRow },
 ): Promise<AgentChange | null> {
   const since = {
     agent: startedAt(db, personId, agent),
     harness: startedAt(db, personId, agent, ranOn(db, harnessId)),
     ...(triggerId ? { trigger: startedAt(db, personId, agent, eq(runs.jobTriggerId, triggerId)) } : {}),
   };
-  const found = await markOf(db, { workspaceId: agent.workspaceId, personId, since }, () => wholeAgent(db, agent.id, harnessId, since, triggerId));
+  const found = await markOf(db, { workspaceId: agent.workspaceId, personId, since }, async () => {
+    const whole = await wholeAgent(db, agent.id, harnessId, since, triggerId);
+    if (!begun) return whole;
+    const start = db.select({ at: runs.createdAt }).from(runs).where(eq(runs.id, begun.id));
+    return or(and(whole, sql`${audit.at} <= (${start})`), after(sql`(${start})`, await openSession(db, begun, agent.id, harnessId, since)));
+  });
   return found && { agent: { id: agent.id, name: agent.name }, reaches: "new", mark: found.mark };
 }
 
@@ -371,7 +374,7 @@ export async function changedIn(db: Db, run: RunRow, def: WorkflowDef | null): P
   const at = wroteAt(db, personId, run.id);
   const [wrote] = await db.select({ at }).from(sql`(select 1) as one`);
   // A workflow's chat reads no other conversation of its person: before their first message, there is nothing to reach.
-  if (!wrote?.at) return job ? changedForNew(db, agent, personId, { harnessId, triggerId: run.jobTriggerId ?? undefined }) : null;
+  if (!wrote?.at) return job ? changedForNew(db, agent, personId, { harnessId, triggerId: run.jobTriggerId ?? undefined, begun: run }) : null;
   // One they just picked told them nothing here yet, or not since they left it: what it says counts from the last time it did.
   const picked = step?.chatSelection?.pending && step.harness?.id !== harnessId;
   const harness = picked ? lastThere(db, personId, agent, run, harnessId) : at;
