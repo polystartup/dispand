@@ -897,7 +897,7 @@ test("a row reads by the names of its table, its fields and what its values poin
       }}
     />,
   );
-  const [created, updated, deleted] = screen.getAllByRole("listitem").map((li) => li.textContent!);
+  const [created, updated, deleted] = screen.getAllByRole("listitem").map((li) => li.textContent);
   for (const part of ["Add a row to Clients", "NameGrace", "StatusOpen", "FirmNot available", "Deleted fieldx", "Activeyes", "PhoneEmpty"])
     expect(created!.toLowerCase()).toContain(part.toLowerCase());
   expect(updated).toContain("Change values of the row Ada (of the table Clients).");

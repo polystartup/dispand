@@ -39,7 +39,7 @@ async function tableOf(db: Db, tool: string, input: Input): Promise<string | und
  * items of a proposal add to that table, which may itself be one the proposal creates.
  */
 export async function withFieldIds(db: Db, workspaceId: string, tool: string, input: unknown, adds: Named[] = []): Promise<ById> {
-  const tableId = await tableOf(db, tool, (input ?? {}) as Input);
+  const tableId = await tableOf(db, tool, input ?? {});
   if (!tableId) return { input };
   const [table] = await db
     .select({ name: tables.name })

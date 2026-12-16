@@ -196,7 +196,8 @@ function newTableFields(prior: ProposalItem[], item: ProposalItem): Map<string, 
  * fields have no id yet, each stands under the name it will have by then; elsewhere a field the proposal adds is named by
  * a reference to its item (`place`).
  */
-async function itemFieldIds(db: Db, workspaceId: string, prior: ProposalItem[], item: ProposalItem, data: unknown, place: (n: number) => string) {
+async function itemFieldIds(db: Db, workspaceId: string, prior: ProposalItem[], given: { item: ProposalItem; data: unknown }, place: (n: number) => string) {
+  const { item, data } = given;
   const made = newTableFields(prior, item);
   if (made) {
     const named = toFieldIds(
@@ -463,7 +464,13 @@ export async function createProposal(
     // Refused now, with the reason, not after a person approved it.
     const refused = await guardedItem(db, job.workspaceId, tool.name, given.data);
     if (refused) return { error: `${at}: ${sentence(refused)}` };
-    const byId = await itemFieldIds(db, job.workspaceId, items, { tool: tool.name, input: restoreRefs(given.data, placeholders) }, given.data, place);
+    const byId = await itemFieldIds(
+      db,
+      job.workspaceId,
+      items,
+      { item: { tool: tool.name, input: restoreRefs(given.data, placeholders) }, data: given.data },
+      place,
+    );
     if ("error" in byId) return { error: `${at}: ${byId.error}` };
     const kept = restoreRefs(byId.input, placeholders);
     // A reference stands only where its text was kept whole: an id, not inside another text.

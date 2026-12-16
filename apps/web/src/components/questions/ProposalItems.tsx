@@ -268,8 +268,8 @@ function Cells({ cells, items, names }: { cells: NonNullable<Items[number]["cell
               <span className="text-faint">{t("proposal.empty")}</span>
             ) : text === null ? (
               <span className="text-faint">{t("proposal.deleted.value")}</span>
-            ) : tableId !== undefined ? (
-              <RowName id={String(value)} tableId={tableId} name={text ?? ""} />
+            ) : tableId !== undefined && typeof value === "string" ? (
+              <RowName id={value} tableId={tableId} name={text ?? ""} />
             ) : typeof value === "number" ? (
               // Exactly as it will be saved.
               String(value)
