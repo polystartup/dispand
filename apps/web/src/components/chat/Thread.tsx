@@ -615,6 +615,8 @@ function ChatThreadView({
                       ? `flex min-h-0 flex-1 flex-col overflow-y-auto pt-6 ${empty ? "justify-center-safe" : ""}`
                       : "min-h-0 flex-1 overflow-y-auto px-4 py-6"
                   }
+                  // Nothing in an empty conversation takes the focus, and it can be taller than a small widget.
+                  tabIndex={empty ? 0 : undefined}
                   aria-live="polite"
                 >
                   {empty && (
