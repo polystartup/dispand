@@ -18,7 +18,7 @@ const ROW = "which row it is, whose, since when, and where it came from";
 const NAME = "a name or a description: cosmetic";
 const MOVED = "where it runs: a line of its own says it (`movedOf`)";
 const WORK = "when and how much it works";
-const LISTED = "when its actions were listed, and why they weren't: what was listed is in";
+const LISTED = "when its actions were listed: what was listed is in";
 const SIGN_IN = "the state of a sign-in, refreshed on its own: who signed it in is in (`signed_in_at`)";
 
 /** What of those tables the hash leaves out, with why. A new column fails until it is in one or the other. */
@@ -30,7 +30,7 @@ const LEFT_OUT: Partial<Record<keyof typeof schema, Record<string, string>>> = {
   },
   tools: {
     ...{ workspaceId: ROW, ownerId: ROW, name: NAME, kind: ROW, catalogId: ROW, pluginComponent: ROW, upstream: ROW, overridden: ROW, createdAt: ROW },
-    ...{ actionsError: LISTED, refreshedAt: LISTED, pollable: WORK },
+    ...{ refreshedAt: LISTED, pollable: WORK },
     ...{ oauthSealed: SIGN_IN, oauthStatus: SIGN_IN, oauthStateHash: SIGN_IN },
   },
   triggers: {
@@ -155,6 +155,12 @@ test("what an agent is made of is said once changed, and no more once put back; 
   const native = (pluginIds: string[]) => call(router.agents.setNativePlugins, { agentId: q.agent.id, pluginIds }, { context: q.ben });
   const chat = (instructions: string) => call(router.triggers.update, { id: q.triggerId, instructions }, { context: q.ben });
   const relist = () => call(router.tools.refresh, { id: q.tool.id }, { context: q.ben });
+  const failRelist = async () => {
+    await other.close();
+    await relist();
+    const [row] = await q.ben.db.select({ error: tools.actionsError }).from(tools).where(eq(tools.id, q.tool.id));
+    expect(row!.error).not.toBeNull();
+  };
   const set = (values: Partial<typeof tools.$inferInsert>) => q.ben.db.update(tools).set(values).where(eq(tools.id, q.tool.id));
   const components = { skills: [], mcpServers: [], agents: [] };
   await q.ben.db.insert(plugins).values({ id: "guard", workspaceId: q.ben.workspaceId, name: "guard", description: "", nativeDigest: "a", components });
@@ -195,7 +201,7 @@ test("what an agent is made of is said once changed, and no more once put back; 
     ["its tool's name", () => tool({ name: "Journal" })],
     ["its harness's name", () => q.setHarness("default", q.ben, { name: "Other" })],
     ["a listing that found nothing new", relist],
-    ["a listing that failed", () => q.server.close().then(relist)],
+    ["a listing that failed", failRelist],
     ["a token refreshed", () => set({ oauthSealed: "another", oauthStatus: "reauthorize" })],
     ["a skill it doesn't have", () => q.saySkill({ packageId: more.packageId, name: "filing", instructions: "File it." } as never)],
   ];
@@ -203,8 +209,11 @@ test("what an agent is made of is said once changed, and no more once put back; 
     await change();
     expect(await q.updated(open), what).toBe(false);
   }
-  // With strict permissions, any save of the agent ends what it ran unasked.
+  // With strict permissions, any save of the agent ends what it ran unasked, as does an action of its tool turned off and on.
   await strict(true);
+  await q.write(open, true);
+  for (const enabled of [false, true]) await enable(enabled);
+  expect(await q.updated(open)).toBe(true);
   await q.write(open, true);
   await q.save({ name: "Quill again" });
   expect(await q.updated(open)).toBe(true);
@@ -229,6 +238,32 @@ test("it is said in each conversation until its person writes there from a page 
   await call(router.runs.sendChat, { runId: other, text: "Hello.", updateSeen }, { context: q.carol });
   expect(await q.updated(other)).toBe(true);
   await expect(q.updated(other, q.ben)).rejects.toMatchObject({ code: "NOT_FOUND" });
+});
+
+test("first messages sent from two tabs at once: an update between them shows", async () => {
+  const q = await quill();
+  const open = await q.start();
+  // The second tab reads the agent once updated, and its message goes after the first tab's is done.
+  let reached!: () => void;
+  const read = new Promise<void>((resolve) => (reached = resolve));
+  const sendChat: Engine["sendChat"] = async (...args) => {
+    reached();
+    await first;
+    return q.engine.sendChat(...args);
+  };
+  const behind = new Proxy(q.engine, { get: (of, key) => (key === "sendChat" ? sendChat : Reflect.get(of, key)) });
+  let second!: Promise<unknown>;
+  const between: Engine["sendChat"] = async (...args) => {
+    await q.save({ systemPrompt: "Write, and tell Ben." });
+    second = q.write(open, false, { ...q.carol, engine: behind });
+    await read;
+    return q.engine.sendChat(...args);
+  };
+  const engine = new Proxy(q.engine, { get: (of, key) => (key === "sendChat" ? between : Reflect.get(of, key)) });
+  const first = q.write(open, false, { ...q.carol, engine });
+  await first;
+  await second;
+  expect(await q.updated(open)).toBe(true);
 });
 
 test("a workflow's chat says it of the agent it is with", async () => {
