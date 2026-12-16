@@ -542,6 +542,9 @@ async function handleRequest(
   }
 }
 
+/** How long what a subagent uses waits for its model: budgets count it once it is reported. */
+const MODEL_WAIT_MS = 2000;
+
 /** Codex's notifications, as the session's events: items and their tools, text, and turns starting and ending. */
 function codexNotifications(ctx: {
   start: CodexSessionStart;
@@ -600,12 +603,15 @@ function codexNotifications(ctx: {
       } else {
         state.others.set(threadId, turn.id);
         // Codex names a subagent's model only when asked, and may resume it on another one: asked as each of its turns starts.
-        usage.asked(threadId);
+        const answered = usage.asked(threadId);
+        const named = (model: string | null) => guarded(n.method, () => answered(model));
         void state.rpc
           ?.request("thread/read", { threadId })
           .then((read) => read.thread.model)
           .catch(() => null)
-          .then((model) => guarded(n.method, () => usage.named(threadId, model)));
+          .then(named);
+        // A later answer still names the model of what comes after it.
+        void setTimeout(MODEL_WAIT_MS, null, { ref: false }).then(named);
         // Held: a subagent's turn that starts now is cut as well.
         if (state.held) void state.rpc?.request("turn/interrupt", { threadId, turnId: turn.id }).catch(() => undefined);
       }

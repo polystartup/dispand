@@ -1570,6 +1570,17 @@ test("codex › a subagent whose model Codex doesn't give counts under the sessi
   expect(s.events.findIndex((e) => e.type === "result")).toBeGreaterThan(s.events.findIndex((e) => e.type === "usage"));
 });
 
+test("codex › a subagent whose model Codex is slow to give is reported while the turn still runs", async () => {
+  const s = await run({
+    turns: [[subTurn, updated("thr_sub", tokens(7000, 0, 70), tokens(7000, 0, 70)), { waitInterrupt: true }]],
+    env: { FAKE_CODEX_HANG_ON: "thread/read" },
+  });
+  await waitFor(() => expect(modelsOf(s.events)).toEqual([["gpt-5-codex", 7000, 70]]));
+  expect(s.events.some((e) => e.type === "turn-end")).toBe(false);
+  s.session.stop("test finished");
+  await s.session.done;
+});
+
 test("codex › a ChatGPT login reports a plan login", async () => {
   const s = await run({ turns: [[updated("$THREAD", tokens(100, 0, 5), tokens(100, 0, 5)), message("Done")]], env: { FAKE_CODEX_ACCOUNT: CHATGPT } });
   await s.ended();

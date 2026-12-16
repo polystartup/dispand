@@ -177,7 +177,7 @@ type Thread = {
   /** Bytes the model streamed since the thread's last update, and those the runner sent into it. */
   streamed: number;
   sent: number;
-  /** What it used since each time Codex was asked its model and hasn't answered yet: counted then (`named`), or at the latest at `settle`. */
+  /** What it used since each time Codex was asked its model and hasn't answered yet: counted then, or at the latest at `settle`. */
   waiting: (() => void)[][];
 };
 
@@ -225,15 +225,19 @@ export function codexUsage(send: (event: Usage) => void, login: () => UsageLogin
       if (model) t.model = model;
       if (started && t.total === undefined) t.fresh = true;
     },
-    /** Codex is asked a subagent's model: what its thread uses meanwhile waits for `named`. */
-    asked(threadId: string) {
-      thread(threadId).waiting.push([]);
-    },
-    /** Codex's answer to the oldest `asked`, or none: the thread then keeps the model known so far. */
-    named(threadId: string, model: string | null) {
+    /**
+     * Codex is asked a subagent's model: what its thread uses meanwhile waits for the answer, which
+     * goes to the function returned. With none (null), the thread keeps the model known so far.
+     */
+    asked(threadId: string): (model: string | null) => void {
       const t = thread(threadId);
-      if (model) t.model = model;
-      for (const count of t.waiting.shift() ?? []) count();
+      const since: (() => void)[] = [];
+      t.waiting.push(since);
+      return (model) => {
+        if (model) t.model = model;
+        // Not what came after a later question. Settled already: none of it is left.
+        for (const count of t.waiting.splice(0, t.waiting.indexOf(since) + 1).flat()) count();
+      };
     },
     /** A turn or the session ends: nothing waits past it. */
     settle() {

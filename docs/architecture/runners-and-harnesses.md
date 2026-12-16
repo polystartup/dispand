@@ -220,7 +220,7 @@
     update for a turn that started here counts its `last` (a subagent reloaded after a resume). The model is the
     thread's (`thread/start` or `thread/resume`), a subagent's the one Codex
     gives for its thread (`thread/read`), asked as each of its turns starts, as Codex may resume it
-    on another model: what it uses waits for the answer, at most until the session's turn ends, and
+    on another model: what it uses waits for the answer, at most 2 seconds or until the session's turn ends, and
     with none counts under the model known so far. Its input holds its cached tokens, taken out of the uncached input. A
     turn Codex ends `interrupted` reports its cut response, which Codex never does, as
     `estimated`: its input at the thread's last response's (the context only grows); with none,
