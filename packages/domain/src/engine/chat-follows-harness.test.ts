@@ -485,6 +485,20 @@ test("a finished workflow chat whose agent was given a harness elsewhere says so
   expect(await machines(c, runId)).toEqual(["Old", "→", "New"]);
   // One still open too: sharing ends its session, and the next one takes its agent's harness.
   expect(await machines(c, open)).toEqual(["Old", "→", "New"]);
+  // One whose start waits for a slot keeps the harness it queued on.
+  const queued = {
+    status: "pending",
+    working: false,
+    queuedAt: new Date(),
+    queueClass: "person",
+    pendingAction: { kind: "start" },
+    sessionId: null,
+    start: null,
+  } as const;
+  await context.db.update(stepRuns).set(queued).where(eq(stepRuns.runId, open));
+  expect(await machines(c, open)).toEqual(["→", "Old"]);
+  await context.db.update(stepRuns).set({ working: true, queuedAt: null, queueClass: null }).where(eq(stepRuns.runId, open));
+  expect(await machines(c, open)).toEqual(["→", "Old"]);
   // Continued there, its person is told both machines.
   const starts = c.adapter.starts.length;
   await engine.sendChat(runId, "Go on", undefined, [], true);

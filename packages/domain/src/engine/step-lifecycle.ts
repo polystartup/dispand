@@ -246,8 +246,8 @@ export async function followUnseen(tx: Tx, step: StepRow, runnerId: string, out:
     await tx.update(runs).set({ tokenHash: token.hash, tokenSealed: token.sealed }).where(eq(runs.id, step.runId));
   }
   const { working, queuedAt, queueClass, pendingAction } = step;
-  // Written just before a crash, its start may have reached it.
-  await recordRunner(tx, step);
+  // Written just before a crash, its start may have reached it. A workflow's other steps aren't the conversation.
+  if (step.start?.interactive) await recordRunner(tx, step);
   await forgetInputs(tx, step.id);
   const [row] = await tx
     .update(stepRuns)

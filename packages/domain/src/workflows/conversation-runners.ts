@@ -23,7 +23,9 @@ async function nextRunnerId(db: Db, run: RunRow, def: WorkflowDef | null): Promi
     .where(and(eq(stepRuns.runId, run.id), eq(stepRuns.nodeId, node.id)));
   if (!step) return null;
   if (!OPEN_STEP.includes(step.status) && step.status !== "pending" && !continuationNode(run, def)) return null;
-  let harnessId = step.chatSelection?.harnessId ?? run.snapshot?.harnessId;
+  // A start that waits for a slot, or was just handed one, keeps the harness it queued on.
+  const queued = step.status === "pending" && (step.queuedAt || step.working) ? step.harnessId : null;
+  let harnessId = queued ?? step.chatSelection?.harnessId ?? run.snapshot?.harnessId;
   if (!harnessId) {
     const [agent] = await db
       .select({ harnessId: agents.harnessId })
