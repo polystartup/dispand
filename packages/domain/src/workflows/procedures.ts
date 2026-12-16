@@ -490,7 +490,10 @@ const sendChat = memberProcedure
       skillId: z.string().max(64).optional(),
       attachmentIds: z.array(z.string().max(64)).max(MAX_RESULT_FILES).optional(),
       /** The agent's hash its page had when it said that it was updated (`runs.agentUpdated`): said once, it goes. One made since is said after the message. */
-      updateSeen: z.string().max(64).optional(),
+      updateSeen: z
+        .string()
+        .regex(/^[0-9a-f]{64}$/)
+        .optional(),
     }),
   )
   .handler(async ({ input, context }) => {

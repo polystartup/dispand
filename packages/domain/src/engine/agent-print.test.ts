@@ -104,7 +104,7 @@ async function quill() {
     .where(eq(agents.id, agent.id));
   const { triggerId } = await call(router.agents.chat, { agentId: agent.id }, { context: ben });
   type As = typeof ben | typeof carol;
-  // `seen`: from a page that said what it read just before.
+  // `seen`: from a page that said the update it read just before, if any.
   const write = async (runId: string, seen = false, context: As = carol) => {
     const updateSeen = seen ? ((await call(router.runs.agentUpdated, { runId }, { context })) ?? undefined) : undefined;
     return call(router.runs.sendChat, { runId, text: "Hello.", updateSeen }, { context });
@@ -294,8 +294,10 @@ for (const kind of ["permission", "skill", "harness"] as const) {
     const q = await quill();
     const open = await q.start();
     await q.write(open);
+    const save = edits(q);
+    await save();
     const slow = held(q.ben.db);
-    const edit = edits(q)({ ...q.ben, db: slow.db });
+    const edit = save({ ...q.ben, db: slow.db });
     await slow.written;
     await q.write(open, true);
     slow.commit();
@@ -307,8 +309,10 @@ for (const kind of ["permission", "skill", "harness"] as const) {
     const q = await quill();
     const open = await q.start();
     await q.write(open);
+    const save = edits(q);
+    await save();
     const sendChat: Engine["sendChat"] = async (...args) => {
-      await edits(q)();
+      await save();
       return q.engine.sendChat(...args);
     };
     const engine = new Proxy(q.engine, { get: (of, key) => (key === "sendChat" ? sendChat : Reflect.get(of, key)) });
