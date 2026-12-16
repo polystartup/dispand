@@ -48,17 +48,17 @@ test("on upgrade Stem's first-consult Approvals go, with their Audit rows but th
     ('s_clerk', 'space', 'clerk', 0, 'waiting', 'agent', null, null, ${held}::jsonb),
     ('s_over', 'space', 'stem', 0, 'succeeded', 'agent', null, null, ${held}::jsonb),
     ('s_weekly', 'space', 'stem', 0, 'running', 'agent', null, null, ${held}::jsonb),
-    ('s_weekly_agreed', 'space', 'stem', 0, 'running', 'agent', null, 'continue', ${held}::jsonb),
-    ('s_weekly_agreed_held', 'space', 'stem', 0, 'waiting', 'agent', null, 'continue', ${held}::jsonb),
+    ('s_weekly_agreed', 'space', 'stem', 0, 'running', 'agent', null, 'continue-steering', ${held}::jsonb),
+    ('s_weekly_agreed_half', 'space', 'stem', 0, 'waiting', 'agent', null, 'continue', ${held}::jsonb),
     ('s_weekly_declined', 'space', 'stem', 0, 'running', 'agent', null, 'decline', ${held}::jsonb),
     ('s_weekly_held', 'space', 'stem', 0, 'waiting', 'agent', null, null, ${held}::jsonb)`);
-  for (const id of ["s_chat_held", "s_weekly_agreed_held", "s_weekly_held"])
+  for (const id of ["s_chat_held", "s_weekly_held"])
     await db.execute(
       sql`insert into questions (id, run_id, placement, kind, payload, status) values (${`q_${id}`}, ${id}, 'chat', 'approval', ${confirm}::jsonb, 'pending')`,
     );
 
   await migrateDb(db);
-  // Not one whose question was held, nor a Stem's Job outside any chat whose person didn't let its consults go: the engine refuses them.
+  // Not one whose question was held, nor a Stem's Job outside any chat whose person didn't let it consult every agent: the engine refuses them.
   const snapshots = await db.select({ id: runs.id, snapshot: runs.snapshot }).from(runs).where(like(runs.id, "s\\_%")).orderBy(runs.id);
   expect(Object.fromEntries(snapshots.map((r) => [r.id, r.snapshot!.consults!.length]))).toEqual({
     s_chat: 1,
@@ -67,7 +67,7 @@ test("on upgrade Stem's first-consult Approvals go, with their Audit rows but th
     s_over: 1,
     s_weekly: 0,
     s_weekly_agreed: 1,
-    s_weekly_agreed_held: 0,
+    s_weekly_agreed_half: 0,
     s_weekly_declined: 0,
     s_weekly_held: 0,
   });
