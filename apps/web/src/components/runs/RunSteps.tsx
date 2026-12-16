@@ -170,8 +170,6 @@ function StepCard({
   manages: boolean;
 }) {
   const { t } = useTranslation("runs");
-  const amount = useAmount();
-  const cost = spend && amount({ ...spend.spend, limitCents: null });
   const format = useFormat();
   const stored = useStored();
   const when = format.dateTimeSeconds;
@@ -223,23 +221,7 @@ function StepCard({
           )}
         </p>
       )}
-      {/* Its amount by kind before its tokens; subscription use is explained once, in the page's header. */}
-      {spend && (
-        <p className="mt-1 text-[13px] text-muted">
-          {[cost?.line, cost?.split, spend.sizeEstimated ? t("cost.sizeEstimated") : null].filter(Boolean).join(" · ")}
-        </p>
-      )}
-      {models.length > 0 && <p className="mt-1 break-words text-[13px] text-muted">{t("model", { count: models.length, models: models.join(", ") })}</p>}
-      {step.usage && (
-        <p className="mt-1 text-[13px] text-muted">
-          {t("usage", {
-            input: format.number(step.usage.input),
-            output: format.number(step.usage.output),
-            read: format.number(step.usage.cacheRead),
-            written: format.number(step.usage.cacheWrite),
-          })}
-        </p>
-      )}
+      <StepNumbers spend={spend} models={models} usage={step.usage} />
       {step.error && <p className="mt-2 whitespace-pre-wrap text-[14px] text-danger">{stored(step.error)}</p>}
       <div className="mt-3 flex flex-col gap-2">
         {transcript.length > 0 &&
@@ -297,6 +279,35 @@ function StepCard({
         )}
       </div>
     </section>
+  );
+}
+
+/** A step's cost, the models that answered it and its tokens. */
+function StepNumbers({ spend, models, usage }: { spend: StepSpend | undefined; models: string[]; usage: Step["usage"] }) {
+  const { t } = useTranslation("runs");
+  const amount = useAmount();
+  const format = useFormat();
+  const cost = spend && amount({ ...spend.spend, limitCents: null });
+  return (
+    <>
+      {/* Its amount by kind before its tokens; subscription use is explained once, in the page's header. */}
+      {spend && (
+        <p className="mt-1 text-[13px] text-muted">
+          {[cost?.line, cost?.split, spend.sizeEstimated ? t("cost.sizeEstimated") : null].filter(Boolean).join(" · ")}
+        </p>
+      )}
+      {models.length > 0 && <p className="mt-1 break-words text-[13px] text-muted">{t("model", { count: models.length, models: models.join(", ") })}</p>}
+      {usage && (
+        <p className="mt-1 text-[13px] text-muted">
+          {t("usage", {
+            input: format.number(usage.input),
+            output: format.number(usage.output),
+            read: format.number(usage.cacheRead),
+            written: format.number(usage.cacheWrite),
+          })}
+        </p>
+      )}
+    </>
   );
 }
 
