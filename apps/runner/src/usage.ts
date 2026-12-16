@@ -207,6 +207,7 @@ export function codexUsage(send: (event: Usage) => void, login: () => UsageLogin
   };
   /** A subagent's thread whose model wasn't named counts under the session's. */
   const modelOf = (t: Thread) => t.model ?? (main ? threads.get(main)?.model : undefined) ?? "unknown";
+  /** Only counting waits: what Codex sent is read as it comes, as a malformed message read at `settle` would take the session's result with it. */
   const inOrder = (t: Thread, count: () => void) => {
     const since = t.waiting.at(-1);
     if (since) since.push(count);
@@ -252,23 +253,25 @@ export function codexUsage(send: (event: Usage) => void, login: () => UsageLogin
     },
     streamed(threadId: string, delta: string) {
       const t = thread(threadId);
+      const bytes = Buffer.byteLength(delta);
       inOrder(t, () => {
-        t.streamed += Buffer.byteLength(delta);
+        t.streamed += bytes;
       });
     },
     updated(threadId: string, turnId: string, total: Breakdown, last: Breakdown) {
       const t = thread(threadId);
+      const now = codexTokens(total);
+      const response = codexTokens(last);
       inOrder(t, () => {
-        const now = codexTokens(total);
         // A thread's first update here counts from zero on a thread this process opened; else only its last response
         // when its turn started here (a subagent reloaded after a resume carries its saved sum); a resume's replay, nothing.
         const replay = t.total === undefined && !t.fresh && !live.has(`${threadId} ${turnId}`);
-        const before = t.total ?? (t.fresh ? NONE : replay ? now : beyond(now, codexTokens(last)));
+        const before = t.total ?? (t.fresh ? NONE : replay ? now : beyond(now, response));
         const delta = beyond(now, before);
         // A thread this process opened: its first input is Codex's own instructions and tools, and what it was sent.
-        if (t.total === undefined && t.fresh && t.model && !openings.has(t.model)) openings.set(t.model, { ...codexTokens(last), output: 0 });
+        if (t.total === undefined && t.fresh && t.model && !openings.has(t.model)) openings.set(t.model, { ...response, output: 0 });
         t.total = now;
-        t.last = codexTokens(last);
+        t.last = response;
         t.streamed = 0;
         const event = usage(new Map([[modelOf(t), delta]]), login());
         if (event) send(event);

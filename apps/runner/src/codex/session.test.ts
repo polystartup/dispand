@@ -1612,6 +1612,21 @@ test("codex › a runner that stops reports what a subagent used before its mode
   await s.session.done;
 });
 
+test.each([
+  ["thread/tokenUsage/updated", { tokenUsage: {} }],
+  ["item/agentMessage/delta", { itemId: "m_1" }],
+])("codex › a malformed %s from a subagent whose model isn't known yet ends the session with an error, never with nothing", async (notify, params) => {
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  const malformed: Step = { notify, params: { threadId: "thr_sub", turnId: "$TURN", ...params } };
+  const s = await run({
+    turns: [[subTurn, updated("thr_sub", tokens(7000, 0, 70), tokens(7000, 0, 70)), malformed, message("Done")]],
+    env: { FAKE_CODEX_HANG_ON: "thread/read" },
+  });
+  await s.session.done;
+  expect(s.events.filter((e) => e.type === "result" || e.type === "error")).toEqual([{ type: "error", message: expect.stringContaining(notify) }]);
+  expect(modelsOf(s.events)).toEqual([["gpt-5-codex", 7000, 70]]);
+});
+
 test("codex › a ChatGPT login reports a plan login", async () => {
   const s = await run({ turns: [[updated("$THREAD", tokens(100, 0, 5), tokens(100, 0, 5)), message("Done")]], env: { FAKE_CODEX_ACCOUNT: CHATGPT } });
   await s.ended();
