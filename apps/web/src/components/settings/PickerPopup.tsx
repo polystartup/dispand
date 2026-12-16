@@ -43,9 +43,7 @@ export function PickerPopup({
   const openedRef = useRef<Column>(null);
   function toggle(next: boolean) {
     setOpen(next);
-    if (next) return;
-    setColumn(null);
-    openedRef.current = null;
+    if (!next) setColumn(null);
   }
   const picker = children(
     phone
@@ -74,7 +72,15 @@ export function PickerPopup({
   const Root = phone ? Sheet : Popover;
   const Trigger = phone ? SheetTrigger : PopoverTrigger;
   return (
-    <Root open={open} onOpenChange={toggle} modal={phone || modal}>
+    <Root
+      open={open}
+      onOpenChange={(next) => {
+        // A fresh opening starts at the summary, with no row to hand the focus back to.
+        if (next) openedRef.current = null;
+        toggle(next);
+      }}
+      modal={phone || modal}
+    >
       <div className="flex flex-wrap items-center gap-x-1">
         <Trigger asChild>{trigger}</Trigger>
         {note}
