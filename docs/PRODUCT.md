@@ -40,7 +40,7 @@ Status: Prototype
     from it (a row, a file) is the workspace's, and shows a link to the conversation only to its person. Nothing shares one yet.
   - **What an agent learns in a private conversation goes to that person's private memory with it**, without asking: only
     their private conversations with that agent read it, and they alone see it, on the Memory page, from which they may
-    move an entry to a memory the workspace reads. An agent that one asks saves nothing. Each Stem's own memory became its person's private memory with it.
+    move an entry to a memory the workspace reads. An agent that one asks saves nothing in any memory, but may write what it was told in a table. Each Stem's own memory became its person's private memory with it.
   - **A run that isn't a conversation is the workspace's**: every member, and every agent that reads Jobs, can read what a schedule, a poll, an event,
     a button or a dashboard's form started, a workflow's runs and past ones included: prompts, outputs, transcripts and questions. "Runs" lists everyone's
     and says who started each; "Your work" lists yours. Someone else's opens read-only: stopping it, answering its questions and
