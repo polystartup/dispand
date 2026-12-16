@@ -75,8 +75,8 @@ export function PickerPopup({
     <Root
       open={open}
       onOpenChange={(next) => {
-        // A fresh opening starts at the summary, with no row to hand the focus back to.
-        if (next) openedRef.current = null;
+        // Neither a fresh opening nor a closing sheet has a row to hand the focus back to.
+        openedRef.current = null;
         toggle(next);
       }}
       modal={phone || modal}
