@@ -70,9 +70,17 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   "what the listings, a tick, a recovery and the startup send under SYSTEM reads only ids, kinds, statuses, times and hashes" replays that SQL as a role granted only those columns, raw `sql` text included.
 - **One condition decides who reads a run.** `readableRun` (`workspace/access.ts`): a run in a conversation (it points
   to the run that began it: a chat to itself, a consulted run to its asker's) is read by that conversation's person, or by
+<<<<<<< e6cd8080
   anyone once it is shared (nothing shares one yet). A run in none (a schedule's, a poll's, an event's, a button's, a workflow's not opened by its chat,
   and what those consulted, past ones included) is the workspace's: every member and every Job read it, but another person's Stem's Jobs.
   Of its person's conversations, a Job reads those with its own agent, when it is one itself: a consulted Job reads none.
+||||||| 03c816a48
+  anyone once it is shared (nothing shares one yet); a run in no conversation by the old rule, never another person's Stem.
+  A Job reads only its person's runs, and of their conversations those with its own agent, when it is one itself: a consulted Job reads none.
+=======
+  anyone once its person shares it; a run in no conversation by the old rule, never another person's Stem.
+  A Job reads only its person's runs, and of their conversations those with its own agent, when it is one itself and not shared: a consulted Job reads none.
+>>>>>>> 4f6dd7ec
   A missing pointer would publish a chat, so the database refuses a chat Job without one. A run named by its id goes through one entrance
   (`inReadableRun`), and a run's id is given only to who can open it, but in the Audit and a limit per Job's item, for managers, and in a Job that a trigger on Jobs started.
   [`run-content.test.ts`](packages/domain/src/db/run-content.test.ts) (it doesn't see names inside raw `sql` text): "every file that names what a run holds is listed with what keeps another person's private conversation out of it";
@@ -84,12 +92,24 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   "each kind of run the engine makes points to its conversation: a chat and a workflow chat to themselves, a consult to its asker's, any other to none",
   "a private conversation's ids reach nobody who can't open it: not in what it caused, the memory it wrote, the Inbox or a list";
   [`private-conversations-migration.test.ts`](packages/domain/src/db/private-conversations-migration.test.ts): "0177 places every past run in its conversation, erases a deleted person's, gives questions back and refuses a chat without one".
+<<<<<<< e6cd8080
 - **Reading a run gives no control of it.** What answers, stops, continues or acknowledges a run says itself who may, whoever reads it: a colleague's
   workflow run is stopped, and its failure seen to, by its starter alone, and a Job answers in its inbox only what its own person's Jobs ask, outside conversations.
   [`run-controls.test.ts`](packages/domain/src/rpc/run-controls.test.ts): "everyone in the workspace reads a colleague's workflow run, and no one but them changes it: not a member, a manager or the owner";
   [`waits.test.ts`](packages/domain/src/spending/waits.test.ts): "waits › a member can't stop another person's Job through a group, and no one stops another person's chat, Stem or workflow run";
   [`failures.test.ts`](packages/domain/src/jobs/failures.test.ts): "a workflow run's failure is its person's alone to see to: a manager and the owner, who read the run, neither acknowledge it nor are told who did";
   [`inbox.test.ts`](packages/domain/src/questions/inbox.test.ts): "a colleague's Job of the same agent reads the workspace's Jobs, but neither finds nor answers in its inbox what another person's ask".
+||||||| 03c816a48
+=======
+- **Only a conversation's person shares it, and stops; sharing opens that one alone.** Never their other conversations, their private memory, or
+  what those consulted. A request that arrives after a later one changes nothing. Once shared, its agent and what it consults read only what the
+  workspace reads, and itself. A session that began before may still hold private things, so it writes to no shared memory, nor does what it consults,
+  until the person's next message starts a new one, given none of them. What people already read or copied, and what agents already used, stays.
+  [`conversation-readers.test.ts`](packages/domain/src/rpc/conversation-readers.test.ts): "conversation readers › every procedure and tool is listed: called below, or with why it shows nothing of a conversation",
+  "conversation readers › nobody else reads a private conversation by any of them; shared, that one alone opens; no longer shared, none again";
+  [`sharing.test.ts`](packages/domain/src/workflows/sharing.test.ts) (who may, a late request, the open pages that close);
+  [`shared-chat.test.ts`](packages/domain/src/engine/shared-chat.test.ts) (its sessions and their memory).
+>>>>>>> 4f6dd7ec
 - **A conversation's questions go to its person alone, then end unanswered.** The agent's creator and the organization's owner are never asked,
   whatever "May ask people" says.
   [`routing.test.ts`](packages/domain/src/engine/routing.test.ts): "a consulted Job asks the conversation's person, the only hop, with May ask people on and off";

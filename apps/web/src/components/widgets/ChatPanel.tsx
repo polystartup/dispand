@@ -23,6 +23,8 @@ export type ChatPanelOptions = {
   assistantAgentId?: string;
   pickerAgentId?: string;
   onPickAgent?: (id: string | undefined) => void;
+  /** In a conversation its reader can't write in, a colleague's or one that can't go on: its agent's name. */
+  readOnly?: string;
 };
 
 export type ChatSessionView = ReactNode;
@@ -36,8 +38,28 @@ export function ChatPanel({ surfaceKey, ...options }: ChatPanelOptions & { surfa
     () => 0,
   );
   const [session, setSession] = useState<ChatSession | null>(null);
+<<<<<<< e6cd8080
   const { workflowId, triggerId, runId, onRunStarted, onNewConversation, welcome, firstMeeting, composerTools, assistantAgentId, pickerAgentId, onPickAgent } =
     options;
+||||||| 03c816a48
+  const { workflowId, start, runId, onRunStarted, onNewConversation, welcome, firstMeeting, composerTools, assistantAgentId, pickerAgentId, onPickAgent } =
+    options;
+=======
+  const {
+    workflowId,
+    start,
+    runId,
+    onRunStarted,
+    onNewConversation,
+    welcome,
+    firstMeeting,
+    composerTools,
+    assistantAgentId,
+    pickerAgentId,
+    onPickAgent,
+    readOnly,
+  } = options;
+>>>>>>> 4f6dd7ec
   useLayoutEffect(() => {
     const options = {
       workflowId,
@@ -51,6 +73,7 @@ export function ChatPanel({ surfaceKey, ...options }: ChatPanelOptions & { surfa
       assistantAgentId,
       pickerAgentId,
       onPickAgent,
+      readOnly,
     };
     const next = sessions.get(surfaceKey, options);
     next.setActive(true);
@@ -76,6 +99,7 @@ export function ChatPanel({ surfaceKey, ...options }: ChatPanelOptions & { surfa
     assistantAgentId,
     pickerAgentId,
     onPickAgent,
+    readOnly,
   ]);
   return session ? <SessionView key={session.id} session={session} /> : null;
 }

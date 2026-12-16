@@ -21,7 +21,12 @@
   "questions": "Questions ({{count}})",
   "page": {
     "continue": "Continuer dans le chat",
+<<<<<<< e6cd8080
     "theirs": "En lecture seule : cette exécution appartient à {{name}}.",
+||||||| 03c816a48
+=======
+    "open": "Ouvrir dans le chat",
+>>>>>>> 4f6dd7ec
     "readOnly": "Vous pouvez lire cette conversation, mais pas la poursuivre.",
     "failed": "Impossible de charger cette exécution.",
     "runs": "Exécutions",
@@ -54,6 +59,7 @@
   },
   "escalatedTo": "Posée à {{name}} (étape {{hop}} sur 3)",
   "formerMember": "un ancien membre",
+  "someone": "quelqu'un",
   "askedStarter": "Posée à {{name}}, qui l’a lancée",
   "nativePlugins": "Plugins natifs : {{names}}",
   "usage": "Jetons du modèle : {{input}} en entrée, {{output}} en sortie · cache : {{read}} lus, {{written}} écrits",

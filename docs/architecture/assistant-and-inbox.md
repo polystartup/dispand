@@ -182,7 +182,8 @@
   `dispand.memory.reads` (scope, result).
   **Private memory**: `privacyOf` (`workspace/access.ts`) says whether a Job is a private conversation (it reads and writes the
   `person` scope, its person's with its agent, with any target), was consulted from one (it reads no private memory and writes
-  none at all) or is neither (it never reaches the scope). It is asked at each start and each call. A private conversation
+  none at all) or is neither (it never reaches the scope; a shared conversation is one). It is asked at each start and each call, and
+  `writePrivacyOf` at each write, for a session begun before its conversation was shared ([Chats](chats-and-languages.md)). A private conversation
   writes a shared memory only as an item of a proposal its person approved (the day-one setup's business). The store finds another
   person's private entry for no one, whatever id it is given. What such a conversation reads of the scope that it didn't
   write itself is recorded (`conversation_reads`, `memory`), at its start and by `memory_read`.
@@ -408,8 +409,17 @@
   person from the same source still open and finished no later than it is acknowledged too, each
   with its own Audit row, as each run's Audit lists them; a failure that came after the item was
   shown stays, and a source's next failure starts a new item. The run page acknowledges that run
+<<<<<<< e6cd8080
   only, and its item counts one less. Its person may acknowledge it, or, for a Job they may read
   (`readableRun`, so never another person's conversation), a manager of its workspace; another person's workflow run, never (`mayAcknowledge`),
+||||||| 03c816a48
+  only, and its item counts one less. Its person may acknowledge it, or a manager of its workspace
+  who may read it (`readableRun`, so never another person's conversation or workflow run),
+=======
+  only, and its item counts one less. Its person may acknowledge it, or a manager of its workspace
+  who may read it (`readableRun`, so never another person's private conversation, a workflow's
+  chat included, nor a workflow run they started otherwise),
+>>>>>>> 4f6dd7ec
   checked at use on the locked run, in the run's own workspace whichever one the request names.
   The run page (`components/runs/RunFailure.tsx`) offers Acknowledge to them, and says who
   acknowledged it and when, to them only; `runs.access`, which the page polls, gives both, so one

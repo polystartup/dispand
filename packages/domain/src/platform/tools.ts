@@ -30,7 +30,7 @@ import { limitsOf, triggerLimitsOf } from "../spending/limits.ts";
 import { budgetRow } from "../spending/rows.ts";
 import { waitingCounts } from "../spending/waits.ts";
 import { readableRun } from "../workspace/access.ts";
-import { setupReadiness } from "./readiness.ts";
+import { jobReadiness } from "./readiness.ts";
 import type { SteerKind } from "../engine/steering.ts";
 import { DirectoryError, MAX_QUERIES, searchDirectory, type SearchResult } from "../plugins/skills-directory.ts";
 
@@ -884,10 +884,10 @@ export const SETUP_READINESS: PlatformTool = {
   name: "setup_readiness",
   bundle: "configure",
   description:
-    "Tells whether what this conversation's applied proposals made can run: ready, or the steps left (a tool that needs its owner to sign in, a tool that needs its settings, an item of an applied proposal that was refused, to propose again, or not made yet, for proposal_apply to go on with) and the Questions still waiting. The setup card in the chat shows the same steps, each with its action: the owner signs in or enters a key there, never in a message to you. Say a setup is done or ready only when ready is true.",
+    "Tells whether what this conversation's applied proposals made can run: ready, or the steps left (a tool that needs its owner to sign in, a tool that needs its settings, an item of an applied proposal that was refused, to propose again, or not made yet, for proposal_apply to go on with) and the Questions still waiting. The setup card in the chat shows the same steps, each with its action: the owner signs in or enters a key there, never in a message to you. Say a setup is done or ready only when ready is true. With made true, ready false and no step or Question left, what is left is private to the person whose conversation this is, and their card shows it.",
   input: z.object({}),
   tables: none,
-  run: async (app, job) => ({ ok: true, output: await setupReadiness(app, job.workspaceId, job.runId) }),
+  run: async (app, job) => ({ ok: true, output: await jobReadiness(app, job) }),
 };
 
 const SearchInput = z.object({
@@ -1068,6 +1068,9 @@ export const NOT_TOOLS: string[] = [
   "runs.removeQueued",
   "runs.interruptChat",
   "runs.stop",
+  // Who reads a conversation: its person's own act, never an agent's.
+  "runs.share",
+  "runs.unshare",
   "runs.get",
   "runs.access",
   "runs.moved",

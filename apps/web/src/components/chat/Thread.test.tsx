@@ -13,8 +13,8 @@ import "../../test/jsdom-shims.ts";
 vi.mock("../../lib/api.ts", async () => (await import("../../test/fake-api.ts")).apiModule());
 vi.mock("@tanstack/react-router", async (original) => ({
   ...(await original<typeof import("@tanstack/react-router")>()),
-  Link: ({ to, search, children }: { to: string; search?: { item: string }; children: ReactNode }) => (
-    <a href={search ? `${to}?item=${search.item}` : to}>{children}</a>
+  Link: ({ to, params, search, children }: { to: string; params?: { runId: string }; search?: { item: string }; children: ReactNode }) => (
+    <a href={search ? `${to}?item=${search.item}` : to.replace("$runId", params?.runId ?? "")}>{children}</a>
   ),
 }));
 const { fake } = await import("../../test/fake-api.ts");
@@ -62,10 +62,10 @@ const run = (messages: unknown[], questions: unknown[] = [], step = "running") =
     questions,
   }) as unknown as RunSnapshot;
 
-function mount(snapshot: RunSnapshot | null, client?: QueryClient) {
+function mount(snapshot: RunSnapshot | null, client?: QueryClient, person?: string | null) {
   const view = (snap: RunSnapshot | null) => (
     <QueryClientProvider client={client ?? new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-      <ChatThread run={snap} chatStepId="s_chat" canSend onSend={async () => {}} />
+      <ChatThread run={snap} chatStepId="s_chat" canSend onSend={async () => {}} person={person} />
     </QueryClientProvider>
   );
   const rendered = render(view(snapshot));
@@ -382,6 +382,78 @@ test("copy actions copy the original message text, never a tool trace or questio
   update(run([message("m1", "user", "Hello", 1), message("m2", "assistant", "A **formatted** reply, continued", 3)]));
   await user.click(screen.getAllByRole("button", { name: "Copy message" })[1]!);
   expect(copy).toHaveBeenLastCalledWith("A **formatted** reply, continued");
+});
+
+test("while who answered can't be named, their answer still shows, as no one's in particular", async () => {
+  fake.agents.people.mockRejectedValue(new Error("down"));
+  mount(
+    run(
+      [message("m1", "user", "Set up the office", 1)],
+      [question("q_choice", 2, { status: "answered", answer: { kind: "choice", answers: { "Who is it for?": "Me" } }, answeredBy: { userId: "mia" } })],
+    ),
+    undefined,
+    null,
+  );
+  expect(await screen.findByText("someone answered Me")).toBeTruthy();
+});
+
+test("a colleague sees a shared conversation's cards whole and decides nothing: who answered is named, and what waits shows no control", async () => {
+  fake.agents.people.mockResolvedValue([
+    { id: "ada", name: "Ada" },
+    { id: "mia", name: "Mia" },
+  ] as never);
+  fake.agents.list.mockResolvedValue([agentRow({ id: "agent_2", name: "Architect" })]);
+  const payload = { kind: "permission", toolName: "request_approval", input: { message: "May I add a clerk?", proposal: "prop_1" }, canAlwaysAllow: false };
+  const proposal = (id: string, status: string, name: string) => ({
+    proposalId: id,
+    proposal: { id, status, items: [{ tool: "agents_create", input: { name }, used: false, refs: [] }], names: {} },
+    payload,
+  });
+  const answered = (answer: object, userId = "ada") => ({ status: "answered", answer, answeredBy: { userId } });
+  const deny = { kind: "permission", decision: "deny" };
+  mount(
+    run(
+      [message("m1", "user", "Set up the office", 1), message("m2", "user", "With two clerks", 2), message("m3", "assistant", "On it.", 3)],
+      [
+        question("q_choice", 4, answered({ kind: "choice", answers: { "Who is it for?": "Me" } })),
+        question("q_approved", 5, { ...proposal("prop_1", "approved", "Filing clerk"), ...answered({ kind: "permission", decision: "allow" }) }),
+        question("q_declined", 6, { ...proposal("prop_2", "declined", "Second clerk"), ...answered({ ...deny, message: "One is enough" }, "mia") }),
+        question("q_left", 7, { payload: { kind: "permission", toolName: "Bash", input: {}, canAlwaysAllow: false }, ...answered(deny, "gone") }),
+        question("q_consult", 8, {
+          status: "answered",
+          payload: { kind: "consult", agentId: "agent_2", question: "Which plan?" },
+          answer: { kind: "consult", outcome: "answered" },
+          consultRunId: "run_2",
+        }),
+        question("q_waits", 9, { waitsFor: "ada" }),
+        question("q_proposal", 10, { ...proposal("prop_3", "asked", "Third clerk"), waitsFor: "ada" }),
+      ],
+    ),
+    undefined,
+    "Ada",
+  );
+  expect(await screen.findByText("Ada answered Me")).toBeTruthy();
+  // Once above the person's two messages in a row.
+  expect(screen.getAllByText("Ada")).toHaveLength(1);
+  expect(screen.getByText("Ada approved it")).toBeTruthy();
+  expect(await screen.findByText("Mia declined it: One is enough")).toBeTruthy();
+  expect(await screen.findByText("a former member declined it")).toBeTruthy();
+  expect(await screen.findByText(/^Consulted Architect/)).toBeTruthy();
+  expect(screen.getByRole("link", { name: "See what Architect did" }).getAttribute("href")).toBe("/settings/workflows/runs/run_2");
+  // What waits for its person is read whole.
+  expect(screen.getByText("Who is it for?")).toBeTruthy();
+  expect(screen.getByText("Me")).toBeTruthy();
+  expect(screen.getAllByText(/Third clerk/).length).toBeGreaterThan(0);
+  expect(screen.queryByRole("radio")).toBeNull();
+  expect(screen.queryByRole("button", { name: /Answer|Send|Continue|Approve|Decline|changes|Allow|Deny/ })).toBeNull();
+  expect(document.body.textContent).not.toMatch(/\bYou\b (answered|approved|declined)/);
+  // Its person alone is told that the runner or the model's address moved.
+  expect(fake.runs.moved).not.toHaveBeenCalled();
+});
+
+test("the messages of someone who left are a former member's", () => {
+  mount(run([message("m1", "user", "Set up the office", 1)]), undefined, null);
+  expect(screen.getByText("A former member")).toBeTruthy();
 });
 
 test("a consult of a deleted agent names it as its consulted Job kept it", async () => {

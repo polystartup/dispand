@@ -123,30 +123,52 @@ test("every person and Job reads the runs the rule gives them and no other: the 
   const { db, workspaceId } = s.owner;
   await db.delete(runs);
   const stem = s.stemChat.agentId;
+<<<<<<< e6cd8080
   // `agentId` null: a workflow run.
   type Row = { id: string; ownerId: string; agentId: string | null; conversationId: string | null; sharedAt: Date | null };
+||||||| 03c816a48
+  type Row = { id: string; ownerId: string; agentId: string; conversationId: string | null; sharedAt: Date | null };
+=======
+  type Row = { id: string; ownerId: string; agentId: string | null; source: "agent" | "workflow"; conversationId: string | null; sharedAt: Date | null };
+  const source = "agent" as const;
+>>>>>>> 4f6dd7ec
   const rows: Row[] = [];
   for (const ownerId of ["ana", "bo"]) {
+<<<<<<< e6cd8080
     rows.push({ id: `flow_${ownerId}`, ownerId, agentId: null, conversationId: null, sharedAt: null });
     for (const sharedAt of [null, new Date()]) {
       const id = `flow_chat_${ownerId}_${sharedAt ? "shared" : "private"}`;
       rows.push({ id, ownerId, agentId: null, conversationId: id, sharedAt });
       rows.push({ id: `${id}_consulted`, ownerId, agentId: s.clerk.id, conversationId: id, sharedAt: null });
     }
+||||||| 03c816a48
+  for (const ownerId of ["ana", "bo"])
+=======
+    // A run of a workflow, its starter's alone.
+    rows.push({ id: `flow_${ownerId}`, ownerId, agentId: null, source: "workflow", conversationId: null, sharedAt: null });
+>>>>>>> 4f6dd7ec
     for (const agentId of [s.clerk.id, s.expert.id, stem]) {
-      rows.push({ id: `job_${ownerId}_${agentId}`, ownerId, agentId, conversationId: null, sharedAt: null });
+      rows.push({ id: `job_${ownerId}_${agentId}`, ownerId, agentId, source, conversationId: null, sharedAt: null });
       for (const sharedAt of [null, new Date()]) {
         const id = `chat_${ownerId}_${agentId}_${sharedAt ? "shared" : "private"}`;
-        rows.push({ id, ownerId, agentId, conversationId: id, sharedAt });
+        rows.push({ id, ownerId, agentId, source, conversationId: id, sharedAt });
         for (const consulted of [s.clerk.id, s.expert.id])
-          rows.push({ id: `${id}_consulted_${consulted}`, ownerId, agentId: consulted, conversationId: id, sharedAt: null });
+          rows.push({ id: `${id}_consulted_${consulted}`, ownerId, agentId: consulted, source, conversationId: id, sharedAt: null });
       }
     }
   }
+<<<<<<< e6cd8080
   await db
     .insert(runs)
     .values(rows.map((r) => ({ ...r, workspaceId, source: r.agentId ? ("agent" as const) : ("workflow" as const), version: 1, status: "running" as const })));
+||||||| 03c816a48
+  await db.insert(runs).values(rows.map((r) => ({ ...r, workspaceId, source: "agent" as const, version: 1, status: "running" as const })));
+=======
+  await db.insert(runs).values(rows.map((r) => ({ ...r, workspaceId, version: 1, status: "running" as const })));
+>>>>>>> 4f6dd7ec
   const byId = new Map(rows.map((r) => [r.id, r]));
+  /** In no conversation, and the workspace's to read: an agent's Job, but a Stem's. */
+  const open = (r: Row) => r.source === "agent" && r.agentId !== stem;
   const conversationOf = (r: Row) => (r.conversationId ? byId.get(r.conversationId)! : null);
   const read = async (reader: { ownerId: string; job?: JobIdentity }) =>
     (
@@ -167,21 +189,44 @@ test("every person and Job reads the runs the rule gives them and no other: the 
     expect(await read({ ownerId: person }), person).toEqual(
       given((r) => {
         const conversation = conversationOf(r);
-        if (!conversation) return r.ownerId === person || r.agentId !== stem;
+        if (!conversation) return r.ownerId === person || open(r);
         return conversation.ownerId === person || conversation.sharedAt !== null;
       }),
     );
+<<<<<<< e6cd8080
   for (const job of rows) {
     if (!job.agentId) continue;
+||||||| 03c816a48
+  for (const job of rows) {
+=======
+  for (const job of rows.filter((r) => r.source === "agent")) {
+>>>>>>> 4f6dd7ec
     const own = conversationOf(job);
+<<<<<<< e6cd8080
     const ids = await read({ ownerId: job.ownerId, job: { runId: job.id, ownerId: job.ownerId, workspaceId, agentId: job.agentId } });
     const its = (r: Row) => r.ownerId === job.ownerId && (r.agentId === job.agentId || r.agentId !== stem);
+||||||| 03c816a48
+    const ids = await read({ ownerId: job.ownerId, job: { runId: job.id, ownerId: job.ownerId, workspaceId, agentId: job.agentId } });
+    const before = (r: Row) => r.ownerId === job.ownerId && (r.agentId === job.agentId || r.agentId !== stem);
+=======
+    const ids = await read({ ownerId: job.ownerId, job: { runId: job.id, ownerId: job.ownerId, workspaceId, agentId: job.agentId! } });
+    const before = (r: Row) => r.ownerId === job.ownerId && (r.agentId === job.agentId || r.agentId !== stem);
+>>>>>>> 4f6dd7ec
     expect(ids, job.id).toEqual(
       given((r) => {
         const conversation = conversationOf(r);
         if (conversation?.sharedAt) return true;
+<<<<<<< e6cd8080
         if (!conversation) return r.agentId !== stem || its(r);
         if (!its(r)) return false;
+||||||| 03c816a48
+        if (!before(r)) return false;
+        if (!conversation || r.id === job.id) return true;
+=======
+        if (!before(r)) return false;
+        // In a shared conversation, of the runs in none, only those the workspace reads too.
+        if (!conversation) return !own?.sharedAt || open(r);
+>>>>>>> 4f6dd7ec
         if (r.id === job.id) return true;
         // Only a conversation's own run reads others, its person's with the same agent.
         return own === job && own.sharedAt === null && conversation.ownerId === own.ownerId && conversation.agentId === job.agentId;

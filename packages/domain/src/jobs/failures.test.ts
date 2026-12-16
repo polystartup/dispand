@@ -245,8 +245,16 @@ test("a run's page reads who acknowledged its failure, and whether the reader ma
   const s = await setup();
   const job = await s.run({ ownerId: "user_mia" });
   const access = (as: typeof s.context, runId = job) => call(router.runs.access, { runId }, { context: as });
+<<<<<<< e6cd8080
   expect(await access(s.mia)).toEqual({ workspaceId: s.context.workspaceId, canManage: true, startedBy: null, acknowledged: null, canAcknowledge: true });
   expect(await access(s.max)).toMatchObject({ canManage: false, startedBy: "user_mia", acknowledged: null, canAcknowledge: true });
+||||||| 03c816a48
+  expect(await access(s.mia)).toEqual({ canManage: true, acknowledged: null, canAcknowledge: true });
+  expect(await access(s.max)).toMatchObject({ canManage: false, acknowledged: null, canAcknowledge: true });
+=======
+  expect(await access(s.mia)).toEqual({ canManage: true, acknowledged: null, canAcknowledge: true, conversation: null });
+  expect(await access(s.max)).toMatchObject({ canManage: false, acknowledged: null, canAcknowledge: true });
+>>>>>>> 4f6dd7ec
   expect(await access(s.bob)).toMatchObject({ canManage: false, acknowledged: null, canAcknowledge: false });
   await s.acknowledge(s.max, job);
   for (const as of [s.mia, s.max]) expect(await access(as)).toMatchObject({ acknowledged: { at: expect.any(Date), by: "user_max" }, canAcknowledge: false });
@@ -255,14 +263,24 @@ test("a run's page reads who acknowledged its failure, and whether the reader ma
   // Acknowledged on upgrade, or by a person deleted since: by nobody.
   const old = await s.run({ failureAcknowledgedAt: new Date("2026-01-01T00:00:00Z") });
   expect(await access(s.context, old)).toEqual({
+<<<<<<< e6cd8080
     workspaceId: s.context.workspaceId,
     canManage: true,
     startedBy: null,
     acknowledged: { at: new Date("2026-01-01T00:00:00Z"), by: null },
     canAcknowledge: false,
+||||||| 03c816a48
+  expect(await access(s.context, old)).toEqual({ canManage: true, acknowledged: { at: new Date("2026-01-01T00:00:00Z"), by: null }, canAcknowledge: false });
+=======
+    canManage: true,
+    acknowledged: { at: new Date("2026-01-01T00:00:00Z"), by: null },
+    canAcknowledge: false,
+    conversation: null,
+>>>>>>> 4f6dd7ec
   });
   // Nothing to see to on a run that didn't fail by itself, even one the upgrade marked.
   const stopped = await s.run({ error: STOPPED, failureAcknowledgedAt: new Date("2026-01-01T00:00:00Z") });
+<<<<<<< e6cd8080
   expect(await access(s.context, stopped)).toEqual({
     workspaceId: s.context.workspaceId,
     canManage: true,
@@ -270,6 +288,11 @@ test("a run's page reads who acknowledged its failure, and whether the reader ma
     acknowledged: null,
     canAcknowledge: false,
   });
+||||||| 03c816a48
+  expect(await access(s.context, stopped)).toEqual({ canManage: true, acknowledged: null, canAcknowledge: false });
+=======
+  expect(await access(s.context, stopped)).toEqual({ canManage: true, acknowledged: null, canAcknowledge: false, conversation: null });
+>>>>>>> 4f6dd7ec
   // Seen to in the run's own workspace, whichever one the request names.
   const { a } = await secondWorkspace(s.context, "ws_other");
   const here = { ...s.context, headers: a.headers };

@@ -5,6 +5,7 @@ import { useChatSelection } from "../../lib/chat-sessions.tsx";
 import { useTranslation } from "react-i18next";
 import { orpc } from "../../lib/api.ts";
 import { localTimezone } from "../agents/TriggerSheet.tsx";
+import { WidgetReaders } from "../assistant/Sharing.tsx";
 import { ChatPanel } from "./ChatPanel.tsx";
 import { WidgetHeader } from "./WidgetHeader.tsx";
 import { StartButton, type Widget } from "./WorkflowFormWidget.tsx";
@@ -31,6 +32,8 @@ export function TriggerWidget({ widget, editing }: Props) {
   const startFromButton = () => startJob.mutateAsync({ triggerId: widget.triggerId, timezone: localTimezone() });
   const config = trigger.data?.config;
   const placement = runId ? (jobDef.data ? (jobDef.data.trigger.field.type === "chat" ? "chat" : "button") : jobDef.error ? undefined : null) : undefined;
+  // A chat keeps the agent it started with too.
+  const agentId = jobDef.data?.trigger.field.type === "chat" ? jobDef.data.trigger.field.agentId : trigger.data?.agentId;
   const shown = placement === undefined ? (config?.kind === "manual" ? config.placement : null) : placement;
   useEffect(() => {
     if (shown === "chat" && jobs.data && (chosen === undefined || buttonRun !== undefined)) {
@@ -44,6 +47,7 @@ export function TriggerWidget({ widget, editing }: Props) {
   return (
     <section aria-label={widget.title} className="flex h-full flex-col overflow-hidden rounded-2xl bg-surface shadow-card">
       <WidgetHeader widget={widget} editing={editing} />
+      {shown === "chat" && runId && <WidgetReaders runId={runId} agentId={agentId} />}
       {trigger.error ? (
         <p role="alert" className="px-5 pb-5 text-[14px] text-muted">
           {(trigger.error as { code?: string }).code === "NOT_FOUND" ? t("widget.triggerGone") : t("widget.triggerFailed")}
@@ -59,8 +63,16 @@ export function TriggerWidget({ widget, editing }: Props) {
       ) : shown === "chat" ? (
         <ChatPanel
           surfaceKey={surfaceKey}
+<<<<<<< e6cd8080
           triggerId={widget.triggerId}
           pickerAgentId={jobDef.data?.trigger.field.type === "chat" ? jobDef.data.trigger.field.agentId : trigger.data.agentId}
+||||||| 03c816a48
+          start={start}
+          pickerAgentId={jobDef.data?.trigger.field.type === "chat" ? jobDef.data.trigger.field.agentId : trigger.data.agentId}
+=======
+          start={start}
+          pickerAgentId={agentId}
+>>>>>>> 4f6dd7ec
           onPickAgent={(agent) => void navigate({ to: "/assistant", search: { agent } })}
           runId={runId}
           onRunStarted={setChosen}

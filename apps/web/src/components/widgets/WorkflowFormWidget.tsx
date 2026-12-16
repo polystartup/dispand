@@ -8,6 +8,7 @@ import { Trans, useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { type api, orpc } from "../../lib/api.ts";
 import { useRun } from "../../lib/run-watch.ts";
+import { WidgetReaders } from "../assistant/Sharing.tsx";
 import { ChatPanel } from "./ChatPanel.tsx";
 import { WidgetHeader } from "./WidgetHeader.tsx";
 import { useStored } from "@/lib/message";
@@ -51,6 +52,7 @@ export function WorkflowFormWidget({ widget, editing }: Props) {
   return (
     <section aria-label={widget.title} className="flex h-full flex-col overflow-hidden rounded-2xl bg-surface shadow-card">
       <WidgetHeader widget={widget} editing={editing} />
+      {def?.trigger.field.type === "chat" && runId && <WidgetReaders runId={runId} agentId={def.trigger.field.agentId} />}
       {workflow.error && !def ? (
         <p role="alert" className="px-5 pb-5 text-[14px] text-muted">
           {(workflow.error as { code?: string }).code === "NOT_FOUND" ? t("widget.workflowGone") : t("widget.workflowFailed")}

@@ -164,6 +164,7 @@ export function queuedView(q: QueuedRow) {
  * action paused before taking it (`PersonalGrants.personalAnswer`), so it waits for that action's recovery.
  * `consent`: another person's answer to a personal action, awaiting its subscriber, then given;
  * `ended` once its step ended before they consented, so nothing continues with it.
+ * Whom it waits for, who answered it and the Job a consult made go to `runQuestion`, which tells them to a person alone.
  */
 export function questionView(q: QuestionRow, step?: Pick<StepRow, "status" | "pendingAction" | "working" | "queuedAt"> | null) {
   // `rootId`: a checkpoint's Approval (`roots.ts`), told apart by it and never by its tool name.
@@ -184,8 +185,10 @@ export function questionView(q: QuestionRow, step?: Pick<StepRow, "status" | "pe
     rootId,
     ...(recovery ? { recovery } : {}),
     ...(q.consent ? { consent: q.consent.state === "awaiting" && step && !going(step) ? ("ended" as const) : q.consent.state } : {}),
-    // Who may answer it now (null: no person, as a consult), for `runQuestion` to tell its reader whom it waits for.
+    // Who may answer it now (null: no person, as a consult).
     ...(status === "pending" ? { addresseeId: q.addresseeId } : {}),
+    answeredBy: q.answeredBy,
+    consultRunId: q.consultRunId,
     ...(q.route && q.addresseeId ? { escalation: { addresseeId: q.addresseeId, hop: q.route.hop } } : {}),
     // A steered Job's offer has no scope (`offerForQuestion`): nothing to choose, so none is shown.
     ...(q.remember?.scopes.length

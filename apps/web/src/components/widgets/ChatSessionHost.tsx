@@ -1,7 +1,16 @@
 import type { ChatSelection } from "@dispand/domain/harnesses/model";
+<<<<<<< e6cd8080
 import { localTimezone } from "../agents/TriggerSheet.tsx";
 import { AssistantSettings } from "../assistant/AssistantSettings.tsx";
 import { keyOf, pickedIn, useAgentChange } from "../chat/ChatMoved.tsx";
+||||||| 03c816a48
+import { AssistantSettings } from "../assistant/AssistantSettings.tsx";
+import { keyOf, useAgentChange } from "../chat/ChatMoved.tsx";
+=======
+import { AssistantChoice, AssistantSettings } from "../assistant/AssistantSettings.tsx";
+import { WhoWillRead } from "../assistant/Sharing.tsx";
+import { keyOf, useAgentChange } from "../chat/ChatMoved.tsx";
+>>>>>>> 4f6dd7ec
 import { ChatComposer } from "../chat/Composer.tsx";
 import { QueuedMessages } from "../chat/QueuedMessages.tsx";
 import { MessageNotSentError, type AppendMessage, type QuoteInfo } from "@assistant-ui/react";
@@ -16,6 +25,7 @@ import { api, orpc } from "../../lib/api.ts";
 import { canReopen, type RunSnapshot } from "../../lib/run-state.ts";
 import { refreshRun, useRunWatch } from "../../lib/run-watch.ts";
 import { useSeenFailure } from "../../lib/seen-failure.ts";
+import { useSharing } from "../../lib/sharing.ts";
 import { StoppedWork } from "../chat/StoppedWork.tsx";
 import { ChatThread, turnActionKey, useConsultsQuestion } from "../chat/Thread.tsx";
 import { useStored } from "@/lib/message";
@@ -90,11 +100,12 @@ function useConversationPicker(
       },
     }),
   );
+  const selection = runId ? (chatStep?.chatSelection ?? draftSelection) : draftSelection;
   const picker = pickerAgentId && onPickAgent && (
     <AssistantSettings
       agentId={pickerAgentId}
       onPickAgent={onPickAgent}
-      selection={runId ? (chatStep?.chatSelection ?? draftSelection) : draftSelection}
+      selection={selection}
       disabled={
         disabled ||
         !!(
@@ -110,27 +121,42 @@ function useConversationPicker(
       }}
     />
   );
-  return { draftSelection, picker, saving: changeSelection.isPending };
+  return { draftSelection, selection, picker, saving: changeSelection.isPending };
 }
 
-function useChatDefinition(workflowId: string | undefined, runId: string | null, version: number | undefined) {
+function useChatDefinition(workflowId: string | undefined, runId: string | null, run: RunSnapshot["run"] | undefined, readOnly: boolean) {
+  const version = run?.version;
+  // Opened by its run alone, the conversation may be a workflow's: its run says so.
+  const flowId = workflowId ?? run?.workflowId ?? undefined;
   const versionDef = useQuery({
-    ...orpc.workflows.get.queryOptions({ input: { id: workflowId ?? "", version: version ?? 0 } }),
-    enabled: !!workflowId && version !== undefined,
+    ...orpc.workflows.get.queryOptions({ input: { id: flowId ?? "", version: version ?? 0 } }),
+    enabled: !!flowId && version !== undefined,
     staleTime: Infinity,
   }).data?.def;
   const jobDef = useQuery({
     ...orpc.jobs.def.queryOptions({ input: { runId: runId ?? "" } }),
-    enabled: !workflowId && !!runId,
+    enabled: !flowId && !!runId && (!readOnly || !!run),
     staleTime: Infinity,
   }).data;
-  return workflowId ? versionDef : jobDef;
+  return flowId ? versionDef : jobDef;
 }
 
-/** The chat's agent when it has `configure`, whose chats take skill commands; null when it hasn't, undefined when not asked. */
-function useCommandsAgent(agentId: string | undefined, enabled: boolean): string | null | undefined {
-  const agents = useQuery({ ...orpc.agents.list.queryOptions(), enabled });
-  return enabled ? (agents.data?.find((a) => a.id === agentId && a.bundles.includes("configure"))?.id ?? null) : undefined;
+/** The chat's agent: its harness, and whether its chats take skill commands (`configure`): null when they don't, undefined when not asked. */
+function useChatAgent(agentId: string | undefined, commands: boolean) {
+  const agents = useQuery({ ...orpc.agents.list.queryOptions(), enabled: !!agentId });
+  const agent = agents.data?.find((a) => a.id === agentId);
+  return { harnessId: agent?.harnessId, commandsAgentId: commands ? (agent?.bundles.includes("configure") ? agent.id : null) : undefined };
+}
+
+/** Why the reader can't write in the conversation, for another reason than its being over. Null when nothing else keeps them from it. */
+function useLock(readOnly: boolean, person: string | null | undefined, run: RunSnapshot["run"] | undefined, over: boolean) {
+  const { t } = useTranslation(["chat", "runs"]);
+  if (person === null) return t("personLeft");
+  // The run's own form of it, "Quill (Deleted)" (`deletedAgent`): here the sentence says it.
+  if (run?.deletedAgentName) return t("agentDeleted", { agent: run.deletedAgentName.replace(/ \(Deleted\)$/, "") });
+  if (over) return null;
+  if (person !== undefined) return t("onlyPerson", { name: person });
+  return readOnly ? t("runs:page.readOnly") : null;
 }
 
 /** Whom these questions wait for when none is the reader's to answer: their name if it is one member, else null. */
@@ -142,6 +168,7 @@ function useWaitsFor(pending: { waitsFor?: string | null }[]): string | null | u
   return (others.length === 0 && people.data?.find((p) => p.id === id)?.name) || null;
 }
 
+<<<<<<< e6cd8080
 /** Starts the conversation of a first message: a Job from the agent's chat trigger, or a workflow's run. */
 function startConversation(
   { triggerId, workflowId }: { triggerId?: string; workflowId?: string },
@@ -189,6 +216,39 @@ export function ChatSessionHost({ session }: { session: ChatSession }) {
   const stopping = useIsMutating(stopFilter) > 0;
   const deciding = useIsMutating(proposalFilter) > 0;
   const interrupt = useMutation({
+||||||| 03c816a48
+/** Mounted until sign-out: background operations remain attached to their original composer. */
+export function ChatSessionHost({ session }: { session: ChatSession }) {
+  const sessions = useChatSessions();
+  const { workflowId, start, runId, onRunStarted, onNewConversation, welcome, firstMeeting, composerTools, assistantAgentId, pickerAgentId, onPickAgent } =
+    useSyncExternalStore(session.subscribe, session.getOptions, session.getOptions);
+  const active = useSyncExternalStore(session.subscribe, session.getActive, session.getActive);
+  const { state: run, interrupted, unavailable } = useRunWatch(active ? runId : null);
+  const runDef = useChatDefinition(workflowId, active ? runId : null, run?.run.version);
+  // `start` makes an agent's Job: a workflow's chat takes no skill command.
+  const commandsAgentId = useCommandsAgent(pickerAgentId, !!start);
+  const queryClient = useQueryClient();
+  const [error, setError] = useState<string | { closed: true } | null>(null);
+  const [sending, setSending] = useState(false);
+  const stopFilter = { mutationKey: turnActionKey(runId, "stop") };
+  const proposalFilter = { mutationKey: turnActionKey(runId, "proposal") };
+  const stopping = useIsMutating(stopFilter) > 0;
+  const deciding = useIsMutating(proposalFilter) > 0;
+  const interrupt = useMutation({
+=======
+/** What the conversation waits for before its next message, and whom when that isn't the reader. */
+function useWaiting(run: RunSnapshot | null, chatStep: Step | undefined) {
+  const pending = run?.questions.filter((q) => q.stepRunId === chatStep?.id && q.status === "pending") ?? [];
+  const waiting: "question" | "proposal" | undefined = pending.some((q) => !q.proposalId || !q.proposal) ? "question" : pending.length ? "proposal" : undefined;
+  const others = useWaitsFor(pending);
+  // A consult waits for its agent, but for the reader once that agent asks them: its line above opens the question.
+  const asksReader = useConsultsQuestion(pending.filter((q) => q.payload.kind === "consult").map((q) => q.id));
+  return { pending, waiting, waitsFor: asksReader ? undefined : others };
+}
+
+function useInterrupt(stopFilter: { mutationKey: ReturnType<typeof turnActionKey> }) {
+  return useMutation({
+>>>>>>> 4f6dd7ec
     mutationFn: (input: Parameters<typeof api.runs.interruptChat>[0]) => api.runs.interruptChat(input),
     ...stopFilter,
     networkMode: "always",
@@ -196,8 +256,13 @@ export function ChatSessionHost({ session }: { session: ChatSession }) {
       if (result.outcome === "stale") await refreshRun(input.runId);
     },
   });
-  const [holding, setHolding] = useState(0);
+}
+
+/** The files held for the message being written: `holding` while one is on its way. */
+function useHeldFiles(session: ChatSession, setError: (error: string) => void) {
   const { t } = useTranslation("chat");
+  const sessions = useChatSessions();
+  const [holding, setHolding] = useState(0);
   const hold = useCallback(
     async (file: File) => {
       sessions.begin(session);
@@ -212,20 +277,55 @@ export function ChatSessionHost({ session }: { session: ChatSession }) {
         sessions.settle(session);
       }
     },
-    [t, sessions, session],
+    [t, sessions, session, setError],
   );
+  return { holding, hold, attachments: useMemo(() => heldAttachments(hold), [hold]) };
+}
+
+/** Mounted until sign-out: background operations remain attached to their original composer. */
+export function ChatSessionHost({ session }: { session: ChatSession }) {
+  const sessions = useChatSessions();
+  const {
+    workflowId,
+    start,
+    runId,
+    onRunStarted,
+    onNewConversation,
+    welcome,
+    firstMeeting,
+    composerTools,
+    assistantAgentId,
+    pickerAgentId,
+    onPickAgent,
+    readOnly,
+  } = useSyncExternalStore(session.subscribe, session.getOptions, session.getOptions);
+  const active = useSyncExternalStore(session.subscribe, session.getActive, session.getActive);
+  const { state: run, interrupted, unavailable } = useRunWatch(active ? runId : null);
+  const runDef = useChatDefinition(workflowId, active ? runId : null, run?.run, readOnly !== undefined);
+  // `start` makes an agent's Job: a workflow's chat takes no skill command.
+  const { harnessId, commandsAgentId } = useChatAgent(pickerAgentId, !!start);
+  const { conversation, lost, isPrivate } = useSharing(active ? runId : null);
+  // Whose conversation it is, when not the reader's: their name, null once they left.
+  const person = conversation && !conversation.mine ? conversation.person : undefined;
+  const queryClient = useQueryClient();
+  const [error, setError] = useState<string | { closed: true } | null>(null);
+  const [sending, setSending] = useState(false);
+  const stopFilter = { mutationKey: turnActionKey(runId, "stop") };
+  const proposalFilter = { mutationKey: turnActionKey(runId, "proposal") };
+  const stopping = useIsMutating(stopFilter) > 0;
+  const deciding = useIsMutating(proposalFilter) > 0;
+  const interrupt = useInterrupt(stopFilter);
+  const { t } = useTranslation("chat");
+  const { holding, hold, attachments } = useHeldFiles(session, setError);
   const chatField = runDef?.trigger.field.type === "chat" ? runDef.trigger.field.id : undefined;
   const chatStep = run?.steps.find((s) => s.interactive) ?? run?.steps.find((s) => s.nodeId === (run.run.continuationNodeId ?? chatField));
-  const open = !unavailable && takesMessages(run, runId, chatStep);
-  const pending = run?.questions.filter((q) => q.stepRunId === chatStep?.id && q.status === "pending") ?? [];
-  const waiting = pending.some((q) => !q.proposalId || !q.proposal) ? "question" : pending.length ? "proposal" : undefined;
-  const others = useWaitsFor(pending);
-  // A consult waits for its agent, but for the reader once that agent asks them: its line above opens the question.
-  const asksReader = useConsultsQuestion(pending.filter((q) => q.payload.kind === "consult").map((q) => q.id));
-  const waitsFor = asksReader ? undefined : others;
+  const over = unavailable || !takesMessages(run, runId, chatStep);
+  const locked = useLock(readOnly !== undefined, person, run?.run, over);
+  const open = !over && !locked;
+  const { pending, waiting, waitsFor } = useWaiting(run, chatStep);
   const steering = chatStep?.turnStatus === "running" && chatStep.turnId ? chatStep.steering : null;
   const canSteer = !pending.some((q) => q.proposalId) && !(waiting && steering?.interruptsTools);
-  const { draftSelection, picker, saving } = useConversationPicker(
+  const { draftSelection, selection, picker, saving } = useConversationPicker(
     runId,
     chatStep,
     pickerAgentId,
@@ -326,7 +426,6 @@ export function ChatSessionHost({ session }: { session: ChatSession }) {
     }
   }
 
-  const attachments = useMemo(() => heldAttachments(hold), [hold]);
   const runtime = useRunThread({
     run,
     chatStepId: chatStep?.id,
@@ -348,6 +447,7 @@ export function ChatSessionHost({ session }: { session: ChatSession }) {
         chatStepId={chatStep?.id}
         canSend={canSend && !sending && holding === 0}
         canDraft={open && waiting !== "question"}
+        person={person}
         onSend={send}
         onAttach={hold}
         welcome={welcome}
@@ -355,6 +455,7 @@ export function ChatSessionHost({ session }: { session: ChatSession }) {
         held={held}
         firstMeeting={firstMeeting}
         starterPrompts={!!assistantAgentId}
+        whoWillRead={readOnly === undefined && (!runId || isPrivate) && <WhoWillRead harnessId={selection?.harnessId ?? harnessId} />}
         centeredWelcome={!!composerTools || !!assistantAgentId}
         composer={
           <ChatComposer
@@ -362,8 +463,17 @@ export function ChatSessionHost({ session }: { session: ChatSession }) {
             firstMeeting={firstMeeting}
             commandsAgentId={commandsAgentId}
             draftHarnessId={draftSelection?.harnessId}
-            tools={composerTools ?? picker}
+            tools={
+              readOnly === undefined ? (
+                (composerTools ?? picker)
+              ) : (
+                <AssistantChoice agentId={pickerAgentId} name={readOnly} selection={chatStep?.chatSelection} />
+              )
+            }
             open={open}
+            over={over}
+            locked={locked}
+            shared={!lost && conversation?.shared}
             waiting={waiting}
             waitsFor={waitsFor}
             busy={sending || stopping || deciding}
@@ -381,7 +491,7 @@ export function ChatSessionHost({ session }: { session: ChatSession }) {
           />
         }
       >
-        <AfterChat run={run} chatStepId={chatStep?.id} def={runDef} />
+        <AfterChat run={run} chatStepId={chatStep?.id} def={runDef} theirs={person !== undefined} locked={!!locked} />
       </ChatThread>
     </div>
   );
@@ -392,18 +502,32 @@ export function ChatSessionHost({ session }: { session: ChatSession }) {
 }
 
 /** Under the messages: why the conversation stopped, or the steps that follow it. */
-function AfterChat({ run, chatStepId, def }: { run: RunSnapshot | null; chatStepId: string | undefined; def: WorkflowDef | undefined }) {
+function AfterChat({
+  run,
+  chatStepId,
+  def,
+  theirs,
+  locked,
+}: {
+  run: RunSnapshot | null;
+  chatStepId: string | undefined;
+  def: WorkflowDef | undefined;
+  /** It is someone else's: what to do next is theirs to read. */
+  theirs: boolean;
+  locked: boolean;
+}) {
   const { t } = useTranslation("chat");
   const stored = useStored();
   const chatStep = run?.steps.find((s) => s.id === chatStepId);
   const followUps = run?.steps.filter((s) => s.id !== chatStepId) ?? [];
   // Shown failed in the open chat (only an active session watches its run): its person has seen it.
-  useSeenFailure(run?.run.status === "failed" ? run.run.id : null);
+  useSeenFailure(!theirs && run?.run.status === "failed" ? run.run.id : null);
+  const goesOn = !locked && canReopen(run);
   return (
     <>
       {chatStep?.status === "failed" && (
         <p role="alert" className="mt-3 px-1 text-[13px] text-danger">
-          {canReopen(run)
+          {goesOn
             ? t("retryChat", { error: stored(chatStep.error ?? run?.run.error) ?? t("stoppedAgent") })
             : (chatStep.error ?? run?.run.error)
               ? t("stopped", { error: stored(chatStep.error ?? run?.run.error) })
@@ -411,14 +535,16 @@ function AfterChat({ run, chatStepId, def }: { run: RunSnapshot | null; chatStep
                 t(run?.run.contentRemovedAt ? "stoppedRemoved" : "stoppedAgent")}
         </p>
       )}
-      {chatStep?.status === "succeeded" && run && <Progress run={run} steps={followUps} def={def} />}
-      {run && (chatStep?.status === "failed" || run.run.status === "failed") && <StoppedWork run={run} def={def} />}
+      {chatStep?.status === "succeeded" && run && <Progress run={run} steps={followUps} def={def} theirs={theirs} />}
+      {run && (chatStep?.status === "failed" || run.run.status === "failed") && (
+        <StoppedWork run={run} def={def} next={theirs ? null : goesOn ? "sendMessage" : "startAnew"} />
+      )}
     </>
   );
 }
 
 /** After the confirmation: the steps that follow, with their results. */
-function Progress({ run, steps, def }: { run: RunSnapshot; steps: Step[]; def: WorkflowDef | undefined }) {
+function Progress({ run, steps, def, theirs }: { run: RunSnapshot; steps: Step[]; def: WorkflowDef | undefined; theirs: boolean }) {
   const { t } = useTranslation("chat");
   const stored = useStored();
   const names = new Map(def ? nodesOf(def).map((n) => [n.id, n.name]) : []);
@@ -429,7 +555,7 @@ function Progress({ run, steps, def }: { run: RunSnapshot; steps: Step[]; def: W
           <div className="flex items-center gap-2">
             <StepIcon status={s.status} />
             <p className="flex-1 text-[14px] font-medium">{names.get(s.nodeId) ?? t("step")}</p>
-            <span className="text-[12px] text-muted">{t(`stepStatus.${s.status}`)}</span>
+            <span className="text-[12px] text-muted">{theirs && s.status === "waiting" ? t("waitsForOther") : t(`stepStatus.${s.status}`)}</span>
           </div>
           {s.status === "succeeded" && s.outputs && <Outputs outputs={s.outputs} />}
           {s.error && <p className="mt-1 text-[13px] text-danger">{stored(s.error)}</p>}

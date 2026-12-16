@@ -7,16 +7,23 @@ import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { useFormat } from "../../lib/format.ts";
 import { useStored } from "../../lib/message.ts";
-import { canReopen, type RunSnapshot } from "../../lib/run-state.ts";
+import type { RunSnapshot } from "../../lib/run-state.ts";
 
 type Step = RunSnapshot["steps"][number];
+
+type Props = {
+  run: RunSnapshot;
+  def: WorkflowDef | undefined;
+  /** What its person may do now; null to anyone else. */
+  next: "sendMessage" | "startAnew" | null;
+};
 
 /**
  * Stopped work, inspected where it stopped: its stopped state, what it had completed, what was recorded and
  * when, the ids to find it by and what to do next. Only what the run's snapshot holds, and no recovery action:
  * nothing here runs it again.
  */
-export function StoppedWork({ run, def }: { run: RunSnapshot; def: WorkflowDef | undefined }) {
+export function StoppedWork({ run, def, next }: Props) {
   const { t } = useTranslation(["chat", "common"]);
   const [open, setOpen] = useState(false);
   const opener = useRef<HTMLButtonElement>(null);
@@ -45,7 +52,7 @@ export function StoppedWork({ run, def }: { run: RunSnapshot; def: WorkflowDef |
         </Button>
       </Collapsible.Trigger>
       <Collapsible.Content className="mt-2 space-y-4 rounded-[10px] bg-soft p-4 text-[13px] [overflow-wrap:anywhere]">
-        <Details run={run} def={def} />
+        <Details run={run} def={def} next={next} />
         <Button type="button" variant="ghost" className="hover:bg-surface" onClick={close}>
           {t("common:actions.close")}
         </Button>
@@ -60,7 +67,7 @@ function codeOf(error: string | null) {
   return stored && "key" in stored ? stored.key : null;
 }
 
-function Details({ run, def }: { run: RunSnapshot; def: WorkflowDef | undefined }) {
+function Details({ run, def, next }: Props) {
   const { t } = useTranslation("chat");
   const format = useFormat();
   const stored = useStored();
@@ -120,9 +127,11 @@ function Details({ run, def }: { run: RunSnapshot; def: WorkflowDef | undefined 
             ))}
         </dl>
       </Part>
-      <Part title={t("stoppedWork.next")}>
-        <p>{t(canReopen(run) ? "stoppedWork.sendMessage" : "stoppedWork.startAnew")}</p>
-      </Part>
+      {next && (
+        <Part title={t("stoppedWork.next")}>
+          <p>{t(`stoppedWork.${next}`)}</p>
+        </Part>
+      )}
     </>
   );
 }

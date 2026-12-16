@@ -251,6 +251,18 @@ test("a file sent in a person's chat with any agent is read through that chat: n
   const hers = await open("user_mia");
   expect(new Uint8Array(await new Response(hers!.body).arrayBuffer())).toEqual(new Uint8Array(PNG));
   for (const userId of ["user_bob", "user_max", s.context.ownerId]) expect(await open(userId)).toBeNull();
+  // Shared, its files open with it, and stay once its person is purged: one they held for a message never sent doesn't.
+  await call(router.runs.share, { runId, version: 0 }, { context: mia });
+  const unsent = await s.hold("draft.png", PNG, mia);
+  expect(await open("user_bob")).not.toBeNull();
+  await s.context.db.delete(user).where(eq(user.id, "user_mia"));
+  expect((await s.context.db.select({ ownerId: runs.ownerId }).from(runs).where(eq(runs.id, runId)))[0]).toEqual({ ownerId: null });
+  expect(await open("user_bob")).not.toBeNull();
+  expect(await openAttachment(s.context.db, s.context.files, "user_bob", unsent.id)).toBeNull();
+  // Nor one no message carries, for whoever it is kept under: a tool's result is kept under its agent's creator there.
+  const kept = await s.hold("result.png", PNG);
+  await s.context.db.update(attachments).set({ jobId: runId }).where(eq(attachments.id, kept.id));
+  expect(await openAttachment(s.context.db, s.context.files, s.context.ownerId, kept.id)).toBeNull();
 });
 
 test("a file is taken only from its owner's own held files: never another person's, nor one another chat took", async () => {
