@@ -255,7 +255,7 @@ test("job limit item › a workflow's agent step at its limit opens an Approval 
   const inChat = (conversationId: string | null) => context.db.update(runs).set({ conversationId }).where(eq(runs.id, "run_flow"));
   await inChat("run_chat");
   expect(await items(context)).toMatchObject([
-    { notice: { source: { kind: "conversation" } }, jobLimit: { mayLetGoOn: false, jobs: [{ mayStop: false, agentId: null }] } },
+    { notice: { source: { kind: "conversation" } }, jobLimit: { mayLetGoOn: false, jobs: [{ mayStop: false, agentId: null, limitCents: 0 }] } },
   ]);
   expect(JSON.stringify(await items(context))).not.toContain("run_flow");
   expect(await items(mia)).toMatchObject([{ notice: { source: { kind: "workflowRun" } }, jobLimit: { jobs: [{ mayStop: true }] } }]);

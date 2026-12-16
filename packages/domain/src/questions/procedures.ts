@@ -327,7 +327,7 @@ const notices = memberProcedure.input(z.object({ status: z.enum(["pending", "all
           : { scope: p.scope, id: (p.scope === "agent" ? p.agentId : p.triggerId)!, period: p.period };
     const reads = await itemReads(context.db, context.access.workspaceId, q);
     // A limit-per-Job item that waits: its Jobs, each by its id, spend, limit and start; of a conversation the caller
-    // can't read, only its Job's id and limit, to let it spend more, and since when it is paused: never that it isn't. No id
+    // can't read, only its Job's id and limit, to let it spend more, and since when it is paused: never that it isn't. Neither
     // where they can't let it (a workflow run).
     const held = q.status === "pending" && p.notice === "jobLimit" ? await itemJobs(context.db, context.access.workspaceId, p, context.actorId) : null;
     // Asked after they are read, as `stillReadable` does: sharing may stop meanwhile.
@@ -336,7 +336,9 @@ const notices = memberProcedure.input(z.object({ status: z.enum(["pending", "all
     const mayLetGoOn = p.notice === "jobLimit" && p.source.kind !== "workflowRun";
     const jobs = held && {
       mayLetGoOn,
-      jobs: held.map((j) => (hidden ? { ...j, runId: mayLetGoOn ? j.runId : "", spentMicros: null, startedAt: null, agentId: null, paused: null } : j)),
+      jobs: held.map((j) =>
+        hidden ? { ...j, ...(mayLetGoOn ? {} : { runId: "", limitCents: 0 }), spentMicros: null, startedAt: null, agentId: null, paused: null } : j,
+      ),
     };
     out.push({
       ...noticeView(q, hidden, await answererOf(context.db, context.access.workspaceId, q.answeredBy, context.actorId)),
@@ -584,6 +586,8 @@ const stopJobLimit = memberProcedure
       return done;
     });
     context.engine.settled(out);
+    // The Jobs they consulted stopped with them: those off their own item too.
+    await reconcileJobLimits(context.db, workspaceId);
     context.engine.questionChanged(workspaceId);
     return { jobs: stopped.length };
   });
