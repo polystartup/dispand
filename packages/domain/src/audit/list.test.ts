@@ -245,7 +245,8 @@ test("a Job's list leaves out the rows of runs it can't read, a private conversa
   await row("the_chat", { resource: { type: "job", id: "the_chat" } });
   await row("by_details", { action: "consult.ended", resource: { type: "consult", id: "by_details" }, details: { consultedJobId: "the_consulted" } });
   await row("gone", { jobId: "run_gone" });
-  await row("workspace_job", { jobId: "the_job" });
+  // Fired by a trigger whose agent was deleted since: its Job is still the workspace's.
+  await row("workspace_job", { jobId: "the_job", actor: { type: "agent", agentId: "agent_gone" } });
   await row("plain", {});
   const ids = async (context: typeof owner) => (await call(router.audit.list, {}, { context })).rows.map((r) => r.resourceId);
   const seen = await ids(job);

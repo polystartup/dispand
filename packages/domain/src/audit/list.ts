@@ -72,7 +72,7 @@ export function readableRows(readable: SQL): SQL {
  * What a Job reads of what names an agent or a trigger and no run, its budgets and what it did unattended (a firing skipped,
  * a poll): those of the agents it sees (`sees`, its `privateViewer`). Another person's Stem's are for who manages the
  * workspace, never for a Job of theirs, whose transcript others may read. A deleted agent's, or a deleted trigger's where
- * the row names no agent, don't say whose they were: left out too.
+ * the row names no agent, don't say whose they were: left out too. A row of a Job is `readableRows`' to judge.
  */
 const seenAgents = (db: Db | Tx, workspaceId: string, sees: string) => {
   const seen = db
@@ -81,6 +81,7 @@ const seenAgents = (db: Db | Tx, workspaceId: string, sees: string) => {
     .where(and(eq(agents.workspaceId, workspaceId), seenBy(sees)));
   const triggerId = sql`${audit.details}->>'triggerId'`;
   return or(
+    isNotNull(audit.jobId),
     and(notLike(audit.action, "budget.%"), sql`${audit.actor}->>'type' <> 'agent'`),
     inArray(audit.actorAgentId, seen),
     and(
