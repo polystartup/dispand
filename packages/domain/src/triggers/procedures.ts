@@ -249,6 +249,8 @@ const create = memberProcedure.input(TriggerFields.extend({ agentId: z.string() 
   const now = (context.now ?? (() => new Date()))();
   const { agentId, name, instructions, concurrency, rateCap, config } = input;
   const row = await context.db.transaction(async (tx) => {
+    // A plugin's trigger names its plugin: held before the agent, as the plugin's update and removal take them.
+    if (context.pluginElement) await tx.select({ id: plugins.id }).from(plugins).where(eq(plugins.id, context.pluginElement.pluginId)).for("key share");
     await holdAgent(tx, agentId);
     const opened = await chatInstructions(tx, agentId);
     const [created] = await tx
@@ -297,13 +299,10 @@ const update = memberProcedure
     const now = (context.now ?? (() => new Date()))();
     const viewer = await viewerOf(context);
     const row = await context.db.transaction(async (tx) => {
-      await holdAgent(tx, tx.select({ id: triggersTable.agentId }).from(triggersTable).where(eq(triggersTable.id, input.id)));
+      const seen = and(eq(triggersTable.id, input.id), inWorkspace(tx, context.access.workspaceId, viewer));
+      await holdAgent(tx, tx.select({ id: triggersTable.agentId }).from(triggersTable).where(seen));
       // Locked: the scheduler moves a schedule's times under the same lock.
-      const [previous] = await tx
-        .select()
-        .from(triggersTable)
-        .where(and(eq(triggersTable.id, input.id), inWorkspace(tx, context.access.workspaceId, viewer)))
-        .for("update");
+      const [previous] = await tx.select().from(triggersTable).where(seen).for("update");
       if (!previous) throw new ORPCError("NOT_FOUND", message("triggers.notFound"));
       // A write that holds only while a field is as it was read (a Stem decision): checked with the row locked.
       if (
