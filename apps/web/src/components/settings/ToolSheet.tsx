@@ -36,6 +36,29 @@ type Props = {
 /** Why a tools procedure refused, when it says; else `fallback`. */
 export const errorMessage = (e: unknown, fallback: string) => refusal(e, fallback, ["BAD_REQUEST", "CONFLICT"]);
 
+/**
+ * Only what the person changed since the sheet opened (`opened`): someone else may have changed the rest. A header's
+ * value goes with the address it was typed for, so it is never sealed for another.
+ */
+function changedFrom(
+  opened: Tool,
+  {
+    name,
+    url,
+    transport,
+    headers,
+    auth,
+  }: { name: string; url: string; transport: keyof typeof transportLabels; headers: Record<string, string>; auth: (typeof SIGN_INS)[number] },
+) {
+  const aimed = url !== opened.url || transport !== opened.transport || Object.values(headers).some(Boolean);
+  return {
+    ...(name !== opened.name ? { name } : {}),
+    ...(aimed ? { url, transport } : {}),
+    headers,
+    ...((auth === "oauth") !== (opened.auth === "oauth") ? { auth } : {}),
+  };
+}
+
 /** "Add MCP server", or the editor of a tool with its actions. Mount it only while open. */
 export function ToolSheet({ tool, onClose, onSaved }: Props) {
   const { t } = useTranslation("tools");
@@ -48,7 +71,6 @@ export function ToolSheet({ tool, onClose, onSaved }: Props) {
   const [nextKey, setNextKey] = useState(headers.length);
   const [error, setError] = useState<string | null>(null);
   const [current, setCurrent] = useState(tool);
-  // As the form opened on it: what differs is what the person changed.
   const [opened] = useState(tool);
   const [askClient, setAskClient] = useState(false);
 
@@ -95,20 +117,8 @@ export function ToolSheet({ tool, onClose, onSaved }: Props) {
       else if (row.value.trim() || !row.stored) sent[n] = row.value.trim();
     }
     try {
-      const target = { url: url.trim(), transport };
-      // Only what the person changed: the rest may have been changed by someone else since the sheet opened. A
-      // header's value goes with the address it was typed for, so it is never sealed for another.
-      const aimed = target.url !== opened?.url || transport !== opened.transport || Object.values(sent).some(Boolean);
-      const saved = opened
-        ? await update.mutateAsync({
-            id: opened.id,
-            ...(name !== opened.name ? { name } : {}),
-            ...(aimed ? target : {}),
-            headers: sent,
-            ...(oauth !== (opened.auth === "oauth") ? { auth: signIn } : {}),
-          })
-        : await create.mutateAsync({ name, ...target, headers: sent, ...(oauth ? { auth: "oauth" as const } : {}) });
-      onSaved(saved);
+      const form = { name, url: url.trim(), transport, headers: sent, auth: signIn };
+      onSaved(opened ? await update.mutateAsync({ id: opened.id, ...changedFrom(opened, form) }) : await create.mutateAsync(form));
     } catch (e) {
       setError(errorMessage(e, t("sheet.saveFailed")));
     }

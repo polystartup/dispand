@@ -85,7 +85,7 @@ test("RunnerToolSheet › the allow-plugin line follows the runner's kind: in it
 
 test("a rename sends the name alone: the runner and server may have changed since the sheet opened", async () => {
   fake.tools.update.mockResolvedValue(tool);
-  sheet({ ...tool, runnerTool: "notes", plugin: null, pluginServer: null, actionsError: null } as unknown as Tool);
+  sheet({ ...tool, runnerTool: "notes", plugin: null, pluginServer: null, actionsError: null });
   const user = userEvent.setup();
   await user.type(screen.getByLabelText("Name"), " 2");
   await user.click(screen.getByRole("button", { name: "Save" }));
