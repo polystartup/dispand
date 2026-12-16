@@ -253,7 +253,8 @@ test("the workspace a person last worked in is saved with their account, read at
   const headers = await signIn();
   const own = await call(router.workspace.mine, undefined, { context: { ...context, headers } });
   await context.auth.api.updateUser({ headers, body: { lastWorkspaceId: "ws_of_someone_else" } });
-  await expect(context.auth.api.updateUser({ headers, body: { lastWorkspaceId: "w".repeat(101) } })).rejects.toBeInstanceOf(Error);
+  for (const lastWorkspaceId of ["w".repeat(101), "ws\0"])
+    await expect(context.auth.api.updateUser({ headers, body: { lastWorkspaceId } })).rejects.toMatchObject({ statusCode: 400 });
   const later = await signIn();
   expect((await context.auth.api.getSession({ headers: later }))?.user.lastWorkspaceId).toBe("ws_of_someone_else");
   expect(await call(router.workspace.mine, undefined, { context: { ...context, headers: later } })).toEqual(own);
