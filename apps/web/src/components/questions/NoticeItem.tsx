@@ -114,6 +114,36 @@ export function useTold() {
   };
 }
 
+/** What an item of Jobs at their limit per Job says: which, what waits while it is open, and how it was closed. */
+function useJobLimitWords() {
+  const { t } = useTranslation("questions");
+  const format = useFormat();
+  return ({ status, answer, jobLimit }: NoticeEntry, { source, agentName: agent = "" }: Extract<NoticeEntry["notice"], { notice: "jobLimit" }>) => {
+    const jobs = jobLimit?.jobs ?? [];
+    const count = jobs.length;
+    // One running past a lowered limit waits only at its next model call.
+    const held = jobs.every((j) => j.paused);
+    let title = count
+      ? t("jobLimit.title", { count, agent, limit: format.money.limit(jobs[0]!.limitCents) })
+      : // Closed, its Jobs aren't on it any more.
+        t("jobLimit.titleThen", { agent });
+    let waits = [t(held ? "jobLimit.text" : "jobLimit.running")];
+    if (source.kind === "gone") {
+      title = t("jobLimit.gone");
+      waits = [];
+    } else if (source.kind === "conversation") {
+      // Of a conversation they can't read: that a private one paused, and since when, as a budget's item says it.
+      const since = jobs[0]?.pausedAt;
+      title = t("jobLimit.private");
+      waits = [...(since ? [t("budget.reopened.private", { time: format.time(since) })] : []), t(since ? "jobLimit.privateText" : "jobLimit.privateNext")];
+    }
+    let done = t("jobLimit.done.released");
+    if (answer?.action === "let-go-on") done = t("jobLimit.done.letGoOn", { amount: format.money.limit(answer.cents) });
+    else if (answer?.action === "stopped") done = t("jobLimit.done.stopped");
+    return { title, text: status === "pending" ? waits : [], done };
+  };
+}
+
 /** What a notice says: its title, its text, lines under it, the link it offers, its action while it waits, what that action does, and how it was closed. */
 function useNoticeWords() {
   const { t } = useTranslation("questions");
@@ -124,9 +154,12 @@ function useNoticeWords() {
   const resetOf = useReset();
   const heldOf = useHeld();
   const othersOf = useOthers();
+  const jobLimitOf = useJobLimitWords();
   const acknowledged = (notice: NoticeEntry) => t(notice.answeredBy?.type === "user" ? "notice.acknowledgedByYou" : "notice.acknowledged");
   return (entry: NoticeEntry) => {
     const notice = entry.notice;
+    // Once closed, it says what happened, and nothing of what waits now.
+    const open = entry.status === "pending";
     switch (notice.notice) {
       case "warned": {
         const { line, split } = amount({ estimatedMicros: notice.estimatedMicros, subscriptionMicros: notice.subscriptionMicros, limitCents: null });
@@ -193,11 +226,13 @@ function useNoticeWords() {
               ...heldOf(entry.waiting),
             ].join(" ")
           : null;
-        // Opened again for a person's own work: what paused, and since when, never whose.
-        const reopened = notice.reopened ? t(`budget.reopened.${notice.reopened.kind}`, { time: format.time(notice.reopened.since) }) : null;
+        // Opened again for a person's own work: what paused, and since when, never whose; once closed, only when it did.
+        const reopened = notice.reopened
+          ? t(`budget.${open ? "reopened" : "reopenedThen"}.${notice.reopened.kind}`, { time: format.time(notice.reopened.since) })
+          : null;
         return {
           title,
-          text: [...(reopened ? [reopened] : []), ...(body ? [body] : []), t("budget.goesOn", { reset })],
+          text: [...(reopened ? [reopened] : []), ...(body ? [body] : []), ...(open ? [t("budget.goesOn", { reset })] : [])],
           // The subscription-use line once, when the amount holds some.
           lines: [...(spent?.split ? [spent.split] : []), ...(a && a.subscriptionMicros > 0 ? [ts("subscriptionUse")] : []), ...(top ? [top] : [])],
           others,
@@ -213,14 +248,9 @@ function useNoticeWords() {
         };
       }
       // Jobs held at their limit per Job: answered by letting them go on or stopping them, never acknowledged.
-      case "jobLimit": {
-        const jobs = entry.jobLimit?.jobs ?? [];
-        const count = jobs.length;
-        const limit = format.money.limit(jobs[0]?.limitCents ?? 0);
-        const answer = entry.answer;
+      case "jobLimit":
         return {
-          title: t("jobLimit.title", { count, agent: notice.agentName ?? "", limit }),
-          text: [t("jobLimit.text")],
+          ...jobLimitOf(entry, notice),
           lines: [],
           link: t("jobLimit.changeLimit"),
           act: null,
@@ -229,14 +259,7 @@ function useNoticeWords() {
           others: [] as string[],
           still: null,
           failed: t("jobLimit.failed"),
-          done:
-            answer?.action === "let-go-on"
-              ? t("jobLimit.done.letGoOn", { amount: format.money.limit(answer.cents) })
-              : answer?.action === "stopped"
-                ? t("jobLimit.done.stopped")
-                : t("jobLimit.done.released"),
         };
-      }
       // The upgrade notice (unnamed here: a web file naming that word is taken for a WebSocket upgrade, `server/upgrade-entries.test.ts`).
       default: {
         const values = { budget: format.money.limit(notice.budgetCents), jobLimit: format.money.limit(notice.jobLimitCents) };

@@ -20,7 +20,8 @@ const control = "min-h-11 w-full sm:min-h-0 sm:w-auto";
  * limit, those that joined since the person opened it marked as new; "Let them go on, up to [$10]
  * each" for these Jobs only, and "Stop these 3 Jobs" once confirmed. Each answer names the Jobs
  * shown, and acts on no other. A workflow run's limit holds all its agent steps, so its item is only
- * stopped here.
+ * stopped here; a Job another person's conversation consulted is only let go on (`mayStop`), and not shown
+ * when that conversation is private.
  */
 export function JobLimitItem({ questionId, notice, jobs, onDone }: { questionId: string; notice: JobLimit; jobs: Job[]; onDone?: (said: string) => void }) {
   const { t, i18n } = useTranslation("questions");
@@ -56,18 +57,21 @@ export function JobLimitItem({ questionId, notice, jobs, onDone }: { questionId:
   if (count === 0) return null;
   const source = notice.source;
   const agentId = jobs.find((j) => j.agentId)?.agentId;
+  const mayStop = jobs.every((j) => j.mayStop);
   return (
     <>
-      <ul aria-label={t("jobLimit.jobs")} className="flex flex-col">
-        {jobs.map((j) => (
-          <li key={j.runId} className="flex flex-wrap items-center gap-x-2 text-[13px]">
-            {/* No link: a Job a private conversation consulted is its person's to read, and its addressee decides on it all the same. */}
-            <span className="inline-flex min-h-11 items-center sm:min-h-0">{t("jobLimit.job", { time: format.dateTimeSeconds(j.startedAt) })}</span>
-            <span className="text-muted">{t("jobLimit.spent", { amount: format.money.spend(j.spentMicros), limit: format.money.limit(j.limitCents) })}</span>
-            {!first.has(j.runId) && <span className="rounded-full bg-hover px-2 py-0.5 text-[12px] font-medium">{t("jobLimit.new")}</span>}
-          </li>
-        ))}
-      </ul>
+      {source.kind !== "conversation" && (
+        <ul aria-label={t("jobLimit.jobs")} className="flex flex-col">
+          {jobs.map((j) => (
+            <li key={j.runId} className="flex flex-wrap items-center gap-x-2 text-[13px]">
+              {/* No link: its addressee decides on it from here. */}
+              <span className="inline-flex min-h-11 items-center sm:min-h-0">{t("jobLimit.job", { time: format.dateTimeSeconds(j.startedAt!) })}</span>
+              <span className="text-muted">{t("jobLimit.spent", { amount: format.money.spend(j.spentMicros!), limit: format.money.limit(j.limitCents) })}</span>
+              {!first.has(j.runId) && <span className="rounded-full bg-hover px-2 py-0.5 text-[12px] font-medium">{t("jobLimit.new")}</span>}
+            </li>
+          ))}
+        </ul>
+      )}
       {source.kind === "workflowRun" ? (
         <p className="text-[13px]">{t("jobLimit.workflowRun")}</p>
       ) : (
@@ -108,43 +112,47 @@ export function JobLimitItem({ questionId, notice, jobs, onDone }: { questionId:
         </p>
       )}
       <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
-        <Dialog open={stopping !== null} onOpenChange={(open) => setStopping(open ? runIds : null)}>
-          <DialogTrigger asChild>
-            <Button variant="outline" className={control}>
-              {t("jobLimit.stop", { count })}
-            </Button>
-          </DialogTrigger>
-          <DialogContent
-            // The safe answer first: keeping them paused.
-            onOpenAutoFocus={(e) => {
-              e.preventDefault();
-              keep.current?.focus();
-            }}
-          >
-            <DialogTitle>{t("jobLimit.confirm.title", { count: frozen })}</DialogTitle>
-            <DialogDescription>{t("jobLimit.confirm.text", { count: frozen })}</DialogDescription>
-            {stop.isError && (
-              <p role="alert" className="text-[13px] text-danger">
-                {t("jobLimit.failed")}
-              </p>
-            )}
-            <div className="flex flex-col gap-2 sm:flex-row sm:justify-end">
-              <DialogClose asChild>
-                <Button ref={keep} variant="outline" className={control}>
-                  {t("jobLimit.confirm.keep", { count: frozen })}
-                </Button>
-              </DialogClose>
-              <Button
-                variant="destructive"
-                className={control}
-                disabled={stop.isPending}
-                onClick={() => stopping && stop.mutate({ questionId, runIds: stopping })}
-              >
-                {t("jobLimit.confirm.stop", { count: frozen })}
+        {mayStop ? (
+          <Dialog open={stopping !== null} onOpenChange={(open) => setStopping(open ? runIds : null)}>
+            <DialogTrigger asChild>
+              <Button variant="outline" className={control}>
+                {t("jobLimit.stop", { count })}
               </Button>
-            </div>
-          </DialogContent>
-        </Dialog>
+            </DialogTrigger>
+            <DialogContent
+              // The safe answer first: not stopping them.
+              onOpenAutoFocus={(e) => {
+                e.preventDefault();
+                keep.current?.focus();
+              }}
+            >
+              <DialogTitle>{t("jobLimit.confirm.title", { count: frozen })}</DialogTitle>
+              <DialogDescription>{t("jobLimit.confirm.text", { count: frozen })}</DialogDescription>
+              {stop.isError && (
+                <p role="alert" className="text-[13px] text-danger">
+                  {t("jobLimit.failed")}
+                </p>
+              )}
+              <div className="flex flex-col gap-2 sm:flex-row sm:justify-end">
+                <DialogClose asChild>
+                  <Button ref={keep} variant="outline" className={control}>
+                    {t("jobLimit.confirm.keep", { count: frozen })}
+                  </Button>
+                </DialogClose>
+                <Button
+                  variant="destructive"
+                  className={control}
+                  disabled={stop.isPending}
+                  onClick={() => stopping && stop.mutate({ questionId, runIds: stopping })}
+                >
+                  {t("jobLimit.confirm.stop", { count: frozen })}
+                </Button>
+              </div>
+            </DialogContent>
+          </Dialog>
+        ) : (
+          <p className="text-[13px] text-muted">{t("jobLimit.notYours")}</p>
+        )}
         {source.kind === "trigger" && agentId && (
           <Button variant="outline" asChild className={control}>
             <Link to="/settings/agents/$id" params={{ id: agentId }} search={{ tab: "jobs" }}>

@@ -277,9 +277,11 @@ const chat = {
   triggerId: "mail",
   isStem: false,
   activityAt: new Date(0),
+  shared: true,
+  startedBy: "Ana",
 };
-const mine = { workspaceId: "ws_theirs", canManage: true, startedBy: null, acknowledged: null, canAcknowledge: false, conversation: null };
-async function openChat(canContinue: boolean, access: Awaited<ReturnType<typeof fake.runs.access>> = mine) {
+const hers = { workspaceId: "ws_theirs", canManage: false, startedBy: "Ana", acknowledged: null, canAcknowledge: false, conversation: null };
+async function openChat(canContinue: boolean, access: Awaited<ReturnType<typeof fake.runs.access>> = hers) {
   fake.runs.access.mockResolvedValue(access);
   streamJob();
   fake.spending.job.mockRejectedValue(new Error("Not found"));

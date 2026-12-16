@@ -192,12 +192,17 @@ test("an agent's or a trigger's item can be muted for the month, a workspace's c
 });
 
 test.each([
-  ["chat", /^A chat has been paused since .+\.$/],
-  ["private", /^A private conversation has been paused since .+\.$/],
-] as const)("an item opened again for someone's %s work says what paused and since when, naming no one", (kind, words) => {
-  show(notice(reached({ reopened: { kind, since: "2026-12-04T15:00:00.000Z" } })));
-  const item = screen.getByRole("article", { name: "Notice: This workspace reached its monthly budget" });
-  expect(within(item).getByText(words)).toBeTruthy();
+  ["chat", /^A chat has been paused since .+\.$/, /^A chat paused at .+\.$/],
+  ["job", /^A Job has been paused since .+\.$/, /^A Job paused at .+\.$/],
+  ["private", /^A private conversation has been paused since .+\.$/, /^A private conversation paused at .+\.$/],
+] as const)("an item opened again for someone's %s work says what paused and since when, naming no one; closed, only when it did", (kind, since, then) => {
+  const payload = reached({ reopened: { kind, since: "2026-12-04T15:00:00.000Z" } });
+  show(notice(payload));
+  expect(screen.getByText(since)).toBeTruthy();
+  cleanup();
+  show({ ...notice(payload, true), answer: { kind: "notice", action: "raised", budget: { period: "month", cents: 2000 } } });
+  expect(screen.getByText(then)).toBeTruthy();
+  expect(screen.queryByText(/paused since|goes on/)).toBeNull();
 });
 
 test("an open item lists its other limits and the trigger spending most, and says before a top-up what still holds its work", async () => {
@@ -270,6 +275,7 @@ test("a workspace's item lists a spent agent budget among its other limits, but 
 });
 
 test("Jobs at their limit per Job say how many, whose and their limit, with no Acknowledge", () => {
+  const held = { mayStop: true, paused: true, pausedAt: new Date("2026-12-04T15:00:00Z") };
   show({
     id: "q_jobs",
     kind: "notice",
@@ -287,8 +293,8 @@ test("Jobs at their limit per Job say how many, whose and their limit, with no A
     answeredBy: null,
     jobLimit: {
       jobs: [
-        { runId: "run_a", limitCents: 500, spentMicros: 5_000_000, startedAt: new Date("2026-12-04T14:00:00Z"), agentId: "agt_clerk" },
-        { runId: "run_b", limitCents: 500, spentMicros: 5_100_000, startedAt: new Date("2026-12-04T14:10:00Z"), agentId: "agt_clerk" },
+        { runId: "run_a", limitCents: 500, spentMicros: 5_000_000, startedAt: new Date("2026-12-04T14:00:00Z"), agentId: "agt_clerk", ...held },
+        { runId: "run_b", limitCents: 500, spentMicros: 5_100_000, startedAt: new Date("2026-12-04T14:10:00Z"), agentId: "agt_clerk", ...held },
       ],
     },
   });

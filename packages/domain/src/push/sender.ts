@@ -8,6 +8,7 @@ import { jobAgentNameSql } from "../jobs/agent-name.ts";
 import { errorKind, logError } from "../log.ts";
 import { type Language, rendered } from "../messages/index.ts";
 import type { SecretBox } from "../secrets.ts";
+import { hiddenSource } from "../spending/job-items.ts";
 import { inSpan, meter, recordError, tracer } from "../telemetry/index.ts";
 import { authorize } from "../workspace/authorize.ts";
 import { subscriptionKeysAad, vapidKeys } from "./keys.ts";
@@ -230,6 +231,22 @@ export class PushSender {
     });
   }
 
+  /** What a push for `count` items says, by the newest: whose a reached budget or limit per Job is, never an amount, nor a Job hidden from its recipient. */
+  private async textOf({ kind, payload, ownerId, agentName, workflowName }: Waiting, language: Language, count: number): Promise<string> {
+    if (payload.kind === "notice" && payload.notice === "reached")
+      return rendered(language, `inbox.budget.push.${payload.scope}`, {
+        // By its agent's name then.
+        agent: (payload.scope === "trigger" ? payload.agentName : payload.name) ?? "",
+        count,
+      });
+    if (payload.kind === "notice" && payload.notice === "jobLimit") {
+      const hidden = await hiddenSource(this.db, { payload, addresseeId: ownerId });
+      if (hidden) return rendered(language, hidden === "gone" ? "inbox.jobLimit.pushGone" : "inbox.jobLimit.pushPrivate", { count });
+      return rendered(language, "inbox.jobLimit.push", { agent: payload.agentName ?? "", count });
+    }
+    return rendered(language, `push.${kind === "approval" ? "approval" : "question"}`, { agent: agentName ?? workflowName ?? "", count });
+  }
+
   /** One push to one subscription for its waiting items (newest first): sent, gone (404 or 410: deleted), or failed (tried again). */
   private async sendOne(waiting: Waiting[], vapid: { publicKey: string; privateKey: string }): Promise<string> {
     // Check at use, on every flush, retries included: an escalation whose addressee may no longer
@@ -248,18 +265,7 @@ export class PushSender {
         try {
           // The language the user chose in Settings, else the one that browser shows.
           const language = (newest.chosen ?? newest.language) as Language;
-          const agent = newest.agentName ?? newest.workflowName ?? "";
-          const kind = newest.kind === "approval" ? "approval" : "question";
-          // A reached budget's item: whose, by its agent's name then, never an amount.
-          const budget = newest.kind === "notice" && newest.payload.kind === "notice" && newest.payload.notice === "reached" ? newest.payload : null;
-          const text = budget
-            ? rendered(language, `inbox.budget.push.${budget.scope}`, {
-                agent: (budget.scope === "trigger" ? budget.agentName : budget.name) ?? "",
-                count: items.length,
-              })
-            : newest.kind === "notice" && newest.payload.kind === "notice" && newest.payload.notice === "jobLimit"
-              ? rendered(language, "inbox.jobLimit.push", { agent: newest.payload.agentName ?? "", count: items.length })
-              : rendered(language, `push.${kind}`, { agent, count: items.length });
+          const text = await this.textOf(newest, language, items.length);
           const payload: PushPayload = { text, count: items.length, itemId: newest.itemId };
           const keys = JSON.parse(this.secrets.open(newest.keys, subscriptionKeysAad(newest.endpoint))) as PushSubscription["keys"];
           await (this.options.send ?? pushVia(globalThis.fetch))({ endpoint: newest.endpoint, keys }, JSON.stringify(payload), {

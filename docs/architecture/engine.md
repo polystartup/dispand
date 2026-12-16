@@ -251,7 +251,7 @@ scheduled_for)`, so a time never fires twice: `skipped-overlap` while a run of t
   the Assistant answers from them. A transcript or a definition holds whatever its Job read,
   so only a Job on every table reads one (its tool names the table `*`, which no list holds); a
   poll item's id stays out of `cause`; what `runs.*` change stays the run's person's.
-  `runs.list` takes an `agentId`, a `triggerId` and `kind: "chat"` (the Jobs whose own definition opens with a chat), and gives each run a `title`: its first message's first 80 characters, whitespace folded, null before one. It lists the runs of the workspace it is called in that the caller may read (`readableRun`), each that isn't theirs with who started it (`startedBy`), or, with `mine`, the caller's own, which is what a widget, an agent's chat or Your work asks for, as they reopen a run; newest first, `RUNS_PAGE` (50) at a time, keyed on `(created_at, id)`: when more follow, the last run carries `next`, the `cursor` of the next page, which keeps `created_at` as PostgreSQL prints it (to the microsecond), so no run of the boundary's millisecond is skipped. The runs lists read on with "Load more". Your work (`/work`, `routes/_app.work.tsx`, in the sidebar under Stem) is that list with `mine` alone: every run of the person's in the workspace, of every kind (workflow runs, an archived workflow's included, the Jobs they or their triggers started, their chats named by their first message), with its state in words; the All runs tab, which lists everyone's, links to it. Deleting an agent keeps its Jobs (`Engine.deleteAgents`, the one
+  `runs.list` takes an `agentId`, a `triggerId` and `kind: "chat"` (the Jobs whose own definition opens with a chat), and gives each run a `title`: its first message's first 80 characters, whitespace folded, null before one. It lists the runs of the workspace it is called in that the caller may read (`readableRun`), each that isn't theirs with who started it (`startedBy`, null once they may no longer open the workspace), or, with `mine`, the caller's own, which is what a widget, an agent's chat or Your work asks for, as they reopen a run; newest first, `RUNS_PAGE` (50) at a time, keyed on `(created_at, id)`: when more follow, the last run carries `next`, the `cursor` of the next page, which keeps `created_at` as PostgreSQL prints it (to the microsecond), so no run of the boundary's millisecond is skipped. The runs lists read on with "Load more". Your work (`/work`, `routes/_app.work.tsx`, in the sidebar under Stem) is that list with `mine` alone: every run of the person's in the workspace, of every kind (workflow runs, an archived workflow's included, the Jobs they or their triggers started, their chats named by their first message), with its state in words; the All runs tab, which lists everyone's, links to it. Deleting an agent keeps its Jobs (`Engine.deleteAgents`, the one
   path for `agents.delete` and agents selected in `plugins.uninstall`): in the deleting transaction it takes the consult
   lock, then locks the agent's triggers and the agent (`createJob` and the scheduler take them in
   the same order, so a Job being created at that moment is seen or then finds no agent), stops
@@ -568,7 +568,9 @@ UPDATE`, records nothing when the trigger was turned off or changed meanwhile, e
   claimed on its spending row; a top-up or a raise closes the item in its own write and lets the
   period be told reached again, so a reach after it opens a new item, pushed once. A person's own
   chat or button Job paused at it after the item closed opens it again, once per person and period,
-  naming no one; a chat its recipient can't read is told as a private conversation, with no more than the time it paused. "Don't tell me again this month" (an agent's or a trigger's) closes it and keeps
+  naming no one; a conversation its recipient can't read, or a Job it consulted, is told as a private conversation, with no more than the time it paused.
+  The budget's own heading still names its agent or trigger, since the budget is theirs, and the item's Audit row carries no
+  trace, which the conversation's other rows share. "Don't tell me again this month" (an agent's or a trigger's) closes it and keeps
   that budget's later reaches to the Audit until its month ends in the budget time zone (or until
   the Audit sweep removes its period's record, under an Audit period shorter than that). An item
   opened again for a person's own work never moves to another recipient, who may not read that
@@ -582,7 +584,11 @@ UPDATE`, records nothing when the trigger was turned off or changed meanwhile, e
   manage, else the organization's owner, and to the owner when its addressee loses the role.
   "Let them go on, up to $X each" sets each shown Job's own limit (`runs.job_limit_cents`) and
   "Stop" stops them, each only for the Jobs it showed that are still on it, with
-  `budget.jobLimitAnswered`; nothing answers it for its addressee.
+  `budget.jobLimitAnswered`; nothing answers it for its addressee. A Job a conversation consulted is
+  its person's alone to stop: a manager only lets it go on, and while they can't read it, the item and
+  its push say no more than that a private conversation paused (`hiddenSource`). A Job past a lowered limit that isn't held yet
+  is said to wait at its next model call, not to be paused, nor, a private conversation's, what it does meanwhile; once its run is deleted, the closed item names no agent and no conversation, since nothing
+  says any more whether it was private. A closed item says what happened, never that something waits.
 - **CLI sessions (protocol 42):** a runner reports what its CLI's calls used once they end (`usage`),
   so a CLI session reserves nothing and can pass a limit by what it spent since its last report.
   Each report is priced at its harness's prices (a manager's, else the list's: Anthropic's for

@@ -75,11 +75,12 @@ test("a conversation started in the sidebar reaches its Job", async ({ page }) =
   await expect(chat.getByText("A trigger does.")).toBeVisible();
 
   const recent = sidebar.getByRole("region", { name: "Conversations" });
-  const personal = recent.getByRole("button", { name: "Personal", exact: true });
+  const personal = recent.getByRole("button", { name: "Yours", exact: true });
   await expect(personal).toHaveAttribute("aria-expanded", "true");
   await personal.click();
   await expect(personal).toHaveAttribute("aria-expanded", "false");
-  await expect(recent.getByRole("button", { name: "Shared by others", exact: true })).toHaveAttribute("aria-expanded", "true");
+  // Nobody shared one: no group for it.
+  await expect(recent.getByRole("button", { name: "Shared by others", exact: true })).toHaveCount(0);
   await personal.click();
   await expect(personal).toHaveAttribute("aria-expanded", "true");
 

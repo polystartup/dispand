@@ -5,10 +5,13 @@ import { type AnsweredBy, questions, runs, spending, spendingCalls, spendingLimi
 import { activeRun } from "../engine/discovery.ts";
 import { orgOwner } from "../engine/routing.ts";
 import { OPEN_STEP } from "../engine/step-lifecycle.ts";
+import { pausedFor } from "../engine/views.ts";
 import { newId } from "../ids.ts";
 import { emitLog, meter, untraced } from "../telemetry/index.ts";
+import { readableRun } from "../workspace/access.ts";
 import { manages } from "../workspace/authorize.ts";
-import type { JobLimitPayload, NoticeAnswer } from "./items.ts";
+import { lastPaused } from "./audit.ts";
+import type { HiddenSource, JobLimitPayload, NoticeAnswer } from "./items.ts";
 import { limitOwner } from "./past.ts";
 import { jobSpent } from "./reservations.ts";
 import { hasJobLimit, limitsFor, stepOf, stepsWhere } from "./scopes.ts";
@@ -32,10 +35,14 @@ export type Member = {
   stepId: string;
   runId: string;
   personId: string | null;
+  /** The conversation the Job is in: a Job it consulted, or a workflow opened by its chat. */
+  conversationId: string | null;
   agentName: string | null;
   source: Source;
   limitCents: number;
   spentMicros: number;
+  /** Whether it waits now: one running past a lowered limit goes on until its next model call. */
+  paused: boolean;
 };
 
 const keyOf = (s: Source) => (s.kind === "trigger" ? `trigger:${s.triggerId}` : `run:${s.runId}`);
@@ -70,7 +77,8 @@ export async function members(db: Db | Tx, workspaceId: string, now = new Date()
     const source: Source = s.trigger
       ? { kind: "trigger", triggerId: s.trigger.id, ...(s.trigger.name ? { name: s.trigger.name } : {}) }
       : { kind: s.source === "workflow" ? "workflowRun" : "job", runId: s.runId };
-    found.push({ stepId: s.stepId, runId: s.runId, personId: s.personId, agentName: s.agentName, source, limitCents, spentMicros });
+    const { stepId, runId, personId, conversationId, agentName } = s;
+    found.push({ stepId, runId, personId, conversationId, agentName, source, limitCents, spentMicros, paused: pausedFor(s) !== undefined });
   }
   return found;
 }
@@ -230,7 +238,9 @@ export async function reconcileJobLimits(
 /**
  * The Jobs on a source's item, one each, with its limit, its spend, when it started and its agent: what its addressee
  * decides on by id, whether or not they may read the Job (a run a private conversation consulted is its person's). A
- * workflow run is on it only while its addressee is its starter: no one else stops it, though they read it.
+ * workflow run is on it only while its addressee is its starter: no one else stops it, though they read it. Nor does
+ * anyone but a conversation's person stop what it consulted, shared or not (`mayStop`): a manager only lets it spend more.
+ * `paused`: whether each of its steps on it waits, and not one that still runs past the limit; `pausedAt`: since when, if known.
  */
 export async function itemJobs(db: Db | Tx, workspaceId: string, q: { payload: unknown; addresseeId: string | null }, now = new Date()) {
   const p = q.payload as JobLimitPayload;
@@ -248,16 +258,41 @@ export async function itemJobs(db: Db | Tx, workspaceId: string, q: { payload: u
   // One per Job: a workflow run's agent steps held at once are one Job, shown by the step that spent most (its limit is each step's).
   const byRun = new Map<string, Member>();
   for (const m of ofSource) if ((byRun.get(m.runId)?.spentMicros ?? -1) < m.spentMicros) byRun.set(m.runId, m);
-  return [...byRun.values()].flatMap(({ runId, limitCents, spentMicros }) => {
+  const running = new Set(ofSource.filter((m) => !m.paused).map((m) => m.runId));
+  const held = ids.filter((id) => !running.has(id));
+  const since = held.length ? await lastPaused(db, workspaceId, held) : null;
+  return [...byRun.values()].flatMap(({ runId, personId, conversationId, limitCents, spentMicros }) => {
     const run = started.get(runId);
-    return run ? [{ runId, limitCents, spentMicros, startedAt: run.createdAt, agentId: run.agentId }] : [];
+    const mayStop = conversationId === null || personId === q.addresseeId;
+    const pause = { paused: !running.has(runId), pausedAt: since?.get(runId) ?? null };
+    return run ? [{ runId, limitCents, spentMicros, startedAt: run.createdAt, agentId: run.agentId, mayStop, ...pause }] : [];
   });
 }
 
-/** The Jobs of item `q`'s source among `runIds` that a limit per Job still holds: no other run, whatever the caller names. */
-export async function answerable(db: Db | Tx, workspaceId: string, q: Parameters<typeof itemJobs>[2], runIds: string[]) {
+/**
+ * The Jobs of item `q`'s source among `runIds` that a limit per Job still holds, and, to `stop` them, that its addressee
+ * may (`itemJobs`): no other run, whatever the caller names.
+ */
+export async function answerable(db: Db | Tx, workspaceId: string, q: Parameters<typeof itemJobs>[2], runIds: string[], { stop = false } = {}) {
   const asked = new Set(runIds);
-  return (await itemJobs(db, workspaceId, q)).map((j) => j.runId).filter((id) => asked.has(id));
+  return (await itemJobs(db, workspaceId, q)).filter((j) => asked.has(j.runId) && (j.mayStop || !stop)).map((j) => j.runId);
+}
+
+/**
+ * What the item's addressee is told instead of its Job. `conversation`: it is in a conversation they can't read, so only
+ * that a private one is concerned. `gone`: the Job was deleted since (its record's time over, or with its person), and whether
+ * its conversation was private with it, so neither that nor its agent is said. Null: the Job itself. Read at use: sharing the
+ * conversation opens it.
+ */
+export async function hiddenSource(db: Db | Tx, q: { payload: unknown; addresseeId: string | null }): Promise<HiddenSource | null> {
+  const { source } = q.payload as JobLimitPayload;
+  if (source.kind === "trigger" || !q.addresseeId) return null;
+  const [run] = await db
+    .select({ open: sql<boolean>`(${or(isNull(runs.conversationId), readableRun({ db, ownerId: q.addresseeId }))}) is true` })
+    .from(runs)
+    .where(eq(runs.id, source.runId));
+  if (!run) return "gone";
+  return run.open ? null : "conversation";
 }
 
 /**

@@ -6,7 +6,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Dialog, DialogClose, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { orpc } from "../../lib/api.ts";
-import { conversationTarget } from "../../lib/conversation-link.ts";
+import { conversationTarget, useAgentAndPerson } from "../../lib/conversation-link.ts";
 import { useWorkspaces } from "../../lib/workspace.tsx";
 import type { ShellPerson, ShellWorkspace } from "../../shell/contract.ts";
 import { useShellText } from "./ShellPlace.tsx";
@@ -66,6 +66,7 @@ type SearchContext = Pick<Props, "person"> & { workspace: ShellWorkspace };
 function useSearchResults({ workspace, person }: SearchContext, normalized: string) {
   const { t } = useTranslation(["search", "shell"]);
   const shellText = useShellText();
+  const agentAndPerson = useAgentAndPerson();
   const navigateTo = useNavigate();
   const navigate: typeof navigateTo = async (options) => {
     await navigateTo(options);
@@ -164,7 +165,11 @@ function useSearchResults({ workspace, person }: SearchContext, normalized: stri
       groups[row.scope === "personal" ? "personalConversations" : "workspaceConversations"].push({
         key: `conversation-${row.id}`,
         label: row.title ?? t("shell:history.untitled"),
-        detail: [row.agentName ?? t("shell:history.unknownAgent"), t(`shell:history.state.${row.state}`)].join(" · "),
+        detail: [
+          agentAndPerson(row),
+          ...(row.scope === "personal" && row.shared ? [t("shell:history.shared")] : []),
+          t(`shell:history.state.${row.state}`),
+        ].join(" · "),
         select: () => void navigate(conversationTarget(row)),
       });
     }

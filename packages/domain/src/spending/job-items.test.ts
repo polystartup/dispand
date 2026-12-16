@@ -5,6 +5,7 @@ import type { ToolCaller } from "../cloud/runner.ts";
 import { fakeModel, say, type Script } from "../cloud/test-model.ts";
 import { audit, modelPrices, questions, runs, spendingCalls, stepRuns, triggers, workspaceMembers } from "../db/schema.ts";
 import { createEngine } from "../engine/cli-harness.ts";
+import { type PushPayload, PushSender, type Send } from "../push/sender.ts";
 import * as stepRows from "../engine/step-rows.ts";
 import { router } from "../rpc/router.ts";
 import { jobStepOf, ownerContext, personContext } from "../runners/test-support.ts";
@@ -238,7 +239,9 @@ test("job limit item › a workflow's agent step at its limit opens an Approval 
   await reconcileJobLimits(context.db, context.workspaceId);
   const [item] = await items(mia);
   expect(item).toMatchObject({ notice: { source: { kind: "workflowRun", runId: "run_flow" } } });
-  expect(item!.jobLimit!.jobs).toEqual([expect.objectContaining({ runId: "run_flow", startedAt: expect.any(Date), agentId: expect.any(String) })]);
+  expect(item!.jobLimit!.jobs).toEqual([
+    expect.objectContaining({ runId: "run_flow", startedAt: expect.any(Date), agentId: expect.any(String), mayStop: true }),
+  ]);
   // Everyone reads the run, but only its starter may stop it: nobody else is told of it, and it never moves.
   expect(await call(router.runs.get, { runId: "run_flow" }, { context })).toMatchObject({ run: { id: "run_flow" } });
   expect(await items(context)).toEqual([]);
@@ -281,13 +284,13 @@ test("job limit item › a former manager can't answer it, and it moves to the o
   expect((await owner.db.select({ to: questions.addresseeId }).from(questions).where(eq(questions.id, item!.id)))[0]).toEqual({ to: owner.ownerId });
 });
 
-test("job limit item › a Job a member's chat consulted goes to a manager, who can't read it and still decides on it by id", async () => {
+test("job limit item › a Job a private conversation consulted says to a manager only that one paused: they let it spend more, and only its person stops it, shared or not", async () => {
   const owner = await ownerContext();
   const pat = await personContext(owner, "pat", "manager");
-  await personContext(owner, "mia", "member");
+  const mia = await personContext(owner, "mia", "member");
   const { agent, job } = await clerk(owner);
   await call(router.spending.setJobLimit, { scope: "workspace", cents: 500 }, { context: pat });
-  // Mia's chat consulted two Jobs, each at its limit (running: none waits for a release) and on an item of its own: both in her conversation.
+  // Mia's chat consulted two Jobs, one held at its limit and one running past it, each on an item of its own: both in her conversation.
   await owner.db.insert(runs).values({
     id: "run_chat",
     workspaceId: owner.workspaceId,
@@ -299,13 +302,27 @@ test("job limit item › a Job a member's chat consulted goes to a manager, who 
     conversationId: "run_chat",
   });
   for (const id of ["run_asked_a", "run_asked_b"]) {
-    await job(id, 5, { ownerId: "mia", running: true });
+    await job(id, 5, { ownerId: "mia", running: id === "run_asked_a" });
     await owner.db
       .update(runs)
       .set({ conversationId: "run_chat", cause: { kind: "consult", jobId: "run_chat", questionId: `q_${id}` } as never, def: defaultWorkflowDef("job") })
       .where(eq(runs.id, id));
   }
   await reconcileJobLimits(owner.db, owner.workspaceId);
+  const pausedAt = new Date("2026-12-04T15:00:00Z");
+  await owner.db.insert(audit).values({
+    id: "audit_paused",
+    workspaceId: owner.workspaceId,
+    ownerId: "mia",
+    actor: { type: "job", runId: "run_asked_b" },
+    action: "job.paused",
+    resourceType: "job",
+    resourceId: "run_asked_b",
+    jobId: "run_asked_b",
+    result: "ok",
+    details: {},
+    at: pausedAt,
+  });
   expect(
     await owner.db
       .select({ id: runs.id })
@@ -319,13 +336,17 @@ test("job limit item › a Job a member's chat consulted goes to a manager, who 
       .map((j) => j.runId)
       .sort(),
   ).toEqual(["run_asked_a", "run_asked_b"]);
-  expect(held[0]!.jobLimit!.jobs[0]).toEqual({
-    runId: expect.any(String),
-    limitCents: 500,
-    spentMicros: 5_000_000,
-    startedAt: expect.any(Date),
-    agentId: agent.id,
-  });
+  // As of the conversation itself: whether it paused, and since when. No agent, no spend, no start.
+  for (const i of held) {
+    expect(i.notice).toEqual({ kind: "notice", notice: "jobLimit", source: { kind: "conversation" }, openedAt: expect.any(String) });
+    const [asked] = i.jobLimit!.jobs;
+    // Nor that the one past its limit still runs.
+    const pause = { paused: null, pausedAt: asked!.runId === "run_asked_b" ? pausedAt : null };
+    expect(i.jobLimit!.jobs).toEqual([
+      { runId: expect.any(String), limitCents: 500, mayStop: false, spentMicros: null, startedAt: null, agentId: null, ...pause },
+    ]);
+    expect(JSON.stringify(i)).not.toMatch(/mia|run_chat|Invoice clerk/);
+  }
   const of = (id: string) => held.find((i) => i.jobLimit!.jobs[0]!.runId === id)!.id;
 
   // Her chat itself, named on the item, is no Job of it: it isn't stopped.
@@ -335,6 +356,98 @@ test("job limit item › a Job a member's chat consulted goes to a manager, who 
   expect((await owner.db.select({ status: runs.status }).from(runs).where(eq(runs.id, "run_chat")))[0]).toEqual({ status: "running" });
   expect(await call(router.questions.letGoOn, { questionId: of("run_asked_a"), runIds: ["run_asked_a"], cents: 1000 }, { context: pat })).toEqual({ jobs: 1 });
   expect((await owner.db.select({ limit: runs.jobLimitCents }).from(runs).where(eq(runs.id, "run_asked_a")))[0]).toEqual({ limit: 1000 });
-  expect(await call(router.questions.stopJobLimit, { questionId: of("run_asked_b"), runIds: ["run_asked_b"] }, { context: pat })).toEqual({ jobs: 1 });
-  expect((await owner.db.select({ status: runs.status }).from(runs).where(eq(runs.id, "run_asked_b")))[0]).toEqual({ status: "failed" });
+  const stop = () => call(router.questions.stopJobLimit, { questionId: of("run_asked_b"), runIds: ["run_asked_b"] }, { context: pat });
+  const status = async () => (await owner.db.select({ status: runs.status }).from(runs).where(eq(runs.id, "run_asked_b")))[0]!.status;
+  await expect(stop()).rejects.toMatchObject({ code: "CONFLICT" });
+  // Shared, Pat reads the Job and its item says which; it still isn't theirs to stop, here or by its id.
+  await owner.db.update(runs).set({ sharedAt: new Date() }).where(eq(runs.id, "run_chat"));
+  const [shown] = (await items(pat)).filter((i) => i.status === "pending");
+  expect(shown).toMatchObject({
+    notice: { source: { kind: "job", runId: "run_asked_b" }, agentName: "Invoice clerk" },
+    jobLimit: { jobs: [{ runId: "run_asked_b", spentMicros: 5_000_000, agentId: agent.id, mayStop: false }] },
+  });
+  await expect(stop()).rejects.toMatchObject({ code: "CONFLICT" });
+  await expect(call(router.runs.stop, { runId: "run_asked_b" }, { context: pat })).rejects.toMatchObject({ code: "NOT_FOUND" });
+  expect(await status()).toBe("running");
+  // Mia stops it; then its item, closed, still names nothing once her conversation is private again.
+  await call(router.runs.stop, { runId: "run_asked_b" }, { context: mia });
+  expect(await status()).toBe("failed");
+  await owner.db.update(runs).set({ sharedAt: null }).where(eq(runs.id, "run_chat"));
+  for (const i of await items(pat)) expect(i).toMatchObject({ status: "answered", notice: { source: { kind: "conversation" } } });
+});
+
+test("job limit item › a manager whose own conversation consulted the Job reads its item, and stops it", async () => {
+  const owner = await ownerContext();
+  const { agent, job } = await clerk(owner);
+  await owner.db.insert(runs).values({
+    id: "run_chat",
+    workspaceId: owner.workspaceId,
+    ownerId: owner.ownerId,
+    source: "agent",
+    version: 1,
+    agentId: agent.id,
+    status: "running",
+    conversationId: "run_chat",
+  });
+  await job("run_asked", 5);
+  await owner.db
+    .update(runs)
+    .set({ conversationId: "run_chat", def: defaultWorkflowDef("job") })
+    .where(eq(runs.id, "run_asked"));
+  const [item] = await items(owner);
+  expect(item).toMatchObject({ notice: { agentName: "Invoice clerk" }, jobLimit: { jobs: [{ runId: "run_asked", agentId: agent.id, mayStop: true }] } });
+  expect(await call(router.questions.stopJobLimit, { questionId: item!.id, runIds: ["run_asked"] }, { context: owner })).toEqual({ jobs: 1 });
+});
+
+test("job limit item › its push to a manager says that a private conversation is concerned, and no agent", async () => {
+  const owner = await ownerContext();
+  await personContext(owner, "mia", "member");
+  await call(
+    router.push.subscribe,
+    { endpoint: "https://push.example.com/phone", keys: { p256dh: "p256dh-key", auth: "auth-key" }, language: "en" },
+    { context: owner },
+  );
+  const sent: string[] = [];
+  const send: Send = async (_subscription, payload) => void sent.push((JSON.parse(payload) as PushPayload).text);
+  const sender = new PushSender(owner.db, owner.engine, owner.secrets, { subject: "mailto:push@example.com", send, windowMs: 10_000 });
+  onTestFinished(() => sender.stop());
+  const { agent, job } = await clerk(owner);
+  await owner.db.insert(runs).values({
+    id: "run_chat",
+    workspaceId: owner.workspaceId,
+    ownerId: "mia",
+    source: "agent",
+    version: 1,
+    agentId: agent.id,
+    status: "running",
+    conversationId: "run_chat",
+  });
+  await job("run_asked", 5, { ownerId: "mia" });
+  await owner.db.update(runs).set({ conversationId: "run_chat" }).where(eq(runs.id, "run_asked"));
+  await reconcileJobLimits(owner.db, owner.workspaceId);
+  await sender.flush();
+  expect(sent).toEqual(["A private conversation reached a limit per Job."]);
+});
+
+test("job limit item › its Job deleted since, it says neither that a private conversation is concerned nor which agent, in the Inbox and the push", async () => {
+  const context = await ownerContext();
+  await call(
+    router.push.subscribe,
+    { endpoint: "https://push.example.com/phone", keys: { p256dh: "p256dh-key", auth: "auth-key" }, language: "en" },
+    { context },
+  );
+  const sent: string[] = [];
+  const send: Send = async (_subscription, payload) => void sent.push((JSON.parse(payload) as PushPayload).text);
+  const sender = new PushSender(context.db, context.engine, context.secrets, { subject: "mailto:push@example.com", send, windowMs: 10_000 });
+  onTestFinished(() => sender.stop());
+  const { job } = await clerk(context);
+  // The workspace's own, in no conversation.
+  await job("run_alone", 5);
+  await reconcileJobLimits(context.db, context.workspaceId);
+  await context.db.delete(runs).where(eq(runs.id, "run_alone"));
+  await sender.flush();
+  expect(sent).toEqual(["A Job reached a limit per Job."]);
+  const [item] = await items(context);
+  expect(item).toMatchObject({ status: "answered", notice: { source: { kind: "gone" } } });
+  expect(JSON.stringify(item)).not.toContain("Invoice clerk");
 });
