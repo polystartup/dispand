@@ -1,7 +1,8 @@
+import { randomBytes } from "node:crypto";
 import { call } from "@orpc/server";
-import { eq } from "drizzle-orm";
+import { asc, eq } from "drizzle-orm";
 import { afterEach, expect, test, vi } from "vitest";
-import { organizationMembers, tools, user } from "../db/schema.ts";
+import { audit, organizationMembers, tools, user } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
 import { ownerContext, personContext, recordScopes } from "../runners/test-support.ts";
 import { inScope, SYSTEM } from "../db/scope.ts";
@@ -13,6 +14,7 @@ import { openState, sealState } from "./oauth-store.ts";
 import { startFakeAuthServer, startRecorder, type FakeAuthServer } from "./test-auth-server.ts";
 import { startFakeMcp, type FakeAction } from "./test-server.ts";
 import { stored as keyed } from "../messages/index.ts";
+import { createSecretBox } from "../secrets.ts";
 import { blocksSetup } from "../platform/readiness.ts";
 
 const closers: (() => Promise<void>)[] = [];
@@ -655,4 +657,288 @@ test("a tool stays connected when the member who added and connected it is delet
     result: { text: "still here", isError: false },
   });
   expect(tokensOf(owner, await row(owner, tool.id)).access_token).not.toBe(before.access_token);
+});
+
+const GIVEN = { clientId: "given-id", clientSecret: "given-s3cret" };
+
+/** A connected tool, and `meanwhile`: what it is given runs once, while the server answers the next token request. */
+async function interrupted(options: Parameters<typeof startFakeAuthServer>[0] = {}) {
+  let next: (() => Promise<unknown>) | undefined;
+  const { as, mcp } = await servers({
+    metadataDocuments: true,
+    client: { id: GIVEN.clientId, secret: GIVEN.clientSecret },
+    ...options,
+    beforeToken: async () => {
+      const run = next;
+      next = undefined;
+      await run?.();
+    },
+  });
+  const ctx = await context();
+  const { id } = await oauthTool(ctx, mcp.url);
+  await connect(ctx, id);
+  const installed = new InstalledTools(ctx.db, ctx.secrets, ctx.tools);
+  return {
+    ctx,
+    id,
+    as,
+    meanwhile: (run: () => Promise<unknown>) => void (next = run),
+    /** A call whose token expired: it refreshes it first. */
+    refreshing: async () => {
+      as.expireAccessTokens();
+      return installed.call(await row(ctx, id), "echo", { text: "hi" }, new AbortController().signal);
+    },
+    /** The tool's status, and the tokens it has. */
+    signedIn: async () => {
+      const now = await row(ctx, id);
+      const state = openState(ctx.secrets, id, now.oauthSealed);
+      return { status: now.oauthStatus, tokens: state.issuers[state.current ?? ""]?.tokens?.access_token };
+    },
+    /** Who ended its sign-in and who made one, in order. */
+    told: async () =>
+      (await ctx.db.select().from(audit).where(eq(audit.resourceId, id)).orderBy(asc(audit.at), asc(audit.id)))
+        .filter((r) => r.action === "tool.signedIn" || r.details.operation === "signed-out")
+        .map((r) => [r.ownerId, r.action === "tool.signedIn" ? "in" : "out"]),
+  };
+}
+
+type Interrupted = Awaited<ReturnType<typeof interrupted>>;
+const ENDS: [how: string, end: (t: Interrupted) => Promise<unknown>][] = [
+  ["given another client", ({ ctx, id }) => call(router.tools.authorize, { id, client: GIVEN }, { context: ctx })],
+  ["given back Dispand's own client", ({ ctx, id }) => call(router.tools.authorize, { id, client: null }, { context: ctx })],
+  [
+    "left without a sign-in, then given one to make",
+    async ({ ctx, id }) => {
+      await call(router.tools.update, { id, auth: "none" }, { context: ctx });
+      await call(router.tools.update, { id, auth: "oauth" }, { context: ctx });
+    },
+  ],
+];
+
+test.each(ENDS)("a refresh under way while the tool is %s saves nothing: it stays disconnected, and the Audit says who did it", async (_, end) => {
+  const t = await interrupted();
+  t.meanwhile(() => end(t));
+  expect(await t.refreshing()).toMatchObject({ ok: false });
+  expect(await t.signedIn()).toEqual({ status: "authorize", tokens: undefined });
+  expect(await t.told()).toEqual([
+    [t.ctx.ownerId, "in"],
+    [t.ctx.ownerId, "out"],
+  ]);
+});
+
+test.each([
+  ["answered", {}],
+  ["refused", { refusesRefresh: true }],
+])("a refresh %s once the tool was signed in to another account leaves that account's sign-in as it is", async (_, options) => {
+  const t = await interrupted(options);
+  let since: Awaited<ReturnType<typeof t.signedIn>> | undefined;
+  t.meanwhile(async () => {
+    await connect(t.ctx, t.id, GIVEN);
+    since = await t.signedIn();
+  });
+  await t.refreshing();
+  expect(since).toEqual({ status: "connected", tokens: expect.any(String) as string });
+  expect(await t.signedIn()).toEqual(since);
+});
+
+test("a listing under way while the tool is signed in to another account leaves no error on it", async () => {
+  const t = await interrupted();
+  t.meanwhile(() => connect(t.ctx, t.id, GIVEN));
+  t.as.expireAccessTokens();
+  const healthy = { oauthStatus: "connected", actionsError: null };
+  expect(await call(router.tools.refresh, { id: t.id }, { context: t.ctx })).toMatchObject(healthy);
+  expect(await row(t.ctx, t.id)).toMatchObject(healthy);
+});
+
+test("a listing under way while the tool is pointed at another server leaves that one's actions", async () => {
+  const [last, next] = await Promise.all([echo, { ...echo, name: "fresh" }].map((action) => startFakeMcp([action], "streamable-http")));
+  closers.push(last!.close, next!.close);
+  const ctx = await context();
+  const { id } = await call(router.tools.create, { name: "Mail", url: last!.url, transport: "streamable-http", headers: {} }, { context: ctx });
+  const slow: Ctx["tools"] = {
+    ...ctx.tools,
+    listActions: async (target) => {
+      const listed = await ctx.tools.listActions(target);
+      await call(router.tools.update, { id, url: next!.url, transport: "streamable-http", headers: {} }, { context: ctx });
+      return listed;
+    },
+  };
+  await call(router.tools.refresh, { id }, { context: { ...ctx, tools: slow } });
+  expect((await row(ctx, id)).actions.map((a) => a.name)).toEqual(["fresh"]);
+});
+
+test("a listing refused with the last key leaves no error on a tool given another", async () => {
+  const mcp = await startFakeMcp([echo], "streamable-http");
+  closers.push(mcp.close);
+  const ctx = await context();
+  const { id } = await call(
+    router.tools.create,
+    { name: "Mail", url: mcp.url, transport: "streamable-http", headers: { authorization: "Bearer last" } },
+    { context: ctx },
+  );
+  const slow: Ctx["tools"] = {
+    ...ctx.tools,
+    listActions: async () => {
+      await call(router.tools.update, { id, headers: { authorization: "Bearer next" } }, { context: ctx });
+      throw new Error("refused");
+    },
+  };
+  await call(router.tools.refresh, { id }, { context: { ...ctx, tools: slow } });
+  expect((await row(ctx, id)).actionsError).toBeNull();
+});
+
+test("a tool whose sign-in no key opens any more says that its listing failed", async () => {
+  const t = await interrupted();
+  const lost = { ...t.ctx, secrets: createSecretBox(randomBytes(32)) };
+  expect(await call(router.tools.refresh, { id: t.id }, { context: lost })).toBeTruthy();
+  expect((await row(t.ctx, t.id)).actionsError).toBe(keyed("tools.fail.listFailed"));
+});
+
+test("a call that waited for a refresh while its tool was signed out leaves it signed out, not to re-authorize", async () => {
+  const t = await interrupted();
+  let waiting: Promise<unknown> | undefined;
+  t.meanwhile(async () => {
+    waiting = t.refreshing();
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    await ENDS[0]![1](t);
+  });
+  expect(await t.refreshing()).toMatchObject({ ok: false });
+  expect(await waiting).toMatchObject({ ok: false });
+  expect(await t.signedIn()).toEqual({ status: "authorize", tokens: undefined });
+});
+
+test("a caller that read the tool before another account was signed in is refused, and told that the tool changed", async () => {
+  const t = await interrupted();
+  const read = await row(t.ctx, t.id);
+  await connect(t.ctx, t.id, GIVEN);
+  const installed = new InstalledTools(t.ctx.db, t.ctx.secrets, t.ctx.tools);
+  expect(await installed.call(read, "echo", { text: "hi" }, new AbortController().signal)).toEqual({ ok: false, error: keyed("tools.changed") });
+});
+
+test.each([
+  ["replaced", "Bearer next"],
+  ["removed", ""],
+])("a caller that read the tool before its key was %s is refused, and neither key is sent", async (_, authorization) => {
+  const mcp = await startFakeMcp([echo], "streamable-http");
+  closers.push(mcp.close);
+  const ctx = await context();
+  const given = { name: "Mail", url: mcp.url, transport: "streamable-http" as const, headers: { authorization: "Bearer last", "x-team": "a" } };
+  const { id } = await call(router.tools.create, given, { context: ctx });
+  const read = await row(ctx, id);
+  await call(router.tools.update, { id, headers: { authorization } }, { context: ctx });
+  const callAction = vi.fn(ctx.tools.callAction);
+  const installed = new InstalledTools(ctx.db, ctx.secrets, { ...ctx.tools, callAction });
+  expect(await installed.call(read, "echo", { text: "hi" }, new AbortController().signal)).toEqual({ ok: false, error: keyed("tools.changed") });
+  expect(callAction).not.toHaveBeenCalled();
+});
+
+test("a caller that read the tool before it was pointed elsewhere and signed in sends the last server nothing", async () => {
+  const sent: unknown[] = [];
+  const last = await startFakeMcp([{ ...echo, call: (args) => (sent.push(args), { content: [] }) }], "streamable-http");
+  closers.push(last.close);
+  const { mcp } = await servers({ metadataDocuments: true });
+  const ctx = await context();
+  const { id } = await oauthTool(ctx, last.url);
+  const read = await row(ctx, id);
+  await call(router.tools.update, { id, url: mcp.url, transport: "streamable-http" }, { context: ctx });
+  await connect(ctx, id);
+  const installed = new InstalledTools(ctx.db, ctx.secrets, ctx.tools);
+  expect(await installed.call(read, "echo", { text: "hi" }, new AbortController().signal)).toMatchObject({ ok: false });
+  expect(sent).toEqual([]);
+});
+
+test("a sign-in that starts while someone else's is made is refused, and theirs stays", async () => {
+  const t = await interrupted();
+  let since: Awaited<ReturnType<typeof t.signedIn>> | undefined;
+  const slow = {
+    ...t.ctx.tools,
+    authorize: async (target: Parameters<typeof t.ctx.tools.authorize>[0]) => {
+      const started = await t.ctx.tools.authorize(target);
+      await connect(t.ctx, t.id);
+      since = await t.signedIn();
+      return started;
+    },
+  };
+  await expect(call(router.tools.authorize, { id: t.id }, { context: { ...t.ctx, tools: slow } })).rejects.toMatchObject({
+    code: "CONFLICT",
+    data: { key: "tools.changed" },
+  });
+  expect(await t.signedIn()).toEqual(since);
+});
+
+test("a sign-in started with the last client can't be finished with the new one: no code and no secret is sent", async () => {
+  const t = await interrupted();
+  const { url } = await call(router.tools.authorize, { id: t.id }, { context: t.ctx });
+  const params = await signIn(url);
+  const down = { ...t.ctx, tools: { ...t.ctx.tools, authorize: () => Promise.reject(new Error("down")) } };
+  await expect(call(router.tools.authorize, { id: t.id, client: GIVEN }, { context: down })).rejects.toThrow();
+  const sent = t.as.tokenRequests.length;
+  expect(await finishToolAuthorization(t.ctx, t.ctx.ownerId, params)).toEqual({ ok: false });
+  expect(t.as.tokenRequests).toHaveLength(sent);
+});
+
+test("a refresh under way while the tool is deleted saves nothing", async () => {
+  const t = await interrupted();
+  t.meanwhile(() => call(router.tools.delete, { id: t.id }, { context: t.ctx }));
+  expect(await t.refreshing()).toMatchObject({ ok: false });
+  expect(await row(t.ctx, t.id)).toBeUndefined();
+});
+
+test.each(ENDS)("a sign-in that finishes while the tool is %s doesn't connect it", async (_, end) => {
+  const t = await interrupted();
+  const { url } = await call(router.tools.authorize, { id: t.id }, { context: t.ctx });
+  const params = await signIn(url);
+  t.meanwhile(() => end(t));
+  expect(await finishToolAuthorization(t.ctx, t.ctx.ownerId, params)).toEqual({ toolId: t.id, ok: false });
+  expect(await t.signedIn()).toEqual({ status: "authorize", tokens: undefined });
+  expect(await t.told()).toHaveLength(2);
+});
+
+test("a first sign-in that finishes once the tool left OAuth and came back doesn't connect it", async () => {
+  let toolId = "";
+  const { mcp } = await servers({
+    metadataDocuments: true,
+    beforeToken: async () => {
+      await call(router.tools.update, { id: toolId, auth: "none" }, { context: ctx });
+      await call(router.tools.update, { id: toolId, auth: "oauth" }, { context: ctx });
+    },
+  });
+  const ctx = await context();
+  toolId = (await oauthTool(ctx, mcp.url)).id;
+  const { url } = await call(router.tools.authorize, { id: toolId }, { context: ctx });
+  expect(await finishToolAuthorization(ctx, ctx.ownerId, await signIn(url))).toEqual({ toolId, ok: false });
+  const now = await row(ctx, toolId);
+  expect([now.oauthStatus, openState(ctx.secrets, toolId, now.oauthSealed).issuers]).toEqual(["authorize", {}]);
+});
+
+test("a sign-in that fails once someone else's connected the tool leaves no error on it", async () => {
+  const t = await interrupted();
+  const { url } = await call(router.tools.authorize, { id: t.id }, { context: t.ctx });
+  const params = await signIn(url);
+  params.set("code", "not-the-code");
+  t.meanwhile(() => connect(t.ctx, t.id));
+  expect(await finishToolAuthorization(t.ctx, t.ctx.ownerId, params)).toEqual({ toolId: t.id, ok: false });
+  expect(await row(t.ctx, t.id)).toMatchObject({ oauthStatus: "connected", actionsError: null });
+});
+
+test("a tool given another client is no longer connected, though its new sign-in can't start, and is told once", async () => {
+  const t = await interrupted();
+  const down = { ...t.ctx, tools: { ...t.ctx.tools, authorize: () => Promise.reject(new Error("down")) } };
+  for (let i = 0; i < 2; i++) await expect(call(router.tools.authorize, { id: t.id, client: GIVEN }, { context: down })).rejects.toThrow();
+  expect(await call(router.tools.get, { id: t.id }, { context: t.ctx })).toMatchObject({ oauthStatus: "authorize", enteredClientId: "given-id" });
+  expect(await t.told()).toEqual([
+    [t.ctx.ownerId, "in"],
+    [t.ctx.ownerId, "out"],
+  ]);
+});
+
+test("a sign-in whose code is refused leaves the tool's account connected", async () => {
+  const t = await interrupted();
+  const before = await t.signedIn();
+  const pat = await personContext(t.ctx, "pat", "member");
+  const { url } = await call(router.tools.authorize, { id: t.id }, { context: { ...pat, tools: t.ctx.tools } });
+  const params = await signIn(url);
+  params.set("code", "not-the-code");
+  expect(await finishToolAuthorization(t.ctx, "pat", params)).toEqual({ toolId: t.id, ok: false });
+  expect(await t.signedIn()).toEqual(before);
 });

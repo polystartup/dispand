@@ -44,8 +44,9 @@
   removes its client id and secret, since that erases the tokens the whole workspace uses
   (`tools.authorize` with `client`). An entered client id and secret are bound to the authorization
   server they were first used with: another one the server names later never gets them. A flow
-  or refresh still under way when the tool is pointed elsewhere saves nothing and connects
-  nothing. Only
+  or refresh still under way when the tool is pointed elsewhere, or when its sign-in ends or
+  another one is made, reads, saves and connects nothing (each sign-in has its id, sealed with
+  it and compared at each read and write). Only
   the session of the person who started a flow finishes it, with the `state` it sealed, once and within
   10 minutes. A flow started from a setup card keeps, sealed with it, the id of the caller's own
   conversation (`tools.authorize` checks the run is theirs); the callback builds the app path it
