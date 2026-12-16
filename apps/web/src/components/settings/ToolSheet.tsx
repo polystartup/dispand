@@ -48,6 +48,8 @@ export function ToolSheet({ tool, onClose, onSaved }: Props) {
   const [nextKey, setNextKey] = useState(headers.length);
   const [error, setError] = useState<string | null>(null);
   const [current, setCurrent] = useState(tool);
+  // As the form opened on it: what differs is what the person changed.
+  const [opened] = useState(tool);
   const [askClient, setAskClient] = useState(false);
 
   const create = useMutation(orpc.tools.create.mutationOptions());
@@ -93,10 +95,19 @@ export function ToolSheet({ tool, onClose, onSaved }: Props) {
       else if (row.value.trim() || !row.stored) sent[n] = row.value.trim();
     }
     try {
-      const auth = oauth ? ("oauth" as const) : current?.auth === "oauth" ? ("headers" as const) : undefined;
-      const saved = current
-        ? await update.mutateAsync({ id: current.id, name, url: url.trim(), transport, headers: sent, ...(auth ? { auth } : {}) })
-        : await create.mutateAsync({ name, url: url.trim(), transport, headers: sent, ...(auth ? { auth } : {}) });
+      const target = { url: url.trim(), transport };
+      // Only what the person changed: the rest may have been changed by someone else since the sheet opened. A
+      // header's value goes with the address it was typed for, so it is never sealed for another.
+      const aimed = target.url !== opened?.url || transport !== opened.transport || Object.values(sent).some(Boolean);
+      const saved = opened
+        ? await update.mutateAsync({
+            id: opened.id,
+            ...(name !== opened.name ? { name } : {}),
+            ...(aimed ? target : {}),
+            headers: sent,
+            ...(oauth !== (opened.auth === "oauth") ? { auth: signIn } : {}),
+          })
+        : await create.mutateAsync({ name, ...target, headers: sent, ...(oauth ? { auth: "oauth" as const } : {}) });
       onSaved(saved);
     } catch (e) {
       setError(errorMessage(e, t("sheet.saveFailed")));

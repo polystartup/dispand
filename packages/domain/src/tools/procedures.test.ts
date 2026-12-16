@@ -119,6 +119,37 @@ test("update: at the same address an omitted header is kept and an empty one rem
   expect(first.requests.at(-1)!["x-team"]).toBeUndefined();
 });
 
+test("a rename saved along with another change never writes back the address, headers or sign-in that change replaced", async () => {
+  const context = await ownerContext();
+  const first = await fake();
+  const second = await fake();
+  const tool = await call(router.tools.create, { name: "Echo", url: first.url, transport: "streamable-http", headers: { authorization: SECRET } }, { context });
+  const along = async (change: Record<string, unknown>, name: string) => {
+    await Promise.all([call(router.tools.update, { id: tool.id, ...change }, { context }), call(router.tools.update, { id: tool.id, name }, { context })]);
+    const [row] = await context.db.select().from(tools).where(eq(tools.id, tool.id));
+    expect(row!.name).toBe(name);
+    return row!;
+  };
+  const rotated = await along({ headers: { authorization: "Bearer new" } }, "Echo 2");
+  expect(toolTarget(rotated, context.secrets)).toMatchObject({ url: first.url, headers: { authorization: "Bearer new" } });
+  const moved = await along({ url: `${second.url}?token=t0ken` }, "Echo 3");
+  expect(toolTarget(moved, context.secrets).url).toBe(`${second.url}?token=t0ken`);
+  expect(moved).toMatchObject({ headersSealed: {}, auth: "none" });
+  expect((await along({ auth: "oauth", url: second.url }, "Echo 4")).auth).toBe("oauth");
+});
+
+test("a rename of a runner tool saved along with a move to another server never takes it back", async () => {
+  const context = await ownerContext();
+  const runnerId = await runnerWith(context, ["fetch", "files"]);
+  const tool = await call(router.tools.create, { kind: "runner", name: "Fetch", runnerId, runnerTool: "fetch" }, { context });
+  await Promise.all([
+    call(router.tools.update, { id: tool.id, runnerTool: "files" }, { context }),
+    call(router.tools.update, { id: tool.id, name: "Files" }, { context }),
+  ]);
+  const [row] = await context.db.select().from(tools).where(eq(tools.id, tool.id));
+  expect(row).toMatchObject({ name: "Files", runnerTool: "files" });
+});
+
 test("a tool's headers never follow it to another address: a new origin starts without them", async () => {
   const context = await ownerContext();
   const first = await fake();

@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, expect, test, vi } from "vitest";
 
 vi.mock("../../lib/api.ts", async () => (await import("../../test/fake-api.ts")).apiModule());
@@ -80,4 +81,13 @@ test("RunnerToolSheet › the allow-plugin line follows the runner's kind: in it
     await waitFor(() => expect(screen.getAllByText(/allow-plugin tool_notes/).map((e) => e.textContent)).toEqual(shown));
     cleanup();
   }
+});
+
+test("a rename sends the name alone: the runner and server may have changed since the sheet opened", async () => {
+  fake.tools.update.mockResolvedValue(tool);
+  sheet({ ...tool, runnerTool: "notes", plugin: null, pluginServer: null, actionsError: null } as unknown as Tool);
+  const user = userEvent.setup();
+  await user.type(screen.getByLabelText("Name"), " 2");
+  await user.click(screen.getByRole("button", { name: "Save" }));
+  expect(fake.tools.update.mock.calls[0]![0]).toEqual({ id: "tool_notes", name: "notes 2" });
 });

@@ -224,6 +224,17 @@ test("update without apiKey keeps it; an empty one clears it", async () => {
   expect(await loadCloudHarness(context.db, context.secrets, context.workspaceId, compatible.id)).not.toHaveProperty("apiKey");
 });
 
+test("a save that keeps the key, along with one that replaces it, never writes the old key back", async () => {
+  const { context } = await setup();
+  const created = await call(router.harnesses.create, cloud, { context });
+  await Promise.all([
+    call(router.harnesses.update, { ...cloud, id: created.id, apiKey: `${KEY}-new` }, { context }),
+    call(router.harnesses.update, { ...cloud, id: created.id, apiKey: undefined, name: "Renamed" }, { context }),
+  ]);
+  expect((await call(router.harnesses.get, { id: created.id }, { context })).name).toBe("Renamed");
+  expect((await loadCloudHarness(context.db, context.secrets, context.workspaceId, created.id)).apiKey).toBe(`${KEY}-new`);
+});
+
 test("a sealed key copied to another harness doesn't open", async () => {
   const { context } = await setup();
   const a = await call(router.harnesses.create, cloud, { context });

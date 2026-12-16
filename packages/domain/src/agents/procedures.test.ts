@@ -633,6 +633,22 @@ test.skipIf(!onPostgres)(
   },
 );
 
+test("an agent saved along with another save keeps the override that one made", async () => {
+  const { context, harness } = await setup();
+  const fields = { name: "Drafting", harnessId: harness.id, systemPrompt: "Draft." };
+  const agent = await call(router.agents.create, { ...fields, selfLearning: ["agent"] }, { context });
+  await context.db
+    .update(agentsTable)
+    .set({ upstream: { selfLearning: ["agent"] } })
+    .where(eq(agentsTable.id, agent.id));
+  await Promise.all([
+    call(router.agents.update, { ...fields, id: agent.id, selfLearning: [] }, { context }),
+    call(router.agents.update, { ...fields, id: agent.id, preferAgents: true }, { context }),
+  ]);
+  const [row] = await context.db.select().from(agentsTable).where(eq(agentsTable.id, agent.id));
+  expect(row).toMatchObject({ preferAgents: true, selfLearning: [], overridden: ["selfLearning"] });
+});
+
 test("saving an agent past a CLI session's 20 runner tools names the ones that will be left out; a cloud agent gets no warning", async () => {
   const { context, harness } = await setup();
   // Named so their order is the name order: "Tool 01" … "Tool 21".

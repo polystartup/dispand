@@ -147,3 +147,25 @@ test("the owner's own tool keeps its Delete and says nothing of a plugin", () =>
   expect(screen.getByRole("button", { name: "Delete" })).toBeTruthy();
   expect(screen.queryByText(/An update of the plugin/)).toBeNull();
 });
+
+test("saving sends only what the person changed, and a header's value with the address it was typed for", async () => {
+  const shown = { ...tool, auth: "headers", oauthStatus: null, headerNames: ["authorization"] } as unknown as NonNullable<Tool>;
+  fake.tools.update.mockResolvedValue(shown);
+  sheet(shown);
+  const user = userEvent.setup();
+  // Someone else may have moved the tool since it was opened: a rename says nothing of its address or sign-in.
+  await user.type(screen.getByLabelText("Name"), " 2");
+  await user.click(screen.getByRole("button", { name: "Save" }));
+  expect(fake.tools.update.mock.calls[0]![0]).toEqual({ id: "tool_mail", name: "Mail 2", headers: {} });
+  await user.click(screen.getByRole("button", { name: /Add header/ }));
+  await user.type(screen.getAllByLabelText(/^Header name/).at(-1)!, "x-key");
+  await user.type(screen.getByLabelText("Value of x-key"), "k");
+  await user.click(screen.getByRole("button", { name: "Save" }));
+  expect(fake.tools.update.mock.calls[1]![0]).toEqual({
+    id: "tool_mail",
+    name: "Mail 2",
+    url: "https://mail.example.com/mcp",
+    transport: "streamable-http",
+    headers: { "x-key": "k" },
+  });
+});
