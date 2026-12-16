@@ -402,7 +402,7 @@ UPDATE`, records nothing when the trigger was turned off or changed meanwhile, e
   read-only (`ChatTranscript` over `useTranscript`: the step's messages only, no composer;
   its questions keep their own section). An Approval of a proposal carries its `proposalView` for whoever reads the run in the run's
   snapshot and stream (`runs.get`, `runs.stream`): each proposal card shows its complete scope and answers its own Question
-  through `questions.answer`. Requesting changes sends a denial with the revision feedback.
+  through `questions.answer`. Requesting changes sends a denial with the revision feedback; in a chat, the person's next message does it (`QuestionFlow.reply`).
   A pending question that is not the reader's to answer carries whom it waits for (`waitsFor`, null for an agent): the composer
   then names them, from the members every member lists (`agents.people`), or says it waits for someone else. An answered one says who
   answered (`answeredBy`), and a consult the Job it made (`consultRunId`).
