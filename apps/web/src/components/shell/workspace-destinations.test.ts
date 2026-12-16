@@ -8,6 +8,7 @@ test("workspace members can find spending and resource sections; managers also g
     "/settings/agents",
     "/settings/data",
     "/settings/workflows",
+    "/settings/pages",
     "/settings/plugins",
     "/settings/harnesses",
     "/settings/spending",

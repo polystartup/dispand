@@ -13,6 +13,17 @@
     "failed": "Impossible de charger l’Accueil.",
     "empty": "Ajoutez un widget pour lancer un workflow d’ici, ou demandez à Stem d’en préparer un."
   },
+  "pages": {
+    "title": "Pages",
+    "subtitle": "Vos pages de widgets. Elles ne sont visibles que par vous, et celles que vous épinglez sont dans votre barre latérale.",
+    "new": "Nouvelle page",
+    "newTitle": "Titre de la nouvelle page",
+    "create": "Créer",
+    "createFailed": "Impossible de créer la page. Réessayez.",
+    "failed": "Impossible de charger vos pages.",
+    "emptyTitle": "Aucune page pour l’instant",
+    "emptyText": "Réunissez sur une page à vous les formulaires qui lancent vos workflows et les lignes de vos tables."
+  },
   "page": {
     "addWidget": "Ajouter un widget",
     "edit": "Modifier",
@@ -24,7 +35,12 @@
     "goHome": "Retour à l’Accueil",
     "titleLabel": "Titre de la page",
     "renameFailed": "Impossible de renommer la page. Réessayez.",
-    "options": "Options de la page",
+    "options": "Options de {{title}}",
+    "pin": "Épingler",
+    "pinLabel": "Épingler {{title}} dans votre barre latérale",
+    "pinToSidebar": "Épingler",
+    "unpin": "Désépingler",
+    "pinFailed": "Impossible de modifier votre barre latérale. Réessayez.",
     "rename": "Renommer",
     "delete": "Supprimer",
     "deleteTitle": "Supprimer « {{title}} » et ses widgets ?",

@@ -206,6 +206,7 @@ const ROUTES = [
   "/settings/data",
   "/settings/workflows",
   "/settings/workflows/runs",
+  "/settings/pages",
   "/settings/people",
   "/settings/memory",
   "/settings/plugins",

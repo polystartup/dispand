@@ -6,7 +6,6 @@ import { orpc } from "../../lib/api.ts";
 import { NEW_CONVERSATION, useChatSessions } from "../../lib/chat-sessions-context.ts";
 import type { Language } from "../../lib/i18n.ts";
 import { useWorkspaces } from "../../lib/workspace.tsx";
-import { NewPageRow } from "./NewPageRow.tsx";
 import { InboxRow } from "./NotificationsBell.tsx";
 import { SidebarConversations } from "./SidebarConversations.tsx";
 import { UserMenu } from "./UserMenu.tsx";
@@ -26,6 +25,7 @@ export function Sidebar({
   const { t } = useTranslation(["shell", "assistant", "search"]);
   const { current } = useWorkspaces();
   const pages = useQuery(orpc.pages.list.queryOptions());
+  const pinned = pages.data?.flatMap((p) => (p.pinnedAt ? [{ ...p, pinnedAt: p.pinnedAt }] : [])).sort((a, b) => a.pinnedAt.getTime() - b.pinnedAt.getTime());
   const sessions = useChatSessions();
   const navigate = useNavigate();
   return (
@@ -62,15 +62,19 @@ export function Sidebar({
           {t("nav.home")}
         </Link>
         <InboxRow onNavigate={onNavigate} />
-        {pages.data
-          ?.filter((p) => p.kind === "page")
-          .map((p) => (
-            <Link key={p.id} to="/p/$pageId" params={{ pageId: p.id }} className={row} activeProps={active} onClick={onNavigate}>
-              <FileText size={17} className="shrink-0 text-accent" aria-hidden />
-              <span className="truncate">{p.title}</span>
-            </Link>
-          ))}
-        <NewPageRow className={`${row} !text-muted`} onNavigate={onNavigate} />
+        {pinned && pinned.length > 0 && (
+          <section aria-labelledby="sidebar-pages" className="mt-4 border-t border-line pt-4">
+            <h2 id="sidebar-pages" className="px-3 pb-1 text-[13px] font-semibold text-fg">
+              {t("nav.pages")}
+            </h2>
+            {pinned.map((p) => (
+              <Link key={p.id} to="/p/$pageId" params={{ pageId: p.id }} className={row} activeProps={active} onClick={onNavigate}>
+                <FileText size={17} className="shrink-0 text-accent" aria-hidden />
+                <span className="truncate">{p.title}</span>
+              </Link>
+            ))}
+          </section>
+        )}
         <SidebarConversations onNavigate={onNavigate} />
       </nav>
       <div className="border-t border-line pt-2">

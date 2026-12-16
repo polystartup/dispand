@@ -20,12 +20,11 @@ test("the shell has its pages, the theme survives a reload, and sign-in returns 
   await expect(sidebar.getByRole("link", { name: "Home" })).toBeVisible();
   await expect(sidebar.getByRole("button", { name: "New conversation", exact: true })).toBeVisible();
   await expect(sidebar.getByRole("button", { name: /^Inbox/ })).toBeVisible();
-  await expect(sidebar.getByRole("button", { name: "Add page" })).toBeVisible();
   await expect(sidebar.getByRole("link", { name: "View All" })).toHaveAttribute("href", "/work");
   await expect(page.getByText("One API key and we can start chatting.")).toBeVisible();
 
   const menu = await accountMenu(page);
-  for (const name of ["Your work", "Agents", "Data", "Workflows", "Audit", "Plugins", "Harnesses", "People", "Spending", "System", "Help"]) {
+  for (const name of ["Your work", "Agents", "Data", "Workflows", "Pages", "Audit", "Plugins", "Harnesses", "People", "Spending", "System", "Help"]) {
     await expect(menu.getByRole("menuitem", { name, exact: true })).toBeVisible();
   }
   await menu.getByRole("menuitem", { name: "Plugins", exact: true }).click();

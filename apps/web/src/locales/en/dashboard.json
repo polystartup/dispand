@@ -13,6 +13,17 @@
     "failed": "Could not load Home.",
     "empty": "Add a widget to start a workflow from here, or ask Stem to set one up."
   },
+  "pages": {
+    "title": "Pages",
+    "subtitle": "Your widget pages. Only you see them, and the ones you pin are in your sidebar.",
+    "new": "New page",
+    "newTitle": "New page title",
+    "create": "Create",
+    "createFailed": "Could not create the page. Try again.",
+    "failed": "Could not load your pages.",
+    "emptyTitle": "No pages yet",
+    "emptyText": "Put the forms that start your workflows and the rows of your tables on a page of your own."
+  },
   "page": {
     "addWidget": "Add widget",
     "edit": "Edit",
@@ -24,7 +35,12 @@
     "goHome": "Go Home",
     "titleLabel": "Page title",
     "renameFailed": "Could not rename the page. Try again.",
-    "options": "Page options",
+    "options": "Options for {{title}}",
+    "pin": "Pin",
+    "pinLabel": "Pin {{title}} to your sidebar",
+    "pinToSidebar": "Pin to sidebar",
+    "unpin": "Unpin",
+    "pinFailed": "Could not change your sidebar. Try again.",
     "rename": "Rename",
     "delete": "Delete",
     "deleteTitle": "Delete “{{title}}” and its widgets?",

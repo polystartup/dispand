@@ -28,41 +28,55 @@ afterEach(() => {
 });
 
 test.each([
-  { language: "en", home: "Home", inbox: "Inbox", add: "Add page", fresh: "New conversation", search: "Search workspace" },
+  { language: "en", home: "Home", inbox: "Inbox", fresh: "New conversation", search: "Search workspace" },
   {
     language: "fr",
     home: "Accueil",
     inbox: "Boîte de réception",
-    add: "Ajouter une page",
     fresh: "Nouvelle conversation",
     search: "Rechercher dans l’espace de travail",
   },
-] as const)("the $language sidebar puts custom pages after Inbox and opens search", async ({ language, home, inbox, add, fresh, search }) => {
-  fake.pages.list.mockResolvedValue([{ id: "page_1", title: "Support", kind: "page" }] as never);
-  fake.questions.count.mockResolvedValue({ count: 2 });
-  const sessions = new ChatSessions();
-  const original = sessions.get("assistant:stem", { runId: null, assistantAgentId: "stem", onRunStarted: () => {} });
-  const other = sessions.get("assistant:other", { runId: null, onRunStarted: () => {} });
-  const user = userEvent.setup();
-  const onSearch = vi.fn();
-  const onNavigate = vi.fn();
-  render(
-    <I18nextProvider i18n={createI18n(language)}>
-      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-        <ChatSessionsContext.Provider value={sessions}>
-          <Sidebar user={{ name: "Ada", email: "ada@example.com", language }} onNavigate={onNavigate} onSearch={onSearch} />
-        </ChatSessionsContext.Provider>
-      </QueryClientProvider>
-    </I18nextProvider>,
-  );
-  const nav = within(screen.getByRole("navigation"));
-  await nav.findByRole("link", { name: "Support" });
-  expect([...screen.getByRole("navigation").querySelectorAll("button,a")].map((el) => el.textContent)).toEqual([fresh, home, inbox + "2", "Support", add]);
-  await user.click(screen.getByRole("button", { name: search }));
-  expect(onSearch).toHaveBeenCalledOnce();
-  await user.click(nav.getByRole("button", { name: fresh }));
-  expect(onNavigate).toHaveBeenCalledOnce();
-  expect(navigate).toHaveBeenCalledWith({ to: "/assistant", search: { run: "new" } });
-  expect(sessions.get("assistant:stem", { runId: null, onRunStarted: () => {} })).not.toBe(original);
-  expect(sessions.get("assistant:other", { runId: null, onRunStarted: () => {} })).toBe(other);
-});
+] as const)(
+  "the $language sidebar puts the pinned pages after Inbox, in the order they were pinned, and opens search",
+  async ({ language, home, inbox, fresh, search }) => {
+    fake.pages.list.mockResolvedValue([
+      { id: "page_home", title: "Home", kind: "home", pinnedAt: null },
+      { id: "page_1", title: "Support", kind: "page", pinnedAt: new Date("2026-12-02") },
+      { id: "page_2", title: "Drafts", kind: "page", pinnedAt: null },
+      { id: "page_3", title: "Orders", kind: "page", pinnedAt: new Date("2026-12-01") },
+    ]);
+    fake.questions.count.mockResolvedValue({ count: 2 });
+    const sessions = new ChatSessions();
+    const original = sessions.get("assistant:stem", { runId: null, assistantAgentId: "stem", onRunStarted: () => {} });
+    const other = sessions.get("assistant:other", { runId: null, onRunStarted: () => {} });
+    const user = userEvent.setup();
+    const onSearch = vi.fn();
+    const onNavigate = vi.fn();
+    render(
+      <I18nextProvider i18n={createI18n(language)}>
+        <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+          <ChatSessionsContext.Provider value={sessions}>
+            <Sidebar user={{ name: "Ada", email: "ada@example.com", language }} onNavigate={onNavigate} onSearch={onSearch} />
+          </ChatSessionsContext.Provider>
+        </QueryClientProvider>
+      </I18nextProvider>,
+    );
+    const nav = within(screen.getByRole("navigation"));
+    await nav.findByRole("link", { name: "Support" });
+    expect([...screen.getByRole("navigation").querySelectorAll("button,a")].map((el) => el.textContent)).toEqual([
+      fresh,
+      home,
+      inbox + "2",
+      "Orders",
+      "Support",
+    ]);
+    expect(nav.getByRole("region", { name: "Pages" })).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: search }));
+    expect(onSearch).toHaveBeenCalledOnce();
+    await user.click(nav.getByRole("button", { name: fresh }));
+    expect(onNavigate).toHaveBeenCalledOnce();
+    expect(navigate).toHaveBeenCalledWith({ to: "/assistant", search: { run: "new" } });
+    expect(sessions.get("assistant:stem", { runId: null, onRunStarted: () => {} })).not.toBe(original);
+    expect(sessions.get("assistant:other", { runId: null, onRunStarted: () => {} })).toBe(other);
+  },
+);

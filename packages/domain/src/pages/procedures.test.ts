@@ -152,6 +152,27 @@ test("pages: create, list after Home, rename, delete with its widgets", async ()
   await expect(call(router.pages.get, { id: projects.id }, { context })).rejects.toMatchObject({ code: "NOT_FOUND" });
 });
 
+test("pages: a new page is pinned, and pinning again after taking it out puts it last", async () => {
+  const context = await ownerContext();
+  const pins = async () =>
+    (await call(router.pages.list, undefined, { context }))
+      .filter((p) => p.pinnedAt)
+      .sort((a, b) => a.pinnedAt!.getTime() - b.pinnedAt!.getTime())
+      .map((p) => p.title);
+  const first = await call(router.pages.create, { title: "First" }, { context });
+  await call(router.pages.create, { title: "Second" }, { context });
+  expect(await pins()).toEqual(["First", "Second"]);
+
+  // Pinned already: it keeps its place.
+  await call(router.pages.setPinned, { id: first.id, pinned: true }, { context });
+  expect(await pins()).toEqual(["First", "Second"]);
+  await call(router.pages.setPinned, { id: first.id, pinned: false }, { context });
+  expect(await pins()).toEqual(["Second"]);
+  expect((await call(router.pages.list, undefined, { context })).find((p) => p.id === first.id)).toMatchObject({ title: "First", pinnedAt: null });
+  await call(router.pages.setPinned, { id: first.id, pinned: true }, { context });
+  expect(await pins()).toEqual(["Second", "First"]);
+});
+
 test("pages: Home is listed before any call to pages.home", async () => {
   const context = await ownerContext();
   expect((await call(router.pages.list, undefined, { context })).map((p) => p.kind)).toEqual(["home"]);

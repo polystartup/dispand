@@ -15,7 +15,7 @@ export async function accountMenu(page: Page) {
   return page.getByRole("menu");
 }
 
-type WorkspacePage = "People" | "Agents" | "Plugins" | "Skills" | "Data" | "Workflows";
+type WorkspacePage = "People" | "Agents" | "Plugins" | "Skills" | "Data" | "Workflows" | "Pages";
 
 /** Opens a workspace page through the same account menu and resource tabs as the user. */
 export async function openWorkspacePage(page: Page, name: WorkspacePage) {
