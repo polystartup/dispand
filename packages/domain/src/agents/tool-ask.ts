@@ -333,15 +333,18 @@ export async function saveChosenTools(
   const ids = chosen.map((t) => t.id);
   const mine = eq(agentTools.agentId, agentId);
   await tx.delete(agentTools).where(ids.length ? and(mine, notInArray(agentTools.toolId, ids)) : mine);
+  const added = ids.length
+    ? (
+        await tx
+          .insert(agentTools)
+          .values(ids.map((toolId) => ({ agentId, toolId })))
+          .onConflictDoNothing()
+          .returning({ id: agentTools.toolId })
+      ).map((t) => t.id)
+    : [];
+  // Once the new ones are in: a tool it had with a skill, and chose itself in the same save, was never lost.
   await endLostRuns(tx, eq(agentToolDecisions.agentId, agentId));
   if (!chosen.length) return;
-  const added = (
-    await tx
-      .insert(agentTools)
-      .values(ids.map((toolId) => ({ agentId, toolId })))
-      .onConflictDoNothing()
-      .returning({ id: agentTools.toolId })
-  ).map((t) => t.id);
   // Under strict permissions, Runs written now are bound to what the agent and its tools are now; the others keep what they were given for.
   const strict = await strictTargets(tx, workspaceId, agentId, chosen);
   // An approved proposal's list holds only for the tool it was frozen for.

@@ -583,7 +583,7 @@
   - **A Run ends when what it was given for goes.** When the agent has the tool in no way any more (its own save, a package edited, a plugin
     uninstalled), or when the tool's server stops listing the action, it becomes an Ask in that same transaction: given back, the action asks, and
     no default makes it run. A listing that ends some writes an `agent.updated` Audit row for each agent (`reason`: `unlisted`), and one asked at an address the tool has
-    left changes nothing. While the agent keeps the tool in some way, it keeps its Runs. An action turned off for everyone
+    left, or before the last one stored, changes nothing. While the agent keeps the tool in some way, it keeps its Runs. An action turned off for everyone
     isn't concerned: its Run waits for it to be turned on.
   - **An Ask someone set is kept**, like any choice: the tool taken away and added again doesn't make it run.
   - **A list of Runs never gets past an Off.** A proposal that names an action which is Off is refused as it is made, and one turned Off since stays Off when
@@ -607,7 +607,7 @@
   (`tools/pollable.ts`). Turning strict on, and refreshing a tool's listing, narrows
   running sessions, as skill edits and plugin updates already do. A future-run answer under strict
   carries the strict target it was offered for and is refused when it is no longer current. An agent update
-  proposal freezes only the grants that still hold, each with the tool's strict target then (the
+  proposal freezes only the grants that still hold, on tools the agent chose itself, each with the tool's strict target then (the
   agent's own revision left out, since the approval itself changes it); on approval a list is
   written only while that target is still current, otherwise a tool the agent had keeps its stale Runs (so they ask), and a tool it gains asks for
   everything rather than taking its current defaults. A run's own

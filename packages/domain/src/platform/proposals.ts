@@ -244,6 +244,8 @@ export async function snapshotToolPermissions(db: Db, workspaceId: string, prior
     return source?.tool === "tools_add_from_catalog" ? defaultDisabled(catalogEntry((source.input as { catalogId: string }).catalogId) ?? {}) : [];
   };
   if (given.some((p) => p.unasked.some((name) => disabledFor(p.toolId).includes(name)))) return "An action is disabled workspace-wide";
+  // Under strict permissions, each list holds on approval only for the tool as it is now.
+  const frozen = await strictTargets(db, workspaceId, "", found, FROZEN_REVISION);
   // Replay earlier permission writes as well as agent updates: an unrelated update must not
   // freeze an old Run grant over a preceding Off/Ask item in the same setup.
   const kept = new Map<string, { unasked: string[]; denied: string[] }>();
@@ -255,13 +257,16 @@ export async function snapshotToolPermissions(db: Db, workspaceId: string, prior
         const { chosen, unasked, denied, asks } = saved.get(tool.id)!;
         // One it gains starts with its defaults, where nobody decided yet.
         const starts = chosen ? [] : defaultUnasked(tool).filter((name) => ![...unasked, ...denied, ...asks].includes(name));
-        kept.set(key(tool.id), { unasked: [...unasked, ...starts], denied });
+        // Under strict permissions, what it may do with a tool only its skills bring was reviewed with their files; the frozen list holds without them.
+        kept.set(key(tool.id), { unasked: [...(chosen || !frozen ? unasked : []), ...starts], denied });
       }
     }
     for (const [index, previous] of prior.entries()) {
-      const fields = previous.input as { id?: Ref; agentId?: Ref; toolId?: Ref; action?: string; permission?: string };
+      const fields = previous.input as { id?: Ref; agentId?: Ref; toolIds?: Ref[]; toolId?: Ref; action?: string; permission?: string };
       const created = previous.tool === "agents_create" && isRef(input.id) && input.id.$item === index;
       if (created || (previous.tool === "agents_update" && canonical(fields.id) === canonical(input.id))) {
+        // One an earlier item takes away comes back asking, as a save has it.
+        for (const [id, state] of kept) if (fields.toolIds && !fields.toolIds.some((t) => key(t) === id)) kept.set(id, { ...state, unasked: [] });
         for (const p of previous.toolPermissions ?? []) kept.set(key(p.toolId), { unasked: p.unasked, denied: kept.get(key(p.toolId))?.denied ?? [] });
       } else if (previous.tool === "agents_set_tool_permission" && canonical(fields.agentId) === canonical(input.id) && fields.toolId && fields.action) {
         const state = kept.get(key(fields.toolId));
@@ -275,8 +280,6 @@ export async function snapshotToolPermissions(db: Db, workspaceId: string, prior
       }
     }
   }
-  // Under strict permissions, each list holds on approval only for the tool as it is now.
-  const frozen = await strictTargets(db, workspaceId, "", found, FROZEN_REVISION);
   const toolPermissions = ids.map((toolId) => {
     let defaults: string[] = [];
     let target = "unavailable";

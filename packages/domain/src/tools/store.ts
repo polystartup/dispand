@@ -1,5 +1,5 @@
 import { ORPCError } from "@orpc/server";
-import { and, eq, inArray, isNull, type SQL, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, lte, or, type SQL, sql } from "drizzle-orm";
 import { z } from "zod";
 import { recordAgentUpdated } from "../agents/audit.ts";
 import { endUnlistedRuns } from "../agents/tool-ask.ts";
@@ -269,15 +269,16 @@ export function connectionTarget(db: Db, secrets: SecretBox, row: Row): ToolTarg
 
 /**
  * Stores what a listing of `row` gave, or why it failed, while the tool still stands for what was asked (`still`): an answer from
- * a server it has left since never overwrites what was listed since, nor ends a Run given since. Dropped, the next refresh asks
- * again. The Runs of the actions the server no longer lists end with it, each agent's in its Audit: no one's doing but the server's.
+ * a server it has left since, or to a question older than the last one answered, never overwrites what was listed since, nor
+ * ends a Run given since. Dropped, the next refresh asks again. The Runs of the actions the server no longer lists end with it,
+ * each agent's in its Audit: no one's doing but the server's.
  */
-async function storeListing(db: Db, row: Row, values: Partial<Row>, still: SQL | undefined): Promise<Row> {
+async function storeListing(db: Db, row: Row, asked: Date, values: Partial<Row>, still: SQL | undefined): Promise<Row> {
   const updated = await db.transaction(async (tx) => {
     const [updated] = await tx
       .update(toolsTable)
       .set(values)
-      .where(and(eq(toolsTable.id, row.id), still))
+      .where(and(eq(toolsTable.id, row.id), still, or(isNull(toolsTable.refreshedAt), lte(toolsTable.refreshedAt, asked))))
       .returning();
     if (!updated || !values.actions) return updated;
     const by = { workspaceId: updated.workspaceId, ownerId: null, actor: { type: "scheduler" as const } };
@@ -296,14 +297,15 @@ async function storeListing(db: Db, row: Row, values: Partial<Row>, still: SQL |
  * stay). The reason is a `ToolError`'s short text, never the server's answer.
  */
 export async function refreshActions(db: Db, secrets: SecretBox, connector: ToolConnector, row: Row): Promise<Row> {
+  const asked = new Date();
   let values: Partial<Row>;
   try {
-    values = { actions: await connector.listActions(connectionTarget(db, secrets, row)), actionsError: null, refreshedAt: new Date() };
+    values = { actions: await connector.listActions(connectionTarget(db, secrets, row)), actionsError: null, refreshedAt: asked };
   } catch (error) {
     if (!(error instanceof ToolError)) logError("tools.refresh failed", error, { ref: row.id });
     values = { actionsError: error instanceof ToolError ? error.stored : stored("tools.fail.listFailed") };
   }
-  return storeListing(db, row, values, eq(toolsTable.addressRevision, row.addressRevision));
+  return storeListing(db, row, asked, values, eq(toolsTable.addressRevision, row.addressRevision));
 }
 
 /**
@@ -311,6 +313,7 @@ export async function refreshActions(db: Db, secrets: SecretBox, connector: Tool
  * actions stay). The reason is the runner's own words, or "runner offline".
  */
 export async function refreshRunnerActions(db: Db, hub: Pick<RunnerHub, "request">, row: Row): Promise<Row> {
+  const asked = new Date();
   let values: Partial<Row>;
   const target = await runnerTarget(db, row);
   if (typeof target === "object" && "error" in target) values = { actionsError: target.error };
@@ -318,7 +321,7 @@ export async function refreshRunnerActions(db: Db, hub: Pick<RunnerHub, "request
     try {
       const reply = await hub.request(row.runnerId!, { type: "tool.discover", requestId: newId("req"), tool: target });
       values = reply.actions
-        ? { actions: reply.actions, actionsError: null, refreshedAt: new Date() }
+        ? { actions: reply.actions, actionsError: null, refreshedAt: asked }
         : { actionsError: reply.error === undefined ? stored("tools.fail.runnerNoActions") : plainText(reply.error) };
     } catch (error) {
       if (!(error instanceof RunnerRequestFailed)) throw error;
@@ -327,7 +330,13 @@ export async function refreshRunnerActions(db: Db, hub: Pick<RunnerHub, "request
   }
   // At the permission revision it was asked at too: not one a grant change overtook.
   const sameServer = row.runnerTool === null ? isNull(toolsTable.runnerTool) : eq(toolsTable.runnerTool, row.runnerTool);
-  return storeListing(db, row, values, and(eq(toolsTable.runnerId, row.runnerId!), sameServer, eq(toolsTable.permissionRevision, row.permissionRevision)));
+  return storeListing(
+    db,
+    row,
+    asked,
+    values,
+    and(eq(toolsTable.runnerId, row.runnerId!), sameServer, eq(toolsTable.permissionRevision, row.permissionRevision)),
+  );
 }
 
 /**

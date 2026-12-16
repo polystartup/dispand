@@ -264,9 +264,16 @@ export function enabledActions<T extends { name: string }>(tool: { actions: T[];
  * says); for any other tool, the ones its server calls read-only. Read only then: later, neither
  * changes anything by itself.
  */
-export function defaultUnasked(tool: { catalogId: string | null; actions: { name: string; readOnly?: boolean }[]; disabled?: string[] }): string[] {
+export function defaultUnasked(tool: {
+  catalogId: string | null;
+  actions: { name: string; readOnly?: boolean }[];
+  disabled?: string[];
+  refreshedAt?: Date | null;
+}): string[] {
   const entry = catalogEntry(tool.catalogId);
-  if (entry?.kind === "runner") return [...(entry.unasked ?? [])].filter((name) => !tool.disabled?.includes(name));
+  // A runner's tool is chosen before its first listing: the entry's names until then, those it lists afterwards.
+  if (entry?.kind === "runner")
+    return (entry.unasked ?? []).filter((name) => !tool.disabled?.includes(name) && (!tool.refreshedAt || tool.actions.some((a) => a.name === name)));
   return enabledActions(tool).flatMap((a) => ((entry ? (entry.unasked ?? []).includes(a.name) : a.readOnly === true) ? [a.name] : []));
 }
 

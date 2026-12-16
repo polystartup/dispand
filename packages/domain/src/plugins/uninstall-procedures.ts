@@ -153,8 +153,6 @@ export async function removeElements(
     await tx.delete(skillPackageTools).where(eq(skillPackageTools.toolId, id));
     await tx.delete(toolsTable).where(eq(toolsTable.id, id));
   }
-  // An agent that stays lost the tools its skills that went brought.
-  await endRunsLostIn(tx, workspaceId);
   const toolNames = await names(toolsTable);
   for (const id of of("tool", true)) {
     const [tool] = await tx.select().from(toolsTable).where(eq(toolsTable.id, id));
@@ -166,6 +164,8 @@ export async function removeElements(
     // The plugin's own server on a runner: nothing starts it any more.
     if (started && typeof started !== "string" && !("error" in started)) await recordToolUpdated(tx, context, id, { content: "changed" });
   }
+  // An agent that stays lost the tools its skills that went brought.
+  await endRunsLostIn(tx, workspaceId);
   // Every table to delete at once: they may name each other's rows, and no table that stays names theirs (`checkChoices`).
   const goneTables = gone("table");
   if (goneTables.length) {

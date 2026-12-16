@@ -52,6 +52,11 @@ INSERT INTO "agent_tool_decisions" ("agent_id", "tool_id", "action", "decision",
 SELECT "agent_id", "tool_id", "action", 'run', 0, CASE WHEN max("skills") = 1 THEN max("strict_target") END
 FROM "runs" GROUP BY "agent_id", "tool_id", "action" HAVING count(*) = max("skills")
 ON CONFLICT DO NOTHING;--> statement-breakpoint
+-- …and an Ask for each other action listed, as above: each one a person left asking with a skill, or that the skills disagree on.
+INSERT INTO "agent_tool_decisions" ("agent_id", "tool_id", "action", "decision")
+SELECT r."agent_id", r."tool_id", listed."action" ->> 'name', 'ask'
+FROM "agent_skill_tool_permissions" r JOIN "tools" t ON t."id" = r."tool_id", jsonb_array_elements(t."actions") listed("action")
+ON CONFLICT DO NOTHING;--> statement-breakpoint
 -- The old lists stay a release, for a version taken back: with no Run left in them, one given for an address the tool has left since can't come back.
 UPDATE "agent_tools" SET "unasked" = '[]' WHERE "unasked" <> '[]';--> statement-breakpoint
 UPDATE "agent_skill_tool_permissions" SET "unasked" = '[]' WHERE "unasked" <> '[]';

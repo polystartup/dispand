@@ -66,10 +66,13 @@ test("each saved permission keeps what it was, and the stricter one where two me
     ["chosen", "b", "off", null, null],
     ["chosen", "c", "ask", null, null],
     ["chosen", "paused", "run", 0, "strict-chosen"],
+    ["late", "a", "ask", null, null],
+    ["moved", "a", "ask", null, null],
     ["moved", "b", "off", null, null],
     ["one", "a", "run", 0, "strict-one"],
     ["one", "b", "off", null, null],
     ["two", "a", "run", 0, null],
+    ["two", "b", "ask", null, null],
     ["two", "c", "off", null, null],
     ["unlisted", "draft", "run", 0, null],
   ]);

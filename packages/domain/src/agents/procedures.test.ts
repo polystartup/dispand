@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 import { and, eq, sql } from "drizzle-orm";
 import { agents as agentsTable, agentTools, tables as tablesTable, tools, user, organizations, workspaces } from "../db/schema.ts";
 import { PLATFORM_TOOLS } from "../platform/tools.ts";
+import { refreshActions } from "../tools/store.ts";
 import { router } from "../rpc/router.ts";
 import { forced } from "../db/test-support.ts";
 import { runnerWithClis, asCli, harnessIn, ownerContext, recordingDb } from "../runners/test-support.ts";
@@ -399,14 +400,12 @@ test("the owner takes an action off the asking ones and puts it back; nothing el
   ).rejects.toMatchObject({ code: "NOT_FOUND" });
   await expect(call(router.agents.toolAsk, { id: "agent_eve" }, { context })).rejects.toMatchObject({ code: "NOT_FOUND" });
 
-  // An action the tool no longer lists grants nothing, and leaves the list at the next change.
-  await context.db
-    .update(tools)
-    .set({ actions: [action("search", true)] })
-    .where(eq(tools.id, "tool_gh"));
+  // An action the tool no longer lists grants nothing, and its Run ends with the listing.
+  const [tool] = await context.db.select().from(tools).where(eq(tools.id, "tool_gh"));
+  await refreshActions(context.db, context.secrets, { ...context.tools, listActions: async () => [action("search", true)] }, tool!);
   expect(await asks()).toEqual([{ name: "search", description: "Does search", readOnly: true, permission: "ask" }]);
   await call(router.agents.setToolPermission, { agentId: agent.id, toolId: "tool_gh", action: "search", permission: "run" }, { context });
-  expect((await permissionsOf(context.db, agent.id, "tool_gh")).unasked).toContain("search");
+  expect((await permissionsOf(context.db, agent.id, "tool_gh")).unasked).toEqual(["search"]);
 });
 
 test("a Job changes the asking flags only on a proposal a person approved: the write is marked as a grant", () => {

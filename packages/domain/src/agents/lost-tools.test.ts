@@ -4,12 +4,13 @@ import { call } from "@orpc/server";
 import { eq, sql } from "drizzle-orm";
 import ts from "typescript";
 import { expect, onTestFinished, test, vi } from "vitest";
-import { audit, plugins, skillPackages, tools } from "../db/schema.ts";
+import { audit, plugins, skillPackages, tools, workspaceSettings } from "../db/schema.ts";
 import { snapshotToolPermissions } from "../platform/proposals.ts";
 import { removePlugin } from "../plugins/test-support.ts";
 import { router } from "../rpc/router.ts";
 import { ownerContext } from "../runners/test-support.ts";
 import { callOf, owner, parse, where } from "../test-support-source.ts";
+import { CATALOG, defaultUnasked } from "../tools/catalog.ts";
 import { pollableActions } from "../tools/pollable.ts";
 import { refreshActions } from "../tools/store.ts";
 import { type FakeAction, startFakeMcp } from "../tools/test-server.ts";
@@ -179,6 +180,25 @@ test("a listing asked at an address the tool has left changes nothing", async ()
   expect(await s.now()).toEqual(KEPT);
 });
 
+test("a listing asked before the last one stored changes nothing, though it answers after", async () => {
+  const s = await setup();
+  const { db, secrets, tools: connector } = s.context;
+  const [row] = await db.select().from(tools).where(eq(tools.id, s.tool.id));
+  let answer = () => {};
+  const slow = refreshActions(db, secrets, { ...connector, listActions: () => new Promise((resolve) => (answer = () => resolve([]))) }, row!);
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  await call(router.tools.refresh, { id: s.tool.id }, { context: s.context });
+  answer();
+  expect((await slow).actions.map((a) => a.name)).toEqual(["note", "erase"]);
+  expect(await s.now()).toEqual(KEPT);
+});
+
+test("a tool chosen in the save that drops the skill bringing it keeps its Runs", async () => {
+  const s = await setup();
+  await s.save({ toolIds: [s.tool.id] });
+  expect(await s.now()).toEqual(KEPT);
+});
+
 test("a tool pointed elsewhere and back asks: its address is another one each time", async () => {
   const s = await setup();
   const elsewhere = await startFakeMcp(s.actions);
@@ -241,6 +261,29 @@ test("a proposal that gives the agent a tool one of its skills brings keeps what
   expect(await propose()).toMatchObject({ toolPermissions: [{ toolId: s.tool.id, unasked: ["note", "list"] }] });
   // One that names an action which is Off is refused as it is made.
   expect(await propose([{ toolId: s.tool.id, unasked: ["erase"] }])).toMatch(/disabled/);
+  // Under strict permissions, its Run was reviewed with the skill's files, which the frozen list isn't tied to.
+  await db.insert(workspaceSettings).values({ workspaceId, strictPermissions: true });
+  await call(router.agents.setToolPermission, { agentId: s.agent.id, toolId: s.tool.id, action: "note", permission: "run" }, { context: s.context });
+  expect(await s.now()).toEqual(KEPT);
+  expect(await propose()).toMatchObject({ toolPermissions: [{ toolId: s.tool.id, unasked: ["list"] }] });
+});
+
+test("a proposal whose earlier item takes a tool away gives it back asking", async () => {
+  const s = await setup();
+  await s.save({ toolIds: [s.tool.id] });
+  const { db, workspaceId } = s.context;
+  const item = (toolIds: string[]) => ({ tool: "agents_update", input: { id: s.agent.id, toolIds } });
+  const back = (prior: ReturnType<typeof item>[]) => snapshotToolPermissions(db, workspaceId, prior, item([s.tool.id]));
+  expect(await back([])).toMatchObject({ toolPermissions: [{ unasked: ["note"] }] });
+  expect(await back([item([])])).toMatchObject({ toolPermissions: [{ unasked: [] }] });
+});
+
+test("a runner's tool from the catalog starts with the entry's actions it lists, once it listed some", () => {
+  const entry = CATALOG.find((e) => e.kind === "runner" && (e.unasked?.length ?? 0) > 1)!;
+  const [first] = entry.unasked!;
+  const tool = { catalogId: entry.id, actions: [] };
+  expect(defaultUnasked(tool)).toEqual(entry.unasked);
+  expect(defaultUnasked({ ...tool, actions: [{ name: first! }], refreshedAt: new Date() })).toEqual([first]);
 });
 
 test("a list that names an action which is Off leaves it Off on a tool the agent gains, and is refused on one it has", async () => {
