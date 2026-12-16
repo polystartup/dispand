@@ -1,7 +1,7 @@
-import { and, countDistinct, eq, gte, inArray, isNull, lt, sql } from "drizzle-orm";
+import { and, countDistinct, eq, gte, inArray, isNull, lt, max, type SQLWrapper, sql } from "drizzle-orm";
 import { recordAudit, recordAuditAfter } from "../audit/record.ts";
 import type { Db, Tx } from "../db/client.ts";
-import { runs, spending, spendingCalls, stepRuns } from "../db/schema.ts";
+import { audit, runs, spending, spendingCalls, stepRuns } from "../db/schema.ts";
 import { ACTIVE_RUN } from "../engine/discovery.ts";
 import { emitLog, meter, untraced } from "../telemetry/index.ts";
 import type { PendingAction } from "../db/jsonb.ts";
@@ -54,6 +54,16 @@ export async function recordPaused(tx: Tx, stepId: string, reason: Hold, job?: J
     resource: { type: "job", id: run.id },
     details,
   });
+}
+
+/** When each of `jobs` last paused, from its `job.paused`: none for a workflow run, which writes none. */
+export async function lastPaused(db: Db | Tx, workspaceId: string, jobs: string[] | SQLWrapper): Promise<Map<string | null, Date | null>> {
+  const rows = await db
+    .select({ jobId: audit.jobId, at: max(audit.at) })
+    .from(audit)
+    .where(and(eq(audit.workspaceId, workspaceId), eq(audit.action, "job.paused"), inArray(audit.jobId, jobs)))
+    .groupBy(audit.jobId);
+  return new Map(rows.map((r) => [r.jobId, r.at]));
 }
 
 /** The steps of a workspace's active runs a budget's subject holds, by the mark (`PendingAction.by`): the workspace's own when it names none. */

@@ -123,7 +123,7 @@
     "waiting_day": "{{list}} en attente · de {{first}} à {{last}}",
     "waiting_month": "{{list}} en attente · du {{first}} au {{last}}",
     "chatsTheirs": "Seule la personne d’une conversation peut l’arrêter, depuis la conversation.",
-    "ownOnly": "Vous ne pouvez arrêter que ceux que vous avez lancés.",
+    "ownOnly": "Vous ne pouvez arrêter que ce que vous avez lancé.",
     "otherJobs_one": "{{count}} autre Job",
     "otherJobs_other": "{{count}} autres Jobs",
     "stop": {

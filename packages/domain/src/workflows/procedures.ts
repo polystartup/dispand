@@ -1,10 +1,9 @@
 import { ChatSelection } from "../harnesses/model.ts";
 import { ORPCError } from "@orpc/server";
-import { and, asc, count, desc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import { MAX_RESULT_FILES } from "@dispand/runner-protocol";
-import type { Db } from "../db/client.ts";
-import type { Tx } from "../db/client.ts";
+import { type Db, inSnapshot, type Tx } from "../db/client.ts";
 import {
   agents,
   chatQueue,
@@ -16,6 +15,7 @@ import {
   schedules,
   stepRuns,
   triggers,
+  user,
   widgets,
   workflows as workflowsTable,
   workflowVersions,
@@ -53,7 +53,7 @@ import { tableIdsOf } from "./data-steps.ts";
 import { structuralIssues } from "./derive.ts";
 import { agentIdsOf, defaultWorkflowDef, StorableText, WorkflowDef } from "./model.ts";
 import { cronProblem, nextFireAfter } from "./schedule.ts";
-import { inReadableRun, readableIds, readableRun, runNotFound, type RunReader } from "../workspace/access.ts";
+import { inReadableRun, readableIds, readableRun, runNotFound, type RunReader, stillReadable } from "../workspace/access.ts";
 import { privateReadsOf } from "../workspace/private-reads.ts";
 import { conversationRunners } from "./conversation-runners.ts";
 import { share, sharingOf, unshare } from "./sharing.ts";
@@ -303,7 +303,7 @@ export const workflows = { create, update, delete: remove, list, get, setSchedul
 
 // Runs
 
-/** Changing a run still requires the legacy owner as well as access to its workspace. */
+/** Changing a run is its person's alone, whoever else reads it (`readableRun`). */
 async function requireOwnedRun(context: RunReader, runId: string) {
   const [row] = await context.db
     .select()
@@ -544,20 +544,31 @@ const stop = memberProcedure.input(z.object({ runId: z.string() })).handler(asyn
 
 const runInput = z.object({ runId: z.string() });
 /**
- * What the reader may do on the run: manage it (its person: stop, consults, its Audit, as `stop`
+ * What the reader may do on the run: manage it (its person: stop, its Audit, as `stop`
  * checks), and see to its failure (`jobs/failures.ts`): when it was acknowledged and by whom, and
- * whether they may acknowledge it now (its person, or a manager of its workspace). With who reads the
- * conversation it is in (`sharingOf`). Polled by the run page and the chat page, so what changed elsewhere shows there.
+ * whether they may acknowledge it now (`mayAcknowledge`). `startedBy`: the name of its person to anyone else,
+ * null once they may no longer open its workspace.
+ * With who reads the conversation it is in (`sharingOf`). Polled by the run page and the chat page, so what changed
+ * elsewhere shows there. `workspaceId`: the run's own, which the page that opened it may not be in.
  */
 const access = signedInProcedure.input(runInput).handler(async ({ input, context }) => {
   return inReadableRun(context, input.runId, async (run, place) => {
     const failure = await failureOf(context.db, input.runId);
-    // Its person and its workspace's managers see to a failure, and only they see who did and when;
+    // Only whoever may see to a failure sees who did and when;
     // a Job never does (`runs.acknowledge` refuses it).
     const may =
       !!failure && !context.job && mayAcknowledge(run, context.ownerId, await authorize(context.db, context.ownerId, place.organizationId, place.workspaceId));
+    const [starter] =
+      run.ownerId && run.ownerId !== context.ownerId
+        ? await context.db
+            .select({ name: user.name })
+            .from(user)
+            .where(and(eq(user.id, run.ownerId), hasRole(context.db, run.ownerId, place.workspaceId)))
+        : [];
     return {
+      workspaceId: place.workspaceId,
       canManage: run.ownerId === context.ownerId,
+      startedBy: starter?.name ?? null,
       acknowledged: may && failure?.at ? { at: failure.at, by: failure.by } : null,
       canAcknowledge: may && !!failure?.open,
       conversation: await sharingOf(context.db, run, context.ownerId),
@@ -653,11 +664,13 @@ const stream = signedInProcedure.input(runInput).handler(async function* ({ inpu
   // What started the run never changes: kept from the snapshot, for the rows that come after it.
   let trigger: RunTrigger;
   const whole = () =>
-    scoped(async () => {
-      const run = await readRun(context, input.runId);
-      trigger = run.trigger;
-      return snapshot(context, run);
-    });
+    scoped(() =>
+      stillReadable(context, input.runId, async () => {
+        const run = await readRun(context, input.runId);
+        trigger = run.trigger;
+        return snapshot(context, run);
+      }),
+    );
   try {
     yield { type: "snapshot" as const, ...(await whole()) };
     while (!signal?.aborted) {
@@ -682,7 +695,8 @@ const stream = signedInProcedure.input(runInput).handler(async function* ({ inpu
         // A row event comes after the snapshot, so `admit` has checked the run (fails closed otherwise).
         const out = await scoped(async ({ view }) => {
           if (!view?.readable) throw runNotFound();
-          if (change.type === "queued" && view.ownerId !== context.ownerId) return null;
+          const others = view.ownerId !== context.ownerId;
+          if (change.type === "queued" && others) return null;
           if (change.type === "question") return { ...change, question: await runQuestion(context.db, context.ownerId, change.question) };
           if (change.type === "run") return { ...change, run: shownRun(change.run, await hiddenJobs(context, [trigger])) };
           if (change.type === "step") return { ...change, step: shownStep(change.step, await hiddenJobs(context, [trigger])) };
@@ -734,9 +748,11 @@ const RunCursor = z
   });
 
 /**
- * The latest runs of one workflow, the latest Jobs of one agent or of one trigger, or the owner's
- * latest runs of both kinds when none is given, in the workspace it is called in: `RUNS_PAGE` at a
- * time, newest first, and when more follow, the last run carries `next`, the next page's `cursor`.
+ * The latest runs of one workflow, the latest Jobs of one agent or of one trigger, or the latest
+ * runs of both kinds when none is given, of those the reader may read (`readableRun`) in the
+ * workspace it is called in: `RUNS_PAGE` at a time, newest first, and when more follow, the last
+ * run carries `next`, the next page's `cursor`. `mine` keeps the reader's own, as everything that
+ * reopens a run asks; else `startedBy` names the person of one that isn't theirs, while they may open the workspace.
  * `kind: "chat"` keeps the Jobs that are conversations (their own definition opens with a chat);
  * `title` is the first words of a conversation's first message, null before it has one.
  * `waitingOn` and `consultedBy`: the agent a Job's pending consult waits on, and the agent that
@@ -749,6 +765,7 @@ const listRuns = memberProcedure
       agentId: z.string().optional(),
       triggerId: z.string().optional(),
       kind: z.literal("chat").optional(),
+      mine: z.boolean().optional(),
       cursor: RunCursor.optional(),
     }),
   )
@@ -772,47 +789,56 @@ const listRuns = memberProcedure
     // Each run with its workflow's name (a deleted workflow's included: the list names its runs), whether a step of it
     // waits for a slot of its harness (`engine/slots.ts`), and its owner's first message, cut in the database (a message
     // can be long), in one statement.
-    const found = await context.db
-      .select({
-        run: runsTable,
-        at: sql<string>`to_char(${runsTable.createdAt} at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`,
-        workflowName: workflowsTable.name,
-        queued: sql<boolean>`exists (select 1 from ${stepRuns} where ${stepRuns.runId} = ${runsTable.id} and ${stepRuns.queuedAt} is not null)`,
-        title: sql<
-          string | null
-        >`(select left(${messages.text}, ${TITLE_LENGTH}) from ${messages} where ${messages.runId} = ${runsTable.id} and ${messages.role} = 'user' order by ${messages.position} limit 1)`,
-      })
-      .from(runsTable)
-      .leftJoin(workflowsTable, eq(workflowsTable.id, runsTable.workflowId))
-      .where(
-        and(
-          eq(runsTable.ownerId, context.actorId),
-          eq(runsTable.workspaceId, context.access.workspaceId),
-          readableRun(asReader(context)),
-          input.workflowId ? eq(runsTable.workflowId, input.workflowId) : undefined,
-          input.agentId ? eq(runsTable.agentId, input.agentId) : undefined,
-          input.triggerId ? eq(runsTable.triggerId, input.triggerId) : undefined,
-          input.kind ? sql`${runsTable.def} -> 'trigger' -> 'field' ->> 'type' = ${input.kind}` : undefined,
-          input.cursor ? sql`(${runsTable.createdAt}, ${runsTable.id}) < (${input.cursor.at}::timestamptz, ${input.cursor.id})` : undefined,
+    // With its marks under one snapshot: a person who stops sharing meanwhile leaves nothing said since in it, and no page cut short.
+    const { found, marks, spent } = await inSnapshot(context.db, async (tx) => {
+      const reader = { ...asReader(context), db: tx };
+      const found = await tx
+        .select({
+          run: runsTable,
+          at: sql<string>`to_char(${runsTable.createdAt} at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`,
+          workflowName: workflowsTable.name,
+          startedBy: user.name,
+          queued: sql<boolean>`exists (select 1 from ${stepRuns} where ${stepRuns.runId} = ${runsTable.id} and ${stepRuns.queuedAt} is not null)`,
+          title: sql<
+            string | null
+          >`(select left(${messages.text}, ${TITLE_LENGTH}) from ${messages} where ${messages.runId} = ${runsTable.id} and ${messages.role} = 'user' order by ${messages.position} limit 1)`,
+        })
+        .from(runsTable)
+        .leftJoin(workflowsTable, eq(workflowsTable.id, runsTable.workflowId))
+        .leftJoin(user, and(eq(user.id, runsTable.ownerId), ne(user.id, context.actorId), hasRole(tx, runsTable.ownerId, runsTable.workspaceId)))
+        .where(
+          and(
+            input.mine ? eq(runsTable.ownerId, context.actorId) : undefined,
+            eq(runsTable.workspaceId, context.access.workspaceId),
+            readableRun(reader),
+            input.workflowId ? eq(runsTable.workflowId, input.workflowId) : undefined,
+            input.agentId ? eq(runsTable.agentId, input.agentId) : undefined,
+            input.triggerId ? eq(runsTable.triggerId, input.triggerId) : undefined,
+            input.kind ? sql`${runsTable.def} -> 'trigger' -> 'field' ->> 'type' = ${input.kind}` : undefined,
+            input.cursor ? sql`(${runsTable.createdAt}, ${runsTable.id}) < (${input.cursor.at}::timestamptz, ${input.cursor.id})` : undefined,
+          ),
+        )
+        .orderBy(desc(runsTable.createdAt), desc(runsTable.id))
+        .limit(RUNS_PAGE + 1);
+      const rows = found.slice(0, RUNS_PAGE).map((f) => f.run);
+      // Each run's spend by kind, and whether it is paused (`spending/job.ts`).
+      return {
+        found,
+        marks: await consultMarks(reader, rows),
+        spent: await runMarks(
+          tx,
+          rows.map((r) => r.id),
         ),
-      )
-      .orderBy(desc(runsTable.createdAt), desc(runsTable.id))
-      .limit(RUNS_PAGE + 1);
-    const page = found.slice(0, RUNS_PAGE);
-    const rows = page.map((f) => f.run);
+      };
+    });
     const last = found.length > RUNS_PAGE ? found[RUNS_PAGE - 1]! : null;
     const next = last ? Buffer.from(JSON.stringify({ at: last.at, id: last.run.id })).toString("base64url") : null;
-    const ids = rows.map((r) => r.id);
-    const marks = await consultMarks(asReader(context), rows);
-    // Each run's spend by kind, and whether it is paused (`spending/job.ts`).
-    const spent = await runMarks(context.db, ids);
-    const hidden = await hiddenJobs(
-      asReader(context),
-      rows.map((r) => r.trigger),
-    );
-    return page.map(({ run: r, workflowName, queued, title }) => ({
-      ...shownRun(runView(r), hidden),
+    return found.slice(0, RUNS_PAGE).map(({ run: r, workflowName, startedBy, queued, title }) => ({
+      ...runView(r),
+      // What started it, without what that firing gave: an event's or a consult's may name a run its reader can't open.
+      trigger: r.trigger.type === "schedule" ? r.trigger : { type: r.trigger.type },
       workflowName: r.workflowId ? workflowName : null,
+      startedBy,
       queued,
       ...spent.get(r.id)!,
       title: title?.replace(/\s+/g, " ").trim() || null,
@@ -825,8 +851,7 @@ const listRuns = memberProcedure
 const failures = memberProcedure.handler(({ context }) => failuresOf(asReader(context), context.access.workspaceId));
 
 /**
- * Acknowledges a run's failure (`acknowledgeFailure`): its person, or a manager of its workspace who
- * may read the run; anyone else gets NOT_FOUND, as for a run not there. Its status stays failed.
+ * Acknowledges a run's failure (`acknowledgeFailure`): whoever may (`mayAcknowledge`); anyone else gets NOT_FOUND, as for a run not there. Its status stays failed.
  * With `earlier`, the Inbox's item it is the latest of: the earlier failures from its source too.
  * With `seen`, the chat showing the failure to its reader: only the run's own person acknowledges
  * it so, never a manager looking on (NOT_FOUND, as for anyone it isn't theirs to acknowledge).
@@ -840,10 +865,12 @@ const acknowledge = signedInProcedure
     const done = await inReadableRun(context, input.runId, async (_run, place) => {
       // Seen: no role, so `mayAcknowledge` admits the run's own person alone.
       const role = input.seen ? null : await authorize(context.db, context.ownerId, place.organizationId, place.workspaceId);
-      return acknowledgeFailure(context.db, context, { workspaceId: place.workspaceId, role }, input.runId, input.earlier);
+      const done = await acknowledgeFailure(context.db, context, { workspaceId: place.workspaceId, role }, input.runId, input.earlier);
+      // Before access is checked again: what is done is told, though its answer may no longer be.
+      if (done?.acknowledged && done.ownerId) context.engine.attentionChanged(done.workspaceId, done.ownerId);
+      return done;
     });
     if (!done) throw runNotFound();
-    if (done.acknowledged && done.ownerId) context.engine.attentionChanged(done.workspaceId, done.ownerId);
     return { acknowledged: done.acknowledged };
   });
 

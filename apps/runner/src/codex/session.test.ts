@@ -174,6 +174,36 @@ test("a scoped Codex denial stops the session instead of pretending later automa
   expect(s.events).toContainEqual({ type: "error", message: CODEX_DENIAL_UNSUPPORTED });
 });
 
+test("a Codex session's tools are reported by name alone, its calls to its subagents included", async () => {
+  const collab = { type: "collabAgentToolCall", status: "completed", senderThreadId: "thr_1", receiverThreadIds: ["thr_sub"], model: null };
+  const states = { thr_sub: { status: "completed", message: "SECRET" } };
+  const activity = { type: "subAgentActivity", agentThreadId: "thr_sub", agentPath: "/root/SECRET", model: null, reasoningEffort: null };
+  // As Codex 0.174.0 and 0.178.0 send them, `mcpToolCall` and `dynamicToolCall` from its protocol.
+  const items = [
+    { type: "webSearch", id: "ws_1", query: "SECRET", action: { type: "search", query: "SECRET", queries: null }, results: null },
+    { type: "imageView", id: "exec-1", path: "/tmp/SECRET.png" },
+    { type: "imageGeneration", id: "exec-2", status: "completed", revisedPrompt: "SECRET", result: "SECRET", failure: null, generationId: null },
+    { type: "mcpToolCall", id: "m_1", server: "notes", tool: "search", status: "completed", arguments: { q: "SECRET" }, result: null, error: null },
+    { type: "dynamicToolCall", id: "d_1", tool: "ask", status: "completed", arguments: { q: "SECRET" }, contentItems: null, success: true },
+    ...["spawnAgent", "wait", "sendInput", "closeAgent", "resumeAgent"].map((tool) => ({ ...collab, id: tool, tool, prompt: "SECRET", agentsStates: states })),
+    ...["started", "interacted", "interrupted", "completed"].map((kind) => ({ ...activity, id: kind, kind })),
+  ];
+  const names = [
+    ...["WebSearch", "ViewImage", "ImageGeneration", "mcp__notes__search", "ask"],
+    ...["Agent", "WaitAgent", "SendMessage", "CloseAgent", "ResumeAgent"],
+    // `completed`: the subagent ended by itself.
+    ...["Agent", "SendMessage", "InterruptAgent"],
+  ];
+  const s = await run({
+    turns: [
+      [...items.flatMap((item) => ["item/started", "item/completed"].map((notify) => ({ notify, params: { threadId: "$THREAD", item } }))), message("Done")],
+    ],
+  });
+  await s.ended();
+  expect(s.events.filter((e) => e.type === "tool")).toEqual(names.flatMap((name) => ["started", "done"].map((status) => ({ type: "tool", name, status }))));
+  expect(JSON.stringify(s.events)).not.toContain("SECRET");
+});
+
 test("a session starts a thread with Dispand's profile and instructions, streams its turn and ends with its last message", async () => {
   const s = await run({
     turns: [
@@ -874,6 +904,22 @@ test("skill packages are set as extra skill roots before the thread starts, read
   expect(JSON.stringify(thread)).toContain('"/state/plugins":"read"');
 });
 
+test("a skill also installed in Codex's home, which the session can't read, is off in its thread: its own copy is listed and invoked", async () => {
+  const skill = { description: "Greets", enabled: true, scope: "user" };
+  const native = { ...skill, name: "hello:greet", path: "/home/.codex/plugins/cache/mk/hello/1/skills/greet/SKILL.md", pluginId: "hello@mk" };
+  const own = { ...skill, name: "hello:greet", path: "/state/plugins/hello/skills/greet/SKILL.md", pluginId: null };
+  const other = { ...native, name: "other:greet", path: "/home/.codex/plugins/cache/mk/other/1/skills/greet/SKILL.md", pluginId: "other@mk" };
+  const s = await run({
+    start: { prompt: "/hello:greet Ada" },
+    env: { FAKE_CODEX_SKILLS: JSON.stringify([native, own, other]) },
+    deps: { pluginsDir: "/state/plugins", pluginRoots: ["/state/plugins/hello"], skillAliases: [{ alias: "hello", namespace: "hello@mk" }] },
+  });
+  await waitFor(async () => expect(await s.sent("turn/start")).toHaveLength(1));
+  const [thread] = await s.sent("thread/start");
+  expect((thread!.params as { config: { skills: unknown } }).config.skills).toEqual({ config: [{ path: native.path, enabled: false }] });
+  expect((await s.sent("turn/start"))[0]!.params).toMatchObject({ input: [{ type: "skill", name: "hello:greet", path: own.path }, { text: "Ada" }] });
+});
+
 test("a Codex that exits mid-session ends it with an error", async () => {
   const s = await run({ env: { FAKE_CODEX_EXIT_ON: "turn/start" } });
   await s.ended();
@@ -1480,6 +1526,72 @@ test("codex › updates become per-thread deltas of total, a subagent thread's u
     ["key", [{ model: "gpt-5-codex", input: 286, cacheRead: 20_224, cacheWrite: 0, cacheWrite1h: 0, output: 22 }]],
   ]);
   expect(s.events.findIndex((e) => e.type === "result")).toBeGreaterThan(s.events.findLastIndex((e) => e.type === "usage"));
+});
+
+/** A request the runner answers by itself: the turn goes on once the runner handled what came before. */
+const roundTrip = request("mcpServer/elicitation/request", { mode: "url" });
+/** A subagent's turn starts: Codex doesn't say on which model. */
+const subTurn: Step = { notify: "turn/started", params: { threadId: "thr_sub", turn: { id: "$TURN" } } };
+const modelsOf = (events: HarnessEvent[]) => usageOf(events).flatMap((e) => e.models.map((m) => [m.model, m.input, m.output]));
+
+test("codex › a subagent counts under the model Codex gives for its thread as each of its turns starts, what it used before the answer included", async () => {
+  const s = await run({
+    turns: [
+      [
+        updated("$THREAD", tokens(1000, 0, 10), tokens(1000, 0, 10)),
+        subTurn,
+        updated("thr_sub", tokens(7000, 0, 70), tokens(7000, 0, 70)),
+        // Resumed, on another model.
+        subTurn,
+        updated("thr_sub", tokens(15_000, 0, 150), tokens(8000, 0, 80)),
+        // Its questions reach Codex, which sends their answers in one write with all that follows.
+        roundTrip,
+        updated("$THREAD", tokens(3000, 0, 30), tokens(2000, 0, 20)),
+        message("Done"),
+      ],
+    ],
+    env: { FAKE_CODEX_READ_MODELS: "gpt-5.5,gpt-5-codex", FAKE_CODEX_BATCH: "1" },
+  });
+  await s.ended();
+  expect((await s.sent("thread/read")).map((r) => r.params)).toEqual([{ threadId: "thr_sub" }, { threadId: "thr_sub" }]);
+  expect(modelsOf(s.events)).toEqual([
+    ["gpt-5-codex", 1000, 10],
+    ["gpt-5.5", 7000, 70],
+    ["gpt-5-codex", 8000, 80],
+    ["gpt-5-codex", 2000, 20],
+  ]);
+});
+
+test("codex › a subagent whose model Codex doesn't give counts under the session's, before the session's result", async () => {
+  const s = await run({
+    turns: [[subTurn, updated("thr_sub", tokens(7000, 0, 70), tokens(7000, 0, 70)), message("Done")]],
+    env: { FAKE_CODEX_HANG_ON: "thread/read" },
+  });
+  await s.ended();
+  expect(modelsOf(s.events)).toEqual([["gpt-5-codex", 7000, 70]]);
+  expect(s.events.findIndex((e) => e.type === "result")).toBeGreaterThan(s.events.findIndex((e) => e.type === "usage"));
+});
+
+test("codex › a subagent whose model Codex is slow to give is reported while the turn still runs", async () => {
+  const s = await run({
+    turns: [[subTurn, updated("thr_sub", tokens(7000, 0, 70), tokens(7000, 0, 70)), { waitInterrupt: true }]],
+    env: { FAKE_CODEX_HANG_ON: "thread/read" },
+  });
+  await waitFor(() => expect(modelsOf(s.events)).toEqual([["gpt-5-codex", 7000, 70]]));
+  expect(s.events.some((e) => e.type === "turn-end")).toBe(false);
+  s.session.stop("test finished");
+  await s.session.done;
+});
+
+test("codex › a runner that stops reports what a subagent used before its model was known", async () => {
+  const s = await run({
+    turns: [[subTurn, updated("thr_sub", tokens(7000, 0, 70), tokens(7000, 0, 70)), streamed("Working"), { waitInterrupt: true }]],
+    env: { FAKE_CODEX_HANG_ON: "thread/read" },
+  });
+  await waitFor(() => expect(s.events.some((e) => e.type === "text")).toBe(true));
+  s.session.abort();
+  expect(modelsOf(s.events)).toEqual([["gpt-5-codex", 7000, 70]]);
+  await s.session.done;
 });
 
 test("codex › a ChatGPT login reports a plan login", async () => {

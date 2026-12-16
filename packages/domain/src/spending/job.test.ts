@@ -1,7 +1,7 @@
 import { call } from "@orpc/server";
 import { expect, onTestFinished, test, vi } from "vitest";
 import { eq } from "drizzle-orm";
-import { agents, questions, roots, runs, spending, spendingCalls, stepRuns, user } from "../db/schema.ts";
+import { agents, questions, roots, runs, spending, spendingCalls, stepRuns, user, workspaceMembers } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
 import { fakeModel, say } from "../cloud/test-model.ts";
 import { createEngine } from "../engine/cli-harness.ts";
@@ -81,6 +81,15 @@ test("a Job's spend by step, with its size estimate, and whose personal subscrip
   const manager = await personContext(owner, "mia", "manager");
   const [subscriber] = await owner.db.select({ name: user.name }).from(user).where(eq(user.id, owner.ownerId));
   expect((await call(router.spending.job, { runId: "run_job" }, { context: manager })).subscription).toEqual({ yours: false, name: subscriber!.name });
+  // A former member isn't.
+  await personContext(owner, "bo", "member");
+  await owner.db
+    .update(stepRuns)
+    .set({ placement: { kind: "personal", enrollmentId: "e", actorId: "bo" } as never })
+    .where(eq(stepRuns.id, "run_job_2"));
+  expect((await call(router.spending.job, { runId: "run_job" }, { context: manager })).subscription).toEqual({ yours: false, name: "bo" });
+  await owner.db.delete(workspaceMembers).where(eq(workspaceMembers.userId, "bo"));
+  expect((await call(router.spending.job, { runId: "run_job" }, { context: manager })).subscription).toEqual({ yours: false, name: null });
 });
 
 test("a paused Job names each limit holding it once, with its reset; its limit per Job, without one", async () => {

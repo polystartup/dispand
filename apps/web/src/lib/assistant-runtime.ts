@@ -1,6 +1,7 @@
 import {
   type AppendMessage,
   type AttachmentAdapter,
+  type CompleteAttachment,
   type ExternalThreadQueueAdapter,
   type PendingAttachment,
   type QueueItemState,
@@ -308,12 +309,12 @@ export const textOf = (message: AppendMessage) => message.content.flatMap((part)
  */
 /**
  * The composer's attachments: each file is held by Dispand as it is added (`hold`, `files.hold`),
- * under the id the message sends later; removing it from the composer leaves it to the sweep.
+ * under the id the message sends later (`heldIdOf`); removing it from the composer leaves it to the sweep.
  */
 export function heldAttachments(hold: (file: File) => Promise<{ id: string; image: boolean }>): AttachmentAdapter {
   return {
     accept: "*",
-    async *add({ file }): AsyncGenerator<PendingAttachment & { heldId?: string }> {
+    async *add({ file }): AsyncGenerator<PendingAttachment> {
       const pending: PendingAttachment = {
         id: randomId(),
         type: "file",
@@ -325,22 +326,25 @@ export function heldAttachments(hold: (file: File) => Promise<{ id: string; imag
       yield pending;
       const held = await hold(file);
       // Only the server's raster sniff permits a preview; never trust the browser's MIME.
+      // Complete already: the library shows a message whose files it still has to finish as a row of the thread, and one
+      // the queue refuses would stay there as if sent. Its types leave complete to `send`; the composer takes it from here.
       yield {
         ...pending,
         heldId: held.id,
         type: held.image ? "image" : "file",
         content: held.image ? [{ type: "image", image: `/files/${encodeURIComponent(held.id)}` }] : [],
-        status: { type: "requires-action", reason: "composer-send" },
-      };
+        status: { type: "complete" },
+      } as unknown as PendingAttachment;
     },
     async remove() {},
-    async send(attachment) {
-      const id = (attachment as PendingAttachment & { heldId?: string }).heldId;
-      if (!id) throw new Error("Attachment has not finished uploading");
-      return { ...attachment, id, status: { type: "complete" }, content: attachment.content ?? [] };
+    async send() {
+      throw new Error("Attachment has not finished uploading");
     },
   };
 }
+
+/** The id Dispand holds a message's file under: the composer keeps the one it gave it while it uploaded. */
+export const heldIdOf = (file: CompleteAttachment) => (file as { heldId?: string }).heldId ?? file.id;
 
 /** What the owner does with the chat's queued messages, through Dispand's procedures; `steer`: send it now, into the running turn. */
 export type QueueActions = {

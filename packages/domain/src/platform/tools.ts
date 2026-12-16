@@ -580,7 +580,7 @@ export const PLATFORM_TOOLS: PlatformTool[] = [
   tool(
     "jobs.list",
     "configure",
-    "Lists the latest Jobs, newest first, of one agent or trigger or with one status if given: what made each, how it went, when, and the ids of its Questions and Approvals still waiting.",
+    "Lists the workspace's latest Jobs, whoever started them, newest first, of one agent or trigger or with one status if given; of the conversations, only those you may read: what made each, how it went, when, and the ids of its Questions and Approvals still waiting.",
     { tables: none, filter: englishStored },
   ),
   tool(
@@ -894,14 +894,14 @@ const SearchInput = z.object({
   queries: z
     // Keywords only: letters and digits of any script (with their marks), plain spaces and a few
     // ASCII signs, in one spelling (NFKC), none invisible. Lookalike letters of other scripts are
-    // not told apart (docs/security/plugins.md).
+    // not told apart (docs/security/plugins.md). A `refine`, as a provider refuses a schema with this pattern.
     .array(
       z
         .string()
         .trim()
         .min(2)
         .max(100)
-        .regex(/^(?!.*\p{Default_Ignorable_Code_Point})[\p{L}\p{N}\p{M} .,'&+#/-]+$/u, "letters, digits, spaces and . , ' & + # / - only")
+        .refine((q) => /^(?!.*\p{Default_Ignorable_Code_Point})[\p{L}\p{N}\p{M} .,'&+#/-]+$/u.test(q), "letters, digits, spaces and . , ' & + # / - only")
         .refine((q) => q === q.normalize("NFKC"), "in its normalized (NFKC) form"),
     )
     .min(1)

@@ -113,24 +113,27 @@
   life, in its change's transaction (`triggers/procedures.ts`): `trigger.created`, `trigger.updated`
   (with `fields`, how many settings the call gave) and `trigger.deleted`, by the person or the Job,
   with the agent's id, the trigger's name and its kind (`triggerKind`), never its config or
-  instructions; `trigger.deleted` only
-  for the row the call's delete removed; and the "Chat" trigger `agents.chat` makes for an agent that has none
+  instructions, and `instructions` `changed` when a manual trigger's
+  own did or, with `scope` `agent`, when the chat its agent opens on now has others; `trigger.deleted` only
+  for the row the call's delete removed, or one a plugin no longer has while its agent stays; and the "Chat" trigger `agents.chat` makes for an agent that has none
   (`ensureChat`), by the person who opened it. An edit of an agent, in its transaction
   (`agents/audit.ts`): `agent.updated`, with the agent's id, for its page's save, a tool's
-  permission, a command rule removed, an answer remembered for its next Jobs and a table its Job made; what
-  another edit does to it (a table, a tool or a skill deleted) writes none. It says which kinds of settings changed, each as `changed`, never
+  permission, a command rule removed, an answer remembered for its next Jobs and a table its Job made, and for what a removal takes
+  from it (a table, an agent it may consult, a plugin's tools and skills). It says which kinds of settings changed, each as `changed`, never
   what they were or became: `instructions`, `access` (its skills, tools, tables and bundles, whom it may consult) and `permissions` (with the
   tool's id or the CLI's kind, one more row for each further tool); a new name or model writes a row with none. An edit of a harness:
-  `harness.updated`, with its kind, `address` `changed` when its provider or address did, `instructions` when its own did, and the runner it
+  `harness.updated`, with its kind, `address` `changed` when its provider or address did, `instructions` when its own did, `permissions` when its permission mode did, and the runner it
   moved to; never the address. A save of a skill, a plugin's update and a decided conflict included: `skill.updated`, with the package's id,
   `content` (its text) and `access` (the tools it brings). A tool pointed elsewhere, or one of its actions turned off or on for the workspace:
-  `tool.updated`, with its id, `address` or `permissions`. A tool signed in through OAuth, or given other credentials where it is:
-  `tool.signedIn`, with its id and nothing of the account. A native plugin's grant says whether the agent's set changed (`access`), and its
+  `tool.updated`, with its id, `address` or `permissions`; `content` when it is a plugin's own server and the plugin's update brought another
+  version of it, or it was kept without its plugin, which starts it. A tool signed in through OAuth, or given other credentials where it is:
+  `tool.signedIn`, with its id and nothing of the account. A native plugin's grant, its end with the plugin included, says whether the agent's set changed (`access`), and its
   approved version, by itself or with the plugin's update, whether it is another one (`content`). A native plugin's preference per runner and CLI
   (`runners/workspace-plugin.ts`): `plugin.nativeDeclined` when a person removes it there, so later
   reviews there leave it unticked, and `plugin.nativeDeclineCleared` when they install it there
   again, one row per harness whose preference changed (`runnerId`, `harnessId`), none when it
-  didn't or when an update's move removes it. **Budgets** (migration 0147): the `budget` family records a budget's life, on the `budget` resource
+  didn't or when an update's move removes it. Strict permissions (`workspace.setStrictPermissions`): `workspace.strictPermissionsSwitched`, on the
+  workspace, by the person who switched them, with `status` `on` or `off`, and none when they were so already. **Budgets** (migration 0147): the `budget` family records a budget's life, on the `budget` resource
   (a limit per Job's rows on its Job): `budget.set` (a person sets, changes or removes a budget, a
   limit per Job, the budget time zone or a model's prices; when an agent applied a proposal, the
   person who approved it is the actor and the trace is that of the Job that applied it),
@@ -148,7 +151,7 @@
   (`agentName`), and one to a trigger's under its agent, with the trigger's id and name then
   (`triggerId`, `triggerName`).
   `audit.list` (the workspace's rows, each person actor named, "you" for the reader; owner, or a `configure` Job as
-  `audit_list`, which gets only rows naming no table or one of its own, and no run it can't read; each row says which of the Jobs it names its reader can open (`openable`), and the page links those alone; keyset pages of 50 on
+  `audit_list`, which gets only rows naming no table or one of its own and no run it can't read; each row says which of the Jobs it names its reader can open (`openable`), and the page links those alone, and which of the others are in a private conversation (`inPrivate`), which the page says beside the id; keyset pages of 50 on
   `(at, id)`, the cursor carrying `at` to the microsecond) filters by actor type, agent, Job,
   action or family, resource, result and dates; `audit.traceUrl` gives the page
   `DISPAND_TRACE_URL`. Each row counts in `dispand.audit.rows` (by action, and `failed` for a

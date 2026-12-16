@@ -216,17 +216,25 @@ test("a workflow run's held step counts under the agent its node names, only for
     ["run_own_held", owner.ownerId, atBudget],
     ["run_mias_held", "mia", atBudget],
   ] as const) {
-    await owner.db.insert(runs).values({ id, workspaceId: owner.workspaceId, ownerId, source: "workflow", version: 1, def, status: "running" });
+    await owner.db
+      .insert(runs)
+      .values({ id, workspaceId: owner.workspaceId, ownerId, source: "workflow", version: 1, def, status: "running", conversationId: id });
     await owner.db
       .insert(stepRuns)
       .values({ id: `${id}_step`, runId: id, nodeId: "n_note", status: "running", harnessId, pendingAction: pendingAction as never });
   }
-  // Each person reads their own workflow runs only: one paused at the writer's limit, one held at its budget.
-  for (const context of [owner, mia]) {
-    const jobLimits = (await call(router.spending.month, undefined, { context })).jobLimits;
-    expect(jobLimits.find((l) => l.scope === "agent")).toMatchObject({ agentId: "agent_writer", paused: 1 });
-    expect((await call(router.spending.agent, { agentId: "agent_writer" }, { context })).budget?.waiting).toMatchObject({ workflowRuns: 1 });
-  }
+  const counted = async (n: number) => {
+    for (const context of [owner, mia]) {
+      const jobLimits = (await call(router.spending.month, undefined, { context })).jobLimits;
+      expect(jobLimits.find((l) => l.scope === "agent")).toMatchObject({ agentId: "agent_writer", paused: n });
+      expect((await call(router.spending.agent, { agentId: "agent_writer" }, { context })).budget?.waiting).toMatchObject({ workflowRuns: n });
+    }
+  };
+  // Opened by their chats, each person reads only their own: one paused at the writer's limit, one held at its budget.
+  await counted(1);
+  // Started otherwise, they are the workspace's.
+  await owner.db.update(runs).set({ conversationId: null });
+  await counted(2);
   expect((await call(router.spending.job, { runId: "run_own" }, { context: owner })).limitCents).toBeNull();
 });
 

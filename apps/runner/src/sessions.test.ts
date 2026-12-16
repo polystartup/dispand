@@ -1,16 +1,19 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { mkdtemp, readdir, realpath, rm, stat } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, realpath, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import type { Options, query, SDKMessage, SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import { type HarnessEvent, MAX_LIVE_SESSIONS, SESSION_ALREADY_RUNNING, SESSION_NOT_RUNNING, type SessionStart, consultAnswer } from "@dispand/runner-protocol";
 import { afterEach, expect, onTestFinished, test, vi } from "vitest";
 import { RUNNER_REVOKED, Sessions, type SessionsOptions, withCleanup } from "./sessions.ts";
 import { StartAgain } from "./failure.ts";
-import { clearSessions, type SkillPackage, SkillsRefused, sessionPluginsDir, unlock } from "./skills.ts";
+import { type SkillPackage, SkillsRefused, sessionPluginsDir, unlock } from "./skills.ts";
 import type { RunnerConfig } from "./config.ts";
 import { contentDigest } from "@dispand/runner-protocol/digest";
+import { CodexRpc } from "./codex/rpc.ts";
+import { CodexCopies } from "./codex/standalone.ts";
 import { fakeCodex } from "./fixtures/fake-codex-bin.ts";
+import { ownCodex } from "./fixtures/npm-codex.ts";
 import { CODEX_DENIAL_UNSUPPORTED } from "./native-permissions.ts";
 import { TOOL_UNCONFIRMED } from "./tool-policy.ts";
 import type { Sandbox, Worker } from "./sandbox/worker.ts";
@@ -30,8 +33,8 @@ const made: string[] = [];
 afterEach(async () => {
   for (const dir of made.splice(0)) {
     // A session's skill folders are read-only (0555) until the session removes them, which may
-    // still be under way when its test ends: unlock them first, as the runner does on start.
-    await clearSessions(dir).catch(() => undefined);
+    // still be under way when its test ends: unlock them first, wherever the test keeps its state.
+    await unlock(dir).catch(() => undefined);
     await rm(dir, { recursive: true, force: true });
   }
 });
@@ -840,6 +843,53 @@ async function codexSetup(version: string | null = "0.166.0", env?: Record<strin
     ({ ...start(sessionId, runKey, resumeCliSessionId), harness: "codex" }) as SessionStart;
   return { base, codex, events, sessions, codexStart };
 }
+
+test("Codex from its own installer runs from one read-only copy outside its hidden home, which follows an update and goes with its last session", async () => {
+  const { base, codex, events, sessions, codexStart } = await codexSetup("0.177.4", { FAKE_CODEX_TURNS: JSON.stringify([[{ waitInterrupt: true }]]) });
+  const home = join(base, "home", ".codex");
+  const script = await readFile(codex.path, "utf8");
+  const { launcher } = await ownCodex(home, "0.177.3-linux", script);
+  const options = (sessions as unknown as { options: SessionsOptions }).options;
+  Object.assign(options, { codex: { ...options.codex, codexPath: launcher }, forbidden: [home], codexCopies: new CodexCopies(join(base, "copies")) });
+  const spawned = vi.spyOn(CodexRpc, "spawn");
+  onTestFinished(() => spawned.mockRestore());
+  await Promise.all(["a", "b"].map((id) => sessions.handle({ type: "session.start", start: codexStart(`ses_${id}`, `run_${id}`) })));
+  await waitFor(() => expect(events.filter(([, e]) => e.type === "turn-start")).toHaveLength(2));
+  const [old] = await readdir(join(base, "copies"));
+  expect(spawned.mock.calls.map(([path]) => path)).toEqual([join(base, "copies", old!, "bin", "codex"), join(base, "copies", old!, "bin", "codex")]);
+  // Its home is hidden whole, the program it runs isn't.
+  const filesystem = (await codex.received()).filter((m) => m.method === "thread/start").map((m) => JSON.stringify(m.params))[0];
+  expect(filesystem).toContain(`"${home}":"deny"`);
+  expect(filesystem).not.toContain(`${join(base, "copies")}/`);
+  expect(filesystem).toContain(`"${join(base, "copies")}":"read"`);
+
+  await ownCodex(home, "0.177.4-linux", script);
+  await sessions.handle({ type: "session.start", start: codexStart("ses_c", "run_c") });
+  expect(basename(dirname(dirname(spawned.mock.calls[2]![0])))).toMatch(/^0\.177\.4-linux-/);
+  // Still run by the first two.
+  expect(await readdir(join(base, "copies"))).toHaveLength(2);
+  for (const id of ["ses_a", "ses_b"]) await sessions.handle({ type: "session.stop", sessionId: id });
+  await waitFor(async () => expect(await readdir(join(base, "copies"))).toEqual([expect.stringMatching(/^0\.177\.4-linux-/)]));
+  await sessions.shutdown();
+  await options.codexCopies!.clear();
+});
+
+test("a Codex session keeps its copy of a package installed natively in Codex, whose home it can't read", async () => {
+  const { base, codex, events, sessions, codexStart } = await codexSetup();
+  const files = [{ path: "greet/SKILL.md", content: Buffer.from("---\nname: greet\n---\n") }];
+  const fetch = vi.fn(async () => [{ name: "hello", nativePlugin: "dispand-plugin_1", nativeKey: "key", files }]);
+  const native = { name: "dispand-plugin_1", sourceKey: "key", namespace: "hello@mk", harness: "codex", installed: true, enabled: true, pending: false };
+  const stateDir = join(base, "state");
+  Object.assign((sessions as unknown as { options: SessionsOptions }).options, {
+    skills: { server: "https://dispand.test", token: "t", stateDir, fetch },
+    nativePlugins: { request: vi.fn(async () => ({ packages: [native] })) },
+  });
+  await sessions.handle({ type: "session.start", start: { ...codexStart("ses_1", "run_a"), skills: [{ packageId: "pkg_1", name: "hello" }] } });
+  expect(sessions.stagedPackages("ses_1").map((p) => p.name)).toEqual(["hello"]);
+  await ended(events, "ses_1");
+  const roots = (await codex.received()).find((m) => m.method === "skills/extraRoots/set");
+  expect(roots!.params).toEqual({ extraRoots: [join(sessionPluginsDir(stateDir, "ses_1"), "hello", "skills")] });
+});
 
 test("a hold reaches the session: its turn ends held, not failed, and a stop then ends it with session-ended alone", async () => {
   const { events, sessions, codexStart } = await codexSetup("0.166.0", { FAKE_CODEX_TURNS: JSON.stringify([[{ waitInterrupt: true }]]) });

@@ -309,6 +309,10 @@ test("an escalation reads as its agent asking you, and says why it reached you w
   cleanup();
   mount({ ...asked, escalation: { addresseeId: "user_1", hop: 3, reason: "orgOwner", previous: "Bob", left: "timeout" } });
   expect(screen.getByText("Bob didn't answer in 72 h")).toBeTruthy();
+  cleanup();
+  // Someone who left the workspace since isn't named.
+  mount({ ...asked, escalation: { addresseeId: "user_1", hop: 3, reason: "orgOwner", previous: null, left: "notAllowed" } });
+  expect(screen.getByText("A former member can no longer be asked")).toBeTruthy();
 });
 
 test("an answer another person gave to the caller's personal action waits for their consent, naming nobody", () => {

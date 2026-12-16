@@ -5,7 +5,7 @@ import { recordAudit } from "../audit/record.ts";
 import { STOPPED } from "../engine/errors.ts";
 import { lockRuns } from "../engine/step-rows.ts";
 import { readableRun, type RunReader } from "../workspace/access.ts";
-import type { Access } from "../workspace/authorize.ts";
+import { type Access, hasRole } from "../workspace/authorize.ts";
 import { jobAgentNameSql } from "./agent-name.ts";
 
 // Failures that need a person (the Inbox's Needs you): what counts, who may see to one, and how.
@@ -77,27 +77,30 @@ export async function failuresOf(reader: RunReader, workspaceId: string) {
   }));
 }
 
-/** Whether `userId`, holding `role` in the run's workspace and reading the run, may acknowledge its failure: its person, or a manager who may read it. */
-export const mayAcknowledge = (run: { ownerId: string | null }, userId: string, role: Access["role"]) =>
-  run.ownerId === userId || role === "owner" || role === "manager";
+/**
+ * Whether `userId`, holding `role` in the run's workspace and reading the run, may acknowledge its failure: its person, or,
+ * for a Job, a manager. Another person's workflow run is read by all, and its failure stays in their Inbox until they see to it.
+ */
+export const mayAcknowledge = (run: { ownerId: string | null; source: string }, userId: string, role: Access["role"]) =>
+  run.ownerId === userId || (run.source !== "workflow" && (role === "owner" || role === "manager"));
 
 /**
  * A run's failure as its page shows it, for a run that failed by itself: when it was acknowledged
- * and by whom (by name; none for one acknowledged on upgrade, or by a person deleted since), and
+ * and by whom (by name; none for one acknowledged on upgrade, or by a person who left since), and
  * whether it still waits for one. Null for any other run (one stopped is a decision, not a failure).
  */
 export async function failureOf(db: Db, runId: string) {
   const [row] = await db
     .select({ open: sql<boolean>`(${isNull(runs.failureAcknowledgedAt)}) is true`, at: runs.failureAcknowledgedAt, by: user.name })
     .from(runs)
-    .leftJoin(user, eq(user.id, runs.failureAcknowledgedBy))
+    .leftJoin(user, and(eq(user.id, runs.failureAcknowledgedBy), hasRole(db, runs.failureAcknowledgedBy, runs.workspaceId)))
     .where(and(eq(runs.id, runId), failedByItself()));
   return row ?? null;
 }
 
 /**
- * Acknowledges the run's failure as `reader`: its person, or a manager of its workspace who may
- * read it (`readableRun`, so never another person's private conversation), checked at use on the locked
+ * Acknowledges the run's failure as `reader`: whoever may (`mayAcknowledge`) of those who read it
+ * (`readableRun`, so never another person's private conversation), checked at use on the locked
  * run. With `earlier`, the Inbox's item it is the latest of too: every failure of the same person
  * from the same source (`failureSource`) still open, finished no later than it, so a new failure
  * the item didn't show yet stays. Null when it isn't theirs to acknowledge (NOT_FOUND for the
@@ -109,7 +112,7 @@ export async function acknowledgeFailure(db: Db, reader: RunReader, access: Pick
     const read = async () =>
       (
         await tx
-          .select({ ownerId: runs.ownerId, workspaceId: runs.workspaceId, finishedAt: runs.finishedAt, source: failureSource })
+          .select({ ownerId: runs.ownerId, workspaceId: runs.workspaceId, finishedAt: runs.finishedAt, source: runs.source, from: failureSource })
           .from(runs)
           .where(and(eq(runs.id, runId), eq(runs.workspaceId, access.workspaceId), readableRun(reader)))
       )[0];
@@ -122,7 +125,7 @@ export async function acknowledgeFailure(db: Db, reader: RunReader, access: Pick
         unacknowledgedFailure(),
         earlier
           ? and(
-              eq(failureSource, run.source),
+              eq(failureSource, run.from),
               run.ownerId ? eq(runs.ownerId, run.ownerId) : isNull(runs.ownerId),
               run.finishedAt ? or(lt(runs.finishedAt, run.finishedAt), and(eq(runs.finishedAt, run.finishedAt), lte(runs.id, runId))) : eq(runs.id, runId),
             )

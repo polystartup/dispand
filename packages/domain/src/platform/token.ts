@@ -1,5 +1,5 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
-import { and, eq, inArray, isNull, notExists, or } from "drizzle-orm";
+import { and, eq, inArray, isNull, min, notExists, or } from "drizzle-orm";
 import type { Db } from "../db/client.ts";
 import { inScope, SYSTEM, type Scope } from "../db/scope.ts";
 import { runs, stepRuns, workspaces } from "../db/schema.ts";
@@ -64,11 +64,12 @@ export async function jobOfToken(db: Db, token: string): Promise<(JobIdentity & 
   if (!timingSafeEqual(Buffer.from(run.tokenHash), Buffer.from(hash))) return null;
   const scope = { userId: run.ownerId, organizationId: run.organizationId, workspaceId: run.workspaceId };
   // Again in the run's scope, in one statement: still this token's live Job, and not steered past a session started
-  // unsteered. Its steps' starts are content, never read under SYSTEM.
+  // unsteered. Its steps' starts are content, never read under SYSTEM. With what this token's session began under.
   const [live] = await inScope(scope, () =>
     db
-      .select({ id: runs.id })
+      .select({ shareVersion: min(stepRuns.shareVersion) })
       .from(runs)
+      .leftJoin(stepRuns, eq(stepRuns.runId, runs.id))
       .where(
         and(
           eq(runs.id, run.id),
@@ -84,8 +85,18 @@ export async function jobOfToken(db: Db, token: string): Promise<(JobIdentity & 
             ),
           ),
         ),
-      ),
+      )
+      .groupBy(runs.id),
   );
   if (!live) return null;
-  return { runId: run.id, ownerId: run.ownerId, workspaceId: run.workspaceId, agentId: run.agentId, scope, traceId: run.traceId, spanId: run.spanId };
+  return {
+    runId: run.id,
+    ownerId: run.ownerId,
+    workspaceId: run.workspaceId,
+    agentId: run.agentId,
+    shareVersion: live.shareVersion ?? undefined,
+    scope,
+    traceId: run.traceId,
+    spanId: run.spanId,
+  };
 }

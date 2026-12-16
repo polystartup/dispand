@@ -215,11 +215,13 @@ export function checkTarget(url: string, hasSecrets: boolean) {
   if (hasSecrets && parsed.protocol === "http:" && !isLoopback(parsed)) bad("tools.headersHttps");
 }
 
-export async function find(db: Db, workspaceId: string, id: string): Promise<Row> {
-  const [row] = await db
+export async function find(db: Db | Tx, workspaceId: string, id: string, lock = false): Promise<Row> {
+  const query = db
     .select()
     .from(toolsTable)
     .where(and(eq(toolsTable.id, id), eq(toolsTable.workspaceId, workspaceId)));
+  // No stronger than the write itself: a row that only names the tool (a foreign key) never waits for it.
+  const [row] = await (lock ? query.for("no key update") : query);
   if (!row) throw new ORPCError("NOT_FOUND", message("tools.notFound"));
   return row;
 }

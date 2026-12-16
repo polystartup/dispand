@@ -9,12 +9,15 @@ import { SeeWhatWaits, waitsSubject } from "../spending/WhatWaits.tsx";
 /** A Job's spend and what holds it, as `spending.job` reads them. */
 export type JobSpending = Awaited<ReturnType<typeof api.spending.job>>;
 export type Hold = JobSpending["holds"][number];
+type Budget = Extract<Hold, { period: string }>;
+/** A budget the reader is told of, with its amount and reset; not a limit per Job. */
+export const isBudget = (h: Hold): h is Budget => "period" in h;
 
 /** When a budget resets, as its goes-on line says it: "at midnight" for a day, "on 1 January" for a month, its time zone named when it isn't the reader's. */
 function useResetWords() {
   const { t } = useTranslation("runs");
   const resetDate = useResetDate();
-  return (hold: Extract<Hold, { period: string }>, zone: string) =>
+  return (hold: Budget, zone: string) =>
     hold.period === "month"
       ? t("reset.on", { date: resetDate(hold.resetsAt, zone) })
       : zone === Intl.DateTimeFormat().resolvedOptions().timeZone
@@ -33,17 +36,16 @@ export function useHoldLines() {
   const format = useFormat();
   const resetWords = useResetWords();
   const told = useTold();
+  const line = (h: Hold) => {
+    if (h.scope === "jobLimit") return t("pausedLine.jobLimit", { amount: format.money.limit(h.cents) });
+    if (h.never) return t(`pausedBy.never.${h.scope}_${h.period}`, { agent: h.name ?? "", trigger: h.name ?? "" });
+    return t(`pausedLine.${h.scope}_${h.period}`, { name: h.name ?? "", amount: format.money.limit(h.cents) });
+  };
   return (holds: Hold[], zone: string) => {
-    const budgets = holds.filter((h): h is Extract<Hold, { period: string }> => h.scope !== "jobLimit");
+    const budgets = holds.filter(isBudget);
     const last = budgets.reduce<(typeof budgets)[number] | null>((a, b) => (!a || b.resetsAt > a.resetsAt ? b : a), null);
     return {
-      lines: holds.map((h) =>
-        h.scope === "jobLimit"
-          ? t("pausedLine.jobLimit", { amount: format.money.limit(h.cents) })
-          : h.never
-            ? t(`pausedBy.never.${h.scope}_${h.period}`, { agent: h.name ?? "", trigger: h.name ?? "" })
-            : t(`pausedLine.${h.scope}_${h.period}`, { name: h.name ?? "", amount: format.money.limit(h.cents) }),
-      ),
+      lines: holds.map(line),
       goesOn: budgets.some((b) => b.never)
         ? null
         : last
@@ -96,7 +98,7 @@ export function HoldLines({
 }) {
   const { lines, goesOn } = useHoldLines()(holds, zone);
   const goesOnText = useGoesOn();
-  const budgets = holds.flatMap((h, i) => (h.scope === "jobLimit" ? [] : [{ subject: waitsSubject(h.scope, h.id), period: h.period, about: lines[i] ?? "" }]));
+  const budgets = holds.flatMap((h, i) => (!isBudget(h) ? [] : [{ subject: waitsSubject(h.scope, h.id), period: h.period, about: lines[i] ?? "" }]));
   return (
     <>
       <div role={live ? "status" : undefined}>

@@ -209,10 +209,14 @@ test("add a marketplace, install a plugin's skills, see them in Skills and Insta
   await shots(page, "plugin-removal-checklist");
   await removal.getByRole("button", { name: "Remove plugin" }).click();
   await expect(row).toBeHidden();
+  // Each page's own button comes with its list: before it, the page left behind has neither row.
   await page.getByRole("navigation", { name: "Tabs" }).getByRole("link", { name: "Skills", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Create skill" })).toBeVisible();
   await expect(page.getByRole("button", { name: /^writing-kit/ })).toBeHidden();
   await page.getByRole("navigation", { name: "Tabs" }).getByRole("link", { name: "Tools", exact: true }).click();
-  await expect(page.getByRole("button", { name: /^docs/ })).toBeHidden();
+  await expect(page.getByRole("button", { name: "Browse catalog" })).toBeVisible();
+  // Left behind without its plugin, it would be plain "docs".
+  await expect(page.getByRole("button", { name: /^(writing-kit\/)?docs/ })).toBeHidden();
   await openWorkspacePage(page, "Plugins");
   await page.getByRole("link", { name: "Discover", exact: true }).click();
   await page.getByRole("button", { name: "Remove acme-plugins" }).click();

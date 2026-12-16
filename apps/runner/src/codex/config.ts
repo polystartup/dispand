@@ -94,7 +94,7 @@ export function codexRules(codexHome: string | undefined, cwd: string, above: bo
  * built-in `:workspace` (read everywhere, write in the session folder), minus every path in
  * `denied` (`codexDenied`: the runner's config, the CLIs' user config and credentials, as given,
  * as real paths and where their symlinks lead) denied outright, the session's skill packages (`pluginsDir`)
- * readable only, and the folder's own Codex config and instructions (`.codex`, `.agents`,
+ * and the runner's copies of Codex (`copiesDir`) readable only, and the folder's own Codex config and instructions (`.codex`, `.agents`,
  * `AGENTS.md`, `AGENTS.override.md`) read-only. Network on, as for Claude Code's Bash. No
  * `DISPAND_*` variable reaches a shell. The runner never marks a project trusted. Restricted:
  * `:read-only` minus `denied`, no network, and `RESTRICTED`, bypass or not. Always: `OUTSIDE`.
@@ -103,6 +103,8 @@ export function codexConfig(o: {
   denied: string[];
   codexHome?: string;
   pluginsDir?: string;
+  /** Where the runner keeps the copy of Codex the session runs (`CodexCopies`). */
+  copiesDir?: string;
   bypass: boolean;
   restricted?: boolean;
   steered?: boolean;
@@ -146,8 +148,9 @@ export function codexConfig(o: {
     };
   }
   if (o.bypass) return { default_permissions: BYPASS_PROFILE, ...shell };
-  // Native plugin code and skills are readable; config, credentials and plugin state
+  // Native plugin code and skills are readable on macOS; config, credentials and plugin state
   // remain under the existing deny rules. Paths come only from the runner's local environment.
+  // On Linux, Codex reopens nothing it may only read inside a hidden folder: they stay hidden (`nativeTwins`).
   const home = o.codexHome || join(homedir(), ".codex");
   for (const path of [join(home, "plugins", "cache"), join(home, "plugins", "marketplaces"), join(home, "skills")]) {
     // Codex's sandbox mounts every path it is given: a missing one (a fresh Codex home) would fail every command.
@@ -156,6 +159,8 @@ export function codexConfig(o: {
     filesystem[realOf(path)] = "read";
   }
   if (o.pluginsDir) filesystem[o.pluginsDir] = "read";
+  // Read-only wherever it is: in a temporary folder, which a session may write, its modes alone wouldn't protect it.
+  if (o.copiesDir) filesystem[o.copiesDir] = "read";
   filesystem[":workspace_roots"] = { ".": "write", ".codex": "read", ".agents": "read", "AGENTS.md": "read", "AGENTS.override.md": "read" };
   return {
     default_permissions: PROFILE,

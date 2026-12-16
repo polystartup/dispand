@@ -11,7 +11,7 @@ function YourWork() {
   return (
     <>
       <PageHeader title={t("work.title")} subtitle={t("work.subtitle")} />
-      <RunList empty={{ title: t("work.emptyTitle"), text: t("work.emptyText") }} />
+      <RunList mine empty={{ title: t("work.emptyTitle"), text: t("work.emptyText") }} />
     </>
   );
 }

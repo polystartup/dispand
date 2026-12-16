@@ -114,12 +114,14 @@ test("keeps French aliases and matching resource and conversation groups in menu
     agentId: "a",
     triggerId: "tr",
     canContinue: false,
+    shared: true,
+    startedBy: null,
     state: "working" as const,
     activityAt: new Date(),
   };
   fake.runs.conversations.mockResolvedValue([
     { ...run, scope: "personal" },
-    { ...run, id: "s", scope: "workspace" },
+    { ...run, id: "s", scope: "workspace", startedBy: "Bea" },
   ]);
   await user.type(box, "Outils");
   await screen.findByRole("group", { name: "Agents" });
@@ -127,9 +129,14 @@ test("keeps French aliases and matching resource and conversation groups in menu
     "Pages",
     "Agents",
     "Paramètres",
-    "Conversations personnelles",
+    "Vos conversations",
     "Conversations partagées par d’autres",
   ]);
+  const [own] = within(screen.getByRole("group", { name: "Vos conversations" })).getAllByRole("option");
+  expect(own!.textContent).toContain("Alex · Partagée · ");
+  const [peers] = within(screen.getByRole("group", { name: "Conversations partagées par d’autres" })).getAllByRole("option");
+  expect(peers!.textContent).toContain("Alex · Bea · ");
+  expect(peers!.textContent).not.toContain("Partagée");
   await user.click(screen.getByRole("option", { name: "Outils" }));
   expect(navigate).toHaveBeenCalledWith({ to: "/settings/tools" });
 });

@@ -440,6 +440,25 @@ describe("routing", () => {
     const sweep = (s: Awaited<ReturnType<typeof setup>>, now: Date) =>
       inScope({ organizationId: s.context.organizationId, workspaceId: s.context.workspaceId }, () => s.engine.sweepEscalations(now));
 
+    test("a question of Stem's scheduled Job doesn't wait for a colleague who left: it goes to its creator at once, then to the organization's owner, as any agent's", async () => {
+      const s = await setup();
+      const { sessionId } = await s.start();
+      await s.set({ builtIn: "assistant" });
+      const q = await s.ask(sessionId, choice("user_ann"));
+      expect(q).toMatchObject({ addresseeId: "user_ann", route: { hop: 1, reason: "picked" } });
+      expect(await sweep(s, new Date())).toBe(0);
+      await s.context.db.delete(workspaceMembers).where(eq(workspaceMembers.userId, "user_ann"));
+      expect(await sweep(s, new Date())).toBe(1);
+      expect(await s.row(q.id)).toMatchObject({
+        status: "pending",
+        addresseeId: "user_bob",
+        route: { hop: 2, tried: ["user_ann", "user_bob"], left: "notAllowed" },
+      });
+      await s.context.db.delete(workspaceMembers).where(eq(workspaceMembers.userId, "user_bob"));
+      expect(await sweep(s, new Date())).toBe(1);
+      expect(await s.row(q.id)).toMatchObject({ status: "pending", addresseeId: s.context.ownerId, route: { hop: 3, reason: "orgOwner", left: "notAllowed" } });
+    });
+
     test("each hop gets 72 h; a lapsed hop moves once, with a new 72 h, past someone who didn't answer", async () => {
       const s = await setup();
       const { sessionId } = await s.start();

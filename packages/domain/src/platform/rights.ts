@@ -32,9 +32,20 @@ export async function scopeOf(db: Db | Tx, agentId: string): Promise<TableScope>
   return row?.scope ?? [];
 }
 
-/** The Job a call is made for. */
-/** `traceId` and `spanId`: the Job's stored span, when the identity was read from its run (`jobOfToken`). */
-export type JobIdentity = { runId: string; ownerId: string; workspaceId: string; agentId: string; traceId?: string | null; spanId?: string | null };
+/**
+ * The Job a call is made for. `shareVersion`: what the session that calls began under (`step_runs.share_version`), read as
+ * it was admitted, since another may have replaced it by the time the call writes (`writePrivacyOf`). `traceId` and
+ * `spanId`: the Job's stored span, when the identity was read from its run (`jobOfToken`).
+ */
+export type JobIdentity = {
+  runId: string;
+  ownerId: string;
+  workspaceId: string;
+  agentId: string;
+  shareVersion?: number;
+  traceId?: string | null;
+  spanId?: string | null;
+};
 
 /** Bundles, the tables they apply to, and where the Job may write memory. */
 /** `only`: the only tools of Dispand's the Job may call, whatever its bundles (a Stem Job). */

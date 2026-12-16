@@ -47,7 +47,7 @@ const hourIn = (timezone: string) => {
  * weeks within one hour of the day in `timezone`. A signal is left out when an Approval that
  * names its key was denied in the last 30 days, whichever agent asked: the owner said no to it.
  * Questions and starts are the person's own (`id`), of the runs the reader may read (`readableRun`),
- * the Job reading for them if any (`job`): one in no conversation reads none of a conversation.
+ * the Job reading for them if any (`job`): one in no conversation reads no conversation.
  */
 export async function reviewSignals(
   db: Db,

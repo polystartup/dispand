@@ -421,6 +421,9 @@ test("a chat says its agent moved to another runner: at once when its session is
   expect(await movedIn(c)).toBeNull();
   await c.move(c.newRunner);
   expect(await movedIn(c)).toEqual({ agent: "Writer", to: "runner", runner: "New", later: true });
+  // Shared, its next message starts a new session, there, though this one is still open.
+  await call(router.runs.share, { runId: c.runId, version: 0 }, { context: c.context });
+  expect(await movedIn(c)).toEqual({ agent: "Writer", to: "runner", runner: "New", later: false });
   await finish(c);
   expect(await movedIn(c)).toEqual({ agent: "Writer", to: "runner", runner: "New", later: false });
   // Back where it was: nothing moved.
@@ -485,6 +488,9 @@ test("a finished workflow chat whose agent was given a harness elsewhere says so
   expect(await machines(c, runId)).toEqual(["Old", "→", "New"]);
   // One still open too: sharing ends its session, and the next one takes its agent's harness.
   expect(await machines(c, open)).toEqual(["Old", "→", "New"]);
+  expect(await movedIn({ ...c, runId: open })).toBeNull();
+  await call(router.runs.share, { runId: open, version: 0 }, { context });
+  expect(await movedIn({ ...c, runId: open })).toEqual({ agent: "Writer", to: "runner", runner: "New", later: false });
   // One whose start waits for a slot keeps the harness it queued on.
   const queued = {
     status: "pending",
