@@ -153,17 +153,20 @@
   person's Stem's budget is only "another limit", on a step of their workflow run that their Stem works on too. Its budget is an ordinary agent budget, so whoever manages
   it learns when it is reached, as for any agent: its Inbox item (to its last setter while they manage, else
   the organization's owner) and the Audit tell them that period's spend, and the Audit which Job paused and
-  whose, never what it says; they can let it spend more without reading it. We decided that a budget or a limit
-  set on a Stem or on one of its triggers is a setting of the workspace's, not one of the things it keeps
-  private: its Audit rows and its item name the trigger, the Budgets table may list a deleted trigger's
-  by its name until it resets, a proposal's refusal quotes the amount, and a conversation its person shared tells its readers which
+  whose, never what it says; they can let it spend more without reading it. Until a workspace has one Stem, what limits a Stem's trigger
+  still names that trigger to other people in three places: the Audit rows of its budget or limit per Job
+  (`budget.*`), the item of its budget or of Jobs held at their limit per Job (the workspace's default limit
+  included), and, for a deleted trigger whose budget hasn't reset and none of whose Jobs remain (it never ran,
+  or its person was deleted), the Budgets table and the other limits an item lists. A
+  proposal's refusal quotes the amount of a Stem's budget, and a conversation its person shared tells its readers which
   budget it waits for. Another person's Stem's agent and
   triggers aren't found by the agent and trigger reads, nor its memory by `memory_read`; the Audit,
   which managers read, records a change of an Assistant's trigger (`trigger.*`) by its kind alone, with
   no trigger id, agent, name or settings count, so it names who changed a trigger of theirs and when, not which; a shared
   Job a person started reads their own Stem as another person's too, as only that Stem's own Jobs
   find it (`privateViewer`). The
-  Budgets and Limits per Job tables list the reader's own Stem and its triggers, never another person's. Prices list a harness's model, the models of the agents
+  Budgets and Limits per Job tables list the reader's own Stem and its triggers, never another person's but for
+  that deleted trigger. Prices list a harness's model, the models of the agents
   the reader sees and the prices the reader set, never another person's price on a model only their
   Stem uses (`harnessPrices`); a price's Audit row names its model only to the same readers, or to
   whoever set it (`listAudit`); a Job reads another person's private prices only as that person's
