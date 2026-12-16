@@ -2,7 +2,7 @@ import { ORPCError } from "@orpc/client";
 import { createTanstackQueryUtils } from "@orpc/tanstack-query";
 import { MutationObserver, QueryObserver } from "@tanstack/react-query";
 import { expect, test, vi } from "vitest";
-import { createQueryClient, PLUGIN_WORK, staleQueries } from "./query-client.ts";
+import { createQueryClient, forgetRun, PLUGIN_WORK, staleQueries } from "./query-client.ts";
 
 const fake = {
   skills: { list: vi.fn(async () => []), get: vi.fn(async () => ({})), create: vi.fn(async () => ({})), delete: vi.fn(async () => ({})) },
@@ -244,4 +244,28 @@ test("a query is asked again up to three times, but not after the server refused
   expect(retry(3, new Error("down"))).toBe(false);
   expect(retry(0, new ORPCError("NOT_FOUND", { status: 404 }))).toBe(false);
   expect(retry(0, new ORPCError("INTERNAL_SERVER_ERROR", { status: 500 }))).toBe(true);
+});
+
+test("a run refused leaves nothing in the page but its refusal, and the sidebar's list is read again", () => {
+  const client = createQueryClient();
+  const key = (path: string[], input: object) => [path, { input, type: "query" }];
+  const [of, other, refusal, list] = [
+    key(["runs", "get"], { runId: "run_1" }),
+    key(["runs", "get"], { runId: "run_2" }),
+    key(["runs", "access"], { runId: "run_1" }),
+    key(["runs", "conversations"], {}),
+  ];
+  for (const each of [of, other, refusal]) client.setQueryData(each, "kept");
+  client.setQueryData(list, [{ id: "run_1" }, { id: "run_2" }]);
+  forgetRun(client, "run_1");
+  expect(client.getQueryData(of)).toBeUndefined();
+  expect(client.getQueryData(list)).toEqual([{ id: "run_2" }]);
+  expect([other, refusal, list].map((each) => client.getQueryState(each)?.isInvalidated)).toEqual([false, false, true]);
+  // A list that failed loses it too, and still says it failed.
+  client
+    .getQueryCache()
+    .find({ queryKey: list })!
+    .setState({ status: "error", error: new Error("down") });
+  forgetRun(client, "run_2");
+  expect(client.getQueryState(list)).toMatchObject({ status: "error", data: [] });
 });

@@ -156,32 +156,8 @@ export async function movedRunner(tx: Tx, step: StepRow): Promise<string | null>
   return h?.runnerId && h.runnerId !== step.runnerId ? h.runnerId : null;
 }
 
-/**
- * An open chat whose session is gone (lost, or about to be replaced) and whose harness has moved
- * (`movedRunner`): its next session starts fresh on the harness's runner, its slot given back, and a
- * Job's token replaced, so the runner it leaves holds none that still works. Not while that session
- * still owes something: a pending question, or an answer the owner gave after the agent's last
- * message, which only that transcript can take; it resumes where it ran then, as before. Undefined
- * when it doesn't follow.
- */
-export async function followHarness(
-  tx: Tx,
-  step: StepRow,
-  out: Out[],
-  { refused, secrets, selection }: { refused: Refused; secrets?: SecretBox | undefined; selection?: ChatSelection },
-): Promise<StepRow | undefined> {
-  expectRunLocked(tx, step.runId);
-  if (!step.start?.interactive || !step.sessionId || !ACTIVE_STEP.includes(step.status)) return undefined;
-  const [run] = await tx.select({ source: runs.source, tokenSealed: runs.tokenSealed }).from(runs).where(eq(runs.id, step.runId));
-  // Without the workspace's secrets its token can't be replaced: it stays where it ran, as `reopen` refuses.
-  if (!run || (run.tokenSealed && !secrets)) return undefined;
-  let runnerId: string | null;
-  if (selection) {
-    const [target] = await tx.select({ runnerId: harnesses.runnerId }).from(harnesses).where(eq(harnesses.id, selection.harnessId));
-    if (!target) throw new EngineError("NOT_FOUND", message("agent.harnessNotFound"));
-    runnerId = target.runnerId ?? CLOUD_SOURCE;
-  } else runnerId = await movedRunner(tx, step);
-  if (!runnerId) return undefined;
+/** Whether the step's session still owes what only its transcript can take: a pending question, or an answer given after the agent's last message. */
+export async function owesAnswer(tx: Tx, step: StepRow): Promise<boolean> {
   const [last] = await tx
     .select({ at: messages.createdAt })
     .from(messages)
@@ -193,7 +169,7 @@ export async function followHarness(
     .from(questions)
     .where(
       and(
-        eq(questions.sessionId, step.sessionId),
+        eq(questions.sessionId, step.sessionId!),
         or(
           eq(questions.status, "pending"),
           and(eq(questions.status, "answered"), isNull(questions.deliveredAt), last ? gt(questions.answeredAt, last.at) : undefined),
@@ -201,13 +177,41 @@ export async function followHarness(
       ),
     )
     .limit(1);
-  if (owed) return undefined;
+  return !!owed;
+}
+
+/**
+ * An open chat whose session is gone (lost, or about to be replaced) and whose harness has moved
+ * (`movedRunner`): its next session starts fresh on the harness's runner, its slot given back, and a
+ * Job's token replaced, so the runner it leaves holds none that still works. Not while that session
+ * still owes something: a pending question, or an answer the owner gave after the agent's last
+ * message, which only that transcript can take (`owesAnswer`); it resumes where it ran then, as before. Undefined
+ * when it doesn't follow. `renew`: fresh even where it ran, since the conversation was shared or stopped since it began.
+ */
+export async function followHarness(
+  tx: Tx,
+  step: StepRow,
+  out: Out[],
+  { refused, secrets, selection, renew = false }: { refused: Refused; secrets?: SecretBox | undefined; selection?: ChatSelection; renew?: boolean },
+): Promise<StepRow | undefined> {
+  expectRunLocked(tx, step.runId);
+  if (!step.start?.interactive || !step.sessionId || !ACTIVE_STEP.includes(step.status)) return undefined;
+  const [run] = await tx.select({ source: runs.source, tokenSealed: runs.tokenSealed }).from(runs).where(eq(runs.id, step.runId));
+  // Without the workspace's secrets its token can't be replaced: it stays where it ran, as `reopen` refuses.
+  if (!run || (run.tokenSealed && !secrets)) return undefined;
+  let runnerId: string | null;
+  if (selection) {
+    const [target] = await tx.select({ runnerId: harnesses.runnerId }).from(harnesses).where(eq(harnesses.id, selection.harnessId));
+    if (!target) throw new EngineError("NOT_FOUND", message("agent.harnessNotFound"));
+    runnerId = target.runnerId ?? CLOUD_SOURCE;
+  } else runnerId = (await movedRunner(tx, step)) ?? (renew ? step.runnerId : null);
+  if (!runnerId || (await owesAnswer(tx, step))) return undefined;
   const token = run.source === "agent" && secrets ? issueJobToken(secrets, step.runId) : null;
   if (token) await tx.update(runs).set({ tokenHash: token.hash, tokenSealed: token.sealed }).where(eq(runs.id, step.runId));
   await release(tx, step, out, refused);
   await retell(tx, step.id);
   await forgetInputs(tx, step.id);
-  if (selection && step.placement?.kind === "personal") await endStepGrants(tx, step.id, "ended");
+  if ((selection || renew) && step.placement?.kind === "personal") await endStepGrants(tx, step.id, "ended");
   const [row] = await tx
     .update(stepRuns)
     .set({

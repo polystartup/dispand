@@ -62,7 +62,7 @@ const ALLOWED: [string, string, string, number, Kind][] = [
   [
     "workflows/procedures.ts",
     "access",
-    "return { canManage: run.ownerId === context.ownerId, acknowledged: may && failure?.at ? { at: failure.at, by: failure.by } : null, canAcknowledge: may && !!failure?.open, };",
+    "return { canManage: run.ownerId === context.ownerId, acknowledged: may && failure?.at ? { at: failure.at, by: failure.by } : null, canAcknowledge: may && !!failure?.open, conversation: await sharingOf(context.db, run, context.ownerId), };",
     1,
     "caller",
   ],
@@ -95,6 +95,8 @@ const ALLOWED: [string, string, string, number, Kind][] = [
   ],
   // Whose private prices a Stem's person sees (`privateViewer`): its price proposal tells no other.
   ["platform/spending-proposals.ts", "seen", "const sees = await privateViewer({ db: tx, job, ownerId: job.ownerId });", 1, "caller"],
+  // Whose Stem's setup the Job's agent reads (`privateViewer`).
+  ["platform/readiness.ts", "jobReadiness", "const viewer = await privateViewer({ db: app.db, job, ownerId: job.ownerId });", 1, "caller"],
   // The person a proposal goes to: what it shows is counted among what they may read.
   ["platform/tools.ts", "deletedTriggerBudget", "const person = job.ownerId;", 1, "identity"],
   ["platform/tools.ts", "deletedAgentHolds", "const person = job.ownerId;", 1, "identity"],
@@ -177,7 +179,7 @@ const ALLOWED: [string, string, string, number, Kind][] = [
   [
     "data/files.ts",
     "readAttachment",
-    "const [row] = await db.select({ file: attachments }).from(attachments).leftJoin(runs, and(eq(runs.id, attachments.jobId), eq(runs.ownerId, attachments.ownerId))).where(and(eq(attachments.id, id), or(isNotNull(attachments.tableId), and(eq(attachments.ownerId, userId), isNull(attachments.jobId)), and(isNull(attachments.tableId), readableRun({ db, ownerId: userId }), or(eq(attachments.ownerId, userId), inUserMessage)))));",
+    "const [row] = await db.select({ file: attachments }).from(attachments).leftJoin(runs, and(eq(runs.id, attachments.jobId), or(eq(runs.ownerId, attachments.ownerId), isNull(runs.ownerId)))).where(and(eq(attachments.id, id), or(isNotNull(attachments.tableId), and(eq(attachments.ownerId, userId), isNull(attachments.jobId)), and(isNull(attachments.tableId), readableRun({ db, ownerId: userId }), or(eq(runs.ownerId, userId), inUserMessage)))));",
     1,
     "caller",
   ],

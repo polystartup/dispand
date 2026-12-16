@@ -40,6 +40,8 @@ export const METRICS = {
   "dispand.events.skipped": ["dispand.event.operation"],
   // What a private conversation read for the first time of its person's others with the same agent (`workspace/private-reads.ts`), by kind, never which.
   "dispand.conversation.reads": ["dispand.read.kind"],
+  // A request to share a conversation or to stop (`workflows/sharing.ts`): what it asked, and whether it changed anything.
+  "dispand.conversation.sharings": ["dispand.share.asked", "dispand.result"],
   "dispand.polls": ["dispand.tool.kind", "dispand.result"],
   "dispand.poll.items": ["dispand.tool.kind"],
   // A poll item handed back for another Job after its Job failed transiently (`engine/poll-retry.ts`).

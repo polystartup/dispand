@@ -1,6 +1,6 @@
 import { ComposerPrimitive, useAui, useAuiState } from "@assistant-ui/react";
 import { ArrowUp, MessageSquarePlus, Paperclip, Square } from "lucide-react";
-import type { ComponentProps, ReactElement, ReactNode } from "react";
+import { type ComponentProps, type ReactElement, type ReactNode, useId } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { AssistantInput } from "../assistant/AssistantInput.tsx";
@@ -16,6 +16,12 @@ type Props = {
   draftHarnessId?: string;
   tools?: ReactNode;
   open: boolean;
+  /** The chat takes no message any more, from anyone. */
+  over?: boolean;
+  /** Why the reader can't write here, where it is for another reason than its being over. */
+  locked?: string | null;
+  /** The workspace reads what is sent here. */
+  shared?: boolean;
   waiting?: "question" | "proposal";
   /** Set when none of what waits is the reader's to answer: whom it waits for, or null when no name can be given. */
   waitsFor?: string | null;
@@ -46,6 +52,9 @@ export function ChatComposer({
   draftHarnessId,
   tools,
   open,
+  over = !open,
+  locked,
+  shared,
   waiting,
   waitsFor,
   busy,
@@ -55,6 +64,7 @@ export function ChatComposer({
   onNewConversation,
 }: Props) {
   const { t } = useTranslation("chat");
+  const lockedId = useId();
   const aui = useAui();
   const text = useAuiState((s) => s.composer.text);
   const canSend = useAuiState((s) => s.composer.canSend);
@@ -68,11 +78,12 @@ export function ChatComposer({
   const input: ReactElement<ComponentProps<typeof ChatInput>> = (
     <ChatInput
       aria-label={t("message")}
+      aria-describedby={locked ? lockedId : undefined}
       minRows={1}
       // eslint-disable-next-line jsx-a11y/no-autofocus -- the key form just left with the focus; the chat that replaces it takes it
       autoFocus={firstMeeting}
       disabled={!open || waiting === "question"}
-      placeholder={!open ? t("over") : t("message")}
+      placeholder={over ? t("over") : t(!shared ? "message" : window.matchMedia("(max-width: 639px)").matches ? "messageSharedShort" : "messageShared")}
       onKeyDown={(e) => {
         // The stock input blocks Enter during a turn without a queue; Dispand accepts steering.
         if (running && canSend && e.key === "Enter" && !e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey && !e.nativeEvent.isComposing) {
@@ -88,6 +99,11 @@ export function ChatComposer({
       {error && (
         <p role="alert" className="mb-2 px-1 text-[13px] text-danger">
           {error}
+        </p>
+      )}
+      {locked && (
+        <p id={lockedId} className="mx-auto mb-2 max-w-3xl px-1 text-[13px] text-muted wrap-anywhere">
+          {locked}
         </p>
       )}
       {waiting && (
@@ -176,7 +192,7 @@ export function ChatComposer({
           </div>
         </ComposerPrimitive.Root>
       </ComposerPrimitive.AttachmentDropzone>
-      {!waiting && <p className="mx-auto mt-2 hidden max-w-3xl px-1 text-xs text-faint md:block">{t("hintSend")}</p>}
+      {!waiting && !locked && <p className="mx-auto mt-2 hidden max-w-3xl px-1 text-xs text-faint md:block">{t("hintSend")}</p>}
     </div>
   );
 }

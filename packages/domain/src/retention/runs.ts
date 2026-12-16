@@ -55,6 +55,7 @@ export const RUN_ROWS = [
       // Whose conversation it is, and since when it is shared: who reads the record.
       "conversationId",
       "sharedAt",
+      "shareVersion",
     ],
   ),
   rows(
@@ -97,6 +98,7 @@ export const RUN_ROWS = [
       "placement",
       "nativePlugins",
       "narrowed",
+      "shareVersion",
       "inputTokens",
       "outputTokens",
       "cacheReadTokens",

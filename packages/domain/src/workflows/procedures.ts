@@ -55,6 +55,7 @@ import { agentIdsOf, defaultWorkflowDef, StorableText, WorkflowDef } from "./mod
 import { cronProblem, nextFireAfter } from "./schedule.ts";
 import { inReadableRun, readableIds, readableRun, runNotFound, type RunReader } from "../workspace/access.ts";
 import { privateReadsOf } from "../workspace/private-reads.ts";
+import { share, sharingOf, unshare } from "./sharing.ts";
 import { toolIdsOf } from "./tool-steps.ts";
 import { conversations, TITLE_LENGTH } from "./conversations.ts";
 
@@ -314,14 +315,29 @@ async function requireOwnedRun(context: RunReader, runId: string) {
 /**
  * A question as a run shows it. Keep proposal scope after a decision so the conversation
  * retains what was approved or declined; authorization still depends on question status. Its
- * items are the question's addressee's alone to read (`proposalView`), whoever else reads the run,
- * and the Job's that made it.
+ * items go to whoever reads the run, its decision to its addressee alone (`QuestionFlow.answer`).
  * `waitsFor`: on one that waits for someone else than the reader, that person's id, or null for an agent.
+ * `answeredBy`: "you", another person's id, or the agent's name. `consultRunId`: the Job a consult made, in the same
+ * conversation. A Job is told neither.
  */
-export async function runQuestion(db: Db, reader: Parameters<typeof proposalView>[1], { addresseeId, ...q }: ReturnType<typeof questionView>) {
+export async function runQuestion(
+  db: Db,
+  reader: Parameters<typeof proposalView>[1],
+  { addresseeId, answeredBy, consultRunId, ...q }: ReturnType<typeof questionView>,
+) {
+  const by =
+    answeredBy?.type === "user"
+      ? answeredBy.userId === reader
+        ? ("you" as const)
+        : { userId: answeredBy.userId }
+      : answeredBy?.type === "agent"
+        ? { name: answeredBy.name }
+        : null;
   return {
     ...q,
     ...(addresseeId !== undefined && addresseeId !== reader ? { waitsFor: addresseeId } : {}),
+    ...(typeof reader === "string" && by ? { answeredBy: by } : {}),
+    ...(typeof reader === "string" && consultRunId ? { consultRunId } : {}),
     proposal: q.proposalId ? await proposalView(db, reader, q.proposalId) : null,
   };
 }
@@ -530,8 +546,8 @@ const runInput = z.object({ runId: z.string() });
 /**
  * What the reader may do on the run: manage it (its person: stop, consults, its Audit, as `stop`
  * checks), and see to its failure (`jobs/failures.ts`): when it was acknowledged and by whom, and
- * whether they may acknowledge it now (its person, or a manager of its workspace). Polled by the
- * run page, so an acknowledgement made elsewhere shows there.
+ * whether they may acknowledge it now (its person, or a manager of its workspace). With who reads the
+ * conversation it is in (`sharingOf`). Polled by the run page and the chat page, so what changed elsewhere shows there.
  */
 const access = signedInProcedure.input(runInput).handler(async ({ input, context }) => {
   return inReadableRun(context, input.runId, async (run, place) => {
@@ -544,6 +560,7 @@ const access = signedInProcedure.input(runInput).handler(async ({ input, context
       canManage: run.ownerId === context.ownerId,
       acknowledged: may && failure?.at ? { at: failure.at, by: failure.by } : null,
       canAcknowledge: may && !!failure?.open,
+      conversation: await sharingOf(context.db, run, context.ownerId),
     };
   });
 });
@@ -837,6 +854,8 @@ export const runs = {
   removeQueued,
   interruptChat,
   stop,
+  share,
+  unshare,
   get: getRun,
   stream,
   list: listRuns,

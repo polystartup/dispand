@@ -21,6 +21,7 @@
   "questions": "Questions ({{count}})",
   "page": {
     "continue": "Continue in the chat",
+    "open": "Open in the chat",
     "readOnly": "You can read this conversation but not continue it.",
     "failed": "Could not load this run.",
     "runs": "Runs",
@@ -53,6 +54,7 @@
   },
   "escalatedTo": "Asked of {{name}} (hop {{hop}} of 3)",
   "formerMember": "a former member",
+  "someone": "someone",
   "askedStarter": "Asked of {{name}}, who started it",
   "nativePlugins": "Native plugins: {{names}}",
   "usage": "Model tokens: {{input}} in, {{output}} out · cache: {{read}} read, {{written}} written",

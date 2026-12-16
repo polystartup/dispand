@@ -297,6 +297,8 @@ const LISTED: Record<string, string[]> = {
   // A trigger's creation names its agent, holding nothing. A trigger's edit: its row first, then its
   // waiting items through `lockFires`, then the row's write.
   "triggers/procedures.ts": ["insert triggers", "lock triggers update", "lockFires", "update pollItems", "update triggers"],
+  // A conversation shared or no longer: its own row, after its `lockRun`.
+  "workflows/sharing.ts": ["update runs"],
 };
 
 test("every lock and write of a trigger, its runs and its fires is the order's, or listed with its place in it", () => {

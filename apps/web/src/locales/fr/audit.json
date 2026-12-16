@@ -59,6 +59,10 @@
       "asked": "Agent consulté",
       "ended": "Consultation terminée"
     },
+    "conversation": {
+      "shared": "Conversation partagée avec l’espace de travail",
+      "unshared": "Conversation plus partagée"
+    },
     "platform": {
       "call": "Outil Dispand appelé"
     },
@@ -264,6 +268,7 @@
     "checkpoint": "Points de contrôle",
     "question": "Questions et approbations",
     "consult": "Consultations",
+    "conversation": "Conversations",
     "platform": "Appels d’outils Dispand",
     "tool": "Actions d’outils",
     "poll": "Interrogations",

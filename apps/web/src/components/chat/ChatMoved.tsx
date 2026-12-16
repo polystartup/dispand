@@ -3,10 +3,7 @@ import { Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { type api, orpc } from "../../lib/api.ts";
-import { POLL_MS } from "../../lib/run-watch.ts";
-
-/** Asked again while the chat is open, a failed read included, until the read is refused. */
-const untilRefused = (q: { state: { error: unknown } }) => ((q.state.error as { code?: unknown } | null)?.code === "NOT_FOUND" ? false : POLL_MS);
+import { untilRefused } from "../../lib/run-watch.ts";
 
 /**
  * Under a conversation's last message, to its person: its agent now runs on another runner, or calls

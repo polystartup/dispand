@@ -55,7 +55,7 @@ const run = (...more: unknown[]) =>
   }) as unknown as RunSnapshot;
 
 /** The conversation's thread, as a person with `role` in the workspace reads it. */
-function mount(role: "owner" | "member", snapshot = run()) {
+function mount(role: "owner" | "member", snapshot = run(), person?: string) {
   fake.tools.get.mockImplementation(async ({ id }) => [gmail, github, relay].find((t) => t.id === id)!);
   fake.tools.catalog.mockResolvedValue([
     { id: "github", name: "GitHub", kind: "http", settings: [{ key: "token", label: "Personal access token", help: "Its scopes." }] },
@@ -64,7 +64,7 @@ function mount(role: "owner" | "member", snapshot = run()) {
   const view = (snap: RunSnapshot) => (
     <WorkspaceScope workspaces={[{ organizationId: "o", workspaceId: "w", name: "Acme", role }]} w="w">
       <QueryClientProvider client={client}>
-        <ChatThread run={snap} chatStepId="s_chat" canSend onSend={async () => {}} />
+        <ChatThread run={snap} chatStepId="s_chat" canSend onSend={async () => {}} person={person} />
       </QueryClientProvider>
     </WorkspaceScope>
   );
@@ -237,6 +237,22 @@ test("SetupPart › an item a partly applied proposal didn't make is a step, wit
   expect(within(card()).getByText("Not made yet. Ask in this conversation to go on.")).toBeTruthy();
   expect(within(card()).getByRole("status").textContent).toBe("2 steps before it can run");
   expect(within(card()).getByText("Not ready")).toBeTruthy();
+});
+
+test("SetupPart › a colleague of a shared conversation's person may clear a step, which wakes nobody's agent, and is told nothing waits for them", async () => {
+  fake.tools.setupReadiness.mockResolvedValue({
+    made: true,
+    title: "Software factory",
+    ready: false,
+    waiting: 2,
+    steps: [step(gmail), { kind: "item-not-made", tool: "agents_create", name: "Clerk" }],
+  });
+  fake.tools.authorize.mockResolvedValue({ url: `${window.location.href}#gone` });
+  const { user } = mount("member", run(), "Ada");
+  expect(await within(card()).findByText(/Clerk/)).toBeTruthy();
+  expect(card().textContent).not.toMatch(/Ask in this conversation|waits? for your answer/);
+  await user.click(await within(card()).findByRole("button", { name: /Sign in/ }));
+  await waitFor(() => expect(fake.tools.authorize).toHaveBeenCalledWith({ id: "tool_gmail" }, expect.anything()));
 });
 
 test("SetupPart › settings saved on the card name its conversation, and the step done shows as Dispand's line, never as the owner's message", async () => {

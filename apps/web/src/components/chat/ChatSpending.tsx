@@ -8,6 +8,7 @@ import { useWorkspaces } from "../../lib/workspace.tsx";
 import { type Hold, Unpriced, useGoesOn, useHoldLines } from "../runs/JobSpend.tsx";
 import { amountText, MoneyInput, parseCents } from "../spending/MoneyInput.tsx";
 import { Button } from "../ui/button.tsx";
+import { useConversationPerson } from "./reader.ts";
 
 /**
  * Under a paused chat's last message: why its reply waits and when it comes, announced as a polite
@@ -32,6 +33,7 @@ export function ChatSpending({
   const format = useFormat();
   const holdLines = useHoldLines();
   const goesOn = useGoesOn();
+  const mine = useConversationPerson() === undefined;
   const { current } = useWorkspaces();
   const manages = current !== undefined && current.role !== "member";
   const read = useQuery({
@@ -60,9 +62,10 @@ export function ChatSpending({
           {hold.lines.map((line) => (
             <p key={line}>{line}</p>
           ))}
-          <p className="mt-1">
-            {t("budgetPaused.kept")}
-            {hold.goesOn?.reset && <> {goesOn(NOTICE, hold.goesOn, manages)}</>}
+          <p className="mt-1 empty:hidden">
+            {mine && t("budgetPaused.kept")}
+            {mine && hold.goesOn?.reset && " "}
+            {hold.goesOn?.reset && goesOn(NOTICE, hold.goesOn, manages)}
           </p>
           {own?.unpriced && <Unpriced manages={manages} />}
         </div>

@@ -220,7 +220,10 @@ test("private memory › a private conversation writes no shared memory but as a
     expect(prompt).toContain("This question comes from a private conversation.");
     for (const where of [...shared, { scope: "person" }])
       for (const done of await writes(consulted, where))
-        expect(done).toEqual({ ok: false, error: expect.stringMatching(/^This question comes from a private conversation, so this Job writes to no memory/) });
+        expect(done).toEqual({
+          ok: false,
+          error: expect.stringMatching(/^This question comes from a conversation that was private when it was asked, so this Job writes to no memory/),
+        });
     const made = proposal("memory_add", { scope: "workspace", ...entry("a.md", "a") });
     expect(JSON.stringify(await s.tool(consulted, "propose", made))).toContain("writes to no memory");
   }
@@ -231,7 +234,11 @@ test("private memory › a private conversation writes no shared memory but as a
   for (const [i, job] of [await s.start(s.ana, s.quill, "button"), shareIt, await s.start(s.ana, s.clerk, "button", shareIt.runId)].entries()) {
     expect(await s.tool(job, "memory_add", { scope: "workspace", ...entry(`w${i}.md`, "a") })).toMatchObject({ ok: true });
     for (const done of await writes(job, { scope: "person" }))
-      expect(done).toEqual({ ok: false, error: "Only a private conversation writes to the person scope." });
+      expect(done).toEqual({
+        ok: false,
+        error:
+          "Only a private conversation writes to the person scope, and this Job isn't in one. What others may read goes to the agent, workspace or table scope.",
+      });
   }
   expect(await s.db.select({ id: memories.id }).from(memories).where(eq(memories.scope, "person"))).toEqual([{ id: s.id }]);
 });

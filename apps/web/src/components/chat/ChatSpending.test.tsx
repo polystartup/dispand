@@ -16,6 +16,7 @@ vi.mock("@tanstack/react-router", async (original) => ({
   Link: ({ to, hash, children }: { to: string; hash?: string; children: ReactNode }) => <a href={hash ? `${to}#${hash}` : to}>{children}</a>,
 }));
 const { ChatSpending } = await import("./ChatSpending.tsx");
+const { ConversationPerson } = await import("./reader.ts");
 
 afterEach(() => {
   cleanup();
@@ -50,11 +51,13 @@ const atBudget = [
   },
 ];
 
-function mount(paused: boolean, turn: string | null = "idle") {
+function mount(paused: boolean, turn: string | null = "idle", person?: string) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const at = (turn: string | null) => (
     <QueryClientProvider client={client}>
-      <ChatSpending runId="run_1" chatStepId="step_chat" paused={paused} messages={1} turn={turn} />
+      <ConversationPerson.Provider value={person}>
+        <ChatSpending runId="run_1" chatStepId="step_chat" paused={paused} messages={1} turn={turn} />
+      </ConversationPerson.Provider>
     </QueryClientProvider>
   );
   const { rerender } = render(at(turn));
@@ -82,6 +85,15 @@ test("a call bigger than the whole budget promises no reset", async () => {
   expect((await screen.findByRole("status")).textContent).toBe(
     "Paused: this call needs more than Mail triage's whole daily budget; it goes on once that budget is raisedYour message is kept.",
   );
+});
+
+test("a colleague reads why a shared chat is paused, not that a message of theirs waits; a manager among them may still top up", async () => {
+  fake.spending.job.mockResolvedValue(read({ held: [{ stepRunId: "step_chat", holds: atBudget, unpriced: false }] }));
+  mount(true, "idle", "Ada");
+  const status = await screen.findByRole("status");
+  expect(status.textContent).toMatch(/Mail triage/);
+  expect(status.textContent).not.toMatch(/Your message/);
+  expect(screen.getByRole("button", { name: /^Let it spend/ })).toBeTruthy();
 });
 
 test("the conversation's estimate, by kind, with no notice while it isn't paused", async () => {

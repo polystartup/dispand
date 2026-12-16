@@ -67,6 +67,9 @@ const STARTERS = [
   "runs.removeQueued",
   "runs.interruptChat",
   "runs.stop",
+  // Who reads it: no manager's to decide either.
+  "runs.share",
+  "runs.unshare",
   // The setup of a conversation, and the sign-ins and settings that wake it once done.
   "tools.setupReadiness",
   "tools.authorize",
@@ -325,6 +328,8 @@ test("run controls › only its person sends in a chat, changes its model or its
     ["runs.removeQueued", { runId, queuedId: "queued" }],
     ["runs.sendChat", { runId, text: "And this" }],
     ["runs.interruptChat", { runId, turnId: "turn" }],
+    ["runs.share", { runId, version: 0 }],
+    ["runs.unshare", { runId, version: 1 }],
     ["questions.answer", { questionId: "q", answer: { kind: "permission", decision: "allow" } }],
     ["questions.consent", { questionId: "q" }],
     ["questions.mute", { questionId: "notice" }],
@@ -390,6 +395,10 @@ test("run controls › a manager, not a member, sees to a failure and stops a Jo
   // Mia stops the Job of Ana's in no conversation, as any agent's Job at a budget.
   expect(await answered("spending.stopJobs", named, s.mia)).toEqual({ out: { jobs: 1 } });
   expect(await answered("runs.acknowledge", failure, s.ana)).toEqual({ out: { acknowledged: true } });
+  // Shared, its failure is seen to as any Job's the workspace reads: by a manager too, never a member.
+  await db.update(runs).set({ sharedAt: new Date(), failureAcknowledgedAt: null, failureAcknowledgedBy: null }).where(eq(runs.id, s.runId));
+  expect(await answered("runs.acknowledge", failure, s.bo)).toMatchObject({ refused: "NOT_FOUND" });
+  expect(await answered("runs.acknowledge", failure, s.mia)).toEqual({ out: { acknowledged: true } });
   // Ana's own: the Job her conversation consulted, which no one else could stop.
   expect(await answered("spending.stopJobs", named, s.ana)).toEqual({ out: { jobs: 1 } });
 });

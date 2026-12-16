@@ -790,6 +790,9 @@ export const runs = pgTable(
     conversationId: text("conversation_id").references((): AnyPgColumn => runs.id, { onDelete: "cascade" }),
     // When its person shared the conversation; null while it is theirs alone. Read on the conversation's own row.
     sharedAt: timestamp("shared_at", { withTimezone: true }),
+    // How many times the conversation was shared or stopped (`workspace/sharing.ts`), on its own row: what a request to do
+    // either is about, and what `step_runs.share_version` is compared with.
+    shareVersion: integer("share_version").notNull().default(0),
   },
   (t) => [
     index("runs_workflow_idx").on(t.workflowId, t.createdAt),
@@ -996,6 +999,9 @@ export const stepRuns = pgTable(
     // When the interactive turn became idle; reconnect traffic keeps this deadline.
     idleSince: timestamp("idle_since", { withTimezone: true }),
     cliSessionId: text("cli_session_id"),
+    // The conversation's `runs.share_version` when its session began, kept by every resume; a consulted run's is its
+    // asker's. Behind it, what the session holds is from before the conversation was last shared or stopped.
+    shareVersion: integer("share_version").notNull().default(0),
     // A reopened chat waits for the former process; kept until the new start is written.
     resumeAfterSession: jsonb("resume_after_session").$type<{ sessionId: string; ended: boolean }>(),
     // Highest runner seq handled for this session: replays (at-least-once delivery) are dropped.

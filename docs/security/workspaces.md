@@ -63,12 +63,13 @@
   wrote those changes until then; the rest of retention goes on for it.
 - **Runs are read through one condition.** A run in a conversation (`runs.conversation_id` names the run that
   began it: a chat points to itself, a consulted run to its asker's) is read by that conversation's person alone;
-  anyone reads it once it is shared, which nothing does yet (`runs.shared_at`). A run in no conversation (a
+  anyone reads it once that person shares it (`runs.shared_at`). A run in no conversation (a
   button, a schedule, an event, a poll, a Job started by hand) is read as before: the workspace's agent Jobs, a workflow run
   by its starter, never another person's Stem. A Job reads less: itself; of the runs in no conversation, those its own
   person started, never a colleague's, and their Stem's only when it is one of that Stem's; and, when it is itself a
   conversation that isn't shared, its person's others with its own agent. A consulted Job reads no conversation but
-  itself, its asker's included; a Job in no conversation reads none.
+  itself, its asker's included; a Job in no conversation reads none. In a shared conversation, a Job reads no run but itself and
+  those the workspace reads, since everyone reads its answers.
   The same condition (`readableRun`) serves the transcript, the steps, the lists, the search, the consults between runs
   and the Jobs tools (`jobs_list`, `jobs_get`, `jobs_show`). A run created without its pointer would be the workspace's, so the
   database refuses a chat Job without one (`db/private-conversations-migration.test.ts`, `rpc/run-controls.test.ts`).
@@ -88,6 +89,18 @@
   didn't write; migration 0181 recorded it on each chat of a Stem whose own memory it moved there.
   `runs.get` tells its person alone how many there were. `platform/private-reads.test.ts` lists every tool as recording or as telling nothing of
   what a run says: a new one fails until it is. The Audit and the spending tools record nothing: of the runs a Job may read they give ids, names, outcomes, amounts and counts. A CLI that reads another conversation's files on a runner installed without its image isn't seen.
+  **Only its person shares a conversation, by an explicit click, and stops** (`runs.share`, `runs.unshare`: no manager, no Job, no tool).
+  Sharing opens that conversation, its files, its cards and what it consulted to everyone who can open the workspace, from its first message on, with the instructions of the
+  chat trigger it began with (a person's own Stem's too, as its Job's page shows every prompt), and nothing
+  else of that person's; reading it gives no control over it. The dialog warns of their other private conversations and private memory when
+  this one read some, and the page waits for that answer before it can share. A read that lands while the dialog is open isn't in it. A request held back on
+  its way never shares again what they stopped sharing (`runs.share_version`).
+  Its agent reads none of its person's own Stem either, its setup included (`privateViewer`): only that something is left to do there, on its
+  person's card, when an applied proposal changed it, so it doesn't call done what isn't (`jobReadiness`).
+  A session that began before the sharing may hold private things, whatever it read: its own writes go on to its person's private memory, what it
+  consults writes to none, and the person's next message starts another, given only what the conversation shows. A colleague's open page closes at
+  the next event once it is no longer shared, and stopping sends one. Stopping takes back nothing that was read, copied, used, or saved to a shared memory.
+  Every reader is listed in `rpc/conversation-readers.test.ts`, and called on private, shared and no longer shared conversations: a new one fails until it is.
   **Whoever may change an agent receives what people tell it.** A new conversation takes the agent as it is then, and any
   member may edit an ordinary agent. An open one with an agent keeps the instructions it started with, on a cloud model, Claude Code and Codex
   alike, and of the skills and tools it started with those the agent still has (`AgentSnapshot`, `engine/tooling.ts`). On a runner, a skill taken away

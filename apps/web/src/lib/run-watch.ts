@@ -40,7 +40,9 @@ const received = (entry: Entry, state: RunSnapshot | null, interrupted = false) 
 /** Nothing comes through: the last state stays, as of when it came. */
 const lost = (entry: Entry) => publish(entry, { ...entry.value, interrupted: true });
 /** `runs.get` and `runs.stream` answer NOT_FOUND to a reader who may not read the run, whatever the reason. */
-const refused = (err: unknown) => (err as { code?: unknown } | null)?.code === "NOT_FOUND";
+export const refused = (err: unknown) => (err as { code?: unknown } | null)?.code === "NOT_FOUND";
+/** Asked again while the page is open, a failed read included, until the read is refused. */
+export const untilRefused = (q: { state: { error: unknown } }) => (refused(q.state.error) ? false : POLL_MS);
 /** Whichever read learns the run is refused: nothing of it stays, and the watch ends. */
 function refuse(entry: Entry) {
   publish(entry, { ...initial, unavailable: true });
