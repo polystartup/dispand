@@ -874,7 +874,7 @@ test("Codex from its own installer runs from one read-only copy outside its hidd
   await options.codexCopies!.clear();
 });
 
-test("a Codex session keeps its copy of a package installed natively in Codex, whose home it can't read", async () => {
+test.each([false, true])("a Codex session keeps its copy of a package installed natively in Codex, less what is off there (steered: %s)", async (steered) => {
   const { base, codex, events, sessions, codexStart } = await codexSetup();
   const files = [{ path: "greet/SKILL.md", content: Buffer.from("---\nname: greet\n---\n") }];
   const fetch = vi.fn(async () => [{ name: "hello", nativePlugin: "dispand-plugin_1", nativeKey: "key", files }]);
@@ -884,10 +884,18 @@ test("a Codex session keeps its copy of a package installed natively in Codex, w
     skills: { server: "https://dispand.test", token: "t", stateDir, fetch },
     nativePlugins: { request: vi.fn(async () => ({ packages: [native] })) },
   });
-  await sessions.handle({ type: "session.start", start: { ...codexStart("ses_1", "run_a"), skills: [{ packageId: "pkg_1", name: "hello" }] } });
+  const skill = { name: "hello:greet", description: "Greets", scope: "user", enabled: true };
+  const off = { ...skill, path: "/home/.codex/plugins/cache/mk/hello/1/skills/greet/SKILL.md", pluginId: "hello@mk", enabled: false };
+  const own = { ...skill, path: join(sessionPluginsDir(stateDir, "ses_1"), "hello", "skills", "greet", "SKILL.md") };
+  Object.assign(codex.env, { FAKE_CODEX_SKILLS: JSON.stringify([off, own]), CODEX_HOME: "/nonexistent/codex-home" });
+  const start = { ...codexStart("ses_1", "run_a"), skills: [{ packageId: "pkg_1", name: "hello" }], ...(steered ? { steered: true as const } : {}) };
+  await sessions.handle({ type: "session.start", start });
   expect(sessions.stagedPackages("ses_1").map((p) => p.name)).toEqual(["hello"]);
   await ended(events, "ses_1");
-  const roots = (await codex.received()).find((m) => m.method === "skills/extraRoots/set");
+  const received = await codex.received();
+  const thread = received.find((m) => m.method === "thread/start")!.params as { config: { skills: unknown } };
+  expect(thread.config.skills).toEqual({ config: [off, own].map(({ path }) => ({ path, enabled: false })) });
+  const roots = received.find((m) => m.method === "skills/extraRoots/set");
   expect(roots!.params).toEqual({ extraRoots: [join(sessionPluginsDir(stateDir, "ses_1"), "hello", "skills")] });
 });
 

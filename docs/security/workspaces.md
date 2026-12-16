@@ -92,6 +92,10 @@
   and the limit per Job's item. A Job that a private chat started before this rule, or that a Job its reader can't open fired, still holds that id:
   a read leaves it out of its trigger, its steps' values and its prompt, not out of what its agent wrote in a message, and a chat's one still to start
   at the upgrade is given it.
+  **A notice about spending is read by who manages the workspace now.** Open or closed, it keeps a budget's amounts and the names of then,
+  so each read, answer and push asks for that role again (`readsNotice`, `spending/items.ts`): whoever lost it since lists none, not even those
+  they closed. A workflow run's limit per Job is its starter's, whatever their role. What a notice says of a Job is read as the Job is (`hiddenSource`);
+  the Jobs of a schedule or another trigger, Stem's included, are in no conversation, so it tells a manager nothing that a member can't open.
   **What a private conversation read of its person's others is kept**, since its answers may quote them: each tool of Dispand's that tells
   what a run says (`jobs_list`, `jobs_get`, `jobs_def`, `questions_list`, `questions_get`, `workspace_review`) records the other private
   conversation's id in the read's own transaction, so a read that can't be recorded fails (`conversation_reads`, `workspace/private-reads.ts`).
