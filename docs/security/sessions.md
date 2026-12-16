@@ -309,13 +309,17 @@
   **Codex** takes no such list: `OUTSIDE` in `apps/runner/src/codex/config.ts` turns off its apps (the account's
   connectors, cloud automations and shared pages), the user's browser and desktop, and memories of other sessions. Its
   subagent tools see only the session's own thread tree.
+  On both CLIs, each call of a tool the session keeps is a step in its chat with the tool's name alone: never the query, the
+  path, the image or what came back (an approval shows what it asks about). `ITEM_TOOLS` in
+  `apps/runner/src/codex/session.ts` lists every type of item Codex reports, with the name its step takes or that it has
+  none (its subagents' activity).
   In the container image the same holds, and the account is out of reach anyway: a worker's only way to the provider is
   a forwarder or relay that sends model calls alone (above), and its home is fresh.
   Tests: `claude-parts.test.ts` (the list and the settings), `claude-verdict.test.ts` ("a subagent (%s) runs inside the
   session…", and the refused tools in every mode), `codex/config.test.ts` ("no session (%o) reaches the machine user's
   account, browser, desktop or other sessions"), and `codex/restricted-tools.test.ts`, which fails on a tool Codex offers
-  that nobody has classified: in CI it runs on the Codex the runner's images install, signed out and signed in to a
-  stand-in ChatGPT account. The account adds image generation: we decided an ordinary session keeps it, as one of Codex's own
+  that nobody has classified, or on a type of item missing from `ITEM_TOOLS`: in CI it runs on the Codex the runner's images
+  install, signed out and signed in to a stand-in ChatGPT account. The account adds image generation: we decided an ordinary session keeps it, as one of Codex's own
   abilities on the account that already pays for the model; a restricted one doesn't get it.
   `test/oldest-clis.test.ts` covers the oldest version of each CLI the runner accepts, as a CLI ignores a setting it
   doesn't know: in CI it runs both signed in to a stand-in account with these features on, with and without what the

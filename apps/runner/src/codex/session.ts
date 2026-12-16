@@ -104,13 +104,40 @@ export const mcpNameRefused = (name: string) =>
 
 const isObject = (v: unknown): v is Record<string, JsonValue> => typeof v === "object" && v !== null && !Array.isArray(v);
 
-/** The name a tool item is reported under, or undefined for an item that isn't a tool call. */
-function toolName(item: ThreadItem): string | undefined {
-  if (item.type === "commandExecution") return "Shell";
-  if (item.type === "fileChange") return "FileChange";
+/**
+ * Every type of item Codex reports, and the name its tool call goes out under: the name alone, never what the tool was
+ * given or gave back. `null`: not reported as a tool call. `restricted-tools.test.ts` fails on a type missing here.
+ */
+export const ITEM_TOOLS: Record<ThreadItem["type"], string | null> = {
+  commandExecution: "Shell",
+  fileChange: "FileChange",
+  webSearch: "WebSearch",
+  imageView: "ViewImage",
+  imageGeneration: "ImageGeneration",
+  // `toolName` gives the name of the tool called instead.
+  mcpToolCall: "mcp",
+  dynamicToolCall: "dynamic",
+  // What was said, thought or planned, and what the session was given.
+  userMessage: null,
+  agentMessage: null,
+  reasoning: null,
+  plan: null,
+  hookPrompt: null,
+  functionCallOutput: null,
+  // The thread's own course: it waits, shortens its context, or reviews.
+  sleep: null,
+  contextCompaction: null,
+  enteredReviewMode: null,
+  exitedReviewMode: null,
+  // Its subagents: counted in its usage (`usage.subagent`), not shown as calls yet.
+  collabAgentToolCall: null,
+  subAgentActivity: null,
+};
+
+function toolName(item: ThreadItem): string | null {
   if (item.type === "mcpToolCall") return `mcp__${item.server}__${item.tool}`;
   if (item.type === "dynamicToolCall") return item.tool;
-  return undefined;
+  return ITEM_TOOLS[item.type];
 }
 
 /** What a session's parts change as its turns go: one record, so each part reads the current value. */
