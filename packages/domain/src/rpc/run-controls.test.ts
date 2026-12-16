@@ -5,13 +5,28 @@ import { expect, onTestFinished, test, vi } from "vitest";
 import { z } from "zod";
 import { openAttachment } from "../data/files.ts";
 import * as schema from "../db/schema.ts";
-import { agentConsults, agents, artifacts, attachments, chatQueue, messages, proposals, questions, runs, stepRuns, workspaceMembers } from "../db/schema.ts";
+import {
+  agentConsults,
+  agents,
+  artifacts,
+  attachments,
+  chatQueue,
+  messages,
+  proposals,
+  questions,
+  runs,
+  type RunTrigger,
+  stepRuns,
+  workspaceMembers,
+} from "../db/schema.ts";
 import { CliHarnessAdapter } from "../engine/cli-harness.ts";
 import { Engine } from "../engine/engine.ts";
+import { runView, stepView } from "../engine/views.ts";
 import { writeMemory } from "../memory/store.ts";
 import { readMemory } from "../memory/tools.ts";
 import { PLATFORM_TOOLS, procedureOf, procedurePaths } from "../platform/tools.ts";
 import { harnessIn, ownerContext, personContext, recordingHub, runnerWithClis, secondWorkspace, stemOf } from "../runners/test-support.ts";
+import { JOB } from "../triggers/model.ts";
 import { defaultWorkflowDef } from "../workflows/model.ts";
 import { router } from "./router.ts";
 
@@ -448,8 +463,17 @@ test("run controls › a private conversation's ids reach nobody who can't open 
   // The checkpoint of its root cause went to Bo, and an agent answered another of his: items he keeps, of a run he can't open.
   const item = { runId, ownerId: "bo", addresseeId: "bo", placement: "notifications" as const, kind: "approval" as const, status: "answered" as const, rootId };
   const payload = { kind: "permission" as const, toolName: "checkpoint", input: {}, canAlwaysAllow: false };
+  await db.insert(stepRuns).values({ id: "step_private", runId, nodeId: "n_later", status: "failed" });
   await db.insert(questions).values({
-    ...{ ...item, id: "checkpoint", payload, answer: { kind: "permission", decision: "allow" }, answeredAt: new Date(), consultRunId: consultedId },
+    ...{
+      ...item,
+      id: "checkpoint",
+      stepRunId: "step_private",
+      payload,
+      answer: { kind: "permission", decision: "allow" },
+      answeredAt: new Date(),
+      consultRunId: consultedId,
+    },
     answeredBy: { type: "agent", agentId: "agent_bo", runId: consultedId, name: "Expert" },
   });
 
@@ -478,7 +502,7 @@ test("run controls › a private conversation's ids reach nobody who can't open 
       const got = await answered(path, input as object, as);
       // A Job reads its person's own runs, and an approval's question goes to a person.
       if ("refused" in got) expect(got, `${path} as ${who(as)}`).toMatchObject({ refused: expect.stringMatching(/^(FORBIDDEN|NOT_FOUND)$/) });
-      for (const id of [runId, consultedId]) expect(JSON.stringify(got), `${path} as ${who(as)}`).not.toContain(id);
+      for (const id of [runId, consultedId, "step_private"]) expect(JSON.stringify(got), `${path} as ${who(as)}`).not.toContain(id);
     }
   // Bo still sees what happened, without where; Ana sees both.
   expect((await answered("jobs.get", { id: "reaction" }, s.bo)).out).toMatchObject({ cause: { kind: "event", eventId: "evt_reaction", depth: 1 } });
@@ -493,6 +517,8 @@ test("run controls › a private conversation's ids reach nobody who can't open 
       id: "checkpoint",
       runId: null,
       run: { id: null },
+      agent: expect.objectContaining({ id: null }),
+      trigger: null,
       consultRunId: null,
       answeredBy: expect.objectContaining({ name: "Expert", runId: null }),
     }),
@@ -508,4 +534,82 @@ test("run controls › a private conversation's ids reach nobody who can't open 
   expect((await audited(s.mia, runId)).length).toBeGreaterThan(0);
   for (const row of await audited(s.mia, runId)) expect(row.openable).toEqual([]);
   expect((await audited(s.ana, runId)).every((row) => row.openable.includes(runId))).toBe(true);
+});
+
+test("run controls › a private chat that started a Job, or consulted one, before its id was kept from them is named only to who can open it", async () => {
+  const s = await conversation();
+  const { db, workspaceId } = s.owner;
+  // As rows made then say it: in the trigger, in its step's copy and in the prompt it filled.
+  const old = async (id: string, trigger: Extract<RunTrigger, { type: "event" | "consult" }>) => {
+    await db.insert(runs).values({
+      id,
+      ownerId: "bo",
+      workspaceId,
+      agentId: "agent_bo",
+      source: "agent",
+      version: 1,
+      status: "running",
+      def: defaultWorkflowDef("start"),
+      trigger,
+    });
+    await db.insert(stepRuns).values([
+      { id: `${id}_trigger`, runId: id, nodeId: "trigger", status: "succeeded", outputs: trigger.outputs },
+      {
+        id: `${id}_step`,
+        runId: id,
+        nodeId: "job",
+        status: "running",
+        outputs: { result: `Read ${s.runId}.` },
+        start: { prompt: `- Job: ${s.runId}, finished` } as never,
+      },
+    ]);
+  };
+  await old("after", {
+    type: "event",
+    eventId: "evt",
+    outputs: { table_id: JOB, operation: "finished", job_id: s.runId, agent_id: s.clerk.id, agent: "Clerk", status: "succeeded" },
+  });
+  await old("consulted", { type: "consult", questionId: "q", outputs: { question: "Which?", asking_agent: "Clerk", asking_job_id: s.runId } });
+  // A polled item's own field of that name is no Job's id: everyone keeps it.
+  const item = { item_id: "1", item: "{}", job_id: "J-42" };
+  await db.insert(runs).values({
+    ...{ id: "polled", ownerId: "bo", workspaceId, agentId: "agent_bo", source: "agent", version: 1, status: "running" },
+    trigger: { type: "poll", triggerId: "t", itemId: "1", toolId: "tool", action: "list", outputs: item },
+  });
+
+  /** All that a reader gets of a run: its snapshot, the stream's, and its rows as the engine publishes them and read again. */
+  const reads = async (runId: string, as: Reader) => {
+    const got = await call(router.runs.get, { runId }, { context: as });
+    const abort = new AbortController();
+    const stream = await call(router.runs.stream, { runId }, { context: as, signal: abort.signal });
+    const next = async () => (await stream.next()).value;
+    const streamed: unknown[] = [await next()];
+    const [run] = await db.select().from(runs).where(eq(runs.id, runId));
+    const steps = await db.select().from(stepRuns).where(eq(stepRuns.runId, runId));
+    const events = s.owner.engine.events;
+    events.publish(runId, { type: "run", run: runView(run!) });
+    for (const step of steps) events.publish(runId, { type: "step", step: stepView(step) });
+    events.publish(runId, { type: "changed", rows: [{ kind: "run", id: runId }, ...steps.map((step) => ({ kind: "step" as const, id: step.id }))] });
+    for (let i = 0; i < 2 * (1 + steps.length); i++) streamed.push(await next());
+    abort.abort();
+    await stream.return?.(undefined);
+    return [got, ...streamed];
+  };
+  for (const runId of ["after", "consulted"]) {
+    for (const as of [s.bo, s.mia, s.job])
+      for (const read of await reads(runId, as)) expect(JSON.stringify(read), `${runId} as ${who(as)}`).not.toContain(s.runId);
+    for (const read of await reads(runId, s.ana)) expect(JSON.stringify(read), runId).toContain(s.runId);
+  }
+  // The rest of it stays.
+  const { run, steps } = await call(router.runs.get, { runId: "after" }, { context: s.bo });
+  const kept = { table_id: JOB, operation: "finished", job_id: "(private)", agent_id: s.clerk.id, agent: "Clerk", status: "succeeded" };
+  expect(run.trigger).toEqual({ type: "event", eventId: "evt", outputs: kept });
+  expect(steps.find((step) => step.id === "after_trigger")).toMatchObject({ outputs: kept });
+  expect(steps.find((step) => step.id === "after_step")).toMatchObject({ prompt: "- Job: (private), finished", outputs: { result: "Read (private)." } });
+  for (const as of [s.bo, s.job]) {
+    const listed = await call(router.runs.list, {}, { context: as });
+    expect(listed.map((r) => r.id)).toEqual(expect.arrayContaining(["after", "consulted", "polled"]));
+    expect(JSON.stringify(listed), who(as)).not.toContain(s.runId);
+    expect(listed.find((r) => r.id === "polled")!.trigger).toMatchObject({ outputs: item });
+  }
 });

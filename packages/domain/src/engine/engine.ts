@@ -12,7 +12,10 @@ import { eachScope, inRunScope, inScope, refusalOf, refuses, SYSTEM } from "../d
 import {
   ACTIVE_RUN,
   activeRun,
+  activeStep,
+  asksInRun,
   handedStep,
+  leftConversation,
   consultToOpen,
   heldStep,
   heldWork,
@@ -77,7 +80,7 @@ import { BudgetHolds } from "./budget-holds.ts";
 import { Chats } from "./chats.ts";
 import { QuestionFlow } from "./question-flow.ts";
 import { Checkpoints } from "./checkpoints.ts";
-import { Consulting } from "./consulting.ts";
+import { Consulting, type StopReason } from "./consulting.ts";
 import { Delivery } from "./delivery.ts";
 import { PersonalGrants } from "./personal-grants.ts";
 import { SessionResumes } from "./session-resumes.ts";
@@ -128,9 +131,6 @@ import type { Applying } from "../spending/scopes.ts";
 
 const traces = tracer("engine");
 const counts = meter("engine");
-
-/** Why a Job was stopped, as its `job.failed` Audit row says: a person, a declined checkpoint, a consult taken back. */
-type StopReason = "stopped" | "stopped-checkpoint" | "consult-revoked";
 
 /**
  * The conversation a new Job is in (`workspace/access.ts`): a chat is its own; a consulted Job works in its asker's, any
@@ -535,6 +535,11 @@ export class Engine {
     return runId;
   }
 
+  /** Asks again about each checkpoint nobody is asked about (`Checkpoints.askAgain`). */
+  askCheckpointsAgain(): Promise<void> {
+    return this.checkpoints.askAgain();
+  }
+
   /** Publishes the checkpoint Approvals whose transaction committed (`Checkpoints.announceCheckpoints`). */
   announceCheckpoints(): Promise<void> {
     return this.checkpoints.announceCheckpoints();
@@ -682,7 +687,7 @@ export class Engine {
       .where(eq(roots.id, rootId))
       .returning();
     if (root.state === "going" && !root.dontAsk && jobs - root.countedFrom >= (await checkpointOf(tx, agent.workspaceId))) {
-      this.checkpoints.note(await pause(tx, counted!, jobs, runId));
+      this.checkpoints.note(await pause(tx, counted!, runId));
     }
     return runId;
   }
@@ -693,14 +698,65 @@ export class Engine {
    * its sessions are told to end. A stop that doesn't reach a runner is sent again when the
    * runner is back with the session (`reconcile`).
    */
-  async stopRun(runId: string): Promise<void> {
-    const out: Out[] = [];
-    const sessions = await this.db.transaction(async (tx) => {
+  stopRun(runId: string): Promise<void> {
+    return this.stopAll(async (tx, out) => {
       const run = await lockRun(tx, runId);
       if (!run) throw new EngineError("NOT_FOUND", message("workflows.runNotFound"));
       if (!ACTIVE_RUN.includes(run.status)) throw new EngineError("CLOSED", message("engine.runOver"));
       return this.stopIn(tx, runId, out);
     });
+  }
+
+  /**
+   * Stops, as a person's stop does, the conversations of people who may no longer open their
+   * workspace (`leftConversation`), with the agents each consulted and the questions, proposals and
+   * queued messages that wait there. Membership is read here and nothing is kept: someone back writes
+   * in their chat and it goes on. What a conversation set off outside it is the workspace's and goes on.
+   */
+  async endLeft(): Promise<void> {
+    const inLeft = leftConversation(this.db);
+    const going = await this.db.selectDistinct({ id: runs.conversationId }).from(runs).where(and(activeRun, inLeft));
+    const working = await this.db
+      .selectDistinct({ id: runs.conversationId })
+      .from(runs)
+      .innerJoin(stepRuns, eq(stepRuns.runId, runs.id))
+      .where(and(activeStep, inLeft));
+    const asking = await this.db
+      .selectDistinct({ id: runs.conversationId })
+      .from(runs)
+      .innerJoin(questions, eq(questions.runId, runs.id))
+      .where(and(asksInRun, inLeft));
+    for (const id of new Set([...going, ...working, ...asking].map((r) => r.id!)))
+      await inRunScope(this.db, id, () => this.endConversation(id)).catch((err: unknown) => logError("engine.endLeft failed", err, { ref: id }));
+  }
+
+  private endConversation(id: string): Promise<void> {
+    return this.stopAll(async (tx, out) => {
+      // First: a consult opens under its asker's lock, so nothing joins the conversation from here on.
+      await lockRun(tx, id);
+      // Read under that lock: its person may be back. Once they are gone, all its runs, those over too (none once another pass ended them).
+      const all = (
+        await tx
+          .select({ id: runs.id })
+          .from(runs)
+          .where(and(eq(runs.conversationId, id), leftConversation(tx)))
+      ).map((r) => r.id);
+      if (!all.length) return [];
+      const going = await lockRuns(tx, all);
+      spanEvent("engine.conversation.left", { "dispand.run.id": id, "dispand.jobs.count": going.length });
+      const ended: StepRow[] = [];
+      // An asker before whom it consulted, as they were locked, or the consult would read as answered. Then those over: a branch of one may still be at work.
+      for (const runId of new Set([...going, ...all])) ended.push(...(await this.stopIn(tx, runId, out, "stopped-left")));
+      // What waits in a run that was over.
+      await this.consults.expire(tx, inArray(questions.runId, all), out, "stopped-left");
+      return ended;
+    });
+  }
+
+  /** Runs the stop `work` makes in its transaction, then ends the sessions of the steps it returns. */
+  private async stopAll(work: (tx: Tx, out: Out[]) => Promise<StepRow[]>): Promise<void> {
+    const out: Out[] = [];
+    const sessions = await this.db.transaction((tx) => work(tx, out));
     this.publish(out);
     this.endSessions(sessions);
     // Its queued messages can't go any more: they fail, saying so.

@@ -2,15 +2,19 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { useAui } from "@assistant-ui/react";
 import { afterEach, expect, test, vi } from "vitest";
 import type { RunSnapshot } from "../../lib/run-state.ts";
 import "../../test/jsdom-shims.ts";
 
+vi.mock("@tanstack/react-router", async (original) => ({
+  ...(await original<typeof import("@tanstack/react-router")>()),
+  Link: ({ to, children }: { to: string; children: ReactNode }) => <a href={to}>{children}</a>,
+}));
 vi.mock("../../lib/api.ts", async () => (await import("../../test/fake-api.ts")).apiModule());
 const { fake } = await import("../../test/fake-api.ts");
-const { attachment, chatDef, workflowView } = await import("../../test/fixtures.ts");
+const { agentRow, attachment, chatDef, questionRow, workflowView } = await import("../../test/fixtures.ts");
 
 const { ChatPanel } = await import("./ChatPanel.tsx");
 // Loaded up front, or the first chat's wait would include transforming the whole chat stack.
@@ -615,6 +619,27 @@ test.each([
   expect(screen.queryByText("Answer the question above to continue.")).toBeNull();
   expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
   expect(screen.getByLabelText<HTMLTextAreaElement>("Message").disabled).toBe(true);
+});
+
+test("a consult is waited for as someone else's answer, until its agent asks the reader", async () => {
+  const consult = {
+    ...proposalQuestion(false),
+    id: "q_consult",
+    proposalId: null,
+    waitsFor: null,
+    payload: { kind: "consult" as const, agentId: "agent_2", question: "Which plan?" },
+  };
+  fake.agents.list.mockResolvedValue([agentRow({ id: "agent_2", name: "Architect" })]);
+  fake.questions.list.mockResolvedValue([]);
+  fake.runs.stream.mockImplementation(streamOf(snapshot([consult])));
+  mount("run_1");
+  expect(await screen.findByText("Waiting for an answer from someone else.")).toBeTruthy();
+  cleanup();
+  fake.questions.list.mockResolvedValue([questionRow({ id: "q_theirs", consults: ["q_consult"] })]);
+  mount("run_1");
+  expect(await screen.findByText("Answer the question above to continue.")).toBeTruthy();
+  expect(screen.getByText(/^Architect is waiting for an answer\./)).toBeTruthy();
+  expect(screen.queryByText("Waiting for an answer from someone else.")).toBeNull();
 });
 
 test("a pending proposal holds the draft across Enter and approval shortcuts until the decision arrives", async () => {

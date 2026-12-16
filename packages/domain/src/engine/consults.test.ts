@@ -735,7 +735,7 @@ test("a consult asked by a turn in progress while its root is paused makes no Jo
       .select()
       .from(roots)
       .where(eq(roots.id, (await s.run(asker.runId)).rootId!));
-    const checkpoint = await s.context.db.transaction((tx) => pause(tx, root!, root!.jobs, expertRun));
+    const checkpoint = await s.context.db.transaction((tx) => pause(tx, root!, expertRun));
     const q = await s.consult(expertSession, s.third.id);
     expect(await s.question(q.id)).toMatchObject({ status: "pending", consultRunId: null });
     return { asker, expertRun, q, checkpoint };
@@ -930,7 +930,7 @@ test.skipIf(!onPostgres)(
       .select()
       .from(roots)
       .where(eq(roots.id, (await s.run(asker.runId)).rootId!));
-    const checkpoint = await s.context.db.transaction((tx) => pause(tx, root!, root!.jobs, expertRun));
+    const checkpoint = await s.context.db.transaction((tx) => pause(tx, root!, expertRun));
     // Asked while the root is paused: no Job of the third agent yet, the expert's run its only one.
     const q = await s.consult(expertSession, s.third.id);
     expect(await s.question(q.id)).toMatchObject({ status: "pending", consultRunId: null });
@@ -979,7 +979,7 @@ test.skipIf(!onPostgres)(
       .select()
       .from(roots)
       .where(eq(roots.id, (await s.run(asker.runId)).rootId!));
-    const checkpoint = await s.context.db.transaction((tx) => pause(tx, root!, root!.jobs, expertRun));
+    const checkpoint = await s.context.db.transaction((tx) => pause(tx, root!, expertRun));
     // The asker's trigger on Jobs, with fires waiting: two for events of the paused root, the second naming a
     // budget that no longer holds it (the tick's `markWaiting` clears it), and one for an event of a going root.
     const watcher = await call(

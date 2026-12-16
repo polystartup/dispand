@@ -76,7 +76,7 @@
   provider's own channels for them. A block binds no model and changes nothing an agent may do:
   its rights do ([attackers.md](attackers.md)).
 - **A session gets its agent's skills and tools, and no more.** For a Job, what its snapshot
-  holds and the agent still has; for a workflow run, the agent's as they are. A tool reached by
+  holds and the agent still has (on a runner, a skill taken away stays until the session ends, a tool is refused as soon as the runner is told); for a workflow run, the agent's as they are. A tool reached by
   URL is called on the server only, for cloud sessions, with its sealed headers opened for that
   call: a session start never carries a tool's address or headers, only the names of the
   runner's own MCP servers the agent was given (and only those of the harness's runner), and the plugin servers that runner allowed. Every

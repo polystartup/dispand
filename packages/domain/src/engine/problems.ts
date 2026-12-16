@@ -1,6 +1,7 @@
 import { cliTooOld, SessionStart, TEXT } from "@dispand/runner-protocol";
+import { and, eq, inArray, isNull, or } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
-import type { Placement, runners } from "../db/schema.ts";
+import { agents, type Placement, type runners } from "../db/schema.ts";
 import { personalOnly, PROVIDER } from "../runners/grants.ts";
 import { type MessageKey, stored } from "../messages/index.ts";
 import { loadTableSchemas } from "../data/tables.ts";
@@ -83,4 +84,14 @@ export async function runIssues(db: Db | Tx, workspaceId: string, def: WorkflowD
     ...validateDataSteps(def, await loadTableSchemas(db, workspaceId, tableIdsOf(def))),
     ...validateToolSteps(def, await loadToolSchemas(db, workspaceId, toolIdsOf(def))),
   ];
+}
+
+/** Whether each of these agents (each id once) is the workspace's still, and no other person's Assistant than `actorId`'s. */
+export async function hasAgents(db: Db | Tx, actorId: string | null, workspaceId: string, ids: string[]): Promise<boolean> {
+  if (ids.length === 0) return true;
+  const rows = await db
+    .select({ id: agents.id })
+    .from(agents)
+    .where(and(eq(agents.workspaceId, workspaceId), or(isNull(agents.builtIn), actorId ? eq(agents.ownerId, actorId) : undefined), inArray(agents.id, ids)));
+  return rows.length === ids.length;
 }

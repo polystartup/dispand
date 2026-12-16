@@ -34,6 +34,27 @@ async function namesOf(db: Db, workspaceId: string, ids: string[]): Promise<Map<
 }
 
 /**
+ * The consults each of `jobs` works on, nearest first: the one it answers, the one the Job that
+ * asked it answers, and so on up, as far as `reader` may read the Jobs that asked. Ids only.
+ */
+export async function consultsAbove(reader: RunReader, workspaceId: string, jobs: Pick<RunRow, "id" | "cause">[]): Promise<Map<string, string[]>> {
+  const askers = new Map<string, RunRow["cause"]>();
+  for (let level = jobs; level.length;) {
+    const ids = level.flatMap(({ cause }) => (cause?.kind === "consult" ? [cause.jobId] : []));
+    level = ids.length
+      ? await reader.db
+          .select({ id: runs.id, cause: runs.cause })
+          .from(runs)
+          .where(and(eq(runs.workspaceId, workspaceId), inArray(runs.id, ids), readableRun(reader)))
+      : [];
+    for (const { id, cause } of level) askers.set(id, cause);
+  }
+  const above = (cause: RunRow["cause"]): string[] =>
+    cause?.kind === "consult" && askers.has(cause.jobId) ? [cause.questionId, ...above(askers.get(cause.jobId)!)] : [];
+  return new Map(jobs.map(({ id, cause }) => [id, above(cause)]));
+}
+
+/**
  * One Job's consults: those it asked (the agent, the state, the consulted Job once there is one,
  * the question and the answer or the reason there is none), and the consult it answers (the
  * asking agent and Job, and the question) when `reader` may read the asking Job.

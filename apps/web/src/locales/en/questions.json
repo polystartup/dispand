@@ -733,7 +733,11 @@
     },
     "mute": "Don't tell me again this month",
     "muted": "Not told again this month",
-    "reopened": { "chat": "A chat has been paused since {{time}}.", "job": "A Job has been paused since {{time}}." },
+    "reopened": {
+      "chat": "A chat has been paused since {{time}}.",
+      "job": "A Job has been paused since {{time}}.",
+      "private": "A private conversation has been paused since {{time}}."
+    },
     "others": {
       "title": "Also limited by:",
       "workspace": "This workspace",

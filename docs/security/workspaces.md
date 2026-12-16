@@ -76,13 +76,15 @@
   no run and for one the caller can't read (to the members of an organization the install refuses, a run of theirs answers that refusal). Every other file that names a table or a column holding what a run says
   is listed, with what keeps its reads right, in `db/run-content.test.ts`: a new one fails until it is. The test doesn't see
   a name inside raw `sql` text: review does.
-  A run's id alone tells that a conversation exists and when it started, so what names a run (what caused a Job, who
+  A run's id alone tells that a conversation exists and when it started, so what names a run (what caused a Job, its trigger and its prompt included, who
   wrote a memory entry, whose question it is and who answered it, a schedule's fires) gives the id only to who can open that run
   (`readableIds`), and a consulted agent isn't told which Job asks. Two places keep it, for managers: the Audit, whose rows link only the Jobs their reader can open,
-  and the limit per Job's item.
+  and the limit per Job's item. A Job that a private chat started before this rule still holds the chat's id: a read leaves it out of its trigger, its steps' values and its prompt,
+  not out of what its agent wrote in a message, and one still to start at the upgrade is given it.
   **Whoever may change an agent receives what people tell it.** A new conversation takes the agent as it is then, and any
   member may edit an ordinary agent. An open one with an agent keeps the instructions it started with, on a cloud model, Claude Code and Codex
-  alike, and of the skills and tools it started with those the agent still has (`AgentSnapshot`, `engine/tooling.ts`). The rest is read
+  alike, and of the skills and tools it started with those the agent still has (`AgentSnapshot`, `engine/tooling.ts`). On a runner, a skill taken away
+  from the agent stays usable until the session ends, as its files are there already; a tool taken away is refused as soon as the runner is told, normally at once. The rest is read
   as it is now, at each model call on a cloud model and when a session starts or resumes on a runner (an HTTP tool's address at each call on both): the model's address or the
   machine, the harness's own instructions for a cloud model, what those skills say, where those tools' calls go, and the native plugins the
   agent is granted. So a manager who points its harness at another address, or moves it to another runner, gets the whole
@@ -95,11 +97,18 @@
   A conversation's questions go to its person alone, even when "May ask people" is on and for what a consulted
   agent asks: there is no next hop (neither the agent's creator nor the organization's owner), so a question
   asked outside a chat that its person doesn't answer within 72 hours, or can no longer answer, ends unanswered
-  (`engine/routing.test.ts`). One asked in the chat itself waits there.
+  (`engine/routing.test.ts`). One asked in the chat itself waits there, for as long as its person may open the workspace.
+  **When its person leaves**, archived, removed from the workspace or out of the organization, the scheduler's next tick
+  stops their conversations, shared or not: the turn under way, what it consulted, the queue, and every question that
+  waits, with the proposal behind it, in a conversation that was already over too (`Engine.endLeft`). It reads the membership then and
+  stores nothing, so someone back before the tick loses nothing, and someone back later goes on with a message. What they
+  shared stays readable, and the workspace's Jobs they started go on. A checkpoint's Approval is the exception: it moves on to whoever the Job's
+  questions go to then, since the workspace's Jobs wait behind it (`engine/leaving.test.ts`).
   A manager no longer stops another person's private conversation, or what it consulted, from What waits, and
-  decides a limit per Job's item by the Jobs' ids, with no text and no link. What a conversation's agent wrote
+  decides a limit per Job's item by the Jobs' ids, with no text and no link. A budget's item opened again because such a
+  conversation is held at it says that a private conversation paused, and since when: no agent, person, title or link (`spending/budget-item.test.ts`). What a conversation's agent wrote
   in a row, a file or an e-mail is not made private by this: it is the workspace's.
-- **A person's Assistant is theirs alone.** Other members neither see nor change it, its triggers, its chats or its memory, and no Job of another person reads its chats or memory. We decided that no Job consults an Assistant, whoever runs it, whatever the asking agent's consult mode, since a consult's answer lands in a Job the workspace reads; an Assistant still consults other agents. The check runs when a consult opens and again when its answer is delivered. A Stem's question becomes the input of the consulted agent's Job, which belongs to Stem's conversation: only its person reads it; Stem consults every agent on its side by default (we decided Stem answers for the whole workspace), and none it isn't allowed to.
+- **A person's Assistant is theirs alone.** Other members neither see nor change it, its triggers, its chats or its memory, and no Job of another person reads its chats or memory. We decided that no Job consults an Assistant, whoever runs it, whatever the asking agent's consult mode, since a consult's answer lands in a Job the workspace reads; an Assistant still consults other agents. The check runs when a consult opens and again when its answer is delivered. A Stem's question becomes the input of the consulted agent's Job. Asked in a conversation, that Job belongs to it and only its person reads it; asked by a scheduled review, it is in none and the workspace's members read it; Stem consults every agent on its side by default (we decided Stem answers for the whole workspace), and none it isn't allowed to.
   Its spend is folded into the workspace's figures and never shown apart to anyone else: Settings ›
   Spending names a person's Stem's spend and models only to that person, and the Stems' sum only
   once it covers at least three people besides the reader. In a smaller workspace the month's total

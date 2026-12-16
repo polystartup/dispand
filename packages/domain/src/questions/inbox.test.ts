@@ -13,7 +13,7 @@ import { FakeAdapter } from "../engine/test-support.ts";
 import type { Bundle, TableScope } from "../platform/bundles.ts";
 import { callPlatformTool, toolsOf, type JobIdentity } from "../platform/call.ts";
 import { router } from "../rpc/router.ts";
-import { runnerWithClis, asCli, ownerContext, personContext, recordingHub, untagged } from "../runners/test-support.ts";
+import { runnerWithClis, asCli, ownerContext, personContext, recordingHub, stemOf, untagged } from "../runners/test-support.ts";
 
 const SECRET = "Should the merger with the other firm go ahead?";
 const choice: QuestionPayload = {
@@ -221,7 +221,7 @@ test("an item held at a checkpoint is invisible", async () => {
     .select()
     .from(roots)
     .where(eq(roots.id, (await s.runOf(asking.runId)).rootId!));
-  await s.context.db.transaction((tx) => pause(tx, root!, root!.jobs, asking.runId));
+  await s.context.db.transaction((tx) => pause(tx, root!, asking.runId));
   const q = await s.consult(asking.runId, s.expert.id);
   // Not addressed until its root goes on and it opens: consent and rights are checked again then.
   expect(await s.questionOf(q.id)).toMatchObject({ status: "pending", consultRunId: null, addresseeAgentId: null });
@@ -412,6 +412,33 @@ test("a proposal declined with words in the chat: the agent is told them, the it
   // Words never approve, whatever they say.
   expect(await s.tool(job, "agents_update", input)).toMatchObject({ ok: false, error: expect.stringMatching(/needs the owner's approval/) });
   await expect(call(router.questions.answer, { questionId: approval.id, answer: allow }, { context: s.context })).rejects.toMatchObject({ code: "CONFLICT" });
+});
+
+test("a question that waits carries the consults its Job works on, any depth up; a Job's own, none", async () => {
+  const s = await setup();
+  await s.set(s.expert.id, { consultMode: "whitelist" });
+  await s.context.db.insert(agentConsults).values({ agentId: s.expert.id, consultedId: s.other.id });
+  const asking = await s.jobOf(s.asker);
+  const first = await s.consult(asking.runId, s.expert.id);
+  const expertRun = await s.consulted(first.id);
+  const second = await s.consult(expertRun, s.other.id);
+  const own = await s.ask(asking.runId);
+  const below = await s.ask(expertRun);
+  const deepest = await s.ask(await s.consulted(second.id));
+  const items = await call(router.questions.list, { status: "pending" }, { context: s.context });
+  expect(new Map(items.map((i) => [i.id, i.consults]))).toEqual(
+    new Map([
+      [own.id, []],
+      [below.id, [first.id]],
+      [deepest.id, [second.id, first.id]],
+    ]),
+  );
+  // Asked by a Job its reader can't open (another person's Stem's, on a schedule): that consult's id isn't given.
+  const pat = await personContext(s.context, "pat", "member");
+  const stem = await stemOf(pat, s.expert.harnessId);
+  await s.context.db.update(runs).set({ ownerId: pat.ownerId, agentId: stem.agentId }).where(eq(runs.id, asking.runId));
+  const given = new Map((await call(router.questions.list, { status: "pending" }, { context: s.context })).map((i) => [i.id, i.consults]));
+  expect([given.get(below.id), given.get(deepest.id)]).toEqual([[], [second.id]]);
 });
 
 test("a person reads an agent's inbox: its consults, read-only, with the Job answering each; an agent that isn't there is not found", async () => {

@@ -115,7 +115,7 @@ const ALLOWED: [string, string, string, number, Kind][] = [
     1,
     "identity",
   ],
-  ["engine/addressee.ts", "addresseeOf", 'if (run.builtIn === "assistant" && run.ownerId) return run.ownerId;', 1, "identity"],
+  ["engine/addressee.ts", "addresseeOf", 'if (run.builtIn === "assistant" && run.ownerId && !checkpoint) return run.ownerId;', 1, "identity"],
   [
     "memory/tools.ts",
     "writeMemoryTool",
@@ -345,6 +345,14 @@ const ALLOWED: [string, string, string, number, Kind][] = [
     "spending/audit.ts",
     "recordPaused",
     'await recordAudit(tx, { workspaceId: run.workspaceId, ownerId: run.ownerId, actor: { type: "job", runId: run.id }, agentId: run.agentId, jobId: run.id, action: "job.paused", resource: { type: "job", id: run.id }, details });',
+    1,
+    "identity",
+  ],
+  // A workflow chat going on: its later steps' agents, which may be its person's own Stem (`requireAgents`, at a start).
+  [
+    "engine/step-lifecycle.ts",
+    "reopen",
+    'if (!(await hasAgents(tx, run.ownerId, run.workspaceId, agentIds))) throw new EngineError("INVALID", message("engine.laterAgentGone"));',
     1,
     "identity",
   ],

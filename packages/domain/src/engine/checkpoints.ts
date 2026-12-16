@@ -1,13 +1,14 @@
 import type { Answer } from "@dispand/runner-protocol";
-import { and, eq, inArray, isNotNull, isNull } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, isNull } from "drizzle-orm";
 import type { AuditActor } from "../audit/model.ts";
 import { recordAudit } from "../audit/record.ts";
 import type { Db, Tx } from "../db/client.ts";
 import { eventFires, events, questions, roots, runs, stepRuns } from "../db/schema.ts";
 import { inRunScope, inScope, SYSTEM } from "../db/scope.ts";
-import { meter } from "../telemetry/index.ts";
-import { ACTIVE_RUN } from "./discovery.ts";
-import { pausedGauge, ROOT_STOPPED } from "./roots.ts";
+import { logError } from "../log.ts";
+import { meter, spanEvent } from "../telemetry/index.ts";
+import { ACTIVE_RUN, unaskedRoot } from "./discovery.ts";
+import { askCheckpoint, pausedGauge, ROOT_STOPPED } from "./roots.ts";
 import { lockFires, lockRoot, lockRuns } from "./step-rows.ts";
 import { isRunBound, type Out, type QuestionRow, questionView, runBound, type StepRow } from "./views.ts";
 
@@ -61,13 +62,43 @@ export class Checkpoints {
   }
 
   /**
+   * Each paused root with no Approval pending (its person's conversation was erased, and the Approval
+   * with it) is asked about again, of whoever its questions go to now, on its latest Job; with no Job
+   * left, it ends as a decline ends it: what it held would wait for good. Called by the scheduler.
+   */
+  async askAgain(): Promise<void> {
+    const unasked = await this.db.select({ id: roots.id }).from(roots).where(unaskedRoot(this.db));
+    for (const { id } of unasked)
+      await this.db.transaction((tx) => this.askRootAgain(tx, id)).catch((err: unknown) => logError("checkpoint.askAgain failed", err, { ref: id }));
+  }
+
+  private async askRootAgain(tx: Tx, rootId: string): Promise<void> {
+    const root = await lockRoot(tx, rootId);
+    // Read under the lock: another scheduler's pass asked, or ended it.
+    const [unasked] = await tx
+      .select({ id: roots.id })
+      .from(roots)
+      .where(and(eq(roots.id, rootId), unaskedRoot(tx)));
+    if (!root || !unasked) return;
+    const [job] = await tx.select({ id: runs.id }).from(runs).where(eq(runs.rootId, rootId)).orderBy(desc(runs.createdAt), desc(runs.id)).limit(1);
+    spanEvent("engine.checkpoint.unasked", { "dispand.root.id": rootId, "dispand.root.kind": root.kind, "dispand.checkpoint.ended": !job });
+    if (job) return this.note(await askCheckpoint(tx, root, job.id));
+    await this.stopRoot(tx, root, (counted) =>
+      recordAudit(tx, {
+        workspaceId: root.workspaceId,
+        ownerId: root.ownerId,
+        actor: { type: "scheduler" },
+        action: "checkpoint.answered",
+        resource: { type: "root", id: rootId },
+        details: { decision: "no-jobs", ...counted },
+      }),
+    );
+  }
+
+  /**
    * A person answered a root's checkpoint, in `tx` with the root locked: approved, it goes on to
    * the next checkpoint; "don't ask again" (`allow-always`), it goes on with no more checkpoints;
-   * declined, it stops for good: its held events are processed with no Job, its deferred fires
-   * close as `stopped`, and its unfinished Jobs stop as a person's stop does, all in `tx`, so
-   * nothing of it is left going if the process stops right after (their sessions are told to end
-   * once it commits, or by the next reconcile). A stopped root makes no Job (`createJob`), and none of its sessions works
-   * again (`rootGoing`), so nothing of it is replayed after a reconnect or a restart.
+   * declined, it stops for good (`stopRoot`).
    */
   async settleRoot(
     tx: Tx,
@@ -108,6 +139,22 @@ export class Checkpoints {
       await pausedGauge(tx);
       return { goOn: rootId };
     }
+    return { stopped: await this.stopRoot(tx, root, audited) };
+  }
+
+  /**
+   * Stops a root for good, in `tx` with it locked: its held events are processed with no Job, its
+   * deferred fires close as `stopped`, and its unfinished Jobs stop as a person's stop does, all in
+   * `tx`, so nothing of it is left going if the process stops right after (their sessions are told to
+   * end once it commits, or by the next reconcile). A stopped root makes no Job (`createJob`), and none
+   * of its sessions works again (`rootGoing`), so nothing of it is replayed after a reconnect or a
+   * restart. `audited` writes its row, with what it stops.
+   */
+  private async stopRoot(
+    tx: Tx,
+    { id: rootId }: typeof roots.$inferSelect,
+    audited: (counted: { events: number; jobs: number }) => Promise<void>,
+  ): Promise<{ outs: Map<string, Out[]>; sessions: StepRow[] }> {
     await tx.update(roots).set({ state: "stopped" }).where(eq(roots.id, rootId));
     await pausedGauge(tx);
     const now = new Date();
@@ -138,6 +185,6 @@ export class Checkpoints {
       sessions.push(...(await this.host.stopIn(tx, id, out, "stopped-checkpoint")));
       outs.set(id, out);
     }
-    return { stopped: { outs, sessions } };
+    return { outs, sessions };
   }
 }

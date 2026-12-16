@@ -1,5 +1,6 @@
-import { and, eq, inArray, isNotNull, isNull, lte, ne, not, or, type SQL, sql } from "drizzle-orm";
-import type { Db } from "../db/client.ts";
+import { and, eq, exists, inArray, isNotNull, isNull, lte, ne, not, notExists, or, type SQL, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
+import type { Db, Tx } from "../db/client.ts";
 import {
   agents,
   chatQueue,
@@ -16,11 +17,11 @@ import {
   stepRuns,
   triggers,
   type RunStatus,
-  user,
   workflows,
   workspaces,
 } from "../db/schema.ts";
 import { inScope, SYSTEM, type Scope } from "../db/scope.ts";
+import { hasRole } from "../workspace/authorize.ts";
 import { ACTIVE_STEP, OPEN_STEP } from "./step-status.ts";
 import { CONSULT_CONFIRM } from "./views.ts";
 
@@ -131,31 +132,56 @@ const behindConfirm = sql`(${runs.consultDecision} is null and exists (select 1 
 const consultMayOpen = and(waitingConsult, activeRun, eq(roots.state, "going"));
 /** One to open now, read in its workspace's scope (`Engine.openConsultsHere`): no Approval of its person's ahead of it either. */
 export const consultToOpen = and(consultMayOpen, not(behindConfirm));
-/** A consult whose consulted run (`runs`, joined on `consult_run_id`) ended unanswered. */
-/**
- * A question that must move on by `now` (`Engine.sweepEscalations`): a routed one whose hop lapsed,
- * or any whose addressee was deleted or archived (a consult's goes to its agent, never a person).
- */
-const goneAddressee = or(
-  isNull(questions.addresseeId),
-  sql`exists (select 1 from ${user} where ${user.id} = ${questions.addresseeId} and ${user.archivedAt} is not null)`,
-);
-// A person's Assistant chat is private: its questions wait for them, or for the purge.
+/** Whose addressee may no longer open its run's workspace: archived, removed from it, or deleted. */
+const goneAddressee = (db: Db | Tx) =>
+  not(hasRole(db, questions.addresseeId, sql`(select ${runs.workspaceId} from ${runs} where ${runs.id} = ${questions.runId})`));
+// What a person's Stem asks is private: it waits for them, or for the purge.
 const inAssistantChat = sql`exists (select 1 from ${runs} join ${agents} on ${agents.id} = ${runs.agentId} where ${runs.id} = ${questions.runId} and ${agents.builtIn} = 'assistant')`;
-// So is a conversation: a question with no deadline (unrouted) waits for its person. A routed one ends unanswered
-// (`nextMove`), and a checkpoint's Approval moves on (`readdress`).
-const waitsInConversation = and(
+// So is a conversation: a question with no deadline (unrouted) waits for its person, or ends with it once they left
+// (`leftConversation`). A routed one ends unanswered (`nextMove`).
+const inConversation = and(
   isNull(questions.answerBy),
-  isNull(questions.rootId),
   sql`exists (select 1 from ${runs} where ${runs.id} = ${questions.runId} and ${runs.conversationId} is not null)`,
 );
-// An item with no run is never routed.
-export const lapsedEscalation = (now: Date) =>
+/**
+ * A question that must move on by `now` (`Engine.sweepEscalations`): a routed one whose hop lapsed, or any whose
+ * addressee is gone (a consult's goes to its agent, never a person). A checkpoint's Approval moves on wherever it was
+ * asked (`readdress`): the workspace's Jobs wait on it. An item with no run is never routed.
+ */
+export const lapsedEscalation = (db: Db | Tx, now: Date) =>
   and(
     eq(questions.status, "pending"),
     isNotNull(questions.runId),
-    or(lte(questions.answerBy, now), and(goneAddressee, ne(questions.kind, "consult"), sql`not ${inAssistantChat}`, not(waitsInConversation!))),
+    or(
+      lte(questions.answerBy, now),
+      and(goneAddressee(db), ne(questions.kind, "consult"), or(isNotNull(questions.rootId), and(not(inAssistantChat), not(inConversation!)))),
+    ),
   );
+const conversation = alias(runs, "left_conversation");
+/** A run of a conversation, shared or not, whose person may no longer open its workspace (`Engine.endLeft`): it stops, and one they shared stays readable. */
+export const leftConversation = (db: Db | Tx) =>
+  exists(
+    db
+      .select({ id: conversation.id })
+      .from(conversation)
+      .where(and(eq(conversation.id, runs.conversationId), not(hasRole(db, conversation.ownerId, conversation.workspaceId)))),
+  );
+/** A step at work or waiting: its run may be over, a branch's turn being left to finish (`Engine.closeEnded`). */
+export const activeStep = inArray(stepRuns.status, ACTIVE_STEP);
+/** What still waits for an answer in a run, whether it goes on or not; a checkpoint's Approval is its root's. */
+export const asksInRun = and(eq(questions.status, "pending"), isNull(questions.rootId));
+/** A root paused with no Approval pending (`Checkpoints.askAgain`): its Approval went with the conversation it was asked in. */
+export const unaskedRoot = (db: Db | Tx) =>
+  and(
+    eq(roots.state, "paused"),
+    notExists(
+      db
+        .select({ id: questions.id })
+        .from(questions)
+        .where(and(eq(questions.rootId, roots.id), eq(questions.status, "pending"))),
+    ),
+  );
+/** A consult whose consulted run (`runs`, joined on `consult_run_id`) ended unanswered. */
 export const unansweredConsult = and(eq(questions.kind, "consult"), eq(questions.status, "pending"), inArray(runs.status, ["succeeded", "failed"]));
 export const liveCloudStep = inArray(stepRuns.status, ["pending", "running", "waiting"]);
 
@@ -219,7 +245,27 @@ export async function claimOrganizations(db: Db, now: Date): Promise<string[]> {
  * question's status and deadline and its run's workspace, never from its route.
  */
 export function escalationScopes(db: Db, now: Date): Promise<Scope[]> {
-  return listed(() => ofRuns(db).innerJoin(questions, eq(questions.runId, runs.id)).where(lapsedEscalation(now)));
+  return listed(() => ofRuns(db).innerJoin(questions, eq(questions.runId, runs.id)).where(lapsedEscalation(db, now)));
+}
+
+/** Workspaces with a conversation of someone who left that goes on, or that a question still waits in (`Engine.endLeft`). */
+export function leftScopes(db: Db): Promise<Scope[]> {
+  return listed(
+    () => ofRuns(db).where(and(activeRun, leftConversation(db))),
+    () =>
+      ofRuns(db)
+        .innerJoin(stepRuns, eq(stepRuns.runId, runs.id))
+        .where(and(activeStep, leftConversation(db))),
+    () =>
+      ofRuns(db)
+        .innerJoin(questions, eq(questions.runId, runs.id))
+        .where(and(asksInRun, leftConversation(db))),
+  );
+}
+
+/** Workspaces with a checkpoint nobody is asked about (`Checkpoints.askAgain`). */
+export function unaskedScopes(db: Db): Promise<Scope[]> {
+  return listed(() => db.selectDistinct(scope).from(roots).innerJoin(workspaces, eq(workspaces.id, roots.workspaceId)).where(unaskedRoot(db)));
 }
 
 /** Workspaces with work `Engine.recover` goes on with. */

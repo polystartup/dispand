@@ -1,6 +1,6 @@
 import { ChatSelection } from "../harnesses/model.ts";
 import { ORPCError } from "@orpc/server";
-import { and, asc, count, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import { MAX_RESULT_FILES } from "@dispand/runner-protocol";
 import type { Db } from "../db/client.ts";
@@ -10,6 +10,7 @@ import {
   chatQueue,
   messages,
   questions,
+  type RunTrigger,
   runs as runsTable,
   scheduleFires,
   schedules,
@@ -22,7 +23,7 @@ import {
 import { EngineError, passOn } from "../engine/errors.ts";
 import { messageRow } from "../engine/message-parts.ts";
 import { movedOf } from "../engine/moved.ts";
-import { runIssues } from "../engine/problems.ts";
+import { hasAgents, runIssues } from "../engine/problems.ts";
 import {
   awaitsConsentOf,
   isRunBound,
@@ -47,6 +48,7 @@ import { authorize, hasRole, placeOfRun } from "../workspace/authorize.ts";
 import { loadTableSchemas } from "../data/tables.ts";
 import { runMarks } from "../spending/job.ts";
 import { consultMarks } from "../jobs/consults.ts";
+import { JOB } from "../triggers/model.ts";
 import { tableIdsOf } from "./data-steps.ts";
 import { structuralIssues } from "./derive.ts";
 import { agentIdsOf, defaultWorkflowDef, StorableText, WorkflowDef } from "./model.ts";
@@ -125,13 +127,7 @@ const definitionOf = async (db: Db, run: typeof runsTable.$inferSelect) => run.d
 
 /** Every agent the definition names must be the workspace's, and no other person's Assistant. */
 async function requireAgents(db: Db, actorId: string, workspaceId: string, def: WorkflowDef) {
-  const ids = agentIdsOf(def);
-  if (ids.length === 0) return;
-  const rows = await db
-    .select({ id: agents.id })
-    .from(agents)
-    .where(and(eq(agents.workspaceId, workspaceId), or(isNull(agents.builtIn), eq(agents.ownerId, actorId)), inArray(agents.id, ids)));
-  if (rows.length !== ids.length) throw new ORPCError("NOT_FOUND", message("workflows.agentNotFound"));
+  if (!(await hasAgents(db, actorId, workspaceId, agentIdsOf(def)))) throw new ORPCError("NOT_FOUND", message("workflows.agentNotFound"));
 }
 
 /** Every table the definition's data steps name must be one of the owner's. */
@@ -337,8 +333,38 @@ async function readRun(context: RunReader, runId: string) {
   return run;
 }
 
+/**
+ * The Jobs that started these runs, by their triggers, and that the reader can't open: a private conversation's no
+ * longer starts one nor says it consults, but rows made before that name it, in the trigger and in the steps it fed.
+ */
+async function hiddenJobs(reader: RunReader, triggers: RunTrigger[]): Promise<string[]> {
+  const named = triggers.flatMap((t) => {
+    if (t.type === "event" && t.outputs.table_id === JOB) return t.outputs.job_id ?? [];
+    return (t.type === "consult" && t.outputs.asking_job_id) || [];
+  });
+  const readable = await readableIds(reader, named);
+  return named.filter((id) => !readable.has(id));
+}
+const withoutJobs = (text: string, hidden: string[]) => hidden.reduce((left, id) => left.replaceAll(id, "(private)"), text);
+const outputsWithoutJobs = (outputs: Record<string, string>, hidden: string[]) =>
+  Object.fromEntries(Object.entries(outputs).map(([name, value]) => [name, withoutJobs(value, hidden)]));
+/** A run and a step as their reader sees them: without the ids `hidden` (`hiddenJobs`). */
+function shownRun(run: ReturnType<typeof runView>, hidden: string[]) {
+  const { trigger } = run;
+  return hidden.length && "outputs" in trigger ? { ...run, trigger: { ...trigger, outputs: outputsWithoutJobs(trigger.outputs, hidden) } } : run;
+}
+function shownStep(step: ReturnType<typeof stepView>, hidden: string[]) {
+  if (!hidden.length) return step;
+  return {
+    ...step,
+    outputs: step.outputs && outputsWithoutJobs(step.outputs, hidden),
+    prompt: step.prompt && withoutJobs(step.prompt, hidden),
+  };
+}
+
 /** Hydrate only an authorized run. The actor's own permissions still apply to related proposals. */
-async function snapshot({ db, ownerId }: RunReader, run: typeof runsTable.$inferSelect) {
+async function snapshot(reader: RunReader, run: typeof runsTable.$inferSelect) {
+  const { db, ownerId } = reader;
   const runId = run.id;
   const [steps, transcript, asked, queued] = await Promise.all([
     db.select().from(stepRuns).where(eq(stepRuns.runId, runId)),
@@ -354,9 +380,10 @@ async function snapshot({ db, ownerId }: RunReader, run: typeof runsTable.$infer
   ]);
   // A workflow run keeps no def: its version's says whether its chat can continue.
   const def = await definitionOf(db, run);
+  const hidden = await hiddenJobs(reader, [run.trigger]);
   return {
-    run: runView(run, def),
-    steps: steps.map(stepView),
+    run: shownRun(runView(run, def), hidden),
+    steps: steps.map((s) => shownStep(stepView(s), hidden)),
     messages: transcript.map(messageView),
     queue: queued.map(queuedView),
     // Each with its step's state (`recovery`), and, for the reader, read now, whether it is theirs to consent to.
@@ -537,7 +564,7 @@ const slot = (name: string) => sql.placeholder(name) as unknown as string;
 const viewOf = (db: Db | Tx, job: boolean) =>
   db
     .select({
-      admitted: sql<boolean>`${hasRole(db, slot("ownerId"), slot("organizationId"), slot("workspaceId"))}`,
+      admitted: sql<boolean>`${hasRole(db, slot("ownerId"), slot("workspaceId"), slot("organizationId"))}`,
       readable: sql<boolean>`(${readableRun({ db, ownerId: slot("ownerId"), job: job ? { runId: slot("jobId"), agentId: slot("agentId"), ownerId: slot("ownerId"), workspaceId: slot("workspaceId") } : undefined })}) is true`,
       ownerId: runsTable.ownerId,
     })
@@ -581,12 +608,20 @@ const stream = signedInProcedure.input(runInput).handler(async function* ({ inpu
   });
   const stop = () => wake?.();
   signal?.addEventListener("abort", stop);
+  // What started the run never changes: kept from the snapshot, for the rows that come after it.
+  let trigger: RunTrigger;
+  const whole = () =>
+    scoped(async () => {
+      const run = await readRun(context, input.runId);
+      trigger = run.trigger;
+      return snapshot(context, run);
+    });
   try {
-    yield { type: "snapshot" as const, ...(await scoped(async () => snapshot(context, await readRun(context, input.runId)))) };
+    yield { type: "snapshot" as const, ...(await whole()) };
     while (!signal?.aborted) {
       if (behind) {
         behind = false;
-        yield { type: "snapshot" as const, ...(await scoped(async () => snapshot(context, await readRun(context, input.runId)))) };
+        yield { type: "snapshot" as const, ...(await whole()) };
       } else if (queue.length > 0) {
         const change = queue.shift()! satisfies RunEvent;
         if (change.type === "changed") {
@@ -606,7 +641,10 @@ const stream = signedInProcedure.input(runInput).handler(async function* ({ inpu
         const out = await scoped(async ({ view }) => {
           if (!view?.readable) throw runNotFound();
           if (change.type === "queued" && view.ownerId !== context.ownerId) return null;
-          return change.type === "question" ? { ...change, question: await runQuestion(context.db, context.ownerId, change.question) } : change;
+          if (change.type === "question") return { ...change, question: await runQuestion(context.db, context.ownerId, change.question) };
+          if (change.type === "run") return { ...change, run: shownRun(change.run, await hiddenJobs(context, [trigger])) };
+          if (change.type === "step") return { ...change, step: shownStep(change.step, await hiddenJobs(context, [trigger])) };
+          return change;
         });
         if (out) yield out;
       } else
@@ -726,8 +764,12 @@ const listRuns = memberProcedure
     const marks = await consultMarks(asReader(context), rows);
     // Each run's spend by kind, and whether it is paused (`spending/job.ts`).
     const spent = await runMarks(context.db, ids);
+    const hidden = await hiddenJobs(
+      asReader(context),
+      rows.map((r) => r.trigger),
+    );
     return page.map(({ run: r, workflowName, queued, title }) => ({
-      ...runView(r),
+      ...shownRun(runView(r), hidden),
       workflowName: r.workflowId ? workflowName : null,
       queued,
       ...spent.get(r.id)!,

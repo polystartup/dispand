@@ -47,12 +47,14 @@ import {
   eventWithin,
   eventScopes,
   heldScopes,
+  leftScopes,
   notPaused,
   pollItemWithin,
   pollScopes,
   scheduleWithin,
   scheduledScopes,
   triggerWithin,
+  unaskedScopes,
 } from "./discovery.ts";
 import { type Engine } from "./engine.ts";
 import { EngineError } from "./errors.ts";
@@ -345,7 +347,13 @@ export class Scheduler {
   private async tickWork(): Promise<{ started: string[]; walks: Promise<string[]> }> {
     const now = this.now();
     await this.engine.settleIdleChats();
-    // Routed questions whose 72 h lapsed move on (`sweepEscalations`), in each workspace with one.
+    // First what someone who left leaves going: their conversations end with their questions, before the sweep below
+    // would settle or move one; then a checkpoint whose Approval went with its person is asked again.
+    await eachScope(this.db, leftScopes, () => this.engine.endLeft()).catch((err: unknown) => logError("engine.endLeft failed", err));
+    await eachScope(this.db, unaskedScopes, () => this.engine.askCheckpointsAgain()).catch((err: unknown) =>
+      logError("engine.askCheckpointsAgain failed", err),
+    );
+    // Routed questions whose 72 h lapsed move on (`sweepEscalations`), in each workspace with one, and those whose addressee is gone.
     await eachScope(
       this.db,
       (db) => escalationScopes(db, now),

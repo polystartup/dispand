@@ -99,8 +99,9 @@ export type ReachedPayload = {
   /**
    * Opened again after its item closed, because a person's own chat or button Job paused at it
    * since (`kind`, `since`): once per person and period, kept by `for`, which no reader is shown.
+   * `private`: a conversation its addressee can't read, of which they learn nothing else.
    */
-  reopened?: { kind: "chat" | "job"; since: string; for?: string };
+  reopened?: { kind: "chat" | "job" | "private"; since: string; for?: string };
 };
 
 /**
@@ -532,7 +533,8 @@ export async function openReached(
 /**
  * The reached budget's item opened again for a person's own work: run `runId` (that person's chat,
  * or a Job they started with a button) paused at budget `b` after its item of the period closed
- * (waited, but not muted). Once per person and period, with `question.asked`. None for a person's
+ * (waited, but not muted). Once per person and period, with `question.asked`. A chat whoever it goes
+ * to can't read opens it as `private`; other work they can't read opens nothing. None for a person's
  * Stem's budget, whose item is that person's own, nor while an item is pending or if none ever opened.
  */
 export async function reopenFor(
@@ -547,26 +549,29 @@ export async function reopenFor(
   if (items.length === 0 || items.some((i) => i.status === "pending")) return null;
   const to = await budgetRecipient(tx, workspaceId, b);
   if (!to) return null;
-  // Only work its recipient may read: another person's conversations stay theirs.
   const [run] = await tx
     .select({
       ownerId: runs.ownerId,
+      inConversation: isNotNull(runs.conversationId).mapWith(Boolean),
+      readable: sql<boolean>`(${readableRun({ db: tx, ownerId: to })}) is true`,
       cause: sql<string | null>`${runs.cause}->>'kind'`,
       chat: sql<boolean>`coalesce(${runs.def}->'trigger'->'field'->>'type' = 'chat', false)`,
     })
     .from(runs)
-    .where(and(eq(runs.id, runId), eq(runs.workspaceId, workspaceId), readableRun({ db: tx, ownerId: to })));
+    .where(and(eq(runs.id, runId), eq(runs.workspaceId, workspaceId)));
   const [chat] = await tx
     .select({ id: stepRuns.id })
     .from(stepRuns)
     .where(and(eq(stepRuns.runId, runId), sql`coalesce((${stepRuns.start}->>'interactive')::boolean, false)`))
     .limit(1);
   // A chat before its start too: its Job's chat trigger.
-  const kind = chat || run?.chat ? "chat" : run?.cause === "user" ? "job" : null;
+  const own = chat || run?.chat ? "chat" : run?.cause === "user" ? "job" : null;
+  // Of work its recipient may not read, only that a private conversation paused.
+  const kind = run?.readable ? own : own === "chat" && run?.inConversation ? "private" : null;
   const person = run?.ownerId;
   if (!person || !kind) return null;
   if (items.some((i) => (i.payload as ReachedPayload).reopened?.for === person)) return null;
-  // To whom its run was checked against: the line it carries is theirs to read.
+  // To whom its run was checked against: the line it carries says no more than they may read.
   // Only the period's figures, as it was first told: nothing of the run that reopened it but its line, which a move hides.
   const id = await openReached(tx, workspaceId, b, { ...r, needMicros: null }, { now, to, reopened: { kind, since: now.toISOString(), for: person } });
   if (!id) return null;

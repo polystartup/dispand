@@ -10,6 +10,7 @@ import { attentionKey, failureItemsOf } from "../jobs/failures.ts";
 import { EngineError, passOn } from "../engine/errors.ts";
 import { awaitsConsentOf, isRunBound, questionView } from "../engine/views.ts";
 import { jobAgentNameSql } from "../jobs/agent-name.ts";
+import { consultsAbove } from "../jobs/consults.ts";
 import { proposalView } from "../platform/proposals.ts";
 import { acknowledgeNotice, closeRelieved, isNotice, muteNotice, noticeView, readdressNotices } from "../spending/items.ts";
 import { itemReads } from "../spending/item-reads.ts";
@@ -177,6 +178,7 @@ const list = memberProcedure.input(z.object({ status: z.enum(["pending", "all"])
         agentName: jobAgentNameSql,
         triggerId: triggers.id,
         triggerName: triggers.name,
+        cause: runs.cause,
         version: runs.version,
         def: runs.def,
         nodeId: stepRuns.nodeId,
@@ -250,24 +252,32 @@ const list = memberProcedure.input(z.object({ status: z.enum(["pending", "all"])
     rows.flatMap(({ q }) => [q.runId, q.consultRunId, q.answeredBy?.type === "agent" ? q.answeredBy.runId : null]),
   );
   const openable = (id: string | null) => (id !== null && opens.has(id) ? id : null);
+  const working = await consultsAbove(
+    { db: context.db, job: context.job, ownerId: context.actorId },
+    context.access.workspaceId,
+    open.flatMap(({ q, cause }) => (q.runId && openable(q.runId) ? [{ id: q.runId, cause }] : [])),
+  );
   const out = [];
   for (const r of rows) {
     out.push({
       ...questionView(r.q, r.step),
       runId: openable(r.q.runId),
+      stepRunId: openable(r.q.runId) && r.q.stepRunId,
       // For the caller, read now: theirs to consent to (`questions.consent`).
       ...(awaitsConsentOf(r.q, r.step, context.actorId) ? { yoursToConsent: true } : {}),
       escalation: await escalationOf(context.db, r.q),
       orphaned: r.q.orphaned,
       workflow: r.workflowId ? { id: r.workflowId, name: r.workflowName! } : null,
-      // A Job's agent; `id` null once it was deleted, and its name then says so (`jobs/agent-name.ts`).
-      agent: r.agentName !== null ? { id: r.agentId, name: r.agentName } : null,
-      trigger: r.triggerId ? { id: r.triggerId, name: r.triggerName! } : null,
+      // A Job's agent; `id` null once it was deleted, and its name then says so (`jobs/agent-name.ts`), or in a run the caller can't open (it may be a person's Stem).
+      agent: r.agentName !== null ? { id: openable(r.q.runId) && r.agentId, name: r.agentName } : null,
+      trigger: r.triggerId && openable(r.q.runId) ? { id: r.triggerId, name: r.triggerName! } : null,
       kind: r.q.kind,
       answeredAt: r.q.answeredAt,
       answeredBy: r.q.answeredBy?.type === "agent" ? { ...r.q.answeredBy, runId: openable(r.q.answeredBy.runId) } : r.q.answeredBy,
       // A consult's: the Job started to answer it, once made.
       consultRunId: openable(r.q.consultRunId),
+      // On one that waits: the consults its Job works on (`consultsAbove`), for a chat to say that the agent it consults waits for an answer.
+      consults: working.get(r.q.runId) ?? [],
       run: { id: openable(r.q.runId) },
       step: { name: (await stepName(r)) ?? r.nodeId ?? "" },
       // What the addressee approves when the Approval is for a proposal: its items, from the server's row.

@@ -3533,6 +3533,56 @@ test("a workflow chat that failed goes on in the same run, and its follow-up the
   expect(adapter.starts[2]!.start.prompt).toBe("Plan a chat app for teams.");
 });
 
+test.each([
+  ["an agent", "This chat can't go on: a later step uses an agent that no longer exists. Start the workflow again."],
+  ["a tool", null],
+])("a stopped workflow chat whose later step uses %s deleted since says so, and stays stopped", async (used, words) => {
+  const { context, adapter, engine, workflow, harness, agent } = await setup(chatThenStep);
+  const planner = await call(router.agents.create, { name: "Planner", harnessId: harness.id, systemPrompt: "" }, { context });
+  const def = used === "an agent" ? chatThenStep(agent.id) : chatToolAgent(agent.id);
+  const save = (saved: WorkflowDef) => call(router.workflows.update, { id: workflow.id, name: "Ship", def: saved }, { context });
+  await save(used === "an agent" ? { ...def, steps: def.steps.map((step) => ({ ...(step as AgentStep), agentId: planner.id })) } : def);
+  const runId = await engine.startRun(workflow.id);
+  await engine.stopRun(runId);
+  // Both may go once the workflow's current version drops them: a run that is over holds nothing.
+  await save({ ...def, steps: [], edges: [] });
+  if (used === "an agent") await call(router.agents.delete, { id: planner.id }, { context: { ...context, engine } });
+  else await context.db.delete(tools).where(eq(tools.id, "tool_gh"));
+  await expect(call(router.runs.sendChat, { runId, text: "Go on", continueChat: true }, { context: { ...context, engine } })).rejects.toMatchObject({
+    code: "BAD_REQUEST",
+    ...(words ? { message: words } : {}),
+  });
+  const after = await runOf(engine, runId);
+  expect(after.run).toMatchObject({ status: "failed", error: STOPPED });
+  expect(Object.values(after.steps).map((step) => step.status)).toEqual(Object.values(after.steps).map(() => "failed"));
+  expect(
+    await context.db
+      .select()
+      .from(messages)
+      .where(and(eq(messages.runId, runId), eq(messages.role, "user"))),
+  ).toEqual([]);
+  expect(adapter.starts).toHaveLength(1);
+});
+
+test("a stopped workflow chat goes on when only a step that is done used an agent deleted since", async () => {
+  const { context, engine, workflow, harness, agent } = await setup(chatThenStep);
+  const planner = await call(router.agents.create, { name: "Planner", harnessId: harness.id, systemPrompt: "" }, { context });
+  const def = chatThenStep(agent.id);
+  const save = (saved: WorkflowDef) => call(router.workflows.update, { id: workflow.id, name: "Ship", def: saved }, { context });
+  const done: AgentStep = { ...(def.steps[0] as AgentStep), id: "n_done", key: "done", name: "Done", agentId: planner.id };
+  await save({ ...def, steps: [...def.steps, done], edges: [...def.edges, { from: "n_chat", to: "n_done" }] });
+  const runId = await engine.startRun(workflow.id);
+  await context.db
+    .update(stepRuns)
+    .set({ status: "succeeded", startedAt: new Date(), finishedAt: new Date() })
+    .where(and(eq(stepRuns.runId, runId), eq(stepRuns.nodeId, "n_done")));
+  await engine.stopRun(runId);
+  await save(def);
+  await call(router.agents.delete, { id: planner.id }, { context: { ...context, engine } });
+  await call(router.runs.sendChat, { runId, text: "Go on", continueChat: true }, { context: { ...context, engine } });
+  expect((await runOf(engine, runId)).run).toMatchObject({ status: "running" });
+});
+
 test("a finished workflow chat goes on without running its follow-up again", async () => {
   const { context, adapter, engine, emit, workflow } = await setup(chatThenStep);
   const runId = await engine.startRun(workflow.id);

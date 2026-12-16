@@ -2,14 +2,14 @@ import { call } from "@orpc/server";
 import { eq } from "drizzle-orm";
 import { expect, onTestFinished, test } from "vitest";
 import type { Db } from "../db/client.ts";
-import { chatQueue, cloudSessions, eventFires, events, pollItems, questions, roots, runs, schedules, stepRuns, triggers } from "../db/schema.ts";
+import { chatQueue, cloudSessions, eventFires, events, pollItems, questions, roots, runs, schedules, stepRuns, triggers, user } from "../db/schema.ts";
 import { inScope, setTenancy, shared, SYSTEM, type Scope } from "../db/scope.ts";
 import { router } from "../rpc/router.ts";
 import { runnerWithClis, ownerContext, recordScopes, secondWorkspace } from "../runners/test-support.ts";
 import { Engine } from "./engine.ts";
 import { FakeAdapter } from "./test-support.ts";
 import { Scheduler } from "./scheduler.ts";
-import { eventScopes, pollScopes, recoverScopes, scheduledScopes } from "./discovery.ts";
+import { eventScopes, leftScopes, pollScopes, recoverScopes, scheduledScopes, unaskedScopes } from "./discovery.ts";
 
 // What `shared.each` never runs: each listing of a loop, on two workspaces. Work due in B lists
 // B's scope; A, with its agent and workflow but nothing due, is never listed.
@@ -105,6 +105,20 @@ const cases: [string, Listing, (f: Fixture) => Promise<unknown>][] = [
         .insert(pollItems)
         .values({ id: f.id("item"), ownerId: f.ownerId, triggerId: await f.trigger("poll"), itemId: "m1", content: "{}", firstSeen: PAST, status: "deferred" }),
   ],
+  [
+    "a conversation going on for someone in no organization",
+    leftScopes,
+    async (f) => {
+      await f.db.insert(user).values({ id: "gone", name: "Gone", email: "gone@example.com" });
+      const { runId } = await f.run("running");
+      await f.db.update(runs).set({ ownerId: "gone", conversationId: runId }).where(eq(runs.id, runId));
+    },
+  ],
+  [
+    "a paused checkpoint with no Approval pending",
+    unaskedScopes,
+    async (f) => f.db.insert(roots).values({ id: f.id("root"), workspaceId: f.b.workspaceId, ownerId: f.ownerId, kind: "user", state: "paused" }),
+  ],
   ["an active run", recoverScopes, async (f) => f.run("running")],
   [
     "a pending chat message of an ended run",
@@ -186,9 +200,10 @@ test("a tick claims in the workspaces with due work, then polls in those with po
   const engine = new Engine(f.db, new FakeAdapter());
   onTestFinished(() => engine.stop());
   await new Scheduler(f.db, engine, { now: () => NOW }).tick();
-  // First the deadline sweep's pass (no routed question lapsed anywhere), the consults to open (none), the dead reservations',
+  // First the conversations of people gone and the checkpoints nobody is asked about (none), then the deadline sweep's
+  // pass (no routed question lapsed anywhere), the consults to open (none), the dead reservations',
   // the budgets' and the limits per Job's (nothing reserved or held anywhere), then the claims and the polls.
-  expect(listed).toEqual([[], [], [], [], [], [f.b], [f.b]]);
+  expect(listed).toEqual([[], [], [], [], [], [], [], [f.b], [f.b]]);
 });
 
 test("recover goes on in the workspaces with work to recover", async () => {
