@@ -104,7 +104,7 @@ test("a reached budget heads the section with when, and what it holds as counts"
   expect(fake.spending.waits.mock.calls[0]![0]).toEqual({ subject: { scope: "agent", agentId: "agent_1" } });
 });
 
-test("members read the values as text; a Stem shows Stem's budget for each person, and no limit per Job", async () => {
+test("members read the values as text", async () => {
   workspace.role = "member";
   fake.spending.agent.mockResolvedValue(read({ budget: null, others: [] }));
   mount();
@@ -112,12 +112,5 @@ test("members read the values as text; a Stem shows Stem's budget for each perso
   expect(screen.queryByRole("textbox")).toBeNull();
   expect(screen.getByText("None")).toBeTruthy();
   expect(screen.getByText("Workspace default ($5)")).toBeTruthy();
-  cleanup();
   workspace.role = "manager";
-  fake.spending.agent.mockResolvedValue(read({ budget: { ...read().budget!, scope: "stem", cents: 500 } as never, jobLimit: null }));
-  mount();
-  expect(await screen.findByText("Stem's budget, for each person")).toBeTruthy();
-  expect(screen.getByText("$5 a day")).toBeTruthy();
-  expect(screen.queryByRole("textbox")).toBeNull();
-  expect(screen.queryByText("Limit per Job")).toBeNull();
 });

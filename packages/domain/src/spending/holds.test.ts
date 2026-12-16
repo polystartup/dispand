@@ -179,7 +179,7 @@ test("a Job held at a budget writes job.paused once, with its reason", async () 
   });
 });
 
-test("a person's Stem's Job held at the budget is told by the stem actor, naming no person, Job or agent", async () => {
+test("a Stem's Job held at the budget is told as any agent's, under its Job", async () => {
   const model = fakeModel(paid, paid, say("Done."));
   const { context, engine, agent } = await setup(model, 5);
   const trigger = await call(
@@ -195,23 +195,24 @@ test("a person's Stem's Job held at the budget is told by the stem actor, naming
   });
   expect(
     await engine.db
-      .select()
-      .from(audit)
-      .where(and(eq(audit.jobId, runId), eq(audit.action, "job.paused"))),
-  ).toEqual([]);
-  expect(
-    await engine.db
       .select({
         ownerId: audit.ownerId,
         actor: audit.actor,
         actorAgentId: audit.actorAgentId,
         jobId: audit.jobId,
-        resourceId: audit.resourceId,
         details: audit.details,
       })
       .from(audit)
       .where(eq(audit.action, "job.paused")),
-  ).toEqual([{ ownerId: null, actor: { type: "stem" }, actorAgentId: null, jobId: null, resourceId: null, details: { reason: "budget", scope: "workspace" } }]);
+  ).toEqual([
+    {
+      ownerId: context.ownerId,
+      actor: { type: "job", runId },
+      actorAgentId: agent.id,
+      jobId: runId,
+      details: expect.objectContaining({ reason: "budget", scope: "workspace" }),
+    },
+  ]);
 });
 
 test("a step on its person's own subscription is never held, nor one with no harness", async () => {

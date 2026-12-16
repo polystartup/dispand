@@ -9,7 +9,7 @@ import { otherLimits } from "./rows.ts";
 
 type Owner = Awaited<ReturnType<typeof ownerContext>>;
 
-/** A recorded call of the owner's workspace, this month: `micros` on `model`, of `agent` (a person's Stem when `personId`). */
+/** A recorded call of the owner's workspace, this month: `micros` on `model`. */
 const call$ = (context: Owner, id: string, micros: number, over: Partial<typeof spendingCalls.$inferInsert> = {}) => ({
   id,
   workspaceId: context.workspaceId,
@@ -35,18 +35,20 @@ test("a member sees only their own Stem, and the Stem row's sum only once it cov
   const owner = await ownerContext();
   await people(owner, "mia", "max", "sam");
   const member = await personContext(owner, "lea", "member");
+  // Max's Stem is gone with nothing but its calls: it stays among the Stems, by the name they kept.
+  await agentsOf(owner, await harness(owner), "mia", "lea", "sam");
   await owner.db
     .insert(spendingCalls)
     .values([
-      call$(owner, "c_mia", 1_000_000, { personId: "mia", stem: true, agentId: "stem_mia", agentName: "Stem" }),
-      call$(owner, "c_max", 2_000_000, { personId: "max", stem: true, agentId: "stem_max", agentName: "Stem" }),
-      call$(owner, "c_lea", 4_000_000, { personId: "lea", stem: true, agentId: "stem_lea", agentName: "Stem" }),
+      call$(owner, "c_mia", 1_000_000, { agentId: "stem_mia", agentName: "Stem" }),
+      call$(owner, "c_max", 2_000_000, { agentId: "stem_max", agentName: "Stem" }),
+      call$(owner, "c_lea", 4_000_000, { agentId: "stem_lea", agentName: "Stem" }),
     ]);
   const read = async (context: Owner) => (await call(router.spending.month, undefined, { context })).stem;
   // Two people besides lea: their sum would give each away.
   expect(await read(member)).toEqual({ people: 3, total: null, own: { estimatedMicros: 4_000_000, subscriptionMicros: 0 } });
   // A third person's Stem spends: the sum covers three besides lea.
-  await owner.db.insert(spendingCalls).values(call$(owner, "c_sam", 8_000_000, { personId: "sam", stem: true, agentId: "stem_sam", agentName: "Stem" }));
+  await owner.db.insert(spendingCalls).values(call$(owner, "c_sam", 8_000_000, { agentId: "stem_sam", agentName: "Stem" }));
   expect(await read(member)).toEqual({
     people: 4,
     total: { estimatedMicros: 15_000_000, subscriptionMicros: 0 },
@@ -57,8 +59,8 @@ test("a member sees only their own Stem, and the Stem row's sum only once it cov
   await owner.db
     .insert(spendingCalls)
     .values([
-      call$(owner, "c_mia", 1_000_000, { personId: "mia", stem: true, model: "mias-pick" }),
-      call$(owner, "c_lea", 4_000_000, { personId: "lea", stem: true, model: "leas-pick" }),
+      call$(owner, "c_mia", 1_000_000, { agentId: "stem_mia", agentName: "Stem", model: "mias-pick" }),
+      call$(owner, "c_lea", 4_000_000, { agentId: "stem_lea", agentName: "Stem", model: "leas-pick" }),
     ]);
   expect((await call(router.spending.month, undefined, { context: member })).byModel.map((m) => m.model)).toEqual(["leas-pick"]);
 });
@@ -135,15 +137,23 @@ async function job(
   await owner.db.insert(stepRuns).values({ id: `${id}_step`, runId: id, nodeId: "job", status, pendingAction: pendingAction as never });
 }
 
-test("the budget rows: the workspace's, each agent's in its own period, read at use, and Stem's for each person, naming no one", async () => {
+test("the budget rows: the workspace's, each agent's in its own period, read at use, and the reader's own Stem's only", async () => {
   const owner = await ownerContext();
-  await people(owner, "mia", "max");
+  const mia = await personContext(owner, "mia", "member");
+  await people(owner, "max");
   await agentsOf(owner, await harness(owner), "mia", "max");
-  // The writer's own budget, 1 cent a day; and a row a Stem's agent was given, which nothing reads.
+  // The writer's own budget, 1 cent a day; and Mia's and Max's Stems'.
   await call(router.spending.setBudget, { scope: "agent", agentId: "agent_writer", budget: { period: "day", cents: 1 } }, { context: owner });
-  await owner.db
-    .insert(spendingLimits)
-    .values({ id: "limit_stray", workspaceId: owner.workspaceId, kind: "budget", scope: "agent", agentId: "stem_mia", period: "day", amountCents: 1 });
+  for (const id of ["mia", "max"])
+    await owner.db.insert(spendingLimits).values({
+      id: `limit_${id}`,
+      workspaceId: owner.workspaceId,
+      kind: "budget",
+      scope: "agent",
+      agentId: `stem_${id}`,
+      period: "day",
+      amountCents: 500,
+    });
   const now = new Date();
   const day = await periodOf(owner.db, "day", "UTC", now);
   const month = await periodOf(owner.db, "month", "UTC", now);
@@ -155,9 +165,9 @@ test("the budget rows: the workspace's, each agent's in its own period, read at 
     { ...row, id: "spend_month", scope: "workspace", period: null, periodStart: month.start, periodEnd: month.end, settledMicros: 12_000 },
     { ...row, id: "spend_writer", scope: "agent", agentId: "agent_writer", settledMicros: 12_000 },
     // Mia's Stem spent its $5 of the day.
-    { ...row, id: "spend_mia", scope: "stem", personId: "mia", settledMicros: 5_000_000 },
+    { ...row, id: "spend_mia", scope: "agent", agentId: "stem_mia", settledMicros: 5_000_000 },
   ]);
-  const budgets = async () => (await call(router.spending.month, undefined, { context: owner })).budgets;
+  const budgets = async (context = owner) => (await call(router.spending.month, undefined, { context })).budgets;
   const spend = { estimatedMicros: 8_000, subscriptionMicros: 4_000 };
   expect(await budgets()).toEqual([
     { scope: "workspace", period: "month", spend, limitMicros: 50_000_000, reached: false, reachedAt: null, resetsAt: month.end },
@@ -173,31 +183,16 @@ test("the budget rows: the workspace's, each agent's in its own period, read at 
       reachedAt: null,
       resetsAt: day.end,
     },
-    { scope: "stem", period: "day", limitCents: 500, heldPeople: 1 },
   ]);
 
-  // Raised, the writer's budget isn't reached any more; Max's Stem has work held at its budget: two people, named nowhere.
+  // Raised, the writer's budget isn't reached any more; what a Stem's holds is told to its person only.
   await call(router.spending.setBudget, { scope: "agent", agentId: "agent_writer", budget: { period: "day", cents: 100 } }, { context: owner });
-  await job(owner, "run_max", "stem_max", { kind: "start", paused: "budget", by: { scope: "stem", id: "max", period: "day" } });
+  await job(owner, "run_max", "stem_max", { kind: "start", paused: "budget", by: { scope: "agent", id: "stem_max", period: "day" } });
   const read = await budgets();
   expect(read[1]).toMatchObject({ limitMicros: 1_000_000, leftMicros: 988_000, reached: false });
-  expect(read[2]).toEqual({ scope: "stem", period: "day", limitCents: 500, heldPeople: 2 });
+  expect(read).toHaveLength(2);
   expect(JSON.stringify(read)).not.toMatch(/mia|max/);
-});
-
-test("at $0, Stem's budget holds every person's Stem, before its first call too", async () => {
-  const owner = await ownerContext();
-  await people(owner, "mia", "max");
-  await agentsOf(owner, await harness(owner), "mia", "max");
-  await call(router.spending.setBudget, { scope: "stem", period: "day", cents: 0 }, { context: owner });
-  const stems = await owner.db.select({ id: agents.id }).from(agents).where(eq(agents.builtIn, "assistant"));
-  expect(stems.length).toBeGreaterThanOrEqual(2);
-  expect((await call(router.spending.month, undefined, { context: owner })).budgets.at(-1)).toEqual({
-    scope: "stem",
-    period: "day",
-    limitCents: 0,
-    heldPeople: stems.length,
-  });
+  expect((await budgets(mia)).map((b) => (b.scope === "agent" ? b.agentId : b.scope))).toEqual(["workspace", "stem_mia", "agent_writer"]);
 });
 
 test("a budget row is reached once its spend leaves no room for the smallest call held at it, by its own marks only", async () => {
@@ -291,7 +286,7 @@ test("the budget rows: each trigger's own, with its subscription use, and a dele
   await agentsOf(owner, await harness(owner), "mia");
   const mail = await triggerOf(owner, "agent_writer", "Mail");
   await call(router.spending.setBudget, { scope: "trigger", triggerId: mail, budget: { period: "day", cents: 1 } }, { context: owner });
-  // A row a Stem's trigger was given, which nothing reads.
+  // Another person's Stem's trigger's budget: theirs alone.
   await owner.db
     .insert(triggers)
     .values({ id: "trg_stem", agentId: "stem_mia", kind: "manual", name: "Stem chat", config: { kind: "manual", placement: "chat" } });
@@ -400,7 +395,6 @@ test("a trigger's sheet reads its budget, its limit per Job, own or inherited, a
   const sheet = (triggerId: string) => call(router.spending.trigger, { triggerId }, { context: lea });
   const none = { estimatedMicros: 0, subscriptionMicros: 0 };
   expect(await sheet(mail)).toEqual({
-    stem: false,
     budget: {
       cents: 100,
       period: "day",
@@ -430,27 +424,82 @@ test("a trigger's sheet reads its budget, its limit per Job, own or inherited, a
   // Reached, it says what it holds; a chat has no limit per Job, and a trigger with no budget of its own none.
   await call(router.spending.setBudget, { scope: "trigger", triggerId: mail, budget: { period: "day", cents: 0 } }, { context: owner });
   expect((await sheet(mail)).budget).toMatchObject({ reached: true, waiting: { jobs: 0, chats: 0, pollItems: 0 } });
-  expect(await sheet(chat)).toMatchObject({ stem: false, budget: null, jobLimit: null });
+  expect(await sheet(chat)).toMatchObject({ budget: null, jobLimit: null });
   // The agent's page names its triggers' budgets among the other limits on its work.
   expect((await call(router.spending.agent, { agentId: "agent_writer" }, { context: lea })).others).toMatchObject([
     { scope: "workspace" },
     { scope: "trigger", triggerId: mail, name: "Mail", deleted: false, reached: true },
   ]);
-  // Lea's own Stem's trigger reads as her Stem, with no limit per Job; Mia's is hers alone, as is a missing one.
+  // Lea's own Stem's trigger reads as any agent's; Mia's is theirs alone, as is a missing one.
   await owner.db.insert(triggers).values([
     { id: "trg_lea", agentId: "stem_lea", kind: "manual", name: "Chat", config: { kind: "manual", placement: "chat" } },
     { id: "trg_mia", agentId: "stem_mia", kind: "manual", name: "Chat", config: { kind: "manual", placement: "chat" } },
   ]);
-  expect(await sheet("trg_lea")).toMatchObject({ stem: true, budget: { cents: 500, period: "day" }, jobLimit: null });
+  expect(await sheet("trg_lea")).toMatchObject({ budget: null, jobLimit: null, others: [{ scope: "workspace" }] });
   for (const id of ["trg_mia", "trg_missing"]) await expect(sheet(id)).rejects.toMatchObject({ code: "NOT_FOUND", data: { key: "triggers.notFound" } });
 });
 
 test("a deleted person's Stem's calls stay among the Stems, never under an agent", async () => {
   const owner = await ownerContext();
-  await owner.db.insert(spendingCalls).values(call$(owner, "c_gone", 1_000_000, { stem: true, agentName: "Stem" }));
+  await owner.db.insert(spendingCalls).values(call$(owner, "c_gone", 1_000_000, { agentName: "Stem" }));
   const read = await call(router.spending.month, undefined, { context: owner });
   expect(read.byAgent).toEqual([]);
   expect(read.stem).toEqual({ people: 1, total: null, own: null });
+});
+
+test("no spending read names another person's Stem, its triggers or a deleted one, its model or its Jobs, to a member or a manager", async () => {
+  const owner = await ownerContext();
+  const mia = await personContext(owner, "mia", "member");
+  const lea = await personContext(owner, "lea", "member");
+  await agentsOf(owner, await harness(owner), "mia", "lea");
+  const button = { kind: "manual", placement: "button" } as const;
+  await owner.db.insert(triggers).values([
+    { id: "trg_live", agentId: "stem_mia", ownerId: "mia", kind: "manual", name: "Mias inbox", config: button },
+    { id: "trg_gone", agentId: "stem_mia", ownerId: "mia", kind: "manual", name: "Mias old inbox", config: button },
+  ]);
+  const limit = { workspaceId: owner.workspaceId, period: "day" as const, amountCents: 0 };
+  await owner.db
+    .insert(spendingLimits)
+    .values([
+      { ...limit, id: "l_stem", kind: "budget", scope: "agent", agentId: "stem_mia" },
+      { ...limit, id: "l_job", kind: "jobLimit", scope: "agent", agentId: "stem_mia", period: null },
+      ...["trg_live", "trg_gone"].map((triggerId) => ({ ...limit, id: `l_${triggerId}`, kind: "budget" as const, scope: "trigger" as const, triggerId })),
+    ]);
+  const held = (scope: string, id: string) => ({ kind: "start", paused: "budget", by: { scope, id, period: "day" } });
+  await job(owner, "run_mias_1", "stem_mia", held("trigger", "trg_gone"), { trigger: { id: "trg_gone", name: "Mias old inbox" } });
+  await job(owner, "run_mias_2", "stem_mia", held("agent", "stem_mia"));
+  await job(owner, "run_mias_3", "stem_mia", { kind: "deliver", paused: "jobLimit" });
+  await owner.db.update(runs).set({ ownerId: "mia" });
+  await owner.db
+    .insert(spendingCalls)
+    .values([
+      call$(owner, "c_1", 1_000_000, { agentId: "stem_mia", agentName: "Stem", triggerId: "trg_gone", triggerName: "Mias old inbox", model: "mias-pick" }),
+    ]);
+  // Deleted, its budget holds its Jobs until the day ends, under the name it kept.
+  await call(router.triggers.delete, { id: "trg_gone" }, { context: mia });
+
+  const reads = async (context: Owner) => ({
+    month: await call(router.spending.month, undefined, { context }),
+    agent: await call(router.spending.agent, { agentId: "agent_writer" }, { context }),
+    waits: await call(router.spending.waits, { subject: { scope: "workspace" } }, { context }),
+    others: await otherLimits(owner.db, owner.workspaceId, context.ownerId, new Date(), { scope: "workspace" }),
+  });
+  const hers = await reads(mia);
+  expect(hers.month.budgets.map((b) => (b.scope === "trigger" ? b.name : b.scope))).toEqual(["workspace", "agent", "Mias inbox", "Mias old inbox"]);
+  expect(hers.others).toHaveLength(3);
+  for (const context of [owner, lea]) {
+    const read = await reads(context);
+    expect(JSON.stringify(read)).not.toMatch(/mia/i);
+    expect(read.month.stem).toEqual({ people: 1, total: null, own: null });
+    expect(read.others).toEqual([{ scope: "another" }]);
+    for (const read of [
+      () => call(router.spending.agent, { agentId: "stem_mia" }, { context }),
+      () => call(router.spending.trigger, { triggerId: "trg_live" }, { context }),
+      () => call(router.spending.trigger, { triggerId: "trg_gone" }, { context }),
+      () => call(router.spending.job, { runId: "run_mias_1" }, { context }),
+    ])
+      await expect(read()).rejects.toMatchObject({ code: "NOT_FOUND" });
+  }
 });
 
 test("an agent's page reads its budget, its limit per Job and the other limits on its work; another person's Stem is only 'another limit'", async () => {
@@ -484,12 +533,22 @@ test("an agent's page reads its budget, its limit per Job and the other limits o
     waiting: { jobs: 0, chats: 0, consults: 0, workflowRuns: 0, pollItems: 0, tableChanges: 0 },
   });
   expect(await page("agent_reader")).toMatchObject({ budget: null, jobLimit: { cents: null, workspaceCents: 500 } });
-  // Lea's own Stem has Stem's budget for each person and no limit per Job; Mia's is hers alone.
-  expect(await page("stem_lea")).toMatchObject({ budget: { cents: 500, period: "day" }, jobLimit: null });
+  // Lea's own Stem reads as any agent; Mia's is theirs alone.
+  for (const id of ["lea", "mia"])
+    await owner.db.insert(spendingLimits).values({
+      id: `limit_${id}`,
+      workspaceId: owner.workspaceId,
+      kind: "budget",
+      scope: "agent",
+      agentId: `stem_${id}`,
+      period: "day",
+      amountCents: 500,
+    });
+  expect(await page("stem_lea")).toMatchObject({ budget: { cents: 500, period: "day" }, jobLimit: { cents: null, workspaceCents: 500 } });
   await expect(page("stem_mia")).rejects.toMatchObject({ code: "NOT_FOUND", data: { key: "agent.notFound" } });
   // The workspace's work: each agent's budget, Lea's own Stem named, and Mia's only as "another limit".
   const others = await otherLimits(owner.db, owner.workspaceId, "lea", new Date(), { scope: "workspace" });
-  expect(others.map((o) => o.scope)).toEqual(["agent", "stem", "another"]);
+  expect(others.map((o) => (o.scope === "agent" ? o.agentId : o.scope))).toEqual(["stem_lea", "agent_writer", "another"]);
   expect(others[2]).toEqual({ scope: "another" });
 });
 
@@ -514,7 +573,7 @@ test("a Job's cost by kind and its limit, and another person's Stem's Job isn't 
     .values([
       call$(owner, "c_1", 190_000, { runId: "run_job", stepRunId: "s_1" }),
       call$(owner, "c_2", 10_000, { runId: "run_job", stepRunId: "s_1", planLogin: true }),
-      call$(owner, "c_3", 70_000, { runId: "run_stem", personId: "mia", stem: true }),
+      call$(owner, "c_3", 70_000, { runId: "run_stem", agentId: "stem_mia" }),
     ]);
   expect(await call(router.spending.job, { runId: "run_job" }, { context: member })).toEqual({
     spend: { estimatedMicros: 190_000, subscriptionMicros: 10_000 },
@@ -543,10 +602,10 @@ test("a Job's cost by kind and its limit, and another person's Stem's Job isn't 
     .insert(stepRuns)
     .values({ id: "s_chat", runId: "run_chat", nodeId: "job", status: "running", harnessId, start: { interactive: true } as never });
   expect((await call(router.spending.job, { runId: "run_chat" }, { context: owner })).limitCents).toBeNull();
-  // Mia's Stem's Job is hers alone: its cost is named to her, with no limit per Job; to the owner, it isn't found.
+  // Mia's Stem's Job is theirs alone: its cost is named to them; to the owner, it isn't found.
   expect(await call(router.spending.job, { runId: "run_stem" }, { context: member })).toEqual({
     spend: { estimatedMicros: 70_000, subscriptionMicros: 0 },
-    limitCents: null,
+    limitCents: 500,
     steps: [{ stepRunId: "step_gone", spend: { estimatedMicros: 70_000, subscriptionMicros: 0 }, sizeEstimated: false }],
     subscription: null,
     paused: null,

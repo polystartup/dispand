@@ -13,7 +13,7 @@ import { SeeWhatWaits, type WaitsSubject } from "../spending/WhatWaits.tsx";
 
 type AgentRead = Awaited<ReturnType<typeof api.spending.agent>>;
 /** An agent's or a trigger's limits, as `spending.agent` and `spending.trigger` read them: a trigger's limit per Job inherits its agent's. */
-type Read = Omit<AgentRead, "jobLimit"> & { jobLimit: (NonNullable<AgentRead["jobLimit"]> & { agentCents?: number | null }) | null; stem?: boolean };
+type Read = Omit<AgentRead, "jobLimit"> & { jobLimit: (NonNullable<AgentRead["jobLimit"]> & { agentCents?: number | null }) | null };
 type Period = "day" | "month";
 type Other = Read["others"][number];
 
@@ -25,8 +25,7 @@ const idOf = (s: SpendingSubject) => (s.scope === "agent" ? s.agentId : s.trigge
 /**
  * An agent's Spending section, after what its Jobs may do: its budget (none, per day or per month)
  * with this period's spend, its limit per Job (the workspace default or its own), and the other
- * limits on the same work. A callout heads it while its budget is reached. A person's own Stem has
- * Stem's budget for each person, set on Settings › Spending, and no limit per Job. Managers change
+ * limits on the same work. A callout heads it while its budget is reached. Managers change
  * it, saved apart from the agent's other fields; members read it as text.
  */
 export function AgentSpending({ agentId, name }: { agentId: string; name: string }) {
@@ -51,23 +50,19 @@ export function SpendingLimits({ subject, name }: { subject: SpendingSubject; na
       </p>
     );
   if (!read.data) return null;
-  // A person's own Stem has Stem's budget for each person, set on Settings › Spending.
-  // A person's own Stem: the trigger read says so; an agent's read has no limit per Job only for Stem.
-  const stem = read.data.stem ?? read.data.jobLimit === null;
   return (
     <fieldset className="space-y-3">
       <legend className="mb-1.5 text-[13px] font-medium text-muted">{t("spending.title")}</legend>
-      {subject.scope === "trigger" && !stem && <p className="text-[12px] text-faint">{t("spending.atOnce")}</p>}
+      {subject.scope === "trigger" && <p className="text-[12px] text-faint">{t("spending.atOnce")}</p>}
       {read.data.budget?.reached && (
         <Reached
           name={name}
           budget={read.data.budget}
           manages={manages}
-          // A person's own Stem: Stem's budget for its person holds it.
-          waits={stem ? { scope: "stem" } : subject.scope === "agent" ? subject : { scope: "trigger", triggerId: subject.triggerId }}
+          waits={subject.scope === "agent" ? subject : { scope: "trigger", triggerId: subject.triggerId }}
         />
       )}
-      {manages && !stem ? (
+      {manages ? (
         // Saved values in its key: once saved, or changed elsewhere, the fields start again from them.
         <>
           <Fields
@@ -83,11 +78,11 @@ export function SpendingLimits({ subject, name }: { subject: SpendingSubject; na
           </p>
         </>
       ) : (
-        <Values read={read.data} stem={stem} />
+        <Values read={read.data} />
       )}
       {read.data.budget && <State budget={read.data.budget} />}
       {read.data.others.length > 0 && <Others others={read.data.others} />}
-      {!manages && !stem && <p className="text-[13px] text-muted">{t("spending:workspace.managersChange")}</p>}
+      {!manages && <p className="text-[13px] text-muted">{t("spending:workspace.managersChange")}</p>}
     </fieldset>
   );
 }
@@ -167,17 +162,17 @@ function Others({ others }: { others: Other[] }) {
 }
 
 /** A member's reading: the budget and the limit per Job, as text. */
-function Values({ read, stem }: { read: Read; stem: boolean }) {
+function Values({ read }: { read: Read }) {
   const { t } = useTranslation(["agents", "spending"]);
   const inheritedText = useInheritedText();
   const format = useFormat();
   const budget = read.budget
-    ? t(`spending:workspace.stemValue_${read.budget.period}`, { amount: format.money.limit(read.budget.cents) })
+    ? t(`spending:workspace.budgetValue_${read.budget.period}`, { amount: format.money.limit(read.budget.cents) })
     : t("spending:workspace.none");
   return (
     <dl className="space-y-2 text-[14px]">
       <div>
-        <dt className="text-[13px] font-medium text-muted">{stem ? t("spending:workspace.stem") : t("spending.budget")}</dt>
+        <dt className="text-[13px] font-medium text-muted">{t("spending.budget")}</dt>
         <dd>{budget}</dd>
       </div>
       {read.jobLimit && (

@@ -106,14 +106,11 @@ test("a call with no countable usage records nothing; one estimated from its siz
   ]);
 });
 
-test("the ledger keeps a deleted agent's and trigger's calls with their names, and outlives its run and the person, still Stem's", async () => {
+test("the ledger keeps a deleted agent's and trigger's calls with their names, and outlives its run and the person", async () => {
   const owner = await ownerContext();
   await personContext(owner, "pat", "manager");
   const { harness, agent } = await job(owner, "pat");
-  // Pat's Stem: the call names its person.
-  await owner.db.update(agents).set({ builtIn: "assistant", ownerId: "pat" }).where(eq(agents.id, agent.id));
   await recordCall(owner.db, { stepRunId: "step_1", at: new Date(), harness, model: "m", usage: { input: 1000, output: 0 } });
-  expect(await owner.db.select({ personId: spendingCalls.personId }).from(spendingCalls)).toEqual([{ personId: "pat" }]);
 
   await owner.db.delete(runs).where(eq(runs.id, "run_1"));
   await owner.db.delete(triggers).where(eq(triggers.id, "trg_mail"));
@@ -127,14 +124,10 @@ test("the ledger keeps a deleted agent's and trigger's calls with their names, a
         agentName: spendingCalls.agentName,
         triggerId: spendingCalls.triggerId,
         triggerName: spendingCalls.triggerName,
-        personId: spendingCalls.personId,
-        stem: spendingCalls.stem,
         cost: spendingCalls.costMicros,
       })
       .from(spendingCalls),
-  ).toEqual([
-    { runId: "run_1", agentId: agent.id, agentName: "Mail triage", triggerId: "trg_mail", triggerName: "New mail", personId: null, stem: true, cost: 1000 },
-  ]);
+  ).toEqual([{ runId: "run_1", agentId: agent.id, agentName: "Mail triage", triggerId: "trg_mail", triggerName: "New mail", cost: 1000 }]);
   expect((await totals(owner)).map((t) => t.settled)).toEqual([1000]);
 });
 
@@ -144,7 +137,6 @@ const rows = (context: Awaited<ReturnType<typeof ownerContext>>) =>
     .select({
       scope: spending.scope,
       agentId: spending.agentId,
-      personId: spending.personId,
       period: spending.period,
       start: spending.periodStart,
       settled: spending.settledMicros,
@@ -152,7 +144,7 @@ const rows = (context: Awaited<ReturnType<typeof ownerContext>>) =>
     .from(spending)
     .orderBy(spending.scope, spending.period);
 
-test("a call moves its agent's day and month with the workspace's month; a Stem's, its person's; a Stem with no person, the workspace's only", async () => {
+test("a call moves its agent's and its trigger's day and month with the workspace's month, Stem's as any agent's", async () => {
   const owner = await ownerContext();
   await personContext(owner, "pat", "manager");
   const { harness, agent } = await job(owner, "pat");
@@ -161,31 +153,23 @@ test("a call moves its agent's day and month with the workspace's month; a Stem'
   await recordCall(owner.db, { stepRunId: "step_1", at, harness, model: "m", usage });
   const day = new Date("2026-12-03T00:00:00Z");
   const month = new Date("2026-12-01T00:00:00Z");
-  expect(await rows(owner)).toEqual([
-    { scope: "agent", agentId: agent.id, personId: null, period: "day", start: day, settled: 1000 },
-    { scope: "agent", agentId: agent.id, personId: null, period: "month", start: month, settled: 1000 },
+  const all = [
+    { scope: "agent", agentId: agent.id, period: "day", start: day, settled: 1000 },
+    { scope: "agent", agentId: agent.id, period: "month", start: month, settled: 1000 },
     // And the trigger's its Job was made from.
-    { scope: "trigger", agentId: null, personId: null, period: "day", start: day, settled: 1000 },
-    { scope: "trigger", agentId: null, personId: null, period: "month", start: month, settled: 1000 },
-    { scope: "workspace", agentId: null, personId: null, period: null, start: month, settled: 1000 },
-  ]);
+    { scope: "trigger", agentId: null, period: "day", start: day, settled: 1000 },
+    { scope: "trigger", agentId: null, period: "month", start: month, settled: 1000 },
+    { scope: "workspace", agentId: null, period: null, start: month, settled: 1000 },
+  ];
+  expect(await rows(owner)).toEqual(all);
 
-  // Pat's Stem: Pat's day and month, no agent's nor trigger's.
-  await owner.db.delete(spending);
-  await owner.db.update(agents).set({ builtIn: "assistant", ownerId: "pat" }).where(eq(agents.id, agent.id));
-  await recordCall(owner.db, { stepRunId: "step_1", at, harness, model: "m", usage });
-  expect(await rows(owner)).toEqual([
-    { scope: "stem", agentId: null, personId: "pat", period: "day", start: day, settled: 1000 },
-    { scope: "stem", agentId: null, personId: "pat", period: "month", start: month, settled: 1000 },
-    { scope: "workspace", agentId: null, personId: null, period: null, start: month, settled: 1000 },
-  ]);
-
-  // A Stem whose person is gone: the workspace's only.
-  await owner.db.delete(spending);
-  await owner.db.update(agents).set({ ownerId: null }).where(eq(agents.id, agent.id));
-  await recordCall(owner.db, { stepRunId: "step_1", at, harness, model: "m", usage });
-  expect(await rows(owner)).toEqual([{ scope: "workspace", agentId: null, personId: null, period: null, start: month, settled: 1000 }]);
-  expect((await owner.db.select({ stem: spendingCalls.stem }).from(spendingCalls)).map((c) => c.stem)).toEqual([false, true, true]);
+  // Pat's Stem, with its person or once Pat is gone.
+  for (const ownerId of ["pat", null]) {
+    await owner.db.delete(spending);
+    await owner.db.update(agents).set({ builtIn: "assistant", ownerId }).where(eq(agents.id, agent.id));
+    await recordCall(owner.db, { stepRunId: "step_1", at, harness, model: "m", usage });
+    expect(await rows(owner)).toEqual(all);
+  }
 });
 
 test("a workflow run's call names the agent its step names", async () => {

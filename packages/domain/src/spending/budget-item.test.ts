@@ -203,36 +203,35 @@ test("a raise anywhere closes the item as raised by its setter; the reset closes
   );
 });
 
-test("a Stem's item reaches only its person, names its period, tells no amount and offers no top-up", async () => {
+test("a Stem's item is any agent's: to whoever manages its budget, with its amounts, a top-up and a raise, and no word of whose it is", async () => {
   const owner = await ownerContext();
-  const { sent, sender } = await device(owner);
-  const pat = await personContext(owner, "pat", "manager");
-  const { spend } = await spender(owner);
-  await spend(1);
-  // Pat's Stem spent nothing yet: a call its $5 can't hold reaches it.
-  await reach(owner, { scope: "stem", personId: "pat", budget: { cents: 500, period: "day" } }, 6_000_000);
-  // Held with its spend below its limit, as a call that could pass it is: read at use, the item still waits.
-  await owner.db.update(spending).set({ settledMicros: 4_500_000 }).where(eq(spending.scope, "stem"));
-
-  expect(await notices(owner)).toEqual([]);
-  const [item] = await notices(pat);
-  expect(item).toMatchObject({ status: "pending", notice: { notice: "reached", scope: "stem", period: "day" } });
-  expect(item).not.toHaveProperty("waiting");
-  expect(item!.notice).not.toHaveProperty("amounts");
-  expect(JSON.stringify(item)).not.toContain("pat");
-  await sender.flush();
-  // Pushed to its person only: the owner's device gets none.
-  expect(sent).toEqual([]);
-  await expect(
-    call(router.spending.topUp, { subject: { scope: "stem" }, cents: 100, ...(await seen(owner, "day", 100)) } as never, { context: owner }),
-  ).rejects.toMatchObject({
-    code: "BAD_REQUEST",
+  const pat = await personContext(owner, "pat", "member");
+  const { agent } = await spender(owner);
+  await owner.db.insert(agents).values({
+    id: "stem_pat",
+    workspaceId: owner.workspaceId,
+    ownerId: "pat",
+    name: "Stem",
+    harnessId: agent.harnessId,
+    systemPrompt: "",
+    builtIn: "assistant",
   });
-  await call(router.questions.acknowledge, { questionId: item!.id }, { context: pat });
-  // Told by Stem's actor, naming no one.
+  const limit = { id: "lim_pat", workspaceId: owner.workspaceId, kind: "budget", scope: "agent", agentId: "stem_pat" } as const;
+  await owner.db.insert(spendingLimits).values({ ...limit, period: "day", amountCents: 500 });
+  await reach(owner, { scope: "agent", agentId: "stem_pat", budget: { cents: 500, period: "day" } }, 6_000_000);
+  // No person set it: to the organization's owner, and not to Pat, who can't top it up.
+  expect(await notices(pat)).toEqual([]);
+  const [item] = await notices(owner);
+  expect(item).toMatchObject({ status: "pending", notice: { notice: "reached", scope: "agent", name: "Stem", period: "day", amounts: { limitCents: 500 } } });
+  expect(JSON.stringify({ ...item, notice: { ...item!.notice, agentId: null } })).not.toContain("pat");
+  const topUpBy = (context: Owner) =>
+    call(router.spending.topUp, { subject: { scope: "agent", agentId: "stem_pat" }, cents: 100, questionId: item!.id } as never, { context });
+  await expect(topUpBy(pat)).rejects.toMatchObject({ code: "FORBIDDEN" });
+  await topUpBy(owner);
+  expect((await notices(owner))[0]).toMatchObject({ status: "answered", answer: { action: "topped-up", cents: 100 } });
   expect(
-    await owner.db.select({ actor: audit.actor, ownerId: audit.ownerId, details: audit.details }).from(audit).where(eq(audit.action, "budget.answered")),
-  ).toEqual([{ actor: { type: "stem" }, ownerId: null, details: { scope: "stem", period: "day", answer: "waited" } }]);
+    await owner.db.select({ actor: audit.actor, agentId: audit.actorAgentId, details: audit.details }).from(audit).where(eq(audit.action, "budget.answered")),
+  ).toMatchObject([{ actor: { type: "user", userId: owner.ownerId }, agentId: "stem_pat", details: { scope: "agent", period: "day", answer: "topped-up" } }]);
 });
 
 test("the item counts what waits and names no Job, chat or person", async () => {
@@ -713,22 +712,6 @@ test("an item opened again for a person's own work never moves: its addressee go
   expect(await reachedItems(owner)).toEqual([]);
 });
 
-test("a Stem's item its reset closes is told in the Audit by the stem actor, naming no item, person or Job", async () => {
-  const owner = await ownerContext();
-  const pat = await personContext(owner, "pat", "manager");
-  await reach(owner, { scope: "stem", personId: "pat", budget: { cents: 500, period: "day" } }, 6_000_000);
-  const [item] = await notices(pat);
-  const end = new Date((item!.notice as { end: string }).end);
-  expect(await closeRelieved(owner.db, owner.workspaceId, new Date(end.getTime() + 1000))).toBe(1);
-  expect(
-    await owner.db
-      .select({ actor: audit.actor, ownerId: audit.ownerId, resourceId: audit.resourceId, details: audit.details })
-      .from(audit)
-      .where(eq(audit.action, "budget.answered")),
-  ).toEqual([{ actor: { type: "stem" }, ownerId: null, resourceId: null, details: { scope: "stem", period: "day", answer: "reset" } }]);
-  expect(await owner.db.select({ id: audit.id }).from(audit).where(eq(audit.action, "question.answered"))).toEqual([]);
-});
-
 test("an open item lists every other limit on its work, the reached ones among them, and the trigger spending most, never a Stem's", async () => {
   const context = await ownerContext();
   await personContext(context, "pat", "member");
@@ -773,7 +756,7 @@ test("an open item lists every other limit on its work, the reached ones among t
     ledger("c_mail_before", 2_000_000, { agentId: agent.id, agentName: "Mail triage", triggerId: "trg_mail", triggerName: "Old mail" }),
     ledger("c_digest", 4_000_000, { agentId: agent.id, agentName: "Mail triage", triggerId: "trg_digest", triggerName: "Digest" }),
     // A person's Stem's trigger spent more: no one else may see it.
-    ledger("c_stem", 6_000_000, { agentId: "stem_pat", agentName: "Stem", personId: "pat", stem: true, triggerId: "trg_pat", triggerName: "Pat's mail" }),
+    ledger("c_stem", 6_000_000, { agentId: "stem_pat", agentName: "Stem", triggerId: "trg_pat", triggerName: "Pat's mail" }),
   ]);
 
   const items = await reachedItems(context);
@@ -826,17 +809,4 @@ test("a reach that finds the item of a budget since raised closes it as raised a
     ["pending", null, 200],
     ["answered", "raised", 100],
   ]);
-});
-
-test("Stem's budget raised above a person's spend lets their Stem's period be told reached again", async () => {
-  const owner = await ownerContext();
-  const pat = await personContext(owner, "pat", "manager");
-  const stem = (cents: number): Applying => ({ scope: "stem", personId: "pat", budget: { cents, period: "day" } });
-  await reach(owner, stem(500), 6_000_000);
-  const [first] = await notices(pat);
-  await call(router.questions.acknowledge, { questionId: first!.id }, { context: pat });
-  await owner.db.update(spending).set({ settledMicros: 5_000_000 }).where(eq(spending.scope, "stem"));
-  await call(router.spending.setBudget, { scope: "stem", period: "day", cents: 800 }, { context: owner });
-  await reach(owner, stem(800), 6_000_000);
-  expect((await notices(pat)).map((n) => n.status)).toEqual(["pending", "answered"]);
 });

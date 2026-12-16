@@ -558,8 +558,8 @@ export const workspaceSettings = pgTable(
   (t) => [check("workspace_settings_checkpoint_range", sql`${t.checkpoint} between 1 and 100000`)],
 );
 
-/** What a budget holds: the workspace's work, an agent's, a trigger's Jobs, or each person's Stem's. */
-export const BUDGET_SCOPES = ["workspace", "agent", "trigger", "stem"] as const;
+/** What a budget holds: the workspace's work, an agent's (Stem too), or a trigger's Jobs. */
+export const BUDGET_SCOPES = ["workspace", "agent", "trigger"] as const;
 export type BudgetScope = (typeof BUDGET_SCOPES)[number];
 export const BUDGET_PERIODS = ["day", "month"] as const;
 export type BudgetPeriod = (typeof BUDGET_PERIODS)[number];
@@ -622,11 +622,9 @@ export const spending = pgTable(
     scope: text("scope", { enum: SPENDING_SCOPES }).notNull(),
     agentId: text("agent_id"),
     triggerId: text("trigger_id"),
-    // A person's Stem's: it goes with the person.
-    personId: text("person_id").references(() => user.id, { onDelete: "cascade" }),
     // A limit per Job's source when it is a run: a workflow run, or the Job.
     runId: text("run_id"),
-    // An agent's or a person's Stem's: which of its periods, a day or a month, as both are kept. None for
+    // An agent's or a trigger's: which of its periods, a day or a month, as both are kept. None for
     // the workspace's month and a limit per Job's source.
     period: text("period", { enum: BUDGET_PERIODS }),
     periodStart: timestamp("period_start", { withTimezone: true }),
@@ -638,7 +636,7 @@ export const spending = pgTable(
     muted: boolean("muted").notNull().default(false),
   },
   (t) => [
-    unique("spending_period_key").on(t.workspaceId, t.scope, t.agentId, t.triggerId, t.personId, t.runId, t.period, t.periodStart).nullsNotDistinct(),
+    unique("spending_period_key").on(t.workspaceId, t.scope, t.agentId, t.triggerId, t.runId, t.period, t.periodStart).nullsNotDistinct(),
     index("spending_period_end_idx").on(t.periodEnd),
     oneOf(t.scope, SPENDING_SCOPES),
     oneOf(t.period, BUDGET_PERIODS),
@@ -692,9 +690,6 @@ export const spendingCalls = pgTable(
     agentName: text("agent_name"),
     triggerId: text("trigger_id"),
     triggerName: text("trigger_name"),
-    // When the agent is a person's Stem: that person, and `stem`, which stays once the person is deleted.
-    personId: text("person_id").references(() => user.id, { onDelete: "set null" }),
-    stem: boolean("stem").notNull().default(false),
     inputTokens: bigint("input_tokens", { mode: "number" }).notNull(),
     cacheReadTokens: bigint("cache_read_tokens", { mode: "number" }).notNull(),
     cacheWriteTokens: bigint("cache_write_tokens", { mode: "number" }).notNull(),

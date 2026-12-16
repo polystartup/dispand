@@ -75,7 +75,8 @@ what happens then):
   or an error's words) rather than ids, names, counts and kinds.
 - A budget, a limit per Job, a model's price or the budget time zone written by anything but a
   person through a manager procedure, or an agent applying an item of a proposal that a person who
-  manages the workspace approved, their role read in the transaction that writes.
+  manages the workspace approved, their role read in the transaction that writes. The budget Stem starts with,
+  written as its agent is made, is the exception.
 
 Don't report:
 

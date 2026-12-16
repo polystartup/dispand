@@ -12,6 +12,7 @@ import { workspaceMonth } from "./holds.ts";
 import { agentLimitsOf, type Budget, limitsOf, triggerLimitsOf } from "./limits.ts";
 import { lockedZone, periodOf } from "./periods.ts";
 import { listPrice, type Rates } from "./prices.ts";
+import { seenBy } from "./scopes.ts";
 
 // What a workspace may spend, as people read and change it on Settings › Spending: its limits, its
 // month, and its models' prices. Only a person who manages the workspace writes them
@@ -47,7 +48,6 @@ export async function workspaceSpending(db: Db | Tx, workspaceId: string, now: D
     budget: limits.budget,
     budgetSet: limits.budgetSet,
     jobLimitCents: limits.jobLimitCents,
-    stem: limits.stem,
     month: {
       start: period.start,
       end: period.end,
@@ -68,7 +68,6 @@ export type Setter = { workspaceId: string; by: string };
 /** One setting a person changed, with its value before and after (amounts in cents, rates in millionths of a dollar). */
 export type Change =
   | { setting: "budget"; before: Budget | null; after: Budget | null }
-  | { setting: "stemBudget"; before: Budget; after: Budget }
   | { setting: "jobLimit"; before: number; after: number }
   /** An agent's budget (null: none, its default) and its own limit per Job (null: the workspace's), by its name then. */
   | { setting: "agentBudget"; agentId: string; agentName: string; before: Budget | null; after: Budget | null }
@@ -99,8 +98,6 @@ function detailsOf(change: Change): AuditDetails {
   switch (change.setting) {
     case "budget":
       return { setting: "budget", scope: "workspace", period: "month", before: change.before?.cents, after: change.after?.cents };
-    case "stemBudget":
-      return { setting: "budget", scope: "stem", period: change.after.period, before: change.before.cents, after: change.after.cents };
     case "jobLimit":
       return { setting: "job-limit", scope: "workspace", before: change.before, after: change.after };
     case "agentBudget": {
@@ -143,7 +140,7 @@ async function changed(tx: Tx, at: Setter, change: Change): Promise<Change> {
 /** A limit of the workspace, or of one of its agents (`agentId`) or triggers (`triggerId`): `cents` null is none. */
 type Limit = {
   kind: "budget" | "jobLimit";
-  scope: "workspace" | "stem" | "agent" | "trigger";
+  scope: "workspace" | "agent" | "trigger";
   agentId?: string;
   triggerId?: string;
   period: BudgetPeriod | null;
@@ -180,15 +177,6 @@ export async function setWorkspaceBudget(tx: Tx, at: Setter, cents: number | nul
   return changed(tx, at, { setting: "budget", before, after: cents === null ? null : { cents, period: "month" } });
 }
 
-/** Stem's budget, for each person's Stem on its own: always set, so never none. */
-export async function setStemBudget(tx: Tx, at: Setter, budget: Budget): Promise<Change> {
-  // The budget time zone's lock, exclusive, before anything is read or written: no top-up, answer or call reads the limits while this changes them.
-  await lockedZone(tx, at.workspaceId, true);
-  const before = (await limitsOf(tx, at.workspaceId)).stem;
-  await putLimit(tx, at, { kind: "budget", scope: "stem", period: budget.period, cents: budget.cents });
-  return changed(tx, at, { setting: "stemBudget", before, after: budget });
-}
-
 /** The limit per Job of the workspace's Jobs whose agent and trigger set none. */
 export async function setJobLimit(tx: Tx, at: Setter, cents: number): Promise<Change> {
   // The budget time zone's lock, exclusive, before anything is read or written: no top-up, answer or call reads the limits while this changes them.
@@ -200,17 +188,16 @@ export async function setJobLimit(tx: Tx, at: Setter, cents: number): Promise<Ch
 
 /**
  * The workspace's agent `agentId` whose limits `at.by` sets. Another person's Stem isn't found, as
- * the person reads agents; their own Stem is refused: only Stem's budget for each person holds a Stem.
+ * the person reads agents.
  */
 async function limitedAgent(tx: Tx, at: Setter, agentId: string) {
   const [agent] = await tx
-    .select({ id: agents.id, name: agents.name, builtIn: agents.builtIn })
+    .select({ id: agents.id, name: agents.name })
     .from(agents)
-    .where(and(eq(agents.id, agentId), eq(agents.workspaceId, at.workspaceId), or(isNull(agents.builtIn), eq(agents.ownerId, at.by))))
+    .where(and(eq(agents.id, agentId), eq(agents.workspaceId, at.workspaceId), seenBy(at.by)))
     // Shared-locked until the write commits, as a trigger is: a deletion of the agent waits for it, or this waits for the deletion.
     .for("share");
   if (!agent) throw new ORPCError("NOT_FOUND", message("agent.notFound"));
-  if (agent.builtIn) throw new ORPCError("BAD_REQUEST", message("spending.stemAgent"));
   // Then the budget time zone's lock, exclusive, before anything is read or written: its entity's row first, then the zone, then spending
   // rows, the order every spending path takes them (`reservations.ts`). No top-up, answer or call reads the limits while this changes them.
   await lockedZone(tx, at.workspaceId, true);
@@ -256,19 +243,17 @@ export async function setAgentJobLimit(tx: Tx, at: Setter, agentId: string, cent
 /**
  * The workspace's trigger `triggerId` whose limit `at.by` sets, shared-locked until the write commits
  * so a deletion that would keep its limits waits for it. Another person's Stem's trigger isn't found;
- * a Stem's trigger is refused (only Stem's budget for each person holds a Stem), and so is a new limit
- * per Job on a Chat trigger (`chatRefused`: a chat has none). One set while it was a button can
- * always be taken back.
+ * a new limit per Job on a Chat trigger is refused (`chatRefused`: a chat has none). One set while it
+ * was a button can always be taken back.
  */
 async function limitedTrigger(tx: Tx, at: Setter, triggerId: string, chatRefused: boolean) {
   const [trigger] = await tx
-    .select({ id: triggers.id, name: triggers.name, config: triggers.config, agentId: agents.id, builtIn: agents.builtIn })
+    .select({ id: triggers.id, name: triggers.name, config: triggers.config, agentId: agents.id })
     .from(triggers)
     .innerJoin(agents, eq(agents.id, triggers.agentId))
-    .where(and(eq(triggers.id, triggerId), eq(agents.workspaceId, at.workspaceId), or(isNull(agents.builtIn), eq(agents.ownerId, at.by))))
+    .where(and(eq(triggers.id, triggerId), eq(agents.workspaceId, at.workspaceId), seenBy(at.by)))
     .for("share", { of: triggers });
   if (!trigger) throw new ORPCError("NOT_FOUND", message("triggers.notFound"));
-  if (trigger.builtIn) throw new ORPCError("BAD_REQUEST", message("spending.stemTrigger"));
   if (chatRefused && trigger.config.kind === "manual" && trigger.config.placement === "chat")
     throw new ORPCError("BAD_REQUEST", message("spending.chatTrigger"));
   // Then the budget time zone's lock, exclusive, before anything is read or written: its entity's row first, then the zone, then spending
@@ -315,7 +300,7 @@ export async function budgetZone(db: Db, zone: string, now: Date): Promise<strin
  * The budget time zone, a zone `budgetZone` gave. The month going now keeps its spend and ends at
  * the new zone's next reset: its row moves to the new zone's month, so the ledger's next call counts
  * in that same row, which a call recorded meanwhile waits for (`lockedZone`): the workspace's month,
- * and each agent's and person's Stem's day and month.
+ * and each agent's and trigger's day and month.
  */
 export async function setTimeZone(tx: Tx, at: Setter, zone: string, now: Date): Promise<Change> {
   const before = await lockedZone(tx, at.workspaceId, true);
@@ -323,7 +308,7 @@ export async function setTimeZone(tx: Tx, at: Setter, zone: string, now: Date): 
     .insert(workspaceSettings)
     .values({ workspaceId: at.workspaceId, budgetTimeZone: zone })
     .onConflictDoUpdate({ target: workspaceSettings.workspaceId, set: { budgetTimeZone: zone } });
-  // The current month's rows (the workspace's, and each agent's and Stem's), then their current days.
+  // The current month's rows (the workspace's, and each agent's and trigger's), then their current days.
   for (const period of ["month", "day"] as const) {
     const p = await periodOf(tx, period, zone, now);
     await tx
@@ -405,7 +390,7 @@ export async function harnessPrices(db: Db | Tx, workspaceId: string, readerId: 
     ? await db
         .select({ harnessId: agents.harnessId, model: agents.model })
         .from(agents)
-        .where(and(inArray(agents.harnessId, ids), isNotNull(agents.model), or(isNull(agents.builtIn), eq(agents.ownerId, readerId))))
+        .where(and(inArray(agents.harnessId, ids), isNotNull(agents.model), seenBy(readerId)))
     : [];
   const set = ids.length ? await db.select().from(modelPrices).where(inArray(modelPrices.harnessId, ids)) : [];
   return cloud.map((h) => {

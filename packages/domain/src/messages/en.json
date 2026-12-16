@@ -919,13 +919,10 @@
   },
   "spending": {
     "chatTrigger": "A chat has no limit per Job: give this trigger a budget instead.",
-    "stemAgent": "Stem has no budget or limit per Job of its own: change Stem's budget for each person instead.",
-    "stemTrigger": "Stem's triggers have no budget or limit per Job of their own: change Stem's budget for each person instead.",
     "waitingAt": {
       "workspace": "Waiting: the workspace reached its budget",
       "agent": "Waiting: its agent reached its budget",
-      "trigger": "Waiting: this trigger reached its budget",
-      "stem": "Waiting: Stem reached its budget"
+      "trigger": "Waiting: this trigger reached its budget"
     },
     "stoppedAtBudget": "its work was stopped at a budget"
   },
@@ -945,9 +942,7 @@
         "agent_one": "{{agent}} reached its budget: its work waits.",
         "agent_other": "{{agent}} reached its budget: its work waits, and {{count}} items wait in all.",
         "trigger_one": "A trigger of {{agent}} reached its budget: its work waits.",
-        "trigger_other": "A trigger of {{agent}} reached its budget: its work waits, and {{count}} items wait in all.",
-        "stem_one": "Your Stem reached its budget: its work waits.",
-        "stem_other": "Your Stem reached its budget: its work waits, and {{count}} items wait in all."
+        "trigger_other": "A trigger of {{agent}} reached its budget: its work waits, and {{count}} items wait in all."
       }
     }
   }
