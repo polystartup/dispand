@@ -14,7 +14,7 @@ afterEach(() => {
 test("the closed picker renders on the server, which has no screen to ask", () => {
   expect(
     renderToString(
-      <PickerField label="Default model" value="Sonnet">
+      <PickerField label="Default model" value="Sonnet" className="w-80">
         {() => null}
       </PickerField>,
     ),
