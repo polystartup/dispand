@@ -81,7 +81,7 @@
   A run named by its id is read through one entrance (`inReadableRun`), which answers the same "not found" for an id of
   no run and for one the caller can't read (to the members of an organization the install refuses, a run of theirs answers that refusal).
   A read is several statements, so access is checked again after the last one: one under way when its person stops sharing gives nothing at
-  all, rather than what they said since (`stillReadable`, also around an open page's whole reads, a Job's consults, setup and spending), and a list leaves out a run that is no longer theirs to read. A limit per Job's
+  all, rather than what they said since (`stillReadable`, also around an open page's whole reads, a Job's consults, setup and spending), the list of Jobs leaves out one no longer theirs to read, and the lists of runs and conversations read under one snapshot. A limit per Job's
   item and what a budget holds also ask who may read a Job last, once the rest is read. A page's later events
   are each read first, then checked. Every other file that names a table or a column holding what a run says
   is listed, with what keeps its reads right, in `db/run-content.test.ts`: a new one fails until it is. The test doesn't see

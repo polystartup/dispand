@@ -3,8 +3,7 @@ import { ORPCError } from "@orpc/server";
 import { and, asc, count, desc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import { MAX_RESULT_FILES } from "@dispand/runner-protocol";
-import type { Db } from "../db/client.ts";
-import type { Tx } from "../db/client.ts";
+import { type Db, inSnapshot, type Tx } from "../db/client.ts";
 import {
   agents,
   chatQueue,
@@ -811,46 +810,51 @@ const listRuns = memberProcedure
     // Each run with its workflow's name (a deleted workflow's included: the list names its runs), whether a step of it
     // waits for a slot of its harness (`engine/slots.ts`), and its owner's first message, cut in the database (a message
     // can be long), in one statement.
-    const found = await context.db
-      .select({
-        run: runsTable,
-        at: sql<string>`to_char(${runsTable.createdAt} at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`,
-        workflowName: workflowsTable.name,
-        startedBy: user.name,
-        queued: sql<boolean>`exists (select 1 from ${stepRuns} where ${stepRuns.runId} = ${runsTable.id} and ${stepRuns.queuedAt} is not null)`,
-        title: sql<
-          string | null
-        >`(select left(${messages.text}, ${TITLE_LENGTH}) from ${messages} where ${messages.runId} = ${runsTable.id} and ${messages.role} = 'user' order by ${messages.position} limit 1)`,
-      })
-      .from(runsTable)
-      .leftJoin(workflowsTable, eq(workflowsTable.id, runsTable.workflowId))
-      .leftJoin(user, and(eq(user.id, runsTable.ownerId), ne(user.id, context.actorId), hasRole(context.db, runsTable.ownerId, runsTable.workspaceId)))
-      .where(
-        and(
-          input.mine ? eq(runsTable.ownerId, context.actorId) : undefined,
-          eq(runsTable.workspaceId, context.access.workspaceId),
-          readableRun(asReader(context)),
-          input.workflowId ? eq(runsTable.workflowId, input.workflowId) : undefined,
-          input.agentId ? eq(runsTable.agentId, input.agentId) : undefined,
-          input.triggerId ? eq(runsTable.triggerId, input.triggerId) : undefined,
-          input.kind ? sql`${runsTable.def} -> 'trigger' -> 'field' ->> 'type' = ${input.kind}` : undefined,
-          input.cursor ? sql`(${runsTable.createdAt}, ${runsTable.id}) < (${input.cursor.at}::timestamptz, ${input.cursor.id})` : undefined,
+    // With its marks under one snapshot: a person who stops sharing meanwhile leaves nothing said since in it, and no page cut short.
+    const { found, marks, spent } = await inSnapshot(context.db, async (tx) => {
+      const reader = { ...asReader(context), db: tx };
+      const found = await tx
+        .select({
+          run: runsTable,
+          at: sql<string>`to_char(${runsTable.createdAt} at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`,
+          workflowName: workflowsTable.name,
+          startedBy: user.name,
+          queued: sql<boolean>`exists (select 1 from ${stepRuns} where ${stepRuns.runId} = ${runsTable.id} and ${stepRuns.queuedAt} is not null)`,
+          title: sql<
+            string | null
+          >`(select left(${messages.text}, ${TITLE_LENGTH}) from ${messages} where ${messages.runId} = ${runsTable.id} and ${messages.role} = 'user' order by ${messages.position} limit 1)`,
+        })
+        .from(runsTable)
+        .leftJoin(workflowsTable, eq(workflowsTable.id, runsTable.workflowId))
+        .leftJoin(user, and(eq(user.id, runsTable.ownerId), ne(user.id, context.actorId), hasRole(tx, runsTable.ownerId, runsTable.workspaceId)))
+        .where(
+          and(
+            input.mine ? eq(runsTable.ownerId, context.actorId) : undefined,
+            eq(runsTable.workspaceId, context.access.workspaceId),
+            readableRun(reader),
+            input.workflowId ? eq(runsTable.workflowId, input.workflowId) : undefined,
+            input.agentId ? eq(runsTable.agentId, input.agentId) : undefined,
+            input.triggerId ? eq(runsTable.triggerId, input.triggerId) : undefined,
+            input.kind ? sql`${runsTable.def} -> 'trigger' -> 'field' ->> 'type' = ${input.kind}` : undefined,
+            input.cursor ? sql`(${runsTable.createdAt}, ${runsTable.id}) < (${input.cursor.at}::timestamptz, ${input.cursor.id})` : undefined,
+          ),
+        )
+        .orderBy(desc(runsTable.createdAt), desc(runsTable.id))
+        .limit(RUNS_PAGE + 1);
+      const rows = found.slice(0, RUNS_PAGE).map((f) => f.run);
+      // Each run's spend by kind, and whether it is paused (`spending/job.ts`).
+      return {
+        found,
+        marks: await consultMarks(reader, rows),
+        spent: await runMarks(
+          tx,
+          rows.map((r) => r.id),
         ),
-      )
-      .orderBy(desc(runsTable.createdAt), desc(runsTable.id))
-      .limit(RUNS_PAGE + 1);
-    const page = found.slice(0, RUNS_PAGE);
-    const rows = page.map((f) => f.run);
+      };
+    });
     const last = found.length > RUNS_PAGE ? found[RUNS_PAGE - 1]! : null;
     const next = last ? Buffer.from(JSON.stringify({ at: last.at, id: last.run.id })).toString("base64url") : null;
-    const ids = rows.map((r) => r.id);
-    const marks = await consultMarks(asReader(context), rows);
-    // Each run's spend by kind, and whether it is paused (`spending/job.ts`).
-    const spent = await runMarks(context.db, ids);
-    // The marks are newer than the rows: one no longer shared since is left out (`stillReadable`).
-    const readable = await readableIds(asReader(context), ids);
-    const shown = page.filter(({ run }) => readable.has(run.id));
-    return shown.map(({ run: r, workflowName, startedBy, queued, title }) => ({
+    return found.slice(0, RUNS_PAGE).map(({ run: r, workflowName, startedBy, queued, title }) => ({
       ...runView(r),
       // What started it, without what that firing gave: an event's or a consult's may name a run its reader can't open.
       trigger: r.trigger.type === "schedule" ? r.trigger : { type: r.trigger.type },
@@ -860,7 +864,7 @@ const listRuns = memberProcedure
       ...spent.get(r.id)!,
       title: title?.replace(/\s+/g, " ").trim() || null,
       ...marks.get(r.id)!,
-      ...(next && r.id === shown.at(-1)!.run.id ? { next } : {}),
+      ...(next && r.id === last!.run.id ? { next } : {}),
     }));
   });
 
@@ -882,10 +886,12 @@ const acknowledge = signedInProcedure
     const done = await inReadableRun(context, input.runId, async (_run, place) => {
       // Seen: no role, so `mayAcknowledge` admits the run's own person alone.
       const role = input.seen ? null : await authorize(context.db, context.ownerId, place.organizationId, place.workspaceId);
-      return acknowledgeFailure(context.db, context, { workspaceId: place.workspaceId, role }, input.runId, input.earlier);
+      const done = await acknowledgeFailure(context.db, context, { workspaceId: place.workspaceId, role }, input.runId, input.earlier);
+      // Before access is checked again: what is done is told, though its answer may no longer be.
+      if (done?.acknowledged && done.ownerId) context.engine.attentionChanged(done.workspaceId, done.ownerId);
+      return done;
     });
     if (!done) throw runNotFound();
-    if (done.acknowledged && done.ownerId) context.engine.attentionChanged(done.workspaceId, done.ownerId);
     return { acknowledged: done.acknowledged };
   });
 

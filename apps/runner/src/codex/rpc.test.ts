@@ -59,6 +59,17 @@ test("a handled server request gets the handler's result", async () => {
   await rpc.close();
 });
 
+test("a result its receiver can't read rejects its request only", async () => {
+  const codex = await fakeCodex();
+  const rpc = await CodexRpc.spawn(codex.path, codex.env, codex.dir);
+  const unreadable = rpc.request("account/read", {}, () => {
+    throw new Error("unreadable");
+  });
+  await expect(unreadable).rejects.toThrow("unreadable");
+  expect((await rpc.request("account/read", {})).requiresOpenaiAuth).toBe(true);
+  await rpc.close();
+});
+
 test("the process exiting rejects pending requests", async () => {
   const codex = await fakeCodex({ FAKE_CODEX_EXIT_ON: "thread/list" });
   const rpc = await CodexRpc.spawn(codex.path, codex.env, codex.dir);
