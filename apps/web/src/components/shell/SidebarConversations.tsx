@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { Link, useSearch } from "@tanstack/react-router";
 import { Check, ChevronDown, ChevronRight, CircleAlert, LoaderCircle, MessageCircleQuestionMark, ShieldCheck } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -8,6 +8,10 @@ import { conversationTarget, type Conversation, useAgentAndPerson } from "../../
 import { useFormat } from "../../lib/format.ts";
 import { cn } from "@/lib/utils";
 
+/** How many of the reader's own conversations show at first, and how many more each time they ask. */
+const PAGE = 10;
+/** As many as the server gives (`runs.conversations`). */
+const MAX = 1000;
 const icons = { approval: ShieldCheck, question: MessageCircleQuestionMark, failed: CircleAlert, working: LoaderCircle, completed: Check };
 
 function ConversationRow({ row, today, onNavigate }: { row: Conversation; today: string; onNavigate: () => void }) {
@@ -18,7 +22,8 @@ function ConversationRow({ row, today, onNavigate }: { row: Conversation; today:
   const Icon = icons[row.state as keyof typeof icons];
   const status = t(`history.state.${row.state}`);
   const agent = useAgentAndPerson()(row);
-  const needsAttention = row.state === "approval" || row.state === "question" || row.state === "failed";
+  // An icon says it alone only for work under way or done.
+  const inWords = row.state !== "working" && row.state !== "completed";
   const time = row.activityAt.toDateString() === today ? format.time(row.activityAt) : format.date(row.activityAt, { month: "short", day: "numeric" });
   return (
     <Link
@@ -47,15 +52,21 @@ function ConversationRow({ row, today, onNavigate }: { row: Conversation; today:
               className={`shrink-0 ${row.state === "failed" ? "text-danger" : ""} ${row.state === "working" ? "motion-safe:animate-spin" : ""}`}
             />
           )}
-          <span className={needsAttention ? "min-w-0 [overflow-wrap:anywhere]" : "sr-only"}>{status}</span>
+          <span className={inWords ? "min-w-0 [overflow-wrap:anywhere]" : "sr-only"}>{status}</span>
         </span>
       </span>
     </Link>
   );
 }
 
-/** One group of the list, gone when it has nothing. */
-function Audience({ scope, all, today, onNavigate }: Readonly<{ scope: Conversation["scope"]; all: Conversation[]; today: string; onNavigate: () => void }>) {
+/** One group of the list, gone when it has nothing; `more` shows more of it. */
+function Audience({
+  scope,
+  all,
+  today,
+  onNavigate,
+  more,
+}: Readonly<{ scope: Conversation["scope"]; all: Conversation[]; today: string; onNavigate: () => void; more?: () => void }>) {
   const { t } = useTranslation("shell");
   const rows = all.filter((row) => row.scope === scope);
   const [expanded, setExpanded] = useState(true);
@@ -73,6 +84,11 @@ function Audience({ scope, all, today, onNavigate }: Readonly<{ scope: Conversat
         {t(`history.${scope}`)}
       </button>
       {expanded && rows.map((row) => <ConversationRow key={row.id} row={row} today={today} onNavigate={onNavigate} />)}
+      {expanded && more && (
+        <button type="button" onClick={more} className="min-h-9 rounded-lg px-3 text-xs font-medium text-accent hover:underline">
+          {t("history.showMore")}
+        </button>
+      )}
     </div>
   );
 }
@@ -87,9 +103,19 @@ export function SidebarConversations({ onNavigate }: { onNavigate: () => void })
     observer.observe(region.current);
     return () => observer.disconnect();
   }, []);
-  const feed = useQuery(orpc.runs.conversations.queryOptions({ input: {}, enabled: visible, refetchInterval: 30_000 }));
+  const [shown, setShown] = useState(PAGE);
+  // One past those shown says whether there are more.
+  const own = Math.min(shown + 1, MAX);
+  const feed = useQuery({
+    ...orpc.runs.conversations.queryOptions({ input: { own }, enabled: visible, refetchInterval: 30_000 }),
+    placeholderData: keepPreviousData,
+    // The day those rows are read on: the query's own time is 0 while the previous rows stand in for more.
+    select: (rows) => ({ rows, today: new Date().toDateString() }),
+  });
   // A refused or failed read leaves nothing of the last one.
-  const group = { all: (!feed.isError && feed.data) || [], today: new Date(feed.dataUpdatedAt).toDateString(), onNavigate };
+  const all = (!feed.isError && feed.data?.rows) || [];
+  const mine = all.filter((row) => row.scope === "personal");
+  const group = { today: feed.data?.today ?? "", onNavigate };
   return (
     <section ref={region} aria-label={t("history.heading")} className="mt-4 border-t border-line pt-4">
       <h2 className="px-3 pb-1 text-[13px] font-semibold text-fg">{t("history.heading")}</h2>
@@ -105,14 +131,14 @@ export function SidebarConversations({ onNavigate }: { onNavigate: () => void })
           {t("history.loading")}
         </p>
       ) : (
-        !feed.data.length && <p className="px-3 pb-2 text-xs text-faint">{t("history.empty")}</p>
+        !feed.data.rows.length && <p className="px-3 pb-2 text-xs text-faint">{t("history.empty")}</p>
       )}
-      <Audience scope="personal" {...group} />
+      <Audience scope="personal" all={mine.slice(0, shown)} more={mine.length > shown ? () => setShown(shown + PAGE) : undefined} {...group} />
       {/* Under the reader's own: Your work lists no one else's. */}
       <Link to="/work" onClick={onNavigate} className="inline-flex min-h-9 items-center rounded-lg px-3 text-xs font-medium text-accent hover:underline">
         {t("history.viewAll")}
       </Link>
-      <Audience scope="workspace" {...group} />
+      <Audience scope="workspace" all={all} {...group} />
     </section>
   );
 }

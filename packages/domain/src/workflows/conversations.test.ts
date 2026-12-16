@@ -1,7 +1,9 @@
 import { call } from "@orpc/server";
 import { eq, sql } from "drizzle-orm";
 import { expect, test, vi, onTestFinished } from "vitest";
+import { Engine } from "../engine/engine.ts";
 import * as routing from "../engine/routing.ts";
+import { FakeAdapter } from "../engine/test-support.ts";
 import { onPostgres } from "../runners/test-tags.ts";
 import {
   agentEscalations,
@@ -19,6 +21,7 @@ import {
 import { STOPPED } from "../engine/errors.ts";
 import { router } from "../rpc/router.ts";
 import { harnessIn, ownerContext, personContext, secondWorkspace, stemOf } from "../runners/test-support.ts";
+import { STATES } from "./conversations.ts";
 import { defaultWorkflowDef, type WorkflowDef } from "./model.ts";
 
 async function setup() {
@@ -221,11 +224,13 @@ test("one decision outranks another, meaningful activity outranks creation, and 
       status: "pending",
     });
   }
-  expect((await feed()).map((s) => [s.id, s.state])).toEqual([
+  expect((await feed()).map((s) => [s.id, s.state]).slice(0, 4)).toEqual([
     ["approve", "approval"],
     ["ask", "question"],
     ["failed", "failed"],
+    ["busy", "working"],
   ]);
+  expect(await feed()).toHaveLength(10);
   expect(await feed("Clerk")).toHaveLength(10);
   expect(await inState("paused")).toMatchObject([{ id: "paused", state: "paused" }]);
   expect(await call(router.runs.conversations, { states: ["paused"] }, { context: owner })).toMatchObject([{ id: "paused", state: "paused" }]);
@@ -277,16 +282,18 @@ test("an open idle chat with a delivered reply is complete until another turn or
   expect(visible).toMatchObject([{ id: runId, state: "completed" }]);
   expect(searchHit).toEqual(visible);
   await db.insert(chatQueue).values({ ...turn, id: "editable", text: "A private draft" });
-  expect(await feed()).toEqual([]);
+  expect(await feed()).toMatchObject([{ id: runId, state: "idle" }]);
   expect(await peerFeed()).toEqual(visible);
   expect(await peerIn("completed")).toEqual(searchHit);
   expect(await peerIn("idle")).toEqual([]);
   await db.delete(chatQueue).where(eq(chatQueue.id, "editable"));
   await db.insert(stepRuns).values({ id: "downstream", runId, nodeId: "after", status: "pending" });
-  expect(await feed()).toEqual([]);
+  expect(await feed()).toMatchObject([{ id: runId, state: "idle" }]);
+  // No longer completed, it leaves the list of those it is shared with, never its person's.
+  expect(await peerFeed()).toEqual([]);
   await db.delete(stepRuns).where(eq(stepRuns.id, "downstream"));
   await db.insert(messages).values({ ...turn, id: "follow-up", role: "user", text: "Continue" });
-  expect(await feed()).toEqual([]);
+  expect(await feed()).toMatchObject([{ id: runId, state: "idle" }]);
   await db.update(stepRuns).set({ working: true, turnStatus: "running", idleSince: null }).where(eq(stepRuns.id, step.id));
   expect(await feed()).toMatchObject([{ id: runId, state: "working" }]);
 });
@@ -342,15 +349,13 @@ test("only executing work counts as Working, including a sessionless local tool 
     placement: "notifications",
     payload: { kind: "choice", questions: [] },
   });
-  expect((await feed()).map(({ id, state }) => [id, state]).sort()).toEqual([
-    ["local", "working"],
-    ["native", "working"],
-  ]);
+  const working = async () => (await feed()).filter(({ state }) => state === "working").map(({ id }) => id);
+  expect((await working()).sort()).toEqual(["local", "native"]);
   await db
     .update(stepRuns)
     .set({ pendingAction: { kind: "deliver" } })
     .where(eq(stepRuns.id, "native-step"));
-  expect((await feed()).map(({ id }) => id)).toEqual(["local"]);
+  expect(await working()).toEqual(["local"]);
   expect(await inState("paused")).toMatchObject([{ id: "budget", state: "paused" }]);
   expect(await inState("waiting")).toMatchObject([{ id: "cloud", state: "waiting" }]);
 });
@@ -471,13 +476,15 @@ test("without a search, the reader's own older failure and decision still outran
     payload: { kind: "permission", toolName: "checkpoint", input: {}, canAlwaysAllow: true },
     status: "pending",
   });
-  expect((await feed()).map((s) => s.id)).toEqual(["old-decision", "old-failure", "newer-99"]);
+  expect((await feed()).map((s) => s.id).slice(0, 3)).toEqual(["old-decision", "old-failure", "newer-99"]);
   expect((await call(router.runs.conversations, {}, { context: peer })).map((s) => s.id)).toEqual(["newer-99", "newer-98", "newer-97"]);
   expect((await feed("Archivist")).map((s) => s.id)).toEqual(["old-success"]);
 });
 
-test("a hundred newer stopped conversations push no completed one out of the list", async () => {
-  const { db, shared, feed, inState } = await setup();
+test("a person reads on through all of their own conversations, stopped ones among them; of someone else's, stopped ones push no completed one out", async () => {
+  const { owner, db, shared: own, inState } = await setup();
+  const peer = await personContext(owner, "pat", "member");
+  const shared = { ...own, sharedAt: new Date() };
   const old = new Date("2020-01-01T10:00:00Z");
   await db.insert(runs).values([
     { ...shared, id: "completed", conversationId: "completed", status: "succeeded", createdAt: old, finishedAt: old },
@@ -487,10 +494,15 @@ test("a hundred newer stopped conversations push no completed one out of the lis
       conversationId: `stopped-${i}`,
       status: "failed" as const,
       error: STOPPED,
+      createdAt: old,
       finishedAt: new Date(Date.UTC(2021, 0, 1, 0, i)),
     })),
   ]);
-  expect((await feed()).map((s) => s.id)).toEqual(["completed"]);
+  const ids = async (context: typeof owner, own?: number) => (await call(router.runs.conversations, { own }, { context })).map((s) => s.id);
+  const newest = Array.from({ length: 100 }, (_, i) => `stopped-${99 - i}`);
+  expect(await ids(owner)).toEqual(newest.slice(0, 10));
+  expect(await ids(owner, 101)).toEqual([...newest, "completed"]);
+  expect(await ids(peer)).toEqual(["completed"]);
   expect(await inState("stopped")).toHaveLength(10);
 });
 
@@ -506,4 +518,78 @@ test("one conversation is found by its id even when 11 newer ones push it out of
   const found = (runId: string) => call(router.runs.conversations, { runId }, { context: owner });
   expect(await found("same0")).toMatchObject([{ id: "same0", canContinue: true }]);
   expect(await found("nothing")).toEqual([]);
+});
+
+test("a person's conversation stays in every list, whatever state it is left in: its turn stopped before an answer, its run stopped, never sent, paused, failed...", async () => {
+  const { owner: base, db, trigger, shared } = await setup();
+  const engine = new Engine(db, new FakeAdapter(["interrupt"]), undefined, undefined, undefined, base.secrets);
+  onTestFinished(() => engine.stop());
+  const owner = { ...base, engine };
+  const start = async (text?: string) => {
+    const { runId } = await call(router.jobs.start, { triggerId: trigger.id }, { context: owner });
+    if (text) await call(router.runs.sendChat, { runId, text }, { context: owner });
+    await engine.idle();
+    return runId;
+  };
+  // The chat's Stop button, before the first answer.
+  const interrupted = await start("Sort the receipts");
+  const [step] = await db.select().from(stepRuns).where(eq(stepRuns.runId, interrupted));
+  const emit = (event: Parameters<Engine["onHarnessEvent"]>[1], seq: number) =>
+    engine.onHarnessEvent(step!.sessionId!, event, { runnerId: step!.runnerId!, seq });
+  await emit({ type: "turn-start", turnId: "first", interruptible: true }, 1);
+  expect(await call(router.runs.interruptChat, { runId: interrupted, turnId: "first" }, { context: owner })).toEqual({ outcome: "requested" });
+  await emit({ type: "turn-end", turnId: "first" }, 2);
+  // The Job's Stop button.
+  const stopped = await start("Draft the invoice");
+  await call(router.runs.stop, { runId: stopped }, { context: owner });
+  // Its first message refused: nothing was ever said in it.
+  const unsent = await start();
+  const left = { [interrupted]: "idle", [stopped]: "stopped", [unsent]: "working" } as Record<string, string>;
+
+  // The states a run is left in by what happens outside this page, as the engine writes them.
+  const states = {
+    approval: { run: "waiting", step: { status: "waiting" } },
+    question: { run: "waiting", step: { status: "waiting" } },
+    failed: { run: "failed", step: { status: "failed" } },
+    working: { run: "running", step: { status: "running", working: true } },
+    completed: { run: "succeeded", step: { status: "succeeded" } },
+    paused: { run: "running", step: { status: "running", pendingAction: { kind: "start", paused: "budget" } } },
+    queued: { run: "running", step: { status: "running", queuedAt: new Date(), queueClass: "person" } },
+    waiting: { run: "waiting", step: { status: "waiting" } },
+  } as const;
+  for (const [state, { run, step }] of Object.entries(states)) {
+    await db.insert(runs).values({ ...shared, id: state, conversationId: state, status: run });
+    await db.insert(stepRuns).values({ id: `step-${state}`, runId: state, nodeId: trigger.id, ...step });
+    left[state] = state;
+    if (state !== "approval" && state !== "question") continue;
+    await db.insert(questions).values({
+      id: `q-${state}`,
+      runId: state,
+      stepRunId: `step-${state}`,
+      ownerId: owner.ownerId,
+      addresseeId: owner.ownerId,
+      placement: "chat",
+      kind: state,
+      status: "pending",
+      payload: { kind: "permission", toolName: "edit", input: {}, canAlwaysAllow: false },
+    });
+  }
+  // A state added later is left in no list by accident.
+  expect([...new Set(Object.values(left))].sort()).toEqual([...STATES].sort());
+
+  const list = async (input: { own?: number; runId?: string; query?: string; states?: (typeof STATES)[number][] }) =>
+    Object.fromEntries((await call(router.runs.conversations, input, { context: owner })).map((row) => [row.id, row.state]));
+  // The sidebar, once the person has asked for as many.
+  expect(await list({ own: 50 })).toEqual(left);
+  for (const [id, state] of Object.entries(left)) {
+    // The page it opens on, and the search, by its state's word.
+    expect(await list({ runId: id }), id).toEqual({ [id]: state });
+    expect(await list({ states: [state as (typeof STATES)[number]] }), id).toHaveProperty([id], state);
+  }
+  // The search, by its first words.
+  expect(await list({ query: "receipts" })).toEqual({ [interrupted]: "idle" });
+  expect(await list({ query: "invoice" })).toEqual({ [stopped]: "stopped" });
+  // Your work, and the agent's chats.
+  for (const input of [{ mine: true }, { triggerId: trigger.id, kind: "chat" as const, mine: true }])
+    expect((await call(router.runs.list, input, { context: owner })).map((run) => run.id).sort()).toEqual(Object.keys(left).sort());
 });
