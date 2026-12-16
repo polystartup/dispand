@@ -540,6 +540,7 @@ test("on upgrade one Stem stays, the organization owner's, and every person read
   expect(changed).toMatchInlineSnapshot(`
     {
       "agents": -4,
+      "artifact_consents": 0,
       "artifacts": -2,
       "audit": 34,
       "conversation_reads": 42,
