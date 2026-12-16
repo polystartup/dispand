@@ -313,6 +313,7 @@
   action is in every holder's `agent_tools.unasked`; an agent that has the tool only through a
   skill's required tools asks before every action, unless a future-run answer was kept for it
   in `agent_skill_tool_permissions`, which polls don't read). `tools.pollable` and `tools.setPollable`
+  (one action at a time, so an outdated page never undoes another's choice)
   are the owner's (never platform tools); the tool sheets show each action's state and why one
   isn't polled. Polls check `isPollable` when a trigger is made and at every dispatch.
 - **Proposals** (`platform/proposals.ts`, table `proposals`, migration 0034). Agent items save

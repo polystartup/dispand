@@ -241,7 +241,7 @@ function ToolStep({ step, runId }: { step: Extract<Step, { toolId: string }>; ru
   async function connect(client?: { clientId: string; clientSecret?: string } | null) {
     setError(null);
     try {
-      const { url } = await authorize.mutateAsync({ id: step.toolId, runId, ...(client !== undefined ? { client } : {}) });
+      const { url } = await authorize.mutateAsync({ id: step.toolId, runId, ...(client !== undefined ? { client, reviewed: read.data?.reviewed } : {}) });
       window.location.assign(url);
     } catch (e) {
       setError(errorMessage(e, t("tools:sheet.connectFailed")));
@@ -256,6 +256,7 @@ function ToolStep({ step, runId }: { step: Extract<Step, { toolId: string }>; ru
     <>
       {step.kind === "tool-sign-in" ? (
         <ToolSignIn
+          key={tool.reviewed}
           name={step.name}
           status={tool.oauthStatus ?? "authorize"}
           clientId={tool.enteredClientId}

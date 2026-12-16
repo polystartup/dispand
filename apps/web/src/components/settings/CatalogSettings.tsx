@@ -32,6 +32,12 @@ export function CatalogSettings({
   const catalog = useQuery(orpc.tools.catalog.queryOptions({ input: {} }));
   const entry = catalog.data?.find((e) => e.id === tool.catalogId);
   const [values, setValues] = useState<Record<string, string>>({});
+  // Typed for the tool as it was then: read again with another address or sign-in, it starts over.
+  const [reviewed, setReviewed] = useState(tool.reviewed);
+  if (reviewed !== tool.reviewed) {
+    setReviewed(tool.reviewed);
+    setValues({});
+  }
   const [error, setError] = useState<string | null>(null);
   const fill = useMutation(orpc.tools.fillSettings.mutationOptions());
   if (entry?.kind !== "http" || entry.settings.length === 0) return null;
@@ -39,7 +45,7 @@ export function CatalogSettings({
   async function save() {
     setError(null);
     try {
-      onSaved(await fill.mutateAsync({ id: tool.id, settings: values, ...(runId ? { runId } : {}) }));
+      onSaved(await fill.mutateAsync({ id: tool.id, settings: values, reviewed, ...(runId ? { runId } : {}) }));
       setValues({});
     } catch (e) {
       setError(refusal(e, t("settings.saveFailed"), ["BAD_REQUEST", "CONFLICT"]));
