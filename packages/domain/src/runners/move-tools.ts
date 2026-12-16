@@ -66,7 +66,7 @@ export async function moveRunnerTools(context: Context, source: { id: string }, 
         // agent save its agent, then the tool), then the tool row; both before anything is read. A page
         // being recorded waits (no Job, item or walk lands between this check and the reset), while a
         // failed poll Job's retry, which only shares its trigger's key, does not.
-        await lockTriggers(tx, and(eq(triggers.kind, "poll"), sql`${triggers.config} ->> 'toolId' = ${candidate.id}`), "no key update");
+        await lockTriggers(tx, pollsOn(tx, candidate.id, workspaceId), "no key update");
         const [tool] = await tx
           .select()
           .from(tools)
@@ -92,14 +92,7 @@ export async function moveRunnerTools(context: Context, source: { id: string }, 
         const reset = await tx
           .update(triggers)
           .set({ pollCursor: null, lastCheckedAt: null })
-          .where(
-            and(
-              eq(triggers.kind, "poll"),
-              sql`${triggers.config} ->> 'toolId' = ${tool.id}`,
-              // A poll that is off may name any tool: one of another workspace's isn't this tool's, nor its name this manager's to read.
-              inArray(triggers.agentId, tx.select({ id: agents.id }).from(agents).where(eq(agents.workspaceId, workspaceId))),
-            ),
-          )
+          .where(pollsOn(tx, tool.id, workspaceId))
           .returning({ id: triggers.id, name: triggers.name });
         if (reset.length) {
           const resetItems = inArray(
@@ -133,6 +126,14 @@ export async function moveRunnerTools(context: Context, source: { id: string }, 
   if (moved.length) await context.engine.narrowWorkspaceSessions(workspaceId);
   return { moved, left };
 }
+
+/** The workspace's polls on the tool. One that is off may name any tool: another workspace's is neither held, reset nor named. */
+const pollsOn = (tx: Tx, toolId: string, workspaceId: string) =>
+  and(
+    eq(triggers.kind, "poll"),
+    sql`${triggers.config} ->> 'toolId' = ${toolId}`,
+    inArray(triggers.agentId, tx.select({ id: agents.id }).from(agents).where(eq(agents.workspaceId, workspaceId))),
+  );
 
 /** What still binds the tool to its runner, read under its row's lock. */
 async function holds(tx: Tx, toolId: string, workspaceId: string, targetId: string, live: boolean): Promise<ToolLeft[]> {
@@ -193,8 +194,7 @@ async function holds(tx: Tx, toolId: string, workspaceId: string, targetId: stri
     .from(triggers)
     .where(
       and(
-        eq(triggers.kind, "poll"),
-        sql`${triggers.config} ->> 'toolId' = ${toolId}`,
+        pollsOn(tx, toolId, workspaceId),
         or(
           isNotNull(triggers.pollCursor),
           exists(

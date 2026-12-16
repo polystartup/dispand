@@ -202,7 +202,7 @@ Status: Prototype
     every table. Its budget is read on its page, and changed in Settings › Spending. Its "May consult"
     starts on **Auto**, and its "May escalate" on **Whitelist** with nobody picked: what its scheduled Jobs ask
     reaches whoever opened it first, and nobody else until someone picks them. An Approval such a Job waits on goes to
-    whoever made the schedule.
+    whoever last saved the schedule.
   - An agent that can change the workspace (`configure`), Stem or another, may consult any agent but
     Stem; one that can't may consult only agents that can't either. (From a CLI harness whose runner
     predates steered sessions, the first consults only agents that can change it too.) Nobody is

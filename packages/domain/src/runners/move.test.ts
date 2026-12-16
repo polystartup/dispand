@@ -152,13 +152,25 @@ test("runners.move › a poll of another workspace that names the tool, turned o
   const { harnessId } = await harnessIn(s.context.db, b.workspaceId, s.context.ownerId);
   const agent = await call(router.agents.create, { name: "Other", harnessId, systemPrompt: "" }, { context: b });
   const at = new Date();
+  const walk = { lastPoll: "x", startedAt: "y", token: "t" };
   const { ownerId, config } = (await s.context.db.select().from(triggers).where(eq(triggers.id, trigger.id)))[0]!;
   await s.context.db
     .insert(triggers)
-    .values({ id: "trigger_other", ownerId, agentId: agent.id, kind: "poll", name: "Secret mail", config, enabled: false, lastCheckedAt: at });
+    .values({
+      id: "trigger_other",
+      ownerId,
+      agentId: agent.id,
+      kind: "poll",
+      name: "Secret mail",
+      config,
+      enabled: false,
+      lastCheckedAt: at,
+      pollCursor: walk,
+    });
   const moved = await call(router.runners.move, { runnerId: s.source, targetId: s.target }, { context: a });
   expect(moved.tools.moved).toEqual([{ id: "tool_mail", name: "Local mail", polls: ["New mail"], abandoned: false }]);
-  expect((await s.context.db.select({ at: triggers.lastCheckedAt }).from(triggers).where(eq(triggers.id, "trigger_other")))[0]!.at).toEqual(at);
+  const [other] = await s.context.db.select().from(triggers).where(eq(triggers.id, "trigger_other"));
+  expect(other).toMatchObject({ lastCheckedAt: at, pollCursor: walk });
 });
 
 test("runners.work › the card lists only readable work; a manager's says other work remains, with no count, and a member's says nothing of it", async () => {
