@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { mkdirSync, readdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { isIPv4 } from "node:net";
 import { homedir } from "node:os";
@@ -189,11 +190,29 @@ export function runnerStateDir(env: NodeJS.ProcessEnv = process.env, home = home
   return join(base, "dispand-runner");
 }
 
+/**
+ * The part of `runnerStateDir` that is one runner's alone, by its config folder (`configDir`): what its sessions need
+ * while they run, and a start clears. Another runner of the same user, with sessions of its own, keeps the rest.
+ */
+export function ownStateDir(state: string, configDir: string): string {
+  return join(state, "runners", createHash("sha256").update(realOf(configDir)).digest("hex").slice(0, 32));
+}
+
+/** Where a sandboxed command may write whatever its session: Codex's `:workspace` opens `/tmp` and `TMPDIR`. */
+const temporaryDirs = (env: NodeJS.ProcessEnv) => ["/tmp", ...(env.TMPDIR ? [env.TMPDIR] : [])];
+
 function checkRoots(config: RunnerConfig, runnerConfigDir: string, env: NodeJS.ProcessEnv, home: string): RunnerConfig {
   const machine = machineConfigPaths(runnerConfigDir, env, home);
   const state = runnerStateDir(env, home);
   const stateClash = overlapping(state, machine);
   if (stateClash) throw new Error(`the runner's state dir ${state} must not contain or be inside ${stateClash}`);
+  // The plain mistake only: other ways to one are out of scope (docs/security/sessions.md).
+  const temporary = temporaryDirs(env).find((dir) => inside(realOf(state), realOf(dir)));
+  if (temporary) {
+    throw new Error(
+      `the runner's state dir ${state} must not be inside the temporary folder ${temporary}, where sessions may write: set XDG_STATE_HOME to another folder`,
+    );
+  }
   for (const root of config.roots) {
     if (isConfigPath(realOf(root))) throw new Error(`root ${root} must not be a project's .claude or .mcp.json, nor inside one`);
     const clash = overlapping(root, [state, ...machine]);

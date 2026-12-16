@@ -164,12 +164,15 @@
   inside its home, where the sandbox hides it. The home stays hidden whole, and sessions run a copy of that release
   (`codex/standalone.ts`), under the runner's state folder: only a release folder of that installer's layout is ever copied
   (it holds no credential), as files of their own (a hard link would be the hidden file itself), and every session's profile makes the folder
-  of copies read-only. The runner's state folder (`$XDG_STATE_HOME/dispand-runner`) must not be put in a temporary folder: sessions may write
-  there, so they could move the folder itself, with the skills, plugins and copies the runner keeps in it. A command the owner approved outside the sandbox (below) can still write there, as it can to
+  of copies read-only. The runner doesn't start with its state folder (`$XDG_STATE_HOME/dispand-runner`) in a temporary folder (`/tmp`, or `TMPDIR`; `checkRoots`): sessions may write
+  there, so they could move the folder itself, with the skills, plugins and copies the runner keeps in it.
+  That check catches a mistake of the machine's owner, who chooses the folder: it compares where the folder is once its links are followed, when the
+  config loads. Any other way a session could reach it is out of scope, and the owner's to avoid: a link on the way that lies in a temporary folder or a run
+  folder, a link changed later, a temporary folder put inside the state folder. A command the owner approved outside the sandbox (below) can still write there, as it can to
   an npm, Homebrew or mise Codex, to Claude Code and to anything else the machine user owns: only a denied path resists it, and the sandbox
   must read this one to run it. We accept that for sessions already open; a copy that changed in any way since it was made
   runs no new session (checked right before it starts). An update of Codex gets a new copy at the next session, and the old one is removed with its last session;
-  the runner removes what is left when it starts. File changes are still refused against the whole list. The rest of the machine (other
+  the runner removes what it left itself when it starts, never another runner's of the same user (`ownStateDir`). File changes are still refused against the whole list. The rest of the machine (other
   repositories, `~/.ssh`) stays readable, and Codex's known-safe read-only commands run without
   a question: accepted, the price of Codex's own
   sandbox; writes, only the run folder, minus

@@ -54,7 +54,8 @@ test("images › neither image holds Claude Code: the supervisor installs its pi
 });
 
 test("› every server-triggered launch is refused by the image until the sandbox exists", async () => {
-  const base = await realpath(await mkdtemp(join(tmpdir(), "image-")));
+  // Not a temporary folder: a runner refuses to keep its state where sessions may write.
+  const base = await realpath(await mkdtemp("/var/tmp/image-"));
   const bin = join(base, "bin");
   const launched = join(base, "launched");
   await mkdir(bin);
