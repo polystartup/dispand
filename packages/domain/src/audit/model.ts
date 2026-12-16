@@ -200,13 +200,7 @@ export const AuditDetails = z
     /** `job.paused` at a budget: `budget`, or `jobLimit` at its limit per Job. */
     reason: kind.or(z.literal("jobLimit")),
     operation: kind,
-<<<<<<< 03c816a4
-    /** A budget's or a limit per Job's subject: `workspace`, `agent`, `trigger`, `stem` or `job` (a memory's: `workspace`, `table`, `agent`, `person`). */
-||||||| 1b7be07d
-    /** A budget's or a limit per Job's subject: `workspace`, `agent`, `trigger`, `stem` or `job` (a memory's: `workspace`, `table`, `agent`). */
-=======
-    /** A budget's or a limit per Job's subject: `workspace`, `agent`, `trigger`, `stem` or `job` (a memory's: `workspace`, `table`, `agent`; a trigger's: `agent`, when the chat its agent opens on has other instructions). */
->>>>>>> ddee9bb4
+    /** A budget's or a limit per Job's subject: `workspace`, `agent`, `trigger`, `stem` or `job` (a memory's: `workspace`, `table`, `agent`, `person`; a trigger's: `agent`, when the chat its agent opens on has other instructions). */
     scope: kind,
     status: kind,
     /** A workspace role given: `manager` or `member`. */

@@ -179,8 +179,8 @@ export function ChatSessionHost({ session }: { session: ChatSession }) {
   const active = useSyncExternalStore(session.subscribe, session.getActive, session.getActive);
   const { state: run, interrupted, unavailable } = useRunWatch(active ? runId : null);
   const runDef = useChatDefinition(workflowId, active ? runId : null, run?.run.version);
-  // `start` makes an agent's Job: a workflow's chat takes no skill command.
-  const commandsAgentId = useCommandsAgent(pickerAgentId, !!start);
+  // Without a trigger, it is a workflow's: it takes no skill command.
+  const commandsAgentId = useCommandsAgent(pickerAgentId, !!triggerId);
   const queryClient = useQueryClient();
   const [error, setError] = useState<string | { closed: true } | null>(null);
   const [sending, setSending] = useState(false);
@@ -297,26 +297,6 @@ export function ChatSessionHost({ session }: { session: ChatSession }) {
     }
   }
 
-<<<<<<< 03c816a4
-  /** Keeps the owner's words: back in the composer, after what it holds. */
-  function giveBack(words: string) {
-    const composer = runtime.thread.composer;
-    const current = composer.getState().text;
-    composer.setText(current.trim() ? `${current}\n\n${words}` : words);
-  }
-
-||||||| 1b7be07d
-  /** Keeps the owner's words: back in the composer, after what it holds. */
-  function giveBack(words: string) {
-    const composer = runtime.thread.composer;
-    const current = composer.getState().text;
-    composer.setText(current.trim() ? `${current}\n\n${words}` : words);
-  }
-
-  const conflict = (err: unknown) => (err as { code?: string }).code === "CONFLICT";
-=======
-  const conflict = (err: unknown) => (err as { code?: string }).code === "CONFLICT";
->>>>>>> ddee9bb4
   const queue: QueueActions | undefined = runId
     ? {
         // Sent while a turn runs: the server queues it. The library cleared the draft already, so a failure gives it back whole.

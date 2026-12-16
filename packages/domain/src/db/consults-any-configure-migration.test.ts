@@ -1,10 +1,10 @@
-import { sql } from "drizzle-orm";
+import { like, sql } from "drizzle-orm";
 import { expect, onTestFinished, test } from "vitest";
 import { closeDb, migrateDb, openDb } from "./client.ts";
 import { agentEscalations, agents, audit, questions, runs } from "./schema.ts";
 import { migrateTo } from "./upgrade-fixture.ts";
 
-test("on upgrade Stem's first-consult Approvals go, with their Audit rows but the general ones, the consults behind them stay, a scheduled Stem's question stays its person's, and a Stem that asked no one may ask that person", async () => {
+test("on upgrade Stem's first-consult Approvals go, with their Audit rows but the general ones, the Jobs they held or whose person refused consult nobody any more, nor does a scheduled Stem's that nobody let, a scheduled Stem's question stays its person's, and a Stem that asked no one may ask that person", async () => {
   const db = await openDb("pglite://memory");
   onTestFinished(() => closeDb(db));
   await migrateTo(db, "0181_private_memory");
@@ -40,7 +40,45 @@ test("on upgrade Stem's first-consult Approvals go, with their Audit rows but th
     ('a4', 'space', '{"type":"job","runId":"waits"}', 'consult.declined', 'consult', 'consult', 'ok', '{}'),
     ('a5', 'space', '{"type":"job","runId":"waits"}', 'consult.asked', 'consult', 'consult', 'ok', '{}')`);
 
+  // Whom each Job may still consult after it: one more Job of each kind, a chat pointing to itself.
+  const held = JSON.stringify({ consults: [{ agentId: "clerk", name: "Clerk" }], name: "Stem" });
+  await db.execute(sql`insert into runs (id, workspace_id, agent_id, version, status, source, conversation_id, consult_decision, snapshot) values
+    ('s_chat', 'space', 'stem', 0, 'waiting', 'agent', 's_chat', null, ${held}::jsonb),
+    ('s_chat_declined', 'space', 'stem', 0, 'waiting', 'agent', 's_chat_declined', 'decline', ${held}::jsonb),
+    ('s_chat_declined_over', 'space', 'stem', 0, 'succeeded', 'agent', 's_chat_declined_over', 'decline', ${held}::jsonb),
+    ('s_chat_held', 'space', 'stem', 0, 'waiting', 'agent', 's_chat_held', null, ${held}::jsonb),
+    ('s_chat_second_held', 'space', 'stem', 0, 'waiting', 'agent', 's_chat_second_held', 'continue', ${held}::jsonb),
+    ('s_clerk', 'space', 'clerk', 0, 'waiting', 'agent', null, null, ${held}::jsonb),
+    ('s_over', 'space', 'stem', 0, 'succeeded', 'agent', null, null, ${held}::jsonb),
+    ('s_weekly', 'space', 'stem', 0, 'running', 'agent', null, null, ${held}::jsonb),
+    ('s_weekly_agreed', 'space', 'stem', 0, 'running', 'agent', null, 'continue-steering', ${held}::jsonb),
+    ('s_weekly_agreed_half', 'space', 'stem', 0, 'waiting', 'agent', null, 'continue', ${held}::jsonb),
+    ('s_weekly_declined', 'space', 'stem', 0, 'running', 'agent', null, 'decline', ${held}::jsonb),
+    ('s_weekly_held', 'space', 'stem', 0, 'waiting', 'agent', null, null, ${held}::jsonb)`);
+  for (const id of ["s_chat_held", "s_chat_second_held", "s_weekly_held"])
+    await db.execute(
+      sql`insert into questions (id, run_id, placement, kind, payload, status) values (${`q_${id}`}, ${id}, 'chat', 'approval', ${confirm}::jsonb, 'pending')`,
+    );
+
   await migrateDb(db);
+  // Not one whose question was held, nor one whose person refused, even over, nor a Stem's Job outside any chat whose person didn't let it consult every agent: the engine refuses them.
+  const snapshots = await db.select({ id: runs.id, snapshot: runs.snapshot }).from(runs).where(like(runs.id, "s\\_%")).orderBy(runs.id);
+  expect(Object.fromEntries(snapshots.map((r) => [r.id, r.snapshot!.consults!.length]))).toEqual({
+    s_chat: 1,
+    s_chat_declined: 0,
+    s_chat_declined_over: 0,
+    s_chat_held: 0,
+    s_chat_second_held: 0,
+    s_clerk: 1,
+    s_over: 1,
+    s_weekly: 0,
+    s_weekly_agreed: 1,
+    s_weekly_agreed_half: 0,
+    s_weekly_declined: 0,
+    s_weekly_held: 0,
+  });
+  expect(snapshots.map((r) => r.snapshot!.name)).toEqual(snapshots.map(() => "Stem"));
+  await db.delete(runs).where(like(runs.id, "s\\_%"));
   // A session's own permission that happens to bear the name is an ordinary one.
   expect(await db.select({ id: questions.id, status: questions.status, route: questions.route }).from(questions).orderBy(questions.id)).toEqual([
     { id: "consult", status: "pending", route: null },

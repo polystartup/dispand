@@ -720,8 +720,6 @@ test.each(["succeeded", "failed"] as const)("a %s Job chat sends to the same con
   expect(fake.jobs.start).not.toHaveBeenCalled();
 });
 
-const startJob = () => Promise.resolve({ runId: "run_1" });
-
 /** A chat of `agent_1`, whichever agent it is, as its page and its trigger's widget mount it. */
 function mountAgentChat(bundles: ReturnType<typeof agentRow>["bundles"] = ["data", "configure"]) {
   fake.agents.list.mockResolvedValue([agentRow({ bundles })]);
@@ -729,7 +727,7 @@ function mountAgentChat(bundles: ReturnType<typeof agentRow>["bundles"] = ["data
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
       <ChatSessionsProvider>
-        <ChatPanel surfaceKey="test" start={startJob} pickerAgentId="agent_1" runId="run_1" onRunStarted={() => {}} onNewConversation={() => {}} />
+        <ChatPanel surfaceKey="test" triggerId="trigger_1" pickerAgentId="agent_1" runId="run_1" onRunStarted={() => {}} onNewConversation={() => {}} />
       </ChatSessionsProvider>
     </QueryClientProvider>,
   );

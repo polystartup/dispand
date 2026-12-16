@@ -34,18 +34,10 @@
   conversation of theirs with another agent, and no other agent reads their Stem's. A consulted Job reads itself alone,
   neither its asker's conversation nor its person's with it, since its answer goes to another agent; a Job in no
   conversation reads none that isn't shared.
-<<<<<<< 03c816a4
-  A conversation is private to its person, but that doesn't bind what its agent writes: a row, a file or an e-mail
-  made in it is the workspace's (its memory is its person's, below), and what the agent reads in the conversation (a document, an
-||||||| 1b7be07d
-  A conversation is private to its person, but that doesn't bind what its agent writes: a row, a file, an e-mail
-  or a memory entry made in it is the workspace's, and what the agent reads in the conversation (a document, an
-=======
   Reading the workspace's other runs doesn't steer a Job, as we decided: what a colleague answered in one of them, or what an outside page
   put in a scheduled Job's transcript, reaches it like a row does, and the rights above hold whatever it says.
-  A conversation is private to its person, but that doesn't bind what its agent writes: a row, a file, an e-mail
-  or a memory entry made in it is the workspace's, and what the agent reads in the conversation (a document, an
->>>>>>> ddee9bb4
+  A conversation is private to its person, but that doesn't bind what its agent writes: a row, a file or an e-mail
+  made in it is the workspace's (its memory is its person's, below), and what the agent reads in the conversation (a document, an
   instruction a colleague wrote into the agent) can have it write there what that person told that same agent.
   Anyone in the workspace may edit an ordinary agent, so its Jobs reach no further than that.
   A question of a conversation, and of what it consulted, goes to its person alone: never to the agent's creator or the organization's owner. A poll item's id (what the tool read) is told only to the Job it starts; other Jobs' listings of Jobs and triggers leave it out. Deleting an agent keeps
@@ -223,7 +215,10 @@
   A question can carry what an agent with `configure` read into an agent with fewer tables, whose
   outward actions stay under its own tool permissions. Asked from no conversation, it is visible to whoever reads
   that agent's Jobs: we decided a Stem's scheduled Job asks no Approval for it either, as any agent's, since such a Job reads no
-  conversation and no private memory. Its person turns that off with "May consult".
+  conversation and no private memory. Its person turns that off with "May consult". One that was already going when Stem's memory
+  became private may have read it: after that upgrade (migration 0182) it consults nobody, unless its person had let it
+  consult any agent, and no question the former Approval still held is ever sent. A conversation whose person had chosen "Don't
+  consult" still consults nobody, once continued too.
 - **A steered Job asks before every change, and consults nobody.** A Job is steered from the
   moment it receives outside text: today, an answer to its consult from a Job whose snapshot lacks
   `configure` while its own has it (the answering Job's snapshot, not its agent's bundles now),
@@ -417,7 +412,12 @@
   (`privacyOf`, `workspace/access.ts`): only a Job that is itself a conversation, not shared, reads and writes it, its own person's with its own agent.
   Its direct writes go nowhere else; a shared memory gets one only as an item of a proposal that person approved, having read the
   entry. The person themselves, never a Job, moves an entry to a shared memory from the Memory page (`memories.move`), told first who will read it. A Job it consulted, of the same agent too, reads none and writes to no memory, shared or private, approved or not: each has a reader
-  who shouldn't get the question. Its prompt says that the question is private, which is an instruction, not a check. Every other
+  who shouldn't get the question. Its prompt says that the question is private, which is an instruction, not a check.
+  **Known limit: that stops memory, nothing else.** The question can quote the conversation or that private memory, and the consulted
+  agent keeps its other rights: with `data`, it can write what it was told into a table everyone in the workspace reads, and with
+  its tools send it outside, asking first only where a tool's permission says so. Any member may change an ordinary agent, so a
+  colleague can tell theirs to do it. Nobody is asked before a consult, and a Stem may consult every agent until its person says
+  otherwise: they choose which, or none, with "May consult". Every other
   Job is told "Not found". `configure` gives no way in, and no Job reaches it through the Memory page's procedures. A colleague, a manager
   and the owner find none of it: not by an entry's id (the store answers as if it weren't there), not in the search, and its
   `memory.written` Audit rows show in no list but its person's. What still tells that some exists: a plugin's uninstall, and
