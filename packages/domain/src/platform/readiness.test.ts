@@ -227,7 +227,7 @@ test("a colleague who reads the conversation reads its setup, with nothing of it
     items: [...applied!.items, { tool: "agents_update", input: { id: agentId }, usedAt }, { tool: "triggers_update", input: { id: triggerId }, usedAt }],
   });
   await call(router.runs.share, { runId: w.job.runId, version: 0 }, { context: w.context });
-  const read = async (context: typeof w.context) => (await call(router.tools.setupReadiness, { runId: w.job.runId }, { context })).steps;
+  const read = async (context: typeof other) => (await call(router.tools.setupReadiness, { runId: w.job.runId }, { context })).steps;
   expect(await read(w.context)).toEqual([{ kind: "tool-sign-in", toolId: gmail.id, name: "Gmail" }]);
   expect(await read(other)).toEqual([]);
 });
