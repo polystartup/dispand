@@ -139,7 +139,10 @@ test("shared chats › the session going on keeps saving to its person's private
   expect(JSON.stringify(second)).not.toContain("Learned");
   // What the old session was given works no more.
   expect(await s.token()).not.toBe(token);
-  expect(await s.save("person", "late.md")).toEqual({ ok: false, error: "Only a private conversation writes to the person scope." });
+  expect(await s.save("person", "late.md")).toEqual({
+    ok: false,
+    error: "Only a private conversation writes to the person scope, and this Job isn't in one: write to the agent, workspace or table scope.",
+  });
   expect(await s.save("workspace", "late.md")).toMatchObject({ ok: true });
   expect(await s.saved()).toEqual(["person early.md", "workspace late.md"]);
 
