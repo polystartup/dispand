@@ -9,6 +9,7 @@ import { useWorkspaces } from "../../lib/workspace.tsx";
 import { Choice } from "../spending/Choice.tsx";
 import { amountText, MAX_CENTS, MoneyInput, parseCents } from "../spending/MoneyInput.tsx";
 import { SpendAmount, useResetDate } from "../spending/ThisMonth.tsx";
+import type { Outcome } from "../spending/ThisWorkspace.tsx";
 import { SeeWhatWaits, type WaitsSubject } from "../spending/WhatWaits.tsx";
 
 type AgentRead = Awaited<ReturnType<typeof api.spending.agent>>;
@@ -42,7 +43,7 @@ export function SpendingLimits({ subject, name }: { subject: SpendingSubject; na
   );
   const { current } = useWorkspaces();
   const manages = current !== undefined && current.role !== "member";
-  const [saved, setSaved] = useState(false);
+  const [outcome, setOutcome] = useState<Outcome>(null);
   if (read.error)
     return (
       <p role="alert" className="text-[13px] text-danger">
@@ -70,12 +71,17 @@ export function SpendingLimits({ subject, name }: { subject: SpendingSubject; na
             subject={subject}
             name={name}
             read={read.data}
-            onSaved={setSaved}
+            onOutcome={setOutcome}
           />
-          {/* Outside the keyed fields, which start again from what was saved. */}
+          {/* Outside the keyed fields, which start again from what was saved, a part of it too. */}
           <p role="status" className="text-[13px] text-muted">
-            {saved ? t("spending:workspace.saved") : ""}
+            {outcome?.saved ? t("spending:workspace.saved") : ""}
           </p>
+          {outcome?.error && (
+            <p role="alert" className="text-[13px] text-danger">
+              {outcome.error}
+            </p>
+          )}
         </>
       ) : (
         <Values read={read.data} />
@@ -186,7 +192,7 @@ function Values({ read }: { read: Read }) {
 }
 
 /** A manager's fields: the budget and the limit per Job, saved together with their own button. */
-function Fields({ subject, name, read, onSaved }: { subject: SpendingSubject; name: string; read: Read; onSaved: (saved: boolean) => void }) {
+function Fields({ subject, name, read, onOutcome }: { subject: SpendingSubject; name: string; read: Read; onOutcome: (outcome: Outcome) => void }) {
   const id = idOf(subject);
   const { t, i18n } = useTranslation(["agents", "spending"]);
   const format = useFormat();
@@ -200,28 +206,32 @@ function Fields({ subject, name, read, onSaved }: { subject: SpendingSubject; na
   const [own, setOwn] = useState(!!jobLimit && jobLimit.cents !== null);
   const [limit, setLimit] = useState(text(jobLimit?.cents ?? jobLimit?.agentCents ?? jobLimit?.workspaceCents ?? 500));
   const cents = { budget: parseCents(budget), limit: parseCents(limit) };
-  const valid = (period === "none" || cents.budget !== null) && (!own || (cents.limit !== null && cents.limit > 0));
+  const valid = (period === "none" || cents.budget !== null) && (!own || cents.limit !== null);
+  const budgetNow = period === "none" ? null : { period, cents: cents.budget! };
+  const budgetBefore = read.budget ? { period: read.budget.period, cents: read.budget.cents } : null;
+  const limitNow = own ? cents.limit! : null;
+  const changed = { budget: JSON.stringify(budgetNow) !== JSON.stringify(budgetBefore), limit: !!jobLimit && limitNow !== jobLimit.cents };
   const save = useMutation({
     // Keyed as its last write, which reads its limits and the trigger list's "Waiting for a budget" again once both are done: a read
-    // between them would remount the form (its saved budget is its key) and hide the second one's refusal.
+    // between them would remount the form (its saved budget is its key) while it still saves.
     mutationKey: orpc.spending.setJobLimit.mutationKey(),
     // Only what was changed, one after the other: each write lets held work go on with what it changed.
     mutationFn: async () => {
-      const budgetNow = period === "none" ? null : { period, cents: cents.budget! };
-      const budgetBefore = read.budget ? { period: read.budget.period, cents: read.budget.cents } : null;
-      if (JSON.stringify(budgetNow) !== JSON.stringify(budgetBefore))
+      if (changed.budget)
         await api.spending.setBudget(
           subject.scope === "agent" ? { scope: "agent", agentId: id, budget: budgetNow } : { scope: "trigger", triggerId: id, budget: budgetNow },
         );
-      const limitNow = own ? cents.limit! : null;
-      if (jobLimit && limitNow !== jobLimit.cents)
+      if (changed.limit)
         await api.spending.setJobLimit(
           subject.scope === "agent" ? { scope: "agent", agentId: id, cents: limitNow } : { scope: "trigger", triggerId: id, cents: limitNow },
         );
     },
-    onMutate: () => onSaved(false),
-    onSuccess: () => onSaved(true),
+    onMutate: () => onOutcome(null),
+    onSuccess: () => onOutcome({ saved: true }),
+    onError: (error) => onOutcome({ error: refusal(error, t("spending.saveFailed"), ["FORBIDDEN", "BAD_REQUEST"]) }),
   });
+  // Nothing to save once a part of it was: the fields started again from it, so a press would say "Saved." of nothing.
+  const ready = valid && (changed.budget || changed.limit) && !save.isPending;
   // Lowered below what it spent this period: its work pauses as soon as it is saved, and no item goes out.
   const spent = read.budget ? read.budget.spend.estimatedMicros + read.budget.spend.subscriptionMicros : 0;
   const lowered =
@@ -237,7 +247,7 @@ function Fields({ subject, name, read, onSaved }: { subject: SpendingSubject; na
   const enter = (e: KeyboardEvent) => {
     if (e.key !== "Enter") return;
     e.preventDefault();
-    if (valid) save.mutate();
+    if (ready) save.mutate();
   };
   return (
     <div className="space-y-3">
@@ -278,26 +288,13 @@ function Fields({ subject, name, read, onSaved }: { subject: SpendingSubject; na
             ]}
             onChange={(v) => setOwn(v === "own")}
           />
-          {own && (
-            <MoneyInput
-              aria-labelledby={`limit-${id}`}
-              value={limit}
-              onChange={setLimit}
-              onKeyDown={enter}
-              aria-invalid={cents.limit === null || cents.limit === 0}
-            />
-          )}
+          {own && <MoneyInput aria-labelledby={`limit-${id}`} value={limit} onChange={setLimit} onKeyDown={enter} aria-invalid={cents.limit === null} />}
         </div>
       )}
       {!valid && <p className="text-[13px] text-danger">{t("spending:workspace.invalidAmount", { max: format.money.limit(MAX_CENTS) })}</p>}
-      <Button type="button" variant="outline" disabled={!valid || save.isPending} onClick={() => save.mutate()}>
+      <Button type="button" variant="outline" disabled={!ready} onClick={() => save.mutate()}>
         {t("spending.save")}
       </Button>
-      {save.error && (
-        <p role="alert" className="text-[13px] text-danger">
-          {refusal(save.error, t("spending.saveFailed"), ["FORBIDDEN", "BAD_REQUEST"])}
-        </p>
-      )}
     </div>
   );
 }

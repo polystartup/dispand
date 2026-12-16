@@ -207,6 +207,16 @@ test("what waits › an agent's and a trigger's budget hold only their own work,
   expect(await waits(lea, { scope: "agent", agentId: "stem_mia" })).toEqual(NOTHING_WAITS);
 });
 
+test("what waits › a chat held before its first session counts as a chat, not a Job", async () => {
+  const { owner } = await flood();
+  const counts = () => waitingCounts(owner.db, owner.workspaceId, WORKSPACE);
+  const before = await counts();
+  // No start yet: only its definition's chat trigger tells it.
+  const def = { trigger: { type: "manual", field: { id: "job", key: "chat", type: "chat", label: "Chat" } }, steps: [], edges: [] } as never;
+  await owner.db.update(runs).set({ def, conversationId: "run_mail_1" }).where(eq(runs.id, "run_mail_1"));
+  expect(await counts()).toEqual({ ...before, jobs: before.jobs - 1, chats: before.chats + 1 });
+});
+
 test("what waits › a group of Jobs says since when its first one paused", async () => {
   const { owner } = await flood();
   const before = new Date();
