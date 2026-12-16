@@ -58,12 +58,6 @@ test("a step on a personal subscription is included in the reader's, or in its s
   expect(text()).toBe("Included in Ana's subscription");
 });
 
-test("a limit the reader isn't told more of has its line, and no promise of when the Job goes on nor what to raise", () => {
-  render(<JobSpend spending={read({ limitCents: null, paused: "step", holds: [{ scope: "another" }, { scope: "jobLimit", cents: 500 }] })} manages />);
-  expect(text()).toBe("Paused: another limit is reached.Paused: this Job reached its $5 limit per Job.Estimated cost: $0.19");
-  expect(screen.queryByRole("button")).toBeNull();
-});
-
 test("a paused Job has one line per limit holding it, then when it goes on, for a manager or a member", () => {
   const holds = [
     { scope: "workspace", period: "month", name: null, cents: 5_000, resetsAt: new Date(2026, 11, 1), never: false, told: null, id: null, waiting: NO_WORK },

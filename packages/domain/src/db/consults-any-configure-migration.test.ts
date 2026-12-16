@@ -40,11 +40,6 @@ test("on upgrade Stem's first-consult Approvals go, with their Audit rows but th
     ('a4', 'space', '{"type":"job","runId":"waits"}', 'consult.declined', 'consult', 'consult', 'ok', '{}'),
     ('a5', 'space', '{"type":"job","runId":"waits"}', 'consult.asked', 'consult', 'consult', 'ok', '{}')`);
 
-<<<<<<< 8129478545131fb0cd81d442662241b19db0868a
-  await migrateTo(db, "0182_consults_any_configure");
-||||||| 018aaf210
-  await migrateDb(db);
-=======
   // Whom each Job may still consult after it: one more Job of each kind, a chat pointing to itself.
   const held = JSON.stringify({ consults: [{ agentId: "clerk", name: "Clerk" }], name: "Stem" });
   await db.execute(sql`insert into runs (id, workspace_id, agent_id, version, status, source, conversation_id, consult_decision, snapshot) values
@@ -65,7 +60,7 @@ test("on upgrade Stem's first-consult Approvals go, with their Audit rows but th
       sql`insert into questions (id, run_id, placement, kind, payload, status) values (${`q_${id}`}, ${id}, 'chat', 'approval', ${confirm}::jsonb, 'pending')`,
     );
 
-  await migrateDb(db);
+  await migrateTo(db, "0182_consults_any_configure");
   // Not one whose question was held, nor one whose person refused, even over, nor a Stem's Job outside any chat whose person didn't let it consult every agent: the engine refuses them.
   const snapshots = await db.select({ id: runs.id, snapshot: runs.snapshot }).from(runs).where(like(runs.id, "s\\_%")).orderBy(runs.id);
   expect(Object.fromEntries(snapshots.map((r) => [r.id, r.snapshot!.consults!.length]))).toEqual({
@@ -84,7 +79,6 @@ test("on upgrade Stem's first-consult Approvals go, with their Audit rows but th
   });
   expect(snapshots.map((r) => r.snapshot!.name)).toEqual(snapshots.map(() => "Stem"));
   await db.delete(runs).where(like(runs.id, "s\\_%"));
->>>>>>> ac6a2c76032dc60897e4472634c4f3f99b2b806f
   // A session's own permission that happens to bear the name is an ordinary one.
   expect(await db.select({ id: questions.id, status: questions.status, route: questions.route }).from(questions).orderBy(questions.id)).toEqual([
     { id: "consult", status: "pending", route: null },

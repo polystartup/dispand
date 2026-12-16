@@ -113,31 +113,13 @@
   life, in its change's transaction (`triggers/procedures.ts`): `trigger.created`, `trigger.updated`
   (with `fields`, how many settings the call gave) and `trigger.deleted`, by the person or the Job,
   with the agent's id, the trigger's name and its kind (`triggerKind`), never its config or
-<<<<<<< 8129478545131fb0cd81d442662241b19db0868a
-  instructions (Stem's trigger keeps only its kind: no trigger id, agent or name); `trigger.deleted` only
-  for the row the call's delete removed; and the "Chat" trigger `agents.chat` makes for an agent that has none
-||||||| 018aaf210
-  instructions (a person's Assistant's trigger keeps only its kind: no trigger id, agent or name,
-  since managers read the Audit and its triggers are that person's alone); `trigger.deleted` only
-  for the row the call's delete removed; and the "Chat" trigger `agents.chat` makes for an agent that has none
-=======
-  instructions (a person's Assistant's trigger keeps only its kind: no trigger id, agent or name,
-  since managers read the Audit and its triggers are that person's alone), and `instructions` `changed` when a manual trigger's
+  instructions (Stem's trigger keeps only its kind: no trigger id, agent or name), and `instructions` `changed` when a manual trigger's
   own did or, with `scope` `agent`, when the chat its agent opens on now has others; `trigger.deleted` only
   for the row the call's delete removed, or one a plugin no longer has while its agent stays; and the "Chat" trigger `agents.chat` makes for an agent that has none
->>>>>>> ac6a2c76032dc60897e4472634c4f3f99b2b806f
   (`ensureChat`), by the person who opened it. An edit of an agent, in its transaction
   (`agents/audit.ts`): `agent.updated`, with the agent's id, for its page's save, a tool's
-<<<<<<< 8129478545131fb0cd81d442662241b19db0868a
-  permission, a command rule removed, an answer remembered for its next Jobs and a table its Job made (Stem isn't named); what
-  another edit does to it (a table, a tool or a skill deleted) writes none. It says which kinds of settings changed, each as `changed`, never
-||||||| 018aaf210
-  permission, a command rule removed, an answer remembered for its next Jobs and a table its Job made (a person's Assistant isn't named); what
-  another edit does to it (a table, a tool or a skill deleted) writes none. It says which kinds of settings changed, each as `changed`, never
-=======
-  permission, a command rule removed, an answer remembered for its next Jobs and a table its Job made (a person's Assistant isn't named), and for what a removal takes
-  from it (a table, an agent it may consult, a plugin's tools and skills; none for a person's Assistant). It says which kinds of settings changed, each as `changed`, never
->>>>>>> ac6a2c76032dc60897e4472634c4f3f99b2b806f
+  permission, a command rule removed, an answer remembered for its next Jobs and a table its Job made (Stem isn't named), and for what a removal takes
+  from it (a table, an agent it may consult, a plugin's tools and skills; none for Stem). It says which kinds of settings changed, each as `changed`, never
   what they were or became: `instructions`, `access` (its skills, tools, tables and bundles, whom it may consult) and `permissions` (with the
   tool's id or the CLI's kind, one more row for each further tool); a new name or model writes a row with none. An edit of a harness:
   `harness.updated`, with its kind, `address` `changed` when its provider or address did, `instructions` when its own did, `permissions` when its permission mode did, and the runner it
@@ -169,7 +151,7 @@
   (`agentName`), and one to a trigger's under its agent, with the trigger's id and name then
   (`triggerId`, `triggerName`).
   `audit.list` (the workspace's rows, each person actor named, "you" for the reader; owner, or a `configure` Job as
-  `audit_list`, which gets only rows naming no table or one of its own, no run it can't read and, of another person's Stem, no budget and nothing it did unattended; each row says which of the Jobs it names its reader can open (`openable`), and the page links those alone, and which of the others are in a private conversation (`inPrivate`), which the page says beside the id; keyset pages of 50 on
+  `audit_list`, which gets only rows naming no table or one of its own and no run it can't read; each row says which of the Jobs it names its reader can open (`openable`), and the page links those alone, and which of the others are in a private conversation (`inPrivate`), which the page says beside the id; keyset pages of 50 on
   `(at, id)`, the cursor carrying `at` to the microsecond) filters by actor type, agent, Job,
   action or family, resource, result and dates; `audit.traceUrl` gives the page
   `DISPAND_TRACE_URL`. Each row counts in `dispand.audit.rows` (by action, and `failed` for a

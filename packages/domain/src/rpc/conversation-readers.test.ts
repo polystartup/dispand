@@ -1,24 +1,12 @@
 import { call } from "@orpc/server";
-<<<<<<< 8129478545131fb0cd81d442662241b19db0868a
-import { eq } from "drizzle-orm";
-import { expect, onTestFinished, test } from "vitest";
-import { artifacts, attachments, audit, chatQueue, messages, proposals, questions, runs } from "../db/schema.ts";
-||||||| 018aaf210
-import { eq } from "drizzle-orm";
-import { expect, onTestFinished, test } from "vitest";
-import { openAttachment } from "../data/files.ts";
-import { artifacts, attachments, audit, chatQueue, messages, proposals, questions, runs } from "../db/schema.ts";
-=======
 import { eq, inArray } from "drizzle-orm";
 import { expect, onTestFinished, test, vi } from "vitest";
-import { openAttachment } from "../data/files.ts";
 import { artifacts, attachments, audit, chatQueue, messages, proposals, questions, runs, spendingCalls, stepRuns } from "../db/schema.ts";
 import { inScope } from "../db/scope.ts";
->>>>>>> ac6a2c76032dc60897e4472634c4f3f99b2b806f
 import { CliHarnessAdapter } from "../engine/cli-harness.ts";
 import { Engine } from "../engine/engine.ts";
 import { ALL_TOOLS, callPlatformTool, type JobIdentity } from "../platform/call.ts";
-import { PLATFORM_TOOLS, procedurePaths } from "../platform/tools.ts";
+import { PLATFORM_TOOLS, procedureOf, procedurePaths } from "../platform/tools.ts";
 import { launchedStep, ownerContext, personContext, recordingHub, runnerWithClis, stemOf } from "../runners/test-support.ts";
 import { router } from "./router.ts";
 import { type Ids, readBy, readByJob, READERS, telling, TOOL_READERS } from "./test-support.ts";
@@ -183,14 +171,8 @@ async function setup() {
     triggers: [clerk.chat, clerk.button, expert.chat, expert.button, stem.triggerId],
     words: [...all.map((c) => c.word), memory],
   };
-<<<<<<< 8129478545131fb0cd81d442662241b19db0868a
   const files = all.flatMap((c) => c.files);
-  return { owner, db, engine, ana, bo, mia, clerk, start, tool, all, lantern, memory, given, files };
-||||||| 018aaf210
-  return { owner, db, engine, ana, bo, mia, clerk, start, tool, all, lantern, memory, given };
-=======
-  return { owner, db, engine, ana, bo, mia, clerk, expert, start, tool, all, lantern, memory, given };
->>>>>>> ac6a2c76032dc60897e4472634c4f3f99b2b806f
+  return { owner, db, engine, ana, bo, mia, clerk, expert, start, tool, all, lantern, memory, given, files };
 }
 
 test(

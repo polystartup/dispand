@@ -232,13 +232,12 @@ test("a Job's list leaves out the rows of runs it can't read, a private conversa
   expect([await finished(owner), await finished(job)]).toEqual([1, 0]);
 });
 
-test("a Job's list leaves out another person's Stem's budgets, its triggers' and what it did unattended; whoever manages reads them, and so does that Stem's own Job", async () => {
+test("a Job's list has every agent's budgets, its triggers' and what it did unattended, Stem's too, as the people who manage the workspace read it", async () => {
   const owner = await ownerContext();
   const max = await personContext(owner, "max", "manager");
   const { runnerId } = await runnerWithClis(owner);
   const harness = await call(router.harnesses.create, { name: "Claude", runnerId, kind: "claude-code", permissionMode: "default" }, { context: owner });
   const stem = await stemOf(max, harness.id);
-  // The owner's shared Job, and one of Max's Stem.
   const shared = await jobIdentity(owner);
   const own = await jobIdentity(max, stem.agentId);
   const budget = { period: "day", cents: 4242 } as const;
@@ -263,9 +262,7 @@ test("a Job's list leaves out another person's Stem's budgets, its triggers' and
   };
   const skips = async (context: typeof owner & { job?: typeof shared }) =>
     (await call(router.audit.list, { action: "job.skipped" }, { context })).rows.map((r) => r.resourceId);
-  expect(await read({ ...owner, job: shared })).toEqual([5000, 100]);
-  expect(await skips({ ...owner, job: shared })).toEqual(["trg_gone"]);
-  for (const context of [owner, max, { ...max, job: own }]) {
+  for (const context of [owner, max, { ...owner, job: shared }, { ...max, job: own }]) {
     expect((await read(context)).filter((cents) => cents === 4242)).toHaveLength(3);
     expect(await skips(context)).toEqual(["trg_gone", stem.reviewId]);
   }

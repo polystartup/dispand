@@ -1,11 +1,5 @@
 import { ORPCError } from "@orpc/server";
-<<<<<<< 8129478545131fb0cd81d442662241b19db0868a
-import { and, asc, desc, eq, inArray } from "drizzle-orm";
-||||||| 018aaf210
-import { and, asc, desc, eq, inArray, isNull, or } from "drizzle-orm";
-=======
-import { and, asc, desc, eq, inArray, isNull, or, type SQLWrapper } from "drizzle-orm";
->>>>>>> ac6a2c76032dc60897e4472634c4f3f99b2b806f
+import { and, asc, desc, eq, inArray, type SQLWrapper } from "drizzle-orm";
 import { z } from "zod";
 import type { Db, Tx } from "../db/client.ts";
 import { agents, eventFires, fields, plugins, pollItems, polls, tables, triggerFires, triggers as triggersTable } from "../db/schema.ts";
@@ -224,7 +218,7 @@ const holdAgent = (tx: Tx, agentId: string | SQLWrapper) => lockAgents(tx, eq(ag
 /**
  * A trigger's Audit row, in its change's transaction: its agent, name and kind, never its config or instructions. It says when a
  * manual trigger's instructions changed, `own` (a button may become a chat), or those of the chat its agent opens on (`scope`; `opened`, what they were): `engine/moved.ts`
- * reads both. `startable`: people can now start this chat, which has instructions, and couldn't before (`status`). A person's Assistant's trigger is theirs alone and managers read the Audit: its row keeps only the kind.
+ * reads both. `startable`: people can now start this chat, which has instructions, and couldn't before (`status`). Stem's trigger keeps only its kind.
  */
 export async function recordTrigger(
   tx: Tx,
@@ -251,16 +245,10 @@ export async function recordTrigger(
   });
 }
 
-<<<<<<< 8129478545131fb0cd81d442662241b19db0868a
-async function find(db: Db, workspaceId: string, id: string) {
-||||||| 018aaf210
-async function find(db: Db, workspaceId: string, actorId: string, id: string) {
-=======
 /** Whether people can start a chat from it: a button can become one, and one that is off can be turned on. */
 const isOpenChat = (row: Pick<Row, "enabled" | "config">) => row.enabled && row.config.kind === "manual" && row.config.placement === "chat";
 
-async function find(db: Db, workspaceId: string, actorId: string, id: string) {
->>>>>>> ac6a2c76032dc60897e4472634c4f3f99b2b806f
+async function find(db: Db, workspaceId: string, id: string) {
   const [row] = await db
     .select()
     .from(triggersTable)
@@ -325,24 +313,10 @@ const update = memberProcedure
   .handler(async ({ input, context }) => {
     const now = (context.now ?? (() => new Date()))();
     const row = await context.db.transaction(async (tx) => {
-      const seen = and(eq(triggersTable.id, input.id), inWorkspace(tx, context.access.workspaceId, viewer));
+      const seen = and(eq(triggersTable.id, input.id), inWorkspace(tx, context.access.workspaceId));
       await holdAgent(tx, tx.select({ id: triggersTable.agentId }).from(triggersTable).where(seen));
       // Locked: the scheduler moves a schedule's times under the same lock.
-<<<<<<< 8129478545131fb0cd81d442662241b19db0868a
-      const [previous] = await tx
-        .select()
-        .from(triggersTable)
-        .where(and(eq(triggersTable.id, input.id), inWorkspace(tx, context.access.workspaceId)))
-        .for("update");
-||||||| 018aaf210
-      const [previous] = await tx
-        .select()
-        .from(triggersTable)
-        .where(and(eq(triggersTable.id, input.id), inWorkspace(tx, context.access.workspaceId, viewer)))
-        .for("update");
-=======
       const [previous] = await tx.select().from(triggersTable).where(seen).for("update");
->>>>>>> ac6a2c76032dc60897e4472634c4f3f99b2b806f
       if (!previous) throw new ORPCError("NOT_FOUND", message("triggers.notFound"));
       // A write that holds only while a field is as it was read (a Stem decision): checked with the row locked.
       if (

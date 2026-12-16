@@ -239,8 +239,7 @@ export async function reconcileJobLimits(
  * The Jobs on a source's item, one each, with its limit, its spend, when it started and its agent: what its addressee
  * decides on by id, whether or not they may read the Job (a run a private conversation consulted is its person's). A
  * workflow run is on it only while its addressee is its starter: no one else stops it, though they read it. Nor does
- * anyone but a conversation's person stop what it consulted, shared or not, or a Job of another person's Stem (`mayStop`):
- * a manager only lets it spend more.
+ * anyone but a conversation's person stop what it consulted, shared or not (`mayStop`): a manager only lets it spend more.
  * `paused`: whether each of its steps on it waits, and not one that still runs past the limit; `pausedAt`: since when, if known.
  */
 export async function itemJobs(db: Db | Tx, workspaceId: string, q: { payload: unknown; addresseeId: string | null }, now = new Date()) {
@@ -251,15 +250,9 @@ export async function itemJobs(db: Db | Tx, workspaceId: string, q: { payload: u
   const ids = ofSource.map((m) => m.runId);
   const started = new Map(
     ids.length
-      ? (
-          await db
-            .select({
-              ...{ id: runs.id, createdAt: runs.createdAt, agentId: runs.agentId },
-              readable: sql<boolean>`(${readableRun({ db, ownerId: q.addresseeId ?? "" })}) is true`,
-            })
-            .from(runs)
-            .where(inArray(runs.id, ids))
-        ).map((r) => [r.id, r] as const)
+      ? (await db.select({ id: runs.id, createdAt: runs.createdAt, agentId: runs.agentId }).from(runs).where(inArray(runs.id, ids))).map(
+          (r) => [r.id, r] as const,
+        )
       : [],
   );
   // One per Job: a workflow run's agent steps held at once are one Job, shown by the step that spent most (its limit is each step's).
@@ -270,7 +263,7 @@ export async function itemJobs(db: Db | Tx, workspaceId: string, q: { payload: u
   const since = held.length ? await lastPaused(db, workspaceId, held) : null;
   return [...byRun.values()].flatMap(({ runId, personId, conversationId, limitCents, spentMicros }) => {
     const run = started.get(runId);
-    const mayStop = personId === q.addresseeId || (conversationId === null && !!run?.readable);
+    const mayStop = personId === q.addresseeId || conversationId === null;
     const pause = { paused: !running.has(runId), pausedAt: since?.get(runId) ?? null };
     return run ? [{ runId, limitCents, spentMicros, startedAt: run.createdAt, agentId: run.agentId, mayStop, ...pause }] : [];
   });

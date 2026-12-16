@@ -353,7 +353,7 @@ test("a tool's choice a skill's edit takes with the tool says so where the conve
     return (await toolingOf(q.ben.db, run!, q.agent.id)).httpTools.find((t) => t.id === q.otherTool.id)!.unasked;
   };
   expect([await unasked(), await q.inOpen(q.carol, open)]).toEqual([["post"], null]);
-  // Carol's Stem had one saved too, which is hers alone to know.
+  // Stem had one saved too, and no row names it.
   const stem = await ensureAssistant(q.ben.db, "carol", q.harness.id, q.ben.workspaceId);
   await q.ben.db
     .insert(agentSkillToolPermissions)
@@ -727,7 +727,7 @@ test("what a change took is read once nobody else can change it: an agent's chat
   await inOrder(made, /from "plugins".* for key share/s, agentHeld);
   await inOrder(() => call(router.triggers.update, { id: mail, instructions: "Answer." }, { context }), agentHeld, opensOn);
   // Only an agent the caller sees.
-  expect(statements.find((s) => agentHeld.test(s))).toMatch(/"workspace_id".*"built_in" is null/s);
+  expect(statements.find((s) => agentHeld.test(s))).toMatch(/"agents"."workspace_id" = /);
   await inOrder(() => call(router.triggers.delete, { id: mail }, { context }), agentHeld, opensOn);
   await inOrder(() => call(router.agents.delete, { id: other.id }, { context }), /pg_advisory_xact_lock/, /from "agent_consults"/);
 });

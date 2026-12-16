@@ -9,13 +9,7 @@ import { message } from "../messages/index.ts";
 import { type Admitted, type InitialContext, managerProcedure, memberProcedure, notJob } from "../rpc/context.ts";
 import type { Tx } from "../db/client.ts";
 import { emitLog, meter } from "../telemetry/index.ts";
-<<<<<<< 8129478545131fb0cd81d442662241b19db0868a
-import { readableRun } from "../workspace/access.ts";
-||||||| 018aaf210
-import { privateViewer, readableRun } from "../workspace/access.ts";
-=======
-import { privateViewer, readableRun, stillReadable } from "../workspace/access.ts";
->>>>>>> ac6a2c76032dc60897e4472634c4f3f99b2b806f
+import { readableRun, stillReadable } from "../workspace/access.ts";
 import { type HeldBy, heldByMark } from "./audit.ts";
 import { jobsPast } from "./past.ts";
 import { claimDecided, topUp as topUpBudget } from "./items.ts";
@@ -56,33 +50,11 @@ const counts = meter("spending");
 
 const now = (context: Pick<InitialContext, "now">) => (context.now ?? (() => new Date()))();
 
-<<<<<<< 8129478545131fb0cd81d442662241b19db0868a
-/** The person reading, and the runs they may read: another person's conversations and workflow runs are theirs alone. */
+/** The person reading, and the runs they may read: another person's conversations are theirs alone. */
 const reader = (context: InitialContext & Admitted) => ({
   id: context.actorId,
   readable: readableRun({ db: context.db, job: context.job, ownerId: context.actorId }),
 });
-||||||| 018aaf210
-/**
- * The person reading, and the runs they may read: another person's workflow runs and Assistant are
- * theirs alone. A Job reads as its person, but only their own Stem's Job is told their Stem apart:
- * the workspace reads any other agent's Job, so to it every Stem is another person's.
- */
-async function reader(context: InitialContext & Admitted) {
-  const at = { db: context.db, job: context.job, ownerId: context.actorId };
-  return { id: await privateViewer(at), readable: readableRun(at) };
-}
-=======
-/**
- * The person reading, and the runs they may read: another person's conversations and Assistant are
- * theirs alone. A Job reads as its person, but only their own Stem's Job is told their Stem apart:
- * the workspace reads any other agent's Job, so to it every Stem is another person's.
- */
-async function reader(context: InitialContext & Admitted) {
-  const at = { db: context.db, job: context.job, ownerId: context.actorId };
-  return { id: await privateViewer(at), readable: readableRun(at) };
-}
->>>>>>> ac6a2c76032dc60897e4472634c4f3f99b2b806f
 
 /**
  * Who changes a setting, and where: a person from their own session, or who approved the item an
@@ -156,16 +128,8 @@ const trigger = memberProcedure.input(z.object({ triggerId: z.string() })).handl
 
 /** What one Job spent, by kind and by step, its limit per Job and what holds it now (`job.ts`): only a run the reader may open. */
 const job = memberProcedure.input(z.object({ runId: z.string() })).handler(async ({ input, context }) => {
-<<<<<<< 8129478545131fb0cd81d442662241b19db0868a
-  const cost = await jobSpending(context.db, context.access.workspaceId, input.runId, reader(context), now(context));
-||||||| 018aaf210
-  const cost = await jobSpending(context.db, context.access.workspaceId, input.runId, await reader(context), now(context));
-=======
   const at = { db: context.db, job: context.job, ownerId: context.actorId };
-  const cost = await stillReadable(at, input.runId, async () =>
-    jobSpending(context.db, context.access.workspaceId, input.runId, await reader(context), now(context)),
-  );
->>>>>>> ac6a2c76032dc60897e4472634c4f3f99b2b806f
+  const cost = await stillReadable(at, input.runId, () => jobSpending(context.db, context.access.workspaceId, input.runId, reader(context), now(context)));
   if (!cost) throw new ORPCError("NOT_FOUND", message("workflows.runNotFound"));
   return cost;
 });
@@ -239,13 +203,7 @@ const setJobLimit = managerProcedure
 /**
  * How many running Jobs have spent `cents` or more under a limit per Job's subject: the ones that
  * lowering it to `cents` holds at their next model call, for the form to say before it saves. Only
-<<<<<<< 8129478545131fb0cd81d442662241b19db0868a
  * among the runs the reader may read.
-||||||| 018aaf210
- * among the runs the reader may read: another person's workflow runs and Assistant are theirs alone.
-=======
- * among the runs the reader may read: another person's conversations and Assistant are theirs alone.
->>>>>>> ac6a2c76032dc60897e4472634c4f3f99b2b806f
  */
 const pastJobLimit = memberProcedure
   .input(

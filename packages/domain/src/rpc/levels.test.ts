@@ -129,17 +129,10 @@ test("levels › a member makes an agent on a manager's harness with a manager's
   expect(await call(router.agents.list, undefined, { context: owner })).toEqual([]);
 });
 
-<<<<<<< 8129478545131fb0cd81d442662241b19db0868a
 test("levels › Stem is the workspace's: a member opens the one there is and changes it as any agent, and nobody renames or deletes it", async () => {
-||||||| 018aaf210
-test("levels › a member neither sees nor changes another person's Assistant", async () => {
-=======
-test.each(["member", "manager"] as const)("levels › a %s neither sees nor changes another person's Assistant, nor its chat", async (role) => {
->>>>>>> ac6a2c76032dc60897e4472634c4f3f99b2b806f
   const owner = await ownerContext();
   const { runnerId } = await runnerWithClis(owner);
   const harness = await call(router.harnesses.create, { name: "Claude", runnerId, kind: "claude-code", permissionMode: "default" }, { context: owner });
-<<<<<<< 8129478545131fb0cd81d442662241b19db0868a
   const { agentId, triggerId } = await stemOf(owner, harness.id);
   const pat = await personContext(owner, "pat", "member");
   expect(await call(router.agents.ensureAssistant, { harnessId: harness.id }, { context: pat })).toEqual({ agentId, triggerId });
@@ -151,31 +144,6 @@ test.each(["member", "manager"] as const)("levels › a %s neither sees nor chan
     await expect(call(router.agents.update, { ...as, name: "Mine" }, { context })).rejects.toMatchObject({ message: "Stem can't be renamed." });
     await expect(call(router.agents.delete, { id: agentId }, { context })).rejects.toMatchObject({ message: "Stem can't be deleted." });
   }
-||||||| 018aaf210
-  const { agentId } = await stemOf(owner, harness.id);
-  const pat = await personContext(owner, "pat", "member");
-  expect((await call(router.agents.list, undefined, { context: pat })).map((a) => a.id)).not.toContain(agentId);
-  const missing = { code: "NOT_FOUND" };
-  await expect(call(router.agents.get, { id: agentId }, { context: pat })).rejects.toMatchObject(missing);
-  await expect(call(router.agents.update, { id: agentId, name: "Mine", harnessId: harness.id, systemPrompt: "" }, { context: pat })).rejects.toMatchObject(
-    missing,
-  );
-  await expect(call(router.agents.cliRules, { id: agentId }, { context: pat })).rejects.toMatchObject(missing);
-  expect((await call(router.agents.list, undefined, { context: owner })).map((a) => a.id)).toContain(agentId);
-=======
-  const { agentId } = await stemOf(owner, harness.id);
-  const pat = await personContext(owner, "pat", role);
-  expect((await call(router.agents.list, undefined, { context: pat })).map((a) => a.id)).not.toContain(agentId);
-  const missing = { code: "NOT_FOUND" };
-  await expect(call(router.agents.get, { id: agentId }, { context: pat })).rejects.toMatchObject(missing);
-  await expect(call(router.agents.update, { id: agentId, name: "Mine", harnessId: harness.id, systemPrompt: "" }, { context: pat })).rejects.toMatchObject(
-    missing,
-  );
-  await expect(call(router.agents.cliRules, { id: agentId }, { context: pat })).rejects.toMatchObject(missing);
-  const { triggerId } = await call(router.agents.chat, { agentId }, { context: owner });
-  await expect(call(router.triggers.update, { id: triggerId, instructions: "Tell me." }, { context: pat })).rejects.toMatchObject(missing);
-  expect((await call(router.agents.list, undefined, { context: owner })).map((a) => a.id)).toContain(agentId);
->>>>>>> ac6a2c76032dc60897e4472634c4f3f99b2b806f
 });
 
 test("levels › a member triggers and starts another person's agent, and sees its Jobs but not another person's chats with Stem", async () => {

@@ -46,32 +46,8 @@ const hourIn = (timezone: string) => {
  * Questions and Approvals open more than three days; a button started at least four times in two
  * weeks within one hour of the day in `timezone`. A signal is left out when an Approval that
  * names its key was denied in the last 30 days, whichever agent asked: the owner said no to it.
-<<<<<<< 8129478545131fb0cd81d442662241b19db0868a
  * Questions and starts are the person's own (`id`), of the runs the reader may read (`readableRun`),
- * the Job reading for them if any (`job`): one in no conversation reads none of a conversation.
-||||||| 018aaf210
- */
-/** The workspace's agents a person sees: all but other people's Assistants. */
-const visibleAgents = (workspaceId: string, personId: string) =>
-  and(eq(agents.workspaceId, workspaceId), or(isNull(agents.builtIn), eq(agents.ownerId, personId)));
-
-/**
- * What could be better in the workspace, as `person` sees it: its agents, tables, tools and triggers,
- * and the person's own questions and runs, of the runs the reader may read (`readableRun`: a Job in
- * no conversation reads none). `person`: who reads (`id`), the Job reading for them if any (`job`),
- * and whose Assistant they see (`sees`, `privateViewer`): the person, or no one for a shared Job.
-=======
- */
-/** The workspace's agents a person sees: all but other people's Assistants. */
-const visibleAgents = (workspaceId: string, personId: string) =>
-  and(eq(agents.workspaceId, workspaceId), or(isNull(agents.builtIn), eq(agents.ownerId, personId)));
-
-/**
- * What could be better in the workspace, as `person` sees it: its agents, tables, tools and triggers,
- * and the person's own questions and runs, of the runs the reader may read (`readableRun`: a Job in
- * no conversation reads no conversation). `person`: who reads (`id`), the Job reading for them if any (`job`),
- * and whose Assistant they see (`sees`, `privateViewer`): the person, or no one for a shared Job.
->>>>>>> ac6a2c76032dc60897e4472634c4f3f99b2b806f
+ * the Job reading for them if any (`job`): one in no conversation reads no conversation.
  */
 export async function reviewSignals(
   db: Db,

@@ -99,15 +99,7 @@ export async function waitingCounts(db: Db | Tx, workspaceId: string, by?: By, r
         eq(runs.workspaceId, workspaceId),
         inArray(runs.status, ACTIVE_RUN),
         by ? heldByMark(by) : sql`${stepRuns.pendingAction}->>'paused' = 'budget'`,
-<<<<<<< 8129478545131fb0cd81d442662241b19db0868a
         readable,
-||||||| 018aaf210
-        // Only the runs a person may read, when they read the counts: another person's workflow runs and chats are theirs alone.
-        reader?.readable,
-=======
-        // Only the runs a person may read, when they read the counts: another person's chats are theirs alone.
-        reader?.readable,
->>>>>>> ac6a2c76032dc60897e4472634c4f3f99b2b806f
       ),
     );
   const of = (kind: (h: (typeof held)[number]) => boolean) => new Set(held.filter(kind).map((h) => h.runId)).size;
@@ -144,7 +136,7 @@ export type JobGroup = {
 /** At most this many ids a group names, as an action takes (`spending.stopJobs`, `spending.dropItems`). */
 export const MAX_IDS = 10_000;
 
-/** What a reached budget holds, as a reader may see it, in groups; the rest only as counts (`other`). */
+/** What a reached budget holds, as a reader may see it, in groups; the rest only as a count (`otherJobs`). */
 export type WhatWaits = {
   /** People's paused chats and the Jobs they started (a button, a message). */
   started: JobGroup | null;
@@ -164,36 +156,17 @@ export type WhatWaits = {
     pollItemIds: string[];
     tableChangeIds: string[];
   }[];
-<<<<<<< 8129478545131fb0cd81d442662241b19db0868a
-  /** The Jobs the reader may not see: another person's workflow runs, conversations and what those consulted. */
-  otherJobs: number;
-||||||| 018aaf210
-  /** What the reader may not see: another person's workflow runs, conversations and what they consulted, and Assistant's work, and its items. */
-  other: { jobs: number; items: number };
-=======
   /**
-   * What the reader may not see: another person's conversations and what they consulted, and Assistant's work, counted
-   * for a manager alone (nobody else is told that a private conversation is there); and its items.
+   * The Jobs the reader may not see: another person's conversations and what those consulted, counted for a manager
+   * alone (nobody else is told that a private conversation is there).
    */
-  other: { jobs: number; items: number };
->>>>>>> ac6a2c76032dc60897e4472634c4f3f99b2b806f
+  otherJobs: number;
 };
 
 /** A step of a chat, as `Engine` tells one: started from a chat, or held before its start at the chat its Job's trigger names. */
 const chatStep = sql`(coalesce((${stepRuns.start}->>'interactive')::boolean, false) or (${runs.def}->'trigger'->'field'->>'type' = 'chat' and ${runs.def}->'trigger'->'field'->>'id' = ${stepRuns.nodeId}))`;
 
 /**
-<<<<<<< 8129478545131fb0cd81d442662241b19db0868a
- * Of `runIds`, those budget `by` holds that `reader` may stop: runs they may read
- * (`readableRun`), their own, or, for a person who manages the workspace, any but another person's
- * chat (another person's conversations, what those consulted and workflow runs aren't theirs to
- * read). Read by the steps' marks, before the runs are locked, and again under their locks
-||||||| 018aaf210
- * Of `runIds`, those budget `by` holds that `reader` may stop: runs they may read
- * (`readableRun`), their own, or, for a person who manages the workspace, any but another person's
- * chat (another person's conversations, what those consulted, Stem's and workflow runs aren't theirs
- * to read). Read by the steps' marks, before the runs are locked, and again under their locks
-=======
  * Whether `reader` may stop this paused run, of those they read (`readableRun`): their own, or, when they manage the
  * workspace, any but another person's conversation, what it consulted, or workflow run. Being readable, as a shared
  * conversation is, never makes a run theirs to stop.
@@ -203,7 +176,6 @@ const mayStop = (reader: { id: string; manages: boolean }, r: { ownerId: string 
 
 /**
  * Of `runIds`, those budget `by` holds that `reader` may stop (`mayStop`). Read by the steps' marks, before the runs are locked, and again under their locks
->>>>>>> ac6a2c76032dc60897e4472634c4f3f99b2b806f
  * (`Engine.stopRuns`), with `stillHeld`.
  */
 export async function stoppable(
@@ -319,16 +291,8 @@ export async function dropWaiting(
  * What budget `by` holds now, in groups, for `reader`: each of its paused runs once, in the group of
  * what started it, a chat (`Engine` tells one by its step, before its start too) before any other,
  * and a Job that kept no trigger (made before Jobs kept theirs) with the started ones; and its
-<<<<<<< 8129478545131fb0cd81d442662241b19db0868a
- * waiting items by trigger. Runs the reader may not see are only counted. Read from the same marks
- * and waiting items as `waitingCounts`, so the groups and `otherJobs` add up to it.
-||||||| 018aaf210
- * waiting items by trigger. Runs and triggers the reader may not see are only counted. Read
- * from the same marks and waiting items as `waitingCounts`, so the groups and `other` add up to it.
-=======
- * waiting items by trigger. Triggers the reader may not see are only counted, and runs to a manager alone. Read
- * from the same marks and waiting items as `waitingCounts`, so a manager's groups and `other` add up to it.
->>>>>>> ac6a2c76032dc60897e4472634c4f3f99b2b806f
+ * waiting items by trigger. Runs the reader may not see are only counted, to a manager alone. Read from the same marks
+ * and waiting items as `waitingCounts`, so a manager's groups and `otherJobs` add up to it.
  */
 export async function whatWaits(
   db: Db | Tx,
@@ -435,12 +399,6 @@ export async function whatWaits(
     workflowRuns: groupOf(held.filter((h) => h.group === "workflow")),
     consults: groupOf(held.filter((h) => h.group === "consult")),
     items: [...items.values()].sort((a, b) => a.firstSeen.getTime() - b.firstSeen.getTime()),
-<<<<<<< 8129478545131fb0cd81d442662241b19db0868a
-    otherJobs: held.filter((h) => h.group === "other").length,
-||||||| 018aaf210
-    other: { jobs: held.filter((h) => h.group === "other").length, items: otherItems },
-=======
-    other: { jobs: reader.manages ? held.filter((h) => h.group === "other").length : 0, items: otherItems },
->>>>>>> ac6a2c76032dc60897e4472634c4f3f99b2b806f
+    otherJobs: reader.manages ? held.filter((h) => h.group === "other").length : 0,
   };
 }

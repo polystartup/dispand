@@ -670,25 +670,11 @@ test("a person's own chat or button Job paused after the item closed opens it ag
   });
   await run("stem_job_zoe", "zoe", false, "agent_stem");
   await reachFor(context, workspaceBudget(1000), "stem_job_zoe");
-<<<<<<< 8129478545131fb0cd81d442662241b19db0868a
   expect((await reachedItems(context))[0]).toMatchObject({ status: "pending", notice: { reopened: { kind: "job" } } });
-||||||| 018aaf210
-  expect(await reachedItems(context)).toHaveLength(3);
-  // Their chat with it is a private conversation like any other.
-  await run("stem_chat_zoe", "zoe", true, "stem_zoe");
-  await reachFor(context, workspaceBudget(1000), "stem_chat_zoe");
-  expect((await reachedItems(context))[0]).toMatchObject({ status: "pending", notice: { reopened: { kind: "private" } } });
-=======
-  expect(await reachedItems(context)).toHaveLength(3);
-  // Their chat with it is a private conversation like any other.
-  await run("stem_chat_zoe", "zoe", true, "stem_zoe");
-  await run("chat_lee", "lee", true);
-  await reachFor(context, workspaceBudget(1000), "stem_chat_zoe");
-  expect((await reachedItems(context))[0]).toMatchObject({ status: "pending", notice: { reopened: { kind: "private" } } });
->>>>>>> ac6a2c76032dc60897e4472634c4f3f99b2b806f
   await sender.flush();
   expect(sent).toHaveLength(4);
   // What a private conversation consulted, held while the conversation itself isn't, is told in the same words.
+  await run("chat_lee", "lee", true);
   await call(router.questions.acknowledge, { questionId: (await reachedItems(context))[0]!.id }, { context });
   await context.db.insert(runs).values({
     id: "run_lee_asked",

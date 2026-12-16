@@ -167,16 +167,8 @@ test("what waits › a reached budget's work in groups, and what the reader may 
       },
       { triggerId: "trg_mail", name: "Mail", pollItems: 0, tableChanges: 1, firstSeen: T3, lastSeen: T3, pollItemIds: [], tableChangeIds: ["fire"] },
     ],
-<<<<<<< 8129478545131fb0cd81d442662241b19db0868a
-    // Mia's workflow run and her chat.
-    otherJobs: 2,
-||||||| 018aaf210
-    // Mia's workflow run and her Stem's chat; her Stem's trigger's item.
-    other: { jobs: 2, items: 1 },
-=======
-    // Mia's Stem's chat; her Stem's trigger's item.
-    other: { jobs: 1, items: 1 },
->>>>>>> ac6a2c76032dc60897e4472634c4f3f99b2b806f
+    // Mia's chat.
+    otherJobs: 1,
   });
 });
 
@@ -191,13 +183,7 @@ test("what waits › folded groups name nothing, and every reader's groups add u
     expect(jobsOf(w)).toBe(total.jobs + total.chats + total.consults + total.workflowRuns);
     expect(itemsOf(w)).toBe(total.pollItems + total.tableChanges);
   }
-<<<<<<< 8129478545131fb0cd81d442662241b19db0868a
-  // Mia sees her own workflow run and her chat; to the owner, they are only counts.
-||||||| 018aaf210
-  // Mia sees her own workflow run and her Stem's chat and trigger; to the owner, they are only counts.
-=======
-  // Mia sees her Stem's chat and trigger; to the owner, they are only counts.
->>>>>>> ac6a2c76032dc60897e4472634c4f3f99b2b806f
+  // Mia sees her chat; to the owner, it is only a count.
   // She may stop only her own Jobs, not the owner's chat, and drops no items.
   const own = await waits(mia);
   expect(own.started?.runIds).toEqual(["run_button", "run_stem"]);
@@ -227,9 +213,10 @@ test("what waits › an agent's and a trigger's budget hold only their own work,
     .set({ pendingAction: held({ scope: "agent", id: "stem", period: "day" }) })
     .where(eq(stepRuns.id, "run_stem_step"));
   expect(await waits(mia, { scope: "agent", agentId: "stem" })).toMatchObject({ started: { count: 1 }, otherJobs: 0 });
-  // Anyone else reads how much it holds, and no more.
+  // Who manages the workspace gets its item: they read how much it holds, and no more. A member reads nothing.
+  expect(await waits(owner, { scope: "agent", agentId: "stem" })).toEqual({ ...NOTHING, otherJobs: 1 });
   const lea = await personContext(owner, "lea", "member");
-  for (const context of [owner, lea]) expect(await waits(context, { scope: "agent", agentId: "stem" })).toEqual({ ...NOTHING, otherJobs: 1 });
+  expect(await waits(lea, { scope: "agent", agentId: "stem" })).toEqual(NOTHING);
 });
 
 test("what waits › a chat held before its first session counts as a chat, not a Job", async () => {
@@ -328,16 +315,10 @@ test("waits › a manager neither sees nor stops a colleague's private conversat
   await run("run_mia_asked", { conversationId: "run_mia_chat", cause: { kind: "consult", questionId: "q_mia", jobId: "run_mia_chat", depth: 1 } });
   // Counted with what the owner may not read, named nowhere.
   const seen = await waits(owner);
-<<<<<<< 8129478545131fb0cd81d442662241b19db0868a
-  expect(seen.otherJobs).toBe(4);
-||||||| 018aaf210
-  expect(seen.other).toEqual({ jobs: 4, items: 1 });
-=======
-  expect(seen.other).toEqual({ jobs: 3, items: 1 });
->>>>>>> ac6a2c76032dc60897e4472634c4f3f99b2b806f
+  expect(seen.otherJobs).toBe(3);
   expect(JSON.stringify(seen)).not.toMatch(/run_mia/);
   const pat = await personContext(owner, "pat", "member");
-  expect((await waits(pat)).other).toEqual({ jobs: 0, items: 1 });
+  expect((await waits(pat)).otherJobs).toBe(0);
   expect(await stop(owner, ["run_mia_chat", "run_mia_asked"])).toEqual({ jobs: 0 });
   for (const id of ["run_mia_chat", "run_mia_asked"]) expect(await statusOf(owner, id)).toBe("running");
   // Mia stops both.

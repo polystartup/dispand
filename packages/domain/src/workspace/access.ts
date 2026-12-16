@@ -1,5 +1,5 @@
 import { ORPCError } from "@orpc/server";
-import { and, eq, exists, inArray, isNotNull, isNull, ne, not, or, sql, type SQL } from "drizzle-orm";
+import { and, eq, exists, inArray, isNotNull, isNull, ne, or, sql, type SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type { Db, Tx } from "../db/client.ts";
 import { organizationMembers, runs, stepRuns, workspaceMembers, workspaces } from "../db/schema.ts";
@@ -90,14 +90,14 @@ export async function writePrivacyOf(db: Db | Tx, { runId, shareVersion }: { run
  * The one condition on reading a run, for a person or a Job: the reader may open its workspace, and the run is in no
  * conversation, or its conversation is shared, or it is the reader's. A run in none (a schedule's, a poll's, an event's,
  * a button's, a workflow's not opened by its chat, and what those consulted) is the workspace's: every member and every
- * Job read it, whoever started it. The one exception is the Jobs of another person's Stem, theirs alone.
+ * Job read it, whoever started it.
  * Reading is no right to act: whatever answers, stops, continues or acknowledges a run says itself who may.
  * A run points to its conversation (`runs.conversation_id`); the conversation's own row alone says whose it is, read
  * at use, so sharing and stopping carry every run it consulted. A person's conversations are those they started. A Job
  * that is itself a conversation, not shared, has those its person started with its own agent: anyone who may edit an
  * agent could have it write down what it reads, so no agent reads what its person told another one. A consulted Job has
  * none and reads itself alone, since it answers another agent; a Job in no conversation has none either. One in a
- * shared conversation reads only what the workspace reads, so not even its own Stem's Jobs: everyone reads its answers.
+ * shared conversation reads only what the workspace reads: everyone reads its answers.
  */
 export function readableRun(context: RunReader) {
   const { job } = context;
@@ -111,56 +111,25 @@ export function readableRun(context: RunReader) {
     );
   const within = inArray(runs.workspaceId, accessibleWorkspaces(context));
   if (!job)
-<<<<<<< 8129478545131fb0cd81d442662241b19db0868a
-    // A chat reads its own row; a consulted run, its conversation's, by its key. In no conversation, a person reads
-    // their own runs and the workspace's agent Jobs.
-||||||| 018aaf210
-    // A chat reads its own row; a consulted run, its conversation's, by its key. In no conversation, a person reads
-    // their own runs and the workspace's agent Jobs, but no other person's Assistant's.
-=======
     // A chat reads its own row; a consulted run, its conversation's, by its key.
->>>>>>> ac6a2c76032dc60897e4472634c4f3f99b2b806f
     return and(
       within,
       or(
-<<<<<<< 8129478545131fb0cd81d442662241b19db0868a
-        and(isNull(runs.conversationId), or(eq(runs.ownerId, context.ownerId), eq(runs.source, "agent"))),
-||||||| 018aaf210
-        and(isNull(runs.conversationId), or(eq(runs.ownerId, context.ownerId), and(eq(runs.source, "agent"), not(assistantChat)))),
-=======
-        and(isNull(runs.conversationId), or(eq(runs.ownerId, context.ownerId), not(assistantChat))),
->>>>>>> ac6a2c76032dc60897e4472634c4f3f99b2b806f
+        isNull(runs.conversationId),
         and(eq(runs.conversationId, runs.id), or(eq(runs.ownerId, context.ownerId), isNotNull(runs.sharedAt))),
         and(ne(runs.conversationId, runs.id), ofConversation(or(eq(conversation.ownerId, context.ownerId), isNotNull(conversation.sharedAt)))),
       ),
     );
-  // Each read once per statement.
+  // Read once per statement.
   const person = sql`(${privatePerson(context.db, job.runId)})`;
-  const caller = alias(runs, "shared_job");
-  const asked = alias(runs, "shared_conversation");
-  const inShared = exists(
-    context.db
-      .select({ id: caller.id })
-      .from(caller)
-      .innerJoin(asked, eq(asked.id, caller.conversationId))
-      .where(and(eq(caller.id, job.runId), isNotNull(asked.sharedAt))),
-  );
   return and(
     within,
     or(
+      isNull(runs.conversationId),
       ofConversation(isNotNull(conversation.sharedAt)),
-      // The workspace's, but a Stem's: that Stem's own, unless its conversation is shared.
-      and(isNull(runs.conversationId), or(and(eq(runs.agentId, job.agentId), eq(runs.ownerId, context.ownerId), not(inShared)), not(assistantChat))),
       and(
-        // Its person's runs.
         eq(runs.ownerId, context.ownerId),
         or(
-<<<<<<< 8129478545131fb0cd81d442662241b19db0868a
-          and(isNull(runs.conversationId), or(not(inShared), eq(runs.source, "agent"))),
-||||||| 018aaf210
-          and(isNull(runs.conversationId), or(not(inShared), and(eq(runs.source, "agent"), not(assistantChat)))),
-=======
->>>>>>> ac6a2c76032dc60897e4472634c4f3f99b2b806f
           // A consulted Job reads itself.
           eq(runs.id, job.runId),
           ofConversation(and(sql`${conversation.ownerId} = ${person}`, eq(conversation.agentId, job.agentId))),

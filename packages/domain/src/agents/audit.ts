@@ -11,7 +11,7 @@ type By = Pick<AuditEntry, "ownerId" | "actor"> & { workspaceId: string; jobId?:
 
 /**
  * Records that an agent was changed, in the change's transaction: who, which agent and which kinds of
- * settings, never their content. A person's Stem isn't named, as its triggers aren't.
+ * settings, never their content. Stem isn't named, as its triggers aren't.
  */
 export async function recordAgentUpdated(tx: Tx, by: By, agent: Pick<typeof agents.$inferSelect, "id" | "builtIn">, details: AgentChanges = {}): Promise<void> {
   await recordAudit(tx, { ...by, action: "agent.updated", resource: { type: "agent", id: agent.builtIn ? null : agent.id }, details });
@@ -20,7 +20,7 @@ export async function recordAgentUpdated(tx: Tx, by: By, agent: Pick<typeof agen
 /**
  * What is about to be removed, by id, may be something agents that stay have. Called before the removal; what it returns, called
  * after, in the same transaction, records it for each of them, as a save of theirs, or of its native plugins, would have. Not for
- * a person's Stem, which no row names, nor for an agent given all the tables, or all the agents to ask: it still has them all.
+ * Stem, which no row names, nor for an agent given all the tables, or all the agents to ask: it still has them all.
  */
 export async function beforeRemoval(tx: Tx, gone: Partial<Record<"agents" | "skills" | "tools" | "tables" | "nativePlugins", string[]>>) {
   const { agents: consulted = [], skills = [], tools = [], tables = [], nativePlugins = [] } = gone;

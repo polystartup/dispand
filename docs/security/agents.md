@@ -29,7 +29,7 @@
   under them: a Job can't remove a choice of a field, since that clears the rows that use it.
   `configure` lists Jobs; a Job's transcript and definition hold whatever that Job read (rows,
   other transcripts, answers, from tables deleted since), so only a Job on every table reads
-  them, and only those `readableRun` gives it: the workspace's runs in no conversation, whoever started them, but another person's Stem's; the shared conversations,
+  them, and only those `readableRun` gives it: the workspace's runs in no conversation, whoever started them; the shared conversations,
   itself and, when it is itself a conversation that isn't shared, its person's others with its own agent. It reads no
   conversation of theirs with another agent. A consulted Job reads itself alone,
   neither its asker's conversation nor its person's with it, since its answer goes to another agent; a Job in no
@@ -48,7 +48,7 @@
   `callPlatformTool` after the call: the tool's name, the reason code of a refusal, and only ids
   the server resolved (a table of the owner's within the Job's, what the call created or
   returned); never the call's input or output, and a failure to write it never changes the
-  call's result. A Job with `configure` whose person manages the workspace reads the Audit (`audit_list`), without the budgets and skipped runs of another person's Stem (`audit/list.ts`, `seenAgents`) and without the rows naming a table
+  call's result. A Job with `configure` whose person manages the workspace reads the Audit (`audit_list`) without the rows naming a table
   outside the Job's, nor those of a run it can't read or that is gone (`readableRun`: another conversation's, such as a
   colleague's private chat, erased or not; a Job a manager starts would otherwise repeat them in a transcript every
   member reads): all left out in the query, so a page and its cursor say nothing of them. The
@@ -214,19 +214,11 @@
   what it does without an approval, and the answer can carry what the consulted agent read.
   A question can carry what an agent with `configure` read into an agent with fewer tables, whose
   outward actions stay under its own tool permissions. Asked from no conversation, it is visible to whoever reads
-<<<<<<< 8129478545131fb0cd81d442662241b19db0868a
   that agent's Jobs: we decided Stem's scheduled Job asks no Approval for it either, as any agent's, since such a Job reads no
-  conversation and no private memory. Its person turns that off with "May consult".
-||||||| 018aaf210
-  that agent's Jobs: we decided a Stem's scheduled Job asks no Approval for it either, as any agent's, since such a Job reads no
-  conversation and no private memory. Its person turns that off with "May consult".
-=======
-  that agent's Jobs: we decided a Stem's scheduled Job asks no Approval for it either, as any agent's, since such a Job reads no
-  conversation and no private memory. Its person turns that off with "May consult". One that was already going when Stem's memory
+  conversation and no private memory. Whoever may change Stem turns that off with "May consult". One that was already going when Stem's memory
   became private may have read it: after that upgrade (migration 0182) it consults nobody, unless its person had let it
   consult any agent, and no question the former Approval still held is ever sent. A conversation whose person had chosen "Don't
   consult" still consults nobody, once continued too.
->>>>>>> ac6a2c76032dc60897e4472634c4f3f99b2b806f
 - **A steered Job asks before every change, and consults nobody.** A Job is steered from the
   moment it receives outside text: today, an answer to its consult from a Job whose snapshot lacks
   `configure` while its own has it (the answering Job's snapshot, not its agent's bundles now),
@@ -426,7 +418,7 @@
   **Known limit: that stops memory, nothing else.** The question can quote the conversation or that private memory, and the consulted
   agent keeps its other rights: with `data`, it can write what it was told into a table everyone in the workspace reads, and with
   its tools send it outside, asking first only where a tool's permission says so. Any member may change an ordinary agent, so a
-  colleague can tell theirs to do it. Nobody is asked before a consult, and a Stem may consult every agent until its person says
+  colleague can tell theirs to do it. Nobody is asked before a consult, and Stem may consult every agent until someone says
   otherwise: they choose which, or none, with "May consult". Every other
   Job is told "Not found". `configure` gives no way in, and no Job reaches it through the Memory page's procedures. A colleague, a manager
   and the owner find none of it: not by an entry's id (the store answers as if it weren't there), not in the search, and its

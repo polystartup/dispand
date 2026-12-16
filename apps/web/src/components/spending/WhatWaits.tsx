@@ -264,22 +264,8 @@ function Budget({ budget, manages, waits: w, failed, ask }: { budget: WaitsBudge
         {g.runIds.length > 0 && <Opener label={t("waits.stop.open")} onClick={ask.stop(g.runIds)} />}
       </Group>
     );
-<<<<<<< 8129478545131fb0cd81d442662241b19db0868a
-  // Started work the reader reads but can't stop: another person's chat to a manager, anyone else's to a member.
-  const theirs = !!w?.started && w.started.runIds.length < w.started.count;
-||||||| 018aaf210
-  // Started work the reader reads but can't stop: another person's chat to a manager, anyone else's to a member.
-  const theirs = !!w?.started && w.started.runIds.length < w.started.count;
-  const other = w
-    ? [...(w.other.jobs ? [t("waits.otherJobs", { count: w.other.jobs })] : []), ...(w.other.items ? [t("waits.otherItems", { count: w.other.items })] : [])]
-    : [];
-=======
   // Work the reader reads but can't stop: another person's chat to a manager, anyone else's to a member; a workflow run, to all but its starter.
   const theirs = (g: JobGroup | null | undefined) => !!g && g.runIds.length < g.count;
-  const other = w
-    ? [...(w.other.jobs ? [t("waits.otherJobs", { count: w.other.jobs })] : []), ...(w.other.items ? [t("waits.otherItems", { count: w.other.items })] : [])]
-    : [];
->>>>>>> ac6a2c76032dc60897e4472634c4f3f99b2b806f
   return (
     <section aria-labelledby={id} className="flex flex-col gap-3">
       <h3 id={id} className="text-[14px] text-muted">

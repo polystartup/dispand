@@ -323,7 +323,7 @@ const update = memberProcedure.input(Fields.extend(PackageId.shape)).handler(asy
         .returning();
       for (const { agentId, toolId, unasked, denied } of forgotten) {
         if (unasked.length + denied.length === 0) continue;
-        // Not a person's Stem: what it had saved is theirs alone.
+        // Stem isn't named (`agents/audit.ts`).
         const [agent] = await tx
           .select({ id: agents.id, builtIn: agents.builtIn })
           .from(agents)

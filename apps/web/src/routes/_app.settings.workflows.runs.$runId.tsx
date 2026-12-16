@@ -117,8 +117,8 @@ function RunPage() {
   const agentNames = new Map(agents.data?.map((a) => [a.id, qualifiedName(a.plugin?.name ?? null, a.name)]));
   const peopleNames = new Map(people.data?.map((p) => [p.id, p.name]));
   const def = workflow.data?.def ?? job.data;
-  // A Job of a deleted agent names it as it kept it, on its steps too. A step of someone else's workflow run may be on an
-  // agent the reader can't see (that person's Stem), not a deleted one.
+  // A Job of a deleted agent names it as it kept it, on its steps too. A step of someone else's run of another workspace than
+  // the tab's may be on an agent this list lacks, not a deleted one.
   if (def && (job.data || !canManage))
     for (const node of nodesOf(def)) {
       if (node.agentId && !agentNames.has(node.agentId)) agentNames.set(node.agentId, job.data ? (run.deletedAgentName ?? node.name) : t("page.agent"));
