@@ -314,6 +314,8 @@ test("every procedure called into a refused organization answers its refusal, bu
     "runs.changed": { runId },
     "runs.acknowledge": { runId },
     "runs.get": { runId },
+    "runs.share": { runId, version: 0 },
+    "runs.unshare": { runId, version: 0 },
     "artifacts.get": { id: "art_refused" },
     "workspace.people": scope,
     "workspace.invitations": scope,
