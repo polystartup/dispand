@@ -84,11 +84,15 @@ test("a state folder where sessions may write is refused, through a link too", a
     { XDG_STATE_HOME: "/tmp/state" },
     { XDG_STATE_HOME: join(base, "link", "state") },
     { XDG_STATE_HOME: join(base, "scratch"), TMPDIR: join(base, "scratch") },
+    { XDG_STATE_HOME: join(base, "state"), TMPDIR: join(base, "state", "dispand-runner", "runners") },
     // The default one, in a home that is itself temporary.
     { TMPDIR: base },
   ])
     expect(load(env), JSON.stringify(env)).toThrow(/state dir .* must not be inside the temporary folder/);
   expect(load({ XDG_STATE_HOME: join(base, "state"), TMPDIR: join(base, "scratch") })).not.toThrow();
+  // Reached through a link a session could replace: what the runner uses is where it led.
+  await symlink(join(base, "state"), join(base, "scratch", "link"));
+  expect(runnerStateDir({ XDG_STATE_HOME: join(base, "scratch", "link") })).toBe(join(base, "state", "dispand-runner"));
 });
 
 test("a Read of ~/.codex/auth.json is denied, and a root inside ~/.codex is refused", async () => {

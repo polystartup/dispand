@@ -494,10 +494,19 @@ export class Sessions {
     } else await session.interrupt();
   }
 
+  /** Fetches a plugin's server, checked against this machine's record, ready to start. */
+  private pluginServer(ref: Parameters<typeof launchPluginServer>[2]) {
+    if (!this.options.skills) throw new ToolRefused("this runner can't start plugin servers");
+    const { server, token, stateDir, pluginServersDir = stateDir } = this.options.skills;
+    return launchPluginServer(this.config, pluginServersDir, ref, (id) => fetchPlugin(server, token, id));
+  }
+
   /** The packages a session is given as files, and the names of those its CLI has installed natively (`native-skills.ts`). */
   private async besideNative(packages: SkillPackage[], start: SessionStart) {
     // Native installations (Skillshare) are the bare install's: in a worker, or a steered session (no user settings), files.
-    const listed = !this.options.sandbox && !start.steered && packages.some((pkg) => pkg.nativePlugin) && this.options.nativePlugins;
+    // Codex's are asked for even then: a skill the machine's owner turned off there stays off (`skillsOff`).
+    const bare = !this.options.sandbox && (start.harness === "codex" || !start.steered);
+    const listed = bare && packages.some((pkg) => pkg.nativePlugin) && this.options.nativePlugins;
     const native = listed ? await listed.request({ action: "list" }) : {};
     return {
       // A Codex session keeps every package: it can't read the one installed in Codex's home (`nativeTwins`).
@@ -687,10 +696,7 @@ export class Sessions {
       // Fetched, checked against this machine's record and written before the run folder exists, the start registered meanwhile.
       for (const ref of start.restricted ? [] : start.mcpServers) {
         if (ref.type !== "plugin") continue;
-        if (!skills) throw new ToolRefused("this runner can't start plugin servers");
-        const launch = await launchPluginServer(this.config, skills.pluginServersDir ?? skills.stateDir, ref, (id) =>
-          fetchPlugin(skills.server, skills.token, id),
-        );
+        const launch = await this.pluginServer(ref);
         if (!sandbox) launches.set(ref.name, launch);
         else {
           if (this.shuttingDown || stopped()) return await halt();

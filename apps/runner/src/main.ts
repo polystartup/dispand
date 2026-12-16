@@ -324,14 +324,20 @@ async function enroll(args: string[]) {
   console.log(answer.message);
 }
 
-/** Removes the files of sessions a crash left behind in `state`: none of its runner's sessions runs yet. Where its copies of Codex go. */
-async function clearLeft(state: string): Promise<CodexCopies> {
-  const codexCopies = new CodexCopies(join(state, "codex"));
+/**
+ * Removes the files of sessions a crash left behind in this runner's own folder (`ownStateDir`), none running yet, and
+ * what a runner from before each had its own left in the one they share. That folder, and where this run's copies of Codex go.
+ */
+async function clearLeft(shared: string, configDir: string): Promise<{ ownState: string; codexCopies: CodexCopies }> {
+  const ownState = ownStateDir(shared, configDir);
   const failed = (what: string) => (err: unknown) => console.error(`dispand-runner: can't clear old ${what}:`, (err as Error).message);
-  await clearSessions(state).catch(failed("skill files"));
-  await codexCopies.clear().catch(failed("copies of Codex"));
-  await sweepNativePlugins(state).catch(failed("native plugin files"));
-  return codexCopies;
+  const copies = (state: string) => new CodexCopies(join(state, "codex"));
+  for (const state of [shared, ownState]) {
+    await clearSessions(state).catch(failed("skill files"));
+    await copies(state).clear().catch(failed("copies of Codex"));
+    await sweepNativePlugins(state).catch(failed("native plugin files"));
+  }
+  return { ownState, codexCopies: copies(ownState) };
 }
 
 async function run(args: string[]) {
@@ -398,10 +404,7 @@ async function run(args: string[]) {
   };
 
   const sharedState = runnerStateDir(env);
-  // What a runner from before each had its own folder left in the shared one.
-  await clearLeft(sharedState);
-  const ownState = ownStateDir(sharedState, dir);
-  const codexCopies = await clearLeft(ownState);
+  const { ownState, codexCopies } = await clearLeft(sharedState, dir);
 
   // The machine's own MCP servers (runner tools): the only commands started for a session's tools.
   const local = config.mcpServers ?? {};

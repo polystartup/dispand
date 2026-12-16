@@ -153,7 +153,8 @@
   stripped workspace copy. A Codex session always retains it: its sandbox hides Codex's home, so it couldn't read the installed
   one's files. The installed plugin still loads, with its hooks, commands and servers, but each of its skills the session holds a copy of
   is turned off for that thread (`nativeTwins` in `codex/skills.ts`), so the agent is told of one skill, the one it can read. A skill
-  the machine's owner turned off in Codex is off with its copy (`skillsOff`): neither told to the agent nor run by its command. Native execution failures never trigger automatic fallback or retries.
+  the machine's owner turned off in Codex is off with its copy (`skillsOff`), in a steered session too: neither told to the agent nor run by its command. The chat's picker, which
+  adds the workspace's skills itself, may still offer it: picked, it reaches the agent as plain text. Native execution failures never trigger automatic fallback or retries.
   A locally overridden Skillshare target must name the same CLI account sessions use.
 - **In the container runner, a native plugin runs in a conversation only when its agent holds a
   grant for it.** A workspace manager grants an agent native plugins (`agents.setNativePlugins`),
