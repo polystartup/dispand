@@ -84,7 +84,7 @@ test("every function that gives a tool another address ends its Runs", () => {
   const asks: string[] = [];
   writes((key, verb, table, node) => {
     if (verb !== "update" || table !== "tools") return;
-    if (!columns(node).some((c) => c === "?" || ADDRESS.some((a) => new RegExp(`\\b${a}\\b`).test(c)))) return;
+    if (!columns(node).some((c) => c === "?" || c.split(/\W+/).some((word) => ADDRESS.includes(word)))) return;
     (/\b(askAgain|repointed)\(/.test(owner(node)!.node.getText()) ? asks : without).push(key);
   });
   expect(without.sort()).toEqual(Object.keys(KEEPS).sort());
