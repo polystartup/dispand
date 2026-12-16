@@ -219,8 +219,10 @@ Skills: a session that asks for skill packages gets each one from Dispand
 (`GET /runner/packages/<id>?session=<session id>`, with the runner's token) before its folder is made; a failure ends
 it with an `error` and no folder. They are written read-only (files 0444, folders 0555), as
 plugins holding only the runner's own `.claude-plugin/plugin.json` and `skills/`, under
-`$XDG_STATE_HOME/dispand-runner/sessions/` (else `~/.local/state/dispand-runner/`). That
-folder may not overlap a root or the machine's config. The session can read them, not edit them.
+`$XDG_STATE_HOME/dispand-runner/runners/<hash of the config folder>/sessions/` (else
+`~/.local/state/dispand-runner/`). The state folder may not overlap a root or the machine's config,
+nor be inside a temporary folder (`/tmp`, `TMPDIR`), where sessions may write: the runner doesn't
+start then. The session can read them, not edit them.
 Each `SKILL.md` is written with only `name` and `description` in its frontmatter (no hooks or
 tool grants reach the CLI), and every `@` in it becomes `＠` (no file mentions). Sessions
 run with `disableSkillShellExecution`: no skill (yours included) runs a shell command as it loads.

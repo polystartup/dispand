@@ -111,7 +111,7 @@ export const skillshareExec =
 
 /** One operation at a time; native failures never trigger retry, sync or fallback. */
 export class NativePlugins {
-  private busy = false;
+  private running: { list: boolean; report: Promise<PluginReport> } | undefined;
   // Only immutable commits are cached, so inventory polling does not repeatedly clone sources.
   private readonly discoveries = new Map<string, z.infer<typeof Discovery>>();
   private readonly targets: Partial<Record<Harness, string>>;
@@ -130,9 +130,22 @@ export class NativePlugins {
     this.exec = exec;
   }
 
-  async request(input: PluginOperation): Promise<PluginReport> {
-    if (this.busy) return { error: "Native plugin management is busy" };
-    this.busy = true;
+  /** One operation's report, refused while another runs. With `wait`, a list comes after a change under way, and shares the list under way. */
+  async request(input: PluginOperation, wait?: "wait"): Promise<PluginReport> {
+    while (wait && this.running) {
+      if (this.running.list) return this.running.report;
+      await this.running.report;
+    }
+    if (this.running) return { error: "Native plugin management is busy" };
+    this.running = { list: input.action === "list", report: this.perform(input) };
+    try {
+      return await this.running.report;
+    } finally {
+      this.running = undefined;
+    }
+  }
+
+  private async perform(input: PluginOperation): Promise<PluginReport> {
     try {
       const op = PluginOperation.parse(input);
       const entries = Object.entries(this.targets) as [Harness, string][];
@@ -306,8 +319,6 @@ export class NativePlugins {
       return PluginReport.parse(report);
     } catch {
       return { error: "Skillshare could not complete native plugin management; check the runner installation and native account configuration" };
-    } finally {
-      this.busy = false;
     }
   }
 }

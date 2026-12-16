@@ -39,7 +39,7 @@ export type OAuthTarget = { id: string; url: string | null; transport: string | 
  * under way never gives the old server's tokens to the new one. `signedIn` runs with the tokens a
  * sign-in hands over, in the write that saves them.
  */
-export function oauthStore(db: Db, secrets: SecretBox, row: OAuthTarget, signedIn?: (tx: Tx) => Promise<unknown>): OAuthStore {
+export function oauthStore(db: Db | Tx, secrets: SecretBox, row: OAuthTarget, signedIn?: (tx: Tx) => Promise<unknown>): OAuthStore {
   const toolId = row.id;
   const mine = sameTarget(row);
   return {

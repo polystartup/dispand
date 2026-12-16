@@ -111,3 +111,36 @@ test("a skill the session holds and Codex's home too is one skill, the session's
     expect(skillInputs(`${text} rows`, [named, own, alone, other], aliases)[0], text).toEqual({ type: "skill", name: "office:tidy", path: own.path });
   }
 });
+
+test("a skill its machine's owner turned off in Codex's home isn't listed or run from the session's copy either", async () => {
+  const { skillCommands } = await import("./skills.ts");
+  const native = { ...skill, name: "office:tidy", path: "/home/.codex/plugins/cache/mk/office/1/skills/tidy/SKILL.md", pluginId: "office@mk", enabled: false };
+  const own = { ...skill, name: "office:tidy", path: "/state/plugins/office/skills/tidy/SKILL.md" };
+  const sort = { ...own, name: "office:sort", path: "/state/plugins/office/skills/sort/SKILL.md" };
+  const aliases = [{ alias: "office", namespace: "office@mk" }];
+  expect(skillCommands([native, own, sort], aliases).map((c) => c.name)).toEqual(["office:sort"]);
+  for (const text of ["/office:tidy", "/office@mk:tidy", "/tidy"])
+    expect(
+      skillInputs(text, [native, own, sort], aliases).map((i) => i.type),
+      text,
+    ).toEqual(["text"]);
+});
+
+test("a command names the person's own skill, never a plugin's that shares its name", async () => {
+  const { skillCommands } = await import("./skills.ts");
+  const mine = { ...skill, path: "/home/.agents/skills/tidy/SKILL.md" };
+  const repo = { ...skill, path: "/run/.agents/skills/tidy/SKILL.md", scope: "repo" };
+  // A plugin named `user`, installed in Codex's home, with the session's copy.
+  const native = { ...skill, name: "user:tidy", path: "/home/.codex/plugins/cache/mk/user/1/skills/tidy/SKILL.md", pluginId: "user@mk" };
+  const own = { ...skill, name: "user:tidy", path: "/state/plugins/user/skills/tidy/SKILL.md" };
+  const aliases = [{ alias: "user", namespace: "user@mk" }];
+  for (const listed of [
+    [mine, repo, native, own],
+    [mine, repo, own],
+  ]) {
+    const names = skillCommands(listed, aliases).map((c) => c.name);
+    expect(names).toEqual(["user:tidy", "repo:tidy", expect.stringMatching(/^user:tidy~[a-f0-9]{12}$/)]);
+    expect(skillInputs("/user:tidy rows", listed, aliases)[0]).toMatchObject({ type: "skill", path: mine.path });
+    expect(skillInputs(`/${names[2]} rows`, listed, aliases)[0]).toMatchObject({ type: "skill", path: own.path });
+  }
+});
