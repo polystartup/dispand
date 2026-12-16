@@ -12,7 +12,7 @@ import { launchedStep, ownerContext, pendingQuestion, runEnded, stopsBeforeEmpti
 import { installedToolCaller } from "./cloud.ts";
 import type { InstalledTools } from "./executor.ts";
 import { createMcpConnector } from "./mcp.ts";
-import { changesOfTool, refreshTokens, signInAs } from "./test-changes.ts";
+import { changesOfTool, refreshTokens, signInAs } from "./test-support-changes.ts";
 import { startFakeMcp, type FakeMcp } from "./test-server.ts";
 
 const servers: FakeMcp[] = [];

@@ -9,7 +9,7 @@ import { agentTools, harnesses, audit, questions, runs, stepRuns, tools as tools
 import { router } from "../rpc/router.ts";
 import { runnerWithClis, asCli, ownerContext } from "../runners/test-support.ts";
 import { createMcpConnector } from "../tools/mcp.ts";
-import { changesOfTool, refreshTokens, signInAs } from "../tools/test-changes.ts";
+import { changesOfTool, refreshTokens, signInAs } from "../tools/test-support-changes.ts";
 import { startFakeMcp, type FakeMcp } from "../tools/test-server.ts";
 import { jobTokenOf } from "./token.ts";
 import { runnerGrantCurrent, exposedName, exposedTools } from "./exposed.ts";
