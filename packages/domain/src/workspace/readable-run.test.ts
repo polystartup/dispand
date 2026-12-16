@@ -12,7 +12,7 @@ import { readableRun } from "./access.ts";
 const SECRET = "Should the merger with the other firm go ahead?";
 
 /**
- * Ana, a manager, with her Stem, and two ordinary agents, Clerk and Expert; Bo, a member of her workspace, has edited
+ * Ana, a manager, the workspace's Stem, and two ordinary agents, Clerk and Expert; Bo, a member of her workspace, has edited
  * Clerk to read every Job and write every table. `SECRET` is what she told Stem, which asked Clerk about it.
  */
 async function edited() {
@@ -118,7 +118,7 @@ test("an agent a colleague edited reads nothing its person told another agent: n
   expect(await s.tool(asked, "jobs_get", { id: asked.runId })).toMatchObject({ ok: true });
 });
 
-test("every person and Job reads the runs the rule gives them and no other, and no Job more than its person's runs, another's Stem never", async () => {
+test("every person and Job reads the runs the rule gives them and no other, and no Job more than its person's runs", async () => {
   const s = await edited();
   const { db, workspaceId } = s.owner;
   await db.delete(runs);
@@ -141,8 +141,8 @@ test("every person and Job reads the runs the rule gives them and no other, and 
   }
   await db.insert(runs).values(rows.map((r) => ({ ...r, workspaceId, version: 1, status: "running" as const })));
   const byId = new Map(rows.map((r) => [r.id, r]));
-  /** In no conversation, and the workspace's to read: an agent's Job, but a Stem's. */
-  const open = (r: Row) => r.source === "agent" && r.agentId !== stem;
+  /** In no conversation, and the workspace's to read: an agent's Job, Stem's too. */
+  const open = (r: Row) => r.source === "agent";
   const conversationOf = (r: Row) => (r.conversationId ? byId.get(r.conversationId)! : null);
   const read = async (reader: { ownerId: string; job?: JobIdentity }) =>
     (
@@ -170,7 +170,7 @@ test("every person and Job reads the runs the rule gives them and no other, and 
   for (const job of rows.filter((r) => r.source === "agent")) {
     const own = conversationOf(job);
     const ids = await read({ ownerId: job.ownerId, job: { runId: job.id, ownerId: job.ownerId, workspaceId, agentId: job.agentId! } });
-    const before = (r: Row) => r.ownerId === job.ownerId && (r.agentId === job.agentId || r.agentId !== stem);
+    const before = (r: Row) => r.ownerId === job.ownerId;
     expect(ids, job.id).toEqual(
       given((r) => {
         const conversation = conversationOf(r);

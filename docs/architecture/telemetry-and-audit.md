@@ -57,8 +57,8 @@
   that person is deleted: the row stays), who (`actor`: a person, a Job, an agent
   acting unattended outside a Job (a trigger's firing or poll, and the Job it makes; migration
   0104 turned earlier scheduler rows for an agent into the agent's), the scheduler (work no
-  person, Job or agent did: retention's, a budget's, and rows written before 0104 for no agent), or a
-  person's Stem (`stem`, below), plus `actor_agent_id` for the agent filter), the Job, the action (a closed list, `AuditAction` in
+  person, Job or agent did: retention's, a budget's, and rows written before 0104 for no agent), or
+  Stem for a call of before migration 0184 (`stem`, below), plus `actor_agent_id` for the agent filter), the Job, the action (a closed list, `AuditAction` in
   `model.ts`), the resource (type and id), the result (`ok`, `refused`, `failed`), details and
   the trace id (`currentTraceId()` when written). Details are a strict Zod object of ids, names,
   counts and kinds, and a budget's amounts (an unknown key, or a kind or id that isn't shaped as one, throws), each
@@ -113,12 +113,11 @@
   life, in its change's transaction (`triggers/procedures.ts`): `trigger.created`, `trigger.updated`
   (with `fields`, how many settings the call gave) and `trigger.deleted`, by the person or the Job,
   with the agent's id, the trigger's name and its kind (`triggerKind`), never its config or
-  instructions (a person's Assistant's trigger keeps only its kind: no trigger id, agent or name,
-  since managers read the Audit and its triggers are that person's alone); `trigger.deleted` only
+  instructions (Stem's trigger keeps only its kind: no trigger id, agent or name); `trigger.deleted` only
   for the row the call's delete removed; and the "Chat" trigger `agents.chat` makes for an agent that has none
   (`ensureChat`), by the person who opened it. An edit of an agent, in its transaction
   (`agents/audit.ts`): `agent.updated`, with the agent's id, for its page's save, a tool's
-  permission, a command rule removed, an answer remembered for its next Jobs and a table its Job made (a person's Assistant isn't named); what
+  permission, a command rule removed, an answer remembered for its next Jobs and a table its Job made (Stem isn't named); what
   another edit does to it (a table, a tool or a skill deleted) writes none. It says which kinds of settings changed, each as `changed`, never
   what they were or became: `instructions`, `access` (its skills, tools, tables and bundles, whom it may consult) and `permissions` (with the
   tool's id or the CLI's kind, one more row for each further tool); a new name or model writes a row with none. An edit of a harness:
@@ -144,7 +143,7 @@
   four rates in millionths of a dollar (after, and `…Before`), the budget time zone (an IANA name
   `Intl` knows), the period (`day`, `month`), the budget's `scope` (`workspace`, `agent`, `trigger`,
   `job`), and fixed words (`setting`, `why`, `answer`); the page shows amounts as
-  money, and subscription use apart. A Stem's rows are written as any agent's, with their Job, agent
+  money, and subscription use apart. Stem's rows are written as any agent's, with their Job, agent
   and amounts; the ones written before migration 0184 had none of these, and still name no one. A change to an agent's budget or limit per Job is filed under that agent (`agentId`), with its name then
   (`agentName`), and one to a trigger's under its agent, with the trigger's id and name then
   (`triggerId`, `triggerName`).

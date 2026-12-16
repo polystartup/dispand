@@ -13,7 +13,7 @@ import { FakeAdapter } from "../engine/test-support.ts";
 import type { Bundle, TableScope } from "../platform/bundles.ts";
 import { callPlatformTool, toolsOf, type JobIdentity } from "../platform/call.ts";
 import { router } from "../rpc/router.ts";
-import { runnerWithClis, asCli, ownerContext, personContext, recordingHub, stemOf, untagged } from "../runners/test-support.ts";
+import { runnerWithClis, asCli, ownerContext, personContext, recordingHub, untagged } from "../runners/test-support.ts";
 
 const SECRET = "Should the merger with the other firm go ahead?";
 const choice: QuestionPayload = {
@@ -433,10 +433,9 @@ test("a question that waits carries the consults its Job works on, any depth up;
       [deepest.id, [second.id, first.id]],
     ]),
   );
-  // Asked by a Job its reader can't open (another person's Stem's, on a schedule): that consult's id isn't given.
+  // Asked by a Job its reader can't open (another person's conversation): that consult's id isn't given.
   const pat = await personContext(s.context, "pat", "member");
-  const stem = await stemOf(pat, s.expert.harnessId);
-  await s.context.db.update(runs).set({ ownerId: pat.ownerId, agentId: stem.agentId }).where(eq(runs.id, asking.runId));
+  await s.context.db.update(runs).set({ ownerId: pat.ownerId, conversationId: asking.runId }).where(eq(runs.id, asking.runId));
   const given = new Map((await call(router.questions.list, { status: "pending" }, { context: s.context })).map((i) => [i.id, i.consults]));
   expect([given.get(below.id), given.get(deepest.id)]).toEqual([[], [second.id]]);
 });

@@ -65,10 +65,10 @@ const agentBudget = (context: Context, agentId: string, cents: number, period: "
     .insert(spendingLimits)
     .values({ id: `lim_${agentId}`, workspaceId: context.workspaceId, kind: "budget", scope: "agent", agentId, period, amountCents: cents });
 
-/** A person's Stem: an agent built in as the assistant, theirs. */
-async function stemOf(context: Context, harnessId: string, personId: string) {
-  const stem = await call(router.agents.create, { name: `Stem ${personId}`, harnessId, systemPrompt: "" }, { context });
-  await context.db.update(agents).set({ builtIn: "assistant", ownerId: personId }).where(eq(agents.id, stem.id));
+/** The workspace's Stem, with none of the limits it is made with. */
+async function stemOf(context: Context, harnessId: string) {
+  const stem = await call(router.agents.create, { name: "Stem", harnessId, systemPrompt: "" }, { context });
+  await context.db.update(agents).set({ builtIn: "assistant" }).where(eq(agents.id, stem.id));
   return stem.id;
 }
 
@@ -97,21 +97,22 @@ test("scopes › an agent's budget holds its Jobs, chats, consults and workflow 
   expect(await triggerHold(context.db, { id: "trg_b", name: "Watch", agentId: b })).toBeNull();
 });
 
-test("scopes › each person's Stem has its own day, and nobody else's Stem is held by it", async () => {
+test("scopes › Stem's day is everyone's: what one person's chat spends holds another's, until the next day", async () => {
   const { context, harness } = await workspace();
   await personContext(context, "pat", "member");
   await personContext(context, "sam", "member");
-  const pats = await step(context, harness.id, "pat", { agentId: await stemOf(context, harness.id, "pat"), ownerId: "pat" }, { prompt: "", interactive: true });
-  const sams = await step(context, harness.id, "sam", { agentId: await stemOf(context, harness.id, "sam"), ownerId: "sam" }, { prompt: "", interactive: true });
-  const stems = await context.db.select({ id: agents.id, ownerId: agents.ownerId }).from(agents).where(eq(agents.builtIn, "assistant"));
-  for (const { id } of stems) await agentBudget(context, id, 1, "day");
+  const stem = await stemOf(context, harness.id);
+  const [pats, sams] = [
+    await step(context, harness.id, "pat", { agentId: stem, ownerId: "pat" }, { prompt: "", interactive: true }),
+    await step(context, harness.id, "sam", { agentId: stem, ownerId: "sam" }, { prompt: "", interactive: true }),
+  ];
+  await agentBudget(context, stem, 1, "day");
   const at = new Date();
   await bill(context, harness, pats, 20_000, at);
-  const pat = stems.find((s) => s.ownerId === "pat")!.id;
-  expect(await heldBy(context.db, pats, at)).toMatchObject({ hold: "budget", by: [{ scope: "agent", agentId: pat }] });
-  expect(await budgetHolds(context.db, sams, at)).toBeNull();
-  // The next day, Pat's Stem goes on.
-  expect(await budgetHolds(context.db, pats, new Date(at.getTime() + 86_400_000))).toBeNull();
+  for (const chat of [pats, sams]) {
+    expect(await heldBy(context.db, chat, at)).toMatchObject({ hold: "budget", by: [{ scope: "agent", agentId: stem }] });
+    expect(await budgetHolds(context.db, chat, new Date(at.getTime() + 86_400_000))).toBeNull();
+  }
   // A chat has no limit per Job, with Stem as with any agent.
   expect(await jobLimitOf(context.db, pats)).toBeNull();
 });
@@ -119,7 +120,7 @@ test("scopes › each person's Stem has its own day, and nobody else's Stem is h
 test("scopes › Stem's budget, its triggers' and its limit per Job hold as any agent's do", async () => {
   const { context, harness } = await workspace();
   await personContext(context, "pat", "member");
-  const stem = await stemOf(context, harness.id, "pat");
+  const stem = await stemOf(context, harness.id);
   const pats = await step(context, harness.id, "pat", { agentId: stem, ownerId: "pat" });
   expect(await jobLimitOf(context.db, pats)).toEqual({ limitMicros: 5_000_000, spentMicros: 0 });
   await context.db
@@ -196,9 +197,9 @@ const tools: ToolCaller = {
 /** A model call of 100,000 input tokens ($0.10) that asks for one more tool call. */
 const paid: Script = () => ({ toolCalls: [{ id: `c_${Math.random()}`, name: "Tool", args: {} }], usage: { input: 100_000, output: 0 } });
 
-test("scopes › a Stem held by its own budget goes on once that budget is raised, told in the Audit as any agent is", async () => {
+test("scopes › Stem held by its own budget goes on once that budget is raised, told in the Audit as any agent is", async () => {
   const { context, harness } = await workspace();
-  const stem = await stemOf(context, harness.id, context.ownerId);
+  const stem = await stemOf(context, harness.id);
   await call(router.spending.setBudget, { scope: "agent", agentId: stem, budget: { period: "day", cents: 5 } }, { context });
   const model = fakeModel(paid, say("Done."));
   const engine = createEngine(context.db, context.hub, context.secrets, context.dataEvents, { client: model.client, tools });
@@ -212,7 +213,7 @@ test("scopes › a Stem held by its own budget goes on once that budget is raise
   const { runId } = await call(router.jobs.start, { triggerId: trigger.id }, { context: withEngine });
   const held = () => jobStepOf(engine.db, runId);
   // $0.10 spent of Stem's $0.05 a day: its next call is held, by Stem's budget.
-  await vi.waitFor(async () => expect((await held()).pendingAction?.by).toEqual({ scope: "agent", id: stem, period: "day", name: `Stem ${context.ownerId}` }));
+  await vi.waitFor(async () => expect((await held()).pendingAction?.by).toEqual({ scope: "agent", id: stem, period: "day", name: "Stem" }));
   expect(model.inputs).toHaveLength(1);
   // The budget is told reached once the hold commits, in a transaction of its own, from the cloud turn, which `idle()` doesn't follow.
   await vi.waitFor(async () => {
@@ -273,7 +274,7 @@ test("audit › work a limit per Job held, going on, names the agent whose limit
 
 test("scopes › a call that needs more than Stem's whole daily budget is held and told it goes on once that budget is raised, not at a reset", async () => {
   const { context, harness } = await workspace();
-  const stem = await stemOf(context, harness.id, context.ownerId);
+  const stem = await stemOf(context, harness.id);
   // $0.01 a day: a call's worst case, its 16,000-token cap at $1 per million, is more than the whole day.
   await agentBudget(context, stem, 1, "day");
   const model = fakeModel(say("Done."));
@@ -287,11 +288,9 @@ test("scopes › a call that needs more than Stem's whole daily budget is held a
   );
   const { runId } = await call(router.jobs.start, { triggerId: trigger.id }, { context: withEngine });
   const held = () => jobStepOf(engine.db, runId);
-  await vi.waitFor(async () =>
-    expect((await held()).pendingAction?.by).toEqual({ scope: "agent", id: stem, period: "day", name: `Stem ${context.ownerId}`, never: true }),
-  );
+  await vi.waitFor(async () => expect((await held()).pendingAction?.by).toEqual({ scope: "agent", id: stem, period: "day", name: "Stem", never: true }));
   expect(model.inputs).toHaveLength(0);
-  expect(stepView(await held()).pausedBy).toEqual({ scope: "agent", period: "day", name: `Stem ${context.ownerId}`, never: true });
+  expect(stepView(await held()).pausedBy).toEqual({ scope: "agent", period: "day", name: "Stem", never: true });
 
   // Raised so the call fits: it goes on.
   await call(router.spending.setBudget, { scope: "agent", agentId: stem, budget: { period: "day", cents: 10 } }, { context: withEngine });
@@ -369,7 +368,7 @@ test("scopes › a step still held when its budget's period begins again is told
 
 test("scopes › a step that ends while held keeps no hold mark: the release sweep looks at it no more", async () => {
   const { context, harness } = await workspace();
-  const stem = await stemOf(context, harness.id, context.ownerId);
+  const stem = await stemOf(context, harness.id);
   await agentBudget(context, stem, 1, "day");
   // Its first call can't fit in $0.01 a day: it is held before any call, on the context's engine.
   const { runId } = await jobIdentity(context, stem);

@@ -44,10 +44,10 @@
   request. The agent's page
   sets the bundles and tables (`components/settings/JobRights.tsx`).
 - **Stem:** the workspace's built-in agent, an `agents` row with `built_in =
-  'assistant'` (migration 0048; a partial unique index keeps one per person and workspace,
-  since migration 0132, so a person has their own in each workspace they open). No procedure's
+  'assistant'` (migration 0048; a partial unique index keeps one per workspace,
+  since migration 0186, which merged the one each person had). No procedure's
   input carries `built_in`: `ensureAssistant` (`agents/builtin.ts`, behind the owner's
-  `agents.ensureAssistant`, not a tool) makes it on the harness the owner picks, named "Stem", with
+  `agents.ensureAssistant`, not a tool) makes it, for the first person who opens it, on the harness they pick, named "Stem", with
   its starting instructions (`STARTING_INSTRUCTIONS`), `data` and `configure` on all tables, the
   `workspace` self-learning target, the platform skill and a chat trigger, and gives the one there
   is otherwise, as it is. From then on its settings are its row's, read and changed as any agent's:
@@ -72,7 +72,7 @@
   `new`: one that hasn't started), or first launch while there is no Stem: the harness
   sheet when the owner has no harness, then a picker that calls `agents.ensureAssistant`.
   `onboarding.status` (Stem's id or null, and whether a harness exists) makes Home
-  send an owner without a Stem there, from its route's `beforeLoad` (`getFirstLaunch`):
+  send a person there while the workspace has no Stem, from its route's `beforeLoad` (`getFirstLaunch`):
   the redirect waits for neither Home's page nor its queries.
 - **The enhancement review:** `ensureAssistant` also gives Stem an ordinary schedule trigger
   (`REVIEW`), Mondays at 09:00, one at a time, made **off**. Nothing marks it: it is turned on,
@@ -161,7 +161,7 @@
   (`memories.*`, not tools) back the workspace memory page under Settings (`MemoryPanel`), the caller's private memory first,
   one group per agent (`memories.mine`). `memories.move` takes one of its entries to a shared memory, in one transaction: written there by the
   person, at the revision they read (one changed since is refused) and a path that must be free, and removed from the private one,
-  where its history stays. No Stem's memory is offered or taken: the workspace reads none.
+  where its history stays.
   Every write is a `memory.write` span and `dispand.memory.writes` (scope, operation, result),
   never a path or a body, and a `memory.written` Audit row in the write's transaction (by the
   person or the Job, on the entry, with `scope`, the table or agent, and `operation`: `add`,

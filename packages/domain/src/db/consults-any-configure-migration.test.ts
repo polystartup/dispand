@@ -1,6 +1,6 @@
 import { sql } from "drizzle-orm";
 import { expect, onTestFinished, test } from "vitest";
-import { closeDb, migrateDb, openDb } from "./client.ts";
+import { closeDb, openDb } from "./client.ts";
 import { agentEscalations, agents, audit, questions, runs } from "./schema.ts";
 import { migrateTo } from "./upgrade-fixture.ts";
 
@@ -40,7 +40,7 @@ test("on upgrade Stem's first-consult Approvals go, with their Audit rows but th
     ('a4', 'space', '{"type":"job","runId":"waits"}', 'consult.declined', 'consult', 'consult', 'ok', '{}'),
     ('a5', 'space', '{"type":"job","runId":"waits"}', 'consult.asked', 'consult', 'consult', 'ok', '{}')`);
 
-  await migrateDb(db);
+  await migrateTo(db, "0182_consults_any_configure");
   // A session's own permission that happens to bear the name is an ordinary one.
   expect(await db.select({ id: questions.id, status: questions.status, route: questions.route }).from(questions).orderBy(questions.id)).toEqual([
     { id: "consult", status: "pending", route: null },

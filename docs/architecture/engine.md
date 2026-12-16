@@ -229,8 +229,7 @@ scheduled_for)`, so a time never fires twice: `skipped-overlap` while a run of t
   with no trigger (`RunTrigger` `consult`, `cause` the asking Job, the asking Job's root; its
   prompt is `CONSULT_PROMPT`). It inherits its asker's conversation (`runs.conversation_id`): in one, its person reads it and
   nobody else does, and its questions go to that person alone (`routing.ts`). Asked by a Job in no conversation (an event's,
-  a schedule's), it is in none either: it is the workspace's to read as any of its agent's Jobs, even when the Job that asked
-  isn't (a person's Stem's scheduled review, read by that person alone), and its questions follow its own agent's rules. It inherits nothing from its root, whose other
+  a schedule's), it is in none either: it is the workspace's to read as any of its agent's Jobs, and its questions follow its own agent's rules. It inherits nothing from its root, whose other
   Jobs (an event's) may be the workspace's. A consult asked while its root is paused waits with no Job until the
   root goes on (or `recover()`). When that Job ends, `finishRun` answers the row in the same
   transaction (`answerConsult`); every read of answers to send checks the rights again
@@ -244,7 +243,7 @@ scheduled_for)`, so a time never fires twice: `skipped-overlap` while a run of t
   `runs.list` gives each Job `waitingOn` (the agent its pending consult asks) and `consultedBy`;
   in a chat a consult is one line naming the agent, not a question to answer; while its Job, or one that
   works for it, waits for the reader's answer, the line says so and opens that question in the Inbox.
-  `jobs.start` starts a manual trigger's Job (with the browser's `timezone` when it has one, kept in the run's `{ type: "manual", timezone }` firing and put in the Job's system prompt by `timezonePrompt`, so the Assistant gives the owner times in their zone), `jobs.def` gives a Job's definition, `jobs.list`
+  `jobs.start` starts a manual trigger's Job (with the browser's `timezone` when it has one, kept in the run's `{ type: "manual", timezone }` firing and put in the Job's system prompt by `timezonePrompt`, so its agent gives the person times in their zone), `jobs.def` gives a Job's definition, `jobs.list`
   the latest 50 Jobs (no workflow run) with their cause and the ids of their pending Questions,
   `jobs.get` one Job with a page of its transcript (`offset`, `limit` up to 200, and
   `totalMessages`) and its Questions; these three and `workflows.list` are `configure` reads, so
@@ -502,7 +501,7 @@ UPDATE`, records nothing when the trigger was turned off or changed meanwhile, e
   never held, nor is a step with no harness.
 - **Agent budgets:** an agent's budget (per day or month; none until a person sets one)
   holds its Jobs, chats, the consults it answers and the workflow steps naming it. Stem's is an
-  ordinary one, written as each Stem is made at $5 a day (`DEFAULT_STEM_BUDGET`, `ensureAssistant`),
+  ordinary one, written as Stem is made at $5 a day (`DEFAULT_STEM_BUDGET`, `ensureAssistant`),
   set by no one: a person changes or removes it as any other. Read with
   the workspace's (`spending/scopes.ts`: `limitsFor`, `periodState`), in lock order (the workspace's
   row, then the agent's, the trigger's), each call reserves on every row in force and is

@@ -47,18 +47,17 @@ test("classifies by readership, opens only current chat targets, and reads the s
   const { owner, db, harnessId, trigger, shared } = await setup();
   const peer = await personContext(owner, "pat", "member");
   const { a, b } = await secondWorkspace(owner);
-  const mine = await stemOf(a, harnessId);
-  const theirs = await stemOf(peer, harnessId);
+  const stem = await stemOf(a, harnessId);
   const secondTrigger = await call(
     router.triggers.create,
-    { agentId: mine.agentId, name: "Other", instructions: "", config: { kind: "manual", placement: "chat" } },
+    { agentId: stem.agentId, name: "Other", instructions: "", config: { kind: "manual", placement: "chat" } },
     { context: a },
   );
   const run = { ...shared, status: "succeeded" as const };
   for (const [id, person, target] of [
-    ["my-stem", a, mine],
-    ["peer-stem", peer, theirs],
-    ["extra-stem", a, { agentId: mine.agentId, triggerId: secondTrigger.id }],
+    ["my-stem", a, stem],
+    ["peer-stem", peer, stem],
+    ["extra-stem", a, { agentId: stem.agentId, triggerId: secondTrigger.id }],
   ] as const) {
     await db.insert(runs).values({
       ...run,
@@ -83,8 +82,8 @@ test("classifies by readership, opens only current chat targets, and reads the s
     { id: "own-chat", runId: "own", nodeId: trigger.id, status: "succeeded" },
     { id: "private-chat", runId: "private", nodeId: trigger.id, status: "succeeded" },
     { id: "shared-chat", runId: "shared", nodeId: trigger.id, status: "succeeded" },
-    { id: "my-chat", runId: "my-stem", nodeId: mine.triggerId, status: "succeeded" },
-    { id: "peer-chat", runId: "peer-stem", nodeId: theirs.triggerId, status: "succeeded" },
+    { id: "my-chat", runId: "my-stem", nodeId: stem.triggerId, status: "succeeded" },
+    { id: "peer-chat", runId: "peer-stem", nodeId: stem.triggerId, status: "succeeded" },
     { id: "other-chat", runId: "extra-stem", nodeId: secondTrigger.id, status: "succeeded" },
   ]);
   await db.insert(workflows).values({ id: "workflow", ownerId: a.ownerId, workspaceId: a.workspaceId, currentVersion: 2, name: "Dispatch" });

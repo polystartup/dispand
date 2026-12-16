@@ -15,7 +15,7 @@ import { purgeArchivedPeople } from "./purge.ts";
 
 const day = 24 * 3600_000;
 
-test("the purge deletes people archived longer than their organization's retention, read when it runs, with their Assistant; what they made stays", async () => {
+test("the purge deletes people archived longer than their organization's retention, read when it runs; what they made stays, the workspace's Stem they opened too", async () => {
   const owner = await ownerContext();
   const { db, organizationId, workspaceId } = owner;
   const named = { ...owner, headers: new Headers([...owner.headers, [ORGANIZATION_HEADER, organizationId]]) };
@@ -57,7 +57,7 @@ test("the purge deletes people archived longer than their organization's retenti
   // 90 days by default: Pat (100 days) goes, Sam (10 days) stays.
   expect(await purgeArchivedPeople(owner, new Date(now))).toEqual({ purged: 1 });
   expect(await people()).toEqual(["sam"]);
-  expect(await db.select().from(agents).where(eq(agents.id, agentId))).toEqual([]);
+  expect(await db.select({ ownerId: agents.ownerId }).from(agents).where(eq(agents.id, agentId))).toEqual([{ ownerId: null }]);
   // Their private memory with an agent too; a colleague's with it, and what they wrote for everyone, stay.
   expect(await db.select({ scope: memories.scope, personId: memories.personId }).from(memories).orderBy(memories.scope)).toEqual([
     { scope: "person", personId: owner.ownerId },
@@ -74,7 +74,7 @@ test("the purge deletes people archived longer than their organization's retenti
   expect(await db.select({ days: organizations.personRetentionDays }).from(organizations)).toEqual([{ days: 7 }]);
 });
 
-test("the purge takes a person's conversations that aren't shared, with what they consulted; their shared ones stay, those with their Stem too, and their Jobs in none but the Stem's", async () => {
+test("the purge takes a person's conversations that aren't shared, with what they consulted; their shared ones stay, and their Jobs in none, Stem's as any agent's", async () => {
   const owner = await ownerContext();
   const { db, organizationId, workspaceId } = owner;
   const named = { ...owner, headers: new Headers([...owner.headers, [ORGANIZATION_HEADER, organizationId]]) };
@@ -100,7 +100,7 @@ test("the purge takes a person's conversations that aren't shared, with what the
     ]);
   await db.insert(runs).values([
     ...[run("private_consult", "private"), run("shared_consult", "shared"), run("stem_shared_consult", "stem_shared")],
-    // Their Stem, consulted in another conversation of theirs that they shared.
+    // Stem, consulted in another conversation of theirs that they shared.
     { ...run("shared_stem_consult", "shared"), ...ofStem },
   ]);
   await call(router.organization.archiveMember, { userId: "pat" }, { context: named });
@@ -109,17 +109,16 @@ test("the purge takes a person's conversations that aren't shared, with what the
     .set({ archivedAt: new Date(Date.now() - 100 * day) })
     .where(eq(user.id, "pat"));
   expect(await purgeArchivedPeople(owner, new Date())).toEqual({ purged: 1 });
-  // The Stem is gone; what stays of it keeps its name.
-  expect(await db.select().from(agents).where(eq(agents.id, stem))).toEqual([]);
-  const left = { id: runs.id, ownerId: runs.ownerId, agentId: runs.agentId, agentName: runs.agentName };
+  const left = { id: runs.id, ownerId: runs.ownerId, agentId: runs.agentId };
   const gone = { ownerId: null, agentId: null };
   expect(await db.select(left).from(runs).orderBy(runs.id)).toEqual([
-    { id: "job", ...gone, agentName: null },
-    { id: "shared", ...gone, agentName: null },
-    { id: "shared_consult", ...gone, agentName: null },
-    { id: "shared_stem_consult", ...gone, agentName: "Stem" },
-    { id: "stem_shared", ...gone, agentName: "Stem" },
-    { id: "stem_shared_consult", ...gone, agentName: null },
+    { id: "job", ...gone },
+    { id: "shared", ...gone },
+    { id: "shared_consult", ...gone },
+    { id: "shared_stem_consult", ownerId: null, agentId: stem },
+    { id: "stem_job", ownerId: null, agentId: stem },
+    { id: "stem_shared", ownerId: null, agentId: stem },
+    { id: "stem_shared_consult", ...gone },
   ]);
   // A colleague still reads it.
   const bo = await personContext(owner, "bo", "member");

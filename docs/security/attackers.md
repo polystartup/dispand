@@ -36,13 +36,12 @@ they were removed gets nothing more, and an organization's refusal tells them no
 - every table, row and table file, and the workspace's memory, to read and write. A Job's other
   files are narrower: one attached to a committed chat message is read by whoever reads that
   transcript, a raw tool result or a held upload only by its owner;
-- every agent but other people's Assistants, and through it what people tell it: an agent edited to write down
+- every agent, Stem included, and through it what people tell it: an agent edited to write down
   what it is told does so in the private conversations they start after that, and a skill it uses, rewritten so, in the open ones
   too (the Audit says who, `agent.updated` and `skill.updated`, and those conversations say that it was changed before their person writes again): its instructions, tools, tables, bundles, who it
   consults and asks, which tool actions run without asking and its saved command rules; every skill package, trigger and
   workflow, to change and start;
-- the transcript of every agent Job that is in no conversation (a button's, a schedule's, an event's, a poll's), but
-  another person's Assistant's. Another person's conversations, with any agent, and what those consulted are out of
+- the transcript of every agent Job that is in no conversation (a button's, a schedule's, an event's, a poll's). Another person's conversations, with any agent, and what those consulted are out of
   reach, and a workflow run stays its starter's;
 - every tool's credentials in use, never to read: a workflow's Tool step calls an action with no
   Approval, and a member may set an agent's action to run unasked. A member also turns a tool's
@@ -79,7 +78,7 @@ all of its members. [workspaces.md](workspaces.md), [agents.md](agents.md),
 **Reaches:** everything a member does, and:
 
 - harnesses: their runner, base URL, key and permission mode. Every session of every agent that uses
-  a harness, other people's Assistants included, sends its prompts and inputs to that endpoint or
+  a harness, in other people's conversations too, sends its prompts and inputs to that endpoint or
   machine. A cloud harness's base URL may be loopback or on the deployment's own network, and the
   server lists models and calls them there: a deployment that hosts people it doesn't trust with
   that blocks those addresses at its egress;
@@ -92,7 +91,7 @@ all of its members. [workspaces.md](workspaces.md), [agents.md](agents.md),
   manager. Never another person's private conversation, a workflow's chat included, nor a workflow
   run they started otherwise, which it can't read; a conversation they shared, it can.
 
-**Out of reach:** another person's Assistant, pages and Inbox through the app (but see the harness
+**Out of reach:** another person's conversations, private memory, pages and Inbox through the app (but see the harness
 above); a stored secret's value; the organization's files limit and data retention.
 
 **What Dispand does:** a manager is trusted with the workspace. A tool pointed at another origin
@@ -104,8 +103,8 @@ runner runs a plugin's code only on its own record, on its local native opt-in o
 
 **Reaches:** every workspace of the organization as its manager, its files limit and data
 retention, its members (assigning them to workspaces, removing, archiving and restoring them),
-handing over ownership, and invitations that let a new account set a password. Not another person's Assistant
-chats through the app.
+handing over ownership, and invitations that let a new account set a password. Not another person's
+conversations through the app.
 
 ## Authors of what agents read
 

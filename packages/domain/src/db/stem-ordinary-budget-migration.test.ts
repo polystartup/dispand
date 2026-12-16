@@ -1,7 +1,7 @@
 import { eq, sql } from "drizzle-orm";
 import { expect, onTestFinished, test } from "vitest";
 import { limitsFor, periodState } from "../spending/scopes.ts";
-import { closeDb, migrateDb, openDb } from "./client.ts";
+import { closeDb, openDb } from "./client.ts";
 import { audit, eventFires, pollItems, proposals, questions, spending, spendingCalls, spendingLimits, spendingReservations, stepRuns } from "./schema.ts";
 import { migrateTo } from "./upgrade-fixture.ts";
 
@@ -84,7 +84,7 @@ async function upgraded(stems = true) {
 test("on upgrade each Stem keeps its budget, what it spent, its top-up and its reservations, as an agent: no amount is lost or counted twice", async () => {
   const { db, of } = await upgraded();
   const before = await of();
-  await migrateDb(db);
+  await migrateTo(db, "0184_stem_ordinary_budget");
   expect(await of()).toEqual(before);
   const limits = await db
     .select({
@@ -143,7 +143,7 @@ test("on upgrade each Stem keeps its budget, what it spent, its top-up and its r
 test("on upgrade a workspace with no Stem left loses nothing but the budget nobody has", async () => {
   const { db, of } = await upgraded(false);
   const before = await of();
-  await migrateDb(db);
+  await migrateTo(db, "0184_stem_ordinary_budget");
   expect(await of()).toEqual(before);
   expect((await db.select({ id: spending.id }).from(spending).orderBy(spending.id)).map((r) => r.id)).toEqual(["s_clerk", "s_home"]);
   expect((await db.select({ id: spendingLimits.id }).from(spendingLimits).orderBy(spendingLimits.id)).map((r) => r.id)).toEqual(["l_clerk", "l_home"]);
@@ -197,7 +197,7 @@ test("on upgrade what a Stem's budget holds, its Inbox item, a proposal and the 
     ('a2', 'home', '{"type":"user","userId":"ada"}', 'budget.set', 'budget', 'ok', '{"scope":"stem","setting":"budget","via":"stem","after":2000}'),
     ('a3', 'home', '{"type":"user","userId":"ada"}', 'budget.set', 'budget', 'ok', '{"scope":"workspace","after":10000}')`);
 
-  await migrateDb(db);
+  await migrateTo(db, "0184_stem_ordinary_budget");
   expect(await db.select({ id: stepRuns.id, action: stepRuns.pendingAction }).from(stepRuns).orderBy(stepRuns.id)).toEqual([
     {
       id: "step_chat",
