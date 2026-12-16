@@ -8,24 +8,20 @@ export type ConsultMode = "disabled" | "auto" | "whitelist";
 type OtherAgent = { id: string; name: string; builtIn?: string | null; plugin?: { name: string } | null; bundles: string[] };
 
 const MODES: ConsultMode[] = ["disabled", "auto", "whitelist"];
-/** Stem's order and words: Every agent, Only these, None. */
-const STEM_MODES: ConsultMode[] = ["auto", "whitelist", "disabled"];
 /** What auto offers at most, as the server caps it. */
 const AUTO_CAP = 50;
 
 const configures = (bundles: string[]) => bundles.includes("configure");
 
 /**
- * Which agents this one may consult: none, every agent on its side (auto), or those picked
- * (whitelist). The picks are kept in every mode. An agent that changes the workspace and one that
- * doesn't never consult each other: only agents on this one's side can be added, and an entry a
- * bundle change put on the other side since is shown inactive. `stem` names the modes for Stem.
+ * Which agents this one may consult: none, every agent it may (auto), or those picked
+ * (whitelist). The picks are kept in every mode. An agent that doesn't change the workspace can't
+ * consult one that does: none can be added, and an entry a bundle change made so is shown inactive.
  */
 export function ConsultList({
   agentId,
   bundles,
   mode,
-  stem = false,
   entries,
   agents,
   onModeChange,
@@ -36,21 +32,17 @@ export function ConsultList({
   /** This agent's bundles as the form holds them. */
   bundles: string[];
   mode: ConsultMode;
-  stem?: boolean;
   entries: ConsultEntry[];
   agents: OtherAgent[];
   onModeChange: (mode: ConsultMode) => void;
   onChange: (entries: ConsultEntry[]) => void;
 }) {
   const { t } = useTranslation("agents");
-  // Stem, while it has `configure`, reaches both its sides; every other agent its own.
-  const bothSides = stem && configures(bundles);
-  const sameSide = (a: OtherAgent) => bothSides || configures(a.bundles) === configures(bundles);
+  const mayAsk = (a: OtherAgent) => configures(bundles) || !configures(a.bundles);
   // Nothing consults a Stem: the server never offers one.
-  const others = agents.filter((a) => a.id !== agentId && !a.builtIn && sameSide(a));
+  const others = agents.filter((a) => a.id !== agentId && !a.builtIn && mayAsk(a));
   const addable = others.filter((a) => !entries.some((e) => e.agentId === a.id));
   const editable = mode === "whitelist";
-  const modes = stem ? "stemModes" : "modes";
   return (
     <section aria-labelledby="agent-consults" className="space-y-2">
       <h3 id="agent-consults" className="text-[13px] font-medium text-muted">
@@ -58,20 +50,20 @@ export function ConsultList({
       </h3>
       <p className="text-[12px] text-faint">{t("consults.line")}</p>
       <div role="radiogroup" aria-labelledby="agent-consults" className="grid grid-cols-3 gap-1 rounded-xl border border-line p-1">
-        {(stem ? STEM_MODES : MODES).map((m) => (
+        {MODES.map((m) => (
           <label
             key={m}
             className={`flex cursor-pointer flex-col rounded-lg px-2 py-1.5 text-[13px] has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-3 has-[:focus-visible]:outline-accent ${mode === m ? "bg-hover font-medium" : "text-muted"}`}
           >
             <input type="radio" name="consult-mode" value={m} checked={mode === m} onChange={() => onModeChange(m)} className="sr-only" />
-            <span>{t(`consults.${modes}.${m}.label`)}</span>
-            <span className="text-[12px] font-normal text-faint">{t(`consults.${modes}.${m}.text`)}</span>
+            <span>{t(`consults.modes.${m}.label`)}</span>
+            <span className="text-[12px] font-normal text-faint">{t(`consults.modes.${m}.text`)}</span>
           </label>
         ))}
       </div>
       {mode === "auto" ? (
         <div className="space-y-1 text-[13px]">
-          <p>{t(bothSides ? "consults.stemAuto" : "consults.auto")}</p>
+          <p>{t(configures(bundles) ? "consults.auto" : "consults.autoLimited")}</p>
           <p className="text-faint">{t("consults.autoCount", { count: Math.min(others.length, AUTO_CAP) })}</p>
           {others.length > AUTO_CAP && <p className="text-faint">{t("consults.autoCapped", { max: AUTO_CAP })}</p>}
         </div>
@@ -83,7 +75,7 @@ export function ConsultList({
             {entries.map((e) => {
               const agent = agents.find((a) => a.id === e.agentId);
               const name = agent ? qualifiedName(agent.plugin?.name ?? null, agent.name) : e.agentId;
-              const inactive = agent && !sameSide(agent);
+              const inactive = agent && !mayAsk(agent);
               return (
                 <li key={e.agentId} className="space-y-1 px-3 py-2 text-[14px]">
                   <div className="flex items-center justify-between gap-3">
@@ -104,7 +96,7 @@ export function ConsultList({
               );
             })}
           </ul>
-          {mode === "disabled" && <p className="text-[12px] text-faint">{t("consults.kept", { mode: t(`consults.${modes}.whitelist.label`) })}</p>}
+          {mode === "disabled" && <p className="text-[12px] text-faint">{t("consults.kept", { mode: t("consults.modes.whitelist.label") })}</p>}
         </>
       )}
       {editable && addable.length > 0 && (

@@ -59,6 +59,10 @@ export class FakeRunner {
         });
         return;
       }
+      if (msg.type === "commands.request") {
+        this.send({ type: "commands.replied", requestId: msg.requestId, commands: [] });
+        return;
+      }
       if ("n" in msg) {
         const sessionId = msg.type === "session.start" ? msg.start.sessionId : msg.sessionId;
         const taken = this.inputs.take(sessionId, msg.n, msg.type === "session.start");

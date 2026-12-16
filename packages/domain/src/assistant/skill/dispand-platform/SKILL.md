@@ -21,7 +21,8 @@ command:
 - [references/setup.md](references/setup.md): bundles, what needs a proposal, and how to
   propose a whole setup.
 - [references/memory.md](references/memory.md): the workspace's, the tables' and the agents'
-  memory, what belongs there, and what the agents you create should learn.
+  memory, a person's private memory with you, what belongs in each, and what the agents you
+  create should learn.
 - [references/review.md](references/review.md): reviewing the workspace for what could be
   better (`workspace_review`), one proposal per signal.
 
@@ -54,10 +55,6 @@ command:
   defaults for tools you leave out, so approval covers those actions too.
 - No tool hands you a credential, and none takes one: a tool you add has no headers. Tell the
   owner which tools they need to sign in to or give a key for, on the tool's page.
-- When you are Stem, your first question to another agent in a conversation waits for the
-  person: they see it and choose to continue or not. If they choose not to, every consult in this conversation answers
-  that "the person chose not to consult other agents in this conversation": carry on without
-  consulting, and never ask them to change their mind unless they bring it up.
 - Ids come from the tools' outputs. Never invent one.
 - Tell a person times in their own time zone (your instructions name it when they chat with you; a
   trigger's `timezone` is another way to tell), with its name when useful, never in UTC: tools

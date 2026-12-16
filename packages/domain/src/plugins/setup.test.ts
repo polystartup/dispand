@@ -424,12 +424,12 @@ test("a second setup makes only the agents not made yet, and consults the ones m
   remove();
 });
 
-test("a consult between an agent that changes the workspace and one that doesn't is refused as for any agent, and the run stops there", async () => {
+test("a consult of an agent that changes the workspace by one that doesn't is refused as for any agent, and the run stops there", async () => {
   const ctx = { ...(await ownerContext()), gitFileUrls: true };
   const plugin = fixtureRepo({
     "plugin.json": JSON.stringify({ $schema: "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json", name: "crew" }),
-    "com.dispand/agents/builder.md": "---\nname: Builder\nbundles: [configure]\nconsults:\n  - agent: Helper\n    ask: true\n---\n\nBuild.\n",
-    "com.dispand/agents/helper.md": "---\nname: Helper\nbundles: [data]\n---\n\nHelp.\n",
+    "com.dispand/agents/builder.md": "---\nname: Builder\nbundles: [configure]\n---\n\nBuild.\n",
+    "com.dispand/agents/helper.md": "---\nname: Helper\nbundles: [data]\nconsults:\n  - agent: Builder\n    ask: true\n---\n\nHelp.\n",
   });
   const repo = fixtureRepo({
     ".claude-plugin/marketplace.json": JSON.stringify({ name: "m", plugins: [{ name: "crew", source: { source: "url", url: plugin.url } }] }),
@@ -446,19 +446,19 @@ test("a consult between an agent that changes the workspace and one that doesn't
   };
   // A definition without tables: the item says "all", the scope the agent gets, so the owner reads it.
   const preview = await call(router.plugins.setupPreview, { id: pluginId, pick }, { context: ctx });
-  expect(preview.items[0]).toMatchObject({ input: { name: "Helper", bundles: ["data"], dataTables: "all" } });
+  expect(preview.items[0]).toMatchObject({ input: { name: "Builder", bundles: ["configure"], dataTables: "all" } });
   const { outcomes } = await setUp(ctx, pluginId, pick);
   expect(outcomes).toEqual([
-    { $item: 0, tool: "agents_create", from: "agent:Helper", outcome: "made", id: expect.any(String) },
+    { $item: 0, tool: "agents_create", from: "agent:Builder", outcome: "made", id: expect.any(String) },
     {
       $item: 1,
       tool: "agents_create",
-      from: "agent:Builder",
+      from: "agent:Helper",
       outcome: "refused",
       error: { key: "agent.consult.sides", values: { changes: "Builder", keeps: "Helper" } },
     },
   ]);
-  expect((await call(router.agents.list, undefined, { context: ctx })).map((a) => a.name)).toEqual(["Helper"]);
+  expect((await call(router.agents.list, undefined, { context: ctx })).map((a) => a.name)).toEqual(["Builder"]);
   plugin.remove();
   repo.remove();
 });

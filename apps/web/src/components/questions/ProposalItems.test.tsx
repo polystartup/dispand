@@ -341,7 +341,7 @@ test("an agent's consult entries read by name, with what a consult can do; a for
   ).toBeTruthy();
 });
 
-test("proposals › switching an agent to auto reads out as every same-side agent, beside the mode it has now", () => {
+test("proposals › switching an agent to auto reads out as every agent it may consult, beside the mode it has now", () => {
   const view: ProposalView = {
     id: "prop_4",
     status: "asked",
@@ -352,7 +352,7 @@ test("proposals › switching an agent to auto reads out as every same-side agen
   const item = screen.getByRole("listitem");
   expect(within(item).getByText("Consult mode")).toBeTruthy();
   expect(item.textContent).toContain("Only the agents picked");
-  expect(item.textContent).toContain("Every agent of the workspace on its side of configure");
+  expect(item.textContent).toContain("Every agent of the workspace it may consult");
 });
 
 test("a reference to an earlier item reads as what that item creates, by name once made; a refused item says so", () => {

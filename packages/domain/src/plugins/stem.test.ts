@@ -93,6 +93,8 @@ test("handed to Stem, a conflict stays the owner's until the Stem Job, which has
   const [stem] = await s.ctx.db.select().from(schema.agents).where(eq(schema.agents.id, run!.agentId!));
   expect(stem!.selfLearning).toEqual(["workspace"]);
   expect(run!.snapshot).toMatchObject({ selfLearning: [], only: ["plugin_decide"] });
+  // It acts for whoever handed it over (`startedByHand`), as a Job they started by hand.
+  expect(run).toMatchObject({ cause: { kind: "stem" }, ownerId: s.ctx.ownerId });
   const refused = s.model.inputs[2]!.items.at(-1) as { role: string; isError: boolean };
   expect(refused).toMatchObject({ role: "tool", isError: true });
 });

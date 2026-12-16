@@ -100,6 +100,8 @@ const makesStale: Partial<Record<OrpcPath, OrpcPath[]>> = {
   // Read again by What waits once the write answers, without holding its confirmation on the reads (`WhatWaits.tsx`).
   "spending.stopJobs": [],
   "spending.dropItems": [],
+  // Read again by its dialog, whatever the answer, without holding it open on the reads (`MoveEntry.tsx`).
+  "memories.move": [],
 };
 
 /**

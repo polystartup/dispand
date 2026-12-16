@@ -1,7 +1,7 @@
 import { ORPCError, os, ValidationError } from "@orpc/server";
 import { storable } from "@dispand/runner-protocol";
 import { eq } from "drizzle-orm";
-import { agents, runs } from "../db/schema.ts";
+import { runs } from "../db/schema.ts";
 import { inScope, refusalOf, refuses } from "../db/scope.ts";
 import { organizationRefusal } from "../workspace/gate.ts";
 import { type Access, authorize, authorizeOrganization, ORGANIZATION_HEADER, placeOfRun, resolveWorkspace } from "../workspace/authorize.ts";
@@ -10,6 +10,7 @@ import type { DataEvents } from "../data/events.ts";
 import type { FileStore } from "../data/file-store.ts";
 import type { Db } from "../db/client.ts";
 import type { Engine } from "../engine/engine.ts";
+import { startedByHand } from "../engine/routing.ts";
 import type { Scheduler } from "../engine/scheduler.ts";
 import { refuseOrganization } from "../workspace/gate.ts";
 import { logError } from "../log.ts";
@@ -324,19 +325,12 @@ export const member = os.$context<InitialContext>().middleware(async ({ context,
 });
 
 /**
- * The person a Job acts for, read from how it started: a person's Assistant (its scheduled review
- * included) acts for its person; another agent's Job for the person who started it by hand; what
- * a trigger, a schedule, a poll, an event or a consult fired, for no one.
+ * The person a Job acts for, read from how it started, whatever its agent: the one who started it
+ * themselves (`startedByHand`); what a schedule, a poll, an event or a consult fired, for no one.
  */
 async function personBehind(db: Db, runId: string): Promise<string | null> {
-  const [row] = await db
-    .select({ cause: runs.cause, ownerId: runs.ownerId, builtIn: agents.builtIn, agentOwner: agents.ownerId })
-    .from(runs)
-    .leftJoin(agents, eq(agents.id, runs.agentId))
-    .where(eq(runs.id, runId));
-  if (!row) return null;
-  if (row.builtIn === "assistant") return row.agentOwner;
-  return row.cause?.kind === "user" ? row.ownerId : null;
+  const [row] = await db.select({ cause: runs.cause, ownerId: runs.ownerId }).from(runs).where(eq(runs.id, runId));
+  return row && startedByHand(row.cause) ? row.ownerId : null;
 }
 
 /**

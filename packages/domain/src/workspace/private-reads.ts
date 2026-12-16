@@ -1,26 +1,26 @@
 import { eq, inArray } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
 import { conversationReads, runs } from "../db/schema.ts";
-import type { InitialContext } from "../rpc/context.ts";
 import { meter } from "../telemetry/index.ts";
 
-// What a private conversation read of its person's other private conversations with the same agent, kept at the read:
-// its answers may quote them, so its person is told before they share it. Each is recorded once, by its id alone.
+// What a private conversation read of its person's other private conversations with the same agent, and of their private
+// memory with it, kept at the read: its answers may quote them, so its person is told before they share it. Each is
+// recorded once: a conversation by its id alone, the memory as one thing.
 
 const reads = meter("workspace").counter("dispand.conversation.reads", {
   description: "What a private conversation read for the first time of its person's other private things with its agent, by kind",
 });
 
 /** The sources that are no conversation's id: the person's private memory with the agent, and a conversation that began before its reads were kept (migration 0179). */
-const MEMORY = "memory";
+export const MEMORY = "memory";
 const BEFORE = "before";
 
 /**
- * `read`'s value; for a Job, with the conversations (`from`, null for a run in none) of the runs whose content it holds
+ * `read`'s value; for a Job, with the conversations (`from`, null for a run in none, or `MEMORY`) whose content it holds
  * recorded in the same transaction: what can't be recorded isn't given. `read` makes every query on the `db` it gets.
  */
 export async function recordingReads<T>(
-  { db, job }: Pick<InitialContext, "db" | "job">,
+  { db, job }: { db: Db; job?: { runId: string } | undefined },
   read: (db: Db | Tx) => Promise<{ value: T; from: (string | null)[] }>,
 ): Promise<T> {
   if (!job) return (await read(db)).value;
@@ -54,7 +54,9 @@ async function record(tx: Tx, jobId: string, from: (string | null)[]): Promise<v
     .values(sources.map((source) => ({ conversationId: jobId, source })))
     .onConflictDoNothing()
     .returning({ source: conversationReads.source });
-  if (added.length) reads.add(added.length, { "dispand.read.kind": "conversation" });
+  const conversations = added.filter((a) => a.source !== MEMORY).length;
+  if (conversations) reads.add(conversations, { "dispand.read.kind": "conversation" });
+  if (added.length > conversations) reads.add(1, { "dispand.read.kind": "memory" });
 }
 
 /** What the conversation read, for its person alone: how many of their other conversations, whether their private memory, and whether it began before this was kept. */

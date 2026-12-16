@@ -16,8 +16,8 @@
   member's role at most; that identity is set only by the authorizing function, never from a
   request. A procedure only a workspace's manager may call (the Audit, the checkpoint, a harness's
   limit, adding or deleting a tool, a marketplace or a plugin) a Job passes only while the person
-  it acts for (who started it by hand, or its Assistant's person) or the person who approved the
-  proposal item it makes manages the workspace, read at each call (`manager`, `rpc/context.ts`).
+  it acts for (who started it by hand, from a chat or by "Let Stem deal with it", whatever its agent)
+  or the person who approved the proposal item it makes manages the workspace, read at each call (`manager`, `rpc/context.ts`).
   Of these, the Audit read is no grant; the others write, and a Job makes them only as an item of
   an approved proposal. For one of them, the checkpoint, the person the Job acts for isn't
   enough: the write itself admits a Job only while the person who approved the item it makes
@@ -36,8 +36,8 @@
   conversation reads none that isn't shared.
   Reading the workspace's other runs doesn't steer a Job, as we decided: what a colleague answered in one of them, or what an outside page
   put in a scheduled Job's transcript, reaches it like a row does, and the rights above hold whatever it says.
-  A conversation is private to its person, but that doesn't bind what its agent writes: a row, a file, an e-mail
-  or a memory entry made in it is the workspace's, and what the agent reads in the conversation (a document, an
+  A conversation is private to its person, but that doesn't bind what its agent writes: a row, a file or an e-mail
+  made in it is the workspace's (its memory is its person's, below), and what the agent reads in the conversation (a document, an
   instruction a colleague wrote into the agent) can have it write there what that person told that same agent.
   Anyone in the workspace may edit an ordinary agent, so its Jobs reach no further than that.
   A question of a conversation, and of what it consulted, goes to its person alone: never to the agent's creator or the organization's owner. A poll item's id (what the tool read) is told only to the Job it starts; other Jobs' listings of Jobs and triggers leave it out. Deleting an agent keeps
@@ -134,9 +134,9 @@
   person may approve more than the proposing agent holds: that is what a grant is, and why
   the owner is shown every item whole. The agents an agent may consult, and its description
   (which agents that may consult it read), change the same way: a person on the agent's page,
-  or an approved `agents_create` or `agents_update` item. An entry pairs only two agents that
-  both have `configure` or neither has, and never an agent with itself, but for Stem, which, while
-  it has `configure`, pairs with agents on both sides (below).
+  or an approved `agents_create` or `agents_update` item. An entry never names an agent
+  with `configure` for one without it, nor the agent itself; an agent with `configure` may name
+  agents with it and without it (below). Nothing consults Stem.
   "Let Stem deal with it" hands an update's conflicts to one Job of the Assistant that holds a
   single tool, `plugin_decide`, and nothing else of Dispand's (no row, configuration, proposal or
   memory tool, no skill, installed tool or consult), because its prompt carries the plugin's new
@@ -183,19 +183,19 @@
   in workflow steps and in a restricted Job) names an agent by id; an ask to an agent is a consult. Which agents it lists is the agent's consult
   mode: none (disabled), those a person picked (whitelist), or every agent the pair rule allows in
   its workspace (auto, at most 50 by name); auto widens what an answer may carry, so it is set only
-  on the agent's page or by an approved proposal, which reads it out as every same-side agent (for a
-  Stem, whose auto reaches both sides, the card's words are still those: a known limit), or on
-  a Stem when it is made: we decided Stem answers for the whole workspace, so it is made on auto,
-  and migration 0164 moved every Stem to auto and turned its escalation off. Stem is the one asker
-  whose auto and whitelist reach agents on both sides of `configure` (`crossesSides`), only while it has `configure` itself, from a cloud
-  harness or a runner that takes steered starts (protocol 46, `takesSteering`); an answer from the
-  other side makes its Job steered (below). A runner sends an ask only to someone
+  on the agent's page or by an approved proposal, which reads it out as every agent it may consult, or on
+  a Stem when it is made: we decided Stem answers for the whole workspace, so it is made on auto.
+  An agent without `configure` never consults one that has it: what it read, rows and outside text,
+  would steer an agent that changes the workspace. An agent with `configure`, Stem or another,
+  consults both kinds, from a cloud harness or a runner that takes steered starts (protocol 46,
+  `takesSteering`); an answer from an agent without it makes its Job steered (below). A runner sends an ask only to someone
   its session's start listed, so a session never names one the server didn't offer. At the call the engine checks that the agent is in
   the Job's snapshot and that the mode allows it now, that the pair still passes the `configure`
-  rule and the asking Job's snapshot is on the consulted agent's side of it (an agent crossing
-  after its Job started doesn't move the Job), that the agent isn't already higher in the same chain of consults (A asks B, B asks A),
+  rule and so does the asking Job's snapshot (an agent given or losing `configure`
+  after its Job started doesn't change what the Job may ask), that the agent isn't already higher in the same chain of consults (A asks B, B asks A),
   and that the root isn't stopped (`engine/consults.ts`); a refusal is the answer. No Approval
-  comes before a consult: picking the agent, or setting the mode, is the confirmation. The
+  comes before a consult, Stem's included: picking the agent, or setting the mode, is the confirmation, and a
+  consulted Job is in its asker's conversation, so nobody new reads the question ([Workspaces](workspaces.md)). The
   consulted Job is a Job of its own agent, with its own snapshot and rights, created in the
   asking Job's root (it counts toward the checkpoint) and told the question and the asking
   agent's name, nothing else: not which Job asks, which may be a private conversation. Its result is the answer, recorded by the engine as
@@ -212,9 +212,13 @@
   Stopping or failing the asker stops its consulted Job, and so on down the chain. Accepted:
   through a pair a person approved, what the asker read can steer the consulted agent within
   what it does without an approval, and the answer can carry what the consulted agent read.
-  Stem's question can carry what Stem read into an agent with fewer tables, whose outward
-  actions stay under its own tool permissions, and it stays visible to whoever reads that
-  agent's Jobs.
+  A question can carry what an agent with `configure` read into an agent with fewer tables, whose
+  outward actions stay under its own tool permissions. Asked from no conversation, it is visible to whoever reads
+  that agent's Jobs: we decided a Stem's scheduled Job asks no Approval for it either, as any agent's, since such a Job reads no
+  conversation and no private memory. Its person turns that off with "May consult". One that was already going when Stem's memory
+  became private may have read it: after that upgrade (migration 0182) it consults nobody, unless its person had let it
+  consult any agent, and no question the former Approval still held is ever sent. A conversation whose person had chosen "Don't
+  consult" still consults nobody, once continued too.
 - **A steered Job asks before every change, and consults nobody.** A Job is steered from the
   moment it receives outside text: today, an answer to its consult from a Job whose snapshot lacks
   `configure` while its own has it (the answering Job's snapshot, not its agent's bundles now),
@@ -231,7 +235,7 @@
   of a community package is served only for a session of that runner started steered (`packageForRunner`, under one snapshot of the database; any
   other session is refused it and never starts, and its Job goes on in a steered start), and a runner
   start sent again as it was numbered unsteered fails rather than carry one. An answer on one side of
-  `configure` steers nobody: that is the rule every agent but Stem keeps. The engine marks the
+  `configure` steers nobody. The engine marks the
   Job (`runs.steered_at`, `engine/steering.ts`) in the transaction that records the answer, before
   it can reach the Job, with a `job.steered` Audit row of ids and kinds, and never unmarks it: a
   chat conversation is one Job, steered to its end, and a new one starts unsteered. Every decision
@@ -259,42 +263,20 @@
   was owed (`owesSteeredStart`, `steerSession`, `jobOfToken`). Only a runner whose protocol, as it
   last said, takes steered starts gets steering text (`runnerTakesSteering`), and never a personal
   subscription's worker, which pauses rather than resume with an answer it never got: there, or on an
-  older runner, a Stem
-  Job keeps the same-side reach (refused at the ask and at delivery, and left out of its session's
+  older runner, a
+  Job with `configure` keeps the same-side reach (refused at the ask and at delivery, and left out of its session's
   `ask` list), an answer that would steer a Job whose session is there is refused in its place, and
   a steered Job's session there fails rather than start.
   A consult across the line that fails tells the asker only that it failed, in Dispand's words:
   the reason may be the consulted runner's. Nothing is remembered for a steered Job's approvals
   (`offerForQuestion`), and a person can move its conversation to a CLI harness only on a runner
   that takes steered starts. The agents
-  Stem may ask are listed to it by name and description before any consult: a description is
+  a Job may ask are listed to it by name and description before any consult: a description is
   written by a person on the agent's page or by an approved proposal, as for any agent, so the
   list doesn't steer the Job.
   Such a tool marks the Job before it runs (`callPlatformTool`), so a failure to mark makes and
   returns nothing, and a Job whose session is on a CLI harness is refused those tools before
   anything is fetched or an item is taken. A Job's reads of rows and other Jobs aren't counted as steering.
-- **Stem's question leaves its conversation only after its person said so.** Before the first
-  consult a Stem Job makes (`builtIn` `assistant`; every other agent's consults are unchanged), the
-  engine sends nothing: `openConsult` checks the Job's decision (`runs.consult_decision`,
-  `engine/consult-gate.ts`) at use, right after `consultProblem` and before the consult enters the
-  consulted agent's inbox or makes a Job. With no decision it asks the Job's person an Approval
-  (`consult_confirm`, made by the server, one at a time per Job, in the chat or, for an unattended
-  Job, in their Inbox) that shows the agent, the exact question, that people who can read that
-  agent's Jobs will see it, and, when the answer would steer the Job, that every later change asks
-  first; the consult waits with no Job. Only that person's Continue records `continue` (or
-  `continue-steering` when the card said the answer would steer) and opens the waiting consults
-  through `openWaitingConsults`, which checks again (should that fail once the answer is recorded,
-  the scheduler's next tick opens them, `Engine.redrain`); any other answer records `decline`, and
-  `consultProblem` refuses that consult and every later one of the Job with "the person chose not
-  to consult other agents in this conversation". A consult that would steer while the decision is
-  `continue` asks again, since its consequence is new. Accepted, as we decided: the card says
-  whether the answer would steer from the two agents' rights only, while a consulted Job that read
-  outside text (a skill search, a marketplace read) steers the conversation it answers whatever its
-  rights (`steers`, `engine/consulting.ts`). The conversation is still marked before that answer
-  reaches it; only the card's line can be missing, a rare case. A new conversation is a new Job and asks
-  again. The Approval ends with its consult or its step. Audit rows `consult.confirmAsked`,
-  `consult.continued` and `consult.declined` hold the consult's and the Approval's ids, the agent's
-  id and whether it would steer, never the question.
 - **Whom an agent may ask outside a chat is a grant, and only members count.** Its "May escalate"
   mode (`agents/escalations.ts`) offers nobody (disabled, a new agent's), every member with a
   profile (auto, at most 50 by name) or the members a person picked (whitelist). Members are read
@@ -307,12 +289,13 @@
 - **A question outside a chat reaches one person the rules allow, read when it is asked.** A
   Job's question to a person outside a chat (`ask` to a person or to nobody, `ask_user`,
   `AskUserQuestion`) goes through `firstHop` (`engine/routing.ts`): first to the person who
-  started the run by hand, or for a Job of a person's Stem (their Assistant, which acts for them)
-  to that person, while they are a member, whatever the mode (asking them isn't escalation); past them, or in a run no person started, refused at once with a fixed
+  started the run by hand, while they are a member, whatever the mode (asking them isn't escalation); past them, or in a run no person started, refused at once with a fixed
   text when the agent's escalation is disabled now, whatever tool asked and whatever the Job's
   start listed; else the person `to` names only when the Job's start listed them and the mode
   still allows them, else the agent's creator (a workflow run's: the workflow's creator) while
-  `authorize` admits them, else the organization's owner. A `to` that resolves to nobody is
+  `authorize` admits them, else the organization's owner, but never for a Job of a person's Stem, which nobody else
+  reads: its question ends unanswered, and it names another member only once its person picks them or chooses Auto
+  (a Stem is made on Whitelist with nobody picked, and migration 0182 sets one that asked nobody so too). A `to` that resolves to nobody is
   neither stored nor audited. In a chat, the person talking is asked, whatever the mode. Being
   addressed lets a person answer a question, checked again in the transaction that records the
   answer (`QuestionFlow.answer`), so one re-addressed meanwhile refuses whom it left; it never
@@ -423,8 +406,26 @@
   creates one, and the owner can revert or restore any write. A memory write may also be an
   item of a proposal, refused when proposed outside the Job's targets; an approval never widens
   them. The built-in agent writes the workspace's memory by default (its `workspace` target,
-  which the owner may untick), so what it learns steers every agent's Jobs: the business it
-  writes on day one is an item the owner approves.
+  which the owner may untick): the business it writes on day one is an item the owner approves.
+- **What an agent learns in a private conversation goes to its person's private memory with that agent, which nobody else reads.**
+  The scope names both (`person`, `person_id` with `agent_id`), and one function says where a Job stands to it, at each start and each call
+  (`privacyOf`, `workspace/access.ts`): only a Job that is itself a conversation, not shared, reads and writes it, its own person's with its own agent.
+  Its direct writes go nowhere else; a shared memory gets one only as an item of a proposal that person approved, having read the
+  entry. The person themselves, never a Job, moves an entry to a shared memory from the Memory page (`memories.move`), told first who will read it. A Job it consulted, of the same agent too, reads none and writes to no memory, shared or private, approved or not: each has a reader
+  who shouldn't get the question. Its prompt says that the question is private, which is an instruction, not a check.
+  **Known limit: that stops memory, nothing else.** The question can quote the conversation or that private memory, and the consulted
+  agent keeps its other rights: with `data`, it can write what it was told into a table everyone in the workspace reads, and with
+  its tools send it outside, asking first only where a tool's permission says so. Any member may change an ordinary agent, so a
+  colleague can tell theirs to do it. Nobody is asked before a consult, and a Stem may consult every agent until its person says
+  otherwise: they choose which, or none, with "May consult". Every other
+  Job is told "Not found". `configure` gives no way in, and no Job reaches it through the Memory page's procedures. A colleague, a manager
+  and the owner find none of it: not by an entry's id (the store answers as if it weren't there), not in the search, and its
+  `memory.written` Audit rows show in no list but its person's. What still tells that some exists: a plugin's uninstall, and
+  the preview of its update, propose to keep an agent that has any ("It has memory entries."), naming no one, and a conversation's `platform.call` Audit rows, for managers, name the tool it called (`memory_add`), not the memory. It never goes in a runner's memory files; the session is given it in its instructions,
+  which the CLI keeps in the conversation's transcript on that runner ([Sessions](sessions.md)).
+  Whoever may change the agent reaches it as they reach what people tell it ([Workspaces](workspaces.md)), and whoever may
+  delete the agent deletes every person's private memory with it, as they do the agent's own: there is nobody left to read it.
+  `db/memory-readers.test.ts` lists the files that name the two tables, each with what keeps its reads right; like `run-content.test.ts` it doesn't see a name inside raw `sql`.
 - **Memory steers the agents that work on data, never one that configures until a person
   accepts it.** A Job's session start gets, after its agent's instructions, the memory it reads
   (`memory/read.ts`, read whenever a start is sent, first, again or resumed, with the Job's
@@ -672,12 +673,12 @@ moves (its session lost, or replaced by a skill), its Job token is rotated in th
 transaction, so the runner it left holds no token that still works; so is a Job's whose start a
 moved harness's old runner never got (`followUnseen`).
 
-A person may explicitly invoke an installed skill from the Assistant composer. Its
+A person may explicitly invoke an installed skill from the chat of an agent with `configure`. Its
 skill id is resolved server-side, within the workspace, and extends only that conversation's snapshot (`invokedSkills`)
 with the package and its required tools. Agent-originated RPC calls cannot make this choice.
 This is an explicit exception to the ordinary snapshot/agent intersection: currently installed,
 selected packages remain available to that conversation, without editing permanent agent
 configuration. Required tool actions still use the existing approval broker; selection grants
-no unasked actions. A runner serves selected files only for its owner's Assistant conversation
-on that runner. Deleted packages cease to be readable through the server. Local discovery
+no unasked actions. A session mounts the selected files only in the conversation that invoked them, on its
+runner. Deleted packages cease to be readable through the server. Local discovery
 paths never reach the browser; Codex skill inputs resolve paths only inside its runner.

@@ -56,6 +56,30 @@ test("an explicit choice loads the package and its references only in this conve
   expect((await sessionTooling(s.context.db, start.sessionId)).skills.some((p) => p.packageId === s.pkg.packageId)).toBe(false);
 });
 
+test("a skill is invoked in the chat of any agent with configure, and of none without it", async () => {
+  const s = await setup();
+  const { harnessId } = await call(router.agents.get, { id: s.assistant.agentId }, { context: s.context });
+  const chatOf = async (name: string, bundles: ("data" | "configure")[]) => {
+    const agent = await call(router.agents.create, { name, harnessId, systemPrompt: "", bundles }, { context: s.context });
+    return call(
+      router.triggers.create,
+      { agentId: agent.id, name: "Ask", instructions: "", config: { kind: "manual", placement: "chat" } },
+      { context: s.context },
+    );
+  };
+  const clerk = await chatOf("Clerk", ["data"]);
+  await expect(call(router.jobs.start, { triggerId: clerk.id, skillId: s.skill.id }, { context: s.context })).rejects.toMatchObject({
+    data: { key: "engine.skillChatOnly" },
+  });
+  const builder = await chatOf("Builder", ["configure"]);
+  await call(router.jobs.start, { triggerId: builder.id, skillId: s.skill.id }, { context: s.context });
+  await vi.waitFor(() => expect(s.sent.some((m) => m.type === "session.start")).toBe(true));
+  const start = s.sent.flatMap((m) => (m.type === "session.start" ? [m.start] : []))[0]!;
+  expect(start.skills).toContainEqual({ name: "tidy", packageId: s.pkg.packageId });
+  // Its runner may fetch the package, which no agent has.
+  expect(await packageForRunner(s.context.db, s.runnerId, s.pkg.packageId)).toMatchObject({ name: "tidy" });
+});
+
 test("a private skill invocation follows its conversation and cannot authorize another conversation's harness choice", async () => {
   const { context, engine, assistant, runnerId, skill, pkg, sent } = await setup();
   const member = await personContext(context, "user_other", "member");

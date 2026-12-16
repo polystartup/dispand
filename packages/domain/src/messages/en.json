@@ -38,7 +38,7 @@
     },
     "consult": {
       "self": "An agent can't consult itself.",
-      "sides": "{{changes}} changes the workspace and {{keeps}} doesn't: an agent that changes the workspace and one that doesn't never consult each other."
+      "sides": "{{changes}} changes the workspace and {{keeps}} doesn't: an agent that doesn't change the workspace can't consult one that does."
     },
     "guard": {
       "delete": "Stem can't be deleted.",
@@ -552,8 +552,8 @@
     "queuedGone": "This queued message was already sent or removed.",
     "steerUnavailable": "This message can't join the agent's turn now: it goes when the turn ends.",
     "chatRunnerGone": "The chat's runner is no longer available.",
-    "skillChatOnly": "Skills can be invoked in Stem's chats only.",
-    "skillWait": "Wait for Stem to finish its turn before loading another skill.",
+    "skillChatOnly": "Skills can be invoked only in the chat of an agent that changes the workspace.",
+    "skillWait": "Wait for the agent to finish its turn before loading another skill.",
     "skillCodexTools": "This skill brings tools this Codex chat can't load mid-conversation: start a new chat to use it.",
     "fail": {
       "stopped": "Stopped.",
@@ -661,6 +661,7 @@
     "removed": "This entry is removed already.",
     "acceptOnly": "Only an agent's entry, not removed, can be accepted.",
     "notRemoved": "This entry isn't removed.",
+    "changed": "This entry changed since you opened it. Nothing was moved: close this and read it again first.",
     "entry": {
       "pathRule": "The path must be a relative path ending in .md, at most 120 characters, without .., . or empty parts, \\ or a .claude or .mcp.json folder, and not MEMORY.md, CLAUDE.md, AGENTS.md or AGENTS.override.md.",
       "nameEmpty": "The name can't be empty.",

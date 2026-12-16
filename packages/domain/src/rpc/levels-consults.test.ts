@@ -36,14 +36,18 @@ test("levels › no Job consults an Assistant, another person's or its own perso
   expect(await consultProblem(owner.db, runId, own.agentId)).not.toBeNull();
 });
 
-test("levels › Stem consults agents on both sides of `configure`, other agents keep their own side", async () => {
+test("levels › an agent with `configure`, Stem or another, consults agents on both sides; one without never consults one that has it", async () => {
   const owner = await ownerContext();
   const harness = await call(
     router.harnesses.create,
     { type: "cloud", name: "API", kind: "openai-compatible", baseUrl: "https://llm.test/v1", model: "m", systemPrompt: "" } as never,
     { context: owner },
   );
-  const data = await call(router.agents.create, { name: "Clerk", harnessId: harness.id, systemPrompt: "", bundles: ["data"] }, { context: owner });
+  const data = await call(
+    router.agents.create,
+    { name: "Clerk", harnessId: harness.id, systemPrompt: "", bundles: ["data"], consultMode: "auto" },
+    { context: owner },
+  );
   const builder = await call(
     router.agents.create,
     { name: "Builder", harnessId: harness.id, systemPrompt: "", bundles: ["configure"], consultMode: "auto" },
@@ -51,10 +55,16 @@ test("levels › Stem consults agents on both sides of `configure`, other agents
   );
   const stem = await call(router.agents.ensureAssistant, { harnessId: harness.id }, { context: owner });
   expect((await consultRights(owner.db, stem.agentId)).map((a) => a.name)).toEqual(["Builder", "Clerk"]);
-  expect((await consultRights(owner.db, builder.id)).map((a) => a.name)).toEqual([]);
-  expect(await pairProblem(owner.db, owner.workspaceId, stem.agentId, data.id)).toBeNull();
-  expect(await pairProblem(owner.db, owner.workspaceId, builder.id, data.id)).not.toBeNull();
-  // Only these, for Stem, may list either side too; for another agent, its own side only.
-  expect(await owner.db.transaction((tx) => setConsults(tx, owner.workspaceId, stem.agentId, [{ agentId: data.id }]))).toBeNull();
-  expect(await owner.db.transaction((tx) => setConsults(tx, owner.workspaceId, builder.id, [{ agentId: data.id }]))).not.toBeNull();
+  expect((await consultRights(owner.db, builder.id)).map((a) => a.name)).toEqual(["Clerk"]);
+  expect((await consultRights(owner.db, data.id)).map((a) => a.name)).toEqual([]);
+  // Picked one by one, the same rule.
+  for (const [asker, consulted, allowed] of [
+    [stem.agentId, data.id, true],
+    [builder.id, data.id, true],
+    [data.id, builder.id, false],
+  ] as const) {
+    expect((await pairProblem(owner.db, owner.workspaceId, asker, consulted)) === null).toBe(allowed);
+    const problem = await owner.db.transaction((tx) => setConsults(tx, owner.workspaceId, asker, [{ agentId: consulted }]));
+    expect(problem === null).toBe(allowed);
+  }
 });

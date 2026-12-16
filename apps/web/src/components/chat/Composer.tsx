@@ -11,7 +11,8 @@ type Props = {
   runId: string | null;
   /** The person's first sight of Stem, just started: the field takes the focus. */
   firstMeeting?: boolean;
-  assistantAgentId?: string;
+  /** The agent whose chat takes skill commands; null in an agent's chat that takes none, absent in a workflow's. */
+  commandsAgentId?: string | null;
   draftHarnessId?: string;
   tools?: ReactNode;
   open: boolean;
@@ -41,7 +42,7 @@ function WaitingHint({ open, waiting, waitsFor }: Pick<Props, "open" | "waiting"
 export function ChatComposer({
   runId,
   firstMeeting,
-  assistantAgentId,
+  commandsAgentId,
   draftHarnessId,
   tools,
   open,
@@ -109,9 +110,9 @@ export function ChatComposer({
           <div className="flex basis-full flex-wrap gap-1.5 empty:hidden">
             <ComposerPrimitive.Attachments>{composerAttachment}</ComposerPrimitive.Attachments>
           </div>
-          {assistantAgentId ? (
+          {commandsAgentId !== undefined ? (
             <AssistantInput
-              agentId={assistantAgentId}
+              agentId={commandsAgentId}
               draftHarnessId={draftHarnessId}
               runId={runId}
               onTextChange={(value) => aui.composer.setText(value)}

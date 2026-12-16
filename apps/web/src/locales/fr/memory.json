@@ -37,5 +37,35 @@
   "restoreFailed": "Impossible de restaurer l’entrée.",
   "acceptFailed": "Impossible d’accepter l’entrée.",
   "revertFailed": "Impossible de rétablir l’entrée.",
-  "removeFailed": "Impossible de supprimer l’entrée."
+  "removeFailed": "Impossible de supprimer l’entrée.",
+  "private": {
+    "title": "Votre mémoire privée",
+    "description": "Ce que chaque agent a appris dans vos conversations privées avec lui. Seuls vous, et cet agent quand vous discutez avec lui, pouvez le lire.",
+    "with": "Avec {{agent}}",
+    "empty": "Rien pour l’instant. Ce que des agents apprennent dans vos conversations privées s’affiche ici.",
+    "full": "Votre mémoire privée avec {{agent}} est pleine. Déplacez ou supprimez une entrée pour qu’il puisse en enregistrer d’autres."
+  },
+  "move": {
+    "action": "Déplacer vers…",
+    "title": "Déplacer cette entrée",
+    "where": "Vers",
+    "workspace": "La mémoire de l’espace de travail",
+    "data": "La mémoire de la table {{table}}",
+    "agent": "La mémoire de {{agent}}",
+    "confirm": "Tout l’espace de travail pourra lire cette entrée, et des agents s’en serviront. Elle quitte votre mémoire privée.",
+    "submit": "Déplacer",
+    "cancel": "Annuler",
+    "done": {
+      "workspace": "Déplacée vers la mémoire de l’espace de travail",
+      "data": "Déplacée vers la mémoire de la table {{table}}",
+      "agent": "Déplacée vers la mémoire de {{agent}}"
+    },
+    "choose": "Choisissez une mémoire",
+    "unknown": "Nous n’avons pas pu confirmer le déplacement. Vérifiez si l’entrée est toujours dans votre mémoire privée avant de réessayer.",
+    "gone": "Cette mémoire n’existe plus. Rien n’a été déplacé."
+  },
+  "workspace": {
+    "title": "Mémoire de l’espace de travail",
+    "description": "Tout l’espace de travail la lit, et des agents s’en servent."
+  }
 }

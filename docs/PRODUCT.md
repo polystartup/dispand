@@ -9,14 +9,14 @@ Status: Prototype
 - **What it does today:** a web app where the owner assembles agents from harnesses (Claude
   Code and Codex CLI sessions run by the owner's own runners, or model APIs called by the
   server), skills and tools (MCP servers), gives them data tables and a memory (the
-  workspace's, each table's and each agent's, in their Jobs' prompts), wires them into
+  workspace's, each table's, each agent's, and each person's private one with each agent, in their Jobs' prompts), wires them into
   workflows that run by hand or on a schedule, and works with them from dashboards. Plugins
   bring skills, agents and tools from Git repositories and skill sites, in the Claude plugin
   layout or the Agent Plugins standard's, whose Dispand extension also defines tables, agents
   and triggers a workspace can be set up from. **Stem**, a
   built-in agent at the top of the sidebar, is a chat with an agent that may work on the data
-  and configure the workspace, and keeps what it learns about the business in the workspace's
-  memory (the owner may turn that off on its page).
+  and configure the workspace. The business it is told on day one goes in the workspace's
+  memory, once its person approves it.
 - **For whom:** a single owner per install who wants to hand recurring business work to AI
   agents, whatever the business: a law firm, a software studio, a shop.
 - **Direction:** agents own their triggers (data events, polled services, schedules, manual
@@ -37,7 +37,10 @@ Status: Prototype
     never to a private conversation's, and says so wherever it is set up or shown. An agent's own Jobs never fire it.
   - **A conversation is private**: with any agent, only the person who started it reads it, with what its agent asked
     other agents. Managers see in the Audit that it exists, never what it says. What an agent writes
-    from it (a row, a file, a memory entry) is the workspace's, and shows a link to the conversation only to its person. Nothing shares one yet.
+    from it (a row, a file) is the workspace's, and shows a link to the conversation only to its person. Nothing shares one yet.
+  - **What an agent learns in a private conversation goes to that person's private memory with it**, without asking: only
+    their private conversations with that agent read it, and they alone see it, on the Memory page, from which they may
+    move an entry to a memory the workspace reads. An agent that one asks saves nothing in any memory, but may write what it was told in a table. Each Stem's own memory became its person's private memory with it.
   - **A run that isn't a conversation is the workspace's**: every member, and every agent that reads Jobs, can read what a schedule, a poll, an event,
     a button or a dashboard's form started, a workflow's runs and past ones included: prompts, outputs, transcripts and questions. "Runs" lists everyone's
     and says who started each; "Your work" lists yours. Someone else's opens read-only: stopping it, answering its questions and
@@ -194,19 +197,18 @@ Status: Prototype
     page is theirs to change, as any agent's, and stays as they leave it: its instructions (it starts
     with some), harness, model, skills (the platform skill too), rights, tables and chat (deleted or
     turned off, it is made again when they open Stem). It starts working on data and changing tables, on
-    every table. Its page has no escalation controls, and its budget is read there, and changed in Settings › Spending. It consults **Every agent**
-    by default, on both sides of `configure` while it has `configure` itself (on its own side only from a CLI harness whose runner
-    predates steered sessions; **Only these** and **None** are the person's to pick). Once an agent without `configure`
-    has answered it, the conversation is steered: every change it makes waits for its person's
-    approval, it consults no one more, it is told to ask for all the changes left in one proposal
-    (so is any agent that may configure the workspace), and on Claude Code or Codex it goes on in a new session that
-    asks before every command and file edit. Before its first
-    consult in a conversation, its person sees the agent and the exact question, and that people
-    who can read that agent's Jobs will see it (and, when the answer would steer it, that every
-    change asks first from then on). **Continue** lets its consults go for the rest of the
-    conversation (one that would steer it asks again); **Don't consult** refuses them all, and a
-    new conversation asks again. Outside a chat this waits in their Inbox. Its questions
-    outside a chat go to its person. Until a person has one, Home
+    every table. Its budget is read on its page, and changed in Settings › Spending. Its "May consult"
+    starts on **Auto**, and its "May escalate" on **Whitelist** with nobody picked: what its scheduled Jobs ask
+    reaches its person, and nobody else until they pick them.
+  - An agent that can change the workspace (`configure`), Stem or another, may consult any agent but
+    Stem; one that can't may consult only agents that can't either. (From a CLI harness whose runner
+    predates steered sessions, the first consults only agents that can change it too.) Nobody is
+    asked first: what an agent does when asked from a conversation is as private as the conversation,
+    and its own questions go to that person. Once an agent without `configure` has answered it, the conversation is steered:
+    every change it makes waits for its person's approval, it consults no one more, it is told to ask
+    for all the changes left in one proposal (so is any agent that may configure the workspace), and
+    on Claude Code or Codex it goes on in a new session that asks before every command and file edit.
+  - Until a person has a Stem, Home
     opens Stem's page, a fresh install's first page. It looks like the chat about to
     start, short of the one thing it needs. While the workspace has no harness, a person who manages it
     pastes an API key in place (the key step of a new cloud harness). Connect checks the key and
@@ -286,8 +288,8 @@ Status: Prototype
   recorded (90 days by default): past it, the content is removed and the record of what happened
   stays: a run is deleted with its record 730 days after it ended, or once the Audit's rows go if
   they are kept longer; a shorter Audit period prunes only the Audit ([Retention](architecture/retention.md)).
-- **Memory:** workspace entries are on the Memory page; each table and agent has its own
-  Memory tab. Entries can be added, edited, removed and restored. An agent's entry can be
+- **Memory:** a person's private entries, by agent, then the workspace's are on the Memory page; each table and agent has its own
+  Memory tab. Entries can be added, edited, removed and restored, and a private one moved to a shared memory. An agent's entry can be
   reverted; one written without `configure` is marked "Not read by agents that configure"
   until accepted. Accepting lets those agents read it too.
 - **Data** (the owner's memory, an Airtable-like grid):
@@ -318,11 +320,11 @@ Choosing another agent opens that agent’s manual chat and its history. Any mem
 A new cloud harness starts from its API key and provider (a key starting `sk-ant` picks Anthropic until the person picks a provider; OpenAI compatible asks for its base URL). A new Anthropic or OpenAI harness goes to the provider's own API: only a harness saved earlier with another base URL shows and keeps it. Next checks the key with the provider and opens the form preset with the provider's default model and a name such as "Anthropic (API)", numbered when the workspace already has it; when the check fails, the form says why and the fields are filled by hand.
 
 
-In Stem's chat, type `/` to find commands and skills from its harness, supplemented with
+In the chat of Stem, or of any agent that can change the workspace (`configure`), type `/` to find commands and skills from its harness, supplemented with
 skills installed in Dispand. Search by name or description, use arrows and Enter/Tab to select,
 or click an entry. Add arguments and send when ready; Escape closes the picker. Tab leaves
 a loading or empty picker without submitting anything. Dispand-only
-skills load for that conversation without changing Stem's permanent settings. Their
+skills load for that conversation without changing the agent's permanent settings. Their
 required tools retain normal approvals. Wait for a running turn to finish before adding a new
 skill package. Harness discovery failures are shown explicitly; Codex currently exposes its
 skills through this integration, but not its built-in command menu. Built-in Claude commands

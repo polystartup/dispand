@@ -3,7 +3,7 @@ import { eq } from "drizzle-orm";
 import { expect, test } from "vitest";
 import { agents, questions, runs, stepRuns } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
-import { launchedStep, recordingDb, runnerWithClis, ownerContext } from "../runners/test-support.ts";
+import { launchedStep, ownerContext, personContext, recordingDb, runnerWithClis } from "../runners/test-support.ts";
 import { offerForQuestion, remember, toolAnswerPermission } from "./remember.ts";
 import { runBound } from "../engine/views.ts";
 
@@ -114,15 +114,20 @@ test("native scopes roll back with the answer transaction", async () => {
 });
 
 test.each(["run", "always"] as const)(
-  "remembering a CLI rule (scope %s) locks its agent before the Job's run, as an agent's delete does",
+  "remembering a CLI rule (scope %s) locks its agent before the Job's run, as an agent's delete does, whoever made the agent",
   { tags: ["pglite-only"] },
   async (scope) => {
     // The test database runs one transaction at a time: the statements show the locks a real Postgres needs.
     const s = await setup();
+    await personContext(s.context, "user_bo", "member");
+    await s.context.db.update(agents).set({ ownerId: "user_bo" }).where(eq(agents.id, s.agent.id));
     const { db, statements } = await recordingDb(s.context.db);
     expect(await remember(db, { questionId: "q_native", decision: "allow", scope, by: s.by })).toBe(true);
     const at = (table: string) => statements.findIndex((q) => new RegExp(`^select .* from "${table}".* for update`, "s").test(q));
     expect(at("agents")).toBeGreaterThanOrEqual(0);
     expect(at("agents")).toBeLessThan(at("questions"));
+    // A condition on who made it would lock nothing here.
+    expect(statements[at("agents")]).not.toContain("owner_id");
+    if (scope === "always") expect(await s.saved()).toEqual([{ cli: "claude-code", rule: s.payload.remembers, decision: "allow" }]);
   },
 );

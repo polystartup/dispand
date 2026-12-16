@@ -11,6 +11,7 @@ export const AUDIT_SENTINELS = {
   consultQuestion: "sentinel-consult-question-47",
   fileName: "sentinel-file-name-48",
   conversationTitle: "sentinel-conversation-title-49",
+  privateMemory: "sentinel-private-memory-50",
 };
 
 export type AuditRow = {

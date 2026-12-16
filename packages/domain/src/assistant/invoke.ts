@@ -1,5 +1,5 @@
 import { ORPCError } from "@orpc/server";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { requiredToolIds, skillsAndTools } from "../agents/skills-and-tools.ts";
 import type { Db, Tx } from "../db/client.ts";
 import { agents, harnesses, skillPackages, skills, tools, type AgentSnapshot } from "../db/schema.ts";
@@ -16,7 +16,7 @@ export async function invokedSnapshot(
   const [agent] = await db
     .select()
     .from(agents)
-    .where(and(eq(agents.id, snapshot.id), eq(agents.workspaceId, workspaceId), eq(agents.builtIn, "assistant")));
+    .where(and(eq(agents.id, snapshot.id), eq(agents.workspaceId, workspaceId), sql`${agents.bundles} ? 'configure'`));
   if (!agent) throw new ORPCError("FORBIDDEN", message("engine.skillChatOnly"));
   const [skill] = await db
     .select({ name: skills.name, packageId: skillPackages.id, package: skillPackages.name, required: requiredToolIds })

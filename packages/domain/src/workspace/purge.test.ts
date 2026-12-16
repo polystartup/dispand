@@ -2,7 +2,7 @@ import { call } from "@orpc/server";
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { expect, onTestFinished, test, vi } from "vitest";
 import { ensureAssistant } from "../agents/builtin.ts";
-import { agents, audit, eventFires, events, organizationMembers, organizations, runs, tables, triggers, user } from "../db/schema.ts";
+import { agents, audit, eventFires, events, memories, organizationMembers, organizations, runs, tables, triggers, user } from "../db/schema.ts";
 import { forced } from "../db/test-support.ts";
 import { Scheduler } from "../engine/scheduler.ts";
 import { router } from "../rpc/router.ts";
@@ -28,6 +28,11 @@ test("the purge deletes people archived longer than their organization's retenti
   await personContext(owner, "sam", "member");
   const { agentId } = await ensureAssistant(db, "pat", harness.id, workspaceId);
   const table = await call(router.tables.create, { name: "Notes" }, { context: pat });
+  const { id: quill } = await call(router.agents.create, { name: "Quill", harnessId: harness.id, systemPrompt: "" }, { context: owner });
+  const entry = { path: "a.md", name: "A", description: "About", type: "fact" as const, body: "Hers" };
+  await call(router.memories.write, { where: { scope: "workspace" }, entry }, { context: pat });
+  await call(router.memories.write, { where: { scope: "person", agentId: quill }, entry }, { context: pat });
+  await call(router.memories.write, { where: { scope: "person", agentId: quill }, entry }, { context: owner });
   await call(router.organization.archiveMember, { userId: "pat" }, { context: named });
   await call(router.organization.archiveMember, { userId: "sam" }, { context: named });
   const now = Date.now();
@@ -53,6 +58,11 @@ test("the purge deletes people archived longer than their organization's retenti
   expect(await purgeArchivedPeople(owner, new Date(now))).toEqual({ purged: 1 });
   expect(await people()).toEqual(["sam"]);
   expect(await db.select().from(agents).where(eq(agents.id, agentId))).toEqual([]);
+  // Their private memory with an agent too; a colleague's with it, and what they wrote for everyone, stay.
+  expect(await db.select({ scope: memories.scope, personId: memories.personId }).from(memories).orderBy(memories.scope)).toEqual([
+    { scope: "person", personId: owner.ownerId },
+    { scope: "workspace", personId: null },
+  ]);
   expect(await db.select({ ownerId: tables.ownerId }).from(tables).where(eq(tables.id, table.id))).toEqual([{ ownerId: null }]);
   expect(await db.select({ details: audit.details }).from(audit).where(eq(audit.action, "workspace.personPurged"))).toEqual([{ details: { userId: "pat" } }]);
 

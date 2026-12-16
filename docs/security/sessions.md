@@ -68,10 +68,14 @@
   can't be relied on where Docker's network isn't the machine's). Until it passes, the image starts nothing the server asks for, and its log
   names the failed checks; native plugin management stays refused in the image. The bare install (`install.sh`) keeps running sessions as the machine's user.
 - **A conversation's files and transcript stay on the disk of its runner**, as of every Job there: whoever administers
-  that machine can read them, private in Dispand or not. In the image, a session's worker mounts its own conversation's alone.
-  On the bare install, every conversation's are in folders of one user: a Codex session there reads the machine
-  (below), so anyone who chats with an agent on that runner can have it read another person's. A conversation that moves to
-  another runner is sent there whole, and its copy on the former one stays.
+  that machine can read them, private in Dispand or not. The transcript also holds what the session was given of its person's
+  private memory, in its instructions or by `memory_read`. In the image, a session's worker mounts its own conversation's alone
+  (`test/sandbox/two-conversations.test.ts`).
+  On the bare install, every conversation's are in folders of one user. A Codex command there, approved or not, reads the machine but
+  the CLIs' homes (below): another person's run folder, not their transcript. A command that someone allows in their own Claude
+  Code session and, without being asked, any command of either CLI under `bypassPermissions` run as that user, so they can read
+  both, with the private memory in the transcript. An organization that needs them kept from colleagues runs the image.
+  A conversation that moves to another runner is sent there whole, and its copy on the former one stays.
 - **A personal subscription is spent only by its subscriber's own attended actions, checked at
   each use, and never enters a worker** (`apps/runner/src/subscriptions/`,
   `packages/domain/src/runners/grants.ts`). It must never happen that a subscription credential
@@ -364,7 +368,7 @@
   `canUseTool` or Codex's approval requests, and the owner. The server sends a steered start, or any
   answer from the other side of `configure`, only to a runner whose protocol, as it last said, is
   46 or later (`runnerTakesSteering`): a steered Job's session on an older one fails
-  (`STEERED_ON_CLI`), and a Stem Job there keeps the same-side reach.
+  (`STEERED_ON_CLI`), and a Job with `configure` there keeps the same-side reach.
 
 Protocol 20 carries an optional `remember: run | always` on permission answers. Runner MCP
 action names in grant lists are bounded raw server-local names, including punctuation. The

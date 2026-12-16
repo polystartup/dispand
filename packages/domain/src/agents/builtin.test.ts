@@ -264,9 +264,9 @@ test("Stem learns into the workspace's memory: made so, given so once by the mig
   expect(await learning()).toEqual(["agent"]);
 });
 
-test("a new Stem consults every agent, until its person sets None", async () => {
+test("a new Stem consults every agent and may ask its person, but nobody else until they pick them", async () => {
   const { context, agentId, fields } = await withAssistant();
-  expect(await call(router.agents.get, { id: agentId }, { context })).toMatchObject({ consultMode: "auto", escalateMode: "disabled" });
+  expect(await call(router.agents.get, { id: agentId }, { context })).toMatchObject({ consultMode: "auto", escalateMode: "whitelist", escalations: [] });
   await call(router.agents.update, { ...fields, consultMode: "disabled" }, { context });
   expect((await call(router.agents.get, { id: agentId }, { context })).consultMode).toBe("disabled");
 });

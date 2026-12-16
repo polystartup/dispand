@@ -395,7 +395,7 @@ export const agents = pgTable(
     allTables: boolean("all_tables").notNull().default(true),
     // Where its Jobs may write memory (`memory/model.ts`); empty, they learn nothing.
     selfLearning: jsonb("self_learning").$type<MemoryTarget[]>().notNull().default([]),
-    // Which agents its Jobs may consult (`agents/consults.ts`): none, every same-side agent of the workspace, or those `agent_consults` lists.
+    // Which agents its Jobs may consult (`agents/consults.ts`): none, every one they may, or those `agent_consults` lists.
     consultMode: text("consult_mode", { enum: ROUTING_MODES }).notNull().default("disabled"),
     // Which people its Jobs may ask outside a chat (`agents/escalations.ts`): none, every member with a profile, or those `agent_escalations` lists.
     escalateMode: text("escalate_mode", { enum: ROUTING_MODES }).notNull().default("disabled"),
@@ -458,9 +458,6 @@ export const RUN_SOURCES = ["workflow", "agent"] as const;
 export type RunSource = (typeof RUN_SOURCES)[number];
 export const RUN_STATUSES = ["running", "waiting", "succeeded", "failed"] as const;
 export type RunStatus = (typeof RUN_STATUSES)[number];
-/** Stem's consults in a Job, as its person decided (`engine/consult-gate.ts`): allowed without steering, allowed even steering, or refused. */
-export const CONSULT_DECISIONS = ["continue", "continue-steering", "decline"] as const;
-export type ConsultDecision = (typeof CONSULT_DECISIONS)[number];
 /** What started a run: the owner (from a browser, in its `timezone`), or a schedule's fire for `scheduledFor` (ISO 8601, UTC). */
 export type RunTrigger =
   | { type: "manual"; timezone?: string }
@@ -793,8 +790,6 @@ export const runs = pgTable(
     contentRemovedAt: timestamp("content_removed_at", { withTimezone: true }),
     // When the Job first received outside text (`engine/steering.ts`): from then on it asks before every change. Written once.
     steeredAt: timestamp("steered_at", { withTimezone: true }),
-    // Its person's answer to Stem's first consult in it (`engine/consult-gate.ts`): null until asked and answered.
-    consultDecision: text("consult_decision", { enum: CONSULT_DECISIONS }),
     // The conversation the run is in (`workspace/access.ts`), written once at its creation: a chat's own id, its asker's
     // for a consulted run, null for a run of the workspace's. Deleting the conversation deletes what it consulted.
     conversationId: text("conversation_id").references((): AnyPgColumn => runs.id, { onDelete: "cascade" }),
@@ -831,7 +826,6 @@ export const runs = pgTable(
     index("runs_workspace_idx").on(t.workspaceId, t.createdAt, t.id),
     oneOf(t.source, RUN_SOURCES),
     oneOf(t.status, RUN_STATUSES),
-    oneOf(t.consultDecision, CONSULT_DECISIONS),
   ],
 );
 
@@ -2323,11 +2317,12 @@ export const audit = pgTable(
   ],
 );
 
-const MEMORY_SCOPES = ["workspace", "table", "agent"] as const;
+const MEMORY_SCOPES = ["workspace", "table", "agent", "person"] as const;
 /**
- * Memory (`memory/`): one row per entry of the workspace's, a table's or an agent's memory, as its
- * current revision says. Exactly the scope's column is set, and a table's or an agent's memory
- * goes with it. A removed entry keeps its row (`removed_at`) so it can be restored, and a later
+ * Memory (`memory/`): one row per entry of the workspace's, a table's or an agent's memory, or of a person's private
+ * memory with an agent (`person`: `person_id` and `agent_id`), as its current revision says. Exactly the scope's columns
+ * are set, and the memory goes with each thing they name. `owner_id` says who
+ * wrote it first, never whose it is. A removed entry keeps its row (`removed_at`) so it can be restored, and a later
  * write at its path brings it back. `accepted_at`: a person accepted the current revision, written
  * by an agent; cleared by the agent's next write.
  */
@@ -2342,6 +2337,7 @@ export const memories = pgTable(
     scope: text("scope", { enum: MEMORY_SCOPES }).notNull(),
     tableId: text("table_id").references(() => tables.id, { onDelete: "cascade" }),
     agentId: text("agent_id").references(() => agents.id, { onDelete: "cascade" }),
+    personId: text("person_id").references(() => user.id, { onDelete: "cascade" }),
     path: text("path").notNull(),
     name: text("name").notNull(),
     description: text("description").notNull(),
@@ -2354,12 +2350,13 @@ export const memories = pgTable(
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
-    uniqueIndex("memories_scope_path_idx").on(t.workspaceId, t.scope, sql`coalesce(${t.tableId}, ${t.agentId}, '')`, t.path),
+    uniqueIndex("memories_scope_path_idx").on(t.workspaceId, t.scope, sql`coalesce(${t.tableId}, ${t.agentId}, '')`, sql`coalesce(${t.personId}, '')`, t.path),
     index("memories_table_idx").on(t.tableId),
     index("memories_agent_idx").on(t.agentId),
+    index("memories_person_idx").on(t.personId),
     check(
       "memories_scope_check",
-      sql`(${t.scope} = 'workspace' and ${t.tableId} is null and ${t.agentId} is null) or (${t.scope} = 'table' and ${t.tableId} is not null and ${t.agentId} is null) or (${t.scope} = 'agent' and ${t.agentId} is not null and ${t.tableId} is null)`,
+      sql`(${t.scope} = 'workspace' and ${t.tableId} is null and ${t.agentId} is null and ${t.personId} is null) or (${t.scope} = 'table' and ${t.tableId} is not null and ${t.agentId} is null and ${t.personId} is null) or (${t.scope} = 'agent' and ${t.agentId} is not null and ${t.tableId} is null and ${t.personId} is null) or (${t.scope} = 'person' and ${t.personId} is not null and ${t.agentId} is not null and ${t.tableId} is null)`,
     ),
     oneOf(t.type, MEMORY_TYPES),
   ],

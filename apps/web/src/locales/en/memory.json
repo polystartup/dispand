@@ -37,5 +37,35 @@
   "restoreFailed": "Could not restore the entry.",
   "acceptFailed": "Could not accept the entry.",
   "revertFailed": "Could not revert the entry.",
-  "removeFailed": "Could not remove the entry."
+  "removeFailed": "Could not remove the entry.",
+  "private": {
+    "title": "Your private memory",
+    "description": "What each agent learned in your private conversations with it. Only you, and that agent when you chat with it, read it.",
+    "with": "With {{agent}}",
+    "empty": "Nothing yet. What agents learn in your private conversations shows here.",
+    "full": "Your private memory with {{agent}} is full. Move or remove an entry so it can save more."
+  },
+  "move": {
+    "action": "Move to…",
+    "title": "Move this entry",
+    "where": "Where",
+    "workspace": "The workspace's memory",
+    "data": "The memory of the table {{table}}",
+    "agent": "{{agent}}'s memory",
+    "confirm": "Everyone in the workspace will read this entry, and agents will use it. It leaves your private memory.",
+    "submit": "Move",
+    "cancel": "Cancel",
+    "done": {
+      "workspace": "Moved to the workspace's memory",
+      "data": "Moved to the memory of the table {{table}}",
+      "agent": "Moved to {{agent}}'s memory"
+    },
+    "choose": "Choose a memory",
+    "unknown": "We couldn't confirm the move. Check whether the entry is still in your private memory before you try again.",
+    "gone": "This memory no longer exists. Nothing was moved."
+  },
+  "workspace": {
+    "title": "Workspace memory",
+    "description": "Everyone in the workspace reads it, and agents use it."
+  }
 }

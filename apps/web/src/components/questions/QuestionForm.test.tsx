@@ -126,6 +126,13 @@ test.each(["allow", "deny"] as const)("a scoped %s sends the selected owner choi
   );
   const user = userEvent.setup();
   expect(screen.queryByRole("button", { name: "Always allow" })).toBeNull();
+  // The lasting choice says who will read it.
+  expect(
+    screen.getByRole("radio", {
+      name: "Remember this for this and all future runs",
+      description: "This rule, with any command in it, shows on the agent's page. Unless the agent is your Stem, everyone in the workspace can read it.",
+    }),
+  ).toBeTruthy();
   await user.click(screen.getByLabelText("Remember this for this run only"));
   await user.click(screen.getByRole("button", { name: decision === "allow" ? "Allow" : "Deny" }));
   expect(onAnswer).toHaveBeenLastCalledWith({ kind: "permission", decision, remember: "run" });
@@ -149,6 +156,7 @@ test("a run-only offer has no future-run option", () => {
   );
   expect(screen.getByLabelText("Remember this for this run only")).toBeTruthy();
   expect(screen.queryByLabelText("Remember this for this and all future runs")).toBeNull();
+  expect(screen.queryByText(/everyone in the workspace can read/)).toBeNull();
 });
 
 test("Codex remembers Allow while Deny applies only to the current call", async () => {
@@ -193,38 +201,4 @@ test("a checkpoint is one whole French sentence per root kind, the generic one f
     expect(screen.getByText("Agents : Clerk et Auditor")).toBeTruthy();
     cleanup();
   }
-});
-
-test("Stem's consult names the agent and the exact question, says who sees it and when it steers, and answers Continue or Don't consult", async () => {
-  const input = { consultId: "q_1", agentId: "agent_1", agent: "Expert", question: "Which plan fits Acme?", steers: false };
-  const plain: QuestionPayload = { kind: "permission", toolName: "consult_confirm", input, canAlwaysAllow: false };
-  const onAnswer = vi.fn<(a: Answer) => void>();
-  const user = userEvent.setup();
-  render(<QuestionForm question={{ payload: plain, consultConfirm: true }} onAnswer={onAnswer} />);
-  expect(screen.getByText(/wants to ask/).textContent).toBe("Stem wants to ask Expert:");
-  expect(screen.getByText("Which plan fits Acme?")).toBeTruthy();
-  expect(screen.getByText("People who can read Expert's Jobs will see this question.")).toBeTruthy();
-  expect(screen.queryByText(/will ask you first/)).toBeNull();
-  expect(screen.queryByRole("button", { name: /Allow/ })).toBeNull();
-  await user.click(screen.getByRole("button", { name: "Continue" }));
-  await user.click(screen.getByRole("button", { name: "Don't consult" }));
-  expect(onAnswer.mock.calls.map(([a]) => a)).toEqual([
-    { kind: "permission", decision: "allow" },
-    { kind: "permission", decision: "deny" },
-  ]);
-  cleanup();
-  render(<QuestionForm question={{ payload: { ...plain, input: { ...input, steers: true } }, consultConfirm: true }} onAnswer={() => {}} />);
-  expect(screen.getByText(/every change in this conversation will ask you first/)).toBeTruthy();
-  cleanup();
-  // A session's own permission of that name is an ordinary one: only the server's flag makes the card.
-  setup(plain);
-  expect(screen.queryByRole("button", { name: "Continue" })).toBeNull();
-  cleanup();
-  render(
-    <I18nextProvider i18n={createI18n("fr")}>
-      <QuestionForm question={{ payload: { ...plain, input: { ...input, steers: true } }, consultConfirm: true }} onAnswer={() => {}} />
-    </I18nextProvider>,
-  );
-  expect(screen.getByRole("button", { name: "Ne pas consulter" })).toBeTruthy();
-  expect(screen.getByText(/vous sera d’abord demandé/)).toBeTruthy();
 });

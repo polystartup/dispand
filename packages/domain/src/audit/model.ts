@@ -36,9 +36,6 @@ export const AUDIT_ACTIONS = [
   "question.unanswered",
   "consult.asked",
   "consult.ended",
-  "consult.confirmAsked",
-  "consult.continued",
-  "consult.declined",
   "platform.call",
   "tool.call",
   "tool.moved",
@@ -203,7 +200,7 @@ export const AuditDetails = z
     /** `job.paused` at a budget: `budget`, or `jobLimit` at its limit per Job. */
     reason: kind.or(z.literal("jobLimit")),
     operation: kind,
-    /** A budget's or a limit per Job's subject: `workspace`, `agent`, `trigger`, `stem` or `job` (a memory's: `workspace`, `table`, `agent`; a trigger's: `agent`, when the chat its agent opens on has other instructions). */
+    /** A budget's or a limit per Job's subject: `workspace`, `agent`, `trigger`, `stem` or `job` (a memory's: `workspace`, `table`, `agent`, `person`; a trigger's: `agent`, when the chat its agent opens on has other instructions). */
     scope: kind,
     status: kind,
     /** A workspace role given: `manager` or `member`. */

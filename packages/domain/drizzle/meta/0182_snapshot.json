@@ -1,6 +1,6 @@
 {
-  "id": "1a2602e1-6343-499d-9b8b-d6424d55f000",
-  "prevId": "54351500-f56d-4825-90fb-504407669efc",
+  "id": "153b5f3e-9396-49aa-bb14-60034d050d3a",
+  "prevId": "302a8cc1-966a-44b4-bd1a-fc6259db45aa",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -1499,11 +1499,11 @@
       "checkConstraints": {
         "audit_action_check": {
           "name": "audit_action_check",
-          "value": "\"audit\".\"action\" in ('job.created', 'job.queued', 'job.started', 'job.grantIssued', 'job.paused', 'job.turn', 'job.turnInterrupt', 'job.reopened', 'job.chatSelection', 'job.woken', 'job.steered', 'job.waiting', 'job.finished', 'job.failed', 'job.skipped', 'job.failureAcknowledged', 'checkpoint.reached', 'checkpoint.answered', 'question.asked', 'question.answered', 'question.awaitingConsent', 'question.consented', 'question.expired', 'question.refused', 'question.rerouted', 'question.unanswered', 'consult.asked', 'consult.ended', 'consult.confirmAsked', 'consult.continued', 'consult.declined', 'platform.call', 'tool.call', 'tool.moved', 'poll.run', 'poll.itemRetried', 'event.recorded', 'memory.written', 'agent.updated', 'harness.updated', 'trigger.created', 'trigger.updated', 'trigger.deleted', 'plugin.decided', 'plugin.nativeGranted', 'plugin.nativeApproved', 'plugin.nativeWanted', 'plugin.nativeDeclined', 'plugin.nativeDeclineCleared', 'workspace.created', 'workspace.renamed', 'workspace.runnerRegistered', 'workspace.runnerRevoked', 'workspace.harnessMoved', 'workspace.subscriptionEnrolled', 'workspace.subscriptionEnded', 'workspace.memberRemoved', 'workspace.memberAssigned', 'workspace.organizationMemberRemoved', 'workspace.ownershipTransferred', 'workspace.personArchived', 'workspace.personPurged', 'workspace.personRestored', 'workspace.retentionChanged', 'workspace.contentRemoved', 'workspace.invited', 'workspace.invitationRevoked', 'workspace.invitationAccepted', 'profile.updated', 'budget.set', 'budget.warned', 'budget.reached', 'budget.answered', 'budget.stopped', 'budget.resumed', 'budget.jobLimitReached', 'budget.jobLimitAnswered')"
+          "value": "\"audit\".\"action\" in ('job.created', 'job.queued', 'job.started', 'job.grantIssued', 'job.paused', 'job.turn', 'job.turnInterrupt', 'job.reopened', 'job.chatSelection', 'job.woken', 'job.steered', 'job.waiting', 'job.finished', 'job.failed', 'job.skipped', 'job.failureAcknowledged', 'checkpoint.reached', 'checkpoint.answered', 'question.asked', 'question.answered', 'question.awaitingConsent', 'question.consented', 'question.expired', 'question.refused', 'question.rerouted', 'question.unanswered', 'consult.asked', 'consult.ended', 'platform.call', 'tool.call', 'tool.moved', 'poll.run', 'poll.itemRetried', 'event.recorded', 'memory.written', 'agent.updated', 'harness.updated', 'skill.updated', 'tool.updated', 'tool.signedIn', 'trigger.created', 'trigger.updated', 'trigger.deleted', 'plugin.decided', 'plugin.nativeGranted', 'plugin.nativeApproved', 'plugin.nativeWanted', 'plugin.nativeDeclined', 'plugin.nativeDeclineCleared', 'workspace.created', 'workspace.renamed', 'workspace.runnerRegistered', 'workspace.runnerRevoked', 'workspace.harnessMoved', 'workspace.subscriptionEnrolled', 'workspace.subscriptionEnded', 'workspace.memberRemoved', 'workspace.memberAssigned', 'workspace.organizationMemberRemoved', 'workspace.ownershipTransferred', 'workspace.personArchived', 'workspace.personPurged', 'workspace.personRestored', 'workspace.retentionChanged', 'workspace.contentRemoved', 'workspace.invited', 'workspace.invitationRevoked', 'workspace.invitationAccepted', 'profile.updated', 'budget.set', 'budget.warned', 'budget.reached', 'budget.answered', 'budget.stopped', 'budget.resumed', 'budget.jobLimitReached', 'budget.jobLimitAnswered')"
         },
         "audit_resource_type_check": {
           "name": "audit_resource_type_check",
-          "value": "\"audit\".\"resource_type\" in ('job', 'root', 'question', 'consult', 'tool', 'trigger', 'poll', 'table', 'row', 'field', 'agent', 'harness', 'proposal', 'plugin', 'marketplace', 'memory', 'artifact', 'workspace', 'user', 'budget')"
+          "value": "\"audit\".\"resource_type\" in ('job', 'root', 'question', 'consult', 'tool', 'skill', 'trigger', 'poll', 'table', 'row', 'field', 'agent', 'harness', 'proposal', 'plugin', 'marketplace', 'memory', 'artifact', 'workspace', 'user', 'budget')"
         },
         "audit_result_check": {
           "name": "audit_result_check",
@@ -2936,6 +2936,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "person_id": {
+          "name": "person_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "path": {
           "name": "path",
           "type": "text",
@@ -3021,6 +3027,12 @@
               "nulls": "last"
             },
             {
+              "expression": "coalesce(\"person_id\", '')",
+              "asc": true,
+              "isExpression": true,
+              "nulls": "last"
+            },
+            {
               "expression": "path",
               "isExpression": false,
               "asc": true,
@@ -3052,6 +3064,21 @@
           "columns": [
             {
               "expression": "agent_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "memories_person_idx": {
+          "name": "memories_person_idx",
+          "columns": [
+            {
+              "expression": "person_id",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
@@ -3115,6 +3142,19 @@
           ],
           "onDelete": "cascade",
           "onUpdate": "no action"
+        },
+        "memories_person_id_user_id_fk": {
+          "name": "memories_person_id_user_id_fk",
+          "tableFrom": "memories",
+          "tableTo": "user",
+          "columnsFrom": [
+            "person_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -3123,7 +3163,7 @@
       "checkConstraints": {
         "memories_scope_check": {
           "name": "memories_scope_check",
-          "value": "(\"memories\".\"scope\" = 'workspace' and \"memories\".\"table_id\" is null and \"memories\".\"agent_id\" is null) or (\"memories\".\"scope\" = 'table' and \"memories\".\"table_id\" is not null and \"memories\".\"agent_id\" is null) or (\"memories\".\"scope\" = 'agent' and \"memories\".\"agent_id\" is not null and \"memories\".\"table_id\" is null)"
+          "value": "(\"memories\".\"scope\" = 'workspace' and \"memories\".\"table_id\" is null and \"memories\".\"agent_id\" is null and \"memories\".\"person_id\" is null) or (\"memories\".\"scope\" = 'table' and \"memories\".\"table_id\" is not null and \"memories\".\"agent_id\" is null and \"memories\".\"person_id\" is null) or (\"memories\".\"scope\" = 'agent' and \"memories\".\"agent_id\" is not null and \"memories\".\"table_id\" is null and \"memories\".\"person_id\" is null) or (\"memories\".\"scope\" = 'person' and \"memories\".\"person_id\" is not null and \"memories\".\"agent_id\" is not null and \"memories\".\"table_id\" is null)"
         },
         "memories_type_check": {
           "name": "memories_type_check",
@@ -6360,12 +6400,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "consult_decision": {
-          "name": "consult_decision",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
         "conversation_id": {
           "name": "conversation_id",
           "type": "text",
@@ -6705,10 +6739,6 @@
         "runs_status_check": {
           "name": "runs_status_check",
           "value": "\"runs\".\"status\" in ('running', 'waiting', 'succeeded', 'failed')"
-        },
-        "runs_consult_decision_check": {
-          "name": "runs_consult_decision_check",
-          "value": "\"runs\".\"consult_decision\" in ('continue', 'continue-steering', 'decline')"
         }
       },
       "isRLSEnabled": false

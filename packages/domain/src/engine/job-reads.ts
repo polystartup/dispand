@@ -6,6 +6,7 @@ import { jobMemoryPrompt } from "../memory/read.ts";
 import { tableScope } from "../platform/rights.ts";
 import { stored } from "../messages/index.ts";
 import { pollProblem } from "../tools/pollable.ts";
+import { MEMORY, recordingReads } from "../workspace/private-reads.ts";
 import { JOB } from "../triggers/model.ts";
 import { CLOUD_SOURCE, type Harness, isCloud, type StartParams } from "./harness.ts";
 import { timezonePrompt } from "./job-def.ts";
@@ -19,7 +20,9 @@ import type { StepRow } from "./views.ts";
  * A start as it is sent: a Job's gets its memory as it is now, after its agent's instructions
  * (and on a runner as files too), read with the Job's rights at this moment, and the owner's
  * time zone when they started it from their browser. The stored start never holds the memory,
- * so a start sent again (a reconcile, a slot handed over, a resume) reads it again. Null when the
+ * so a start sent again (a reconcile, a slot handed over, a resume) reads it again. A private
+ * conversation handed what others of its person's left in their private memory is recorded as having
+ * read it, in the same transaction. Null when the
  * Job's snapshot doesn't parse: the start isn't sent.
  */
 export async function withMemory(db: Db, harness: Harness, step: StepRow, start: StartParams): Promise<StartParams | null> {
@@ -32,7 +35,12 @@ export async function withMemory(db: Db, harness: Harness, step: StepRow, start:
   // Built from the snapshot's instructions, whatever the stored start holds. On a runner, the
   // same reading also goes as files (`CliHarnessAdapter.start`).
   const onRunner = !isCloud(harness);
-  const { prompt, memory } = await jobMemoryPrompt(db, run, onRunner);
+  // Only a conversation reads private memory: any other Job has nothing to record, and takes no transaction.
+  const job = run.conversationId === run.id ? { runId: run.id } : undefined;
+  const { prompt, memory } = await recordingReads({ db, job }, async (tx) => {
+    const value = await jobMemoryPrompt(tx, run, onRunner);
+    return { value, from: value.elsewhere ? [MEMORY] : [] };
+  });
   const timezone = run.trigger.type === "manual" && run.trigger.timezone ? timezonePrompt(run.trigger.timezone) : "";
   return { ...start, systemPrompt: [run.snapshot.systemPrompt, timezone, prompt].filter(Boolean).join("\n\n"), ...(onRunner ? { jobMemory: memory } : {}) };
 }

@@ -259,7 +259,8 @@ function full(where: MemoryScope, label: string): JobMemory["scopes"][number] {
     workspaceId: "ws",
     scope: where.scope,
     tableId: where.scope === "table" ? where.tableId : null,
-    agentId: where.scope === "agent" ? where.agentId : null,
+    agentId: "agentId" in where ? where.agentId : null,
+    personId: "personId" in where ? where.personId : null,
     path: `${wide(MAX_MEMORY_PATH_LENGTH - 3, i)}.md`,
     name: wide(MAX_MEMORY_NAME, i),
     description: wide(MAX_MEMORY_DESCRIPTION, i),
@@ -276,7 +277,10 @@ function full(where: MemoryScope, label: string): JobMemory["scopes"][number] {
 
 test("every scope at its caps: the workspace's and the agent's indexes whole, tables whole or named, the start within the protocol", () => {
   const tables = ["tbl_a", "tbl_b", "tbl_c"].map((id) => full({ scope: "table", tableId: id }, `Table ${"€".repeat(50)} (${id})`));
-  const memory: JobMemory = { scopes: [full({ scope: "workspace" }, "Workspace"), full({ scope: "agent", agentId: "agent_1" }, "This agent"), ...tables] };
+  const own = full({ scope: "person", personId: "ana", agentId: "agent_1" }, "Private");
+  const memory: JobMemory = {
+    scopes: [full({ scope: "workspace" }, "Workspace"), full({ scope: "agent", agentId: "agent_1" }, "This agent"), own, ...tables],
+  };
   const block = memoryPrompt(memory);
   expect(block.length).toBeLessThanOrEqual(MEMORY_PROMPT_BUDGET);
   // It fills what the indexes leave: some entries, not all.
@@ -284,8 +288,8 @@ test("every scope at its caps: the workspace's and the agent's indexes whole, ta
   expect(block).toContain(memoryIndex(memory.scopes[0]!.entries));
   expect(block).toContain(memoryIndex(memory.scopes[1]!.entries));
   const closing = block.slice(block.lastIndexOf("\n\nMore memory, with memory_read: "));
-  for (const t of tables) {
-    // Each table: its index whole, or left out whole and named.
+  for (const t of [own, ...tables]) {
+    // Each table, and a person's private memory: its index whole, or left out whole and named.
     expect(block.includes(memoryIndex(t.entries)) !== closing.includes(`${t.label}, whole`)).toBe(true);
   }
   expect(closing).toMatch(/Workspace, \d+ entries/);

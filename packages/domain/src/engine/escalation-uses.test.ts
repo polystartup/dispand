@@ -59,7 +59,6 @@ const NOT_USES: Record<string, string> = {
   "platform/proposals.ts":
     "shows a proposal to its Approval's addressee, whose reader the procedure admitted to the workspace first; an Approval is no escalation: it has no route",
   "plugins/resolve.ts": "writes a plugin update's Approval, which is no escalation",
-  "engine/consult-gate.ts": "writes Stem's consult Approval, which is no escalation",
   "spending/items.ts": "writes and acknowledges a notice about spending, which is no escalation: it has no route",
   "spending/job-items.ts": "writes and moves the limit-per-Job notice, which is no escalation: it has no route",
   "assistant/review.ts": "counts stale items for the Assistant's review: never shows, answers or notifies one",

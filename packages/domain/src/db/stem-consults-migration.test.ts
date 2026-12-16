@@ -1,6 +1,6 @@
 import { sql } from "drizzle-orm";
 import { expect, onTestFinished, test } from "vitest";
-import { closeDb, migrateDb, openDb } from "./client.ts";
+import { closeDb, openDb } from "./client.ts";
 import { agents } from "./schema.ts";
 import { migrateTo } from "./upgrade-fixture.ts";
 
@@ -17,7 +17,7 @@ test("every existing Stem consults every agent and escalates to nobody on upgrad
     ('stem_picked', 'space', 'Assistant', 'harness', '', 'assistant', 'whitelist', 'disabled', false),
     ('agent', 'space', 'Notes', 'harness', '', null, 'whitelist', 'auto', true)`);
 
-  await migrateDb(db);
+  await migrateTo(db, "0164_stem_consults_every_agent");
   expect(
     await db
       .select({ id: agents.id, consult: agents.consultMode, escalate: agents.escalateMode, prefer: agents.preferAgents, revision: agents.revision })

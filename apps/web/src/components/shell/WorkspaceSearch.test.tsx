@@ -71,6 +71,23 @@ test("a field-only match opens its table at that exact field", async () => {
   expect(navigate).toHaveBeenCalledWith({ to: "/settings/data/$tableId", params: { tableId: "t" }, search: { field: "f" } });
 });
 
+test("an entry of an agent's memory opens on its page, one of the person's private memory with it on theirs", async () => {
+  const { user, box } = open();
+  const found = { name: "Delivery times", tableId: null, agentId: "agt" };
+  fake.search.resources.mockResolvedValue({
+    ...empty,
+    memories: [
+      { ...found, id: "shared", scope: "agent" },
+      { ...found, id: "mine", name: "My suppliers", scope: "person" },
+    ],
+  });
+  await user.type(box, "supp");
+  await user.click(await screen.findByRole("option", { name: "My suppliers" }));
+  expect(navigate).toHaveBeenCalledWith({ to: "/settings/memory", search: { memory: "mine" } });
+  await user.click(screen.getByRole("option", { name: "Delivery times" }));
+  expect(navigate).toHaveBeenCalledWith({ to: "/settings/agents/$id", params: { id: "agt" }, search: { tab: "memory", memory: "shared" } });
+});
+
 test("clears previous remote results while the next query is loading", async () => {
   const { user, box } = open();
   fake.search.resources.mockResolvedValueOnce({ ...empty, pages: [{ id: "p", name: "Support overview" }] }).mockImplementation(() => new Promise(() => {}));

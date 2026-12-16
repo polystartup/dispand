@@ -43,7 +43,6 @@ const PUBLISH_BRANCHES =
   'else if (e.type === "job") { const started = this.announceCheckpoints().then(() => inRunScope(this.db, e.runId, () => this.continueRun(e.runId))); ' +
   'this.keep(started.catch((err: unknown) => logError("consulted Job start failed", err, { ref: e.runId }))); } ' +
   'else if (e.type === "end") this.endSessions(e.steps); ' +
-  'else if (e.type === "consults") this.keep(inRunScope(this.db, e.runId, () => this.consults.openWaitingConsults([e.runId])).catch((err: unknown) => logError("waiting consults failed", err, { ref: e.runId }))); ' +
   'else if (e.type === "reached") { const { runId, workspaceId, budgets, need } = e; ' +
   "const told = inRunScope(this.db, runId, () => this.db.transaction(async (tx) => { for (const b of budgets) await recordReached(tx, workspaceId, b, need, { runId }); })).then(() => this.questionChanged(workspaceId)); " +
   'this.keep(told.catch((err: unknown) => logError("budget.reached failed", err, { ref: runId }))); } ' +
@@ -94,7 +93,7 @@ const ALLOWED: [string, string, string, number, Kind, string?][] = [
     1,
     "inherits",
   ],
-  // Its branches that keep work, each in its run's scope: a step handed a slot, and a run's consults checked again once an Approval went.
+  // Its branch that hands a step its slot, in its run's scope.
   [
     "engine/engine.ts",
     "Engine.publish",
@@ -102,14 +101,6 @@ const ALLOWED: [string, string, string, number, Kind, string?][] = [
     1,
     "re-scoped",
     'this.keep(inRunScope(this.db, e.runId, () => this.handOver(e.stepId)).catch((err: unknown) => logError("slot hand-over failed", err, { ref: e.stepId })))',
-  ],
-  [
-    "engine/engine.ts",
-    "Engine.publish",
-    PUBLISH_BRANCHES,
-    1,
-    "re-scoped",
-    'this.keep(inRunScope(this.db, e.runId, () => this.consults.openWaitingConsults([e.runId])).catch((err: unknown) => logError("waiting consults failed", err, { ref: e.runId })))',
   ],
   // A budget newly holding a step told reached once its hold commits, in the held run's scope.
   ["engine/engine.ts", "Engine.publish", 'this.keep(told.catch((err: unknown) => logError("budget.reached failed", err, { ref: runId })));', 1, "re-scoped"],

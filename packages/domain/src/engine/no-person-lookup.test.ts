@@ -53,8 +53,8 @@ const ALLOWED: [string, string, string, number, Kind][] = [
   // Which run ids a Job is given: those it may read.
   [
     "memory/tools.ts",
-    "read",
-    'const readable = await readableIds({ db: app.db, job, ownerId: job.ownerId }, [entry.author.type === "agent" ? entry.author.runId : null]);',
+    "answer",
+    'const readable = await readableIds({ db, job, ownerId: job.ownerId }, [entry.author.type === "agent" ? entry.author.runId : null]);',
     1,
     "caller",
   ],
@@ -239,14 +239,6 @@ const ALLOWED: [string, string, string, number, Kind][] = [
     "engine/consulting.ts",
     "Consulting.openConsult",
     'runId = await this.host.createJob(tx, { ownerId: q.ownerId, agentId: consultedId, cause: { kind: "consult", questionId: q.id, jobId: q.runId, depth: (asker!.cause?.depth ?? 0) + 1 }, firing: { type: "consult", questionId: q.id, outputs: consultOutputs({ question: q.payload.question, askingAgent }) }, rootId: asker!.rootId! });',
-    1,
-    "identity",
-  ],
-  // Stem's consult Approval's Audit rows name the person it asks, as the Approval's own rows do.
-  [
-    "engine/consult-gate.ts",
-    "audited",
-    'await recordAudit(tx, { ownerId: q.ownerId, actor, jobId: q.runId, action: ACTIONS[confirm], resource: { type: "consult", id: input.consultId }, details: { questionId: q.id, agentId: input.agentId, ...(input.steers ? { reason: "steers" } : {}) }, });',
     1,
     "identity",
   ],

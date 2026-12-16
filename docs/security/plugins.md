@@ -8,7 +8,7 @@
   function again before it writes anything.
 - **Skill files reach a session readable, never editable, and outside every work folder.** A
   runner gets a package from `GET /runner/packages/<id>` with its own token, and only one an agent
-  on that runner uses, or that an Assistant conversation on that runner invoked (an agent whose harness is on that runner has it; 404 otherwise); a community
+  on that runner uses, or that a person invoked in a conversation on that runner (an agent whose harness is on that runner has it; 404 otherwise); a community
   package only for a session it names that was started steered ([agents](agents.md)). It fetches before
   making the run folder, over the server URL its config allows, with no redirects and a capped
   body. It writes only `<plugin>/.claude-plugin/plugin.json` (its own `{ "name" }`) and

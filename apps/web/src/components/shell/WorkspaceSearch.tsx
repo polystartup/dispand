@@ -130,7 +130,9 @@ function useSearchResults({ workspace, person }: SearchContext, normalized: stri
     add("agents", found.agents, (id) => void navigate({ to: "/settings/agents/$id", params: { id } }));
     for (const memory of found.memories) {
       const search = { tab: "memory" as const, memory: memory.id };
-      const { tableId, agentId } = memory;
+      const { tableId, scope } = memory;
+      // The reader's own private memory with an agent is on the Memory page.
+      const agentId = scope === "person" ? null : memory.agentId;
       groups.memories.push({
         key: `memory-${memory.id}`,
         label: memory.name,

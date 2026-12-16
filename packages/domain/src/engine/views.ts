@@ -165,16 +165,10 @@ export function queuedView(q: QueuedRow) {
  * `consent`: another person's answer to a personal action, awaiting its subscriber, then given;
  * `ended` once its step ended before they consented, so nothing continues with it.
  */
-/** The tool name of Stem's consult Approval (`engine/consult-gate.ts`). */
-export const CONSULT_CONFIRM = "consult_confirm";
-/** Whether a question is Stem's consult Approval: the server's own row, with no session; a session's permission of that name is an ordinary one. */
-export const isConsultConfirm = (q: Pick<QuestionRow, "payload" | "sessionId">): boolean =>
-  q.sessionId === null && q.payload.kind === "permission" && q.payload.toolName === CONSULT_CONFIRM;
-
 export function questionView(q: QuestionRow, step?: Pick<StepRow, "status" | "pendingAction" | "working" | "queuedAt"> | null) {
   // `rootId`: a checkpoint's Approval (`roots.ts`), told apart by it and never by its tool name.
   const { id, runId, stepRunId, placement, payload, status, answer, createdAt, about, proposalId, rootId } = q;
-  // A session's answer only: a consult's Approval (no session) is never delivered, and nothing waits to recover.
+  // A session's answer only: one with no session (a plugin update's) is never delivered, and nothing waits to recover.
   const recovery = status === "answered" && q.sessionId !== null && !q.deliveredAt && !!step && pausedFor(step) !== undefined;
   return {
     id,
@@ -189,7 +183,6 @@ export function questionView(q: QuestionRow, step?: Pick<StepRow, "status" | "pe
     proposalId,
     rootId,
     ...(recovery ? { recovery } : {}),
-    ...(isConsultConfirm(q) ? { consultConfirm: true as const } : {}),
     ...(q.consent ? { consent: q.consent.state === "awaiting" && step && !going(step) ? ("ended" as const) : q.consent.state } : {}),
     // Who may answer it now (null: no person, as a consult), for `runQuestion` to tell its reader whom it waits for.
     ...(status === "pending" ? { addresseeId: q.addresseeId } : {}),
@@ -240,8 +233,6 @@ export type RunEvent = RowEvent | { type: "changed"; rows: { kind: RowEvent["typ
 export type Out =
   | RowEvent
   | { type: "slot"; runId: string; stepId: string }
-  /** A run's consults waiting on an Approval that just went, to check again (`Consulting.openWaitingConsults`). */
-  | { type: "consults"; runId: string }
   | { type: "job"; runId: string }
   | { type: "end"; steps: StepRow[] }
   | { type: "reached"; runId: string; workspaceId: string; budgets: Applying[]; need?: number }

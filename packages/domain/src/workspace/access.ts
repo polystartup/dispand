@@ -1,6 +1,7 @@
 import { ORPCError } from "@orpc/server";
 import { and, eq, exists, inArray, isNotNull, isNull, ne, not, or, sql, type SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
+import type { Db, Tx } from "../db/client.ts";
 import { agents, organizationMembers, runs, workspaceMembers, workspaces } from "../db/schema.ts";
 import { message } from "../messages/index.ts";
 import { inPlacedScope, type InitialContext } from "../rpc/context.ts";
@@ -23,6 +24,38 @@ export function accessibleWorkspaces({ db, ownerId: userId, job }: RunReader) {
     .innerJoin(organizationMembers, and(eq(organizationMembers.organizationId, workspaces.organizationId), eq(organizationMembers.userId, userId)))
     .leftJoin(workspaceMembers, and(eq(workspaceMembers.workspaceId, workspaces.id), eq(workspaceMembers.userId, userId)))
     .where(or(eq(organizationMembers.role, "owner"), isNotNull(workspaceMembers.userId)));
+}
+
+/**
+ * The person whose private things the Job reads, when it is itself a conversation they haven't shared; no row for any
+ * other Job. Both their other conversations with its agent (`readableRun`) and their private memory with it
+ * (`memory/read.ts`, `memory/tools.ts`) ask this.
+ */
+function privatePerson(db: Db | Tx, runId: string) {
+  const caller = alias(runs, "reader_job");
+  return db
+    .select({ id: caller.ownerId })
+    .from(caller)
+    .where(and(eq(caller.id, runId), eq(caller.conversationId, caller.id), isNull(caller.sharedAt)));
+}
+
+/**
+ * Where a Job stands to private memory, as its conversation is now. `private`: it is a conversation of `personId`'s,
+ * and reads and writes their private memory with its agent. `consulted`: one asked it, so it reads none and writes no
+ * memory at all, since whatever it wrote would tell someone else the question. `workspace`: any other Job.
+ */
+export type Privacy = { kind: "private"; personId: string } | { kind: "consulted" } | { kind: "workspace" };
+
+export async function privacyOf(db: Db | Tx, runId: string): Promise<Privacy> {
+  const [own] = await privatePerson(db, runId);
+  if (own?.id) return { kind: "private", personId: own.id };
+  const conversation = alias(runs, "run_conversation");
+  const [open] = await db
+    .select({ id: runs.id })
+    .from(runs)
+    .leftJoin(conversation, eq(conversation.id, runs.conversationId))
+    .where(and(eq(runs.id, runId), or(isNull(runs.conversationId), isNotNull(conversation.sharedAt))));
+  return { kind: open ? "workspace" : "consulted" };
 }
 
 /**
@@ -64,12 +97,8 @@ export function readableRun(context: RunReader) {
         and(ne(runs.conversationId, runs.id), ofConversation(or(eq(conversation.ownerId, context.ownerId), isNotNull(conversation.sharedAt)))),
       ),
     );
-  // The Job's person, when the Job is itself a conversation that isn't shared: read once per statement.
-  const caller = alias(runs, "reader_job");
-  const person = sql`(${context.db
-    .select({ id: caller.ownerId })
-    .from(caller)
-    .where(and(eq(caller.id, job.runId), eq(caller.conversationId, caller.id), isNull(caller.sharedAt)))})`;
+  // Read once per statement.
+  const person = sql`(${privatePerson(context.db, job.runId)})`;
   return and(
     within,
     or(

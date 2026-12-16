@@ -11,7 +11,7 @@ vi.mock("@tanstack/react-router", () => ({
   Link: ({ children, params }: { children: string; params: { runId: string } }) => <a href={`/runs/${params.runId}`}>{children}</a>,
 }));
 type Memories = import("../../test/fake-api.ts").Outputs["memories"]["list"];
-const { MemoryPanel } = await import("./MemoryPanel.tsx");
+const { MemoryPanel, PrivateMemory } = await import("./MemoryPanel.tsx");
 const { createI18n } = await import("../../lib/i18n.ts");
 type Where = Parameters<typeof MemoryPanel>[0]["where"];
 
@@ -28,6 +28,7 @@ const mine: Memories["entries"][number] = {
   description: "How we bill",
   type: "business",
   body: "Monthly.",
+  revision: 1,
   author: { type: "user" },
   acceptedAt: null,
   removedAt: null,
@@ -41,6 +42,7 @@ const agents: Memories["entries"][number] = {
   description: "Acme's contact",
   type: "fact",
   body: "Write to Jo.",
+  revision: 1,
   author: clerk,
   acceptedAt: null,
   removedAt: null,
@@ -181,6 +183,54 @@ test("an entry agents that configure don't read says so, with Accept; an accepte
     expect(screen.getByRole("button", { name: "Revert" })).toBeTruthy();
     await user.keyboard("{Escape}");
   }
+});
+
+function showPrivate(groups: { agent: string; list: Memories }[], lng: "en" | "fr" = "en") {
+  fake.memories.mine.mockResolvedValue(groups.map(({ agent }) => ({ id: `agt_${agent}`, name: agent, builtIn: null })));
+  fake.memories.list.mockImplementation(async (where: Where) => groups.find((g) => "agentId" in where && where.agentId === `agt_${g.agent}`)!.list);
+  render(
+    <I18nextProvider i18n={createI18n(lng)}>
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <PrivateMemory />
+      </QueryClientProvider>
+    </I18nextProvider>,
+  );
+}
+
+test("private memory: one group for each agent, whose entries are edited, removed and restored in that memory alone", async () => {
+  const gone = { ...mine, id: "mem_9", name: "Old habit", removedAt: when };
+  showPrivate([
+    { agent: "Stem", list: { index: "", entries: [mine], removed: [] } },
+    { agent: "Quill", list: { index: "", entries: [agents], removed: [gone] } },
+  ]);
+  fake.memories.write.mockResolvedValue({ id: "mem_1" });
+  fake.memories.remove.mockResolvedValue({ id: "mem_2" });
+  fake.memories.restore.mockResolvedValue({ id: "mem_9" });
+  const user = userEvent.setup();
+  expect(await screen.findByRole("region", { name: "Your private memory" })).toBeTruthy();
+  const [stem, quill] = [await screen.findByRole("region", { name: "With Stem" }), screen.getByRole("region", { name: "With Quill" })];
+  await user.click(await within(stem).findByRole("button", { name: /Billing/ }));
+  await user.click(screen.getByRole("button", { name: "Edit" }));
+  await user.type(screen.getByLabelText("Body"), " More.");
+  await user.click(screen.getByRole("button", { name: "Save" }));
+  expect(fake.memories.write.mock.calls[0]![0]).toMatchObject({ where: { scope: "person", agentId: "agt_Stem" }, entry: { body: "Monthly. More." } });
+  await user.click(await within(quill).findByRole("button", { name: /^Acme/ }));
+  await user.click(screen.getByRole("button", { name: "Remove" }));
+  expect(fake.memories.remove.mock.calls[0]![0]).toEqual({ id: "mem_2" });
+  await user.click(within(within(quill).getByRole("region", { name: "Removed" })).getByRole("button", { name: /Old habit/ }));
+  await user.click(screen.getByRole("button", { name: "Restore" }));
+  expect(fake.memories.restore.mock.calls[0]![0]).toEqual({ id: "mem_9" });
+  expect(screen.queryByText(/is full/)).toBeNull();
+});
+
+test("private memory: says when there is none, and which agent's is full, in French too", async () => {
+  showPrivate([]);
+  expect(await screen.findByText("Nothing yet. What agents learn in your private conversations shows here.")).toBeTruthy();
+  cleanup();
+  const entries = Array.from({ length: 100 }, (_, i) => ({ ...mine, id: `mem_${i}` }));
+  showPrivate([{ agent: "Stem", list: { index: "", entries, removed: [] } }], "fr");
+  expect(await screen.findByText(/^Votre mémoire privée avec Stem est pleine\./)).toBeTruthy();
+  expect(screen.getByRole("region", { name: "Avec Stem" })).toBeTruthy();
 });
 
 test("the memory is in French", async () => {

@@ -65,6 +65,13 @@ export function readableRows(readable: SQL): SQL {
   )!;
 }
 
+/**
+ * A write to a person's private memory shows in that person's own list alone, a manager's and their Jobs' left out: it
+ * would tell who keeps what with which agent.
+ */
+const ownMemory = (viewerId: string, isJob: boolean) =>
+  or(ne(audit.action, "memory.written"), sql`${audit.details}->>'scope' is distinct from 'person'`, isJob ? undefined : eq(audit.ownerId, viewerId));
+
 /** A cursor that isn't one of ours. */
 export class AuditCursorError extends Error {}
 
@@ -97,7 +104,12 @@ export async function listAudit(
 ): Promise<{ rows: AuditRow[]; next: string | null }> {
   const { id: viewerId, sees, job } = typeof viewer === "string" ? { id: viewer, sees: viewer, job: undefined } : viewer;
   const reader = { db: db as Db, ownerId: viewerId, job };
-  const where: (SQL | undefined)[] = [eq(audit.workspaceId, workspaceId), ...jobView(tables), job ? readableRows(readableRun(reader)!) : undefined];
+  const where: (SQL | undefined)[] = [
+    eq(audit.workspaceId, workspaceId),
+    ...jobView(tables),
+    ownMemory(viewerId, !!job),
+    job ? readableRows(readableRun(reader)!) : undefined,
+  ];
   if (filter.actorType) where.push(sql`${audit.actor}->>'type' = ${filter.actorType}`);
   if (filter.agentId) where.push(eq(audit.actorAgentId, filter.agentId));
   if (filter.jobId) where.push(eq(audit.jobId, filter.jobId));

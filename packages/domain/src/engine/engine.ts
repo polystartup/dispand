@@ -119,7 +119,7 @@ import {
 } from "./step-rows.ts";
 import { sessionSource } from "./session-harness.ts";
 import { addresseeOf } from "./addressee.ts";
-import { answerBy, firstHop } from "./routing.ts";
+import { answerBy, firstHop, startedByHand } from "./routing.ts";
 import { ACTIVE_STEP, endStep, OPEN_STEP, transcriptGone } from "./step-lifecycle.ts";
 import { endingHeld, heldAtLimit, holdsSlot, turnUnderWay } from "./step-status.ts";
 import { addPart, foldParts, lastOfStep, MAX_MESSAGE_TEXT, StreamedCopies, wholeText } from "./message-parts.ts";
@@ -148,7 +148,7 @@ async function conversationOf(tx: Tx, runId: string, def: WorkflowDef, cause: Jo
 /** Who made a Job, for its `job.created` row: the person who started it, the asking Job of a consult, else its agent, fired unattended. */
 function creatorOf(ownerId: string | null, agentId: string, cause: JobCause): AuditActor {
   if (cause.kind === "consult") return { type: "job", runId: cause.jobId };
-  if ((cause.kind === "user" || cause.kind === "stem") && ownerId) return { type: "user", userId: ownerId };
+  if (startedByHand(cause) && ownerId) return { type: "user", userId: ownerId };
   return { type: "agent", agentId };
 }
 
@@ -326,7 +326,6 @@ export class Engine {
         syncWaiting: (tx, stepId, runId, out) => this.syncWaiting(tx, stepId, runId, out),
         hold: (tx, stepId, action, out) => this.budgets.hold(tx, stepId, action, out),
         settleRoot: (tx, q, answer, actor) => this.checkpoints.settleRoot(tx, q, answer, actor),
-        openWaitingConsults: (runId) => inRunScope(this.db, runId, () => this.consults.openWaitingConsults([runId])),
       },
     );
     this.consults = new Consulting(db, {
@@ -1495,7 +1494,7 @@ export class Engine {
    * queued steps are handed the free places, in their queue's order, then its held steps go on
    * and its waiting consults open.
    * Called by the scheduler's tick. When the install refuses none, only the consults to open: one whose
-   * opening failed after its person's answer (`QuestionFlow.answer`) or its root went on (`goOn`).
+   * opening failed after its root went on (`goOn`).
    */
   async redrain(): Promise<void> {
     const allowed = (organizationId: string) => !refusalOf(this.db, organizationId);
@@ -2452,12 +2451,6 @@ export class Engine {
         const started = this.announceCheckpoints().then(() => inRunScope(this.db, e.runId, () => this.continueRun(e.runId)));
         this.keep(started.catch((err: unknown) => logError("consulted Job start failed", err, { ref: e.runId })));
       } else if (e.type === "end") this.endSessions(e.steps);
-      else if (e.type === "consults")
-        this.keep(
-          inRunScope(this.db, e.runId, () => this.consults.openWaitingConsults([e.runId])).catch((err: unknown) =>
-            logError("waiting consults failed", err, { ref: e.runId }),
-          ),
-        );
       else if (e.type === "reached") {
         const { runId, workspaceId, budgets, need } = e;
         const told = inRunScope(this.db, runId, () =>

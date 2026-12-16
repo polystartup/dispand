@@ -97,11 +97,7 @@ async function write(db: Db | Tx, input: Input): Promise<boolean> {
       .from(questions)
       .where(and(eq(questions.id, input.questionId), eq(questions.ownerId, ownerId)));
     if (offered?.remember?.subject.kind === "cli")
-      await tx
-        .select({ id: agents.id })
-        .from(agents)
-        .where(and(eq(agents.id, offered.remember.subject.agentId), eq(agents.ownerId, ownerId)))
-        .for("update");
+      await tx.select({ id: agents.id }).from(agents).where(eq(agents.id, offered.remember.subject.agentId)).for("update");
     const [found] = await tx
       .select({ question: questions, run: runs })
       .from(questions)

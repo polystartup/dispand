@@ -1,4 +1,4 @@
-import { and, asc, eq, exists, isNull, or, sql, type SQLWrapper } from "drizzle-orm";
+import { and, asc, eq, exists, isNull, ne, or, sql, type SQLWrapper } from "drizzle-orm";
 import { z } from "zod";
 import { agents, fields, harnesses, memories, pages, plugins, runners, skillPackages, tables, tools, user } from "../db/schema.ts";
 import { memberProcedure, notJob } from "../rpc/context.ts";
@@ -49,6 +49,8 @@ export const searchResources = memberProcedure
               and(
                 eq(memories.workspaceId, workspaceId),
                 isNull(memories.removedAt),
+                // Another person's private memory is never found, whoever may see its agent.
+                or(ne(memories.scope, "person"), eq(memories.personId, actorId)),
                 or(
                   isNull(memories.agentId),
                   exists(

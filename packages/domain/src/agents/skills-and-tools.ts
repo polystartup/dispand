@@ -30,8 +30,8 @@ export async function skillsAndTools(db: Db | Tx, agentId: string, invokedSkills
     .where(eq(agentSkills.agentId, agentId))
     .orderBy(asc(skillPackages.name));
   if (invokedSkills.length) {
-    const [agent] = await db.select({ workspaceId: agents.workspaceId, builtIn: agents.builtIn }).from(agents).where(eq(agents.id, agentId));
-    if (agent?.builtIn === "assistant") {
+    const [agent] = await db.select({ workspaceId: agents.workspaceId, bundles: agents.bundles }).from(agents).where(eq(agents.id, agentId));
+    if (agent?.bundles.includes("configure")) {
       const selected = await db
         .select({ packageId: skillPackages.id, name: skillPackages.name, requiredToolIds })
         .from(skillPackages)

@@ -144,11 +144,12 @@
   the session's cache; a deny blocks it. The engine marks remembered allows consumed so a later
   revocation cannot revive a leftover approval. Workflow runs' CLI sessions have no Job token, so
   no such tools.
-- **Memory** (`memory/`): the workspace, each Data table and each agent have a memory, one
-  `memories` row per entry (scope, its table or agent, `path`, `name`, a one-line
+- **Memory** (`memory/`): the workspace, each Data table, each agent, and each person with each agent (the `person` scope:
+  their private memory, below) have a memory, one
+  `memories` row per entry (scope, its table, agent or person and agent, `path`, `name`, a one-line
   `description`, a `type` among `business`, `practice`, `fact`, `reference`, `body`, the
   `author` of its current revision, `accepted_at`, `removed_at`) and every revision, a removal
-  included, in the append-only `memory_revisions`. A table's or an agent's memory goes with it.
+  included, in the append-only `memory_revisions`. A table's or an agent's memory goes with it, a private one with its person or its agent.
   `memory/store.ts` is the one writer: an entry is checked by `MemoryEntryInput`
   (`memory/model.ts`, which holds the caps: 100 live entries per scope), its path by
   `isMemoryPath` (runner protocol: a safe relative `.md` path of at most 120 characters, never
@@ -157,7 +158,10 @@
   the entries, grouped by type. A person's write makes the person the author; an agent's clears
   the acceptance a person gave (`memories.accept`). Revert brings back the previous revision,
   author included, and restore a removed entry as it last was. The owner's procedures
-  (`memories.*`, not tools) back the workspace memory page under Settings (`MemoryPanel`).
+  (`memories.*`, not tools) back the workspace memory page under Settings (`MemoryPanel`), the caller's private memory first,
+  one group per agent (`memories.mine`). `memories.move` takes one of its entries to a shared memory, in one transaction: written there by the
+  person, at the revision they read (one changed since is refused) and a path that must be free, and removed from the private one,
+  where its history stays. No Stem's memory is offered or taken: the workspace reads none.
   Every write is a `memory.write` span and `dispand.memory.writes` (scope, operation, result),
   never a path or a body, and a `memory.written` Audit row in the write's transaction (by the
   person or the Job, on the entry, with `scope`, the table or agent, and `operation`: `add`,
@@ -176,6 +180,12 @@
   the Job (`{ agentId, runId, configure }`); a write refused for its target is a `memory.write`
   span and counted like the store's own refusals, and a read is a `memory.read` span and
   `dispand.memory.reads` (scope, result).
+  **Private memory**: `privacyOf` (`workspace/access.ts`) says whether a Job is a private conversation (it reads and writes the
+  `person` scope, its person's with its agent, with any target), was consulted from one (it reads no private memory and writes
+  none at all) or is neither (it never reaches the scope). It is asked at each start and each call. A private conversation
+  writes a shared memory only as an item of a proposal its person approved (the day-one setup's business). The store finds another
+  person's private entry for no one, whatever id it is given. What such a conversation reads of the scope that it didn't
+  write itself is recorded (`conversation_reads`, `memory`), at its start and by `memory_read`.
   `artifact_show` (`artifacts/show.ts`, `ARTIFACT_SHOW` in `platform/tools.ts`) is every Job's,
   in the same way: it stores generated HTML or SVG in `artifacts` (cascading with the run) and,
   in one transaction, a tool message whose `result` is a reference
@@ -267,16 +277,16 @@
   Every start the engine sends for a Job (`launch`: the first, one sent again after its runner was
   away or its slot came, a resume) reads its memory again (`memory/read.ts`), and the stored
   start never holds it; a resumed cloud session keeps the new system prompt for its next calls.
-  `memoryForJob` takes the workspace's, the agent's and, with `data`, every table within the
+  `memoryForJob` takes the workspace's, the agent's, for a private conversation its person's private one, and, with `data`, every table within the
   Job's tables now (a primitive trigger's table first, the others by name), and for a Job with
   `configure` leaves out, and counts, the entries a Job without it wrote and no person accepted.
-  `fitMemory` is the one fill rule of its renderings: every scope's whole index first (a table
+  `fitMemory` is the one fill rule of its renderings: every scope's whole index first (a table or the private memory
   whose index no longer fits is left out whole), then entries in order until one doesn't fit,
   within the rendering's budget, measured on what is sent, the closing line ("More memory, with
   memory_read: …") included. The system prompt gets `memoryPrompt` (96,000 characters at most)
   after the agent's instructions; nothing is snapshotted, and workflow agent steps get none. The
   read is a `memory.prompt` span (counts only) and `dispand.memory.prompts` (none, whole, cut).
-  On a runner the same reading also goes as files (`StartFields.memory`, protocol 13): the
+  On a runner the same reading, but the private memory, also goes as files (`StartFields.memory`, protocol 13): the
   engine hands it to `CliHarnessAdapter.start`, which serializes the start without it and fills
   `memoryFiles` within what that leaves of the 1 MiB frame less 32 KiB, measured in UTF-8 bytes
   of each file's JSON (each scope's `MEMORY.md`, then entry files with their frontmatter; the

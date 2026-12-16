@@ -4,7 +4,7 @@ import { workspaceNativeKey } from "../skills/native.ts";
 import { call } from "@orpc/server";
 import { expect, test, vi } from "vitest";
 import { router } from "../rpc/router.ts";
-import { runnerWithClis, ownerContext } from "../runners/test-support.ts";
+import { runnerWithClis, ownerContext, personContext } from "../runners/test-support.ts";
 
 test("Assistant catalog supplements native commands, preserves namespaces and falls back on discovery failure", async () => {
   const context = await ownerContext();
@@ -58,4 +58,25 @@ test("Assistant catalog supplements native commands, preserves namespaces and fa
   expect(separate.entries.find((e) => e.source === "harness")).not.toHaveProperty("skillId");
   expect(separate.entries.some((e) => e.name === "tidy:tidy" && e.source === "dispand")).toBe(false);
   await expect(call(router.assistantCommands, { agentId: "missing" }, { context })).rejects.toMatchObject({ code: "NOT_FOUND" });
+});
+
+test("the catalog is that of any agent with configure, whoever made it: none without it, nor another person's Stem", async () => {
+  const context = await ownerContext();
+  const harness = await call(
+    router.harnesses.create,
+    { type: "cloud", name: "API", kind: "anthropic", model: "sonnet", apiKey: "local-test-key", systemPrompt: "" },
+    { context },
+  );
+  await call(router.skills.create, { name: "tidy", description: "Tidy", instructions: "Tidy", requiredToolIds: [] }, { context });
+  const make = (name: string, bundles: ("data" | "configure")[]) =>
+    call(router.agents.create, { name, harnessId: harness.id, systemPrompt: "", bundles }, { context });
+  const builder = await make("Builder", ["configure"]);
+  const clerk = await make("Clerk", ["data"]);
+  const stem = await call(router.agents.ensureAssistant, { harnessId: harness.id }, { context });
+  const pat = await personContext(context, "pat", "member");
+  expect((await call(router.assistantCommands, { agentId: builder.id }, { context: pat })).entries).toContainEqual(
+    expect.objectContaining({ name: "tidy:tidy", source: "dispand" }),
+  );
+  for (const agentId of [clerk.id, stem.agentId])
+    await expect(call(router.assistantCommands, { agentId }, { context: pat })).rejects.toMatchObject({ code: "NOT_FOUND" });
 });

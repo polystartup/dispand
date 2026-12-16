@@ -9,7 +9,7 @@ import "../../test/jsdom-shims.ts";
 
 vi.mock("../../lib/api.ts", async () => (await import("../../test/fake-api.ts")).apiModule());
 const { fake } = await import("../../test/fake-api.ts");
-const { attachment, workflowView } = await import("../../test/fixtures.ts");
+const { agentRow, attachment, chatDef } = await import("../../test/fixtures.ts");
 
 const { ChatPanel } = await import("./ChatPanel.tsx");
 // Loaded up front, or the first chat's wait would include transforming the whole chat stack.
@@ -59,7 +59,8 @@ function snapshot(runId: string): RunSnapshot {
 }
 
 beforeEach(() => {
-  fake.workflows.get.mockResolvedValue(workflowView());
+  fake.agents.list.mockResolvedValue([agentRow({ bundles: ["configure"] })]);
+  fake.jobs.def.mockResolvedValue(chatDef());
   fake.runs.stream.mockImplementation(async ({ runId }: { runId: string }, { signal }: { signal?: AbortSignal } = {}) =>
     (async function* () {
       yield { type: "snapshot", ...snapshot(runId) };
@@ -110,8 +111,8 @@ function mountSession(initial: Surface[] = [{ surfaceKey: "left", runId: "run_1"
           <section aria-label={surfaceKey} key={surfaceKey}>
             <ChatPanel
               surfaceKey={surfaceKey}
-              workflowId="wf_1"
-              assistantAgentId="assistant"
+              triggerId="trigger_1"
+              pickerAgentId="agent_1"
               runId={runId}
               onRunStarted={started}
               composerTools={<QuoteAction />}
@@ -351,7 +352,7 @@ test("a background send failure restores its own draft ahead of newer typing", a
 
 test("creating a Job keeps newer typing in the same conversation after the first send settles", async () => {
   const sent = deferred<{ queuedId?: string }>();
-  fake.runs.start.mockResolvedValue({ runId: "run_1" });
+  fake.jobs.start.mockResolvedValue({ runId: "run_1" });
   fake.runs.sendChat.mockReturnValueOnce(sent.promise);
   const { user, show } = mountSession([{ surfaceKey: "left", runId: null }]);
   await user.type(await screen.findByLabelText("Message"), "Start this{Enter}");
@@ -363,15 +364,15 @@ test("creating a Job keeps newer typing in the same conversation after the first
   await waitFor(() => expect(box().value).toBe("Keep this next"));
   await user.click(screen.getByRole("button", { name: "Send" }));
   await waitFor(() => expect(fake.runs.sendChat).toHaveBeenLastCalledWith({ runId: "run_1", text: "Keep this next", changeSeen: null }));
-  expect(fake.runs.start).toHaveBeenCalledTimes(1);
+  expect(fake.jobs.start).toHaveBeenCalledTimes(1);
 });
 
 test("a first-send start resolving after logout cannot submit into the next session", async () => {
   const start = deferred<{ runId: string }>();
-  fake.runs.start.mockReturnValueOnce(start.promise);
+  fake.jobs.start.mockReturnValueOnce(start.promise);
   const { user, show, started } = mountSession([{ surfaceKey: "left", runId: null }]);
   await user.type(await screen.findByLabelText("Message"), "Old session message{Enter}");
-  await waitFor(() => expect(fake.runs.start).toHaveBeenCalledTimes(1));
+  await waitFor(() => expect(fake.jobs.start).toHaveBeenCalledTimes(1));
   show([{ surfaceKey: "left", runId: null }], "session_2");
   await act(async () => start.resolve({ runId: "run_old" }));
   expect(fake.runs.sendChat).not.toHaveBeenCalled();
@@ -381,7 +382,7 @@ test("a first-send start resolving after logout cannot submit into the next sess
 
 test("an old null route during first-send navigation does not replace the promoted conversation", async () => {
   const sent = deferred<{ queuedId?: string }>();
-  fake.runs.start.mockResolvedValue({ runId: "run_1" });
+  fake.jobs.start.mockResolvedValue({ runId: "run_1" });
   fake.runs.sendChat.mockReturnValueOnce(sent.promise);
   const { user, show, started } = mountSession([{ surfaceKey: "left", runId: null }]);
   await user.type(await screen.findByLabelText("Message"), "First message{Enter}");
@@ -395,7 +396,7 @@ test("an old null route during first-send navigation does not replace the promot
   await waitFor(() => expect(box().value).toBe("Draft during navigation"));
   await user.click(screen.getByRole("button", { name: "Send" }));
   await waitFor(() => expect(fake.runs.sendChat).toHaveBeenLastCalledWith({ runId: "run_1", text: "Draft during navigation", changeSeen: null }));
-  expect(fake.runs.start).toHaveBeenCalledTimes(1);
+  expect(fake.jobs.start).toHaveBeenCalledTimes(1);
 });
 
 test("submitting proposal feedback preserves identical drafts across conversation switches", async () => {

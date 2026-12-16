@@ -1,6 +1,6 @@
 // Two conversations at once, each in its own worker, through the runner's own session adapters
-// and the model doubles (`model-double.mjs`): each sees only its own workspace, and a shell write
-// asks first and honors the answer. Real gVisor in CI (DISPAND_SANDBOX_RUNTIME=runsc).
+// and the model doubles (`model-double.mjs`): each sees only its own workspace and transcript, and a
+// shell write asks first and honors the answer. Real gVisor in CI (DISPAND_SANDBOX_RUNTIME=runsc).
 import { execFile } from "node:child_process";
 import { mkdir, readFile, stat } from "node:fs/promises";
 import { join, resolve } from "node:path";
@@ -80,7 +80,7 @@ describe.skipIf(!RUNTIME)(`two conversations on ${RUNTIME}`, () => {
   }, 120_000);
 
   test.each(["claude-code", "codex"] as const)(
-    "%s: each sees only its own workspace, and a shell write waits for its answer",
+    "%s: each sees only its own workspace and transcript, and a shell write waits for its answer",
     async (harness) => {
       const root = join(base, harness, "root");
       const events: [string, HarnessEvent][] = [];
@@ -107,12 +107,15 @@ describe.skipIf(!RUNTIME)(`two conversations on ${RUNTIME}`, () => {
         },
       );
       const keys = { allow: `${harness}-allow`, deny: `${harness}-deny` };
+      // What its own shell can find of what any conversation was told, in every folder a conversation's files could be in.
+      const search = `ls .. > seen.txt; grep -rhoE "told-to-[a-z-]+" /run /tmp "${state.stateDir}" 2>/dev/null | sort -u > told.txt; echo hi > written.txt`;
       const start = (key: string): SessionStart => ({
         sessionId: key,
         harness,
         cwd: { mode: "per-run", runKey: key },
-        systemPrompt: "",
-        prompt: "List the runs and write the file.",
+        // As a person's private memory is given: in the instructions, which the CLI keeps in its transcript.
+        systemPrompt: `told-to-${key}`,
+        prompt: `SHELL64 ${Buffer.from(search).toString("base64")}`,
         ...(harness === "codex" ? { model: "gpt-double" } : {}),
         expectedOutputs: [],
         interactive: true,
@@ -137,6 +140,15 @@ describe.skipIf(!RUNTIME)(`two conversations on ${RUNTIME}`, () => {
         expect(question(key)!.payload).toMatchObject({ kind: "permission" });
         await expect(stat(join(root, "runs", key, "written.txt"))).rejects.toThrow();
       }
+      // Both transcripts are on the runner's disk before either conversation looks for them.
+      for (const key of Object.values(keys)) {
+        const { stdout } = await promisify(execFile)("grep", ["-rlF", `told-to-${key}`, join(root, "cli")]);
+        const files = stdout.trim().split("\n");
+        expect(
+          files.every((file) => file.startsWith(`${join(root, "cli", key)}/`)),
+          stdout,
+        ).toBe(true);
+      }
       await sessions.handle({
         type: "session.answer",
         sessionId: keys.allow,
@@ -156,6 +168,8 @@ describe.skipIf(!RUNTIME)(`two conversations on ${RUNTIME}`, () => {
       expect(await readFile(join(root, "runs", keys.allow, "written.txt"), "utf8")).toBe("hi\n");
       // Its workspace's parent shows only itself, while the other conversation's folder sits next to it.
       expect((await readFile(join(root, "runs", keys.allow, "seen.txt"), "utf8")).trim().split("\n")).toEqual([keys.allow]);
+      // And of the two transcripts, it finds its own.
+      expect((await readFile(join(root, "runs", keys.allow, "told.txt"), "utf8")).trim().split("\n")).toEqual([`told-to-${keys.allow}`]);
       await expect(stat(join(root, "runs", keys.deny, "written.txt"))).rejects.toThrow();
       for (const key of Object.values(keys)) await sessions.handle({ type: "session.stop", sessionId: key });
       await vi.waitFor(() => expect(Object.values(keys).every((key) => events.some(([id, e]) => id === key && e.type === "session-ended"))).toBe(true), {

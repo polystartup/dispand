@@ -161,6 +161,7 @@ test.each(["another runner", "another page"])("finishing a runner save leaves %s
 });
 
 test("a memory link is replaced on dismissal and a new memory draft never changes history", async () => {
+  fake.memories.mine.mockResolvedValue([]);
   fake.plugins.list.mockResolvedValue([]);
   fake.memories.list.mockResolvedValue({
     index: "",
@@ -173,6 +174,7 @@ test("a memory link is replaced on dismissal and a new memory draft never change
         description: "",
         type: "fact",
         body: "A note.",
+        revision: 1,
         author: { type: "user" },
         acceptedAt: null,
         removedAt: null,

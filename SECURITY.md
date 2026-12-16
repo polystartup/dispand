@@ -92,7 +92,8 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   [`inbox.test.ts`](packages/domain/src/questions/inbox.test.ts): "a colleague's Job of the same agent reads the workspace's Jobs, but neither finds nor answers in its inbox what another person's ask".
 - **A conversation's questions go to its person alone, then end unanswered.** The agent's creator and the organization's owner are never asked,
   whatever "May ask people" says.
-  [`routing.test.ts`](packages/domain/src/engine/routing.test.ts): "a consulted Job asks the conversation's person, the only hop, with May ask people on and off".
+  [`routing.test.ts`](packages/domain/src/engine/routing.test.ts): "a consulted Job asks the conversation's person, the only hop, with May ask people on and off";
+  [`steering.test.ts`](packages/domain/src/engine/steering.test.ts): "consults › from a private chat with any agent that has configure, what it consults is its person's alone: nobody else reads or answers it, and it reads only itself and saves nothing".
 - **Nobody who left keeps an agent working in their conversations**, shared or not, however they left: the scheduler's next tick stops them, with
   what they consulted, their questions and their queues. A shared one can still be read.
   [`leaving.test.ts`](packages/domain/src/engine/leaving.test.ts): "someone archived: their chat stops in the middle of its turn, with its questions, its queue, whom it consulted and the proposal behind"
@@ -117,6 +118,10 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
 - **An agent's Job reaches the workspace's data only through declared tools, within what its agent was given.**
   [`tools.test.ts`](packages/domain/src/platform/tools.test.ts): "every procedure of the router is a tool or declared not a tool, never both";
   [`call.test.ts`](packages/domain/src/platform/call.test.ts): "a table outside the Job's tables is refused like a missing one".
+- **A Job has a manager's rights only when that manager started it themselves, read at each call.** What a schedule, a poll, an event or a
+  consult fires acts for no one, whoever made the trigger or the agent, Stem included.
+  [`levels-settings.test.ts`](packages/domain/src/rpc/levels-settings.test.ts): "levels › a Job of %s has a manager's rights only when that manager started it themselves, whoever made the agent",
+  "levels › a member's schedule on a manager's Stem never acts as the manager".
 - **An agent changes what agents may do only as a person approved it, write by write.**
   [`proposals.test.ts`](packages/domain/src/platform/proposals.test.ts): "every tool marked as a grant is refused without a proposal".
 - **An agent changes the checkpoint only as a person who manages the workspace approved it.**
@@ -151,8 +156,21 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   [`pollable.test.ts`](packages/domain/src/tools/pollable.test.ts): "an action an agent must ask before using is never polled, whatever the owner allowed".
 - **Memory steers the agents that work on data, never one that configures until a person accepts it.**
   [`read.test.ts`](packages/domain/src/memory/read.test.ts): "a Job that configures never gets, in its prompt, an entry an agent without configure wrote, until a person accepts it".
+- **A person's private memory with an agent is read by their conversations with it that aren't shared, and by them alone.** Such a conversation
+  writes there, and to a shared memory only as a proposal its person approved; an agent it consults writes to none. Never in a runner's
+  memory files; a session's transcript, on its runner's disk, holds what that session was given of it, as it holds the conversation. With the image, a
+  session sees its own conversation's transcript alone; on the bare install, a command that someone allows in their own Claude Code session, or any under bypass permissions, can read it ([Sessions](docs/security/sessions.md)).
+  [`private.test.ts`](packages/domain/src/memory/private.test.ts): "private memory › no other Job reads it, by any path: not in its prompt, its files, a tool, or the Audit",
+  "private memory › its person alone lists, finds, changes and is shown the Audit of it; for anyone else each of these says it isn't there",
+  "private memory › nothing of it goes in a runner's memory files, for the conversation that reads it either",
+  "private memory › a private conversation writes no shared memory but as a proposal its person approved; what it consults writes none";
+  [`two-conversations.test.ts`](apps/runner/test/sandbox/two-conversations.test.ts), on gVisor, for each CLI: "each sees only its own workspace and transcript, and a shell write waits for its answer";
+  [`memory-readers.test.ts`](packages/domain/src/db/memory-readers.test.ts) lists every file that may read memory, with what keeps a private entry its person's;
+  [`private-memory-migration.test.ts`](packages/domain/src/db/private-memory-migration.test.ts): "0181 makes each Stem's own memory its person's private memory with it, whatever state its rows are in, and moves nothing else".
 - **A steered Job asks before every change, and consults nobody; on a runner, steering text reaches only a session started steered, the runner's strictest.**
   [`steering.test.ts`](packages/domain/src/engine/steering.test.ts): "steered › Stem consults an agent without configure, and its conversation asks before every change from the answer on",
+  "steered › any agent with configure consults both sides at once, with nobody asked first, and only the other side's answer steers it",
+  "steered › an agent without configure consults its own side only, and the answer steers nothing",
   "steered › a Stem on an older runner keeps the same-side reach: refused at the ask, at delivery and in its ask list; on one that takes steered starts it reaches both sides",
   "steered › a Job whose agent carries a community skill is steered from its start, on a cloud harness too",
   "steered › an agent carrying a community skill starts steered on a runner that takes steered starts, and never on an older one",
@@ -172,10 +190,6 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   [`claude.test.ts`](apps/runner/src/claude.test.ts): "a steered session offers no allow-always and grants nothing for the session: Allow always is answered as Allow";
   [`session.test.ts`](apps/runner/src/codex/session.test.ts): "a steered session offers no allow-always: Allow always is taken as Allow, never acceptForSession, and nothing is offered to remember";
   [`session-parts.test.ts`](apps/runner/src/codex/session-parts.test.ts): "a steered start doesn't start on a Codex whose home holds its own command rules: an allow rule there skips every question".
-- **Stem's question leaves its conversation only after its person said so, and Don't consult holds for the whole conversation.**
-  [`steering.test.ts`](packages/domain/src/engine/steering.test.ts): "consult confirm › Stem's first consult waits for its person; Continue lets the next go, and a consult that would steer asks again",
-  "consult confirm › Don't consult refuses this consult and every later one in the conversation; a new conversation asks again",
-  "consult confirm › an unattended Stem Job's consult waits on a question in its person's Inbox".
 
 ### [Tool servers, model providers and push services](docs/security/services.md)
 

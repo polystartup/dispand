@@ -1,6 +1,6 @@
 {
-  "id": "468365f3-3145-43d3-9135-31816a15f7dd",
-  "prevId": "1a2602e1-6343-499d-9b8b-d6424d55f000",
+  "id": "302a8cc1-966a-44b4-bd1a-fc6259db45aa",
+  "prevId": "468365f3-3145-43d3-9135-31816a15f7dd",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -2936,6 +2936,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "person_id": {
+          "name": "person_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "path": {
           "name": "path",
           "type": "text",
@@ -3021,6 +3027,12 @@
               "nulls": "last"
             },
             {
+              "expression": "coalesce(\"person_id\", '')",
+              "asc": true,
+              "isExpression": true,
+              "nulls": "last"
+            },
+            {
               "expression": "path",
               "isExpression": false,
               "asc": true,
@@ -3052,6 +3064,21 @@
           "columns": [
             {
               "expression": "agent_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "memories_person_idx": {
+          "name": "memories_person_idx",
+          "columns": [
+            {
+              "expression": "person_id",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
@@ -3115,6 +3142,19 @@
           ],
           "onDelete": "cascade",
           "onUpdate": "no action"
+        },
+        "memories_person_id_user_id_fk": {
+          "name": "memories_person_id_user_id_fk",
+          "tableFrom": "memories",
+          "tableTo": "user",
+          "columnsFrom": [
+            "person_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -3123,7 +3163,7 @@
       "checkConstraints": {
         "memories_scope_check": {
           "name": "memories_scope_check",
-          "value": "(\"memories\".\"scope\" = 'workspace' and \"memories\".\"table_id\" is null and \"memories\".\"agent_id\" is null) or (\"memories\".\"scope\" = 'table' and \"memories\".\"table_id\" is not null and \"memories\".\"agent_id\" is null) or (\"memories\".\"scope\" = 'agent' and \"memories\".\"agent_id\" is not null and \"memories\".\"table_id\" is null)"
+          "value": "(\"memories\".\"scope\" = 'workspace' and \"memories\".\"table_id\" is null and \"memories\".\"agent_id\" is null and \"memories\".\"person_id\" is null) or (\"memories\".\"scope\" = 'table' and \"memories\".\"table_id\" is not null and \"memories\".\"agent_id\" is null and \"memories\".\"person_id\" is null) or (\"memories\".\"scope\" = 'agent' and \"memories\".\"agent_id\" is not null and \"memories\".\"table_id\" is null and \"memories\".\"person_id\" is null) or (\"memories\".\"scope\" = 'person' and \"memories\".\"person_id\" is not null and \"memories\".\"agent_id\" is not null and \"memories\".\"table_id\" is null)"
         },
         "memories_type_check": {
           "name": "memories_type_check",

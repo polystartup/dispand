@@ -1,26 +1,32 @@
 import { ID as MAX_ID } from "@dispand/runner-protocol";
 import { z } from "zod";
 import { and, eq, isNull, or } from "drizzle-orm";
+import type { Db, Tx } from "../db/client.ts";
 import { agents } from "../db/schema.ts";
-import { privateViewer, readableIds } from "../workspace/access.ts";
+import { privacyOf, privateViewer, readableIds } from "../workspace/access.ts";
+import { MEMORY, recordingReads } from "../workspace/private-reads.ts";
 import type { JobIdentity, PlatformApp, ToolResult } from "../platform/call.ts";
 import { type Rights, rightsOf } from "../platform/rights.ts";
 import { meter, recordError, tracer } from "../telemetry/index.ts";
 import { MEMORY_TYPES, type MemoryAuthor, MemoryEntryShape, type MemoryScope, type MemoryTarget } from "./model.ts";
+import { fromElsewhere } from "./read.ts";
 import { listMemory, type MemoryEntry, memoryIndex, NOT_FOUND, refuseWrite, removeMemory, scopeExists, writeMemory } from "./store.ts";
 
 // The agents' memory tools: `memory_read` for every Job, `memory_add`,
 // `memory_update` and `memory_remove` within the Job's self-learning targets. The tables a call
 // names are checked by `callPlatformTool` before these run (one outside the Job's tables is "Not
-// found"); the rest of the scope's rule is here, against the Job's rights as they are now.
+// found"); the rest of the scope's rule is here, against the Job's rights as they are now, and against whether it is, or
+// was asked by, a private conversation (`privacyOf`).
 
 const traces = tracer("memory");
 const reads = meter("memory").counter("dispand.memory.reads", { description: "Memory reads by Jobs, by scope and result" });
 
 const ID = z.string().min(1).max(MAX_ID);
 const SCOPE = z
-  .enum(["workspace", "agent", "table"])
-  .describe("workspace: the workspace's memory; agent: your own agent's; table: a Data table's, named by tableId.");
+  .enum(["workspace", "agent", "table", "person"])
+  .describe(
+    "workspace: the workspace's memory; agent: your own agent's; table: a Data table's, named by tableId; person: in a private conversation only, the person's private memory with you.",
+  );
 const TABLE_ID = ID.optional().describe("The table, for the table scope.");
 
 export const ReadInput = z.object({
@@ -61,7 +67,10 @@ const authorView = (a: MemoryAuthor, readable: Set<string>) =>
     ? { type: "person" as const }
     : { type: "agent" as const, agentId: a.agentId, ...(readable.has(a.runId) ? { jobId: a.runId } : {}), configure: a.configure };
 
-/** `memory_read`: the workspace's, the Job's own agent's, its tables' with `data`, any agent's with `configure`. */
+/**
+ * `memory_read`: the workspace's, the Job's own agent's, its tables' with `data`, any agent's with `configure`, and for a
+ * private conversation its person's private memory with its agent.
+ */
 export function readMemory(app: PlatformApp, job: JobIdentity, input: Read, rights: Rights): Promise<ToolResult> {
   return traces.startActiveSpan("memory.read", { attributes: { "dispand.job.id": job.runId, "dispand.memory.scope": input.scope } }, async (span) => {
     let result = "error";
@@ -79,6 +88,7 @@ export function readMemory(app: PlatformApp, job: JobIdentity, input: Read, righ
 }
 
 async function read(app: PlatformApp, job: JobIdentity, input: Read, rights: Rights): Promise<ToolResult> {
+  if (input.scope === "person") return readPrivate(app, job, input);
   let where: MemoryScope;
   if (input.scope === "workspace") where = { scope: "workspace" };
   else if (input.scope === "table") {
@@ -101,12 +111,31 @@ async function read(app: PlatformApp, job: JobIdentity, input: Read, rights: Rig
     where = { scope: "agent", agentId };
   }
   if (!(await scopeExists(app.db, job.workspaceId, where))) return { ok: false, error: NOT_FOUND };
-  const entries = await listMemory(app.db, job.workspaceId, where);
-  if (input.path === undefined) return { ok: true, output: { entries: entries.length, index: memoryIndex(entries) } };
-  const entry = entries.find((e) => e.path === input.path);
-  if (!entry) return { ok: false, error: `There is no entry ${input.path}.` };
-  const readable = await readableIds({ db: app.db, job, ownerId: job.ownerId }, [entry.author.type === "agent" ? entry.author.runId : null]);
-  return { ok: true, output: view(entry, readable) };
+  return (await answer(app.db, job, where, input.path)).value;
+}
+
+/**
+ * The `person` scope: its person's memory with its agent, for the private conversation itself; as if it weren't there for
+ * any other Job, and for another agent's. What others left in it, once read, is recorded on the conversation.
+ */
+function readPrivate(app: PlatformApp, job: JobIdentity, input: Read): Promise<ToolResult> {
+  return recordingReads<ToolResult>({ db: app.db, job }, async (db) => {
+    const privacy = await privacyOf(db, job.runId);
+    if (privacy.kind !== "private" || (input.agentId ?? job.agentId) !== job.agentId) return { value: { ok: false, error: NOT_FOUND }, from: [] };
+    const { value, given } = await answer(db, job, { scope: "person", personId: privacy.personId, agentId: job.agentId }, input.path);
+    return { value, from: given.some((e) => fromElsewhere(e, job.runId)) ? [MEMORY] : [] };
+  });
+}
+
+/** The scope's index, or its entry at `path`, and the entries it told of. */
+async function answer(db: Db | Tx, job: JobIdentity, where: MemoryScope, path: string | undefined): Promise<{ value: ToolResult; given: MemoryEntry[] }> {
+  const entries = await listMemory(db, job.workspaceId, where);
+  // A model may send an empty path for none.
+  if (!path) return { value: { ok: true, output: { entries: entries.length, index: memoryIndex(entries) } }, given: entries };
+  const entry = entries.find((e) => e.path === path);
+  if (!entry) return { value: { ok: false, error: `There is no entry ${path}.` }, given: [] };
+  const readable = await readableIds({ db, job, ownerId: job.ownerId }, [entry.author.type === "agent" ? entry.author.runId : null]);
+  return { value: { ok: true, output: view(entry, readable) }, given: [entry] };
 }
 
 /** An entry as the agent reads it: accepted when a person wrote it or accepted it since. */
@@ -121,11 +150,34 @@ const view = (e: MemoryEntry, readable: Set<string>) => ({
   updatedAt: e.updatedAt,
 });
 
-const TARGET_OF = { workspace: "workspace", agent: "agent", table: "data" } as const satisfies Record<MemoryScope["scope"], MemoryTarget>;
+const TARGET_OF = { workspace: "workspace", agent: "agent", table: "data" } as const satisfies Record<Exclude<MemoryScope["scope"], "person">, MemoryTarget>;
 const MEMORY_OF = { workspace: "the workspace's memory", agent: "its own memory", table: "a table's memory" } as const;
 
-/** Where a write lands, or why the Job may not write there: the scope's target, and `data` for a table. */
-function writable(job: JobIdentity, input: { scope: MemoryScope["scope"]; tableId?: string | undefined }, rights: Rights): MemoryScope | string {
+const CONSULTED =
+  "This question comes from a private conversation, so this Job writes to no memory. Give what is worth keeping in your answer: the agent that asked can save it there.";
+const PRIVATE =
+  "This conversation is private: write to the person scope, which only this person's private conversations with you read. They can move an entry to a shared memory on the Memory page.";
+const NOT_PRIVATE = "Only a private conversation writes to the person scope.";
+
+/**
+ * Where a write lands, or why the Job may not write there: the scope's target, and `data` for a table. A private
+ * conversation writes its person's private memory alone, with any target; a shared one only as an item of a proposal
+ * (`proposed`) its person approves, having read the entry. What it consults writes nowhere, since the question is private.
+ */
+async function writable(
+  db: Db,
+  job: JobIdentity,
+  input: { scope: MemoryScope["scope"]; tableId?: string | undefined },
+  rights: Rights,
+  proposed: boolean,
+): Promise<MemoryScope | string> {
+  const privacy = await privacyOf(db, job.runId);
+  if (privacy.kind === "consulted") return CONSULTED;
+  if (input.scope === "person") {
+    if (privacy.kind !== "private") return NOT_PRIVATE;
+    return rights.selfLearning.length ? { scope: "person", personId: privacy.personId, agentId: job.agentId } : "This agent may not write memory.";
+  }
+  if (privacy.kind === "private" && !proposed) return rights.bundles.includes("configure") ? `${PRIVATE} Or propose it, for them to approve.` : PRIVATE;
   const target = TARGET_OF[input.scope];
   if (!rights.selfLearning.includes(target)) return `This agent may not write ${MEMORY_OF[input.scope]}: its self-learning doesn't include ${target}.`;
   if (input.scope === "workspace") return { scope: "workspace" };
@@ -147,13 +199,19 @@ const authorOf = (job: JobIdentity, rights: Rights): MemoryAuthor => ({
 export async function refuseProposedWrite(app: PlatformApp, job: JobIdentity, input: Write): Promise<string | undefined> {
   const rights = await rightsOf(app.db, job);
   if (!rights) return "This Job is over";
-  const where = writable(job, input, rights);
+  const where = await writable(app.db, job, input, rights, true);
   return typeof where === "string" ? where : undefined;
 }
 
-/** `memory_add` (a path that has no entry) and `memory_update` (one that has). */
-export async function writeMemoryTool(app: PlatformApp, job: JobIdentity, input: Write, rights: Rights, mode: "add" | "update"): Promise<ToolResult> {
-  const where = writable(job, input, rights);
+/** `memory_add` (a path that has no entry) and `memory_update` (one that has); `proposed`: as an item of an approved proposal. */
+export async function writeMemoryTool(
+  app: PlatformApp,
+  job: JobIdentity,
+  input: Write,
+  rights: Rights,
+  { mode, proposed }: { mode: "add" | "update"; proposed: boolean },
+): Promise<ToolResult> {
+  const where = await writable(app.db, job, input, rights, proposed);
   const entry = { path: input.path, name: input.name, description: input.description, type: input.type, body: input.body };
   const done =
     typeof where === "string"
@@ -163,8 +221,8 @@ export async function writeMemoryTool(app: PlatformApp, job: JobIdentity, input:
 }
 
 /** `memory_remove`: the live entry at a path; it can be restored by the owner. */
-export async function removeMemoryTool(app: PlatformApp, job: JobIdentity, input: Remove, rights: Rights): Promise<ToolResult> {
-  const where = writable(job, input, rights);
+export async function removeMemoryTool(app: PlatformApp, job: JobIdentity, input: Remove, rights: Rights, proposed: boolean): Promise<ToolResult> {
+  const where = await writable(app.db, job, input, rights, proposed);
   if (typeof where === "string") return { ok: false, error: (await refuseWrite(input.scope, "remove", where)).error };
   if (await removeMemory(app.db, job.ownerId, job.workspaceId, where, input.path, authorOf(job, rights)))
     return { ok: true, output: { path: input.path, removed: true } };

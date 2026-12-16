@@ -24,6 +24,9 @@ const RECORDS: Record<string, (other: Other) => object> = {
   workspace_review: () => ({}),
 };
 
+/** Records what it reads of a person's private memory, which other conversations wrote: its cases are in `memory/private.test.ts`. */
+const RECORDS_MEMORY = ["memory_read"];
+
 /** The tools that tell nothing of what another run says, by why. */
 const NO_RUN_CONTENT: Record<string, string[]> = {
   "the workspace's own rows and settings": [
@@ -42,7 +45,6 @@ const NO_RUN_CONTENT: Record<string, string[]> = {
     "tools_get",
     "tools_catalog",
     "plugins_list",
-    "memory_read",
   ],
   "ids, names, amounts and counts": ["audit_list", "spending_month", "spending_agent", "spending_trigger", "spending_job", "workspace_checkpoint"],
   "a Job's id alone: each reader of the card reads that Job with their own rights": ["jobs_show"],
@@ -88,7 +90,7 @@ const NO_RUN_CONTENT: Record<string, string[]> = {
 };
 
 test("private reads › every tool records what it reads of another run, or tells nothing of one", () => {
-  const listed = [...Object.keys(RECORDS), ...Object.values(NO_RUN_CONTENT).flat()];
+  const listed = [...Object.keys(RECORDS), ...RECORDS_MEMORY, ...Object.values(NO_RUN_CONTENT).flat()];
   expect(ALL_TOOLS.map((t) => t.name).sort()).toEqual(listed.sort());
 });
 

@@ -278,7 +278,9 @@ test("a Job's token, its runner's token, a chat message and a Question's own-wor
   }
 });
 
-test("a consult's question, an attached file's name and a conversation's title reach no Audit row and no telemetry", async ({ page }) => {
+test("a consult's question, an attached file's name, a conversation's title and what it keeps in its person's private memory reach no Audit row and no telemetry", async ({
+  page,
+}) => {
   const chatModel = await startFakeModel("audit-consult-model");
   try {
     await openApp(page);
@@ -297,6 +299,7 @@ test("a consult's question, an attached file's name and a conversation's title r
       systemPrompt: "",
       consultMode: "whitelist",
       consults: [{ agentId: expert.id }],
+      selfLearning: ["agent"],
     });
     const trigger = await rpc<{ id: string }>(page, "triggers/create", {
       agentId: asker.id,
@@ -304,10 +307,14 @@ test("a consult's question, an attached file's name and a conversation's title r
       instructions: "",
       config: { kind: "manual", placement: "chat" },
     });
-    // The asker asks the expert, then answers; the expert answers in between (one model, one queue).
+    // The asker asks the expert, keeps an entry, then answers; the expert answers in between (one model, one queue).
     chatModel.script(
       () => ({ call: { name: "ask", args: { to: expert.id, questions: [{ question: AUDIT_SENTINELS.consultQuestion }] } } }),
       () => ({ text: "Noted." }),
+      () => {
+        const kept = AUDIT_SENTINELS.privateMemory;
+        return { call: { name: "memory_add", args: { scope: "person", path: `${kept}.md`, name: kept, description: kept, type: "fact", body: kept } } };
+      },
       () => ({ text: "Done." }),
     );
     const { runId } = await rpc<{ runId: string }>(page, "jobs/start", { triggerId: trigger.id });
@@ -323,7 +330,9 @@ test("a consult's question, an attached file's name and a conversation's title r
     const { id: fileId } = ((await held.json()) as { json: { id: string } }).json;
     // The title is the first words of the first message.
     await rpc(page, "runs/sendChat", { runId, text: AUDIT_SENTINELS.conversationTitle, attachmentIds: [fileId] });
-    await expect.poll(() => chatModel.requests.length).toBe(3);
+    await expect.poll(() => chatModel.requests.length).toBe(4);
+    const kept = await rpc<{ entries: { body: string }[] }>(page, "memories/list", { scope: "person", agentId: asker.id });
+    expect(kept.entries.map((e) => e.body)).toEqual([AUDIT_SENTINELS.privateMemory]);
     await expect
       .poll(
         async () =>
@@ -338,6 +347,7 @@ test("a consult's question, an attached file's name and a conversation's title r
       consultQuestion: AUDIT_SENTINELS.consultQuestion,
       fileName: AUDIT_SENTINELS.fileName,
       conversationTitle: AUDIT_SENTINELS.conversationTitle,
+      privateMemory: AUDIT_SENTINELS.privateMemory,
     })) {
       expect(audited.includes(sentinel), `${what} found in an Audit row`).toBe(false);
       expect(exported.includes(sentinel), `${what} found in exported telemetry`).toBe(false);

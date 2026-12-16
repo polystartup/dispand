@@ -1,4 +1,4 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { type Db, inSnapshot, type Tx } from "../db/client.ts";
 import { agents, agentSkills, harnesses, plugins, runners, skillFiles, skillPackages, runs, stepRuns, skillFileUpstream } from "../db/schema.ts";
 import { UNSTEERED_SESSION } from "../engine/steering.ts";
@@ -23,19 +23,19 @@ export async function canMountSkill(db: Db, runnerId: string, packageId: string,
 }
 
 /**
- * Whether an agent on `runnerId` uses the package, or its Assistant conversation invoked it: the rule a runner's fetch
+ * Whether an agent on `runnerId` uses the package, or a person invoked it in a conversation there: the rule a runner's fetch
  * is served by. Session starts use canMountSkill to keep invocations private to their conversation.
  */
 async function usedOnRunner(db: Db, runnerId: string, packageId: string): Promise<boolean> {
   if (await assignedOnRunner(db, runnerId, packageId)) return true;
-  const selected = await db
-    .select({ snapshot: runs.snapshot })
+  const [invoked] = await db
+    .select({ id: runs.id })
     .from(runs)
     .innerJoin(stepRuns, eq(stepRuns.runId, runs.id))
     .innerJoin(runners, and(eq(runners.id, stepRuns.runnerId), eq(runners.workspaceId, runs.workspaceId)))
-    .innerJoin(agents, and(eq(agents.id, runs.agentId), eq(agents.builtIn, "assistant")))
-    .where(and(eq(stepRuns.runnerId, runnerId), eq(agents.workspaceId, runs.workspaceId)));
-  return selected.some((r) => r.snapshot?.invokedSkills?.includes(packageId));
+    .where(and(eq(stepRuns.runnerId, runnerId), sql`${runs.snapshot}->'invokedSkills' ? ${packageId}`))
+    .limit(1);
+  return !!invoked;
 }
 
 /** Whether a plugin's package differs from the plugin's own files: one changed, added or removed by its owner. */
