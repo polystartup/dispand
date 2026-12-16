@@ -42,9 +42,7 @@ export const CONSULTED_FAILED = "The consulted Job failed";
  */
 async function rightsProblem(db: Db | Tx, run: Pick<RunRow, "id" | "workspaceId" | "agentId" | "snapshot">, consultedId: string): Promise<string | null> {
   if (!run.agentId || !run.snapshot?.consults?.some((e) => e.agentId === consultedId)) return NOT_LISTED;
-  const [consulted] = await db.select({ builtIn: agents.builtIn, bundles: agents.bundles }).from(agents).where(eq(agents.id, consultedId));
-  // An Assistant is its person's, and a consult's answer lands in a Job the workspace reads: no Job consults one.
-  if (consulted?.builtIn === "assistant") return NOT_LISTED;
+  const [consulted] = await db.select({ bundles: agents.bundles }).from(agents).where(eq(agents.id, consultedId));
   const pair = await pairProblem(db, run.workspaceId, run.agentId, consultedId);
   if (pair) return sentence(pair);
   // Only where its session takes steering (`takesSteering`): an older runner's gets no answer from the other side.

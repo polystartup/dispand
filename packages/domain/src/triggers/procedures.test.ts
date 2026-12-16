@@ -102,20 +102,24 @@ test("deleting a trigger writes its Audit row, with its name then", async () => 
   ]);
 });
 
-test("a person's Assistant's trigger is recorded by its kind alone: managers read the Audit", async () => {
+test("Stem's triggers are in the Audit as any agent's", async () => {
   const { context, harness } = await setup();
   const { agentId } = await call(router.agents.ensureAssistant, { harnessId: harness.id }, { context });
   const created = await call(router.triggers.create, { agentId, name: "My mornings", instructions: "Plan my day.", config: schedule }, { context });
   await call(router.triggers.update, { id: created.id, name: "My days" }, { context });
   await call(router.triggers.delete, { id: created.id }, { context });
-  for (const action of ["trigger.created", "trigger.updated", "trigger.deleted"] as const)
+  for (const [action, details] of [
+    ["trigger.created", { triggerName: "My mornings" }],
+    ["trigger.updated", { triggerName: "My days", fields: 1 }],
+    ["trigger.deleted", { triggerName: "My days" }],
+  ] as const)
     expect(await auditRows(context, action)).toEqual([
       {
         actor: { type: "user", userId: context.ownerId },
         workspaceId: context.workspaceId,
         resourceType: "trigger",
-        resourceId: null,
-        details: { triggerKind: "schedule" },
+        resourceId: created.id,
+        details: { agentId, triggerKind: "schedule", ...details },
       },
     ]);
 });
@@ -294,9 +298,10 @@ test("a trigger on another workspace's table is refused", async () => {
   const sibling = (await secondWorkspace(context, "sibling")).b;
   const there = await call(router.tables.create, { name: "Clients" }, { context: sibling });
   await call(router.tables.setPrimitive, { id: there.id, primitive: true }, { context: sibling });
-  await expect(
-    checkConfig(context.db, await requireAgent(context.db, context.workspaceId, agent.id), { ...config, tableId: there.id }),
-  ).rejects.toMatchObject({ code: "NOT_FOUND", data: { key: "triggers.tableNotFound" } });
+  await expect(checkConfig(context.db, await requireAgent(context.db, context.workspaceId, agent.id), { ...config, tableId: there.id })).rejects.toMatchObject({
+    code: "NOT_FOUND",
+    data: { key: "triggers.tableNotFound" },
+  });
 });
 
 test("a trigger whose new Jobs a budget holds says so in the list, read at use", async () => {
@@ -371,7 +376,12 @@ test.skipIf(!onPostgres)("deleting an agent with another agent's trigger while t
     (tx) => tx.select({ id: runs.id }).from(runs).where(eq(runs.id, "run_b")).for("no key update"),
     () =>
       context.db.transaction(async (tx) => {
-        const out = await context.engine.deleteAgents(tx, { workspaceId: context.workspaceId, ownerId: context.ownerId, actor: { type: "user", userId: context.ownerId }, jobId: null }, [a.id], [x.id]);
+        const out = await context.engine.deleteAgents(
+          tx,
+          { workspaceId: context.workspaceId, ownerId: context.ownerId, actor: { type: "user", userId: context.ownerId }, jobId: null },
+          [a.id],
+          [x.id],
+        );
         await deleteTriggers(tx, context.workspaceId, [x.id]);
         return out;
       }),

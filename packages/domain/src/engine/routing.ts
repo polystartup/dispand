@@ -33,8 +33,6 @@ type Place = {
   starter: string | null;
   /** In a conversation, its person is the only hop. */
   inConversation: boolean;
-  /** A Job of a person's Stem, which nobody else reads (`readableRun`): it never reaches the organization's owner. */
-  ofStem: boolean;
 };
 
 async function placeOf(tx: Tx, runId: string): Promise<Place> {
@@ -45,7 +43,6 @@ async function placeOf(tx: Tx, runId: string): Promise<Place> {
       organizationId: workspaces.organizationId,
       agentId: runs.agentId,
       mode: agents.escalateMode,
-      builtIn: agents.builtIn,
       agentCreator: agents.ownerId,
       workflowCreator: workflows.ownerId,
       snapshot: runs.snapshot,
@@ -71,7 +68,6 @@ async function placeOf(tx: Tx, runId: string): Promise<Place> {
     snapshot: (run.snapshot?.escalations ?? []).map((e) => e.userId),
     starter: starterOf(run),
     inConversation: run.conversationId !== null,
-    ofStem: run.builtIn === "assistant",
   };
 }
 
@@ -107,9 +103,6 @@ export async function orgOwner(tx: Db | Tx, organizationId: string): Promise<str
   return owner?.userId ?? null;
 }
 
-/** The last hop: the organization's owner, unless only its person may read the run. */
-const lastHop = async (tx: Tx, place: Place) => (place.ofStem ? null : orgOwner(tx, place.organizationId));
-
 /** Whether escalation is on for the run: always for a workflow run, which has no agent to set it. */
 const enabled = (place: Place) => place.agentId === null || place.mode !== "disabled";
 
@@ -120,14 +113,14 @@ async function allowed(tx: Tx, place: Place, hop: Route["hop"], userId: string):
   if (!enabled(place)) return false;
   if (hop === 1) return place.agentId !== null && (await escalationRights(tx, place.agentId, userId)).length > 0;
   if (hop === 2 && userId !== place.creator) return false;
-  if (hop === 3 && userId !== (await lastHop(tx, place))) return false;
+  if (hop === 3 && userId !== (await orgOwner(tx, place.organizationId))) return false;
   return (await authorize(tx, userId, place.organizationId, place.workspaceId)) !== null;
 }
 
 /** The first hop from `from` on whose person may be asked and wasn't yet, or null when none is left. */
 async function hopFrom(tx: Tx, place: Place, from: 2 | 3, reason: Route["reason"], tried: string[]): Promise<{ addresseeId: string; route: Route } | null> {
   for (const hop of from === 2 ? ([2, 3] as const) : ([3] as const)) {
-    const userId = hop === 2 ? place.creator : await lastHop(tx, place);
+    const userId = hop === 2 ? place.creator : await orgOwner(tx, place.organizationId);
     if (!userId || tried.includes(userId) || !(await allowed(tx, place, hop, userId))) continue;
     const why: Route["reason"] = hop === 3 ? "orgOwner" : place.agentId === null ? "workflow" : reason;
     return { addresseeId: userId, route: { hop, reason: why, tried: [...tried, userId] } };

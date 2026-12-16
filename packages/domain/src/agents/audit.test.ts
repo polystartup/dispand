@@ -5,7 +5,7 @@ import { audit } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
 import { jobIdentity, ownerContext, runnerWithClis, stemOf } from "../runners/test-support.ts";
 
-test("an edit of an agent is in the Audit: who and which agent, a person's Stem not named, and which kinds of settings changed, never their content", async () => {
+test("an edit of an agent is in the Audit: who, which agent (Stem as any other) and which kinds of settings changed, never their content", async () => {
   const context = await ownerContext();
   const { runnerId } = await runnerWithClis(context);
   const harness = await call(router.harnesses.create, { name: "Claude", runnerId, kind: "claude-code", permissionMode: "default" }, { context });
@@ -26,6 +26,6 @@ test("an edit of an agent is in the Audit: who and which agent, a person's Stem 
   expect(rows.map((r) => [r.actor, r.resourceId, r.jobId, r.details])).toEqual([
     [{ type: "user", userId: context.ownerId }, agent.id, null, { instructions: "changed" }],
     [{ type: "job", runId: job.runId }, agent.id, job.runId, {}],
-    [{ type: "user", userId: context.ownerId }, null, null, { instructions: "changed" }],
+    [{ type: "user", userId: context.ownerId }, stem.id, null, { instructions: "changed" }],
   ]);
 });

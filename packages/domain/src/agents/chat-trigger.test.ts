@@ -58,7 +58,7 @@ test("no chat without the right to start the agent's Jobs", async () => {
   const outsider = await personContext(owner, "user_cy", "member");
   await owner.db.delete(workspaceMembers).where(and(eq(workspaceMembers.userId, "user_cy"), eq(workspaceMembers.workspaceId, owner.workspaceId)));
   await expect(call(router.agents.chat, { agentId: agent.id }, { context: outsider })).rejects.toMatchObject({ code: "NOT_FOUND" });
-  // Another person's Stem.
+  // Another workspace's Stem.
   const stem = await call(router.agents.ensureAssistant, { harnessId: agent.harnessId }, { context: a });
   const member = await personContext(owner, "user_di", "member");
   await expect(call(router.agents.chat, { agentId: stem.agentId }, { context: member })).rejects.toMatchObject({ code: "NOT_FOUND" });
@@ -71,7 +71,7 @@ test("an agent deleted while its chat opens gets none", async () => {
   expect(await ensureChat(owner.db, agent.id, owner.ownerId)).toBeNull();
 });
 
-test("Stem's chat, deleted, is made again when its person opens it; the Audit keeps only its kind", async () => {
+test("Stem's chat, deleted, is made again when someone opens it, and the Audit names it as any agent's", async () => {
   const { owner, harness } = await setup();
   const stem = await stemOf(owner, harness.id);
   expect(await call(router.agents.chat, { agentId: stem.agentId }, { context: owner })).toEqual({ triggerId: stem.triggerId });
@@ -80,8 +80,7 @@ test("Stem's chat, deleted, is made again when its person opens it; the Audit ke
   expect(await owner.db.select({ enabled: triggers.enabled, name: triggers.name }).from(triggers).where(eq(triggers.id, triggerId))).toEqual([
     { enabled: true, name: "Chat" },
   ]);
-  // A person's Stem is theirs alone, and managers read the Audit.
   expect(await owner.db.select({ resourceId: audit.resourceId, details: audit.details }).from(audit).where(eq(audit.action, "trigger.created"))).toEqual([
-    { resourceId: null, details: { triggerKind: "manual" } },
+    { resourceId: triggerId, details: { agentId: stem.agentId, triggerName: "Chat", triggerKind: "manual" } },
   ]);
 });

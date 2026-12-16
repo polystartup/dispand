@@ -1,6 +1,5 @@
 import { and, eq, inArray, or, sql } from "drizzle-orm";
 import { z } from "zod";
-import { firstChatTrigger } from "../agents/chat-trigger.ts";
 import { agents, questions, runs, workflowVersions } from "../db/schema.ts";
 import { idleChatTurn, noQueuedChatInput } from "../engine/discovery.ts";
 import { qualifies } from "../engine/routing.ts";
@@ -25,7 +24,6 @@ type Conversation = {
   agentName: string | null;
   agentId: string | null;
   triggerId: string | null;
-  isStem: boolean;
   canContinue: boolean;
   activityAt: Date;
 };
@@ -95,13 +93,12 @@ export const conversations = memberProcedure
       with summary as (
         select runs.id,
           case when ${workspaceScope} then 'workspace' else 'personal' end as scope,
-          coalesce(agents.built_in = 'assistant', false) as "isStem", runs.agent_id as "agentId", runs.trigger_id as "triggerId",
+          runs.agent_id as "agentId", runs.trigger_id as "triggerId",
           coalesce(${jobAgentNameSql}, field_agent.name) as "agentName",
           coalesce(runs.content_removed_at is null and runs.owner_id = ${actorId} and agents.id = triggers.agent_id and triggers.enabled and triggers.kind = 'manual'
             and triggers.config->>'placement' = 'chat' and triggers.id = (${field})->>'id'
             and agents.id = (${field})->>'agentId'
-            and (steps.chat_open or (steps.chat_ended_with_run and not steps.other_failure))
-            and (agents.built_in is distinct from 'assistant' or triggers.id = (${firstChatTrigger(db, agents.id)})), false) as "canContinue",
+            and (steps.chat_open or (steps.chat_ended_with_run and not steps.other_failure)), false) as "canContinue",
           coalesce(nullif(trim(regexp_replace((select left(text, ${TITLE_LENGTH}) from messages
             where run_id = runs.id and role = 'user' order by position limit 1), '[[:space:]]+', ' ', 'g')), ''), (${field})->>'label') as title,
           greatest(runs.created_at, runs.finished_at, turns.latest, decisions.latest, steps.latest) as "activityAt",
@@ -121,7 +118,7 @@ export const conversations = memberProcedure
         left join workflow_versions on ${savedVersion}
         left join agents on agents.id = runs.agent_id
         left join agents field_agent on runs.source = 'workflow' and field_agent.id = (${field})->>'agentId'
-          and field_agent.workspace_id = runs.workspace_id and (field_agent.built_in is null or field_agent.owner_id = ${actorId})
+          and field_agent.workspace_id = runs.workspace_id
         left join triggers on triggers.id = runs.trigger_id
         left join roots on roots.id = runs.root_id
         cross join lateral (
@@ -161,7 +158,7 @@ export const conversations = memberProcedure
           ${filter ? sql`` : sql`priority,`} "activityAt" desc, id desc) as position
         from prioritized where ${input.runId ? sql`true` : (filter ?? sql`priority < 6`)}
       )
-      select id, scope, state, title, "agentName", "agentId", "triggerId", "isStem", "canContinue", "activityAt"
+      select id, scope, state, title, "agentName", "agentId", "triggerId", "canContinue", "activityAt"
       from ranked where position <= ${input.runId || filter ? 10 : 3} order by scope, position
     `);
       },

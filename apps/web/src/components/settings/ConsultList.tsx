@@ -5,7 +5,7 @@ import { qualifiedName } from "@dispand/domain/plugins/names";
 
 export type ConsultEntry = { agentId: string };
 export type ConsultMode = "disabled" | "auto" | "whitelist";
-type OtherAgent = { id: string; name: string; builtIn?: string | null; plugin?: { name: string } | null; bundles: string[] };
+type OtherAgent = { id: string; name: string; plugin?: { name: string } | null; bundles: string[] };
 
 const MODES: ConsultMode[] = ["disabled", "auto", "whitelist"];
 /** What auto offers at most, as the server caps it. */
@@ -39,8 +39,7 @@ export function ConsultList({
 }) {
   const { t } = useTranslation("agents");
   const mayAsk = (a: OtherAgent) => configures(bundles) || !configures(a.bundles);
-  // Nothing consults a Stem: the server never offers one.
-  const others = agents.filter((a) => a.id !== agentId && !a.builtIn && mayAsk(a));
+  const others = agents.filter((a) => a.id !== agentId && mayAsk(a));
   const addable = others.filter((a) => !entries.some((e) => e.agentId === a.id));
   const editable = mode === "whitelist";
   return (

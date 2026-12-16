@@ -1,7 +1,6 @@
 import type { OutputField } from "@dispand/runner-protocol";
 import type { WorkflowIssue } from "@dispand/domain/workflows/derive";
 import { nodesOf, removeStep, renameNode, type WorkflowDef } from "@dispand/domain/workflows/model";
-import { scheduleTrigger } from "@dispand/domain/workflows/schedule";
 import { Link } from "@tanstack/react-router";
 import { CircleAlert, Trash2, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -9,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useText } from "@/lib/message";
 import { cn } from "@/lib/utils";
+import { useScheduleTimezone } from "../../lib/timezone.ts";
 import { FormField } from "../settings/parts.tsx";
 import { AgentPanel } from "./panels/AgentPanel.tsx";
 import type { TableSchema } from "@dispand/domain/workflows/data-steps";
@@ -51,6 +51,7 @@ export function StepPanel({
 }) {
   const { t } = useTranslation("workflows");
   const text = useText();
+  const timezone = useScheduleTimezone();
   const node = nodesOf(def).find((n) => n.id === nodeId);
   if (!node) return null;
   const trigger = def.trigger.field;
@@ -63,8 +64,7 @@ export function StepPanel({
     if (type === trigger.type) return;
     const { id, key, label } = trigger;
     if (type === "schedule") {
-      const { cron, timezone } = scheduleTrigger(id).field;
-      onChange({ ...def, trigger: { type: "schedule", field: { id, key, label, type, cron, timezone } } });
+      onChange({ ...def, trigger: { type: "schedule", field: { id, key, label, type, cron: "0 9 * * 1-5", timezone } } });
       return;
     }
     const field = type === "chat" ? { id, key, label, type, agentId: "", prompt: "" } : { id, key, label, type };

@@ -152,7 +152,12 @@ async function pollView(context: Caller, triggerId: string) {
       ? []
       : items
           .filter((i) => i.firstSeen.getTime() === p.at.getTime())
-          .map((i) => ({ itemId: i.itemId, status: i.status, ...(i.runId && open.has(i.runId) ? { runId: i.runId } : {}), ...(i.message ? { message: i.message } : {}) })),
+          .map((i) => ({
+            itemId: i.itemId,
+            status: i.status,
+            ...(i.runId && open.has(i.runId) ? { runId: i.runId } : {}),
+            ...(i.message ? { message: i.message } : {}),
+          })),
   }));
 }
 
@@ -203,10 +208,7 @@ async function view(context: Caller, row: Row) {
   };
 }
 
-/**
- * A trigger's Audit row, in its change's transaction: its agent, name and kind, never its config or instructions.
- * A person's Assistant's trigger is theirs alone and managers read the Audit: its row keeps only the kind.
- */
+/** A trigger's Audit row, in its change's transaction: its agent, name and kind, never its config or instructions. */
 async function recordTrigger(
   tx: Tx,
   context: Pick<InitialContext, "job"> & Pick<Admitted, "actorId" | "access">,
@@ -214,17 +216,11 @@ async function recordTrigger(
   row: Pick<Row, "id" | "agentId" | "name" | "kind">,
   fields?: number,
 ) {
-  const [agent] = await tx.select({ builtIn: agents.builtIn }).from(agents).where(eq(agents.id, row.agentId));
-  const named = !agent?.builtIn;
   await recordAudit(tx, {
     ...calledBy(context),
     action,
-    resource: { type: "trigger", id: named ? row.id : null },
-    details: {
-      ...(named ? { agentId: row.agentId, triggerName: row.name } : {}),
-      triggerKind: row.kind,
-      ...(named && fields !== undefined ? { fields } : {}),
-    },
+    resource: { type: "trigger", id: row.id },
+    details: { agentId: row.agentId, triggerName: row.name, triggerKind: row.kind, ...(fields === undefined ? {} : { fields }) },
   });
 }
 

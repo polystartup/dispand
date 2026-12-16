@@ -9,7 +9,7 @@ import { api, orpc } from "../../lib/api.ts";
 import { conversationTarget, type Conversation as Row } from "../../lib/conversation-link.ts";
 import { forgetRun } from "../../lib/query-client.ts";
 import { useRunWatch } from "../../lib/run-watch.ts";
-import { localTimezone } from "../agents/TriggerSheet.tsx";
+import { localTimezone } from "../../lib/timezone.ts";
 import { useWorkspaces } from "../../lib/workspace.tsx";
 import { CloudConnect } from "../settings/CloudConnect.tsx";
 import { HarnessSheet } from "../settings/HarnessSheet.tsx";
@@ -68,7 +68,7 @@ export function AssistantChat({ run, onOpen, agent, trigger, onTarget }: Props) 
   const assistantName = t("messages:agent.assistant.name");
   const assistant = useQuery(orpc.agents.assistant.queryOptions());
   const agents = useQuery(orpc.agents.list.queryOptions());
-  const selected = agents.data?.find((item) => item.id === agent && !item.builtIn);
+  const selected = agents.data?.find((item) => item.id === agent);
   const triggers = useQuery({ ...orpc.triggers.list.queryOptions({ input: { agentId: agent ?? "" } }), enabled: !!selected });
   const chats = triggers.data?.filter((item) => item.enabled && item.config.kind === "manual" && item.config.placement === "chat");
   const chat = trigger ? chats?.find((item) => item.id === trigger) : chats?.[0];
@@ -79,9 +79,9 @@ export function AssistantChat({ run, onOpen, agent, trigger, onTarget }: Props) 
   // Pending until the list shows the chat it gave, so one open is asked at a time; a failure is shown, not retried.
   const opening = useMutation(
     orpc.agents.chat.mutationOptions({
-      onSuccess: async (_, { agentId }) => {
+      onSuccess: async () => {
         // A read that didn't load fails the open: it would otherwise still lack the chat and ask again.
-        if ((await (agentId === stemId ? assistant : triggers).refetch()).isError) throw new Error("agents.chat");
+        if ((await (agent ? triggers : assistant).refetch()).isError) throw new Error("agents.chat");
       },
     }),
   );
@@ -96,7 +96,7 @@ export function AssistantChat({ run, onOpen, agent, trigger, onTarget }: Props) 
   }, [opensChat, target, opening, openFailed]);
   /** A conversation of the reader's own: with the agent of `row` while there is one they can see, else with Stem. */
   function startNew(row?: Row) {
-    const other = row && !row.isStem && agents.data?.some((item) => item.id === row.agentId) ? (row.agentId ?? undefined) : undefined;
+    const other = row && row.agentId !== stemId && agents.data?.some((item) => item.id === row.agentId) ? (row.agentId ?? undefined) : undefined;
     sessions.newAssistantConversation(other);
     void navigate({ to: "/assistant", search: { run: NEW_CONVERSATION, ...(other ? { agent: other } : {}) } });
   }
@@ -105,13 +105,13 @@ export function AssistantChat({ run, onOpen, agent, trigger, onTarget }: Props) 
       <select
         aria-label={t("chooseAgent")}
         className="min-w-0 max-w-full cursor-pointer rounded bg-surface py-1 text-fg"
-        value={agent ?? ""}
+        value={agent === stemId ? "" : (agent ?? "")}
         onChange={(e) => onTarget?.(e.target.value || undefined)}
       >
         {agent && !selected && <option value={agent}>{t("chooseAgent")}</option>}
         <option value="">{assistantName}</option>
         {agents.data
-          ?.filter((item) => !item.builtIn)
+          ?.filter((item) => item.id !== stemId)
           .map((item) => (
             <option key={item.id} value={item.id}>
               {qualifiedName(item.plugin?.name ?? null, item.name)}
@@ -151,6 +151,7 @@ export function AssistantChat({ run, onOpen, agent, trigger, onTarget }: Props) 
         key={chat.id}
         agentId={selected.id}
         triggerId={chat.id}
+        stem={agent === stemId}
         assistantName={targetName}
         agentPicker={agentPicker}
         triggerPicker={triggerPicker}
@@ -177,7 +178,7 @@ export function AssistantChat({ run, onOpen, agent, trigger, onTarget }: Props) 
       />
     );
   if (!named && !agent && assistant.data === null && !assistant.error)
-    return <FirstRun agentPicker={agents.data?.some((item) => !item.builtIn) && agentPicker} onStart={() => setJustMet(true)} />;
+    return <FirstRun agentPicker={!!agents.data?.length && agentPicker} onStart={() => setJustMet(true)} />;
   return (
     <div className="min-h-0 space-y-4 overflow-y-auto p-4">
       {agentPicker}
@@ -420,7 +421,7 @@ function Starting({ assistantName }: { assistantName: string }) {
 }
 
 /**
- * First launch, before the person has a Stem: its chat, short of the one thing it needs. While the
+ * First launch, before the workspace has its Stem: its chat, short of the one thing it needs. While the
  * workspace has no harness, a manager connects one in place with the harness form's key step:
  * Connect saves the harness with the values the form's next step would start from, without showing
  * it (the model too, unless none was found for the key). A member waits for a manager. Once a

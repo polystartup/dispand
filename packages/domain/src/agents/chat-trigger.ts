@@ -26,7 +26,7 @@ export const firstChatTrigger = (db: Db | Tx, agentId: string | typeof agents.id
 export function ensureChat(db: Db, agentId: string, ownerId: string): Promise<string | null> {
   return inSpan(traces, "agent.chat", { "dispand.agent.id": agentId }, errorKind, (span) =>
     db.transaction(async (tx) => {
-      const [agent] = await tx.select({ workspaceId: agents.workspaceId, builtIn: agents.builtIn }).from(agents).where(eq(agents.id, agentId)).for("update");
+      const [agent] = await tx.select({ workspaceId: agents.workspaceId }).from(agents).where(eq(agents.id, agentId)).for("update");
       if (!agent) return null;
       const [found] = await firstChatTrigger(tx, agentId);
       span.setAttributes({ "dispand.result": found ? "existing" : "created" });
@@ -38,9 +38,8 @@ export function ensureChat(db: Db, agentId: string, ownerId: string): Promise<st
         ownerId,
         actor: { type: "user", userId: ownerId },
         action: "trigger.created",
-        // A person's Stem is theirs alone and managers read the Audit: only the kind, as `recordTrigger` writes it.
-        resource: { type: "trigger", id: agent.builtIn ? null : id },
-        details: { ...(agent.builtIn ? {} : { agentId, triggerName: "Chat" }), triggerKind: "manual" },
+        resource: { type: "trigger", id },
+        details: { agentId, triggerName: "Chat", triggerKind: "manual" },
       });
       emitLog("agents", "info", "agent.chatCreated", { "dispand.agent.id": agentId, "dispand.trigger.id": id });
       return id;

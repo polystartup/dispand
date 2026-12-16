@@ -104,13 +104,11 @@ test("models nobody priced come first, with their tokens and whether a plan logi
 /** Agents of the owner's workspace on `harnessId`: "Writer", "Reader" and Stem. */
 async function agentsOf(owner: Owner, harnessId: string) {
   const base = { workspaceId: owner.workspaceId, harnessId, systemPrompt: "" };
-  await owner.db
-    .insert(agents)
-    .values([
-      { ...base, id: "agent_writer", ownerId: owner.ownerId, name: "Writer" },
-      { ...base, id: "agent_reader", ownerId: owner.ownerId, name: "Reader" },
-      { ...base, id: "stem", ownerId: owner.ownerId, name: "Stem", builtIn: "assistant" },
-    ]);
+  await owner.db.insert(agents).values([
+    { ...base, id: "agent_writer", ownerId: owner.ownerId, name: "Writer" },
+    { ...base, id: "agent_reader", ownerId: owner.ownerId, name: "Reader" },
+    { ...base, id: "stem", ownerId: owner.ownerId, name: "Stem", builtIn: "assistant" },
+  ]);
 }
 
 /** A running Job of `agentId` (`status` else), its one step marked `pendingAction`, made from `trigger` (its kept id and name). */
@@ -153,21 +151,22 @@ test("the budget rows: the workspace's, each agent's in its own period, read at 
   ]);
   const budgets = async (context: Owner) => (await call(router.spending.month, undefined, { context })).budgets;
   const spend = { estimatedMicros: 8_000, subscriptionMicros: 4_000 };
-  for (const context of [owner, mia]) expect(await budgets(context)).toEqual([
-    { scope: "workspace", period: "month", spend, limitMicros: 50_000_000, reached: false, reachedAt: null, resetsAt: month.end },
-    {
-      scope: "agent",
-      agentId: "agent_writer",
-      name: "Writer",
-      period: "day",
-      spend,
-      limitMicros: 10_000,
-      leftMicros: 0,
-      reached: true,
-      reachedAt: null,
-      resetsAt: day.end,
-    },
-  ]);
+  for (const context of [owner, mia])
+    expect(await budgets(context)).toEqual([
+      { scope: "workspace", period: "month", spend, limitMicros: 50_000_000, reached: false, reachedAt: null, resetsAt: month.end },
+      {
+        scope: "agent",
+        agentId: "agent_writer",
+        name: "Writer",
+        period: "day",
+        spend,
+        limitMicros: 10_000,
+        leftMicros: 0,
+        reached: true,
+        reachedAt: null,
+        resetsAt: day.end,
+      },
+    ]);
 
   // Raised, the writer's budget isn't reached any more.
   await call(router.spending.setBudget, { scope: "agent", agentId: "agent_writer", budget: { period: "day", cents: 100 } }, { context: owner });
@@ -436,9 +435,9 @@ test("a Job's cost by kind and its limit, and another person's private chat isn'
   const owner = await ownerContext();
   const member = await personContext(owner, "mia", "member");
   const harnessId = await harness(owner);
-  await owner.db.insert(agents).values([
-    { id: "agent_writer", workspaceId: owner.workspaceId, ownerId: owner.ownerId, name: "Writer", harnessId, systemPrompt: "" },
-  ]);
+  await owner.db
+    .insert(agents)
+    .values([{ id: "agent_writer", workspaceId: owner.workspaceId, ownerId: owner.ownerId, name: "Writer", harnessId, systemPrompt: "" }]);
   await owner.db.insert(runs).values([
     { id: "run_job", workspaceId: owner.workspaceId, ownerId: owner.ownerId, source: "agent", agentId: "agent_writer", version: 1, status: "running" },
     {

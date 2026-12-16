@@ -1,0 +1,79 @@
+import { readdirSync } from "node:fs";
+import { join, relative } from "node:path";
+import ts from "typescript";
+import { expect, test } from "vitest";
+import { owner, parse, statementOf, tokens, where } from "../test-support-source.ts";
+
+// Stem is an agent like the others: it can't be deleted or renamed, and it is the one `/assistant` opens. Nothing else
+// depends on its marker (`agents.built_in`), and nothing pairs it with a person. So every read of a `builtIn` is listed
+// here with why it is there, the skills' and the marketplaces' own columns of that name included; a new one fails until
+// whoever adds it says why it is no rule of Stem's alone.
+
+const ROOT = join(import.meta.dirname, "..", "..", "..", "..");
+const DIRS = ["packages/domain/src", "apps/web/src"];
+
+/** [file, the declaration it is in, how many reads there, why]. */
+const LISTED: [string, string, number, string][] = [
+  ["apps/web/src/components/settings/AgentEditor.tsx", "AgentEditor", 1, "its name can't be typed over, and it has no Delete"],
+  ["apps/web/src/routes/_app.settings.plugins.index.tsx", "Plugins", 2, "a marketplace's"],
+  ["apps/web/src/routes/_app.settings.skills.tsx", "Skills", 2, "a skill's"],
+  ["packages/domain/src/agents/builtin.ts", "assistantGuard", 2, "neither deleted nor renamed"],
+  ["packages/domain/src/agents/builtin.ts", "findAssistant", 1, "the one `/assistant` opens"],
+  ["packages/domain/src/agents/procedures.ts", "toAgent", 1, "shown: its page says why it has no Delete"],
+  ["packages/domain/src/assistant/skill.ts", "syncPlatformSkill", 1, "a skill's"],
+  ["packages/domain/src/db/schema.ts", "agents", 2, "one per workspace"],
+  ["packages/domain/src/db/schema.ts", "skillPackages", 1, "a skill's"],
+  ["packages/domain/src/plugins/marketplace-procedures.ts", "toMarketplace", 1, "a marketplace's"],
+];
+/** Where a read stands beside the row's person and decides nothing by it: the table's definition, and the row as it is shown. */
+const WHOLE_ROW = ["packages/domain/src/db/schema.ts", "packages/domain/src/agents/procedures.ts"];
+
+function sources(dir: string): string[] {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
+    const path = join(dir, e.name);
+    if (e.isDirectory()) return e.name === "node_modules" ? [] : sources(path);
+    return /\.tsx?$/.test(e.name) && !/\.(?:test|spec|eval)\.tsx?$/.test(e.name) && !/^(?:test-support|upgrade-fixture)/.test(e.name) ? [path] : [];
+  });
+}
+
+/** Each read of a `builtIn` in `source`: off a row (`row.builtIn`, `{ builtIn } = row`), or in SQL text. Writing one is none. */
+function reads(source: ts.SourceFile): ts.Node[] {
+  return tokens(source).filter((t) => {
+    if (/\bbuilt_in\b/.test(t.getText()) && !ts.isIdentifier(t)) return !ts.isCallExpression(t.parent) || t.parent.expression.getText() === "sql";
+    if (!/^["']?builtIn["']?$/.test(t.getText())) return false;
+    const at = t.parent;
+    return (
+      (ts.isPropertyAccessExpression(at) && at.name === t) ||
+      (ts.isElementAccessExpression(at) && at.argumentExpression === t) ||
+      (ts.isBindingElement(at) && (at.propertyName ?? at.name) === t)
+    );
+  });
+}
+const namesPerson = (read: ts.Node) => /\b(?:owner_?id|actor_?id|user_?id|creator|privateViewer)\b/i.test(statementOf(read).getText());
+
+const found = DIRS.flatMap((d) => sources(join(ROOT, d))).flatMap((path) => reads(parse(path)).map((read) => ({ file: relative(ROOT, path), read })));
+
+test("every read of the built-in agent's marker is listed with why it is no rule of Stem's alone", () => {
+  const counted = new Map<string, number>();
+  for (const { file, read } of found) {
+    const key = `${file} ${owner(read)?.path}`;
+    counted.set(key, (counted.get(key) ?? 0) + 1);
+  }
+  expect([...counted].sort()).toEqual(LISTED.map(([file, path, n]) => [`${file} ${path}`, n]).sort());
+});
+
+test("no statement pairs the marker with a person: Stem is nobody's", () => {
+  expect(found.filter(({ file, read }) => !WHOLE_ROW.includes(file) && namesPerson(read)).map(({ read }) => where(read))).toEqual([]);
+});
+
+test("the check finds a read off a row, taken apart or in SQL, and the person beside it; a write is none", () => {
+  const of = (code: string) => reads(parse("probe.ts", code));
+  expect(of(`const a = await db.select({ kind: agents.builtIn }).from(agents);`)).toHaveLength(1);
+  expect(of(`const { builtIn: kind } = row;`)).toHaveLength(1);
+  expect(of(`const a = row["builtIn"];`)).toHaveLength(1);
+  expect(of("const a = sql`select 1 from agents where built_in = ${kind}`;")).toHaveLength(1);
+  expect(of(`await db.insert(agents).values({ builtIn: "assistant" });`)).toHaveLength(0);
+  expect(namesPerson(of(`const a = and(eq(agents.builtIn, "assistant"), eq(agents.ownerId, me));`)[0]!)).toBe(true);
+  expect(namesPerson(of("const a = sql`built_in is null or field_agent.owner_id = ${me}`;")[0]!)).toBe(true);
+  expect(namesPerson(of(`const a = eq(agents.builtIn, "assistant");`)[0]!)).toBe(false);
+});

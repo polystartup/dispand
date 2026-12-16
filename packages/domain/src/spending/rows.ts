@@ -250,9 +250,7 @@ export async function jobLimitRows(db: Db | Tx, workspaceId: string, limits: Wor
 
 /** A limit among the others on the same work: named, with this period's state. */
 export type OtherLimit = (
-  | { scope: "workspace" }
-  | { scope: "agent"; agentId: string; name: string }
-  | { scope: "trigger"; triggerId: string; name: string; deleted: boolean }
+  { scope: "workspace" } | { scope: "agent"; agentId: string; name: string } | { scope: "trigger"; triggerId: string; name: string; deleted: boolean }
 ) &
   Pick<Awaited<ReturnType<typeof budgetRow>>, "limitMicros" | "leftMicros" | "reached" | "resetsAt"> & { period: Budget["period"] };
 

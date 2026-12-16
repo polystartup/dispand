@@ -145,18 +145,17 @@ const mine = memberProcedure.use(notJob).handler(({ context }) =>
 );
 
 /** Adds the entry at its path, or changes the one there: the person becomes its author. */
-const write = memberProcedure.input(z.object({ where: Scope, entry: Entry })).handler(
-  async ({ input, context }) =>
-    done(
-      await writeMemory(context.db, {
-        ownerId: context.actorId,
-        workspaceId: context.access.workspaceId,
-        where: scopeOf(context, input.where),
-        entry: input.entry,
-        author: PERSON,
-        mode: "upsert",
-      }),
-    ),
+const write = memberProcedure.input(z.object({ where: Scope, entry: Entry })).handler(async ({ input, context }) =>
+  done(
+    await writeMemory(context.db, {
+      ownerId: context.actorId,
+      workspaceId: context.access.workspaceId,
+      where: scopeOf(context, input.where),
+      entry: input.entry,
+      author: PERSON,
+      mode: "upsert",
+    }),
+  ),
 );
 
 const remove = memberProcedure

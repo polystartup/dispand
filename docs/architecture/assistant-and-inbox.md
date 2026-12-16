@@ -75,7 +75,7 @@
   send a person there while the workspace has no Stem, from its route's `beforeLoad` (`getFirstLaunch`):
   the redirect waits for neither Home's page nor its queries.
 - **The enhancement review:** `ensureAssistant` also gives Stem an ordinary schedule trigger
-  (`REVIEW`), Mondays at 09:00, one at a time, made **off**. Nothing marks it: it is turned on,
+  (`REVIEW`), Mondays at 09:00 in the workspace's budget time zone, one at a time, made **off**. Nothing marks it: it is turned on,
   edited and deleted from the agent's triggers, and an agent with `configure` can be given another.
   Its Job calls `workspace_review` (`workspace.review`, a `configure` read), whose hours are in the
   workspace's budget time zone (UTC until one is set) and which runs

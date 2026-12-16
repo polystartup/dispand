@@ -83,7 +83,8 @@ async function seeded() {
   const ws = { workspace_id: "space" };
   await put(db, "organizations", { id: "org" });
   await put(db, "workspaces", { id: "space", organization_id: "org" });
-  for (const id of ["ada", "mia", "olga", "lee", "ben"]) await put(db, "user", { id, name: `${id[0]!.toUpperCase()}${id.slice(1)}`, email: `${id}@example.com` });
+  for (const id of ["ada", "mia", "olga", "lee", "ben"])
+    await put(db, "user", { id, name: `${id[0]!.toUpperCase()}${id.slice(1)}`, email: `${id}@example.com` });
   for (const id of PEOPLE) await put(db, "organization_members", { organization_id: "org", user_id: id, role: id === "olga" ? "owner" : "member" });
   for (const id of ["ada", "mia", "ben"]) await put(db, "workspace_members", { ...ws, user_id: id, role: id === "mia" ? "manager" : "member" });
   await put(db, "runners", { ...ws, id: "runner", owner_id: "olga", name: "Box", token_hash: "hash", clis: { claude: "2.1.248" }, last_seen_at: now });
@@ -120,7 +121,10 @@ async function seeded() {
     ...more,
   });
   /** A run with one step, what was asked and said in it, an artifact and a file; the step's id is the run's. */
-  const run = async (row: Row & { id: string; owner_id: unknown; status: string; def: { steps: unknown[]; trigger: { field: { id: string } } } }, word: string) => {
+  const run = async (
+    row: Row & { id: string; owner_id: unknown; status: string; def: { steps: unknown[]; trigger: { field: { id: string } } } },
+    word: string,
+  ) => {
     await put(db, "runs", row);
     const { id, status } = row;
     const of = { owner_id: row.owner_id, run_id: id, step_run_id: `step_${id}` };
@@ -144,7 +148,18 @@ async function seeded() {
   const entry = async (id: string, scope: string, person: string | null, agentId: string | null, path: string, body: string, more: Row = {}) => {
     const author = { type: "agent", agentId: agentId ?? "quill", runId: `chat_${person}`, configure: false };
     const text = { path, name: body.slice(0, 80), description: body, type: "fact", body };
-    await put(db, "memories", { ...ws, id, owner_id: person, scope, person_id: scope === "person" ? person : null, agent_id: agentId, ...text, revision: 2, author, ...more });
+    await put(db, "memories", {
+      ...ws,
+      id,
+      owner_id: person,
+      scope,
+      person_id: scope === "person" ? person : null,
+      agent_id: agentId,
+      ...text,
+      revision: 2,
+      author,
+      ...more,
+    });
     for (const revision of [1, 2])
       await put(db, "memory_revisions", { id: `${id}_${revision}`, memory_id: id, revision, ...text, author, removed: revision === 2 && !!more.removed_at });
     await put(db, "audit", {
@@ -183,7 +198,13 @@ async function seeded() {
       trigger("t_chat", "manual", "Chat", manual("chat")),
       // Mia turned hers on.
       trigger("t_review", "schedule", "Review the workspace", weekly, person === "mia" ? { updated_at: ago(3) } : { enabled: false }),
-      trigger("t_mail", "poll", "Mail", { kind: "poll", toolId: "mail", tool: "list", arguments: {}, items: "", id: "id", everyMinutes: 60 }, { last_checked_at: now }),
+      trigger(
+        "t_mail",
+        "poll",
+        "Mail",
+        { kind: "poll", toolId: "mail", tool: "list", arguments: {}, items: "", id: "id", everyMinutes: 60 },
+        { last_checked_at: now },
+      ),
       trigger("t_rows", "primitive", "Rows", { kind: "primitive", tableId: "clients", on: ["created"] }),
     );
     if (person === "mia")
@@ -201,15 +222,32 @@ async function seeded() {
       // Consulted from their chat: read with it.
       await run({ ...asRun(`told_${person}`, owner, "quill", "running", { def: jobDef("quill", "Quill", "consult"), conversation_id: chat }) } as never, word);
       const consult = { kind: "consult", agentId: "quill", question: word };
-      await put(db, "questions", asks(`consult_${person}`, of, null, { kind: "consult", addressee_agent_id: "quill", consult_run_id: `told_${person}`, payload: consult }));
+      await put(
+        db,
+        "questions",
+        asks(`consult_${person}`, of, null, { kind: "consult", addressee_agent_id: "quill", consult_run_id: `told_${person}`, payload: consult }),
+      );
     }
     // Shared: the workspace's to read, before and after.
-    await run({ ...asRun(`open_${person}`, owner, stem, "succeeded", { ...conversation(`open_${person}`), shared_at: ago(1), share_version: 1 }) } as never, `open-${person}`);
+    await run(
+      { ...asRun(`open_${person}`, owner, stem, "succeeded", { ...conversation(`open_${person}`), shared_at: ago(1), share_version: 1 }) } as never,
+      `open-${person}`,
+    );
     const past = `past_${person}`;
     const going = `going_${person}`;
     const job = (trigger: string) => ({ def: jobDef(stem, "Stem", trigger), trigger_id: trigger, job_trigger_id: trigger, job_trigger_name: "Mail" });
-    await run({ ...asRun(past, owner, stem, "succeeded", { ...job(`t_review_${person}`), cause: { kind: "schedule", scheduledFor: ago(2).toISOString(), depth: 0 } }) } as never, word);
-    const of = await run({ ...asRun(going, owner, stem, "waiting", { ...job(`t_mail_${person}`), cause: { kind: "poll", triggerId: `t_mail_${person}`, itemId: "1", depth: 0 } }) } as never, word);
+    await run(
+      {
+        ...asRun(past, owner, stem, "succeeded", { ...job(`t_review_${person}`), cause: { kind: "schedule", scheduledFor: ago(2).toISOString(), depth: 0 } }),
+      } as never,
+      word,
+    );
+    const of = await run(
+      {
+        ...asRun(going, owner, stem, "waiting", { ...job(`t_mail_${person}`), cause: { kind: "poll", triggerId: `t_mail_${person}`, itemId: "1", depth: 0 } }),
+      } as never,
+      word,
+    );
     // What its Jobs asked another agent was the workspace's to read, and stays so.
     await run({ ...asRun(`asked_${person}`, owner, "quill", "running", { def: jobDef("quill", "Quill", "consult") }) } as never, `asked-${person}`);
     const proposal = { items: [{ tool: "tables_create", input: { name: word } }], agent_id: stem, run_id: going, owner_id: owner };
@@ -217,7 +255,10 @@ async function seeded() {
     await put(
       db,
       "questions",
-      asks(`q_${person}`, of, owner, { kind: "question", payload: { kind: "question", questions: [{ question: word, header: word, options: [], multiSelect: false }] } }),
+      asks(`q_${person}`, of, owner, {
+        kind: "question",
+        payload: { kind: "question", questions: [{ question: word, header: word, options: [], multiSelect: false }] },
+      }),
       asks(`ask_${person}`, of, owner, {
         ...{ kind: "approval", placement: "notifications", proposal_id: `prop_${person}` },
         payload: { kind: "permission", toolName: "request_approval", input: { message: word }, canAlwaysAllow: false },
@@ -228,9 +269,23 @@ async function seeded() {
       }),
     );
     // What told others of their Job and wasn't dealt with yet.
-    const told = { ...ws, table_id: "job", row_id: past, operation: "finished", changed_field_ids: [], before: {}, after: { agentId: stem, status: "succeeded" } };
+    const told = {
+      ...ws,
+      table_id: "job",
+      row_id: past,
+      operation: "finished",
+      changed_field_ids: [],
+      before: {},
+      after: { agentId: stem, status: "succeeded" },
+    };
     await put(db, "events", { ...told, id: `ended_job_${person}`, owner_id: owner, actor: { type: "job", runId: past } });
-    await put(db, "event_fires", { id: `told_fire_${person}`, trigger_id: "quill_jobs", event_id: `ended_job_${person}`, status: "deferred", created_at: ago(1) });
+    await put(db, "event_fires", {
+      id: `told_fire_${person}`,
+      trigger_id: "quill_jobs",
+      event_id: `ended_job_${person}`,
+      status: "deferred",
+      created_at: ago(1),
+    });
 
     // Held by their Stem's budget.
     const held = { scope: "agent", id: stem, name: "Stem", period: "day" };
@@ -243,7 +298,14 @@ async function seeded() {
     );
     const created = { ...ws, table_id: "clients", operation: "created", changed_field_ids: [], before: {}, after: {}, processed_at: ago(1) };
     await put(db, "events", { ...created, id: `row_${person}`, row_id: `row_${person}`, actor: { type: "user", userId: "olga" } });
-    await put(db, "event_fires", { id: `row_fire_${person}`, trigger_id: `t_rows_${person}`, event_id: `row_${person}`, status: "deferred", created_at: ago(1), held_by: held });
+    await put(db, "event_fires", {
+      id: `row_fire_${person}`,
+      trigger_id: `t_rows_${person}`,
+      event_id: `row_${person}`,
+      status: "deferred",
+      created_at: ago(1),
+      held_by: held,
+    });
 
     // Memory: what is private to them already, and what their Stem kept as its own since.
     if (owner) {
@@ -257,9 +319,27 @@ async function seeded() {
 
     // Money.
     const { amount, period, ...spent } = amounts[person];
-    await put(db, "spending_limits", { ...ws, id: `limit_${person}`, kind: "budget", scope: "agent", agent_id: stem, period, amount_cents: amount, set_by: "olga" });
     await put(db, "spending_limits", {
-      ...{ ...ws, id: `limit_mail_${person}`, kind: "budget", scope: "trigger", trigger_id: `t_mail_${person}`, period: "day", amount_cents: 100, set_by: "olga" },
+      ...ws,
+      id: `limit_${person}`,
+      kind: "budget",
+      scope: "agent",
+      agent_id: stem,
+      period,
+      amount_cents: amount,
+      set_by: "olga",
+    });
+    await put(db, "spending_limits", {
+      ...{
+        ...ws,
+        id: `limit_mail_${person}`,
+        kind: "budget",
+        scope: "trigger",
+        trigger_id: `t_mail_${person}`,
+        period: "day",
+        amount_cents: 100,
+        set_by: "olga",
+      },
       name: "Mail",
     });
     const per = { day: { period: "day", period_start: today, period_end: tomorrow }, month: { period: "month", period_start: month, period_end: nextMonth } };
@@ -267,15 +347,40 @@ async function seeded() {
       db,
       "spending",
       { ...ws, id: `day_${person}`, scope: "agent", agent_id: stem, ...per.day, settled_micros: spent.day, top_up_cents: person === "ada" ? 300 : 0 },
-      { ...ws, id: `month_${person}`, scope: "agent", agent_id: stem, ...per.month, settled_micros: spent.month, reached_at: person === "ada" ? ago(1) : undefined },
+      {
+        ...ws,
+        id: `month_${person}`,
+        scope: "agent",
+        agent_id: stem,
+        ...per.month,
+        settled_micros: spent.month,
+        reached_at: person === "ada" ? ago(1) : undefined,
+      },
       { ...ws, id: `mail_${person}`, scope: "trigger", trigger_id: `t_mail_${person}`, ...per.day, settled_micros: 10 },
     );
-    await put(db, "spending_reservations", { ...ws, id: `held_${person}`, spending_id: `day_${person}`, step_run_id: `step_${going}`, connection: "process", micros: 5 });
+    await put(db, "spending_reservations", {
+      ...ws,
+      id: `held_${person}`,
+      spending_id: `day_${person}`,
+      step_run_id: `step_${going}`,
+      connection: "process",
+      micros: 5,
+    });
     const name = { agent_id: stem, agent_name: "Stem" };
     await put(
       db,
       "spending_calls",
-      { ...ws, ...calls, ...name, id: `call_1_${person}`, at: month, run_id: past, step_run_id: `step_${past}`, model: "opus", cost_micros: spent.month - spent.day },
+      {
+        ...ws,
+        ...calls,
+        ...name,
+        id: `call_1_${person}`,
+        at: month,
+        run_id: past,
+        step_run_id: `step_${past}`,
+        model: "opus",
+        cost_micros: spent.month - spent.day,
+      },
       {
         ...{ ...ws, ...calls, ...name, id: `call_2_${person}`, at: now, run_id: going, step_run_id: `step_${going}`, model: "opus", cost_micros: spent.day },
         ...{ trigger_id: `t_mail_${person}`, trigger_name: "Mail" },
@@ -283,7 +388,15 @@ async function seeded() {
     );
     if (person === "ada" || person === "mia")
       await put(db, "questions", {
-        ...{ id: `notice_${person}`, owner_id: owner, addressee_id: owner, kind: "notice", status: "pending", placement: "notifications", spending_id: `month_${person}` },
+        ...{
+          id: `notice_${person}`,
+          owner_id: owner,
+          addressee_id: owner,
+          kind: "notice",
+          status: "pending",
+          placement: "notifications",
+          spending_id: `month_${person}`,
+        },
         payload: {
           ...{ kind: "notice", notice: "reached", scope: "agent", agentId: stem, name: "Stem", period: "month", start: month, end: nextMonth, timeZone: "UTC" },
           ...{ reachedAt: ago(1), budgetCents: amount, amounts: { limitCents: amount, estimatedMicros: 1, subscriptionMicros: 0, reserveMicros: null } },
@@ -294,18 +407,42 @@ async function seeded() {
   for (let i = 0; i < 98; i++) await entry(`more_${i}`, "person", "ada", "stem_ada", `more/${i}.md`, `${WORDS.ada} ${i}`);
   await entry("shared_note", "workspace", null, null, "notes.md", "everyone-knows");
   // With an ordinary agent: Ada's chat, the one Ben shared, and its Job.
-  const quillChat = (id: string, person: string, more: Row = {}) => asRun(id, person, "quill", "running", { def: chatDef("quill", "quill_chat"), trigger_id: "quill_chat", conversation_id: id, ...more });
+  const quillChat = (id: string, person: string, more: Row = {}) =>
+    asRun(id, person, "quill", "running", { def: chatDef("quill", "quill_chat"), trigger_id: "quill_chat", conversation_id: id, ...more });
   await run(quillChat("quill_ada", "ada") as never, WORDS.ada);
   await run(quillChat("quill_ben", "ben") as never, WORDS.ben);
   await run(quillChat("quill_open", "ben", { shared_at: ago(1), share_version: 1 }) as never, "open-quill");
   await run(asRun("quill_job", "ada", "quill", "succeeded", { def: jobDef("quill", "Quill", "button") }) as never, "open-job");
   // Ada's workflow has a step of her Stem's.
   await put(db, "runs", { ...ws, id: "flow_run", owner_id: "ada", workflow_id: "flow", source: "workflow", version: 1, status: "running", created_at: ago(1) });
-  await put(db, "step_runs", { id: "flow_step", run_id: "flow_run", node_id: "job", status: "running", harness_id: "cli", working: true, session_id: "flow_session" });
-  await put(db, "questions", asks("flow_q", { run_id: "flow_run", step_run_id: "flow_step", owner_id: "ada" }, "ada", { kind: "question", payload: { kind: "question", questions: [] } }));
+  await put(db, "step_runs", {
+    id: "flow_step",
+    run_id: "flow_run",
+    node_id: "job",
+    status: "running",
+    harness_id: "cli",
+    working: true,
+    session_id: "flow_session",
+  });
+  await put(
+    db,
+    "questions",
+    asks("flow_q", { run_id: "flow_run", step_run_id: "flow_step", owner_id: "ada" }, "ada", {
+      kind: "question",
+      payload: { kind: "question", questions: [] },
+    }),
+  );
   // Ada's computer signs in for her, and a plugin's fields wait for her Stem.
   await put(db, "subscription_enrollments", { ...ws, id: "enrolled", runner_id: "laptop", user_id: "ada", harness: "claude-code", identity: "ada" });
-  await put(db, "personal_grants", { ...ws, id: "grant", step_run_id: "step_going_ada", runner_id: "laptop", enrollment_id: "enrolled", actor_id: "ada", expires_at: tomorrow });
+  await put(db, "personal_grants", {
+    ...ws,
+    id: "grant",
+    step_run_id: "step_going_ada",
+    runner_id: "laptop",
+    enrollment_id: "enrolled",
+    actor_id: "ada",
+    expires_at: tomorrow,
+  });
   await put(db, "plugins", { ...ws, id: "plugin", owner_id: "ada", name: "kit", description: "", components: {} });
   const conflict = { plugin_id: "plugin", owner_id: "ada", element_id: "quill", run_id: "going_ada" };
   await put(
@@ -317,7 +454,15 @@ async function seeded() {
   // Each has a page; Ada and Mia kept their Stem's chat on it.
   for (const id of ["ada", "mia"]) {
     await put(db, "pages", { ...ws, id: `page_${id}`, owner_id: id, kind: "home", title: "Home" });
-    await put(db, "widgets", { id: `widget_${id}`, owner_id: id, page_id: `page_${id}`, type: "trigger-form", title: "Chat", trigger_id: `t_chat_${id}`, layout: { x: 0, y: 0, w: 1, h: 1 } });
+    await put(db, "widgets", {
+      id: `widget_${id}`,
+      owner_id: id,
+      page_id: `page_${id}`,
+      type: "trigger-form",
+      title: "Chat",
+      trigger_id: `t_chat_${id}`,
+      layout: { x: 0, y: 0, w: 1, h: 1 },
+    });
   }
   return { db, longPath };
 }
@@ -405,7 +550,11 @@ test("on upgrade one Stem stays, the organization owner's, and every person read
   const { context, people } = await server(db);
   const ids = await everyRun(db);
   // Gil's Jobs, which nobody could read, are gone.
-  expect(Object.values(before).flat().filter((id) => !ids.includes(id))).toEqual([]);
+  expect(
+    Object.values(before)
+      .flat()
+      .filter((id) => !ids.includes(id)),
+  ).toEqual([]);
   const mayRead = async (p: string) => [...(await readableIds({ db, ownerId: p }, ids))].sort();
   for (const p of PEOPLE) expect(await mayRead(p), p).toEqual(before[p]);
   expect(await mayRead("lee")).toEqual([]);
@@ -413,9 +562,7 @@ test("on upgrade one Stem stays, the organization owner's, and every person read
     const { entries, removed } = await call(router.memories.list, { scope: "person", agentId: "stem_olga" }, { context: people[p] });
     const quill = await call(router.memories.list, { scope: "person", agentId: "quill" }, { context: people[p] });
     expect([...entries, ...removed, ...quill.entries].map((e) => e.body).sort(), p).toEqual([...memory[p]!].sort());
-    expect((await call(router.memories.mine, undefined, { context: people[p] })).map((a) => a.id)).toEqual(
-      p === "ben" ? [] : ["stem_olga", "quill"],
-    );
+    expect((await call(router.memories.mine, undefined, { context: people[p] })).map((a) => a.id)).toEqual(p === "ben" ? [] : ["stem_olga", "quill"]);
   }
   // What Stem itself remembers starts empty, and is the workspace's.
   expect(await call(router.memories.list, { scope: "agent", agentId: "stem_olga" }, { context: people.ada })).toMatchObject({ entries: [], removed: [] });
@@ -497,7 +644,13 @@ test("after the upgrade no reader, whoever or whatever Job asks, shows one perso
   await firedBySchedule({ db }, scheduled.runId);
   const shared = await start("ada", "stem_olga", chatTrigger);
   await call(router.runs.share, { runId: shared.runId, version: 0 }, { context: people.ada });
-  const jobs = [scheduled, shared, await start("ada", "stem_olga", stemButton), await start("olga", "stem_olga", stemButton), await start("ada", "quill", quillButton)];
+  const jobs = [
+    scheduled,
+    shared,
+    await start("ada", "stem_olga", stemButton),
+    await start("olga", "stem_olga", stemButton),
+    await start("ada", "quill", quillButton),
+  ];
   for (const job of jobs) {
     const seen = await readByJob(asked, job);
     expect(telling(seen, Object.values(WORDS)), `${job.runId} of ${job.ownerId}`).toEqual([]);
@@ -531,7 +684,9 @@ test("on upgrade what a Stem that goes was doing stops whole, and nothing of it 
   expect(await read(db, sql`select id from personal_grants`)).toEqual([]);
   const open = await db.select({ id: questions.id }).from(questions).where(eq(questions.status, "pending")).orderBy(asc(questions.id));
   expect(open.map((q) => q.id)).toEqual(["consult_olga", "notice_ada", "notice_mia"]);
-  expect(await read(db, sql`select id, status, question_id from proposals where id = 'prop_ada'`)).toEqual([{ id: "prop_ada", status: "draft", question_id: null }]);
+  expect(await read(db, sql`select id, status, question_id from proposals where id = 'prop_ada'`)).toEqual([
+    { id: "prop_ada", status: "draft", question_id: null },
+  ]);
   expect(await read(db, sql`select id, status from plugin_conflicts`)).toEqual([{ id: "c_field", status: "open" }]);
   // Told as any stop: no word of what it was doing.
   const told = await db.select().from(audit).where(eq(audit.jobId, "going_ada")).orderBy(asc(audit.action));
@@ -674,13 +829,33 @@ async function small(db: Db, id: string, people: (string | null)[]) {
   await put(db, "harnesses", { workspace_id: id, id: `h_${id}`, name: "Cloud", type: "cloud", kind: "anthropic", model: "m", api_key_sealed: "sealed" });
   for (const [n, p] of people.entries()) {
     const stem = `stem_${id}_${p}`;
-    await put(db, "agents", { workspace_id: id, id: stem, owner_id: p, name: "Stem", harness_id: `h_${id}`, system_prompt: "", built_in: "assistant", created_at: ago(9 - n) });
+    await put(db, "agents", {
+      workspace_id: id,
+      id: stem,
+      owner_id: p,
+      name: "Stem",
+      harness_id: `h_${id}`,
+      system_prompt: "",
+      built_in: "assistant",
+      created_at: ago(9 - n),
+    });
     const run = { workspace_id: id, owner_id: p, agent_id: stem, source: "agent", version: 0, status: "succeeded" };
     await put(db, "runs", { ...run, id: `job_${id}_${p}` });
     // A deleted person's chats went with them.
     if (p) await put(db, "runs", { ...run, id: `chat_${id}_${p}`, conversation_id: `chat_${id}_${p}` });
     await put(db, "memories", {
-      ...{ workspace_id: id, id: `m_${id}_${p}`, scope: "agent", agent_id: stem, owner_id: p, path: "n.md", name: "n", description: "n", type: "fact", body: "n" },
+      ...{
+        workspace_id: id,
+        id: `m_${id}_${p}`,
+        scope: "agent",
+        agent_id: stem,
+        owner_id: p,
+        path: "n.md",
+        name: "n",
+        description: "n",
+        type: "fact",
+        body: "n",
+      },
       ...{ revision: 1, author: { type: "user" } },
     });
   }
@@ -698,7 +873,18 @@ test("on upgrade a workspace of one keeps its Stem, one with none gains none, an
   await small(db, "bare", []);
   await small(db, "left", ["lee", null]);
   const call = { input_tokens: 0, cache_read_tokens: 0, cache_write_tokens: 0, cache_write_1h_tokens: 0, output_tokens: 0, run_id: "r", step_run_id: "s" };
-  await put(db, "spending_calls", { ...call, workspace_id: "bare", id: "b1", at: now, model: "m", agent_id: "stem_one", agent_name: "Stem", trigger_id: "t", trigger_name: "Mail", cost_micros: 3 });
+  await put(db, "spending_calls", {
+    ...call,
+    workspace_id: "bare",
+    id: "b1",
+    at: now,
+    model: "m",
+    agent_id: "stem_one",
+    agent_name: "Stem",
+    trigger_id: "t",
+    trigger_name: "Mail",
+    cost_micros: 3,
+  });
   await put(db, "spending_calls", { ...call, workspace_id: "bare", id: "b2", at: now, model: "m", agent_id: "stem_two", agent_name: "Stem", cost_micros: 4 });
 
   await migrateDb(db);
@@ -711,7 +897,10 @@ test("on upgrade a workspace of one keeps its Stem, one with none gains none, an
     { id: "job_solo_sol", owner: "sol", of: "job_solo_sol", agent: "stem_solo_sol" },
   ]);
   // Max, who owns the organization, reads nothing of Lee's.
-  const max = await readableIds({ db, ownerId: "max" }, ran.map((r) => r.id));
+  const max = await readableIds(
+    { db, ownerId: "max" },
+    ran.map((r) => r.id),
+  );
   expect([...max]).toEqual([]);
   expect((await db.select().from(memories).orderBy(asc(memories.id))).map((m) => [m.id, m.scope, m.personId, m.agentId])).toEqual([
     ["m_left_lee", "person", "lee", "stem_left_lee"],
@@ -734,9 +923,20 @@ test("an upgrade that stops halfway changes nothing, and works when it is run ag
   const { db } = await seeded();
   const rows = () =>
     Promise.all(
-      ["agents", "runs", "step_runs", "messages", "memories", "memory_revisions", "questions", "triggers", "spending", "spending_calls", "audit", "widgets"].map((t) =>
-        read(db, sql`select to_jsonb(t) as row from ${sql.identifier(t)} t order by t.id`),
-      ),
+      [
+        "agents",
+        "runs",
+        "step_runs",
+        "messages",
+        "memories",
+        "memory_revisions",
+        "questions",
+        "triggers",
+        "spending",
+        "spending_calls",
+        "audit",
+        "widgets",
+      ].map((t) => read(db, sql`select to_jsonb(t) as row from ${sql.identifier(t)} t order by t.id`)),
     );
   const before = [await counts(db), await rows(), await read(db, sql`select count(*)::int as n from drizzle.__drizzle_migrations`)];
   // Its last step but one, once everything else is done.

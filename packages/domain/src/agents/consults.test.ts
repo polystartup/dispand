@@ -284,22 +284,16 @@ describe("consult modes", () => {
     expect(await pairProblem(context.db, context.workspaceId, owner.id, clerk.id)).toBeNull();
   });
 
-  test("auto lists no Stem: another person's Stem, which no Job may consult, is never offered", async () => {
-    const { context, harness, make } = await setup();
-    await make("Builder", ["configure"]);
-    await context.db.insert(user).values({ id: "user_other", name: "Eve", email: "eve@example.com" });
-    await context.db.insert(agents).values({
-      workspaceId: context.workspaceId,
-      id: "agent_eve_stem",
-      ownerId: "user_other",
-      name: "Stem",
-      harnessId: harness.id,
-      systemPrompt: "",
-      bundles: ["data", "configure"],
-      builtIn: "assistant",
-    });
+  test("auto lists Stem as any agent on its side: never to itself, nor to an agent without `configure`", async () => {
+    const { context, harness, base, make } = await setup();
+    const builder = await call(router.agents.create, { ...base, name: "Builder", bundles: ["configure"], consultMode: "auto" }, { context });
+    const clerk = await call(router.agents.create, { ...base, name: "Clerk", bundles: ["data"], consultMode: "auto" }, { context });
+    await make("Editor");
     const stem = await ensureAssistant(context.db, context.ownerId, harness.id, context.workspaceId);
-    expect((await consultRights(context.db, stem.agentId)).map((a) => a.name)).toEqual(["Builder"]);
+    const listed = async (id: string) => (await consultRights(context.db, id)).map((a) => a.name);
+    expect(await listed(stem.agentId)).toEqual(["Builder", "Clerk", "Editor"]);
+    expect(await listed(builder.id)).toEqual(["Clerk", "Editor", "Stem"]);
+    expect(await listed(clerk.id)).toEqual(["Editor"]);
   });
 
   test.each(["Stem", "Operator"])("%s reaches both sides of `configure` only while it has it", async (name) => {

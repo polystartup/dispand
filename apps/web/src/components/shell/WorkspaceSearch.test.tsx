@@ -114,7 +114,6 @@ test("keeps French aliases and matching resource and conversation groups in menu
     agentId: "a",
     triggerId: "tr",
     canContinue: false,
-    isStem: false,
     state: "working" as const,
     activityAt: new Date(),
   };

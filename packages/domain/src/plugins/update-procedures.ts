@@ -499,7 +499,7 @@ export const update = managerProcedure
           throw new ORPCError("BAD_REQUEST", message("plugins.update.notApplicable"));
       }
       if (input.take.some((key) => !shown.conflicts.some((c) => c.key === key))) throw new ORPCError("BAD_REQUEST", message("plugins.update.notConflict"));
-      // Handed to Stem: a field of an agent, tool or trigger, or a skill's file, in conflict, not also taken; the Assistant decides it. A file is handed whole, or as its parts when its texts are too long for the Job's prompt.
+      // Handed to Stem: a field of an agent, tool or trigger, or a skill's file, in conflict, not also taken; Stem decides it. A file is handed whole, or as its parts when its texts are too long for the Job's prompt.
       const handed = shown.conflicts.filter((c) => input.stem.includes(c.key)).map((c) => ({ ...c, ...shown.skillValues[c.key] }));
       // A table shown with changes, none of them ticked: Stem decides which apply.
       const handedTables = shown.tables.filter((t) => t.changes.length && input.stem.includes(`table:${t.tableId}`));
@@ -636,7 +636,7 @@ export const update = managerProcedure
 /**
  * Hands conflicts to Stem: each kept as a conflict with the two values it is handed off against
  * (a table: the definition it was merged with, its structure then, and the plugin's definition
- * with the changes shown), and one Job of the Assistant, limited to `plugin_decide`, given them
+ * with the changes shown), and one Job of Stem's, limited to `plugin_decide`, given them
  * as data. A later hand-off of the same field replaces the earlier one.
  */
 export async function handToStem(

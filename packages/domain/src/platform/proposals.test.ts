@@ -194,9 +194,7 @@ test("a trigger's change shows its fields as they are now beside what they becom
     enabled: true,
     config: { kind: "manual", placement: "button" },
   });
-  const [view2] = (
-    await itemsView(s.context.db, "ws_other", [{ tool: "triggers_update", input: { id: s.trigger.id, enabled: true } }])
-  ).items;
+  const [view2] = (await itemsView(s.context.db, "ws_other", [{ tool: "triggers_update", input: { id: s.trigger.id, enabled: true } }])).items;
   expect(view2!.before).toBeUndefined();
 });
 

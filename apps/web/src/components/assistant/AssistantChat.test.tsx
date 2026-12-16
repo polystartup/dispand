@@ -23,12 +23,12 @@ vi.mock("@tanstack/react-router", () => ({
 const { AssistantChat } = await import("./AssistantChat.tsx");
 const { createI18n } = await import("../../lib/i18n.ts");
 const { I18nextProvider } = await import("react-i18next");
-const { localTimezone } = await import("../agents/TriggerSheet.tsx");
+const { localTimezone } = await import("../../lib/timezone.ts");
 const { WorkspaceScope } = await import("../../lib/workspace.tsx");
 const { ORPCError } = await import("@orpc/client");
 
 beforeEach(() => {
-  fake.agents.list.mockResolvedValue([agentRow({ id: "agent_a", name: "Stem", builtIn: "assistant", harnessId: "h1" })]);
+  fake.agents.list.mockResolvedValue([agentRow({ id: "agent_a", name: "Stem", harnessId: "h1" })]);
   fake.harnesses.list.mockResolvedValue([cloudHarness({ id: "h1", name: "Cloud", model: "gpt" })]);
   fake.harnesses.models.mockResolvedValue([]);
 });
@@ -160,15 +160,17 @@ test("Stem's chat starts a Job of its chat trigger with the first message", asyn
 test("choosing an agent switches the conversation, defaults and start trigger together", async () => {
   fake.agents.assistant.mockResolvedValue({ agentId: "agent_a", triggerId: "trigger_chat" });
   fake.agents.list.mockResolvedValue([
-    agentRow({ id: "agent_a", name: "Stem", builtIn: "assistant", harnessId: "h1" }),
+    agentRow({ id: "agent_a", name: "Stem", harnessId: "h1" }),
     agentRow({ id: "clerk", name: "Clerk", model: "clerk-model", harnessId: "h1" }),
   ]);
-  fake.triggers.list.mockResolvedValue([
+  const clerks = [
     triggerRow({ id: "off", enabled: false, config: { kind: "manual", placement: "chat" } }),
     triggerRow({ id: "button", config: { kind: "manual", placement: "button" } }),
     triggerRow({ id: "cases", name: "Cases", config: { kind: "manual", placement: "chat" } }),
     triggerRow({ id: "bills", name: "Bills", config: { kind: "manual", placement: "chat" } }),
-  ]);
+  ];
+  const stems = [triggerRow({ id: "trigger_chat", name: "Chat", config: { kind: "manual", placement: "chat" } })];
+  fake.triggers.list.mockImplementation(async ({ agentId }) => (agentId === "clerk" ? clerks : stems));
   fake.runs.list.mockResolvedValue([]);
   fake.jobs.start.mockResolvedValue({ runId: "clerk-run" });
   fake.jobs.def.mockResolvedValue(chatDef("bills", "clerk"));
@@ -198,7 +200,7 @@ test("choosing an agent switches the conversation, defaults and start trigger to
 test("an agent without a chat trigger is talked to straight away, in the chat the server opens for it", async () => {
   fake.agents.assistant.mockResolvedValue({ agentId: "agent_a", triggerId: "trigger_chat" });
   fake.agents.list.mockResolvedValue([
-    agentRow({ id: "agent_a", name: "Stem", builtIn: "assistant", harnessId: "h1" }),
+    agentRow({ id: "agent_a", name: "Stem", harnessId: "h1" }),
     agentRow({ id: "writer", name: "Spec Writer", harnessId: "h1" }),
   ]);
   const made = triggerRow({ id: "made", name: "Chat", config: { kind: "manual", placement: "chat" } });
@@ -243,7 +245,7 @@ test("Stem's chat that can't be made says so once, without asking again", async 
 test("an agent's chat that can't be made says so under the agent's name, its plugin's first", async () => {
   fake.agents.assistant.mockResolvedValue({ agentId: "agent_a", triggerId: "trigger_chat" });
   fake.agents.list.mockResolvedValue([
-    agentRow({ id: "agent_a", name: "Stem", builtIn: "assistant", harnessId: "h1" }),
+    agentRow({ id: "agent_a", name: "Stem", harnessId: "h1" }),
     agentRow({ id: "writer", name: "Writer", harnessId: "h1", plugin: { id: "plugin_1", name: "specs" } }),
   ]);
   fake.triggers.list.mockResolvedValue([]);
@@ -273,7 +275,6 @@ const listed = (id: string, over: object = {}) => ({
   agentName: "Clerk",
   agentId: "clerk",
   triggerId: "mail",
-  isStem: false,
   activityAt: at,
   canContinue: false,
   ...over,
@@ -282,7 +283,7 @@ const listed = (id: string, over: object = {}) => ({
 test("a colleague opens a shared conversation on the chat page: everything in it, its person's name, and a closed message field that says why", async () => {
   fake.agents.assistant.mockResolvedValue({ agentId: "agent_a", triggerId: null });
   fake.agents.list.mockResolvedValue([
-    agentRow({ id: "agent_a", name: "Stem", builtIn: "assistant", harnessId: "h1" }),
+    agentRow({ id: "agent_a", name: "Stem", harnessId: "h1" }),
     agentRow({ id: "clerk", name: "Clerk", model: "clerk-model", harnessId: "h1" }),
   ]);
   fake.runs.list.mockResolvedValue([job("run_mine", "Mine", at)]);

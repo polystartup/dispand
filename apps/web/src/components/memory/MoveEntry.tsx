@@ -39,18 +39,15 @@ export function MoveEntry({ id, revision, onMoved }: { id: string; revision: num
         done: t("move.done.data", { table: name }),
       };
     }),
-    // Not Stem's own: the workspace doesn't read it.
-    ...(agents.data ?? [])
-      .filter((agent) => !agent.builtIn)
-      .map((agent) => {
-        const name = qualifiedName(agent.plugin?.name ?? null, agent.name);
-        return {
-          value: `agent:${agent.id}`,
-          to: { scope: "agent" as const, agentId: agent.id },
-          label: t("move.agent", { agent: name }),
-          done: t("move.done.agent", { agent: name }),
-        };
-      }),
+    ...(agents.data ?? []).map((agent) => {
+      const name = qualifiedName(agent.plugin?.name ?? null, agent.name);
+      return {
+        value: `agent:${agent.id}`,
+        to: { scope: "agent" as const, agentId: agent.id },
+        label: t("move.agent", { agent: name }),
+        done: t("move.done.agent", { agent: name }),
+      };
+    }),
   ];
   // None once the chosen one is gone: they choose again, nothing is chosen for them.
   const target = targets.find((x) => x.value === to);

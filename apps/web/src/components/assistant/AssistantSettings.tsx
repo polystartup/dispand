@@ -56,7 +56,7 @@ export function AssistantSettings({
   agentId: string;
   selection?: ChatSelection;
   onChange: (selection: ChatSelection) => void;
-  onPickAgent: (id: string | undefined) => void;
+  onPickAgent: (id: string) => void;
   disabled: boolean;
   saving: boolean;
   error?: string;
@@ -97,9 +97,7 @@ export function AssistantSettings({
             agents: agents.data ?? [],
             selectedId: agentId,
             onSelect: (id) => {
-              if (id === agentId) return;
-              const next = agents.data?.find((item) => item.id === id);
-              if (next) onPickAgent(next.builtIn === "assistant" ? undefined : next.id);
+              if (id !== agentId) onPickAgent(id);
             },
           }}
           harnessId={harnessId}

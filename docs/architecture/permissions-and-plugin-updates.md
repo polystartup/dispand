@@ -41,7 +41,7 @@ a value written after the screen was read refuses the update, and the screen is 
 The read and the field operation aren't one transaction (the operation runs its own), so a write
 landing within the same call is the gap left. The update's screen offers "Let Stem deal with it" on a field of an
 agent, tool or trigger, or on a skill's file: `plugins.update` takes those keys (`stem`), keeps them as conflicts and
-starts one Job of the Assistant (`handToStem`, a `stem` firing with no trigger, its conflicts as
+starts one Job of Stem's (`handToStem`, a `stem` firing with no trigger, its conflicts as
 the trigger node's data). Its snapshot is limited (`only: ["plugin_decide"]`, and no skill, tool,
 bundle, memory or consult; `withMemory` gives it no memory to read either, since it holds no
 `configure` to filter what other agents wrote by), and `allowed` gives a limited Job those tools and no other, so the

@@ -129,10 +129,8 @@ export const consultToOpen = and(waitingConsult, activeRun, eq(roots.state, "goi
 /** Whose addressee may no longer open its run's workspace: archived, removed from it, or deleted. */
 const goneAddressee = (db: Db | Tx) =>
   not(hasRole(db, questions.addresseeId, sql`(select ${runs.workspaceId} from ${runs} where ${runs.id} = ${questions.runId})`));
-// What a person's Stem asks is private: it waits for them, or for the purge.
-const inAssistantChat = sql`exists (select 1 from ${runs} join ${agents} on ${agents.id} = ${runs.agentId} where ${runs.id} = ${questions.runId} and ${agents.builtIn} = 'assistant')`;
-// So is a conversation: a question with no deadline (unrouted) waits for its person, or ends with it once they left
-// (`leftConversation`). A routed one ends unanswered (`nextMove`).
+// What a conversation asks is private: a question with no deadline (unrouted) waits for its person, or ends with it
+// once they left (`leftConversation`). A routed one ends unanswered (`nextMove`).
 const inConversation = and(
   isNull(questions.answerBy),
   sql`exists (select 1 from ${runs} where ${runs.id} = ${questions.runId} and ${runs.conversationId} is not null)`,
@@ -146,10 +144,7 @@ export const lapsedEscalation = (db: Db | Tx, now: Date) =>
   and(
     eq(questions.status, "pending"),
     isNotNull(questions.runId),
-    or(
-      lte(questions.answerBy, now),
-      and(goneAddressee(db), ne(questions.kind, "consult"), or(isNotNull(questions.rootId), and(not(inAssistantChat), not(inConversation!)))),
-    ),
+    or(lte(questions.answerBy, now), and(goneAddressee(db), ne(questions.kind, "consult"), or(isNotNull(questions.rootId), not(inConversation!)))),
   );
 const conversation = alias(runs, "left_conversation");
 /** A run of a conversation, shared or not, whose person may no longer open its workspace (`Engine.endLeft`): it stops, and one they shared stays readable. */

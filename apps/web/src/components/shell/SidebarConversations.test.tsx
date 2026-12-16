@@ -47,7 +47,6 @@ const row: Conversation = {
   agentName: "Stem",
   agentId: "stem",
   triggerId: "personal-trigger",
-  isStem: true,
   canContinue: true,
   activityAt: new Date("2026-02-01T12:15:00Z"),
 };
@@ -67,12 +66,12 @@ function show() {
 test("shows each audience with its permitted targets and status next to the agent", async () => {
   fake.runs.conversations.mockResolvedValue([
     row,
-    { ...row, id: "own", scope: "workspace", title: "Own dispatch", agentName: "Clerk", agentId: "clerk", triggerId: "mail", isStem: false, state: "working" },
-    { ...row, id: "peer", scope: "workspace", title: "Peer dispatch", agentName: "Clerk", isStem: false, canContinue: false, state: "completed" },
+    { ...row, id: "own", scope: "workspace", title: "Own dispatch", agentName: "Clerk", agentId: "clerk", triggerId: "mail", state: "working" },
+    { ...row, id: "peer", scope: "workspace", title: "Peer dispatch", agentName: "Clerk", canContinue: false, state: "completed" },
   ]);
   const { navigate } = show();
   const personal = await screen.findByRole("link", { name: /Travel receipts/ });
-  expect(personal.getAttribute("href")).toBe("/assistant?run=private");
+  expect(personal.getAttribute("href")).toBe("/assistant?run=private&trigger=personal-trigger&agent=stem");
   const titleLine = within(personal).getByText("Travel receipts").parentElement!;
   const agentLine = within(personal).getByText("Stem").parentElement!;
   expect(titleLine.querySelector("time")).toBeTruthy();

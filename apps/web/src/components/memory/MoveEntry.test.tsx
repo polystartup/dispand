@@ -34,8 +34,8 @@ beforeEach(() => {
     { id: "tbl_2", name: "Suppliers", plugin: { name: "buying" } },
   ] as never);
   fake.agents.list.mockResolvedValue([
-    { id: "agt_stem", name: "Stem", builtIn: "assistant" },
-    { id: "agt_1", name: "Quill", builtIn: null },
+    { id: "agt_1", name: "Quill" },
+    { id: "agt_stem", name: "Stem" },
   ] as never);
 });
 afterEach(() => {
@@ -62,12 +62,11 @@ test("says who will read the entry, takes focus on its title, and offers every m
   expect(document.activeElement).toBe(within(dialog).getByRole("heading", { name: "Move this entry" }));
   expect(within(dialog).getByText("Everyone in the workspace will read this entry, and agents will use it. It leaves your private memory.")).toBeTruthy();
   await within(dialog).findByRole("option", { name: "Quill's memory" });
-  // Stem's own isn't the workspace's.
   expect(
     within(dialog)
       .getAllByRole("option")
       .map((o) => o.textContent),
-  ).toEqual(["The workspace's memory", "The memory of the table Suppliers", "The memory of the table buying/Suppliers", "Quill's memory"]);
+  ).toEqual(["The workspace's memory", "The memory of the table Suppliers", "The memory of the table buying/Suppliers", "Quill's memory", "Stem's memory"]);
   await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
   expect(fake.memories.move).not.toHaveBeenCalled();
   await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "Move to…" })));

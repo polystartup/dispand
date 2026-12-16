@@ -85,7 +85,7 @@ test("a conversation started in the sidebar reaches its Job", async ({ page }) =
 
   // A new conversation starts empty, and is listed above the first.
   await page.getByRole("main").getByRole("button", { name: "New conversation", exact: true }).click();
-  await expect(page).toHaveURL(/\/assistant\?run=new$/);
+  await expect(page).toHaveURL(/\/assistant\?(.+&)?run=new/);
   await expect(chat.getByText("Describe your business or use case and how you'd like to automate it.")).toBeVisible();
   await expect(chat.getByText("A trigger does.")).toBeHidden();
   await chat.getByLabel("Message", { exact: true }).fill("And what stops one?");
