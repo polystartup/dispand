@@ -262,7 +262,7 @@ test("a Job's list leaves out the rows of runs it can't read, a private conversa
   expect([await finished(owner), await finished(job)]).toEqual([1, 0]);
 });
 
-test("a Job's list leaves out another person's Stem's budgets and its triggers'; whoever manages reads them, and so does that Stem's own Job", async () => {
+test("a Job's list leaves out another person's Stem's budgets, its triggers' and what it did unattended; whoever manages reads them, and so does that Stem's own Job", async () => {
   const owner = await ownerContext();
   const max = await personContext(owner, "max", "manager");
   const { runnerId } = await runnerWithClis(owner);
@@ -279,10 +279,24 @@ test("a Job's list leaves out another person's Stem's budgets and its triggers';
   // A trigger's reached budget names no agent.
   await recordAudit(owner.db, { ...row, action: "budget.reached", details: { scope: "trigger", triggerId: stem.reviewId, limit: 4242 } });
   await recordAudit(owner.db, { ...row, action: "budget.reached", details: { scope: "workspace", limit: 5000 } });
+  // A review that didn't start, as the scheduler records it.
+  const skipped = (agentId: string, triggerId: string) =>
+    recordAudit(owner.db, {
+      ...{ workspaceId: owner.workspaceId, ownerId: null, actor: { type: "agent", agentId }, action: "job.skipped" },
+      ...{ resource: { type: "trigger", id: triggerId }, details: { triggerId, triggerName: "Review", agentId, firing: "schedule" } },
+    });
+  await skipped(stem.agentId, stem.reviewId);
+  await skipped(shared.agentId, "trg_gone");
   const read = async (context: typeof owner & { job?: typeof shared }) => {
     const { rows } = await call(router.audit.list, { action: "budget" }, { context });
     return rows.map((r) => r.details?.after ?? r.details?.limit);
   };
+  const skips = async (context: typeof owner & { job?: typeof shared }) =>
+    (await call(router.audit.list, { action: "job.skipped" }, { context })).rows.map((r) => r.resourceId);
   expect(await read({ ...owner, job: shared })).toEqual([5000, 100]);
-  for (const context of [owner, max, { ...max, job: own }]) expect((await read(context)).filter((cents) => cents === 4242)).toHaveLength(3);
+  expect(await skips({ ...owner, job: shared })).toEqual(["trg_gone"]);
+  for (const context of [owner, max, { ...max, job: own }]) {
+    expect((await read(context)).filter((cents) => cents === 4242)).toHaveLength(3);
+    expect(await skips(context)).toEqual(["trg_gone", stem.reviewId]);
+  }
 });

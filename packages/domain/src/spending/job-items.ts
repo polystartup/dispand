@@ -255,7 +255,7 @@ export async function itemJobs(db: Db | Tx, workspaceId: string, q: { payload: u
           await db
             .select({
               ...{ id: runs.id, createdAt: runs.createdAt, agentId: runs.agentId },
-              readable: sql<boolean>`(${readableRun({ db: db as Db, ownerId: q.addresseeId ?? "" })}) is true`,
+              readable: sql<boolean>`(${readableRun({ db, ownerId: q.addresseeId ?? "" })}) is true`,
             })
             .from(runs)
             .where(inArray(runs.id, ids))

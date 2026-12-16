@@ -406,7 +406,7 @@ test("job limit item › a manager lets another person's Stem's Job spend more, 
   await job("run_review", 5, { ownerId: "mia" });
   const [step] = await owner.db.select({ harnessId: stepRuns.harnessId }).from(stepRuns).where(eq(stepRuns.runId, "run_review"));
   const stem = { id: "agent_stem_mia", name: "Stem", builtIn: "assistant" as const, systemPrompt: "" };
-  await owner.db.insert(agents).values({ ...stem, workspaceId: owner.workspaceId, ownerId: "mia", harnessId: step!.harnessId });
+  await owner.db.insert(agents).values({ ...stem, workspaceId: owner.workspaceId, ownerId: "mia", harnessId: step!.harnessId! });
   await owner.db
     .update(runs)
     .set({ agentId: stem.id, def: defaultWorkflowDef("job") })

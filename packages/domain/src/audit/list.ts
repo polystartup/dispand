@@ -69,17 +69,24 @@ export function readableRows(readable: SQL): SQL {
 }
 
 /**
- * What a Job reads of budgets: those of the agents it sees (`sees`, its `privateViewer`) and of their triggers. Another
- * person's Stem's are for who manages the workspace, never for a Job of theirs, whose transcript others may read. Of a
- * deleted agent or trigger nothing says whose it was: left out too.
+ * What a Job reads of what names an agent or a trigger and no run, its budgets and what it did unattended (a firing skipped,
+ * a poll): those of the agents it sees (`sees`, its `privateViewer`). Another person's Stem's are for who manages the
+ * workspace, never for a Job of theirs, whose transcript others may read. A deleted agent's, or a deleted trigger's where
+ * the row names no agent, don't say whose they were: left out too.
  */
-const ownBudgets = (db: Db | Tx, sees: string) => {
-  const seen = db.select({ id: agents.id }).from(agents).where(seenBy(sees));
-  const seenTriggers = db.select({ id: triggers.id }).from(triggers).where(inArray(triggers.agentId, seen));
+const seenAgents = (db: Db | Tx, workspaceId: string, sees: string) => {
+  const seen = db
+    .select({ id: agents.id })
+    .from(agents)
+    .where(and(eq(agents.workspaceId, workspaceId), seenBy(sees)));
   const triggerId = sql`${audit.details}->>'triggerId'`;
   return or(
-    notLike(audit.action, "budget.%"),
-    and(or(isNull(audit.actorAgentId), inArray(audit.actorAgentId, seen)), or(isNull(triggerId), inArray(triggerId, seenTriggers))),
+    and(notLike(audit.action, "budget.%"), sql`${audit.actor}->>'type' <> 'agent'`),
+    inArray(audit.actorAgentId, seen),
+    and(
+      isNull(audit.actorAgentId),
+      or(isNull(triggerId), inArray(triggerId, db.select({ id: triggers.id }).from(triggers).where(inArray(triggers.agentId, seen)))),
+    ),
   );
 };
 
@@ -112,7 +119,7 @@ export async function listAudit(
   db: Db | Tx,
   /**
    * Who reads (`id`), and whose Stem and private prices they see (`sees`, `privateViewer`): the person, or no one for a shared Job;
-   * a Job's rows leave out those of runs it can't read (`readableRows`) and of budgets it doesn't see (`ownBudgets`).
+   * a Job's rows leave out those of runs it can't read (`readableRows`) and of agents it doesn't see (`seenAgents`).
    */
   viewer: string | { id: string; sees: string; job?: RunReader["job"] },
   workspaceId: string,
@@ -127,7 +134,7 @@ export async function listAudit(
     ...jobView(tables),
     ownMemory(viewerId, !!job),
     job ? readableRows(readableRun(reader)!) : undefined,
-    job ? ownBudgets(db, sees) : undefined,
+    job ? seenAgents(db, workspaceId, sees) : undefined,
   ];
   if (filter.actorType) where.push(sql`${audit.actor}->>'type' = ${filter.actorType}`);
   if (filter.agentId) where.push(eq(audit.actorAgentId, filter.agentId));
