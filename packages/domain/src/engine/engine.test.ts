@@ -535,14 +535,7 @@ test.each(["claude-code", "codex"] as const)("a message answers every approval %
   // One answered from the Inbox just before stays as it was answered.
   const person = { type: "user" as const, userId: context.ownerId };
   await engine.answer((await byRunner("r3")).id, { kind: "permission", decision: "allow" }, person);
-  await engine.sendChat(
-    runId,
-    "x".repeat(9000),
-    undefined,
-    [],
-    false,
-    (await asked()).map((q) => q.id),
-  );
+  await engine.replyChat(runId, { text: "x".repeat(9000), attachmentIds: [], continueChat: false, answers: (await asked()).map((q) => q.id) });
   const inputs = () => sent.flatMap((m) => (m.type === "session.answer" ? [m.answer as unknown] : m.type === "session.send" ? [m.text.slice(0, 5)] : []));
   const denied = { kind: "permission", decision: "deny", message: REPLIED };
   const allowed = { kind: "permission", decision: "allow" };
