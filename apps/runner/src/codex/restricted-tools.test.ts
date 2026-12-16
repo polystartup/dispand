@@ -3,9 +3,9 @@
 // Codex update). What a session's model is offered, read from the requests Codex sends to a stand-in Responses API, and,
 // restricted, what its file tool does and what its code-mode isolate can reach. Each runs signed out, as in a worker, and
 // signed in with a stand-in ChatGPT account, which adds tools; those of an account's apps never show here:
-// `config.test.ts` holds that their switch is off.
+// `config.test.ts` holds that their switch is off. And the types of item it reports, each named in `session.ts` `ITEM_TOOLS`.
 import { execFile, execFileSync } from "node:child_process";
-import { cp, mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -13,7 +13,7 @@ import { join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { afterAll, afterEach, expect, test } from "vitest";
 import { atLeast } from "@dispand/runner-protocol";
-import { type CodexSessionStart, startCodexSession } from "./session.ts";
+import { type CodexSessionStart, ITEM_TOOLS, startCodexSession } from "./session.ts";
 import { RESTRICTED_MIN_CODEX } from "./version.ts";
 
 /** The Codex the images install, in a folder of its own. */
@@ -168,6 +168,16 @@ async function requests(probe: string, restricted: boolean, signedIn: boolean) {
   const all = JSON.parse(texts.find((t) => t.text?.startsWith("["))!.text!) as string[];
   return { offered: offered.filter((name) => !["exec", "wait"].includes(name)), all, texts };
 }
+
+test.skipIf(!codexPath)("every type of item the real Codex reports goes out as a tool call or is left out by name", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "codex-items-"));
+  made.push(dir);
+  const env = { ...process.env, CODEX_HOME: dir };
+  await promisify(execFile)(codexPath!, ["app-server", "generate-ts", "--experimental", "--out", dir], { env });
+  const types = [...(await readFile(join(dir, "v2", "ThreadItem.ts"), "utf8")).matchAll(/"type": "(\w+)"/g)].map((m) => m[1]!);
+  expect(types).toContain("webSearch");
+  expect(types.filter((type) => !(type in ITEM_TOOLS))).toEqual([]);
+});
 
 const ACCOUNTS = [
   ["signed out", false],

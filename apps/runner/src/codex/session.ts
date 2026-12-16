@@ -104,14 +104,34 @@ export const mcpNameRefused = (name: string) =>
 
 const isObject = (v: unknown): v is Record<string, JsonValue> => typeof v === "object" && v !== null && !Array.isArray(v);
 
-/** The name a tool item is reported under, or undefined for an item that isn't a tool call. */
-function toolName(item: ThreadItem): string | undefined {
-  if (item.type === "commandExecution") return "Shell";
-  if (item.type === "fileChange") return "FileChange";
-  if (item.type === "mcpToolCall") return `mcp__${item.server}__${item.tool}`;
-  if (item.type === "dynamicToolCall") return item.tool;
-  return undefined;
-}
+/**
+ * Every type of item Codex reports, and the name its tool call goes out under: the name alone, never what the tool was
+ * given or gave back. `null`: not reported as a tool call. `restricted-tools.test.ts` fails on a type missing here.
+ */
+export const ITEM_TOOLS: { [T in ThreadItem["type"]]: ((item: Extract<ThreadItem, { type: T }>) => string) | null } = {
+  commandExecution: () => "Shell",
+  fileChange: () => "FileChange",
+  mcpToolCall: (item) => `mcp__${item.server}__${item.tool}`,
+  dynamicToolCall: (item) => item.tool,
+  webSearch: () => "WebSearch",
+  imageView: () => "ViewImage",
+  imageGeneration: () => "ImageGeneration",
+  // What was said, thought or planned, and what the session was given.
+  userMessage: null,
+  agentMessage: null,
+  reasoning: null,
+  plan: null,
+  hookPrompt: null,
+  functionCallOutput: null,
+  // The thread's own course: it waits, shortens its context, or reviews.
+  sleep: null,
+  contextCompaction: null,
+  enteredReviewMode: null,
+  exitedReviewMode: null,
+  // Its subagents: counted in its usage (`usage.subagent`), not shown as calls yet.
+  collabAgentToolCall: null,
+  subAgentActivity: null,
+};
 
 /** What a session's parts change as its turns go: one record, so each part reads the current value. */
 export type CodexState = {
@@ -523,7 +543,7 @@ function codexNotifications(ctx: {
       if (n.params.threadId !== state.threadId) return;
       input.steerJoined(item);
       if (item.type === "agentMessage" && n.method === "item/completed") state.lastText = item.text;
-      const name = toolName(item);
+      const name = (ITEM_TOOLS[item.type] as ((item: ThreadItem) => string) | null | undefined)?.(item);
       if (!name) return;
       if (n.method === "item/started") {
         inFlight.set(item.id, name);
