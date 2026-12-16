@@ -30,7 +30,7 @@ import { type PrimitiveDefinition } from "./definitions.ts";
 import { agentValues, type ChangeClass, elementPlans, type UpdatableKind } from "./update.ts";
 import { sameValue } from "./overrides.ts";
 import { agents as agentProcedures } from "../agents/procedures.ts";
-import { tools as toolProcedures } from "../tools/procedures.ts";
+import { recordToolUpdated, tools as toolProcedures } from "../tools/procedures.ts";
 import { triggers as triggerProcedures } from "../triggers/procedures.ts";
 import { canonical, canonicalHash } from "../platform/approvals.ts";
 import { fileValue, forgetConflicts, type HandedTable, partsOf, reopenChanged, settleApprovals, TABLE_FIELD } from "./resolve.ts";
@@ -40,7 +40,7 @@ import { DATA_OVERHEAD, TEXT } from "@dispand/runner-protocol";
 import { findAssistant } from "../agents/builtin.ts";
 import { moveNative, nativeInstalls } from "./native.ts";
 import { componentsOf, type PluginContents } from "./read-plugin.ts";
-import { movesNativePin, nativePin, pinnedFiles, storePluginFiles } from "./runner-servers.ts";
+import { movesNativePin, nativePin, pinnedFiles, pluginServers, storePluginFiles } from "./runner-servers.ts";
 import { nativeReview, shownFile } from "./native-code.ts";
 import { acted, Id, chosenSkills, PluginRow, findPlugin } from "./common.ts";
 import { validatePackage } from "../skills/package.ts";
@@ -524,7 +524,7 @@ export const update = managerProcedure
           const removals = await inUse(tx, context.access.workspaceId, row.id, shown.leaving, shown.after);
           if (canonical(removals) !== canonical(shown.removals)) throw new ORPCError("CONFLICT", message("plugins.update.changed", { plugin: row.name }));
           checkChoices(removals, input.choices);
-          out = await removeElements(tx, context.access.workspaceId, context.engine, row, removals, input.choices);
+          out = await removeElements(tx, context, row, removals, input.choices);
         } else if (Object.keys(input.choices).length) throw new ORPCError("BAD_REQUEST", message("plugins.uninstall.notElement"));
         // An element with nothing to write (its owner's values stay) only gets the plugin's new values underneath: its
         // agents by id, then its triggers, as every path that locks several takes them (`lockAgents`, `lockTriggers`),
@@ -568,6 +568,7 @@ export const update = managerProcedure
             .where(eq(tableOf(e.kind).id, e.id));
         const pin = movesNativePin(context) ? await nativePin(tx, row.id, nativeFiles, sha) : undefined;
         if (pin && pin.nativeDigest !== locked.nativeDigest) await recordNativeVersion(tx, context, row.id, nativeFiles ?? [], true);
+        const servers = await pluginServers(tx, row.id);
         await tx
           .update(pluginsTable)
           .set({
@@ -583,6 +584,8 @@ export const update = managerProcedure
             updatedAt: sql`now()`,
           })
           .where(eq(pluginsTable.id, row.id));
+        for (const [toolId, now] of await pluginServers(tx, row.id))
+          if (now !== servers.get(toolId)) await recordToolUpdated(tx, context, toolId, { content: "changed" });
         await markCommunity(tx, row, url);
         return out;
       });

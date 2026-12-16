@@ -1,26 +1,41 @@
-// The real Codex on this machine (skipped without one ≥ RESTRICTED_MIN_CODEX; run it again after every Codex update): what a session's model is
-// offered, read from the requests Codex sends to a stand-in Responses API, and, restricted, what its file tool does
-// and what its code-mode isolate can reach. The stand-in has no account, so the tools an account's apps add never
-// show here: `config.test.ts` holds that their switch is off.
-import { execFileSync } from "node:child_process";
-import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+// The real Codex: in CI the one the runner's images install (`clis`), so the pull request that updates it fails on a tool
+// nobody has classified; elsewhere this machine's (skipped without one ≥ RESTRICTED_MIN_CODEX; run it again after every
+// Codex update). What a session's model is offered, read from the requests Codex sends to a stand-in Responses API, and,
+// restricted, what its file tool does and what its code-mode isolate can reach. Each runs signed out, as in a worker, and
+// signed in with a stand-in ChatGPT account, which adds tools; those of an account's apps never show here:
+// `config.test.ts` holds that their switch is off. And the types of item it reports, each named in `session.ts` `ITEM_TOOLS`,
+// with its calls to its subagents in `SUBAGENT_CALLS`.
+import { execFile, execFileSync } from "node:child_process";
+import { cp, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { afterEach, expect, test } from "vitest";
+import { promisify } from "node:util";
+import { afterAll, afterEach, expect, test } from "vitest";
 import { atLeast } from "@dispand/runner-protocol";
-import { type CodexSessionStart, startCodexSession } from "./session.ts";
+import { type CodexSessionStart, ITEM_TOOLS, startCodexSession, SUBAGENT_CALLS } from "./session.ts";
 import { RESTRICTED_MIN_CODEX } from "./version.ts";
 
-const codexPath = (() => {
+/** The Codex the images install, in a folder of its own. */
+async function imagesCodex() {
+  const dir = await mkdtemp(join(tmpdir(), "codex-clis-"));
+  afterAll(() => rm(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }));
+  await cp(resolve("clis"), dir, { recursive: true });
+  await promisify(execFile)("npm", ["ci", "--ignore-scripts"], { cwd: dir });
+  return join(dir, "node_modules", ".bin", "codex");
+}
+
+function machinesCodex() {
   try {
     const path = execFileSync("sh", ["-c", "command -v codex"], { encoding: "utf8" }).trim();
     return atLeast(/(\d+\.\d+\.\d+)/.exec(execFileSync(path, ["--version"], { encoding: "utf8" }))?.[1], RESTRICTED_MIN_CODEX) ? path : undefined;
   } catch {
     return undefined;
   }
-})();
+}
+
+const codexPath = process.env.CI ? await imagesCodex() : machinesCodex();
 
 const made: string[] = [];
 afterEach(async () => {
@@ -40,8 +55,8 @@ const ALLOWED = [
 ];
 /**
  * What an ordinary session's model may have besides, each tool staying inside the session: files, shell, web search,
- * goals, its own subagents, and asking its person. Codex takes no list of what is allowed, so a tool that isn't here fails
- * the test below: add it if it stays inside the session, else turn it off in `config.ts` `OUTSIDE`.
+ * goals, its own subagents, image generation, and asking its person. Codex takes no list of what is allowed, so a tool
+ * that isn't here fails the test below: add it if it stays inside the session, else turn it off in `config.ts` `OUTSIDE`.
  */
 const INSIDE = [
   ...ALLOWED,
@@ -50,6 +65,8 @@ const INSIDE = [
   "write_stdin",
   "view_image",
   "web_search",
+  // Added by a ChatGPT account, the one that pays for the model.
+  "image_gen__imagegen",
   "sleep",
   // Names differ by version: 0.177 prefixes some with their group.
   ...["create_goal", "get_goal", "update_goal"].flatMap((name) => [name, `goals__${name}`]),
@@ -76,7 +93,7 @@ type Tool = { type: string; name?: string; tools?: Tool[] };
 const names = (tools: Tool[]): string[] => tools.flatMap((t) => (t.tools ? names(t.tools) : [t.name ?? t.type]));
 
 /** A session on the real Codex whose model runs `probe`, then ends: the requests Codex made. */
-async function requests(probe: string, restricted: boolean) {
+async function requests(probe: string, restricted: boolean, signedIn: boolean) {
   const dir = await realpath(await mkdtemp(join(tmpdir(), "codex-restricted-")));
   made.push(dir);
   const cwd = join(dir, "work");
@@ -112,8 +129,15 @@ async function requests(probe: string, restricted: boolean) {
   await mkdir(home);
   await writeFile(
     join(home, "config.toml"),
-    `model = "gpt-6.1-sol"\nmodel_provider = "mock"\n[model_providers.mock]\nname = "mock"\nbase_url = "http://127.0.0.1:${port}/v1"\nwire_api = "responses"\n[mcp_servers.mine]\ncommand = ${JSON.stringify(process.execPath)}\nargs = [${JSON.stringify(resolve("src/fixtures/echo-mcp.ts"))}]\n`,
+    `model = "gpt-6.1-sol"\nmodel_provider = "mock"\nchatgpt_base_url = "http://127.0.0.1:${port}/backend-api"\n[model_providers.mock]\nname = "mock"\nbase_url = "http://127.0.0.1:${port}/v1"\nwire_api = "responses"\nrequires_openai_auth = ${signedIn}\n[mcp_servers.mine]\ncommand = ${JSON.stringify(process.execPath)}\nargs = [${JSON.stringify(resolve("src/fixtures/echo-mcp.ts"))}]\n`,
   );
+  // Signed in with a ChatGPT account, which adds tools of its own.
+  const part = (data: object) => Buffer.from(JSON.stringify(data)).toString("base64url");
+  const token = [{ alg: "none" }, { exp: 4e9, "https://api.openai.com/auth": { chatgpt_account_id: "a", chatgpt_user_id: "u", chatgpt_plan_type: "pro" } }, {}]
+    .map(part)
+    .join(".");
+  const tokens = { id_token: token, access_token: token, refresh_token: "stand-in", account_id: "a" };
+  if (signedIn) await writeFile(join(home, "auth.json"), JSON.stringify({ auth_mode: "chatgpt", tokens, last_refresh: new Date().toISOString() }));
   const start: CodexSessionStart = {
     sessionId: "ses_1",
     harness: "codex",
@@ -146,20 +170,47 @@ async function requests(probe: string, restricted: boolean) {
   return { offered: offered.filter((name) => !["exec", "wait"].includes(name)), all, texts };
 }
 
-test.skipIf(!codexPath)("an ordinary session on the real Codex offers only tools known to stay inside it", async () => {
-  const { offered, all } = await requests(LIST, false);
-  expect([...offered, ...all].filter((name) => !INSIDE.includes(name))).toEqual([]);
-  expect(all).toEqual(expect.arrayContaining(["exec_command", "apply_patch", "mcp__job__echo"]));
+test.skipIf(!codexPath)("every type of item the real Codex reports goes out as a tool call or is left out by name", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "codex-items-"));
+  made.push(dir);
+  const env = { ...process.env, CODEX_HOME: dir };
+  await promisify(execFile)(codexPath!, ["app-server", "generate-ts", "--experimental", "--out", dir], { env });
+  const types = [...(await readFile(join(dir, "v2", "ThreadItem.ts"), "utf8")).matchAll(/"type": "(\w+)"/g)].map((m) => m[1]!);
+  expect(types).toContain("webSearch");
+  expect(types.filter((type) => !(type in ITEM_TOOLS))).toEqual([]);
+  for (const [file, known] of [
+    ["CollabAgentTool", "spawnAgent"],
+    ["SubAgentActivityKind", "started"],
+  ] as const) {
+    const calls = [...(await readFile(join(dir, "v2", `${file}.ts`), "utf8")).matchAll(/"(\w+)"/g)].map((m) => m[1]!);
+    expect(calls).toContain(known);
+    expect(calls.filter((call) => !(call in SUBAGENT_CALLS))).toEqual([]);
+  }
 });
 
-test.skipIf(!codexPath)("a restricted session on the real Codex offers only the Job's tools, and apply_patch reaches no file", async () => {
-  const { offered, all, texts } = await requests(PROBE, true);
-  expect(offered.filter((name) => !ALLOWED.includes(name))).toEqual([]);
-  const output = JSON.stringify(texts);
-  expect(all.filter((name) => !ALLOWED.includes(name))).toEqual([]);
-  expect(all).toEqual(expect.arrayContaining(["submit_outputs", "mcp__job__echo"]));
-  expect(output).toMatch(/No (usable )?execution environment/);
-  expect(output).not.toContain("written");
-  // Code mode's isolate itself: no network or Node API.
-  expect(output).toContain("net:undefined/undefined/undefined/undefined/undefined");
+const ACCOUNTS = [
+  ["signed out", false],
+  ["signed in", true],
+] as const;
+
+test.skipIf(!codexPath).each(ACCOUNTS)("an ordinary session on the real Codex, %s, offers only tools known to stay inside it", async (_, signedIn) => {
+  const { offered, all } = await requests(LIST, false, signedIn);
+  expect([...offered, ...all].filter((name) => !INSIDE.includes(name))).toEqual([]);
+  expect(all).toEqual(expect.arrayContaining(["exec_command", "apply_patch", "mcp__job__echo"]));
+  expect(all.includes("image_gen__imagegen")).toBe(signedIn);
 });
+
+test.skipIf(!codexPath).each(ACCOUNTS)(
+  "a restricted session on the real Codex, %s, offers only the Job's tools, and apply_patch reaches no file",
+  async (_, signedIn) => {
+    const { offered, all, texts } = await requests(PROBE, true, signedIn);
+    expect(offered.filter((name) => !ALLOWED.includes(name))).toEqual([]);
+    const output = JSON.stringify(texts);
+    expect(all.filter((name) => !ALLOWED.includes(name))).toEqual([]);
+    expect(all).toEqual(expect.arrayContaining(["submit_outputs", "mcp__job__echo"]));
+    expect(output).toMatch(/No (usable )?execution environment/);
+    expect(output).not.toContain("written");
+    // Code mode's isolate itself: no network or Node API.
+    expect(output).toContain("net:undefined/undefined/undefined/undefined/undefined");
+  },
+);

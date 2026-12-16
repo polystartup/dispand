@@ -9,7 +9,7 @@ import { RunPaused, Status, useTriggerText } from "../workflow/Runs.tsx";
 
 type Run = Awaited<ReturnType<typeof api.runs.list>>[number];
 
-/** The agent's latest Jobs, newest first, each with the trigger that made it (a chat Job, with its first message, a consulted Job with the agent that asked), and the agent a Job waits on while it consults. */
+/** The agent's latest Jobs, newest first, with who started each that isn't the reader's, each with the trigger that made it (a chat Job, with its first message, a consulted Job with the agent that asked), and the agent a Job waits on while it consults. */
 export function JobList({ agentId }: { agentId: string }) {
   const { t } = useTranslation(["agents", "runs"]);
   const format = useFormat();
@@ -60,6 +60,7 @@ export function JobList({ agentId }: { agentId: string }) {
               </span>
             </span>
             <span className="shrink-0 text-[13px] text-muted">
+              {r.startedBy && `${r.startedBy} · `}
               {r.spend.estimatedMicros + r.spend.subscriptionMicros > 0 && `${amount({ ...r.spend, limitCents: null }).line} · `}
               {format.dateTimeSeconds(r.createdAt)} · {r.finishedAt ? format.duration(r.createdAt, r.finishedAt) : t("runs:stillGoing")}
             </span>

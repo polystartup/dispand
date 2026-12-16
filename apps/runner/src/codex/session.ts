@@ -1,4 +1,4 @@
-import { skillCommands, skillInputs } from "./skills.ts";
+import { nativeTwins, skillCommands, skillInputs } from "./skills.ts";
 import { installNativePlugins } from "./native-plugins.ts";
 import { managedLoaded, managedLoadedError, type ManagedNative } from "../sandbox/native-plugins.ts";
 import type { Launch } from "../sandbox/worker.ts";
@@ -42,7 +42,9 @@ import type { JsonValue } from "./protocol/serde_json/JsonValue.ts";
 import type { RequestId } from "./protocol/RequestId.ts";
 import type { ServerNotification } from "./protocol/ServerNotification.ts";
 import type { ServerRequest } from "./protocol/ServerRequest.ts";
+import type { CollabAgentTool } from "./protocol/v2/CollabAgentTool.ts";
 import type { FileUpdateChange } from "./protocol/v2/FileUpdateChange.ts";
+import type { SubAgentActivityKind } from "./protocol/v2/SubAgentActivityKind.ts";
 import type { ThreadItem } from "./protocol/v2/ThreadItem.ts";
 import type { Turn } from "./protocol/v2/Turn.ts";
 import { CodexRpc } from "./rpc.ts";
@@ -54,6 +56,8 @@ export type CodexSessionStart = Extract<SessionStart, { harness: "codex" }>;
 export type CodexDeps = {
   /** The signed-in `codex` binary to run. */
   codexPath: string;
+  /** The folder `codexPath` is in, when the runner made it a copy (`CodexCopies`): no session writes there. */
+  copiesDir?: string;
   /** Where it runs: a worker's launch (`sandbox/worker.ts`), else here. */
   launch?: Launch;
   /** The worker's model route through the supervisor (`Worker.openaiBaseUrl`). */
@@ -85,7 +89,7 @@ export type CodexDeps = {
   jobServer?: string;
   /** With `jobServer`: the tools of the Job's tools server that run without a question, by their name there. */
   unasked?: string[];
-  /** Dispand package aliases of verified native installations, resolved after exact catalog names. */
+  /** The packages also installed in Codex's home, verified the same, and their names there: the session uses its own copy (`nativeTwins`). */
   skillAliases?: { alias: string; namespace: string }[];
 };
 
@@ -102,13 +106,62 @@ export const mcpNameRefused = (name: string) =>
 
 const isObject = (v: unknown): v is Record<string, JsonValue> => typeof v === "object" && v !== null && !Array.isArray(v);
 
-/** The name a tool item is reported under, or undefined for an item that isn't a tool call. */
-function toolName(item: ThreadItem): string | undefined {
-  if (item.type === "commandExecution") return "Shell";
-  if (item.type === "fileChange") return "FileChange";
+/**
+ * Every type of item Codex reports, and the name its tool call goes out under: the name alone, never what the tool was
+ * given or gave back. `null`: not reported as a tool call. `restricted-tools.test.ts` fails on a type missing here.
+ */
+export const ITEM_TOOLS: Record<ThreadItem["type"], string | null> = {
+  commandExecution: "Shell",
+  fileChange: "FileChange",
+  webSearch: "WebSearch",
+  imageView: "ViewImage",
+  imageGeneration: "ImageGeneration",
+  // `toolName` gives the name of the tool called instead.
+  mcpToolCall: "mcp",
+  dynamicToolCall: "dynamic",
+  collabAgentToolCall: "collab",
+  subAgentActivity: "subagent",
+  // What was said, thought or planned, and what the session was given.
+  userMessage: null,
+  agentMessage: null,
+  reasoning: null,
+  plan: null,
+  hookPrompt: null,
+  functionCallOutput: null,
+  // The thread's own course: it waits, shortens its context, or reviews.
+  sleep: null,
+  contextCompaction: null,
+  enteredReviewMode: null,
+  exitedReviewMode: null,
+};
+
+/**
+ * A session's calls to its subagents, a start named as Claude Code's. Codex reports each once: on its older models as the
+ * tool called, on the newer ones as what happened to the subagent (there, only `wait` is a tool).
+ */
+export const SUBAGENT_CALLS: Record<CollabAgentTool | SubAgentActivityKind, string | null> = {
+  spawnAgent: "Agent",
+  started: "Agent",
+  sendInput: "SendMessage",
+  sendMessage: "SendMessage",
+  followupTask: "SendMessage",
+  interacted: "SendMessage",
+  wait: "WaitAgent",
+  interruptAgent: "InterruptAgent",
+  interrupted: "InterruptAgent",
+  closeAgent: "CloseAgent",
+  resumeAgent: "ResumeAgent",
+  listAgents: "ListAgents",
+  // The subagent ended by itself: nobody called it.
+  completed: null,
+};
+
+function toolName(item: ThreadItem): string | null {
   if (item.type === "mcpToolCall") return `mcp__${item.server}__${item.tool}`;
   if (item.type === "dynamicToolCall") return item.tool;
-  return undefined;
+  if (item.type === "collabAgentToolCall") return SUBAGENT_CALLS[item.tool];
+  if (item.type === "subAgentActivity") return SUBAGENT_CALLS[item.kind];
+  return ITEM_TOOLS[item.type];
 }
 
 /** What a session's parts change as its turns go: one record, so each part reads the current value. */
@@ -232,8 +285,7 @@ function codexInput(ctx: {
   }
 
   async function inputOf(rpc: CodexRpc, text: string) {
-    const skills =
-      text.startsWith("/") && !restricted ? (await rpc.request("skills/list", { cwds: [cwd], forceReload: true })).data.flatMap((entry) => entry.skills) : [];
+    const skills = text.startsWith("/") && !restricted ? await listSkills(rpc, cwd) : [];
     return skillInputs(text, skills, deps.skillAliases);
   }
 
@@ -585,6 +637,9 @@ function codexNotifications(ctx: {
   };
 }
 
+const listSkills = async (codex: CodexRpc, cwd: string) =>
+  (await codex.request("skills/list", { cwds: [cwd], forceReload: true })).data.flatMap((entry) => entry.skills);
+
 /** The thread's arguments for the app-server: its config (profile, MCP servers, plugins) and Dispand's dynamic tools. */
 export function codexThreadOptions(ctx: {
   start: CodexSessionStart;
@@ -598,8 +653,10 @@ export function codexThreadOptions(ctx: {
   /** The MCP servers the user's config.toml names. */
   configured: string[];
   nativePrompts: Awaited<ReturnType<typeof installNativePlugins>>;
+  /** The skills this thread goes without (`nativeTwins`), by their `SKILL.md`. */
+  skillsOff: string[];
 }) {
-  const { start, cwd, deps, restricted, bypass, denied, programs, configured, nativePrompts } = ctx;
+  const { start, cwd, deps, restricted, bypass, denied, programs, configured, nativePrompts, skillsOff } = ctx;
   // Codex starts MCP servers alongside the first turn: the Job's own is required, so that turn
   // waits for the Job's tools (and the session fails if they can't start) instead of going without them.
   const job = deps.jobServer === undefined ? undefined : deps.mcp?.servers[deps.jobServer];
@@ -620,6 +677,7 @@ export function codexThreadOptions(ctx: {
         codexHome: (deps.env ?? process.env).CODEX_HOME,
         denied: sandboxDenied(denied, deps.codexPath, programs),
         ...(deps.pluginsDir ? { pluginsDir: deps.pluginsDir } : {}),
+        ...(deps.copiesDir ? { copiesDir: deps.copiesDir } : {}),
         bypass,
         restricted,
         ...(start.steered ? { steered: true } : {}),
@@ -627,6 +685,8 @@ export function codexThreadOptions(ctx: {
       }),
       ...(start.effort ? { model_reasoning_effort: start.effort } : {}),
       ...(Object.keys(nativePrompts).length ? { plugins: nativePrompts } : {}),
+      // Beside the skills the user turned off, which Codex reads from each layer (checked with codex 0.177.4).
+      ...(skillsOff.length ? { skills: { config: skillsOff.map((path) => ({ path, enabled: false })) } } : {}),
     },
     developerInstructions: start.systemPrompt || null,
   };
@@ -702,6 +762,7 @@ async function openThread(
       : {};
   const roots = deps.pluginRoots ?? [];
   if (roots.length > 0) await codex.request("skills/extraRoots/set", { extraRoots: roots.map((root) => join(root, "skills")) });
+  const skillsOff = deps.skillAliases?.length ? [...nativeTwins(await listSkills(codex, cwd), deps.skillAliases).keys()].map((s) => s.path) : [];
   // Codex merges our servers key by key into a same-named one of the user's config.toml: a
   // stdio one fails the config, any other mixes its settings (headers, enabled) into ours.
   const ours = Object.keys(deps.mcp?.servers ?? {});
@@ -709,7 +770,18 @@ async function openThread(
   // A reserved name is Dispand's alone, Job or not: a server of the user's taking it would get its exemptions.
   const clash = configured.find((name) => ours.includes(name) || RESERVED_SERVERS.includes(name));
   if (clash !== undefined) return finish({ type: "error", message: mcpNameRefused(clash) });
-  const { overrides, approvalSpec, spec, askSpec } = codexThreadOptions({ start, cwd, deps, restricted, bypass, denied, programs, configured, nativePrompts });
+  const { overrides, approvalSpec, spec, askSpec } = codexThreadOptions({
+    start,
+    cwd,
+    deps,
+    restricted,
+    bypass,
+    denied,
+    programs,
+    configured,
+    nativePrompts,
+    skillsOff,
+  });
   // `Sessions` passes a CLI session id only for a thread the runner recorded for this run folder.
   const opened = await pastPlaceholders(() =>
     start.resumeCliSessionId
@@ -956,8 +1028,7 @@ export function startCodexSession(start: CodexSessionStart, cwd: string, session
   return {
     commands: async () => {
       if (!state.rpc) throw new Error("Session starting");
-      const list = await state.rpc.request("skills/list", { cwds: [cwd], forceReload: true });
-      return skillCommands(list.data.flatMap((entry) => entry.skills));
+      return skillCommands(await listSkills(state.rpc, cwd), deps.skillAliases);
     },
     send: input.send,
     steer: input.steer,

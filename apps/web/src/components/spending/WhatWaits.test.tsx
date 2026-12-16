@@ -78,6 +78,7 @@ test("What waits › groups and folded counts", async () => {
   // A deleted trigger's Jobs keep its name; a Job with no pause time says none.
   expect(within(group(sheet, "Jobs from Old mail (Deleted)")).getByText("1 paused")).toBeTruthy();
   expect(group(sheet, "Workflow runs").textContent).toContain("1 paused");
+  expect(group(sheet, "Workflow runs").textContent).not.toContain("You can stop only");
   expect(within(sheet).queryByRole("heading", { name: "Consults" })).toBeNull();
   const items = group(sheet, "Items from New mail");
   expect(items.textContent).toContain(`23 items and 2 table changes waiting · first ${time(at(14, 10))}, last ${time(at(14, 20))}`);
@@ -86,6 +87,16 @@ test("What waits › groups and folded counts", async () => {
   // What the reader may not see, unnamed.
   expect(within(sheet).getByText("2 other Jobs")).toBeTruthy();
   expect(within(sheet).getByText("5 other items")).toBeTruthy();
+});
+
+test("What waits › a manager reads another person's paused workflow run, with no Stop and why", async () => {
+  const { sheet } = await open(flood({ workflowRuns: { count: 2, since: null, runIds: ["run_mine"] } }));
+  const runs = group(sheet, "Workflow runs");
+  expect(runs.textContent).toContain("2 paused");
+  expect(runs.textContent).toContain("You can stop only the ones you started.");
+  cleanup();
+  const theirs = await open(flood({ workflowRuns: { count: 1, since: null, runIds: [] } }));
+  expect(within(group(theirs.sheet, "Workflow runs")).queryByRole("button")).toBeNull();
 });
 
 test("What waits › a member reads the items but can't drop them; nothing waiting says so", async () => {

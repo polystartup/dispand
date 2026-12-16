@@ -41,9 +41,10 @@ they were removed gets nothing more, and an organization's refusal tells them no
   too (the Audit says who, `agent.updated` and `skill.updated`, and those conversations say that it was changed before their person writes again): its instructions, tools, tables, bundles, who it
   consults and asks, which tool actions run without asking and its saved command rules; every skill package, trigger and
   workflow, to change and start;
-- the transcript of every agent Job that is in no conversation (a button's, a schedule's, an event's, a poll's), but
-  another person's Assistant's. Another person's conversations, with any agent, and what those consulted are out of
-  reach, and a workflow run stays its starter's;
+- every run that is in no conversation, whoever started it, past ones included: an agent's Job (a button's, a schedule's, an event's, a poll's),
+  but another person's Assistant's, and a workflow run: its prompts, outputs, transcripts and questions. Reading it gives them no control: its page stops it, changes it or
+  goes on with it for its starter alone, and a question goes to its addressee. Another person's conversations, a workflow's chat included, with any agent, and what those consulted are out of
+  reach;
 - every tool's credentials in use, never to read: a workflow's Tool step calls an action with no
   Approval, and a member may set an agent's action to run unasked. A member also turns a tool's
   actions on or off for the whole workspace, chooses what polls may read, and connects a tool by
@@ -89,7 +90,7 @@ all of its members. [workspaces.md](workspaces.md), [agents.md](agents.md),
 - the workspace's settings, its Audit and who is in it;
 - acknowledging the failure of a Job it may read, another member's too (`runs.acknowledge`): the
   failure leaves that member's Inbox and bell, the run stays failed, and an Audit row names the
-  manager. Never another person's Assistant chat or workflow run, which it can't read.
+  manager. Never another person's conversation or Assistant's Job, which it can't read, nor their workflow run, which it reads.
 
 **Out of reach:** another person's Assistant, pages and Inbox through the app (but see the harness
 above); a stored secret's value; the organization's files limit and data retention.

@@ -38,7 +38,7 @@ test("a run keeps the trigger of its own version: the chat stays a chat after it
     (async function* () {
       yield {
         type: "snapshot" as const,
-        run,
+        run: { ...run, trigger: { type: "manual" as const } },
         steps: [],
         messages: [],
         questions: [],
@@ -56,6 +56,8 @@ test("a run keeps the trigger of its own version: the chat stays a chat after it
     </QueryClientProvider>,
   );
   expect(await screen.findByLabelText("Message")).toBeTruthy();
+  // It goes on with the person's own conversation, never a colleague's.
+  expect(fake.runs.list.mock.calls[0]![0]).toEqual({ workflowId: "wf_1", mine: true });
   expect(screen.queryByRole("button", { name: /Go|Run/ })).toBeNull();
 });
 

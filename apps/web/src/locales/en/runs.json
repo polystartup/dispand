@@ -21,6 +21,7 @@
   "questions": "Questions ({{count}})",
   "page": {
     "continue": "Continue in the chat",
+    "theirs": "Read-only: this run belongs to {{name}}.",
     "readOnly": "You can read this conversation but not continue it.",
     "failed": "Could not load this run.",
     "runs": "Runs",
@@ -123,7 +124,8 @@
     "trigger_month": "Paused: its trigger {{name}} reached its monthly budget ({{amount}}).",
     "stem_day": "Paused: your Stem reached its daily budget ({{amount}}).",
     "stem_month": "Paused: your Stem reached its monthly budget ({{amount}}).",
-    "jobLimit": "Paused: this Job reached its {{amount}} limit per Job."
+    "jobLimit": "Paused: this Job reached its {{amount}} limit per Job.",
+    "another": "Paused: another limit is reached."
   },
   "goesOn": {
     "manager": "This Job goes on {{reset}}, or as soon as a manager lets the budget spend more.",

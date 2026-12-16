@@ -429,6 +429,10 @@ preview `revision`. Skillshare refuses stale revisions. Targets become repeatabl
 `--target` arguments, with explicit global scope; only the runner’s managed or locally
 overridden targets can be changed. See [Skillshare's command reference](https://skillshare.runkids.cc/docs/reference/commands/plugin/).
 
+A Codex session reads a granted plugin's skills from the copy the runner writes for it, even when
+the plugin is also installed in Codex: the sandbox hides Codex's home from sessions. The installed
+plugin's hooks, commands and MCP servers load as usual.
+
 **Add/remove affects the whole native plugin**, including its native hooks, commands
 and MCP integrations, not just a skill. Native removal keeps Dispand's workspace
 plugin and skill copies. Skillshare manages only its own bindings; other native

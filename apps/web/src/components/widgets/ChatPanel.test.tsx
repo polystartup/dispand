@@ -1110,20 +1110,21 @@ test("a new conversation says before its first message that the agent was change
   fake.runs.changed.mockResolvedValue(null);
   fake.runs.stream.mockImplementation(streamOf(snapshot()));
   fake.runs.sendChat.mockResolvedValue({});
-  const start = vi.fn().mockResolvedValue({ runId: "run_1" });
+  fake.jobs.start.mockResolvedValue({ runId: "run_1" });
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
       <ChatSessionsProvider>
-        <ChatPanel surfaceKey="test" runId={null} start={start} pickerAgentId="agent_quill" onRunStarted={() => {}} />
+        <ChatPanel surfaceKey="test" runId={null} triggerId="trigger_1" pickerAgentId="agent_quill" onRunStarted={() => {}} />
       </ChatSessionsProvider>
     </QueryClientProvider>,
   );
   const user = userEvent.setup();
   expect((await screen.findByText(/It still has what you told it before/)).getAttribute("role")).toBeNull();
-  expect(fake.agents.changed).toHaveBeenCalledWith({ agentId: "agent_quill" }, expect.anything());
+  expect(fake.agents.changed).toHaveBeenCalledWith({ agentId: "agent_quill", triggerId: "trigger_1" }, expect.anything());
   await user.type(screen.getByLabelText("Message"), "Our margins are thin.{Enter}");
   await waitFor(() => expect(fake.runs.sendChat).toHaveBeenCalledTimes(1));
-  expect(start).toHaveBeenCalledWith(undefined, undefined, "first");
+  // From the same chat as it asked about: from another, the server would hold it back over a change the page can't show.
+  expect(fake.jobs.start).toHaveBeenCalledWith(expect.objectContaining({ triggerId: "trigger_1", changeSeen: "first" }));
   // Checked when it started: never held back after that, which would leave an empty conversation behind.
   expect(fake.runs.sendChat.mock.calls[0]![0]).not.toHaveProperty("changeSeen");
 });

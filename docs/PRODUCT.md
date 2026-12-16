@@ -41,6 +41,10 @@ Status: Prototype
   - **What an agent learns in a private conversation goes to that person's private memory with it**, without asking: only
     their private conversations with that agent read it, and they alone see it, on the Memory page, from which they may
     move an entry to a memory the workspace reads. An agent that one asks saves nothing. Each Stem's own memory became its person's private memory with it.
+  - **A run that isn't a conversation is the workspace's**: every member, and every agent that reads Jobs, can read what a schedule, a poll, an event,
+    a button or a dashboard's form started, a workflow's runs and past ones included: prompts, outputs, transcripts and questions. "Runs" lists everyone's
+    and says who started each; "Your work" lists yours. Someone else's opens read-only: stopping it, answering its questions and
+    going on with it stay with whoever could before. A person's Stem's own Jobs (its schedules, its review) stay theirs.
   - A chat says when **its agent moved** to another runner or model address: the next
     message takes the whole conversation there, or the first one after a pause while its session on the old runner is still open. It is a notice, and asks for no agreement.
   - An agent's schedule trigger set to **one at a time** skips a time that comes while its Job

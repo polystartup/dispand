@@ -221,7 +221,10 @@ test("job limit item › a workflow's agent step at its limit opens an Approval 
   const mia = await personContext(context, "mia", "member");
   const { job } = await clerk(context);
   await job("run_flow", 5, { ownerId: "mia" });
-  await context.db.update(runs).set({ source: "workflow" }).where(eq(runs.id, "run_flow"));
+  await context.db
+    .update(runs)
+    .set({ source: "workflow", def: defaultWorkflowDef("start") })
+    .where(eq(runs.id, "run_flow"));
   // A second agent step of the same run, held at once: still one Job.
   const [first] = await context.db.select({ harnessId: stepRuns.harnessId }).from(stepRuns).where(eq(stepRuns.id, "step_run_flow"));
   await context.db.insert(stepRuns).values({
@@ -236,7 +239,8 @@ test("job limit item › a workflow's agent step at its limit opens an Approval 
   const [item] = await items(mia);
   expect(item).toMatchObject({ notice: { source: { kind: "workflowRun", runId: "run_flow" } } });
   expect(item!.jobLimit!.jobs).toEqual([expect.objectContaining({ runId: "run_flow", startedAt: expect.any(Date), agentId: expect.any(String) })]);
-  // Nobody else is told of it, and it never moves to someone who couldn't read it.
+  // Everyone reads the run, but only its starter may stop it: nobody else is told of it, and it never moves.
+  expect(await call(router.runs.get, { runId: "run_flow" }, { context })).toMatchObject({ run: { id: "run_flow" } });
   expect(await items(context)).toEqual([]);
   await reconcileJobLimits(context.db, context.workspaceId);
   expect(await items(context)).toEqual([]);
@@ -245,6 +249,10 @@ test("job limit item › a workflow's agent step at its limit opens an Approval 
   await expect(call(router.questions.letGoOn, { questionId: item!.id, runIds: ["run_flow"], cents: 1000 }, { context })).rejects.toMatchObject({
     code: "BAD_REQUEST",
   });
+  // Nor does a manager it was addressed to stop it, though they read it: it stays its starter's to stop.
+  await expect(call(router.questions.stopJobLimit, { questionId: item!.id, runIds: ["run_flow"] }, { context })).rejects.toMatchObject({ code: "CONFLICT" });
+  await context.db.update(questions).set({ addresseeId: "mia", ownerId: "mia" }).where(eq(questions.id, item!.id));
+  expect(await call(router.questions.stopJobLimit, { questionId: item!.id, runIds: ["run_flow"] }, { context: mia })).toEqual({ jobs: 1 });
 });
 
 test("job limit item › a former manager can't answer it, and it moves to the owner even while the limit's last setter manages", async () => {

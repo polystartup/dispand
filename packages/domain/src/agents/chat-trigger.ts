@@ -18,6 +18,15 @@ export const firstChatTrigger = (db: Db | Tx, agentId: string | typeof agents.id
     .orderBy(asc(triggers.createdAt), asc(triggers.id))
     .limit(1);
 
+/** The instructions of that chat; none when there is no chat yet, as the one then made has none (`ensureChat`). */
+export async function chatInstructions(db: Db | Tx, agentId: string): Promise<string> {
+  const [chat] = await db
+    .select({ instructions: triggers.instructions })
+    .from(triggers)
+    .where(eq(triggers.id, firstChatTrigger(db, agentId)));
+  return chat?.instructions ?? "";
+}
+
 /**
  * The chat a person opens on an agent (`firstChatTrigger`), or a new one named "Chat" when it has
  * none, so anyone who may start the agent's Jobs may talk to it. Under the agent's lock, so two opens make one.

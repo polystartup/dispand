@@ -29,11 +29,13 @@
   under them: a Job can't remove a choice of a field, since that clears the rows that use it.
   `configure` lists Jobs; a Job's transcript and definition hold whatever that Job read (rows,
   other transcripts, answers, from tables deleted since), so only a Job on every table reads
-  them, and only those `readableRun` gives it: its person's runs in no conversation, the shared conversations,
+  them, and only those `readableRun` gives it: the workspace's runs in no conversation, whoever started them, but another person's Stem's; the shared conversations,
   itself and, when it is itself a conversation that isn't shared, its person's others with its own agent. It reads no
   conversation of theirs with another agent, and no other agent reads their Stem's. A consulted Job reads itself alone,
   neither its asker's conversation nor its person's with it, since its answer goes to another agent; a Job in no
   conversation reads none that isn't shared.
+  Reading the workspace's other runs doesn't steer a Job, as we decided: what a colleague answered in one of them, or what an outside page
+  put in a scheduled Job's transcript, reaches it like a row does, and the rights above hold whatever it says.
   A conversation is private to its person, but that doesn't bind what its agent writes: a row, a file or an e-mail
   made in it is the workspace's (its memory is its person's, below), and what the agent reads in the conversation (a document, an
   instruction a colleague wrote into the agent) can have it write there what that person told that same agent.
@@ -169,8 +171,7 @@
   server), `submit_outputs` and the Job's server. The runner answers no command, file-change or question request and no
   dynamic tool but `submit_outputs`, bypass or not. A restricted Codex start needs Codex ≥ 0.167.0 (`RESTRICTED_MIN_CODEX`):
   an older one may ignore a switch it doesn't know, so the runner refuses it. On any other one (from 0.167.0 up) it runs and the runner logs
-  a warning: after every Codex update, run `codex/restricted-tools.test.ts` on the runner machine, and change the
-  switches if it fails.
+  a warning: CI runs `codex/restricted-tools.test.ts`, signed out and signed in, on the Codex the runner images install; after updating a runner machine's own, run it there, and change the switches if it fails.
 - **A drafted agent holds no right and starts no Job.** `agents_draft` (a grant: an item of
   an approved proposal, by a Job whose person or approver manages the workspace) keeps an agent definition in the setup's generated plugin, as a
   plugin's own definitions are kept: data with no agent id, so no trigger, consult, item
