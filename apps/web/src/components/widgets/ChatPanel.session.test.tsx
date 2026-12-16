@@ -210,6 +210,52 @@ test("stopping in the background retains its draft, quote, file and skill in the
   );
 });
 
+test("a queued message that didn't go comes back with its quote, file and skill, after newer typing and beside a newer quote", async () => {
+  fake.runs.stream.mockImplementation(async ({ runId }: { runId: string }, { signal }: { signal?: AbortSignal } = {}) =>
+    (async function* () {
+      const snap = snapshot(runId);
+      Object.assign(snap.steps[0]!, { turnStatus: "running", turnId: runId + "_turn", interruptible: true });
+      yield { type: "snapshot", ...snap };
+      await new Promise((resolve) => signal!.addEventListener("abort", resolve, { once: true }));
+    })(),
+  );
+  const { user } = mountSession();
+  const written = { changeSeen: null, runId: "run_1", text: "/tidy these rows\n\n> Quoted source", skillId: "skill_tidy", attachmentIds: ["att_notes"] };
+  await user.type(await screen.findByLabelText("Message"), "/ti");
+  await user.click(await screen.findByRole("option", { name: /Tidy tables/ }));
+  await user.type(box(), "these rows");
+  await user.click(screen.getByRole("button", { name: "Quote source" }));
+  await user.click(screen.getByRole("button", { name: "Attach a file" }));
+  await user.upload(document.body.querySelector<HTMLInputElement>("input[type=file]")!, new File(["hi"], "notes.txt"));
+  await screen.findByText("notes.txt");
+  fake.runs.sendChat.mockRejectedValueOnce(new Error("Offline"));
+  await user.type(box(), "{Enter}");
+  expect(await screen.findByRole("alert")).toBeTruthy();
+  expect(fake.runs.sendChat).toHaveBeenLastCalledWith(written);
+  await waitFor(() => expect(box().value).toBe("/tidy these rows"));
+  expect(screen.getByLabelText("Quoted text").textContent).toContain("Quoted source");
+  expect(screen.getByText("notes.txt")).toBeTruthy();
+
+  // Sent again as it was, and refused once more while the next one is being written.
+  const sent = deferred<{ queuedId?: string }>();
+  fake.runs.sendChat.mockReturnValueOnce(sent.promise);
+  await user.type(box(), "{Enter}");
+  await waitFor(() => expect(fake.runs.sendChat).toHaveBeenCalledTimes(2));
+  expect(fake.runs.sendChat).toHaveBeenLastCalledWith(written);
+  expect([box().value, screen.queryByLabelText("Quoted text"), screen.queryByText("notes.txt")]).toEqual(["", null, null]);
+  await user.type(box(), "Newer typing");
+  await user.click(screen.getByRole("button", { name: "Quote source" }));
+  await act(async () => sent.reject(new Error("Offline")));
+  await waitFor(() => expect(box().value).toBe("Newer typing\n\n/tidy these rows\n\n> Quoted source"));
+  expect(screen.getByLabelText("Quoted text")).toBeTruthy();
+  expect(screen.getByText("notes.txt")).toBeTruthy();
+  // One that goes leaves nothing behind.
+  await user.type(box(), "{Enter}");
+  await waitFor(() => expect(fake.runs.sendChat).toHaveBeenCalledTimes(3));
+  expect([box().value, screen.queryByLabelText("Quoted text"), screen.queryByText("notes.txt")]).toEqual(["", null, null]);
+  expect(fake.files.hold).toHaveBeenCalledTimes(1);
+});
+
 test("a chat whose content retention removed takes no message, whatever its steps were left as", async () => {
   const emptied = (runId: string) => {
     const s = snapshot(runId);
@@ -310,7 +356,7 @@ test("creating a Job keeps newer typing in the same conversation after the first
   fake.runs.sendChat.mockReturnValueOnce(sent.promise);
   const { user, show } = mountSession([{ surfaceKey: "left", runId: null }]);
   await user.type(await screen.findByLabelText("Message"), "Start this{Enter}");
-  await waitFor(() => expect(fake.runs.sendChat).toHaveBeenCalledWith({ runId: "run_1", text: "Start this" }));
+  await waitFor(() => expect(fake.runs.sendChat).toHaveBeenCalledWith({ runId: "run_1", text: "Start this", changeSeen: null }));
   await user.type(box(), "Keep this next");
   show([{ surfaceKey: "left", runId: "run_2" }]);
   await act(async () => sent.resolve({}));

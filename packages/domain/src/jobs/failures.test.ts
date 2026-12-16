@@ -245,7 +245,7 @@ test("a run's page reads who acknowledged its failure, and whether the reader ma
   const s = await setup();
   const job = await s.run({ ownerId: "user_mia" });
   const access = (as: typeof s.context, runId = job) => call(router.runs.access, { runId }, { context: as });
-  expect(await access(s.mia)).toEqual({ canManage: true, startedBy: null, acknowledged: null, canAcknowledge: true });
+  expect(await access(s.mia)).toEqual({ workspaceId: s.context.workspaceId, canManage: true, startedBy: null, acknowledged: null, canAcknowledge: true });
   expect(await access(s.max)).toMatchObject({ canManage: false, startedBy: "user_mia", acknowledged: null, canAcknowledge: true });
   expect(await access(s.bob)).toMatchObject({ canManage: false, acknowledged: null, canAcknowledge: false });
   await s.acknowledge(s.max, job);
@@ -255,6 +255,7 @@ test("a run's page reads who acknowledged its failure, and whether the reader ma
   // Acknowledged on upgrade, or by a person deleted since: by nobody.
   const old = await s.run({ failureAcknowledgedAt: new Date("2026-01-01T00:00:00Z") });
   expect(await access(s.context, old)).toEqual({
+    workspaceId: s.context.workspaceId,
     canManage: true,
     startedBy: null,
     acknowledged: { at: new Date("2026-01-01T00:00:00Z"), by: null },
@@ -262,12 +263,18 @@ test("a run's page reads who acknowledged its failure, and whether the reader ma
   });
   // Nothing to see to on a run that didn't fail by itself, even one the upgrade marked.
   const stopped = await s.run({ error: STOPPED, failureAcknowledgedAt: new Date("2026-01-01T00:00:00Z") });
-  expect(await access(s.context, stopped)).toEqual({ canManage: true, startedBy: null, acknowledged: null, canAcknowledge: false });
+  expect(await access(s.context, stopped)).toEqual({
+    workspaceId: s.context.workspaceId,
+    canManage: true,
+    startedBy: null,
+    acknowledged: null,
+    canAcknowledge: false,
+  });
   // Seen to in the run's own workspace, whichever one the request names.
   const { a } = await secondWorkspace(s.context, "ws_other");
   const here = { ...s.context, headers: a.headers };
   const elsewhere = await s.run({ workspaceId: "ws_other", agentId: null });
-  expect(await access(here, elsewhere)).toMatchObject({ canAcknowledge: true });
+  expect(await access(here, elsewhere)).toMatchObject({ workspaceId: "ws_other", canAcknowledge: true });
   expect(await s.acknowledge(here, elsewhere)).toEqual({ acknowledged: true });
 });
 
@@ -342,6 +349,7 @@ test("a workflow run's failure is its person's alone to see to: a manager and th
   const flow = await s.run({ ownerId: "user_mia", source: "workflow", agentId: null });
   for (const as of [s.max, s.context, s.bob]) {
     expect(await call(router.runs.access, { runId: flow }, { context: as })).toEqual({
+      workspaceId: s.context.workspaceId,
       canManage: false,
       startedBy: "user_mia",
       acknowledged: null,

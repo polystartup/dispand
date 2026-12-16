@@ -23,17 +23,20 @@ export const Route = createFileRoute("/_app/settings/workflows/runs/$runId")({ c
 
 type Run = NonNullable<ReturnType<typeof useRun>>["run"];
 
-/** Where the run is listed: its workflow's runs (every run once that is `archived`: it has no page then), or its agent's Jobs. */
-function Back({ run, archived, agentName }: { run: Run; archived: boolean; agentName: string | undefined }) {
+/**
+ * Where the run is listed, in its own workspace `w`, which the tab may not be in: its workflow's runs (every run once that is
+ * `archived`: it has no page then), or its agent's Jobs.
+ */
+function Back({ run, w, archived, agentName }: { run: Run; w: string; archived: boolean; agentName: string | undefined }) {
   const { t } = useTranslation("runs");
   const link = "mb-1 inline-flex min-h-11 items-center gap-1 text-[13px] text-muted transition hover:text-fg";
   if (run.workflowId)
     return archived ? (
-      <Link to="/settings/workflows/runs" className={link}>
+      <Link to="/settings/workflows/runs" search={{ w }} className={link}>
         <ChevronLeft size={15} aria-hidden /> {t("page.runs")}
       </Link>
     ) : (
-      <Link to="/settings/workflows/$id/runs" params={{ id: run.workflowId }} className={link}>
+      <Link to="/settings/workflows/$id/runs" params={{ id: run.workflowId }} search={{ w }} className={link}>
         <ChevronLeft size={15} aria-hidden /> {t("page.runs")}
       </Link>
     );
@@ -41,7 +44,7 @@ function Back({ run, archived, agentName }: { run: Run; archived: boolean; agent
   // Its agent was deleted: no page to go back to.
   if (!run.agentId) return <p className="mb-3 text-[13px] text-muted">{run.deletedAgentName ?? t("deletedAgent")}</p>;
   return (
-    <Link to="/settings/agents/$id" params={{ id: run.agentId }} search={{ tab: "jobs" }} className={link}>
+    <Link to="/settings/agents/$id" params={{ id: run.agentId }} search={{ tab: "jobs", w }} className={link}>
       <ChevronLeft size={15} aria-hidden /> {agentName ?? t("page.agent")}
     </Link>
   );
@@ -108,7 +111,7 @@ function RunPage() {
         {t("page.failed")}
       </p>
     );
-  if (!state || !run) return null;
+  if (!check.data || !state || !run) return null;
 
   const agentNames = new Map(agents.data?.map((a) => [a.id, qualifiedName(a.plugin?.name ?? null, a.name)]));
   const peopleNames = new Map(people.data?.map((p) => [p.id, p.name]));
@@ -122,7 +125,13 @@ function RunPage() {
 
   return (
     <>
-      <Back run={run} archived={!!workflow.data?.archived} agentName={run.agentId ? agentNames.get(run.agentId) : undefined} />
+      <Back
+        run={run}
+        w={check.data.workspaceId}
+        // One this tab's workspace can't read, such as another workspace's, may be archived too: every run lists it either way.
+        archived={!!workflow.data?.archived || workflow.isError}
+        agentName={run.agentId ? agentNames.get(run.agentId) : undefined}
+      />
       <header className="mb-6">
         <h1 className="truncate text-[28px] font-semibold leading-tight tracking-tight">
           {workflow.data?.name ?? job.data?.trigger.field.label ?? t("page.run")}
