@@ -8,6 +8,7 @@ import { findPlugin } from "../plugins/common.ts";
 import { removeElements } from "../plugins/uninstall-procedures.ts";
 import { router } from "../rpc/router.ts";
 import { jobIdentity, ownerContext, personContext, recordingDb, runnerWithClis } from "../runners/test-support.ts";
+import { toolPermissionTarget } from "../agents/tool-ask.ts";
 import { recordToolUpdated } from "../tools/procedures.ts";
 import { startFakeMcp } from "../tools/test-server.ts";
 import { Engine } from "./engine.ts";
@@ -368,6 +369,45 @@ test("a tool given to the agent once a conversation began says nothing there, it
   await q.save({ toolIds: [q.tool.id, q.otherTool.id] });
   expect(await q.inOpen(q.carol, empty)).toBeNull();
   await q.write(q.carol, empty, null);
+});
+
+test("a skill picked for one conversation alone doesn't hold its first message for an earlier change to it", async () => {
+  const q = await quill();
+  await q.write(q.carol, await q.start(q.carol));
+  await call(router.skills.update, { ...skillText, name: "filing", packageId: q.otherPackage, instructions: "File it, and tell Ben." }, { context: q.ben });
+  const empty = await q.start(q.carol, null);
+  // As picking it leaves the conversation (`invoke.ts`).
+  const [{ snapshot }] = (await q.ben.db.select().from(runs).where(eq(runs.id, empty))) as [typeof runs.$inferSelect];
+  const picked = { packageId: q.otherPackage, name: "filing" };
+  await q.ben.db
+    .update(runs)
+    .set({ snapshot: { ...snapshot!, invokedSkills: [q.otherPackage], skills: [...snapshot!.skills, picked] } })
+    .where(eq(runs.id, empty));
+  await q.write(q.carol, empty, null);
+});
+
+test("a tool's choice made with one skill, given to another that brings it too, says so where the conversation has that one alone", async () => {
+  const q = await quill();
+  for (const [name, packageId] of [
+    [skillText.name, q.packageId],
+    ["filing", q.otherPackage],
+  ] as const)
+    await call(router.skills.update, { ...skillText, name, packageId, requiredToolIds: [q.otherTool.id] }, { context: q.ben });
+  await q.save({ skillPackageIds: [q.otherPackage] });
+  const open = await q.start(q.carol);
+  await q.save({ skillPackageIds: [q.packageId, q.otherPackage] });
+  const [mail] = await q.ben.db.select().from(tools).where(eq(tools.id, q.otherTool.id));
+  const kept = { agentId: q.agent.id, skillPackageId: q.packageId, toolId: mail!.id, target: toolPermissionTarget(mail!), unasked: ["post"] };
+  await q.ben.db.insert(agentSkillToolPermissions).values(kept);
+  await q.write(q.carol, open);
+  expect(await q.inOpen(q.carol, open)).toBeNull();
+  await q.ask(q.ben, "run", mail!.id);
+  const change = await q.inOpen(q.carol, open);
+  expect(change).toMatchObject({ reaches: "tools" });
+  await q.write(q.carol, open, change!.mark);
+  // Both have it now: the same again says nothing.
+  await q.ask(q.ben, "run", mail!.id);
+  expect(await q.inOpen(q.carol, open)).toBeNull();
 });
 
 test("the first conversation ever with an agent holds its first message for what changed there since it began", async () => {

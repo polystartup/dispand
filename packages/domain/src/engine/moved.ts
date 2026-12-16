@@ -272,9 +272,15 @@ function triggerRows(db: Db, agentId: string, triggerId: string) {
 
 /**
  * All of an agent, as a session that starts now gets it on this harness. A plugin granted counts on a cloud model too: a community
- * one makes its tools ask first. With `kept`, only those of its skills and tools, for a conversation that started with them.
+ * one makes its tools ask first. `kept`: only those of them a conversation that started already has, without a skill its person picked for it alone.
  */
-async function wholeAgent(db: Db, agentId: string, harnessId: string, since: Since, triggerId?: string, kept?: RunRow["snapshot"]) {
+async function wholeAgent(
+  db: Db,
+  agentId: string,
+  harnessId: string,
+  since: Since,
+  { triggerId, kept }: { triggerId?: string; kept?: RunRow["snapshot"] } = {},
+) {
   const now = await skillsAndTools(db, agentId);
   const skills = now.skills.filter((s) => !kept || kept.skills.some((k) => k.packageId === s.packageId));
   const toolIds = now.tools.map((t) => t.toolId).filter((id) => !kept || kept.tools.some((k) => k.toolId === id));
@@ -343,7 +349,7 @@ export async function changedForNew(
     ...(start ? { begun: start } : {}),
   };
   const found = await markOf(db, { workspaceId: agent.workspaceId, personId, since }, async () => {
-    const whole = await wholeAgent(db, agent.id, harnessId, since, triggerId, begun?.snapshot);
+    const whole = await wholeAgent(db, agent.id, harnessId, since, { triggerId, kept: begun?.snapshot });
     if (!begun || !start) return whole;
     // Counted from its own start, whatever its person wrote elsewhere since, or if they never did.
     return or(and(whole, sql`${audit.at} <= ${start}`), await openSession(db, begun, agent.id, harnessId, { agent: start, harness: start }));

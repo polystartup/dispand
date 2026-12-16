@@ -1098,6 +1098,37 @@ test("a message held back over a change its page hadn't shown stays in the field
   await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
 });
 
+test("a message held back while an earlier read of the changes is still on its way reads them anew", async () => {
+  fake.runs.stream.mockImplementation(streamOf(snapshot()));
+  fake.runs.changed.mockReturnValue(new Promise(() => {}));
+  fake.runs.sendChat.mockImplementationOnce(async () => {
+    fake.runs.changed.mockResolvedValue(changedAgent("first"));
+    throw heldBack();
+  });
+  const user = mount("run_1");
+  const box = await screen.findByLabelText<HTMLTextAreaElement>("Message");
+  await waitFor(() => expect(box.disabled).toBe(false));
+  await user.type(box, "Our margins are thin.{Enter}");
+  expect((await screen.findByRole("alert")).textContent).toContain("Your message isn't sent yet.");
+});
+
+test("a first message held back while an earlier read of the changes is still on its way reads them anew", async () => {
+  fake.agents.changed.mockReturnValue(new Promise(() => {}));
+  fake.jobs.start.mockImplementationOnce(async () => {
+    fake.agents.changed.mockResolvedValue(changedAgent("first", "new"));
+    throw heldBack();
+  });
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <ChatSessionsProvider>
+        <ChatPanel surfaceKey="test" runId={null} triggerId="trigger_1" pickerAgentId="agent_quill" onRunStarted={() => {}} />
+      </ChatSessionsProvider>
+    </QueryClientProvider>,
+  );
+  await userEvent.setup().type(await screen.findByLabelText("Message"), "Our margins are thin.{Enter}");
+  expect((await screen.findByRole("alert")).textContent).toContain("Your message isn't sent yet.");
+});
+
 test("a message held back over a change since undone says why, and nothing more", async () => {
   fake.runs.stream.mockImplementation(streamOf(snapshot()));
   fake.runs.changed.mockResolvedValue(null);

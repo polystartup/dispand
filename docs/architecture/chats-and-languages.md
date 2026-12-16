@@ -85,9 +85,10 @@ Its accepted limits:
 - A skill picked for one message isn't covered, nor what a removal takes from a person's Stem, whose rows don't name it.
 - An agent given all the tables, or all the agents to ask, has those there are: one made or deleted changes nothing of the agent.
 - A permission that strict permissions had stopped honouring, saved again as it was with the agent's settings, says nothing: that save is
-  compared by what it stores. Set by itself, it says so when a conversation begun before the agent was edited still had it.
-- A permission that only moves from a skill to the agent shows the line for nothing. So can a plugin's new version, on a runner that doesn't
-  load it.
+  compared by what it stores. Set by itself, it says so when a conversation begun before the agent was edited still had it, and then in one
+  begun since, which didn't, too.
+- A permission that only moves from a skill to the agent, or goes from one skill to another, also shows the line where nothing changed. So
+  can a plugin's new version, on a runner that doesn't load it.
 
 Also left out: a change whose row is past the Audit's retention, credentials taken away from a tool (that signs it in to no other account), a
 sign-in, server or plugin of a runner's own machine, which Dispand doesn't see, the actions a tool's own server lists, and what others wrote

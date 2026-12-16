@@ -53,11 +53,8 @@ export function useAgentChange(
 ) {
   const polled = { retry: false, refetchInterval: untilRefused } as const;
   const started = useQuery({ ...orpc.runs.changed.queryOptions({ input: { runId: runId ?? "" } }), ...polled, enabled: enabled && !!runId });
-  const fresh = useQuery({
-    ...orpc.agents.changed.queryOptions({ input: { agentId: agentId ?? "", triggerId, ...(harnessId ? { harnessId } : {}) } }),
-    ...polled,
-    enabled: enabled && !runId && !!agentId,
-  });
+  const ofAgent = orpc.agents.changed.queryOptions({ input: { agentId: agentId ?? "", triggerId, ...(harnessId ? { harnessId } : {}) } });
+  const fresh = useQuery({ ...ofAgent, ...polled, enabled: enabled && !runId && !!agentId });
   const { refetch } = started;
   useEffect(() => {
     if (enabled && runId) void refetch();
@@ -75,7 +72,9 @@ export function useAgentChange(
     holds: async (err: unknown, sentTo: string | null) => {
       if (keyOf(err) !== "agent.changedUnseen") return false;
       const there = { ...orpc.runs.changed.queryOptions({ input: { runId: sentTo ?? "" } }), retry: false, staleTime: 0 };
-      const holds = !!(sentTo ? await queryClient.fetchQuery(there).catch(() => null) : (await fresh.refetch()).data);
+      // A read still on its way may have left before the change.
+      await queryClient.cancelQueries({ queryKey: sentTo ? there.queryKey : ofAgent.queryKey });
+      const holds = !!(sentTo ? await queryClient.query(there).catch(() => null) : (await fresh.refetch()).data);
       setHeld(holds);
       return holds;
     },
