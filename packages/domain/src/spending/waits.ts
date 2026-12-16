@@ -89,7 +89,7 @@ export async function waitingCounts(db: Db | Tx, workspaceId: string, by?: By, r
       runId: runs.id,
       source: runs.source,
       consult: sql<boolean>`${runs.cause}->>'kind' = 'consult'`,
-      chat: sql<boolean>`coalesce((${stepRuns.start}->>'interactive')::boolean, false)`,
+      chat: sql<boolean>`${chatStep}`,
     })
     .from(stepRuns)
     .innerJoin(runs, eq(runs.id, stepRuns.runId))
