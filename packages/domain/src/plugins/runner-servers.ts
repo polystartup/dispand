@@ -78,6 +78,17 @@ export async function runnerTarget(db: Db | Tx, row: ToolTarget): Promise<string
   return ref.success ? ref.data : { error: stored("tools.plugin.noServer", { server: row.pluginComponent }) };
 }
 
+/** The plugin's own servers that are runner tools, by the tool's id: each as its runner is told to start it now. */
+export async function pluginServers(tx: Tx, pluginId: string): Promise<Map<string, string>> {
+  const rows = await tx
+    .select()
+    .from(tools)
+    .where(and(eq(tools.pluginId, pluginId), eq(tools.kind, "runner")));
+  const servers = new Map<string, string>();
+  for (const row of rows) servers.set(row.id, JSON.stringify(await runnerTarget(tx, row)));
+  return servers;
+}
+
 /**
  * `GET /runner/plugins/<tool id>`: the plugin's name, its server's launch entry and its files,
  * for a plugin runner tool on `runnerId` only; null for any other tool.

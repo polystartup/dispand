@@ -25,7 +25,10 @@ async function streaming(
   const owner = await ownerContext();
   const reader = await personContext(owner, "reader", "member");
   let lift = refusing(owner.db, "org_none", refusal);
-  await owner.db.insert(runs).values({ id: "chat", workspaceId: owner.workspaceId, ownerId: "reader", source: "workflow", version: 1, status: "running" });
+  // Opened by its chat: a run in no conversation stays readable whoever it goes to.
+  await owner.db
+    .insert(runs)
+    .values({ id: "chat", conversationId: "chat", workspaceId: owner.workspaceId, ownerId: "reader", source: "workflow", version: 1, status: "running" });
   const abort = new AbortController();
   const stream = await call(
     router.runs.stream,

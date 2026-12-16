@@ -195,7 +195,7 @@
   `jobs_show` (`jobs/show.ts`, `JOBS_SHOW` in `platform/tools.ts`) shows a Job in the chat. It
   comes with `configure`, the bundle that lists and reads Jobs, and needs no proposal: it only
   writes to its own chat. It takes a Job's id and checks it with `readableRun` as the calling Job
-  reads (itself, the Jobs its person started outside conversations, and, when it is a conversation itself and not a consulted Job, its person's other chats with the same agent; a workflow's run is
+  reads (itself, the workspace's Jobs outside conversations but another person's Stem's, and, when it is a conversation itself and not a consulted Job, its person's other chats with the same agent; a workflow's run is
   no Job), answering one "Not found" for anything else; then, in one transaction, a tool message
   whose `result` is `{ kind: "job", runId }`, the id and nothing read from the Job, published
   through `engine.settled`. Nothing of the Job is copied: each reader reads it through `runs.get`
@@ -399,8 +399,8 @@
   person from the same source still open and finished no later than it is acknowledged too, each
   with its own Audit row, as each run's Audit lists them; a failure that came after the item was
   shown stays, and a source's next failure starts a new item. The run page acknowledges that run
-  only, and its item counts one less. Its person may acknowledge it, or a manager of its workspace
-  who may read it (`readableRun`, so never another person's conversation or workflow run),
+  only, and its item counts one less. Its person may acknowledge it, or, for a Job they may read
+  (`readableRun`, so never another person's conversation), a manager of its workspace; another person's workflow run, never (`mayAcknowledge`),
   checked at use on the locked run, in the run's own workspace whichever one the request names.
   The run page (`components/runs/RunFailure.tsx`) offers Acknowledge to them, and says who
   acknowledged it and when, to them only; `runs.access`, which the page polls, gives both, so one

@@ -1,9 +1,11 @@
 import type { ChatSelection } from "@dispand/domain/harnesses/model";
+import { localTimezone } from "../agents/TriggerSheet.tsx";
 import { AssistantSettings } from "../assistant/AssistantSettings.tsx";
+import { keyOf, pickedIn, useAgentChange } from "../chat/ChatMoved.tsx";
 import { ChatComposer } from "../chat/Composer.tsx";
 import { QueuedMessages } from "../chat/QueuedMessages.tsx";
 import { MessageNotSentError, type AppendMessage, type QuoteInfo } from "@assistant-ui/react";
-import { heldAttachments, type QueueActions, textOf, useRunThread } from "../../lib/assistant-runtime.ts";
+import { heldAttachments, heldIdOf, type QueueActions, textOf, useRunThread } from "../../lib/assistant-runtime.ts";
 import { nodesOf, type WorkflowDef } from "@dispand/domain/workflows/model";
 import { useIsMutating, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, CircleAlert, Loader2 } from "lucide-react";
@@ -30,7 +32,7 @@ const CLOSED = new Set(["engine.chatOver", "engine.chatRemoved"]);
  * been emptied while it was open, and then says so where its messages were.
  */
 function closedBy(err: unknown, runId: string | null | undefined): boolean {
-  const closed = CLOSED.has((err as { data?: { key?: string } } | null)?.data?.key ?? "");
+  const closed = CLOSED.has(keyOf(err) ?? "");
   // A failed read leaves the page as it was: the refusal is already shown.
   if (closed && runId) refreshRun(runId).catch(() => {});
   return closed;
@@ -43,6 +45,23 @@ function closedBy(err: unknown, runId: string | null | undefined): boolean {
 function takesMessages(run: RunSnapshot | null, runId: string | null | undefined, chatStep: Step | undefined) {
   if (run?.run.contentRemovedAt) return false;
   return !runId || !run || canReopen(run) || (!!chatStep && ["running", "waiting", "pending"].includes(chatStep.status));
+}
+
+/** The passage the message quotes. */
+const quoteOf = (message: AppendMessage) => message.metadata?.custom.quote as QuoteInfo | undefined;
+
+/** The message's words, then the passage it quotes. */
+function wordsOf(message: AppendMessage, text: string) {
+  const quote = quoteOf(message);
+  if (!quote) return text;
+  const lines = quote.text.split("\n").map((line) => `> ${line}`);
+  return `${text}\n\n${lines.join("\n")}`;
+}
+
+/** The skill picked for the message, while its words still start with it. */
+function skillOf(message: AppendMessage, text: string) {
+  const chosen = message.runConfig?.custom?.skill as { name: string; skillId?: string } | undefined;
+  return chosen && text.split(/\s/, 1)[0] === `/${chosen.name}` ? chosen.skillId : undefined;
 }
 
 /** What Stem offers to start with, in an empty conversation. */
@@ -115,10 +134,39 @@ function useWaitsFor(pending: { waitsFor?: string | null }[]): string | null | u
   return (others.length === 0 && people.data?.find((p) => p.id === id)?.name) || null;
 }
 
+/** Starts the conversation of a first message: a Job from the agent's chat trigger, or a workflow's run. */
+function startConversation(
+  { triggerId, workflowId }: { triggerId?: string; workflowId?: string },
+  { skillId, chatSelection, changeSeen }: { skillId?: string; chatSelection?: ChatSelection; changeSeen: string | null },
+) {
+  const selection = chatSelection ? { chatSelection } : {};
+  return triggerId
+    ? api.jobs.start({ triggerId, timezone: localTimezone(), changeSeen, ...(skillId ? { skillId } : {}), ...selection })
+    : api.runs.start({ workflowId: workflowId ?? "", ...selection });
+}
+
+type ThreadComposer = ReturnType<typeof useRunThread>["thread"]["composer"];
+
+/** Keeps the owner's words: back in the composer, after what it holds. */
+function giveBack(composer: ThreadComposer, words: string) {
+  composer.setText([composer.getState().text, words].filter((text) => text.trim()).join("\n\n"));
+}
+
+/** A message the queue didn't take: its words, its files and the passage it quotes, in its words once a newer one is quoted. */
+function giveBackMessage(composer: ThreadComposer, message: AppendMessage) {
+  const newer = !!composer.getState().quote;
+  giveBack(composer, newer ? wordsOf(message, textOf(message)) : textOf(message));
+  if (!newer) composer.setQuote(quoteOf(message));
+  for (const file of message.attachments ?? []) {
+    const { type, name, contentType, content } = file;
+    void composer.addAttachment({ id: heldIdOf(file), type, name, contentType, content });
+  }
+}
+
 /** Mounted until sign-out: background operations remain attached to their original composer. */
 export function ChatSessionHost({ session }: { session: ChatSession }) {
   const sessions = useChatSessions();
-  const { workflowId, start, runId, onRunStarted, onNewConversation, welcome, firstMeeting, composerTools, assistantAgentId, pickerAgentId, onPickAgent } =
+  const { workflowId, triggerId, runId, onRunStarted, onNewConversation, welcome, firstMeeting, composerTools, assistantAgentId, pickerAgentId, onPickAgent } =
     useSyncExternalStore(session.subscribe, session.getOptions, session.getOptions);
   const active = useSyncExternalStore(session.subscribe, session.getActive, session.getActive);
   const { state: run, interrupted, unavailable } = useRunWatch(active ? runId : null);
@@ -174,6 +222,11 @@ export function ChatSessionHost({ session }: { session: ChatSession }) {
     onPickAgent,
     !open || sending || stopping || deciding || !!waiting,
   );
+  const { change, held, seen, holds } = useAgentChange(
+    // Without a trigger, it is a workflow's: it reads no conversation the person had with the agent.
+    { runId, agentId: triggerId && pickerAgentId, triggerId, harnessId: draftSelection?.harnessId },
+    { enabled: active && open, messages: run?.messages.length ?? 0, status: chatStep?.status, picked: pickedIn(chatStep) },
+  );
   const canSend = !saving && active && (!runId || !!run) && open && !waiting && !deciding;
   const canStop =
     active && open && chatStep?.turnStatus === "running" && ["running", "waiting"].includes(chatStep.status) && chatStep.interruptible && !!chatStep.turnId;
@@ -197,34 +250,25 @@ export function ChatSessionHost({ session }: { session: ChatSession }) {
     if (!text || sending || queryClient.isMutating(stopFilter) || queryClient.isMutating(proposalFilter) || !canSend)
       throw new MessageNotSentError(t("sendFailed"));
     sessions.begin(session);
-    const chosenSkill = message.runConfig?.custom?.skill as { name: string; skillId?: string } | undefined;
-    const skillId = chosenSkill && text.split(/\s/, 1)[0] === `/${chosenSkill.name}` ? chosenSkill.skillId : undefined;
+    const skillId = skillOf(message, text);
     setSending(true);
     setError(null);
+    const changeSeen = seen();
+    let id = runId;
     try {
-      let id = runId;
       if (!id) {
-        id = (
-          await (start
-            ? start(skillId, draftSelection)
-            : api.runs.start({ workflowId: workflowId ?? "", ...(draftSelection ? { chatSelection: draftSelection } : {}) }))
-        ).runId;
+        id = (await startConversation({ triggerId, workflowId }, { skillId, chatSelection: draftSelection, changeSeen })).runId;
         if (!sessions.alive) throw new MessageNotSentError(t("sendFailed"));
         sessions.started(session, id);
         if (session.active) onRunStarted(id);
         void queryClient.invalidateQueries({ queryKey: orpc.runs.list.key() });
       }
-      const attachmentIds = message.attachments?.map((file) => file.id) ?? [];
-      const quote = message.metadata?.custom.quote as QuoteInfo | undefined;
-      const words = quote
-        ? `${text}\n\n${quote.text
-            .split("\n")
-            .map((line) => `> ${line}`)
-            .join("\n")}`
-        : text;
+      const attachmentIds = message.attachments?.map(heldIdOf) ?? [];
       await api.runs.sendChat({
         runId: id,
-        text: words,
+        text: wordsOf(message, text),
+        // One just started too: a change since then that reaches it holds its first message, which goes to this same run once sent again.
+        changeSeen,
         ...(canReopen(run) ? { continueChat: true } : {}),
         ...(skillId ? { skillId } : {}),
         ...(attachmentIds.length ? { attachmentIds } : {}),
@@ -233,7 +277,8 @@ export function ChatSessionHost({ session }: { session: ChatSession }) {
       void queryClient.invalidateQueries({ queryKey: orpc.runs.conversations.key() });
     } catch (err) {
       const reason = err instanceof Error ? err.message : t("sendFailed");
-      setError(closedBy(err, runId) ? { closed: true } : reason);
+      // Changed since the page last asked: its line appears, and says that the message waits.
+      if (!(await holds(err, id))) setError(closedBy(err, runId) ? { closed: true } : reason);
       // The library returns the submitted draft, including files and quote, without losing newer typing.
       throw new MessageNotSentError(reason);
     } finally {
@@ -242,18 +287,11 @@ export function ChatSessionHost({ session }: { session: ChatSession }) {
     }
   }
 
-  /** Keeps the owner's words: back in the composer, after what it holds. */
-  function giveBack(words: string) {
-    const composer = runtime.thread.composer;
-    const current = composer.getState().text;
-    composer.setText(current.trim() ? `${current}\n\n${words}` : words);
-  }
-
   const conflict = (err: unknown) => (err as { code?: string }).code === "CONFLICT";
   const queue: QueueActions | undefined = runId
     ? {
-        // Sent while a turn runs: the server queues it. The library cleared the draft already, so a failure gives the words back.
-        send: (message) => void send(message).catch(() => giveBack(textOf(message))),
+        // Sent while a turn runs: the server queues it. The library cleared the draft already, so a failure gives it back whole.
+        send: (message) => void send(message).catch(() => giveBackMessage(runtime.thread.composer, message)),
         // Refused when the turn ended or the message went first: it stays queued, or is sent already.
         steer: (queuedId) =>
           void api.runs.steerQueued({ runId, queuedId }).catch((err: unknown) => setError(conflict(err) ? t("steerLate") : t("steerFailed"))),
@@ -272,7 +310,7 @@ export function ChatSessionHost({ session }: { session: ChatSession }) {
     } catch (err) {
       // Sent before the edit landed: the edit isn't lost, it waits in the composer.
       if (conflict(err)) {
-        giveBack(text);
+        giveBack(runtime.thread.composer, text);
         setError(t("queuedSentBeforeEdit"));
       } else setError(t("queuedEditFailed"));
       return false;
@@ -304,6 +342,8 @@ export function ChatSessionHost({ session }: { session: ChatSession }) {
         onSend={send}
         onAttach={hold}
         welcome={welcome}
+        changed={open ? change : null}
+        held={held}
         firstMeeting={firstMeeting}
         starterPrompts={!!assistantAgentId}
         centeredWelcome={!!composerTools || !!assistantAgentId}

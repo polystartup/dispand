@@ -36,9 +36,10 @@ export type OAuthTarget = { id: string; url: string | null; transport: string | 
  * The tool's OAuth state in the database, sealed with the secret box; each change on the row
  * locked. Bound to the tool as `row` has it: once it is pointed at another server, or no longer
  * signs in with OAuth, the store reads nothing and writes nothing, so a flow or a refresh still
- * under way never gives the old server's tokens to the new one.
+ * under way never gives the old server's tokens to the new one. `signedIn` runs with the tokens a
+ * sign-in hands over, in the write that saves them.
  */
-export function oauthStore(db: Db | Tx, secrets: SecretBox, row: OAuthTarget): OAuthStore {
+export function oauthStore(db: Db | Tx, secrets: SecretBox, row: OAuthTarget, signedIn?: (tx: Tx) => Promise<unknown>): OAuthStore {
   const toolId = row.id;
   const mine = sameTarget(row);
   return {
@@ -53,11 +54,14 @@ export function oauthStore(db: Db | Tx, secrets: SecretBox, row: OAuthTarget): O
         // Deleted, moved, or no longer an OAuth tool: what the flow hands over belongs to nobody.
         if (!found) return;
         const state = openState(secrets, toolId, found.sealed);
+        const tokens = () => state.issuers[state.current ?? ""]?.tokens;
+        const had = tokens();
         edit(state);
         await tx
           .update(toolsTable)
           .set(sealState(secrets, toolId, state))
           .where(mine);
+        if (tokens() && tokens() !== had) await signedIn?.(tx);
       });
     },
     async reauthorize() {

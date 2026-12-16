@@ -5,8 +5,7 @@ import { Link, Navigate } from "@tanstack/react-router";
 import { qualifiedName } from "@dispand/domain/plugins/names";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
-import { api, orpc } from "../../lib/api.ts";
-import { localTimezone } from "../agents/TriggerSheet.tsx";
+import { orpc } from "../../lib/api.ts";
 import { useWorkspaces } from "../../lib/workspace.tsx";
 import { CloudConnect } from "../settings/CloudConnect.tsx";
 import { HarnessSheet } from "../settings/HarnessSheet.tsx";
@@ -169,7 +168,7 @@ function Conversation({
   onPickAgent?: (id?: string) => void;
 } & Pick<Props, "run" | "onOpen">) {
   const { t } = useTranslation(["assistant", "messages", "common"]);
-  const jobs = useQuery(orpc.runs.list.queryOptions({ input: { triggerId, kind: "chat" } }));
+  const jobs = useQuery(orpc.runs.list.queryOptions({ input: { triggerId, kind: "chat", mine: true } }));
   const surfaceKey = `assistant:${triggerId}`;
   const [chosen, setChosen] = useChatSelection(surfaceKey);
   const sessions = useChatSessions();
@@ -251,9 +250,7 @@ function Conversation({
           assistantAgentId={stem ? agentId : undefined}
           pickerAgentId={agentId}
           onPickAgent={onPickAgent}
-          start={(skillId, chatSelection) =>
-            api.jobs.start({ triggerId, timezone: localTimezone(), ...(skillId ? { skillId } : {}), ...(chatSelection ? { chatSelection } : {}) })
-          }
+          triggerId={triggerId}
           runId={runId}
           onRunStarted={(id) => {
             setStartedHere(id);

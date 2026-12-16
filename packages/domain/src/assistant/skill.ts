@@ -72,7 +72,7 @@ export async function syncPlatformSkill(db: Db | Tx, workspaceId: string, ownerI
         .update(skillPackages)
         .set({ name: PLATFORM_SKILL, description, updatedAt: sql`now()` })
         .where(eq(skillPackages.id, pkg.id));
-      await store(tx, pkg.id, PLATFORM_SKILL_FILES, SKILLS);
+      await store(tx, null, pkg.id, PLATFORM_SKILL_FILES, SKILLS);
       emitLog("assistant", "info", "assistant.skill.written", { "dispand.skill.package.id": pkg.id, "dispand.files": PLATFORM_SKILL_FILES.length });
       return pkg.id;
     }),

@@ -100,7 +100,7 @@ export async function waitingCounts(db: Db | Tx, workspaceId: string, by?: By, r
         eq(runs.workspaceId, workspaceId),
         inArray(runs.status, ACTIVE_RUN),
         by ? heldByMark(by) : sql`${stepRuns.pendingAction}->>'paused' = 'budget'`,
-        // Only the runs a person may read, when they read the counts: another person's workflow runs and chats are theirs alone.
+        // Only the runs a person may read, when they read the counts: another person's chats are theirs alone.
         reader?.readable,
       ),
     );
@@ -168,7 +168,7 @@ export type WhatWaits = {
     pollItemIds: string[];
     tableChangeIds: string[];
   }[];
-  /** What the reader may not see: another person's workflow runs, conversations and what they consulted, and Assistant's work, and its items. */
+  /** What the reader may not see: another person's conversations and what they consulted, and Assistant's work, and its items. */
   other: { jobs: number; items: number };
 };
 
@@ -176,10 +176,14 @@ export type WhatWaits = {
 const chatStep = sql`(coalesce((${stepRuns.start}->>'interactive')::boolean, false) or (${runs.def}->'trigger'->'field'->>'type' = 'chat' and ${runs.def}->'trigger'->'field'->>'id' = ${stepRuns.nodeId}))`;
 
 /**
- * Of `runIds`, those budget `by` holds that `reader` may stop: runs they may read
- * (`readableRun`), their own, or, for a person who manages the workspace, any but another person's
- * chat (another person's conversations, what those consulted, Stem's and workflow runs aren't theirs
- * to read). Read by the steps' marks, before the runs are locked, and again under their locks
+ * Whether `reader` may stop this paused run, of those they read (`readableRun`): their own, or, when they manage the
+ * workspace, any but another person's chat or workflow run. Being readable never makes a run theirs to stop.
+ */
+const mayStop = (reader: { id: string; manages: boolean }, r: { ownerId: string | null; source: string; chat: boolean }) =>
+  r.ownerId === reader.id || (reader.manages && !r.chat && r.source !== "workflow");
+
+/**
+ * Of `runIds`, those budget `by` holds that `reader` may stop (`mayStop`). Read by the steps' marks, before the runs are locked, and again under their locks
  * (`Engine.stopRuns`), with `stillHeld`.
  */
 export async function stoppable(
@@ -190,14 +194,14 @@ export async function stoppable(
   runIds: string[],
 ): Promise<string[]> {
   const rows = await tx
-    .select({ id: runs.id, ownerId: runs.ownerId, chat: sql<boolean>`bool_or(${chatStep})` })
+    .select({ id: runs.id, ownerId: runs.ownerId, source: runs.source, chat: sql<boolean>`bool_or(${chatStep})` })
     .from(stepRuns)
     .innerJoin(runs, eq(runs.id, stepRuns.runId))
     .where(and(inArray(runs.id, runIds), eq(runs.workspaceId, workspaceId), inArray(runs.status, ACTIVE_RUN), reader.readable))
     .groupBy(runs.id)
     // Held by this budget, as told: a step of the run bears its mark.
     .having(sql`bool_or(${heldByMark(by)})`);
-  return rows.filter((r) => r.ownerId === reader.id || (reader.manages && !r.chat)).map((r) => r.id);
+  return rows.filter((r) => mayStop(reader, r)).map((r) => r.id);
 }
 
 /**
@@ -328,6 +332,7 @@ export async function whatWaits(
       triggerName: runs.jobTriggerName,
       live: triggers.name,
       ownerId: runs.ownerId,
+      source: runs.source,
       chat: sql<boolean>`bool_or(${chatStep})`,
     })
     .from(stepRuns)
@@ -354,9 +359,8 @@ export async function whatWaits(
   const groupOf = (rows: typeof held): JobGroup | null => {
     if (rows.length === 0) return null;
     const times = rows.flatMap((r) => (paused.get(r.runId) ? [paused.get(r.runId)!.getTime()] : []));
-    // As `stoppable` reads them: the reader's own, or, for a manager, any but another person's chat.
     const runIds = rows
-      .filter((r) => r.ownerId === reader.id || (reader.manages && !r.chat))
+      .filter((r) => mayStop(reader, r))
       .map((r) => r.runId)
       .sort();
     return { count: rows.length, since: times.length ? new Date(Math.min(...times)) : null, runIds: runIds.slice(0, MAX_IDS) };

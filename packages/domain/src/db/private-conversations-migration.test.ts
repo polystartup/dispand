@@ -2,6 +2,8 @@ import { sql } from "drizzle-orm";
 import { expect, onTestFinished, test } from "vitest";
 import { closeDb, openDb } from "./client.ts";
 import { migrateTo } from "./upgrade-fixture.ts";
+import { readableRun } from "../workspace/access.ts";
+import { runs } from "./schema.ts";
 
 type Db = Awaited<ReturnType<typeof openDb>>;
 const read = async (db: Db, query: ReturnType<typeof sql>) => ((await db.execute(query)) as unknown as { rows: Record<string, unknown>[] }).rows;
@@ -161,6 +163,35 @@ test("0177 places every past run in its conversation, erases a deleted person's,
   ).rejects.toThrow();
   await db.execute(sql`insert into runs (id, workspace_id, owner_id, source, version, agent_id, def, status, conversation_id) values
     ('new_chat', 'space', 'ana', 'agent', 0, 'clerk', ${JSON.stringify(chat("clerk"))}::jsonb, 'running', 'new_chat')`);
+});
+
+test("after 0177, a colleague, and a Job of his, read the past runs of the workspace and none of a past conversation", async () => {
+  const db = await openDb("pglite://memory");
+  onTestFinished(() => closeDb(db));
+  await migrateTo(db, "0176_review_ordinary_trigger");
+  await seed(db);
+  // A past review of Ana's Stem; Bo is a member of the workspace.
+  await db.execute(sql`insert into runs (id, workspace_id, owner_id, source, version, agent_id, def, trigger, cause, status, finished_at) values
+    ('stem_review', 'space', 'ana', 'agent', 0, 'stem', ${JSON.stringify(scheduled)}::jsonb, '{"type":"schedule","scheduledFor":"2026-01-01T09:00:00Z"}'::jsonb,
+     '{"kind":"schedule","scheduledFor":"2026-01-01T09:00:00Z","depth":0}'::jsonb, 'succeeded', now())`);
+  for (const id of ["ana", "bo"]) {
+    await db.execute(sql`insert into organization_members (organization_id, user_id, role) values ('org', ${id}, 'member')`);
+    await db.execute(sql`insert into workspace_members (workspace_id, user_id, role) values ('space', ${id}, 'member')`);
+  }
+  await migrateTo(db, "0177_private_conversations");
+  const read = async (ownerId: string, job?: { runId: string; agentId: string }) =>
+    (
+      await db
+        .select({ id: runs.id })
+        .from(runs)
+        .where(readableRun({ db, ownerId, ...(job ? { job: { ...job, ownerId, workspaceId: "space" } } : {}) }))
+        .orderBy(runs.id)
+    ).map((r) => r.id);
+  const workspaces = ["event_job", "flow_button", "schedule_consult", "schedule_job"];
+  expect(await read("bo")).toEqual(workspaces);
+  expect(await read("bo", { runId: "event_job", agentId: "clerk" })).toEqual(workspaces);
+  const conversations = ["chat", "consult_1", "consult_2", "flow_chat", "orphan", "orphan_below", "stem_chat"];
+  expect(await read("ana")).toEqual([...conversations, ...workspaces, "stem_review"].sort());
 });
 
 test("after 0177, deleting a person deletes their conversations that aren't shared and what those consulted; their shared ones and workspace Jobs stay", async () => {

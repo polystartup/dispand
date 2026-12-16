@@ -835,6 +835,22 @@ export const runs = pgTable(
   ],
 );
 
+/**
+ * What a private conversation read of its person's other things with the same agent (`workspace/private-reads.ts`).
+ * `source`: the id of another conversation; `memory`, their private memory with the agent; `before` for a conversation that began before this was kept. It has no key,
+ * so what was read still counts once that conversation is erased: what this one quoted of it stays.
+ */
+export const conversationReads = pgTable(
+  "conversation_reads",
+  {
+    conversationId: text("conversation_id")
+      .notNull()
+      .references(() => runs.id, { onDelete: "cascade" }),
+    source: text("source").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.conversationId, t.source] })],
+);
+
 export const SCHEDULE_FIRE_STATUSES = ["started", "skipped-overlap", "refused"] as const;
 export type ScheduleFireStatus = (typeof SCHEDULE_FIRE_STATUSES)[number];
 export const TRIGGER_KINDS = ["manual", "schedule", "primitive", "poll"] as const;

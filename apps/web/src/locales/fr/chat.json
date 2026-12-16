@@ -222,5 +222,10 @@
     "runner": "{{agent}} s’exécute désormais sur {{runner}}. Dès votre prochain message, toute la conversation y est envoyée.",
     "runnerLater": "{{agent}} s’exécute désormais sur {{runner}}. Après une pause dans cette conversation, elle y est envoyée en entier.",
     "address": "Le modèle de {{agent}} est maintenant à une autre adresse. Dès votre prochain message, toute la conversation y est envoyée."
-  }
+  },
+  "agentChanged": "Les instructions de {{agent}}, ou ce qu’il peut utiliser, ont changé depuis la dernière conversation que vous avez commencée avec cet agent. Il garde ce que vous lui avez dit.",
+  "agentChangedTools": "Des compétences ou des outils que {{agent}} utilise dans cette conversation ont changé depuis votre dernier message. Ses instructions ici sont les mêmes.",
+  "agentChangedInstructions": "Les instructions de {{agent}}, ou ce qu’il peut utiliser, ont changé depuis votre dernier message.",
+  "agentChangedSee": "Voir ses réglages",
+  "notSentYet": "Votre message n’est pas encore envoyé. Envoyez-le à nouveau pour continuer."
 }

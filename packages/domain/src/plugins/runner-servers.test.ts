@@ -4,7 +4,7 @@ import { contentDigest } from "@dispand/runner-protocol/digest";
 import type { ServerToRunner } from "@dispand/runner-protocol";
 import { eq } from "drizzle-orm";
 import { expect, test } from "vitest";
-import { pluginFiles, plugins as pluginsTable, tools } from "../db/schema.ts";
+import { audit, pluginFiles, plugins as pluginsTable, tools } from "../db/schema.ts";
 import { toolingOf } from "../engine/tooling.ts";
 import { router } from "../rpc/router.ts";
 import { runnerWithClis, ownerContext } from "../runners/test-support.ts";
@@ -114,10 +114,14 @@ test("an update that changes a file changes the digest; uninstalling keeps the t
     await addOnRunner(fx, pluginId);
     const [tool] = await fx.ctx.db.select().from(tools).where(eq(tools.pluginId, pluginId));
     const before = (await call(router.tools.get, { id: tool!.id }, { context: fx.ctx })).pluginServer!.digest;
+    // What its agents' conversations are told of (`engine/moved.ts`).
+    const recorded = () =>
+      fx.ctx.db.select({ id: audit.resourceId, details: audit.details, by: audit.ownerId }).from(audit).where(eq(audit.action, "tool.updated"));
     fx.plugin.commit({ "server.mjs": `${SERVER}// one more line\n` });
     await updatePlugin(fx.ctx, pluginId);
     const after = (await call(router.tools.get, { id: tool!.id }, { context: fx.ctx })).pluginServer!.digest;
     expect(after).not.toBe(before);
+    expect(await recorded()).toEqual([{ id: tool!.id, details: { content: "changed" }, by: fx.ctx.ownerId }]);
     expect(after).toBe(contentDigest(await fx.ctx.db.select().from(pluginFiles).where(eq(pluginFiles.pluginId, pluginId))));
 
     await removePlugin(fx.ctx, pluginId);

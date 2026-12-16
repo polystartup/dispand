@@ -1,7 +1,7 @@
 import { call } from "@orpc/server";
 import { eq } from "drizzle-orm";
 import { expect, test } from "vitest";
-import { account, organizationMembers, agents, agentTables, runs, tables, user, organizations, workspaces } from "../db/schema.ts";
+import { account, audit, organizationMembers, agents, agentTables, runs, tables, user, organizations, workspaces } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
 import { recordingDb, runnerWithClis, asCli, ownerContext } from "../runners/test-support.ts";
 import { type Bundle, MAX_AGENT_TABLES, type TableScope } from "./bundles.ts";
@@ -292,6 +292,12 @@ test("a table a limited Job creates joins its agent's tables: the Job writes it 
   expect(field).toMatchObject({ ok: true });
   expect(await tool("rows_create", { tableId: made, values: { [idOf(field)]: 12 } })).toMatchObject({ ok: true });
   expect(await savedTables(context, agent.id)).toEqual([t1.id, made]);
+  // The agent's other conversations may reach it from now on: the Audit says that it was given something.
+  const rows = await context.db
+    .select({ agentId: audit.resourceId, actor: audit.actor, details: audit.details })
+    .from(audit)
+    .where(eq(audit.action, "agent.updated"));
+  expect(rows).toEqual([{ agentId: agent.id, actor: { type: "job", runId: expect.any(String) }, details: { access: "changed" } }]);
   // Only that table: the other stays out of reach.
   expect(await tool("rows_list", { tableId: t2.id })).toEqual(notFound);
   const later = await anotherJob();
@@ -303,6 +309,7 @@ test("a table an every-table Job creates leaves its agent's rights as they are",
   const { context, agent, tool } = await setup(["data", "configure"], () => "all");
   expect(await tool("tables_create", { name: "Invoices" })).toMatchObject({ ok: true });
   expect(await savedTables(context, agent.id)).toBe("all");
+  expect(await context.db.$count(audit, eq(audit.action, "agent.updated"))).toBe(0);
   expect((await context.db.select({ overridden: agents.overridden }).from(agents).where(eq(agents.id, agent.id)))[0]!.overridden).toEqual([]);
 });
 
@@ -381,6 +388,7 @@ test("a table's deletion locks and writes no agent: the agents' rows that list i
   const { db, statements } = await recordingDb(context.db);
   await call(router.tables.delete, { id: t2.id }, { context: { ...context, db } });
   expect(statements.some((q) => q.startsWith('delete from "tables"'))).toBe(true);
-  expect(statements.filter((q) => /"agents"/.test(q))).toEqual([]);
+  // Read, for the Audit rows of those that lose it: without a lock.
+  expect(statements.filter((q) => /"agents"/.test(q) && !/^select (?!.* for )/s.test(q))).toEqual([]);
   expect(await savedTables(context, agent.id)).not.toContain(t2.id);
 });

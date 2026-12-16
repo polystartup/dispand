@@ -20,7 +20,7 @@ import {
   triggers as triggersTable,
 } from "../db/schema.ts";
 import { newId } from "../ids.ts";
-import { recordAudit } from "../audit/record.ts";
+import { calledBy, recordAudit } from "../audit/record.ts";
 import { message, reasonOf, say, type Text } from "../messages/index.ts";
 import { rebaseFiles, store, storeUpstream, type Tx } from "../skills/procedures.ts";
 import { type After, checkChoices, inUse } from "./closure.ts";
@@ -30,7 +30,7 @@ import { type PrimitiveDefinition } from "./definitions.ts";
 import { agentValues, type ChangeClass, elementPlans, type UpdatableKind } from "./update.ts";
 import { sameValue } from "./overrides.ts";
 import { agents as agentProcedures } from "../agents/procedures.ts";
-import { tools as toolProcedures } from "../tools/procedures.ts";
+import { recordToolUpdated, tools as toolProcedures } from "../tools/procedures.ts";
 import { triggers as triggerProcedures } from "../triggers/procedures.ts";
 import { canonical, canonicalHash } from "../platform/approvals.ts";
 import { fileValue, forgetConflicts, type HandedTable, partsOf, reopenChanged, settleApprovals, TABLE_FIELD } from "./resolve.ts";
@@ -40,7 +40,7 @@ import { DATA_OVERHEAD, TEXT } from "@dispand/runner-protocol";
 import { findAssistant } from "../agents/builtin.ts";
 import { moveNative, nativeInstalls } from "./native.ts";
 import { componentsOf, type PluginContents } from "./read-plugin.ts";
-import { movesNativePin, nativePin, pinnedFiles, storePluginFiles } from "./runner-servers.ts";
+import { movesNativePin, nativePin, pinnedFiles, pluginServers, storePluginFiles } from "./runner-servers.ts";
 import { nativeReview, shownFile } from "./native-code.ts";
 import { acted, Id, chosenSkills, PluginRow, findPlugin } from "./common.ts";
 import { validatePackage } from "../skills/package.ts";
@@ -516,7 +516,7 @@ export const update = managerProcedure
         (e) => !shown.leaving.has(`${e.kind}:${e.id}`),
       );
       const out = await context.db.transaction(async (tx) => {
-        await findPlugin(tx, context.access.workspaceId, row.id, true);
+        const locked = await findPlugin(tx, context.access.workspaceId, row.id, true);
         // What leaves, worked out again with the plugin's elements locked: removed only as the screen showed it.
         let out: Awaited<ReturnType<typeof removeElements>> = [];
         if (shown.leaving.size) {
@@ -524,7 +524,7 @@ export const update = managerProcedure
           const removals = await inUse(tx, context.access.workspaceId, row.id, shown.leaving, shown.after);
           if (canonical(removals) !== canonical(shown.removals)) throw new ORPCError("CONFLICT", message("plugins.update.changed", { plugin: row.name }));
           checkChoices(removals, input.choices);
-          out = await removeElements(tx, context.access.workspaceId, context.engine, row, removals, input.choices);
+          out = await removeElements(tx, context, row, removals, input.choices);
         } else if (Object.keys(input.choices).length) throw new ORPCError("BAD_REQUEST", message("plugins.uninstall.notElement"));
         // An element with nothing to write (its owner's values stay) only gets the plugin's new values underneath: its
         // agents by id, then its triggers, as every path that locks several takes them (`lockAgents`, `lockTriggers`),
@@ -540,7 +540,7 @@ export const update = managerProcedure
             .update(skillPackages)
             .set({ updatedAt: sql`now()` })
             .where(eq(skillPackages.id, skill.packageId));
-          await store(tx, skill.packageId, skill.files, skills);
+          await store(tx, calledBy(context), skill.packageId, skill.files, skills);
           await storeUpstream(tx, skill.packageId, skill.next);
           await reopenChanged(
             tx,
@@ -566,6 +566,9 @@ export const update = managerProcedure
             .update(tableOf(e.kind))
             .set({ upstream: e.plan.upstream })
             .where(eq(tableOf(e.kind).id, e.id));
+        const pin = movesNativePin(context) ? await nativePin(tx, row.id, nativeFiles, sha) : undefined;
+        if (pin && pin.nativeDigest !== locked.nativeDigest) await recordNativeVersion(tx, context, row.id, nativeFiles ?? [], true);
+        const servers = await pluginServers(tx, row.id);
         await tx
           .update(pluginsTable)
           .set({
@@ -577,10 +580,12 @@ export const update = managerProcedure
             definitions: contents.definitions,
             notImported: contents.notImported,
             digest: await storePluginFiles(tx, row.id, files),
-            ...(movesNativePin(context) ? await nativePin(tx, row.id, nativeFiles, sha) : {}),
+            ...pin,
             updatedAt: sql`now()`,
           })
           .where(eq(pluginsTable.id, row.id));
+        for (const [toolId, now] of await pluginServers(tx, row.id))
+          if (now !== servers.get(toolId)) await recordToolUpdated(tx, context, toolId, { content: "changed" });
         await markCommunity(tx, row, url);
         return out;
       });
@@ -743,6 +748,15 @@ export async function handToStem(
  * manager approves it. Refused for a Job's own call, as `movesNativePin` is; a source that no longer
  * gives this commit is a conflict (update the plugin instead), and one too large to keep has none.
  */
+/** Records the version of a plugin its agents run natively from now on, approved by itself or with the plugin's update, and whether it is another one. */
+const recordNativeVersion = (tx: Tx, context: PluginContext, pluginId: string, files: unknown[], changed: boolean) =>
+  recordAudit(tx, {
+    ...calledBy(context),
+    action: "plugin.nativeApproved",
+    resource: { type: "plugin", id: pluginId },
+    details: { items: files.length, ...(changed ? { content: "changed" } : {}) },
+  });
+
 /** The token of an approve-native screen: the commit, and the native revision read at it. */
 const approvalToken = (sha: string, digest: string | null) => canonicalHash({ sha, native: digest });
 
@@ -787,21 +801,10 @@ export const approveNative = managerProcedure
         // Checked again under the row's lock: an update since the read would pin the wrong source.
         const locked = await findPlugin(tx, context.access.workspaceId, row.id, true);
         if (!same(locked)) throw new ORPCError("CONFLICT", message("plugins.native.moved", { plugin: row.name }));
-        await tx
-          .update(pluginsTable)
-          .set(await nativePin(tx, row.id, files, input.sha))
-          .where(eq(pluginsTable.id, row.id));
+        const pin = await nativePin(tx, row.id, files, input.sha);
+        await tx.update(pluginsTable).set(pin).where(eq(pluginsTable.id, row.id));
         await markCommunity(tx, row, read.url);
-        const actor = context.job ? { type: "job" as const, runId: context.job.runId } : { type: "user" as const, userId: context.actorId };
-        await recordAudit(tx, {
-          workspaceId: row.workspaceId,
-          ownerId: context.actorId,
-          actor,
-          ...(context.job ? { jobId: context.job.runId } : {}),
-          action: "plugin.nativeApproved",
-          resource: { type: "plugin", id: row.id },
-          details: { items: files.length },
-        });
+        await recordNativeVersion(tx, context, row.id, files, pin.nativeDigest !== locked.nativeDigest);
       });
       return { ok: true as const };
     }),

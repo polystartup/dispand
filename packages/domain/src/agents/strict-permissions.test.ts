@@ -76,7 +76,7 @@ async function setup() {
   };
   const grant = async () => {
     await call(router.agents.setToolPermission, { agentId: agent.id, toolId: echo.id, action: "echo", permission: "run" }, { context });
-    expect(await rememberAllowedAction(context.db, context.workspaceId, { agentId: agent.id, toolId: notes.id, action: "note" })).toBe(true);
+    expect(await rememberAllowedAction(context.db, context.workspaceId, { agentId: agent.id, toolId: notes.id, action: "note" })).not.toBeNull();
   };
   const strict = (on: boolean) => call(router.workspace.setStrictPermissions, { strict: on }, { context });
   const edits = {
