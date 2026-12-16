@@ -60,6 +60,8 @@ export function useSharing(runId: string | null) {
     shown,
     pending,
     lost: !!lost,
+    /** Known to be its person's alone: nothing says so while a request is on its way or `lost`. */
+    isPrivate: conversation?.shared === false && !pending && !lost,
     failed: !lost && last?.status === "error" && last.variables?.shared === !shown,
     change: () => request.mutate({ shared: !shown, version: lost?.version ?? conversation?.version ?? 0 }),
   };

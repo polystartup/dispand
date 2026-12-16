@@ -12,6 +12,7 @@ const { fake, idleStream } = await import("../../test/fake-api.ts");
 const { cliHarness, cloudHarness, runnerRow } = await import("../../test/fixtures.ts");
 vi.mock("@tanstack/react-router", () => ({ retainSearchParams: () => () => ({}), useNavigate: () => vi.fn() }));
 const { WhoReads, WhoWillRead } = await import("./Sharing.tsx");
+const { useSharing } = await import("../../lib/sharing.ts");
 const { createI18n } = await import("../../lib/i18n.ts");
 const { createQueryClient } = await import("../../lib/query-client.ts");
 const { WorkspaceScope } = await import("../../lib/workspace.tsx");
@@ -200,6 +201,34 @@ test("with no answer no state is shown, whatever a reading says: the same reques
   expect(server).toEqual({ shared: true, version: 5 });
   expect(screen.getByText("Shared with the workspace")).toBeTruthy();
 }, 15_000);
+
+test("a conversation counts as private only while that is known: not while a share is on its way, nor once its answer is lost", async () => {
+  const Told = () => <output>{useSharing("run_1").isPrivate ? "private" : "unsaid"}</output>;
+  const user = mount(
+    <>
+      <WhoReads runId="run_1" agent="Quill" />
+      <Told />
+    </>,
+  );
+  const told = () => document.querySelector("output")!.textContent;
+  await label(PRIVATE);
+  expect(told()).toBe("private");
+  await user.click(await label(PRIVATE));
+  const share = () => within(screen.getByRole("dialog")).findByRole("button", { name: "Share with the workspace" });
+  await waitFor(async () => expect((await share()).hasAttribute("disabled")).toBe(false));
+  // Refused, it still is.
+  fake.runs.share.mockRejectedValueOnce(new ORPCError("FORBIDDEN"));
+  await user.click(await share());
+  await screen.findByRole("alert");
+  expect(told()).toBe("private");
+  let drop = () => {};
+  fake.runs.share.mockImplementationOnce(() => new Promise((_, reject) => (drop = () => reject(new TypeError("Failed to fetch")))));
+  await user.click(await share());
+  await waitFor(() => expect(told()).toBe("unsaid"));
+  drop();
+  await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("No answer came back"));
+  expect(told()).toBe("unsaid");
+});
 
 test("a stop whose answer was lost says so too, and one refused leaves it shared", async () => {
   server = { shared: true, version: 5 };

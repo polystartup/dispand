@@ -395,6 +395,10 @@ test("run controls › a manager, not a member, sees to a failure and stops a Jo
   // Mia stops the Job of Ana's in no conversation, as any agent's Job at a budget.
   expect(await answered("spending.stopJobs", named, s.mia)).toEqual({ out: { jobs: 1 } });
   expect(await answered("runs.acknowledge", failure, s.ana)).toEqual({ out: { acknowledged: true } });
+  // Shared, its failure is seen to as any Job's the workspace reads: by a manager too, never a member.
+  await db.update(runs).set({ sharedAt: new Date(), failureAcknowledgedAt: null, failureAcknowledgedBy: null }).where(eq(runs.id, s.runId));
+  expect(await answered("runs.acknowledge", failure, s.bo)).toMatchObject({ refused: "NOT_FOUND" });
+  expect(await answered("runs.acknowledge", failure, s.mia)).toEqual({ out: { acknowledged: true } });
   // Ana's own: the Job her conversation consulted, which no one else could stop.
   expect(await answered("spending.stopJobs", named, s.ana)).toEqual({ out: { jobs: 1 } });
 });
