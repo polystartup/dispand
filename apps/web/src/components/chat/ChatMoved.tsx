@@ -1,5 +1,5 @@
 import type { ChatSelection } from "@dispand/domain/harnesses/model";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -44,7 +44,8 @@ export const keyOf = (err: unknown) => (err as { data?: { key?: string } } | nul
  * (`runs.changed`), or the one they are about to start on `agentId` from its chat `triggerId` (`agents.changed`; none for a workflow's,
  * which reads no other). `enabled`: the chat is the one shown; `picked`: what its person picked for it (`pickedIn`), as each harness
  * has its own changes. `seen` is what the page showed when a message
- * goes (`changeSeen`); `holds`, whether the server held it back for a change since, which then shows (`held`).
+ * goes (`changeSeen`); `holds`, whether the server held it back for a change since, which then shows (`held`): one that reaches
+ * `sentTo`, the conversation it went to, which may have started with it.
  */
 export function useAgentChange(
   { runId, agentId, triggerId, harnessId }: { runId: string | null; agentId: string | undefined; triggerId: string | undefined; harnessId: string | undefined },
@@ -61,7 +62,8 @@ export function useAgentChange(
   useEffect(() => {
     if (enabled && runId) void refetch();
   }, [enabled, runId, refetch, messages, status, picked]);
-  const { data: change, refetch: again } = runId ? started : fresh;
+  const { data: change } = runId ? started : fresh;
+  const queryClient = useQueryClient();
   const [held, setHeld] = useState(false);
   return {
     change,
@@ -70,8 +72,10 @@ export function useAgentChange(
       setHeld(false);
       return change?.mark ?? null;
     },
-    holds: async (err: unknown) => {
-      const holds = keyOf(err) === "agent.changedUnseen" && !!(await again()).data;
+    holds: async (err: unknown, sentTo: string | null) => {
+      if (keyOf(err) !== "agent.changedUnseen") return false;
+      const there = { ...orpc.runs.changed.queryOptions({ input: { runId: sentTo ?? "" } }), retry: false, staleTime: 0 };
+      const holds = !!(sentTo ? await queryClient.fetchQuery(there).catch(() => null) : (await fresh.refetch()).data);
       setHeld(holds);
       return holds;
     },

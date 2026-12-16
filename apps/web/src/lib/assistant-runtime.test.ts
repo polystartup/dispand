@@ -1,3 +1,4 @@
+import type { CompleteAttachment } from "@assistant-ui/react";
 import { expect, test } from "vitest";
 import type { RunSnapshot } from "./run-state.ts";
 import type { RecordResult } from "@dispand/domain/messages/record-result.ts";
@@ -305,8 +306,8 @@ test("provider call ids reused in later turns retain separate record identities"
   ).toEqual(["turn_1:call_1", "turn_2:call_1"]);
 });
 
-test("held attachments report upload progress before server validation and send the server id", async () => {
-  const { heldAttachments } = await import("./assistant-runtime.ts");
+test("held attachments report upload progress before server validation, then are ready to go under the server's id", async () => {
+  const { heldAttachments, heldIdOf } = await import("./assistant-runtime.ts");
   const file = new File(["image"], "photo.svg", { type: "image/svg+xml" });
   const adapter = heldAttachments(async () => ({ id: "att_trusted", image: true }));
   const upload = adapter.add({ file });
@@ -319,13 +320,9 @@ test("held attachments report upload progress before server validation and send 
   expect(first.content).toEqual([]);
   expect(ready.id).toBe(first.id);
   expect(ready.content).toEqual([{ type: "image", image: "/files/att_trusted" }]);
-  expect(
-    (
-      await heldAttachments(async () => {
-        throw new Error("unused");
-      }).send(ready)
-    ).id,
-  ).toBe("att_trusted");
+  expect(ready.status).toEqual({ type: "complete" });
+  expect(heldIdOf(ready as unknown as CompleteAttachment)).toBe("att_trusted");
+  await expect(adapter.send(first)).rejects.toThrow("not finished uploading");
 });
 
 test("an untrusted image MIME never supplies preview content", async () => {

@@ -102,8 +102,9 @@ const about = <A extends Change>(action: A, ids: string[] | SQLWrapper, ...kinds
 /**
  * Since when a change counts. Most of an agent is the same in all its conversations (`agent`). Its harness's own settings and the
  * instructions of the chat it starts from are not: a conversation on another harness, or from another chat, said nothing of them.
+ * `begun`: when the conversation started, if its person wrote nothing in it yet.
  */
-type Since = { agent: SQL; harness: SQL; trigger?: SQL };
+type Since = { agent: SQL; harness: SQL; trigger?: SQL; begun?: SQL };
 const after = (at: SQL, rows: SQL | undefined) => and(sql`${audit.at} > ${at}`, rows);
 
 const sentBy = (personId: string) => and(eq(messages.role, "user"), eq(messages.ownerId, personId));
@@ -269,10 +270,14 @@ function triggerRows(db: Db, agentId: string, triggerId: string) {
   );
 }
 
-/** All of an agent, as a session that starts now gets it on this harness. A plugin granted counts on a cloud model too: a community one makes its tools ask first. */
-async function wholeAgent(db: Db, agentId: string, harnessId: string, since: Since, triggerId?: string) {
-  const { skills, tools } = await skillsAndTools(db, agentId);
-  const toolIds = tools.map((t) => t.toolId);
+/**
+ * All of an agent, as a session that starts now gets it on this harness. A plugin granted counts on a cloud model too: a community
+ * one makes its tools ask first. With `kept`, only those of its skills and tools, for a conversation that started with them.
+ */
+async function wholeAgent(db: Db, agentId: string, harnessId: string, since: Since, triggerId?: string, kept?: RunRow["snapshot"]) {
+  const now = await skillsAndTools(db, agentId);
+  const skills = now.skills.filter((s) => !kept || kept.skills.some((k) => k.packageId === s.packageId));
+  const toolIds = now.tools.map((t) => t.toolId).filter((id) => !kept || kept.tools.some((k) => k.toolId === id));
   return or(
     after(
       since.agent,
@@ -330,16 +335,18 @@ export async function changedForNew(
   personId: string,
   { harnessId = agent.harnessId, triggerId, begun }: { harnessId?: string; triggerId?: string; begun?: RunRow },
 ): Promise<AgentChange | null> {
+  const start = begun && sql`(${db.select({ at: runs.createdAt }).from(runs).where(eq(runs.id, begun.id))})`;
   const since = {
     agent: startedAt(db, personId, agent),
     harness: startedAt(db, personId, agent, ranOn(db, harnessId)),
     ...(triggerId ? { trigger: startedAt(db, personId, agent, eq(runs.jobTriggerId, triggerId)) } : {}),
+    ...(start ? { begun: start } : {}),
   };
   const found = await markOf(db, { workspaceId: agent.workspaceId, personId, since }, async () => {
-    const whole = await wholeAgent(db, agent.id, harnessId, since, triggerId);
-    if (!begun) return whole;
-    const start = db.select({ at: runs.createdAt }).from(runs).where(eq(runs.id, begun.id));
-    return or(and(whole, sql`${audit.at} <= (${start})`), after(sql`(${start})`, await openSession(db, begun, agent.id, harnessId, since)));
+    const whole = await wholeAgent(db, agent.id, harnessId, since, triggerId, begun?.snapshot);
+    if (!begun || !start) return whole;
+    // Counted from its own start, whatever its person wrote elsewhere since, or if they never did.
+    return or(and(whole, sql`${audit.at} <= ${start}`), await openSession(db, begun, agent.id, harnessId, { agent: start, harness: start }));
   });
   return found && { agent: { id: agent.id, name: agent.name }, reaches: "new", mark: found.mark };
 }

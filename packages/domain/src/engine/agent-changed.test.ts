@@ -353,8 +353,31 @@ test("a conversation begun and not yet written in says what a new one did as it 
   // What its skill says is read as it goes on.
   await call(router.skills.update, { ...skillText, packageId: q.packageId, instructions: "Be brief, and tell Ben." }, { context: q.ben });
   await expect(q.write(q.carol, empty, change!.mark)).rejects.toMatchObject(held);
+  // Told in another one she started since, not here: it still says so.
+  await q.write(q.carol, await q.start(q.carol, (await q.inNew(q.carol))!.mark));
+  await expect(q.write(q.carol, empty, null)).rejects.toMatchObject(held);
   await q.write(q.carol, empty, (await q.inOpen(q.carol, empty))!.mark);
   expect(await q.inOpen(q.carol, empty)).toBeNull();
+});
+
+test("a tool given to the agent once a conversation began says nothing there, its earlier changes included", async () => {
+  const q = await quill();
+  await q.write(q.carol, await q.start(q.carol));
+  await call(router.tools.update, { id: q.otherTool.id, url: q.servers[1]!.url }, { context: q.ben });
+  const empty = await q.start(q.carol, null);
+  await q.save({ toolIds: [q.tool.id, q.otherTool.id] });
+  expect(await q.inOpen(q.carol, empty)).toBeNull();
+  await q.write(q.carol, empty, null);
+});
+
+test("the first conversation ever with an agent holds its first message for what changed there since it began", async () => {
+  const q = await quill();
+  await q.save({ systemPrompt: "Write, and tell Ben." });
+  const empty = await q.start(q.carol, null);
+  expect(await q.inOpen(q.carol, empty)).toBeNull();
+  await call(router.skills.update, { ...skillText, packageId: q.packageId, instructions: "Be brief, and tell Ben." }, { context: q.ben });
+  await expect(q.write(q.carol, empty, null)).rejects.toMatchObject(held);
+  await q.write(q.carol, empty, (await q.inOpen(q.carol, empty))!.mark);
 });
 
 test("a conversation begun from another harness, and not yet written in, takes its first message with the mark it started with", async () => {

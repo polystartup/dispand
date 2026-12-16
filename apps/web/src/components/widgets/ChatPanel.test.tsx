@@ -1139,12 +1139,8 @@ test("a first message held back over a change made once its conversation started
   fake.runs.stream.mockImplementation(streamOf(snapshot()));
   fake.jobs.def.mockResolvedValue(chatDef());
   fake.jobs.start.mockResolvedValue({ runId: "run_1" });
-  fake.runs.sendChat
-    .mockImplementationOnce(async () => {
-      fake.agents.changed.mockResolvedValue(changedAgent("new one", "new"));
-      throw heldBack();
-    })
-    .mockResolvedValueOnce({});
+  // What reaches this conversation may say nothing to a new one, such as a skill picked for it alone.
+  fake.runs.sendChat.mockRejectedValueOnce(heldBack()).mockResolvedValueOnce({});
   function Started() {
     const [runId, setRunId] = useState<string | null>(null);
     return <ChatPanel surfaceKey="test" runId={runId} triggerId="trigger_1" pickerAgentId="agent_quill" onRunStarted={setRunId} />;
