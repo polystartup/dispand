@@ -75,7 +75,7 @@
   A page may be open since before someone else's save, so a save sends only what its person
   changed, and what touches the address or the sign-in (a header, the URL, an OAuth client, a
   catalog entry's key, the plugin's URL put back) goes with the tool's `reviewed`: a hash of the
-  address, the sealed headers and URL and the sign-in as the page shows them. Changed since,
+  address, the sealed headers and URL and the sign-in, then the OAuth client id. Changed since,
   the save is refused (`tools.changed`, compared with the row locked by `unchangedSince`) and the
   page is to be opened again; a key or a client typed before the tool was read again with another
   `reviewed` is cleared, never sent for what it has become. A caller that sends no `reviewed` is not

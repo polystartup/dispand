@@ -181,7 +181,7 @@ test("saving sends only what the person changed, and a header with the tool as t
 });
 
 test("a header removed goes with the tool as the sheet opened on it, even once Refresh has read what a colleague saved since", async () => {
-  const shown = { ...tool, auth: "headers", oauthStatus: null, headerNames: ["authorization"] } as unknown as NonNullable<Tool>;
+  const shown: NonNullable<Tool> = { ...tool, auth: "headers", oauthStatus: null, headerNames: ["authorization"] };
   fake.tools.refresh.mockResolvedValue({ ...shown, reviewed: "a-colleague's" });
   fake.tools.update.mockRejectedValue(Object.assign(new Error("The tool changed meanwhile: open it again."), { code: "CONFLICT" }));
   sheet(shown);
@@ -195,7 +195,7 @@ test("a header removed goes with the tool as the sheet opened on it, even once R
 
 test("a client id is entered for the tool as shown, and a plain Connect says nothing of it", async () => {
   fake.tools.authorize.mockRejectedValue(new Error("no"));
-  sheet({ ...tool, enteredClientId: "given-id" } as unknown as NonNullable<Tool>);
+  sheet({ ...tool, enteredClientId: "given-id" });
   const user = userEvent.setup();
   await user.click(screen.getByRole("button", { name: "Connect" }));
   expect(fake.tools.authorize.mock.calls[0]![0]).toEqual({ id: "tool_mail" });

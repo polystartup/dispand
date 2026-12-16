@@ -29,7 +29,7 @@ import { setupReadiness } from "../platform/readiness.ts";
 import { MAX_DESCRIPTION } from "../skills/package.ts";
 import { resetFile, store, storeUpstream } from "../skills/procedures.ts";
 import { pluginNativeKey } from "../skills/native.ts";
-import { HeaderValue, insertTool, refreshActions } from "../tools/store.ts";
+import { HeaderValue, insertTool, refreshActions, Reviewed } from "../tools/store.ts";
 import { hasPlaceholder, httpTool, skillPackageName, toolName } from "./components.ts";
 import { type UpdatableKind } from "./update.ts";
 import { ELEMENT_FIELDS } from "./overrides.ts";
@@ -530,7 +530,7 @@ const resetOverride = managerProcedure
       id: z.string().max(64),
       field: z.string().max(600),
       /** A tool's `reviewed` as the page opened on it: its plugin's address drops the headers entered for another (`tools.update`). */
-      reviewed: z.string().length(64).optional(),
+      reviewed: Reviewed.optional(),
     }),
   )
   .handler(async ({ input, context }) => {

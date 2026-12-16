@@ -87,17 +87,22 @@ type PluginServerView = { plugin: string; entry: NonNullable<PluginComponents["m
  * The tool's address and what signs in to it, as one token: a page sends back the one it opened on (`unchangedSince`).
  * Every save of a header or a secret URL seals it anew, so the token changes though no value is read. A sign-in that
  * ran out is no one's change; another one, or a first one, is. The URL as views show it: no secret goes in the hash.
+ * The client id, which views show too, follows the hash as it is.
  */
-const reviewToken = (row: Row) =>
-  canonicalHash([
+const reviewToken = (row: Row) => {
+  const hash = canonicalHash([
     row.url && splitSecretUrl(row.url).url,
     row.urlSealed,
     row.transport,
     row.headersSealed,
     row.auth,
-    row.oauthClientId,
     row.oauthStatus === "connected" || row.oauthStatus === "reauthorize",
   ]);
+  return `${hash}:${row.oauthClientId ?? ""}`;
+};
+
+/** A `reviewToken` a page sends back: a hash, then a client id (500 characters at most). */
+export const Reviewed = z.string().max(600);
 
 /**
  * Refuses a write from a page open since before someone else's: it would drop what they entered, or send there what was

@@ -50,6 +50,7 @@ import {
   createTool,
   splitSecretUrl,
   urlAad,
+  Reviewed,
   unchangedSince,
 } from "./store.ts";
 
@@ -217,7 +218,7 @@ const fillSettings = managerProcedure
       /** The caller's conversation whose setup card saves them: its agent carries on once the step is done. */
       runId: z.string().max(100).optional(),
       /** The tool's `reviewed` as the page opened on it: refused when its address or sign-in changed since. */
-      reviewed: z.string().length(64).optional(),
+      reviewed: Reviewed.optional(),
     }),
   )
   .handler(async ({ input, context }) => {
@@ -309,7 +310,7 @@ const update = managerProcedure
       runnerId: z.string().max(100).optional(),
       runnerTool: McpServerName.optional(),
       /** The tool's `reviewed` as the page opened on it: refused when its address or sign-in changed since. */
-      reviewed: z.string().length(64).optional(),
+      reviewed: Reviewed.optional(),
     }),
   )
   .handler(async ({ input, context }) => {
@@ -425,7 +426,7 @@ const authorize = memberProcedure
       /** The caller's conversation the sign-in starts from (a setup card): the callback returns there. */
       runId: z.string().max(100).optional(),
       /** The tool's `reviewed` as the page shows it, with `client`: refused when its address or sign-in changed since. */
-      reviewed: z.string().length(64).optional(),
+      reviewed: Reviewed.optional(),
     }),
   )
   .handler(async ({ input, context }) => {
