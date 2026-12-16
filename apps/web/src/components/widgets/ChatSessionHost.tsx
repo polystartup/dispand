@@ -158,8 +158,8 @@ export function ChatSessionHost({ session }: { session: ChatSession }) {
   const active = useSyncExternalStore(session.subscribe, session.getActive, session.getActive);
   const { state: run, interrupted, unavailable } = useRunWatch(active ? runId : null);
   const runDef = useChatDefinition(workflowId, active ? runId : null, run?.run.version);
-  // `start` makes an agent's Job: a workflow's chat takes no skill command.
-  const commandsAgentId = useCommandsAgent(pickerAgentId, !!start);
+  // Without a trigger, it is a workflow's: it takes no skill command.
+  const commandsAgentId = useCommandsAgent(pickerAgentId, !!triggerId);
   const queryClient = useQueryClient();
   const [error, setError] = useState<string | { closed: true } | null>(null);
   const [sending, setSending] = useState(false);
