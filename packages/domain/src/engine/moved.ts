@@ -89,10 +89,11 @@ export const CHANGES = {
   "tool.signedIn": [],
   "tool.moved": [],
   "trigger.created": ["instructions"],
-  "trigger.updated": ["instructions"],
+  "trigger.updated": ["instructions", "status"],
   "trigger.deleted": ["instructions"],
   "plugin.nativeGranted": ["access"],
   "plugin.nativeApproved": ["content"],
+  "workspace.strictPermissionsSwitched": [],
 } as const satisfies Partial<Record<AuditAction, readonly (keyof AuditDetails)[]>>;
 type Change = keyof typeof CHANGES;
 const ACTIONS = Object.keys(CHANGES) as Change[];
@@ -105,9 +106,20 @@ const about = <A extends Change>(action: A, ids: string[] | SQLWrapper, ...kinds
 /**
  * Since when a change counts. Most of an agent is the same in all its conversations (`agent`). Its harness's own settings and the
  * instructions of the chat it starts from are not: a conversation on another harness, or from another chat, said nothing of them.
+<<<<<<< HEAD
  * `begun`: when the conversation started, if its person wrote nothing in it yet.
+||||||| merged common ancestors
+=======
+ * `opened`: null once the person started one from that chat, as it being there is then nothing new to them.
+>>>>>>> 246d7da0ad1c163466cb02f74e7cc9387f0c7edc
  */
+<<<<<<< HEAD
 type Since = { agent: SQL; harness: SQL; trigger?: SQL; begun?: SQL };
+||||||| merged common ancestors
+type Since = { agent: SQL; harness: SQL; trigger?: SQL };
+=======
+type Since = { agent: SQL; harness: SQL; trigger?: SQL; opened?: SQL };
+>>>>>>> 246d7da0ad1c163466cb02f74e7cc9387f0c7edc
 const after = (at: SQL, rows: SQL | undefined) => and(sql`${audit.at} > ${at}`, rows);
 
 const sentBy = (personId: string) => and(eq(messages.role, "user"), eq(messages.ownerId, personId));
@@ -130,45 +142,52 @@ function wroteAt(db: Db, personId: string, runId: string, { first = false, until
   return sql<Date | null>`${sql.raw(first ? "least" : "greatest")}(${sent}, ${queued})`;
 }
 
+/** `at` of the conversations the person started with the agent and wrote in, or of those `which` picks. */
+const started = (db: Db, personId: string, agent: { id: string; workspaceId: string }, at: SQL, which?: SQL) =>
+  db
+    .select({ at })
+    .from(runs)
+    .where(
+      and(
+        eq(runs.ownerId, personId),
+        eq(runs.workspaceId, agent.workspaceId),
+        eq(runs.agentId, agent.id),
+        // A conversation's own run, not one it consulted.
+        eq(runs.conversationId, runs.id),
+        which,
+        or(
+          exists(
+            db
+              .select({ id: messages.id })
+              .from(messages)
+              .where(and(sentBy(personId), eq(messages.runId, runs.id))),
+          ),
+          exists(
+            db
+              .select({ id: chatQueue.id })
+              .from(chatQueue)
+              .where(and(queuedBy(personId), eq(chatQueue.runId, runs.id))),
+          ),
+        ),
+      ),
+    );
+const FIRST = sql`min(${runs.createdAt})`;
+const LAST = sql`max(${runs.createdAt})`;
+
 /**
  * When the person started their last conversation with the agent, of those they wrote in; null when there is none. Writing in
  * an older one says nothing here: it keeps the instructions it started with, and never said that they changed. With `of`, the
  * last one of those; with none of those, their first one of all, or `here` when that was before: nothing of it was ever said to them.
  */
 function startedAt(db: Db, personId: string, agent: { id: string; workspaceId: string }, of?: SQL, here?: SQL) {
-  const started = (at: SQL, which?: SQL) =>
-    db
-      .select({ at })
-      .from(runs)
-      .where(
-        and(
-          eq(runs.ownerId, personId),
-          eq(runs.workspaceId, agent.workspaceId),
-          eq(runs.agentId, agent.id),
-          // A conversation's own run, not one it consulted.
-          eq(runs.conversationId, runs.id),
-          which,
-          or(
-            exists(
-              db
-                .select({ id: messages.id })
-                .from(messages)
-                .where(and(sentBy(personId), eq(messages.runId, runs.id))),
-            ),
-            exists(
-              db
-                .select({ id: chatQueue.id })
-                .from(chatQueue)
-                .where(and(queuedBy(personId), eq(chatQueue.runId, runs.id))),
-            ),
-          ),
-        ),
-      );
-  const last = started(sql`max(${runs.createdAt})`, of);
+  const last = started(db, personId, agent, LAST, of);
   if (!of) return sql<Date | null>`(${last})`;
-  const first = started(sql`min(${runs.createdAt})`);
-  return sql<Date | null>`coalesce((${last}), least((${first}), ${here ?? null}))`;
+  return sql<Date | null>`coalesce((${last}), least((${started(db, personId, agent, FIRST)}), ${here ?? null}))`;
 }
+
+/** When the person started their first conversation with the agent, if they never started one from this chat; null otherwise. */
+const unlessFrom = (db: Db, personId: string, agent: { id: string; workspaceId: string }, chat: SQL) =>
+  sql`case when (${started(db, personId, agent, LAST, chat)}) is null then (${started(db, personId, agent, FIRST)}) end`;
 
 /** The rows of a Job's sessions, each written as it started there or was taken up again: those on the harness, or all. */
 const sessions = (run: { id: SQLWrapper | string; workspaceId: SQLWrapper | string }, harnessId?: string) =>
@@ -253,6 +272,9 @@ const pluginRows = (db: Db, agentId: string) =>
     ),
   );
 
+/** Strict permissions, which decide what every agent of the workspace runs without asking. */
+const strictRows = eq(audit.action, "workspace.strictPermissionsSwitched" satisfies Change);
+
 /** Where its tools are, as whom they are signed in, which version of its plugin one runs and what they may do. */
 const toolRows = (ids: string[]) => or(about("tool.updated", ids, "address", "permissions", "content"), about("tool.signedIn", ids), about("tool.moved", ids));
 
@@ -300,10 +322,13 @@ async function wholeAgent(
         ),
         toolRows(toolIds),
         pluginRows(db, agentId),
+        strictRows,
       ),
     ),
     after(since.harness, harnessRows(db, agentId, harnessId)),
     since.trigger && triggerId ? after(since.trigger, triggerRows(db, agentId, triggerId)) : undefined,
+    // A chat they could only start from later: what it already said is new to them.
+    since.opened && triggerId ? after(since.opened, about("trigger.updated", [triggerId], "status")) : undefined,
   );
 }
 
@@ -327,6 +352,7 @@ async function openSession(db: Db, run: RunRow, agentId: string, harnessId: stri
           "content",
         ),
         toolRows(tools),
+        strictRows,
       ),
     ),
     after(since.harness, or(harnessRows(db, agentId, harnessId), and(pluginRows(db, agentId), onHarness(db, harnessId, eq(harnesses.type, "cli"))))),
@@ -344,12 +370,23 @@ export async function changedForNew(
   personId: string,
   { harnessId = agent.harnessId, triggerId, begun }: { harnessId?: string; triggerId?: string; begun?: RunRow },
 ): Promise<AgentChange | null> {
+<<<<<<< HEAD
   const start = begun && sql`(${db.select({ at: runs.createdAt }).from(runs).where(eq(runs.id, begun.id))})`;
+||||||| merged common ancestors
+=======
+  const fromChat = triggerId ? eq(runs.jobTriggerId, triggerId) : undefined;
+>>>>>>> 246d7da0ad1c163466cb02f74e7cc9387f0c7edc
   const since = {
     agent: startedAt(db, personId, agent),
     harness: startedAt(db, personId, agent, ranOn(db, harnessId)),
+<<<<<<< HEAD
     ...(triggerId ? { trigger: startedAt(db, personId, agent, eq(runs.jobTriggerId, triggerId)) } : {}),
     ...(start ? { begun: start } : {}),
+||||||| merged common ancestors
+    ...(triggerId ? { trigger: startedAt(db, personId, agent, eq(runs.jobTriggerId, triggerId)) } : {}),
+=======
+    ...(fromChat ? { trigger: startedAt(db, personId, agent, fromChat), opened: unlessFrom(db, personId, agent, fromChat) } : {}),
+>>>>>>> 246d7da0ad1c163466cb02f74e7cc9387f0c7edc
   };
   const found = await markOf(db, { workspaceId: agent.workspaceId, personId, since }, async () => {
     const whole = await wholeAgent(db, agent.id, harnessId, since, { triggerId, kept: begun?.snapshot });

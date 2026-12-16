@@ -589,7 +589,8 @@
   package's `skill_package_tools` row for the tool. A tool pointed at another address or transport asks for everything
   again on every agent for enabled actions: the unasked list named the old server's actions.
   That reset holds in both modes of the workspace's strict permissions (`workspace_settings.strict_permissions`,
-  off until a manager turns it on in Settings; no tool or proposal reads or sets it). Off, a remembered
+  off until a manager turns it on in Settings; no tool or proposal reads or sets it; each switch is an
+  Audit row, `workspace.strictPermissionsSwitched`, written with it). Off, a remembered
   choice (`agent_tools.unasked`, an `agent_skill_tool_permissions` row) is bound to the tool id and
   its target only, as above. On, it is also bound to a strict target, written beside its lists and compared
   only while strict is on, one rule for every reader (`heldUnasked`, `toolPermissionTarget` with versions
@@ -598,7 +599,9 @@
   that came with a skill) and the agent's `revision` (raised by every `agents.update`). A choice whose
   strict target differs, was written while strict was off, or can't be checked (the tool's last
   listing failed) asks again; its Off stays (a stale Off asking would widen). An explicit change
-  under strict drops the stale grants of that tool rather than carrying them over. Turning strict on
+  under strict drops the stale grants of that tool rather than carrying them over, skill by skill: a
+  grant that still holds with one skill never goes to another that brings the tool too, while an Off goes
+  to each of them. Turning strict on
   makes choices remembered while it was off ask; turning it off keeps every choice. A Job is held to
   the agent revision it was made from (its snapshot's), so a grant given after an edit doesn't reach
   a Job still running the earlier configuration. Polls read only grants that still hold

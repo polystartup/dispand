@@ -207,14 +207,14 @@ const holdAgent = (tx: Tx, agentId: string | SQLWrapper) => lockAgents(tx, eq(ag
 /**
  * A trigger's Audit row, in its change's transaction: its agent, name and kind, never its config or instructions. It says when a
  * manual trigger's instructions changed, `own` (a button may become a chat), or those of the chat its agent opens on (`scope`; `opened`, what they were): `engine/moved.ts`
- * reads both. A person's Assistant's trigger is theirs alone and managers read the Audit: its row keeps only the kind.
+ * reads both. `startable`: people can now start this chat, which has instructions, and couldn't before (`status`). A person's Assistant's trigger is theirs alone and managers read the Audit: its row keeps only the kind.
  */
 export async function recordTrigger(
   tx: Tx,
   context: Parameters<typeof calledBy>[0],
   action: Extract<AuditAction, `trigger.${string}`>,
   row: Pick<Row, "id" | "agentId" | "name" | "kind">,
-  { opened, own = false, fields }: { opened: string; own?: boolean; fields?: number },
+  { opened, own = false, startable = false, fields }: { opened: string; own?: boolean; startable?: boolean; fields?: number },
 ) {
   const [agent] = await tx.select({ builtIn: agents.builtIn }).from(agents).where(eq(agents.id, row.agentId));
   const named = !agent?.builtIn;
@@ -228,10 +228,14 @@ export async function recordTrigger(
       triggerKind: row.kind,
       ...(named && (own || another) ? { instructions: "changed" as const } : {}),
       ...(named && another ? { scope: "agent" } : {}),
+      ...(named && startable ? { status: "on" } : {}),
       ...(named && fields !== undefined ? { fields } : {}),
     },
   });
 }
+
+/** Whether people can start a chat from it: a button can become one, and one that is off can be turned on. */
+const isOpenChat = (row: Pick<Row, "enabled" | "config">) => row.enabled && row.config.kind === "manual" && row.config.placement === "chat";
 
 async function find(db: Db, workspaceId: string, actorId: string, id: string) {
   const [row] = await db
@@ -358,6 +362,7 @@ const update = memberProcedure
       await recordTrigger(tx, context, "trigger.updated", updated!, {
         opened,
         own: config.kind === "manual" && updated!.instructions !== previous.instructions,
+        startable: updated!.instructions !== "" && isOpenChat(updated!) && !isOpenChat(previous),
         fields: Object.keys(input).filter((k) => k !== "id" && input[k as keyof typeof input] !== undefined).length,
       });
       return updated!;

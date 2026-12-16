@@ -2,7 +2,14 @@ import type { ChatSelection } from "@dispand/domain/harnesses/model";
 import { localTimezone } from "../agents/TriggerSheet.tsx";
 import { AssistantChoice, AssistantSettings } from "../assistant/AssistantSettings.tsx";
 import { WhoWillRead } from "../assistant/Sharing.tsx";
+<<<<<<< HEAD
 import { keyOf, pickedIn, useAgentChange } from "../chat/ChatMoved.tsx";
+||||||| merged common ancestors
+>>>>>>>>> Temporary merge branch 2
+import { keyOf, useAgentChange } from "../chat/ChatMoved.tsx";
+=======
+import { keyOf, useAgentChange } from "../chat/ChatMoved.tsx";
+>>>>>>> 246d7da0ad1c163466cb02f74e7cc9387f0c7edc
 import { ChatComposer } from "../chat/Composer.tsx";
 import { QueuedMessages } from "../chat/QueuedMessages.tsx";
 import { MessageNotSentError, type AppendMessage, type QuoteInfo } from "@assistant-ui/react";
@@ -171,6 +178,7 @@ function startConversation(
     : api.runs.start({ workflowId: workflowId ?? "", ...selection });
 }
 
+<<<<<<< HEAD
 type ThreadComposer = ReturnType<typeof useRunThread>["thread"]["composer"];
 
 /** Keeps the owner's words: back in the composer, after what it holds. */
@@ -189,6 +197,43 @@ function giveBackMessage(composer: ThreadComposer, message: AppendMessage) {
   }
 }
 
+||||||| merged common ancestors
+/** Mounted until sign-out: background operations remain attached to their original composer. */
+export function ChatSessionHost({ session }: { session: ChatSession }) {
+  const sessions = useChatSessions();
+  const { workflowId, triggerId, runId, onRunStarted, onNewConversation, welcome, firstMeeting, composerTools, assistantAgentId, pickerAgentId, onPickAgent } =
+    useSyncExternalStore(session.subscribe, session.getOptions, session.getOptions);
+  const active = useSyncExternalStore(session.subscribe, session.getActive, session.getActive);
+  const { state: run, interrupted, unavailable } = useRunWatch(active ? runId : null);
+  const runDef = useChatDefinition(workflowId, active ? runId : null, run?.run.version);
+  const queryClient = useQueryClient();
+  const [error, setError] = useState<string | { closed: true } | null>(null);
+  const [sending, setSending] = useState(false);
+  const stopFilter = { mutationKey: turnActionKey(runId, "stop") };
+  const proposalFilter = { mutationKey: turnActionKey(runId, "proposal") };
+  const stopping = useIsMutating(stopFilter) > 0;
+  const deciding = useIsMutating(proposalFilter) > 0;
+  const interrupt = useMutation({
+||||||||| 1b7be07d1
+/** Mounted until sign-out: background operations remain attached to their original composer. */
+export function ChatSessionHost({ session }: { session: ChatSession }) {
+  const sessions = useChatSessions();
+  const { workflowId, start, runId, onRunStarted, onNewConversation, welcome, firstMeeting, composerTools, assistantAgentId, pickerAgentId, onPickAgent } =
+    useSyncExternalStore(session.subscribe, session.getOptions, session.getOptions);
+  const active = useSyncExternalStore(session.subscribe, session.getActive, session.getActive);
+  const { state: run, interrupted, unavailable } = useRunWatch(active ? runId : null);
+  const runDef = useChatDefinition(workflowId, active ? runId : null, run?.run.version);
+  const queryClient = useQueryClient();
+  const [error, setError] = useState<string | { closed: true } | null>(null);
+  const [sending, setSending] = useState(false);
+  const stopFilter = { mutationKey: turnActionKey(runId, "stop") };
+  const proposalFilter = { mutationKey: turnActionKey(runId, "proposal") };
+  const stopping = useIsMutating(stopFilter) > 0;
+  const deciding = useIsMutating(proposalFilter) > 0;
+  const interrupt = useMutation({
+=========
+=======
+>>>>>>> 246d7da0ad1c163466cb02f74e7cc9387f0c7edc
 /** What the conversation waits for before its next message, and whom when that isn't the reader. */
 function useWaiting(run: RunSnapshot | null, chatStep: Step | undefined) {
   const pending = run?.questions.filter((q) => q.stepRunId === chatStep?.id && q.status === "pending") ?? [];
@@ -254,7 +299,14 @@ export function ChatSessionHost({ session }: { session: ChatSession }) {
   const active = useSyncExternalStore(session.subscribe, session.getActive, session.getActive);
   const { state: run, interrupted, unavailable } = useRunWatch(active ? runId : null);
   const runDef = useChatDefinition(workflowId, active ? runId : null, run?.run, readOnly !== undefined);
+<<<<<<< HEAD
   // Without a trigger, it is a workflow's: it takes no skill command.
+||||||| merged common ancestors
+  // `start` makes an agent's Job: a workflow's chat takes no skill command.
+  const { harnessId, commandsAgentId } = useChatAgent(pickerAgentId, !!start);
+=======
+  // A workflow's chat, which has no trigger, takes no skill command.
+>>>>>>> 246d7da0ad1c163466cb02f74e7cc9387f0c7edc
   const { harnessId, commandsAgentId } = useChatAgent(pickerAgentId, !!triggerId);
   const { conversation, lost, isPrivate } = useSharing(active ? runId : null);
   // Whose conversation it is, when not the reader's: their name, null once they left.

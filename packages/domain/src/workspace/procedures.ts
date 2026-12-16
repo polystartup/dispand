@@ -6,6 +6,7 @@ import { acceptInvitation, invitation, invitations, invite, registerInvitation, 
 import { lifecycle } from "./lifecycle.ts";
 import { contacts, managed, mine, people, removePerson } from "./people.ts";
 import { reviewSignals } from "../assistant/review.ts";
+import { recordAudit } from "../audit/record.ts";
 import { strictPermissionsOf } from "../agents/tool-ask.ts";
 import { organizations, workspaceSettings } from "../db/schema.ts";
 import { checkpointOf, DEFAULT_CHECKPOINT } from "../engine/roots.ts";
@@ -94,15 +95,39 @@ const strictPermissions = memberProcedure.handler(async ({ context }) => ({ stri
  * actions, its plugin's commit, its skill's files and its agent's configuration are as they were
  * when it was given (`agents/tool-ask.ts`); off, only its tool's address and transport count.
  * The owner's only: turning it off widens what agents may run unasked, so no tool or proposal can ask for it (`NOT_TOOLS`).
+ * Each switch leaves its Audit row, which a chat tells its person of (`engine/moved.ts`); the same choice again, none.
  */
 const setStrictPermissions = managerProcedure.input(z.object({ strict: z.boolean() })).handler(async ({ input, context }) => {
-  await context.db
-    .insert(workspaceSettings)
-    .values({ workspaceId: context.access.workspaceId, strictPermissions: input.strict })
-    .onConflictDoUpdate({ target: workspaceSettings.workspaceId, set: { strictPermissions: input.strict } });
+  const { workspaceId } = context.access;
+  const { strict } = input;
+  await context.db.transaction(async (tx) => {
+    const switched = { strictPermissions: strict };
+    const from = eq(workspaceSettings.strictPermissions, !strict);
+    const rows = strict
+      ? await tx
+          .insert(workspaceSettings)
+          .values({ workspaceId, ...switched })
+          .onConflictDoUpdate({ target: workspaceSettings.workspaceId, set: switched, setWhere: from })
+          .returning({ id: workspaceSettings.workspaceId })
+      : // No row is off already: turning it off makes none.
+        await tx
+          .update(workspaceSettings)
+          .set(switched)
+          .where(and(eq(workspaceSettings.workspaceId, workspaceId), from))
+          .returning({ id: workspaceSettings.workspaceId });
+    if (!rows.length) return;
+    await recordAudit(tx, {
+      workspaceId,
+      ownerId: context.actorId,
+      actor: { type: "user", userId: context.actorId },
+      action: "workspace.strictPermissionsSwitched",
+      resource: { type: "workspace", id: workspaceId },
+      details: { status: strict ? "on" : "off" },
+    });
+  });
   // Grants that stop holding leave the sessions already running too.
-  if (input.strict) await context.engine.narrowWorkspaceSessions(context.access.workspaceId, context.db);
-  return { strict: input.strict };
+  if (strict) await context.engine.narrowWorkspaceSessions(workspaceId, context.db);
+  return { strict };
 });
 
 /** What could be better in the workspace (`assistant/review.ts`), its hours read in the workspace's budget time zone. */

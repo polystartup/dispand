@@ -133,7 +133,8 @@
   (`runners/workspace-plugin.ts`): `plugin.nativeDeclined` when a person removes it there, so later
   reviews there leave it unticked, and `plugin.nativeDeclineCleared` when they install it there
   again, one row per harness whose preference changed (`runnerId`, `harnessId`), none when it
-  didn't or when an update's move removes it. **Budgets** (migration 0147): the `budget` family records a budget's life, on the `budget` resource
+  didn't or when an update's move removes it. Strict permissions (`workspace.setStrictPermissions`): `workspace.strictPermissionsSwitched`, on the
+  workspace, by the person who switched them, with `status` `on` or `off`, and none when they were so already. **Budgets** (migration 0147): the `budget` family records a budget's life, on the `budget` resource
   (a limit per Job's rows on its Job): `budget.set` (a person sets, changes or removes a budget, a
   limit per Job, the budget time zone or a model's prices; when an agent applied a proposal, the
   person who approved it is the actor and the trace is that of the Job that applied it),

@@ -74,6 +74,7 @@ export const AUDIT_ACTIONS = [
   "workspace.personPurged",
   "workspace.personRestored",
   "workspace.retentionChanged",
+  "workspace.strictPermissionsSwitched",
   "workspace.contentRemoved",
   "workspace.invited",
   "workspace.invitationRevoked",
@@ -196,13 +197,26 @@ export const AuditDetails = z
     reason: kind.or(z.literal("jobLimit")),
     operation: kind,
 <<<<<<< HEAD
+<<<<<<< HEAD
     /** A budget's or a limit per Job's subject: `workspace`, `agent`, `trigger`, `stem` or `job` (a memory's: `workspace`, `table`, `agent`, `person`; a trigger's: `agent`, when the chat its agent opens on has other instructions). */
 ||||||| 4f6dd7ec7
     /** A budget's or a limit per Job's subject: `workspace`, `agent`, `trigger`, `stem` or `job` (a memory's: `workspace`, `table`, `agent`, `person`). */
 =======
     /** A budget's or a limit per Job's subject: `workspace`, `agent`, `trigger` or `job` (a memory's: `workspace`, `table`, `agent`, `person`). */
 >>>>>>> 018aaf2107d9c5424057acb1da4804a9f655f5fd
+||||||| merged common ancestors
+<<<<<<<<< Temporary merge branch 1
+    /** A budget's or a limit per Job's subject: `workspace`, `agent`, `trigger`, `stem` or `job` (a memory's: `workspace`, `table`, `agent`; a trigger's: `agent`, when the chat its agent opens on has other instructions). */
+||||||||| 1b7be07d1
+    /** A budget's or a limit per Job's subject: `workspace`, `agent`, `trigger`, `stem` or `job` (a memory's: `workspace`, `table`, `agent`). */
+=========
+    /** A budget's or a limit per Job's subject: `workspace`, `agent`, `trigger` or `job` (a memory's: `workspace`, `table`, `agent`, `person`). */
+>>>>>>>>> Temporary merge branch 2
+=======
+    /** A budget's or a limit per Job's subject: `workspace`, `agent`, `trigger` or `job` (a memory's: `workspace`, `table`, `agent`, `person`; a trigger's: `agent`, when the chat its agent opens on has other instructions). */
+>>>>>>> 246d7da0ad1c163466cb02f74e7cc9387f0c7edc
     scope: kind,
+    /** How it ended or stands now: `on` or `off` for strict permissions, `on` for a chat with instructions that people can only now start. */
     status: kind,
     /** A workspace role given: `manager` or `member`. */
     role: kind,

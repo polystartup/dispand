@@ -1,8 +1,8 @@
 import { call } from "@orpc/server";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { JOB_STEP } from "../engine/job-def.ts";
-import { afterEach, expect, test, vi } from "vitest";
-import { plugins, questions, runs, stepRuns, tools } from "../db/schema.ts";
+import { afterEach, expect, onTestFinished, test, vi } from "vitest";
+import { audit, plugins, questions, runs, stepRuns, tools } from "../db/schema.ts";
 import { sessionTooling, toolingOf } from "../engine/tooling.ts";
 import { snapshotToolPermissions } from "../platform/proposals.ts";
 import { pollableActions } from "../tools/pollable.ts";
@@ -159,6 +159,42 @@ test("turning strict permissions on makes stored choices ask; turning them off k
   expect(await s.shown()).toBe("run");
 });
 
+test("each switch of strict permissions leaves one Audit row, with who and the new state only, or nothing changes", async () => {
+  const context = await ownerContext();
+  const strict = (on: boolean) => call(router.workspace.setStrictPermissions, { strict: on }, { context });
+  const rows = async () => {
+    const found = await context.db.select().from(audit).where(eq(audit.action, "workspace.strictPermissionsSwitched")).orderBy(audit.at);
+    return found.map(({ actor, workspaceId, resourceType, resourceId, details }) => ({ actor, workspaceId, resourceType, resourceId, details }));
+  };
+  const { workspaceId } = context;
+  const row = (status: "on" | "off") => ({
+    actor: { type: "user", userId: context.ownerId },
+    workspaceId,
+    resourceType: "workspace",
+    resourceId: workspaceId,
+    details: { status },
+  });
+  // Off until set: nothing is switched.
+  await strict(false);
+  expect(await rows()).toEqual([]);
+  await strict(true);
+  await strict(true);
+  expect(await rows()).toEqual([row("on")]);
+  await strict(false);
+  await strict(false);
+  expect(await rows()).toEqual([row("on"), row("off")]);
+  // Again, its settings row there this time.
+  await strict(true);
+  expect(await rows()).toEqual([row("on"), row("off"), row("on")]);
+  // The row can't be written: the switch isn't made. The next test files use the same database.
+  onTestFinished(async () => {
+    await context.db.execute(sql`alter table audit drop constraint if exists refused`);
+  });
+  await context.db.execute(sql`alter table audit add constraint refused check (details ->> 'status' is distinct from 'off') not valid`);
+  await expect(strict(false)).rejects.toThrow();
+  expect(await call(router.workspace.strictPermissions, undefined, { context })).toEqual({ strict: true });
+});
+
 test("with strict permissions, a grant for an edited agent doesn't reach a Job made from its earlier configuration", async () => {
   const s = await setup();
   await s.strict(true);
@@ -259,6 +295,69 @@ test("with strict permissions, an Always answer for a skill's tool holds only fo
   expect(await ask("q_1", { ...base, strictTarget: before })).toBe(false);
   expect(await ask("q_2", { ...base, strictTarget: await target() })).toBe(true);
   expect((await s.nextJob()).notes).toEqual(["note"]);
+});
+
+test("with strict permissions, changing one action never gives a skill back the others its edited files lost", async () => {
+  const s = await setup();
+  const { context } = s;
+  const gets = async () => (await s.nextJob()).notes;
+  const set = (action: string, permission: "run" | "ask" | "off") =>
+    call(router.agents.setToolPermission, { agentId: s.agent.id, toolId: s.notes.id, action, permission }, { context });
+  // Two skills bring Notes, which has a second action.
+  const filing = { name: "filing", description: "Files notes.", instructions: "File it.", requiredToolIds: [s.notes.id] };
+  const { packageId: other } = await call(router.skills.create, filing, { context });
+  await call(router.agents.update, { id: s.agent.id, ...s.fields, skillPackageIds: [s.packageId, other] }, { context });
+  await context.db
+    .update(tools)
+    .set({ actions: sql`${tools.actions} || '[{"name":"erase"}]'::jsonb` })
+    .where(eq(tools.id, s.notes.id));
+  await s.strict(true);
+  await set("note", "run");
+  expect(await gets()).toEqual(["note"]);
+
+  // The first one's files change: only the other's grant holds, when a choice is made for another action.
+  await s.edits.skillFile();
+  await set("erase", "run");
+  expect((await gets()).sort()).toEqual(["erase", "note"]);
+  // Now the other's change too: nobody reviewed "note" with either as it is.
+  await call(router.skills.update, { packageId: other, ...filing, instructions: "File it all." }, { context });
+  expect(await gets()).toEqual(["erase"]);
+  // Off reaches both, and so does undoing it.
+  await set("erase", "off");
+  expect(await gets()).toEqual([]);
+  await set("erase", "run");
+  expect(await gets()).toEqual(["erase"]);
+});
+
+test("an Off set with one skill holds with another that brings the tool later, once that one's own list is written", async () => {
+  const s = await setup();
+  const { context } = s;
+  const set = (action: string, permission: "run" | "off") =>
+    call(router.agents.setToolPermission, { agentId: s.agent.id, toolId: s.notes.id, action, permission }, { context });
+  await context.db
+    .update(tools)
+    .set({ actions: sql`${tools.actions} || '[{"name":"erase"}]'::jsonb` })
+    .where(eq(tools.id, s.notes.id));
+  await set("erase", "off");
+  const filing = { name: "filing", description: "Files notes.", instructions: "File it.", requiredToolIds: [s.notes.id] };
+  const { packageId: other } = await call(router.skills.create, filing, { context });
+  await call(router.agents.update, { id: s.agent.id, ...s.fields, skillPackageIds: [s.packageId, other] }, { context });
+  await set("note", "run");
+  // Only the later one brings it now.
+  const first = { packageId: s.packageId, name: "notes", description: "Takes notes.", instructions: "Write it down.", requiredToolIds: [] };
+  await call(router.skills.update, first, { context });
+  const [tool] = await call(router.agents.toolAsk, { id: s.agent.id }, { context }).then((list) => list.filter((t) => t.toolId === s.notes.id));
+  expect(tool!.actions.map((a) => [a.name, a.permission])).toEqual([
+    ["note", "run"],
+    ["erase", "off"],
+  ]);
+});
+
+test("a Run narrows the sessions already running too, as it may drop the tool's older grants", async () => {
+  const s = await setup();
+  const narrow = vi.spyOn(s.context.engine, "narrowSessions");
+  await call(router.agents.setToolPermission, { agentId: s.agent.id, toolId: s.echo.id, action: "echo", permission: "run" }, { context: s.context });
+  expect(narrow).toHaveBeenCalledWith(s.agent.id, s.context.db);
 });
 
 test("with strict permissions, an agent update proposal freezes only the grants that still hold", async () => {
