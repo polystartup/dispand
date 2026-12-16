@@ -203,8 +203,8 @@ test("every action, resource and detail has its words in English and French", ()
       const [family, name] = a.split(".") as [string, string];
       expect((words(l).action as Record<string, Record<string, string>>)[family]?.[name], `${l} ${a}`).toBeTruthy();
     }
-    // Words that depend on the row: what paused a Job.
-    for (const a of ["job.paused_budget", "job.paused_jobLimit"]) {
+    // Words that depend on the row: what paused a Job, what strict permissions were switched to.
+    for (const a of ["job.paused_budget", "job.paused_jobLimit", "workspace.strictPermissionsSwitched_on", "workspace.strictPermissionsSwitched_off"]) {
       const [family, name] = a.split(".") as [string, string];
       expect((words(l).action as Record<string, Record<string, string>>)[family]?.[name], `${l} ${a}`).toBeTruthy();
     }
@@ -256,6 +256,28 @@ test("a pause says what paused it, and a budget's amounts and prices read as mon
   expect(within(set!).getByText("$3.00")).toBeTruthy();
   expect(within(set!).getByText("$0.075")).toBeTruthy();
   expect(within(personal!).getByText("Job paused: its subscription can't be used")).toBeTruthy();
+});
+
+test.each([
+  ["en", "Strict permissions switched on", "Strict permissions switched off"],
+  ["fr", "Autorisations strictes activées", "Autorisations strictes désactivées"],
+] as const)("strict permissions say what they were switched to, and who did it (%s)", async (language, on, off) => {
+  fake.audit.traceUrl.mockResolvedValue({ traceUrl: null });
+  const switched = { actor: { type: "user", userId: "user_1" }, actorName: "Ada", jobId: null, resourceType: "workspace", resourceId: "ws_1" } as const;
+  const action = "workspace.strictPermissionsSwitched";
+  fake.audit.list.mockResolvedValue({
+    rows: [row("aud_1", { ...switched, action, details: { status: "off" } }), row("aud_2", { ...switched, action, details: { status: "on" } })],
+    next: null,
+  });
+  mount(
+    <I18nextProvider i18n={createI18n(language)}>
+      <AuditList />
+    </I18nextProvider>,
+  );
+  const [last, first] = await screen.findAllByRole("listitem");
+  expect(within(last!).getByText(off)).toBeTruthy();
+  expect(within(first!).getByText(on)).toBeTruthy();
+  expect(within(first!).getByText("Ada")).toBeTruthy();
 });
 
 test("a budget's amounts in French", async () => {

@@ -74,6 +74,7 @@ export const AUDIT_ACTIONS = [
   "workspace.personPurged",
   "workspace.personRestored",
   "workspace.retentionChanged",
+  "workspace.strictPermissionsSwitched",
   "workspace.contentRemoved",
   "workspace.invited",
   "workspace.invitationRevoked",
@@ -197,6 +198,7 @@ export const AuditDetails = z
     operation: kind,
     /** A budget's or a limit per Job's subject: `workspace`, `agent`, `trigger` or `job` (a memory's: `workspace`, `table`, `agent`, `person`; a trigger's: `agent`, when the chat its agent opens on has other instructions). */
     scope: kind,
+    /** How it ended or stands now: `on` or `off` for strict permissions, `on` for a chat with instructions that people can only now start. */
     status: kind,
     /** A workspace role given: `manager` or `member`. */
     role: kind,
