@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { call } from "@orpc/server";
 import { asc, eq } from "drizzle-orm";
 import { afterEach, expect, test, vi } from "vitest";
@@ -13,6 +14,7 @@ import { openState, sealState } from "./oauth-store.ts";
 import { startFakeAuthServer, startRecorder, type FakeAuthServer } from "./test-auth-server.ts";
 import { startFakeMcp, type FakeAction } from "./test-server.ts";
 import { stored as keyed } from "../messages/index.ts";
+import { createSecretBox } from "../secrets.ts";
 import { blocksSetup } from "../platform/readiness.ts";
 
 const closers: (() => Promise<void>)[] = [];
@@ -737,6 +739,59 @@ test.each([
   await t.refreshing();
   expect(since).toEqual({ status: "connected", tokens: expect.any(String) as string });
   expect(await t.signedIn()).toEqual(since);
+});
+
+test("a listing under way while the tool is signed in to another account leaves no error on it", async () => {
+  const t = await interrupted();
+  t.meanwhile(() => connect(t.ctx, t.id, GIVEN));
+  t.as.expireAccessTokens();
+  const healthy = { oauthStatus: "connected", actionsError: null };
+  expect(await call(router.tools.refresh, { id: t.id }, { context: t.ctx })).toMatchObject(healthy);
+  expect(await row(t.ctx, t.id)).toMatchObject(healthy);
+});
+
+test("a listing under way while the tool is pointed at another server leaves that one's actions", async () => {
+  const [last, next] = await Promise.all([echo, { ...echo, name: "fresh" }].map((action) => startFakeMcp([action], "streamable-http")));
+  closers.push(last!.close, next!.close);
+  const ctx = await context();
+  const { id } = await call(router.tools.create, { name: "Mail", url: last!.url, transport: "streamable-http", headers: {} }, { context: ctx });
+  const slow: Ctx["tools"] = {
+    ...ctx.tools,
+    listActions: async (target) => {
+      const listed = await ctx.tools.listActions(target);
+      await call(router.tools.update, { id, url: next!.url, transport: "streamable-http", headers: {} }, { context: ctx });
+      return listed;
+    },
+  };
+  await call(router.tools.refresh, { id }, { context: { ...ctx, tools: slow } });
+  expect((await row(ctx, id)).actions.map((a) => a.name)).toEqual(["fresh"]);
+});
+
+test("a listing refused with the last key leaves no error on a tool given another", async () => {
+  const mcp = await startFakeMcp([echo], "streamable-http");
+  closers.push(mcp.close);
+  const ctx = await context();
+  const { id } = await call(
+    router.tools.create,
+    { name: "Mail", url: mcp.url, transport: "streamable-http", headers: { authorization: "Bearer last" } },
+    { context: ctx },
+  );
+  const slow: Ctx["tools"] = {
+    ...ctx.tools,
+    listActions: async () => {
+      await call(router.tools.update, { id, headers: { authorization: "Bearer next" } }, { context: ctx });
+      throw new Error("refused");
+    },
+  };
+  await call(router.tools.refresh, { id }, { context: { ...ctx, tools: slow } });
+  expect((await row(ctx, id)).actionsError).toBeNull();
+});
+
+test("a tool whose sign-in no key opens any more says that its listing failed", async () => {
+  const t = await interrupted();
+  const lost = { ...t.ctx, secrets: createSecretBox(randomBytes(32)) };
+  expect(await call(router.tools.refresh, { id: t.id }, { context: lost })).toBeTruthy();
+  expect((await row(t.ctx, t.id)).actionsError).toBe(keyed("tools.fail.listFailed"));
 });
 
 test("a call that waited for a refresh while its tool was signed out leaves it signed out, not to re-authorize", async () => {

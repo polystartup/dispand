@@ -29,6 +29,10 @@ export function openState(secrets: SecretBox, toolId: string, sealed: string | n
   return sealed === null ? emptyState() : (JSON.parse(secrets.open(sealed, oauthAad(toolId))) as OAuthState);
 }
 
+/** Whether two sealed states of a tool hold the same sign-in, its tokens refreshed or not. The same seal does, even one that no key opens any more. */
+export const sameSignIn = (secrets: SecretBox, toolId: string, a: string | null, b: string | null) =>
+  a === b || signInIn(openState(secrets, toolId, a)) === signInIn(openState(secrets, toolId, b));
+
 /** The sealed state and the plain columns that follow from it. */
 export function sealState(secrets: SecretBox, toolId: string, state: OAuthState) {
   return {
