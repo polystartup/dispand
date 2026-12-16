@@ -26,7 +26,12 @@ export async function beforeRemoval(tx: Tx, gone: Partial<Record<"agents" | "ski
   const { agents: consulted = [], skills = [], tools = [], tables = [], nativePlugins = [] } = gone;
   const bringing = tx.select({ id: skillPackageTools.packageId }).from(skillPackageTools).where(inArray(skillPackageTools.toolId, tools));
   const holders = [
-    await tx.select({ id: agentConsults.agentId }).from(agentConsults).where(inArray(agentConsults.consultedId, consulted)),
+    // One that may ask them all, or none, keeps the list it had.
+    await tx
+      .select({ id: agentConsults.agentId })
+      .from(agentConsults)
+      .innerJoin(agents, and(eq(agents.id, agentConsults.agentId), eq(agents.consultMode, "whitelist")))
+      .where(inArray(agentConsults.consultedId, consulted)),
     await tx
       .select({ id: agentSkills.agentId })
       .from(agentSkills)

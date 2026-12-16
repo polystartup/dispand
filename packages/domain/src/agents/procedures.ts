@@ -594,6 +594,8 @@ const remove = memberProcedure.input(z.object({ id: z.string() })).handler(async
   }
   // Its Jobs stay: one still going stops first, as a person's stop does (`deleteAgents`).
   const out = await context.db.transaction(async (tx) => {
+    // First, as the deletion takes it: no agent is given this one to ask once those that have it are read.
+    await lockConsults(tx, context.access.workspaceId);
     const recordLoss = await beforeRemoval(tx, { agents: [input.id] });
     const out = await context.engine.deleteAgents(tx, context.access.workspaceId, [input.id]);
     await recordLoss(calledBy(context));

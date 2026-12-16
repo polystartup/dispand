@@ -82,6 +82,15 @@ function freeName(own: Set<string>, name: string, plugin: string): string {
   return free;
 }
 
+/** Deletes the chats, schedules and other triggers an update dropped from agents that stay, each with its Audit row. */
+async function dropTriggers(tx: Tx, context: PluginContext, ids: string[]) {
+  const dropped = await tx.select().from(triggersTable).where(inArray(triggersTable.id, ids)).orderBy(asc(triggersTable.id));
+  const opened = new Map<string, string>();
+  for (const { agentId } of dropped) opened.set(agentId, await chatInstructions(tx, agentId));
+  await deleteTriggers(tx, context.access.workspaceId, ids);
+  for (const t of dropped) await recordTrigger(tx, context, "trigger.deleted", t, { opened: opened.get(t.agentId)! });
+}
+
 /**
  * Removes a plugin's elements that leave (all of them at an uninstall, the ones its new version
  * drops at an update), in the order agents, skills, tools, tables, then triggers: one kept
@@ -176,15 +185,7 @@ export async function removeElements(
   // A trigger dropped while its agent stays: kept as the owner's own, or gone.
   for (const id of of("trigger", true))
     await tx.update(triggersTable).set({ pluginId: null, pluginComponent: null, upstream: null, overridden: [] }).where(eq(triggersTable.id, id));
-  const dropped = await tx
-    .select()
-    .from(triggersTable)
-    .where(inArray(triggersTable.id, gone("trigger")))
-    .orderBy(asc(triggersTable.id));
-  const opened = new Map<string, string>();
-  for (const { agentId } of dropped) opened.set(agentId, await chatInstructions(tx, agentId));
-  await deleteTriggers(tx, workspaceId, gone("trigger"));
-  for (const t of dropped) await recordTrigger(tx, context, "trigger.deleted", t, { opened: opened.get(t.agentId)! });
+  await dropTriggers(tx, context, gone("trigger"));
   await recordLoss(calledBy(context));
   // What left is no longer the plugin's: its setup record forgets it, so a definition of that name can be set up again.
   const left = new Set(elements.map((e) => e.id));

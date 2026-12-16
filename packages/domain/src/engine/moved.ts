@@ -163,7 +163,8 @@ function startedAt(db: Db, personId: string, agent: { id: string; workspaceId: s
       );
   const last = started(sql`max(${runs.createdAt})`, of);
   if (!of) return sql<Date | null>`(${last})`;
-  return sql<Date | null>`coalesce((${last}), least((${started(sql`min(${runs.createdAt})`)}), ${here ?? null}))`;
+  const first = started(sql`min(${runs.createdAt})`);
+  return sql<Date | null>`coalesce((${last}), least((${first}), ${here ?? null}))`;
 }
 
 /** The rows of a Job's sessions, each written as it started there or was taken up again: those on the harness, or all. */
@@ -205,10 +206,11 @@ async function markOf(
   { workspaceId, personId, since }: { workspaceId: string; personId: string; since: Since },
   covers: () => Promise<SQL | undefined>,
 ): Promise<{ mark: string; harness: boolean } | null> {
+  const cutoffs = sql.join(Object.values(since), sql`, `);
   const others = and(
     eq(audit.workspaceId, workspaceId),
     inArray(audit.action, ACTIONS),
-    sql`${audit.at} > least(${sql.join(Object.values(since), sql`, `)})`,
+    sql`${audit.at} > least(${cutoffs})`,
     sql`${audit.ownerId} is distinct from ${personId}`,
   );
   // Most often nothing was changed at all: what the conversation has is read only when something was.
@@ -264,6 +266,7 @@ const harnessRows = (db: Db, agentId: string, harnessId: string) =>
 function triggerRows(db: Db, agentId: string, triggerId: string) {
   const opensOn = sql`${audit.details} ->> 'scope' = 'agent' and ${audit.details} ->> 'agentId' = ${agentId} and ${triggerId} = (${firstChatTrigger(db, agentId)})`;
   return or(
+    about("trigger.created", [triggerId], "instructions"),
     about("trigger.updated", [triggerId], "instructions"),
     and(inArray(audit.action, ["trigger.created", "trigger.updated", "trigger.deleted"]), says("instructions"), opensOn),
   );
@@ -338,6 +341,17 @@ export async function changedForNew(
   return found && { agent: { id: agent.id, name: agent.name }, reaches: "new", mark: found.mark };
 }
 
+/** The agent the conversation is with: its Job's, or its workflow's chat's. */
+async function agentOf(db: Db, run: RunRow, def: WorkflowDef, nodeId: string) {
+  const agentId = run.source === "agent" ? run.agentId : nodesOf(def).find((n) => n.id === nodeId)?.agentId;
+  if (!agentId) return undefined;
+  const [agent] = await db
+    .select({ id: agents.id, name: agents.name, workspaceId: agents.workspaceId, harnessId: agents.harnessId })
+    .from(agents)
+    .where(eq(agents.id, agentId));
+  return agent;
+}
+
 /** Whether someone else changed the agent of the conversation, as far as that reaches it, since its person last wrote in it. Null once it is over. */
 export async function changedIn(db: Db, run: RunRow, def: WorkflowDef | null): Promise<AgentChange | null> {
   const personId = run.ownerId;
@@ -350,13 +364,7 @@ export async function changedIn(db: Db, run: RunRow, def: WorkflowDef | null): P
   const open = !!step && OPEN_STEP.includes(step.status);
   if (!open && !continuationNode(run, def)) return null;
   const job = run.source === "agent";
-  const agentId = job ? run.agentId : nodesOf(def).find((n) => n.id === nodeId)?.agentId;
-  const [agent] = agentId
-    ? await db
-        .select({ id: agents.id, name: agents.name, workspaceId: agents.workspaceId, harnessId: agents.harnessId })
-        .from(agents)
-        .where(eq(agents.id, agentId))
-    : [];
+  const agent = await agentOf(db, run, def, nodeId);
   if (!agent) return null;
   // The one its next message goes to: its person's choice, its session's while that is open, else as `sessionHarness` takes it.
   const harnessId = step?.chatSelection?.harnessId ?? (open ? step.harness?.id : undefined) ?? run.snapshot?.harnessId ?? agent.harnessId;

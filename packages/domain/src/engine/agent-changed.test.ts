@@ -7,7 +7,7 @@ import { agents, agentSkillToolPermissions, audit, chatQueue, messages, plugins,
 import { findPlugin } from "../plugins/common.ts";
 import { removeElements } from "../plugins/uninstall-procedures.ts";
 import { router } from "../rpc/router.ts";
-import { jobIdentity, ownerContext, personContext, runnerWithClis } from "../runners/test-support.ts";
+import { jobIdentity, ownerContext, personContext, recordingDb, runnerWithClis } from "../runners/test-support.ts";
 import { recordToolUpdated } from "../tools/procedures.ts";
 import { startFakeMcp } from "../tools/test-server.ts";
 import { Engine } from "./engine.ts";
@@ -69,7 +69,13 @@ async function quill({ cloud = false } = {}) {
   const saveChat = (changes: { instructions?: string; enabled?: boolean; name?: string }, id = trigger.id, as: As = ben) =>
     call(router.triggers.update, { id, ...changes }, { context: as });
   const inOpen = (as: As, runId: string) => call(router.runs.changed, { runId }, { context: as });
-  type Saved = Partial<typeof fields> & { model?: string; description?: string; dataTables?: string[]; consults?: { agentId: string }[] };
+  type Saved = Partial<typeof fields> & {
+    model?: string;
+    description?: string;
+    dataTables?: string[];
+    consults?: { agentId: string }[];
+    consultMode?: "auto" | "whitelist";
+  };
   const save = (changes: Saved, as: As = ben) => call(router.agents.update, { ...fields, id: agent.id, ...changes }, { context: as });
   const ask = (as: As, permission: "run" | "ask", toolId = tool.id) =>
     call(router.agents.setToolPermission, { agentId: agent.id, toolId, action: "post", permission }, { context: as });
@@ -454,6 +460,41 @@ test("a chat's instructions edited while it was a button say so once it is a cha
   expect(await q.inNew(q.carol, { triggerId: id })).toMatchObject({ reaches: "new" });
 });
 
+test("a chat made with instructions of its own says so to whoever knew the agent before it, and to nobody else", async () => {
+  const q = await quill();
+  await q.write(q.carol, await q.start(q.carol));
+  const [plain, mail] = [(await q.addChat("")).id, (await q.addChat("Answer mail, and tell Ben.")).id];
+  expect(await q.inNew(q.carol, { triggerId: plain })).toBeNull();
+  expect(await q.inNew(q.carol, { triggerId: mail })).toMatchObject({ reaches: "new" });
+  expect([await q.inNew(q.carol), await q.inNew(q.ben, { triggerId: mail })]).toEqual([null, null]);
+  await expect(q.start(q.carol, null, { triggerId: mail })).rejects.toMatchObject(held);
+  await q.write(q.carol, await q.start(q.carol, undefined, { triggerId: mail }));
+  expect(await q.inNew(q.carol, { triggerId: mail })).toBeNull();
+});
+
+test("what a change took is read once nobody else can change it: an agent's chats, and who may ask an agent", { tags: ["pglite-only"] }, async () => {
+  // The test database runs one transaction at a time: the statements show the locks a real Postgres needs.
+  const q = await quill();
+  const mail = (await q.addChat("Answer mail.")).id;
+  const other = await call(router.agents.create, { ...q.fields, name: "Other" }, { context: q.ben });
+  const { db, statements } = await recordingDb(q.ben.db);
+  const context = { ...q.ben, db };
+  const config = { kind: "manual", placement: "chat" } as const;
+  const inOrder = async (change: () => Promise<unknown>, lock: RegExp, read: RegExp) => {
+    statements.length = 0;
+    await change();
+    const [locked, first] = [lock, read].map((re) => statements.findIndex((s) => re.test(s)));
+    expect(locked).toBeGreaterThanOrEqual(0);
+    expect(locked).toBeLessThan(first!);
+  };
+  const agentHeld = /from "agents".* for no key update/s;
+  const opensOn = /^select "instructions" from "triggers"/;
+  await inOrder(() => call(router.triggers.create, { agentId: q.agent.id, name: "Third", instructions: "", config }, { context }), agentHeld, opensOn);
+  await inOrder(() => call(router.triggers.update, { id: mail, instructions: "Answer." }, { context }), agentHeld, opensOn);
+  await inOrder(() => call(router.triggers.delete, { id: mail }, { context }), agentHeld, opensOn);
+  await inOrder(() => call(router.agents.delete, { id: other.id }, { context }), /pg_advisory_xact_lock/, /from "agent_consults"/);
+});
+
 test("another chat taking the place of the one the agent opens on says so when its instructions are others", async () => {
   const q = await quill();
   const [same, mail] = [(await q.addChat("")).id, (await q.addChat("Answer mail.")).id];
@@ -591,12 +632,20 @@ test("what is removed from the workspace says so to the people of each agent tha
 
   const table = await call(router.tables.create, { name: "Sales" }, { context: q.ben });
   const other = await call(router.agents.create, { ...q.fields, name: "Ledger", skillPackageIds: [], toolIds: [] }, { context: q.ben });
-  await q.save({ dataTables: [table.id], consults: [{ agentId: other.id }] });
+  await q.save({ dataTables: [table.id], consults: [{ agentId: other.id }], consultMode: "whitelist" });
   await told("a table", () => call(router.tables.delete, { id: table.id }, { context: q.ben }));
   await told("an agent it may ask", () => call(router.agents.delete, { id: other.id }, { context: q.ben }));
+  // Not one it was picked from a list it no longer goes by: it may ask them all.
+  const listed = await call(router.agents.create, { ...q.fields, name: "Listed", skillPackageIds: [], toolIds: [] }, { context: q.ben });
+  await q.save({ consults: [{ agentId: listed.id }], consultMode: "whitelist" });
+  await q.save({ consultMode: "auto" });
+  await q.write(q.carol, await q.start(q.carol));
+  await call(router.agents.delete, { id: listed.id }, { context: q.ben });
+  expect(await q.inNew(q.carol)).toBeNull();
 
   // A chat a plugin no longer has, the one the agent opens on.
-  await q.addChat("Greet.");
+  const [greet, aside] = [(await q.addChat("Greet.")).id, (await q.addChat("Answer mail.")).id];
+  for (const triggerId of [greet, aside]) await q.write(q.carol, await q.start(q.carol, undefined, { triggerId }));
   const row = await findPlugin(q.ben.db, q.ben.workspaceId, "plugin_guard");
   const chat = { key: `trigger:${q.trigger.id}`, kind: "trigger" as const, id: q.trigger.id, name: "Chat", reasons: [], needs: [], keepOnly: null };
   const { triggerId } = await call(router.agents.chat, { agentId: q.agent.id }, { context: q.carol });
@@ -604,9 +653,8 @@ test("what is removed from the workspace says so to the people of each agent tha
   await q.write(q.carol, await q.start(q.carol));
   await q.ben.db.transaction((tx) => removeElements(tx, context, row, [chat], {}));
   const { triggerId: next } = await call(router.agents.chat, { agentId: q.agent.id }, { context: q.carol });
-  expect(next).not.toBe(q.trigger.id);
+  expect(next).toBe(greet);
   // Another chat of it, which she then starts one from, says nothing of that.
-  const { id: aside } = await q.addChat("Answer mail.");
   expect(await q.inNew(q.carol, { triggerId: aside })).toBeNull();
   await q.write(q.carol, await q.start(q.carol, null, { triggerId: aside }));
   expect(await q.inNew(q.carol, { triggerId: next })).not.toBeNull();

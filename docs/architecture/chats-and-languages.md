@@ -51,7 +51,7 @@ A chat also says that someone else changed its agent (`runs.changed`, or `agents
 `ChatMoved.tsx`), where that reaches it: in an open conversation, since its person last wrote there; in a new one, since they last started one
 with that agent. What belongs to one harness or to one chat counts from their last conversation there, or with none, from their first with
 the agent: one on another harness, or from another chat, said nothing of it. Writing in an older conversation, which keeps its instructions,
-doesn't hide the line from the next new one.
+doesn't hide the line from the next new one. A chat made later, with instructions of its own, says so to whoever knew the agent already.
 
 | Changed | A new conversation | An open one |
 | --- | --- | --- |
@@ -77,6 +77,8 @@ Its accepted limits:
 
 - An edit being saved at the very moment a message goes or a chat starts can pass it, and say nothing after. So does a change made while a
   message waits in the queue or a turn goes on.
+- A change can be said twice, never missed, when its person saw it after the session on a harness began, then goes back to that harness
+  in the same conversation.
 - Strict permissions switched on or off say nothing yet: no Audit row records it.
 - A skill picked for one message isn't covered, nor what a removal takes from a person's Stem, whose rows don't name it.
 - An agent given all the tables, or all the agents to ask, has those there are: one made or deleted changes nothing of the agent.
