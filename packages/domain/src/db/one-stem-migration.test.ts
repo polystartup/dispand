@@ -389,6 +389,18 @@ async function seeded() {
         ...{ trigger_id: `t_mail_${person}`, trigger_name: "Mail" },
       },
     );
+    // Her Job at its limit, told to Mia: of the trigger it keeps, and of the Job itself.
+    if (person === "ada")
+      for (const [id, key, source] of [
+        ["trigger", { trigger_id: "t_mail_ada" }, { kind: "trigger", triggerId: "t_mail_ada", name: "Mail" }],
+        ["job", { run_id: going }, { kind: "job", runId: going }],
+      ] as const) {
+        await put(db, "spending", { ...ws, id: `limited_${id}`, scope: "jobLimit", ...key });
+        await put(db, "questions", {
+          ...{ id: `limited_${id}`, owner_id: "mia", addressee_id: "mia", kind: "notice", status: "pending", placement: "notifications" },
+          ...{ spending_id: `limited_${id}`, payload: { kind: "notice", notice: "jobLimit", source, agentName: "Stem", openedAt: ago(1) } },
+        });
+      }
     if (person === "ada" || person === "mia")
       await put(db, "questions", {
         ...{
@@ -686,7 +698,7 @@ test("on upgrade what a Stem that goes was doing stops whole, and nothing of it 
   expect(left).toEqual([]);
   expect(await read(db, sql`select id from personal_grants`)).toEqual([]);
   const open = await db.select({ id: questions.id }).from(questions).where(eq(questions.status, "pending")).orderBy(asc(questions.id));
-  expect(open.map((q) => q.id)).toEqual(["consult_olga", "notice_ada", "notice_mia"]);
+  expect(open.map((q) => q.id)).toEqual(["consult_olga", "limited_job", "limited_trigger", "notice_ada", "notice_mia"]);
   expect(await read(db, sql`select id, status, question_id from proposals where id = 'prop_ada'`)).toEqual([
     { id: "prop_ada", status: "draft", question_id: null },
   ]);
@@ -804,6 +816,14 @@ test("on upgrade what a Stem that goes was doing stops whole, and nothing of it 
   expect(started).toEqual([]);
   // The notices of the budgets that went close as their people read them.
   for (const p of ["ada", "mia"] as const) expect(await call(router.questions.notices, { status: "pending" }, { context: people[p] })).toEqual([]);
+  // Ada's Job was stopped and is a private conversation of hers: what told Mia it was at its limit says nothing of it any more.
+  const limited = (await call(router.questions.notices, { status: "all" }, { context: people.mia })).filter((n) => n.notice.notice === "jobLimit");
+  const opened = { kind: "notice", notice: "jobLimit", openedAt: expect.any(String) };
+  expect(Object.fromEntries(limited.map((n) => [n.id, [n.status, n.notice, n.jobLimit]]))).toEqual({
+    limited_job: ["answered", { ...opened, source: { kind: "conversation" } }, undefined],
+    // Its trigger is the one Stem's now, for everyone to see.
+    limited_trigger: ["answered", { ...opened, source: { kind: "trigger", triggerId: "t_mail_ada", name: "Mail" }, agentName: "Stem" }, undefined],
+  });
   // Each can talk to Stem from their page at once.
   for (const p of PEOPLE) {
     const { runId } = await call(router.jobs.start, { triggerId: "t_chat_olga" }, { context: people[p] });
