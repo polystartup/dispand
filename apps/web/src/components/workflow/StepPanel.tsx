@@ -64,6 +64,7 @@ export function StepPanel({
     if (type === trigger.type) return;
     const { id, key, label } = trigger;
     if (type === "schedule") {
+      if (!timezone) return;
       onChange({ ...def, trigger: { type: "schedule", field: { id, key, label, type, cron: "0 9 * * 1-5", timezone } } });
       return;
     }
@@ -106,6 +107,7 @@ export function StepPanel({
                 type="button"
                 role="radio"
                 aria-checked={trigger.type === kind}
+                disabled={kind === "schedule" && !timezone}
                 onClick={() => setTriggerType(kind)}
                 className={cn(
                   "min-h-11 rounded-lg py-1.5 text-[13px] font-medium transition",

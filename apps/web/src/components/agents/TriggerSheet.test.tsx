@@ -153,7 +153,9 @@ test("TriggerSheet starts a schedule in the time zone the workspace's budgets co
 
   fake.spending.workspace.mockResolvedValue({ timeZone: "America/Denver", timeZoneSet: true } as never);
   const set = mount().user;
-  await waitFor(() => expect(fake.spending.workspace).toHaveBeenCalledTimes(2));
+  // Not before that zone is read: the browser's would stay.
+  expect(screen.getByRole<HTMLButtonElement>("radio", { name: "Schedule" }).disabled).toBe(true);
+  await waitFor(() => expect(screen.getByRole<HTMLButtonElement>("radio", { name: "Schedule" }).disabled).toBe(false));
   await set.type(screen.getByLabelText("Name"), "Morning mail");
   await set.click(screen.getByRole("radio", { name: "Schedule" }));
   await set.click(screen.getByRole("button", { name: "Create trigger" }));

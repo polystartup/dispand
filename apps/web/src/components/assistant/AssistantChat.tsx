@@ -151,7 +151,7 @@ export function AssistantChat({ run, onOpen, agent, trigger, onTarget }: Props) 
         key={chat.id}
         agentId={selected.id}
         triggerId={chat.id}
-        stem={agent === stemId}
+        stem={chat.id === assistant.data?.triggerId}
         assistantName={targetName}
         agentPicker={agentPicker}
         triggerPicker={triggerPicker}

@@ -68,7 +68,7 @@ export function TriggerSheet({ agentId, trigger, onClose }: Props) {
     trigger?.config.kind === "schedule" ? { cron: trigger.config.cron, timezone: trigger.config.timezone } : { cron: "0 9 * * *", timezone: "" },
   );
   function pickStart(s: Starts) {
-    if (s === "schedule" && !schedule.timezone) setSchedule({ ...schedule, timezone: zone });
+    if (s === "schedule" && !schedule.timezone && zone) setSchedule({ ...schedule, timezone: zone });
     setStarts(s);
   }
   const [oneAtATime, setOneAtATime] = useState(trigger?.concurrency === "one-at-a-time");
@@ -176,6 +176,7 @@ export function TriggerSheet({ agentId, trigger, onClose }: Props) {
                   type="button"
                   role="radio"
                   aria-checked={starts === s}
+                  disabled={s === "schedule" && !zone}
                   onClick={() => pickStart(s)}
                   className={cn(segment, starts === s ? "bg-surface shadow-card" : "text-muted hover:text-fg")}
                 >

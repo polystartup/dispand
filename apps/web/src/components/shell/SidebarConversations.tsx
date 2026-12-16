@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
+import { Link, useSearch } from "@tanstack/react-router";
 import { Check, ChevronDown, ChevronRight, CircleAlert, LoaderCircle, MessageCircleQuestionMark, ShieldCheck } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { orpc } from "../../lib/api.ts";
 import { conversationTarget, type Conversation } from "../../lib/conversation-link.ts";
 import { useFormat } from "../../lib/format.ts";
+import { cn } from "@/lib/utils";
 
 const audiences = ["personal", "workspace"] as const;
 const icons = { approval: ShieldCheck, question: MessageCircleQuestionMark, failed: CircleAlert, working: LoaderCircle, completed: Check };
@@ -13,6 +14,8 @@ const icons = { approval: ShieldCheck, question: MessageCircleQuestionMark, fail
 function ConversationRow({ row, today, onNavigate }: { row: Conversation; today: string; onNavigate: () => void }) {
   const { t } = useTranslation("shell");
   const format = useFormat();
+  // By its run: one just started on the page has no agent in its address yet.
+  const open = useSearch({ strict: false, select: (search) => search.run }) === row.id;
   const Icon = icons[row.state as keyof typeof icons];
   const status = t(`history.state.${row.state}`);
   const agent = row.agentName ?? t("history.unknownAgent");
@@ -22,9 +25,8 @@ function ConversationRow({ row, today, onNavigate }: { row: Conversation; today:
     <Link
       {...conversationTarget(row)}
       onClick={onNavigate}
-      activeOptions={{ exact: true, includeSearch: true }}
-      className="block rounded-lg px-3 py-2 hover:bg-hover"
-      activeProps={{ className: "bg-active", "aria-current": "page" }}
+      aria-current={open ? "page" : undefined}
+      className={cn("block rounded-lg px-3 py-2 hover:bg-hover", open && "bg-active")}
     >
       <span className="flex flex-wrap items-baseline justify-between gap-x-2">
         <span className="min-w-[4ch] flex-1 truncate text-sm leading-5 text-fg">{row.title ?? t("history.untitled")}</span>

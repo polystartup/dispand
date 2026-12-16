@@ -7,14 +7,18 @@ import { createI18n } from "../../lib/i18n.ts";
 import type { Conversation } from "../../lib/conversation-link.ts";
 
 vi.mock("../../lib/api.ts", async () => (await import("../../test/fake-api.ts")).apiModule());
+const shown: { run?: string } = {};
 vi.mock("@tanstack/react-router", () => ({
+  useSearch: ({ select }: { select: (search: typeof shown) => unknown }) => select(shown),
   Link: ({
+    "aria-current": current,
     to,
     search,
     params,
     onClick,
     children,
   }: {
+    "aria-current"?: "page";
     to: string;
     search?: Record<string, string>;
     params?: { runId: string };
@@ -22,6 +26,7 @@ vi.mock("@tanstack/react-router", () => ({
     children: React.ReactNode;
   }) => (
     <a
+      aria-current={current}
       href={params ? to.replace("$runId", params.runId) : to + (search ? "?" + new URLSearchParams(search).toString() : "")}
       onClick={(event) => {
         event.preventDefault();
@@ -37,6 +42,7 @@ const { SidebarConversations } = await import("./SidebarConversations.tsx");
 
 afterEach(() => {
   cleanup();
+  delete shown.run;
   vi.resetAllMocks();
 });
 const row: Conversation = {
@@ -62,6 +68,14 @@ function show() {
   );
   return { client, navigate };
 }
+
+test("marks the conversation that is open, whatever else its address says", async () => {
+  fake.runs.conversations.mockResolvedValue([row, { ...row, id: "other", title: "Other" }]);
+  shown.run = "private";
+  show();
+  expect((await screen.findByRole("link", { name: /Travel receipts/ })).getAttribute("aria-current")).toBe("page");
+  expect(screen.getByRole("link", { name: /Other/ }).getAttribute("aria-current")).toBeNull();
+});
 
 test("shows each audience with its permitted targets and status next to the agent", async () => {
   fake.runs.conversations.mockResolvedValue([

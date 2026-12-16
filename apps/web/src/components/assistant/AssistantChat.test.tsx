@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import "../../test/jsdom-shims.ts";
-import { ChatSessionsProvider } from "../../lib/chat-sessions.tsx";
+import { ChatSessionsProvider, useChatSessions } from "../../lib/chat-sessions.tsx";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -749,4 +749,30 @@ test("returning to Stem restores its selected conversation while explicit URLs s
   expect(screen.queryByText("New reply")).toBeNull();
   await user.click(screen.getByRole("button", { name: "New conversation" }));
   await waitFor(() => expect(screen.getByLabelText<HTMLTextAreaElement>("Message").value).toBe(""));
+});
+
+test("a new conversation with Stem, which opens its first chat, leaves what is typed in another of its chats", async () => {
+  fake.agents.assistant.mockResolvedValue({ agentId: "agent_a", triggerId: "trigger_chat" });
+  fake.triggers.list.mockResolvedValue([
+    triggerRow({ id: "trigger_chat", name: "Chat", config: { kind: "manual", placement: "chat" } }),
+    triggerRow({ id: "mail", name: "Mail", config: { kind: "manual", placement: "chat" } }),
+  ]);
+  fake.runs.list.mockResolvedValue([]);
+  fake.jobs.def.mockResolvedValue(chatGraph);
+  function Sidebar() {
+    const sessions = useChatSessions();
+    return <button onClick={() => sessions.newAssistantConversation()}>New with Stem</button>;
+  }
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <ChatSessionsProvider>
+        <Sidebar />
+        <AssistantChat agent="agent_a" trigger="mail" run="new" onOpen={() => {}} />
+      </ChatSessionsProvider>
+    </QueryClientProvider>,
+  );
+  const user = userEvent.setup();
+  await user.type(await screen.findByLabelText("Message"), "About the mail");
+  await user.click(screen.getByRole("button", { name: "New with Stem" }));
+  expect(screen.getByLabelText<HTMLTextAreaElement>("Message").value).toBe("About the mail");
 });

@@ -265,7 +265,7 @@ describe("routing", () => {
       expect(await s.ask(sessionId, choice())).toMatchObject({ status: "answered", answer: { answers: { "Which region?": REFUSED_TEXT } } });
     });
 
-    test("Stem's scheduled Job, which no person started, asks its creator alone, only while it may ask people: nobody its creator didn't pick, and never the organization's owner, who can't read it", async () => {
+    test("Stem's scheduled Job, which no person started, asks as any agent's: its creator, then the organization's owner, nobody else unpicked, and no one once it may not ask people", async () => {
       const s = await setup();
       const { agentId } = await inScope({ userId: "user_bob", organizationId: s.context.organizationId, workspaceId: s.context.workspaceId }, () =>
         ensureAssistant(s.context.db, "user_bob", s.agent.harnessId, s.context.workspaceId),
@@ -290,14 +290,17 @@ describe("routing", () => {
           s.context.db.transaction((tx) => firstHop(tx, "run_stem", undefined)),
         );
       expect(await hop()).toEqual({ addresseeId: "user_bob", route: { hop: 2, reason: "noFit", tried: ["user_bob"] } });
-      // Their hop lapsed: no one else is asked.
+      // Their hop lapsed: the organization's owner, then no one else.
+      const owner = s.context.ownerId;
       const asked = { runId: "run_stem", addresseeId: "user_bob", route: { hop: 2 as const, reason: "noFit" as const, tried: ["user_bob"] } };
-      expect(await s.context.db.transaction((tx) => nextMove(tx, asked))).toEqual({ settle: NOBODY_TEXT });
+      expect(await s.context.db.transaction((tx) => nextMove(tx, asked))).toMatchObject({ addresseeId: owner, route: { hop: 3, tried: ["user_bob", owner] } });
+      const last = { runId: "run_stem", addresseeId: owner, route: { hop: 3 as const, reason: "orgOwner" as const, tried: ["user_bob", owner] } };
+      expect(await s.context.db.transaction((tx) => nextMove(tx, last))).toEqual({ settle: NOBODY_TEXT });
       await s.context.db.update(agents).set({ escalateMode: "disabled" }).where(eq(agents.id, agentId));
       expect(await hop()).toBeNull();
-      await s.context.db.update(agents).set({ escalateMode: "auto" }).where(eq(agents.id, agentId));
+      await s.context.db.update(agents).set({ escalateMode: "whitelist" }).where(eq(agents.id, agentId));
       await s.context.db.delete(workspaceMembers).where(eq(workspaceMembers.userId, "user_bob"));
-      expect(await hop()).toBeNull();
+      expect(await hop()).toEqual({ addresseeId: owner, route: { hop: 3, reason: "orgOwner", tried: [owner] } });
     });
 
     test("a Stem Job is offered no ask, even with both modes on auto: a consult it sends is refused, a question goes to the person who handed it the conflicts", async () => {
