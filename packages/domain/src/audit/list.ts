@@ -1,8 +1,9 @@
-import { and, desc, eq, gte, inArray, isNotNull, isNull, like, lte, ne, or, type SQL, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNotNull, isNull, like, lte, ne, notLike, or, type SQL, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Db, Tx } from "../db/client.ts";
-import { agents, audit, runs, user } from "../db/schema.ts";
+import { agents, audit, runs, triggers, user } from "../db/schema.ts";
 import { jobAgentNameSql } from "../jobs/agent-name.ts";
+import { seenBy } from "../spending/scopes.ts";
 import { harnessPrices } from "../spending/settings.ts";
 import type { TableScope } from "../platform/bundles.ts";
 import { readableIds, readableRun, type RunReader } from "../workspace/access.ts";
@@ -68,6 +69,21 @@ export function readableRows(readable: SQL): SQL {
 }
 
 /**
+ * What a Job reads of budgets: those of the agents it sees (`sees`, its `privateViewer`) and of their triggers. Another
+ * person's Stem's are for who manages the workspace, never for a Job of theirs, whose transcript others may read. Of a
+ * deleted agent or trigger nothing says whose it was: left out too.
+ */
+const ownBudgets = (db: Db | Tx, sees: string) => {
+  const seen = db.select({ id: agents.id }).from(agents).where(seenBy(sees));
+  const seenTriggers = db.select({ id: triggers.id }).from(triggers).where(inArray(triggers.agentId, seen));
+  const triggerId = sql`${audit.details}->>'triggerId'`;
+  return or(
+    notLike(audit.action, "budget.%"),
+    and(or(isNull(audit.actorAgentId), inArray(audit.actorAgentId, seen)), or(isNull(triggerId), inArray(triggerId, seenTriggers))),
+  );
+};
+
+/**
  * A write to a person's private memory shows in that person's own list alone, a manager's and their Jobs' left out: it
  * would tell who keeps what with which agent.
  */
@@ -95,8 +111,8 @@ function decode(cursor: string): z.infer<typeof Cursor> {
 export async function listAudit(
   db: Db | Tx,
   /**
-   * Who reads (`id`), and whose private prices they see (`sees`, `privateViewer`): the person, or no one for a shared Job;
-   * a Job's rows leave out those of runs it can't read (`readableRows`).
+   * Who reads (`id`), and whose Stem and private prices they see (`sees`, `privateViewer`): the person, or no one for a shared Job;
+   * a Job's rows leave out those of runs it can't read (`readableRows`) and of budgets it doesn't see (`ownBudgets`).
    */
   viewer: string | { id: string; sees: string; job?: RunReader["job"] },
   workspaceId: string,
@@ -111,6 +127,7 @@ export async function listAudit(
     ...jobView(tables),
     ownMemory(viewerId, !!job),
     job ? readableRows(readableRun(reader)!) : undefined,
+    job ? ownBudgets(db, sees) : undefined,
   ];
   if (filter.actorType) where.push(sql`${audit.actor}->>'type' = ${filter.actorType}`);
   if (filter.agentId) where.push(eq(audit.actorAgentId, filter.agentId));

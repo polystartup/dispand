@@ -130,7 +130,7 @@ test("JobLimitItem › a private conversation's Job says only that one paused: i
   expect(within(card).getByText(/^A private conversation has been paused since /)).toBeTruthy();
   expect(within(card).queryByRole("listitem")).toBeNull();
   expect(within(card).queryByRole("button", { name: /^Stop/ })).toBeNull();
-  expect(within(card).getByText("Only the person whose conversation it comes from can stop it.")).toBeTruthy();
+  expect(within(card).getByText("Only the person it works for can stop it.")).toBeTruthy();
   await userEvent.click(within(card).getByRole("button", { name: "Let it go on, up to $10" }));
   expect(fake.questions.letGoOn).toHaveBeenCalledWith({ questionId: "q_jobs", runIds: ["run_asked"], cents: 1000 }, expect.anything());
   cleanup();
@@ -148,7 +148,7 @@ test("JobLimitItem › a Job of a conversation shared with the workspace is show
   render(ui(n));
   expect(screen.getAllByRole("listitem")).toHaveLength(1);
   expect(screen.queryByRole("button", { name: "Stop this Job" })).toBeNull();
-  expect(screen.getByText("Only the person whose conversation it comes from can stop it.")).toBeTruthy();
+  expect(screen.getByText("Only the person it works for can stop it.")).toBeTruthy();
 });
 
 test("JobLimitItem › one of its Jobs still runs past a lowered limit: it doesn't say that they all wait", () => {

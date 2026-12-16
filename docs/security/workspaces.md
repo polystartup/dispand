@@ -137,7 +137,8 @@
   stores nothing, so someone back before the tick loses nothing, and someone back later goes on with a message. What they
   shared stays readable, and the workspace's Jobs they started go on. A checkpoint's Approval is the exception: it moves on to whoever the Job's
   questions go to then, since the workspace's Jobs wait behind it (`engine/leaving.test.ts`).
-  A manager never stops another person's conversation, or a Job it consulted, from What waits or at a limit per Job
+  A manager never stops another person's conversation, or a Job it consulted, from What waits or at a limit per Job, nor a
+  Job of their Stem
   (`spending/waits.test.ts`, `spending/job-items.test.ts`). Both are told to them alike: the item of a limit per Job such a Job reached, and a budget's item opened again because
   one is held at it, say that a private conversation paused, and since when: no person, agent, title, spend or link (`spending/budget-item.test.ts`), and
   neither does the push. They may let that Job spend more, as they may raise a budget: the answer names it by its id, which no page shows.
@@ -163,7 +164,7 @@
   the organization's owner) and the Audit tell them that period's spend, and the Audit which Job paused and
   whose, never what it says; they can let it spend more without reading it. Until a workspace has one Stem, what limits a Stem's trigger
   still names that trigger to other people in three places: the Audit rows of its budget or limit per Job
-  (`budget.*`), the item of its budget or of Jobs held at their limit per Job (the workspace's default limit
+  (`budget.*`; to who manages the workspace, never to a Job of theirs, `listAudit`), the item of its budget or of Jobs held at their limit per Job (the workspace's default limit
   included), and, for a deleted trigger whose budget hasn't reset and none of whose Jobs remain (it never ran,
   or its person was deleted), the Budgets table and the other limits an item lists. A
   proposal's refusal quotes the amount of a Stem's budget, and a conversation its person shared tells its readers which

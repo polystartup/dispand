@@ -3,7 +3,7 @@ import { expect, test } from "vitest";
 import { eq } from "drizzle-orm";
 import { agents, runs, user, workspaces } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
-import { runnerWithClis, emptyContext, jobIdentity, ownerContext, personContext } from "../runners/test-support.ts";
+import { runnerWithClis, emptyContext, jobIdentity, ownerContext, personContext, stemOf } from "../runners/test-support.ts";
 import { AUDIT_PAGE, listAudit } from "./list.ts";
 import { recordAudit } from "./record.ts";
 
@@ -260,4 +260,29 @@ test("a Job's list leaves out the rows of runs it can't read, a private conversa
   const finished = async (context: typeof owner) =>
     (await call(router.audit.daily, { from: day, to: day, timeZone: "UTC" }, { context })).days.reduce((n, d) => n + d.counts.jobsFinished, 0);
   expect([await finished(owner), await finished(job)]).toEqual([1, 0]);
+});
+
+test("a Job's list leaves out another person's Stem's budgets and its triggers'; whoever manages reads them, and so does that Stem's own Job", async () => {
+  const owner = await ownerContext();
+  const max = await personContext(owner, "max", "manager");
+  const { runnerId } = await runnerWithClis(owner);
+  const harness = await call(router.harnesses.create, { name: "Claude", runnerId, kind: "claude-code", permissionMode: "default" }, { context: owner });
+  const stem = await stemOf(max, harness.id);
+  // The owner's shared Job, and one of Max's Stem.
+  const shared = await jobIdentity(owner);
+  const own = await jobIdentity(max, stem.agentId);
+  const budget = { period: "day", cents: 4242 } as const;
+  await call(router.spending.setBudget, { scope: "agent", agentId: stem.agentId, budget }, { context: max });
+  await call(router.spending.setJobLimit, { scope: "trigger", triggerId: stem.reviewId, cents: 4242 }, { context: max });
+  await call(router.spending.setBudget, { scope: "agent", agentId: shared.agentId, budget: { period: "day", cents: 100 } }, { context: owner });
+  const row = { workspaceId: owner.workspaceId, ownerId: null, agentId: null, actor: { type: "scheduler" }, resource: { type: "budget" } } as const;
+  // A trigger's reached budget names no agent.
+  await recordAudit(owner.db, { ...row, action: "budget.reached", details: { scope: "trigger", triggerId: stem.reviewId, limit: 4242 } });
+  await recordAudit(owner.db, { ...row, action: "budget.reached", details: { scope: "workspace", limit: 5000 } });
+  const read = async (context: typeof owner & { job?: typeof shared }) => {
+    const { rows } = await call(router.audit.list, { action: "budget" }, { context });
+    return rows.map((r) => r.details?.after ?? r.details?.limit);
+  };
+  expect(await read({ ...owner, job: shared })).toEqual([5000, 100]);
+  for (const context of [owner, max, { ...max, job: own }]) expect((await read(context)).filter((cents) => cents === 4242)).toHaveLength(3);
 });

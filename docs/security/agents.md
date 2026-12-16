@@ -589,8 +589,8 @@
   package's `skill_package_tools` row for the tool. A tool pointed at another address or transport asks for everything
   again on every agent for enabled actions: the unasked list named the old server's actions.
   That reset holds in both modes of the workspace's strict permissions (`workspace_settings.strict_permissions`,
-  off until a manager turns it on in Settings; no tool or proposal reads or sets it; each switch is an
-  Audit row, `workspace.strictPermissionsSwitched`, written with it). Off, a remembered
+  off until a manager turns it on in Settings; no tool or proposal sets it; each switch is an
+  Audit row, `workspace.strictPermissionsSwitched`, written with it, which a manager's `configure` Job reads as they do). Off, a remembered
   choice (`agent_tools.unasked`, an `agent_skill_tool_permissions` row) is bound to the tool id and
   its target only, as above. On, it is also bound to a strict target, written beside its lists and compared
   only while strict is on, one rule for every reader (`heldUnasked`, `toolPermissionTarget` with versions

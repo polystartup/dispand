@@ -3,6 +3,7 @@ import { eq, inArray } from "drizzle-orm";
 import { expect, onTestFinished, test, vi } from "vitest";
 import { openAttachment } from "../data/files.ts";
 import { artifacts, attachments, audit, chatQueue, messages, proposals, questions, runs, spendingCalls, stepRuns } from "../db/schema.ts";
+import { inScope } from "../db/scope.ts";
 import { CliHarnessAdapter } from "../engine/cli-harness.ts";
 import { Engine } from "../engine/engine.ts";
 import { ALL_TOOLS, callPlatformTool, type JobIdentity } from "../platform/call.ts";
@@ -428,34 +429,37 @@ test(
       const word = String(9_000_000_000 + version);
       const year = 2100 + version;
       late = [word, `"${year}-01-01T`];
-      await db
-        .update(spendingCalls)
-        .set({ costMicros: Number(word) })
-        .where(eq(spendingCalls.id, "call_lantern"));
-      await db.insert(audit).values({
-        ...{ id: `paused_${version}`, workspaceId: owner.workspaceId, ownerId: "ana", actor: { type: "job", runId }, at: new Date(Date.UTC(year, 0, 1)) },
-        ...{ action: "job.paused", resourceType: "job", resourceId: runId, jobId: runId, result: "ok", details: {} },
+      // As she writes them, whatever scope the read she interrupts runs in.
+      await inScope({ userId: ana.ownerId, workspaceId: ana.workspaceId }, async () => {
+        await db
+          .update(spendingCalls)
+          .set({ costMicros: Number(word) })
+          .where(eq(spendingCalls.id, "call_lantern"));
+        await db.insert(audit).values({
+          ...{ id: `paused_${version}`, workspaceId: owner.workspaceId, ownerId: "ana", actor: { type: "job", runId }, at: new Date(Date.UTC(year, 0, 1)) },
+          ...{ action: "job.paused", resourceType: "job", resourceId: runId, jobId: runId, result: "ok", details: {} },
+        });
+        await db.update(messages).set({ text: word }).where(inArray(messages.runId, its));
+        await db.update(artifacts).set({ title: word, code: word }).where(eq(artifacts.id, lantern.artifact));
+        await db.update(runs).set({ error: word }).where(inArray(runs.id, its));
+        await db
+          .update(stepRuns)
+          .set({ outputs: { said: word } })
+          .where(inArray(stepRuns.runId, its));
+        await db
+          .update(proposals)
+          .set({ items: [{ tool: "tables_create", input: { name: word } }] as never })
+          .where(eq(proposals.runId, runId));
+        const [approval, consult] = lantern.questions;
+        await db
+          .update(questions)
+          .set({ payload: { kind: "permission", toolName: "request_approval", input: { message: word }, canAlwaysAllow: false } })
+          .where(eq(questions.id, approval!));
+        await db
+          .update(questions)
+          .set({ payload: { kind: "consult", agentId: s.expert.id, question: word }, answer: { kind: "consult", text: word } as never })
+          .where(eq(questions.id, consult!));
       });
-      await db.update(messages).set({ text: word }).where(inArray(messages.runId, its));
-      await db.update(artifacts).set({ title: word, code: word }).where(eq(artifacts.id, lantern.artifact));
-      await db.update(runs).set({ error: word }).where(inArray(runs.id, its));
-      await db
-        .update(stepRuns)
-        .set({ outputs: { said: word } })
-        .where(inArray(stepRuns.runId, its));
-      await db
-        .update(proposals)
-        .set({ items: [{ tool: "tables_create", input: { name: word } }] as never })
-        .where(eq(proposals.runId, runId));
-      const [approval, consult] = lantern.questions;
-      await db
-        .update(questions)
-        .set({ payload: { kind: "permission", toolName: "request_approval", input: { message: word }, canAlwaysAllow: false } })
-        .where(eq(questions.id, approval!));
-      await db
-        .update(questions)
-        .set({ payload: { kind: "consult", agentId: s.expert.id, question: word }, answer: { kind: "consult", text: word } as never })
-        .where(eq(questions.id, consult!));
     };
     // Outside a transaction, each statement is one: what another person does lands between two of them.
     type Query = (...args: unknown[]) => Promise<unknown>;

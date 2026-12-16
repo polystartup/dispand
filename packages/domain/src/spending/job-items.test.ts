@@ -3,7 +3,7 @@ import { and, eq } from "drizzle-orm";
 import { expect, onTestFinished, test, vi } from "vitest";
 import type { ToolCaller } from "../cloud/runner.ts";
 import { fakeModel, say, type Script } from "../cloud/test-model.ts";
-import { audit, modelPrices, questions, runs, spendingCalls, stepRuns, triggers, workspaceMembers } from "../db/schema.ts";
+import { agents, audit, modelPrices, questions, runs, spendingCalls, stepRuns, triggers, workspaceMembers } from "../db/schema.ts";
 import { createEngine } from "../engine/cli-harness.ts";
 import { type PushPayload, PushSender, type Send } from "../push/sender.ts";
 import * as stepRows from "../engine/step-rows.ts";
@@ -397,6 +397,28 @@ test("job limit item › a manager whose own conversation consulted the Job read
   const [item] = await items(owner);
   expect(item).toMatchObject({ notice: { agentName: "Invoice clerk" }, jobLimit: { jobs: [{ runId: "run_asked", agentId: agent.id, mayStop: true }] } });
   expect(await call(router.questions.stopJobLimit, { questionId: item!.id, runIds: ["run_asked"] }, { context: owner })).toEqual({ jobs: 1 });
+});
+
+test("job limit item › a manager lets another person's Stem's Job spend more, and only that person stops it", async () => {
+  const owner = await ownerContext();
+  const mia = await personContext(owner, "mia", "member");
+  const { job } = await clerk(owner);
+  await job("run_review", 5, { ownerId: "mia" });
+  const [step] = await owner.db.select({ harnessId: stepRuns.harnessId }).from(stepRuns).where(eq(stepRuns.runId, "run_review"));
+  const stem = { id: "agent_stem_mia", name: "Stem", builtIn: "assistant" as const, systemPrompt: "" };
+  await owner.db.insert(agents).values({ ...stem, workspaceId: owner.workspaceId, ownerId: "mia", harnessId: step!.harnessId });
+  await owner.db
+    .update(runs)
+    .set({ agentId: stem.id, def: defaultWorkflowDef("job") })
+    .where(eq(runs.id, "run_review"));
+  const [item] = await items(owner);
+  expect(item).toMatchObject({ status: "pending", jobLimit: { jobs: [{ runId: "run_review", mayStop: false }] } });
+  const named = { questionId: item!.id, runIds: ["run_review"] };
+  await expect(call(router.questions.stopJobLimit, named, { context: owner })).rejects.toMatchObject({ code: "CONFLICT" });
+  expect((await owner.db.select({ status: runs.status }).from(runs).where(eq(runs.id, "run_review")))[0]).toEqual({ status: "running" });
+  expect(await call(router.questions.letGoOn, { ...named, cents: 1000 }, { context: owner })).toEqual({ jobs: 1 });
+  await call(router.runs.stop, { runId: "run_review" }, { context: mia });
+  expect((await owner.db.select({ status: runs.status }).from(runs).where(eq(runs.id, "run_review")))[0]).toEqual({ status: "failed" });
 });
 
 test("job limit item › its push to a manager says that a private conversation is concerned, and no agent", async () => {
