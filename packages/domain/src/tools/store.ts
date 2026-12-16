@@ -5,6 +5,7 @@ import { strictPermissionsOf } from "../agents/tool-ask.ts";
 import { type Holder } from "../agents/usage.ts";
 import type { Db, Tx } from "../db/client.ts";
 import { posix } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import { PluginServer } from "@dispand/runner-protocol";
 import { agentTools, pluginFiles, plugins, runners, tools as toolsTable } from "../db/schema.ts";
 import type { PluginComponents } from "../plugins/read-plugin.ts";
@@ -21,7 +22,7 @@ import { canonicalHash } from "../platform/approvals.ts";
 import { workspaceRefusal } from "../workspace/gate.ts";
 import { catalogEntry, signInOf } from "./catalog.ts";
 import { ToolError, type ToolAction, type ToolAuth, type ToolConnector, type ToolTarget, type ToolTransport } from "./mcp.ts";
-import { oauthStore } from "./oauth-store.ts";
+import { oauthStore, sameSignIn } from "./oauth-store.ts";
 import type { Admitted, InitialContext } from "../rpc/context.ts";
 import { uniqueConstraint } from "../db/unique.ts";
 
@@ -297,6 +298,11 @@ export function connectionTarget(db: Db, secrets: SecretBox, row: Row): ToolTarg
   return { ...target, oauth: oauthStore(db, secrets, row) };
 }
 
+/** Whether a tool read twice is at the same address, with the same headers and the same OAuth sign-in, its tokens refreshed or not. */
+export const sameTool = (secrets: SecretBox, a: Row, b: Row) =>
+  (["url", "urlSealed", "transport", "auth", "headersSealed"] as const).every((c) => isDeepStrictEqual(a[c], b[c])) &&
+  sameSignIn(secrets, a.id, a.oauthSealed, b.oauthSealed);
+
 /**
  * Lists the tool's actions again and stores them, or the reason it failed (the last actions
  * stay). The reason is a `ToolError`'s short text, never the server's answer.
@@ -309,7 +315,12 @@ export async function refreshActions(db: Db, secrets: SecretBox, connector: Tool
     if (!(error instanceof ToolError)) logError("tools.refresh failed", error, { ref: row.id });
     values = { actionsError: error instanceof ToolError ? error.stored : stored("tools.fail.listFailed") };
   }
-  const [updated] = await db.update(toolsTable).set(values).where(eq(toolsTable.id, row.id)).returning();
+  const updated = await db.transaction(async (tx) => {
+    const [now] = await tx.select().from(toolsTable).where(eq(toolsTable.id, row.id)).for("update");
+    // Pointed elsewhere or signed in otherwise meanwhile: neither the actions nor the failure is about what the tool is now.
+    if (!now || !sameTool(secrets, now, row)) return now;
+    return (await tx.update(toolsTable).set(values).where(eq(toolsTable.id, row.id)).returning())[0];
+  });
   // Deleted meanwhile: what was listed belongs to nobody.
   if (!updated) throw new ORPCError("NOT_FOUND", message("tools.notFound"));
   return updated;
