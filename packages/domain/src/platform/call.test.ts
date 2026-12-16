@@ -388,6 +388,7 @@ test("a table's deletion locks and writes no agent: the agents' rows that list i
   const { db, statements } = await recordingDb(context.db);
   await call(router.tables.delete, { id: t2.id }, { context: { ...context, db } });
   expect(statements.some((q) => q.startsWith('delete from "tables"'))).toBe(true);
-  expect(statements.filter((q) => /"agents"/.test(q))).toEqual([]);
+  // Read, for the Audit rows of those that lose it: without a lock.
+  expect(statements.filter((q) => /"agents"/.test(q) && !/^select (?!.* for )/s.test(q))).toEqual([]);
   expect(await savedTables(context, agent.id)).not.toContain(t2.id);
 });

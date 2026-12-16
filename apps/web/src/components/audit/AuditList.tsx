@@ -18,8 +18,11 @@ const shownAt = (at: string) => new Date(`${at.slice(0, 23)}Z`);
 const CENTS = new Set<string>(AUDIT_CENTS);
 const PRICES = new Set<string>(AUDIT_PRICES);
 
-/** Which words a row's action takes: a pause says what paused it. */
-const wordsFor = (row: Row) => (row.action === "job.paused" ? row.details.reason : undefined);
+/** Which words a row's action takes: a pause says what paused it, strict permissions what they were switched to. */
+function wordsFor({ action, details }: Row) {
+  if (action === "job.paused") return details.reason;
+  return action === "workspace.strictPermissionsSwitched" ? details.status : undefined;
+}
 
 function Actor({ row }: { row: Row }) {
   const { t } = useTranslation("audit");
@@ -37,7 +40,10 @@ function Actor({ row }: { row: Row }) {
           {t("actor.itsJob")}
         </Link>
       ) : (
-        <span className="font-mono break-all">{row.actor.runId}</span>
+        <>
+          {row.inPrivate.includes(row.actor.runId) && <>{t("privateConversation")} </>}
+          <span className="font-mono break-all">{row.actor.runId}</span>
+        </>
       )}
     </span>
   );
@@ -70,7 +76,7 @@ function Trace({ traceId, traceUrl }: { traceId: string; traceUrl: string | null
 /**
  * Audit rows, newest first, as `filter` narrows them: when, who, what, on what, how
  * it ended, the ids and names it names, and its trace, with a link where traces are opened
- * (`DISPAND_TRACE_URL`). A Job the reader can't open is its id, with no link. "Load more" reads the next page.
+ * (`DISPAND_TRACE_URL`). A Job the reader can't open is its id, with no link, and says when it is in a private conversation. "Load more" reads the next page.
  */
 export function AuditList({ filter = {}, live = false }: { filter?: Filter; live?: boolean }) {
   const { t } = useTranslation("audit");
@@ -135,7 +141,12 @@ export function AuditList({ filter = {}, live = false }: { filter?: Filter; live
                     </Link>
                   </>
                 ) : (
-                  row.resourceId && <span className="font-mono"> {row.resourceId}</span>
+                  row.resourceId && (
+                    <>
+                      {row.inPrivate.includes(row.resourceId) && <> · {t("privateConversation")}</>}
+                      <span className="font-mono break-all"> {row.resourceId}</span>
+                    </>
+                  )
                 )}
               </span>
             </div>

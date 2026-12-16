@@ -3,6 +3,8 @@ import { and, asc, count, eq, inArray, isNull, sql, ne } from "drizzle-orm";
 import { z } from "zod";
 import type { Db, Tx } from "../db/client.ts";
 import { agentTables, attachments, fields as fieldsTable, rows as rowsTable, runs, tables as tablesTable, workflows, workflowVersions } from "../db/schema.ts";
+import { beforeRemoval } from "../agents/audit.ts";
+import { calledBy } from "../audit/record.ts";
 import { newId } from "../ids.ts";
 import { type MessageKey, message } from "../messages/index.ts";
 import { memberProcedure } from "../rpc/context.ts";
@@ -255,8 +257,10 @@ const remove = memberProcedure.input(z.object({ id: z.string() })).handler(async
     if (referring) throw new ORPCError("CONFLICT", message("data.table.referredBy", { field: referring.field, table: referring.table }));
     // The agents' rows naming it first, as a plugin's removal takes them (its agents' deletion), before the delete's
     // cascade reaches its files' organization row. No agent is locked.
+    const recordLoss = await beforeRemoval(tx, { tables: [input.id] });
     await tx.delete(agentTables).where(eq(agentTables.tableId, input.id));
     await tx.delete(tablesTable).where(eq(tablesTable.id, input.id));
+    await recordLoss(calledBy(context));
   });
   publish(context.dataEvents, input.id);
 });

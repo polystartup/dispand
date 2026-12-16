@@ -22,6 +22,7 @@
   "page": {
     "continue": "Continue in the chat",
     "open": "Open in the chat",
+    "theirs": "Read-only: this run belongs to {{name}}.",
     "readOnly": "You can read this conversation but not continue it.",
     "failed": "Could not load this run.",
     "runs": "Runs",

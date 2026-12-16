@@ -36,14 +36,21 @@ Status: Prototype
     which it reads only through `jobs_get` if it may. It reacts to the workspace's Jobs and to shared conversations,
     never to a private conversation's, and says so wherever it is set up or shown. An agent's own Jobs never fire it.
   - **A conversation is private**: with any agent, only the person who started it reads it, with what its agent asked
-    other agents. Managers see in the Audit that it exists, never what it says. What an agent writes
+    other agents. Managers see in the Audit who chatted with which agent, when, and what it changed, never what it says. What an agent writes
     from it (a row, a file) is the workspace's, and shows a link to the conversation only to its person.
   - **Its person may share a conversation with the workspace**, all of it and what comes next, and stop at any time. The dialog says what
     colleagues will read, which of their private conversations and memory it may quote, when it read some, and which machines keep a copy. A chat on a dashboard is shared from there too. Colleagues read it live on the same chat page, its cards included, and answer, approve and stop nothing; only its person writes in it, and
     nobody is told. While it is shared, its agents read what the workspace reads and save to its memories. When its person leaves, it stops and stays readable.
+  - **Shared conversations are found in the sidebar and in search**, under "Shared by others", with their agent and their person's name, which a search
+    finds too. Yours come first, under "Yours", and say when they are shared. A private one is in nobody else's list or search; only a manager learns
+    that one waits, unnamed, when a budget or a limit per Job pauses it, and they can't open or stop it.
   - **What an agent learns in a private conversation goes to that person's private memory with it**, without asking: only
     their private conversations with that agent read it, and they alone see it, on the Memory page, from which they may
-    move an entry to a memory the workspace reads. An agent that one asks saves nothing.
+    move an entry to a memory the workspace reads. An agent that one asks saves nothing in any memory, but may write what it was told in a table.
+  - **A run that isn't a conversation is the workspace's**: every member, and every agent that reads Jobs, can read what a schedule, a poll, an event,
+    a button or a dashboard's form started, a workflow's runs and past ones included: prompts, outputs, transcripts and questions. "Runs" lists everyone's
+    and says who started each; "Your work" lists yours. Someone else's opens read-only: stopping it, answering its questions and
+    going on with it stay with whoever could before.
   - A chat says when **its agent moved** to another runner or model address: the next
     message takes the whole conversation there, or the first one after a pause while its session on the old runner is still open. It is a notice, and asks for no agreement.
   - An agent's schedule trigger set to **one at a time** skips a time that comes while its Job

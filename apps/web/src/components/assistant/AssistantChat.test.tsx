@@ -149,10 +149,10 @@ test("Stem's chat starts a Job of its chat trigger with the first message", asyn
   await user.type(await screen.findByLabelText("Message"), "Which agents touch Matters?{Enter}");
   // The empty thread opens the day-one conversation.
   expect(screen.getByText("Describe your business or use case and how you'd like to automate it.")).toBeTruthy();
-  await waitFor(() => expect(fake.runs.sendChat.mock.calls[0]![0]).toEqual({ runId: "run_1", text: "Which agents touch Matters?" }));
+  await waitFor(() => expect(fake.runs.sendChat.mock.calls[0]![0]).toEqual({ runId: "run_1", text: "Which agents touch Matters?", changeSeen: null }));
   expect(fake.jobs.start.mock.calls[0]![0]).toEqual({ triggerId: "trigger_chat", timezone: localTimezone(), changeSeen: null });
   // Only Stem's chat Jobs are followed.
-  expect(fake.runs.list.mock.calls[0]![0]).toEqual({ triggerId: "trigger_chat", kind: "chat" });
+  expect(fake.runs.list.mock.calls[0]![0]).toEqual({ triggerId: "trigger_chat", kind: "chat", mine: true });
   // The URL takes the conversation it started.
   expect(opened).toEqual(["run_1"]);
 });
@@ -228,7 +228,7 @@ test("Stem without a chat gets one when its page opens, never the first run", as
   mount();
   expect(await screen.findByRole("region", { name: "Stem" })).toBeTruthy();
   expect(fake.agents.chat.mock.calls.map((c) => c[0])).toEqual([{ agentId: "agent_a" }]);
-  expect(fake.runs.list.mock.calls[0]![0]).toEqual({ triggerId: "made", kind: "chat" });
+  expect(fake.runs.list.mock.calls[0]![0]).toEqual({ triggerId: "made", kind: "chat", mine: true });
   expect(fake.agents.ensureAssistant).not.toHaveBeenCalled();
 });
 
@@ -258,7 +258,9 @@ test("an agent's chat that can't be made says so under the agent's name, its plu
 
 /** What `runs.access` tells of the conversation `runId`. */
 const access = (runId: string, conversation: { shared: boolean; mine: boolean }) => ({
+  workspaceId: "w_1",
   canManage: conversation.mine,
+  startedBy: conversation.mine ? null : "Ada",
   acknowledged: null,
   canAcknowledge: false,
   conversation: { id: runId, workspaceId: "w_1", version: 1, person: "Ada", ...conversation },
@@ -275,6 +277,8 @@ const listed = (id: string, over: object = {}) => ({
   triggerId: "mail",
   isStem: false,
   activityAt: at,
+  shared: true,
+  startedBy: "Ada",
   canContinue: false,
   ...over,
 });
@@ -427,7 +431,9 @@ test("Stem's composer takes files: an image pasted before the first message goes
   fireEvent.paste(input, { clipboardData: { files: [new File(["png"], "screen.png", { type: "image/png" })], getData: () => "" } });
   expect(await screen.findByText("screen.png")).toBeTruthy();
   await user.type(input, "What's wrong here?{Enter}");
-  await waitFor(() => expect(fake.runs.sendChat.mock.calls[0]![0]).toEqual({ runId: "run_1", text: "What's wrong here?", attachmentIds: ["att_9"] }));
+  await waitFor(() =>
+    expect(fake.runs.sendChat.mock.calls[0]![0]).toEqual({ runId: "run_1", text: "What's wrong here?", changeSeen: null, attachmentIds: ["att_9"] }),
+  );
 });
 
 test("applying a choice to an existing chat persists only on that run; a new conversation uses the agent defaults", async () => {

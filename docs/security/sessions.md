@@ -149,9 +149,11 @@
   line by line: reads, `:workspace`'s read-everywhere minus every `machineConfigPaths` entry
   (as given, as its real path, and wherever a symlink inside it leads, followed transitively),
   denied outright, so a session reads neither the runner's
-  token nor the CLIs' config or credentials, except, outside a restricted Job, Codex's own `plugins/cache`, `plugins/marketplaces` and `skills/`
-  in its home when they exist, readable for plugin code and skills (no credential or settings there) (Claude's allowlist is narrower; Codex can't express
-  one, and those paths are what its reads must never reach). The sandbox is asked to hide only
+  token nor the CLIs' config or credentials. On macOS, outside a restricted Job, Codex's own `plugins/cache`, `plugins/marketplaces` and `skills/`
+  in its home stay readable when they exist, for plugin code and skills (no credential or settings there). On Linux they are hidden with the rest of the
+  home: Codex's sandbox there reopens nothing inside a hidden folder but what a session may write. So, on both, a plugin's skills granted to
+  the agent are read from the runner's own copy, never from the one installed in that home (`nativeTwins` in `codex/skills.ts`, see `plugins.md`).
+  (Claude's allowlist is narrower; Codex can't express one, and those paths are what its reads must never reach.) The sandbox is asked to hide only
   what it can mount over, or it fails the session: an entry inside another one is covered by the
   outer one; a socket or a device holds no config or credential and isn't listed; nor is
   anything inside Codex's own socket folder (`/tmp/codex-daemon-<uid>`, which Codex's home links
@@ -161,8 +163,15 @@
   by those links alone (`tmp/arg0*/*/codex-linux-sandbox`, `apply_patch` and `applypatch`), in the hidden homes
   themselves, and only an executable file named `codex` that no other link leads to counts; any other link in the home
   still hides where it leads. Codex's own installer puts the program
-  inside its home, where the sandbox hides it, so Codex sessions don't start with it yet: install Codex with npm,
-  Homebrew or mise. File changes are still refused against the whole list. The rest of the machine (other
+  inside its home, where the sandbox hides it. The home stays hidden whole, and sessions run a copy of that release
+  (`codex/standalone.ts`), under the runner's state folder: only a release folder of that installer's layout is ever copied
+  (it holds no credential), as files of their own (a hard link would be the hidden file itself), and every session's profile makes the folder
+  of copies read-only. The runner's state folder (`$XDG_STATE_HOME/dispand-runner`) must not be put in a temporary folder: sessions may write
+  there, so they could move the folder itself, with the skills, plugins and copies the runner keeps in it. A command the owner approved outside the sandbox (below) can still write there, as it can to
+  an npm, Homebrew or mise Codex, to Claude Code and to anything else the machine user owns: only a denied path resists it, and the sandbox
+  must read this one to run it. We accept that for sessions already open; a copy that changed in any way since it was made
+  runs no new session (checked right before it starts). An update of Codex gets a new copy at the next session, and the old one is removed with its last session;
+  the runner removes what is left when it starts. File changes are still refused against the whole list. The rest of the machine (other
   repositories, `~/.ssh`) stays readable, and Codex's known-safe read-only commands run without
   a question: accepted, the price of Codex's own
   sandbox; writes, only the run folder, minus
@@ -306,13 +315,23 @@
   **Codex** takes no such list: `OUTSIDE` in `apps/runner/src/codex/config.ts` turns off its apps (the account's
   connectors, cloud automations and shared pages), the user's browser and desktop, and memories of other sessions. Its
   subagent tools see only the session's own thread tree.
+  On both CLIs, each call of a tool the session keeps is a step in its chat with the tool's name alone: never the query, the
+  path, the image, a subagent's task or what came back (an approval shows what it asks about). In
+  `apps/runner/src/codex/session.ts`, `ITEM_TOOLS` lists every type of item Codex reports, with the name its step takes or
+  that it has none (its reasoning), and `SUBAGENT_CALLS` every call to a subagent. Codex reports nothing when a subagent's
+  start is refused or its subagents are listed: those leave no step.
   In the container image the same holds, and the account is out of reach anyway: a worker's only way to the provider is
   a forwarder or relay that sends model calls alone (above), and its home is fresh.
   Tests: `claude-parts.test.ts` (the list and the settings), `claude-verdict.test.ts` ("a subagent (%s) runs inside the
   session…", and the refused tools in every mode), `codex/config.test.ts` ("no session (%o) reaches the machine user's
   account, browser, desktop or other sessions"), and `codex/restricted-tools.test.ts`, which fails on a tool Codex offers
-  that nobody has classified. That one needs a Codex, which CI hasn't: `codex/config.test.ts` fails in CI when the image's
-  Codex moves to a version it wasn't run on, and an account's own tools show only in a signed-in session.
+  that nobody has classified, and on a type of item or a subagent call missing from those two lists: in CI it runs on the
+  Codex the runner's images install, signed out and signed in to a stand-in ChatGPT account. The account adds image
+  generation: we decided an ordinary session keeps it, as one of Codex's own abilities on the account that already pays
+  for the model; a restricted one doesn't get it.
+  `test/oldest-clis.test.ts` covers the oldest version of each CLI the runner accepts, as a CLI ignores a setting it
+  doesn't know: in CI it runs both signed in to a stand-in account with these features on, with and without what the
+  runner turns off (Codex's apps and memories only: its browser and desktop tools come with its desktop app).
   **What this doesn't hold:** it limits the CLI's tools and the features named here, not the machine user's own CLI
   profile, which a session that isn't steered loads on the bare install ([runner.md](runner.md)): their MCP servers and
   plugins, one that drives a browser included (a call asks as any MCP call does, so not in bypass; Claude Code reads a server's resources

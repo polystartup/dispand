@@ -15,7 +15,7 @@ async function setup() {
   const agent = await call(router.agents.create, { name: "Clerk", harnessId: harness.id, systemPrompt: "Be brief." }, { context });
   const trigger = (config: TriggerConfig) =>
     call(router.triggers.create, { agentId: agent.id, name: "Mail", instructions: "Sort the mail.", config }, { context });
-  return { context, agent, trigger };
+  return { context, harness, agent, trigger };
 }
 
 test("starts a Job from a button trigger", async () => {
@@ -65,9 +65,11 @@ test("refuses a disabled trigger and a schedule trigger; another person of the w
     .join("; ");
   const other = { ...context, headers: new Headers({ cookie }) };
   const { runId } = await call(router.jobs.start, { triggerId: button.id }, { context: other });
-  // Eve's Job, listed among her runs, not the trigger author's.
-  expect(await call(router.runs.list, {}, { context })).toEqual([]);
-  expect((await call(router.runs.list, {}, { context: other })).map((r) => r.id)).toEqual([runId]);
+  // Eve's Job, among her own runs, not the trigger author's, who reads it as hers.
+  const list = async (as: typeof context, mine?: boolean) => (await call(router.runs.list, { mine }, { context: as })).map((r) => [r.id, r.startedBy]);
+  expect(await list(context, true)).toEqual([]);
+  expect(await list(context)).toEqual([[runId, "Eve"]]);
+  for (const mine of [true, false]) expect(await list(other, mine)).toEqual([[runId, null]]);
 });
 
 test("runs.list filters by agentId and by workflowId", async () => {
@@ -271,15 +273,15 @@ test("a person's chat and what it consulted are listed, and their consults read,
 
 test("a consult says what it knows of its asker only to a reader of that asker", async () => {
   const s = await privateChat();
-  // A workflow run of Mia's in no conversation, only hers to read, consulted the Clerk: the workspace reads that Job.
-  await s.context.db
-    .insert(runsTable)
-    .values({ id: "flow", workspaceId: s.context.workspaceId, ownerId: "user_mia", source: "workflow", agentId: s.agent.id, version: 0, status: "running" });
-  const consulted = await consult(s.context.db, "flow", s.agent.id, null);
-  const [row] = await s.context.db.select().from(runsTable).where(eq(runsTable.id, consulted));
-  const marks = async (ownerId: string) => (await consultMarks({ db: s.context.db, ownerId }, [row!])).get(consulted);
-  expect(await marks("user_mia")).toEqual({ waitingOn: null, consultedBy: "Clerk" });
-  expect(await marks("user_bob")).toEqual({ waitingOn: null, consultedBy: null });
-  expect((await call(router.jobs.consults, { runId: consulted }, { context: s.mia })).answering).toMatchObject({ runId: "flow", question: SECRET });
-  expect((await call(router.jobs.consults, { runId: consulted }, { context: s.bob })).answering).toBeNull();
+  const marks = async (as: typeof s.mia & { job?: typeof s.inside.job }) => {
+    const [row] = await s.context.db.select().from(runsTable).where(eq(runsTable.id, s.consulted));
+    return (await consultMarks({ db: s.context.db, ownerId: as.ownerId, job: as.job }, [row!])).get(s.consulted);
+  };
+  // The consulted Job reads itself, and not the chat that asked it: its answer goes to another agent.
+  const itself = { ...s.mia, job: { ...s.inside.job, runId: s.consulted } };
+  expect(await marks(s.mia)).toEqual({ waitingOn: null, consultedBy: s.agent.name });
+  expect(await marks(itself)).toEqual({ waitingOn: null, consultedBy: null });
+  const answering = async (as: typeof s.mia) => (await call(router.jobs.consults, { runId: s.consulted }, { context: as })).answering;
+  expect(await answering(s.mia)).toMatchObject({ runId: s.chatId, question: SECRET });
+  expect(await answering(itself)).toBeNull();
 });

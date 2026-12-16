@@ -2,8 +2,8 @@ import { call } from "@orpc/server";
 import type { HarnessEvent } from "@dispand/runner-protocol";
 import { and, asc, eq, isNotNull } from "drizzle-orm";
 import { expect, onTestFinished, test, vi } from "vitest";
+import { withIdentity } from "../auth.ts";
 import { REQUEST_APPROVAL } from "../cloud/builtins.ts";
-import { inScope } from "../db/scope.ts";
 import { forced } from "../db/test-support.ts";
 import {
   agentConsults,
@@ -199,9 +199,13 @@ test("someone back from the archive goes on in their chat", async () => {
 test("someone back once the pass has listed their chat, before it ends it, keeps it going", async () => {
   const s = await setup();
   const { runId } = await s.start(s.chat.id, s.bo.ownerId);
-  // In the organization's scope, as the product archives: the pass's own, the workspace's, may not under row-level security.
+  // On Better Auth's database, as the product archives: the domain's may be a login that can't change a person.
   const setArchived = (archivedAt: Date | null) =>
-    inScope({ userId: s.context.ownerId, organizationId: s.organizationId }, () => s.db.update(user).set({ archivedAt }).where(eq(user.id, s.bo.ownerId)));
+    withIdentity(
+      s.context,
+      async (authTx) => void (await authTx.update(user).set({ archivedAt }).where(eq(user.id, s.bo.ownerId))),
+      async () => {},
+    );
   await setArchived(new Date());
   const pass = s.engine as unknown as { endConversation(id: string): Promise<void> };
   const end = pass.endConversation.bind(pass);

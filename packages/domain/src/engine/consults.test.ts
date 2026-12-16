@@ -551,18 +551,32 @@ test("restarts: a consult with no Job yet is opened, one whose Job ended is answ
   expect(await s.context.db.select().from(agentConsults)).toHaveLength(3);
 });
 
-test.each(["restart", "tick"] as const)("a consult an older build held behind an Approval that is gone opens at the next %s", async (by) => {
-  const s = await setup();
-  const asker = await s.start();
-  const rootId = (await s.run(asker.runId)).rootId!;
-  // Held as it was then: pending, with no Job and in no inbox.
-  await s.context.db.update(roots).set({ state: "paused" }).where(eq(roots.id, rootId));
-  const q = await s.consult(asker.sessionId, s.expert.id);
-  await s.context.db.update(roots).set({ state: "going" }).where(eq(roots.id, rootId));
-  if (by === "restart") await s.restart();
-  else await s.engine().redrain();
-  expect(await s.run(await s.consulted(q.id))).toMatchObject({ agentId: s.expert.id });
-});
+test.each(["restart", "tick"] as const)(
+  "a consult an older build held behind an Approval that is gone is refused at the next %s, and its Job goes on",
+  async (by) => {
+    const s = await setup();
+    const asker = await s.start();
+    const { rootId, snapshot } = await s.run(asker.runId);
+    // Held as it was then: pending, with no Job and in no inbox.
+    await s.context.db.update(roots).set({ state: "paused" }).where(eq(roots.id, rootId!));
+    const q = await s.consult(asker.sessionId, s.expert.id);
+    await s.context.db.update(roots).set({ state: "going" }).where(eq(roots.id, rootId!));
+    // What migration 0182 leaves such a Job: nobody to consult.
+    await s.context.db
+      .update(runs)
+      .set({ snapshot: { ...snapshot!, consults: [] } })
+      .where(eq(runs.id, asker.runId));
+    if (by === "restart") await s.restart();
+    else await s.engine().redrain();
+    expect(await s.answered(asker.sessionId)).toEqual([{ kind: "consult", outcome: "failed", text: NOT_LISTED }]);
+    expect(await s.question(q.id)).toMatchObject({ status: "answered", consultRunId: null, addresseeAgentId: null });
+    expect(await s.context.db.select().from(runs).where(eq(runs.agentId, s.expert.id))).toEqual([]);
+    expect((await s.run(asker.runId)).status).toBe("running");
+    // Asked again, it is refused at once.
+    const again = await s.consult(asker.sessionId, s.expert.id);
+    expect(await s.question(again.id)).toMatchObject({ status: "answered", consultRunId: null });
+  },
+);
 
 test('a former "ask before use" entry consults without an Approval', async () => {
   const s = await setup();

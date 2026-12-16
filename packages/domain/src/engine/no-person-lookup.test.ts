@@ -62,9 +62,17 @@ const ALLOWED: [string, string, string, number, Kind][] = [
   [
     "workflows/procedures.ts",
     "access",
-    "return { canManage: run.ownerId === context.ownerId, acknowledged: may && failure?.at ? { at: failure.at, by: failure.by } : null, canAcknowledge: may && !!failure?.open, conversation: await sharingOf(context.db, run, context.ownerId), };",
+    "return { workspaceId: place.workspaceId, canManage: run.ownerId === context.ownerId, startedBy: starter?.name ?? null, acknowledged: may && failure?.at ? { at: failure.at, by: failure.by } : null, canAcknowledge: may && !!failure?.open, conversation: await sharingOf(context.db, run, context.ownerId), };",
     1,
     "caller",
+  ],
+  // The name of the run's person, on its page.
+  [
+    "workflows/procedures.ts",
+    "access",
+    "const [starter] = run.ownerId && run.ownerId !== context.ownerId ? await context.db .select({ name: user.name }) .from(user) .where(and(eq(user.id, run.ownerId), hasRole(context.db, run.ownerId, place.workspaceId))) : [];",
+    1,
+    "identity",
   ],
   // Told to the person who writes there alone.
   [
@@ -97,13 +105,7 @@ const ALLOWED: [string, string, string, number, Kind][] = [
   ["platform/tools.ts", "deletedTriggerBudget", "const person = job.ownerId;", 1, "identity"],
   ["platform/tools.ts", "deletedAgentHolds", "const person = job.ownerId;", 1, "identity"],
   ["platform/token.ts", "jobOfToken", "if (!run?.agentId || !run.tokenHash || !run.ownerId) return null;", 1, "identity"],
-  [
-    "platform/cloud.ts",
-    "jobOfSession",
-    "return row?.agentId && row.ownerId ? { runId: row.runId, ownerId: row.ownerId, workspaceId: row.workspaceId, agentId: row.agentId } : null;",
-    1,
-    "identity",
-  ],
+  ["platform/cloud.ts", "jobOfSession", "return row?.agentId && row.ownerId ? { ...row, ownerId: row.ownerId, agentId: row.agentId } : null;", 1, "identity"],
   [
     "engine/tooling.ts",
     "sessionTooling",
@@ -239,7 +241,7 @@ const ALLOWED: [string, string, string, number, Kind][] = [
   [
     "jobs/failures.ts",
     "mayAcknowledge",
-    'export const mayAcknowledge = (run: { ownerId: string | null }, userId: string, role: Access["role"]) => run.ownerId === userId || role === "owner" || role === "manager";',
+    'export const mayAcknowledge = (run: { ownerId: string | null; source: string }, userId: string, role: Access["role"]) => run.ownerId === userId || (run.source !== "workflow" && (role === "owner" || role === "manager"));',
     1,
     "identity",
   ],
@@ -254,7 +256,7 @@ const ALLOWED: [string, string, string, number, Kind][] = [
   [
     "jobs/failures.ts",
     "acknowledgeFailure",
-    "const which = (run: NonNullable<Awaited<ReturnType<typeof read>>>) => and( eq(runs.workspaceId, run.workspaceId), readableRun(reader), unacknowledgedFailure(), earlier ? and( eq(failureSource, run.source), run.ownerId ? eq(runs.ownerId, run.ownerId) : isNull(runs.ownerId), run.finishedAt ? or(lt(runs.finishedAt, run.finishedAt), and(eq(runs.finishedAt, run.finishedAt), lte(runs.id, runId))) : eq(runs.id, runId), ) : eq(runs.id, runId), );",
+    "const which = (run: NonNullable<Awaited<ReturnType<typeof read>>>) => and( eq(runs.workspaceId, run.workspaceId), readableRun(reader), unacknowledgedFailure(), earlier ? and( eq(failureSource, run.from), run.ownerId ? eq(runs.ownerId, run.ownerId) : isNull(runs.ownerId), run.finishedAt ? or(lt(runs.finishedAt, run.finishedAt), and(eq(runs.finishedAt, run.finishedAt), lte(runs.id, runId))) : eq(runs.id, runId), ) : eq(runs.id, runId), );",
     1,
     "identity",
   ],
@@ -432,7 +434,7 @@ const ALLOWED: [string, string, string, number, Kind][] = [
   [
     "platform/token.ts",
     "jobOfToken",
-    "return { runId: run.id, ownerId: run.ownerId, workspaceId: run.workspaceId, agentId: run.agentId, scope, traceId: run.traceId, spanId: run.spanId };",
+    "return { runId: run.id, ownerId: run.ownerId, workspaceId: run.workspaceId, agentId: run.agentId, shareVersion: live.shareVersion ?? undefined, scope, traceId: run.traceId, spanId: run.spanId, };",
     1,
     "identity",
   ],

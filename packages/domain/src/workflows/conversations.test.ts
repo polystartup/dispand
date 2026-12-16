@@ -106,8 +106,8 @@ test("classifies by readership, opens only current chat targets, and reads the s
   const list = (context: typeof a | typeof peer, query?: string) => call(router.runs.conversations, { query }, { context });
   expect(await list(a)).toEqual(
     expect.arrayContaining([
-      expect.objectContaining({ id: "shared", scope: "workspace", canContinue: false, isStem: false }),
-      expect.objectContaining({ id: "my-stem", scope: "personal", canContinue: true, isStem: true }),
+      expect.objectContaining({ id: "shared", scope: "workspace", shared: true, startedBy: "pat", canContinue: false, isStem: false }),
+      expect.objectContaining({ id: "my-stem", scope: "personal", shared: false, startedBy: null, canContinue: true, isStem: true }),
       expect.objectContaining({ id: "extra-stem", scope: "personal", canContinue: false }),
       expect.objectContaining({ id: "legacy1", scope: "personal", canContinue: false, title: "Mail", agentName: "Clerk" }),
     ]),
@@ -120,6 +120,17 @@ test("classifies by readership, opens only current chat targets, and reads the s
     ["private", "personal", true],
     ["shared", "personal", true],
   ]);
+  // To its own person a shared one says it is, and no name.
+  expect(await list(peer, "mail")).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ id: "shared", shared: true, startedBy: null }),
+      expect.objectContaining({ id: "private", shared: false, startedBy: null }),
+    ]),
+  );
+  // Found by its person's name, as typed: the shared one alone, never a private one, for a colleague or the owner.
+  const guest = await personContext(owner, "lou", "member");
+  for (const reader of [a, guest]) expect((await list(reader, "PAT")).map((s) => s.id)).toEqual(["shared"]);
+  expect((await list(guest)).map((s) => s.id)).toEqual(["shared"]);
   expect((await list(a, "Stem")).map((s) => s.id).sort()).toEqual(["extra-stem", "my-stem"]);
   expect(await list(b, "mail")).toEqual([]);
   await db.update(runs).set({ contentRemovedAt: new Date() }).where(eq(runs.id, "my-stem"));
@@ -128,6 +139,9 @@ test("classifies by readership, opens only current chat targets, and reads the s
   expect(await list(a, "Clerk")).toEqual(expect.arrayContaining([expect.objectContaining({ id: "shared", canContinue: false, triggerId: null })]));
   await db.delete(workspaceMembers).where(eq(workspaceMembers.userId, peer.ownerId));
   await expect(list(peer, "mail")).rejects.toMatchObject({ code: "NOT_FOUND" });
+  // Gone from the workspace, they are named nowhere, and found by no name.
+  expect(await list(a, "Clerk")).toEqual(expect.arrayContaining([expect.objectContaining({ id: "shared", startedBy: null })]));
+  expect(await list(a, "pat")).toEqual([]);
 });
 
 test("a conversation only links to a writable chat when its step still accepts messages or can reopen", async () => {
@@ -376,9 +390,10 @@ test("a failed eligibility check or reroute keeps other conversations visible", 
     await tx.execute(sql`select 1/0`);
     return false;
   });
+  // The failure is the owner's to see to: to Pat, one more ended conversation, after the work under way.
   const unrelatedAndWorking = [
-    { id: "other", state: "failed" },
     { id: "shared", state: "working" },
+    { id: "other", state: "failed" },
   ];
   expect(await forViewer(peer)).toMatchObject(unrelatedAndWorking);
   expect(await forViewer(peer)).toMatchObject([
@@ -394,7 +409,10 @@ test("a failed eligibility check or reroute keeps other conversations visible", 
   expect(await forViewer(peer)).toMatchObject(unrelatedAndWorking);
   expect(reassign).toHaveBeenCalledTimes(2);
   // In a conversation the question has no next hop: it never reaches the owner, who sees their run working.
-  expect(await forViewer(owner)).toMatchObject(unrelatedAndWorking);
+  expect(await forViewer(owner)).toMatchObject([
+    { id: "other", state: "failed" },
+    { id: "shared", state: "working" },
+  ]);
 });
 
 test.skipIf(!onPostgres)("one snapshot determines both the eligibility of a routed question and its conversation priority", async () => {
@@ -414,11 +432,15 @@ test.skipIf(!onPostgres)("one snapshot determines both the eligibility of a rout
   expect(await forViewer(peer)).toMatchObject([{ id: "shared", state: "working" }]);
 });
 
-test("without a search, an audience's older failure still outranks a hundred newer completions; a search reaches older ones", async () => {
-  const { db, shared, feed } = await setup();
+test("without a search, the reader's own older failure and decision still outrank a hundred newer completions, another person's don't; a search reaches older ones", async () => {
+  const { owner, db, shared: own, feed } = await setup();
+  const peer = await personContext(owner, "pat", "member");
+  // All shared: Pat reads them too.
+  const shared = { ...own, sharedAt: new Date() };
   const old = new Date("2020-01-01T10:00:00Z");
   await db.insert(runs).values([
     { ...shared, id: "old-failure", conversationId: "old-failure", status: "failed", createdAt: old, finishedAt: old },
+    { ...shared, id: "old-decision", conversationId: "old-decision", status: "failed", error: STOPPED, createdAt: old, finishedAt: old },
     {
       ...shared,
       id: "old-success",
@@ -437,10 +459,38 @@ test("without a search, an audience's older failure still outranks a hundred new
       finishedAt: new Date(Date.UTC(2021, 0, 1, 0, i)),
     })),
   ]);
-  const ids = (await feed()).map((s) => s.id);
-  expect(ids).toContain("old-failure");
-  expect(ids).not.toContain("old-success");
+  // A checkpoint's Approval outlives the chat it was in, once stopped.
+  await db.insert(questions).values({
+    id: "checkpoint",
+    runId: "old-decision",
+    ownerId: owner.ownerId,
+    addresseeId: owner.ownerId,
+    placement: "chat",
+    kind: "approval",
+    payload: { kind: "permission", toolName: "checkpoint", input: {}, canAlwaysAllow: true },
+    status: "pending",
+  });
+  expect((await feed()).map((s) => s.id)).toEqual(["old-decision", "old-failure", "newer-99"]);
+  expect((await call(router.runs.conversations, {}, { context: peer })).map((s) => s.id)).toEqual(["newer-99", "newer-98", "newer-97"]);
   expect((await feed("Archivist")).map((s) => s.id)).toEqual(["old-success"]);
+});
+
+test("a hundred newer stopped conversations push no completed one out of the list", async () => {
+  const { db, shared, feed, inState } = await setup();
+  const old = new Date("2020-01-01T10:00:00Z");
+  await db.insert(runs).values([
+    { ...shared, id: "completed", conversationId: "completed", status: "succeeded", createdAt: old, finishedAt: old },
+    ...Array.from({ length: 100 }, (_, i) => ({
+      ...shared,
+      id: `stopped-${i}`,
+      conversationId: `stopped-${i}`,
+      status: "failed" as const,
+      error: STOPPED,
+      finishedAt: new Date(Date.UTC(2021, 0, 1, 0, i)),
+    })),
+  ]);
+  expect((await feed()).map((s) => s.id)).toEqual(["completed"]);
+  expect(await inState("stopped")).toHaveLength(10);
 });
 
 test("one conversation is found by its id even when 11 newer ones push it out of the list and the search", async () => {

@@ -246,8 +246,15 @@ test("a run's page reads who acknowledged its failure, and whether the reader ma
   const s = await setup();
   const job = await s.run({ ownerId: "user_mia" });
   const access = (as: typeof s.context, runId = job) => call(router.runs.access, { runId }, { context: as });
-  expect(await access(s.mia)).toEqual({ canManage: true, acknowledged: null, canAcknowledge: true, conversation: null });
-  expect(await access(s.max)).toMatchObject({ canManage: false, acknowledged: null, canAcknowledge: true });
+  expect(await access(s.mia)).toEqual({
+    workspaceId: s.context.workspaceId,
+    canManage: true,
+    startedBy: null,
+    acknowledged: null,
+    canAcknowledge: true,
+    conversation: null,
+  });
+  expect(await access(s.max)).toMatchObject({ canManage: false, startedBy: "user_mia", acknowledged: null, canAcknowledge: true });
   expect(await access(s.bob)).toMatchObject({ canManage: false, acknowledged: null, canAcknowledge: false });
   await s.acknowledge(s.max, job);
   for (const as of [s.mia, s.max]) expect(await access(as)).toMatchObject({ acknowledged: { at: expect.any(Date), by: "user_max" }, canAcknowledge: false });
@@ -256,19 +263,28 @@ test("a run's page reads who acknowledged its failure, and whether the reader ma
   // Acknowledged on upgrade, or by a person deleted since: by nobody.
   const old = await s.run({ failureAcknowledgedAt: new Date("2026-01-01T00:00:00Z") });
   expect(await access(s.context, old)).toEqual({
+    workspaceId: s.context.workspaceId,
     canManage: true,
+    startedBy: null,
     acknowledged: { at: new Date("2026-01-01T00:00:00Z"), by: null },
     canAcknowledge: false,
     conversation: null,
   });
   // Nothing to see to on a run that didn't fail by itself, even one the upgrade marked.
   const stopped = await s.run({ error: STOPPED, failureAcknowledgedAt: new Date("2026-01-01T00:00:00Z") });
-  expect(await access(s.context, stopped)).toEqual({ canManage: true, acknowledged: null, canAcknowledge: false, conversation: null });
+  expect(await access(s.context, stopped)).toEqual({
+    workspaceId: s.context.workspaceId,
+    canManage: true,
+    startedBy: null,
+    acknowledged: null,
+    canAcknowledge: false,
+    conversation: null,
+  });
   // Seen to in the run's own workspace, whichever one the request names.
   const { a } = await secondWorkspace(s.context, "ws_other");
   const here = { ...s.context, headers: a.headers };
   const elsewhere = await s.run({ workspaceId: "ws_other", agentId: null });
-  expect(await access(here, elsewhere)).toMatchObject({ canAcknowledge: true });
+  expect(await access(here, elsewhere)).toMatchObject({ workspaceId: "ws_other", canAcknowledge: true });
   expect(await s.acknowledge(here, elsewhere)).toEqual({ acknowledged: true });
 });
 
@@ -336,4 +352,24 @@ test("an item is one person's: a manager sees to a member's from its latest Job,
   expect(await s.acknowledge(s.max, latest, true)).toEqual({ acknowledged: true });
   expect(await s.count(s.mia)).toEqual({ count: 0 });
   expect(await s.failures(s.context)).toEqual([owners]);
+});
+
+test("a workflow run's failure is its person's alone to see to: a manager and the owner, who read the run, neither acknowledge it nor are told who did", async () => {
+  const s = await setup();
+  const flow = await s.run({ ownerId: "user_mia", source: "workflow", agentId: null });
+  for (const as of [s.max, s.context, s.bob]) {
+    expect(await call(router.runs.access, { runId: flow }, { context: as })).toEqual({
+      workspaceId: s.context.workspaceId,
+      canManage: false,
+      startedBy: "user_mia",
+      acknowledged: null,
+      canAcknowledge: false,
+      conversation: null,
+    });
+    for (const earlier of [false, true]) await expect(s.acknowledge(as, flow, earlier)).rejects.toMatchObject({ code: "NOT_FOUND" });
+    expect(await s.failures(as)).toEqual([]);
+  }
+  expect(await s.failures(s.mia)).toEqual([flow]);
+  expect(await s.acknowledge(s.mia, flow)).toEqual({ acknowledged: true });
+  expect(await call(router.runs.access, { runId: flow }, { context: s.max })).toMatchObject({ acknowledged: null, canAcknowledge: false });
 });

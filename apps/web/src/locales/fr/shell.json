@@ -85,7 +85,9 @@
   },
   "history": {
     "heading": "Conversations",
-    "personal": "Personnelles",
+    "personal": "Les vôtres",
+    "shared": "Partagée",
+    "agentAndPerson": "{{agent}} · {{name}}",
     "workspace": "Partagées par d’autres",
     "viewAll": "Tout voir",
     "empty": "Aucune conversation à afficher.",

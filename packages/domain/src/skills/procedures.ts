@@ -1,11 +1,13 @@
 import { ORPCError } from "@orpc/server";
 import { assertSameWorkspace } from "../db/same-workspace.ts";
 import { createHash } from "node:crypto";
-import { and, asc, eq, inArray, notInArray, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, notInArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Db } from "../db/client.ts";
+import { recordAgentUpdated } from "../agents/audit.ts";
 import { agentUsingPackage } from "../agents/usage.ts";
 import {
+  agents,
   agentSkillToolPermissions,
   plugins,
   skillFiles,
@@ -309,15 +311,25 @@ const update = memberProcedure.input(Fields.extend(PackageId.shape)).handler(asy
         .set({ name: fields.name, description: fields.description, updatedAt: sql`now()` })
         .where(eq(skillPackages.id, packageId));
       const access = await setRequiredTools(tx, packageId, fields.requiredToolIds);
-      // What agents remembered for a tool goes when the package stops requiring it.
-      await tx
+      // What agents remembered for a tool goes when the package stops requiring it: a conversation may still have the tool from another skill.
+      const forgotten = await tx
         .delete(agentSkillToolPermissions)
         .where(
           and(
             eq(agentSkillToolPermissions.skillPackageId, packageId),
             ...(fields.requiredToolIds.length ? [notInArray(agentSkillToolPermissions.toolId, fields.requiredToolIds)] : []),
           ),
-        );
+        )
+        .returning();
+      for (const { agentId, toolId, unasked, denied } of forgotten) {
+        if (unasked.length + denied.length === 0) continue;
+        // Stem isn't named (`agents/audit.ts`).
+        const [agent] = await tx
+          .select({ id: agents.id, builtIn: agents.builtIn })
+          .from(agents)
+          .where(and(eq(agents.id, agentId), isNull(agents.builtIn)));
+        if (agent) await recordAgentUpdated(tx, calledBy(context), agent, { permissions: "changed", toolId });
+      }
       await store(tx, { ...calledBy(context), access }, packageId, files, skills);
     })
     .catch(nameTaken(fields.name));

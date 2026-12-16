@@ -15,7 +15,7 @@ import { migrateTo } from "./upgrade-fixture.ts";
 // One Stem per workspace, on an install where each person had their own. Everything of one person's holds their word, so
 // a reader that shows someone else's is found whatever it shows it in.
 
-const BEFORE = "0184_stem_ordinary_budget";
+const BEFORE = "0185_strict_permissions_audit";
 const DAY_MS = 86_400_000;
 const now = new Date();
 const today = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
@@ -475,7 +475,7 @@ async function readBefore(db: Db, person: string) {
   const rows = await read<{ id: string }>(
     db,
     sql`select r.id from runs r left join runs c on c.id = r.conversation_id left join agents a on a.id = r.agent_id
-      where (r.conversation_id is null and (r.owner_id = ${person} or (r.source = 'agent' and a.built_in is distinct from 'assistant')))
+      where (r.conversation_id is null and (r.owner_id = ${person} or a.built_in is distinct from 'assistant'))
         or c.owner_id = ${person} or c.shared_at is not null`,
   );
   return rows.map((r) => r.id).sort();

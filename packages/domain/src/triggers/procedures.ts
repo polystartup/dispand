@@ -1,11 +1,11 @@
 import { ORPCError } from "@orpc/server";
-import { and, asc, desc, eq, inArray } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, type SQLWrapper } from "drizzle-orm";
 import { z } from "zod";
 import type { Db, Tx } from "../db/client.ts";
 import { agents, eventFires, fields, plugins, pollItems, polls, tables, triggerFires, triggers as triggersTable } from "../db/schema.ts";
 import { triggerHold } from "../spending/holds.ts";
 import { deleteTriggers } from "../spending/kept.ts";
-import { lockFires } from "../engine/step-rows.ts";
+import { lockAgents, lockFires } from "../engine/step-rows.ts";
 import { newId } from "../ids.ts";
 import { message, stored } from "../messages/index.ts";
 import { memberProcedure, type Admitted, type InitialContext } from "../rpc/context.ts";
@@ -14,6 +14,7 @@ import { tableScope } from "../platform/rights.ts";
 import { pollProblem } from "../tools/pollable.ts";
 import { cronProblem, nextFireAfter } from "../workflows/schedule.ts";
 import { overriddenAfter, refuseOwnDelete, sameValue } from "../plugins/overrides.ts";
+import { chatInstructions } from "../agents/chat-trigger.ts";
 import { calledBy, recordAudit } from "../audit/record.ts";
 import type { AuditAction } from "../audit/model.ts";
 import { canonicalJson, Concurrency, JOB, RateCap, TriggerConfig, TriggerFields } from "./model.ts";
@@ -209,18 +210,26 @@ async function view(context: Caller, row: Row) {
 }
 
 /**
- * A trigger's Audit row, in its change's transaction: its agent, name and kind, never its config or instructions.
- * A person's Assistant's trigger is theirs alone and managers read the Audit: its row keeps only the kind.
+ * Takes the agent before a trigger of it is made, changed or deleted: one at a time, so what `recordTrigger` finds changed
+ * since `opened` was read is this one's doing.
  */
-async function recordTrigger(
+const holdAgent = (tx: Tx, agentId: string | SQLWrapper) => lockAgents(tx, eq(agents.id, agentId), "no key update");
+
+/**
+ * A trigger's Audit row, in its change's transaction: its agent, name and kind, never its config or instructions. It says when a
+ * manual trigger's instructions changed, `own` (a button may become a chat), or those of the chat its agent opens on (`scope`; `opened`, what they were): `engine/moved.ts`
+ * reads both. `startable`: people can now start this chat, which has instructions, and couldn't before (`status`). Stem's trigger keeps only its kind.
+ */
+export async function recordTrigger(
   tx: Tx,
-  context: Pick<InitialContext, "job"> & Pick<Admitted, "actorId" | "access">,
+  context: Parameters<typeof calledBy>[0],
   action: Extract<AuditAction, `trigger.${string}`>,
   row: Pick<Row, "id" | "agentId" | "name" | "kind">,
-  fields?: number,
+  { opened, own = false, startable = false, fields }: { opened: string; own?: boolean; startable?: boolean; fields?: number },
 ) {
   const [agent] = await tx.select({ builtIn: agents.builtIn }).from(agents).where(eq(agents.id, row.agentId));
   const named = !agent?.builtIn;
+  const another = (await chatInstructions(tx, row.agentId)) !== opened;
   await recordAudit(tx, {
     ...calledBy(context),
     action,
@@ -228,10 +237,16 @@ async function recordTrigger(
     details: {
       ...(named ? { agentId: row.agentId, triggerName: row.name } : {}),
       triggerKind: row.kind,
+      ...(named && (own || another) ? { instructions: "changed" as const } : {}),
+      ...(named && another ? { scope: "agent" } : {}),
+      ...(named && startable ? { status: "on" } : {}),
       ...(named && fields !== undefined ? { fields } : {}),
     },
   });
 }
+
+/** Whether people can start a chat from it: a button can become one, and one that is off can be turned on. */
+const isOpenChat = (row: Pick<Row, "enabled" | "config">) => row.enabled && row.config.kind === "manual" && row.config.placement === "chat";
 
 async function find(db: Db, workspaceId: string, id: string) {
   const [row] = await db
@@ -249,6 +264,10 @@ const create = memberProcedure.input(TriggerFields.extend({ agentId: z.string() 
   const now = (context.now ?? (() => new Date()))();
   const { agentId, name, instructions, concurrency, rateCap, config } = input;
   const row = await context.db.transaction(async (tx) => {
+    // A plugin's trigger names its plugin: held before the agent, as the plugin's update and removal take them.
+    if (context.pluginElement) await tx.select({ id: plugins.id }).from(plugins).where(eq(plugins.id, context.pluginElement.pluginId)).for("key share");
+    await holdAgent(tx, agentId);
+    const opened = await chatInstructions(tx, agentId);
     const [created] = await tx
       .insert(triggersTable)
       .values({
@@ -272,7 +291,8 @@ const create = memberProcedure.input(TriggerFields.extend({ agentId: z.string() 
           : {}),
       })
       .returning();
-    await recordTrigger(tx, context, "trigger.created", created!);
+    // New to whoever knows the agent already.
+    await recordTrigger(tx, context, "trigger.created", created!, { opened, own: config.kind === "manual" && instructions !== "" });
     return created!;
   });
   return view(context, row);
@@ -293,12 +313,10 @@ const update = memberProcedure
   .handler(async ({ input, context }) => {
     const now = (context.now ?? (() => new Date()))();
     const row = await context.db.transaction(async (tx) => {
+      const seen = and(eq(triggersTable.id, input.id), inWorkspace(tx, context.access.workspaceId));
+      await holdAgent(tx, tx.select({ id: triggersTable.agentId }).from(triggersTable).where(seen));
       // Locked: the scheduler moves a schedule's times under the same lock.
-      const [previous] = await tx
-        .select()
-        .from(triggersTable)
-        .where(and(eq(triggersTable.id, input.id), inWorkspace(tx, context.access.workspaceId)))
-        .for("update");
+      const [previous] = await tx.select().from(triggersTable).where(seen).for("update");
       if (!previous) throw new ORPCError("NOT_FOUND", message("triggers.notFound"));
       // A write that holds only while a field is as it was read (a Stem decision): checked with the row locked.
       if (
@@ -325,6 +343,7 @@ const update = memberProcedure
           .set({ status: "refused", message: stored("engine.fire.changed") })
           .where(waiting);
       }
+      const opened = await chatInstructions(tx, previous.agentId);
       const [updated] = await tx
         .update(triggersTable)
         .set({
@@ -350,13 +369,12 @@ const update = memberProcedure
         .where(eq(triggersTable.id, input.id))
         .returning();
       // How many settings the call gave, never their values.
-      await recordTrigger(
-        tx,
-        context,
-        "trigger.updated",
-        updated!,
-        Object.keys(input).filter((k) => k !== "id" && input[k as keyof typeof input] !== undefined).length,
-      );
+      await recordTrigger(tx, context, "trigger.updated", updated!, {
+        opened,
+        own: config.kind === "manual" && updated!.instructions !== previous.instructions,
+        startable: updated!.instructions !== "" && isOpenChat(updated!) && !isOpenChat(previous),
+        fields: Object.keys(input).filter((k) => k !== "id" && input[k as keyof typeof input] !== undefined).length,
+      });
       return updated!;
     });
     return view(context, row);
@@ -367,9 +385,11 @@ const remove = memberProcedure.input(z.object({ id: z.string() })).handler(async
   await refuseOwnDelete(context.db, row.pluginId);
   // Its budget goes on holding its Jobs until its period ends, and its limit per Job stays theirs (`deleteTriggers`).
   await context.db.transaction(async (tx) => {
+    await holdAgent(tx, row.agentId);
+    const opened = await chatInstructions(tx, row.agentId);
     // What this call deleted, under the lock: a concurrent delete or rename isn't recorded as this one's.
     const [gone] = await deleteTriggers(tx, context.access.workspaceId, [input.id]);
-    if (gone) await recordTrigger(tx, context, "trigger.deleted", { ...row, name: gone.name });
+    if (gone) await recordTrigger(tx, context, "trigger.deleted", { ...row, name: gone.name }, { opened });
   });
 });
 

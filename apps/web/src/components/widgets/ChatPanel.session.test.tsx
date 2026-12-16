@@ -100,8 +100,6 @@ function deferred<T>() {
   return { promise, resolve, reject };
 }
 
-const startJob = () => fake.runs.start({ workflowId: "" });
-
 type Surface = { surfaceKey: string; runId: string | null };
 function mountSession(initial: Surface[] = [{ surfaceKey: "left", runId: "run_1" }]) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -111,7 +109,14 @@ function mountSession(initial: Surface[] = [{ surfaceKey: "left", runId: "run_1"
       <ChatSessionsProvider key={session}>
         {surfaces.map(({ surfaceKey, runId }) => (
           <section aria-label={surfaceKey} key={surfaceKey}>
-            <ChatPanel surfaceKey={surfaceKey} start={startJob} pickerAgentId="agent_1" runId={runId} onRunStarted={started} composerTools={<QuoteAction />} />
+            <ChatPanel
+              surfaceKey={surfaceKey}
+              triggerId="trigger_1"
+              pickerAgentId="agent_1"
+              runId={runId}
+              onRunStarted={started}
+              composerTools={<QuoteAction />}
+            />
           </section>
         ))}
       </ChatSessionsProvider>
@@ -203,6 +208,52 @@ test("stopping in the background retains its draft, quote, file and skill in the
       attachmentIds: ["att_notes"],
     }),
   );
+});
+
+test("a queued message that didn't go comes back with its quote, file and skill, after newer typing and beside a newer quote", async () => {
+  fake.runs.stream.mockImplementation(async ({ runId }: { runId: string }, { signal }: { signal?: AbortSignal } = {}) =>
+    (async function* () {
+      const snap = snapshot(runId);
+      Object.assign(snap.steps[0]!, { turnStatus: "running", turnId: runId + "_turn", interruptible: true });
+      yield { type: "snapshot", ...snap };
+      await new Promise((resolve) => signal!.addEventListener("abort", resolve, { once: true }));
+    })(),
+  );
+  const { user } = mountSession();
+  const written = { changeSeen: null, runId: "run_1", text: "/tidy these rows\n\n> Quoted source", skillId: "skill_tidy", attachmentIds: ["att_notes"] };
+  await user.type(await screen.findByLabelText("Message"), "/ti");
+  await user.click(await screen.findByRole("option", { name: /Tidy tables/ }));
+  await user.type(box(), "these rows");
+  await user.click(screen.getByRole("button", { name: "Quote source" }));
+  await user.click(screen.getByRole("button", { name: "Attach a file" }));
+  await user.upload(document.body.querySelector<HTMLInputElement>("input[type=file]")!, new File(["hi"], "notes.txt"));
+  await screen.findByText("notes.txt");
+  fake.runs.sendChat.mockRejectedValueOnce(new Error("Offline"));
+  await user.type(box(), "{Enter}");
+  expect(await screen.findByRole("alert")).toBeTruthy();
+  expect(fake.runs.sendChat).toHaveBeenLastCalledWith(written);
+  await waitFor(() => expect(box().value).toBe("/tidy these rows"));
+  expect(screen.getByLabelText("Quoted text").textContent).toContain("Quoted source");
+  expect(screen.getByText("notes.txt")).toBeTruthy();
+
+  // Sent again as it was, and refused once more while the next one is being written.
+  const sent = deferred<{ queuedId?: string }>();
+  fake.runs.sendChat.mockReturnValueOnce(sent.promise);
+  await user.type(box(), "{Enter}");
+  await waitFor(() => expect(fake.runs.sendChat).toHaveBeenCalledTimes(2));
+  expect(fake.runs.sendChat).toHaveBeenLastCalledWith(written);
+  expect([box().value, screen.queryByLabelText("Quoted text"), screen.queryByText("notes.txt")]).toEqual(["", null, null]);
+  await user.type(box(), "Newer typing");
+  await user.click(screen.getByRole("button", { name: "Quote source" }));
+  await act(async () => sent.reject(new Error("Offline")));
+  await waitFor(() => expect(box().value).toBe("Newer typing\n\n/tidy these rows\n\n> Quoted source"));
+  expect(screen.getByLabelText("Quoted text")).toBeTruthy();
+  expect(screen.getByText("notes.txt")).toBeTruthy();
+  // One that goes leaves nothing behind.
+  await user.type(box(), "{Enter}");
+  await waitFor(() => expect(fake.runs.sendChat).toHaveBeenCalledTimes(3));
+  expect([box().value, screen.queryByLabelText("Quoted text"), screen.queryByText("notes.txt")]).toEqual(["", null, null]);
+  expect(fake.files.hold).toHaveBeenCalledTimes(1);
 });
 
 test("a chat whose content retention removed takes no message, whatever its steps were left as", async () => {
@@ -301,11 +352,11 @@ test("a background send failure restores its own draft ahead of newer typing", a
 
 test("creating a Job keeps newer typing in the same conversation after the first send settles", async () => {
   const sent = deferred<{ queuedId?: string }>();
-  fake.runs.start.mockResolvedValue({ runId: "run_1" });
+  fake.jobs.start.mockResolvedValue({ runId: "run_1" });
   fake.runs.sendChat.mockReturnValueOnce(sent.promise);
   const { user, show } = mountSession([{ surfaceKey: "left", runId: null }]);
   await user.type(await screen.findByLabelText("Message"), "Start this{Enter}");
-  await waitFor(() => expect(fake.runs.sendChat).toHaveBeenCalledWith({ runId: "run_1", text: "Start this" }));
+  await waitFor(() => expect(fake.runs.sendChat).toHaveBeenCalledWith({ runId: "run_1", text: "Start this", changeSeen: null }));
   await user.type(box(), "Keep this next");
   show([{ surfaceKey: "left", runId: "run_2" }]);
   await act(async () => sent.resolve({}));
@@ -313,15 +364,15 @@ test("creating a Job keeps newer typing in the same conversation after the first
   await waitFor(() => expect(box().value).toBe("Keep this next"));
   await user.click(screen.getByRole("button", { name: "Send" }));
   await waitFor(() => expect(fake.runs.sendChat).toHaveBeenLastCalledWith({ runId: "run_1", text: "Keep this next", changeSeen: null }));
-  expect(fake.runs.start).toHaveBeenCalledTimes(1);
+  expect(fake.jobs.start).toHaveBeenCalledTimes(1);
 });
 
 test("a first-send start resolving after logout cannot submit into the next session", async () => {
   const start = deferred<{ runId: string }>();
-  fake.runs.start.mockReturnValueOnce(start.promise);
+  fake.jobs.start.mockReturnValueOnce(start.promise);
   const { user, show, started } = mountSession([{ surfaceKey: "left", runId: null }]);
   await user.type(await screen.findByLabelText("Message"), "Old session message{Enter}");
-  await waitFor(() => expect(fake.runs.start).toHaveBeenCalledTimes(1));
+  await waitFor(() => expect(fake.jobs.start).toHaveBeenCalledTimes(1));
   show([{ surfaceKey: "left", runId: null }], "session_2");
   await act(async () => start.resolve({ runId: "run_old" }));
   expect(fake.runs.sendChat).not.toHaveBeenCalled();
@@ -331,7 +382,7 @@ test("a first-send start resolving after logout cannot submit into the next sess
 
 test("an old null route during first-send navigation does not replace the promoted conversation", async () => {
   const sent = deferred<{ queuedId?: string }>();
-  fake.runs.start.mockResolvedValue({ runId: "run_1" });
+  fake.jobs.start.mockResolvedValue({ runId: "run_1" });
   fake.runs.sendChat.mockReturnValueOnce(sent.promise);
   const { user, show, started } = mountSession([{ surfaceKey: "left", runId: null }]);
   await user.type(await screen.findByLabelText("Message"), "First message{Enter}");
@@ -345,7 +396,7 @@ test("an old null route during first-send navigation does not replace the promot
   await waitFor(() => expect(box().value).toBe("Draft during navigation"));
   await user.click(screen.getByRole("button", { name: "Send" }));
   await waitFor(() => expect(fake.runs.sendChat).toHaveBeenLastCalledWith({ runId: "run_1", text: "Draft during navigation", changeSeen: null }));
-  expect(fake.runs.start).toHaveBeenCalledTimes(1);
+  expect(fake.jobs.start).toHaveBeenCalledTimes(1);
 });
 
 test("submitting proposal feedback preserves identical drafts across conversation switches", async () => {

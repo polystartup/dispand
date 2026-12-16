@@ -64,24 +64,34 @@
 - **Runs are read through one condition.** A run in a conversation (`runs.conversation_id` names the run that
   began it: a chat points to itself, a consulted run to its asker's) is read by that conversation's person alone;
   anyone reads it once that person shares it (`runs.shared_at`). A run in no conversation (a
-  button, a schedule, an event, a poll, a Job started by hand) is read as before: the workspace's agent Jobs, a workflow run
-  by its starter. A Job reads less: itself; of the runs in no conversation, those its own
-  person started, never a colleague's; and, when it is itself a
-  conversation that isn't shared, its person's others with its own agent. A consulted Job reads no conversation but
+  button's, a schedule's, an event's, a poll's, a workflow's not opened by its chat, and what those consulted) is the workspace's:
+  every member and every Job read it, whoever started it.
+  That holds for the runs made before this rule too, their prompts, outputs, transcripts and questions included. A Job reads those, itself
+  and, when it is itself a conversation that isn't shared, its person's others with its own agent. A consulted Job reads no conversation but
   itself, its asker's included; a Job in no conversation reads none. In a shared conversation, a Job reads no run but itself and
-  those the workspace reads, since everyone reads its answers.
+  those the workspace reads, since everyone reads its answers. `workspace/run-starts.test.ts` goes through every way a run starts and says who reads each.
+  A Job an event started because a conversation wrote something is the workspace's, as what was written is: it names that conversation to its person alone.
+  **Reading gives no control.** Everything that answers, stops, continues or acknowledges a run says itself who may, besides who reads it:
+  a colleague's workflow run is stopped at a budget (`mayStop`, `spending/waits.ts`), stopped at its limit per Job (`itemJobs`,
+  `spending/job-items.ts`) and its failure acknowledged (`mayAcknowledge`, `jobs/failures.ts`) by its starter alone, not by a manager
+  either; a conversation, and a Job it consulted, shared or not, is stopped by its person alone, at a budget and at a limit per Job alike; a Job's inbox gives it, outside conversations, only what its own person's Jobs ask (`ownInbox`).
   The same condition (`readableRun`) serves the transcript, the steps, the lists, the search, the consults between runs
   and the Jobs tools (`jobs_list`, `jobs_get`, `jobs_show`). A run created without its pointer would be the workspace's, so the
   database refuses a chat Job without one (`db/private-conversations-migration.test.ts`, `rpc/run-controls.test.ts`).
   A run named by its id is read through one entrance (`inReadableRun`), which answers the same "not found" for an id of
-  no run and for one the caller can't read (to the members of an organization the install refuses, a run of theirs answers that refusal). Every other file that names a table or a column holding what a run says
+  no run and for one the caller can't read (to the members of an organization the install refuses, a run of theirs answers that refusal).
+  A read is several statements, so access is checked again after the last one: one under way when its person stops sharing gives nothing at
+  all, rather than what they said since (`stillReadable`, also around an open page's whole reads, a Job's consults, setup and spending), the list of Jobs leaves out one no longer theirs to read, and the lists of runs and conversations read under one snapshot. A limit per Job's
+  item and what a budget holds also ask who may read a Job last, once the rest is read. A page's later events
+  are each read first, then checked. Every other file that names a table or a column holding what a run says
   is listed, with what keeps its reads right, in `db/run-content.test.ts`: a new one fails until it is. The test doesn't see
   a name inside raw `sql` text: review does.
   A run's id alone tells that a conversation exists and when it started, so what names a run (what caused a Job, its trigger and its prompt included, who
   wrote a memory entry, whose question it is and who answered it, a schedule's fires) gives the id only to who can open that run
   (`readableIds`), and a consulted agent isn't told which Job asks. Two places keep it, for managers: the Audit, whose rows link only the Jobs their reader can open,
-  and the limit per Job's item. A Job that a private chat started before this rule still holds the chat's id: a read leaves it out of its trigger, its steps' values and its prompt,
-  not out of what its agent wrote in a message, and one still to start at the upgrade is given it.
+  and the limit per Job's item. A Job that a private chat started before this rule, or that a Job its reader can't open fired, still holds that id:
+  a read leaves it out of its trigger, its steps' values and its prompt, not out of what its agent wrote in a message, and a chat's one still to start
+  at the upgrade is given it.
   **What a private conversation read of its person's others is kept**, since its answers may quote them: each tool of Dispand's that tells
   what a run says (`jobs_list`, `jobs_get`, `jobs_def`, `questions_list`, `questions_get`, `workspace_review`) records the other private
   conversation's id in the read's own transaction, so a read that can't be recorded fails (`conversation_reads`, `workspace/private-reads.ts`).
@@ -108,7 +118,7 @@
   agent is granted. So a manager who points its harness at another address, or moves it to another runner, gets the whole
   conversation sent there. A chat with a workflow takes its agent's instructions again at each new session. Nothing prevents
   it: the Audit records who changed the agent, its harness, a skill or a tool (`agent.updated`, `harness.updated`, `workspace.harnessMoved`,
-  `skill.updated`, `tool.updated`, `tool.signedIn`), and the conversation says that its agent's runner or model address changed (`runs.moved`), and that someone
+  `skill.updated`, `tool.updated`, `tool.moved`, `tool.signedIn`, `trigger.updated`), and the conversation says that its agent's runner or model address changed (`runs.moved`), and that someone
   else changed what reaches it of its agent, the account a tool is signed in to included (`runs.changed`, or `agents.changed` before a new one's first message;
   [which change reaches which](../architecture/chats-and-languages.md)). Those lines are notices, not locks: an open chat reads them every few
   seconds and asks for no agreement, so a turn under way or a queued message goes on without them, and a message sent before the next reading of
@@ -125,9 +135,19 @@
   stores nothing, so someone back before the tick loses nothing, and someone back later goes on with a message. What they
   shared stays readable, and the workspace's Jobs they started go on. A checkpoint's Approval is the exception: it moves on to whoever the Job's
   questions go to then, since the workspace's Jobs wait behind it (`engine/leaving.test.ts`).
-  A manager no longer stops another person's private conversation, or what it consulted, from What waits, and
-  decides a limit per Job's item by the Jobs' ids, with no text and no link. A budget's item opened again because such a
-  conversation is held at it says that a private conversation paused, and since when: no agent, person, title or link (`spending/budget-item.test.ts`). What a conversation's agent wrote
+  A manager never stops another person's conversation, or a Job it consulted, from What waits or at a limit per Job
+  (`spending/waits.test.ts`, `spending/job-items.test.ts`). Both are told to them alike: the item of a limit per Job such a Job reached, and a budget's item opened again because
+  one is held at it, say that a private conversation paused, and since when: no person, agent, title, spend or link (`spending/budget-item.test.ts`), and
+  neither does the push. They may let that Job spend more, as they may raise a budget: the answer names it by its id, which no page shows.
+  Deleting an agent still ends its Jobs, a conversation's included. The budget's own heading still
+  names its agent or trigger, so a manager knows which agent that conversation is with when the budget is an agent's, as the Audit
+  tells them; the item's Audit row has no trace to connect it to one of them.
+  In the Audit a manager reads who chatted with which agent, when, and what the conversation changed, by its id and as "a private
+  conversation": never the text, a title or a link to it (`audit/list.ts`, `inPrivate`). A shared conversation is in everyone's list and
+  search with its person's name; a private one is in nobody else's, under no word of it or name of its person
+  (`workflows/conversations.test.ts`), and a member who isn't a manager isn't told that one waits at a budget. What names a run's person to someone
+  else (its page, the lists, its failure, its subscription, whom its question went to first) does only while they may open the
+  workspace: after that, they are a former member (`workflows/sharing.test.ts`); the Audit keeps the names. What a conversation's agent wrote
   in a row, a file or an e-mail is not made private by this: it is the workspace's.
 - **A workspace has one Stem, its default agent, and what each person does with it is theirs.** The database keeps one per
   workspace (`agents_one_assistant_idx`). It is the workspace's as any agent: every member reads and changes its page and its
@@ -151,9 +171,9 @@
   learns when it is reached: its Inbox item (to its last setter while they manage, else the organization's owner) and the Audit
   tell them that period's spend, and the Audit which Job paused and whose, never what it says; they can let it spend more
   without reading it. What a reached budget holds (`spending.waits`) names to a reader only the runs they may see; another
-  person's workflow runs and conversations are only counted, as "other", which in a quiet workspace can tell that such work
+  person's private conversations are only counted, as "other", and to a manager alone, which in a quiet workspace can tell that such work
   waits: we accept that for the same reason. From it, a person stops the Jobs a budget holds that are their own, and a manager
-  any other but another person's conversation or what it consulted, and workflow runs they can't read; only managers drop
+  any other but another person's conversation or what it consulted, and their workflow runs, which they read; only managers drop
   waiting items. Each action acts on the ids its confirmation named, checked again under the runs' locks in its transaction, and
   never from a Job (`spending.stopJobs`, `spending.dropItems`). A top-up acts on the budget its form showed: from
   its Inbox item, only while that item is open on its period; from a paused chat, only while the
@@ -166,7 +186,7 @@
 - **Workspace access to a job is checked against the current membership.** The job belongs to one workspace.
   Its organization owners can read it. Other organization members need an assignment to that workspace.
   Inside the workspace, one condition decides who reads a run (`readableRun`, `workspace/access.ts`, below). A job link allows inspection of an agent job the reader may read and the messages committed to its transcript,
-  including a submitted message awaiting runner delivery. Editable queue entries and workflow runs stay owner-scoped. The server checks membership again
+  including a submitted message awaiting runner delivery. Editable queue entries stay owner-scoped. The server checks membership again
   before delivering subsequent stream events. Other procedures admit their caller through a gate: `member` or `manager` in the workspace
   the request names, `orgOwner` in the organization it names, or `signedIn` with a check of the resource itself. Runner credentials and job tokens retain
   their separate grants.

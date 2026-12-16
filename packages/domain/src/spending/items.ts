@@ -126,10 +126,20 @@ export type NoticeAnswer =
 export type NoticeRow = Omit<StoredQuestion, "payload" | "answer"> & { kind: "notice"; payload: NoticePayload; answer: NoticeAnswer | null };
 export const isNotice = (q: StoredQuestion): q is NoticeRow => q.kind === "notice";
 
-/** A notice as the Inbox lists it: what it says (but whose work reopened it), and who closed it and when. */
-export function noticeView(q: NoticeRow) {
+/** Why a limit per Job's item says nothing of its Job: it is in a conversation its reader can't read, or was deleted since (`hiddenSource`). */
+export type HiddenSource = "conversation" | "gone";
+
+/** A notice's words as a reader gets them: a limit per Job's item about a Job hidden from them names no Job and no agent. */
+type NoticeWords = Exclude<NoticePayload, JobLimitPayload> | (Omit<JobLimitPayload, "source"> & { source: JobLimitPayload["source"] | { kind: HiddenSource } });
+
+/**
+ * A notice as the Inbox lists it: what it says (but whose work reopened it), and who closed it and when. `hidden`: why a
+ * limit per Job's item says nothing of its Job.
+ */
+export function noticeView(q: NoticeRow, hidden: HiddenSource | null = null) {
   const { id, status, payload, answer, createdAt, answeredAt, answeredBy } = q;
-  let notice: NoticePayload = payload;
+  let notice: NoticeWords = payload;
+  if (payload.notice === "jobLimit" && hidden) notice = { kind: "notice", notice: "jobLimit", source: { kind: hidden }, openedAt: payload.openedAt };
   if (payload.notice === "reached" && payload.reopened) notice = { ...payload, reopened: { kind: payload.reopened.kind, since: payload.reopened.since } };
   return { id, kind: q.kind, status, notice, answer, createdAt, answeredAt, answeredBy };
 }
@@ -512,8 +522,8 @@ export async function openReached(
 /**
  * The reached budget's item opened again for a person's own work: run `runId` (that person's chat,
  * or a Job they started with a button) paused at budget `b` after its item of the period closed
- * (waited, but not muted). Once per person and period, with `question.asked`. A chat whoever it goes
- * to can't read opens it as `private`; other work they can't read opens nothing. None while an item
+ * (waited, but not muted). Once per person and period, with `question.asked`. A conversation whoever it goes
+ * to can't read, or a Job it consulted, opens it as `private`; other work they can't read opens nothing. None while an item
  * is pending or if none ever opened.
  */
 export async function reopenFor(
@@ -545,7 +555,8 @@ export async function reopenFor(
   // A chat before its start too: its Job's chat trigger.
   const own = chat || run?.chat ? "chat" : run?.cause === "user" ? "job" : null;
   // Of work its recipient may not read, only that a private conversation paused.
-  const kind = run?.readable ? own : own === "chat" && run?.inConversation ? "private" : null;
+  const unread = run?.inConversation ? "private" : null;
+  const kind = run?.readable ? own : unread;
   const person = run?.ownerId;
   if (!person || !kind) return null;
   if (items.some((i) => (i.payload as ReachedPayload).reopened?.for === person)) return null;
@@ -553,14 +564,17 @@ export async function reopenFor(
   // Only the period's figures, as it was first told: nothing of the run that reopened it but its line, which a move hides.
   const id = await openReached(tx, workspaceId, b, { ...r, needMicros: null }, { now, to, reopened: { kind, since: now.toISOString(), for: person } });
   if (!id) return null;
-  await recordAudit(tx, {
-    workspaceId,
-    ownerId: null,
-    actor: { type: "scheduler" },
-    action: "question.asked",
-    resource: { type: "question", id },
-    details: { questionKind: "notice", scope: b.scope },
-  });
+  // Not in the run's trace, which its other rows carry: it would say whose conversation paused.
+  await untraced(() =>
+    recordAudit(tx, {
+      workspaceId,
+      ownerId: null,
+      actor: { type: "scheduler" },
+      action: "question.asked",
+      resource: { type: "question", id },
+      details: { questionKind: "notice", scope: b.scope },
+    }),
+  );
   return id;
 }
 
@@ -657,7 +671,7 @@ export async function readdressNotices(db: Db, workspaceId: string): Promise<num
       });
       continue;
     }
-    // A workflow run's limit-per-Job item stays with its starter, the one person who may read it.
+    // A workflow run's limit-per-Job item stays with its starter, the one person who may stop it.
     if (q.payload.notice === "jobLimit" && q.payload.source.kind === "workflowRun") continue;
     // A limit-per-Job item goes to the organization's owner, even while its limit's last setter manages.
     const to = q.payload.notice === "jobLimit" ? await ownerOf(db, workspaceId) : await budgetRecipient(db, workspaceId, subjectOf(q));

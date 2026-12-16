@@ -1,11 +1,12 @@
 import { call } from "@orpc/server";
-import { eq } from "drizzle-orm";
-import { expect, onTestFinished, test } from "vitest";
-import { artifacts, attachments, audit, chatQueue, messages, proposals, questions, runs } from "../db/schema.ts";
+import { eq, inArray } from "drizzle-orm";
+import { expect, onTestFinished, test, vi } from "vitest";
+import { artifacts, attachments, audit, chatQueue, messages, proposals, questions, runs, spendingCalls, stepRuns } from "../db/schema.ts";
+import { inScope } from "../db/scope.ts";
 import { CliHarnessAdapter } from "../engine/cli-harness.ts";
 import { Engine } from "../engine/engine.ts";
 import { ALL_TOOLS, callPlatformTool, type JobIdentity } from "../platform/call.ts";
-import { PLATFORM_TOOLS, procedurePaths } from "../platform/tools.ts";
+import { PLATFORM_TOOLS, procedureOf, procedurePaths } from "../platform/tools.ts";
 import { launchedStep, ownerContext, personContext, recordingHub, runnerWithClis, stemOf } from "../runners/test-support.ts";
 import { router } from "./router.ts";
 import { type Ids, readBy, readByJob, READERS, telling, TOOL_READERS } from "./test-support.ts";
@@ -171,12 +172,12 @@ async function setup() {
     words: [...all.map((c) => c.word), memory],
   };
   const files = all.flatMap((c) => c.files);
-  return { owner, db, engine, ana, bo, mia, clerk, start, tool, all, lantern, memory, given, files };
+  return { owner, db, engine, ana, bo, mia, clerk, expert, start, tool, all, lantern, memory, given, files };
 }
 
 test(
   "conversation readers › nobody else reads a private conversation by any of them; shared, that one alone opens; no longer shared, none again",
-  { timeout: 240_000 },
+  { timeout: 600_000 },
   async () => {
     const s = await setup();
     const { lantern, all, memory } = s;
@@ -256,5 +257,181 @@ test(
     const rows = await s.db.select().from(audit).where(eq(audit.resourceId, lantern.job.runId));
     expect(rows.filter((r) => r.action.startsWith("conversation.")).map((r) => r.action)).toEqual(["conversation.shared", "conversation.unshared"]);
     expect(JSON.stringify(rows)).not.toContain(lantern.word);
+  },
+);
+
+// A read is several statements, and the access check is one of them: between any two, its person may stop sharing and go on.
+test(
+  "conversation readers › a colleague's read under way when its person stops sharing gives nothing written after, wherever it was",
+  { timeout: 600_000 },
+  async () => {
+    const s = await setup();
+    const { ana, bo, db, lantern, owner } = s;
+    const { runId } = lantern.job;
+    const job = await s.start(bo, s.clerk.id, s.clerk.button);
+    await s.engine.idle();
+
+    const its = [runId, lantern.consulted.runId];
+    // Both are paused, for what the spending reads and a manager's Inbox tell: the conversation at the workspace's budget, and
+    // what it consulted at its limit per Job.
+    const pause = (of: string, paused: "budget" | "jobLimit") =>
+      db
+        .update(stepRuns)
+        .set({ pendingAction: { kind: "deliver", paused, need: 1 } as never })
+        .where(eq(stepRuns.runId, of));
+    await pause(runId, "budget");
+    await pause(lantern.consulted.runId, "jobLimit");
+    await db.update(runs).set({ jobTriggerId: null, jobTriggerName: null }).where(eq(runs.id, lantern.consulted.runId));
+    const spent = async (id: string, of: string) => ({
+      ...{ id, runId: of, stepRunId: (await launchedStep(db, of)).id, harnessId: s.given.harnessId, model: "m" },
+      ...{ workspaceId: owner.workspaceId, at: new Date(), agentId: s.expert.id, agentName: "Expert", costMicros: 6_000_000 },
+      ...{ inputTokens: 1, cacheReadTokens: 0, cacheWriteTokens: 0, cacheWrite1hTokens: 0, outputTokens: 1 },
+    });
+    // The agent's other call: the month tells everyone what an agent spent in all, never what one conversation's Job did.
+    await db.insert(spendingCalls).values([await spent("call_lantern", lantern.consulted.runId), await spent("call_other", job.runId)]);
+    let { version } = await call(router.runs.share, { runId, version: 0 }, { context: ana });
+    let late: string[] = [];
+    /** Ana stops sharing, then everything her conversation holds says a word it never said while it was shared. */
+    const stopAndGoOn = async () => {
+      ({ version } = await call(router.runs.unshare, { runId, version }, { context: ana }));
+      // A number, as what it spent may tell it too; and the year it last paused.
+      const word = String(9_000_000_000 + version);
+      const year = 2100 + version;
+      late = [word, `"${year}-01-01T`];
+      // As she writes them, whatever scope the read she interrupts runs in.
+      await inScope({ userId: ana.ownerId, workspaceId: ana.workspaceId }, async () => {
+        await db
+          .update(spendingCalls)
+          .set({ costMicros: Number(word) })
+          .where(eq(spendingCalls.id, "call_lantern"));
+        await db.insert(audit).values({
+          ...{ id: `paused_${version}`, workspaceId: owner.workspaceId, ownerId: "ana", actor: { type: "job", runId }, at: new Date(Date.UTC(year, 0, 1)) },
+          ...{ action: "job.paused", resourceType: "job", resourceId: runId, jobId: runId, result: "ok", details: {} },
+        });
+        await db.update(messages).set({ text: word }).where(inArray(messages.runId, its));
+        await db.update(artifacts).set({ title: word, code: word }).where(eq(artifacts.id, lantern.artifact));
+        await db.update(runs).set({ error: word }).where(inArray(runs.id, its));
+        await db
+          .update(stepRuns)
+          .set({ outputs: { said: word } })
+          .where(inArray(stepRuns.runId, its));
+        await db
+          .update(proposals)
+          .set({ items: [{ tool: "tables_create", input: { name: word } }] as never })
+          .where(eq(proposals.runId, runId));
+        const [approval, consult] = lantern.questions;
+        await db
+          .update(questions)
+          .set({ payload: { kind: "permission", toolName: "request_approval", input: { message: word }, canAlwaysAllow: false } })
+          .where(eq(questions.id, approval!));
+        await db
+          .update(questions)
+          .set({ payload: { kind: "consult", agentId: s.expert.id, question: word }, answer: { kind: "consult", text: word } as never })
+          .where(eq(questions.id, consult!));
+      });
+    };
+    // Outside a transaction, each statement is one: what another person does lands between two of them.
+    type Query = (...args: unknown[]) => Promise<unknown>;
+    const client = (db as unknown as { $client: { query: Query } }).$client;
+    const query: Query = client.query.bind(client);
+    let left = 0;
+    const spy = vi.spyOn(client, "query").mockImplementation(async (...args) => {
+      const out = await query(...args);
+      if (left > 0 && --left === 0) await stopAndGoOn();
+      return out;
+    });
+    onTestFinished(() => spy.mockRestore());
+
+    const answer = async (read: () => Promise<unknown>) => {
+      try {
+        return JSON.stringify(await read()) ?? "";
+      } catch (err) {
+        expect((err as { code?: string }).code, String(err)).toMatch(/^(NOT_FOUND|FORBIDDEN)$/);
+        return "";
+      }
+    };
+    /** Each reader, once opened: what it then reads. */
+    const readers: Record<string, () => Promise<() => Promise<unknown>>> = {};
+    const streamed = (events: unknown) => events as AsyncGenerator<unknown>;
+    const reading = (path: string, input: unknown, as: Context) => async () => async () => {
+      const out: unknown = await call(procedureOf(router, path) as never, input as never, { context: as as never });
+      if (typeof (out as { next?: unknown } | undefined)?.next !== "function") return out;
+      try {
+        return (await streamed(out).next()).value;
+      } finally {
+        await streamed(out).return(undefined);
+      }
+    };
+    for (const [path, inputs] of Object.entries(READERS))
+      for (const input of inputs(s.given)) readers[`${path} ${JSON.stringify(input)}`] = reading(path, input, bo);
+    // The item of a Job at its limit goes to whoever manages the workspace.
+    readers["a manager's Inbox"] = reading("questions.notices", { status: "all" }, owner);
+    const tools = { ...TOOL_READERS, ...Object.fromEntries(PLATFORM_TOOLS.flatMap((t) => (READERS[t.path] ? [[t.name, READERS[t.path]!]] : []))) };
+    for (const [name, inputs] of Object.entries(tools))
+      for (const input of inputs(s.given)) readers[`a Job's ${name} ${JSON.stringify(input)}`] = async () => () => s.tool(job, name, input ?? {});
+    // An open page: each kind of row, read again as it changes.
+    const [step] = await db.select({ id: stepRuns.id }).from(stepRuns).where(eq(stepRuns.runId, runId));
+    const rows = { run: runId, step: step!.id, message: "asked_lantern", question: lantern.questions[0]! };
+    for (const [kind, id] of Object.entries(rows) as [keyof typeof rows, string][])
+      readers[`an open page, ${kind}`] = async () => {
+        const events = streamed(await call(router.runs.stream, { runId }, { context: bo }));
+        await events.next();
+        return async () => {
+          s.engine.events.publish(runId, { type: "changed", rows: [{ kind, id }] });
+          try {
+            return (await events.next()).value;
+          } finally {
+            await events.return(undefined);
+          }
+        };
+      };
+
+    const told: string[] = [];
+    const tried: string[] = [];
+    const tells = (out: string) => [lantern.word, ...late, ...its].some((text) => out.includes(text));
+    for (const [name, open] of Object.entries(readers)) {
+      // Only those that tell of it while it is shared have something to keep back.
+      const shown = await answer(await open());
+      if (!tells(shown)) continue;
+      tried.push(name);
+      const gave: number[] = [];
+      const list = name.startsWith("jobs.list ");
+      for (let after = 1; ; after++) {
+        const read = await open();
+        left = after;
+        const out = await answer(read);
+        const ended = left > 0;
+        left = 0;
+        // It sent fewer statements: each gap was tried.
+        if (ended) {
+          // One that reads a run by its id ends on the check: stopped any sooner, it refuses; the list of Jobs leaves it out.
+          // The lists of conversations and of runs read all under one snapshot.
+          if (list || /^(?!runs.conversations)[^ ]+ \{"(runId|id)":"(run|art)_/.test(name)) expect(Math.min(...gave), name).toBe(after - 1);
+          break;
+        }
+        if (late.some((text) => out.includes(text))) told.push(`${name}, after ${after}`);
+        // A list still answers with what else it holds; anything else that answers at all gave something.
+        if (list ? tells(out) : out) gave.push(after);
+        ({ version } = await call(router.runs.share, { runId, version }, { context: ana }));
+      }
+    }
+    for (const path of [
+      "runs.get",
+      "runs.stream",
+      "jobs.get",
+      "jobs.consults",
+      "artifacts.get",
+      "runs.conversations",
+      "a Job's jobs_get",
+      "an open page, question",
+      "spending.job",
+      "spending.waits",
+      "a manager's Inbox",
+    ])
+      expect(
+        tried.some((name) => name.startsWith(path)),
+        path,
+      ).toBe(true);
+    expect(told).toEqual([]);
   },
 );

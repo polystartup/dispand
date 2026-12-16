@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import { ORPCError } from "@orpc/client";
 import { afterEach, expect, test, vi } from "vitest";
 
@@ -8,22 +8,25 @@ vi.mock("../lib/api.ts", async () => (await import("../test/fake-api.ts")).apiMo
 const { fake } = await import("../test/fake-api.ts");
 vi.mock("@tanstack/react-router", async (original) => ({
   ...(await original<typeof import("@tanstack/react-router")>()),
-  Link: ({ to, search, params, children }: { to: string; search?: Record<string, string>; params?: { runId: string }; children: React.ReactNode }) => (
-    <a href={params ? to.replace("$runId", params.runId) : to + (search ? "?" + new URLSearchParams(search).toString() : "")}>{children}</a>
+  Link: ({ to, search, params, children }: { to: string; search?: Record<string, string>; params?: Record<string, string>; children: React.ReactNode }) => (
+    <a href={to.replace(/\$(\w+)/g, (_, name: string) => params![name]!) + (search ? "?" + new URLSearchParams(search).toString() : "")}>{children}</a>
   ),
   createFileRoute: () => (options: unknown) => ({ options, useParams: () => ({ runId: "job" }) }),
 }));
 const { Route } = await import("./_app.settings.workflows.runs.$runId.tsx");
+const { agentRow, workflowView } = await import("../test/fixtures.ts");
 type Outputs = import("../test/fake-api.ts").Outputs;
+type Run = Outputs["runs"]["get"]["run"];
+type Step = Outputs["runs"]["get"]["steps"][number];
 
 afterEach(cleanup);
 
 /** `runs.stream` gives a running Job, then stays open; once `finish` settles, the Job succeeds. */
-function streamJob(finish?: Promise<void>) {
+function streamJob(finish?: Promise<void>, given: Partial<Run> = {}, steps: Step[] = []) {
   fake.runs.stream.mockImplementation(async (_input, options) =>
     (async function* () {
       const signal = options!.signal!;
-      const run: Outputs["runs"]["get"]["run"] = {
+      const run: Run = {
         id: "job",
         source: "agent",
         workflowId: null,
@@ -36,8 +39,9 @@ function streamJob(finish?: Promise<void>) {
         createdAt: new Date(0),
         finishedAt: null,
         trigger: { type: "manual" as const },
+        ...given,
       };
-      yield { type: "snapshot", steps: [], messages: [], queue: [], questions: [], run };
+      yield { type: "snapshot", steps, messages: [], queue: [], questions: [], run };
       if (finish) {
         await finish;
         const over: typeof run = { ...run, status: "succeeded", finishedAt: new Date(1) };
@@ -50,9 +54,31 @@ function streamJob(finish?: Promise<void>) {
   );
 }
 
-test("a shared job opens read-only and a denied refetch clears the cached result", async () => {
-  fake.runs.access.mockResolvedValue({ canManage: false, acknowledged: null, canAcknowledge: false, conversation: null });
+test("someone else's Job opens read-only, says whose it is, and a denied refetch clears the cached result", async () => {
+  fake.runs.access.mockResolvedValue({
+    workspaceId: "ws_theirs",
+    canManage: false,
+    startedBy: "Ana",
+    acknowledged: null,
+    canAcknowledge: false,
+    conversation: null,
+  });
   streamJob();
+  fake.jobs.consults.mockResolvedValue({
+    asked: [
+      {
+        questionId: "q",
+        agentId: "agent_2",
+        createdAt: new Date(0),
+        agent: "Scout",
+        state: "answered",
+        runId: null,
+        question: "Which pier?",
+        answer: "The north one.",
+      },
+    ],
+    answering: null,
+  });
   fake.spending.job.mockRejectedValue(new Error("Not found"));
   fake.jobs.def.mockResolvedValue({
     trigger: { type: "manual", field: { id: "f", key: "build", type: "button", label: "Engineering build" } },
@@ -68,7 +94,9 @@ test("a shared job opens read-only and a denied refetch clears the cached result
   );
   expect(await screen.findByRole("heading", { name: "Engineering build" })).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Stop" })).toBeNull();
-  expect(fake.agents.list).not.toHaveBeenCalled();
+  expect(screen.getByText("Read-only: this run belongs to Ana.")).toBeTruthy();
+  // With what it asked another agent, and the answer.
+  expect(await screen.findByText("The north one.")).toBeTruthy();
   // Its spend is read in the reader's workspace: a run of another one shows none, and no alert.
   expect(fake.spending.job).toHaveBeenCalled();
   expect(screen.queryByRole("alert")).toBeNull();
@@ -79,7 +107,14 @@ test("a shared job opens read-only and a denied refetch clears the cached result
 });
 
 test("a paused Job's page says so, with each limit holding it and its cost", async () => {
-  fake.runs.access.mockResolvedValue({ canManage: false, acknowledged: null, canAcknowledge: false, conversation: null });
+  fake.runs.access.mockResolvedValue({
+    workspaceId: "ws_theirs",
+    canManage: false,
+    startedBy: "Ana",
+    acknowledged: null,
+    canAcknowledge: false,
+    conversation: null,
+  });
   streamJob();
   fake.jobs.def.mockResolvedValue({ trigger: { type: "manual", field: { id: "f", key: "mail", type: "button", label: "New mail" } }, steps: [], edges: [] });
   fake.spending.job.mockResolvedValue({
@@ -105,7 +140,14 @@ test("a paused Job's page says so, with each limit holding it and its cost", asy
 });
 
 test("a Job that finishes while its page is open reads its spend once more: the poll stops then, after its last calls", async () => {
-  fake.runs.access.mockResolvedValue({ canManage: false, acknowledged: null, canAcknowledge: false, conversation: null });
+  fake.runs.access.mockResolvedValue({
+    workspaceId: "ws_theirs",
+    canManage: false,
+    startedBy: "Ana",
+    acknowledged: null,
+    canAcknowledge: false,
+    conversation: null,
+  });
   let done!: () => void;
   streamJob(new Promise<void>((resolve) => (done = resolve)));
   fake.jobs.def.mockResolvedValue({ trigger: { type: "manual", field: { id: "f", key: "mail", type: "button", label: "New mail" } }, steps: [], edges: [] });
@@ -134,6 +176,97 @@ test("a Job that finishes while its page is open reads its spend once more: the 
   expect(await screen.findByText("Estimated cost: $0.19")).toBeTruthy();
 });
 
+/** A step of run "job" that waits at its agent's budget. */
+const heldStep: Step = {
+  id: "s",
+  runId: "job",
+  nodeId: "n_note",
+  iteration: 0,
+  status: "running",
+  outputs: null,
+  error: null,
+  startedAt: new Date(0),
+  finishedAt: null,
+  queuedAt: null,
+  interactive: false,
+  turnStatus: "unknown",
+  turnId: null,
+  interruptible: false,
+  prompt: null,
+  paused: "budget",
+  pausedBy: { scope: "agent", period: "day", name: "Writer" },
+};
+
+test.each([
+  ["its workflow's runs", false, "/settings/workflows/wf_1/runs?w=ws_theirs"],
+  ["every run, once its workflow is archived", true, "/settings/workflows/runs?w=ws_theirs"],
+])("a former member's workflow run goes back to %s, in its own workspace, with its steps and no control", async (_where, archived, href) => {
+  fake.runs.access.mockResolvedValue({
+    workspaceId: "ws_theirs",
+    canManage: false,
+    startedBy: null,
+    acknowledged: null,
+    canAcknowledge: false,
+    conversation: null,
+  });
+  streamJob(undefined, { source: "workflow", workflowId: "wf_1", agentId: null }, [heldStep]);
+  fake.agents.list.mockResolvedValue([agentRow({ id: "agent_1", name: "Clerk" })]);
+  fake.workflows.get.mockResolvedValue(
+    workflowView({
+      name: "Invoices",
+      archived,
+      def: {
+        trigger: { type: "manual", field: { id: "n_go", key: "go", type: "button", label: "Go" } },
+        steps: [{ id: "n_note", key: "note", type: "agent", name: "Note", agentId: "agent_theirs", prompt: "" } as never],
+        edges: [{ from: "n_go", to: "n_note" }],
+      },
+    }),
+  );
+  fake.runs.conversations.mockResolvedValue([]);
+  fake.spending.job.mockRejectedValue(new Error("Not found"));
+  const Page = Route.options.component as () => React.JSX.Element;
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <Page />
+    </QueryClientProvider>,
+  );
+  expect(await screen.findByRole("heading", { name: "Invoices" })).toBeTruthy();
+  await waitFor(() => expect(screen.getByRole("link", { name: "Runs" }).getAttribute("href")).toBe(href));
+  expect(screen.getByText("Read-only: this run belongs to a former member.")).toBeTruthy();
+  // Its step is on an agent the tab's workspace doesn't have: named neutrally.
+  expect(screen.getByRole("heading", { name: /^Note\s*Agent$/ })).toBeTruthy();
+  expect(screen.getByText("Paused: Writer's daily budget is reached; it goes on at midnight")).toBeTruthy();
+  expect(screen.queryByRole("button")).toBeNull();
+});
+
+test.each([
+  ["a workflow's run", { source: "workflow", workflowId: "wf_1", agentId: null }, "Runs", "/settings/workflows/runs?w=ws_theirs"],
+  ["an agent's Job", {}, "Agent", "/settings/agents/agent_1?tab=jobs&w=ws_theirs"],
+] as const)("%s of another workspace than the tab's goes back to where that one lists it", async (_what, given, name, href) => {
+  fake.runs.access.mockResolvedValue({
+    workspaceId: "ws_theirs",
+    canManage: false,
+    startedBy: "Ana",
+    acknowledged: null,
+    canAcknowledge: false,
+    conversation: null,
+  });
+  streamJob(undefined, given);
+  // What the tab's workspace reads of it: nothing.
+  fake.agents.list.mockResolvedValue([]);
+  fake.workflows.get.mockRejectedValue(new Error("Not found"));
+  fake.runs.conversations.mockResolvedValue([]);
+  fake.spending.job.mockRejectedValue(new Error("Not found"));
+  fake.jobs.def.mockResolvedValue({ trigger: { type: "manual", field: { id: "f", key: "mail", type: "button", label: "New mail" } }, steps: [], edges: [] });
+  const Page = Route.options.component as () => React.JSX.Element;
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <Page />
+    </QueryClientProvider>,
+  );
+  await waitFor(() => expect(screen.getByRole("link", { name }).getAttribute("href")).toBe(href));
+});
+
 const chat = {
   id: "job",
   scope: "workspace" as const,
@@ -144,9 +277,12 @@ const chat = {
   triggerId: "mail",
   isStem: false,
   activityAt: new Date(0),
+  shared: true,
+  startedBy: "Ana",
 };
-async function openChat(canContinue: boolean) {
-  fake.runs.access.mockResolvedValue({ canManage: false, acknowledged: null, canAcknowledge: false, conversation: null });
+const hers = { workspaceId: "ws_theirs", canManage: false, startedBy: "Ana", acknowledged: null, canAcknowledge: false, conversation: null };
+async function openChat(canContinue: boolean, access: Awaited<ReturnType<typeof fake.runs.access>> = hers) {
+  fake.runs.access.mockResolvedValue(access);
   streamJob();
   fake.spending.job.mockRejectedValue(new Error("Not found"));
   fake.jobs.def.mockResolvedValue({ trigger: { type: "manual", field: { id: "f", key: "mail", type: "button", label: "Old chat" } }, steps: [], edges: [] });
@@ -167,10 +303,9 @@ test("a conversation the viewer may continue opens in the chat as the sidebar's 
 
 test("a shared conversation's page says whose it is", async () => {
   const conversation = { id: "job", workspaceId: "w_1", shared: true, version: 1, mine: false, person: "Nadia Berger" };
-  const access = { canManage: false, acknowledged: null, canAcknowledge: false, conversation };
-  await openChat(false);
-  fake.runs.access.mockResolvedValue(access);
-  expect(await screen.findByText("Shared by Nadia Berger", undefined, { timeout: 5000 })).toBeTruthy();
+  const access = { workspaceId: "w_1", canManage: false, startedBy: "Nadia Berger", acknowledged: null, canAcknowledge: false, conversation };
+  await openChat(false, access);
+  expect(await screen.findByText("Shared by Nadia Berger")).toBeTruthy();
 });
 
 test("a conversation the viewer may only read opens in the chat too", async () => {

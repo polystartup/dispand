@@ -1,10 +1,9 @@
 import { useNavigate } from "@tanstack/react-router";
-import type { ChatSelection } from "@dispand/domain/harnesses/model";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { useChatSelection } from "../../lib/chat-sessions.tsx";
 import { useTranslation } from "react-i18next";
-import { api, orpc } from "../../lib/api.ts";
+import { orpc } from "../../lib/api.ts";
 import { localTimezone } from "../agents/TriggerSheet.tsx";
 import { WidgetReaders } from "../assistant/Sharing.tsx";
 import { ChatPanel } from "./ChatPanel.tsx";
@@ -19,7 +18,7 @@ type Props = { widget: TriggerFormWidget; editing: boolean };
 export function TriggerWidget({ widget, editing }: Props) {
   const { t } = useTranslation(["dashboard", "common", "data"]);
   const trigger = useQuery({ ...orpc.triggers.get.queryOptions({ input: { id: widget.triggerId } }), retry: false });
-  const jobs = useQuery(orpc.runs.list.queryOptions({ input: { triggerId: widget.triggerId } }));
+  const jobs = useQuery(orpc.runs.list.queryOptions({ input: { triggerId: widget.triggerId, mine: true } }));
   // undefined: follow the trigger's latest Job; null: a new conversation that hasn't started yet.
   const surfaceKey = `widget:${widget.id}:trigger:${widget.triggerId}`;
   const [chosen, setChosen] = useChatSelection(surfaceKey);
@@ -28,14 +27,6 @@ export function TriggerWidget({ widget, editing }: Props) {
   // A Job keeps the placement it started with: a chat stays a chat after the trigger became a button.
   const jobDef = useQuery({ ...orpc.jobs.def.queryOptions({ input: { runId: runId ?? "" } }), enabled: !!runId, staleTime: Infinity });
   const navigate = useNavigate();
-  const start = (skillId: string | undefined, chatSelection: ChatSelection | undefined, changeSeen: string | null) =>
-    api.jobs.start({
-      triggerId: widget.triggerId,
-      timezone: localTimezone(),
-      changeSeen,
-      ...(skillId ? { skillId } : {}),
-      ...(chatSelection ? { chatSelection } : {}),
-    });
   // The chat sends its first message once its Job exists, so only the button waits for the lists to be read again.
   const startJob = useMutation(orpc.jobs.start.mutationOptions());
   const startFromButton = () => startJob.mutateAsync({ triggerId: widget.triggerId, timezone: localTimezone() });
@@ -72,7 +63,7 @@ export function TriggerWidget({ widget, editing }: Props) {
       ) : shown === "chat" ? (
         <ChatPanel
           surfaceKey={surfaceKey}
-          start={start}
+          triggerId={widget.triggerId}
           pickerAgentId={agentId}
           onPickAgent={(agent) => void navigate({ to: "/assistant", search: { agent } })}
           runId={runId}

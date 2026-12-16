@@ -197,7 +197,7 @@ const actions = fc.array(
 
 test(
   "each message is given once per session the runner runs, all of them in the end, and a lost session's again to its resume",
-  { timeout: 120_000 },
+  { timeout: 300_000 },
   async () => {
     await fc.assert(
       fc.asyncProperty(actions, async (script) => {

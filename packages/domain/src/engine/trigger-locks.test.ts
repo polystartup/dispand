@@ -119,8 +119,7 @@ const LISTED: Record<string, string[]> = {
   "agents/consults.ts": ["insert agentConsults"],
   // An agent's save: rows of the agent it holds.
   "agents/escalations.ts": ["insert agentEscalations"],
-  // One agent each, its path's first wait among these rows: an edit, after the consult
-  // lock; a native grant, after its plugins; a CLI rule's removal, alone. A creation names the agents it
+  // One agent each, its path's first wait among these rows: an edit, after the consult lock; a native grant, after its plugins; a CLI rule's removal, alone. A creation names the agents it
   // consults by id (`lockAgents`) before its skills and tools. A save key-shares its tables after the consult
   // lock, before its agent. Then rows of the agent it holds or made.
   "agents/procedures.ts": [
@@ -231,6 +230,8 @@ const LISTED: Record<string, string[]> = {
   ],
   // An eval's fixture: an agent's consults.
   "evals/behaviour.eval.ts": ["insert agentConsults"],
+  // Another table: a harness's row, held by its save.
+  "harnesses/procedures.ts": ["lock ? update"],
   // A failure's item, locked through `lockRuns` first.
   "jobs/failures.ts": ["lockRuns", "update runs"],
   // A memory of an agent, after its scope's own lock only.
@@ -294,9 +295,11 @@ const LISTED: Record<string, string[]> = {
     "update eventFires",
     "update pollItems",
   ],
-  // A trigger's creation names its agent, holding nothing. A trigger's edit: its row first, then its
+  // Another table: a tool's row, held by its save.
+  "tools/store.ts": ["lock ? no key update"],
+  // A trigger's creation, edit and deletion take its agent first (`holdAgent`). An edit: then its row, its
   // waiting items through `lockFires`, then the row's write.
-  "triggers/procedures.ts": ["insert triggers", "lock triggers update", "lockFires", "update pollItems", "update triggers"],
+  "triggers/procedures.ts": ["insert triggers", "lock triggers update", "lockAgents", "lockFires", "update pollItems", "update triggers"],
   // A conversation shared or no longer: its own row, after its `lockRun`.
   "workflows/sharing.ts": ["update runs"],
 };

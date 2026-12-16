@@ -1,4 +1,4 @@
-import { and, desc, eq, gte, inArray, isNull, like, lte, ne, or, type SQL, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNotNull, isNull, like, lte, ne, or, type SQL, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Db, Tx } from "../db/client.ts";
 import { agents, audit, runs, user } from "../db/schema.ts";
@@ -39,6 +39,8 @@ export type AuditRow = Omit<typeof audit.$inferSelect, "at"> & {
   byYou: boolean;
   /** The runs the row names that the reader can open: the page links these, and shows another's id as text. */
   openable: string[];
+  /** Of the others, those in a private conversation: the page says so. */
+  inPrivate: string[];
 };
 
 /** What a Job sees (`tables`, its tables): rows naming no table, or one of its own (in `details.tableId`, or as a table resource). */
@@ -139,6 +141,17 @@ export async function listAudit(
   const named = ({ row }: (typeof page)[number]) =>
     [row.actor.type === "job" ? row.actor.runId : null, row.resourceType === "job" ? row.resourceId : null].filter((id) => id !== null);
   const opens = await readableIds(reader, page.flatMap(named));
+  const closed = [...new Set(page.flatMap(named))].filter((id) => !opens.has(id));
+  const inPrivate = new Set(
+    closed.length
+      ? (
+          await db
+            .select({ id: runs.id })
+            .from(runs)
+            .where(and(inArray(runs.id, closed), eq(runs.workspaceId, workspaceId), isNotNull(runs.conversationId)))
+        ).map((r) => r.id)
+      : [],
+  );
   return {
     rows: page.map((r) => ({
       ...r.row,
@@ -147,6 +160,7 @@ export async function listAudit(
       actorName: r.actorName,
       byYou: r.row.actor.type === "user" && r.row.actor.userId === viewerId,
       openable: named(r).filter((id) => opens.has(id)),
+      inPrivate: named(r).filter((id) => inPrivate.has(id)),
     })),
     next: rows.length > AUDIT_PAGE && last ? Buffer.from(JSON.stringify({ at: last.at, id: last.row.id })).toString("base64url") : null,
   };

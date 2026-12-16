@@ -1300,7 +1300,14 @@
     {
       "idx": 185,
       "version": "7",
-      "when": 1797401324635,
+      "when": 1797400705716,
+      "tag": "0185_strict_permissions_audit",
+      "breakpoints": true
+    },
+    {
+      "idx": 186,
+      "version": "7",
+      "when": 1797430349741,
       "tag": "0186_one_stem_per_workspace",
       "breakpoints": true
     }

@@ -34,6 +34,11 @@ The same control (`WhoReads`) is under the title of the chat page, of the chat's
 the same thread with the composer disabled and its reason said (`ReadConversation`). The cards know whose conversation it is from `ConversationPerson`
 (`components/chat/reader.ts`) and show a control only for what waits for the reader. Refused, it shows one page whatever the reason, and drops what the browser kept of it (`forgetRun`).
 
+The sidebar and the search list the conversations their reader may open (`runs.conversations`, `workflows/conversations.ts`), in two groups: the
+reader's own, each saying whether it is shared, and those others shared, each with its person's name (`startedBy`, null once that person may no longer
+open the workspace: the page says "a former member"). The search reads titles, agents and those names. Without one, each group gives its top three: what waits for the reader's answer, their own
+failures, what is at work, then what ended last. Someone else's failure is theirs to see to, so it ranks as one more ended conversation.
+
 An owner can continue a chat in the same run after it ended: a Job chat that finished, failed
 or was stopped, and a workflow run whose chat trigger is where it failed, stopped or finished,
 unless another of its steps failed after it started (that step never runs again, so the run could
@@ -59,24 +64,31 @@ open, or an answer given after the agent's last message, resumes where it ran in
 transcript can take it. A personal step follows only when its owner continues it explicitly,
 which chooses its credential again. A live session is never moved. An open chat says under its
 last one that its agent moved (`runs.moved`, `engine/moved.ts`, `ChatMoved.tsx`): to another runner, from the next message or, while its
-session is still open, after a pause; or to another model address (`harnesses.address_changed_at`, which a cloud session reads
+session is still open and takes its messages (not once shared, or stopped, since it began), after a pause; or to another model address (`harnesses.address_changed_at`, which a cloud session reads
 at each call). It is read from the harness the chat goes on with, as it is, never stored with the chat, so it goes once a message went there, and isn't shown to a
 person who picked another harness themselves.
 
 A chat also says that someone else changed its agent (`runs.changed`, or `agents.changed` before the first message; `engine/moved.ts`,
 `ChatMoved.tsx`), where that reaches it: in an open conversation, since its person last wrote there; in a new one, since they last started one
-with that agent. Writing in an older conversation, which keeps its instructions, doesn't hide the line from the next new one.
+with that agent. What belongs to one harness or to one chat counts from their last conversation there, or with none, from their first with
+the agent: one on another harness, or from another chat, said nothing of it. Writing in an older conversation, which keeps its instructions,
+doesn't hide the line from the next new one. A chat made later, with instructions of its own, says so to whoever knew the agent already. So
+does one that was a button, or was off: not to whoever started a conversation from it before.
+A conversation begun and not yet written in says what a new one did as it started, and what reached an open one since. Once its person wrote
+in another one they started later with that agent, it says no more what they were told there: only what reached it since its own start.
 
 | Changed | A new conversation | An open one |
 | --- | --- | --- |
-| The agent's instructions | Says so | Silent: it keeps those it started with |
-| A skill, a tool, a table or a bundle given to it or taken from it; whom it may consult | Says so | Silent: it gains nothing |
+| The agent's instructions, or those of the chat it starts from | Says so | Silent: it keeps those it started with |
+| A skill, a tool, a table or a bundle given to it or taken from it, by its removal too; whom it may consult | Says so | Silent: it gains nothing |
 | What a skill it has says | Says so | Says so |
-| Where a tool it has sends its calls; which of its actions are on, or run without asking | Says so | Says so |
+| Where a tool it has sends its calls or runs, or the version of its plugin it is; which of its actions are on, or run without asking | Says so | Says so |
 | The account a tool it has is signed in to: an OAuth sign-in, or other credentials entered | Says so | Says so |
 | On a cloud model, its harness's own instructions | Says so | Says so, and no longer that its instructions are the same |
 | A native plugin it is granted, or its new version | Says so | On a runner |
-| On a runner, a command rule saved for that CLI | Says so | Says so |
+| On a runner, its harness's permission mode, or a command rule saved for that CLI | Says so | Says so |
+| Another harness for it, whose own instructions or permission mode are others | Says so | Silent: it keeps its harness |
+| The workspace's strict permissions, switched on or off | Says so | Says so |
 | Its name, description or model; whom it may ask | Silent | Silent |
 
 A workflow's chat takes all of its agent again at each session, so it says all of these once its person wrote in it. Nobody is told of what
@@ -84,22 +96,31 @@ they changed or signed in to themselves. Nothing is stored for the line: the Aud
 (`agent.updated`, `skill.updated`, `tool.updated`, `tool.signedIn`…), and it shows while one by someone else is newer. A queued message counts
 from when it was written. The page gets the line and an opaque mark of the changes it covers, nothing else of the Audit. It sends the mark it
 showed with the message (`changeSeen`): after another change, the server holds the message back before it writes anything or starts a Job
-(`agent.changedUnseen`), and the message stays in the field, under the line, until it is sent again. A send without `changeSeen` (a Job's,
+(`agent.changedUnseen`), and the message stays in the field, under the line, until it is sent again. The first message of an agent's
+chat is checked twice, as its Job starts and as it goes there: held then, it goes to that same conversation once sent again. A workflow's chat
+has neither check before its person wrote in it, as it reads no other conversation of theirs. A send without `changeSeen` (a Job's,
 another client's) is never held back: the check is for the page that shows the line, not a lock.
 
 Its accepted limits:
 
 - An edit being saved at the very moment a message goes or a chat starts can pass it, and say nothing after. So does a change made while a
   message waits in the queue or a turn goes on.
-- A skill picked for one message isn't covered, nor is a skill, tool, table or plugin deleted from the workspace, which only takes away.
-- A permission that strict permissions had stopped honouring, saved again as it was, says nothing: a save is compared by what it stores.
-- A permission that only moves from a skill to the agent shows the line for nothing. So can a plugin's new version, on a runner that doesn't
-  load it.
+- A change can be said twice, never missed, when its person saw it after the session on a harness began, then goes back to that harness
+  in the same conversation.
+- A chat turned off, then on again, says so for nothing to whoever never started a conversation from it.
+- Another harness given to the agent is said once, in the person's next conversation, even one for which they picked the harness it had before.
+- A skill picked for one message isn't covered, nor what a removal takes from a person's Stem, whose rows don't name it.
+- An agent given all the tables, or all the agents to ask, has those there are: one made or deleted changes nothing of the agent.
+- A permission that strict permissions had stopped honouring, saved again as it was with the agent's settings, says nothing: that save is
+  compared by what it stores. Set by itself, it says so when a conversation begun before the agent was edited still had it, and then in one
+  begun since, which didn't, too.
+- A permission that only moves from a skill to the agent, or goes from one skill to another, also shows the line where nothing changed. So
+  can a plugin's new version, on a runner that doesn't load it.
 
 Also left out: a change whose row is past the Audit's retention, credentials taken away from a tool (that signs it in to no other account), a
-sign-in made on a runner's own machine, which Dispand doesn't see, and what others wrote in a shared memory, a table or an agent it consults.
-So are a tool moved with its runner (`tool.moved`), a new version of a plugin's own server on a runner, the instructions of the chat trigger
-a conversation starts from, and, in a new conversation, a harness's own instructions changed before the person's last one on another harness.
+sign-in, server or plugin of a runner's own machine, which Dispand doesn't see, the actions a tool's own server lists, and what others wrote
+in a shared memory, a table or an agent it consults. `change-sources.test.ts` lists all an agent is given and all that writes it, each told
+or with why not, and fails on a new one.
 
 A continued chat's visible messages, attachments, and questions keep
 their IDs. A failed workflow's steps after the chat that never started wait for it again; steps

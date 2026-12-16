@@ -22,7 +22,36 @@ import { useWorkspaces } from "../lib/workspace.tsx";
 
 export const Route = createFileRoute("/_app/settings/workflows/runs/$runId")({ component: RunPage });
 
-/** One run as it goes: each step's prompt, outputs, error, transcript and questions, to debug it. */
+type Run = NonNullable<ReturnType<typeof useRun>>["run"];
+
+/**
+ * Where the run is listed, in its own workspace `w`, which the tab may not be in: its workflow's runs (every run once that is
+ * `archived`: it has no page then), or its agent's Jobs.
+ */
+function Back({ run, w, archived, agentName }: Readonly<{ run: Run; w: string; archived: boolean; agentName: string | undefined }>) {
+  const { t } = useTranslation("runs");
+  const link = "mb-1 inline-flex min-h-11 items-center gap-1 text-[13px] text-muted transition hover:text-fg";
+  if (run.workflowId)
+    return archived ? (
+      <Link to="/settings/workflows/runs" search={{ w }} className={link}>
+        <ChevronLeft size={15} aria-hidden /> {t("page.runs")}
+      </Link>
+    ) : (
+      <Link to="/settings/workflows/$id/runs" params={{ id: run.workflowId }} search={{ w }} className={link}>
+        <ChevronLeft size={15} aria-hidden /> {t("page.runs")}
+      </Link>
+    );
+  if (run.source !== "agent") return null;
+  // Its agent was deleted: no page to go back to.
+  if (!run.agentId) return <p className="mb-3 text-[13px] text-muted">{run.deletedAgentName ?? t("deletedAgent")}</p>;
+  return (
+    <Link to="/settings/agents/$id" params={{ id: run.agentId }} search={{ tab: "jobs", w }} className={link}>
+      <ChevronLeft size={15} aria-hidden /> {agentName ?? t("page.agent")}
+    </Link>
+  );
+}
+
+/** One run as it goes: each step's prompt, outputs, error, transcript and questions, to debug it. Someone else's is read-only, and says whose it is. */
 function RunPage() {
   const { t } = useTranslation("runs");
   const stored = useStored();
@@ -40,12 +69,12 @@ function RunPage() {
   const run = state?.run;
   const workflow = useQuery({
     ...orpc.workflows.get.queryOptions({ input: { id: run?.workflowId ?? "", version: run?.version ?? 0 } }),
-    enabled: canManage && !!run?.workflowId,
+    enabled: !!run?.workflowId,
     staleTime: Infinity,
   });
   // A Job has no workflow: its definition is its own, and it goes back to its agent.
   const job = useQuery({ ...orpc.jobs.def.queryOptions({ input: { runId } }), enabled: run?.source === "agent", staleTime: Infinity });
-  const agents = useQuery({ ...orpc.agents.list.queryOptions(), enabled: canManage });
+  const agents = useQuery(orpc.agents.list.queryOptions());
   // Whom the run's escalations went to, by name: asked before any early return, as every hook is.
   const people = useQuery({ ...orpc.agents.people.queryOptions(), enabled: !!state?.questions.some((q) => q.escalation) });
   // Its spend and what holds it: read in this workspace, so a run opened from another one shows none.
@@ -83,50 +112,27 @@ function RunPage() {
         {t("page.failed")}
       </p>
     );
-  if (!state || !run) return null;
+  if (!check.data || !state || !run) return null;
 
   const agentNames = new Map(agents.data?.map((a) => [a.id, qualifiedName(a.plugin?.name ?? null, a.name)]));
   const peopleNames = new Map(people.data?.map((p) => [p.id, p.name]));
-  // A Job of a deleted agent names it as it kept it, on its steps too.
-  if (job.data)
-    for (const node of nodesOf(job.data)) {
-      if (node.agentId && !agentNames.has(node.agentId)) agentNames.set(node.agentId, run.deletedAgentName ?? node.name);
+  const def = workflow.data?.def ?? job.data;
+  // A Job of a deleted agent names it as it kept it, on its steps too. A step of someone else's run of another workspace than
+  // the tab's may be on an agent this list lacks, not a deleted one.
+  if (def && (job.data || !canManage))
+    for (const node of nodesOf(def)) {
+      if (node.agentId && !agentNames.has(node.agentId)) agentNames.set(node.agentId, job.data ? (run.deletedAgentName ?? node.name) : t("page.agent"));
     }
 
   return (
     <>
-      {canManage &&
-        (run.workflowId ? (
-          // A deleted workflow has no page: its runs go back to the list of every run.
-          workflow.data?.archived ? (
-            <Link to="/settings/workflows/runs" className="mb-1 inline-flex min-h-11 items-center gap-1 text-[13px] text-muted transition hover:text-fg">
-              <ChevronLeft size={15} aria-hidden /> {t("page.runs")}
-            </Link>
-          ) : (
-            <Link
-              to="/settings/workflows/$id/runs"
-              params={{ id: run.workflowId }}
-              className="mb-1 inline-flex min-h-11 items-center gap-1 text-[13px] text-muted transition hover:text-fg"
-            >
-              <ChevronLeft size={15} aria-hidden /> {t("page.runs")}
-            </Link>
-          )
-        ) : (
-          run.source === "agent" &&
-          (run.agentId ? (
-            <Link
-              to="/settings/agents/$id"
-              params={{ id: run.agentId }}
-              search={{ tab: "jobs" }}
-              className="mb-1 inline-flex min-h-11 items-center gap-1 text-[13px] text-muted transition hover:text-fg"
-            >
-              <ChevronLeft size={15} aria-hidden /> {agentNames.get(run.agentId) ?? t("page.agent")}
-            </Link>
-          ) : (
-            // Its agent was deleted: no page to go back to.
-            <p className="mb-3 text-[13px] text-muted">{run.deletedAgentName ?? t("deletedAgent")}</p>
-          ))
-        ))}
+      <Back
+        run={run}
+        w={check.data.workspaceId}
+        // One this tab's workspace can't read, such as another workspace's, may be archived too: every run lists it either way.
+        archived={!!workflow.data?.archived || workflow.isError}
+        agentName={run.agentId ? agentNames.get(run.agentId) : undefined}
+      />
       <header className="mb-6">
         <h1 className="truncate text-[28px] font-semibold leading-tight tracking-tight">
           {workflow.data?.name ?? job.data?.trigger.field.label ?? t("page.run")}
@@ -143,6 +149,11 @@ function RunPage() {
           <Link {...conversationTarget(conversation)} className="mt-3 inline-flex min-h-11 items-center text-[14px] font-medium text-accent hover:underline">
             {t(conversation.canContinue ? "page.continue" : "page.open")}
           </Link>
+        )}
+        {check.isSuccess && !canManage && !check.data.conversation && (
+          <p role="status" className="mt-3 text-[14px] text-muted">
+            {t("page.theirs", { name: check.data.startedBy ?? t("formerMember") })}
+          </p>
         )}
         {spending.data && <JobSpend spending={spending.data} manages={manages} holdsOnSteps={run.source !== "agent"} />}
         {canManage && (
@@ -162,10 +173,10 @@ function RunPage() {
           </p>
         )}
       </header>
-      {canManage && run.source === "agent" && <RunConsults runId={run.id} live={!run.finishedAt} />}
+      {run.source === "agent" && <RunConsults runId={run.id} live={!run.finishedAt} />}
       <RunSteps
         state={state}
-        def={workflow.data?.def ?? job.data}
+        def={def}
         agentNames={agentNames}
         peopleNames={peopleNames}
         spend={new Map(spending.data?.steps.map((s) => [s.stepRunId, s]))}

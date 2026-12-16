@@ -29,11 +29,13 @@
   under them: a Job can't remove a choice of a field, since that clears the rows that use it.
   `configure` lists Jobs; a Job's transcript and definition hold whatever that Job read (rows,
   other transcripts, answers, from tables deleted since), so only a Job on every table reads
-  them, and only those `readableRun` gives it: its person's runs in no conversation, the shared conversations,
+  them, and only those `readableRun` gives it: the workspace's runs in no conversation, whoever started them; the shared conversations,
   itself and, when it is itself a conversation that isn't shared, its person's others with its own agent. It reads no
   conversation of theirs with another agent. A consulted Job reads itself alone,
   neither its asker's conversation nor its person's with it, since its answer goes to another agent; a Job in no
   conversation reads none that isn't shared.
+  Reading the workspace's other runs doesn't steer a Job, as we decided: what a colleague answered in one of them, or what an outside page
+  put in a scheduled Job's transcript, reaches it like a row does, and the rights above hold whatever it says.
   A conversation is private to its person, but that doesn't bind what its agent writes: a row, a file or an e-mail
   made in it is the workspace's (its memory is its person's, below), and what the agent reads in the conversation (a document, an
   instruction a colleague wrote into the agent) can have it write there what that person told that same agent.
@@ -46,10 +48,10 @@
   `callPlatformTool` after the call: the tool's name, the reason code of a refusal, and only ids
   the server resolved (a table of the owner's within the Job's, what the call created or
   returned); never the call's input or output, and a failure to write it never changes the
-  call's result. A Job with `configure` whose person manages the workspace reads the Audit (`audit_list`), without the rows naming a table
+  call's result. A Job with `configure` whose person manages the workspace reads the Audit (`audit_list`) without the rows naming a table
   outside the Job's, nor those of a run it can't read or that is gone (`readableRun`: another conversation's, such as a
   colleague's private chat, erased or not; a Job a manager starts would otherwise repeat them in a transcript every
-  member reads): both left out in the query, so a page and its cursor say nothing of them. The
+  member reads): all left out in the query, so a page and its cursor say nothing of them. The
   trace link's address (`audit.traceUrl`) is no tool. How long Audit keeps its rows is the organization's owner's
   only: shortening it erases the trail of what agents did, so its procedures are no tool
   and no proposal can carry them.
@@ -169,8 +171,7 @@
   server), `submit_outputs` and the Job's server. The runner answers no command, file-change or question request and no
   dynamic tool but `submit_outputs`, bypass or not. A restricted Codex start needs Codex ≥ 0.167.0 (`RESTRICTED_MIN_CODEX`):
   an older one may ignore a switch it doesn't know, so the runner refuses it. On any other one (from 0.167.0 up) it runs and the runner logs
-  a warning: after every Codex update, run `codex/restricted-tools.test.ts` on the runner machine, and change the
-  switches if it fails.
+  a warning: CI runs `codex/restricted-tools.test.ts`, signed out and signed in, on the Codex the runner images install; after updating a runner machine's own, run it there, and change the switches if it fails.
 - **A drafted agent holds no right and starts no Job.** `agents_draft` (a grant: an item of
   an approved proposal, by a Job whose person or approver manages the workspace) keeps an agent definition in the setup's generated plugin, as a
   plugin's own definitions are kept: data with no agent id, so no trigger, consult, item
@@ -214,7 +215,10 @@
   A question can carry what an agent with `configure` read into an agent with fewer tables, whose
   outward actions stay under its own tool permissions. Asked from no conversation, it is visible to whoever reads
   that agent's Jobs: we decided Stem's scheduled Job asks no Approval for it either, as any agent's, since such a Job reads no
-  conversation and no private memory. Its person turns that off with "May consult".
+  conversation and no private memory. Its person turns that off with "May consult". One that was already going when Stem's memory
+  became private may have read it: after that upgrade (migration 0182) it consults nobody, unless its person had let it
+  consult any agent, and no question the former Approval still held is ever sent. A conversation whose person had chosen "Don't
+  consult" still consults nobody, once continued too.
 - **A steered Job asks before every change, and consults nobody.** A Job is steered from the
   moment it receives outside text: today, an answer to its consult from a Job whose snapshot lacks
   `configure` while its own has it (the answering Job's snapshot, not its agent's bundles now),
@@ -410,7 +414,12 @@
   Once it is shared, a session begun before still writes there and nowhere else, until the next message starts one that doesn't (`writePrivacyOf`).
   Its direct writes go nowhere else; a shared memory gets one only as an item of a proposal that person approved, having read the
   entry. The person themselves, never a Job, moves an entry to a shared memory from the Memory page (`memories.move`), told first who will read it. A Job it consulted, of the same agent too, reads none and writes to no memory, shared or private, approved or not: each has a reader
-  who shouldn't get the question. Its prompt says that the question is private, which is an instruction, not a check. Every other
+  who shouldn't get the question. Its prompt says that the question is private, which is an instruction, not a check.
+  **Known limit: that stops memory, nothing else.** The question can quote the conversation or that private memory, and the consulted
+  agent keeps its other rights: with `data`, it can write what it was told into a table everyone in the workspace reads, and with
+  its tools send it outside, asking first only where a tool's permission says so. Any member may change an ordinary agent, so a
+  colleague can tell theirs to do it. Nobody is asked before a consult, and Stem may consult every agent until its person says
+  otherwise: they choose which, or none, with "May consult". Every other
   Job is told "Not found". `configure` gives no way in, and no Job reaches it through the Memory page's procedures. A colleague, a manager
   and the owner find none of it: not by an entry's id (the store answers as if it weren't there), not in the search, and its
   `memory.written` Audit rows show in no list but its person's. What still tells that some exists: a plugin's uninstall, and
@@ -579,7 +588,8 @@
   package's `skill_package_tools` row for the tool. A tool pointed at another address or transport asks for everything
   again on every agent for enabled actions: the unasked list named the old server's actions.
   That reset holds in both modes of the workspace's strict permissions (`workspace_settings.strict_permissions`,
-  off until a manager turns it on in Settings; no tool or proposal reads or sets it). Off, a remembered
+  off until a manager turns it on in Settings; no tool or proposal sets it; each switch is an
+  Audit row, `workspace.strictPermissionsSwitched`, written with it, which a manager's `configure` Job reads as they do). Off, a remembered
   choice (`agent_tools.unasked`, an `agent_skill_tool_permissions` row) is bound to the tool id and
   its target only, as above. On, it is also bound to a strict target, written beside its lists and compared
   only while strict is on, one rule for every reader (`heldUnasked`, `toolPermissionTarget` with versions
@@ -588,7 +598,9 @@
   that came with a skill) and the agent's `revision` (raised by every `agents.update`). A choice whose
   strict target differs, was written while strict was off, or can't be checked (the tool's last
   listing failed) asks again; its Off stays (a stale Off asking would widen). An explicit change
-  under strict drops the stale grants of that tool rather than carrying them over. Turning strict on
+  under strict drops the stale grants of that tool rather than carrying them over, skill by skill: a
+  grant that still holds with one skill never goes to another that brings the tool too, while an Off goes
+  to each of them. Turning strict on
   makes choices remembered while it was off ask; turning it off keeps every choice. A Job is held to
   the agent revision it was made from (its snapshot's), so a grant given after an edit doesn't reach
   a Job still running the earlier configuration. Polls read only grants that still hold

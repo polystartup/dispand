@@ -118,7 +118,7 @@ test("an agent a colleague edited reads nothing its person told another agent: n
   expect(await s.tool(asked, "jobs_get", { id: asked.runId })).toMatchObject({ ok: true });
 });
 
-test("every person and Job reads the runs the rule gives them and no other, and no Job more than its person's runs", async () => {
+test("every person and Job reads the runs the rule gives them and no other: the workspace's, whoever started them; and of the conversations, no Job more than its person's", async () => {
   const s = await edited();
   const { db, workspaceId } = s.owner;
   await db.delete(runs);
@@ -127,8 +127,12 @@ test("every person and Job reads the runs the rule gives them and no other, and 
   const source = "agent" as const;
   const rows: Row[] = [];
   for (const ownerId of ["ana", "bo"]) {
-    // A run of a workflow, its starter's alone.
     rows.push({ id: `flow_${ownerId}`, ownerId, agentId: null, source: "workflow", conversationId: null, sharedAt: null });
+    for (const sharedAt of [null, new Date()]) {
+      const id = `flow_chat_${ownerId}_${sharedAt ? "shared" : "private"}`;
+      rows.push({ id, ownerId, agentId: null, source: "workflow", conversationId: id, sharedAt });
+      rows.push({ id: `${id}_consulted`, ownerId, agentId: s.clerk.id, source, conversationId: id, sharedAt: null });
+    }
     for (const agentId of [s.clerk.id, s.expert.id, stem]) {
       rows.push({ id: `job_${ownerId}_${agentId}`, ownerId, agentId, source, conversationId: null, sharedAt: null });
       for (const sharedAt of [null, new Date()]) {
@@ -141,8 +145,6 @@ test("every person and Job reads the runs the rule gives them and no other, and 
   }
   await db.insert(runs).values(rows.map((r) => ({ ...r, workspaceId, version: 1, status: "running" as const })));
   const byId = new Map(rows.map((r) => [r.id, r]));
-  /** In no conversation, and the workspace's to read: an agent's Job, Stem's too. */
-  const open = (r: Row) => r.source === "agent";
   const conversationOf = (r: Row) => (r.conversationId ? byId.get(r.conversationId)! : null);
   const read = async (reader: { ownerId: string; job?: JobIdentity }) =>
     (
@@ -163,27 +165,21 @@ test("every person and Job reads the runs the rule gives them and no other, and 
     expect(await read({ ownerId: person }), person).toEqual(
       given((r) => {
         const conversation = conversationOf(r);
-        if (!conversation) return r.ownerId === person || open(r);
-        return conversation.ownerId === person || conversation.sharedAt !== null;
+        return !conversation || conversation.ownerId === person || conversation.sharedAt !== null;
       }),
     );
   for (const job of rows.filter((r) => r.source === "agent")) {
     const own = conversationOf(job);
     const ids = await read({ ownerId: job.ownerId, job: { runId: job.id, ownerId: job.ownerId, workspaceId, agentId: job.agentId! } });
-    const before = (r: Row) => r.ownerId === job.ownerId;
     expect(ids, job.id).toEqual(
       given((r) => {
         const conversation = conversationOf(r);
-        if (conversation?.sharedAt) return true;
-        if (!before(r)) return false;
-        // In a shared conversation, of the runs in none, only those the workspace reads too.
-        if (!conversation) return !own?.sharedAt || open(r);
-        if (r.id === job.id) return true;
+        if (!conversation || conversation.sharedAt || r.id === job.id) return true;
         // Only a conversation's own run reads others, its person's with the same agent.
         return own === job && own.sharedAt === null && conversation.ownerId === own.ownerId && conversation.agentId === job.agentId;
       }),
     );
-    // Whatever the rule becomes: but for what is shared, never more than a Job read before conversations were private.
-    expect(ids.map((id) => byId.get(id)!).filter((r) => !conversationOf(r)?.sharedAt && !before(r))).toEqual([]);
+    // Whatever the rule becomes: of the conversations that aren't shared, never another person's.
+    expect(ids.map((id) => byId.get(id)!).filter((r) => conversationOf(r) && !conversationOf(r)!.sharedAt && r.ownerId !== job.ownerId)).toEqual([]);
   }
 });

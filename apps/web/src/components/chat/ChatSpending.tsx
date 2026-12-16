@@ -5,7 +5,7 @@ import { api, orpc } from "../../lib/api.ts";
 import { useFormat } from "../../lib/format.ts";
 import { POLL_MS } from "../../lib/run-watch.ts";
 import { useWorkspaces } from "../../lib/workspace.tsx";
-import { type Hold, Unpriced, useGoesOn, useHoldLines } from "../runs/JobSpend.tsx";
+import { type Hold, isBudget, Unpriced, useGoesOn, useHoldLines } from "../runs/JobSpend.tsx";
 import { amountText, MoneyInput, parseCents } from "../spending/MoneyInput.tsx";
 import { Button } from "../ui/button.tsx";
 import { useConversationPerson } from "./reader.ts";
@@ -101,7 +101,7 @@ const NOTICE = "chat:budgetPaused";
 
 /** The budget a manager tops up from the chat: of those holding it, the one that resets last. */
 function topUpOf(holds: Hold[]): Budget | null {
-  const budgets = holds.filter((h): h is Budget => h.scope !== "jobLimit" && !h.never);
+  const budgets = holds.filter(isBudget).filter((h) => !h.never);
   return budgets.reduce<Budget | null>((a, b) => (!a || b.resetsAt > a.resetsAt ? b : a), null);
 }
 

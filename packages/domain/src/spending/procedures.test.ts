@@ -410,8 +410,8 @@ test("lowering a limit per Job: the form counts the running Jobs past it, and ea
   expect(await past({ scope: "agent", agentId: agent!.id }, 2)).toBe(1);
   expect(await past({ scope: "workspace" }, 0)).toBe(1);
 
-  // A workflow run's step naming the agent counts on its own, for whoever may read the run: another
-  // person's workflow runs are theirs alone.
+  // A workflow run's step naming the agent counts on its own, for whoever may read the run: every member, but of
+  // another person's conversation.
   const mia = await personContext(context, "mia", "member");
   const def = {
     trigger: { type: "manual", field: { id: "n_go", key: "go", type: "button", label: "Go" } },
@@ -423,8 +423,10 @@ test("lowering a limit per Job: the form counts the running Jobs past it, and ea
     .values({ id: "run_mias", workspaceId: context.workspaceId, ownerId: "mia", source: "workflow", version: 1, def, status: "running" });
   await context.db.insert(stepRuns).values({ id: "run_mias_step", runId: "run_mias", nodeId: "n_note", status: "running", harnessId: harness.id });
   await recordCall(context.db, { stepRunId: "run_mias_step", at: new Date(), harness, model: "m", usage: { input: 50_000, output: 0 } });
-  expect(await past({ scope: "agent", agentId: agent!.id }, 2)).toBe(1);
-  expect((await call(router.spending.pastJobLimit, { subject: { scope: "agent", agentId: agent!.id }, cents: 2 }, { context: mia })).jobs).toBe(2);
+  const mias = async () => (await call(router.spending.pastJobLimit, { subject: { scope: "agent", agentId: agent!.id }, cents: 2 }, { context: mia })).jobs;
+  expect([await past({ scope: "agent", agentId: agent!.id }, 2), await mias()]).toEqual([2, 2]);
+  await context.db.update(runs).set({ conversationId: "run_mias" }).where(eq(runs.id, "run_mias"));
+  expect([await past({ scope: "agent", agentId: agent!.id }, 2), await mias()]).toEqual([1, 2]);
 
   // A Job a budget holds counts: once the budget lets it go, its limit per Job holds it. One already held at its limit doesn't.
   const mark = (pendingAction: unknown) =>

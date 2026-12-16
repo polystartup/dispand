@@ -9,7 +9,7 @@ import { message } from "../messages/index.ts";
 import { type Admitted, type InitialContext, managerProcedure, memberProcedure, notJob } from "../rpc/context.ts";
 import type { Tx } from "../db/client.ts";
 import { emitLog, meter } from "../telemetry/index.ts";
-import { readableRun } from "../workspace/access.ts";
+import { readableRun, stillReadable } from "../workspace/access.ts";
 import { type HeldBy, heldByMark } from "./audit.ts";
 import { jobsPast } from "./past.ts";
 import { claimDecided, topUp as topUpBudget } from "./items.ts";
@@ -50,7 +50,7 @@ const counts = meter("spending");
 
 const now = (context: Pick<InitialContext, "now">) => (context.now ?? (() => new Date()))();
 
-/** The person reading, and the runs they may read: another person's conversations and workflow runs are theirs alone. */
+/** The person reading, and the runs they may read: another person's conversations are theirs alone. */
 const reader = (context: InitialContext & Admitted) => ({
   id: context.actorId,
   readable: readableRun({ db: context.db, job: context.job, ownerId: context.actorId }),
@@ -128,7 +128,8 @@ const trigger = memberProcedure.input(z.object({ triggerId: z.string() })).handl
 
 /** What one Job spent, by kind and by step, its limit per Job and what holds it now (`job.ts`): only a run the reader may open. */
 const job = memberProcedure.input(z.object({ runId: z.string() })).handler(async ({ input, context }) => {
-  const cost = await jobSpending(context.db, context.access.workspaceId, input.runId, reader(context), now(context));
+  const at = { db: context.db, job: context.job, ownerId: context.actorId };
+  const cost = await stillReadable(at, input.runId, () => jobSpending(context.db, context.access.workspaceId, input.runId, reader(context), now(context)));
   if (!cost) throw new ORPCError("NOT_FOUND", message("workflows.runNotFound"));
   return cost;
 });
