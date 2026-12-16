@@ -182,6 +182,7 @@ const COLUMNS: { table: typeof agents | typeof harnesses | typeof triggers | typ
       name: NAME,
       kind: ROW,
       permissionRevision: "a count of changes each told",
+      addressRevision: "a count of changes each told",
       url: ["tool.updated", "address"],
       urlSealed: ["tool.updated", "address"],
       transport: ["tool.updated", "address"],
@@ -229,12 +230,12 @@ const WRITERS: Record<string, [tables: string, Verdict]> = {
   "agents/procedures.ts#setTables": ["agentTables", SAVED],
   "agents/procedures.ts#update": ["agents", SAVED],
   "agents/remember.ts#writeNative": ["agents", ASKS],
-  "agents/tool-ask.ts#askAgain": ["agentTools", "only with a tool's new address or runner, which is told"],
-  "agents/tool-ask.ts#forgetDroppedTools": ["agentSkillToolPermissions", ["skill.updated", "content", "access"]],
-  "agents/tool-ask.ts#moveToolPermissions": ["agentSkillToolPermissions", ["tool.moved"]],
-  "agents/tool-ask.ts#saveChosenTools": ["agentSkillToolPermissions agentTools", SAVED],
-  "agents/tool-ask.ts#writePermission": ["agentTools", ASKS],
-  "agents/tool-ask.ts#writeSkillPermission": ["agentSkillToolPermissions", ASKS],
+  "agents/tool-ask.ts#decide": ["agentToolDecisions", ASKS],
+  "agents/tool-ask.ts#endRuns": [
+    "agentToolDecisions",
+    "whose caller tells it: an agent's or a skill's save, a plugin's removal; or what the tool's own server lists",
+  ],
+  "agents/tool-ask.ts#saveChosenTools": ["agentTools", SAVED],
   "assistant/skill.ts#syncPlatformSkill": ["skillPackages", "Dispand's own skill, which a new version of Dispand brings"],
   "data/tables.ts#remove": ["agentTables", ACCESS],
   "engine/budget-holds.ts#BudgetHolds.budgetChanged": ["triggers", WORK],
@@ -290,9 +291,8 @@ const WRITERS: Record<string, [tables: string, Verdict]> = {
   "tools/reseal.ts#resealToolHeaders": ["tools", SAME],
   "tools/reseal.ts#sealOne": ["tools", SAME],
   "tools/store.ts#insertTool": ["tools", NEW],
-  "tools/store.ts#refreshActions": ["tools", LISTED],
-  "tools/store.ts#refreshRunnerActions": ["tools", LISTED],
   "tools/store.ts#retarget": ["tools", "only tests call it: `tools.update` changes an address"],
+  "tools/store.ts#storeListing": ["tools", LISTED],
   "triggers/procedures.ts#create": ["triggers", ["trigger.created", "instructions"]],
   "triggers/procedures.ts#update": ["triggers", ["trigger.updated", "instructions", "status"]],
   "workspace/procedures.ts#setCheckpoint": ["workspaceSettings", WORK],
@@ -305,7 +305,7 @@ const WRITERS: Record<string, [tables: string, Verdict]> = {
 /** The tables what an agent is given is kept in. */
 const FEEDS = [
   ...["agents", "harnesses", "triggers", "tools", "workspaceSettings"],
-  ...["agentTools", "agentSkills", "agentSkillToolPermissions", "agentNativePlugins", "agentTables", "agentConsults", "agentEscalations"],
+  ...["agentTools", "agentSkills", "agentToolDecisions", "agentNativePlugins", "agentTables", "agentConsults", "agentEscalations"],
   ...["skillPackages", "skillPackageTools", "skills", "skillFiles", "plugins", "pluginFiles", "pluginNativeFiles"],
 ];
 

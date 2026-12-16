@@ -1,7 +1,8 @@
 import { ORPCError } from "@orpc/server";
-import { and, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, type SQL, sql } from "drizzle-orm";
 import { z } from "zod";
-import { askAgain, strictPermissionsOf } from "../agents/tool-ask.ts";
+import { recordAgentUpdated } from "../agents/audit.ts";
+import { endUnlistedRuns } from "../agents/tool-ask.ts";
 import { type Holder } from "../agents/usage.ts";
 import type { Db, Tx } from "../db/client.ts";
 import { posix } from "node:path";
@@ -267,6 +268,30 @@ export function connectionTarget(db: Db, secrets: SecretBox, row: Row): ToolTarg
 }
 
 /**
+ * Stores what a listing of `row` gave, or why it failed, while the tool still stands for what was asked (`still`): an answer from
+ * a server it has left since never overwrites what was listed since, nor ends a Run given since. Dropped, the next refresh asks
+ * again. The Runs of the actions the server no longer lists end with it, each agent's in its Audit: no one's doing but the server's.
+ */
+async function storeListing(db: Db, row: Row, values: Partial<Row>, still: SQL | undefined): Promise<Row> {
+  const updated = await db.transaction(async (tx) => {
+    const [updated] = await tx
+      .update(toolsTable)
+      .set(values)
+      .where(and(eq(toolsTable.id, row.id), still))
+      .returning();
+    if (!updated || !values.actions) return updated;
+    const by = { workspaceId: updated.workspaceId, ownerId: null, actor: { type: "scheduler" as const } };
+    for (const agentId of await endUnlistedRuns(tx, updated)) await recordAgentUpdated(tx, by, agentId, { toolId: updated.id, reason: "unlisted" });
+    return updated;
+  });
+  if (updated) return updated;
+  const [current] = await db.select().from(toolsTable).where(eq(toolsTable.id, row.id));
+  // Deleted meanwhile: what was listed belongs to nobody.
+  if (!current) throw new ORPCError("NOT_FOUND", message("tools.notFound"));
+  return current;
+}
+
+/**
  * Lists the tool's actions again and stores them, or the reason it failed (the last actions
  * stay). The reason is a `ToolError`'s short text, never the server's answer.
  */
@@ -278,10 +303,7 @@ export async function refreshActions(db: Db, secrets: SecretBox, connector: Tool
     if (!(error instanceof ToolError)) logError("tools.refresh failed", error, { ref: row.id });
     values = { actionsError: error instanceof ToolError ? error.stored : stored("tools.fail.listFailed") };
   }
-  const [updated] = await db.update(toolsTable).set(values).where(eq(toolsTable.id, row.id)).returning();
-  // Deleted meanwhile: what was listed belongs to nobody.
-  if (!updated) throw new ORPCError("NOT_FOUND", message("tools.notFound"));
-  return updated;
+  return storeListing(db, row, values, eq(toolsTable.addressRevision, row.addressRevision));
 }
 
 /**
@@ -303,26 +325,16 @@ export async function refreshRunnerActions(db: Db, hub: Pick<RunnerHub, "request
       values = { actionsError: stored(error.message === "timed out" ? "tools.fail.runnerTimeout" : "tools.fail.runnerOffline") };
     }
   }
-  // Only while the tool still stands for what was asked, at the permission revision it was asked at:
-  // a reply from a runner it has left (moved, re-pointed since), or one a grant change overtook, never
-  // overwrites what was listed since. Dropped, the listing is asked again by the next refresh.
+  // At the permission revision it was asked at too: not one a grant change overtook.
   const sameServer = row.runnerTool === null ? isNull(toolsTable.runnerTool) : eq(toolsTable.runnerTool, row.runnerTool);
-  const [updated] = await db
-    .update(toolsTable)
-    .set(values)
-    .where(and(eq(toolsTable.id, row.id), eq(toolsTable.runnerId, row.runnerId!), sameServer, eq(toolsTable.permissionRevision, row.permissionRevision)))
-    .returning();
-  if (updated) return updated;
-  const [current] = await db.select().from(toolsTable).where(eq(toolsTable.id, row.id));
-  if (!current) throw new ORPCError("NOT_FOUND", message("tools.notFound"));
-  return current;
+  return storeListing(db, row, values, and(eq(toolsTable.runnerId, row.runnerId!), sameServer, eq(toolsTable.permissionRevision, row.permissionRevision)));
 }
 
 /**
  * The runner tools never listed on `runnerId` (moved to it, or pointed at it, while it was away):
  * listed now that it has connected, each as `tools.refresh` lists one. Before each, a refused
  * organization starts no tool work (its runner still connects: they are listed at its next
- * connection, or by a refresh); after each, under strict permissions read then, running sessions
+ * connection, or by a refresh); after each, running sessions
  * lose the grants the listing ended. One that fails (deleted meanwhile) leaves the others to list.
  */
 export async function discoverUnlisted(db: Db, hub: Pick<RunnerHub, "request">, engine: Pick<Engine, "narrowWorkspaceSessions">, runnerId: string) {
@@ -336,7 +348,7 @@ export async function discoverUnlisted(db: Db, hub: Pick<RunnerHub, "request">, 
     try {
       await refreshRunnerActions(db, hub, row);
       listed++;
-      if (await strictPermissionsOf(db, row.workspaceId)) await engine.narrowWorkspaceSessions(row.workspaceId, db);
+      await engine.narrowWorkspaceSessions(row.workspaceId, db);
     } catch (err) {
       logError("runner tool not listed on connect", err, { runnerId, ref: row.id });
     }
@@ -434,6 +446,9 @@ export async function insertTool(db: Db | Tx, secrets: SecretBox, ownerId: strin
 /** The column of a tool's field a plugin sets. */
 export const toolColumn = (field: string) => (field === "url" ? toolsTable.url : field === "transport" ? toolsTable.transport : toolsTable.name);
 
+/** The tool now stands for another server: every Run its agents were given was for the one before, so each action asks, whatever it is called there. */
+export const ANOTHER_ADDRESS = { permissionRevision: sql`${toolsTable.permissionRevision} + 1`, addressRevision: sql`${toolsTable.addressRevision} + 1` };
+
 /** Points the tool at a new (plain) URL, under the same rules as `update`; its actions are listed again afterwards. */
 export async function retarget(db: Db | Tx, row: Row, url: string, transport: ToolTransport): Promise<Row> {
   if (!Url.safeParse(url).success) bad("tools.notUrl");
@@ -448,7 +463,7 @@ export async function retarget(db: Db | Tx, row: Row, url: string, transport: To
       transport,
       headersSealed,
       auth: authOf(row.auth === "oauth", headersSealed),
-      permissionRevision: sql`${toolsTable.permissionRevision} + 1`,
+      ...ANOTHER_ADDRESS,
       actions: [],
       refreshedAt: null,
       ...(row.auth === "oauth" ? { ...NO_OAUTH, oauthStatus: "authorize" as const } : {}),
@@ -456,7 +471,6 @@ export async function retarget(db: Db | Tx, row: Row, url: string, transport: To
     .where(eq(toolsTable.id, row.id))
     .returning();
   if (!updated) throw new ORPCError("NOT_FOUND", message("tools.notFound"));
-  await askAgain(db, updated.id);
   return updated;
 }
 

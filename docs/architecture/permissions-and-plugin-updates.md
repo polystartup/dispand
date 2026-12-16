@@ -153,12 +153,17 @@ harnesses check the same state before automatic approvals and again after a pend
 initial denials also configure native tool filters. Updates received during asynchronous startup
 narrow its refs before native MCP configuration is rebuilt. Later messages cannot re-enable an
 action or server in that session; a new session uses the current configuration. This protocol
-support enforces the agent page's Run / Ask / Off controls. `agent_tools.denied` is retained
-alongside `unasked`; HTTP tooling filters denied actions before listing or calling them. The
+support enforces the agent page's Run / Ask / Off controls. An Off is kept
+beside the agent's Runs (`agent_tool_decisions`); HTTP tooling filters denied actions before listing or calling them. The
 owner's `agents.setToolPermission` chooses the mode and fans narrowing out to sessions;
 remembering an approval checks under the same row lock that the action is still enabled.
 Agent setup proposals replay earlier permission items when freezing their unasked lists, and
 an agent update cannot use a frozen grant to restore an action that is currently Off.
+
+Migration 0187 turned the saved lists into one decision per action (`agent_tool_decisions`). Where two lists of an agent met, the
+stricter choice stayed: no Ask or Off became a Run. The versions before and after it must not run side by side: what the earlier one saves after the copy
+isn't read. Going back to the earlier version is possible until the old lists are dropped, with the Offs of the day of the upgrade and no
+Run: every action asks there until someone lets it run again, and what was turned Off since must be turned Off again.
 
 The permission write is `agents_set_tool_permission` with `permission: run | ask | off`, replacing
 the earlier `agents_set_tool_ask` boolean input. Pending proposals using the earlier tool name

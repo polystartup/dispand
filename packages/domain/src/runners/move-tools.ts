@@ -3,13 +3,12 @@ import { recordAudit } from "../audit/record.ts";
 import type { Db, Tx } from "../db/client.ts";
 import { agents, agentSkills, agentTools, harnesses, pollItems, questions, runs, skillPackages, stepRuns, tools, triggers } from "../db/schema.ts";
 import { requiresTool } from "../agents/skills-and-tools.ts";
-import { moveToolPermissions } from "../agents/tool-ask.ts";
 import { ACTIVE_RUN } from "../engine/discovery.ts";
 import type { Engine } from "../engine/engine.ts";
 import { ACTIVE_STEP } from "../engine/step-lifecycle.ts";
 import { lockFires, lockTriggers } from "../engine/step-rows.ts";
 import { runnerServers, sessionTooling } from "../engine/tooling.ts";
-import { refreshRunnerActions } from "../tools/store.ts";
+import { ANOTHER_ADDRESS, refreshRunnerActions } from "../tools/store.ts";
 import type { RunnerHub } from "./hub.ts";
 
 /** Why a runner tool stays on its runner for now: each is bound to it until it ends. */
@@ -67,10 +66,9 @@ export async function moveRunnerTools(context: Context, source: { id: string }, 
         if (reasons.some((r) => r !== "poll" || !abandoned)) return { reasons };
         const [row] = await tx
           .update(tools)
-          .set({ runnerId: target.id, actions: [], refreshedAt: null, catalogId: null, permissionRevision: sql`${tools.permissionRevision} + 1` })
+          .set({ runnerId: target.id, actions: [], refreshedAt: null, catalogId: null, ...ANOTHER_ADDRESS })
           .where(eq(tools.id, tool.id))
           .returning();
-        await moveToolPermissions(tx, tool, row!);
         const reset = await tx
           .update(triggers)
           .set({ pollCursor: null, lastCheckedAt: null })

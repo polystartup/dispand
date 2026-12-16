@@ -1,3 +1,4 @@
+import { givePermissions } from "../agents/test-support.ts";
 import { call } from "@orpc/server";
 import { eq } from "drizzle-orm";
 import { expect, test } from "vitest";
@@ -28,7 +29,7 @@ async function setup(unasked?: string[]) {
     const { runnerId } = await runnerWithClis(context);
     const harness = asCli(await call(router.harnesses.create, { name: "Claude", runnerId, kind: "claude-code", permissionMode: "default" }, { context }));
     const agent = await call(router.agents.create, { name: "Clerk", harnessId: harness.id, systemPrompt: "" }, { context });
-    await context.db.insert(agentTools).values({ agentId: agent.id, toolId: "tool_mail", unasked });
+    await givePermissions(context.db, agent.id, "tool_mail", { unasked });
   }
   return context;
 }
@@ -102,7 +103,7 @@ test("a poll reads a tool of the agent's workspace whoever added it, never anoth
     harnessId: (await context.db.select().from(agents))[0]!.harnessId,
     systemPrompt: "",
   });
-  await context.db.insert(agentTools).values({ agentId: "agent_bo", toolId: "tool_mail", unasked: [] });
+  await context.db.insert(agentTools).values({ agentId: "agent_bo", toolId: "tool_mail" });
   expect(await isPollable(context.db, context.workspaceId, "tool_mail", "search")).toBe(false);
   await context.db.delete(agentTools).where(eq(agentTools.agentId, "agent_bo"));
   // Another workspace's tool is none of the agent's.

@@ -16,6 +16,7 @@ import {
   triggers as triggersTable,
 } from "../db/schema.ts";
 import { beforeRemoval } from "../agents/audit.ts";
+import { endRunsLostIn } from "../agents/tool-ask.ts";
 import { chatInstructions } from "../agents/chat-trigger.ts";
 import { calledBy } from "../audit/record.ts";
 import { pluginNativeKey } from "../skills/native.ts";
@@ -148,11 +149,12 @@ export async function removeElements(
     );
   for (const id of of("tool", false)) {
     await tx.delete(agentTools).where(eq(agentTools.toolId, id));
-    // The packages' rows that require it before its delete's cascades, as a package's save takes them before the
-    // permissions they held (`skills.update`).
+    // The packages' rows that require it before its delete's cascades, as a package's save takes them before the tool (`skills.update`).
     await tx.delete(skillPackageTools).where(eq(skillPackageTools.toolId, id));
     await tx.delete(toolsTable).where(eq(toolsTable.id, id));
   }
+  // An agent that stays lost the tools its skills that went brought.
+  await endRunsLostIn(tx, workspaceId);
   const toolNames = await names(toolsTable);
   for (const id of of("tool", true)) {
     const [tool] = await tx.select().from(toolsTable).where(eq(toolsTable.id, id));

@@ -56,6 +56,7 @@ export const ELEMENT_FIELDS = {
       "ownerId",
       "kind",
       "permissionRevision",
+      "addressRevision",
       "actions",
       "actionsError",
       "refreshedAt",

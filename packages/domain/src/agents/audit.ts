@@ -5,7 +5,7 @@ import type { Tx } from "../db/client.ts";
 import { agentConsults, agentNativePlugins, agents, agentSkills, agentTables, agentTools, skillPackageTools } from "../db/schema.ts";
 
 /** Which kinds of settings a save of an agent changed; none when it changed none of them (its name, its model). */
-export type AgentChanges = Pick<AuditDetails, "instructions" | "access" | "permissions" | "toolId" | "harnessKind">;
+export type AgentChanges = Pick<AuditDetails, "instructions" | "access" | "permissions" | "toolId" | "harnessKind" | "reason">;
 
 type By = Pick<AuditEntry, "ownerId" | "actor"> & { workspaceId: string; jobId?: string | null };
 

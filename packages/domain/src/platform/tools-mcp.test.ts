@@ -1,3 +1,4 @@
+import { givePermissions, permissionsOf } from "../agents/test-support.ts";
 import { toolPermissionTarget } from "../agents/tool-ask.ts";
 import { runnerServerName } from "../engine/tooling.ts";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
@@ -5,7 +6,7 @@ import { call } from "@orpc/server";
 import { and, eq, sql } from "drizzle-orm";
 import { JOB_STEP } from "../engine/job-def.ts";
 import { afterEach, expect, onTestFinished, test } from "vitest";
-import { agentTools, harnesses, audit, questions, runs, stepRuns, tools as toolsTable } from "../db/schema.ts";
+import { harnesses, audit, questions, runs, stepRuns, tools as toolsTable } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
 import { runnerWithClis, asCli, ownerContext } from "../runners/test-support.ts";
 import { startFakeMcp, type FakeMcp } from "../tools/test-server.ts";
@@ -457,11 +458,10 @@ test("always allow on a runner tool records its identity and grants only its act
   const id = await s.approve(`mcp__${runnerServerName({ id: s.tool.id, runnerId: harness!.runnerId!, tool: "gmail" })}__draft_email`, {}, "allow", "always");
   const [question] = await s.context.db.select().from(questions).where(eq(questions.id, id));
   expect(question!.about).toMatchObject({ toolId: s.tool.id, action: "draft_email" });
-  const [grant] = await s.context.db.select().from(agentTools).where(eq(agentTools.agentId, s.agent.id));
-  expect(grant!.unasked).toEqual(["draft_email"]);
+  expect((await permissionsOf(s.context.db, s.agent.id, s.tool.id)).unasked).toEqual(["draft_email"]);
   const name = `mcp__${runnerServerName({ id: s.tool.id, runnerId: harness!.runnerId!, tool: "gmail" })}__draft_email`;
   expect(await runnerGrantCurrent(s.context.db, s.runId, name, question!.about!)).toBe(true);
-  await s.context.db.update(agentTools).set({ unasked: [] }).where(eq(agentTools.agentId, s.agent.id));
+  await givePermissions(s.context.db, s.agent.id, s.tool.id, {});
   expect(await runnerGrantCurrent(s.context.db, s.runId, name, question!.about!)).toBe(false);
 });
 
@@ -512,7 +512,7 @@ test.each(["allow", "deny"] as const)("a stored run %s governs the Job endpoint 
   expect(
     (await exposedTools(s.context.db, { runId: another.runId, workspaceId: s.context.workspaceId, agentId: s.agent.id })).find((t) => t.name === name),
   ).toMatchObject({ ask: true });
-  expect((await s.context.db.select().from(agentTools).where(eq(agentTools.agentId, s.agent.id)))[0]).toMatchObject({ unasked: [], denied: [] });
+  expect(await permissionsOf(s.context.db, s.agent.id, s.tool.id)).toEqual({ unasked: [], denied: [] });
 });
 
 test.each([
@@ -528,8 +528,7 @@ test.each([
   expect(q!.remember).toMatchObject({ scopes: ["run", "always"], subject: { agentId: s.agent.id, toolId: s.tool.id, action: "list_issues" } });
   expect(q!.answer).toMatchObject({ decision, remember: scope });
   expect(q!.answeredBy).toEqual({ type: "user", userId: s.context.ownerId });
-  const [agent] = await s.context.db.select().from(agentTools).where(eq(agentTools.agentId, s.agent.id));
-  expect(agent).toMatchObject({
+  expect(await permissionsOf(s.context.db, s.agent.id, s.tool.id)).toEqual({
     unasked: scope === "always" && decision === "allow" ? ["list_issues"] : [],
     denied: scope === "always" && decision === "deny" ? ["list_issues"] : [],
   });

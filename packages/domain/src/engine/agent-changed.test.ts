@@ -1,15 +1,15 @@
+import { givePermissions, permissionsOf } from "../agents/test-support.ts";
 import { call } from "@orpc/server";
 import { and, eq, inArray, isNotNull } from "drizzle-orm";
 import { expect, onTestFinished, test, vi } from "vitest";
 import { ensureAssistant } from "../agents/builtin.ts";
 import { recordAudit } from "../audit/record.ts";
 import { recordSignedIn } from "../audit/tool-call.ts";
-import { agents, agentSkillToolPermissions, agentTools, audit, chatQueue, messages, plugins, runners, runs, stepRuns, tools } from "../db/schema.ts";
+import { agents, agentSkills, audit, chatQueue, messages, plugins, runners, runs, stepRuns, tools } from "../db/schema.ts";
 import { findPlugin } from "../plugins/common.ts";
 import { removeElements } from "../plugins/uninstall-procedures.ts";
 import { router } from "../rpc/router.ts";
 import { jobIdentity, ownerContext, personContext, recordingDb, runnerWithClis, stemOf } from "../runners/test-support.ts";
-import { toolPermissionTarget } from "../agents/tool-ask.ts";
 import { recordToolUpdated } from "../tools/procedures.ts";
 import { startFakeMcp } from "../tools/test-server.ts";
 import { Engine } from "./engine.ts";
@@ -75,6 +75,7 @@ async function quill({ cloud = false } = {}) {
   type Saved = Partial<typeof fields> & {
     model?: string;
     description?: string;
+    bundles?: "configure"[];
     dataTables?: string[];
     consults?: { agentId: string }[];
     consultMode?: "auto" | "whitelist";
@@ -312,29 +313,22 @@ test("a tool a skill brought, given its own permissions, says so where the conve
   await q.write(q.carol, open);
   await q.save({ toolIds: [q.tool.id, q.otherTool.id] });
   expect(await q.inOpen(q.carol, open)).toBeNull();
-  // Its skill kept the same choice, for a target the tool has no longer: only the agent's own makes it run unasked.
   await q.save({});
-  const kept = { agentId: q.agent.id, skillPackageId: q.packageId, toolId: q.otherTool.id, target: "gone", unasked: ["post"] };
-  await q.ben.db.insert(agentSkillToolPermissions).values(kept);
   await q.write(q.carol, open);
   const permissions = [{ toolId: q.otherTool.id, unasked: ["post"], denied: [] }];
   await call(router.agents.update, { ...q.fields, id: q.agent.id, toolIds: [q.tool.id, q.otherTool.id], toolPermissions: permissions }, { context: q.ben });
   expect(await q.inOpen(q.carol, open)).toMatchObject({ reaches: "tools" });
 });
 
-test("a choice that also clears the grant of an action its tool no longer lists is a change", async () => {
+test("a choice made again says nothing, whatever else is saved for its tool", async () => {
   const q = await quill();
   await q.ask(q.ben, "run");
   const open = await q.start(q.carol);
   await q.write(q.carol, open);
+  await givePermissions(q.ben.db, q.agent.id, q.tool.id, { unasked: ["post", "gone"] });
   await q.ask(q.ben, "run");
   expect(await q.inOpen(q.carol, open)).toBeNull();
-  await q.ben.db
-    .update(agentTools)
-    .set({ unasked: ["post", "gone"] })
-    .where(and(eq(agentTools.agentId, q.agent.id), eq(agentTools.toolId, q.tool.id)));
-  await q.ask(q.ben, "run");
-  expect(await q.inOpen(q.carol, open)).toMatchObject({ reaches: "tools" });
+  expect((await permissionsOf(q.ben.db, q.agent.id, q.tool.id)).unasked.sort()).toEqual(["gone", "post"]);
 });
 
 test("a tool's choice a skill's edit takes with the tool says so where the conversation still has that tool from another", async () => {
@@ -344,20 +338,25 @@ test("a tool's choice a skill's edit takes with the tool says so where the conve
   await requires(skillText.name, q.packageId, [q.otherTool.id]);
   await requires("filing", q.otherPackage, [q.otherTool.id]);
   await q.ask(q.ben, "run", q.otherTool.id);
-  // The second skill comes without the choice, which holds by the first one's alone.
-  await q.save({ skillPackageIds: [q.packageId, q.otherPackage] });
+  await q.save({ bundles: ["configure"] });
   const open = await q.start(q.carol);
+  // The agent has the tool with the first skill alone; the conversation picked the second too, as `invoke.ts` leaves it.
+  const [{ snapshot }] = (await q.ben.db.select().from(runs).where(eq(runs.id, open))) as [typeof runs.$inferSelect];
+  const picked = { packageId: q.otherPackage, name: "filing" };
+  await q.ben.db
+    .update(runs)
+    .set({ snapshot: { ...snapshot!, invokedSkills: [q.otherPackage], skills: [...snapshot!.skills, picked] } })
+    .where(eq(runs.id, open));
   await q.write(q.carol, open);
   const unasked = async () => {
     const [run] = await q.ben.db.select().from(runs).where(eq(runs.id, open));
     return (await toolingOf(q.ben.db, run!, q.agent.id)).httpTools.find((t) => t.id === q.otherTool.id)!.unasked;
   };
   expect([await unasked(), await q.inOpen(q.carol, open)]).toEqual([["post"], null]);
-  // Stem had one saved too.
+  // Stem has that skill and a choice of its own too.
   const stem = await ensureAssistant(q.ben.db, "carol", q.harness.id, q.ben.workspaceId);
-  await q.ben.db
-    .insert(agentSkillToolPermissions)
-    .values({ agentId: stem.agentId, skillPackageId: q.packageId, toolId: q.otherTool.id, target: "any", unasked: ["post"] });
+  await q.ben.db.insert(agentSkills).values({ agentId: stem.agentId, packageId: q.packageId });
+  await givePermissions(q.ben.db, stem.agentId, q.otherTool.id, { unasked: ["post"], chosen: false });
   await requires(skillText.name, q.packageId, []);
   expect(await unasked()).toEqual([]);
   expect(await q.inOpen(q.carol, open)).toMatchObject({ reaches: "tools" });
@@ -454,7 +453,7 @@ test("a skill picked for one conversation alone doesn't hold its first message f
   await q.write(q.carol, empty, null);
 });
 
-test("a tool's choice made with one skill, given to another that brings it too, says so where the conversation has that one alone", async () => {
+test("a tool's choice made once another skill brings it too says so where the conversation has the first one alone", async () => {
   const q = await quill();
   for (const [name, packageId] of [
     [skillText.name, q.packageId],
@@ -464,17 +463,14 @@ test("a tool's choice made with one skill, given to another that brings it too, 
   await q.save({ skillPackageIds: [q.otherPackage] });
   const open = await q.start(q.carol);
   await q.save({ skillPackageIds: [q.packageId, q.otherPackage] });
-  const [mail] = await q.ben.db.select().from(tools).where(eq(tools.id, q.otherTool.id));
-  const kept = { agentId: q.agent.id, skillPackageId: q.packageId, toolId: mail!.id, target: toolPermissionTarget(mail!), unasked: ["post"] };
-  await q.ben.db.insert(agentSkillToolPermissions).values(kept);
   await q.write(q.carol, open);
   expect(await q.inOpen(q.carol, open)).toBeNull();
-  await q.ask(q.ben, "run", mail!.id);
+  await q.ask(q.ben, "run", q.otherTool.id);
   const change = await q.inOpen(q.carol, open);
   expect(change).toMatchObject({ reaches: "tools" });
   await q.write(q.carol, open, change!.mark);
-  // Both have it now: the same again says nothing.
-  await q.ask(q.ben, "run", mail!.id);
+  // The same again says nothing.
+  await q.ask(q.ben, "run", q.otherTool.id);
   expect(await q.inOpen(q.carol, open)).toBeNull();
 });
 

@@ -1,7 +1,6 @@
 import { ORPCError } from "@orpc/server";
 import { and, asc, eq, isNull, ne, sql } from "drizzle-orm";
 import { z } from "zod";
-import { askAgain, strictPermissionsOf } from "../agents/tool-ask.ts";
 import { toolHolder } from "../agents/usage.ts";
 import { McpServerName } from "@dispand/runner-protocol";
 import { runs, tools as toolsTable } from "../db/schema.ts";
@@ -49,6 +48,7 @@ import {
   authOf,
   NO_OAUTH,
   toolColumn,
+  ANOTHER_ADDRESS,
   createTool,
   splitSecretUrl,
   urlAad,
@@ -277,7 +277,6 @@ export const recordToolUpdated = (
 
 /** The tool calls another server from now on. */
 async function repointed(tx: Tx, context: Parameters<typeof calledBy>[0], toolId: string) {
-  await askAgain(tx, toolId);
   await recordToolUpdated(tx, context, toolId, { address: "changed" });
 }
 
@@ -309,7 +308,7 @@ async function updateRunnerTool(
       name: input.name ?? current.name,
       runnerId,
       runnerTool,
-      ...(moved ? { actions: [], refreshedAt: null, catalogId: null, permissionRevision: sql`${toolsTable.permissionRevision} + 1` } : {}),
+      ...(moved ? { actions: [], refreshedAt: null, catalogId: null, ...ANOTHER_ADDRESS } : {}),
     })
     .where(eq(toolsTable.id, current.id))
     .returning();
@@ -385,7 +384,7 @@ const update = managerProcedure
             auth: authOf(oauth, headersSealed),
             ...oauthColumns,
             // Another server's actions don't describe this one, nor does the catalog entry it came from.
-            ...(moved ? { actions: [], refreshedAt: null, catalogId: null, permissionRevision: sql`${toolsTable.permissionRevision} + 1` } : {}),
+            ...(moved ? { actions: [], refreshedAt: null, catalogId: null, ...ANOTHER_ADDRESS } : {}),
           })
           // A write that holds only while a field is as it was read (a Stem decision): compared in the write itself.
           .where(
@@ -512,8 +511,8 @@ const setupReadinessOf = memberProcedure
 
 const refresh = memberProcedure.input(z.object({ id: z.string() })).handler(async ({ input, context }) => {
   const row = await refreshAny(context, await find(context.db, context.access.workspaceId, input.id));
-  // Under strict permissions a new listing (or a failed one) can end grants: running sessions lose them too.
-  if (await strictPermissionsOf(context.db, context.access.workspaceId)) await context.engine.narrowWorkspaceSessions(context.access.workspaceId, context.db);
+  // A new listing ends the grants of what it no longer lists and, under strict permissions, a failed one ends them all: running sessions lose them too.
+  await context.engine.narrowWorkspaceSessions(context.access.workspaceId, context.db);
   return view(context.db, row);
 });
 
@@ -588,9 +587,8 @@ const setActionEnabled = memberProcedure
       await recordToolUpdated(tx, context, tool.id, { permissions: "changed" });
       return updated!;
     });
-    // Enabling revokes too: its new permission revision makes Run grants written for the old one ask (skill and
-    // run-remembered grants, and every one under strict permissions). Unchanged, it narrows again: a retry after a
-    // narrowing that failed.
+    // Enabling revokes too: its new permission revision makes allows remembered for a run ask and, under strict
+    // permissions, every Run of the tool. Unchanged, it narrows again: a retry after a narrowing that failed.
     await context.engine.narrowWorkspaceSessions(context.access.workspaceId, context.db);
     return view(context.db, row);
   });
