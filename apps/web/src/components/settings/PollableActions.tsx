@@ -16,7 +16,6 @@ export function PollableActions({ toolId }: { toolId: string }) {
     orpc.tools.setPollable.mutationOptions({ onSuccess: (data) => queryClient.setQueryData(orpc.tools.pollable.queryKey({ input: { id: toolId } }), data) }),
   );
   if (!actions.data?.length) return null;
-  const allowed = actions.data.filter((a) => a.allowed).map((a) => a.name);
   return (
     <section aria-labelledby="tool-pollable" className="space-y-2">
       <h2 id="tool-pollable" className="text-[15px] font-medium">
@@ -31,7 +30,7 @@ export function PollableActions({ toolId }: { toolId: string }) {
                 type="checkbox"
                 checked={a.allowed}
                 disabled={save.isPending || a.disabled}
-                onChange={(e) => save.mutate({ id: toolId, actions: e.target.checked ? [...allowed, a.name] : allowed.filter((n) => n !== a.name) })}
+                onChange={(e) => save.mutate({ id: toolId, action: a.name, allowed: e.target.checked })}
                 className="size-4 accent-[var(--color-accent)]"
               />
               <span className="font-mono">{a.name}</span>

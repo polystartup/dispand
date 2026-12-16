@@ -21,6 +21,13 @@
   the action and how it ended, and for a poll its status and how many new items it recorded;
   never the arguments, the result, an item or its id, and a failure to write the row never
   changes what the call returns.
+- **A page open since before someone else's save neither drops nor misdirects a tool's credentials.**
+  A save that touches a tool's address or sign-in goes with the tool's `reviewed` token as the page opened
+  on it, and is refused when that token changed since (`unchangedSince`, on the row locked by the
+  transaction that writes), so a secret never goes to a server it wasn't typed for. An OAuth client or a
+  catalog entry's key goes with the token last read instead, so one typed before that token changed is
+  cleared in the page. This guards against mistakes, not against a manager: the token is optional, and
+  neither a new secret for the same client id nor signing in again with it changes the token.
 - **An OAuth tool's tokens, client secret and code verifier never leave the server.** They are
   sealed per tool, keyed by authorization server, and go only where the MCP SDK's flow sends
   them: the access token to the tool's URL, the rest to its authorization server's token

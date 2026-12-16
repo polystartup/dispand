@@ -29,7 +29,7 @@ import { setupReadiness } from "../platform/readiness.ts";
 import { MAX_DESCRIPTION } from "../skills/package.ts";
 import { resetFile, store, storeUpstream } from "../skills/procedures.ts";
 import { pluginNativeKey } from "../skills/native.ts";
-import { HeaderValue, insertTool, refreshActions } from "../tools/store.ts";
+import { HeaderValue, insertTool, refreshActions, Reviewed } from "../tools/store.ts";
 import { hasPlaceholder, httpTool, skillPackageName, toolName } from "./components.ts";
 import { type UpdatableKind } from "./update.ts";
 import { ELEMENT_FIELDS } from "./overrides.ts";
@@ -524,7 +524,15 @@ const setUp = managerProcedure
  * update, so every check of an ordinary change applies (a tool sent back to another origin loses its headers).
  */
 const resetOverride = managerProcedure
-  .input(z.object({ kind: z.enum(["agent", "tool", "trigger", "skill"]), id: z.string().max(64), field: z.string().max(600) }))
+  .input(
+    z.object({
+      kind: z.enum(["agent", "tool", "trigger", "skill"]),
+      id: z.string().max(64),
+      field: z.string().max(600),
+      /** A tool's `reviewed` as the page opened on it: its plugin's address drops the headers entered for another (`tools.update`). */
+      reviewed: Reviewed.optional(),
+    }),
+  )
   .handler(async ({ input, context }) => {
     const { kind, id, field } = input;
     if (kind === "skill") {
@@ -558,7 +566,7 @@ const resetOverride = managerProcedure
     if (kind === "tool" && field === "url" && hasPlaceholder(String(value.url))) {
       throw new ORPCError("BAD_REQUEST", message("plugins.override.needsSetting"));
     }
-    return writeFields(context, kind, id, value);
+    return writeFields(context, kind, id, kind === "tool" ? { ...value, reviewed: input.reviewed } : value);
   });
 
 const ElementRef = z.object({ kind: z.enum(["agent", "tool", "trigger", "skill_file"]), id: z.string().max(64) });
