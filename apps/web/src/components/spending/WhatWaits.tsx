@@ -17,7 +17,7 @@ export type WaitsSubject = Parameters<typeof api.spending.waits>[0]["subject"];
 export type WaitsBudget = { subject: WaitsSubject; period: "day" | "month"; about: string };
 
 /** A budget's subject from its scope and its agent's or trigger's id. */
-export const waitsSubject = (scope: "workspace" | "agent" | "trigger" | "stem", id: string | null | undefined): WaitsSubject =>
+export const waitsSubject = (scope: "workspace" | "agent" | "trigger", id: string | null | undefined): WaitsSubject =>
   scope === "agent" ? { scope, agentId: id ?? "" } : scope === "trigger" ? { scope, triggerId: id ?? "" } : { scope };
 
 /** Each control full width on a phone, stacked. */

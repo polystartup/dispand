@@ -2,10 +2,11 @@ import { firstChatTrigger } from "./chat-trigger.ts";
 import { and, eq, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
 import { STEM_NAME, syncPlatformSkill } from "../assistant/skill.ts";
-import { agents, agentSkills, triggers } from "../db/schema.ts";
+import { agents, agentSkills, spendingLimits, triggers } from "../db/schema.ts";
 import { newId } from "../ids.ts";
 import { errorKind } from "../log.ts";
 import { type Message, say } from "../messages/index.ts";
+import { DEFAULT_STEM_BUDGET } from "../spending/limits.ts";
 import { emitLog, inSpan, tracer } from "../telemetry/index.ts";
 import type { TriggerConfig } from "../triggers/model.ts";
 import { DEFAULT_TIMEZONE } from "../workflows/schedule.ts";
@@ -58,7 +59,7 @@ export async function findAssistant(db: Db | Tx, ownerId: string, workspaceId: s
 
 /**
  * Makes the person's Stem in the workspace, on `harnessId`, with its platform skill (written from the build's files
- * first, `syncPlatformSkill`), its chat and its review; the one there is, is given as it is. One row per person and
+ * first, `syncPlatformSkill`), its chat, its review and its budget (no person set it: theirs to change); the one there is, is given as it is. One row per person and
  * workspace whatever runs it at once (the partial unique index). `harnessId` must be the workspace's: the caller checks it.
  */
 export async function ensureAssistant(db: Db, ownerId: string, harnessId: string, workspaceId: string): Promise<Assistant> {
@@ -94,6 +95,8 @@ export async function ensureAssistant(db: Db, ownerId: string, harnessId: string
           // Off, so no time to fire: turning it on computes its next Monday (`scheduleColumns`).
           { id: newId("trigger"), ownerId, agentId, kind: "schedule", ...REVIEW, enabled: false, concurrency: "one-at-a-time" },
         ]);
+        const { cents: amountCents, period } = DEFAULT_STEM_BUDGET;
+        await tx.insert(spendingLimits).values({ id: newId("limit"), workspaceId, kind: "budget", scope: "agent", agentId, period, amountCents });
         emitLog("assistant", "info", "assistant.created", { "dispand.agent.id": agentId });
       }
       const assistant = (await findAssistant(tx, ownerId, workspaceId))!;

@@ -190,7 +190,7 @@ test("a Stem held because its model has no price says so, and goes on once a man
   const stem = await call(router.agents.create, { name: "Stem", harnessId: harness.id, systemPrompt: "" }, { context: owner });
   await owner.db.update(agents).set({ builtIn: "assistant", ownerId: owner.ownerId }).where(eq(agents.id, stem.id));
   // A cent a day: at the dearest listed rates, its first call's worst case doesn't fit.
-  await call(router.spending.setBudget, { scope: "stem", period: "day", cents: 1 }, { context: owner });
+  await call(router.spending.setBudget, { scope: "agent", agentId: stem.id, budget: { period: "day", cents: 1 } }, { context: owner });
   const model = fakeModel(say("Done."));
   const engine = createEngine(owner.db, owner.hub, owner.secrets, owner.dataEvents, { client: model.client });
   onTestFinished(() => engine.stop());

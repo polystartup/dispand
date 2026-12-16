@@ -145,16 +145,9 @@
   cents (`limit`, `spent`, of which `subscriptionUse`, `before`, `after`, `topUp`, `reserve`), a model's
   four rates in millionths of a dollar (after, and `…Before`), the budget time zone (an IANA name
   `Intl` knows), the period (`day`, `month`), the budget's `scope` (`workspace`, `agent`, `trigger`,
-  `stem`, `job`), and fixed words (`setting`, `why`, `answer`, `via`); the page shows amounts as
-  money, and subscription use apart. A person's Stem's work (`STEM_ACTIONS`: `job.paused`,
-  `budget.reached`, `budget.answered`, `budget.stopped`, `budget.resumed`) is recorded by the `stem`
-  actor, whichever budget holds it, and `recordAudit` writes such a row with no person
-  (`owner_id`), Job, agent, resource id, trace (a Job's rows share its trace) or amount, keeping only
-  `scope`, `reason`, `why`, `answer`, `period`, `jobs` and `items`, whatever its caller passed: what is
-  never stored can't be read back, and the page reads "A Stem's Job paused at its budget". So a
-  person finds their Stem's pauses on its chat and Job pages, not in the Audit, and nothing finds a
-  Stem's row by its Job. A change to Stem's budget setting is a person's ordinary `budget.set`; one
-  to an agent's budget or limit per Job is filed under that agent (`agentId`), with its name then
+  `job`), and fixed words (`setting`, `why`, `answer`); the page shows amounts as
+  money, and subscription use apart. A Stem's rows are written as any agent's, with their Job, agent
+  and amounts; the ones written before migration 0184 had none of these, and still name no one. A change to an agent's budget or limit per Job is filed under that agent (`agentId`), with its name then
   (`agentName`), and one to a trigger's under its agent, with the trigger's id and name then
   (`triggerId`, `triggerName`).
   `audit.list` (the workspace's rows, each person actor named, "you" for the reader; owner, or a `configure` Job as

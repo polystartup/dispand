@@ -169,6 +169,18 @@ function StepCard({
   const transcript = state.messages.filter((m) => m.stepRunId === step.id);
   // A consult shows once, in the page's Consults section.
   const asked = state.questions.filter((q) => q.stepRunId === step.id && q.payload.kind !== "consult");
+<<<<<<< HEAD
+||||||| 4f6dd7ec7
+  // Held at an agent's or a person's Stem's budget: whose, and when it goes on; else why it waits.
+  // A call that needs more than the whole budget goes on only once it is raised: no reset is promised.
+  const by = step.pausedBy;
+  const names = { agent: by?.name ?? agent ?? "", trigger: by?.name ?? "" };
+=======
+  // Held at an agent's or a trigger's budget: whose, and when it goes on; else why it waits.
+  // A call that needs more than the whole budget goes on only once it is raised: no reset is promised.
+  const by = step.pausedBy;
+  const names = { agent: by?.name ?? agent ?? "", trigger: by?.name ?? "" };
+>>>>>>> 018aaf2107d9c5424057acb1da4804a9f655f5fd
   // Read at use, a workflow run's step says each limit holding it and when it goes on, as a Job's
   // header does (a Job's step leaves that to its header); a mark kept at its pause says only one.
   const job = state.run.source === "agent";

@@ -358,7 +358,7 @@ test("job limit › a Job held for a model with no price goes on once a manager 
   expect(model.inputs).toHaveLength(1);
 });
 
-test("job limit › a chat, a person's Stem's Job and a step on a person's own subscription have no limit per Job", async () => {
+test("job limit › a chat and a step on a person's own subscription have no limit per Job; a Stem's Job has one, as any agent's", async () => {
   const { context, harness, agent } = await workspace(1);
   const stem = await call(router.agents.create, { name: "Stem", harnessId: harness.id, systemPrompt: "" }, { context });
   await context.db.update(agents).set({ builtIn: "assistant" }).where(eq(agents.id, stem.id));
@@ -374,8 +374,8 @@ test("job limit › a chat, a person's Stem's Job and a step on a person's own s
     .update(stepRuns)
     .set({ placement: { kind: "personal" } as never })
     .where(eq(stepRuns.id, personal));
-  expect(await jobLimitOf(context.db, job)).toEqual({ limitMicros: 5_000_000, spentMicros: 0 });
-  for (const free of [chat, stemJob, personal]) expect(await jobLimitOf(context.db, free), free).toBeNull();
+  for (const limited of [job, stemJob]) expect(await jobLimitOf(context.db, limited)).toEqual({ limitMicros: 5_000_000, spentMicros: 0 });
+  for (const free of [chat, personal]) expect(await jobLimitOf(context.db, free), free).toBeNull();
 });
 
 test("job limit › in a workflow run, each agent step has its own limit, and the second starts at $0", async () => {

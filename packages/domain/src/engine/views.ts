@@ -109,7 +109,7 @@ export function stepView(s: StepRow) {
   // `credential`: the kind of its placement only, never whose subscription.
   // `usage`: its cloud session's model tokens (`cloud/runner.ts`); none for a runner session.
   const paused = pausedFor(s);
-  // Held at an agent's or a person's Stem's budget: whose, by kind and period (an agent by its name then), for its words.
+  // Held at an agent's budget: whose, by kind and period (an agent by its name then), for its words.
   // The workspace's own is told by `paused` alone, unless its call can never fit it: then, as any, by `never`.
   const mark = s.pendingAction?.by;
   const by =

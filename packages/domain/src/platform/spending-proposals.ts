@@ -56,7 +56,7 @@ const KINDS: Record<Name, { input: z.ZodType; write: Write; description: string 
     input: proposal(BudgetInput, OwnBudget),
     write: (w, change) => changeBudget(w, change as z.infer<typeof BudgetInput>),
     description:
-      'Proposes a budget: the workspace\'s monthly one (scope "workspace", cents, null for none), Stem\'s budget for each person (scope "stem", per day or month, never none), or an agent\'s or a trigger\'s (scope "agent" or "trigger", budget null for none). Give before, the budget now: { period, cents } or null.',
+      'Proposes a budget: the workspace\'s monthly one (scope "workspace", cents, null for none), or an agent\'s or a trigger\'s (scope "agent" or "trigger", budget null for none). Give before, the budget now: { period, cents } or null.',
   },
   spending_set_job_limit: {
     input: proposal(JobLimitInput, Cents.nullable()),

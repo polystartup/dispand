@@ -3,6 +3,7 @@ import type { Db, Tx } from "../db/client.ts";
 import { harnesses, roots, runs, spendingCalls, stepRuns, user } from "../db/schema.ts";
 import { CLOUD_KINDS, type CloudKind } from "../harnesses/model.ts";
 import { pausedFor, type StepRow } from "../engine/views.ts";
+import { byOf } from "./audit.ts";
 import { heldBy } from "./holds.ts";
 import { toldOf } from "./items.ts";
 import { limitsOf } from "./limits.ts";
@@ -26,17 +27,17 @@ const MICROS_PER_CENT = 10_000;
  */
 export type JobHold =
   | {
-      scope: "workspace" | "agent" | "trigger" | "stem";
+      scope: "workspace" | "agent" | "trigger";
       period: "day" | "month";
       name: string | null;
       cents: number;
       resetsAt: Date;
       never: boolean;
-      /** Whom its Inbox item went to, and what they chose (`toldOf`); a person's Stem's goes to its person: none told here. */
+      /** Whom its Inbox item went to, and what they chose (`toldOf`). */
       told: Awaited<ReturnType<typeof toldOf>>;
       /** The agent's or trigger's id, for a top-up; and what the budget holds, as counts of the work the reader may read. */
       id: string | null;
-      waiting: Waiting | null;
+      waiting: Waiting;
     }
   | { scope: "jobLimit"; cents: number }
   | { scope: "another" };
@@ -91,11 +92,26 @@ export async function runMarks(db: Db | Tx, runIds: string[]) {
 
 /**
  * A Job's spend for its page, in total and by step, and the limit per Job it runs under, as the gate
+<<<<<<< HEAD
  * reads it (`jobLimitOf`): its agent's own, else the workspace's; none for a chat, a person's Stem's
  * work, a step on a person's own subscription or a workflow run, whose agent steps each have their
  * own. Whose personal subscription it ran on (the reader's own, or its subscriber's name; a deleted
  * person's has none), whether it is paused, and the limits holding it now, once each, another person's
  * Stem's told as another limit. Only for a reader who may open the run. The run is read first, with its checkpoint; each read after it is of that run.
+||||||| 4f6dd7ec7
+ * reads it (`jobLimitOf`): its agent's own, else the workspace's; none for a chat, a person's Stem's
+ * work, a step on a person's own subscription or a workflow run, whose agent steps each have their
+ * own. Whose personal subscription it ran on (the reader's own, or its subscriber's name; a deleted
+ * person's has none), whether it is paused, and the limits holding it now, once each. Only for a
+ * reader who may open the run, so every limit on its work is theirs to read (another person's Stem's
+ * Job isn't found). The run is read first, with its checkpoint; each read after it is of that run.
+=======
+ * reads it (`jobLimitOf`): its agent's own, else the workspace's; none for a chat, a step on a
+ * person's own subscription or a workflow run, whose agent steps each have their own. Whose personal subscription it ran on (the reader's own, or its subscriber's name; a deleted
+ * person's has none), whether it is paused, and the limits holding it now, once each. Only for a
+ * reader who may open the run, so every limit on its work is theirs to read (another person's Stem's
+ * Job isn't found). The run is read first, with its checkpoint; each read after it is of that run.
+>>>>>>> 018aaf2107d9c5424057acb1da4804a9f655f5fd
  */
 export async function jobSpending(db: Db | Tx, workspaceId: string, runId: string, reader: Reader, now = new Date()) {
   const [run] = await db
@@ -165,23 +181,9 @@ export async function jobSpending(db: Db | Tx, workspaceId: string, runId: strin
           cents: b.budget.cents,
           resetsAt: b.state.end,
           never: exceeds(b, by.need),
-          told:
-            b.scope === "stem"
-              ? null
-              : await told({
-                  scope: b.scope,
-                  ...(b.scope === "workspace" ? {} : { id: b.scope === "agent" ? b.agentId : b.triggerId }),
-                  period: b.budget.period,
-                }),
+          told: await told(byOf(b)),
           id: b.scope === "agent" ? b.agentId : b.scope === "trigger" ? b.triggerId : null,
-          waiting:
-            b.scope === "stem"
-              ? null
-              : await waiting({
-                  scope: b.scope,
-                  ...(b.scope === "agent" ? { id: b.agentId } : b.scope === "trigger" ? { id: b.triggerId } : {}),
-                  period: b.budget.period,
-                }),
+          waiting: await waiting(byOf(b)),
         });
       }
     // Its held call's model has no price, read at use: it counts at the dearest rates until a manager prices it.

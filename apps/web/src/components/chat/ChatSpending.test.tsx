@@ -6,6 +6,7 @@ import { afterEach, expect, test, vi } from "vitest";
 
 vi.mock("../../lib/api.ts", async () => (await import("../../test/fake-api.ts")).apiModule());
 const { fake } = await import("../../test/fake-api.ts");
+const { NO_WORK } = await import("../../test/fixtures.ts");
 const workspace = { role: "manager" };
 vi.mock("../../lib/workspace.tsx", () => ({
   useWorkspaces: () => ({ workspaces: [], current: { organizationId: "o", workspaceId: "w", name: "W", role: workspace.role } }),
@@ -45,8 +46,8 @@ const atBudget = [
     resetsAt: new Date(2026, 10, 30),
     never: false,
     told: null,
-    id: null,
-    waiting: null,
+    id: "agent_mail",
+    waiting: NO_WORK,
   },
 ];
 
@@ -199,15 +200,8 @@ test("a member reads whom the item went to and what they chose, and gets no top-
   workspace.role = "manager";
 });
 
-test("a person's own Stem's budget offers no top-up: it only resets", async () => {
-  fake.spending.job.mockResolvedValue(held({ scope: "stem", name: null, id: null, waiting: null }));
-  mount(true);
-  expect((await screen.findByRole("status")).textContent).toContain("Paused: your Stem reached its daily budget ($10).");
-  expect(screen.queryByRole("button")).toBeNull();
-});
-
 test("a call on a model with no price says so: a manager gets the way to its price, a member is told to ask", async () => {
-  fake.spending.job.mockResolvedValue(held({ scope: "stem", name: null, id: null, waiting: null }, true));
+  fake.spending.job.mockResolvedValue(held({}, true));
   mount(true);
   const status = await screen.findByRole("status");
   expect(status.textContent).toContain("This model has no price set, so it counts at the highest listed rate.");

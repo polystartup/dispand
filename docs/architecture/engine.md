@@ -479,9 +479,9 @@ UPDATE`, records nothing when the trigger was turned off or changed meanwhile, e
 - **Budgets:** a workspace's monthly budget (`spending/limits.ts`, $50 until a person sets or
   removes it) holds its model calls once the month's settled spend reaches it (`spending/holds.ts`,
   read at use from the month's spending row, which every recorded call moves: `spending/ledger.ts`).
-  Each call also moves its agent's day and month rows (`spending.period`), or, for a person's Stem,
-  that person's, kept whether or not a budget is set; its ledger row names the step's agent (a
-  workflow run's node names it) and keeps `stem` once the person is gone. The same gate, asked for a step (`rootGoing(runId, refused, stepId)`), holds it at a start, a
+  Each call also moves its agent's day and month rows (`spending.period`), and its trigger's, kept
+  whether or not a budget is set; its ledger row names the step's agent (a workflow run's node names
+  it) and keeps that name once the agent is gone. The same gate, asked for a step (`rootGoing(runId, refused, stepId)`), holds it at a start, a
   hand-over, a wake, a chat message and a delivery. Before each model call, a cloud session reserves
   the call's worst case (`Engine.reserveCall`, `spending/reservations.ts`): its estimated input with a
   quarter more at the dearest of the input and cache rates, plus its output cap (`outputCap`: the
@@ -500,19 +500,19 @@ UPDATE`, records nothing when the trigger was turned off or changed meanwhile, e
   context is asked once more without the cap, for that call only: what it may write is then less
   than the cap. A step on its person's own subscription costs nothing and is
   never held, nor is a step with no harness.
-- **Agent and Stem budgets:** an agent's budget (per day or month; none until a person sets one)
-  holds its Jobs, chats, the consults it answers and the workflow steps naming it; Stem's budget for
-  each person ($5 a day until a manager changes it) holds that person's Stem's work alone. Read with
+- **Agent budgets:** an agent's budget (per day or month; none until a person sets one)
+  holds its Jobs, chats, the consults it answers and the workflow steps naming it. Stem's is an
+  ordinary one, written as each Stem is made at $5 a day (`DEFAULT_STEM_BUDGET`, `ensureAssistant`),
+  set by no one: a person changes or removes it as any other. Read with
   the workspace's (`spending/scopes.ts`: `limitsFor`, `periodState`), in lock order (the workspace's
-  row, then the agent's, the trigger's, the Stem's), each call reserves on every row in force and is
+  row, then the agent's, the trigger's), each call reserves on every row in force and is
   held by the first with no room; a held step goes on once none holds it, at the latest of their
   resets, and its mark names whose budget held it (`by`), for its words and its counts
   (`waitingCounts`). A call that needs more than that budget's whole amount is never let past it
   (no cap is lowered for it): its mark says so (`never`), and its words promise no reset, only that
   it goes on once the budget is raised. A person who manages the workspace sets an agent's or a
   trigger's budget and its limit per Job (`spending.setBudget` and `spending.setJobLimit` with
-  `scope: agent` or `trigger`; none, or inherited, deletes its row). A Stem's agent and triggers take
-  no budget or limit per Job of their own: the writes refuse them, and rows set on them are not read.
+  `scope: agent` or `trigger`; none, or inherited, deletes its row), Stem's and its triggers' included.
   A Chat trigger takes no new limit per Job (a chat has none); one set while it was a button holds
   the Jobs it made then, and can be taken back. A trigger is share-locked while its limits are
   written, so its deletion keeps what was set.
@@ -524,8 +524,8 @@ UPDATE`, records nothing when the trigger was turned off or changed meanwhile, e
   (`runs.job_limit_cents`). Deleting an agent stops its Jobs and drops its and its triggers' budgets;
   its spend stays.
 - **Limit per Job:** each Job, and each agent step of a workflow run on its own, may spend at most
-  its own (kept from a deleted trigger), else its trigger's, its agent's, the workspace's ($5 until a person sets it); chats, a person's Stem's
-  Jobs and steps on a person's own subscription have none. Counted from the ledger (`jobLimitOf`), it holds a call as
+  its own (kept from a deleted trigger), else its trigger's, its agent's, the workspace's ($5 until a person sets it); chats
+  and steps on a person's own subscription have none. Counted from the ledger (`jobLimitOf`), it holds a call as
   the budget does, with `jobLimit`, and never lets go at a reset: only once the limit is raised.
   Lowered, it holds a running Job at its next call; `spending.pastJobLimit` (`jobsPast`) tells the
   form beforehand how many running Jobs have already spent the new amount.
@@ -564,7 +564,7 @@ UPDATE`, records nothing when the trigger was turned off or changed meanwhile, e
   holds it); a stop or a drop of one budget acts on what names it while that budget still holds it,
   even if another budget, spent since, would be named first at the next sweep or tick.
   A reached budget opens one Inbox item (`spending/items.ts`), to whoever last set it while they
-  manage, else the organization owner (a person's Stem's to that person). Its period's reach is
+  manage, else the organization owner. Its period's reach is
   claimed on its spending row; a top-up or a raise closes the item in its own write and lets the
   period be told reached again, so a reach after it opens a new item, pushed once. A person's own
   chat or button Job paused at it after the item closed opens it again, once per person and period,

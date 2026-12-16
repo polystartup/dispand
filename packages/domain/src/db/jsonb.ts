@@ -27,13 +27,13 @@ export const PendingAction = z.object({
   need: z.number().int().nonnegative().optional(),
   call: z.object({ tokens: z.number().int().nonnegative(), cap: z.number().int().nonnegative(), model: z.string().max(256) }).optional(),
   /**
-   * Held at a budget: whose (the workspace's, an agent's, a trigger's, a person's Stem's: `id`), its
+   * Held at a budget: whose (the workspace's, an agent's, a trigger's: `id`), its
    * period and, for an agent's or a trigger's, its name then, for the words that tell it and the counts
    * of what it holds.
    */
   by: z
     .object({
-      scope: z.enum(["workspace", "agent", "trigger", "stem"]),
+      scope: z.enum(["workspace", "agent", "trigger"]),
       id: z.string().max(200).optional(),
       period: z.enum(["day", "month"]),
       name: z.string().max(200).optional(),

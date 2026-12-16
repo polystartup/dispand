@@ -144,7 +144,7 @@ export function staleReservationScopes(db: Db, now: Date): Promise<Scope[]> {
 
 /**
  * The budgets that hold a trigger's new work now (`by`, in lock order: its Jobs would wait at their
- * start, a spent workspace's, agent's, trigger's or Stem's period), and until when at most: the
+ * start, a spent workspace's, agent's or trigger's period), and until when at most: the
  * latest of their ends. It makes no Job meanwhile, and its waiting items name the first (`Scheduler.room`).
  */
 export async function triggerHold(
@@ -153,16 +153,11 @@ export async function triggerHold(
   now = new Date(),
 ): Promise<{ by: (Applying & { state: PeriodState })[]; until: Date } | null> {
   const { agentId } = trigger;
-  const [agent] = await db
-    .select({ workspaceId: agents.workspaceId, builtIn: agents.builtIn, ownerId: agents.ownerId })
-    .from(agents)
-    .where(eq(agents.id, agentId));
+  const [agent] = await db.select({ workspaceId: agents.workspaceId }).from(agents).where(eq(agents.id, agentId));
   if (!agent) return null;
-  // Its new Jobs' budgets: the workspace's, the agent's, or its person's Stem's.
-  const stem = agent.builtIn === "assistant";
   const limits = await limitsFor(
     db,
-    { workspaceId: agent.workspaceId, agentId, stem, ownerId: agent.ownerId, chat: false, placement: null, trigger: { id: trigger.id, name: trigger.name } },
+    { workspaceId: agent.workspaceId, agentId, chat: false, placement: null, trigger: { id: trigger.id, name: trigger.name } },
     now,
   );
   const by: (Applying & { state: PeriodState })[] = [];

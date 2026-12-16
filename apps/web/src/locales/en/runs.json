@@ -78,8 +78,6 @@
   "pausedBy": {
     "agent_day": "Paused: {{agent}}'s daily budget is reached; it goes on at midnight",
     "agent_month": "Paused: {{agent}}'s monthly budget is reached; it goes on next month",
-    "stem_day": "Paused: your Stem's daily budget is reached; it goes on at midnight",
-    "stem_month": "Paused: your Stem's monthly budget is reached; it goes on next month",
     "trigger_day": "Paused: the daily budget of its trigger {{trigger}} is reached; it goes on at midnight",
     "trigger_month": "Paused: the monthly budget of its trigger {{trigger}} is reached; it goes on next month",
     "never": {
@@ -88,9 +86,7 @@
       "agent_day": "Paused: this call needs more than {{agent}}'s whole daily budget; it goes on once that budget is raised",
       "agent_month": "Paused: this call needs more than {{agent}}'s whole monthly budget; it goes on once that budget is raised",
       "trigger_day": "Paused: this call needs more than the whole daily budget of its trigger {{trigger}}; it goes on once that budget is raised",
-      "trigger_month": "Paused: this call needs more than the whole monthly budget of its trigger {{trigger}}; it goes on once that budget is raised",
-      "stem_day": "Paused: this call needs more than your Stem's whole daily budget; it goes on once that budget is raised",
-      "stem_month": "Paused: this call needs more than your Stem's whole monthly budget; it goes on once that budget is raised"
+      "trigger_month": "Paused: this call needs more than the whole monthly budget of its trigger {{trigger}}; it goes on once that budget is raised"
     }
   },
   "work": {
@@ -124,10 +120,18 @@
     "agent_month": "Paused: {{name}} reached its monthly budget ({{amount}}).",
     "trigger_day": "Paused: its trigger {{name}} reached its daily budget ({{amount}}).",
     "trigger_month": "Paused: its trigger {{name}} reached its monthly budget ({{amount}}).",
+<<<<<<< HEAD
     "stem_day": "Paused: your Stem reached its daily budget ({{amount}}).",
     "stem_month": "Paused: your Stem reached its monthly budget ({{amount}}).",
     "jobLimit": "Paused: this Job reached its {{amount}} limit per Job.",
     "another": "Paused: another limit is reached."
+||||||| 4f6dd7ec7
+    "stem_day": "Paused: your Stem reached its daily budget ({{amount}}).",
+    "stem_month": "Paused: your Stem reached its monthly budget ({{amount}}).",
+    "jobLimit": "Paused: this Job reached its {{amount}} limit per Job."
+=======
+    "jobLimit": "Paused: this Job reached its {{amount}} limit per Job."
+>>>>>>> 018aaf2107d9c5424057acb1da4804a9f655f5fd
   },
   "goesOn": {
     "manager": "This Job goes on {{reset}}, or as soon as a manager lets the budget spend more.",
