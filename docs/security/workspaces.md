@@ -90,7 +90,8 @@
   `runs.get` tells its person alone how many there were. `platform/private-reads.test.ts` lists every tool as recording or as telling nothing of
   what a run says: a new one fails until it is. The Audit and the spending tools record nothing: of the runs a Job may read they give ids, names, outcomes, amounts and counts. A CLI that reads another conversation's files on a runner installed without its image isn't seen.
   **Only its person shares a conversation, by an explicit click, and stops** (`runs.share`, `runs.unshare`: no manager, no Job, no tool).
-  Sharing opens that conversation, its files, its cards and what it consulted to everyone who can open the workspace, from its first message on, and nothing
+  Sharing opens that conversation, its files, its cards and what it consulted to everyone who can open the workspace, from its first message on, with the instructions of the
+  chat trigger it began with (a person's own Stem's too, as its Job's page shows every prompt), and nothing
   else of that person's; reading it gives no control over it. The dialog warns of their other private conversations and private memory when
   this one read some, and the page waits for that answer before it can share. A read that lands while the dialog is open isn't in it. A request held back on
   its way never shares again what they stopped sharing (`runs.share_version`).
