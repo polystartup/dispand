@@ -12,12 +12,12 @@ import { awaitsConsentOf, isRunBound, questionView } from "../engine/views.ts";
 import { jobAgentNameSql } from "../jobs/agent-name.ts";
 import { consultsAbove } from "../jobs/consults.ts";
 import { proposalView } from "../platform/proposals.ts";
-import { acknowledgeNotice, closeRelieved, isNotice, muteNotice, noticeView, readdressNotices, readsNotice } from "../spending/items.ts";
+import { acknowledgeNotice, alreadyAnswered, answererOf, closeRelieved, hiddenSource, isFor, isNotice, muteNotice, noticeView } from "../spending/items.ts";
 import { itemReads } from "../spending/item-reads.ts";
 import { activeRun } from "../engine/discovery.ts";
 import { qualifies } from "../engine/routing.ts";
 import { lockRuns } from "../engine/step-rows.ts";
-import { answerable, hiddenSource, itemJobs, reconcileJobLimits } from "../spending/job-items.ts";
+import { answerable, itemJobs, reconcileJobLimits } from "../spending/job-items.ts";
 import { lockedZone } from "../spending/periods.ts";
 import type { JobLimitPayload } from "../spending/items.ts";
 import { waitingCounts } from "../spending/waits.ts";
@@ -37,16 +37,11 @@ const ofWorkspace = (db: Db, workspaceId: string) =>
   );
 
 /**
- * A person's Inbox items in a workspace: every Question and Approval addressed to them, never a consult, which an agent's
- * Job answers (`engine/consults.ts`), and the notices they may still read (`readsNotice`).
+ * A person's Inbox items in a workspace: every Question and Approval addressed to them, and, while they manage it, every
+ * notice about its spending (`isFor`); never a consult, which an agent's Job answers (`engine/consults.ts`).
  */
 const inbox = (db: Db, userId: string, workspaceId: string) =>
-  and(
-    eq(questionsTable.addresseeId, userId),
-    ne(questionsTable.kind, "consult"),
-    or(ne(questionsTable.kind, "notice"), readsNotice(db, userId, workspaceId)),
-    ofWorkspace(db, workspaceId),
-  );
+  and(isFor(db, userId, workspaceId), ne(questionsTable.kind, "consult"), ofWorkspace(db, workspaceId));
 
 /**
  * Another person's answers to the caller's own personal actions, waiting for their consent
@@ -72,11 +67,8 @@ export function listedEscalations(db: Db, actorId: string, workspaceId: string, 
 async function checkListed(context: ListingContext) {
   const escalations = await listedEscalations(context.db, context.actorId, context.access.workspaceId);
   for (const { id } of escalations) await context.engine.checkEscalation(id, { type: "user", userId: context.actorId });
-  // The workspace's notices too: a reached budget's item closes once nothing holds it, and each goes to whoever it goes to now.
-  const changed =
-    (await closeRelieved(context.db, context.access.workspaceId)) +
-    (await readdressNotices(context.db, context.access.workspaceId)) +
-    (await reconcileJobLimits(context.db, context.access.workspaceId));
+  // The workspace's notices too: a reached budget's item closes once nothing holds it.
+  const changed = (await closeRelieved(context.db, context.access.workspaceId)) + (await reconcileJobLimits(context.db, context.access.workspaceId));
   if (changed > 0) context.engine.questionChanged(context.access.workspaceId);
 }
 
@@ -303,7 +295,7 @@ const list = memberProcedure.input(z.object({ status: z.enum(["pending", "all"])
 });
 
 /**
- * The caller's notices (`spending/items.ts`), which have no run for `list` to join: what waits,
+ * The workspace's notices the caller reads (`spending/items.ts`), which have no run for `list` to join: what waits,
  * newest first, then, with `all`, the latest done, each with who closed it and when.
  */
 const notices = memberProcedure.input(z.object({ status: z.enum(["pending", "all"]) })).handler(async ({ input, context }) => {
@@ -336,12 +328,14 @@ const notices = memberProcedure.input(z.object({ status: z.enum(["pending", "all
     const reads = await itemReads(context.db, context.access.workspaceId, q);
     // A limit-per-Job item that waits: its Jobs, each by its id, spend, limit and start; of a conversation the caller
     // can't read, only its Job's id and limit, to let it spend more, and since when it is paused: never that it isn't.
-    const held = q.status === "pending" && p.notice === "jobLimit" ? await itemJobs(context.db, context.access.workspaceId, q) : null;
+    const held = q.status === "pending" && p.notice === "jobLimit" ? await itemJobs(context.db, context.access.workspaceId, p, context.actorId) : null;
     // Asked after they are read, as `stillReadable` does: sharing may stop meanwhile.
-    const hidden = p.notice === "jobLimit" ? await hiddenSource(context.db, q) : null;
-    const jobs = held && { jobs: held.map((j) => (hidden ? { ...j, spentMicros: null, startedAt: null, agentId: null, paused: null } : j)) };
+    const hidden = await hiddenSource(context.db, p, context.actorId);
+    // A workflow run's steps go on only once their agent's limit is raised (`letGoOn`).
+    const mayLetGoOn = p.notice === "jobLimit" && p.source.kind !== "workflowRun";
+    const jobs = held && { mayLetGoOn, jobs: held.map((j) => (hidden ? { ...j, spentMicros: null, startedAt: null, agentId: null, paused: null } : j)) };
     out.push({
-      ...noticeView(q, hidden),
+      ...noticeView(q, hidden, await answererOf(context.db, context.access.workspaceId, q.answeredBy, context.actorId)),
       ...(by ? { waiting: await waitingCounts(context.db, context.access.workspaceId, by, readable) } : {}),
       // The other limits on the same work (which say when a top-up leaves it held), and the trigger spending most.
       ...(reads ?? {}),
@@ -441,8 +435,8 @@ const consent = memberProcedure.input(z.object({ questionId: z.string() })).hand
 });
 
 /**
- * The caller closes one of their notices as acknowledged, as its Audit actor: a person's own act,
- * never a Job's. One no longer waiting for them is a CONFLICT, and anything else NOT_FOUND.
+ * The caller closes a notice they read as acknowledged, for everyone and as its Audit actor: a person's own act,
+ * never a Job's. One another person answered first is a CONFLICT that names them, and anything else NOT_FOUND.
  */
 const acknowledge = memberProcedure
   .use(notJob)
@@ -455,14 +449,14 @@ const acknowledge = memberProcedure
       .where(and(eq(questionsTable.id, input.questionId), eq(questionsTable.kind, "notice"), inbox(context.db, context.actorId, workspaceId)));
     if (!q) throw new ORPCError("NOT_FOUND", message("questions.notFound"));
     if (!(await context.db.transaction((tx) => acknowledgeNotice(tx, workspaceId, input.questionId, context.actorId))))
-      throw new ORPCError("CONFLICT", message("questions.answer.notPending"));
+      throw new ORPCError("CONFLICT", await alreadyAnswered(context.db, workspaceId, input.questionId));
     context.engine.questionChanged(workspaceId);
   });
 
 /**
  * "Don't tell me again this month", on an item of an agent's or a trigger's budget: it closes as
- * waited, and that budget opens no item until the month ends (`muteNotice`). Its addressee's, as
- * `acknowledge`; any other notice is refused.
+ * waited, and that budget opens no item until the month ends (`muteNotice`). Refused as `acknowledge`
+ * is, and for any other notice.
  */
 const mute = memberProcedure
   .use(notJob)
@@ -476,7 +470,7 @@ const mute = memberProcedure
     if (!q) throw new ORPCError("NOT_FOUND", message("questions.notFound"));
     const done = await context.db.transaction((tx) => muteNotice(tx, workspaceId, input.questionId, context.actorId));
     if (done === "notMutable") throw new ORPCError("BAD_REQUEST", message("inbox.budget.notMutable"));
-    if (done === "none") throw new ORPCError("CONFLICT", message("questions.answer.notPending"));
+    if (done === "none") throw new ORPCError("CONFLICT", await alreadyAnswered(context.db, workspaceId, input.questionId));
     context.engine.questionChanged(workspaceId);
   });
 
@@ -485,40 +479,39 @@ const JobCents = z.number().int().min(1).max(100_000_000);
 /** At most this many Jobs an answer names: what the item showed. */
 const JobIds = z.array(z.string()).max(10_000);
 
-/** A pending limit-per-Job item of the workspace addressed to the caller, who manages it now or started its workflow run (`inbox`). */
+/** What a pending limit-per-Job item the caller reads (`inbox`) is about: refused once another answered it. */
 async function jobLimitItem(context: { db: Db; actorId: string; access: { workspaceId: string } }, questionId: string) {
   const [q] = await context.db
-    .select()
+    .select({ status: questionsTable.status, payload: questionsTable.payload })
     .from(questionsTable)
     .where(
       and(
         eq(questionsTable.id, questionId),
         eq(questionsTable.kind, "notice"),
-        eq(questionsTable.status, "pending"),
         sql`${questionsTable.payload}->>'notice' = 'jobLimit'`,
         inbox(context.db, context.actorId, context.access.workspaceId),
       ),
     );
   if (!q) throw new ORPCError("NOT_FOUND", message("questions.notFound"));
-  return q;
+  if (q.status !== "pending") throw new ORPCError("CONFLICT", await alreadyAnswered(context.db, context.access.workspaceId, questionId));
+  return q.payload as JobLimitPayload;
 }
 
 /**
  * "Let them go on, up to [$10] each": of the Jobs its limit-per-Job item showed (`runIds`), those a
  * limit per Job still holds, by id, each with a limit of its own of `cents`; Jobs
- * that joined since stay on it. Its addressee's, while they manage the workspace, with
- * `budget.jobLimitAnswered`; the item closes once no Job is left on it.
+ * that joined since stay on it. A manager's, with `budget.jobLimitAnswered`; the item closes once no Job is left on it.
  */
 const letGoOn = managerProcedure
   .use(notJob)
   .input(z.object({ questionId: z.string(), runIds: JobIds, cents: JobCents }))
   .handler(async ({ input, context }) => {
     const { workspaceId } = context.access;
-    const q = await jobLimitItem(context, input.questionId);
+    const about = await jobLimitItem(context, input.questionId);
     // A workflow run's limit is its run's, for all its agent steps: raising one step's alone needs the agent's limit raised in settings.
-    if ((q.payload as JobLimitPayload).source.kind === "workflowRun") throw new ORPCError("BAD_REQUEST", message("inbox.jobLimit.workflowRun"));
+    if (about.source.kind === "workflowRun") throw new ORPCError("BAD_REQUEST", message("inbox.jobLimit.workflowRun"));
     // Only the item's Jobs are locked, which no chat or workflow run is among, whatever the caller names.
-    const shown = await answerable(context.db, workspaceId, q, input.runIds);
+    const shown = await answerable(context.db, workspaceId, about, context.actorId, { runIds: input.runIds });
     let ids: string[] = [];
     const release = await context.db.transaction(async (tx) => {
       // Its Jobs' runs that still go first, in the order the engine locks runs (`lockRuns`, with no asker), then the budget time zone's lock,
@@ -529,7 +522,7 @@ const letGoOn = managerProcedure
       // Read again in the write: only the shown Jobs a limit per Job still holds now, under a limit below this one, so an answer
       // never lowers a limit raised since it was shown.
       const asked = new Set(shown);
-      const held = (await itemJobs(tx, workspaceId, q)).filter((j) => asked.has(j.runId) && j.limitCents < input.cents);
+      const held = (await itemJobs(tx, workspaceId, about, context.actorId)).filter((j) => asked.has(j.runId) && j.limitCents < input.cents);
       // Only raised, checked in the write itself: another answer committed meanwhile with a higher amount keeps its own.
       const raised = held.length
         ? await tx
@@ -539,7 +532,7 @@ const letGoOn = managerProcedure
             .returning({ id: runs.id })
         : [];
       ids = raised.map((r) => r.id);
-      if (ids.length === 0) throw new ORPCError("CONFLICT", message("questions.answer.notPending"));
+      if (ids.length === 0) throw new ORPCError("CONFLICT", await alreadyAnswered(tx, workspaceId, input.questionId));
       await recordAudit(tx, {
         workspaceId,
         ownerId: context.actorId,
@@ -554,7 +547,7 @@ const letGoOn = managerProcedure
     await reconcileJobLimits(context.db, workspaceId, {
       answer: { kind: "notice", action: "let-go-on", cents: input.cents },
       by: { type: "user", userId: context.actorId },
-      answered: q.id,
+      answered: input.questionId,
     });
     context.engine.questionChanged(workspaceId);
     return { jobs: ids.length };
@@ -562,20 +555,19 @@ const letGoOn = managerProcedure
 
 /**
  * "Stop these 3 Jobs", once confirmed: of the Jobs its limit-per-Job item showed, those a limit per
- * Job still holds, by id, checked again under their locks. Its addressee's (a
- * manager, or a workflow run's starter stopping their own run), with `budget.jobLimitAnswered`. A Job a
- * conversation consulted is its person's alone to stop, shared or not (`itemJobs`).
+ * Job still holds, by id, checked again under their locks. A manager's, with `budget.jobLimitAnswered`; but a
+ * workflow run is its starter's alone to stop, and a Job a conversation consulted its person's, shared or not (`itemJobs`).
  */
 const stopJobLimit = memberProcedure
   .use(notJob)
   .input(z.object({ questionId: z.string(), runIds: JobIds }))
   .handler(async ({ input, context }) => {
     const { workspaceId } = context.access;
-    const q = await jobLimitItem(context, input.questionId);
-    const ids = await answerable(context.db, workspaceId, q, input.runIds, { stop: true });
-    if (ids.length === 0) throw new ORPCError("CONFLICT", message("questions.answer.notPending"));
+    const about = await jobLimitItem(context, input.questionId);
+    const ids = await answerable(context.db, workspaceId, about, context.actorId, { runIds: input.runIds, stop: true });
+    if (ids.length === 0) throw new ORPCError("CONFLICT", await alreadyAnswered(context.db, workspaceId, input.questionId));
     const { stopped, out } = await context.db.transaction(async (tx) => {
-      const done = await context.engine.stopRuns(tx, ids, (locked) => answerable(tx, workspaceId, q, locked, { stop: true }));
+      const done = await context.engine.stopRuns(tx, ids, (locked) => answerable(tx, workspaceId, about, context.actorId, { runIds: locked, stop: true }));
       if (done.stopped.length)
         await recordAudit(tx, {
           workspaceId,
@@ -591,7 +583,7 @@ const stopJobLimit = memberProcedure
     await reconcileJobLimits(context.db, workspaceId, {
       answer: { kind: "notice", action: "stopped" },
       by: { type: "user", userId: context.actorId },
-      answered: q.id,
+      answered: input.questionId,
     });
     context.engine.questionChanged(workspaceId);
     return { jobs: stopped.length };

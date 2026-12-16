@@ -341,6 +341,7 @@
       "chooseScope": "Choose a remember scope for this tool permission.",
       "cannotRemember": "This permission changed or cannot be remembered: refresh and answer again.",
       "notPending": "This question is no longer waiting for an answer.",
+      "answeredBy": "Already answered by {{name}}.",
       "itemByItem": "Answer this Approval item by item, in the Inbox."
     }
   },

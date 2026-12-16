@@ -562,28 +562,27 @@ UPDATE`, records nothing when the trigger was turned off or changed meanwhile, e
   scheduler holds meanwhile. Marks say where work is listed (the first budget in lock order that
   holds it); a stop or a drop of one budget acts on what names it while that budget still holds it,
   even if another budget, spent since, would be named first at the next sweep or tick.
-  A reached budget opens one Inbox item (`spending/items.ts`), to whoever last set it while they
-  manage, else the organization owner. Its period's reach is
+  Every notice about spending is the workspace's (`spending/items.ts`): it has no addressee, and whoever
+  manages the workspace as it is read lists it, counts it and may answer it (`isFor`), and is pushed it when its work is held. The first
+  answer, under the item's lock, closes it for all; a second is told who gave it.
+  A reached budget opens one Inbox item. Its period's reach is
   claimed on its spending row; a top-up or a raise closes the item in its own write and lets the
   period be told reached again, so a reach after it opens a new item, pushed once. A person's own
   chat or button Job paused at it after the item closed opens it again, once per person and period,
-  naming no one; a conversation its recipient can't read, or a Job it consulted, is told as a private conversation, with no more than the time it paused.
+  naming no one; to a reader who can't open that conversation, or the Job it consulted, it is a private conversation, with no more than the time it paused (`hiddenSource`, at each read).
   The budget's own heading still names its agent or trigger, since the budget is theirs, and the item's Audit row carries no
   trace, which the conversation's other rows share. "Don't tell me again this month" (an agent's or a trigger's) closes it and keeps
   that budget's later reaches to the Audit until its month ends in the budget time zone (or until
-  the Audit sweep removes its period's record, under an Audit period shorter than that). An item
-  opened again for a person's own work never moves to another recipient, who may not read that
-  work: if its addressee loses the role, it closes as waited, as it would at its reset.
+  the Audit sweep removes its period's record, under an Audit period shorter than that).
   Jobs held at their limit per Job (or running past one just lowered) sit on one Approval per
   source (`spending/job-items.ts`): the trigger they keep, a workflow run, or the Job, on that
   source's spending row. Who is on it is never stored but read at use, as the gate reads each step,
   and a hold (at the scheduler's next tick), a limit's change, an answer and an Inbox read each
   reconcile the items with it: a source with Jobs opens one, pushed once, and one with none left
-  closes. It goes to the Job's person while they manage, else the limit's last setter while they
-  manage, else the organization's owner, and to the owner when its addressee loses the role.
+  closes. A workflow run's is also its starter's, its `addressee_id`, who alone stops the run.
   "Let them go on, up to $X each" sets each shown Job's own limit (`runs.job_limit_cents`) and
   "Stop" stops them, each only for the Jobs it showed that are still on it, with
-  `budget.jobLimitAnswered`; nothing answers it for its addressee. A Job a conversation consulted is
+  `budget.jobLimitAnswered`; nothing but a person answers it. A Job a conversation consulted is
   its person's alone to stop: a manager only lets it go on, and while they can't read it, the item and
   its push say no more than that a private conversation paused (`hiddenSource`). A Job past a lowered limit that isn't held yet
   is said to wait at its next model call, not to be paused, nor, a private conversation's, what it does meanwhile; once its run is deleted, the closed item names no agent and no conversation, since nothing

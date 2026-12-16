@@ -271,7 +271,10 @@ Status: Prototype
     sets another or removes it, counted at list prices (or a manager's) in the budget time zone
     (UTC until set). Once the month's spend reaches it, work **pauses**: a call is never sent past
     it, and nothing is stopped, failed or dropped by the limit. It goes on at the month's reset, or
-    at once when the budget is raised or removed. Steps on a person's own subscription cost
+    at once when the budget is raised or removed. What the Inbox tells of spending (80% of the month
+    used, a budget reached, Jobs at their limit per Job) is the workspace's: everyone who manages
+    it sees it, with a notification where they allowed them once work is held, and the first answer
+    settles it for all, with the name of who gave it. A workflow run at its limit per Job is also told to its starter, who alone can stop it. Steps on a person's own subscription cost
     nothing and never pause. Agents with `configure` read the limits and the spend, and may
     propose a change of them; it is made only once a person who manages the workspace approves
     it. A proposal's spending changes come first, each with its before and after.

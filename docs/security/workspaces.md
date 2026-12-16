@@ -92,9 +92,10 @@
   and the limit per Job's item. A Job that a private chat started before this rule, or that a Job its reader can't open fired, still holds that id:
   a read leaves it out of its trigger, its steps' values and its prompt, not out of what its agent wrote in a message, and a chat's one still to start
   at the upgrade is given it.
-  **A notice about spending is read by who manages the workspace now.** Open or closed, it keeps a budget's amounts and the names of then,
-  so each read, answer and push asks for that role again (`readsNotice`, `spending/items.ts`): whoever lost it since lists none, not even those
-  they closed. A workflow run's limit per Job is its starter's, whatever their role. Of a Job in a conversation its reader can't open, an open
+  **A notice about spending is the workspace's: whoever manages it now reads it.** It is addressed to nobody. Open or closed, it keeps a budget's amounts and the names of then,
+  so each read, answer and push asks for that role again (`isFor`, `spending/items.ts`): whoever lost it since lists none, not even those
+  they closed. The first answer closes it for everyone. A workflow run's limit per Job is also its starter's, whatever their role: they alone stop the run, and a manager may raise its agent's limit.
+  What a notice says of a conversation is decided for each reader as they read it, so the same one tells a person of their own chat, and the others only that a private conversation paused. Of a Job in a conversation its reader can't open, an open
   limit per Job's item gives only what letting it spend more takes: its id, its limit and since when it is paused, never its spend, start or agent
   (`hiddenSource`); closed, only that a private conversation was concerned. The Jobs of a schedule or another trigger, Stem's included, are in no
   conversation, so their item tells a manager nothing that a member can't open.
@@ -174,7 +175,7 @@
 - **Spending is the workspace's to read, and names no conversation.** Every member reads the month's spend by agent, trigger,
   harness and model, every budget, limit per Job and model price, Stem's like any other's. Where an agent's conversations are few, its total
   tells what they cost: we accept that, since spend isn't among what a conversation keeps private. Whoever manages a budget
-  learns when it is reached: its Inbox item (to its last setter while they manage, else the organization's owner) and the Audit
+  learns when it is reached: its Inbox item (read by all who manage the workspace) and the Audit
   tell them that period's spend, and the Audit which Job paused and whose, never what it says; they can let it spend more
   without reading it. What a reached budget holds (`spending.waits`) names to a reader only the runs they may see; another
   person's private conversations are only counted, as "other", and to a manager alone, which in a quiet workspace can tell that such work

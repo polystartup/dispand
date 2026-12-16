@@ -11,7 +11,7 @@ vi.mock("../../lib/api.ts", async () => (await import("../../test/fake-api.ts"))
 const { fake } = await import("../../test/fake-api.ts");
 type Notice = import("../../test/fake-api.ts").Outputs["questions"]["notices"][number];
 vi.mock("@tanstack/react-router", () => ({ Link: ({ children }: { children: unknown }) => <a href="/settings/spending">{children as never}</a> }));
-const { NoticeItem, useTold } = await import("./NoticeItem.tsx");
+const { NoticeItem, useChosen } = await import("./NoticeItem.tsx");
 
 afterEach(() => {
   cleanup();
@@ -28,7 +28,7 @@ const notice = (payload: Notice["notice"], answered = false): Notice => ({
   answer: answered ? { kind: "notice", action: "acknowledged" } : null,
   createdAt: new Date("2026-11-20T09:00:00Z"),
   answeredAt: answered ? new Date("2026-11-21T09:00:00Z") : null,
-  answeredBy: answered ? { type: "user", userId: "u" } : null,
+  answeredBy: answered ? { you: true, name: "Ada" } : null,
 });
 
 const show = (n: Notice, onDone?: (said: string) => void, language: "en" | "fr" = "en") =>
@@ -90,9 +90,17 @@ test("the 80% notice tells the month's amount by kind, once the subscription-use
 test("an acknowledged notice says by whom and when, with nothing left to do", () => {
   show(notice({ kind: "notice", notice: "upgrade", budgetCents: 5000, jobLimitCents: 500 }, true));
   const item = screen.getByRole("article");
-  expect(within(item).getByText(/^Acknowledged by you · /)).toBeTruthy();
+  expect(within(item).getByText(/^Acknowledged · by you · /)).toBeTruthy();
   expect(within(item).queryByRole("button")).toBeNull();
   expect(within(item).queryByRole("link")).toBeNull();
+  cleanup();
+  // Another manager's answer, then one whose person is gone, or closed by itself: no name.
+  const upgrade = notice({ kind: "notice", notice: "upgrade", budgetCents: 5000, jobLimitCents: 500 }, true);
+  show({ ...upgrade, answeredBy: { you: false, name: "Ana" } });
+  expect(screen.getByText(/^Acknowledged · by Ana · /)).toBeTruthy();
+  cleanup();
+  show({ ...upgrade, answeredBy: null });
+  expect(screen.getByText(/^Acknowledged · /).textContent).not.toContain("by");
 });
 
 test("a reached budget's item tells its amount by kind, what the next call could cost, what waits and when its work goes on", () => {
@@ -134,6 +142,22 @@ test("a top-up refused because its item was answered or its budget changed meanw
   );
 });
 
+test("an answer another manager gave first is said by name, here and to the page, whatever was pressed", async () => {
+  const first = Object.assign(new Error("Already answered by Ana."), {
+    code: "CONFLICT",
+    data: { key: "questions.answer.answeredBy", values: { name: "Ana" } },
+  });
+  for (const answer of [fake.spending.topUp, fake.questions.acknowledge, fake.questions.mute]) answer.mockRejectedValue(first);
+  for (const name of ["Let it spend $3 more today", "Wait until midnight", "Don't tell me again this month"]) {
+    const onDone = vi.fn();
+    show(notice(reached({ scope: "agent", agentId: "agent_mail", name: "Mail triage", period: "day", end: "2026-12-05T00:00:00.000Z" })), onDone);
+    await userEvent.click(screen.getByRole("button", { name }));
+    expect((await screen.findByRole("alert")).textContent).toBe("Already answered by Ana.");
+    expect(onDone).toHaveBeenCalledExactlyOnceWith("Already answered by Ana.", true);
+    cleanup();
+  }
+});
+
 test("the top-up field's label and currency follow the language, and an amount it can't read is refused", async () => {
   show(notice(reached({ period: "day" })), undefined, "fr");
   const field = screen.getByRole("textbox", { name: "Complément pour aujourd’hui" });
@@ -159,15 +183,12 @@ test("an open item offers what waits on its budget", async () => {
   expect(screen.queryByRole("button", { name: "See what waits" })).toBeNull();
 });
 
-test("a member reads who was told, then what they chose", () => {
-  const { result } = renderHook(() => useTold());
-  const told = { name: "Ana", answer: null, period: "day" as const, end: "2026-12-05T00:00:00.000Z", timeZone: reader };
-  expect(result.current(told)).toBe("Ana has been told.");
-  expect(result.current({ ...told, answer: { kind: "notice", action: "waited" } })).toBe("Ana chose to wait until midnight.");
-  expect(result.current({ ...told, period: "month", end: "2027-01-01T00:00:00.000Z", answer: { kind: "notice", action: "waited" } })).toBe(
-    "Ana chose to wait until January 1.",
-  );
-  expect(result.current({ ...told, answer: { kind: "notice", action: "topped-up", cents: 1000 } })).toBe("Ana let it spend $10 more.");
+test("a member reads what the person who answered chose", () => {
+  const { result } = renderHook(() => useChosen());
+  const chosen = { name: "Ana", answer: { kind: "notice", action: "waited" }, period: "day", end: "2026-12-05T00:00:00.000Z", timeZone: reader } as const;
+  expect(result.current(chosen)).toBe("Ana chose to wait until midnight.");
+  expect(result.current({ ...chosen, period: "month", end: "2027-01-01T00:00:00.000Z" })).toBe("Ana chose to wait until January 1.");
+  expect(result.current({ ...chosen, answer: { kind: "notice", action: "topped-up", cents: 1000 } })).toBe("Ana let it spend $10 more.");
 });
 
 test("an agent's or a trigger's item can be muted for the month, a workspace's can't, and a muted item says so", async () => {
@@ -291,6 +312,7 @@ test("Jobs at their limit per Job say how many, whose and their limit, with no A
     answeredAt: null,
     answeredBy: null,
     jobLimit: {
+      mayLetGoOn: true,
       jobs: [
         { runId: "run_a", limitCents: 500, spentMicros: 5_000_000, startedAt: new Date("2026-12-04T14:00:00Z"), agentId: "agt_clerk", ...held },
         { runId: "run_b", limitCents: 500, spentMicros: 5_100_000, startedAt: new Date("2026-12-04T14:10:00Z"), agentId: "agt_clerk", ...held },

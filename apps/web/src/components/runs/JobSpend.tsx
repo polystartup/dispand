@@ -2,7 +2,7 @@ import { Link } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 import type { api } from "../../lib/api.ts";
 import { useFormat } from "../../lib/format.ts";
-import { useTold } from "../questions/NoticeItem.tsx";
+import { useChosen } from "../questions/NoticeItem.tsx";
 import { useResetDate } from "../spending/ThisMonth.tsx";
 import { SeeWhatWaits, waitsSubject } from "../spending/WhatWaits.tsx";
 
@@ -28,14 +28,14 @@ function useResetWords() {
 /**
  * What holds work, as lines: one "Paused: …" line per limit, then, unless a call needs more than a
  * whole budget (its line says so), `goesOn` with when (`reset`, the latest of the budgets holding it)
- * or, held only at its limit per Job, with none; and whom that budget's Inbox item went to, and
- * whether they chose to wait, in the Inbox item's own words (`questions:budget.told`, `.chose`).
+ * or, held only at its limit per Job, with none; and what a person answered that budget's Inbox item,
+ * in the item's own words (`questions:budget.chose`).
  */
 export function useHoldLines() {
   const { t } = useTranslation(["runs", "questions"]);
   const format = useFormat();
   const resetWords = useResetWords();
-  const told = useTold();
+  const chosen = useChosen();
   const line = (h: Hold) => {
     if (h.scope === "jobLimit") return t("pausedLine.jobLimit", { amount: format.money.limit(h.cents) });
     if (h.never) return t(`pausedBy.never.${h.scope}_${h.period}`, { agent: h.name ?? "", trigger: h.name ?? "" });
@@ -49,18 +49,13 @@ export function useHoldLines() {
       goesOn: budgets.some((b) => b.never)
         ? null
         : last
-          ? {
-              reset: resetWords(last, zone),
-              told: last.told ? { person: last.told.name } : null,
-              // The budget item's own words: "Ana has been told.", "Ana chose to wait until midnight."
-              said: last.told ? told(last.told) : "",
-            }
-          : { reset: null, told: null, said: "" },
+          ? { reset: resetWords(last, zone), said: last.chosen ? chosen(last.chosen) : null }
+          : { reset: null, said: null },
     };
   };
 }
 
-/** When held work goes on, in `what`'s words: a manager's, else a member's naming whom the budget's item went to, else any manager. */
+/** When held work goes on, in `what`'s words: a manager's, else a member's, then what a person chose about it. */
 export function useGoesOn() {
   const { t } = useTranslation(["runs", "chat"]);
   return (
@@ -68,11 +63,10 @@ export function useGoesOn() {
     goesOn: NonNullable<ReturnType<ReturnType<typeof useHoldLines>>["goesOn"]>,
     manages: boolean,
   ) => {
-    const { reset, told, said } = goesOn;
+    const { reset, said } = goesOn;
     if (!reset) return what === "chat:budgetPaused" ? null : t(`${what}.jobLimit`);
     if (manages) return t(`${what}.manager`, { reset });
-    if (!told) return t(`${what}.member`, { reset });
-    return `${t(`${what}.memberPerson`, { reset, person: told.person })} ${said}`;
+    return [t(`${what}.member`, { reset }), said].filter(Boolean).join(" ");
   };
 }
 

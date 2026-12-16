@@ -3,9 +3,9 @@ import { and, eq, isNotNull } from "drizzle-orm";
 import { expect, onTestFinished, test, vi } from "vitest";
 import type { ToolCaller } from "../cloud/runner.ts";
 import { fakeModel, say, type Script } from "../cloud/test-model.ts";
-import { audit, modelPrices, questions, runs, spendingCalls, stepRuns, triggers, workspaceMembers } from "../db/schema.ts";
+import { audit, modelPrices, pushSubscriptions, runs, spendingCalls, stepRuns, triggers, workspaceMembers } from "../db/schema.ts";
 import { createEngine } from "../engine/cli-harness.ts";
-import { type PushPayload, PushSender, type Send } from "../push/sender.ts";
+import { type PushPayload, PushSender, pushTargets, type Send } from "../push/sender.ts";
 import * as stepRows from "../engine/step-rows.ts";
 import { router } from "../rpc/router.ts";
 import { jobStepOf, ownerContext, personContext, stemOf } from "../runners/test-support.ts";
@@ -117,7 +117,7 @@ test("job limit item › lowering the workspace default opens it for running Job
   const [item] = await items(context);
   expect(item).toMatchObject({ status: "pending", jobLimit: { jobs: [{ runId: "run_a", limitCents: 200 }] } });
   await call(router.spending.setJobLimit, { scope: "workspace", cents: 1000 }, { context });
-  expect((await items(context))[0]).toMatchObject({ status: "answered", answer: { kind: "notice", action: "released" }, answeredBy: { type: "nobody" } });
+  expect((await items(context))[0]).toMatchObject({ status: "answered", answer: { kind: "notice", action: "released" }, answeredBy: null });
 });
 
 test("job limit item › a Job held before this slice gets its Approval at the next tick, with no settings write", async () => {
@@ -192,14 +192,15 @@ test("job limit item › an answer acts only on the Jobs it showed, and nothing 
   });
   expect((await engine.db.select({ limit: runs.jobLimitCents }).from(runs).where(eq(runs.id, b)))[0]).toEqual({ limit: 5000 });
 
-  // Stop acts on the named Job: the last one, so the item closes as stopped by the person.
+  // Stop acts on the named Job: the last one, so the item closes as stopped by the person. (Held again: raised, it was nobody's to stop.)
+  await engine.db.update(runs).set({ jobLimitCents: null }).where(eq(runs.id, b));
   expect(await call(router.questions.stopJobLimit, { questionId: item!.id, runIds: [b] }, { context: withEngine })).toEqual({ jobs: 1 });
   // Stopped by hand, as `stopRuns` ends a run: failed, with its stop recorded.
   expect((await engine.db.select({ status: runs.status }).from(runs).where(eq(runs.id, b)))[0]!.status).toBe("failed");
   expect((await items(withEngine))[0]).toMatchObject({
     status: "answered",
     answer: { kind: "notice", action: "stopped" },
-    answeredBy: { type: "user", userId: context.ownerId },
+    answeredBy: { you: true },
   });
 });
 
@@ -217,7 +218,7 @@ test("job limit item › after its trigger is deleted, the item stays and its li
   expect(item).toMatchObject({ status: "pending", jobLimit: { jobs: [{ runId: "run_a", limitCents: 300 }] } });
 });
 
-test("job limit item › a workflow's agent step at its limit opens an Approval whose source is its workflow run, its starter's alone", async () => {
+test("job limit item › a workflow's agent step at its limit opens an Approval whose source is its workflow run: its starter's and the managers', its starter's alone to stop", async () => {
   const context = await ownerContext();
   const mia = await personContext(context, "mia", "member");
   const { job } = await clerk(context);
@@ -242,46 +243,110 @@ test("job limit item › a workflow's agent step at its limit opens an Approval 
   expect(item!.jobLimit!.jobs).toEqual([
     expect.objectContaining({ runId: "run_flow", startedAt: expect.any(Date), agentId: expect.any(String), mayStop: true }),
   ]);
-  // Everyone reads the run, but only its starter may stop it: nobody else is told of it, and it never moves.
-  expect(await call(router.runs.get, { runId: "run_flow" }, { context })).toMatchObject({ run: { id: "run_flow" } });
-  expect(await items(context)).toEqual([]);
-  await reconcileJobLimits(context.db, context.workspaceId);
-  expect(await items(context)).toEqual([]);
+  // A manager reads it too, as the run: they may raise its agent's limit, not stop it. No other member does.
+  const [managed] = await items(context);
+  expect(managed).toMatchObject({ id: item!.id, notice: { source: { kind: "workflowRun" } }, jobLimit: { mayLetGoOn: false, jobs: [{ mayStop: false }] } });
+  expect(await items(await personContext(context, "bo", "member"))).toEqual([]);
+  expect((await pushTargets(context.db)).map((t) => t.userId)).toEqual([]);
+  // Opened by a private chat, it says to them only that one paused.
+  await context.db
+    .insert(runs)
+    .values({ id: "run_chat", workspaceId: context.workspaceId, ownerId: "mia", source: "agent", conversationId: "run_chat", version: 1, status: "running" });
+  const inChat = (conversationId: string | null) => context.db.update(runs).set({ conversationId }).where(eq(runs.id, "run_flow"));
+  await inChat("run_chat");
+  expect(await items(context)).toMatchObject([
+    { notice: { source: { kind: "conversation" } }, jobLimit: { mayLetGoOn: false, jobs: [{ mayStop: false, agentId: null }] } },
+  ]);
+  expect(await items(mia)).toMatchObject([{ notice: { source: { kind: "workflowRun" } }, jobLimit: { jobs: [{ mayStop: true }] } }]);
+  await inChat(null);
   // Its limit is its run's, for every agent step: only the agent's limit, raised in settings, lets one step go.
-  await context.db.update(questions).set({ addresseeId: context.ownerId, ownerId: context.ownerId }).where(eq(questions.id, item!.id));
   await expect(call(router.questions.letGoOn, { questionId: item!.id, runIds: ["run_flow"], cents: 1000 }, { context })).rejects.toMatchObject({
     code: "BAD_REQUEST",
   });
-  // Nor does a manager it was addressed to stop it, though they read it: it stays its starter's to stop.
   await expect(call(router.questions.stopJobLimit, { questionId: item!.id, runIds: ["run_flow"] }, { context })).rejects.toMatchObject({ code: "CONFLICT" });
-  await context.db.update(questions).set({ addresseeId: "mia", ownerId: "mia" }).where(eq(questions.id, item!.id));
   expect(await call(router.questions.stopJobLimit, { questionId: item!.id, runIds: ["run_flow"] }, { context: mia })).toEqual({ jobs: 1 });
 });
 
-test("job limit item › a former manager can't answer it, and it moves to the owner even while the limit's last setter manages", async () => {
+test("job limit item › every manager may answer it, a former one can't, and a second answer is told who gave the first", async () => {
   const owner = await ownerContext();
   const pat = await personContext(owner, "pat", "manager");
   const ana = await personContext(owner, "ana", "manager");
   const { job } = await clerk(owner);
   await call(router.spending.setJobLimit, { scope: "workspace", cents: 500 }, { context: ana });
-  // Pat's own Job: the item goes to Pat, who manages.
   await job("run_pat", 5, { ownerId: "pat" });
+  await owner.db
+    .update(runs)
+    .set({ def: defaultWorkflowDef("start") })
+    .where(eq(runs.id, "run_pat"));
   await reconcileJobLimits(owner.db, owner.workspaceId);
   const [item] = await items(pat);
-  expect(item).toMatchObject({ status: "pending" });
+  expect(item).toMatchObject({ status: "pending", jobLimit: { jobs: [{ mayStop: true }] } });
+  for (const context of [owner, ana]) expect((await items(context)).map((i) => i.id)).toEqual([item!.id]);
 
+  await owner.db.update(workspaceMembers).set({ role: "member" }).where(eq(workspaceMembers.userId, "pat"));
+  const of = { questionId: item!.id, runIds: ["run_pat"] };
+  await expect(call(router.questions.letGoOn, { ...of, cents: 1000 }, { context: pat })).rejects.toThrow();
+  await expect(call(router.questions.stopJobLimit, of, { context: pat })).rejects.toMatchObject({ code: "NOT_FOUND" });
+  expect(await items(pat)).toEqual([]);
+
+  // Ana's raise committed, its hold not let go yet: a second one finds nothing to raise, nor to stop.
+  await owner.db.update(runs).set({ jobLimitCents: 1000 }).where(eq(runs.id, "run_pat"));
+  await expect(call(router.questions.letGoOn, { ...of, cents: 2000 }, { context: owner })).rejects.toMatchObject({ code: "CONFLICT" });
+  await expect(call(router.questions.stopJobLimit, of, { context: owner })).rejects.toMatchObject({ code: "CONFLICT" });
+  expect((await owner.db.select({ limit: runs.jobLimitCents }).from(runs).where(eq(runs.id, "run_pat")))[0]).toEqual({ limit: 1000 });
+  await owner.db.update(runs).set({ jobLimitCents: null }).where(eq(runs.id, "run_pat"));
+
+  expect(await call(router.questions.stopJobLimit, of, { context: ana })).toEqual({ jobs: 1 });
+  const answered = { code: "CONFLICT", message: "Already answered by ana." };
+  await expect(call(router.questions.stopJobLimit, of, { context: owner })).rejects.toMatchObject(answered);
+  await expect(call(router.questions.letGoOn, { ...of, cents: 1000 }, { context: owner })).rejects.toMatchObject(answered);
+});
+
+test("job limit item › its push goes once to each device of those who manage the workspace now, in their language, and to a workflow run's starter", async () => {
+  const owner = await ownerContext();
+  const pat = await personContext(owner, "pat", "manager");
+  const lee = await personContext(owner, "lee", "manager");
+  const mia = await personContext(owner, "mia", "member");
+  const bo = await personContext(owner, "bo", "member");
+  for (const [context, language] of [
+    [owner, "en"],
+    [pat, "fr"],
+    [lee, "en"],
+    [mia, "en"],
+    [bo, "en"],
+  ] as const)
+    await call(
+      router.push.subscribe,
+      { endpoint: `https://push.example.com/${context.ownerId}`, keys: { p256dh: "p256dh-key", auth: "auth-key" }, language },
+      { context },
+    );
+  const sent: [string, string][] = [];
+  const send: Send = async (subscription, payload) =>
+    void sent.push([subscription.endpoint.replace("https://push.example.com/", ""), (JSON.parse(payload) as PushPayload).text]);
+  const sender = new PushSender(owner.db, owner.engine, owner.secrets, { subject: "mailto:push@example.com", send, windowMs: 10_000 });
+  onTestFinished(() => sender.stop());
+  // Their devices were there before it was asked, whatever the clock's grain.
+  await owner.db.update(pushSubscriptions).set({ createdAt: new Date(0) });
+  const { job } = await clerk(owner);
+  await job("run_flow", 5, { ownerId: "mia" });
   await owner.db
-    .update(workspaceMembers)
-    .set({ role: "member" })
-    .where(and(eq(workspaceMembers.userId, "pat")));
-  await expect(call(router.questions.letGoOn, { questionId: item!.id, runIds: ["run_pat"], cents: 1000 }, { context: pat })).rejects.toThrow();
-  // Still addressed to Pat until the next reconcile: they no longer read it.
-  await expect(call(router.questions.stopJobLimit, { questionId: item!.id, runIds: ["run_pat"] }, { context: pat })).rejects.toMatchObject({
-    code: "NOT_FOUND",
-  });
-  expect((await items(owner)).map((i) => i.id)).toEqual([item!.id]);
-  expect(await items(ana)).toEqual([]);
-  expect((await owner.db.select({ to: questions.addresseeId }).from(questions).where(eq(questions.id, item!.id)))[0]).toEqual({ to: owner.ownerId });
+    .update(runs)
+    .set({ source: "workflow", def: defaultWorkflowDef("start") })
+    .where(eq(runs.id, "run_flow"));
+  await reconcileJobLimits(owner.db, owner.workspaceId);
+  await owner.db.update(workspaceMembers).set({ role: "member" }).where(eq(workspaceMembers.userId, "lee"));
+  // Each as a scope of its own, listed under SYSTEM.
+  expect((await pushTargets(owner.db)).map((t) => t.userId).sort()).toEqual([owner.ownerId, "mia", "pat"].sort());
+  await sender.flush();
+  await sender.flush();
+  const text = "Jobs of Invoice clerk reached their limit per Job.";
+  expect(sent.sort()).toEqual(
+    [
+      ["mia", text],
+      ["pat", "Des Jobs de Invoice clerk ont atteint leur limite par Job."],
+      [owner.ownerId, text],
+    ].sort(),
+  );
 });
 
 test("job limit item › a colleague's scheduled Job of Stem tells its manager only what every member reads on the Job", async () => {

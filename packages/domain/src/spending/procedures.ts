@@ -12,7 +12,7 @@ import { emitLog, meter } from "../telemetry/index.ts";
 import { readableRun, stillReadable } from "../workspace/access.ts";
 import { type HeldBy, heldByMark } from "./audit.ts";
 import { jobsPast } from "./past.ts";
-import { claimDecided, topUp as topUpBudget } from "./items.ts";
+import { alreadyAnswered, claimDecided, topUp as topUpBudget } from "./items.ts";
 import { reconcileJobLimits } from "./job-items.ts";
 import { jobSpending } from "./job.ts";
 import { monthReads } from "./reads.ts";
@@ -385,7 +385,7 @@ const topUp = managerProcedure
       const of = "questionId" in input ? { questionId: input.questionId } : { seen: input.seen };
       const done = await topUpBudget(tx, at, subject, { cents: input.cents, ...of }, () => now(context));
       if (done === "noBudget") throw new ORPCError("BAD_REQUEST", message("inbox.budget.noBudget"));
-      if (done === "notPending") throw new ORPCError("CONFLICT", message("questions.answer.notPending"));
+      if (done === "notPending" && "questionId" in input) throw new ORPCError("CONFLICT", await alreadyAnswered(tx, at.workspaceId, input.questionId));
       if (done === "changed") throw new ORPCError("CONFLICT", message("inbox.budget.changed"));
       return context.engine.budgetChanged(tx, at.workspaceId, "top-up");
     });

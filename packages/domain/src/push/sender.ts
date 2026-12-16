@@ -8,8 +8,7 @@ import { jobAgentNameSql } from "../jobs/agent-name.ts";
 import { errorKind, logError } from "../log.ts";
 import { type Language, rendered } from "../messages/index.ts";
 import type { SecretBox } from "../secrets.ts";
-import { readsNotice } from "../spending/items.ts";
-import { hiddenSource } from "../spending/job-items.ts";
+import { hiddenSource, isFor } from "../spending/items.ts";
 import { inSpan, meter, recordError, tracer } from "../telemetry/index.ts";
 import { authorize } from "../workspace/authorize.ts";
 import { subscriptionKeysAad, vapidKeys } from "./keys.ts";
@@ -71,38 +70,31 @@ type Options = {
 };
 
 /**
- * What may wait: a pending Inbox item (never a consult) whose addressee has a device made before it
- * was asked, that it hasn't reached. Read across workspaces under SYSTEM, so by ids and kinds only.
+ * What may wait: a pending Inbox item (never a consult) that a device made before it was asked, of a person it is for
+ * (`isFor`), hasn't got. Read across workspaces under SYSTEM, so by ids and kinds only.
  */
 const unsent = and(eq(questions.status, "pending"), ne(questions.kind, "consult"), isNull(pushDeliveries.questionId));
-/**
- * What waits, read in a workspace's scope: of the notices, only a reached budget's item and a limit-per-Job item are
- * pushed, to whom may still read them.
- */
-const waiting = (db: Db) =>
-  and(
-    unsent,
-    or(
-      ne(questions.kind, "notice"),
-      and(sql`${questions.payload}->>'notice' in ('reached', 'jobLimit')`, readsNotice(db, questions.addresseeId, spending.workspaceId)),
-    ),
-  );
+/** What waits, read in a workspace's scope: of the notices, only a reached budget's item and a limit-per-Job item are pushed. */
+const waiting = and(unsent, or(ne(questions.kind, "notice"), sql`${questions.payload}->>'notice' in ('reached', 'jobLimit')`));
 /** An item's workspace: its run's, or, for a notice, its spending row's. */
 const ofItem = eq(workspaces.id, sql`coalesce(${runs.workspaceId}, ${spending.workspaceId})`);
-const reaching = and(eq(pushSubscriptions.ownerId, questions.addresseeId), gt(questions.createdAt, pushSubscriptions.createdAt));
+/**
+ * The devices an item goes to, read on every flush: its addressee's; for a notice, each of those who manage its workspace now.
+ * `shortcut: each notice waiting is compared with every device; join the workspace's members first once there are thousands of both.`
+ */
+const reaching = (db: Db) => and(isFor(db, pushSubscriptions.ownerId, spending.workspaceId), gt(questions.createdAt, pushSubscriptions.createdAt));
 const reached = and(eq(pushDeliveries.questionId, questions.id), eq(pushDeliveries.subscriptionId, pushSubscriptions.id));
 
 /** Each workspace's recipients with an item waiting (`waitingItems`), as scopes, read under SYSTEM. */
 export function pushTargets(db: Db): Promise<Scope[]> {
   return inScope(SYSTEM, () =>
     db
-      // Never null here: `reaching` joins on it.
-      .selectDistinct({ organizationId: workspaces.organizationId, workspaceId: workspaces.id, userId: sql<string>`${questions.addresseeId}` })
+      .selectDistinct({ organizationId: workspaces.organizationId, workspaceId: workspaces.id, userId: pushSubscriptions.ownerId })
       .from(questions)
-      .innerJoin(pushSubscriptions, reaching)
       .leftJoin(runs, eq(runs.id, questions.runId))
       .leftJoin(spending, eq(spending.id, questions.spendingId))
       .innerJoin(workspaces, ofItem)
+      .innerJoin(pushSubscriptions, reaching(db))
       .leftJoin(pushDeliveries, reached)
       .where(unsent),
   );
@@ -128,15 +120,15 @@ function waitingItems(db: Db) {
       chosen: user.language,
     })
     .from(questions)
-    .innerJoin(pushSubscriptions, reaching)
-    .innerJoin(user, eq(user.id, questions.addresseeId))
     .leftJoin(runs, eq(runs.id, questions.runId))
     .leftJoin(spending, eq(spending.id, questions.spendingId))
     .innerJoin(workspaces, ofItem)
+    .innerJoin(pushSubscriptions, reaching(db))
+    .innerJoin(user, eq(user.id, pushSubscriptions.ownerId))
     .leftJoin(agents, eq(agents.id, runs.agentId))
     .leftJoin(workflows, eq(workflows.id, runs.workflowId))
     .leftJoin(pushDeliveries, reached)
-    .where(waiting(db))
+    .where(waiting)
     .orderBy(desc(questions.createdAt), desc(questions.id));
 }
 
@@ -251,7 +243,7 @@ export class PushSender {
         count,
       });
     if (payload.kind === "notice" && payload.notice === "jobLimit") {
-      const hidden = await hiddenSource(this.db, { payload, addresseeId: ownerId });
+      const hidden = await hiddenSource(this.db, payload, ownerId);
       if (hidden) return rendered(language, hidden === "gone" ? "inbox.jobLimit.pushGone" : "inbox.jobLimit.pushPrivate", { count });
       return rendered(language, "inbox.jobLimit.push", { agent: payload.agentName ?? "", count });
     }
