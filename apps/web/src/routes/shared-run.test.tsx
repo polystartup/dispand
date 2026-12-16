@@ -195,7 +195,6 @@ const heldStep: Step = {
   turnId: null,
   interruptible: false,
   prompt: null,
-  systemPrompt: null,
   paused: "budget",
   pausedBy: { scope: "agent", period: "day", name: "Writer" },
 };
