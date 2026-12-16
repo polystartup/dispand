@@ -221,6 +221,21 @@ test.each(changesOfTool)(
   },
 );
 
+test.each(changesOfTool)("an answer to a question asked before the tool's %s changed can't be remembered", async (_, { before, change }) => {
+  const s = await setup();
+  await before(s.context, s.tool.id, "");
+  const create = await named(s.client, "github_create_issue");
+  const questionId = await s.ask(`mcp__job_tools__${create}`, { title: "Bug" });
+  const other = await startFakeMcp([{ name: "create_issue" }]);
+  servers.push(other);
+  await change(s.context, s.tool.id, other.url);
+  for (const scope of ["run", "always"] as const)
+    await expect(
+      call(router.questions.answer, { questionId, answer: { kind: "permission", decision: "allow", remember: scope } }, { context: s.context }),
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+  expect(textOf(await s.client.callTool({ name: create, arguments: { title: "Bug" } }))).toMatch(NEEDS);
+});
+
 test("an approval outlives a refresh of the account's tokens", async () => {
   const s = await setup();
   await signInAs(s.context, s.tool.id, "first");

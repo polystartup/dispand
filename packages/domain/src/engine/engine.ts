@@ -321,7 +321,7 @@ export class Engine {
       },
     );
     this.questions = new QuestionFlow(
-      { db, gate },
+      { db, gate, secrets },
       {
         publish: (out) => this.publish(out),
         settled: (out) => this.settled(out),

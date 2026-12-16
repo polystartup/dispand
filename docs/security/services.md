@@ -11,7 +11,9 @@
   the address, the headers and the OAuth sign-in it has now (a refresh of its tokens aside), and uses it
   up: it never takes the runner's word that the owner said yes, an approval allows one call,
   and a remembered answer (run-only or future-run, [agents.md](agents.md)) is no approval of later calls either: it
-  changes what asks, and a remembered Allow uses up the approval it was given on. The name a tool is asked and called under
+  changes what asks, and a remembered Allow uses up the approval it was given on. A standing permission (an
+  action the agent may run without asking, set on its page or by a remembered Allow) ends when the tool is pointed at another
+  address, and stays when only its key or its account changes there. The name a tool is asked and called under
   is derived from the tool's id and the action's name alone, so an approval can't move to
   another tool or action; a tool's schema is passed on as data and never compiled. That name
   is words cut short and a mark, so the question the owner answers also carries, from the

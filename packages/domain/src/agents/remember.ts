@@ -18,7 +18,7 @@ export type ToolSubject = { kind: "tool"; agentId: string; toolId: string; actio
 export type CliSubject = { kind: "cli"; agentId: string; cli: "claude-code" | "codex"; rule: string };
 export type Subject = ToolSubject | CliSubject;
 export type RememberScope = "run" | "always";
-/** `mark`: the tool as it was when the question was asked (`toolMark`), what a one-time approval of its call holds for (`takeApproval`). */
+/** `mark`: the tool as it was when the question was asked (`toolMark`), what a one-time approval of its call holds for (`takeApproval`) and what an answer may be remembered for. */
 export type RememberOffer = { scopes: RememberScope[]; subject: Subject; decisions?: Decision[]; mark?: string };
 export type RememberedPermissions = { allow: Subject[]; deny: Subject[] };
 type Decision = "allow" | "deny";
@@ -61,7 +61,7 @@ async function reviewedTarget(
 const traces = tracer("permissions");
 const remembered = meter("permissions").counter("dispand.permissions.remembered", { description: "Remembered permission decisions, by scope and result" });
 
-type Input = { questionId: string; decision: Decision; scope: RememberScope; by: AnsweredBy };
+type Input = { questionId: string; decision: Decision; scope: RememberScope; by: AnsweredBy; secrets?: SecretBox };
 
 /**
  * Store only the permission the server offered, while its question is still pending. The
@@ -131,6 +131,8 @@ async function write(db: Db | Tx, input: Input): Promise<boolean> {
       .where(and(eq(tools.id, subject.toolId), eq(tools.workspaceId, run.workspaceId)))
       .for("share");
     if (!tool || toolPermissionTarget(tool) !== subject.target) return false;
+    // Nor is it what the person was asked about once its key or account is another: they are asked about that one first.
+    if (q.remember.mark && (!input.secrets || toolMark(input.secrets, tool) !== q.remember.mark)) return false;
     const tooling = await sessionTooling(tx, q.sessionId);
     if (subject.agentId !== tooling.agentId) return false;
     const current = [...tooling.runnerTools, ...tooling.httpTools].find((t) => t.id === subject.toolId);
@@ -247,7 +249,8 @@ export async function offerForQuestion(
         target: toolPermissionTarget(row),
         ...(strictTarget ? { strictTarget } : {}),
       },
-      ...(input.secrets ? { mark: toolMark(input.secrets, row) } : {}),
+      // A cloud session's question is about the tool as its call was prepared.
+      ...(input.secrets ? { mark: asked?.mark ?? toolMark(input.secrets, row) } : {}),
     },
     about: { tool: row.name, toolId: row.id, action: action.name, description: action.description },
   };
