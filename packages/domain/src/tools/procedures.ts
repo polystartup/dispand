@@ -490,9 +490,9 @@ const authorize = memberProcedure
       return { url: started.url.href };
     }).catch((error: unknown) => {
       const refused = error instanceof SayError ? new ORPCError(error.code, message(error.say.key, error.say.values)) : error;
-      if (reviewed === undefined || !(refused instanceof ORPCError)) throw error;
       // The client stays saved though its sign-in failed: the page that sent it goes on from its own write, read in that write.
-      throw new ORPCError(refused.code, { message: refused.message, data: { ...(refused.data as object), reviewed } });
+      if (reviewed !== undefined && refused instanceof ORPCError) Object.assign(refused.data as object, { reviewed });
+      throw refused;
     });
   });
 
