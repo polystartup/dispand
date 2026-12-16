@@ -217,7 +217,8 @@
   that agent's Jobs: we decided a Stem's scheduled Job asks no Approval for it either, as any agent's, since such a Job reads no
   conversation and no private memory. Its person turns that off with "May consult". One that was already going when Stem's memory
   became private may have read it: after that upgrade (migration 0182) it consults nobody, unless its person had let it
-  consult any agent, and no question the former Approval still held is ever sent.
+  consult any agent, and no question the former Approval still held is ever sent. A conversation whose person had chosen "Don't
+  consult" still consults nobody, once continued too.
 - **A steered Job asks before every change, and consults nobody.** A Job is steered from the
   moment it receives outside text: today, an answer to its consult from a Job whose snapshot lacks
   `configure` while its own has it (the answering Job's snapshot, not its agent's bundles now),

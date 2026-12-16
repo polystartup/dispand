@@ -1,11 +1,12 @@
 -- A consult still held behind Stem's first-consult Approval never goes: the Job that asked may consult nobody any more, so the
 -- next start refuses it, and the Job goes on. Nor does one of a Stem's Jobs in no conversation, unless its person let it consult
 -- any agent, not only those with `configure`: it may have read Stem's own memory, private since 0181, and the workspace reads what
--- such a Job consults.
+-- such a Job consults. A conversation whose person chose "Don't consult" keeps to it, an ended one included: they may continue it.
 UPDATE "runs" AS r SET "snapshot" = r."snapshot" || '{"consults": []}'::jsonb FROM "agents" a
-	WHERE a."id" = r."agent_id" AND a."built_in" = 'assistant' AND r."status" IN ('running', 'waiting') AND r."snapshot" IS NOT NULL
-	AND ((r."conversation_id" IS NULL AND r."consult_decision" IS DISTINCT FROM 'continue-steering') OR EXISTS (
-		SELECT 1 FROM "questions" q WHERE q."run_id" = r."id" AND q."status" = 'pending' AND q."session_id" IS NULL AND q."payload"->>'toolName' = 'consult_confirm'));--> statement-breakpoint
+	WHERE a."id" = r."agent_id" AND a."built_in" = 'assistant' AND r."snapshot" IS NOT NULL
+	AND (r."consult_decision" = 'decline' OR (r."status" IN ('running', 'waiting') AND (
+		(r."conversation_id" IS NULL AND r."consult_decision" IS DISTINCT FROM 'continue-steering') OR EXISTS (
+			SELECT 1 FROM "questions" q WHERE q."run_id" = r."id" AND q."status" = 'pending' AND q."session_id" IS NULL AND q."payload"->>'toolName' = 'consult_confirm'))));--> statement-breakpoint
 -- That Approval is gone. Those rows hold a raw payload nothing shows any more, and one still waiting would hold its step.
 DELETE FROM "questions" WHERE "session_id" IS NULL AND "payload"->>'kind' = 'permission' AND "payload"->>'toolName' = 'consult_confirm';--> statement-breakpoint
 -- The same events already have their `question.asked` and `question.answered` rows.

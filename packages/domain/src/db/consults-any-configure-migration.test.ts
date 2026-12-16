@@ -4,7 +4,7 @@ import { closeDb, migrateDb, openDb } from "./client.ts";
 import { agentEscalations, agents, audit, questions, runs } from "./schema.ts";
 import { migrateTo } from "./upgrade-fixture.ts";
 
-test("on upgrade Stem's first-consult Approvals go, with their Audit rows but the general ones, the Jobs they held consult nobody any more, nor does a scheduled Stem's that nobody let, a scheduled Stem's question stays its person's, and a Stem that asked no one may ask that person", async () => {
+test("on upgrade Stem's first-consult Approvals go, with their Audit rows but the general ones, the Jobs they held or whose person refused consult nobody any more, nor does a scheduled Stem's that nobody let, a scheduled Stem's question stays its person's, and a Stem that asked no one may ask that person", async () => {
   const db = await openDb("pglite://memory");
   onTestFinished(() => closeDb(db));
   await migrateTo(db, "0181_private_memory");
@@ -44,6 +44,8 @@ test("on upgrade Stem's first-consult Approvals go, with their Audit rows but th
   const held = JSON.stringify({ consults: [{ agentId: "clerk", name: "Clerk" }], name: "Stem" });
   await db.execute(sql`insert into runs (id, workspace_id, agent_id, version, status, source, conversation_id, consult_decision, snapshot) values
     ('s_chat', 'space', 'stem', 0, 'waiting', 'agent', 's_chat', null, ${held}::jsonb),
+    ('s_chat_declined', 'space', 'stem', 0, 'waiting', 'agent', 's_chat_declined', 'decline', ${held}::jsonb),
+    ('s_chat_declined_over', 'space', 'stem', 0, 'succeeded', 'agent', 's_chat_declined_over', 'decline', ${held}::jsonb),
     ('s_chat_held', 'space', 'stem', 0, 'waiting', 'agent', 's_chat_held', null, ${held}::jsonb),
     ('s_chat_second_held', 'space', 'stem', 0, 'waiting', 'agent', 's_chat_second_held', 'continue', ${held}::jsonb),
     ('s_clerk', 'space', 'clerk', 0, 'waiting', 'agent', null, null, ${held}::jsonb),
@@ -59,10 +61,12 @@ test("on upgrade Stem's first-consult Approvals go, with their Audit rows but th
     );
 
   await migrateDb(db);
-  // Not one whose question was held, nor a Stem's Job outside any chat whose person didn't let it consult every agent: the engine refuses them.
+  // Not one whose question was held, nor one whose person refused, even over, nor a Stem's Job outside any chat whose person didn't let it consult every agent: the engine refuses them.
   const snapshots = await db.select({ id: runs.id, snapshot: runs.snapshot }).from(runs).where(like(runs.id, "s\\_%")).orderBy(runs.id);
   expect(Object.fromEntries(snapshots.map((r) => [r.id, r.snapshot!.consults!.length]))).toEqual({
     s_chat: 1,
+    s_chat_declined: 0,
+    s_chat_declined_over: 0,
     s_chat_held: 0,
     s_chat_second_held: 0,
     s_clerk: 1,
