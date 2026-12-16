@@ -90,7 +90,7 @@
   wrote a memory entry, whose question it is and who answered it, a schedule's fires) gives the id only to who can open that run
   (`readableIds`), and a consulted agent isn't told which Job asks. Two places keep it, for managers: the Audit, whose rows link only the Jobs their reader can open,
   and the limit per Job's item. A Job that a private chat started before this rule, or that a Job its reader can't open fired, still holds that id:
-  a read leaves it out of its trigger, its steps' values and its prompt, not out of what its agent wrote in a message, and a chat's one still to start
+  a read leaves it out of its trigger, its steps' values, prompt and instructions, not out of what its agent wrote in a message, and a chat's one still to start
   at the upgrade is given it.
   **A notice about spending is read by who manages the workspace now.** Open or closed, it keeps a budget's amounts and the names of then,
   so each read, answer and push asks for that role again (`readsNotice`, `spending/items.ts`): whoever lost it since lists none, not even those

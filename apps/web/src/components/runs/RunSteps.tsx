@@ -9,14 +9,14 @@ import type { RunSnapshot } from "../../lib/run-state.ts";
 import { ChatTranscript } from "../chat/Thread.tsx";
 import { ConsentPrompt } from "../questions/ConsentPrompt.tsx";
 import { useAmount } from "../spending/ThisMonth.tsx";
-import { type Hold, HoldLines } from "./JobSpend.tsx";
+import { type Hold, HoldLines, type JobSpending } from "./JobSpend.tsx";
 import { Status } from "../workflow/Runs.tsx";
 
 type Step = RunSnapshot["steps"][number];
 type StepSpend = Awaited<ReturnType<typeof api.spending.job>>["steps"][number];
 
 /**
- * One run's steps as they went: each step's prompt, outputs, error, transcript and questions, to
+ * One run's steps as they went: each step's model, transcript, instructions, outputs, error and questions, to
  * debug it. A loop's body steps are grouped under it by iteration, the latest one open. Names are
  * the run's version's (`def`): the workflow may have changed since.
  */
@@ -26,6 +26,7 @@ export function RunSteps({
   agentNames,
   peopleNames = new Map(),
   spend = new Map(),
+  models = [],
   held = new Map(),
   unpriced = new Set(),
   zone = "UTC",
@@ -36,6 +37,7 @@ export function RunSteps({
   agentNames: Map<string, string>;
   /** Members by id: whom an escalation went to. */ peopleNames?: Map<string, string>;
   /** Each step's spend by kind (`spending.job`), by step id. */ spend?: Map<string, StepSpend>;
+  /** The models that answered each step (`spending.job`). */ models?: JobSpending["models"];
   /** Each paused step's limits holding it now, read at use (`spending.job`), by step id, in the budget time zone `zone`. */ held?: Map<string, Hold[]>;
   /** The held steps whose call's model has no price set. */ unpriced?: Set<string>;
   zone?: string;
@@ -61,6 +63,7 @@ export function RunSteps({
         state={state}
         peopleNames={peopleNames}
         spend={spend.get(step.id)}
+        models={models.filter((m) => m.stepRunId === step.id).map((m) => m.model)}
         held={held.get(step.id)}
         unpriced={unpriced.has(step.id)}
         zone={zone}
@@ -143,6 +146,7 @@ function StepCard({
   state,
   peopleNames,
   spend,
+  models,
   held,
   unpriced,
   zone,
@@ -154,6 +158,7 @@ function StepCard({
   state: RunSnapshot;
   peopleNames: Map<string, string>;
   spend: StepSpend | undefined;
+  models: string[];
   held: Hold[] | undefined;
   unpriced: boolean;
   zone: string;
@@ -219,6 +224,7 @@ function StepCard({
           {[cost?.line, cost?.split, spend.sizeEstimated ? t("cost.sizeEstimated") : null].filter(Boolean).join(" · ")}
         </p>
       )}
+      {models.length > 0 && <p className="mt-1 break-words text-[13px] text-muted">{t("model", { count: models.length, models: models.join(", ") })}</p>}
       {step.usage && (
         <p className="mt-1 text-[13px] text-muted">
           {t("usage", {
@@ -231,25 +237,32 @@ function StepCard({
       )}
       {step.error && <p className="mt-2 whitespace-pre-wrap text-[14px] text-danger">{stored(step.error)}</p>}
       <div className="mt-3 flex flex-col gap-2">
-        {step.outputs && (
-          <Fold title={t("outputs")} open>
-            <Json value={step.outputs} />
-          </Fold>
-        )}
-        {step.prompt !== null && (
-          <Fold title={t("prompt")}>
-            <pre className="whitespace-pre-wrap break-words text-[13px]">{step.prompt}</pre>
-          </Fold>
-        )}
         {transcript.length > 0 &&
           (state.run.contentRemovedAt ? (
             // Its words went with retention: how many messages there were stays.
             <p className="text-[13px] text-muted">{t("transcriptRemoved", { count: transcript.length })}</p>
           ) : (
-            <Fold title={t("transcript", { count: transcript.length })}>
+            <Fold title={t("transcript", { count: transcript.length })} open>
               <ChatTranscript messages={transcript} />
             </Fold>
           ))}
+        {step.systemPrompt && (
+          <Fold title={t("systemPrompt")}>
+            <pre className="whitespace-pre-wrap break-words text-[13px]">{step.systemPrompt}</pre>
+            <p className="mt-2 text-[12px] text-muted">{t("systemPromptAdded")}</p>
+          </Fold>
+        )}
+        {/* A chat's is empty: its person writes the first message, shown in the transcript. */}
+        {step.prompt && (
+          <Fold title={t("firstMessage")}>
+            <pre className="whitespace-pre-wrap break-words text-[13px]">{step.prompt}</pre>
+          </Fold>
+        )}
+        {step.outputs && (
+          <Fold title={t("outputs")}>
+            <Json value={step.outputs} />
+          </Fold>
+        )}
         {asked.length > 0 && (
           <Fold title={t("questions", { count: asked.length })} open={asked.some((q) => q.yoursToConsent || q.recovery)}>
             <ol className="flex flex-col gap-3">

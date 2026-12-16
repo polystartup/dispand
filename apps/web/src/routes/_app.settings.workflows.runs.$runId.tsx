@@ -51,7 +51,7 @@ function Back({ run, w, archived, agentName }: Readonly<{ run: Run; w: string; a
   );
 }
 
-/** One run as it goes: each step's prompt, outputs, error, transcript and questions, to debug it. Someone else's is read-only, and says whose it is. */
+/** One run as it goes: each step's model, transcript, instructions, outputs, error and questions, to debug it. Someone else's is read-only, and says whose it is. */
 function RunPage() {
   const { t } = useTranslation("runs");
   const stored = useStored();
@@ -180,6 +180,7 @@ function RunPage() {
         agentNames={agentNames}
         peopleNames={peopleNames}
         spend={new Map(spending.data?.steps.map((s) => [s.stepRunId, s]))}
+        models={spending.data?.models}
         held={new Map(spending.data?.held.map((s) => [s.stepRunId, s.holds]))}
         unpriced={new Set(spending.data?.held.filter((s) => s.unpriced).map((s) => s.stepRunId))}
         zone={spending.data?.timeZone}

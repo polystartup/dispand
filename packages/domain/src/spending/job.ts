@@ -109,6 +109,13 @@ export async function jobSpending(db: Db | Tx, workspaceId: string, runId: strin
     .where(and(eq(spendingCalls.workspaceId, workspaceId), eq(spendingCalls.runId, runId), eq(spendingCalls.personal, false)))
     .groupBy(spendingCalls.stepRunId)
     .orderBy(spendingCalls.stepRunId);
+  // The models that answered, as each call was recorded, a personal subscription's too: by step, first used first.
+  const models = await db
+    .select({ stepRunId: spendingCalls.stepRunId, model: spendingCalls.model })
+    .from(spendingCalls)
+    .where(and(eq(spendingCalls.workspaceId, workspaceId), eq(spendingCalls.runId, runId)))
+    .groupBy(spendingCalls.stepRunId, spendingCalls.model)
+    .orderBy(sql`min(${spendingCalls.at})`, spendingCalls.model);
   const all = await db
     .select({
       id: stepRuns.id,
@@ -181,6 +188,7 @@ export async function jobSpending(db: Db | Tx, workspaceId: string, runId: strin
     spend: bySteps.map(spendOf).reduce(add, NONE),
     limitCents: limits?.jobLimitCents ?? null,
     steps: bySteps.map((s) => ({ stepRunId: s.stepRunId, spend: spendOf(s), sizeEstimated: s.sizeEstimated })),
+    models,
     subscription,
     // At its root's checkpoint, or a step paused as its page tells it, as `runMarks` tells the lists.
     paused: !run.finishedAt && run.rootState === "paused" ? ("checkpoint" as const) : all.some((s) => pausedFor(s)) ? ("step" as const) : null,

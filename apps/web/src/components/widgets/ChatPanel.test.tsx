@@ -62,6 +62,7 @@ function snapshot(questions: RunSnapshot["questions"] = []): RunSnapshot {
         queuedAt: null,
         interactive: true,
         prompt: null,
+        systemPrompt: null,
       },
     ],
     messages: [],

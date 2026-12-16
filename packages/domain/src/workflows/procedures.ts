@@ -378,6 +378,7 @@ function shownStep(step: ReturnType<typeof stepView>, hidden: string[]) {
     ...step,
     outputs: step.outputs && outputsWithoutJobs(step.outputs, hidden),
     prompt: step.prompt && withoutJobs(step.prompt, hidden),
+    systemPrompt: step.systemPrompt && withoutJobs(step.systemPrompt, hidden),
   };
 }
 

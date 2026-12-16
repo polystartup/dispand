@@ -125,6 +125,7 @@ test("a paused Job's page says so, with each limit holding it and its cost", asy
     paused: "step",
     holds: [{ scope: "jobLimit", cents: 500 }],
     held: [],
+    models: [],
     unpriced: false,
     timeZone: "UTC",
   });
@@ -159,6 +160,7 @@ test("a Job that finishes while its page is open reads its spend once more: the 
     paused: null,
     holds: [],
     held: [],
+    models: [],
     unpriced: false,
     timeZone: "UTC",
   });
@@ -193,6 +195,7 @@ const heldStep: Step = {
   turnId: null,
   interruptible: false,
   prompt: null,
+  systemPrompt: null,
   paused: "budget",
   pausedBy: { scope: "agent", period: "day", name: "Writer" },
 };

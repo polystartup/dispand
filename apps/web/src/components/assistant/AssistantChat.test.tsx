@@ -121,6 +121,7 @@ function conversation(runId: string, said: string, answered: string): RunSnapsho
         queuedAt: null,
         interactive: true,
         prompt: null,
+        systemPrompt: null,
       },
     ],
     messages: [message("user", said, 1), message("assistant", answered, 2)],
