@@ -41,7 +41,7 @@ const base: CodexSessionStart = {
   mcpServers: [],
 };
 
-type Step = { notify?: string; request?: string; params?: unknown; waitInterrupt?: boolean; read?: string; fail?: string };
+type Step = { notify?: string; request?: string; params?: unknown; waitInterrupt?: boolean; fail?: string };
 const message = (text: string): Step => ({ notify: "item/completed", params: { threadId: "$THREAD", item: { type: "agentMessage", id: `m_${text}`, text } } });
 const request = (method: string, params: Record<string, unknown>): Step => ({ request: method, params: { threadId: "$THREAD", turnId: "$TURN", ...params } });
 
@@ -1528,6 +1528,8 @@ test("codex › updates become per-thread deltas of total, a subagent thread's u
   expect(s.events.findIndex((e) => e.type === "result")).toBeGreaterThan(s.events.findLastIndex((e) => e.type === "usage"));
 });
 
+/** A request the runner answers by itself: the turn goes on once the runner handled what came before. */
+const roundTrip = request("mcpServer/elicitation/request", { mode: "url" });
 /** A subagent's turn starts: Codex doesn't say on which model. */
 const subTurn: Step = { notify: "turn/started", params: { threadId: "thr_sub", turn: { id: "$TURN" } } };
 const modelsOf = (events: HarnessEvent[]) => usageOf(events).flatMap((e) => e.models.map((m) => [m.model, m.input, m.output]));
@@ -1539,24 +1541,25 @@ test("codex › a subagent counts under the model Codex gives for its thread as 
         updated("$THREAD", tokens(1000, 0, 10), tokens(1000, 0, 10)),
         subTurn,
         updated("thr_sub", tokens(7000, 0, 70), tokens(7000, 0, 70)),
-        { read: "gpt-5.5" },
         // Resumed, on another model.
         subTurn,
         updated("thr_sub", tokens(15_000, 0, 150), tokens(8000, 0, 80)),
-        { read: "gpt-5-codex" },
+        // Its questions reach Codex, then their answers the runner.
+        roundTrip,
+        roundTrip,
         updated("$THREAD", tokens(3000, 0, 30), tokens(2000, 0, 20)),
         message("Done"),
       ],
     ],
+    env: { FAKE_CODEX_READ_MODELS: "gpt-5.5,gpt-5-codex" },
   });
   await s.ended();
   expect((await s.sent("thread/read")).map((r) => r.params)).toEqual([{ threadId: "thr_sub" }, { threadId: "thr_sub" }]);
-  // The session's own calls don't wait for the answers.
-  expect(modelsOf(s.events).sort((a, b) => Number(a[1]) - Number(b[1]))).toEqual([
+  expect(modelsOf(s.events)).toEqual([
     ["gpt-5-codex", 1000, 10],
-    ["gpt-5-codex", 2000, 20],
     ["gpt-5.5", 7000, 70],
     ["gpt-5-codex", 8000, 80],
+    ["gpt-5-codex", 2000, 20],
   ]);
 });
 

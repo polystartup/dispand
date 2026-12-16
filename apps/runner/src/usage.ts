@@ -199,12 +199,19 @@ export function codexUsage(send: (event: Usage) => void, login: () => UsageLogin
   const live = new Set<string>();
   const thread = (id: string): Thread => {
     let t = threads.get(id);
-    if (!t) threads.set(id, (t = { model: undefined, total: undefined, last: undefined, fresh: false, streamed: 0, sent: 0, waiting: [] }));
+    if (!t) {
+      t = { model: undefined, total: undefined, last: undefined, fresh: false, streamed: 0, sent: 0, waiting: [] };
+      threads.set(id, t);
+    }
     return t;
   };
   /** A subagent's thread whose model wasn't named counts under the session's. */
   const modelOf = (t: Thread) => t.model ?? (main ? threads.get(main)?.model : undefined) ?? "unknown";
-  const inOrder = (t: Thread, count: () => void) => void (t.waiting.at(-1)?.push(count) ?? count());
+  const inOrder = (t: Thread, count: () => void) => {
+    const since = t.waiting.at(-1);
+    if (since) since.push(count);
+    else count();
+  };
   return {
     /** The session's thread, with its model: new, or resumed (its replayed update then counts nothing). */
     opened(id: string, model: string, fresh: boolean) {
@@ -245,7 +252,9 @@ export function codexUsage(send: (event: Usage) => void, login: () => UsageLogin
     },
     streamed(threadId: string, delta: string) {
       const t = thread(threadId);
-      inOrder(t, () => void (t.streamed += Buffer.byteLength(delta)));
+      inOrder(t, () => {
+        t.streamed += Buffer.byteLength(delta);
+      });
     },
     updated(threadId: string, turnId: string, total: Breakdown, last: Breakdown) {
       const t = thread(threadId);
