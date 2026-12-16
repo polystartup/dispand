@@ -123,7 +123,7 @@ test("JobLimitItem › a private conversation's Job says only that one paused: i
   fake.questions.letGoOn.mockResolvedValue({ jobs: 1 });
   const n = item(["run_asked"], { kind: "conversation" });
   n.notice = { kind: "notice", notice: "jobLimit", source: { kind: "conversation" }, openedAt: "2026-12-04T15:00:00.000Z" };
-  const asked = { ...job("run_asked"), mayStop: false, spentMicros: null, startedAt: null, agentId: null };
+  const asked = { ...job("run_asked"), mayStop: false, spentMicros: null, startedAt: null, agentId: null, paused: null };
   n.jobLimit = { jobs: [asked] };
   render(ui(n));
   const card = screen.getByRole("article", { name: "Notice: A private conversation reached a limit per Job" });
@@ -134,10 +134,12 @@ test("JobLimitItem › a private conversation's Job says only that one paused: i
   await userEvent.click(within(card).getByRole("button", { name: "Let it go on, up to $10" }));
   expect(fake.questions.letGoOn).toHaveBeenCalledWith({ questionId: "q_jobs", runIds: ["run_asked"], cents: 1000 }, expect.anything());
   cleanup();
-  // Still running past a lowered limit: it isn't paused yet.
-  render(ui({ ...n, jobLimit: { jobs: [{ ...asked, paused: false, pausedAt: null }] } }));
-  expect(screen.getByText(/^An agent it asked still runs, and waits at its next model call/)).toBeTruthy();
-  expect(screen.queryByText(/paused since/)).toBeNull();
+  // Past a lowered limit and not paused yet: nothing says what its Job does meanwhile.
+  render(ui({ ...n, jobLimit: { jobs: [{ ...asked, pausedAt: null }] } }));
+  expect(
+    screen.getByText("An agent it asked waits at its next model call, if it doesn't already, until someone answers: a limit per Job never resets."),
+  ).toBeTruthy();
+  expect(screen.queryByText(/paused since|runs/)).toBeNull();
 });
 
 test("JobLimitItem › a Job of a conversation shared with the workspace is shown, and not stopped here", () => {

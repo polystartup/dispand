@@ -340,8 +340,8 @@ test("job limit item › a Job a private conversation consulted says to a manage
   for (const i of held) {
     expect(i.notice).toEqual({ kind: "notice", notice: "jobLimit", source: { kind: "conversation" }, openedAt: expect.any(String) });
     const [asked] = i.jobLimit!.jobs;
-    // The one that runs past its limit isn't told as paused.
-    const pause = asked!.runId === "run_asked_b" ? { paused: true, pausedAt } : { paused: false, pausedAt: null };
+    // Nor that the one past its limit still runs.
+    const pause = { paused: null, pausedAt: asked!.runId === "run_asked_b" ? pausedAt : null };
     expect(i.jobLimit!.jobs).toEqual([
       { runId: expect.any(String), limitCents: 500, mayStop: false, spentMicros: null, startedAt: null, agentId: null, ...pause },
     ]);

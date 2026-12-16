@@ -633,7 +633,7 @@
     "gone": "Un Job a atteint une limite par Job",
     "private": "Une conversation privée a atteint une limite par Job",
     "privateText": "Un agent qu’elle a consulté attend avant son prochain appel au modèle, jusqu’à ce que quelqu’un réponde : une limite par Job ne se réinitialise jamais.",
-    "privateRunning": "Un agent qu’elle a consulté est encore en cours, et attendra à son prochain appel au modèle jusqu’à ce que quelqu’un réponde : une limite par Job ne se réinitialise jamais.",
+    "privateNext": "Un agent qu’elle a consulté attend à son prochain appel au modèle, si ce n’est pas déjà le cas, jusqu’à ce que quelqu’un réponde : une limite par Job ne se réinitialise jamais.",
     "notYours": "Seule la personne dont vient cette conversation peut l’arrêter.",
     "done": { "letGoOn": "Autorisés à continuer, jusqu’à {{amount}} chacun", "stopped": "Arrêtés", "released": "Plus aucune limite par Job ne les retient" },
     "jobs": "Ses Jobs",

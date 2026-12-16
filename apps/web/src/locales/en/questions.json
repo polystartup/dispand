@@ -633,7 +633,7 @@
     "gone": "A Job reached a limit per Job",
     "private": "A private conversation reached a limit per Job",
     "privateText": "An agent it asked waits before its next model call, until someone answers: a limit per Job never resets.",
-    "privateRunning": "An agent it asked still runs, and waits at its next model call until someone answers: a limit per Job never resets.",
+    "privateNext": "An agent it asked waits at its next model call, if it doesn't already, until someone answers: a limit per Job never resets.",
     "notYours": "Only the person whose conversation it comes from can stop it.",
     "done": { "letGoOn": "Let go on, up to {{amount}} each", "stopped": "Stopped", "released": "No limit per Job holds them any more" },
     "jobs": "Its Jobs",

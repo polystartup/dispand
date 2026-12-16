@@ -330,10 +330,10 @@ const notices = memberProcedure.input(z.object({ status: z.enum(["pending", "all
           : { scope: p.scope, id: (p.scope === "agent" ? p.agentId : p.triggerId)!, period: p.period };
     const reads = await itemReads(context.db, context.access.workspaceId, context.actorId, q);
     // A limit-per-Job item that waits: its Jobs, each by its id, spend, limit and start; of a conversation the caller
-    // can't read, only its Job's id and limit, to let it spend more, and whether it waits and since when.
+    // can't read, only its Job's id and limit, to let it spend more, and since when it is paused: never that it isn't.
     const hidden = p.notice === "jobLimit" ? await hiddenSource(context.db, q) : null;
     const held = q.status === "pending" && p.notice === "jobLimit" ? await itemJobs(context.db, context.access.workspaceId, q) : null;
-    const jobs = held && { jobs: held.map((j) => (hidden ? { ...j, spentMicros: null, startedAt: null, agentId: null } : j)) };
+    const jobs = held && { jobs: held.map((j) => (hidden ? { ...j, spentMicros: null, startedAt: null, agentId: null, paused: null } : j)) };
     out.push({
       ...noticeView(q, hidden),
       ...(by ? { waiting: await waitingCounts(context.db, context.access.workspaceId, by, reader) } : {}),

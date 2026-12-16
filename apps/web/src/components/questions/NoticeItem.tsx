@@ -135,7 +135,7 @@ function useJobLimitWords() {
       // Of a conversation they can't read: that a private one paused, and since when, as a budget's item says it.
       const since = jobs[0]?.pausedAt;
       title = t("jobLimit.private");
-      waits = [...(since ? [t("budget.reopened.private", { time: format.time(since) })] : []), t(held ? "jobLimit.privateText" : "jobLimit.privateRunning")];
+      waits = [...(since ? [t("budget.reopened.private", { time: format.time(since) })] : []), t(since ? "jobLimit.privateText" : "jobLimit.privateNext")];
     }
     let done = t("jobLimit.done.released");
     if (answer?.action === "let-go-on") done = t("jobLimit.done.letGoOn", { amount: format.money.limit(answer.cents) });

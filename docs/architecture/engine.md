@@ -586,8 +586,8 @@ UPDATE`, records nothing when the trigger was turned off or changed meanwhile, e
   "Stop" stops them, each only for the Jobs it showed that are still on it, with
   `budget.jobLimitAnswered`; nothing answers it for its addressee. A Job a conversation consulted is
   its person's alone to stop: a manager only lets it go on, and while they can't read it, the item and
-  its push say no more than that a private conversation paused (`hiddenSource`). A Job on it that still runs past a lowered limit
-  is said to run, not to be paused; once its run is deleted, the closed item names no agent and no conversation, since nothing
+  its push say no more than that a private conversation paused (`hiddenSource`). A Job past a lowered limit that isn't held yet
+  is said to wait at its next model call, not to be paused, nor, a private conversation's, what it does meanwhile; once its run is deleted, the closed item names no agent and no conversation, since nothing
   says any more whether it was private. A closed item says what happened, never that something waits.
 - **CLI sessions (protocol 42):** a runner reports what its CLI's calls used once they end (`usage`),
   so a CLI session reserves nothing and can pass a limit by what it spent since its last report.
