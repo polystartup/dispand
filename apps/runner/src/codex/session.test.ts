@@ -1528,6 +1528,72 @@ test("codex › updates become per-thread deltas of total, a subagent thread's u
   expect(s.events.findIndex((e) => e.type === "result")).toBeGreaterThan(s.events.findLastIndex((e) => e.type === "usage"));
 });
 
+/** A request the runner answers by itself: the turn goes on once the runner handled what came before. */
+const roundTrip = request("mcpServer/elicitation/request", { mode: "url" });
+/** A subagent's turn starts: Codex doesn't say on which model. */
+const subTurn: Step = { notify: "turn/started", params: { threadId: "thr_sub", turn: { id: "$TURN" } } };
+const modelsOf = (events: HarnessEvent[]) => usageOf(events).flatMap((e) => e.models.map((m) => [m.model, m.input, m.output]));
+
+test("codex › a subagent counts under the model Codex gives for its thread as each of its turns starts, what it used before the answer included", async () => {
+  const s = await run({
+    turns: [
+      [
+        updated("$THREAD", tokens(1000, 0, 10), tokens(1000, 0, 10)),
+        subTurn,
+        updated("thr_sub", tokens(7000, 0, 70), tokens(7000, 0, 70)),
+        // Resumed, on another model.
+        subTurn,
+        updated("thr_sub", tokens(15_000, 0, 150), tokens(8000, 0, 80)),
+        // Its questions reach Codex, which sends their answers in one write with all that follows.
+        roundTrip,
+        updated("$THREAD", tokens(3000, 0, 30), tokens(2000, 0, 20)),
+        message("Done"),
+      ],
+    ],
+    env: { FAKE_CODEX_READ_MODELS: "gpt-5.5,gpt-5-codex", FAKE_CODEX_BATCH: "1" },
+  });
+  await s.ended();
+  expect((await s.sent("thread/read")).map((r) => r.params)).toEqual([{ threadId: "thr_sub" }, { threadId: "thr_sub" }]);
+  expect(modelsOf(s.events)).toEqual([
+    ["gpt-5-codex", 1000, 10],
+    ["gpt-5.5", 7000, 70],
+    ["gpt-5-codex", 8000, 80],
+    ["gpt-5-codex", 2000, 20],
+  ]);
+});
+
+test("codex › a subagent whose model Codex doesn't give counts under the session's, before the session's result", async () => {
+  const s = await run({
+    turns: [[subTurn, updated("thr_sub", tokens(7000, 0, 70), tokens(7000, 0, 70)), message("Done")]],
+    env: { FAKE_CODEX_HANG_ON: "thread/read" },
+  });
+  await s.ended();
+  expect(modelsOf(s.events)).toEqual([["gpt-5-codex", 7000, 70]]);
+  expect(s.events.findIndex((e) => e.type === "result")).toBeGreaterThan(s.events.findIndex((e) => e.type === "usage"));
+});
+
+test("codex › a subagent whose model Codex is slow to give is reported while the turn still runs", async () => {
+  const s = await run({
+    turns: [[subTurn, updated("thr_sub", tokens(7000, 0, 70), tokens(7000, 0, 70)), { waitInterrupt: true }]],
+    env: { FAKE_CODEX_HANG_ON: "thread/read" },
+  });
+  await waitFor(() => expect(modelsOf(s.events)).toEqual([["gpt-5-codex", 7000, 70]]));
+  expect(s.events.some((e) => e.type === "turn-end")).toBe(false);
+  s.session.stop("test finished");
+  await s.session.done;
+});
+
+test("codex › a runner that stops reports what a subagent used before its model was known", async () => {
+  const s = await run({
+    turns: [[subTurn, updated("thr_sub", tokens(7000, 0, 70), tokens(7000, 0, 70)), streamed("Working"), { waitInterrupt: true }]],
+    env: { FAKE_CODEX_HANG_ON: "thread/read" },
+  });
+  await waitFor(() => expect(s.events.some((e) => e.type === "text")).toBe(true));
+  s.session.abort();
+  expect(modelsOf(s.events)).toEqual([["gpt-5-codex", 7000, 70]]);
+  await s.session.done;
+});
+
 test("codex › a ChatGPT login reports a plan login", async () => {
   const s = await run({ turns: [[updated("$THREAD", tokens(100, 0, 5), tokens(100, 0, 5)), message("Done")]], env: { FAKE_CODEX_ACCOUNT: CHATGPT } });
   await s.ended();
