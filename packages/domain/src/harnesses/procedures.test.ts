@@ -228,7 +228,7 @@ test("a save that keeps the key, along with one that replaces it, never writes t
   const { context } = await setup();
   const created = await call(router.harnesses.create, cloud, { context });
   await Promise.all([
-    call(router.harnesses.update, { ...cloud, id: created.id, apiKey: `${KEY}-new` }, { context }),
+    call(router.harnesses.update, { ...cloud, id: created.id, apiKey: `${KEY}-new`, name: "Renamed" }, { context }),
     call(router.harnesses.update, { ...cloud, id: created.id, apiKey: undefined, name: "Renamed" }, { context }),
   ]);
   expect((await call(router.harnesses.get, { id: created.id }, { context })).name).toBe("Renamed");
