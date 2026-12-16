@@ -25,6 +25,7 @@
   **Firefox and Safari ignore this header**: there, an artifact that runs can still send out what it holds. Checked on
   2026-12-16 in Chromium 159, Firefox 159 and WebKit 27.2; the end-to-end test "a running artifact's WebRTC
   reaches no server in Chromium" does it in each, and fails the day another browser applies the header.
+  In WebKit, a frame's `<link rel="preconnect">` also opens a connection to any host, whose name can carry what the frame holds.
 - **A generated artifact's code requires access to its Job, and only `artifact_show` makes one.**
   The code lives in `artifacts` and leaves the server only through `artifacts.get`, which admits
   the reader in the Job's workspace and returns the code only when they may read that Job (`readableRun`).

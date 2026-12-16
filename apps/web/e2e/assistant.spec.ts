@@ -966,7 +966,7 @@ test("a generated artifact shows as a card, runs only after Run, in a frame that
   expect(await shown()).toHaveLength(1);
 });
 
-test("a running artifact's WebRTC reaches no server in Chromium, the only browser that applies the page's connection list", async ({ page, context }) => {
+test("a running artifact's WebRTC reaches no server in Chromium, the only browser that applies the page's connection list", async ({ page }) => {
   // A STUN server on this machine's own address, which counts what it gets. Browsers don't offer the loopback one.
   let packets = 0;
   const server = createSocket("udp4").on("message", () => packets++);
@@ -974,30 +974,39 @@ test("a running artifact's WebRTC reaches no server in Chromium, the only browse
   const host = Object.values(networkInterfaces())
     .flat()
     .find((address) => address?.family === "IPv4" && !address.internal)!.address;
-  const call = `<script>const pc = new RTCPeerConnection({ iceServers: [{ urls: "stun:${host}:${server.address().port}" }] }); pc.createDataChannel("rows"); pc.createOffer().then((offer) => pc.setLocalDescription(offer));</script>`;
-  // The frame an artifact runs in: sandboxed, its code in `srcdoc`, under its page's headers.
-  const run = (where: Page) =>
-    where.evaluate((code) => {
-      const frame = document.createElement("iframe");
-      frame.setAttribute("sandbox", "allow-scripts");
-      frame.srcdoc = code;
-      document.body.appendChild(frame);
-    }, call);
+  const call = `<script>const pc = new RTCPeerConnection({ iceServers: [{ urls: "stun:${host}:${server.address().port}" }] }); pc.onicegatheringstatechange = () => parent.postMessage("looks for servers", "*"); pc.createDataChannel("rows"); pc.createOffer().then((offer) => pc.setLocalDescription(offer));</script>`;
+  // The frame an artifact runs in: sandboxed, its code in `srcdoc`, under its page's headers. Answers once its WebRTC is at work.
+  const run = () =>
+    page.evaluate(
+      (code) =>
+        new Promise<void>((atWork) => {
+          const frame = document.createElement("iframe");
+          frame.setAttribute("sandbox", "allow-scripts");
+          frame.srcdoc = code;
+          addEventListener("message", (event) => event.source === frame.contentWindow && atWork());
+          document.body.appendChild(frame);
+        }),
+      call,
+    );
 
-  // On a page without the header, the packets leave: every browser can send them here.
-  await context.route(`${PROBE}/**`, (route) => route.fulfill({ contentType: "text/html", body: "<p>No header</p>" }));
-  const control = await context.newPage();
-  await control.goto(`${PROBE}/control`);
-  await run(control);
-  await expect.poll(() => packets).toBeGreaterThan(0);
-  await control.close();
-
+  // The same page without the header: the packets leave, in every browser.
   await signIn(page);
+  await page.route("**/help", async (route) => {
+    const response = await route.fetch();
+    const { "connection-allowlist": _, ...headers } = response.headers();
+    await route.fulfill({ response, headers });
+  });
+  await page.goto("/help");
+  await run();
+  await expect.poll(() => packets).toBeGreaterThan(0);
+  await page.unroute("**/help");
+
+  await page.goto("/help");
   packets = 0;
-  await run(page);
+  await run();
   await page.waitForTimeout(3000);
   // Firefox and WebKit ignore the header. The day one applies it, this fails: correct docs/security/browser.md then.
-  expect(packets > 0).toBe(context.browser()!.browserType().name() !== "chromium");
+  expect(packets > 0).toBe(page.context().browser()!.browserType().name() !== "chromium");
   server.close();
 });
 
