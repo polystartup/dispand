@@ -222,8 +222,9 @@ test("a chat widget on Home: inline question, confirmation, then the next step's
   await expect(tabs.getByRole("link", { name: "Workflows" })).toHaveAttribute("aria-current", "page");
   await tabs.getByRole("link", { name: "Runs" }).click();
   await expect(tabs.getByRole("link", { name: "Runs" })).toHaveAttribute("aria-current", "page");
+  // The run by its status: the tab can be current while the page left is still shown, and the workflows' list links "Plan an idea" too.
   await page
-    .getByRole("link", { name: /Plan an idea/ })
+    .getByRole("link", { name: /succeeded.*Plan an idea/ })
     .first()
     .click();
   // Names as the run's version had them.

@@ -21,6 +21,7 @@
   "questions": "Questions ({{count}})",
   "page": {
     "continue": "Continuer dans le chat",
+    "theirs": "En lecture seule : cette exécution appartient à {{name}}.",
     "readOnly": "Vous pouvez lire cette conversation, mais pas la poursuivre.",
     "failed": "Impossible de charger cette exécution.",
     "runs": "Exécutions",
@@ -123,7 +124,8 @@
     "trigger_month": "En pause : son déclencheur {{name}} a atteint son budget mensuel ({{amount}}).",
     "stem_day": "En pause : votre Stem a atteint son budget quotidien ({{amount}}).",
     "stem_month": "En pause : votre Stem a atteint son budget mensuel ({{amount}}).",
-    "jobLimit": "En pause : ce Job a atteint sa limite par Job de {{amount}}."
+    "jobLimit": "En pause : ce Job a atteint sa limite par Job de {{amount}}.",
+    "another": "En pause : une autre limite est atteinte."
   },
   "goesOn": {
     "manager": "Ce Job reprend {{reset}}, ou dès qu’un responsable laisse le budget dépenser davantage.",

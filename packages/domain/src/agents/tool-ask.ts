@@ -136,8 +136,13 @@ type Lists = { actions: { name: string }[]; unasked: string[]; denied: string[];
 /** A permission written: whether it wasn't so already. */
 type Written = { changed: boolean };
 
-/** Whether `to` is another permission than the one these lists hold. */
-const differs = (row: Lists, to: Change) => to.permission !== (row.denied.includes(to.action) ? "off" : row.unasked.includes(to.action) ? "run" : "ask");
+/** The permission these lists hold for the action. */
+function permissionOf(row: Lists, action: string): Permission {
+  if (row.denied.includes(action)) return "off";
+  return row.unasked.includes(action) ? "run" : "ask";
+}
+
+const sameNames = (a: string[], b: string[]) => a.every((name) => b.includes(name)) && b.every((name) => a.includes(name));
 
 /** The two lists after `to`, or null when it may not be written. */
 function changed(row: Lists | undefined, to: Change, remembering: boolean): { unasked: string[]; denied: string[] } | null {
@@ -185,14 +190,16 @@ async function writePermission(db: Db | Tx, workspaceId: string, to: Change, rem
     const { tool } = found;
     const strict = await strictTargets(tx, workspaceId, to.agentId, [tool], []);
     // A stale choice's grants don't ride along with this one.
-    const held = { actions: tool.actions, disabled: tool.disabled, denied: found.denied, unasked: heldUnasked(strict, found, tool) };
+    const unasked = heldUnasked(strict, found, tool);
+    const held = { actions: tool.actions, disabled: tool.disabled, denied: found.denied, unasked };
     const lists = changed(held, to, remembering);
     if (!lists) return null;
     await tx
       .update(agentTools)
       .set({ ...lists, strictTarget: strict?.(tool) ?? null })
       .where(and(eq(agentTools.agentId, to.agentId), eq(agentTools.toolId, to.toolId)));
-    return { changed: differs(held, to) };
+    // Grants that hold no more go with this write, and a conversation begun before the agent was edited still ran them unasked.
+    return { changed: permissionOf(held, to.action) !== to.permission || unasked.length < found.unasked.length };
   });
 }
 
@@ -224,10 +231,11 @@ async function writeSkillPermission(tx: Tx, workspaceId: string, to: Change, rem
         ),
       )
   ).filter((r) => r.target === target);
+  const unasked = saved.map((r) => heldUnasked(strict, r, tool, r.skillPackageId));
   const held = {
     actions: tool.actions,
     disabled: tool.disabled,
-    unasked: [...new Set(saved.flatMap((r) => heldUnasked(strict, r, tool, r.skillPackageId)))],
+    unasked: [...new Set(unasked.flat())],
     denied: [...new Set(saved.flatMap((r) => r.denied))],
   };
   const lists = changed(held, to, remembering);
@@ -240,7 +248,13 @@ async function writeSkillPermission(tx: Tx, workspaceId: string, to: Change, rem
       target: [agentSkillToolPermissions.agentId, agentSkillToolPermissions.skillPackageId, agentSkillToolPermissions.toolId],
       set: { target, ...lists, strictTarget: sql`excluded.strict_target` },
     });
-  return { changed: differs(held, to) };
+  // Package by package: the choice made with one goes to all, and a conversation may have started with another alone. Grants that held no more: as above.
+  const isNew = (id: string) => {
+    const i = saved.findIndex((r) => r.skillPackageId === id);
+    const before = unasked[i] ?? [];
+    return !sameNames(before, lists.unasked) || !sameNames(saved[i]?.denied ?? [], lists.denied) || before.length < (saved[i]?.unasked.length ?? 0);
+  };
+  return { changed: ids.some(isNew) };
 }
 
 /** Sets the permission; null when it may not be written. */

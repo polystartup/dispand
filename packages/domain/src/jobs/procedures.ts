@@ -58,7 +58,10 @@ const start = memberProcedure
     if (context.job && input.chatSelection) throw new ORPCError("FORBIDDEN", message("auth.ownerOnly"));
     if (context.job && input.skillId) throw new ORPCError("FORBIDDEN", message("workflows.ownerSkill"));
     if (input.changeSeen !== undefined && trigger.config.placement === "chat")
-      holdUnseen(await changedForNew(context.db, trigger.agent, context.actorId, input.chatSelection?.harnessId), input.changeSeen);
+      holdUnseen(
+        await changedForNew(context.db, trigger.agent, context.actorId, { harnessId: input.chatSelection?.harnessId, triggerId: trigger.id }),
+        input.changeSeen,
+      );
     const runId = await context.engine.startJob(trigger.id, context.actorId, input.timezone, input.skillId, input.chatSelection).catch(engineError);
     if (trigger.config.placement !== "chat") return { runId };
     const [chat] = await context.db
@@ -125,7 +128,7 @@ const selectJobs = (db: Db | Tx) => db.select({ run: runs, agentName: jobAgentNa
 export const JOBS_PAGE = 50;
 
 /**
- * The owner's latest Jobs, of one agent or one trigger, or with one status: who ran, why, how it
+ * The latest Jobs the reader may read, of one agent or one trigger, or with one status: who ran, why, how it
  * went, and the ids of its Questions and Approvals still waiting. No workflow run.
  */
 const list = memberProcedure

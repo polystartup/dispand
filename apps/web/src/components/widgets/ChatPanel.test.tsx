@@ -345,7 +345,7 @@ test("a first message that fails after the run started is kept and goes to that 
   await waitFor(() => expect(fake.runs.sendChat).toHaveBeenCalledTimes(2));
   expect(fake.runs.start).toHaveBeenCalledTimes(1);
   expect(fake.runs.sendChat.mock.calls.map((c) => c[0])).toEqual([
-    { runId: "run_1", text: "Hello" },
+    { runId: "run_1", text: "Hello", changeSeen: null },
     { runId: "run_1", text: "Hello", changeSeen: null },
   ]);
   await waitFor(() => expect(screen.getByLabelText<HTMLTextAreaElement>("Message").value).toBe(""));
@@ -1094,6 +1094,37 @@ test("a message held back over a change its page hadn't shown stays in the field
   await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
 });
 
+test("a message held back while an earlier read of the changes is still on its way reads them anew", async () => {
+  fake.runs.stream.mockImplementation(streamOf(snapshot()));
+  fake.runs.changed.mockReturnValue(new Promise(() => {}));
+  fake.runs.sendChat.mockImplementationOnce(async () => {
+    fake.runs.changed.mockResolvedValue(changedAgent("first"));
+    throw heldBack();
+  });
+  const user = mount("run_1");
+  const box = await screen.findByLabelText<HTMLTextAreaElement>("Message");
+  await waitFor(() => expect(box.disabled).toBe(false));
+  await user.type(box, "Our margins are thin.{Enter}");
+  expect((await screen.findByRole("alert")).textContent).toContain("Your message isn't sent yet.");
+});
+
+test("a first message held back while an earlier read of the changes is still on its way reads them anew", async () => {
+  fake.agents.changed.mockReturnValue(new Promise(() => {}));
+  fake.jobs.start.mockImplementationOnce(async () => {
+    fake.agents.changed.mockResolvedValue(changedAgent("first", "new"));
+    throw heldBack();
+  });
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <ChatSessionsProvider>
+        <ChatPanel surfaceKey="test" runId={null} triggerId="trigger_1" pickerAgentId="agent_quill" onRunStarted={() => {}} />
+      </ChatSessionsProvider>
+    </QueryClientProvider>,
+  );
+  await userEvent.setup().type(await screen.findByLabelText("Message"), "Our margins are thin.{Enter}");
+  expect((await screen.findByRole("alert")).textContent).toContain("Your message isn't sent yet.");
+});
+
 test("a message held back over a change since undone says why, and nothing more", async () => {
   fake.runs.stream.mockImplementation(streamOf(snapshot()));
   fake.runs.changed.mockResolvedValue(null);
@@ -1110,22 +1141,84 @@ test("a new conversation says before its first message that the agent was change
   fake.runs.changed.mockResolvedValue(null);
   fake.runs.stream.mockImplementation(streamOf(snapshot()));
   fake.runs.sendChat.mockResolvedValue({});
-  const start = vi.fn().mockResolvedValue({ runId: "run_1" });
+  fake.jobs.start.mockResolvedValue({ runId: "run_1" });
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
       <ChatSessionsProvider>
-        <ChatPanel surfaceKey="test" runId={null} start={start} pickerAgentId="agent_quill" onRunStarted={() => {}} />
+        <ChatPanel surfaceKey="test" runId={null} triggerId="trigger_1" pickerAgentId="agent_quill" onRunStarted={() => {}} />
       </ChatSessionsProvider>
     </QueryClientProvider>,
   );
   const user = userEvent.setup();
   expect((await screen.findByText(/It still has what you told it before/)).getAttribute("role")).toBeNull();
-  expect(fake.agents.changed).toHaveBeenCalledWith({ agentId: "agent_quill" }, expect.anything());
+  expect(fake.agents.changed).toHaveBeenCalledWith({ agentId: "agent_quill", triggerId: "trigger_1" }, expect.anything());
   await user.type(screen.getByLabelText("Message"), "Our margins are thin.{Enter}");
   await waitFor(() => expect(fake.runs.sendChat).toHaveBeenCalledTimes(1));
-  expect(start).toHaveBeenCalledWith(undefined, undefined, "first");
-  // Checked when it started: never held back after that, which would leave an empty conversation behind.
-  expect(fake.runs.sendChat.mock.calls[0]![0]).not.toHaveProperty("changeSeen");
+  // From the same chat as it asked about: from another, the server would hold it back over a change the page can't show.
+  expect(fake.jobs.start).toHaveBeenCalledWith(expect.objectContaining({ triggerId: "trigger_1", changeSeen: "first" }));
+  // Both check it: a change may land between the two.
+  expect(fake.runs.sendChat.mock.calls[0]![0].changeSeen).toBe("first");
+});
+
+test("a first message held back over a change made once its conversation started stays in the field, and goes to that conversation", async () => {
+  fake.agents.changed.mockResolvedValue(null);
+  fake.runs.changed.mockResolvedValue(changedAgent("second", "new"));
+  fake.runs.stream.mockImplementation(streamOf(snapshot()));
+  fake.jobs.def.mockResolvedValue(chatDef());
+  fake.jobs.start.mockResolvedValue({ runId: "run_1" });
+  // What reaches this conversation may say nothing to a new one, such as a skill picked for it alone.
+  fake.runs.sendChat.mockRejectedValueOnce(heldBack()).mockResolvedValueOnce({});
+  function Started() {
+    const [runId, setRunId] = useState<string | null>(null);
+    return <ChatPanel surfaceKey="test" runId={runId} triggerId="trigger_1" pickerAgentId="agent_quill" onRunStarted={setRunId} />;
+  }
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <ChatSessionsProvider>
+        <Started />
+      </ChatSessionsProvider>
+    </QueryClientProvider>,
+  );
+  const user = userEvent.setup();
+  await user.type(screen.getByLabelText("Message"), "Our margins are thin.{Enter}");
+  expect((await screen.findByRole("alert")).textContent).toContain("Your message isn't sent yet.");
+  const box = screen.getByLabelText<HTMLTextAreaElement>("Message");
+  await waitFor(() => expect(box.value).toBe("Our margins are thin."));
+  await user.type(box, "{Enter}");
+  await waitFor(() => expect(fake.runs.sendChat).toHaveBeenCalledTimes(2));
+  expect(fake.runs.sendChat.mock.calls.map(([input]) => [input.runId, input.changeSeen])).toEqual([
+    ["run_1", null],
+    ["run_1", "second"],
+  ]);
+  expect(fake.jobs.start).toHaveBeenCalledTimes(1);
+});
+
+test("another harness picked for the chat asks again at once where it goes and what changed there", async () => {
+  const on = (harnessId: string) => {
+    const snap = { ...snapshot(), messages: [said] };
+    snap.steps[0]!.chatSelection = { harnessId, model: null, effort: null };
+    return { type: "snapshot" as const, ...snap };
+  };
+  let pick!: () => void;
+  const picked = new Promise<void>((resolve) => (pick = resolve));
+  fake.runs.stream.mockImplementation(async (_input, { signal }: { signal?: AbortSignal } = {}) =>
+    (async function* () {
+      yield on("first");
+      await picked;
+      yield on("second");
+      await new Promise((resolve) => signal!.addEventListener("abort", resolve, { once: true }));
+    })(),
+  );
+  fake.runs.changed.mockResolvedValue(null);
+  fake.runs.moved.mockResolvedValue({ agent: "Quill", to: "address" });
+  mount("run_1");
+  expect(await screen.findByText(/^Quill's model is now at another address/)).toBeTruthy();
+  fake.runs.changed.mockResolvedValue(changedAgent("there"));
+  fake.runs.moved.mockResolvedValue(null);
+  pick();
+  // Well before the next poll.
+  expect(await screen.findByText(/^Skills or tools that Quill uses in this conversation were changed/)).toBeTruthy();
+  await waitFor(() => expect(screen.queryByText(/^Quill's model is now at another address/)).toBeNull());
 });
 
 test("a workflow's chat not started yet says nothing of its agent: it reads no conversation the person had with it", async () => {

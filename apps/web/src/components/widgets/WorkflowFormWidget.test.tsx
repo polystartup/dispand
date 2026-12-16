@@ -38,7 +38,7 @@ test("a run keeps the trigger of its own version: the chat stays a chat after it
     (async function* () {
       yield {
         type: "snapshot" as const,
-        run,
+        run: { ...run, trigger: { type: "manual" as const } },
         steps: [],
         messages: [],
         questions: [],
@@ -56,6 +56,8 @@ test("a run keeps the trigger of its own version: the chat stays a chat after it
     </QueryClientProvider>,
   );
   expect(await screen.findByLabelText("Message")).toBeTruthy();
+  // It goes on with the person's own conversation, never a colleague's.
+  expect(fake.runs.list.mock.calls[0]![0]).toEqual({ workflowId: "wf_1", mine: true });
   expect(screen.queryByRole("button", { name: /Go|Run/ })).toBeNull();
 });
 
@@ -116,5 +118,5 @@ test("a button workflow follows the latest run after navigation and releases sel
   fake.runs.start.mockResolvedValue({ runId: "run_c" });
   fake.runs.sendChat.mockResolvedValue({});
   await user.type(await screen.findByLabelText("Message"), "A fresh conversation{Enter}");
-  await waitFor(() => expect(fake.runs.sendChat.mock.calls[0]?.[0]).toEqual({ runId: "run_c", text: "A fresh conversation" }));
+  await waitFor(() => expect(fake.runs.sendChat.mock.calls[0]?.[0]).toEqual({ runId: "run_c", text: "A fresh conversation", changeSeen: null }));
 });

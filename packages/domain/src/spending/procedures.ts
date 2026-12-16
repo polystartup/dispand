@@ -52,7 +52,7 @@ const counts = meter("spending");
 const now = (context: Pick<InitialContext, "now">) => (context.now ?? (() => new Date()))();
 
 /**
- * The person reading, and the runs they may read: another person's workflow runs and Assistant are
+ * The person reading, and the runs they may read: another person's conversations and Assistant are
  * theirs alone. A Job reads as its person, but only their own Stem's Job is told their Stem apart:
  * the workspace reads any other agent's Job, so to it every Stem is another person's.
  */
@@ -213,7 +213,7 @@ const setJobLimit = managerProcedure
 /**
  * How many running Jobs have spent `cents` or more under a limit per Job's subject: the ones that
  * lowering it to `cents` holds at their next model call, for the form to say before it saves. Only
- * among the runs the reader may read: another person's workflow runs and Assistant are theirs alone.
+ * among the runs the reader may read: another person's conversations and Assistant are theirs alone.
  */
 const pastJobLimit = memberProcedure
   .input(

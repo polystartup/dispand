@@ -3,8 +3,10 @@ import { asc, eq } from "drizzle-orm";
 import { afterEach, expect, test } from "vitest";
 import type { Db } from "../db/client.ts";
 import { agentTools, audit, organizations, runners, tools, user, workspaces } from "../db/schema.ts";
+import { forced } from "../db/test-support.ts";
 import { router } from "../rpc/router.ts";
 import { runnerWithClis, ownerContext, personContext } from "../runners/test-support.ts";
+import { onPostgres } from "../runners/test-tags.ts";
 import { secretAad, SecretError } from "../secrets.ts";
 import { headerAad, insertTool, MAX_HEADERS, retarget, splitSecretUrl, toolTarget, urlAad } from "./store.ts";
 import { resealToolHeaders, sealToolUrls } from "./reseal.ts";
@@ -126,6 +128,47 @@ test("update: at the same address an omitted header is kept and an empty one rem
   expect(updated.headerNames).toEqual(["authorization"]);
   expect(first.requests.at(-1)).toMatchObject({ authorization: SECRET });
   expect(first.requests.at(-1)!["x-team"]).toBeUndefined();
+});
+
+// On PostgreSQL behind a pool only: PGlite's one connection never interleaves two saves.
+test.skipIf(!onPostgres)("a rename saved along with another change never writes back the address, headers or sign-in that change replaced", async () => {
+  const context = await ownerContext();
+  const first = await fake();
+  const second = await fake();
+  const tool = await call(router.tools.create, { name: "Echo", url: first.url, transport: "streamable-http", headers: { authorization: SECRET } }, { context });
+  const along = async (change: Record<string, unknown>, name: string) => {
+    const results = await forced(
+      context.db,
+      (tx) => tx.select({ id: tools.id }).from(tools).where(eq(tools.id, tool.id)).for("update"),
+      () => call(router.tools.update, { id: tool.id, ...change }, { context }),
+      () => call(router.tools.update, { id: tool.id, name }, { context }),
+    );
+    expect(results).toEqual([null, null]);
+    const [row] = await context.db.select().from(tools).where(eq(tools.id, tool.id));
+    expect(row!.name).toBe(name);
+    return row!;
+  };
+  const rotated = await along({ headers: { authorization: "Bearer new" } }, "Echo 2");
+  expect(toolTarget(rotated, context.secrets)).toMatchObject({ url: first.url, headers: { authorization: "Bearer new" } });
+  const moved = await along({ url: `${second.url}?token=t0ken` }, "Echo 3");
+  expect(toolTarget(moved, context.secrets).url).toBe(`${second.url}?token=t0ken`);
+  expect(moved).toMatchObject({ headersSealed: {}, auth: "none" });
+  expect((await along({ auth: "oauth", url: second.url }, "Echo 4")).auth).toBe("oauth");
+});
+
+test.skipIf(!onPostgres)("a rename of a runner tool saved along with a move to another server never takes it back", async () => {
+  const context = await ownerContext();
+  const runnerId = await runnerWith(context, ["fetch", "files"]);
+  const tool = await call(router.tools.create, { kind: "runner", name: "Fetch", runnerId, runnerTool: "fetch" }, { context });
+  const results = await forced(
+    context.db,
+    (tx) => tx.select({ id: tools.id }).from(tools).where(eq(tools.id, tool.id)).for("update"),
+    () => call(router.tools.update, { id: tool.id, runnerTool: "files" }, { context }),
+    () => call(router.tools.update, { id: tool.id, name: "Files" }, { context }),
+  );
+  expect(results).toEqual([null, null]);
+  const [row] = await context.db.select().from(tools).where(eq(tools.id, tool.id));
+  expect(row).toMatchObject({ name: "Files", runnerTool: "files" });
 });
 
 test("a tool's headers never follow it to another address: a new origin starts without them", async () => {

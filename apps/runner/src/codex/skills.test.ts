@@ -77,3 +77,37 @@ test("a staged skill Codex already names `<package>:<skill>` keeps that one name
   expect(skillCommands([staged]).map((c) => c.name)).toEqual(["tidy:tidy"]);
   expect(skillInputs("/tidy:tidy rows", [staged])[0]).toEqual({ type: "skill", name: "tidy:tidy", path: staged.path });
 });
+
+test("a skill the session holds and Codex's home too is one skill, the session's own, under either of its names", async () => {
+  const { nativeTwins, skillCommands } = await import("./skills.ts");
+  const native = {
+    ...skill,
+    name: "acme-office:Tidy up",
+    path: "/home/.codex/plugins/cache/mk/acme-office/1/skills/tidy/SKILL.md",
+    pluginId: "acme-office@mk",
+  };
+  const own = { ...skill, name: "office:tidy", path: "/state/plugins/office/skills/tidy/SKILL.md" };
+  const aliases = [{ alias: "office", namespace: "acme-office@mk" }];
+  // Kept as it is: a skill the session has no copy of, and another plugin's of the same name.
+  const alone = { ...native, name: "acme-office:sort", path: "/home/.codex/plugins/cache/mk/acme-office/1/skills/sort/SKILL.md" };
+  const other = { ...native, pluginId: "other@mk", name: "other:tidy" };
+  const skills = [native, own, alone, other];
+  expect([...nativeTwins(skills, aliases)]).toEqual([[native, own]]);
+  const checkout = { ...own, path: "/run/.agents/skills/plugins/office/skills/skills/tidy/SKILL.md", scope: "repo" };
+  expect([...nativeTwins([native, checkout, own], aliases).values()]).toEqual([own]);
+  // An import drops the folders above a skill's own, wherever the plugin keeps it; one inside another skill stays there.
+  const at = (s: typeof native | typeof own, path: string) => ({ ...s, path: s.path.replace("skills/tidy/", path) });
+  const inner = at(own, "skills/docs/tidy/");
+  for (const [path, twin] of [
+    ["skills/team/tidy/", own],
+    ["recipes/tidy/", own],
+    ["skills/docs/tidy/", inner],
+  ] as const)
+    expect([...nativeTwins([at(native, path), own, inner], aliases).values()], path).toEqual([twin]);
+  expect(skillCommands(skills, aliases).map((c) => c.name)).toEqual(["office:tidy", "acme-office:sort", "other:tidy"]);
+  expect(skillCommands(skills)).toHaveLength(4);
+  for (const text of ["/office:tidy", "/acme-office:tidy", "/acme-office@mk:tidy"]) {
+    const named = { ...native, name: "acme-office:tidy" };
+    expect(skillInputs(`${text} rows`, [named, own, alone, other], aliases)[0], text).toEqual({ type: "skill", name: "office:tidy", path: own.path });
+  }
+});

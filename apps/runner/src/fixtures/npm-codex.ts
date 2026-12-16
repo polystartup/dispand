@@ -1,5 +1,5 @@
-// Test helper: Codex as `npm install -g @openai/codex` lays it out, and what it leaves in its home while it runs.
-import { chmod, mkdir, symlink, writeFile } from "node:fs/promises";
+// Test helper: Codex as `npm install -g @openai/codex` and as its own installer lay it out, and what it leaves in its home while it runs.
+import { chmod, mkdir, rename, symlink, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
 /** An executable file at `path`, its folders made. */
@@ -19,6 +19,23 @@ export async function npmCodex(prefix: string) {
   await mkdir(dirname(launcher), { recursive: true });
   await symlink(join("..", "lib", "node_modules", "@openai", "codex", "bin", "codex.js"), launcher);
   return { launcher, script, program };
+}
+
+/** Codex installed by its own installer as `release`, in `codexHome`; again, an update. `launcher`: what the PATH has. */
+export async function ownCodex(codexHome: string, release: string, content = "#!/bin/sh\n") {
+  const standalone = join(codexHome, "packages", "standalone");
+  const dir = join(standalone, "releases", release);
+  const program = await executable(join(dir, "bin", "codex"));
+  await writeFile(program, content);
+  await executable(join(dir, "codex-path", "rg"));
+  await writeFile(join(dir, "codex-package.json"), "{}");
+  await symlink(join("bin", "codex"), join(dir, "codex"));
+  await symlink(dir, join(standalone, "next"));
+  await rename(join(standalone, "next"), join(standalone, "current"));
+  const launcher = join(codexHome, "..", ".local", "bin", "codex");
+  await mkdir(dirname(launcher), { recursive: true });
+  await symlink(join(standalone, "current", "bin", "codex"), launcher).catch(() => undefined);
+  return { launcher, program, dir };
 }
 
 /** The links a Codex running `program` keeps in `home` (codex-rs/arg0), in a folder named after `id`. */
