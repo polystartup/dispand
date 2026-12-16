@@ -30,7 +30,7 @@ import { limitsOf, triggerLimitsOf } from "../spending/limits.ts";
 import { budgetRow } from "../spending/rows.ts";
 import { waitingCounts } from "../spending/waits.ts";
 import { readableRun } from "../workspace/access.ts";
-import { jobReadiness } from "./readiness.ts";
+import { setupReadiness } from "./readiness.ts";
 import type { SteerKind } from "../engine/steering.ts";
 import { DirectoryError, MAX_QUERIES, searchDirectory, type SearchResult } from "../plugins/skills-directory.ts";
 
@@ -178,7 +178,7 @@ async function deletedTriggerBudget(app: PlatformApp, job: JobIdentity, input: u
   if (!row.reached) return { budget: { ...budget, reached: false, resetsAt: row.resetsAt } };
   // The person the proposal goes to: only what they may read is counted.
   const person = job.ownerId;
-  const held = await waitingCounts(app.db, job.workspaceId, byOf(applying), { id: person, readable: readableRun({ db: app.db, ownerId: person }) });
+  const held = await waitingCounts(app.db, job.workspaceId, byOf(applying), readableRun({ db: app.db, ownerId: person }));
   return {
     budget: { ...budget, reached: true, resetsAt: row.resetsAt, jobs: held.jobs + held.chats + held.consults, items: held.pollItems + held.tableChanges },
   };
@@ -521,7 +521,7 @@ export const PLATFORM_TOOLS: PlatformTool[] = [
   tool(
     "spending.month",
     "configure",
-    `Gives this month's spending on models: by agent (each with its triggers), every person's Stem as one row, by harness and model with tokens (unpriced models first), every budget with its limit, spend, whether it is reached and when it resets, and every limit per Job with the Jobs paused at it. ${SPENDING}`,
+    `Gives this month's spending on models: by agent (each with its triggers), by harness and model with tokens (unpriced models first), every budget with its limit, spend, whether it is reached and when it resets, and every limit per Job with the Jobs paused at it. ${SPENDING}`,
     { tables: none },
   ),
   tool(
@@ -887,7 +887,7 @@ export const SETUP_READINESS: PlatformTool = {
     "Tells whether what this conversation's applied proposals made can run: ready, or the steps left (a tool that needs its owner to sign in, a tool that needs its settings, an item of an applied proposal that was refused, to propose again, or not made yet, for proposal_apply to go on with) and the Questions still waiting. The setup card in the chat shows the same steps, each with its action: the owner signs in or enters a key there, never in a message to you. Say a setup is done or ready only when ready is true. With made true, ready false and no step or Question left, what is left is private to the person whose conversation this is, and their card shows it.",
   input: z.object({}),
   tables: none,
-  run: async (app, job) => ({ ok: true, output: await jobReadiness(app, job) }),
+  run: async (app, job) => ({ ok: true, output: await setupReadiness(app, job.workspaceId, job.runId) }),
 };
 
 const SearchInput = z.object({

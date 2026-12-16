@@ -35,7 +35,6 @@ import { FROZEN_REVISION, heldUnasked, strictTargets, toolPermissionTarget } fro
 import type { TableScope } from "./bundles.ts";
 import { tableScope } from "./rights.ts";
 import { splitSecretUrl } from "../tools/store.ts";
-import { visible } from "../triggers/procedures.ts";
 import { readableRun } from "../workspace/access.ts";
 import { manages, placeOfRun } from "../workspace/authorize.ts";
 import { workspacePeopleRows } from "../workspace/people.ts";
@@ -858,7 +857,7 @@ export async function proposalView(db: Db, reader: string | Pick<JobIdentity, "r
     outcome: row.outcome,
     difference: row.difference,
     groups: row.groups,
-    ...(await itemsView(db, { id: readerId, workspaceId }, row.items)),
+    ...(await itemsView(db, workspaceId, row.items)),
   };
 }
 
@@ -981,20 +980,18 @@ function seenOf(tool: string, shown: unknown): unknown {
 }
 
 /** Who reads the items, in their workspace. */
-type ItemsReader = { id: string; workspaceId: string };
-
 /**
  * What an item changes, as it is now: an agent's or a trigger's fields the item gives, as they
  * stand. A checkpoint's, against the before it was proposed from: the value its write compares.
  */
-async function beforesOf(db: Db, reader: ItemsReader, items: ProposalItem[]) {
+async function beforesOf(db: Db, workspaceId: string, items: ProposalItem[]) {
   const updated = strings(items.filter((i) => i.tool === "agents_update").map((i) => (i.input as { id?: unknown } | null)?.id));
   const current = new Map(
     (updated.length
       ? await db
           .select({ ...getTableColumns(agents), dataTables: tableScope })
           .from(agents)
-          .where(and(inArray(agents.id, updated), visible(reader.workspaceId, reader.id)))
+          .where(and(inArray(agents.id, updated), eq(agents.workspaceId, workspaceId)))
       : []
     ).map((a) => [a.id, a]),
   );
@@ -1007,7 +1004,7 @@ async function beforesOf(db: Db, reader: ItemsReader, items: ProposalItem[]) {
           .select({ ...Object.fromEntries(TRIGGER_BEFORE_KEYS.map((k) => [k, triggers[k]])), id: triggers.id })
           .from(triggers)
           .innerJoin(agents, eq(agents.id, triggers.agentId))
-          .where(and(inArray(triggers.id, retimed), visible(reader.workspaceId, reader.id)))
+          .where(and(inArray(triggers.id, retimed), eq(agents.workspaceId, workspaceId)))
       : []
     ).map((t) => [t.id, t as Record<string, unknown>]),
   );
@@ -1080,9 +1077,8 @@ function itemView(item: ProposalItem, before: Record<string, unknown> | undefine
  * Items as a person deciding on them reads them, as in a proposal (`proposalView`): a plugin's setup shows its own so. Only
  * what the reader may open is named, whoever made it: the workspace's things, but another person's Assistant.
  */
-export async function itemsView(db: Db, reader: ItemsReader, items: ProposalItem[]) {
-  const { workspaceId } = reader;
-  const beforeOf = await beforesOf(db, reader, items);
+export async function itemsView(db: Db, workspaceId: string, items: ProposalItem[]) {
+  const beforeOf = await beforesOf(db, workspaceId, items);
   const wanted = new Map<ProposalName["kind"], Set<string>>();
   for (const [kind, ids] of items.flatMap((item) => pointsAt(item, beforeOf(item)))) wanted.set(kind, new Set([...(wanted.get(kind) ?? []), ...ids]));
   const names: Record<string, ProposalName> = {};
@@ -1105,7 +1101,7 @@ export async function itemsView(db: Db, reader: ItemsReader, items: ProposalItem
       db
         .select({ id: agents.id, name: agents.name })
         .from(agents)
-        .where(and(inArray(agents.id, w), visible(reader.workspaceId, reader.id))),
+        .where(and(inArray(agents.id, w), eq(agents.workspaceId, workspaceId))),
     (r) => ({ name: r.name }),
   );
   await found(
@@ -1171,7 +1167,7 @@ export async function itemsView(db: Db, reader: ItemsReader, items: ProposalItem
         .select({ id: triggers.id, name: triggers.name, agent: agents.name })
         .from(triggers)
         .innerJoin(agents, eq(agents.id, triggers.agentId))
-        .where(and(inArray(triggers.id, w), visible(reader.workspaceId, reader.id))),
+        .where(and(inArray(triggers.id, w), eq(agents.workspaceId, workspaceId))),
     (r) => ({ name: r.name, detail: say("agent.ofAgent", { agent: r.agent }) }),
   );
   return {

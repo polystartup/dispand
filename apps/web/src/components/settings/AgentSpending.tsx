@@ -140,7 +140,6 @@ function Others({ others }: { others: Other[] }) {
   const { t } = useTranslation("agents");
   const format = useFormat();
   const line = (o: Other) => {
-    if (o.scope === "another") return t("spending.another");
     const values = {
       name: o.scope === "agent" || o.scope === "trigger" ? o.name : "",
       left: format.money.spend(o.leftMicros),

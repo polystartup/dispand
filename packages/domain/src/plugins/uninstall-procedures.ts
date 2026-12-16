@@ -16,10 +16,11 @@ import {
   triggers as triggersTable,
 } from "../db/schema.ts";
 import { pluginNativeKey } from "../skills/native.ts";
+import { calledBy } from "../audit/record.ts";
 import { message } from "../messages/index.ts";
 import { lockConsults } from "../engine/consults.ts";
 import { lockAgents, lockTables, lockTriggers } from "../engine/step-rows.ts";
-import { type InitialContext, managerProcedure, memberProcedure, notJob } from "../rpc/context.ts";
+import { type Admitted, type InitialContext, managerProcedure, memberProcedure, notJob } from "../rpc/context.ts";
 import { type Tx } from "../skills/procedures.ts";
 import { checkChoices, type Element, inUse } from "./closure.ts";
 import { forgetConflicts } from "./resolve.ts";
@@ -84,12 +85,12 @@ function freeName(own: Set<string>, name: string, plugin: string): string {
  */
 export async function removeElements(
   tx: Tx,
-  workspaceId: string,
-  engine: InitialContext["engine"],
+  context: Pick<InitialContext, "engine" | "job"> & Pick<Admitted, "actorId" | "access">,
   row: PluginRow,
   elements: Element[],
   choices: Record<string, "keep" | "delete">,
 ) {
+  const { workspaceId } = context.access;
   const of = (kind: Element["kind"], keep: boolean) => elements.filter((e) => e.kind === kind && (choices[e.key] === "keep") === keep).map((e) => e.id);
 
   // What leaves the plugin, kept or gone, has no conflict left: its own, and its agents' triggers'.
@@ -98,7 +99,7 @@ export async function removeElements(
   await forgetConflicts(tx, [...elements.map((e) => e.id), ...agentTriggers.map((t) => t.id)]);
   // Agents first, so what still uses a skill or a tool afterwards is what stays.
   // The dropped triggers of agents that stay too, so every run of both is locked in one sorted pass.
-  const out = await engine.deleteAgents(tx, row.workspaceId, of("agent", false), of("trigger", false));
+  const out = await context.engine.deleteAgents(tx, calledBy(context), of("agent", false), of("trigger", false));
   for (const id of of("agent", true)) {
     await tx.update(agentsTable).set({ pluginId: null, pluginComponent: null, upstream: null, overridden: [] }).where(eq(agentsTable.id, id));
     await tx.update(triggersTable).set({ pluginId: null, pluginComponent: null, upstream: null, overridden: [] }).where(eq(triggersTable.agentId, id));
@@ -190,7 +191,7 @@ export const uninstall = managerProcedure
         const elements = await inUse(tx, context.access.workspaceId, row.id);
         if (removalReview(elements) !== input.reviewed) throw new ORPCError("CONFLICT", message("plugins.uninstall.changed", { plugin: row.name }));
         checkChoices(elements, input.choices);
-        const out = await removeElements(tx, context.access.workspaceId, context.engine, row, elements, input.choices);
+        const out = await removeElements(tx, context, row, elements, input.choices);
         await tx.delete(pluginsTable).where(eq(pluginsTable.id, row.id));
         return out;
       });

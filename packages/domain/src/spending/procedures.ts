@@ -1,22 +1,22 @@
 import { ORPCError } from "@orpc/server";
-import { and, eq, inArray, isNotNull, ne, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { type AuditEntry, recordAudit } from "../audit/record.ts";
 import { z } from "zod";
-import { agents, BUDGET_PERIODS, runs, stepRuns, triggers } from "../db/schema.ts";
+import { BUDGET_PERIODS, runs, stepRuns } from "../db/schema.ts";
 import { activeRun } from "../engine/discovery.ts";
 import { CloudFields } from "../harnesses/model.ts";
 import { message } from "../messages/index.ts";
 import { type Admitted, type InitialContext, managerProcedure, memberProcedure, notJob } from "../rpc/context.ts";
 import type { Tx } from "../db/client.ts";
 import { emitLog, meter } from "../telemetry/index.ts";
-import { privateViewer, readableRun } from "../workspace/access.ts";
+import { readableRun } from "../workspace/access.ts";
 import { type HeldBy, heldByMark } from "./audit.ts";
 import { jobsPast } from "./past.ts";
 import { claimDecided, topUp as topUpBudget } from "./items.ts";
 import { reconcileJobLimits } from "./job-items.ts";
 import { jobSpending } from "./job.ts";
 import { monthReads } from "./reads.ts";
-import { dropWaiting, MAX_IDS, NOTHING_WAITS, stillHeld, stoppable, whatWaits } from "./waits.ts";
+import { dropWaiting, MAX_IDS, stillHeld, stoppable, whatWaits } from "./waits.ts";
 import { agentSpending, triggerSpending } from "./rows.ts";
 import {
   budgetZone,
@@ -50,15 +50,11 @@ const counts = meter("spending");
 
 const now = (context: Pick<InitialContext, "now">) => (context.now ?? (() => new Date()))();
 
-/**
- * The person reading, and the runs they may read: another person's workflow runs and Assistant are
- * theirs alone. A Job reads as its person, but only their own Stem's Job is told their Stem apart:
- * the workspace reads any other agent's Job, so to it every Stem is another person's.
- */
-async function reader(context: InitialContext & Admitted) {
-  const at = { db: context.db, job: context.job, ownerId: context.actorId };
-  return { id: await privateViewer(at), readable: readableRun(at) };
-}
+/** The person reading, and the runs they may read: another person's conversations and workflow runs are theirs alone. */
+const reader = (context: InitialContext & Admitted) => ({
+  id: context.actorId,
+  readable: readableRun({ db: context.db, job: context.job, ownerId: context.actorId }),
+});
 
 /**
  * Who changes a setting, and where: a person from their own session, or who approved the item an
@@ -113,32 +109,32 @@ async function changing(w: Writer, write: (tx: Tx, at: Setter) => Promise<Change
 /** The workspace's limits and its month, as members read them. */
 const workspace = memberProcedure.handler(({ context }) => workspaceSpending(context.db, context.access.workspaceId, now(context)));
 
-/** This month by agent, Stem, harness and model, and every budget and limit per Job, under the visibility rule (`reads.ts`). */
-const month = memberProcedure.handler(async ({ context }) => monthReads(context.db, context.access.workspaceId, await reader(context), now(context)));
+/** This month by agent, harness and model, and every budget and limit per Job (`reads.ts`). */
+const month = memberProcedure.handler(({ context }) => monthReads(context.db, context.access.workspaceId, reader(context).readable, now(context)));
 
-/** One agent's limits, for its page: another person's Stem isn't found (`rows.ts`). */
+/** One agent's limits, for its page (`rows.ts`). */
 const agent = memberProcedure.input(z.object({ agentId: z.string() })).handler(async ({ input, context }) => {
-  const read = await agentSpending(context.db, context.access.workspaceId, await reader(context), input.agentId, now(context));
+  const read = await agentSpending(context.db, context.access.workspaceId, reader(context).readable, input.agentId, now(context));
   if (!read) throw new ORPCError("NOT_FOUND", message("agent.notFound"));
   return read;
 });
 
-/** One trigger's limits, for its sheet: another person's Stem's trigger isn't found (`rows.ts`). */
+/** One trigger's limits, for its sheet (`rows.ts`). */
 const trigger = memberProcedure.input(z.object({ triggerId: z.string() })).handler(async ({ input, context }) => {
-  const read = await triggerSpending(context.db, context.access.workspaceId, await reader(context), input.triggerId, now(context));
+  const read = await triggerSpending(context.db, context.access.workspaceId, reader(context).readable, input.triggerId, now(context));
   if (!read) throw new ORPCError("NOT_FOUND", message("triggers.notFound"));
   return read;
 });
 
 /** What one Job spent, by kind and by step, its limit per Job and what holds it now (`job.ts`): only a run the reader may open. */
 const job = memberProcedure.input(z.object({ runId: z.string() })).handler(async ({ input, context }) => {
-  const cost = await jobSpending(context.db, context.access.workspaceId, input.runId, await reader(context), now(context));
+  const cost = await jobSpending(context.db, context.access.workspaceId, input.runId, reader(context), now(context));
   if (!cost) throw new ORPCError("NOT_FOUND", message("workflows.runNotFound"));
   return cost;
 });
 
 /** Its cloud harnesses' models with their prices. */
-const prices = memberProcedure.handler(({ context }) => harnessPrices(context.db, context.access.workspaceId, context.actorId));
+const prices = memberProcedure.handler(({ context }) => harnessPrices(context.db, context.access.workspaceId));
 
 /** A budget per day or per month, or null: none. */
 export const OwnBudget = z.object({ period: z.enum(BUDGET_PERIODS), cents: Cents }).nullable();
@@ -206,7 +202,7 @@ const setJobLimit = managerProcedure
 /**
  * How many running Jobs have spent `cents` or more under a limit per Job's subject: the ones that
  * lowering it to `cents` holds at their next model call, for the form to say before it saves. Only
- * among the runs the reader may read: another person's workflow runs and Assistant are theirs alone.
+ * among the runs the reader may read.
  */
 const pastJobLimit = memberProcedure
   .input(
@@ -225,7 +221,7 @@ const pastJobLimit = memberProcedure
       context.access.workspaceId,
       input.subject,
       input.cents,
-      readableRun({ db: context.db, job: context.job, ownerId: context.actorId }),
+      reader(context).readable,
     ),
   }));
 
@@ -280,40 +276,19 @@ const Ids = z.array(z.string()).max(MAX_IDS);
 /** Whether the person manages the workspace, as they were admitted. */
 const managing = ({ access }: Admitted) => access.role === "owner" || access.role === "manager";
 
-/**
- * The budget `subject` names, as the steps' marks name it (by its subject alone, whatever its
- * period), or none: another person's Stem, or its trigger, holds nothing to a member, exactly as an
- * id that names nothing, so neither is ever told apart. A person who manages the workspace gets its
- * item, and reads what it holds as counts alone (`whatWaits`). A deleted trigger's budget outlives it.
- */
-async function heldByOf(
-  context: InitialContext & Admitted,
-  readerId: string,
-  subject: z.infer<typeof WaitsSubject>,
-): Promise<Exclude<HeldBy, { scope: "job" }> | null> {
-  const ofAgent =
-    subject.scope === "agent"
-      ? eq(agents.id, subject.agentId)
-      : subject.scope === "trigger"
-        ? inArray(agents.id, context.db.select({ id: triggers.agentId }).from(triggers).where(eq(triggers.id, subject.triggerId)))
-        : null;
-  if (ofAgent && (context.job || !managing(context))) {
-    const [stem] = await context.db
-      .select({ id: agents.id })
-      .from(agents)
-      .where(and(ofAgent, eq(agents.workspaceId, context.access.workspaceId), isNotNull(agents.builtIn), ne(agents.ownerId, readerId)));
-    if (stem) return null;
-  }
-  const id = subject.scope === "agent" ? subject.agentId : subject.scope === "trigger" ? subject.triggerId : undefined;
-  return { scope: subject.scope, id, period: "month" };
-}
+/** The budget `subject` names, as the steps' marks name it: by its subject alone, whatever its period. A deleted trigger's budget outlives it. */
+const heldByOf = (subject: z.infer<typeof WaitsSubject>): Exclude<HeldBy, { scope: "job" }> => ({
+  scope: subject.scope,
+  id: subject.scope === "agent" ? subject.agentId : subject.scope === "trigger" ? subject.triggerId : undefined,
+  period: "month",
+});
 
 /** What a reached budget holds now, in groups, as the reader may see it (`waits.ts`). */
-const waits = memberProcedure.input(z.object({ subject: WaitsSubject })).handler(async ({ input, context }) => {
-  const who = await reader(context);
-  const by = await heldByOf(context, who.id, input.subject);
-  return by ? whatWaits(context.db, context.access.workspaceId, by, { ...who, manages: managing(context) }) : NOTHING_WAITS;
-});
+const waits = memberProcedure
+  .input(z.object({ subject: WaitsSubject }))
+  .handler(({ input, context }) =>
+    whatWaits(context.db, context.access.workspaceId, heldByOf(input.subject), { ...reader(context), manages: managing(context) }),
+  );
 
 /** `budget.stopped` about `by`'s budget, by `userId`: what it stopped or dropped. */
 const stoppedRow = (workspaceId: string, by: Exclude<HeldBy, { scope: "job" }>, userId: string, details: { jobs: number } | { items: number }): AuditEntry => ({
@@ -335,9 +310,9 @@ const stopJobs = memberProcedure
   .use(notJob)
   .input(z.object({ subject: WaitsSubject, runIds: Ids }))
   .handler(async ({ input, context }) => {
-    const who = await reader(context);
-    const by = await heldByOf(context, who.id, input.subject);
-    if (!by || input.runIds.length === 0) return { jobs: 0 };
+    if (input.runIds.length === 0) return { jobs: 0 };
+    const who = reader(context);
+    const by = heldByOf(input.subject);
     const workspaceId = context.access.workspaceId;
     const manages = managing(context);
     const { stopped, out } = await context.db.transaction(async (tx) => {
@@ -360,12 +335,10 @@ const dropItems = managerProcedure
   .use(notJob)
   .input(z.object({ subject: WaitsSubject, pollItemIds: Ids, tableChangeIds: Ids }))
   .handler(async ({ input, context }) => {
-    const who = await reader(context);
-    const by = await heldByOf(context, who.id, input.subject);
-    if (!by) return { items: 0 };
+    const by = heldByOf(input.subject);
     const workspaceId = context.access.workspaceId;
     const items = await context.db.transaction(async (tx) => {
-      const n = await dropWaiting(tx, workspaceId, by, input, { readerId: who.id, now: () => now(context) });
+      const n = await dropWaiting(tx, workspaceId, by, input, () => now(context));
       if (n) await recordAudit(tx, stoppedRow(workspaceId, by, context.actorId, { items: n }));
       return n;
     });

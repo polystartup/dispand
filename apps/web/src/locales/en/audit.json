@@ -83,7 +83,8 @@
       "written": "Memory written"
     },
     "agent": {
-      "updated": "Agent changed"
+      "updated": "Agent changed",
+      "deleted": "Agent deleted"
     },
     "harness": {
       "updated": "Harness changed"
@@ -180,6 +181,8 @@
     "enrollmentId": "Subscription enrollment",
     "elementId": "Plugin element",
     "agentName": "Agent",
+    "memories": "Memory entries erased",
+    "privateMemories": "Private memory entries erased",
     "harnessName": "Harness",
     "runnerName": "Runner",
     "triggerName": "Trigger",

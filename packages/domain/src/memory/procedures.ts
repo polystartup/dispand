@@ -1,5 +1,5 @@
 import { ORPCError } from "@orpc/server";
-import { and, asc, eq, inArray, isNull, or } from "drizzle-orm";
+import { and, asc, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 import type { Db } from "../db/client.ts";
 import { agents, memories } from "../db/schema.ts";
@@ -80,29 +80,24 @@ type Caller = Pick<InitialContext, "job"> & { db: Db; actorId: string; access: {
 const notFound = () => new ORPCError("NOT_FOUND", message("memory.notFound"));
 
 /**
- * An agent's memory is its workspace's, but another person's Assistant's stays theirs: as if it weren't there. So is a
- * person's private memory to their own Jobs, which have `memory_read` for what they may read of it.
+ * Whose memory a caller names. A person's private memory is as if it weren't there to their own Jobs, which have
+ * `memory_read` for what they may read of it.
  */
-async function refuseOthers({ db, job, actorId, access }: Caller, where: { scope: string; agentId?: string | null }) {
-  if (where.scope === "person" && job) throw notFound();
-  if (!where.agentId) return;
-  const [agent] = await db
-    .select({ id: agents.id })
-    .from(agents)
-    .where(and(eq(agents.id, where.agentId), eq(agents.workspaceId, access.workspaceId), or(isNull(agents.builtIn), eq(agents.ownerId, actorId))));
-  if (!agent) throw notFound();
+function scopeOf(context: Caller, where: z.infer<typeof Scope>): MemoryScope {
+  if (where.scope !== "person") return where;
+  if (context.job) throw notFound();
+  return { ...where, personId: context.actorId };
 }
 
 /** The same for an entry named by its id; another person's private one, the store doesn't find (`store.ts`, `reachable`). */
-async function refuseOthersEntry(context: Caller, id: string) {
-  const [row] = await context.db
-    .select({ scope: memories.scope, agentId: memories.agentId })
+async function refusePrivate({ db, job, access }: Caller, id: string) {
+  if (!job) return;
+  const [entry] = await db
+    .select({ scope: memories.scope })
     .from(memories)
-    .where(and(eq(memories.id, id), eq(memories.workspaceId, context.access.workspaceId)));
-  if (row) await refuseOthers(context, row);
+    .where(and(eq(memories.id, id), eq(memories.workspaceId, access.workspaceId)));
+  if (entry?.scope === "person") throw notFound();
 }
-
-const scopeOf = (context: Caller, where: z.infer<typeof Scope>): MemoryScope => (where.scope === "person" ? { ...where, personId: context.actorId } : where);
 
 /** A scope's index, its live entries and its removed ones. */
 async function shown(context: Caller, rows: MemoryEntry[]) {
@@ -134,26 +129,24 @@ async function shown(context: Caller, rows: MemoryEntry[]) {
 
 const list = memberProcedure.input(Scope).handler(async ({ input, context }) => {
   const where = scopeOf(context, input);
-  await refuseOthers(context, where);
   const workspaceId = context.access.workspaceId;
   if (!(await scopeExists(context.db, workspaceId, where))) throw notFound();
   return shown(context, await context.db.select().from(memories).where(inScope(workspaceId, where)).orderBy(asc(memories.path)));
 });
 
-/** The agents the caller has private memory with, live or removed: their Stem first, the others by name. */
+/** The agents the caller has private memory with, live or removed. */
 const mine = memberProcedure.use(notJob).handler(({ context }) =>
   context.db
-    .selectDistinct({ id: agents.id, name: agents.name, builtIn: agents.builtIn })
+    .selectDistinct({ id: agents.id, name: agents.name })
     .from(memories)
     .innerJoin(agents, eq(agents.id, memories.agentId))
     .where(and(eq(memories.workspaceId, context.access.workspaceId), eq(memories.scope, "person"), eq(memories.personId, context.actorId)))
-    .orderBy(asc(agents.builtIn), asc(agents.name), asc(agents.id)),
+    .orderBy(asc(agents.name), asc(agents.id)),
 );
 
 /** Adds the entry at its path, or changes the one there: the person becomes its author. */
 const write = memberProcedure.input(z.object({ where: Scope, entry: Entry })).handler(
-  async ({ input, context }) => (
-    await refuseOthers(context, input.where),
+  async ({ input, context }) =>
     done(
       await writeMemory(context.db, {
         ownerId: context.actorId,
@@ -163,40 +156,29 @@ const write = memberProcedure.input(z.object({ where: Scope, entry: Entry })).ha
         author: PERSON,
         mode: "upsert",
       }),
-    )
-  ),
+    ),
 );
 
 const remove = memberProcedure
   .input(z.object({ id: ID }))
   .handler(
     async ({ input, context }) => (
-      await refuseOthersEntry(context, input.id),
+      await refusePrivate(context, input.id),
       done(await removeMemoryById(context.db, context.actorId, context.access.workspaceId, input.id, PERSON))
     ),
   );
 
-/** The caller's own private entry, as they read it (`revision`), to a memory the workspace reads: no Stem's, theirs either. */
+/** The caller's own private entry, as they read it (`revision`), to a memory the workspace reads. */
 const move = memberProcedure
   .use(notJob)
   .input(z.object({ id: ID, revision: z.int().positive(), to: z.discriminatedUnion("scope", [...SHARED]) }))
-  .handler(async ({ input, context }) => {
-    const { workspaceId } = context.access;
-    if (input.to.scope === "agent") {
-      const [shared] = await context.db
-        .select({ id: agents.id })
-        .from(agents)
-        .where(and(eq(agents.id, input.to.agentId), eq(agents.workspaceId, workspaceId), isNull(agents.builtIn)));
-      if (!shared) throw notFound();
-    }
-    return done(await moveMemory(context.db, context.actorId, workspaceId, input));
-  });
+  .handler(async ({ input, context }) => done(await moveMemory(context.db, context.actorId, context.access.workspaceId, input)));
 
 const accept = memberProcedure
   .input(z.object({ id: ID }))
   .handler(
     async ({ input, context }) => (
-      await refuseOthersEntry(context, input.id),
+      await refusePrivate(context, input.id),
       done(await acceptMemory(context.db, context.actorId, context.access.workspaceId, input.id))
     ),
   );
@@ -205,7 +187,7 @@ const revert = memberProcedure
   .input(z.object({ id: ID }))
   .handler(
     async ({ input, context }) => (
-      await refuseOthersEntry(context, input.id),
+      await refusePrivate(context, input.id),
       done(await revertMemory(context.db, context.actorId, context.access.workspaceId, input.id))
     ),
   );
@@ -214,7 +196,7 @@ const restore = memberProcedure
   .input(z.object({ id: ID }))
   .handler(
     async ({ input, context }) => (
-      await refuseOthersEntry(context, input.id),
+      await refusePrivate(context, input.id),
       done(await restoreMemory(context.db, context.actorId, context.access.workspaceId, input.id))
     ),
   );

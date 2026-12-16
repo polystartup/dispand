@@ -241,7 +241,7 @@ test("a conversation's open questions and declined proposals are signals only to
   });
   const asJob = (runId: string) => ({ runId, ownerId: "user_mia", workspaceId: s.context.workspaceId, agentId: clerk.id });
   const keys = async (id: string, job?: ReturnType<typeof asJob>) =>
-    (await reviewSignals(s.context.db, s.context.workspaceId, { id, sees: job ? "" : id, job }, NOW, "UTC")).map((x) => x.key);
+    (await reviewSignals(s.context.db, s.context.workspaceId, { id, job }, NOW, "UTC")).map((x) => x.key);
   for (const job of [undefined, asJob(await start(chat.id))]) {
     expect(await keys("user_mia", job)).toContain(`question-open:${hers.id}`);
     expect(await keys("user_mia", job)).not.toContain(declinedKey);

@@ -119,7 +119,7 @@
   "justThisCall": "Cet appel seulement",
   "rememberRun": "Retenir pour cette exécution seulement",
   "rememberAlways": "Retenir pour cette exécution et toutes les suivantes",
-  "rememberAlwaysWho": "Cette règle, avec la commande qu’elle peut contenir, s’affiche sur la page de l’agent. Sauf si l’agent est votre Stem, tout l’espace de travail peut la lire.",
+  "rememberAlwaysWho": "Cette règle, avec la commande qu’elle peut contenir, s’affiche sur la page de l’agent, où tout l’espace de travail peut la lire.",
   "messageLabel": "Message à l’agent",
   "messagePlaceholder": "Message facultatif à l’agent",
   "confirm": {
@@ -732,7 +732,6 @@
       "title": "Également limité par :",
       "workspace": "Cet espace de travail",
       "trigger": "{{name}} (un déclencheur)",
-      "another": "Une autre limite",
       "under": "{{name}} : {{spent}} sur {{limit}} {{period}} · se réinitialise {{reset}}",
       "reached": { "day": "{{name}} : atteint · en pause jusqu’à minuit{{zone}}", "month": "{{name}} : atteint · en pause jusqu’au {{date}}" },
       "period": { "day": "aujourd’hui", "month": "ce mois-ci" }

@@ -23,8 +23,8 @@ import {
 } from "../spending/procedures.ts";
 import { budgetRow } from "../spending/rows.ts";
 import { agentLimitsOf, limitsOf } from "../spending/limits.ts";
-import { type Change, harnessPrices } from "../spending/settings.ts";
-import { privateViewer, readableRun } from "../workspace/access.ts";
+import type { Change } from "../spending/settings.ts";
+import { readableRun } from "../workspace/access.ts";
 import { manages } from "../workspace/authorize.ts";
 import { canonical, canonicalHash } from "./approvals.ts";
 import type { JobIdentity, PlatformApp, ToolResult } from "./call.ts";
@@ -40,7 +40,6 @@ import type { PlatformTool } from "./tools.ts";
 
 const MOVED_ENDPOINT = "The harness's provider or address changed since this price was approved: propose it again.";
 const MOVED_INHERITED = (cents: number) => `The limit per Job it inherits is ${cents} cents now, not the one approved: propose it again.`;
-const UNSEEN = "Only a model you see on that harness can be priced by a proposal: its own model, or one an agent you see uses.";
 
 /** A Settings › Spending change, with `before`, the setting as it is now (as `propose` says if it isn't). */
 const proposal = <T extends z.ZodType, B extends z.ZodType>(change: T, before: B) =>
@@ -108,7 +107,6 @@ async function shown(app: PlatformApp, job: JobIdentity, name: Name, input: Inpu
       {
         ...app,
         at: { workspaceId: job.workspaceId, by: person },
-        ...(name === "spending_set_price" ? { first: (tx: Tx) => seen(tx, job, input.change) } : {}),
         check: (_tx, change) => Promise.reject(new Undone(change)),
       },
       input.change,
@@ -133,18 +131,6 @@ async function shown(app: PlatformApp, job: JobIdentity, name: Name, input: Inpu
     ...(inherits === undefined ? {} : { inherits }),
     ...(pauses ? { pauses } : {}),
   };
-}
-
-/**
- * Refuses a price on a model the Job doesn't see (`harnessPrices`, read as `privateViewer`:
- * the harness's own model, those of the agents it sees, and for a person's Stem the prices they set), the same whether a
- * price is set or not: its write would tell the price before it, maybe one only another person's Stem
- * uses. Read in the write's transaction, before the write, which would make it seen.
- */
-async function seen(tx: Tx, job: JobIdentity, change: Record<string, unknown>): Promise<void> {
-  const { harnessId, model } = change as { harnessId: string; model: string };
-  const sees = await privateViewer({ db: tx, job, ownerId: job.ownerId });
-  if (!(await harnessPrices(tx, job.workspaceId, sees)).some((h) => h.id === harnessId && h.models.some((m) => m.model === model))) throw new Refusal(UNSEEN);
 }
 
 /**
@@ -249,7 +235,6 @@ async function applied(
                 const harnessId = (input.change as { harnessId: string }).harnessId;
                 if ((await endpointOf(tx, harnessId, true))?.endpoint !== (approved?.shown as { endpoint?: string } | undefined)?.endpoint)
                   throw new Refusal(MOVED_ENDPOINT);
-                await seen(tx, job, input.change);
               },
             }
           : {}),

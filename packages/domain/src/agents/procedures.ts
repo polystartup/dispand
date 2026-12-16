@@ -25,7 +25,6 @@ import { EFFORTS, type Effort } from "../harnesses/model.ts";
 import { ModelName } from "../harnesses/procedures.ts";
 import { newId } from "../ids.ts";
 import { managerProcedure, memberProcedure, notJob, type Admitted, type InitialContext } from "../rpc/context.ts";
-import { privateViewer } from "../workspace/access.ts";
 import { calledBy, recordAudit } from "../audit/record.ts";
 import { type AgentChanges, recordAgentUpdated } from "./audit.ts";
 import { lockAgents, lockTables } from "../engine/step-rows.ts";
@@ -207,20 +206,8 @@ async function requireHarness(db: Db, workspaceId: string, harnessId: string, ef
   return row;
 }
 
-type Reader = Pick<InitialContext, "db" | "job"> & Pick<Admitted, "actorId" | "access">;
-
-/**
- * The workspace's agents a reader sees: all but other people's Stems, which stay their own. A
- * Job sees its person's only as that very Stem (`privateViewer`): to a shared Job, every one is
- * another person's. Read before a transaction, as it reads outside it.
- */
-async function visible({ db, job, actorId, access }: Reader) {
-  const viewer = await privateViewer({ db, job, ownerId: actorId });
-  return and(eq(agentsTable.workspaceId, access.workspaceId), or(isNull(agentsTable.builtIn), eq(agentsTable.ownerId, viewer)));
-}
-
-async function find(context: Reader, id: string) {
-  const [row] = await agentsWithTables(context.db).where(and(eq(agentsTable.id, id), await visible(context)));
+async function find(context: Pick<InitialContext, "db"> & Pick<Admitted, "access">, id: string) {
+  const [row] = await agentsWithTables(context.db).where(and(eq(agentsTable.id, id), eq(agentsTable.workspaceId, context.access.workspaceId)));
   if (!row) throw new ORPCError("NOT_FOUND", message("agent.notFound"));
   return row;
 }
@@ -524,7 +511,7 @@ async function changesOf(tx: Tx, before: Settings, after: Settings): Promise<Age
 const update = memberProcedure.input(AgentFields.extend({ id: z.string() })).handler(async ({ input, context }) => {
   const { id, skillPackageIds, toolIds, toolPermissions, bundles, selfLearning, consults: entries, escalations: people, ...fields } = input;
   const current = await find(context, id);
-  const seen = await visible(context);
+  const ofWorkspace = eq(agentsTable.workspaceId, context.access.workspaceId);
   const harness = await requireHarness(context.db, context.access.workspaceId, fields.harnessId, fields.effort);
   await guard(context.db, context.access.workspaceId, id, { name: fields.name });
   const { row, ended } = await context.db.transaction(async (tx) => {
@@ -537,7 +524,7 @@ const update = memberProcedure.input(AgentFields.extend({ id: z.string() })).han
     const [locked] = await tx
       .select({ id: agentsTable.id })
       .from(agentsTable)
-      .where(and(eq(agentsTable.id, id), seen))
+      .where(and(eq(agentsTable.id, id), ofWorkspace))
       .for("no key update");
     // Read whole once held: no save changes its row or its tables meanwhile.
     const before = locked ? await settingsOf(tx, id) : undefined;
@@ -556,7 +543,7 @@ const update = memberProcedure.input(AgentFields.extend({ id: z.string() })).han
         overridden,
         revision: sql`${agentsTable.revision} + 1`,
       })
-      .where(and(eq(agentsTable.id, id), seen))
+      .where(and(eq(agentsTable.id, id), ofWorkspace))
       .returning();
     if (!row) throw new ORPCError("NOT_FOUND", message("agent.notFound"));
     if (dataTables) await setTables(tx, id, dataTables);
@@ -592,13 +579,13 @@ const remove = memberProcedure.input(z.object({ id: z.string() })).handler(async
     throw new ORPCError("CONFLICT", message("agent.workflowUses"));
   }
   // Its Jobs stay: one still going stops first, as a person's stop does (`deleteAgents`).
-  const out = await context.db.transaction((tx) => context.engine.deleteAgents(tx, context.access.workspaceId, [input.id]));
+  const out = await context.db.transaction((tx) => context.engine.deleteAgents(tx, calledBy(context), [input.id]));
   context.engine.settled(out);
 });
 
 const list = memberProcedure.handler(async ({ context }) => {
   const rows = await agentsWithTables(context.db)
-    .where(await visible(context))
+    .where(eq(agentsTable.workspaceId, context.access.workspaceId))
     .orderBy(asc(agentsTable.createdAt), asc(agentsTable.id));
   return withPlugins(context.db, rows);
 });
@@ -712,7 +699,7 @@ const setNativePlugins = managerProcedure
   )
   .handler(async ({ input, context }) => {
     const { workspaceId } = context.access;
-    const seen = await visible(context);
+    const ofWorkspace = eq(agentsTable.workspaceId, context.access.workspaceId);
     await context.db.transaction(async (tx) => {
       // Shared locks: a plugin can't be removed while it is being granted. The plugins before the agent, as a
       // plugin's removal takes them.
@@ -726,7 +713,7 @@ const setNativePlugins = managerProcedure
       const [agent] = await tx
         .select({ id: agentsTable.id })
         .from(agentsTable)
-        .where(and(eq(agentsTable.id, input.agentId), seen))
+        .where(and(eq(agentsTable.id, input.agentId), ofWorkspace))
         .for("update");
       if (!agent) throw new ORPCError("NOT_FOUND", message("agent.notFound"));
       if (found.length !== input.pluginIds.length) throw new ORPCError("NOT_FOUND", message("plugins.notFound"));
@@ -767,19 +754,19 @@ const removeCliRule = memberProcedure
   .use(notJob)
   .input(z.object({ id: z.string().max(64), cli: z.enum(["claude-code", "codex"]), rule: StorableText(MAX_CLI_RULE_LENGTH).min(1) }))
   .handler(async ({ input, context }) => {
-    const seen = await visible(context);
+    const ofWorkspace = eq(agentsTable.workspaceId, context.access.workspaceId);
     await context.db.transaction(async (tx) => {
       const [agent] = await tx
         .select({ id: agentsTable.id, builtIn: agentsTable.builtIn, cliRules: agentsTable.cliRules })
         .from(agentsTable)
-        .where(and(eq(agentsTable.id, input.id), seen))
+        .where(and(eq(agentsTable.id, input.id), ofWorkspace))
         .for("update");
       if (!agent) throw new ORPCError("NOT_FOUND", message("agent.notFound"));
       const cliRules = agent.cliRules.filter((entry) => entry.cli !== input.cli || entry.rule !== input.rule);
       await tx
         .update(agentsTable)
         .set({ cliRules })
-        .where(and(eq(agentsTable.id, input.id), seen));
+        .where(and(eq(agentsTable.id, input.id), ofWorkspace));
       await recordAgentUpdated(
         tx,
         calledBy(context),
@@ -795,11 +782,11 @@ const people = memberProcedure.handler(async ({ context }) =>
   (await members(context.db, context.access.workspaceId)).map(({ id, name, description }) => ({ id, name, profile: !!description })),
 );
 
-/** The person's Stem in the workspace and its chat, or null when they have none there yet. */
-const assistant = memberProcedure.handler(({ context }) => findAssistant(context.db, context.actorId, context.access.workspaceId));
+/** The workspace's Stem and its chat, or null when there is none yet. */
+const assistant = memberProcedure.handler(({ context }) => findAssistant(context.db, context.access.workspaceId));
 
 /**
- * The harness a person's Stem is made on when they name none: the workspace's oldest cloud harness, else its oldest
+ * The harness the workspace's Stem is made on when its maker names none: the workspace's oldest cloud harness, else its oldest
  * CLI harness whose runner is connected now, else its oldest harness (ordered and connected as `harnesses.limits` says).
  */
 async function stemHarness(db: Db, hub: Pick<InitialContext["hub"], "isOnline">, workspaceId: string): Promise<string> {
@@ -816,8 +803,8 @@ async function stemHarness(db: Db, hub: Pick<InitialContext["hub"], "isOnline">,
 }
 
 /**
- * Makes the person's Stem in the workspace on this harness (none named: `stemHarness`), or gives the one there
- * is (as it is, on its own harness).
+ * Makes the workspace's Stem on this harness (none named: `stemHarness`), or gives the one there is (as it is, on
+ * its own harness).
  */
 const ensure = memberProcedure.input(z.object({ harnessId: z.string().optional() })).handler(async ({ input, context }) => {
   const harnessId = input.harnessId ?? (await stemHarness(context.db, context.hub, context.access.workspaceId));

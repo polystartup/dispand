@@ -86,12 +86,12 @@ export async function runIssues(db: Db | Tx, workspaceId: string, def: WorkflowD
   ];
 }
 
-/** Whether each of these agents (each id once) is the workspace's still, and no other person's Assistant than `actorId`'s. */
-export async function hasAgents(db: Db | Tx, actorId: string | null, workspaceId: string, ids: string[]): Promise<boolean> {
+/** Whether each of these agents (each id once) is the workspace's still. */
+export async function hasAgents(db: Db | Tx, workspaceId: string, ids: string[]): Promise<boolean> {
   if (ids.length === 0) return true;
   const rows = await db
     .select({ id: agents.id })
     .from(agents)
-    .where(and(eq(agents.workspaceId, workspaceId), or(isNull(agents.builtIn), actorId ? eq(agents.ownerId, actorId) : undefined), inArray(agents.id, ids)));
+    .where(and(eq(agents.workspaceId, workspaceId), inArray(agents.id, ids)));
   return rows.length === ids.length;
 }

@@ -366,7 +366,7 @@ test("runners.move › a moved tool's actions are discovered again, its Run gran
   // Nothing holds it but the walk: once it ends, the tool follows its agent's harness.
   await s.context.db.update(triggers).set({ pollCursor: null }).where(eq(triggers.id, trigger.id));
   const moved = await moveTo(s);
-  expect(moved.tools).toEqual({ moved: [{ id: "tool_mail", name: "Local mail", polls: ["New mail"], otherPolls: false, abandoned: false }], left: [] });
+  expect(moved.tools).toEqual({ moved: [{ id: "tool_mail", name: "Local mail", polls: ["New mail"], abandoned: false }], left: [] });
   const [tool] = await s.context.db.select().from(tools).where(eq(tools.id, "tool_mail"));
   // Discovered again on the target (offline here: none yet), under a new permission revision.
   expect(tool).toMatchObject({ runnerId: s.target, actions: [], permissionRevision: 1 });
@@ -510,7 +510,7 @@ test("runners.move › a tool whose poll walk can't finish moves only when a man
   expect((await moveTo(s)).tools.left).toEqual([{ id: "tool_mail", name: "Local mail", reasons: ["poll"] }]);
   // Abandoning the walk moves it, dropping the walk and the waiting item, and the Audit row says so.
   const again = await call(router.runners.move, { runnerId: s.source, targetId: s.target, abandon: ["tool_mail"] }, { context: s.context });
-  expect(again.tools.moved).toEqual([{ id: "tool_mail", name: "Local mail", polls: ["New mail"], otherPolls: false, abandoned: true }]);
+  expect(again.tools.moved).toEqual([{ id: "tool_mail", name: "Local mail", polls: ["New mail"], abandoned: true }]);
   expect(await s.context.db.select().from(pollItems).where(eq(pollItems.triggerId, trigger.id))).toEqual([]);
   expect((await s.context.db.select({ details: audit.details }).from(audit).where(eq(audit.action, "tool.moved")))[0]!.details).toMatchObject({
     outcome: "poll-abandoned",

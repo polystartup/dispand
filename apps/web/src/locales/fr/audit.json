@@ -83,7 +83,8 @@
       "written": "Mémoire écrite"
     },
     "agent": {
-      "updated": "Agent modifié"
+      "updated": "Agent modifié",
+      "deleted": "Agent supprimé"
     },
     "harness": {
       "updated": "Harnais modifié"
@@ -180,6 +181,8 @@
     "enrollmentId": "Inscription de l’abonnement",
     "elementId": "Élément du plugin",
     "agentName": "Agent",
+    "memories": "Entrées de mémoire effacées",
+    "privateMemories": "Entrées de mémoire privée effacées",
     "harnessName": "Harnais",
     "runnerName": "Runner",
     "triggerName": "Déclencheur",

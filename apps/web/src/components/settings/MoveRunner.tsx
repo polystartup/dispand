@@ -139,9 +139,9 @@ export function MoveRunner({ runner }: { runner: Runner }) {
           {done.tools.moved.map((tool) => (
             <p key={tool.id} className="text-muted">
               {tool.abandoned && `${t("move.abandoned", { name: tool.name })} `}
-              {t(tool.polls.length || tool.otherPolls ? "move.toolPolls" : "move.tool", {
+              {t(tool.polls.length ? "move.toolPolls" : "move.tool", {
                 name: tool.name,
-                polls: [...tool.polls, ...(tool.otherPolls ? [t("move.otherPolls")] : [])].join(", "),
+                polls: tool.polls.join(", "),
               })}
             </p>
           ))}

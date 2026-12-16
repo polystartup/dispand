@@ -1296,6 +1296,13 @@
       "when": 1797398495702,
       "tag": "0184_stem_ordinary_budget",
       "breakpoints": true
+    },
+    {
+      "idx": 185,
+      "version": "7",
+      "when": 1797401324635,
+      "tag": "0186_one_stem_per_workspace",
+      "breakpoints": true
     }
   ]
 }

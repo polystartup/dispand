@@ -1,4 +1,4 @@
-import { and, eq, isNull, or, sql, type SQL } from "drizzle-orm";
+import { and, eq, isNull, sql, type SQL } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
 import { agents, harnesses, runs, spending, stepRuns } from "../db/schema.ts";
 import { stepAgentId } from "../engine/tooling.ts";
@@ -17,8 +17,6 @@ const MICROS_PER_CENT = 10_000;
 /** Whose budget: the workspace's, an agent's, or a trigger's (as its Jobs keep it: its name then). */
 export type Subject =
   { scope: "workspace" } | { scope: "agent"; agentId: string } | { scope: "trigger"; triggerId: string; name: string | null; endsAt?: Date | null };
-/** The agents `readerId` sees: every one but another person's Stem. */
-export const seenBy = (readerId: string) => or(isNull(agents.builtIn), eq(agents.ownerId, readerId));
 /** A budget in force on a subject. */
 export type Applying = Subject & { budget: Budget };
 

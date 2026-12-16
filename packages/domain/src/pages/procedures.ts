@@ -170,10 +170,7 @@ const create = memberProcedure
         .select({ name: triggers.name, config: triggers.config })
         .from(triggers)
         .innerJoin(agents, eq(agents.id, triggers.agentId))
-        // The workspace's triggers, but those of other people's Assistants.
-        .where(
-          and(eq(triggers.id, input.triggerId), eq(agents.workspaceId, page.workspaceId), or(isNull(agents.builtIn), eq(agents.ownerId, context.actorId))),
-        );
+        .where(and(eq(triggers.id, input.triggerId), eq(agents.workspaceId, page.workspaceId)));
       if (!trigger) throw new ORPCError("NOT_FOUND", message("triggers.notFound"));
       const { config } = trigger;
       if (config.kind !== "manual") throw new ORPCError("BAD_REQUEST", message("pages.manualTriggerForm"));

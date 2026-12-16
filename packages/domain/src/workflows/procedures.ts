@@ -128,9 +128,9 @@ async function defOf(db: Db, workflowId: string, version: number): Promise<Workf
 /** A run's definition: a Job's own, or its workflow's at the version it runs. */
 const definitionOf = async (db: Db, run: typeof runsTable.$inferSelect) => run.def ?? (run.workflowId ? defOf(db, run.workflowId, run.version) : null);
 
-/** Every agent the definition names must be the workspace's, and no other person's Assistant. */
-async function requireAgents(db: Db, actorId: string, workspaceId: string, def: WorkflowDef) {
-  if (!(await hasAgents(db, actorId, workspaceId, agentIdsOf(def)))) throw new ORPCError("NOT_FOUND", message("workflows.agentNotFound"));
+/** Every agent the definition names must be the workspace's. */
+async function requireAgents(db: Db, workspaceId: string, def: WorkflowDef) {
+  if (!(await hasAgents(db, workspaceId, agentIdsOf(def)))) throw new ORPCError("NOT_FOUND", message("workflows.agentNotFound"));
 }
 
 /** Every table the definition's data steps name must be one of the owner's. */
@@ -184,7 +184,7 @@ const update = memberProcedure.input(z.object({ id: z.string(), name: Name, def:
   const scheduleProblem = trigger.type === "schedule" ? cronProblem(trigger.field.cron, trigger.field.timezone) : null;
   if (scheduleProblem) throw new ORPCError("BAD_REQUEST", message(scheduleProblem.key, scheduleProblem.values));
   const now = (context.now ?? (() => new Date()))();
-  await requireAgents(context.db, context.actorId, workflow.workspaceId, input.def);
+  await requireAgents(context.db, workflow.workspaceId, input.def);
   await requireTables(context.db, workflow.workspaceId, input.def);
   await requireTools(context.db, workflow.workspaceId, input.def);
   const row = await context.db.transaction(async (tx) => {
@@ -462,7 +462,7 @@ const start = memberProcedure.input(z.object({ workflowId: z.string(), chatSelec
   const def = await defOf(context.db, workflow.id, workflow.currentVersion);
   const [issue] = await runIssues(context.db, workflow.workspaceId, def);
   if (issue) throw new ORPCError("BAD_REQUEST", message(issue.message.key, issue.message.values));
-  await requireAgents(context.db, context.actorId, workflow.workspaceId, def);
+  await requireAgents(context.db, workflow.workspaceId, def);
   if (context.job && input.chatSelection) throw new ORPCError("FORBIDDEN", message("auth.ownerOnly"));
   const runId = await context.engine.startRun(workflow.id, context.actorId, input.chatSelection).catch(engineError);
   if (def.trigger.field.type !== "chat") return { runId };

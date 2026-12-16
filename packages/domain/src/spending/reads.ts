@@ -1,27 +1,13 @@
-import { and, eq, gt, gte, inArray, isNull, lt, lte, not, sql } from "drizzle-orm";
+import { and, eq, gt, gte, inArray, isNull, lt, lte, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
 import { agents, harnesses, spending, spendingCalls, triggers } from "../db/schema.ts";
 import { limitsOf } from "./limits.ts";
 import { periodOf } from "./periods.ts";
-import {
-  add,
-  agentBudgetRows,
-  jobLimitRows,
-  NONE,
-  type Reader,
-  seenCalls,
-  type Spend,
-  spendColumns,
-  spendOf,
-  stemCall,
-  total,
-  triggerBudgetRows,
-} from "./rows.ts";
+import { add, agentBudgetRows, jobLimitRows, NONE, type Reader, type Spend, spendColumns, spendOf, total, triggerBudgetRows } from "./rows.ts";
 import { workspaceSpending } from "./settings.ts";
 
-// What the workspace spent this month, read from the ledger as it kept each call, under the
-// visibility rule: a person's Stem is named to that person only, and the Stems' sum shows only
-// once it covers at least three people besides the reader, so no one's can be told apart.
+// What the workspace spent this month, read from the ledger as it kept each call: by agent, trigger,
+// harness and model, never by person.
 
 export type { Spend };
 
@@ -41,17 +27,13 @@ const modelOrder = (a: ModelRow, b: ModelRow) =>
   (a.harnessId ?? "").localeCompare(b.harnessId ?? "") ||
   Number(a.planLogin) - Number(b.planLogin);
 
-/** Below this many other people, the Stems' sum would tell one apart. */
-const STEM_FOLD = 3;
-
 /**
- * This month of the workspace, for `reader`: spend by agent (each with its triggers, and the rest
- * of its work), its Stems as one row, by harness and model, and every budget (the workspace's, each
- * agent's, each trigger's, a deleted one's until its reset) and limit per Job, but those of other
- * people's Stems. A person's own subscription costs nothing and isn't here.
+ * This month of the workspace: spend by agent (each with its triggers, and the rest of its work), by
+ * harness and model, and every budget (the workspace's, each agent's, each trigger's, a deleted
+ * one's until its reset) and limit per Job, with the Jobs paused at it among those the reader may
+ * read (`readable`). A person's own subscription costs nothing and isn't here.
  */
-export async function monthReads(db: Db | Tx, workspaceId: string, reader: Reader, now: Date) {
-  const readerId = reader.id;
+export async function monthReads(db: Db | Tx, workspaceId: string, readable: Reader["readable"], now: Date) {
   const limits = await limitsOf(db, workspaceId);
   const period = await periodOf(db, "month", limits.timeZone, now);
   const inMonth = and(
@@ -61,7 +43,7 @@ export async function monthReads(db: Db | Tx, workspaceId: string, reader: Reade
     eq(spendingCalls.personal, false),
   );
 
-  // Agents and their triggers: every call but a person's Stem's.
+  // Agents and their triggers.
   const agentRows = await db
     .select({
       agentId: spendingCalls.agentId,
@@ -71,7 +53,7 @@ export async function monthReads(db: Db | Tx, workspaceId: string, reader: Reade
       ...spendColumns,
     })
     .from(spendingCalls)
-    .where(and(inMonth, not(stemCall)))
+    .where(inMonth)
     .groupBy(spendingCalls.agentId, spendingCalls.agentName, spendingCalls.triggerId, spendingCalls.triggerName);
   const agentIds = [...new Set(agentRows.map((r) => r.agentId).filter((id): id is string => !!id))];
   const triggerIds = [...new Set(agentRows.map((r) => r.triggerId).filter((id): id is string => !!id))];
@@ -122,18 +104,7 @@ export async function monthReads(db: Db | Tx, workspaceId: string, reader: Reade
     }
   }
 
-  // Each person's Stem (a deleted person's too): the reader's own, and the others' only folded, once there are enough of them.
-  const stemRows = await db
-    .select({ ownerId: agents.ownerId, ...spendColumns })
-    .from(spendingCalls)
-    .leftJoin(agents, eq(agents.id, spendingCalls.agentId))
-    .where(and(inMonth, stemCall))
-    .groupBy(spendingCalls.agentId, agents.ownerId);
-  const others = stemRows.filter((r) => r.ownerId !== readerId);
-  const own = stemRows.find((r) => r.ownerId === readerId);
-  const foldsOthers = others.length >= STEM_FOLD;
-
-  // Harnesses and models, named for the work the reader may see: no other person's Stem's model.
+  // Harnesses and models.
   const modelRows = await db
     .select({
       harnessId: spendingCalls.harnessId,
@@ -149,7 +120,7 @@ export async function monthReads(db: Db | Tx, workspaceId: string, reader: Reade
     })
     .from(spendingCalls)
     .leftJoin(harnesses, eq(harnesses.id, spendingCalls.harnessId))
-    .where(and(inMonth, seenCalls(db, readerId)))
+    .where(inMonth)
     .groupBy(spendingCalls.harnessId, harnesses.name, spendingCalls.model, spendingCalls.planLogin);
   const byModel = modelRows
     .map((r) => ({
@@ -184,11 +155,6 @@ export async function monthReads(db: Db | Tx, workspaceId: string, reader: Reade
   return {
     // Most spent first, then by name: equal spend never comes out in the database's order.
     byAgent: [...byAgent.values()].sort(agentOrder).map((a) => ({ ...a, triggers: a.triggers.sort(triggerOrder) })),
-    stem: {
-      people: stemRows.length,
-      total: foldsOthers ? stemRows.map(spendOf).reduce(add, NONE) : null,
-      own: own ? spendOf(own) : null,
-    },
     byModel,
     budgets: [
       {
@@ -200,9 +166,9 @@ export async function monthReads(db: Db | Tx, workspaceId: string, reader: Reade
         reachedAt: row?.reachedAt ?? null,
         resetsAt: month.end,
       },
-      ...(await agentBudgetRows(db, workspaceId, readerId, limits.timeZone, now)),
-      ...(await triggerBudgetRows(db, workspaceId, readerId, limits.timeZone, now)),
+      ...(await agentBudgetRows(db, workspaceId, limits.timeZone, now)),
+      ...(await triggerBudgetRows(db, workspaceId, limits.timeZone, now)),
     ],
-    jobLimits: await jobLimitRows(db, workspaceId, limits, reader),
+    jobLimits: await jobLimitRows(db, workspaceId, limits, readable),
   };
 }

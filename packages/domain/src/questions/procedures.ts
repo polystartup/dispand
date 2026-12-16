@@ -152,13 +152,10 @@ const agentInbox = (db: Db, workspaceId: string, agentId: string) =>
  */
 const list = memberProcedure.input(z.object({ status: z.enum(["pending", "all"]), agentId: z.string().optional() })).handler(async ({ input, context }) => {
   if (input.agentId) {
-    // The workspace's agents, but other people's Assistants, which stay theirs.
     const [agent] = await context.db
       .select({ id: agents.id })
       .from(agents)
-      .where(
-        and(eq(agents.id, input.agentId), eq(agents.workspaceId, context.access.workspaceId), or(isNull(agents.builtIn), eq(agents.ownerId, context.actorId))),
-      );
+      .where(and(eq(agents.id, input.agentId), eq(agents.workspaceId, context.access.workspaceId)));
     if (!agent) throw new ORPCError("NOT_FOUND", message("agent.notFound"));
   }
   if (!input.agentId) await checkListed(context);
@@ -310,8 +307,8 @@ const notices = memberProcedure.input(z.object({ status: z.enum(["pending", "all
   const rows = [...(await of(true)), ...(input.status === "all" ? await of(false).limit(MAX_DONE) : [])];
   const out = [];
   // A reached budget's item that waits: what it holds now, as counts naming nothing, of the runs the
-  // caller may read (another person's workflow runs, chats and Assistant triggers are theirs alone).
-  const reader = { id: context.actorId, readable: readableRun({ db: context.db, job: context.job, ownerId: context.actorId }) };
+  // caller may read (another person's workflow runs and chats are theirs alone).
+  const readable = readableRun({ db: context.db, job: context.job, ownerId: context.actorId });
   for (const q of rows.filter(isNotice)) {
     const p = q.payload;
     const by =
@@ -320,12 +317,12 @@ const notices = memberProcedure.input(z.object({ status: z.enum(["pending", "all
         : p.scope === "workspace"
           ? { scope: "workspace" as const, period: p.period }
           : { scope: p.scope, id: (p.scope === "agent" ? p.agentId : p.triggerId)!, period: p.period };
-    const reads = await itemReads(context.db, context.access.workspaceId, context.actorId, q);
+    const reads = await itemReads(context.db, context.access.workspaceId, q);
     // A limit-per-Job item that waits: its Jobs, each by its id, spend, limit and start, read or not.
     const jobs = q.status === "pending" && p.notice === "jobLimit" ? { jobs: await itemJobs(context.db, context.access.workspaceId, q) } : null;
     out.push({
       ...noticeView(q),
-      ...(by ? { waiting: await waitingCounts(context.db, context.access.workspaceId, by, reader) } : {}),
+      ...(by ? { waiting: await waitingCounts(context.db, context.access.workspaceId, by, readable) } : {}),
       // The other limits on the same work (which say when a top-up leaves it held), and the trigger spending most.
       ...(reads ?? {}),
       ...(jobs ? { jobLimit: jobs } : {}),

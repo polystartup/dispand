@@ -23,7 +23,7 @@ test("first launch: no harness, then a harness, then the Stem the owner starts o
   expect((await call(router.skills.list, undefined, { context })).filter((p) => p.builtIn)).toHaveLength(1);
 });
 
-test("an agent of the owner's own named Stem is not their Stem", async () => {
+test("an agent of the owner's own named Stem is not the workspace's Stem", async () => {
   const context = await ownerContext();
   const { runnerId } = await runnerWithClis(context);
   const harness = await call(router.harnesses.create, { name: "Claude", runnerId, kind: "claude-code", permissionMode: "default" }, { context });

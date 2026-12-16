@@ -2,7 +2,7 @@ import { ORPCError } from "@orpc/server";
 import { and, eq, exists, inArray, isNotNull, isNull, ne, not, or, sql, type SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type { Db, Tx } from "../db/client.ts";
-import { agents, organizationMembers, runs, stepRuns, workspaceMembers, workspaces } from "../db/schema.ts";
+import { organizationMembers, runs, stepRuns, workspaceMembers, workspaces } from "../db/schema.ts";
 import { message } from "../messages/index.ts";
 import { inPlacedScope, type InitialContext } from "../rpc/context.ts";
 import { placeOfRun } from "./authorize.ts";
@@ -90,12 +90,6 @@ export async function writePrivacyOf(db: Db | Tx, runId: string): Promise<Privac
  * shared, a Job reads only within the rule for runs in none; one in a shared conversation, only those the workspace reads.
  */
 export function readableRun(context: RunReader) {
-  const assistantChat = exists(
-    context.db
-      .select({ id: agents.id })
-      .from(agents)
-      .where(and(eq(agents.id, runs.agentId), eq(agents.builtIn, "assistant"))),
-  );
   const { job } = context;
   const conversation = alias(runs, "run_conversation");
   const ofConversation = (condition: SQL | undefined) =>
@@ -108,11 +102,11 @@ export function readableRun(context: RunReader) {
   const within = inArray(runs.workspaceId, accessibleWorkspaces(context));
   if (!job)
     // A chat reads its own row; a consulted run, its conversation's, by its key. In no conversation, a person reads
-    // their own runs and the workspace's agent Jobs, but no other person's Assistant's.
+    // their own runs and the workspace's agent Jobs.
     return and(
       within,
       or(
-        and(isNull(runs.conversationId), or(eq(runs.ownerId, context.ownerId), and(eq(runs.source, "agent"), not(assistantChat)))),
+        and(isNull(runs.conversationId), or(eq(runs.ownerId, context.ownerId), eq(runs.source, "agent"))),
         and(eq(runs.conversationId, runs.id), or(eq(runs.ownerId, context.ownerId), isNotNull(runs.sharedAt))),
         and(ne(runs.conversationId, runs.id), ofConversation(or(eq(conversation.ownerId, context.ownerId), isNotNull(conversation.sharedAt)))),
       ),
@@ -133,11 +127,10 @@ export function readableRun(context: RunReader) {
     or(
       ofConversation(isNotNull(conversation.sharedAt)),
       and(
-        // Its person's runs, but an Assistant's only when it is that Assistant's.
+        // Its person's runs.
         eq(runs.ownerId, context.ownerId),
-        or(eq(runs.agentId, job.agentId), not(assistantChat)),
         or(
-          and(isNull(runs.conversationId), or(not(inShared), and(eq(runs.source, "agent"), not(assistantChat)))),
+          and(isNull(runs.conversationId), or(not(inShared), eq(runs.source, "agent"))),
           // A consulted Job reads itself.
           eq(runs.id, job.runId),
           ofConversation(and(sql`${conversation.ownerId} = ${person}`, eq(conversation.agentId, job.agentId))),
@@ -182,21 +175,4 @@ export async function readableIds(context: RunReader, ids: (string | null | unde
     .from(runs)
     .where(and(inArray(runs.id, asked), readableRun(context)));
   return new Set(rows.map((r) => r.id));
-}
-
-/**
- * Whose private things (their own Stem's, apart from others') a reader sees: the person, or a Job
- * of their own Stem; any other Job reads as no one, since the workspace reads any other agent's Job, and their
- * Stem's too in a conversation they shared.
- */
-export async function privateViewer(context: RunReader): Promise<string> {
-  if (!context.job) return context.ownerId;
-  const conversation = alias(runs, "run_conversation");
-  const [agent] = await context.db
-    .select({ builtIn: agents.builtIn, ownerId: agents.ownerId })
-    .from(runs)
-    .innerJoin(agents, eq(agents.id, runs.agentId))
-    .leftJoin(conversation, eq(conversation.id, runs.conversationId))
-    .where(and(eq(runs.id, context.job.runId), isNull(conversation.sharedAt)));
-  return agent?.builtIn === "assistant" && agent.ownerId === context.ownerId ? context.ownerId : "";
 }

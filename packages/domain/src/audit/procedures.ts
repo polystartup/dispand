@@ -7,7 +7,7 @@ import { managerProcedure, memberProcedure } from "../rpc/context.ts";
 import { dailyAudit, DailyRange, daysIn } from "./daily.ts";
 import { AuditCursorError, AuditFilter, listAudit } from "./list.ts";
 import { message } from "../messages/index.ts";
-import { privateViewer, readableRun } from "../workspace/access.ts";
+import { readableRun } from "../workspace/access.ts";
 
 /**
  * The workspace's Audit rows, newest first, a page at a time (`listAudit`), narrowed by any filter.
@@ -17,9 +17,8 @@ const list = managerProcedure.input(AuditFilter.extend({ cursor: z.string().max(
   const { cursor, ...filter } = input;
   const tables = context.job ? ((await rightsOf(context.db, context.job))?.tables ?? []) : "all";
   try {
-    const sees = await privateViewer({ db: context.db, job: context.job, ownerId: context.actorId });
     // A Job leaves out the rows of runs it can't read; a manager reading the Audit as a person sees them, ids only.
-    return await listAudit(context.db, { id: context.actorId, sees, job: context.job }, context.access.workspaceId, filter, cursor, tables);
+    return await listAudit(context.db, { id: context.actorId, job: context.job }, context.access.workspaceId, filter, cursor, tables);
   } catch (err) {
     if (err instanceof AuditCursorError) throw new ORPCError("BAD_REQUEST", message("audit.badCursor"));
     throw err;

@@ -148,10 +148,10 @@ export function stopsBeforeEmptied(stop: () => Promise<void>): void {
  * The context requests get, on an emptied database with no owner yet. When the test ends, or a later
  * context of it empties the database (`testDb`), it stops what still uses the database, in the order
  * the server shuts down: the hub's sockets, then the engine's starts and deliveries still under way,
- * which would write into the next context's tables.
+ * which would write into the next context's tables. `over`: a database of the test's own instead (an upgraded one).
  */
-export async function emptyContext() {
-  const db = await testDb();
+export async function emptyContext(over?: Db) {
+  const db = over ?? (await testDb());
   const auth = createAuth(db, { baseURL: "https://dispand.test", secret: "test-secret-test-secret-test-secret", rateLimit: false, testPasswords });
   const hub = new RunnerHub(db);
   const secrets = createSecretBox(randomBytes(32));
@@ -228,20 +228,28 @@ export async function harnessIn(db: Db, workspaceId: string, ownerId: string, ha
  * with `role` in the owner's workspace. Gives the context their requests get.
  */
 export async function personContext(owner: Awaited<ReturnType<typeof ownerContext>>, id: string, role: "manager" | "member") {
-  const email = `${id}@example.com`;
-  const password = `${id}'s password`;
-  await owner.db.insert(schema.user).values({ id, name: id, email });
-  await owner.db
-    .insert(schema.account)
-    .values({ id: `acct_${id}`, accountId: id, providerId: "credential", userId: id, password: await (await owner.auth.$context).password.hash(password) });
+  await owner.db.insert(schema.user).values({ id, name: id, email: `${id}@example.com` });
   await owner.db.insert(schema.organizationMembers).values({ organizationId: owner.organizationId, userId: id, role: "member" });
   await owner.db.insert(schema.workspaceMembers).values({ workspaceId: owner.workspaceId, userId: id, role });
-  const res = await owner.auth.api.signInEmail({ body: { email, password }, returnHeaders: true });
+  return signedInAs(owner, id);
+}
+
+/** The context the requests of `id` get, who is in the database (`<id>@example.com`) and has no account yet. */
+export async function signedInAs<C extends Pick<Awaited<ReturnType<typeof emptyContext>>, "db" | "auth">>(context: C, id: string) {
+  const password = `${id}'s password`;
+  await context.db.insert(schema.account).values({
+    id: `acct_${id}`,
+    accountId: id,
+    providerId: "credential",
+    userId: id,
+    password: await (await context.auth.$context).password.hash(password),
+  });
+  const res = await context.auth.api.signInEmail({ body: { email: `${id}@example.com`, password }, returnHeaders: true });
   const cookie = res.headers
     .getSetCookie()
     .map((c) => c.split(";")[0])
     .join("; ");
-  return { ...owner, ownerId: id, headers: new Headers({ cookie }) };
+  return { ...context, ownerId: id, headers: new Headers({ cookie }) };
 }
 
 /**

@@ -3,7 +3,6 @@ import { z } from "zod";
 import type { Db, Tx } from "../db/client.ts";
 import { agents, audit, runs, user } from "../db/schema.ts";
 import { jobAgentNameSql } from "../jobs/agent-name.ts";
-import { harnessPrices } from "../spending/settings.ts";
 import type { TableScope } from "../platform/bundles.ts";
 import { readableIds, readableRun, type RunReader } from "../workspace/access.ts";
 import { AUDIT_ACTIONS, AUDIT_FAMILIES, AUDIT_RESOURCES, AUDIT_RESULTS } from "./model.ts";
@@ -92,17 +91,14 @@ function decode(cursor: string): z.infer<typeof Cursor> {
  */
 export async function listAudit(
   db: Db | Tx,
-  /**
-   * Who reads (`id`), and whose private prices they see (`sees`, `privateViewer`): the person, or no one for a shared Job;
-   * a Job's rows leave out those of runs it can't read (`readableRows`).
-   */
-  viewer: string | { id: string; sees: string; job?: RunReader["job"] },
+  /** Who reads, and the Job reading for them if any: its rows leave out those of runs it can't read (`readableRows`). */
+  viewer: string | { id: string; job?: RunReader["job"] },
   workspaceId: string,
   filter: AuditFilter,
   cursor?: string,
   tables: TableScope = "all",
 ): Promise<{ rows: AuditRow[]; next: string | null }> {
-  const { id: viewerId, sees, job } = typeof viewer === "string" ? { id: viewer, sees: viewer, job: undefined } : viewer;
+  const { id: viewerId, job } = typeof viewer === "string" ? { id: viewer, job: undefined } : viewer;
   const reader = { db: db as Db, ownerId: viewerId, job };
   const where: (SQL | undefined)[] = [
     eq(audit.workspaceId, workspaceId),
@@ -143,21 +139,9 @@ export async function listAudit(
   const named = ({ row }: (typeof page)[number]) =>
     [row.actor.type === "job" ? row.actor.runId : null, row.resourceType === "job" ? row.resourceId : null].filter((id) => id !== null);
   const opens = await readableIds(reader, page.flatMap(named));
-  // A price names its model only to whoever may see that price (`harnessPrices`: the harness's own
-  // model, those of the agents the reader sees, the prices they set), or set it: never a model only
-  // another person's Stem uses.
-  const priced = page.some(({ row }) => row.action === "budget.set" && row.details?.setting === "price");
-  const seen = priced ? new Set((await harnessPrices(db, workspaceId, sees)).flatMap((h) => h.models.map((m) => `${h.id}\n${m.model}`))) : null;
-  const shown = (row: (typeof page)[number]["row"]) => {
-    const d = row.details;
-    if (!seen || row.action !== "budget.set" || d?.setting !== "price" || !d.model) return row;
-    if ((row.actor.type === "user" && row.actor.userId === sees) || seen.has(`${d.harnessId}\n${d.model}`)) return row;
-    const { model: _model, ...details } = d;
-    return { ...row, details };
-  };
   return {
     rows: page.map((r) => ({
-      ...shown(r.row),
+      ...r.row,
       at: r.at,
       agentName: r.agentName,
       actorName: r.actorName,

@@ -45,13 +45,7 @@ const start = memberProcedure
       })
       .from(triggers)
       .innerJoin(agents, eq(agents.id, triggers.agentId))
-      .where(
-        and(
-          eq(triggers.id, input.triggerId),
-          eq(agents.workspaceId, context.access.workspaceId),
-          or(isNull(agents.builtIn), eq(agents.ownerId, context.actorId)),
-        ),
-      );
+      .where(and(eq(triggers.id, input.triggerId), eq(agents.workspaceId, context.access.workspaceId)));
     if (!trigger) throw new ORPCError("NOT_FOUND", message("triggers.notFound"));
     if (trigger.config.kind !== "manual") throw new ORPCError("BAD_REQUEST", message("jobs.manualOnly"));
     if (!trigger.enabled) throw new ORPCError("BAD_REQUEST", message("jobs.disabled"));

@@ -119,7 +119,7 @@
   "justThisCall": "Just this call",
   "rememberRun": "Remember this for this run only",
   "rememberAlways": "Remember this for this and all future runs",
-  "rememberAlwaysWho": "This rule, with any command in it, shows on the agent's page. Unless the agent is your Stem, everyone in the workspace can read it.",
+  "rememberAlwaysWho": "This rule, with any command in it, shows on the agent's page, where everyone in the workspace can read it.",
   "messageLabel": "Message to the agent",
   "messagePlaceholder": "Optional message to the agent",
   "confirm": {
@@ -726,7 +726,6 @@
       "title": "Also limited by:",
       "workspace": "This workspace",
       "trigger": "{{name}} (a trigger)",
-      "another": "Another limit",
       "under": "{{name}}: {{spent}} of {{limit}} {{period}} · resets {{reset}}",
       "reached": { "day": "{{name}}: reached · pauses until midnight{{zone}}", "month": "{{name}}: reached · pauses until {{date}}" },
       "period": { "day": "today", "month": "this month" }

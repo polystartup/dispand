@@ -16,18 +16,11 @@ export const assistantCommands = memberProcedure
   .use(notJob)
   .input(z.object({ agentId: z.string(), runId: z.string().optional(), harnessId: z.string().max(100).optional() }))
   .handler(async ({ input, context }) => {
-    // An agent with `configure`, in this workspace; of the Stems, only the caller's own.
+    // An agent with `configure`, in this workspace.
     const [agent] = await context.db
       .select()
       .from(agents)
-      .where(
-        and(
-          eq(agents.id, input.agentId),
-          eq(agents.workspaceId, context.access.workspaceId),
-          sql`${agents.bundles} ? 'configure'`,
-          or(isNull(agents.builtIn), eq(agents.ownerId, context.actorId)),
-        ),
-      );
+      .where(and(eq(agents.id, input.agentId), eq(agents.workspaceId, context.access.workspaceId), sql`${agents.bundles} ? 'configure'`));
     if (!agent) throw new ORPCError("NOT_FOUND", message("agent.notFound"));
     const [saved] = await context.db
       .select()
