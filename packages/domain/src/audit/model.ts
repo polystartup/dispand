@@ -74,6 +74,7 @@ export const AUDIT_ACTIONS = [
   "workspace.personPurged",
   "workspace.personRestored",
   "workspace.retentionChanged",
+  "workspace.strictPermissionsSwitched",
   "workspace.contentRemoved",
   "workspace.invited",
   "workspace.invitationRevoked",
@@ -89,12 +90,6 @@ export const AUDIT_ACTIONS = [
   "budget.jobLimitAnswered",
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
-
-/**
- * What a person's Stem's work may record, by the `stem` actor. Such a row names no person, Job,
- * agent, trigger or amount: the writer keeps only `STEM_DETAILS` (`record.ts`).
- */
-export const STEM_ACTIONS = ["job.paused", "budget.reached", "budget.answered", "budget.stopped", "budget.resumed"] as const satisfies readonly AuditAction[];
 
 /** An action's family: what comes before its dot (`job` for `job.created`). */
 export const AUDIT_FAMILIES = [...new Set(AUDIT_ACTIONS.map((a) => a.slice(0, a.indexOf("."))))] as [string, ...string[]];
@@ -131,9 +126,8 @@ export type AuditResult = (typeof AUDIT_RESULTS)[number];
 /**
  * Who did it: a person, a Job, or an agent's unattended work outside a Job (a trigger's firing,
  * a poll). `scheduler` is on retention's rows (a purge, content removed) and older rows that name no agent. A workflow step never writes a row.
- * `stem`: a person's Stem's work (`STEM_ACTIONS`), whose person, Job and agent the row never holds.
  */
-export type AuditActor = Exclude<EventActor, { type: "step" }> | { type: "agent"; agentId: string } | { type: "scheduler" } | { type: "stem" };
+export type AuditActor = Exclude<EventActor, { type: "step" }> | { type: "agent"; agentId: string } | { type: "scheduler" };
 
 /** A server-made id (or a built-in kind used as one). */
 export const AuditId = z.string().regex(/^[A-Za-z0-9_.:-]{1,200}$/);
@@ -202,8 +196,9 @@ export const AuditDetails = z
     /** `job.paused` at a budget: `budget`, or `jobLimit` at its limit per Job. */
     reason: kind.or(z.literal("jobLimit")),
     operation: kind,
-    /** A budget's or a limit per Job's subject: `workspace`, `agent`, `trigger`, `stem` or `job` (a memory's: `workspace`, `table`, `agent`, `person`; a trigger's: `agent`, when the chat its agent opens on has other instructions). */
+    /** A budget's or a limit per Job's subject: `workspace`, `agent`, `trigger` or `job` (a memory's: `workspace`, `table`, `agent`, `person`; a trigger's: `agent`, when the chat its agent opens on has other instructions). */
     scope: kind,
+    /** How it ended or stands now: `on` or `off` for strict permissions, `on` for a chat with instructions that people can only now start. */
     status: kind,
     /** A workspace role given: `manager` or `member`. */
     role: kind,
@@ -277,8 +272,6 @@ export const AuditDetails = z
     why: z.enum(["reset", "top-up", "raise", "removal"]),
     /** How a budget's or a limit per Job's item was answered. */
     answer: z.enum(["topped-up", "waited", "muted", "let-go-on", "stopped", "reset", "raised", "removed"]),
-    /** On rows from before any agent could propose a budget: a change a person approved and their Stem applied. No longer written. */
-    via: z.enum(["stem"]),
   })
   .partial();
 export type AuditDetails = z.infer<typeof AuditDetails>;
@@ -295,6 +288,3 @@ export const AUDIT_PRICES = [
   "cacheReadPriceBefore",
   "cacheWritePriceBefore",
 ] as const satisfies readonly (keyof AuditDetails)[];
-
-/** All a Stem's row keeps (`STEM_ACTIONS`): which budget, why, and how many, never whose or how much. */
-export const STEM_DETAILS = ["scope", "reason", "why", "answer", "period", "jobs", "items"] as const satisfies readonly (keyof AuditDetails)[];

@@ -63,8 +63,6 @@ const PERSONAL = [
   "widgets",
   "subscription_challenges",
   "subscription_enrollments",
-  // Their Stem's spending.
-  "spending",
 ];
 test("deleting a person reaches only their personal rows", async () => {
   const { db } = await ownerContext();

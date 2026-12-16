@@ -1,13 +1,13 @@
-import { and, count, countDistinct, eq, inArray, isNotNull, isNull, max, min, or, type SQL, sql } from "drizzle-orm";
+import { and, count, countDistinct, eq, inArray, isNotNull, max, min, type SQL, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
-import { agents, audit, eventFires, type ItemHolder, pollItems, runs, stepRuns, triggers } from "../db/schema.ts";
+import { agents, eventFires, type ItemHolder, pollItems, runs, stepRuns, triggers } from "../db/schema.ts";
 import { ACTIVE_RUN } from "../engine/discovery.ts";
 import { stored } from "../messages/index.ts";
-import { byOf, type HeldBy, heldByMark } from "./audit.ts";
+import { byOf, type HeldBy, heldByMark, lastPaused } from "./audit.ts";
 import { heldBy } from "./holds.ts";
 import { budgetOf } from "./items.ts";
 import { lockedZone } from "./periods.ts";
-import { type Applying, noRoom, periodState, type Subject } from "./scopes.ts";
+import { type Applying, noRoom, periodState, seenBy, type Subject } from "./scopes.ts";
 
 // What a reached budget holds, as counts that name nothing: the budget's item, a chat's top-up, the
 // agent and trigger callouts and a deletion's proposal line read them.
@@ -74,16 +74,14 @@ const subjectOf = (by: By): Subject =>
     ? { scope: "workspace" }
     : by.scope === "agent"
       ? { scope: "agent", agentId: by.id! }
-      : by.scope === "trigger"
-        ? { scope: "trigger", triggerId: by.id!, name: null }
-        : { scope: "stem", personId: by.id! };
+      : { scope: "trigger", triggerId: by.id!, name: null };
 
 /** Whether two budgets are the same subject's, whatever their periods (a confirmation names none). */
 const sameSubject = (a: By, b: By) => a.scope === b.scope && (a.scope === "workspace" || a.id === b.id);
 
 /**
- * What a reached budget of the workspace holds now: `by` (the workspace's, an agent's or a person's
- * Stem's, as the steps' marks and the items name it), else every budget's.
+ * What a reached budget of the workspace holds now: `by` (the workspace's, an agent's or a
+ * trigger's, as the steps' marks and the items name it), else every budget's.
  */
 export async function waitingCounts(db: Db | Tx, workspaceId: string, by?: By, reader?: { id: string; readable: SQL | undefined }): Promise<Waiting> {
   const held = await db
@@ -91,7 +89,7 @@ export async function waitingCounts(db: Db | Tx, workspaceId: string, by?: By, r
       runId: runs.id,
       source: runs.source,
       consult: sql<boolean>`${runs.cause}->>'kind' = 'consult'`,
-      chat: sql<boolean>`coalesce((${stepRuns.start}->>'interactive')::boolean, false)`,
+      chat: sql<boolean>`${chatStep}`,
     })
     .from(stepRuns)
     .innerJoin(runs, eq(runs.id, stepRuns.runId))
@@ -113,7 +111,7 @@ export async function waitingCounts(db: Db | Tx, workspaceId: string, by?: By, r
       and(
         eq(agents.workspaceId, workspaceId),
         // Only the triggers a person may see, when they read the counts: another person's Assistant's are theirs alone.
-        reader ? or(isNull(agents.builtIn), eq(agents.ownerId, reader.id)) : undefined,
+        reader ? seenBy(reader.id) : undefined,
       ),
     );
   const waiting = (table: typeof pollItems | typeof eventFires) => and(inArray(table.triggerId, ofWorkspace), itemHeldBy(table, by));
@@ -137,7 +135,7 @@ export async function waitingCounts(db: Db | Tx, workspaceId: string, by?: By, r
   };
 }
 
-/** A group of paused Jobs a reader may see: how many, and since when the first of them paused (none known for a workflow run, or a Stem's, which write no `job.paused` with their Job). */
+/** A group of paused Jobs a reader may see: how many, and since when the first of them paused (none known for a workflow run, which writes no `job.paused`). */
 export type JobGroup = {
   count: number;
   since: Date | null;
@@ -168,7 +166,10 @@ export type WhatWaits = {
     pollItemIds: string[];
     tableChangeIds: string[];
   }[];
-  /** What the reader may not see: another person's conversations and what they consulted, and Assistant's work, and its items. */
+  /**
+   * What the reader may not see: another person's conversations and what they consulted, and Assistant's work, counted
+   * for a manager alone (nobody else is told that a private conversation is there); and its items.
+   */
   other: { jobs: number; items: number };
 };
 
@@ -177,10 +178,11 @@ const chatStep = sql`(coalesce((${stepRuns.start}->>'interactive')::boolean, fal
 
 /**
  * Whether `reader` may stop this paused run, of those they read (`readableRun`): their own, or, when they manage the
- * workspace, any but another person's chat or workflow run. Being readable never makes a run theirs to stop.
+ * workspace, any but another person's conversation, what it consulted, or workflow run. Being readable, as a shared
+ * conversation is, never makes a run theirs to stop.
  */
-const mayStop = (reader: { id: string; manages: boolean }, r: { ownerId: string | null; source: string; chat: boolean }) =>
-  r.ownerId === reader.id || (reader.manages && !r.chat && r.source !== "workflow");
+const mayStop = (reader: { id: string; manages: boolean }, r: { ownerId: string | null; conversationId: string | null; source: string; chat: boolean }) =>
+  r.ownerId === reader.id || (reader.manages && !r.conversationId && !r.chat && r.source !== "workflow");
 
 /**
  * Of `runIds`, those budget `by` holds that `reader` may stop (`mayStop`). Read by the steps' marks, before the runs are locked, and again under their locks
@@ -194,7 +196,7 @@ export async function stoppable(
   runIds: string[],
 ): Promise<string[]> {
   const rows = await tx
-    .select({ id: runs.id, ownerId: runs.ownerId, source: runs.source, chat: sql<boolean>`bool_or(${chatStep})` })
+    .select({ id: runs.id, ownerId: runs.ownerId, conversationId: runs.conversationId, source: runs.source, chat: sql<boolean>`bool_or(${chatStep})` })
     .from(stepRuns)
     .innerJoin(runs, eq(runs.id, stepRuns.runId))
     .where(and(inArray(runs.id, runIds), eq(runs.workspaceId, workspaceId), inArray(runs.status, ACTIVE_RUN), reader.readable))
@@ -261,7 +263,7 @@ export async function dropWaiting(
     .select({ id: triggers.id })
     .from(triggers)
     .innerJoin(agents, eq(agents.id, triggers.agentId))
-    .where(and(eq(agents.workspaceId, workspaceId), or(isNull(agents.builtIn), eq(agents.ownerId, readerId))));
+    .where(and(eq(agents.workspaceId, workspaceId), seenBy(readerId)));
   const stop = { status: "stopped" as const, message: STOPPED_AT_BUDGET };
   // Only items no other transaction holds: one the scheduler re-marks or starts in its tick (`Scheduler.room`) is
   // skipped, never waited on under the zone's lock and a spending row's.
@@ -307,8 +309,8 @@ export const NOTHING_WAITS: WhatWaits = { started: null, triggers: [], workflowR
  * What budget `by` holds now, in groups, for `reader`: each of its paused runs once, in the group of
  * what started it, a chat (`Engine` tells one by its step, before its start too) before any other,
  * and a Job that kept no trigger (made before Jobs kept theirs) with the started ones; and its
- * waiting items by trigger. Runs and triggers the reader may not see are only counted. Read
- * from the same marks and waiting items as `waitingCounts`, so the groups and `other` add up to it.
+ * waiting items by trigger. Triggers the reader may not see are only counted, and runs to a manager alone. Read
+ * from the same marks and waiting items as `waitingCounts`, so a manager's groups and `other` add up to it.
  */
 export async function whatWaits(
   db: Db | Tx,
@@ -324,6 +326,8 @@ export async function whatWaits(
     when ${runs.jobTriggerId} is not null then 'trigger'
     else 'started' end`;
   const heldHere = and(eq(runs.workspaceId, workspaceId), inArray(runs.status, ACTIVE_RUN), heldByMark(by));
+  // When each held Job last paused, from its `job.paused`: only the visible ones' are told. Read before who sees which: sharing may stop meanwhile.
+  const paused = await lastPaused(db, workspaceId, db.select({ id: runs.id }).from(stepRuns).innerJoin(runs, eq(runs.id, stepRuns.runId)).where(heldHere));
   const held = await db
     .select({
       runId: runs.id,
@@ -332,6 +336,7 @@ export async function whatWaits(
       triggerName: runs.jobTriggerName,
       live: triggers.name,
       ownerId: runs.ownerId,
+      conversationId: runs.conversationId,
       source: runs.source,
       chat: sql<boolean>`bool_or(${chatStep})`,
     })
@@ -340,22 +345,6 @@ export async function whatWaits(
     .leftJoin(triggers, eq(triggers.id, runs.jobTriggerId))
     .where(heldHere)
     .groupBy(runs.id, triggers.name);
-  // When each held Job last paused, from its `job.paused`: only the visible ones' are read.
-  const paused = new Map(
-    (
-      await db
-        .select({ jobId: audit.jobId, at: max(audit.at) })
-        .from(audit)
-        .where(
-          and(
-            eq(audit.workspaceId, workspaceId),
-            eq(audit.action, "job.paused"),
-            inArray(audit.jobId, db.select({ id: runs.id }).from(stepRuns).innerJoin(runs, eq(runs.id, stepRuns.runId)).where(heldHere)),
-          ),
-        )
-        .groupBy(audit.jobId)
-    ).map((r) => [r.jobId, r.at]),
-  );
   const groupOf = (rows: typeof held): JobGroup | null => {
     if (rows.length === 0) return null;
     const times = rows.flatMap((r) => (paused.get(r.runId) ? [paused.get(r.runId)!.getTime()] : []));
@@ -381,7 +370,7 @@ export async function whatWaits(
       .select({
         triggerId: table.triggerId,
         name: triggers.name,
-        shown: sql<boolean>`${triggers.agentId} in (select ${agents.id} from ${agents} where ${agents.builtIn} is null or ${agents.ownerId} = ${reader.id})`,
+        shown: sql<boolean>`${triggers.agentId} in (select ${agents.id} from ${agents} where ${seenBy(reader.id)})`,
         n: count(),
         first: min(at),
         last: max(at),
@@ -434,6 +423,6 @@ export async function whatWaits(
     workflowRuns: groupOf(held.filter((h) => h.group === "workflow")),
     consults: groupOf(held.filter((h) => h.group === "consult")),
     items: [...items.values()].sort((a, b) => a.firstSeen.getTime() - b.firstSeen.getTime()),
-    other: { jobs: held.filter((h) => h.group === "other").length, items: otherItems },
+    other: { jobs: reader.manages ? held.filter((h) => h.group === "other").length : 0, items: otherItems },
   };
 }

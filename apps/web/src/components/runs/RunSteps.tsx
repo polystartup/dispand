@@ -123,7 +123,7 @@ function Iterations({ loop, step, body, state, card }: { loop: LoopStep; step: S
 }
 
 /**
- * What a paused step's mark says. Held at an agent's or a person's Stem's budget: whose, and when it goes on; else why it
+ * What a paused step's mark says. Held at an agent's or a trigger's budget: whose, and when it goes on; else why it
  * waits. A call that needs more than the whole budget goes on only once it is raised: no reset is promised.
  */
 function useMarkText() {

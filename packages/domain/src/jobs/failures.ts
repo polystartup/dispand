@@ -5,7 +5,7 @@ import { recordAudit } from "../audit/record.ts";
 import { STOPPED } from "../engine/errors.ts";
 import { lockRuns } from "../engine/step-rows.ts";
 import { readableRun, type RunReader } from "../workspace/access.ts";
-import type { Access } from "../workspace/authorize.ts";
+import { type Access, hasRole } from "../workspace/authorize.ts";
 import { jobAgentNameSql } from "./agent-name.ts";
 
 // Failures that need a person (the Inbox's Needs you): what counts, who may see to one, and how.
@@ -86,14 +86,14 @@ export const mayAcknowledge = (run: { ownerId: string | null; source: string }, 
 
 /**
  * A run's failure as its page shows it, for a run that failed by itself: when it was acknowledged
- * and by whom (by name; none for one acknowledged on upgrade, or by a person deleted since), and
+ * and by whom (by name; none for one acknowledged on upgrade, or by a person who left since), and
  * whether it still waits for one. Null for any other run (one stopped is a decision, not a failure).
  */
 export async function failureOf(db: Db, runId: string) {
   const [row] = await db
     .select({ open: sql<boolean>`(${isNull(runs.failureAcknowledgedAt)}) is true`, at: runs.failureAcknowledgedAt, by: user.name })
     .from(runs)
-    .leftJoin(user, eq(user.id, runs.failureAcknowledgedBy))
+    .leftJoin(user, and(eq(user.id, runs.failureAcknowledgedBy), hasRole(db, runs.failureAcknowledgedBy, runs.workspaceId)))
     .where(and(eq(runs.id, runId), failedByItself()));
   return row ?? null;
 }

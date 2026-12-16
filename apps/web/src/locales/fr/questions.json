@@ -472,9 +472,6 @@
       "budget": {
         "workspace": "le budget de cet espace de travail",
         "workspace_month": "le budget mensuel de cet espace de travail",
-        "stem": "le budget de Stem, pour chaque personne",
-        "stem_day": "le budget quotidien de Stem, pour chaque personne",
-        "stem_month": "le budget mensuel de Stem, pour chaque personne",
         "agent": "le budget de {{name}}",
         "agent_day": "le budget quotidien de {{name}}",
         "agent_month": "le budget mensuel de {{name}}",
@@ -584,7 +581,8 @@
     "noFit": "Personne dans la liste ne convient",
     "creator": "La personne choisie ne peut pas être sollicitée",
     "previous": "{{name}} ne peut plus être sollicité·e",
-    "timedOut": "{{name}} n’a pas répondu en 72 h"
+    "timedOut": "{{name}} n’a pas répondu en 72 h",
+    "formerMember": "Un ancien membre"
   },
   "consent": {
     "prompt": "Quelqu’un d’autre a répondu à votre action personnelle. Elle ne continue avec votre abonnement qu’une fois votre accord donné.",
@@ -629,7 +627,14 @@
   "jobLimit": {
     "title_one": "Un Job de {{agent}} a atteint sa limite de {{limit}}",
     "title_other": "{{count}} Jobs de {{agent}} ont atteint leur limite de {{limit}}",
+    "titleThen": "Des Jobs de {{agent}} ont atteint leur limite par Job",
     "text": "Ils attendent avant leur prochain appel au modèle, jusqu’à ce que quelqu’un réponde : une limite par Job ne se réinitialise jamais.",
+    "running": "Chacun attend à son prochain appel au modèle, si ce n’est pas déjà le cas, jusqu’à ce que quelqu’un réponde : une limite par Job ne se réinitialise jamais.",
+    "gone": "Un Job a atteint une limite par Job",
+    "private": "Une conversation privée a atteint une limite par Job",
+    "privateText": "Un agent qu’elle a consulté attend avant son prochain appel au modèle, jusqu’à ce que quelqu’un réponde : une limite par Job ne se réinitialise jamais.",
+    "privateNext": "Un agent qu’elle a consulté attend à son prochain appel au modèle, si ce n’est pas déjà le cas, jusqu’à ce que quelqu’un réponde : une limite par Job ne se réinitialise jamais.",
+    "notYours": "Seule la personne pour qui il travaille peut l’arrêter.",
     "done": { "letGoOn": "Autorisés à continuer, jusqu’à {{amount}} chacun", "stopped": "Arrêtés", "released": "Plus aucune limite par Job ne les retient" },
     "jobs": "Ses Jobs",
     "job": "Job lancé {{time}}",
@@ -651,8 +656,8 @@
       "title_other": "Arrêter ces {{count}} Jobs ?",
       "text_one": "Il s’arrête maintenant, avant son prochain appel au modèle. Ce qu’il a déjà fait reste.",
       "text_other": "Ils s’arrêtent maintenant, avant leur prochain appel au modèle. Ce qu’ils ont déjà fait reste.",
-      "keep_one": "Le garder en pause",
-      "keep_other": "Les garder en pause",
+      "keep_one": "Ne pas l’arrêter",
+      "keep_other": "Ne pas les arrêter",
       "stop_one": "L’arrêter",
       "stop_other": "Les arrêter"
     },
@@ -673,12 +678,10 @@
       "trigger": {
         "day": "{{trigger}}, un déclencheur de {{agent}}, a atteint son budget quotidien",
         "month": "{{trigger}}, un déclencheur de {{agent}}, a atteint son budget mensuel"
-      },
-      "stem": { "day": "Votre Stem a atteint son budget quotidien", "month": "Votre Stem a atteint son budget mensuel" }
+      }
     },
     "reset": { "day": "à minuit", "dayZoned": "à minuit ({{zone}})", "month": "le {{date}}" },
     "goesOn": "Son travail reprend {{reset}} avec le même budget, que quelqu’un réponde ou non.",
-    "stemGoesOn": "Son travail reprend {{reset}}.",
     "wait": { "day": "Attendre jusqu’à minuit", "month": "Attendre jusqu’au {{date}}" },
     "waited": { "day": "Attendu jusqu’à minuit", "month": "Attendu jusqu’au {{date}}" },
     "toppedUp": { "day": "Autorisé à dépenser {{amount}} de plus aujourd’hui", "month": "Autorisé à dépenser {{amount}} de plus ce mois-ci" },
@@ -733,10 +736,14 @@
       "job": "Un Job est en pause depuis {{time}}.",
       "private": "Une conversation privée est en pause depuis {{time}}."
     },
+    "reopenedThen": {
+      "chat": "Une conversation s’est mise en pause à {{time}}.",
+      "job": "Un Job s’est mis en pause à {{time}}.",
+      "private": "Une conversation privée s’est mise en pause à {{time}}."
+    },
     "others": {
       "title": "Également limité par :",
       "workspace": "Cet espace de travail",
-      "stem": "Votre Stem",
       "trigger": "{{name}} (un déclencheur)",
       "another": "Une autre limite",
       "under": "{{name}} : {{spent}} sur {{limit}} {{period}} · se réinitialise {{reset}}",
@@ -751,8 +758,7 @@
       "names": {
         "workspace": "le budget de l’espace de travail",
         "agent": "le budget de {{name}}",
-        "trigger": "le budget de {{name}}",
-        "stem": "le budget de votre Stem"
+        "trigger": "le budget de {{name}}"
       }
     },
     "topTrigger": "Dépense le plus : {{name}} ({{amount}})",

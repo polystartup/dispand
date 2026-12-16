@@ -406,15 +406,9 @@ export function SpendingLine({ item }: { item: Items[number] }) {
   let line: string;
   let after = "";
   if (item.tool === "spending_set_budget") {
-    const scope = change.scope as "workspace" | "stem" | "agent" | "trigger";
+    const scope = change.scope as "workspace" | "agent" | "trigger";
     const next: Budget =
-      scope === "workspace"
-        ? change.cents === null
-          ? null
-          : { period: "month", cents: change.cents as number }
-        : scope === "stem"
-          ? { period: change.period as "day" | "month", cents: change.cents as number }
-          : (change.budget as Budget);
+      scope === "workspace" ? (change.cents === null ? null : { period: "month", cents: change.cents as number }) : (change.budget as Budget);
     const was = before as Budget;
     const subject = (period?: "day" | "month") => say(`budget.${scope}${period ? `_${period}` : ""}`, { name });
     if (!next) line = say("remove", { subject: subject(), before: was ? budget(was) : say("none") });

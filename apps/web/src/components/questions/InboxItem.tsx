@@ -134,11 +134,11 @@ export function InboxItem({
         <div className="mb-3 space-y-1 text-[13px]">
           <p className="font-medium">{t("escalation.asksYou", { agent: from })}</p>
           {/* Why it reached you when it wasn't the agent's pick. */}
-          {item.escalation.previous ? (
+          {item.escalation.previous || item.escalation.left ? (
             <p className="text-faint">
-              {item.escalation.left === "timeout"
-                ? t("escalation.timedOut", { name: item.escalation.previous })
-                : t("escalation.previous", { name: item.escalation.previous })}
+              {t(item.escalation.left === "timeout" ? "escalation.timedOut" : "escalation.previous", {
+                name: item.escalation.previous ?? t("escalation.formerMember"),
+              })}
             </p>
           ) : item.escalation.reason === "noFit" ? (
             <p className="text-faint">{t("escalation.noFit")}</p>

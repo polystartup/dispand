@@ -27,7 +27,7 @@ beforeEach(() => {
 
 /** A trigger's limits as `spending.trigger` reads them: no budget, the agent's limit per Job, no other limit. */
 function spendingRead(over: Record<string, unknown> = {}) {
-  return { stem: false, budget: null, jobLimit: { cents: null, agentCents: null, workspaceCents: 500 }, others: [], ...over } as never;
+  return { budget: null, jobLimit: { cents: null, agentCents: null, workspaceCents: 500 }, others: [], ...over } as never;
 }
 
 function mount(trigger?: unknown) {
@@ -448,25 +448,6 @@ test("TriggerSheet › no limit per Job on a chat, and no fields on the reader's
   const chat = await screen.findByRole("group", { name: "Spending" });
   expect(chat.textContent).not.toContain("Limit per Job");
   expect(screen.getByRole("radio", { name: "Per day" })).toBeTruthy();
-  cleanup();
-  const stem = {
-    cents: 500,
-    period: "day",
-    spend: { estimatedMicros: 0, subscriptionMicros: 0 },
-    limitMicros: 5_000_000,
-    leftMicros: 5_000_000,
-    reached: false,
-    reachedAt: null,
-    resetsAt: new Date(2026, 11, 5),
-    waiting: null,
-  };
-  fake.spending.trigger.mockResolvedValue(spendingRead({ stem: true, budget: stem, jobLimit: null }));
-  mount(triggerRow({ id: "trigger_stem", config: { kind: "schedule", cron: "0 9 * * *", timezone: "UTC" } as never }));
-  const section = await screen.findByRole("group", { name: "Spending" });
-  expect(section.textContent).toContain("Stem's budget, for each person");
-  expect(section.textContent).toContain("$5 a day");
-  expect(section.querySelector("input")).toBeNull();
-  expect(section.textContent).not.toContain("These apply at once");
 });
 
 test("TriggerSheet › lowering a budget below this period's spend says so before saving", async () => {

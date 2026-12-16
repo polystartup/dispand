@@ -1,8 +1,9 @@
-import { and, desc, eq, gte, inArray, isNull, like, lte, ne, or, type SQL, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNotNull, isNull, like, lte, ne, notLike, or, type SQL, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Db, Tx } from "../db/client.ts";
-import { agents, audit, runs, user } from "../db/schema.ts";
+import { agents, audit, runs, triggers, user } from "../db/schema.ts";
 import { jobAgentNameSql } from "../jobs/agent-name.ts";
+import { seenBy } from "../spending/scopes.ts";
 import { harnessPrices } from "../spending/settings.ts";
 import type { TableScope } from "../platform/bundles.ts";
 import { readableIds, readableRun, type RunReader } from "../workspace/access.ts";
@@ -13,7 +14,7 @@ export const AUDIT_PAGE = 50;
 
 /** What a list is narrowed to: an action is one action or a family (`job`). */
 export const AuditFilter = z.object({
-  actorType: z.enum(["user", "job", "agent", "scheduler", "stem"]).optional(),
+  actorType: z.enum(["user", "job", "agent", "scheduler"]).optional(),
   agentId: z.string().max(200).optional(),
   jobId: z.string().max(200).optional(),
   action: z.union([z.enum(AUDIT_ACTIONS), z.enum(AUDIT_FAMILIES)]).optional(),
@@ -40,6 +41,8 @@ export type AuditRow = Omit<typeof audit.$inferSelect, "at"> & {
   byYou: boolean;
   /** The runs the row names that the reader can open: the page links these, and shows another's id as text. */
   openable: string[];
+  /** Of the others, those in a private conversation: the page says so. */
+  inPrivate: string[];
 };
 
 /** What a Job sees (`tables`, its tables): rows naming no table, or one of its own (in `details.tableId`, or as a table resource). */
@@ -64,6 +67,29 @@ export function readableRows(readable: SQL): SQL {
     may(sql`${audit.details}->>'consultedJobId'`),
   )!;
 }
+
+/**
+ * What a Job reads of what names an agent or a trigger and no run, its budgets and what it did unattended (a firing skipped,
+ * a poll): those of the agents it sees (`sees`, its `privateViewer`). Another person's Stem's are for who manages the
+ * workspace, never for a Job of theirs, whose transcript others may read. A deleted agent's, or a deleted trigger's where
+ * the row names no agent, don't say whose they were: left out too. A row of a Job is `readableRows`' to judge.
+ */
+const seenAgents = (db: Db | Tx, workspaceId: string, sees: string) => {
+  const seen = db
+    .select({ id: agents.id })
+    .from(agents)
+    .where(and(eq(agents.workspaceId, workspaceId), seenBy(sees)));
+  const triggerId = sql`${audit.details}->>'triggerId'`;
+  return or(
+    isNotNull(audit.jobId),
+    and(notLike(audit.action, "budget.%"), sql`${audit.actor}->>'type' <> 'agent'`),
+    inArray(audit.actorAgentId, seen),
+    and(
+      isNull(audit.actorAgentId),
+      or(isNull(triggerId), inArray(triggerId, db.select({ id: triggers.id }).from(triggers).where(inArray(triggers.agentId, seen)))),
+    ),
+  );
+};
 
 /**
  * A write to a person's private memory shows in that person's own list alone, a manager's and their Jobs' left out: it
@@ -93,8 +119,8 @@ function decode(cursor: string): z.infer<typeof Cursor> {
 export async function listAudit(
   db: Db | Tx,
   /**
-   * Who reads (`id`), and whose private prices they see (`sees`, `privateViewer`): the person, or no one for a shared Job;
-   * a Job's rows leave out those of runs it can't read (`readableRows`).
+   * Who reads (`id`), and whose Stem and private prices they see (`sees`, `privateViewer`): the person, or no one for a shared Job;
+   * a Job's rows leave out those of runs it can't read (`readableRows`) and of agents it doesn't see (`seenAgents`).
    */
   viewer: string | { id: string; sees: string; job?: RunReader["job"] },
   workspaceId: string,
@@ -109,6 +135,7 @@ export async function listAudit(
     ...jobView(tables),
     ownMemory(viewerId, !!job),
     job ? readableRows(readableRun(reader)!) : undefined,
+    job ? seenAgents(db, workspaceId, sees) : undefined,
   ];
   if (filter.actorType) where.push(sql`${audit.actor}->>'type' = ${filter.actorType}`);
   if (filter.agentId) where.push(eq(audit.actorAgentId, filter.agentId));
@@ -143,6 +170,17 @@ export async function listAudit(
   const named = ({ row }: (typeof page)[number]) =>
     [row.actor.type === "job" ? row.actor.runId : null, row.resourceType === "job" ? row.resourceId : null].filter((id) => id !== null);
   const opens = await readableIds(reader, page.flatMap(named));
+  const closed = [...new Set(page.flatMap(named))].filter((id) => !opens.has(id));
+  const inPrivate = new Set(
+    closed.length
+      ? (
+          await db
+            .select({ id: runs.id })
+            .from(runs)
+            .where(and(inArray(runs.id, closed), eq(runs.workspaceId, workspaceId), isNotNull(runs.conversationId)))
+        ).map((r) => r.id)
+      : [],
+  );
   // A price names its model only to whoever may see that price (`harnessPrices`: the harness's own
   // model, those of the agents the reader sees, the prices they set), or set it: never a model only
   // another person's Stem uses.
@@ -163,6 +201,7 @@ export async function listAudit(
       actorName: r.actorName,
       byYou: r.row.actor.type === "user" && r.row.actor.userId === viewerId,
       openable: named(r).filter((id) => opens.has(id)),
+      inPrivate: named(r).filter((id) => inPrivate.has(id)),
     })),
     next: rows.length > AUDIT_PAGE && last ? Buffer.from(JSON.stringify({ at: last.at, id: last.row.id })).toString("base64url") : null,
   };

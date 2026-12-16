@@ -26,7 +26,7 @@ function useTriggerName() {
 /**
  * The Budgets table: every budget at every scope, in its own period, with its state in words. A
  * manager's edit button, named for its subject, opens the budget where it lives: the workspace's
- * and Stem's below, an agent's and a trigger's on its agent's page. A deleted trigger's has none.
+ * below, an agent's and a trigger's on its agent's page. A deleted trigger's has none.
  * A reached one, deleted trigger's too, offers "See what waits" to every reader.
  */
 export function Budgets({ budgets, timeZone, manages }: { budgets: BudgetRow[]; timeZone: string; manages: boolean }) {
@@ -34,14 +34,13 @@ export function Budgets({ budgets, timeZone, manages }: { budgets: BudgetRow[]; 
   const format = useFormat();
   const resetDate = useResetDate();
   const triggerName = useTriggerName();
-  const reset = (row: Exclude<BudgetRow, { scope: "stem" }>) =>
+  const reset = (row: BudgetRow) =>
     row.period === "month"
       ? resetDate(row.resetsAt, timeZone)
       : timeZone === Intl.DateTimeFormat().resolvedOptions().timeZone
         ? t("budgets.midnight")
         : t("budgets.midnightZoned", { zone: timeZone });
   const state = (row: BudgetRow) => {
-    if (row.scope === "stem") return row.heldPeople ? t(`budgets.stemReached_${row.period}`, { count: row.heldPeople }) : t("budgets.stemUnder");
     if (row.limitMicros === null) return "";
     if (!row.reached) return t("budgets.under");
     if (!row.reachedAt) return t("budgets.reached", { reset: reset(row) });
@@ -50,8 +49,7 @@ export function Budgets({ budgets, timeZone, manages }: { budgets: BudgetRow[]; 
       row.period === "day" ? format.time(row.reachedAt) : format.dateTime(row.reachedAt, { day: "numeric", month: "long", hour: "numeric", minute: "2-digit" });
     return t("budgets.reachedAt", { time, reset: reset(row) });
   };
-  const subject = (row: BudgetRow) =>
-    row.scope === "workspace" ? t("budgets.workspace") : row.scope === "stem" ? t("budgets.stem") : row.scope === "agent" ? row.name : triggerName(row);
+  const subject = (row: BudgetRow) => (row.scope === "workspace" ? t("budgets.workspace") : row.scope === "agent" ? row.name : triggerName(row));
   const edit = (row: BudgetRow) => {
     const link = (label: string, to: ReactElement) => (
       <Button asChild variant="outline" size="sm" aria-label={label}>
@@ -59,7 +57,6 @@ export function Budgets({ budgets, timeZone, manages }: { budgets: BudgetRow[]; 
       </Button>
     );
     if (row.scope === "workspace") return link(t("budgets.editWorkspace"), <a href="#spending-budget">{t("budgets.edit")}</a>);
-    if (row.scope === "stem") return link(t("budgets.editStem"), <a href="#spending-stem">{t("budgets.edit")}</a>);
     const agentId = row.scope === "agent" ? row.agentId : row.deleted ? null : row.agentId;
     if (agentId === null) return null;
     return link(
@@ -88,17 +85,13 @@ export function Budgets({ budgets, timeZone, manages }: { budgets: BudgetRow[]; 
               {subject(row)}
             </th>
             <td className={cell}>{t(`budgets.${row.period}`)}</td>
-            <td className={cell}>{row.scope === "stem" ? "—" : <SpendAmount spend={row.spend} />}</td>
             <td className={cell}>
-              {row.scope === "stem"
-                ? format.money.limit(row.limitCents)
-                : row.limitMicros === null
-                  ? t("budgets.none")
-                  : format.money.limit(row.limitMicros / MICROS_PER_CENT)}
+              <SpendAmount spend={row.spend} />
             </td>
+            <td className={cell}>{row.limitMicros === null ? t("budgets.none") : format.money.limit(row.limitMicros / MICROS_PER_CENT)}</td>
             <td className={cell}>
               {state(row)}
-              {row.scope !== "stem" && row.reached && (
+              {row.reached && (
                 <SeeWhatWaits
                   manages={manages}
                   budgets={[

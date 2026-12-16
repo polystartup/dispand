@@ -48,10 +48,10 @@
   `callPlatformTool` after the call: the tool's name, the reason code of a refusal, and only ids
   the server resolved (a table of the owner's within the Job's, what the call created or
   returned); never the call's input or output, and a failure to write it never changes the
-  call's result. A Job with `configure` whose person manages the workspace reads the Audit (`audit_list`), without the rows naming a table
+  call's result. A Job with `configure` whose person manages the workspace reads the Audit (`audit_list`), without the budgets and skipped runs of another person's Stem (`audit/list.ts`, `seenAgents`) and without the rows naming a table
   outside the Job's, nor those of a run it can't read or that is gone (`readableRun`: another conversation's, such as a
   colleague's private chat, erased or not; a Job a manager starts would otherwise repeat them in a transcript every
-  member reads): both left out in the query, so a page and its cursor say nothing of them. The
+  member reads): all left out in the query, so a page and its cursor say nothing of them. The
   trace link's address (`audit.traceUrl`) is no tool. How long Audit keeps its rows is the organization's owner's
   only: shortening it erases the trail of what agents did, so its procedures are no tool
   and no proposal can carry them.
@@ -323,10 +323,11 @@
   first (`rootGoing`). A declined root makes no Job and none of its sessions works again, after a
   reconnect or a restart included. Changing the checkpoint is a grant: an agent does it only
   through a proposal a person approved.
-- **An agent changes what the workspace may spend only as a person who manages it approved.** Its monthly budget, its limit per Job, Stem's
-  budget, each agent's and trigger's budget and limit per Job, the budget time zone and its models' prices are written by a person who manages the
+- **An agent changes what the workspace may spend only as a person who manages it approved.** Its monthly budget, its limit per Job, each
+  agent's (Stem's included) and trigger's budget and limit per Job, the budget time zone and its models' prices are written by a person who manages the
   workspace, from their own session: every procedure of `spending/procedures.ts` refuses a Job
-  (`notJob`), even one whose person manages it. The one way for an agent is its spending tools
+  (`notJob`), even one whose person manages it. Only the $5 a day each Stem starts with is nobody's: the platform writes it
+  as it makes the Stem (`ensureAssistant`), and never again, so a budget a person changed or removed stays so. The one way for an agent is its spending tools
   (`platform/spending-proposals.ts`), which any agent with `configure` has: each is a grant, so it
   runs only on an item of an approved proposal. One gate stands before every write: the person who
   approved the item manages the workspace (`manages`, `workspace/authorize.ts`). Who started the
@@ -588,7 +589,8 @@
   package's `skill_package_tools` row for the tool. A tool pointed at another address or transport asks for everything
   again on every agent for enabled actions: the unasked list named the old server's actions.
   That reset holds in both modes of the workspace's strict permissions (`workspace_settings.strict_permissions`,
-  off until a manager turns it on in Settings; no tool or proposal reads or sets it). Off, a remembered
+  off until a manager turns it on in Settings; no tool or proposal sets it; each switch is an
+  Audit row, `workspace.strictPermissionsSwitched`, written with it, which a manager's `configure` Job reads as they do). Off, a remembered
   choice (`agent_tools.unasked`, an `agent_skill_tool_permissions` row) is bound to the tool id and
   its target only, as above. On, it is also bound to a strict target, written beside its lists and compared
   only while strict is on, one rule for every reader (`heldUnasked`, `toolPermissionTarget` with versions
@@ -597,7 +599,9 @@
   that came with a skill) and the agent's `revision` (raised by every `agents.update`). A choice whose
   strict target differs, was written while strict was off, or can't be checked (the tool's last
   listing failed) asks again; its Off stays (a stale Off asking would widen). An explicit change
-  under strict drops the stale grants of that tool rather than carrying them over. Turning strict on
+  under strict drops the stale grants of that tool rather than carrying them over, skill by skill: a
+  grant that still holds with one skill never goes to another that brings the tool too, while an Off goes
+  to each of them. Turning strict on
   makes choices remembered while it was off ask; turning it off keeps every choice. A Job is held to
   the agent revision it was made from (its snapshot's), so a grant given after an edit doesn't reach
   a Job still running the earlier configuration. Polls read only grants that still hold

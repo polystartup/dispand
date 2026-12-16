@@ -254,7 +254,7 @@ export function ChatSessionHost({ session }: { session: ChatSession }) {
   const active = useSyncExternalStore(session.subscribe, session.getActive, session.getActive);
   const { state: run, interrupted, unavailable } = useRunWatch(active ? runId : null);
   const runDef = useChatDefinition(workflowId, active ? runId : null, run?.run, readOnly !== undefined);
-  // Without a trigger, it is a workflow's: it takes no skill command.
+  // A workflow's chat, which has no trigger, takes no skill command.
   const { harnessId, commandsAgentId } = useChatAgent(pickerAgentId, !!triggerId);
   const { conversation, lost, isPrivate } = useSharing(active ? runId : null);
   // Whose conversation it is, when not the reader's: their name, null once they left.

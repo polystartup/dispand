@@ -94,22 +94,13 @@ export function awaitsConsentOf(
   );
 }
 
-/**
- * A step as another reader of its run than its person sees it: held at that person's Stem's budget (a workflow's step may
- * run one's own Stem), it says only that another limit holds it, never whose or its period.
- */
-export const stepForOthers = ({ pausedBy, ...step }: ReturnType<typeof stepView>) => ({
-  ...step,
-  ...(pausedBy ? { pausedBy: pausedBy.scope === "stem" ? { scope: "another" as const } : pausedBy } : {}),
-});
-
 export function stepView(s: StepRow) {
   const { id, runId, nodeId, iteration, status, outputs, error, startedAt, finishedAt, queuedAt, turnStatus, turnId, interruptible } = s;
   // prompt: as the step got it, values filled in (for the owner to debug a run); null until started.
   // `credential`: the kind of its placement only, never whose subscription.
   // `usage`: its cloud session's model tokens (`cloud/runner.ts`); none for a runner session.
   const paused = pausedFor(s);
-  // Held at an agent's or a person's Stem's budget: whose, by kind and period (an agent by its name then), for its words.
+  // Held at an agent's budget: whose, by kind and period (an agent by its name then), for its words.
   // The workspace's own is told by `paused` alone, unless its call can never fit it: then, as any, by `never`.
   const mark = s.pendingAction?.by;
   const by =

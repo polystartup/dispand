@@ -1219,6 +1219,34 @@ test("another harness picked for the chat asks again at once where it goes and w
   await waitFor(() => expect(screen.queryByText(/^Quill's model is now at another address/)).toBeNull());
 });
 
+test("another harness picked for the chat takes the lines of the one before away at once, before the new ones are read", async () => {
+  const on = (harnessId: string) => {
+    const snap = { ...snapshot(), messages: [said] };
+    snap.steps[0]!.chatSelection = { harnessId, model: null, effort: null };
+    return { type: "snapshot" as const, ...snap };
+  };
+  let pick!: () => void;
+  const picked = new Promise<void>((resolve) => (pick = resolve));
+  fake.runs.stream.mockImplementation(async (_input, { signal }: { signal?: AbortSignal } = {}) =>
+    (async function* () {
+      yield on("first");
+      await picked;
+      yield on("second");
+      await new Promise((resolve) => signal!.addEventListener("abort", resolve, { once: true }));
+    })(),
+  );
+  fake.runs.changed.mockResolvedValue(changedAgent("here"));
+  fake.runs.moved.mockResolvedValue({ agent: "Quill", to: "address" });
+  mount("run_1");
+  expect(await screen.findByText(/^Quill's model is now at another address/)).toBeTruthy();
+  expect(await screen.findByText(/^Skills or tools that Quill uses in this conversation were changed/)).toBeTruthy();
+  fake.runs.changed.mockReturnValue(new Promise(() => {}));
+  fake.runs.moved.mockReturnValue(new Promise(() => {}));
+  pick();
+  await waitFor(() => expect(screen.queryByText(/^Quill's model is now at another address/)).toBeNull());
+  expect(screen.queryByText(/^Skills or tools that Quill uses in this conversation were changed/)).toBeNull();
+});
+
 test("a workflow's chat not started yet says nothing of its agent: it reads no conversation the person had with it", async () => {
   fake.agents.changed.mockClear().mockResolvedValue(changedAgent("first", "new"));
   render(

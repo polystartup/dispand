@@ -919,13 +919,10 @@
   },
   "spending": {
     "chatTrigger": "A chat has no limit per Job: give this trigger a budget instead.",
-    "stemAgent": "Stem has no budget or limit per Job of its own: change Stem's budget for each person instead.",
-    "stemTrigger": "Stem's triggers have no budget or limit per Job of their own: change Stem's budget for each person instead.",
     "waitingAt": {
       "workspace": "Waiting: the workspace reached its budget",
       "agent": "Waiting: its agent reached its budget",
-      "trigger": "Waiting: this trigger reached its budget",
-      "stem": "Waiting: Stem reached its budget"
+      "trigger": "Waiting: this trigger reached its budget"
     },
     "stoppedAtBudget": "its work was stopped at a budget"
   },
@@ -933,7 +930,11 @@
     "jobLimit": {
       "workflowRun": "A workflow run's steps go on once their agent's limit per Job is raised in Settings › Spending.",
       "push_one": "Jobs of {{agent}} reached their limit per Job.",
-      "push_other": "Jobs of {{agent}} reached their limit per Job, and {{count}} items wait in all."
+      "push_other": "Jobs of {{agent}} reached their limit per Job, and {{count}} items wait in all.",
+      "pushPrivate_one": "A private conversation reached a limit per Job.",
+      "pushPrivate_other": "A private conversation reached a limit per Job, and {{count}} items wait in all.",
+      "pushGone_one": "A Job reached a limit per Job.",
+      "pushGone_other": "A Job reached a limit per Job, and {{count}} items wait in all."
     },
     "budget": {
       "noBudget": "This budget isn't set: there is nothing to top up.",
@@ -945,9 +946,7 @@
         "agent_one": "{{agent}} reached its budget: its work waits.",
         "agent_other": "{{agent}} reached its budget: its work waits, and {{count}} items wait in all.",
         "trigger_one": "A trigger of {{agent}} reached its budget: its work waits.",
-        "trigger_other": "A trigger of {{agent}} reached its budget: its work waits, and {{count}} items wait in all.",
-        "stem_one": "Your Stem reached its budget: its work waits.",
-        "stem_other": "Your Stem reached its budget: its work waits, and {{count}} items wait in all."
+        "trigger_other": "A trigger of {{agent}} reached its budget: its work waits, and {{count}} items wait in all."
       }
     }
   }

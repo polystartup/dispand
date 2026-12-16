@@ -28,7 +28,6 @@ const WORK = "when and how much it works";
 const LISTED = "what the tool's own server lists: nobody in the workspace changed it";
 const MOVED = "where it runs: a line of its own says it (`movedOf`)";
 const PEOPLE = "the people it may ask: it gets their answer, nothing of theirs to use";
-const STRICT = "a limit: no row of the Audit says they were switched, and a new one needs a migration";
 const CONVERSATION = "what the conversation itself is, holds or asked for";
 
 /** What an agent gives a session: what a conversation keeps of it (its snapshot). */
@@ -36,7 +35,7 @@ const SNAPSHOT = {
   invokedSkills: CONVERSATION,
   id: ROW,
   name: NAME,
-  harnessId: ["agent.updated", "instructions"],
+  harnessId: ["agent.updated", "instructions", "access"],
   systemPrompt: ["agent.updated", "instructions"],
   model: MODEL,
   effort: MODEL,
@@ -157,12 +156,12 @@ const COLUMNS: { table: typeof agents | typeof harnesses | typeof triggers | typ
       ownerId: ROW,
       agentId: ROW,
       kind: ROW,
-      enabled: ["trigger.updated", "instructions"],
+      enabled: ["trigger.updated", "instructions", "status"],
       name: NAME,
       instructions: ["trigger.updated", "instructions"],
       concurrency: WORK,
       rateCap: WORK,
-      config: "what starts it: a chat's is its person",
+      config: ["trigger.updated", "instructions", "status"],
       nextFireAt: WORK,
       lastCheckedAt: WORK,
       pollCursor: WORK,
@@ -207,7 +206,7 @@ const COLUMNS: { table: typeof agents | typeof harnesses | typeof triggers | typ
       createdAt: ROW,
     },
   },
-  { table: workspaceSettings, of: { workspaceId: ROW, checkpoint: WORK, strictPermissions: STRICT, budgetTimeZone: WORK } },
+  { table: workspaceSettings, of: { workspaceId: ROW, checkpoint: WORK, strictPermissions: ["workspace.strictPermissionsSwitched"], budgetTimeZone: WORK } },
 ];
 
 const NEW = "makes a new one: an agent has it once it is saved with it";
@@ -293,9 +292,9 @@ const WRITERS: Record<string, [tables: string, Verdict]> = {
   "tools/store.ts#refreshRunnerActions": ["tools", LISTED],
   "tools/store.ts#retarget": ["tools", "only tests call it: `tools.update` changes an address"],
   "triggers/procedures.ts#create": ["triggers", ["trigger.created", "instructions"]],
-  "triggers/procedures.ts#update": ["triggers", ["trigger.updated", "instructions"]],
+  "triggers/procedures.ts#update": ["triggers", ["trigger.updated", "instructions", "status"]],
   "workspace/procedures.ts#setCheckpoint": ["workspaceSettings", WORK],
-  "workspace/procedures.ts#setStrictPermissions": ["workspaceSettings", STRICT],
+  "workspace/procedures.ts#setStrictPermissions": ["workspaceSettings", ["workspace.strictPermissionsSwitched"]],
   // A table picked as it runs (`?`), none of them one that feeds a chat but a plugin update's.
   "audit/sweep.ts#sweep": ["?", "the Audit's own old rows"],
   "spending/waits.ts#markWaiting": ["?", WORK],
