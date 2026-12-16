@@ -3,7 +3,7 @@ import { and, eq, inArray, isNotNull } from "drizzle-orm";
 import { expect, onTestFinished, test, vi } from "vitest";
 import { recordAudit } from "../audit/record.ts";
 import { recordSignedIn } from "../audit/tool-call.ts";
-import { agents, agentSkillToolPermissions, audit, chatQueue, messages, plugins, runners, runs, stepRuns, tools } from "../db/schema.ts";
+import { agents, agentSkillToolPermissions, agentTools, audit, chatQueue, messages, plugins, runners, runs, stepRuns, tools } from "../db/schema.ts";
 import { findPlugin } from "../plugins/common.ts";
 import { removeElements } from "../plugins/uninstall-procedures.ts";
 import { router } from "../rpc/router.ts";
@@ -12,6 +12,7 @@ import { recordToolUpdated } from "../tools/procedures.ts";
 import { startFakeMcp } from "../tools/test-server.ts";
 import { Engine } from "./engine.ts";
 import { FakeAdapter } from "./test-support.ts";
+import { toolingOf } from "./tooling.ts";
 
 // Ben, who owns the workspace, changes Quill. Carol told Quill things: where a change reaches her
 // conversation with it, the conversation says so, and a message written before she saw it waits.
@@ -316,6 +317,42 @@ test("a tool a skill brought, given its own permissions, says so where the conve
   await q.write(q.carol, open);
   const permissions = [{ toolId: q.otherTool.id, unasked: ["post"], denied: [] }];
   await call(router.agents.update, { ...q.fields, id: q.agent.id, toolIds: [q.tool.id, q.otherTool.id], toolPermissions: permissions }, { context: q.ben });
+  expect(await q.inOpen(q.carol, open)).toMatchObject({ reaches: "tools" });
+});
+
+test("a choice that also clears the grant of an action its tool no longer lists is a change", async () => {
+  const q = await quill();
+  await q.ask(q.ben, "run");
+  const open = await q.start(q.carol);
+  await q.write(q.carol, open);
+  await q.ask(q.ben, "run");
+  expect(await q.inOpen(q.carol, open)).toBeNull();
+  await q.ben.db
+    .update(agentTools)
+    .set({ unasked: ["post", "gone"] })
+    .where(and(eq(agentTools.agentId, q.agent.id), eq(agentTools.toolId, q.tool.id)));
+  await q.ask(q.ben, "run");
+  expect(await q.inOpen(q.carol, open)).toMatchObject({ reaches: "tools" });
+});
+
+test("a tool's choice a skill's edit takes with the tool says so where the conversation still has that tool from another", async () => {
+  const q = await quill();
+  const requires = (name: string, packageId: string, requiredToolIds: string[]) =>
+    call(router.skills.update, { ...skillText, name, packageId, requiredToolIds }, { context: q.ben });
+  await requires(skillText.name, q.packageId, [q.otherTool.id]);
+  await requires("filing", q.otherPackage, [q.otherTool.id]);
+  await q.ask(q.ben, "run", q.otherTool.id);
+  // The second skill comes without the choice, which holds by the first one's alone.
+  await q.save({ skillPackageIds: [q.packageId, q.otherPackage] });
+  const open = await q.start(q.carol);
+  await q.write(q.carol, open);
+  const unasked = async () => {
+    const [run] = await q.ben.db.select().from(runs).where(eq(runs.id, open));
+    return (await toolingOf(q.ben.db, run!, q.agent.id)).httpTools.find((t) => t.id === q.otherTool.id)!.unasked;
+  };
+  expect([await unasked(), await q.inOpen(q.carol, open)]).toEqual([["post"], null]);
+  await requires(skillText.name, q.packageId, []);
+  expect(await unasked()).toEqual([]);
   expect(await q.inOpen(q.carol, open)).toMatchObject({ reaches: "tools" });
 });
 

@@ -136,8 +136,14 @@ type Lists = { actions: { name: string }[]; unasked: string[]; denied: string[];
 /** A permission written: whether it wasn't so already. */
 type Written = { changed: boolean };
 
-/** Whether `to` is another permission than the one these lists hold. */
-const differs = (row: Lists, to: Change) => to.permission !== (row.denied.includes(to.action) ? "off" : row.unasked.includes(to.action) ? "run" : "ask");
+const sameNames = (a: string[], b: string[]) => a.every((name) => b.includes(name)) && b.every((name) => a.includes(name));
+
+/**
+ * Whether the lists written are others than the stored ones, or than what of these still held (`held`): a grant strict permissions had
+ * stopped honouring may still run a conversation begun before, so one that goes is a change, and so is one that holds again.
+ */
+const differs = (row: Pick<Lists, "unasked" | "denied"> | undefined, held: string[], to: Pick<Lists, "unasked" | "denied">) =>
+  [row?.unasked ?? [], held].some((names) => !sameNames(names, to.unasked)) || !sameNames(row?.denied ?? [], to.denied);
 
 /** The two lists after `to`, or null when it may not be written. */
 function changed(row: Lists | undefined, to: Change, remembering: boolean): { unasked: string[]; denied: string[] } | null {
@@ -192,7 +198,7 @@ async function writePermission(db: Db | Tx, workspaceId: string, to: Change, rem
       .update(agentTools)
       .set({ ...lists, strictTarget: strict?.(tool) ?? null })
       .where(and(eq(agentTools.agentId, to.agentId), eq(agentTools.toolId, to.toolId)));
-    return { changed: differs(held, to) };
+    return { changed: differs(found, held.unasked, lists) };
   });
 }
 
@@ -245,7 +251,12 @@ async function writeSkillPermission(tx: Tx, workspaceId: string, to: Change, rem
       target: [agentSkillToolPermissions.agentId, agentSkillToolPermissions.skillPackageId, agentSkillToolPermissions.toolId],
       set: { target, unasked: sql`excluded.unasked`, denied: sql`excluded.denied`, strictTarget: sql`excluded.strict_target` },
     });
-  return { changed: differs(held, to) };
+  // Package by package: a conversation may have started with one of them alone.
+  const isNew = ({ skillPackageId, ...lists }: (typeof written)[number]) => {
+    const row = saved.find((r) => r.skillPackageId === skillPackageId);
+    return differs(row, row ? heldUnasked(strict, row, tool, skillPackageId) : [], lists);
+  };
+  return { changed: written.some(isNew) };
 }
 
 /** Sets the permission; null when it may not be written. */
