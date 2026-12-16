@@ -515,7 +515,7 @@ test("steered › any agent with configure consults both sides at once, with nob
   const { runId } = await call(router.jobs.start, { triggerId: trigger.id }, { context: s.context });
   const run = await runEnded(s.engine, runId);
   expect(run.status).toBe("succeeded");
-  expect(run.snapshot!.consults!.map((c) => c.agentId).sort()).toEqual([s.builder.id, s.expert.id].sort());
+  expect(run.snapshot!.consults!.map((c) => c.agentId).sort()).toEqual([s.builder.id, s.expert.id, s.stem.agentId].sort());
   const [first, second] = await consultRows(s, runId);
   expect([first!.answer, second!.answer]).toMatchObject([
     { outcome: "answered", text: "Plan A." },
