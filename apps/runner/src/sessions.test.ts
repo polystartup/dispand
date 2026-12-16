@@ -7,7 +7,7 @@ import { type HarnessEvent, MAX_LIVE_SESSIONS, SESSION_ALREADY_RUNNING, SESSION_
 import { afterEach, expect, onTestFinished, test, vi } from "vitest";
 import { RUNNER_REVOKED, Sessions, type SessionsOptions, withCleanup } from "./sessions.ts";
 import { StartAgain } from "./failure.ts";
-import { clearSessions, type SkillPackage, SkillsRefused, sessionPluginsDir, unlock } from "./skills.ts";
+import { type SkillPackage, SkillsRefused, sessionPluginsDir, unlock } from "./skills.ts";
 import type { RunnerConfig } from "./config.ts";
 import { contentDigest } from "@dispand/runner-protocol/digest";
 import { CodexRpc } from "./codex/rpc.ts";
@@ -33,8 +33,8 @@ const made: string[] = [];
 afterEach(async () => {
   for (const dir of made.splice(0)) {
     // A session's skill folders are read-only (0555) until the session removes them, which may
-    // still be under way when its test ends: unlock them first, as the runner does on start.
-    await clearSessions(dir).catch(() => undefined);
+    // still be under way when its test ends: unlock them first, wherever the test keeps its state.
+    await unlock(dir).catch(() => undefined);
     await rm(dir, { recursive: true, force: true });
   }
 });
