@@ -32,7 +32,11 @@ test("a signed-in person's job reads follow current workspace access, including 
     await db.insert(runs).values({ id, workspaceId, ownerId: "author", source: "agent", version: 0, status: "running", def });
   }
 
-  await db.insert(runs).values({ id: "workflow-run", workspaceId: engineeringId, ownerId: "author", source: "workflow", version: 1, status: "running" });
+  const flow = { workspaceId: engineeringId, ownerId: "author", source: "workflow", version: 1, status: "running" } as const;
+  await db.insert(runs).values([
+    { ...flow, id: "workflow-run" },
+    { ...flow, id: "workflow-chat", conversationId: "workflow-chat" },
+  ]);
   await db.insert(stepRuns).values({ id: "step", runId, nodeId: "node", status: "running" });
   const [draft] = await db.insert(chatQueue).values({ id: "draft", ownerId: "author", runId, stepRunId: "step", text: "unsent" }).returning();
   const get = (runId: string) => call(router.runs.get, { runId }, { context });
@@ -53,9 +57,11 @@ test("a signed-in person's job reads follow current workspace access, including 
   const snapshot = await get(runId);
   expect(snapshot.run.id).toBe(runId);
   expect(snapshot.queue).toEqual([]);
-  await expect(get("workflow-run")).rejects.toMatchObject(missing);
+  await expect(get("workflow-run")).resolves.toMatchObject({ run: { id: "workflow-run" } });
+  await expect(get("workflow-chat")).rejects.toMatchObject(missing);
   await expect(call(router.runs.access, { runId }, { context })).resolves.toEqual({
     canManage: false,
+    startedBy: "Author",
     acknowledged: null,
     canAcknowledge: false,
     conversation: null,

@@ -22,7 +22,7 @@ export function WorkflowFormWidget({ widget, editing }: Props) {
   const { t } = useTranslation(["dashboard", "common", "data"]);
   const navigate = useNavigate();
   const workflow = useQuery(orpc.workflows.get.queryOptions({ input: { id: widget.workflowId } }));
-  const runs = useQuery(orpc.runs.list.queryOptions({ input: { workflowId: widget.workflowId } }));
+  const runs = useQuery(orpc.runs.list.queryOptions({ input: { workflowId: widget.workflowId, mine: true } }));
   // undefined: follow the latest run; null: a new conversation that hasn't started yet.
   const surfaceKey = `widget:${widget.id}:workflow:${widget.workflowId}`;
   const [chosen, setChosen] = useChatSelection(surfaceKey);

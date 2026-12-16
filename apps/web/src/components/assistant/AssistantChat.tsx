@@ -232,7 +232,7 @@ function Conversation({
   onStarted: (runId: string) => void;
 } & Pick<Props, "run" | "onOpen">) {
   const { t } = useTranslation(["assistant", "messages", "common"]);
-  const jobs = useQuery(orpc.runs.list.queryOptions({ input: { triggerId, kind: "chat" } }));
+  const jobs = useQuery(orpc.runs.list.queryOptions({ input: { triggerId, kind: "chat", mine: true } }));
   const surfaceKey = `assistant:${triggerId}`;
   const [chosen, setChosen] = useChatSelection(surfaceKey);
   const sessions = useChatSessions();

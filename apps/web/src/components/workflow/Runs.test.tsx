@@ -26,8 +26,8 @@ const job = (id: string, agentId: string | null, deletedAgentName: string | null
     finishedAt: new Date("2026-01-01T09:01:00Z"),
   });
 
-test("the runs list names each Job's agent, and a deleted one as “<name> (Deleted)”", async () => {
-  fake.runs.list.mockResolvedValue([job("run_1", "agent_1", null), job("run_2", null, "Order drafter (Deleted)")]);
+test("the runs list names each Job's agent, a deleted one as “<name> (Deleted)”, and who started one that isn't the reader's", async () => {
+  fake.runs.list.mockResolvedValue([job("run_1", "agent_1", null), { ...job("run_2", null, "Order drafter (Deleted)"), startedBy: "Ana" }]);
   fake.workflows.list.mockResolvedValue([]);
   fake.agents.list.mockResolvedValue([agentRow({ id: "agent_1", name: "Clerk" })]);
   render(
@@ -37,6 +37,22 @@ test("the runs list names each Job's agent, and a deleted one as “<name> (Dele
   );
   expect(await screen.findByText("Clerk")).toBeTruthy();
   expect(screen.getByText("Order drafter (Deleted)")).toBeTruthy();
+  expect(screen.getAllByText(/Ana · /)).toHaveLength(1);
+});
+
+test("the runs list asks for everyone's runs, and Your work for the reader's own", async () => {
+  fake.runs.list.mockResolvedValue([]);
+  const list = (mine?: true) => (
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <RunList mine={mine} />
+    </QueryClientProvider>
+  );
+  const { unmount } = render(list());
+  await screen.findByText("No run yet");
+  unmount();
+  render(list(true));
+  await screen.findByText("No run yet");
+  expect(fake.runs.list.mock.calls.map(([input]) => input)).toEqual([{}, { mine: true }]);
 });
 
 test("a run whose content retention removed is still listed, and says so", async () => {

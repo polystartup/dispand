@@ -62,9 +62,17 @@ const ALLOWED: [string, string, string, number, Kind][] = [
   [
     "workflows/procedures.ts",
     "access",
-    "return { canManage: run.ownerId === context.ownerId, acknowledged: may && failure?.at ? { at: failure.at, by: failure.by } : null, canAcknowledge: may && !!failure?.open, conversation: await sharingOf(context.db, run, context.ownerId), };",
+    "return { canManage: run.ownerId === context.ownerId, startedBy: starter?.name ?? null, acknowledged: may && failure?.at ? { at: failure.at, by: failure.by } : null, canAcknowledge: may && !!failure?.open, conversation: await sharingOf(context.db, run, context.ownerId), };",
     1,
     "caller",
+  ],
+  // The name of the run's person, on its page.
+  [
+    "workflows/procedures.ts",
+    "access",
+    "const [starter] = run.ownerId && run.ownerId !== context.ownerId ? await context.db.select({ name: user.name }).from(user).where(eq(user.id, run.ownerId)) : [];",
+    1,
+    "identity",
   ],
   // Told to the person who writes there alone.
   [
@@ -245,7 +253,7 @@ const ALLOWED: [string, string, string, number, Kind][] = [
   [
     "jobs/failures.ts",
     "mayAcknowledge",
-    'export const mayAcknowledge = (run: { ownerId: string | null }, userId: string, role: Access["role"]) => run.ownerId === userId || role === "owner" || role === "manager";',
+    'export const mayAcknowledge = (run: { ownerId: string | null; source: string }, userId: string, role: Access["role"]) => run.ownerId === userId || (run.source !== "workflow" && (role === "owner" || role === "manager"));',
     1,
     "identity",
   ],
@@ -260,7 +268,7 @@ const ALLOWED: [string, string, string, number, Kind][] = [
   [
     "jobs/failures.ts",
     "acknowledgeFailure",
-    "const which = (run: NonNullable<Awaited<ReturnType<typeof read>>>) => and( eq(runs.workspaceId, run.workspaceId), readableRun(reader), unacknowledgedFailure(), earlier ? and( eq(failureSource, run.source), run.ownerId ? eq(runs.ownerId, run.ownerId) : isNull(runs.ownerId), run.finishedAt ? or(lt(runs.finishedAt, run.finishedAt), and(eq(runs.finishedAt, run.finishedAt), lte(runs.id, runId))) : eq(runs.id, runId), ) : eq(runs.id, runId), );",
+    "const which = (run: NonNullable<Awaited<ReturnType<typeof read>>>) => and( eq(runs.workspaceId, run.workspaceId), readableRun(reader), unacknowledgedFailure(), earlier ? and( eq(failureSource, run.from), run.ownerId ? eq(runs.ownerId, run.ownerId) : isNull(runs.ownerId), run.finishedAt ? or(lt(runs.finishedAt, run.finishedAt), and(eq(runs.finishedAt, run.finishedAt), lte(runs.id, runId))) : eq(runs.id, runId), ) : eq(runs.id, runId), );",
     1,
     "identity",
   ],
@@ -454,6 +462,14 @@ const ALLOWED: [string, string, string, number, Kind][] = [
     "workflows/procedures.ts",
     "snapshot",
     'const [steps, transcript, asked, queued] = await Promise.all([db.select().from(stepRuns).where(eq(stepRuns.runId, runId)), db.select(messageRow).from(messages).where(eq(messages.runId, runId)).orderBy(asc(messages.position)), db.select().from(questions).where(eq(questions.runId, runId)).orderBy(asc(questions.createdAt)), ownerId !== run.ownerId ? [] : db.select().from(chatQueue).where(and(eq(chatQueue.runId, runId), inArray(chatQueue.state, ["pending", "failed"]))).orderBy(asc(chatQueue.position))]);',
+    1,
+    "identity",
+  ],
+  // Another reader of a workflow run isn't told that its person's Stem's budget holds a step.
+  [
+    "workflows/procedures.ts",
+    "snapshot",
+    "const viewStep = ownerId === run.ownerId ? stepView : (s: (typeof steps)[number]) => stepForOthers(stepView(s));",
     1,
     "identity",
   ],

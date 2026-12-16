@@ -122,10 +122,10 @@ async function sourceRow(tx: Tx, workspaceId: string, source: Source): Promise<s
 /**
  * Whom a source's item goes to: its Job's person when they manage the workspace, else whoever last
  * set the limit that holds it while they manage, else the organization's owner. A workflow run's
- * item goes to its starter alone, the one person who may read it.
+ * item goes to its starter alone, the one person who may stop it.
  */
 async function recipient(db: Db | Tx, workspaceId: string, m: Member): Promise<string | null> {
-  // A workflow run is its starter's alone: its item is theirs, whatever their role.
+  // A workflow run is its starter's alone to stop, whoever reads it: its item is theirs, whatever their role.
   if (m.source.kind === "workflowRun") return m.personId;
   if (await manages(db, workspaceId, m.personId)) return m.personId;
   const s = await stepOf(db, m.stepId);
@@ -230,11 +230,14 @@ export async function reconcileJobLimits(
 
 /**
  * The Jobs on a source's item, one each, with its limit, its spend, when it started and its agent: what its addressee
- * decides on by id, whether or not they may read the Job (a run a private conversation consulted is its person's).
+ * decides on by id, whether or not they may read the Job (a run a private conversation consulted is its person's). A
+ * workflow run is on it only while its addressee is its starter: no one else stops it, though they read it.
  */
-export async function itemJobs(db: Db | Tx, workspaceId: string, q: { payload: unknown }, now = new Date()) {
+export async function itemJobs(db: Db | Tx, workspaceId: string, q: { payload: unknown; addresseeId: string | null }, now = new Date()) {
   const p = q.payload as JobLimitPayload;
-  const ofSource = (await members(db, workspaceId, now)).filter((m) => keyOf(m.source) === keyOf(p.source));
+  const ofSource = (await members(db, workspaceId, now)).filter(
+    (m) => keyOf(m.source) === keyOf(p.source) && (m.source.kind !== "workflowRun" || m.personId === q.addresseeId),
+  );
   const ids = ofSource.map((m) => m.runId);
   const started = new Map(
     ids.length
@@ -253,7 +256,7 @@ export async function itemJobs(db: Db | Tx, workspaceId: string, q: { payload: u
 }
 
 /** The Jobs of item `q`'s source among `runIds` that a limit per Job still holds: no other run, whatever the caller names. */
-export async function answerable(db: Db | Tx, workspaceId: string, q: { payload: unknown }, runIds: string[]) {
+export async function answerable(db: Db | Tx, workspaceId: string, q: Parameters<typeof itemJobs>[2], runIds: string[]) {
   const asked = new Set(runIds);
   return (await itemJobs(db, workspaceId, q)).map((j) => j.runId).filter((id) => asked.has(id));
 }

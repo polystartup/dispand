@@ -18,7 +18,7 @@ type Props = { widget: TriggerFormWidget; editing: boolean };
 export function TriggerWidget({ widget, editing }: Props) {
   const { t } = useTranslation(["dashboard", "common", "data"]);
   const trigger = useQuery({ ...orpc.triggers.get.queryOptions({ input: { id: widget.triggerId } }), retry: false });
-  const jobs = useQuery(orpc.runs.list.queryOptions({ input: { triggerId: widget.triggerId } }));
+  const jobs = useQuery(orpc.runs.list.queryOptions({ input: { triggerId: widget.triggerId, mine: true } }));
   // undefined: follow the trigger's latest Job; null: a new conversation that hasn't started yet.
   const surfaceKey = `widget:${widget.id}:trigger:${widget.triggerId}`;
   const [chosen, setChosen] = useChatSelection(surfaceKey);

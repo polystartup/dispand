@@ -5,7 +5,7 @@ import { RunList, WorkflowsTabs } from "../components/workflow/Runs.tsx";
 
 export const Route = createFileRoute("/_app/settings/workflows/runs/")({ component: AllRuns });
 
-/** Every workflow's latest runs, and the way to Your work, where they are with every Job and chat. */
+/** The workspace's latest runs, whoever started them, and the way to Your work, where the reader's own are. */
 function AllRuns() {
   const { t } = useTranslation(["workflows", "runs"]);
   return (

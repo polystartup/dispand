@@ -580,7 +580,7 @@ export const PLATFORM_TOOLS: PlatformTool[] = [
   tool(
     "jobs.list",
     "configure",
-    "Lists the latest Jobs, newest first, of one agent or trigger or with one status if given: what made each, how it went, when, and the ids of its Questions and Approvals still waiting.",
+    "Lists the workspace's latest Jobs, whoever started them, newest first, of one agent or trigger or with one status if given; of the conversations, only those you may read: what made each, how it went, when, and the ids of its Questions and Approvals still waiting.",
     { tables: none, filter: englishStored },
   ),
   tool(

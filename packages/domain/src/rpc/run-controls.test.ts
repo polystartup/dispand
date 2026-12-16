@@ -31,7 +31,7 @@ import { defaultWorkflowDef } from "../workflows/model.ts";
 import { router } from "./router.ts";
 
 // A run in a conversation is read by its conversation's person alone, and by the Jobs of the same agent in
-// their conversations (`readableRun`); reading one opens no control. Each procedure that takes the id of something of a run is listed
+// their conversations; one in none, by the whole workspace (`readableRun`). Reading one opens no control. Each procedure that takes the id of something of a run is listed
 // here with who may use it, and a new one fails until it is.
 
 type Context = Awaited<ReturnType<typeof ownerContext>>;
@@ -89,7 +89,7 @@ const ADDRESSEES = [
   "questions.stopJobLimit",
   "spending.topUp",
 ];
-/** What a manager may do to a run they read: see to its failure, stop it at a budget, drop a trigger's waiting items. */
+/** What a manager may do to a Job they read, never to another person's workflow run: see to its failure, stop it at a budget; and drop a trigger's waiting items. */
 const MANAGERS = ["runs.acknowledge", "spending.stopJobs", "spending.dropItems"];
 
 test("run controls › every procedure that takes a run, a step, a question, a queued message or a file of one says who may use it", () => {
@@ -403,6 +403,72 @@ test("run controls › a manager, not a member, sees to a failure and stops a Jo
   expect(await answered("spending.stopJobs", named, s.ana)).toEqual({ out: { jobs: 1 } });
 });
 
+test("run controls › everyone in the workspace reads a colleague's workflow run, and no one but them changes it: not a member, a manager or the owner", async () => {
+  const s = await conversation();
+  const { db, workspaceId } = s.owner;
+  // Ana's, started by its form: one held at the workspace's budget and one failed, each with what a person could act on.
+  const held = { kind: "start", paused: "budget", by: { scope: "workspace", period: "month" } } as never;
+  await db.insert(schema.spendingLimits).values({ id: "lim", workspaceId, kind: "budget", scope: "workspace", period: "month", amountCents: 0 });
+  const flow = { ownerId: "ana", workspaceId, source: "workflow", version: 1, def: defaultWorkflowDef("start") } as const;
+  await db.insert(runs).values([
+    { ...flow, id: "flow", status: "running" },
+    { ...flow, id: "flow_failed", status: "failed", error: "boom" as never, finishedAt: new Date() },
+  ]);
+  const of = { ownerId: "ana", runId: "flow", stepRunId: "flow_step" };
+  await db.insert(stepRuns).values({ id: "flow_step", runId: "flow", nodeId: "n", status: "running", harnessId: s.harness.id, pendingAction: held });
+  await db.insert(chatQueue).values({ ...of, id: "flow_queued", text: "An unsent draft" });
+  await db.insert(questions).values({
+    ...of,
+    id: "flow_q",
+    addresseeId: "ana",
+    placement: "notifications",
+    kind: "approval",
+    status: "pending",
+    payload: { kind: "permission", toolName: "Bash", input: {}, canAlwaysAllow: false },
+  });
+  const runId = "flow";
+  const controls: [string, object][] = [
+    ["assistantCommands", { agentId: s.clerk.id, runId }],
+    ["tools.authorize", { id: "tool_none", runId }],
+    ["tools.fillSettings", { id: "tool_none", settings: {}, runId }],
+    ["plugins.setUp", { id: "plugin_none", pick: { agents: [], primitives: [], triggers: [] }, reviewed: "a".repeat(64), runId }],
+    ["harnesses.create", { name: "Another", kind: "claude-code", runnerId: s.runnerId, permissionMode: "default", runId }],
+    ["runs.setChatSelection", { runId, chatSelection: { harnessId: s.harness.id, model: "opus", effort: null } }],
+    ["runs.editQueued", { runId, queuedId: "flow_queued", text: "Changed" }],
+    ["runs.steerQueued", { runId, queuedId: "flow_queued" }],
+    ["runs.removeQueued", { runId, queuedId: "flow_queued" }],
+    ["runs.sendChat", { runId, text: "And this" }],
+    ["runs.interruptChat", { runId, turnId: "turn" }],
+    ["runs.stop", { runId }],
+    ["questions.answer", { questionId: "flow_q", answer: { kind: "permission", decision: "allow" } }],
+    ["questions.consent", { questionId: "flow_q" }],
+    ["runs.acknowledge", { runId: "flow_failed" }],
+    ["runs.acknowledge", { runId: "flow_failed", earlier: true }],
+    ["runs.share", { runId, version: 0 }],
+    ["runs.unshare", { runId, version: 0 }],
+  ];
+  // Every control that names a run or its question; a notice's are its addressee's (`spending/job-items.test.ts`).
+  // What its applied proposals still need is read with the run.
+  expect(STARTERS.filter((path) => !controls.some(([c]) => c === path))).toEqual(["tools.setupReadiness"]);
+  const before = await state(db);
+  for (const as of [s.bo, s.mia, s.owner, s.job, s.outside, s.inside] as Reader[]) {
+    for (const id of ["flow", "flow_failed"]) expect(await answered("runs.get", { runId: id }, as), who(as)).toMatchObject({ out: { run: { id } } });
+    // A Job acts as its person through no tool (the first test); through the API, `outside` and `inside` are Ana's own.
+    if (as.ownerId === "ana") continue;
+    expect(await answered("runs.get", { runId }, as), who(as)).toMatchObject({ out: { queue: [] } });
+    expect(await answered("runs.access", { runId: "flow_failed" }, as), who(as)).toMatchObject({
+      out: { canManage: false, startedBy: "ana", canAcknowledge: false },
+    });
+    for (const [path, input] of controls)
+      expect(["NOT_FOUND", "FORBIDDEN"], `${path} as ${who(as)}`).toContain(((await answered(path, input, as)) as { refused?: string }).refused);
+    if (!as.job) expect(await answered("spending.stopJobs", { subject: { scope: "workspace" }, runIds: [runId] }, as), who(as)).toEqual({ out: { jobs: 0 } });
+  }
+  expect(await state(db)).toEqual(before);
+  // Ana sees to both.
+  expect(await answered("runs.acknowledge", { runId: "flow_failed" }, s.ana)).toEqual({ out: { acknowledged: true } });
+  expect(await answered("spending.stopJobs", { subject: { scope: "workspace" }, runIds: [runId] }, s.ana)).toEqual({ out: { jobs: 1 } });
+});
+
 test("run controls › each kind of run the engine makes points to its conversation: a chat and a workflow chat to themselves, a consult to its asker's, any other to none", async () => {
   const s = await conversation();
   const { db } = s.owner;
@@ -621,6 +687,7 @@ test("run controls › a private chat that started a Job, or consulted one, befo
     const listed = await call(router.runs.list, {}, { context: as });
     expect(listed.map((r) => r.id)).toEqual(expect.arrayContaining(["after", "consulted", "polled"]));
     expect(JSON.stringify(listed), who(as)).not.toContain(s.runId);
-    expect(listed.find((r) => r.id === "polled")!.trigger).toMatchObject({ outputs: item });
+    expect(listed.find((r) => r.id === "polled")!.trigger).toEqual({ type: "poll" });
+    expect((await call(router.runs.get, { runId: "polled" }, { context: as })).run.trigger).toMatchObject({ outputs: item });
   }
 });
