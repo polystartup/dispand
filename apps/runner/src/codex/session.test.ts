@@ -174,12 +174,14 @@ test("a scoped Codex denial stops the session instead of pretending later automa
   expect(s.events).toContainEqual({ type: "error", message: CODEX_DENIAL_UNSUPPORTED });
 });
 
-test("Codex's own tools are reported by name alone, and its subagents' activity isn't a tool call", async () => {
-  // As Codex 0.174.0 and 0.178.0 send them.
+test("a Codex session's tools are reported by name alone, and its subagents' activity isn't a tool call", async () => {
+  // The first three as Codex 0.174.0 and 0.178.0 send them, the others from its protocol.
   const items = [
     { type: "webSearch", id: "ws_1", query: "SECRET", action: { type: "search", query: "SECRET", queries: null }, results: null },
     { type: "imageView", id: "exec-1", path: "/tmp/SECRET.png" },
     { type: "imageGeneration", id: "exec-2", status: "completed", revisedPrompt: "SECRET", result: "SECRET", failure: null, generationId: null },
+    { type: "mcpToolCall", id: "m_1", server: "notes", tool: "search", status: "completed", arguments: { q: "SECRET" }, result: null, error: null },
+    { type: "dynamicToolCall", id: "d_1", tool: "ask", status: "completed", arguments: { q: "SECRET" }, contentItems: null, success: true },
     { type: "subAgentActivity", id: "a_1", kind: "started", agentThreadId: "thr_sub", agentPath: "SECRET", model: null, reasoningEffort: null },
   ];
   const s = await run({
@@ -189,7 +191,9 @@ test("Codex's own tools are reported by name alone, and its subagents' activity 
   });
   await s.ended();
   expect(s.events.filter((e) => e.type === "tool")).toEqual(
-    ["WebSearch", "ViewImage", "ImageGeneration"].flatMap((name) => ["started", "done"].map((status) => ({ type: "tool", name, status }))),
+    ["WebSearch", "ViewImage", "ImageGeneration", "mcp__notes__search", "ask"].flatMap((name) =>
+      ["started", "done"].map((status) => ({ type: "tool", name, status })),
+    ),
   );
   expect(JSON.stringify(s.events)).not.toContain("SECRET");
 });
