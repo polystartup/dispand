@@ -37,7 +37,9 @@
 // - FAKE_CODEX_TURNS: JSON array, one entry per `turn/start`: the steps that turn plays in order,
 //   then `turn/completed`. A step is `{ notify, params }` (a notification), `{ request, params }`
 //   (a server request, ids "r0", "r1"..., waited on), `{ waitInterrupt: true }` (until
-//   `turn/interrupt`; the turn ends "interrupted") or `{ fail: "<message>" }` (it ends "failed").
+//   `turn/interrupt`; the turn ends "interrupted"), `{ read: "<model>" }` (until the runner's oldest
+//   unanswered `thread/read`, answered with that model; a turn without such a step answers `{}` at
+//   once) or `{ fail: "<message>" }` (it ends "failed").
 //   "$THREAD", "$TURN" and "$CWD" (its working directory) in any string are replaced. Turns past the array just complete.
 // - FAKE_CODEX_STEER: how `turn/steer` on the running turn goes: by default it is taken and its
 //   user message shown (`item/started`, `clientId` set); "drop": taken, never shown (as Codex
@@ -83,7 +85,7 @@ const account = env.FAKE_CODEX_ACCOUNT
   ? (JSON.parse(env.FAKE_CODEX_ACCOUNT) as unknown)
   : { account: { type: "apiKey" }, requiresOpenaiAuth: true, workspaceRouting: null };
 const profile = env.FAKE_CODEX_PROFILE ?? "dispand";
-type Step = { notify?: string; request?: string; params?: unknown; waitInterrupt?: boolean; fail?: string };
+type Step = { notify?: string; request?: string; params?: unknown; waitInterrupt?: boolean; read?: string; fail?: string };
 const turns = JSON.parse(env.FAKE_CODEX_TURNS ?? "[]") as Step[][];
 let initialized = false;
 let turnCount = 0;
@@ -91,6 +93,9 @@ let requestCount = 0;
 const replies = new Map<string, () => void>();
 let onInterrupt: (() => void) | undefined;
 let activeTurn: string | undefined;
+/** The `thread/read`s no `{ read }` step answered yet, and the step waiting for one. */
+const reads: (string | number)[] = [];
+let onRead: (() => void) | undefined;
 
 async function play(steps: Step[], threadId: string, turnId: string) {
   const fill = (v: unknown) =>
@@ -113,6 +118,10 @@ async function play(steps: Step[], threadId: string, turnId: string) {
     if (step.waitInterrupt) {
       await new Promise<void>((resolve) => (onInterrupt = resolve));
       status = "interrupted";
+    }
+    if (step.read) {
+      if (!reads.length) await new Promise<void>((resolve) => (onRead = resolve));
+      send({ id: reads.shift(), result: { thread: { model: step.read } } });
     }
     if (step.fail) {
       status = "failed";
@@ -185,6 +194,9 @@ createInterface({ input: process.stdin }).on("line", (line) => {
     };
     if (delay > 0) setTimeout(begin, delay);
     else begin();
+  } else if (msg.method === "thread/read" && turns.some((steps) => steps.some((s) => s.read))) {
+    reads.push(msg.id);
+    onRead?.();
   } else if (msg.method === "turn/steer") {
     const refuse = () => send({ id: msg.id, error: { code: -32600, message: "no active turn to steer" } });
     if (activeTurn === undefined || activeTurn !== msg.params?.expectedTurnId || env.FAKE_CODEX_STEER === "refuse") refuse();

@@ -177,6 +177,8 @@ type Thread = {
   /** Bytes the model streamed since the thread's last update, and those the runner sent into it. */
   streamed: number;
   sent: number;
+  /** What it used since each time Codex was asked its model and hasn't answered yet: counted then (`named`), or at the latest at `settle`. */
+  waiting: (() => void)[][];
 };
 
 /**
@@ -197,11 +199,12 @@ export function codexUsage(send: (event: Usage) => void, login: () => UsageLogin
   const live = new Set<string>();
   const thread = (id: string): Thread => {
     let t = threads.get(id);
-    if (!t) threads.set(id, (t = { model: undefined, total: undefined, last: undefined, fresh: false, streamed: 0, sent: 0 }));
+    if (!t) threads.set(id, (t = { model: undefined, total: undefined, last: undefined, fresh: false, streamed: 0, sent: 0, waiting: [] }));
     return t;
   };
   /** A subagent's thread whose model wasn't named counts under the session's. */
   const modelOf = (t: Thread) => t.model ?? (main ? threads.get(main)?.model : undefined) ?? "unknown";
+  const inOrder = (t: Thread, count: () => void) => void (t.waiting.at(-1)?.push(count) ?? count());
   return {
     /** The session's thread, with its model: new, or resumed (its replayed update then counts nothing). */
     opened(id: string, model: string, fresh: boolean) {
@@ -222,24 +225,41 @@ export function codexUsage(send: (event: Usage) => void, login: () => UsageLogin
       if (model) t.model = model;
       if (started && t.total === undefined) t.fresh = true;
     },
+    /** Codex is asked a subagent's model: what its thread uses meanwhile waits for `named`. */
+    asked(threadId: string) {
+      thread(threadId).waiting.push([]);
+    },
+    /** Codex's answer to the oldest `asked`, or none: the thread then keeps the model known so far. */
+    named(threadId: string, model: string | null) {
+      const t = thread(threadId);
+      if (model) t.model = model;
+      for (const count of t.waiting.shift() ?? []) count();
+    },
+    /** A turn or the session ends: nothing waits past it. */
+    settle() {
+      for (const t of threads.values()) for (const count of t.waiting.splice(0).flat()) count();
+    },
     streamed(threadId: string, delta: string) {
-      thread(threadId).streamed += Buffer.byteLength(delta);
+      const t = thread(threadId);
+      inOrder(t, () => void (t.streamed += Buffer.byteLength(delta)));
     },
     updated(threadId: string, turnId: string, total: Breakdown, last: Breakdown) {
       const t = thread(threadId);
-      const now = codexTokens(total);
-      // A thread's first update here counts from zero on a thread this process opened; else only its last response
-      // when its turn started here (a subagent reloaded after a resume carries its saved sum); a resume's replay, nothing.
-      const replay = t.total === undefined && !t.fresh && !live.has(`${threadId} ${turnId}`);
-      const before = t.total ?? (t.fresh ? NONE : replay ? now : beyond(now, codexTokens(last)));
-      const delta = beyond(now, before);
-      // A thread this process opened: its first input is Codex's own instructions and tools, and what it was sent.
-      if (t.total === undefined && t.fresh && t.model && !openings.has(t.model)) openings.set(t.model, { ...codexTokens(last), output: 0 });
-      t.total = now;
-      t.last = codexTokens(last);
-      t.streamed = 0;
-      const event = usage(new Map([[modelOf(t), delta]]), login());
-      if (event) send(event);
+      inOrder(t, () => {
+        const now = codexTokens(total);
+        // A thread's first update here counts from zero on a thread this process opened; else only its last response
+        // when its turn started here (a subagent reloaded after a resume carries its saved sum); a resume's replay, nothing.
+        const replay = t.total === undefined && !t.fresh && !live.has(`${threadId} ${turnId}`);
+        const before = t.total ?? (t.fresh ? NONE : replay ? now : beyond(now, codexTokens(last)));
+        const delta = beyond(now, before);
+        // A thread this process opened: its first input is Codex's own instructions and tools, and what it was sent.
+        if (t.total === undefined && t.fresh && t.model && !openings.has(t.model)) openings.set(t.model, { ...codexTokens(last), output: 0 });
+        t.total = now;
+        t.last = codexTokens(last);
+        t.streamed = 0;
+        const event = usage(new Map([[modelOf(t), delta]]), login());
+        if (event) send(event);
+      });
     },
     /**
      * A turn of the thread ended. Cut by an interrupt, the response it had in flight is reported as
@@ -252,13 +272,15 @@ export function codexUsage(send: (event: Usage) => void, login: () => UsageLogin
     ended(threadId: string, status: string) {
       if (status !== "interrupted") return;
       const t = thread(threadId);
-      const opening = openings.get(modelOf(t));
-      const sent = tokensOf(t.sent);
-      const input = t.last ?? (opening && opening.input + opening.cacheRead > sent ? opening : { ...NONE, input: sent });
-      const cut = { ...input, output: tokensOf(t.streamed) };
-      t.streamed = 0;
-      const event = usage(new Map([[modelOf(t), cut]]), login(), true);
-      if (event) send(event);
+      inOrder(t, () => {
+        const opening = openings.get(modelOf(t));
+        const sent = tokensOf(t.sent);
+        const input = t.last ?? (opening && opening.input + opening.cacheRead > sent ? opening : { ...NONE, input: sent });
+        const cut = { ...input, output: tokensOf(t.streamed) };
+        t.streamed = 0;
+        const event = usage(new Map([[modelOf(t), cut]]), login(), true);
+        if (event) send(event);
+      });
     },
   };
 }

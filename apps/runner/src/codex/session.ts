@@ -599,6 +599,13 @@ function codexNotifications(ctx: {
         if (state.running) learnTurn(turn.id);
       } else {
         state.others.set(threadId, turn.id);
+        // Codex names a subagent's model only when asked, and may resume it on another one: asked as each of its turns starts.
+        usage.asked(threadId);
+        void state.rpc
+          ?.request("thread/read", { threadId })
+          .then((read) => read.thread.model)
+          .catch(() => null)
+          .then((model) => guarded(n.method, () => usage.named(threadId, model)));
         // Held: a subagent's turn that starts now is cut as well.
         if (state.held) void state.rpc?.request("turn/interrupt", { threadId, turnId: turn.id }).catch(() => undefined);
       }
@@ -612,27 +619,31 @@ function codexNotifications(ctx: {
     }
   }
 
-  return {
-    receive: (n: ServerNotification) => {
-      // A throw here would escape the app-server's stdout listener and end the runner with every
-      // session on it. A notification this session can't follow (a Codex whose shapes differ) ends it.
+  /**
+   * A throw while handling a notification would escape the app-server's stdout listener and end the runner with every
+   * session on it. A notification this session can't follow (a Codex whose shapes differ) ends it.
+   */
+  function guarded(method: string, handle: () => void) {
+    try {
+      handle();
+    } catch {
+      // Ended already (by an earlier one, or its outcome): nothing left to stop or log.
+      if (state.finished) return;
+      console.error(`dispand-runner: session ${start.sessionId} got a codex ${method} notification it can't handle: stopped`);
       try {
-        onNotification(n);
+        finish({
+          type: "error",
+          message: `codex sent a notification the runner can't handle (${method}): update dispand-runner, or use a Codex version it supports`,
+        });
       } catch {
-        // Ended already (by an earlier one, or its outcome): nothing left to stop or log.
-        if (state.finished) return;
-        console.error(`dispand-runner: session ${start.sessionId} got a codex ${n.method} notification it can't handle: stopped`);
-        try {
-          finish({
-            type: "error",
-            message: `codex sent a notification the runner can't handle (${n.method}): update dispand-runner, or use a Codex version it supports`,
-          });
-        } catch {
-          // Its error couldn't be written either (a full disk): the session is stopped all the same, and the runner goes on.
-          console.error(`dispand-runner: session ${start.sessionId}'s error couldn't be recorded`);
-        }
+        // Its error couldn't be written either (a full disk): the session is stopped all the same, and the runner goes on.
+        console.error(`dispand-runner: session ${start.sessionId}'s error couldn't be recorded`);
       }
-    },
+    }
+  }
+
+  return {
+    receive: (n: ServerNotification) => guarded(n.method, () => onNotification(n)),
     toolsInFlight: () => inFlight.size,
   };
 }
@@ -917,7 +928,10 @@ export function startCodexSession(start: CodexSessionStart, cwd: string, session
     lastText: "",
   };
   const emit = (e: HarnessEvent) => {
-    if (!state.finished) sessionEmit(e.type === "turn-end" && state.turnId ? { ...e, turnId: state.turnId } : e);
+    if (state.finished) return;
+    // What was used comes before the end of the turn, or of the session.
+    if (e.type === "turn-end" || e.type === "result" || e.type === "error") usage.settle();
+    sessionEmit(e.type === "turn-end" && state.turnId ? { ...e, turnId: state.turnId } : e);
   };
   const questions = ownerQuestions(emit);
   const ask = questions.ask;

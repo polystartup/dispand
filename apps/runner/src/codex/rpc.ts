@@ -26,6 +26,7 @@ interface Results {
   "accountSession/list": import("./protocol/v2/AccountSessionsResponse.ts").AccountSessionsResponse;
   "thread/start": ThreadStartResponse;
   "thread/resume": ThreadResumeResponse;
+  "thread/read": import("./protocol/v2/ThreadReadResponse.ts").ThreadReadResponse;
   "turn/start": TurnStartResponse;
   "config/read": import("./protocol/v2/ConfigReadResponse.ts").ConfigReadResponse;
   "hooks/list": import("./protocol/v2/HooksListResponse.ts").HooksListResponse;
