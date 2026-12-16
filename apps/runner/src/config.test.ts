@@ -80,6 +80,7 @@ test("a state folder where sessions may write is refused, through a link too", a
   await symlink("/tmp", join(base, "link"));
   await mkdir(join(base, "scratch"));
   await symlink(join(base, "state"), join(base, "scratch", "link"));
+  await symlink("scratch/link", join(base, "link-to-link"));
   const load = (env: NodeJS.ProcessEnv) => () => loadConfig(path, env, join(base, "home"));
   for (const env of [
     { XDG_STATE_HOME: "/tmp/state" },
@@ -87,6 +88,7 @@ test("a state folder where sessions may write is refused, through a link too", a
     { XDG_STATE_HOME: join(base, "scratch"), TMPDIR: join(base, "scratch") },
     // Through a link a session could replace, whatever it leads to now.
     { XDG_STATE_HOME: join(base, "scratch", "link"), TMPDIR: join(base, "scratch") },
+    { XDG_STATE_HOME: join(base, "link-to-link"), TMPDIR: join(base, "scratch") },
     // A temporary folder inside the runner's own.
     { XDG_STATE_HOME: join(base, "state"), TMPDIR: join(base, "state", "dispand-runner", "plugins") },
     // The default one, in a home that is itself temporary.
@@ -94,6 +96,9 @@ test("a state folder where sessions may write is refused, through a link too", a
   ])
     expect(load(env), JSON.stringify(env)).toThrow(/state dir .* must not contain or be inside the temporary folder/);
   expect(load({ XDG_STATE_HOME: join(base, "state"), TMPDIR: join(base, "scratch") })).not.toThrow();
+  // A link sessions can't write to is fine.
+  await symlink(join(base, "state"), join(base, "kept"));
+  expect(load({ XDG_STATE_HOME: join(base, "kept"), TMPDIR: join(base, "scratch") })).not.toThrow();
 });
 
 test("a Read of ~/.codex/auth.json is denied, and a root inside ~/.codex is refused", async () => {

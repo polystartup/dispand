@@ -1,8 +1,8 @@
 import { createHash } from "node:crypto";
-import { mkdirSync, readdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync } from "node:fs";
 import { isIPv4 } from "node:net";
 import { homedir } from "node:os";
-import { dirname, isAbsolute, join, resolve } from "node:path";
+import { dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { McpServerName } from "@dispand/runner-protocol";
 import { z } from "zod";
 import { inside, isConfigPath, realOf } from "./boundary.ts";
@@ -201,13 +201,28 @@ export function ownStateDir(state: string, configDir: string): string {
 /** Where a sandboxed command may write whatever its session: Codex's `:workspace` opens `/tmp` and `TMPDIR`. */
 const temporaryDirs = (env: NodeJS.ProcessEnv) => ["/tmp", ...(env.TMPDIR ? [env.TMPDIR] : [])];
 
+/** `path` as written, then as each link on its way is followed: whoever can write to one of these places can lead it elsewhere. */
+function steps(path: string, left = 40): string[] {
+  const parts = path.split(sep);
+  for (let n = 2; left > 0 && n <= parts.length; n++) {
+    const at = parts.slice(0, n).join(sep);
+    try {
+      return [path, ...steps(resolve(dirname(at), readlinkSync(at), ...parts.slice(n)), left - 1)];
+    } catch {
+      // Not a link, or nothing there yet.
+    }
+  }
+  return [path];
+}
+
 function checkRoots(config: RunnerConfig, runnerConfigDir: string, env: NodeJS.ProcessEnv, home: string): RunnerConfig {
   const machine = machineConfigPaths(runnerConfigDir, env, home);
   const state = runnerStateDir(env, home);
   const stateClash = overlapping(state, machine);
   if (stateClash) throw new Error(`the runner's state dir ${state} must not contain or be inside ${stateClash}`);
-  // As written too: a session could replace a link it holds, wherever that leads now.
-  const temporary = overlapping(state, temporaryDirs(env)) ?? temporaryDirs(env).find((dir) => inside(state, resolve(dir)));
+  const through = steps(state);
+  const temporary =
+    overlapping(state, temporaryDirs(env)) ?? temporaryDirs(env).find((dir) => through.some((at) => inside(at, resolve(dir)) || inside(at, realOf(dir))));
   if (temporary) {
     throw new Error(
       `the runner's state dir ${state} must not contain or be inside the temporary folder ${temporary}, where sessions may write: set XDG_STATE_HOME to another folder`,
