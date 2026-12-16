@@ -1,3 +1,5 @@
+import { createSocket } from "node:dgram";
+import { networkInterfaces } from "node:os";
 import AxeBuilder from "@axe-core/playwright";
 import { expect as baseExpect, test, type Page } from "@playwright/test";
 import { startFakeMcp, type FakeMcp } from "../../../packages/domain/src/tools/test-server.ts";
@@ -962,6 +964,41 @@ test("a generated artifact shows as a card, runs only after Run, in a frame that
   await expect(frame.locator("#chart rect")).toHaveCount(5);
   expect(model!.requests).toHaveLength(before + 2);
   expect(await shown()).toHaveLength(1);
+});
+
+test("a running artifact's WebRTC reaches no server in Chromium, the only browser that applies the page's connection list", async ({ page, context }) => {
+  // A STUN server on this machine's own address, which counts what it gets. Browsers don't offer the loopback one.
+  let packets = 0;
+  const server = createSocket("udp4").on("message", () => packets++);
+  await new Promise<void>((done) => server.bind(0, done));
+  const host = Object.values(networkInterfaces())
+    .flat()
+    .find((address) => address?.family === "IPv4" && !address.internal)!.address;
+  const call = `<script>const pc = new RTCPeerConnection({ iceServers: [{ urls: "stun:${host}:${server.address().port}" }] }); pc.createDataChannel("rows"); pc.createOffer().then((offer) => pc.setLocalDescription(offer));</script>`;
+  // The frame an artifact runs in: sandboxed, its code in `srcdoc`, under its page's headers.
+  const run = (where: Page) =>
+    where.evaluate((code) => {
+      const frame = document.createElement("iframe");
+      frame.setAttribute("sandbox", "allow-scripts");
+      frame.srcdoc = code;
+      document.body.appendChild(frame);
+    }, call);
+
+  // On a page without the header, the packets leave: every browser can send them here.
+  await context.route(`${PROBE}/**`, (route) => route.fulfill({ contentType: "text/html", body: "<p>No header</p>" }));
+  const control = await context.newPage();
+  await control.goto(`${PROBE}/control`);
+  await run(control);
+  await expect.poll(() => packets).toBeGreaterThan(0);
+  await control.close();
+
+  await signIn(page);
+  packets = 0;
+  await run(page);
+  await page.waitForTimeout(3000);
+  // Firefox and WebKit ignore the header. The day one applies it, this fails: correct docs/security/browser.md then.
+  expect(packets > 0).toBe(context.browser()!.browserType().name() !== "chromium");
+  server.close();
 });
 
 // An artifact that reads the theme the host passes it, and says again when it changes.

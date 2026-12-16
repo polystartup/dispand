@@ -51,7 +51,8 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
 - **An agent's text is shown formatted, and loads nothing.**
   [`AgentText.test.tsx`](apps/web/src/components/chat/AgentText.test.tsx): "it loads nothing from elsewhere: only the app's own files as images, and no raw HTML".
 - **An artifact runs only when its viewer clicks Run, alone in an opaque frame.**
-  [`assistant.spec.ts`](apps/web/e2e/assistant.spec.ts) (end to end): "a generated artifact shows as a card, runs only after Run, in a frame that reaches nothing".
+  [`assistant.spec.ts`](apps/web/e2e/assistant.spec.ts) (end to end): "a generated artifact shows as a card, runs only after Run, in a frame that reaches nothing" and
+  "a running artifact's WebRTC reaches no server in Chromium, the only browser that applies the page's connection list".
 - **File downloads never run in the app's origin**: only a sniffed raster image is shown inline.
   [`files.test.ts`](apps/web/src/server/files.test.ts): "an SVG or HTML named .png is served as a download, never inline".
 - **First-run setup creates the initial owner** only with the setup code, and only once.
