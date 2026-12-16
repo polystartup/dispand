@@ -399,6 +399,8 @@ test("run controls › a manager, not a member, sees to a failure and stops a Jo
   await db.update(runs).set({ sharedAt: new Date(), failureAcknowledgedAt: null, failureAcknowledgedBy: null }).where(eq(runs.id, s.runId));
   expect(await answered("runs.acknowledge", failure, s.bo)).toMatchObject({ refused: "NOT_FOUND" });
   expect(await answered("runs.acknowledge", failure, s.mia)).toEqual({ out: { acknowledged: true } });
+  // Nor does sharing let a manager stop what it consulted.
+  expect(await answered("spending.stopJobs", named, s.mia)).toEqual({ out: { jobs: 0 } });
   // Ana's own: the Job her conversation consulted, which no one else could stop.
   expect(await answered("spending.stopJobs", named, s.ana)).toEqual({ out: { jobs: 1 } });
 });

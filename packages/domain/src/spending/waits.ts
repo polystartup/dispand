@@ -180,10 +180,11 @@ const chatStep = sql`(coalesce((${stepRuns.start}->>'interactive')::boolean, fal
 
 /**
  * Whether `reader` may stop this paused run, of those they read (`readableRun`): their own, or, when they manage the
- * workspace, any but another person's chat or workflow run. Being readable never makes a run theirs to stop.
+ * workspace, any but another person's conversation, what it consulted, or workflow run. Being readable, as a shared
+ * conversation is, never makes a run theirs to stop.
  */
-const mayStop = (reader: { id: string; manages: boolean }, r: { ownerId: string | null; source: string; chat: boolean }) =>
-  r.ownerId === reader.id || (reader.manages && !r.chat && r.source !== "workflow");
+const mayStop = (reader: { id: string; manages: boolean }, r: { ownerId: string | null; conversationId: string | null; source: string; chat: boolean }) =>
+  r.ownerId === reader.id || (reader.manages && !r.conversationId && !r.chat && r.source !== "workflow");
 
 /**
  * Of `runIds`, those budget `by` holds that `reader` may stop (`mayStop`). Read by the steps' marks, before the runs are locked, and again under their locks
@@ -197,7 +198,7 @@ export async function stoppable(
   runIds: string[],
 ): Promise<string[]> {
   const rows = await tx
-    .select({ id: runs.id, ownerId: runs.ownerId, source: runs.source, chat: sql<boolean>`bool_or(${chatStep})` })
+    .select({ id: runs.id, ownerId: runs.ownerId, conversationId: runs.conversationId, source: runs.source, chat: sql<boolean>`bool_or(${chatStep})` })
     .from(stepRuns)
     .innerJoin(runs, eq(runs.id, stepRuns.runId))
     .where(and(inArray(runs.id, runIds), eq(runs.workspaceId, workspaceId), inArray(runs.status, ACTIVE_RUN), reader.readable))
@@ -335,6 +336,7 @@ export async function whatWaits(
       triggerName: runs.jobTriggerName,
       live: triggers.name,
       ownerId: runs.ownerId,
+      conversationId: runs.conversationId,
       source: runs.source,
       chat: sql<boolean>`bool_or(${chatStep})`,
     })

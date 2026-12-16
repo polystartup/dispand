@@ -53,8 +53,9 @@ function ConversationRow({ row, today, onNavigate }: { row: Conversation; today:
 }
 
 /** One group of the list, gone when it has nothing. */
-function Audience({ scope, rows, today, onNavigate }: { scope: Conversation["scope"]; rows: Conversation[]; today: string; onNavigate: () => void }) {
+function Audience({ scope, all, today, onNavigate }: { scope: Conversation["scope"]; all: Conversation[]; today: string; onNavigate: () => void }) {
   const { t } = useTranslation("shell");
+  const rows = all.filter((row) => row.scope === scope);
   const [expanded, setExpanded] = useState(true);
   const Chevron = expanded ? ChevronDown : ChevronRight;
   if (!rows.length) return null;
@@ -85,16 +86,8 @@ export function SidebarConversations({ onNavigate }: { onNavigate: () => void })
     return () => observer.disconnect();
   }, []);
   const feed = useQuery(orpc.runs.conversations.queryOptions({ input: {}, enabled: visible, refetchInterval: 30_000 }));
-  const audience = (scope: Conversation["scope"]) =>
-    !feed.isError &&
-    feed.data && (
-      <Audience
-        scope={scope}
-        today={new Date(feed.dataUpdatedAt).toDateString()}
-        rows={feed.data.filter((row) => row.scope === scope)}
-        onNavigate={onNavigate}
-      />
-    );
+  // A refused or failed read leaves nothing of the last one.
+  const group = { all: (!feed.isError && feed.data) || [], today: new Date(feed.dataUpdatedAt).toDateString(), onNavigate };
   return (
     <section ref={region} aria-label={t("history.heading")} className="mt-4 border-t border-line pt-4">
       <h2 className="px-3 pb-1 text-[13px] font-semibold text-fg">{t("history.heading")}</h2>
@@ -112,12 +105,12 @@ export function SidebarConversations({ onNavigate }: { onNavigate: () => void })
       ) : (
         !feed.data.length && <p className="px-3 pb-2 text-xs text-faint">{t("history.empty")}</p>
       )}
-      {audience("personal")}
+      <Audience scope="personal" {...group} />
       {/* Under the reader's own: Your work lists no one else's. */}
       <Link to="/work" onClick={onNavigate} className="inline-flex min-h-9 items-center rounded-lg px-3 text-xs font-medium text-accent hover:underline">
         {t("history.viewAll")}
       </Link>
-      {audience("workspace")}
+      <Audience scope="workspace" {...group} />
     </section>
   );
 }

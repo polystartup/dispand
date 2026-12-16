@@ -1,6 +1,7 @@
 import { and, eq, inArray, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { firstChatTrigger } from "../agents/chat-trigger.ts";
+import type { Db } from "../db/client.ts";
 import { agents, questions, runs, workflowVersions } from "../db/schema.ts";
 import { idleChatTurn, noQueuedChatInput } from "../engine/discovery.ts";
 import { qualifies } from "../engine/routing.ts";
@@ -35,6 +36,13 @@ type Conversation = {
   activityAt: Date;
 };
 
+/** The runs with a decision waiting for `personId`. */
+const asking = (db: Db, personId: string) =>
+  db
+    .select({ id: questions.runId })
+    .from(questions)
+    .where(and(eq(questions.addresseeId, personId), eq(questions.status, "pending"), inArray(questions.kind, ["question", "approval"])));
+
 /**
  * A person's own conversations in the selected workspace, and those others share with it, by whose they are. Filter and
  * rank before applying each audience's limit.
@@ -67,10 +75,6 @@ export const conversations = memberProcedure
     // top three: summarizing every readable run would grow with the history.
     // `workspace`: someone else's conversation, read once they share it.
     const workspaceScope = sql`(${runs.ownerId} is distinct from ${actorId})`;
-    const asksReader = db
-      .select({ id: questions.runId })
-      .from(questions)
-      .where(and(eq(questions.addresseeId, actorId), eq(questions.status, "pending"), inArray(questions.kind, ["question", "approval"])));
     const latestEnded = (inWorkspace: boolean) =>
       db
         .select({ id: runs.id })
@@ -93,7 +97,7 @@ export const conversations = memberProcedure
         ? undefined
         : or(
             inArray(runs.status, ["running", "waiting"]),
-            inArray(runs.id, asksReader),
+            inArray(runs.id, asking(db, actorId)),
             inArray(runs.id, latestEnded(true)),
             inArray(runs.id, latestEnded(false)),
           );
