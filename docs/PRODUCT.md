@@ -39,7 +39,7 @@ Status: Prototype
     other agents. Managers see in the Audit who chatted with which agent, when, and what it changed, never what it says. What an agent writes
     from it (a row, a file) is the workspace's, and shows a link to the conversation only to its person.
   - **Its person may share a conversation with the workspace**, all of it and what comes next, and stop at any time. The dialog says what
-    colleagues will read, and which of their private conversations and memory it may quote, when it read some. Colleagues read it live on the same chat page, its cards included, and answer, approve and stop nothing; only its person writes in it, and
+    colleagues will read, which of their private conversations and memory it may quote, when it read some, and which machines keep a copy. A chat on a dashboard is shared from there too. Colleagues read it live on the same chat page, its cards included, and answer, approve and stop nothing; only its person writes in it, and
     nobody is told. While it is shared, its agents read what the workspace reads and save to its memories. When its person leaves, it stops and stays readable.
   - **Shared conversations are found in the sidebar and in search**, under "Shared by others", with their agent and their person's name, which a search
     finds too. Yours come first, under "Yours", and say when they are shared. A private one is in nobody else's list, count or search.

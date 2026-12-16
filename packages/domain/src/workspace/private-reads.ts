@@ -1,11 +1,12 @@
-import { eq, inArray } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
 import { conversationReads, runs } from "../db/schema.ts";
+import { CLOUD_SOURCE } from "../engine/harness.ts";
 import { meter } from "../telemetry/index.ts";
 
 // What a private conversation read of its person's other private conversations with the same agent, and of their private
 // memory with it, kept at the read: its answers may quote them, so its person is told before they share it. Each is
-// recorded once: a conversation by its id alone, the memory as one thing.
+// recorded once: a conversation by its id alone, the memory as one thing. So is each runner the conversation left, which keeps a copy of it.
 
 const reads = meter("workspace").counter("dispand.conversation.reads", {
   description: "What a private conversation read for the first time of its person's other private things with its agent, by kind",
@@ -14,6 +15,8 @@ const reads = meter("workspace").counter("dispand.conversation.reads", {
 /** The sources that are no conversation's id: the person's private memory with the agent, and a conversation that began before its reads were kept (migration 0179). */
 export const MEMORY = "memory";
 const BEFORE = "before";
+/** Before the id of a runner it ran on (`workflows/conversation-runners.ts`). */
+export const RAN_ON = "ran-on:";
 
 /**
  * `read`'s value; for a Job, with the conversations (`from`, null for a run in none, or `MEMORY`) whose content it holds
@@ -64,8 +67,25 @@ export async function privateReadsOf(db: Db, conversationId: string): Promise<{ 
   const rows = await db.select({ source: conversationReads.source }).from(conversationReads).where(eq(conversationReads.conversationId, conversationId));
   const sources = rows.map((r) => r.source);
   return {
-    conversations: sources.filter((s) => s !== MEMORY && s !== BEFORE).length,
+    conversations: sources.filter((s) => s !== MEMORY && s !== BEFORE && !s.startsWith(RAN_ON)).length,
     memory: sources.includes(MEMORY),
     before: sources.includes(BEFORE),
   };
+}
+
+/**
+ * Keeps the runner a chat's step leaves, in the transaction that replaces its session: the step tells the last one alone. Nothing for
+ * a run that is no conversation, or on a cloud model.
+ */
+export async function recordRunner(tx: Tx, { runId, runnerId }: { runId: string; runnerId: string | null }): Promise<void> {
+  if (!runnerId || runnerId === CLOUD_SOURCE) return;
+  const [conversation] = await tx
+    .select({ id: runs.id })
+    .from(runs)
+    .where(and(eq(runs.id, runId), eq(runs.conversationId, runs.id)));
+  if (!conversation) return;
+  await tx
+    .insert(conversationReads)
+    .values({ conversationId: runId, source: `${RAN_ON}${runnerId}` })
+    .onConflictDoNothing();
 }

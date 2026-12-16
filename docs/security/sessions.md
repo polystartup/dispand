@@ -76,6 +76,8 @@
   Code session and, without being asked, any command of either CLI under `bypassPermissions` run as that user, so they can read
   both, with the private memory in the transcript. An organization that needs them kept from colleagues runs the image.
   A conversation that moves to another runner is sent there whole, and its copy on the former one stays.
+  Its sharing dialog names every runner it ran on, one removed since too, and the next one when that is another (`workflows/conversation-runners.ts`). Nobody shares before
+  they were told. A workflow's chat that had already moved before this was kept misses the runners it left then.
 - **A personal subscription is spent only by its subscriber's own attended actions, checked at
   each use, and never enters a worker** (`apps/runner/src/subscriptions/`,
   `packages/domain/src/runners/grants.ts`). It must never happen that a subscription credential

@@ -8,6 +8,9 @@
   "sharedChatAction": "Partagée avec l’espace de travail. Choisir qui peut lire cette conversation",
   "whoReads": "Personne d’autre que vous ne peut lire cette conversation tant que vous ne la partagez pas. Ce qu’elle modifie dans l’espace de travail est visible par tout le monde.",
   "runnerCopy": "Elle s’exécute sur {{runner}} : cette machine en garde une copie.",
+  "runnerKept_one": "Elle s’est exécutée sur {{runners}} : cette machine en garde une copie.",
+  "runnerKept_other": "Elle s’est exécutée sur {{runners}} : ces machines en gardent une copie.",
+  "runnerNext": "Elle s’exécutera ensuite sur {{runner}} : cette machine en gardera une copie.",
   "runnerShared": "Toute personne qui discute avec un agent sur {{runner}} peut lui faire lire cette copie.",
   "share": {
     "privateTitle": "Personne d’autre que vous ne peut lire cette conversation",
