@@ -298,8 +298,9 @@ export function connectionTarget(db: Db, secrets: SecretBox, row: Row): ToolTarg
   return { ...target, oauth: oauthStore(db, secrets, row) };
 }
 
-/** Whether a tool read twice is at the same address, signed in to the same way. */
-export const sameAddress = (a: Row, b: Row) => (["url", "urlSealed", "transport", "auth"] as const).every((c) => a[c] === b[c]);
+/** Whether a tool read twice is at the same address, with the same OAuth sign-in, its tokens refreshed or not. */
+export const sameTool = (secrets: SecretBox, a: Row, b: Row) =>
+  (["url", "urlSealed", "transport", "auth"] as const).every((c) => a[c] === b[c]) && sameSignIn(secrets, a.id, a.oauthSealed, b.oauthSealed);
 
 /**
  * Lists the tool's actions again and stores them, or the reason it failed (the last actions
@@ -316,8 +317,7 @@ export async function refreshActions(db: Db, secrets: SecretBox, connector: Tool
   const updated = await db.transaction(async (tx) => {
     const [now] = await tx.select().from(toolsTable).where(eq(toolsTable.id, row.id)).for("update");
     // Pointed elsewhere or signed in otherwise meanwhile: neither the actions nor the failure is about what the tool is now.
-    const same = now && sameAddress(now, row) && isDeepStrictEqual(now.headersSealed, row.headersSealed);
-    if (!same || !sameSignIn(secrets, row.id, now.oauthSealed, row.oauthSealed)) return now;
+    if (!now || !sameTool(secrets, now, row) || !isDeepStrictEqual(now.headersSealed, row.headersSealed)) return now;
     return (await tx.update(toolsTable).set(values).where(eq(toolsTable.id, row.id)).returning())[0];
   });
   // Deleted meanwhile: what was listed belongs to nobody.

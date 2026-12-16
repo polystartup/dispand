@@ -807,12 +807,27 @@ test("a call that waited for a refresh while its tool was signed out leaves it s
   expect(await t.signedIn()).toEqual({ status: "authorize", tokens: undefined });
 });
 
-test("a caller that read the tool before another account was signed in calls as that account", async () => {
+test("a caller that read the tool before another account was signed in is refused, and told that the tool changed", async () => {
   const t = await interrupted();
   const read = await row(t.ctx, t.id);
   await connect(t.ctx, t.id, GIVEN);
   const installed = new InstalledTools(t.ctx.db, t.ctx.secrets, t.ctx.tools);
+  expect(await installed.call(read, "echo", { text: "hi" }, new AbortController().signal)).toEqual({ ok: false, error: keyed("tools.changed") });
+});
+
+test("a call sends the headers the tool has now, not those its caller read", async () => {
+  const mcp = await startFakeMcp([echo], "streamable-http");
+  closers.push(mcp.close);
+  const ctx = await context();
+  const given = { name: "Mail", url: mcp.url, transport: "streamable-http" as const, headers: { authorization: "Bearer last", "x-team": "a" } };
+  const { id } = await call(router.tools.create, given, { context: ctx });
+  const read = await row(ctx, id);
+  await call(router.tools.update, { id, headers: { authorization: "" } }, { context: ctx });
+  const sent: Record<string, string>[] = [];
+  const connector: Ctx["tools"] = { ...ctx.tools, callAction: async (target, ...rest) => (sent.push(target.headers), ctx.tools.callAction(target, ...rest)) };
+  const installed = new InstalledTools(ctx.db, ctx.secrets, connector);
   expect(await installed.call(read, "echo", { text: "hi" }, new AbortController().signal)).toMatchObject({ ok: true });
+  expect(sent).toEqual([{ "x-team": "a" }]);
 });
 
 test("a caller that read the tool before it was pointed elsewhere and signed in sends the last server nothing", async () => {

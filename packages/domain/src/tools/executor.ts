@@ -13,7 +13,7 @@ import { coerceArguments, toolErrorText, toolOutputs, type ArgValue } from "./ar
 import { stored } from "../messages/index.ts";
 import { ToolError, type ToolConnector, type ToolResult } from "./mcp.ts";
 import { enabledActions } from "./catalog.ts";
-import { connectionTarget, sameAddress } from "./store.ts";
+import { connectionTarget, sameTool } from "./store.ts";
 
 type Row = typeof toolsTable.$inferSelect;
 
@@ -90,12 +90,9 @@ export class InstalledTools {
       if (current.disabled.includes(action)) return { ok: false, error: stored("tools.call.disabled", { name: tool.name, action }) };
       if (!current.actions.some((a) => a.name === action)) return { ok: false, error: stored("tools.call.noAction", { name: tool.name, action }) };
       if (tool.kind !== "http") return { ok: false, error: stored("tools.call.onRunner", { name: tool.name }) };
-      // What was meant for one server is never sent to another, nor to the one the tool just left.
-      if (!sameAddress(current, tool)) return { ok: false, error: stored("tools.changed") };
-      // As whom the tool is signed in now.
-      const { oauthSealed, oauthStatus } = current;
-      const target = connectionTarget(this.db, this.secrets, { ...tool, oauthSealed, oauthStatus });
-      return { ok: true, result: await this.connector.callAction(target, action, args, signal) };
+      // What was meant for one server, or one account, is never sent to another, nor to the one the tool just left.
+      if (!sameTool(this.secrets, current, tool)) return { ok: false, error: stored("tools.changed") };
+      return { ok: true, result: await this.connector.callAction(connectionTarget(this.db, this.secrets, current), action, args, signal) };
     } catch (error) {
       if (error instanceof ToolError) return { ok: false, error: error.stored };
       if (error instanceof SecretError) return { ok: false, error: stored("tools.call.headers", { name: tool.name }) };
