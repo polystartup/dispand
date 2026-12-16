@@ -1,4 +1,4 @@
-import { nativeTwins, skillCommands, skillInputs } from "./skills.ts";
+import { skillCommands, skillInputs, skillsOff } from "./skills.ts";
 import { installNativePlugins } from "./native-plugins.ts";
 import { managedLoaded, managedLoadedError, type ManagedNative } from "../sandbox/native-plugins.ts";
 import type { Launch } from "../sandbox/worker.ts";
@@ -666,10 +666,10 @@ export function codexThreadOptions(ctx: {
   /** The MCP servers the user's config.toml names. */
   configured: string[];
   nativePrompts: Awaited<ReturnType<typeof installNativePlugins>>;
-  /** The skills this thread goes without (`nativeTwins`), by their `SKILL.md`. */
-  skillsOff: string[];
+  /** The skills this thread goes without (`skillsOff`), by their `SKILL.md`. */
+  without: string[];
 }) {
-  const { start, cwd, deps, restricted, bypass, denied, programs, configured, nativePrompts, skillsOff } = ctx;
+  const { start, cwd, deps, restricted, bypass, denied, programs, configured, nativePrompts, without } = ctx;
   // Codex starts MCP servers alongside the first turn: the Job's own is required, so that turn
   // waits for the Job's tools (and the session fails if they can't start) instead of going without them.
   const job = deps.jobServer === undefined ? undefined : deps.mcp?.servers[deps.jobServer];
@@ -699,7 +699,7 @@ export function codexThreadOptions(ctx: {
       ...(start.effort ? { model_reasoning_effort: start.effort } : {}),
       ...(Object.keys(nativePrompts).length ? { plugins: nativePrompts } : {}),
       // Beside the skills the user turned off, which Codex reads from each layer (checked with codex 0.177.4).
-      ...(skillsOff.length ? { skills: { config: skillsOff.map((path) => ({ path, enabled: false })) } } : {}),
+      ...(without.length ? { skills: { config: without.map((path) => ({ path, enabled: false })) } } : {}),
     },
     developerInstructions: start.systemPrompt || null,
   };
@@ -775,7 +775,7 @@ async function openThread(
       : {};
   const roots = deps.pluginRoots ?? [];
   if (roots.length > 0) await codex.request("skills/extraRoots/set", { extraRoots: roots.map((root) => join(root, "skills")) });
-  const skillsOff = deps.skillAliases?.length ? [...nativeTwins(await listSkills(codex, cwd), deps.skillAliases).keys()].map((s) => s.path) : [];
+  const without = deps.skillAliases?.length ? skillsOff(await listSkills(codex, cwd), deps.skillAliases).map((s) => s.path) : [];
   // Codex merges our servers key by key into a same-named one of the user's config.toml: a
   // stdio one fails the config, any other mixes its settings (headers, enabled) into ours.
   const ours = Object.keys(deps.mcp?.servers ?? {});
@@ -793,7 +793,7 @@ async function openThread(
     programs,
     configured,
     nativePrompts,
-    skillsOff,
+    without,
   });
   // `Sessions` passes a CLI session id only for a thread the runner recorded for this run folder.
   const opened = await pastPlaceholders(() =>

@@ -87,9 +87,10 @@ export type SessionsOptions = {
   claudeVersion: string | undefined;
   /**
    * Where skill packages come from and go: Dispand (`server`, the runner's `token`) and
-   * `runnerStateDir()`. Without it, a start that asks for skills is refused.
+   * `ownStateDir()`. Without it, a start that asks for skills is refused. `pluginServersDir`: where
+   * plugins' servers and their data are kept (`runnerStateDir()`), else `stateDir`.
    */
-  skills?: { server: string; token: string; stateDir: string; fetch?: typeof fetchPackages };
+  skills?: { server: string; token: string; stateDir: string; pluginServersDir?: string; fetch?: typeof fetchPackages };
   /** Where a Codex its own installer put inside its home is copied, for sessions to run it. */
   codexCopies?: CodexCopies;
   /**
@@ -687,7 +688,9 @@ export class Sessions {
       for (const ref of start.restricted ? [] : start.mcpServers) {
         if (ref.type !== "plugin") continue;
         if (!skills) throw new ToolRefused("this runner can't start plugin servers");
-        const launch = await launchPluginServer(this.config, skills.stateDir, ref, (id) => fetchPlugin(skills.server, skills.token, id));
+        const launch = await launchPluginServer(this.config, skills.pluginServersDir ?? skills.stateDir, ref, (id) =>
+          fetchPlugin(skills.server, skills.token, id),
+        );
         if (!sandbox) launches.set(ref.name, launch);
         else {
           if (this.shuttingDown || stopped()) return await halt();

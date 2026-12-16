@@ -166,7 +166,7 @@
   `GET /runner/packages/<id>?session=<session id>` (Bearer runner token; `packageForRunner` in
   `skills/runner-access.ts` gives only a package an agent on that runner uses, which needs the
   agent skills, so none yet). It then writes each one
-  read-only as a plugin under `runnerStateDir()/sessions/<hash of the session id>/plugins/<name>`
+  read-only as a plugin under `ownStateDir()/sessions/<hash of the session id>/plugins/<name>`
   (`apps/runner/src/skills.ts`: the runner's own `.claude-plugin/plugin.json`, then
   `skills/<path>`, each `SKILL.md` rewritten by `canonicalSkillMd` with only `name` and
   `description` (one line, no `---`) in its frontmatter and every `@` turned into `＠`). Those are loaded as the SDK's `plugins` (`skipMcpDiscovery`), readable by the

@@ -1,9 +1,11 @@
 import { chmod, mkdir, mkdtemp, readdir, readFile, realpath, rm, stat, symlink, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
 import { permissionBoundary } from "./boundary.ts";
 import { codexEnv, loadConfig, loadToken, machineConfigPaths, preparePairing, runnerStateDir, serverUrl, stateDir } from "./config.ts";
+
+/** Where these tests make their folders: a runner refuses to keep its state in a temporary folder sessions may write to. */
+const SCRATCH = "/var/tmp";
 
 const made: string[] = [];
 afterEach(async () => {
@@ -11,7 +13,7 @@ afterEach(async () => {
 });
 
 async function configWith(server: string) {
-  const dir = await mkdtemp(join(tmpdir(), "config-"));
+  const dir = await mkdtemp(join(SCRATCH, "config-"));
   made.push(dir);
   const path = join(dir, "config.json");
   await writeFile(path, JSON.stringify({ server, roots: ["/srv/work"] }));
@@ -37,7 +39,7 @@ test.each([
 });
 
 test("a root that contains or sits inside the machine's config is refused", async () => {
-  const base = await realpath(await mkdtemp(join(tmpdir(), "roots-")));
+  const base = await realpath(await mkdtemp(join(SCRATCH, "roots-")));
   made.push(base);
   const home = join(base, "home");
   const runnerConfig = join(home, ".config", "dispand-runner");
@@ -69,8 +71,28 @@ test("a root that contains or sits inside the machine's config is refused", asyn
   expect(runnerStateDir({ XDG_STATE_HOME: "relative" }, "/home/me")).toBe("/home/me/.local/state/dispand-runner");
 });
 
+test("a state folder where sessions may write is refused, through a link too", async () => {
+  const base = await realpath(await mkdtemp(join(SCRATCH, "state-")));
+  made.push(base);
+  const path = join(base, "config", "config.json");
+  await mkdir(join(base, "config"));
+  await writeFile(path, JSON.stringify({ server: "https://dispand.lan", roots: [join(base, "root")] }));
+  await symlink("/tmp", join(base, "link"));
+  await mkdir(join(base, "scratch"));
+  const load = (env: NodeJS.ProcessEnv) => () => loadConfig(path, env, join(base, "home"));
+  for (const env of [
+    { XDG_STATE_HOME: "/tmp/state" },
+    { XDG_STATE_HOME: join(base, "link", "state") },
+    { XDG_STATE_HOME: join(base, "scratch"), TMPDIR: join(base, "scratch") },
+    // The default one, in a home that is itself temporary.
+    { TMPDIR: base },
+  ])
+    expect(load(env), JSON.stringify(env)).toThrow(/state dir .* must not be inside the temporary folder/);
+  expect(load({ XDG_STATE_HOME: join(base, "state"), TMPDIR: join(base, "scratch") })).not.toThrow();
+});
+
 test("a Read of ~/.codex/auth.json is denied, and a root inside ~/.codex is refused", async () => {
-  const base = await realpath(await mkdtemp(join(tmpdir(), "codex-read-")));
+  const base = await realpath(await mkdtemp(join(SCRATCH, "codex-read-")));
   made.push(base);
   const home = join(base, "home");
   await mkdir(join(home, ".codex"), { recursive: true });
@@ -85,7 +107,7 @@ test("a Read of ~/.codex/auth.json is denied, and a root inside ~/.codex is refu
 });
 
 test("CODEX_HOME is made absolute and real once, and must exist", async () => {
-  const base = await realpath(await mkdtemp(join(tmpdir(), "codex-home-")));
+  const base = await realpath(await mkdtemp(join(SCRATCH, "codex-home-")));
   made.push(base);
   await mkdir(join(base, "real"));
   await symlink(join(base, "real"), join(base, "link"));
@@ -99,7 +121,7 @@ test("CODEX_HOME is made absolute and real once, and must exist", async () => {
 
 describe("the token lives in config.json", () => {
   async function dir() {
-    const base = await realpath(await mkdtemp(join(tmpdir(), "token-")));
+    const base = await realpath(await mkdtemp(join(SCRATCH, "token-")));
     made.push(base);
     return base;
   }
@@ -139,7 +161,7 @@ describe("the token lives in config.json", () => {
 describe("re-pairing: state is kept per runner id", () => {
   const files = ["state.json", "backlog.jsonl", "sessions.json"];
   async function paired(runnerId: string) {
-    const base = await realpath(await mkdtemp(join(tmpdir(), "repair-")));
+    const base = await realpath(await mkdtemp(join(SCRATCH, "repair-")));
     made.push(base);
     const d = join(base, "config");
     await mkdir(join(d, "state", runnerId), { recursive: true });
@@ -211,7 +233,7 @@ describe("re-pairing: state is kept per runner id", () => {
 });
 
 test("the machine's MCP servers: names as the protocol allows, never dispand, at most 100", async () => {
-  const dir = await mkdtemp(join(tmpdir(), "config-"));
+  const dir = await mkdtemp(join(SCRATCH, "config-"));
   made.push(dir);
   const path = join(dir, "config.json");
   const load = async (mcpServers: unknown) => {
@@ -232,7 +254,7 @@ test("the machine's MCP servers: names as the protocol allows, never dispand, at
 });
 
 test("the machine's allowed plugins: standard names, a sha256 digest, one record per name, at most 100", async () => {
-  const dir = await mkdtemp(join(tmpdir(), "config-"));
+  const dir = await mkdtemp(join(SCRATCH, "config-"));
   made.push(dir);
   const path = join(dir, "config.json");
   const load = async (allowedPlugins: unknown) => {
@@ -249,7 +271,7 @@ test("the machine's allowed plugins: standard names, a sha256 digest, one record
 });
 
 test("Skillshare config, receipts and sources stay outside every runner root", async () => {
-  const dir = await mkdtemp(join(tmpdir(), "native-config-"));
+  const dir = await mkdtemp(join(SCRATCH, "native-config-"));
   made.push(dir);
   await mkdir(join(dir, "runner"));
   const path = join(dir, "runner", "config.json");

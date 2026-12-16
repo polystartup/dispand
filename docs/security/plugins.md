@@ -23,8 +23,9 @@
   expanded outside the read checks, whatever surrounds it. Every Claude Code session runs
   with `disableSkillShellExecution`, so no skill or command runs a shell command as it loads. The files go under
   its state dir (`$XDG_STATE_HOME/dispand-runner`, else `~/.local/state/dispand-runner`,
-  which may neither overlap a root nor the machine's config: checked when the config loads), in
-  `sessions/<hash of the session id>/plugins`. Every file is created with `O_EXCL|O_NOFOLLOW`, then
+  which may neither overlap a root nor the machine's config, nor be inside a temporary folder: checked when the
+  config loads), in `runners/<hash of the config folder>/sessions/<hash of the session id>/plugins`: each runner of a
+  user clears its own at start, never another's. Every file is created with `O_EXCL|O_NOFOLLOW`, then
   made 0444, and its folders 0555. Edits there are denied by the boundary (outside the working
   directory); reads are allowed. The SDK loads them with `skipMcpDiscovery`. They are written
   again at every start or resume and removed when the session ends and when the runner starts,
@@ -151,7 +152,8 @@
   harness. Missing, disabled, unknown, mismatched or unavailable native inventory retains the
   stripped workspace copy. A Codex session always retains it: its sandbox hides Codex's home, so it couldn't read the installed
   one's files. The installed plugin still loads, with its hooks, commands and servers, but each of its skills the session holds a copy of
-  is turned off for that thread (`nativeTwins` in `codex/skills.ts`), so the agent is told of one skill, the one it can read. Native execution failures never trigger automatic fallback or retries.
+  is turned off for that thread (`nativeTwins` in `codex/skills.ts`), so the agent is told of one skill, the one it can read. A skill
+  the machine's owner turned off in Codex is off with its copy (`skillsOff`): neither told to the agent nor run by its command. Native execution failures never trigger automatic fallback or retries.
   A locally overridden Skillshare target must name the same CLI account sessions use.
 - **In the container runner, a native plugin runs in a conversation only when its agent holds a
   grant for it.** A workspace manager grants an agent native plugins (`agents.setNativePlugins`),
@@ -174,7 +176,7 @@
   a revision's files (`GET /runner/native-plugins/<plugin id>?digest=`) only while one of its
   agents, by its harness, holds a grant for that plugin in the plugin's workspace and that digest
   is still the pinned one, checked at each request. The supervisor keeps a revision under
-  `<state>/native-plugins/<digest>` only after checking its files against the digest the start
+  its own state folder's `native-plugins/<digest>` only after checking its files against the digest the start
   named (caps, safe paths, then the digest), written whole and read-only. Its safe paths are a skill
   package's, plus the plugin root's own `.mcp.json` (`isNativePluginPath`): a native revision is
   only ever the plugin's own read-only folder, never a workspace's; the store is cleared at

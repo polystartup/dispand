@@ -20,6 +20,7 @@ import {
   PLUGIN_NAME,
   loadToken,
   machineConfigPaths,
+  ownStateDir,
   preparePairing,
   type RunnerConfig,
   runnerStateDir,
@@ -323,7 +324,7 @@ async function enroll(args: string[]) {
   console.log(answer.message);
 }
 
-/** Removes the files of sessions a crash left behind: no session runs yet. Where this run's copies of Codex go. */
+/** Removes the files of sessions a crash left behind in `state`: none of its runner's sessions runs yet. Where its copies of Codex go. */
 async function clearLeft(state: string): Promise<CodexCopies> {
   const codexCopies = new CodexCopies(join(state, "codex"));
   const failed = (what: string) => (err: unknown) => console.error(`dispand-runner: can't clear old ${what}:`, (err as Error).message);
@@ -396,8 +397,11 @@ async function run(args: string[]) {
     return source;
   };
 
-  const skillsState = runnerStateDir(env);
-  const codexCopies = await clearLeft(skillsState);
+  const sharedState = runnerStateDir(env);
+  // What a runner from before each had its own folder left in the shared one.
+  await clearLeft(sharedState);
+  const ownState = ownStateDir(sharedState, dir);
+  const codexCopies = await clearLeft(ownState);
 
   // The machine's own MCP servers (runner tools): the only commands started for a session's tools.
   const local = config.mcpServers ?? {};
@@ -410,7 +414,7 @@ async function run(args: string[]) {
     if (typeof tool !== "string") {
       // A plugin's code (from Dispand): in the image, in a worker of its own, gone after the call.
       const server = async () => {
-        const launch = await launchPluginServer(config, skillsState, tool, (id) => fetchPlugin(config.server, token, id));
+        const launch = await launchPluginServer(config, sharedState, tool, (id) => fetchPlugin(config.server, token, id));
         if (!sandbox) return { s: launch, done: async () => {} };
         const served = await serveInWorker(sandbox, launch, config.roots[0]!);
         return { s: served.launch, done: () => served.remove().catch(() => undefined) };
@@ -589,7 +593,7 @@ async function run(args: string[]) {
     resumeMap: join(state, "sessions.json"),
     accepting: () => !conn.backlogFull,
     onGap: () => conn.reconnect(INPUT_GAP, "input gap"),
-    skills: { server: config.server, token, stateDir: skillsState },
+    skills: { server: config.server, token, stateDir: ownState, pluginServersDir: sharedState },
     codexCopies,
     personal: { checks: grantChecks, credential },
   });

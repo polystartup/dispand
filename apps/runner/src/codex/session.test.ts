@@ -920,6 +920,24 @@ test("a skill also installed in Codex's home, which the session can't read, is o
   expect((await s.sent("turn/start"))[0]!.params).toMatchObject({ input: [{ type: "skill", name: "hello:greet", path: own.path }, { text: "Ada" }] });
 });
 
+test("a skill turned off in Codex's home is off in the thread with the session's copy of it", async () => {
+  const skill = { description: "Greets", enabled: true, scope: "user" };
+  const native = { ...skill, name: "hello:greet", path: "/home/.codex/plugins/cache/mk/hello/1/skills/greet/SKILL.md", pluginId: "hello@mk", enabled: false };
+  const own = { ...skill, name: "hello:greet", path: "/state/plugins/hello/skills/greet/SKILL.md", pluginId: null };
+  const s = await run({
+    env: { FAKE_CODEX_SKILLS: JSON.stringify([native, own]) },
+    deps: { pluginsDir: "/state/plugins", pluginRoots: ["/state/plugins/hello"], skillAliases: [{ alias: "hello", namespace: "hello@mk" }] },
+  });
+  await s.ended();
+  const [thread] = await s.sent("thread/start");
+  expect((thread!.params as { config: { skills: unknown } }).config.skills).toEqual({
+    config: [
+      { path: native.path, enabled: false },
+      { path: own.path, enabled: false },
+    ],
+  });
+});
+
 test("a Codex that exits mid-session ends it with an error", async () => {
   const s = await run({ env: { FAKE_CODEX_EXIT_ON: "turn/start" } });
   await s.ended();
