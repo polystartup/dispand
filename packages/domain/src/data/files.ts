@@ -354,7 +354,8 @@ export async function attachmentsById(db: Db, workspaceId: string, ids: string[]
 
 /**
  * A file sent in a chat is read through its run (`readableRun`): its uploader, and anyone else who may read the run
- * only from a person's committed message. One held or queued stays its uploader's.
+ * only from a person's committed message. One held or queued stays its uploader's. Once that person is purged, their
+ * shared conversation has no owner, and is read by all as by anyone else.
  */
 export async function openAttachment(db: Db, store: FileStore, userId: string, id: string) {
   // The file's workspace, under SYSTEM; the person's membership there, then the read in its scope.
@@ -372,7 +373,7 @@ async function readAttachment(db: Db, store: FileStore, userId: string, id: stri
   const [row] = await db
     .select({ file: attachments })
     .from(attachments)
-    .leftJoin(runs, and(eq(runs.id, attachments.jobId), eq(runs.ownerId, attachments.ownerId)))
+    .leftJoin(runs, and(eq(runs.id, attachments.jobId), or(eq(runs.ownerId, attachments.ownerId), isNull(runs.ownerId))))
     .where(
       and(
         eq(attachments.id, id),
@@ -380,7 +381,7 @@ async function readAttachment(db: Db, store: FileStore, userId: string, id: stri
           // A table's file: any member of its workspace, where `openAttachment` admitted the person.
           isNotNull(attachments.tableId),
           and(eq(attachments.ownerId, userId), isNull(attachments.jobId)),
-          and(isNull(attachments.tableId), readableRun({ db, ownerId: userId }), or(eq(attachments.ownerId, userId), inUserMessage)),
+          and(isNull(attachments.tableId), readableRun({ db, ownerId: userId }), or(eq(runs.ownerId, userId), inUserMessage)),
         ),
       ),
     );

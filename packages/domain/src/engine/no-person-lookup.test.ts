@@ -62,7 +62,7 @@ const ALLOWED: [string, string, string, number, Kind][] = [
   [
     "workflows/procedures.ts",
     "access",
-    "return { workspaceId: place.workspaceId, canManage: run.ownerId === context.ownerId, startedBy: starter?.name ?? null, acknowledged: may && failure?.at ? { at: failure.at, by: failure.by } : null, canAcknowledge: may && !!failure?.open, };",
+    "return { workspaceId: place.workspaceId, canManage: run.ownerId === context.ownerId, startedBy: starter?.name ?? null, acknowledged: may && failure?.at ? { at: failure.at, by: failure.by } : null, canAcknowledge: may && !!failure?.open, conversation: await sharingOf(context.db, run, context.ownerId), };",
     1,
     "caller",
   ],
@@ -103,17 +103,13 @@ const ALLOWED: [string, string, string, number, Kind][] = [
   ],
   // Whose private prices a Stem's person sees (`privateViewer`): its price proposal tells no other.
   ["platform/spending-proposals.ts", "seen", "const sees = await privateViewer({ db: tx, job, ownerId: job.ownerId });", 1, "caller"],
+  // Whose Stem's setup the Job's agent reads (`privateViewer`).
+  ["platform/readiness.ts", "jobReadiness", "const viewer = await privateViewer({ db: app.db, job, ownerId: job.ownerId });", 1, "caller"],
   // The person a proposal goes to: what it shows is counted among what they may read.
   ["platform/tools.ts", "deletedTriggerBudget", "const person = job.ownerId;", 1, "identity"],
   ["platform/tools.ts", "deletedAgentHolds", "const person = job.ownerId;", 1, "identity"],
   ["platform/token.ts", "jobOfToken", "if (!run?.agentId || !run.tokenHash || !run.ownerId) return null;", 1, "identity"],
-  [
-    "platform/cloud.ts",
-    "jobOfSession",
-    "return row?.agentId && row.ownerId ? { runId: row.runId, ownerId: row.ownerId, workspaceId: row.workspaceId, agentId: row.agentId } : null;",
-    1,
-    "identity",
-  ],
+  ["platform/cloud.ts", "jobOfSession", "return row?.agentId && row.ownerId ? { ...row, ownerId: row.ownerId, agentId: row.agentId } : null;", 1, "identity"],
   [
     "engine/tooling.ts",
     "sessionTooling",
@@ -185,7 +181,7 @@ const ALLOWED: [string, string, string, number, Kind][] = [
   [
     "data/files.ts",
     "readAttachment",
-    "const [row] = await db.select({ file: attachments }).from(attachments).leftJoin(runs, and(eq(runs.id, attachments.jobId), eq(runs.ownerId, attachments.ownerId))).where(and(eq(attachments.id, id), or(isNotNull(attachments.tableId), and(eq(attachments.ownerId, userId), isNull(attachments.jobId)), and(isNull(attachments.tableId), readableRun({ db, ownerId: userId }), or(eq(attachments.ownerId, userId), inUserMessage)))));",
+    "const [row] = await db.select({ file: attachments }).from(attachments).leftJoin(runs, and(eq(runs.id, attachments.jobId), or(eq(runs.ownerId, attachments.ownerId), isNull(runs.ownerId)))).where(and(eq(attachments.id, id), or(isNotNull(attachments.tableId), and(eq(attachments.ownerId, userId), isNull(attachments.jobId)), and(isNull(attachments.tableId), readableRun({ db, ownerId: userId }), or(eq(runs.ownerId, userId), inUserMessage)))));",
     1,
     "caller",
   ],
@@ -452,7 +448,7 @@ const ALLOWED: [string, string, string, number, Kind][] = [
   [
     "platform/token.ts",
     "jobOfToken",
-    "return { runId: run.id, ownerId: run.ownerId, workspaceId: run.workspaceId, agentId: run.agentId, scope, traceId: run.traceId, spanId: run.spanId };",
+    "return { runId: run.id, ownerId: run.ownerId, workspaceId: run.workspaceId, agentId: run.agentId, shareVersion: live.shareVersion ?? undefined, scope, traceId: run.traceId, spanId: run.spanId, };",
     1,
     "identity",
   ],

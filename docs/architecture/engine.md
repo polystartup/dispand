@@ -401,11 +401,12 @@ UPDATE`, records nothing when the trigger was turned off or changed meanwhile, e
   renders it over the library's unstyled primitives, a question through `QuestionForm` and
   `questions.answer`. A Job's run page shows each step's transcript on the same thread,
   read-only (`ChatTranscript` over `useTranscript`: the step's messages only, no composer;
-  its questions keep their own section). An Approval of a proposal carries its `proposalView` for its addressee in the run's
+  its questions keep their own section). An Approval of a proposal carries its `proposalView` for whoever reads the run in the run's
   snapshot and stream (`runs.get`, `runs.stream`): each proposal card shows its complete scope and answers its own Question
   through `questions.answer`. Requesting changes sends a denial with the revision feedback.
   A pending question that is not the reader's to answer carries whom it waits for (`waitsFor`, null for an agent): the composer
-  then names them, from the members every member lists (`agents.people`), or says it waits for someone else.
+  then names them, from the members every member lists (`agents.people`), or says it waits for someone else. An answered one says who
+  answered (`answeredBy`), and a consult the Job it made (`consultRunId`).
   The composer keeps the conversation draft separate from that decision. The agent's text goes through `components/chat/AgentText.tsx` (the library's markdown
   primitive with a `urlTransform`, `img` and `a` overrides and `skipHtml`). Nothing else
   imports the library. The thread uses message copy actions and a jump-to-latest control;

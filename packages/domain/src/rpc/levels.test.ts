@@ -286,6 +286,13 @@ test("levels › a shared agent's Job, started by a person, finds their Assistan
   expect(JSON.stringify(await call(router.workspace.review, undefined, { context: owner }))).toContain(chat.runId);
   expect((await call(router.agents.list, undefined, { context: owner })).map((a) => a.id)).toContain(stem.agentId);
   await expect(call(router.triggers.get, { id: stem.triggerId }, { context: owner })).resolves.toMatchObject({ id: stem.triggerId });
+  // In a chat its person shared, the Assistant tells none of its own setup: whoever reads the chat can't read that.
+  await call(router.runs.share, { runId: chat.runId, version: 0 }, { context: owner });
+  for (const [name, input] of reads.filter(([name]) => /^(agents|triggers)_/.test(name))) {
+    const read = JSON.stringify(await own(name, input));
+    for (const id of [stem.agentId, stem.triggerId, "owners-pick"]) expect(read, name).not.toContain(id);
+    expect(JSON.parse(read), name).toMatchObject({ ok: lists.includes(name) });
+  }
 });
 
 test("streams › a member removed mid-stream gets FORBIDDEN on the next event", async () => {

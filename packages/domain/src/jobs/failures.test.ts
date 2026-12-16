@@ -245,7 +245,14 @@ test("a run's page reads who acknowledged its failure, and whether the reader ma
   const s = await setup();
   const job = await s.run({ ownerId: "user_mia" });
   const access = (as: typeof s.context, runId = job) => call(router.runs.access, { runId }, { context: as });
-  expect(await access(s.mia)).toEqual({ workspaceId: s.context.workspaceId, canManage: true, startedBy: null, acknowledged: null, canAcknowledge: true });
+  expect(await access(s.mia)).toEqual({
+    workspaceId: s.context.workspaceId,
+    canManage: true,
+    startedBy: null,
+    acknowledged: null,
+    canAcknowledge: true,
+    conversation: null,
+  });
   expect(await access(s.max)).toMatchObject({ canManage: false, startedBy: "user_mia", acknowledged: null, canAcknowledge: true });
   expect(await access(s.bob)).toMatchObject({ canManage: false, acknowledged: null, canAcknowledge: false });
   await s.acknowledge(s.max, job);
@@ -260,6 +267,7 @@ test("a run's page reads who acknowledged its failure, and whether the reader ma
     startedBy: null,
     acknowledged: { at: new Date("2026-01-01T00:00:00Z"), by: null },
     canAcknowledge: false,
+    conversation: null,
   });
   // Nothing to see to on a run that didn't fail by itself, even one the upgrade marked.
   const stopped = await s.run({ error: STOPPED, failureAcknowledgedAt: new Date("2026-01-01T00:00:00Z") });
@@ -269,6 +277,7 @@ test("a run's page reads who acknowledged its failure, and whether the reader ma
     startedBy: null,
     acknowledged: null,
     canAcknowledge: false,
+    conversation: null,
   });
   // Seen to in the run's own workspace, whichever one the request names.
   const { a } = await secondWorkspace(s.context, "ws_other");
@@ -354,6 +363,7 @@ test("a workflow run's failure is its person's alone to see to: a manager and th
       startedBy: "user_mia",
       acknowledged: null,
       canAcknowledge: false,
+      conversation: null,
     });
     for (const earlier of [false, true]) await expect(s.acknowledge(as, flow, earlier)).rejects.toMatchObject({ code: "NOT_FOUND" });
     expect(await s.failures(as)).toEqual([]);

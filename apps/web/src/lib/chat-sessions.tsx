@@ -116,10 +116,14 @@ export class ChatSessions {
     session.update({ ...session.options, runId });
     if (wasFresh && this.selection(session.surfaceKey) === null) this.select(session.surfaceKey, runId);
   }
-  newAssistantConversation() {
+  /** With Stem, or with `agentId`, whose unsent drafts stay: which of its chats opens isn't known here. */
+  newAssistantConversation(agentId?: string) {
     // The sidebar can start a fresh draft after the trigger's query has left the cache.
     for (const host of this.hosts) {
-      if (host.options.assistantAgentId && this.conversations.get(JSON.stringify([host.surfaceKey, null])) === host) {
+      if (
+        (agentId ? host.options.pickerAgentId === agentId && host.options.runId : host.options.assistantAgentId) &&
+        this.conversations.get(JSON.stringify([host.surfaceKey, null])) === host
+      ) {
         this.newConversation(host.surfaceKey);
       }
     }

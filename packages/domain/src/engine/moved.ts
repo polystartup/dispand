@@ -14,6 +14,9 @@ import { continuationNode, type RunRow } from "./views.ts";
 /** Where a conversation goes next, when that isn't where it went last. `later`: its session there is still open, and takes the next messages. */
 export type Moved = { agent: string } & ({ to: "runner"; runner: string; later: boolean } | { to: "address" });
 
+/** Whether the chat's open session takes its next message: shared, or no longer, since it began, that message starts another (`chatInput`). */
+const goesOn = (run: RunRow, step: typeof stepRuns.$inferSelect) => OPEN_STEP.includes(step.status) && step.shareVersion === run.shareVersion;
+
 /**
  * Whether the conversation goes, whole, elsewhere than its last message went: to another runner, or to
  * another model address. Read from the harness it goes on with as it is now, never stored with the
@@ -29,14 +32,14 @@ export async function movedOf(db: Db, run: RunRow, def: WorkflowDef | null): Pro
     .limit(1);
   if (!step?.harness) return null;
   const was = step.harness;
-  const open = OPEN_STEP.includes(step.status);
-  if (!open && !continuationNode(run, def)) return null;
+  if (!OPEN_STEP.includes(step.status) && !continuationNode(run, def)) return null;
+  const open = goesOn(run, step);
   const picked = step.chatSelection?.pending ? step.chatSelection : undefined;
   if (picked && picked.harnessId !== was.id) return null;
   const agentId = run.agentId ?? (def && nodesOf(def).find((n) => n.id === step.nodeId)?.agentId);
   const [agent] = agentId ? await db.select({ name: agents.name, harnessId: agents.harnessId }).from(agents).where(eq(agents.id, agentId)) : [];
   if (!agent) return null;
-  // An open session keeps its harness. Its next one takes it as `sessionHarness` does: a workflow's chat, its agent's of the moment.
+  // A session that goes on keeps its harness. Its next one takes it as `sessionHarness` does: a workflow's chat, its agent's of the moment.
   const nextId = open ? was.id : (step.chatSelection?.harnessId ?? run.snapshot?.harnessId ?? agent.harnessId);
   const [next] = await db
     .select({ type: harnesses.type, kind: harnesses.kind, runnerId: harnesses.runnerId, addressChangedAt: harnesses.addressChangedAt, runner: runners.name })
@@ -377,13 +380,12 @@ export async function changedIn(db: Db, run: RunRow, def: WorkflowDef | null): P
     .select()
     .from(stepRuns)
     .where(and(eq(stepRuns.runId, run.id), eq(stepRuns.nodeId, nodeId)));
-  const open = !!step && OPEN_STEP.includes(step.status);
-  if (!open && !continuationNode(run, def)) return null;
+  if (!(step && OPEN_STEP.includes(step.status)) && !continuationNode(run, def)) return null;
   const job = run.source === "agent";
   const agent = await agentOf(db, run, def, nodeId);
   if (!agent) return null;
-  // The one its next message goes to: its person's choice, its session's while that is open, else as `sessionHarness` takes it.
-  const harnessId = step?.chatSelection?.harnessId ?? (open ? step.harness?.id : undefined) ?? run.snapshot?.harnessId ?? agent.harnessId;
+  // The one its next message goes to: its person's choice, its session's while that goes on, else as `sessionHarness` takes it.
+  const harnessId = step?.chatSelection?.harnessId ?? (step && goesOn(run, step) ? step.harness?.id : undefined) ?? run.snapshot?.harnessId ?? agent.harnessId;
   const at = wroteAt(db, personId, run.id);
   const [wrote] = await db.select({ at }).from(sql`(select 1) as one`);
   // A workflow's chat reads no other conversation of its person: before their first message, there is nothing to reach.

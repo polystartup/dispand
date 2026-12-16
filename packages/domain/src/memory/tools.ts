@@ -3,7 +3,7 @@ import { z } from "zod";
 import { and, eq, isNull, or } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
 import { agents } from "../db/schema.ts";
-import { privacyOf, privateViewer, readableIds } from "../workspace/access.ts";
+import { privacyOf, privateViewer, readableIds, writePrivacyOf } from "../workspace/access.ts";
 import { MEMORY, recordingReads } from "../workspace/private-reads.ts";
 import type { JobIdentity, PlatformApp, ToolResult } from "../platform/call.ts";
 import { type Rights, rightsOf } from "../platform/rights.ts";
@@ -154,10 +154,14 @@ const TARGET_OF = { workspace: "workspace", agent: "agent", table: "data" } as c
 const MEMORY_OF = { workspace: "the workspace's memory", agent: "its own memory", table: "a table's memory" } as const;
 
 const CONSULTED =
-  "This question comes from a private conversation, so this Job writes to no memory. Give what is worth keeping in your answer: the agent that asked can save it there.";
+  "This question comes from a conversation that was private when it was asked, so this Job writes to no memory. Give what is worth keeping in your answer: the agent that asked can save it there.";
 const PRIVATE =
   "This conversation is private: write to the person scope, which only this person's private conversations with you read. They can move an entry to a shared memory on the Memory page.";
-const NOT_PRIVATE = "Only a private conversation writes to the person scope.";
+const LATE =
+  "This conversation was private when this session began, so what it holds may be too: until the person's next message, write to the person scope, which only their private conversations with you read.";
+// Says where to write instead: an agent whose chat was just shared may still take it for private, and would give up.
+const NOT_PRIVATE =
+  "Only a private conversation writes to the person scope, and this Job isn't in one. What others may read goes to the agent, workspace or table scope.";
 
 /**
  * Where a write lands, or why the Job may not write there: the scope's target, and `data` for a table. A private
@@ -171,13 +175,16 @@ async function writable(
   rights: Rights,
   proposed: boolean,
 ): Promise<MemoryScope | string> {
-  const privacy = await privacyOf(db, job.runId);
+  const privacy = await writePrivacyOf(db, job);
   if (privacy.kind === "consulted") return CONSULTED;
   if (input.scope === "person") {
     if (privacy.kind !== "private") return NOT_PRIVATE;
     return rights.selfLearning.length ? { scope: "person", personId: privacy.personId, agentId: job.agentId } : "This agent may not write memory.";
   }
-  if (privacy.kind === "private" && !proposed) return rights.bundles.includes("configure") ? `${PRIVATE} Or propose it, for them to approve.` : PRIVATE;
+  if (privacy.kind === "private" && !proposed) {
+    const why = privacy.late ? LATE : PRIVATE;
+    return rights.bundles.includes("configure") ? `${why} Or propose it, for them to approve.` : why;
+  }
   const target = TARGET_OF[input.scope];
   if (!rights.selfLearning.includes(target)) return `This agent may not write ${MEMORY_OF[input.scope]}: its self-learning doesn't include ${target}.`;
   if (input.scope === "workspace") return { scope: "workspace" };

@@ -238,7 +238,7 @@ test("private reads › runs.get tells a conversation's reads to its person alon
   const bo = await personContext(s.owner, "bo", "member");
   const reader = await s.start(s.quill, "chat");
   const get = (context: typeof s.ana, runId = reader.runId) => call(router.runs.get, { runId }, { context });
-  expect(await get(s.ana)).toMatchObject({ privateReads: { conversations: 0, memory: false, before: false } });
+  expect(await get(s.ana)).toMatchObject({ privateReads: { conversations: 0, memory: false, before: false }, runners: { ranOn: [{ name: "Elsewhere" }] } });
   await s.tool(reader, "jobs_get", { id: s.other.runId });
   await s.db.insert(conversationReads).values([
     { conversationId: reader.runId, source: "before" },
@@ -252,6 +252,7 @@ test("private reads › runs.get tells a conversation's reads to its person alon
     const read = await get(context);
     expect(read.run.id).toBe(reader.runId);
     expect(read).not.toHaveProperty("privateReads");
+    expect(read).not.toHaveProperty("runners");
   }
   // What it consulted, and a run in no conversation, have none of their own.
   expect(await get(s.ana, s.consulted.runId)).not.toHaveProperty("privateReads");
