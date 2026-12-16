@@ -5,7 +5,10 @@ import { type QuestionRow, runBound } from "../engine/views.ts";
 import { ASK, mcpActionName, parseRule, type QuestionPayload, REQUEST_APPROVAL } from "@dispand/runner-protocol";
 import { exposedName } from "../platform/exposed.ts";
 import { runnerServerName, sessionTooling } from "../engine/tooling.ts";
+import type { SecretBox } from "../secrets.ts";
 import { meter, tracer } from "../telemetry/index.ts";
+import { ofToolKey } from "../tools/cloud.ts";
+import { toolMark } from "../tools/store.ts";
 import { recordAgentUpdated } from "./audit.ts";
 import { packagesRequiring, rememberAllowedAction, setPermission, strictTargets, toolPermissionTarget } from "./tool-ask.ts";
 
@@ -15,7 +18,8 @@ export type ToolSubject = { kind: "tool"; agentId: string; toolId: string; actio
 export type CliSubject = { kind: "cli"; agentId: string; cli: "claude-code" | "codex"; rule: string };
 export type Subject = ToolSubject | CliSubject;
 export type RememberScope = "run" | "always";
-export type RememberOffer = { scopes: RememberScope[]; subject: Subject; decisions?: Decision[] };
+/** `mark`: the tool as it was when the question was asked (`toolMark`), what a one-time approval of its call holds for (`takeApproval`). */
+export type RememberOffer = { scopes: RememberScope[]; subject: Subject; decisions?: Decision[]; mark?: string };
 export type RememberedPermissions = { allow: Subject[]; deny: Subject[] };
 type Decision = "allow" | "deny";
 
@@ -178,7 +182,7 @@ async function allowNarrowed(tx: Tx, sessionId: string, server: string, action: 
 /** Resolve an offer from the active session's identities, never the runner's display label. */
 export async function offerForQuestion(
   db: Db | Tx,
-  input: { sessionId: string; questionId: string; payload: QuestionPayload; harness?: string },
+  input: { sessionId: string; questionId: string; payload: QuestionPayload; harness?: string; secrets?: SecretBox },
 ): Promise<{ remember: RememberOffer; about: { tool: string; action: string; description: string; toolId: string } | null } | null> {
   if (input.payload.kind !== "permission" || [REQUEST_APPROVAL, "checkpoint", ASK].includes(input.payload.toolName)) return null;
   const [run] = await db
@@ -206,12 +210,12 @@ export async function offerForQuestion(
   const tooling = await sessionTooling(db, input.sessionId);
   if (!tooling.agentId) return null;
   const [cloud] = await db.select({ pending: cloudSessions.pending }).from(cloudSessions).where(eq(cloudSessions.id, input.sessionId));
-  const cloudKey = cloud?.pending?.questionId === input.questionId ? cloud.pending.key : undefined;
+  const asked = cloud?.pending?.questionId === input.questionId && cloud.pending.key ? ofToolKey(cloud.pending.key) : undefined;
   const named = input.payload.toolName;
   const candidates = [
     ...tooling.httpTools.flatMap((tool) =>
       tool.actions
-        .filter((a) => cloudKey === `tool:${tool.id}:${a.name}` || named === `mcp__job_tools__${exposedName(tool, a.name)}`)
+        .filter((a) => (asked?.toolId === tool.id && asked.action === a.name) || named === `mcp__job_tools__${exposedName(tool, a.name)}`)
         .map((action) => ({ tool, action })),
     ),
     ...tooling.runnerTools.flatMap((tool) =>
@@ -243,6 +247,7 @@ export async function offerForQuestion(
         target: toolPermissionTarget(row),
         ...(strictTarget ? { strictTarget } : {}),
       },
+      ...(input.secrets ? { mark: toolMark(input.secrets, row) } : {}),
     },
     about: { tool: row.name, toolId: row.id, action: action.name, description: action.description },
   };

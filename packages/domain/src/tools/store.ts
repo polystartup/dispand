@@ -5,7 +5,6 @@ import { strictPermissionsOf } from "../agents/tool-ask.ts";
 import { type Holder } from "../agents/usage.ts";
 import type { Db, Tx } from "../db/client.ts";
 import { posix } from "node:path";
-import { isDeepStrictEqual } from "node:util";
 import { PluginServer } from "@dispand/runner-protocol";
 import { agentTools, pluginFiles, plugins, runners, tools as toolsTable } from "../db/schema.ts";
 import type { PluginComponents } from "../plugins/read-plugin.ts";
@@ -22,7 +21,7 @@ import { canonicalHash } from "../platform/approvals.ts";
 import { workspaceRefusal } from "../workspace/gate.ts";
 import { catalogEntry, signInOf } from "./catalog.ts";
 import { ToolError, type ToolAction, type ToolAuth, type ToolConnector, type ToolTarget, type ToolTransport } from "./mcp.ts";
-import { oauthStore, sameSignIn } from "./oauth-store.ts";
+import { oauthStore, signInMark } from "./oauth-store.ts";
 import type { Admitted, InitialContext } from "../rpc/context.ts";
 import { uniqueConstraint } from "../db/unique.ts";
 
@@ -298,10 +297,15 @@ export function connectionTarget(db: Db, secrets: SecretBox, row: Row): ToolTarg
   return { ...target, oauth: oauthStore(db, secrets, row) };
 }
 
-/** Whether a tool read twice is at the same address, with the same headers and the same OAuth sign-in, its tokens refreshed or not. */
-export const sameTool = (secrets: SecretBox, a: Row, b: Row) =>
-  (["url", "urlSealed", "transport", "auth", "headersSealed"] as const).every((c) => isDeepStrictEqual(a[c], b[c])) &&
-  sameSignIn(secrets, a.id, a.oauthSealed, b.oauthSealed);
+/**
+ * Where a call of the tool goes and as whom, as one mark: its address, its headers and its OAuth sign-in, its tokens refreshed or
+ * not. An approval is kept with it, and holds only while it is the tool's.
+ */
+export const toolMark = (secrets: SecretBox, row: Row) =>
+  canonicalHash([row.url, row.urlSealed, row.transport, row.auth, row.headersSealed, signInMark(secrets, row.id, row.oauthSealed)]);
+
+/** Whether a tool read twice is still at the same address, with the same headers and the same sign-in. */
+export const sameTool = (secrets: SecretBox, a: Row, b: Row) => toolMark(secrets, a) === toolMark(secrets, b);
 
 /**
  * Lists the tool's actions again and stores them, or the reason it failed (the last actions
