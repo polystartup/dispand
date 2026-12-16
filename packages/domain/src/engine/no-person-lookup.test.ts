@@ -87,7 +87,7 @@ const ALLOWED: [string, string, string, number, Kind][] = [
   [
     "workflows/procedures.ts",
     "agentUpdated",
-    "const agentUpdated = signedInProcedure .input(runInput) .handler(({ input, context }) => inReadableRun(context, input.runId, async (run) => run.ownerId === context.ownerId && !context.job ? updatedIn(context.db, run, await definitionOf(context.db, run)) : false, ), );",
+    "const agentUpdated = signedInProcedure .input(runInput) .handler(({ input, context }) => inReadableRun(context, input.runId, async (run) => run.ownerId === context.ownerId && !context.job ? updatedIn(context.db, run, await definitionOf(context.db, run)) : null, ), );",
     1,
     "caller",
   ],

@@ -125,7 +125,7 @@
   `skill.updated`, `tool.updated`, `tool.moved`, `tool.signedIn`, `trigger.updated`), and the conversation says that its agent's runner or model address changed (`runs.moved`), and that
   the agent was updated since their last message (`runs.agentUpdated`; [what counts](../architecture/chats-and-languages.md)). Those lines are
   notices, not locks: an open chat reads them every few seconds and asks for no agreement, so a turn under way, a queued message or one sent
-  before the next reading goes on without them. An update a page hadn't said yet is still said after the message. The line doesn't say who updated it, or what (managers read the Audit).
+  before the next reading goes on without them: we chose not to hold a message for an update its page hadn't said, which is said after it. The line doesn't say who updated it, or what (managers read the Audit).
   A conversation's questions go to its person alone, even when "May ask people" is on and for what a consulted
   agent asks: there is no next hop (neither the agent's creator nor the organization's owner), so a question
   asked outside a chat that its person doesn't answer within 72 hours, or can no longer answer, ends unanswered

@@ -489,8 +489,8 @@ const sendChat = memberProcedure
       continueChat: z.boolean().optional(),
       skillId: z.string().max(64).optional(),
       attachmentIds: z.array(z.string().max(64)).max(MAX_RESULT_FILES).optional(),
-      /** Its page said that the agent was updated (`runs.agentUpdated`): said once, it goes. Left out, the line shows after the message too. */
-      updateSeen: z.boolean().optional(),
+      /** The agent's hash its page had when it said that it was updated (`runs.agentUpdated`): said once, it goes. One made since is said after the message. */
+      updateSeen: z.string().max(64).optional(),
     }),
   )
   .handler(async ({ input, context }) => {
@@ -498,13 +498,12 @@ const sendChat = memberProcedure
     if (context.job && input.skillId) throw new ORPCError("FORBIDDEN", message("workflows.ownerSkill"));
     // Files held for the owner (`files.hold`) go only with the owner's own message.
     if (context.job && input.attachmentIds?.length) throw new ORPCError("FORBIDDEN", message("data.file.agentOnly"));
-    // Before the message goes: a change made meanwhile is said after it.
-    const told = !context.job && (input.updateSeen || run.agentPrint === null);
-    const print = told ? await agentPrint(context.db, run, await definitionOf(context.db, run)) : null;
+    // Their first message here: the agent is as they find it.
+    const print = input.updateSeen ?? (run.agentPrint === null ? await agentPrint(context.db, run, await definitionOf(context.db, run)) : null);
     const sent = await context.engine
       .sendChat(input.runId, input.text, input.skillId, input.attachmentIds ?? [], !context.job && input.continueChat)
       .catch(engineError);
-    if (print) await keepPrint(context.db, run.id, print);
+    if (print && !context.job) await keepPrint(context.db, run.id, print);
     return sent;
   });
 
@@ -605,12 +604,12 @@ const moved = signedInProcedure
     ),
   );
 
-/** Whether its agent was updated since the person's last message in their conversation; false for anyone else. Polled by the open chat. */
+/** Its agent's hash if it was updated since the person's last message in their conversation; null if not, and for anyone else. Polled by the open chat. */
 const agentUpdated = signedInProcedure
   .input(runInput)
   .handler(({ input, context }) =>
     inReadableRun(context, input.runId, async (run) =>
-      run.ownerId === context.ownerId && !context.job ? updatedIn(context.db, run, await definitionOf(context.db, run)) : false,
+      run.ownerId === context.ownerId && !context.job ? updatedIn(context.db, run, await definitionOf(context.db, run)) : null,
     ),
   );
 

@@ -104,9 +104,13 @@ async function quill() {
     .where(eq(agents.id, agent.id));
   const { triggerId } = await call(router.agents.chat, { agentId: agent.id }, { context: ben });
   type As = typeof ben | typeof carol;
-  const write = (runId: string, updateSeen?: boolean, context: As = carol) => call(router.runs.sendChat, { runId, text: "Hello.", updateSeen }, { context });
+  // `seen`: from a page that said what it read just before.
+  const write = async (runId: string, seen = false, context: As = carol) => {
+    const updateSeen = seen ? ((await call(router.runs.agentUpdated, { runId }, { context })) ?? undefined) : undefined;
+    return call(router.runs.sendChat, { runId, text: "Hello.", updateSeen }, { context });
+  };
   const start = async (context: As = carol) => (await call(router.jobs.start, { triggerId }, { context })).runId;
-  const updated = (runId: string, context: As = carol) => call(router.runs.agentUpdated, { runId }, { context });
+  const updated = async (runId: string, context: As = carol) => (await call(router.runs.agentUpdated, { runId }, { context })) !== null;
   const save = (changes: Partial<typeof fields> & { model?: string; description?: string; dataTables?: string[] }, context: As = ben) =>
     call(router.agents.update, { ...fields, id: agent.id, ...changes }, { context });
   const ask = (permission: "run" | "ask" | "off", context: As = ben) =>
@@ -219,6 +223,11 @@ test("it is said in each conversation until its person writes there from a page 
   expect(await q.updated(open)).toBe(true);
   await q.write(open, true);
   expect(await Promise.all([q.updated(open), q.updated(other)])).toEqual([false, true]);
+  // Updated again since a page said it: that message is for what it said, and the line shows after it.
+  const updateSeen = (await call(router.runs.agentUpdated, { runId: other }, { context: q.carol }))!;
+  await q.ask("run");
+  await call(router.runs.sendChat, { runId: other, text: "Hello.", updateSeen }, { context: q.carol });
+  expect(await q.updated(other)).toBe(true);
   await expect(q.updated(other, q.ben)).rejects.toMatchObject({ code: "NOT_FOUND" });
 });
 
@@ -236,6 +245,17 @@ test("a workflow's chat says it of the agent it is with", async () => {
   expect(await q.updated(runId)).toBe(false);
   await q.ask("run");
   expect(await q.updated(runId)).toBe(true);
+});
+
+test("a tool a skill brings, pointed elsewhere and back, says so: what it ran unasked asks", async () => {
+  const q = await quill();
+  await q.saySkill({ requiredToolIds: [q.tool.id] });
+  await q.save({ toolIds: [] });
+  await q.ask("run");
+  const open = await q.start();
+  await q.write(open);
+  for (const url of ["http://127.0.0.1:1/mcp", q.server.url]) await call(router.tools.update, { id: q.tool.id, url }, { context: q.ben });
+  expect(await q.updated(open)).toBe(true);
 });
 
 // A message against an edit at the same time: whatever the order, the line shows after it. Only a PostgreSQL server runs the two at

@@ -283,7 +283,7 @@ export function ChatSessionHost({ session }: { session: ChatSession }) {
     onPickAgent,
     !open || sending || stopping || deciding || !!waiting,
   );
-  const { data: agentUpdated = false } = useQuery({
+  const { data: agentUpdated } = useQuery({
     ...orpc.runs.agentUpdated.queryOptions({ input: { runId: runId ?? "" } }),
     enabled: active && open && !!runId,
     retry: false,
@@ -328,7 +328,7 @@ export function ChatSessionHost({ session }: { session: ChatSession }) {
       await api.runs.sendChat({
         runId: id,
         text: wordsOf(message, text),
-        ...(open && agentUpdated ? { updateSeen: true } : {}),
+        ...(agentUpdated ? { updateSeen: agentUpdated } : {}),
         ...(canReopen(run) ? { continueChat: true } : {}),
         ...(skillId ? { skillId } : {}),
         ...(attachmentIds.length ? { attachmentIds } : {}),
@@ -401,7 +401,7 @@ export function ChatSessionHost({ session }: { session: ChatSession }) {
         onSend={send}
         onAttach={hold}
         welcome={welcome}
-        agentUpdated={open && agentUpdated}
+        agentUpdated={open && !!agentUpdated}
         firstMeeting={firstMeeting}
         starterPrompts={!!assistantAgentId}
         whoWillRead={readOnly === undefined && (!runId || isPrivate) && <WhoWillRead harnessId={selection?.harnessId ?? harnessId} />}

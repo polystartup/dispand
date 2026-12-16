@@ -78,11 +78,14 @@ conversation as its person writes there (`runs.agent_print`), and compared with 
 - **Not in it:** names and descriptions, a token refreshed on its own, a listing that found nothing new, and its runner or model
   address, which the line above says.
 
-It is the agent as it is now, not what of it reaches this conversation, which keeps the instructions it started with. A new conversation
-says nothing before its first message. The message never waits for the line. It goes with a message sent from a page that showed it
-(`updateSeen`); sent before the page did, the message leaves the line to show after it. The hash is read before the message goes, so a
-change made at that moment is said after it, never missed. With strict permissions on, any save of the agent counts, as it ends what the
-agent ran without asking. So does the operator sealing stored credentials with another key.
+It is the agent as it is now, not what of it reaches this conversation, which keeps the instructions it started with. So a harness or a
+skill that the person picked for the chat themselves is not in it. A new conversation says nothing before its first message, and one from
+before this was kept says nothing until its person writes there again.
+
+We chose that a message never waits for the line. The page sends the hash it said it for with the message (`updateSeen`), and the line
+goes. An update made since, or one the page had not said yet, shows after the message: the hash kept is always one read before the message
+went, so no update is missed. With strict permissions on, any save of the agent counts, as it ends what the agent ran without asking. So
+does the operator sealing stored credentials with another key.
 
 A continued chat's visible messages, attachments, and questions keep
 their IDs. A failed workflow's steps after the chat that never started wait for it again; steps

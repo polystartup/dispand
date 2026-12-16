@@ -43,8 +43,8 @@ export function printOf(db: Db, agentId: string) {
   const strict = sql`coalesce(${workspaceSettings.strictPermissions}, false)`;
   const own = (table: { agentId: PgColumn }) => sql`${table} where ${table.agentId} = ${agentId}`;
   const schemas = sql`case when ${strict} then jsonb_build_array(a -> 'inputSchema', a -> 'outputSchema') end`;
-  const brought = sql`select 1 from ${skillPackageTools} join ${agentSkills} on ${agentSkills.packageId} = ${skillPackageTools.packageId}
-    where ${skillPackageTools.toolId} = ${tools.id} and ${agentSkills.agentId} = ${agentId}`;
+  const ofIt = sql`select ${agentTools.toolId} from ${own(agentTools)} union select ${skillPackageTools.toolId} from ${skillPackageTools}
+    join ${agentSkills} on ${agentSkills.packageId} = ${skillPackageTools.packageId} where ${agentSkills.agentId} = ${agentId}`;
   const parts = [
     // With strict permissions on, its Runs hold for one save of it, one commit of a plugin and one schema of an action.
     sql`case when ${strict} then ${agents.revision} else -1 end`,
@@ -66,15 +66,18 @@ export function printOf(db: Db, agentId: string) {
     ),
     each(
       sql`${tools} left join ${agentTools} on ${agentTools.toolId} = ${tools.id} and ${agentTools.agentId} = ${agentId}
-        left join ${plugins} on ${plugins.id} = ${tools.pluginId} where ${agentTools.agentId} is not null or exists (${brought})`,
+        left join ${plugins} on ${plugins.id} = ${tools.pluginId} where ${tools.id} in (${ofIt})`,
       ...[tools.id, tools.url, tools.urlSealed, tools.transport, tools.headersSealed, tools.auth, tools.oauthClientId],
       ...[sql`extract(epoch from ${tools.signedInAt})`, tools.runnerId, tools.runnerTool, sorted(tools.disabled)],
       sql`(select jsonb_agg(jsonb_build_array(a -> 'name', ${schemas}) order by a ->> 'name') from jsonb_array_elements(${tools.actions}) as a)`,
       ...[plugins.digest, sql`case when ${strict} then ${plugins.sha} end`],
       ...[sorted(agentTools.unasked), sorted(agentTools.denied), agentTools.strictTarget],
     ),
+    // Kept with a skill, a choice holds for one revision of its tool.
     each(
-      own(agentSkillToolPermissions),
+      sql`${agentSkillToolPermissions} join ${tools} on ${tools.id} = ${agentSkillToolPermissions.toolId}
+        where ${agentSkillToolPermissions.agentId} = ${agentId}`,
+      tools.permissionRevision,
       ...[agentSkillToolPermissions.skillPackageId, agentSkillToolPermissions.toolId, agentSkillToolPermissions.target],
       ...[sorted(agentSkillToolPermissions.unasked), sorted(agentSkillToolPermissions.denied), agentSkillToolPermissions.strictTarget],
     ),
@@ -96,13 +99,15 @@ export async function agentPrint(db: Db, run: RunRow, def: WorkflowDef | null): 
   return found?.print ?? null;
 }
 
-/** Whether it was updated since the conversation's person last wrote there; not before they did. */
-export const agentUpdated = async (db: Db, run: RunRow, def: WorkflowDef | null): Promise<boolean> =>
-  run.agentPrint !== null && run.agentPrint !== (await agentPrint(db, run, def));
+/** Its hash once it was updated since the conversation's person last wrote there, else null; null before they did. */
+export async function agentUpdated(db: Db, run: RunRow, def: WorkflowDef | null): Promise<string | null> {
+  const print = run.agentPrint && (await agentPrint(db, run, def));
+  return print === run.agentPrint ? null : print;
+}
 
 /**
- * Keeps the hash read before the person's message went, once it went: a change made meanwhile is said after it. The message went:
- * not kept, the line is only said again.
+ * Keeps the hash of the agent as its person knows it, once their message went: one read before it, so a change made meanwhile is
+ * said after it. Not kept, the line is only said again.
  */
 export const keepPrint = (db: Db, runId: string, print: string): Promise<unknown> =>
   db

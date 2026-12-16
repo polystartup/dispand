@@ -1055,10 +1055,10 @@ test("same-name commands retain their source identity and manual edits do not re
 
 test("an agent updated since the last message is said under it, until a message goes from the page that says it", async () => {
   fake.runs.stream.mockImplementation(streamOf({ ...snapshot(), messages: [said] }));
-  fake.runs.agentUpdated.mockResolvedValue(false);
+  fake.runs.agentUpdated.mockResolvedValue(null);
   // Updated just before they pressed Send: the page hadn't said it, so it does after.
   fake.runs.sendChat.mockImplementationOnce(async () => {
-    fake.runs.agentUpdated.mockResolvedValue(true);
+    fake.runs.agentUpdated.mockResolvedValue("print_2");
     return {};
   });
   const user = mount("run_1");
@@ -1067,12 +1067,12 @@ test("an agent updated since the last message is said under it, until a message 
   await user.type(box, "Our margins are thin.{Enter}");
   expect((await screen.findByText("This agent was updated since your last message.")).getAttribute("role")).toBe("status");
   fake.runs.sendChat.mockImplementationOnce(async () => {
-    fake.runs.agentUpdated.mockResolvedValue(false);
+    fake.runs.agentUpdated.mockResolvedValue(null);
     return {};
   });
   await user.type(box, "And this.{Enter}");
   await waitFor(() => expect(screen.queryByText("This agent was updated since your last message.")).toBeNull());
-  expect(fake.runs.sendChat.mock.calls.map(([input]) => input.updateSeen)).toEqual([undefined, true]);
+  expect(fake.runs.sendChat.mock.calls.map(([input]) => input.updateSeen)).toEqual([undefined, "print_2"]);
 });
 
 test("another harness picked for the chat asks again at once where it goes", async () => {
