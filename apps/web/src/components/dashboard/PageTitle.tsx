@@ -27,19 +27,21 @@ export function PageTitle({
   const rename = useMutation(orpc.pages.rename.mutationOptions());
   const pin = useMutation(orpc.pages.setPinned.mutationOptions());
   const pinned = pin.isPending ? pin.variables.pinned : pages.data?.find((p) => p.id === page.id)?.pinnedAt != null;
-  const setPinned = () => pin.mutate({ id: page.id, pinned: !pinned });
+  // One at a time: a second click before the first settles could reach the server before it.
+  const setPinned = () => !pin.isPending && pin.mutate({ id: page.id, pinned: !pinned });
+  const shown = rename.isPending ? rename.variables.title : page.title;
 
   function save() {
     const next = title?.trim() ?? "";
     setTitle(null);
-    if (next !== "" && next !== page.title) rename.mutate({ id: page.id, title: next });
+    if (next !== "" && next !== shown) rename.mutate({ id: page.id, title: next });
   }
 
   return (
     <>
       <div className="flex items-center gap-1">
         {title === null ? (
-          children(rename.isPending ? rename.variables.title : page.title)
+          children(shown)
         ) : (
           <input
             aria-label={t("page.titleLabel")}
@@ -71,7 +73,7 @@ export function PageTitle({
             <Pin aria-hidden className={cn(pinned && "fill-current")} /> {t("page.pin")}
           </Button>
         )}
-        <PageMenu ref={menu} page={page} pinned={pinned} onPin={setPinned} onRename={() => setTitle(page.title)} />
+        <PageMenu ref={menu} page={page} pinned={pinned} onPin={setPinned} onRename={() => setTitle(shown)} />
       </div>
       {(rename.isError || pin.isError) && (
         <p role="alert" className="text-[14px] text-danger">

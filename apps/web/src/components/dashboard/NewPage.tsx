@@ -28,6 +28,7 @@ export function NewPage({ className }: { className?: string }) {
     );
   }
   function cancel() {
+    if (create.isPending) return; // too late: the page opens once it is made
     create.reset();
     flushSync(() => setTitle(null));
     button.current?.focus();
@@ -56,7 +57,7 @@ export function NewPage({ className }: { className?: string }) {
         <Button type="submit" disabled={title.trim() === "" || create.isPending}>
           {t("pages.create")}
         </Button>
-        <Button type="button" variant="outline" onClick={cancel}>
+        <Button type="button" variant="outline" disabled={create.isPending} onClick={cancel}>
           {t("common:actions.cancel")}
         </Button>
       </div>
