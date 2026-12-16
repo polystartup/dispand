@@ -201,7 +201,7 @@
     },
     "itemRefMade": "{{what}}: <0/>",
     "notYours": "{{id}}: not one of yours",
-    "deleted": { "table": "Deleted table", "field": "Deleted field", "row": "Deleted row", "value": "Deleted since" },
+    "deleted": { "table": "Deleted table", "field": "Deleted field", "row": "Deleted row", "value": "Not available" },
     "untitledRow": "Untitled row",
     "operations": {
       "created": "a row is created",

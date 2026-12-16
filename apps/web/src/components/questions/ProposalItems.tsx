@@ -31,10 +31,10 @@ export type ProposalView = {
     shown?: unknown;
     /** Retention removed the row values or the memory entry it held: its input is only where it wrote. */ contentRemoved?: boolean;
     /** An agent update's fields as they are now. */ before?: Record<string, unknown>;
-    /** A row's values by the names of their fields: `field` null for one deleted since, `text` what a choice, a row or a file is called (null once gone). */
+    /** A row's values by the names of their fields: `field` null for one deleted since, `text` what a choice, a row or a file is called (null once gone, or for a file the reader may not open). */
     cells?: { field: string | null; value: unknown; text?: string | null }[];
   }[];
-  names: Record<string, { kind: string; name: string; detail?: Text }>;
+  names: Record<string, { kind: string; name: string; detail?: Text; /** A row's table. */ tableId?: string }>;
   /** The generated plugin ("Generated: <business name>") that records what the items create. */
   plugin?: string | null;
   /** The agent's words: the outcome of the request, and the difference approving makes (null on older proposals). */
@@ -140,7 +140,19 @@ function Ref({ id, names }: { id: string; names: ProposalView["names"] }) {
   }
   return (
     <span>
-      {found.name || t("proposal.untitledRow")}
+      {found.kind === "row" && found.tableId ? (
+        // Its whole, in the table: two rows may be called the same.
+        <a
+          href={`/settings/data/${encodeURIComponent(found.tableId)}?row=${encodeURIComponent(id)}`}
+          target="_blank"
+          rel="noreferrer"
+          className="underline underline-offset-2"
+        >
+          {found.name || t("proposal.untitledRow")}
+        </a>
+      ) : (
+        found.name
+      )}
       {found.detail ? ` (${text(found.detail)})` : ""}
       {!BY_NAME.has(found.kind) && (
         <>

@@ -8,6 +8,7 @@ import { expect, onTestFinished, test, vi } from "vitest";
 import {
   agents,
   agentTools,
+  attachments,
   audit,
   marketplaces,
   fields as fieldsTable,
@@ -1240,6 +1241,47 @@ test("a row proposed by its fields' names is approved, matched and made by their
   await s.settle(id, "approved");
   expect(await s.tool("rows_update", { id: row.id, values: { "full name": "Ada L." } })).toMatchObject({ ok: true });
   expect((await proposalView(s.context.db, s.context.ownerId, id))!.items.map((i) => i.used)).toEqual([false, true]);
+});
+
+test("a proposed row shows its values as its own table will hold them, and no file its reader may not open", async () => {
+  const s = await setup(["configure", "data"]);
+  const as = { context: s.context };
+  const table = await call(router.tables.create, { name: "Clients" }, as);
+  const add = (field: object) => call(router.fields.create, { tableId: table.id, ...field } as never, as);
+  await add({ name: "Papers", type: "attachment" });
+  const status = await add({ name: "Status", type: "single-select", choices: [{ id: "c_yes", label: "Yes" }] });
+  const file = { ownerId: s.context.ownerId, workspaceId: s.context.workspaceId, mime: "text/plain", size: 1, image: false };
+  await s.context.db.insert(attachments).values([
+    { ...file, id: "att_private", name: "private.txt" },
+    { ...file, id: "att_own", name: "own.txt", jobId: s.job.runId },
+  ]);
+  const id = s.idOf(
+    await s.propose([
+      { tool: "tables_create", input: { name: "Orders" } },
+      { tool: "fields_create", input: { tableId: { $item: 0 }, name: "State", type: "single-select", choices: [{ id: "c_yes", label: "Paid" }] } },
+      // Called as another table's field's id: still this table's text.
+      { tool: "fields_create", input: { tableId: { $item: 0 }, name: status.id, type: "text" } },
+      { tool: "rows_create", input: { tableId: { $item: 0 }, values: { Name: "One", State: "c_yes", [status.id]: "c_yes" } } },
+      { tool: "rows_create", input: { tableId: table.id, values: { Name: "Ada", Papers: ["att_private"] } } },
+      { tool: "rows_create", input: { tableId: table.id, values: { Name: "Bo", Papers: ["att_own"] } } },
+    ]),
+  );
+  const view = (await proposalView(s.context.db, s.context.ownerId, id))!;
+  expect(view.items.slice(3).map((i) => i.cells)).toEqual([
+    [
+      { field: "Name", value: "One" },
+      { field: "State", value: "c_yes", text: "Paid" },
+      { field: status.id, value: "c_yes" },
+    ],
+    [
+      { field: "Name", value: "Ada" },
+      { field: "Papers", value: ["att_private"], text: null },
+    ],
+    [
+      { field: "Name", value: "Bo" },
+      { field: "Papers", value: ["att_own"], text: "own.txt" },
+    ],
+  ]);
 });
 
 test("a direct call by names makes the approved row of a table the proposal made", async () => {

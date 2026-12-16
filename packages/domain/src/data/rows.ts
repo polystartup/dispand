@@ -364,25 +364,23 @@ export async function referencesOf(
 /** What each of these rows of the workspace is called: its first field, as text, with its table and that table's name. */
 export async function rowLabels(db: Db | Tx, workspaceId: string, ids: string[]): Promise<Record<string, ReferenceLabel & { table: string }>> {
   if (ids.length === 0) return {};
+  // That one cell, never the whole row: hundreds of rows may each hold long texts.
+  const cell = sql`${rowsTable.values} -> ${fieldsTable.id}`;
   const named = await db
-    .select({ id: rowsTable.id, tableId: rowsTable.tableId, values: rowsTable.values, table: tablesTable.name })
+    .select({
+      id: rowsTable.id,
+      tableId: rowsTable.tableId,
+      table: tablesTable.name,
+      first: fieldsTable,
+      value: sql<Cell>`case jsonb_typeof(${cell}) when 'string' then to_jsonb(left(${rowsTable.values} ->> ${fieldsTable.id}, ${CELL_LIMITS.text}::int)) else ${cell} end`,
+    })
     .from(rowsTable)
     .innerJoin(tablesTable, eq(tablesTable.id, rowsTable.tableId))
+    .leftJoin(fieldsTable, and(eq(fieldsTable.tableId, rowsTable.tableId), eq(fieldsTable.position, 0)))
     .where(and(inArray(rowsTable.id, ids), eq(tablesTable.workspaceId, workspaceId)));
-  const tableIds = [...new Set(named.map((r) => r.tableId))];
-  const firsts = tableIds.length
-    ? await db
-        .select()
-        .from(fieldsTable)
-        .where(and(inArray(fieldsTable.tableId, tableIds), eq(fieldsTable.position, 0)))
-    : [];
-  const labels: Record<string, ReferenceLabel & { table: string }> = {};
-  for (const r of named) {
-    const first = firsts.find((f) => f.tableId === r.tableId);
-    const value = first ? r.values[first.id] : null;
-    labels[r.id] = { label: first && value !== null && value !== undefined ? cellText(schemaOf(first), value) : "", tableId: r.tableId, table: r.table };
-  }
-  return labels;
+  return Object.fromEntries(
+    named.map((r) => [r.id, { label: r.first && r.value !== null ? cellText(schemaOf(r.first), r.value) : "", tableId: r.tableId, table: r.table }]),
+  );
 }
 
 const AnyCell = z.union([

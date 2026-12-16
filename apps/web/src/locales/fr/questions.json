@@ -201,7 +201,7 @@
     },
     "itemRefMade": "{{what}} : <0/>",
     "notYours": "{{id}} : ne vous appartient pas",
-    "deleted": { "table": "Table supprimée", "field": "Champ supprimé", "row": "Ligne supprimée", "value": "Supprimé depuis" },
+    "deleted": { "table": "Table supprimée", "field": "Champ supprimé", "row": "Ligne supprimée", "value": "Indisponible" },
     "untitledRow": "Ligne sans titre",
     "operations": {
       "created": "une ligne est créée",

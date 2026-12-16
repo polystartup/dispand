@@ -34,7 +34,7 @@ import { catalogEntry, defaultDisabled, defaultUnasked } from "../tools/catalog.
 import { FROZEN_REVISION, heldUnasked, strictTargets, toolPermissionTarget } from "../agents/tool-ask.ts";
 import { attachmentsById } from "../data/files.ts";
 import type { Cell } from "../data/fields.ts";
-import { referencesOf, rowLabels } from "../data/rows.ts";
+import { rowLabels } from "../data/rows.ts";
 import type { TableScope } from "./bundles.ts";
 import { NEW_TABLE, toFieldIds, withFieldIds } from "./field-names.ts";
 import { tableScope } from "./rights.ts";
@@ -175,6 +175,10 @@ export function parseWithRefs(schema: z.ZodType, input: unknown): { data: unknow
   return { data: kept };
 }
 
+/** The `prior` items that add a field to this table. */
+const fieldsAdded = (prior: ProposalItem[], tableId: unknown) =>
+  prior.filter((i) => i.tool === "fields_create" && canonical((i.input as { tableId: unknown }).tableId) === canonical(tableId));
+
 /**
  * For a row of a table one of the `prior` items creates, the fields the table has by then: each name with its id, once
  * made. They have no id when proposed, so the row's values are keyed by their names. Null for any other item.
@@ -182,7 +186,7 @@ export function parseWithRefs(schema: z.ZodType, input: unknown): { data: unknow
 function newTableFields(prior: ProposalItem[], item: ProposalItem): Map<string, string | undefined> | null {
   const { tableId } = item.input as { tableId?: unknown };
   if (item.tool !== "rows_create" || !isRef(tableId)) return null;
-  const added = prior.filter((i) => i.tool === "fields_create" && canonical((i.input as { tableId: unknown }).tableId) === canonical(tableId));
+  const added = fieldsAdded(prior, tableId);
   // Every table starts with Name (`tables.create`).
   return new Map([...added.map((i) => [(i.input as { name: string }).name, i.createdId] as const), ["Name", prior[tableId.$item]?.nameFieldId]]);
 }
@@ -805,6 +809,7 @@ export type ProposalName = {
   kind: "agent" | "harness" | "tool" | "skill" | "table" | "field" | "row" | "trigger" | "catalog" | "plugin";
   /** A row's is its first field, as text: empty when that is. */ name: string;
   detail?: Text;
+  /** A row's table, where the person opens it: two rows may be called the same. */ tableId?: string;
 };
 
 /**
@@ -900,7 +905,7 @@ export async function proposalView(db: Db, reader: string | Pick<JobIdentity, "r
     outcome: row.outcome,
     difference: row.difference,
     groups: row.groups,
-    ...(await itemsView(db, workspaceId, row.items, typeof reader === "string")),
+    ...(await itemsView(db, workspaceId, row.items, typeof reader === "string" ? { runId: row.runId } : null)),
   };
 }
 
@@ -1099,18 +1104,19 @@ function configPointsAt(config: { kind?: unknown; tableId?: unknown; fields?: un
 
 /**
  * A value of a proposed row as a person reads it. `field`: the name of its field now, or the name it will have when the
- * proposal creates it; null once deleted. `text`: what a choice, a reference or a file is called; null once it is gone.
+ * proposal creates it; null once deleted. `text`: what a choice, a reference or a file is called; null when it is gone, or
+ * is a file its reader may not open.
  */
 export type ProposalCell = { field: string | null; value: Cell; text?: string | null };
 
-const FIELD_ID = /^fld_[0-9A-Za-z]+$/;
-
-/** The values of the rows the items write, by the names of their fields (`ProposalCell`). Read in the workspace alone, as any table is by its members. */
-async function cellsOf(db: Db, workspaceId: string, items: ProposalItem[]) {
+/**
+ * The values of the rows the items write, by the names of their fields (`ProposalCell`). Read in the workspace alone, as
+ * any table is by its members; a file only of a table or of the run that proposes it (`runId`).
+ */
+async function cellsOf(db: Db, workspaceId: string, items: ProposalItem[], runId: string | null) {
   const valuesOf = (item: ProposalItem) =>
     item.tool === "rows_create" || item.tool === "rows_update" ? (item.input as { values?: Record<string, Cell> } | null)?.values : undefined;
-  const pages = items.flatMap((item) => valuesOf(item) ?? []);
-  const ids = [...new Set(pages.flatMap((values) => Object.keys(values)))];
+  const ids = [...new Set(items.flatMap((item) => Object.keys(valuesOf(item) ?? {})))];
   const found = ids.length
     ? await db
         .select({ id: fields.id, name: fields.name, type: fields.type, choices: fields.choices })
@@ -1118,30 +1124,39 @@ async function cellsOf(db: Db, workspaceId: string, items: ProposalItem[]) {
         .innerJoin(tables, eq(tables.id, fields.tableId))
         .where(and(inArray(fields.id, ids), eq(tables.workspaceId, workspaceId)))
     : [];
-  const rows = pages.map((values) => ({ values }));
-  const references = await referencesOf(db, workspaceId, found, rows);
-  const fileIds = found.filter((f) => f.type === "attachment").flatMap((f) => pages.flatMap((values) => values[f.id] ?? []));
-  const files = await attachmentsById(
-    db,
-    workspaceId,
-    fileIds.filter((id): id is string => typeof id === "string"),
+  type Field = Omit<(typeof found)[number], "id">;
+  const cells = new Map(
+    items.flatMap((item, n) => {
+      const values = valuesOf(item);
+      if (!values) return [];
+      // A row of a table the proposal creates is keyed by the names its fields will have, as its items define them: never read as ids.
+      const { tableId } = item.input as { tableId?: unknown };
+      const added = isRef(tableId)
+        ? fieldsAdded(items.slice(0, n), tableId).map((i) => i.input as { name: string; type: Field["type"]; choices?: Field["choices"] })
+        : null;
+      const fieldOf = (key: string): Field | undefined => {
+        if (!added) return found.find((f) => f.id === key);
+        const field = added.find((f) => f.name === key);
+        // Any other is the Name every table starts with.
+        return { name: key, type: field?.type ?? "text", choices: field?.choices ?? [] };
+      };
+      return [[item, Object.entries(values).map(([key, value]) => ({ field: fieldOf(key), value }))] as const];
+    }),
   );
-  const cell = ([key, value]: [string, Cell]): ProposalCell => {
-    const field = found.find((f) => f.id === key);
-    // A field the proposal creates is there by the name it will have.
-    if (!field) return { field: FIELD_ID.test(key) ? null : key, value };
+  const idsIn = (type: Field["type"]) => [...cells.values()].flatMap((row) => row.flatMap(({ field, value }) => (field?.type === type ? strings(value) : [])));
+  const rows = await rowLabels(db, workspaceId, [...new Set(idsIn("reference"))]);
+  const files = await attachmentsById(db, workspaceId, idsIn("attachment"), runId);
+  const cell = ({ field, value }: { field: Field | undefined; value: Cell }): ProposalCell => {
+    if (!field) return { field: null, value };
     const named = { field: field.name, value };
     if (field.type === "attachment" && Array.isArray(value))
       return { ...named, text: value.every((id) => files[id]) ? value.map((id) => files[id]!.name).join(", ") : null };
     if (typeof value !== "string") return named;
     if (field.type === "single-select") return { ...named, text: field.choices.find((c) => c.id === value)?.label ?? null };
-    if (field.type === "reference") return { ...named, text: references[value]?.label ?? null };
+    if (field.type === "reference") return { ...named, text: rows[value]?.label ?? null };
     return named;
   };
-  return (item: ProposalItem): ProposalCell[] | undefined => {
-    const values = valuesOf(item);
-    return values && Object.entries(values).map(cell);
-  };
+  return (item: ProposalItem): ProposalCell[] | undefined => cells.get(item)?.map(cell);
 }
 
 /** An item as `itemsView` returns it, `before` being what it changes as it is now, `cells` the values of its row. */
@@ -1166,12 +1181,12 @@ function itemView(item: ProposalItem, before: Record<string, unknown> | undefine
 
 /**
  * Items as a person deciding on them reads them, as in a proposal (`proposalView`): a plugin's setup shows its own so. Only
- * what the reader may open is named, whoever made it. `person`: false for a Job, which reads its own items by their ids, and
- * is told nothing of rows its tables may leave out.
+ * what the reader may open is named, whoever made it. `person`: the run that proposes them, if one does; null for a Job,
+ * which reads its own items by their ids, and is told nothing of rows its tables may leave out.
  */
-export async function itemsView(db: Db, workspaceId: string, items: ProposalItem[], person = true) {
+export async function itemsView(db: Db, workspaceId: string, items: ProposalItem[], person: { runId?: string } | null = {}) {
   const beforeOf = await beforesOf(db, workspaceId, items);
-  const cells = person ? await cellsOf(db, workspaceId, items) : () => undefined;
+  const cells = person ? await cellsOf(db, workspaceId, items, person.runId ?? null) : () => undefined;
   const wanted = new Map<ProposalName["kind"], Set<string>>();
   for (const [kind, ids] of items.flatMap((item) => pointsAt(item, beforeOf(item)))) wanted.set(kind, new Set([...(wanted.get(kind) ?? []), ...ids]));
   const names: Record<string, ProposalName> = {};
@@ -1249,7 +1264,7 @@ export async function itemsView(db: Db, workspaceId: string, items: ProposalItem
     await found(
       "row",
       async (w) => Object.entries(await rowLabels(db, workspaceId, w)).map(([id, r]) => ({ id, ...r })),
-      (r) => ({ name: r.label, detail: say("data.field.ofTable", { table: r.table }) }),
+      (r) => ({ name: r.label, detail: say("data.field.ofTable", { table: r.table }), tableId: r.tableId }),
     );
   await found(
     "field",

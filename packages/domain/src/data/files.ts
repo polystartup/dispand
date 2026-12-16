@@ -342,13 +342,22 @@ export async function adoptAttachments(tx: Tx, tableId: string, ids: string[]): 
     .where(and(inArray(attachments.id, ids), isNull(attachments.tableId)));
 }
 
-/** The views of these attachments of the owner, by id. */
-export async function attachmentsById(db: Db, workspaceId: string, ids: string[]): Promise<Record<string, AttachmentView>> {
+/**
+ * The views of these attachments of the workspace, by id. `runId`: only those any reader of a table may open, and that
+ * run's own; left out, the ids come from a table's rows.
+ */
+export async function attachmentsById(db: Db, workspaceId: string, ids: string[], runId?: string | null): Promise<Record<string, AttachmentView>> {
   if (ids.length === 0) return {};
   const found = await db
     .select()
     .from(attachments)
-    .where(and(inArray(attachments.id, [...new Set(ids)]), eq(attachments.workspaceId, workspaceId)));
+    .where(
+      and(
+        inArray(attachments.id, [...new Set(ids)]),
+        eq(attachments.workspaceId, workspaceId),
+        runId === undefined ? undefined : or(isNotNull(attachments.tableId), runId === null ? undefined : eq(attachments.jobId, runId)),
+      ),
+    );
   return Object.fromEntries(found.map((a) => [a.id, attachmentView(a)]));
 }
 
