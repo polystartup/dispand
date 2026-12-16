@@ -16,7 +16,6 @@ import {
   triggers as triggersTable,
 } from "../db/schema.ts";
 import { beforeRemoval } from "../agents/audit.ts";
-import { chatInstructions } from "../agents/chat-trigger.ts";
 import { calledBy } from "../audit/record.ts";
 import { pluginNativeKey } from "../skills/native.ts";
 import { message } from "../messages/index.ts";
@@ -85,10 +84,8 @@ function freeName(own: Set<string>, name: string, plugin: string): string {
 /** Deletes the chats, schedules and other triggers an update dropped from agents that stay, each with its Audit row. */
 async function dropTriggers(tx: Tx, context: PluginContext, ids: string[]) {
   const dropped = await tx.select().from(triggersTable).where(inArray(triggersTable.id, ids)).orderBy(asc(triggersTable.id));
-  const opened = new Map<string, string>();
-  for (const { agentId } of dropped) opened.set(agentId, await chatInstructions(tx, agentId));
   await deleteTriggers(tx, context.access.workspaceId, ids);
-  for (const t of dropped) await recordTrigger(tx, context, "trigger.deleted", t, { opened: opened.get(t.agentId)! });
+  for (const t of dropped) await recordTrigger(tx, context, "trigger.deleted", t);
 }
 
 /**

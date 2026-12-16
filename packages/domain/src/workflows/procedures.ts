@@ -20,9 +20,10 @@ import {
   workflows as workflowsTable,
   workflowVersions,
 } from "../db/schema.ts";
+import { agentPrint, agentUpdated as updatedIn, keepPrint } from "../engine/agent-print.ts";
 import { EngineError, passOn } from "../engine/errors.ts";
 import { messageRow } from "../engine/message-parts.ts";
-import { changedIn, holdUnseen, movedOf } from "../engine/moved.ts";
+import { movedOf } from "../engine/moved.ts";
 import { hasAgents, runIssues } from "../engine/problems.ts";
 import {
   awaitsConsentOf,
@@ -488,17 +489,25 @@ const sendChat = memberProcedure
       continueChat: z.boolean().optional(),
       skillId: z.string().max(64).optional(),
       attachmentIds: z.array(z.string().max(64)).max(MAX_RESULT_FILES).optional(),
-      /** The mark of the agent's change its page showed (`runs.changed`), null for none: left out, nothing is held back. */
-      changeSeen: z.string().max(64).nullable().optional(),
+      /** The agent's hash its page had when it said that it was updated (`runs.agentUpdated`): said once, it goes. One made since is said after the message. */
+      updateSeen: z
+        .string()
+        .regex(/^[0-9a-f]{64}$/)
+        .optional(),
     }),
   )
   .handler(async ({ input, context }) => {
     const run = await requireOwnedRun(asReader(context), input.runId);
-    if (input.changeSeen !== undefined) holdUnseen(await changedIn(context.db, run, await definitionOf(context.db, run)), input.changeSeen);
     if (context.job && input.skillId) throw new ORPCError("FORBIDDEN", message("workflows.ownerSkill"));
     // Files held for the owner (`files.hold`) go only with the owner's own message.
     if (context.job && input.attachmentIds?.length) throw new ORPCError("FORBIDDEN", message("data.file.agentOnly"));
-    return context.engine.sendChat(input.runId, input.text, input.skillId, input.attachmentIds ?? [], !context.job && input.continueChat).catch(engineError);
+    // Their first message here: the agent is as they find it.
+    const print = input.updateSeen ?? (run.agentPrint === null ? await agentPrint(context.db, run, await definitionOf(context.db, run)) : null);
+    const sent = await context.engine
+      .sendChat(input.runId, input.text, input.skillId, input.attachmentIds ?? [], !context.job && input.continueChat)
+      .catch(engineError);
+    if (print && !context.job) await keepPrint(context.db, run.id, print);
+    return sent;
   });
 
 /** The owner sends a pending queued message now, into the agent's running turn (`Engine.steerQueued`). */
@@ -598,12 +607,12 @@ const moved = signedInProcedure
     ),
   );
 
-/** Whether someone else changed its agent since the person last wrote in their conversation (`changedIn`); null for anyone else. Polled by the open chat. */
-const changed = signedInProcedure
+/** Its agent's hash if it was updated since the person's last message in their conversation; null if not, and for anyone else. Polled by the open chat. */
+const agentUpdated = signedInProcedure
   .input(runInput)
   .handler(({ input, context }) =>
     inReadableRun(context, input.runId, async (run) =>
-      run.ownerId === context.ownerId && !context.job ? changedIn(context.db, run, await definitionOf(context.db, run)) : null,
+      run.ownerId === context.ownerId && !context.job ? updatedIn(context.db, run, await definitionOf(context.db, run)) : null,
     ),
   );
 
@@ -877,7 +886,7 @@ const acknowledge = signedInProcedure
 export const runs = {
   access,
   moved,
-  changed,
+  agentUpdated,
   start,
   sendChat,
   setChatSelection,

@@ -62,6 +62,15 @@ export async function manages(db: Db | Tx, workspaceId: string, userId: string |
  * workspace's own organization when none is given. It names ids, times and roles only, so a listing may read it under SYSTEM.
  */
 export function hasRole(db: Db | Tx, userId: string | Column, workspaceId: string | Column | SQL, organizationId?: string) {
+  return hasOne(db, userId, workspaceId, isNotNull(workspaceMembers.userId), organizationId);
+}
+
+/** `manages` as a condition another statement embeds, as `hasRole`. */
+export const isManager = (db: Db | Tx, userId: string | Column, workspaceId: string | Column | SQL) =>
+  hasOne(db, userId, workspaceId, eq(workspaceMembers.role, "manager"));
+
+/** Whether the person owns the workspace's organization, or their membership of the workspace is `member`. */
+function hasOne(db: Db | Tx, userId: string | Column, workspaceId: string | Column | SQL, member: SQL, organizationId?: string) {
   return exists(
     db
       .select({ one: sql`1` })
@@ -73,7 +82,7 @@ export function hasRole(db: Db | Tx, userId: string | Column, workspaceId: strin
         and(
           eq(workspaces.id, workspaceId),
           organizationId === undefined ? undefined : eq(workspaces.organizationId, organizationId),
-          or(eq(organizationMembers.role, "owner"), isNotNull(workspaceMembers.userId)),
+          or(eq(organizationMembers.role, "owner"), member),
         ),
       ),
   );

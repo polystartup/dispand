@@ -1,5 +1,5 @@
 import { call } from "@orpc/server";
-import { and, eq } from "drizzle-orm";
+import { and, eq, isNotNull } from "drizzle-orm";
 import { expect, onTestFinished, test, vi } from "vitest";
 import type { ToolCaller } from "../cloud/runner.ts";
 import { fakeModel, say, type Script } from "../cloud/test-model.ts";
@@ -8,7 +8,7 @@ import { createEngine } from "../engine/cli-harness.ts";
 import { type PushPayload, PushSender, type Send } from "../push/sender.ts";
 import * as stepRows from "../engine/step-rows.ts";
 import { router } from "../rpc/router.ts";
-import { jobStepOf, ownerContext, personContext } from "../runners/test-support.ts";
+import { jobStepOf, ownerContext, personContext, stemOf } from "../runners/test-support.ts";
 import { readableRun } from "../workspace/access.ts";
 import { defaultWorkflowDef } from "../workflows/model.ts";
 import { reconcileHeldJobLimits, reconcileJobLimits } from "./job-items.ts";
@@ -275,13 +275,54 @@ test("job limit item › a former manager can't answer it, and it moves to the o
     .set({ role: "member" })
     .where(and(eq(workspaceMembers.userId, "pat")));
   await expect(call(router.questions.letGoOn, { questionId: item!.id, runIds: ["run_pat"], cents: 1000 }, { context: pat })).rejects.toThrow();
-  // Still addressed to Pat until the next reconcile: stopping a trigger's Jobs takes a manager, read now.
+  // Still addressed to Pat until the next reconcile: they no longer read it.
   await expect(call(router.questions.stopJobLimit, { questionId: item!.id, runIds: ["run_pat"] }, { context: pat })).rejects.toMatchObject({
-    code: "FORBIDDEN",
+    code: "NOT_FOUND",
   });
   expect((await items(owner)).map((i) => i.id)).toEqual([item!.id]);
   expect(await items(ana)).toEqual([]);
   expect((await owner.db.select({ to: questions.addresseeId }).from(questions).where(eq(questions.id, item!.id)))[0]).toEqual({ to: owner.ownerId });
+});
+
+test("job limit item › a colleague's scheduled Job of Stem tells its manager only what every member reads on the Job", async () => {
+  const owner = await ownerContext();
+  const mia = await personContext(owner, "mia", "manager");
+  const ana = await personContext(owner, "ana", "member");
+  const bo = await personContext(owner, "bo", "member");
+  const { agent } = await clerk(owner);
+  await call(router.spending.setJobLimit, { scope: "workspace", cents: 500 }, { context: mia });
+  const stem = await stemOf(ana, agent.harnessId);
+  await owner.db.update(triggers).set({ enabled: true }).where(eq(triggers.id, stem.reviewId));
+  const at = "2026-12-01T09:00:00.000Z";
+  // As the scheduler makes it, so it is in the conversation the engine puts it in: none.
+  const runId = await owner.db.transaction((tx) =>
+    owner.engine.createJob(tx, {
+      ownerId: "ana",
+      agentId: stem.agentId,
+      triggerId: stem.reviewId,
+      cause: { kind: "schedule", scheduledFor: at, depth: 0 },
+      firing: { type: "schedule", scheduledFor: at },
+    }),
+  );
+  const step = and(eq(stepRuns.runId, runId), isNotNull(stepRuns.harnessId));
+  const [held] = await owner.db
+    .update(stepRuns)
+    .set({ status: "running", pendingAction: { kind: "deliver", paused: "jobLimit", need: 100_000 } as never })
+    .where(step)
+    .returning();
+  await owner.db.insert(spendingCalls).values({
+    ...{ id: "call_review", workspaceId: owner.workspaceId, at: new Date(), runId, stepRunId: held!.id, harnessId: agent.harnessId, model: "m" },
+    ...{ agentId: stem.agentId, agentName: "Stem", triggerId: stem.reviewId, triggerName: "Review the workspace", costMicros: 5_123_456 },
+    ...{ inputTokens: 1, cacheReadTokens: 0, cacheWriteTokens: 0, cacheWrite1hTokens: 0, outputTokens: 1 },
+  });
+  await reconcileJobLimits(owner.db, owner.workspaceId);
+  const [item] = await items(mia);
+  const [told] = item!.jobLimit!.jobs;
+  expect(told).toMatchObject({ runId, spentMicros: 5_123_456, agentId: stem.agentId });
+  for (const context of [mia, bo]) {
+    expect(await call(router.jobs.get, { id: runId }, { context })).toMatchObject({ agentId: told!.agentId, createdAt: told!.startedAt });
+    expect(await call(router.spending.job, { runId }, { context })).toMatchObject({ spend: { estimatedMicros: told!.spentMicros } });
+  }
 });
 
 test("job limit item › a Job a private conversation consulted says to a manager only that one paused: they let it spend more, and only its person stops it, shared or not", async () => {

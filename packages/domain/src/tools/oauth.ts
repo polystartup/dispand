@@ -90,9 +90,10 @@ async function finishFlow(
   };
   if (params.has("error")) return fail(stored("tools.fail.signInRefused"));
   // What its agents send goes to this person's account from the moment its tokens are saved.
-  const store = oauthStore(app.db, app.secrets, row, (tx) =>
-    recordSignedIn(tx, { workspaceId: row.workspaceId, ownerId, actor: { type: "user", userId: ownerId } }, row.id),
-  );
+  const store = oauthStore(app.db, app.secrets, row, async (tx) => {
+    await tx.update(toolsTable).set({ signedInAt: new Date() }).where(eq(toolsTable.id, row.id));
+    await recordSignedIn(tx, { workspaceId: row.workspaceId, ownerId, actor: { type: "user", userId: ownerId } }, row.id);
+  });
   try {
     await oauthStep("callback", row.id, () => app.tools.finishAuthorization({ ...toolTarget(row, app.secrets), oauth: store }, pending, params));
   } catch (error) {

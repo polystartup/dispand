@@ -94,7 +94,7 @@ const strictPermissions = memberProcedure.handler(async ({ context }) => ({ stri
  * actions, its plugin's commit, its skill's files and its agent's configuration are as they were
  * when it was given (`agents/tool-ask.ts`); off, only its tool's address and transport count.
  * The owner's only: turning it off widens what agents may run unasked, so no tool or proposal can ask for it (`NOT_TOOLS`).
- * Each switch leaves its Audit row, which a chat tells its person of (`engine/moved.ts`); the same choice again, none.
+ * Each switch leaves its Audit row; the same choice again, none.
  */
 const setStrictPermissions = managerProcedure.input(z.object({ strict: z.boolean() })).handler(async ({ input, context }) => {
   const { workspaceId } = context.access;
