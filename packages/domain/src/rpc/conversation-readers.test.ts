@@ -491,7 +491,7 @@ test(
       if (![lantern.word, late, ...its].some((text) => text && shown.includes(text))) continue;
       tried.push(name);
       const gave: number[] = [];
-      const list = /^(runs|jobs)\.list /.test(name);
+      const list = name.startsWith("jobs.list ");
       for (let after = 1; ; after++) {
         const read = await open();
         left = after;
@@ -500,8 +500,8 @@ test(
         left = 0;
         // It sent fewer statements: each gap was tried.
         if (ended) {
-          // One that reads a run by its id ends on the check: stopped any sooner, it refuses; the lists of runs and Jobs leave it out.
-          // The list of conversations reads all in one transaction.
+          // One that reads a run by its id ends on the check: stopped any sooner, it refuses; the list of Jobs leaves it out.
+          // The lists of conversations and of runs read all under one snapshot.
           if (list || /^(?!runs.conversations)[^ ]+ \{"(runId|id)":"(run|art)_/.test(name)) expect(Math.min(...gave), name).toBe(after - 1);
           break;
         }
