@@ -49,7 +49,7 @@ async function setup() {
 
 test("sharing › its person shares a conversation and stops: what they and a colleague are told, and one Audit row each", async () => {
   const s = await setup();
-  const mine = { id: s.runId, mine: true, person: "ana" };
+  const mine = { id: s.runId, workspaceId: s.owner.workspaceId, mine: true, person: "ana" };
   expect(await s.access(s.ana)).toEqual({ shared: false, version: 0, ...mine });
   await expect(s.access(s.bo)).rejects.toMatchObject(NOT_FOUND);
 
@@ -57,7 +57,7 @@ test("sharing › its person shares a conversation and stops: what they and a co
   expect(await s.access(s.ana)).toEqual({ shared: true, version: 1, ...mine });
   for (const context of [s.bo, s.mia, s.owner])
     for (const id of [s.runId, s.consultedId])
-      expect(await s.access(context, id)).toEqual({ id: s.runId, shared: true, version: 1, mine: false, person: "ana" });
+      expect(await s.access(context, id)).toEqual({ id: s.runId, workspaceId: s.owner.workspaceId, shared: true, version: 1, mine: false, person: "ana" });
   // Reading gives no control.
   expect(await call(router.runs.access, { runId: s.runId }, { context: s.bo })).toMatchObject({ canManage: false, canAcknowledge: false });
 
@@ -144,7 +144,7 @@ test("sharing › a shared conversation says whose it was only while they can op
   const s = await setup();
   await s.share(0);
   await s.db.delete(workspaceMembers).where(and(eq(workspaceMembers.userId, "ana"), eq(workspaceMembers.workspaceId, s.owner.workspaceId)));
-  expect(await s.access(s.bo)).toEqual({ id: s.runId, shared: true, version: 1, mine: false, person: null });
+  expect(await s.access(s.bo)).toEqual({ id: s.runId, workspaceId: s.owner.workspaceId, shared: true, version: 1, mine: false, person: null });
   await expect(s.unshare(1)).rejects.toMatchObject({ code: expect.stringMatching(/NOT_FOUND|FORBIDDEN/) });
 });
 

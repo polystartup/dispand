@@ -97,7 +97,7 @@ const text = "text-[14px] text-muted";
 function Sharing({
   runId,
   agent,
-  sharing: { shown, pending, lost, failed, change },
+  sharing: { workspaceId, shown, pending, lost, failed, change },
   title,
 }: {
   runId: string;
@@ -106,9 +106,8 @@ function Sharing({
   title: React.RefObject<HTMLHeadingElement | null>;
 }) {
   const { t } = useTranslation(["assistant", "common"]);
-  const { current } = useWorkspaces();
-  const workspace = current?.name ?? "";
-  const link = sharedLink(runId, current?.workspaceId);
+  const workspace = useWorkspaces().workspaces.find((w) => w.workspaceId === workspaceId)?.name ?? "";
+  const link = sharedLink(runId, workspaceId);
   const [copied, setCopied] = useState<"copied" | "manual" | null>(null);
   // What this chat read of its person's others, as of now: nobody shares before they have seen it.
   const read = useQuery({ ...orpc.runs.get.queryOptions({ input: { runId } }), gcTime: 0 });

@@ -166,7 +166,7 @@ test("a conversation the viewer may continue opens in the chat as the sidebar's 
 });
 
 test("a shared conversation's page says whose it is", async () => {
-  const conversation = { id: "job", shared: true, version: 1, mine: false, person: "Nadia Berger" };
+  const conversation = { id: "job", workspaceId: "w_1", shared: true, version: 1, mine: false, person: "Nadia Berger" };
   const access = { canManage: false, acknowledged: null, canAcknowledge: false, conversation };
   await openChat(false);
   fake.runs.access.mockResolvedValue(access);

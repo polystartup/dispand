@@ -125,6 +125,8 @@ test("the purge takes a person's conversations that aren't shared, with what the
   const bo = await personContext(owner, "bo", "member");
   expect((await call(router.runs.get, { runId: "stem_shared" }, { context: bo })).run.id).toBe("stem_shared");
   expect((await call(router.runs.access, { runId: "stem_shared" }, { context: bo })).conversation).toEqual({
+    id: "stem_shared",
+    workspaceId,
     shared: true,
     version: 0,
     mine: false,

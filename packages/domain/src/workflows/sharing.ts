@@ -8,9 +8,9 @@ import { defOf, lockRun } from "../engine/step-rows.ts";
 import { runView } from "../engine/views.ts";
 import { errorKind } from "../log.ts";
 import { message } from "../messages/index.ts";
-import { memberProcedure, notJob } from "../rpc/context.ts";
+import { notJob, signedInProcedure } from "../rpc/context.ts";
 import { inSpan, meter, tracer } from "../telemetry/index.ts";
-import { readableRun, runNotFound } from "../workspace/access.ts";
+import { inReadableRun, runNotFound } from "../workspace/access.ts";
 import { hasRole } from "../workspace/authorize.ts";
 
 // Sharing a conversation with its workspace, and stopping: its person's own act. `runs.shared_at`, on the conversation's
@@ -27,72 +27,68 @@ type Sharing = { shared: boolean; version: number };
 /**
  * Shares the person's conversation, or stops, and answers with how it is then. `version` is what their page showed: a
  * request that arrives after a later one finds another and changes nothing, so a share held back never shares again
- * what they have stopped sharing. One sent again finds it done.
+ * what they have stopped sharing. One sent again finds it done. In the conversation's own workspace, whichever the
+ * page has open: its dialog names that one (`sharingOf`).
  */
 const setShared = (shared: boolean) =>
-  memberProcedure
+  signedInProcedure
     .use(notJob)
     .input(z.object({ runId: z.string(), version: z.number().int().min(0) }))
     .handler(({ input, context }): Promise<Sharing> => {
+      const { db, ownerId } = context;
       const asked = shared ? "share" : "stop";
-      return inSpan(traces, "conversation.sharing", { "dispand.run.id": input.runId, "dispand.share.asked": asked }, errorKind, async (span) => {
-        const { db, actorId } = context;
-        const theirs = and(
-          eq(runs.id, input.runId),
-          eq(runs.conversationId, runs.id),
-          eq(runs.ownerId, actorId),
-          readableRun({ db, ownerId: actorId, job: undefined }),
-        );
-        const [found] = await db.select({ id: runs.id }).from(runs).where(theirs);
-        if (!found) throw runNotFound();
-        const { state, changed } = await db.transaction(async (tx) => {
-          const run = await lockRun(tx, input.runId);
-          if (!run) throw runNotFound();
-          const now = { shared: run.sharedAt !== null, version: run.shareVersion };
-          if (now.shared === shared || now.version !== input.version) return { state: now, changed: false };
-          // Nothing is left to read: an emptied conversation isn't shared, though one shared before can be stopped.
-          if (shared && run.contentRemovedAt) throw new ORPCError("CONFLICT", message("engine.chatRemoved"));
-          const version = run.shareVersion + 1;
-          await tx
-            .update(runs)
-            .set({ sharedAt: shared ? new Date() : null, shareVersion: version })
-            .where(eq(runs.id, run.id));
-          await recordAudit(tx, {
-            workspaceId: run.workspaceId,
-            ownerId: actorId,
-            actor: { type: "user", userId: actorId },
-            agentId: run.agentId,
-            jobId: run.id,
-            action: shared ? "conversation.shared" : "conversation.unshared",
-            resource: { type: "job", id: run.id },
+      return inSpan(traces, "conversation.sharing", { "dispand.run.id": input.runId, "dispand.share.asked": asked }, errorKind, (span) =>
+        inReadableRun(context, input.runId, async (found) => {
+          if (found.conversationId !== found.id || found.ownerId !== ownerId) throw runNotFound();
+          const { state, changed } = await db.transaction(async (tx) => {
+            const run = await lockRun(tx, found.id);
+            if (!run) throw runNotFound();
+            const now = { shared: run.sharedAt !== null, version: run.shareVersion };
+            if (now.shared === shared || now.version !== input.version) return { state: now, changed: false };
+            // Nothing is left to read: an emptied conversation isn't shared, though one shared before can be stopped.
+            if (shared && run.contentRemovedAt) throw new ORPCError("CONFLICT", message("engine.chatRemoved"));
+            const version = run.shareVersion + 1;
+            await tx
+              .update(runs)
+              .set({ sharedAt: shared ? new Date() : null, shareVersion: version })
+              .where(eq(runs.id, run.id));
+            await recordAudit(tx, {
+              workspaceId: run.workspaceId,
+              ownerId,
+              actor: { type: "user", userId: ownerId },
+              agentId: run.agentId,
+              jobId: run.id,
+              action: shared ? "conversation.shared" : "conversation.unshared",
+              resource: { type: "job", id: run.id },
+            });
+            return { state: { shared, version }, changed: true };
           });
-          return { state: { shared, version }, changed: true };
-        });
-        const result = changed ? "changed" : "unchanged";
-        span.setAttribute("dispand.result", result);
-        changes.add(1, { "dispand.share.asked": asked, "dispand.result": result });
-        if (changed) {
-          // Each page open on it, or on what it consulted, checks again at the next event of its run: a quiet one gets this.
-          const inIt = await db.select().from(runs).where(eq(runs.conversationId, input.runId));
-          for (const run of inIt)
-            context.engine.events.publish(run.id, { type: "run", run: runView(run, run.def || run.workflowId ? await defOf(run, db) : null) });
-        }
-        return state;
-      });
+          const result = changed ? "changed" : "unchanged";
+          span.setAttribute("dispand.result", result);
+          changes.add(1, { "dispand.share.asked": asked, "dispand.result": result });
+          if (changed) {
+            // Each page open on it, or on what it consulted, checks again at the next event of its run: a quiet one gets this.
+            const inIt = await db.select().from(runs).where(eq(runs.conversationId, found.id));
+            for (const run of inIt)
+              context.engine.events.publish(run.id, { type: "run", run: runView(run, run.def || run.workflowId ? await defOf(run, db) : null) });
+          }
+          return state;
+        }),
+      );
     });
 
 export const share = setShared(true);
 export const unshare = setShared(false);
 
 /**
- * How the conversation a run is in stands, for whoever reads the run: which it is, whether it is shared, whether it is the
+ * How the conversation a run is in stands, for whoever reads the run: which it is, the workspace it is shared with, whether it is shared, whether it is the
  * reader's, and its person's name, null once they may no longer open its workspace. Null for a run in no conversation.
  */
 export async function sharingOf(
   db: Db,
   run: typeof runs.$inferSelect,
   readerId: string,
-): Promise<(Sharing & { id: string; mine: boolean; person: string | null }) | null> {
+): Promise<(Sharing & { id: string; workspaceId: string; mine: boolean; person: string | null }) | null> {
   if (!run.conversationId) return null;
   const [conversation] = await db
     .select({ ownerId: runs.ownerId, sharedAt: runs.sharedAt, version: runs.shareVersion, person: user.name })
@@ -101,5 +97,5 @@ export async function sharingOf(
     .where(eq(runs.id, run.conversationId));
   if (!conversation) return null;
   const { ownerId, sharedAt, version, person } = conversation;
-  return { id: run.conversationId, shared: sharedAt !== null, version, mine: ownerId === readerId, person };
+  return { id: run.conversationId, workspaceId: run.workspaceId, shared: sharedAt !== null, version, mine: ownerId === readerId, person };
 }
