@@ -19,11 +19,7 @@
       "error": "Couldn't save"
     },
     "back": "Workflows",
-    "onHome": "This workflow is on Home.",
-    "openHome": "Open Home",
     "saved": "Workflow saved.",
-    "addHome": "Add it to Home",
-    "addFailed": "Could not add it to Home. Try again.",
     "name": "Workflow name",
     "namePlaceholder": "Name this workflow",
     "issues_one": "{{status}} · {{count}} issue to fix before it can run",

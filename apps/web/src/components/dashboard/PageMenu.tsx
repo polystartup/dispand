@@ -8,7 +8,7 @@ import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } fr
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { orpc } from "../../lib/api.ts";
 
-/** A page's "…" menu (never on Home): Rename starts the title's inline edit, Delete asks first, then goes to the list of pages. */
+/** A page's "…" menu: Rename starts the title's inline edit, Delete asks first, then goes to the list of pages. */
 export function PageMenu({
   page,
   pinned,

@@ -23,7 +23,7 @@ test("with several harnesses already, Stem is made on the oldest cloud one, with
   await page.getByLabel("Email").fill("ada@example.com");
   await page.getByLabel("Password").fill("correct horse battery");
   await page.getByRole("button", { name: "Create account" }).click();
-  await expect(page).toHaveURL(/\/assistant$/);
+  await expect(page).toHaveURL(/\/assistant\?run=new$/);
 
   const first = await rpc<{ id: string }>(page, "harnesses/create", cloud("First"));
   await rpc(page, "harnesses/create", cloud("Second"));

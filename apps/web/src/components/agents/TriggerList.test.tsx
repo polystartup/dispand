@@ -6,7 +6,7 @@ import { afterEach, expect, test, vi } from "vitest";
 
 vi.mock("../../lib/api.ts", async () => (await import("../../test/fake-api.ts")).apiModule());
 const { fake } = await import("../../test/fake-api.ts");
-const { widgetRow, homePage, triggerRow } = await import("../../test/fixtures.ts");
+const { widgetRow, triggerRow } = await import("../../test/fixtures.ts");
 const navigate = vi.hoisted(() => vi.fn());
 vi.mock("@tanstack/react-router", async (original) => ({
   ...(await original<typeof import("@tanstack/react-router")>()),
@@ -30,8 +30,7 @@ const daily = triggerRow({
 const ask = triggerRow({ id: "trigger_2", name: "Ask the clerk", kind: "manual", config: { kind: "manual", placement: "chat" } });
 
 function mount() {
-  const { home } = fake.pages;
-  home.mockResolvedValue(homePage());
+  fake.pages.list.mockResolvedValue([{ id: "page_1", title: "Support", pinnedAt: null }]);
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
       <TriggerList agentId="agent_1" />
@@ -59,20 +58,36 @@ test("TriggerList says a paused schedule is paused, and an agent without trigger
   expect(await screen.findByText("No trigger yet")).toBeTruthy();
 });
 
-test("TriggerList adds a manual trigger to Home", async () => {
-  fake.triggers.list.mockResolvedValue([ask]);
+test("TriggerList adds a manual trigger to a page of the person's, or to a new one named after it, and links that page", async () => {
+  fake.triggers.list.mockResolvedValue([daily, ask]);
   fake.widgets.create.mockResolvedValue(widgetRow());
   const user = mount();
-  await user.click(await screen.findByRole("button", { name: "Add Ask the clerk to Home" }));
-  expect(fake.widgets.create.mock.calls[0]![0]).toEqual({ pageId: "page_home", type: "trigger-form", triggerId: "trigger_2" });
+  // Only a manual trigger has a form.
+  const add = await screen.findByRole("button", { name: "Add Ask the clerk to a page" });
+  expect(screen.getAllByRole("button", { name: /to a page$/ })).toEqual([add]);
+  await user.click(add);
+  await user.click(await screen.findByRole("menuitem", { name: "Support" }));
+  expect(fake.widgets.create.mock.calls[0]![0]).toEqual({ pageId: "page_1", type: "trigger-form", triggerId: "trigger_2" });
+  await vi.waitFor(() => expect(screen.getByRole("status").textContent).toBe("Added to Support"));
+
+  fake.pages.create.mockResolvedValue({ id: "page_2", title: "Ask the clerk" });
+  await user.click(add);
+  await user.click(await screen.findByRole("menuitem", { name: "New page" }));
+  await vi.waitFor(() => expect(screen.getByRole("status").textContent).toBe("Added to Ask the clerk"));
+  expect(fake.pages.create.mock.calls[0]![0]).toEqual({ title: "Ask the clerk" });
+  expect(fake.widgets.create.mock.calls[1]![0]).toEqual({ pageId: "page_2", type: "trigger-form", triggerId: "trigger_2" });
+
+  fake.widgets.create.mockRejectedValue(new Error("offline"));
+  await user.click(add);
+  await user.click(await screen.findByRole("menuitem", { name: "Support" }));
+  expect((await screen.findByRole("alert")).textContent).toBe("Could not add it to the page. Try again.");
 });
 
 test("TriggerList is in French", async () => {
   const { I18nextProvider } = await import("react-i18next");
   const { createI18n } = await import("../../lib/i18n.ts");
   fake.triggers.list.mockResolvedValue([{ ...daily, lastFires: [{ scheduledFor: new Date("2026-11-04T09:00:00Z"), status: "skipped-overlap" }] }, ask]);
-  const { home } = fake.pages;
-  home.mockResolvedValue(homePage());
+  fake.pages.list.mockResolvedValue([]);
   render(
     <I18nextProvider i18n={createI18n("fr")}>
       <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
@@ -84,7 +99,7 @@ test("TriggerList is in French", async () => {
   expect(within(row).getByText(/Planification · Prochaine : .*10:00 \(Europe\/Paris\)/)).toBeTruthy();
   expect(within(row).getByText(/Dernier : .*, ignoré, un Job était encore en cours/)).toBeTruthy();
   expect(screen.getByRole("button", { name: "Nouveau déclencheur" })).toBeTruthy();
-  expect(screen.getByRole("button", { name: "Ajouter Ask the clerk à l’Accueil" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Ajouter Ask the clerk à une page" })).toBeTruthy();
 });
 
 test("TriggerList starts a manual button trigger and not a chat one", async () => {

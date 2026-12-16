@@ -33,7 +33,7 @@ test("the shell's switcher shows with a single workspace", async () => {
   expect(await screen.findByText("Fixture switcher in Alpha")).toBeTruthy();
 });
 
-test("the shell's create action makes the workspace in the current organization, then opens Home in it", async () => {
+test("the shell's create action makes the workspace in the current organization, then opens the app in it", async () => {
   let headers: Record<string, string> = {};
   create.mockImplementation(async () => {
     headers = workspaceHeaders();

@@ -19,11 +19,7 @@
       "error": "Échec de l’enregistrement"
     },
     "back": "Workflows",
-    "onHome": "Ce workflow est sur l’Accueil.",
-    "openHome": "Ouvrir l’Accueil",
     "saved": "Workflow enregistré.",
-    "addHome": "L’ajouter à l’Accueil",
-    "addFailed": "Impossible de l’ajouter à l’Accueil. Réessayez.",
     "name": "Nom du workflow",
     "namePlaceholder": "Nommez ce workflow",
     "issues_one": "{{status}} · {{count}} problème à corriger avant de pouvoir le lancer",

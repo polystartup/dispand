@@ -84,7 +84,6 @@ export const READERS: Record<string, (s: Ids) => unknown[]> = {
   "spending.pastJobLimit": () => [{ subject: { scope: "workspace" }, cents: 1 }],
   "workspace.review": once,
   "system.status": once,
-  "pages.home": once,
   "pages.list": once,
   "tables.list": once,
   "tools.list": once,

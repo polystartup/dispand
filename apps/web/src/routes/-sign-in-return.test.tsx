@@ -30,7 +30,7 @@ async function serverLoad(url: string, signedIn: boolean) {
   return result.type === "render" ? "rendered" : result.redirect.options.href;
 }
 
-test("signed out, a page sends to sign-in with its path and search to come back to; Home with none", async () => {
+test("signed out, a page sends to sign-in with its path and search to come back to; `/` with none", async () => {
   expect(await serverLoad("/settings/plugins?add=acme/skill-x", false)).toBe(`/login?redirect=${encodeURIComponent("/settings/plugins?add=acme%2Fskill-x")}`);
   expect(await serverLoad("/", false)).toBe("/login");
 });

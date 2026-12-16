@@ -71,9 +71,8 @@
   assistant-ui's thread list), the open one held in the URL's `run` (absent: the latest;
   `new`: one that hasn't started), or first launch while there is no Stem: the harness
   sheet when the owner has no harness, then a picker that calls `agents.ensureAssistant`.
-  `onboarding.status` (Stem's id or null, and whether a harness exists) makes Home
-  send a person there while the workspace has no Stem, from its route's `beforeLoad` (`getFirstLaunch`):
-  the redirect waits for neither Home's page nor its queries.
+  `onboarding.status` (Stem's id or null, and whether a harness exists) decides which. `/` has no
+  page of its own: its route's `beforeLoad` redirects to `/assistant?run=new`.
 - **The enhancement review:** `ensureAssistant` also gives Stem an ordinary schedule trigger
   (`REVIEW`), Mondays at 09:00 in the workspace's budget time zone of that moment (one made earlier keeps its own), one at a time, made **off**. Nothing marks it: it is turned on,
   edited and deleted from the agent's triggers, and an agent with `configure` can be given another.
@@ -478,8 +477,8 @@
   comes back: `reconcile` ends every session the runner still runs that no step still going is
   waiting on, whether its rows are still there or went with a deleted workflow or agent. The run page
   has the Stop button (`components/runs/StopRun.tsx`), behind a confirmation.
-- **Home and widgets:** `pages.home` returns the owner's home page in the workspace with its widgets, creating
-  it on the first call (a partial unique index keeps one per owner and workspace; every page has a `workspace_id`, and a widget only shows a table of its page's workspace); it can't be renamed or deleted and is listed first. Other pages (`kind: "page"`, `pages.create`, `rename`, `delete`; at most 50 per owner and workspace, titles 1-100 characters, duplicates allowed) are listed in Settings › Pages (`/settings/pages`) and shown at `/p/<id>` by the same `PageView`; deleting one deletes its widgets and pins (cascade). The sidebar lists the ones each person pinned (`page_pins`, `pages.setPinned`), in the order they pinned them; a new page is pinned for who made it. A
+- **Pages and widgets:** a page is its owner's, in one workspace, and a widget only shows a table of its page's
+  workspace. Pages (`pages.create`, `rename`, `delete`; at most 50 per owner and workspace, titles 1-100 characters, duplicates allowed) are listed in Settings › Pages (`/settings/pages`) and shown at `/p/<id>` by the same `PageView`; deleting one deletes its widgets and pins (cascade). The sidebar lists the ones each person pinned (`page_pins`, `pages.setPinned`), in the order they pinned them; a new page is pinned for who made it. A
   widget is a workflow form (`type: "workflow-form"`) with a layout per breakpoint (`lg`, `md`,
   `sm`: grid and columns in `packages/domain/src/pages/layout.ts`, shared with the web
   dashboard, which uses react-grid-layout). A Chat field's widget follows the latest run of its

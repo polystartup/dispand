@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { FileText, House, Search, SquarePen } from "lucide-react";
+import { FileText, Search, SquarePen } from "lucide-react";
 import { useId } from "react";
 import { useTranslation } from "react-i18next";
 import { orpc } from "../../lib/api.ts";
@@ -59,10 +59,6 @@ export function Sidebar({
           <SquarePen size={17} className="text-accent" aria-hidden />
           {t("assistant:newConversation")}
         </button>
-        <Link to="/" activeOptions={{ exact: true }} className={row} activeProps={active} onClick={onNavigate}>
-          <House size={17} className="text-accent" aria-hidden />
-          {t("nav.home")}
-        </Link>
         <InboxRow onNavigate={onNavigate} />
         {pinned && pinned.length > 0 && (
           <section aria-labelledby={pagesHeading} className="mt-4 border-t border-line pt-4">

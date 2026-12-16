@@ -61,8 +61,8 @@ export function WorkspaceSwitcher({ workspaces, current, switchTo, inPicker }: W
 export const workspaceSwitcherSlot: { Component: ComponentType<WorkspaceSwitcherProps> } = { Component: shell.workspaceSwitcher ?? WorkspaceSwitcher };
 
 /**
- * The slot's switcher for the tab's workspace, once it is pinned. A switch opens Home in the other
- * workspace: the current page's ids belong to this one. A shell's switcher that fails shows the
+ * The slot's switcher for the tab's workspace, once it is pinned. A switch opens a new conversation in the
+ * other workspace: the current page's ids belong to this one. A shell's switcher that fails shows the
  * public one.
  */
 export function WorkspaceSwitcherSlot({
@@ -102,7 +102,7 @@ export function hasWorkspacePicker(count: number) {
   return count > 1 || (count === 1 && workspaceSwitcherSlot.Component !== WorkspaceSwitcher);
 }
 
-/** Opens from the account popup. Dismissal restores its trigger; switching goes to Home. */
+/** Opens from the account popup. Dismissal restores its trigger; switching goes to a new conversation there. */
 export function WorkspacePickerDialog({
   open,
   onOpenChange,

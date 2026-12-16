@@ -1,11 +1,11 @@
 import { expect, type Page } from "@playwright/test";
 import { hydrated } from "./hydrated.ts";
 
-/** Opens the app as the owner `auth.setup.ts` created (each project's `storageState`): Home, or Stem's page until Stem is started. */
+/** Opens the app as the owner `auth.setup.ts` created (each project's `storageState`), on a new conversation. */
 export async function openApp(page: Page) {
   await page.goto("/");
   await hydrated(page);
-  await expect(page).toHaveURL(/\/(assistant)?$/);
+  await expect(page).toHaveURL(/\/assistant\?run=new$/);
 }
 
 /** The popup contains the personal controls and the current workspace's destinations. */
@@ -45,5 +45,5 @@ export async function signIn(page: Page, who: { name: string; email: string; pas
     await page.getByLabel("Password").fill(who.password);
     await page.getByRole("button", { name: "Sign in" }).click();
   }
-  await expect(page).toHaveURL(/\/(assistant)?$/, { timeout: 15_000 });
+  await expect(page).toHaveURL(/\/assistant\?run=new$/, { timeout: 15_000 });
 }

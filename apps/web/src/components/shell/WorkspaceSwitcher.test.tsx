@@ -46,7 +46,7 @@ test("WorkspaceSwitcher › no Create workspace action is rendered", async () =>
   expect(screen.queryByText(/create/i)).toBeNull();
 });
 
-test("the account picker opens its workspace list, returns focus on Escape, and routes Home on keyboard selection", async () => {
+test("the account picker opens its workspace list, returns focus on Escape, and opens the other workspace on keyboard selection", async () => {
   expect(hasWorkspacePicker(1)).toBe(false);
   expect(hasWorkspacePicker(2)).toBe(true);
   const navigated = vi.fn();

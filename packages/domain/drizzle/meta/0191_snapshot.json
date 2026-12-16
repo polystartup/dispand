@@ -1,6 +1,6 @@
 {
-  "id": "320a758b-42a2-4db3-917a-bc287ecbc664",
-  "prevId": "2efe42a4-e005-4ea1-bc1c-d6e3d3f58fed",
+  "id": "b64ec041-5183-4e57-89c8-d3378e1152f5",
+  "prevId": "4dc2a2d1-35f2-40e1-bf11-fc64a77cbd17",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -3820,6 +3820,73 @@
       },
       "isRLSEnabled": false
     },
+    "public.page_pins": {
+      "name": "page_pins",
+      "schema": "",
+      "columns": {
+        "page_id": {
+          "name": "page_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "page_pins_page_id_pages_id_fk": {
+          "name": "page_pins_page_id_pages_id_fk",
+          "tableFrom": "page_pins",
+          "tableTo": "pages",
+          "columnsFrom": [
+            "page_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "page_pins_user_id_user_id_fk": {
+          "name": "page_pins_user_id_user_id_fk",
+          "tableFrom": "page_pins",
+          "tableTo": "user",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "page_pins_page_id_user_id_pk": {
+          "name": "page_pins_page_id_user_id_pk",
+          "columns": [
+            "page_id",
+            "user_id"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
     "public.pages": {
       "name": "pages",
       "schema": "",
@@ -3842,12 +3909,6 @@
           "primaryKey": false,
           "notNull": true
         },
-        "kind": {
-          "name": "kind",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
         "title": {
           "name": "title",
           "type": "text",
@@ -3862,30 +3923,7 @@
           "default": "now()"
         }
       },
-      "indexes": {
-        "pages_one_home_idx": {
-          "name": "pages_one_home_idx",
-          "columns": [
-            {
-              "expression": "workspace_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "owner_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "where": "\"pages\".\"kind\" = 'home'",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
+      "indexes": {},
       "foreignKeys": {
         "pages_owner_id_user_id_fk": {
           "name": "pages_owner_id_user_id_fk",
@@ -3917,12 +3955,7 @@
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
-      "checkConstraints": {
-        "pages_kind_check": {
-          "name": "pages_kind_check",
-          "value": "\"pages\".\"kind\" in ('home', 'page')"
-        }
-      },
+      "checkConstraints": {},
       "isRLSEnabled": false
     },
     "public.personal_grants": {

@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { hydrated } from "./hydrated.ts";
 import { openApp, openWorkspacePage } from "./session.ts";
 import { rpc, stem } from "./fixtures.ts";
 
@@ -8,10 +9,6 @@ test("pages: new page from the settings, pinned, rename, a widget on it, unpin, 
   await openApp(page);
   await rpc(page, "workflows/create", { name: "Show on a page" });
   const nav = page.getByRole("navigation", { name: "Main" });
-
-  // Home is fixed: no page menu.
-  await expect(page.getByRole("button", { name: "Add widget" })).toBeVisible();
-  await expect(page.getByRole("button", { name: /^Options for/ })).toHaveCount(0);
 
   await openWorkspacePage(page, "Pages");
   await page.getByRole("button", { name: "New page" }).click();
@@ -31,9 +28,9 @@ test("pages: new page from the settings, pinned, rename, a widget on it, unpin, 
   await expect(nav.getByRole("link", { name: "Portfolio" })).toBeVisible();
   await expect(nav.getByRole("link", { name: "Projects" })).toHaveCount(0);
 
-  // Live search opens a custom page from Home by keyboard.
-  await nav.getByRole("link", { name: "Home", exact: true }).click();
-  await expect(page).toHaveURL(/\/$/);
+  // Live search opens it from elsewhere by keyboard.
+  await page.goto("/help");
+  await hydrated(page);
   await page.keyboard.press("Control+k");
   const search = page.getByRole("dialog", { name: "Search workspace" });
   const input = search.getByRole("combobox");
@@ -91,6 +88,6 @@ test("pages: new page from the settings, pinned, rename, a widget on it, unpin, 
   await expect(nav.getByRole("link", { name: "Showcase" })).toHaveCount(0);
   await page.goto(url);
   await expect(page.getByText("This page doesn't exist")).toBeVisible();
-  await page.getByRole("link", { name: "Go Home" }).click();
-  await expect(page).toHaveURL(/\/$/);
+  await page.getByRole("link", { name: "See your pages" }).click();
+  await expect(page).toHaveURL(/\/settings\/pages$/);
 });

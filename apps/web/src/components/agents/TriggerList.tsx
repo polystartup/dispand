@@ -5,6 +5,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { api, orpc } from "../../lib/api.ts";
+import { AddToPage } from "../dashboard/AddToPage.tsx";
 import { Empty, List } from "../settings/parts.tsx";
 import { useAt } from "../workflow/panels/ScheduleTriggerPanel.tsx";
 import { localTimezone } from "../../lib/timezone.ts";
@@ -13,7 +14,7 @@ import { useStored } from "@/lib/message";
 
 export type Trigger = Awaited<ReturnType<typeof api.triggers.list>>[number];
 
-/** The agent's triggers: what makes it work. Each opens its sheet; a manual one can go on Home. */
+/** The agent's triggers: what makes it work. Each opens its sheet; a manual one can go on a page. */
 export function TriggerList({ agentId }: { agentId: string }) {
   const { t } = useTranslation("agents");
   const at = useAt();
@@ -33,15 +34,12 @@ export function TriggerList({ agentId }: { agentId: string }) {
     return tr.nextFireAt ? t("triggers.summary.scheduleNext", { when: at(tr.nextFireAt, c.timezone), timezone: c.timezone }) : t("triggers.summary.schedule");
   }
   const triggers = useQuery(orpc.triggers.list.queryOptions({ input: { agentId } }));
-  const home = useQuery(orpc.pages.home.queryOptions());
-  const addToHome = useMutation(orpc.widgets.create.mutationOptions());
   const navigate = useNavigate();
   const start = useMutation(
     orpc.jobs.start.mutationOptions({ onSuccess: ({ runId }) => void navigate({ to: "/settings/workflows/runs/$runId", params: { runId } }) }),
   );
   // undefined: closed; null: a new trigger.
   const [open, setOpen] = useState<Trigger | null | undefined>(undefined);
-  const onHome = (id: string) => home.data?.widgets.some((w) => w.type === "trigger-form" && w.triggerId === id) ?? false;
 
   if (triggers.error)
     return (
@@ -94,27 +92,14 @@ export function TriggerList({ agentId }: { agentId: string }) {
                       {t("triggers.start")}
                     </Button>
                   )}
-                  {tr.config.kind === "manual" &&
-                    (onHome(tr.id) ? (
-                      <span className="text-[13px] text-muted">{t("triggers.onHome")}</span>
-                    ) : (
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        aria-label={t("triggers.addToHomeLabel", { name: tr.name })}
-                        disabled={!home.data || addToHome.isPending}
-                        onClick={() => home.data && addToHome.mutate({ pageId: home.data.id, type: "trigger-form", triggerId: tr.id })}
-                      >
-                        {t("triggers.addToHome")}
-                      </Button>
-                    ))}
+                  {tr.config.kind === "manual" && <AddToPage form={{ type: "trigger-form", triggerId: tr.id }} name={tr.name} size="sm" />}
                 </li>
               );
             })}
           </List>
-          {(addToHome.error ?? start.error) && (
+          {start.error && (
             <p role="alert" className="mt-3 text-[13px] text-danger">
-              {(addToHome.error ?? start.error)!.message}
+              {start.error.message}
             </p>
           )}
         </>

@@ -5,7 +5,7 @@ import { memberProcedure } from "./rpc/context.ts";
 
 /**
  * What first launch needs: the workspace's Stem, if it was made, and whether a harness exists for it to run on.
- * Until there is one, Home sends a person to its page.
+ * Until there is one, a new conversation starts with making it.
  */
 const status = memberProcedure.handler(async ({ context }) => {
   const [assistant, [row]] = await Promise.all([

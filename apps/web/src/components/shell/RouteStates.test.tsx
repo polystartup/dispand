@@ -62,7 +62,7 @@ test("a route that waits shows a loading state", async () => {
 });
 
 test("an unknown path shows a page not found with a way back", async () => {
-  await renderAt("/nowhere", (root) => [createRoute({ getParentRoute: () => root, path: "/", component: () => <p>Home</p> })]);
+  await renderAt("/nowhere", (root) => [createRoute({ getParentRoute: () => root, path: "/", component: () => <p>App</p> })]);
   expect(await screen.findByText("Page not found")).toBeTruthy();
-  expect(screen.getByRole("link", { name: "Back to Home" }).getAttribute("href")).toBe("/");
+  expect(screen.getByRole("link", { name: "Back to Dispand" }).getAttribute("href")).toBe("/");
 });

@@ -7,12 +7,6 @@
     "title": "Help",
     "subtitle": "Answers about Dispand will live here. Meanwhile, ask Stem."
   },
-  "home": {
-    "welcome": "Welcome, {{name}}",
-    "subtitle": "Start your workflows and talk with your agents.",
-    "failed": "Could not load Home.",
-    "empty": "Add a widget to start a workflow from here, or ask Stem to set one up."
-  },
   "pages": {
     "title": "Pages",
     "subtitle": "Your widget pages. Only you see them, and the ones you pin are in your sidebar.",
@@ -32,7 +26,7 @@
     "emptyText": "Add a widget to start a workflow from this page.",
     "gone": "This page doesn't exist",
     "failed": "Could not load this page.",
-    "goHome": "Go Home",
+    "seeAll": "See your pages",
     "titleLabel": "Page title",
     "renameFailed": "Could not rename the page. Try again.",
     "options": "Options for {{title}}",
@@ -48,6 +42,12 @@
     "deleteFailed": "Could not delete the page. Try again.",
     "deletePage": "Delete page",
     "layoutFailed": "Could not save the layout: the widgets are back where they were saved. Move them again to retry."
+  },
+  "addTo": {
+    "button": "Add to a page",
+    "label": "Add {{name}} to a page",
+    "on": "Added to <go>{{title}}</go>",
+    "failed": "Could not add it to the page. Try again."
   },
   "add": {
     "title": "Add widget",

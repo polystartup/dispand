@@ -242,15 +242,6 @@ export const tableView = (given: Partial<Outputs["tables"]["get"]> = {}): Output
   ...given,
 });
 
-export const homePage = (given: Partial<Outputs["pages"]["home"]> = {}): Outputs["pages"]["home"] => ({
-  id: "page_home",
-  ownerId: "user_1",
-  kind: "home",
-  title: "Home",
-  widgets: [],
-  ...given,
-});
-
 export const toolEntry = (given: Partial<Outputs["agents"]["get"]["tools"][number]> = {}): Outputs["agents"]["get"]["tools"][number] => ({
   toolId: "tool_mail",
   name: "Mail",

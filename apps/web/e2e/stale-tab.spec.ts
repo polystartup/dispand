@@ -16,23 +16,23 @@ test("a tab behind the server's build reloads once at its next navigation, then 
   });
   await openApp(page);
   const nav = page.getByRole("navigation", { name: "Main" });
-  const visitSkillsThenHome = async () => {
+  const visitSkillsThenStem = async () => {
     await page.evaluate(() => (window.__tab = true));
     const listed = page.waitForResponse("**/api/rpc/skills/list");
     await openWorkspacePage(page, "Skills");
     await listed;
-    await nav.getByRole("link", { name: "Home" }).click();
+    await nav.getByRole("button", { name: "New conversation", exact: true }).click();
   };
 
   // The first navigation after it learned of the newer build reloads the page.
   const reloaded = page.waitForEvent("domcontentloaded");
-  await visitSkillsThenHome();
+  await visitSkillsThenStem();
   await reloaded;
   await hydrated(page);
   expect(await page.evaluate(() => window.__tab)).toBeUndefined();
 
   // The server still says "newer-build": the tab reloaded for it already, so it stays and offers a reload.
-  await visitSkillsThenHome();
+  await visitSkillsThenStem();
   await expect(page.getByRole("status").filter({ hasText: "A new version is available." })).toBeVisible();
   expect(await page.evaluate(() => window.__tab)).toBe(true);
   await expect(page.getByRole("status").getByRole("button", { name: "Reload" })).toBeVisible();

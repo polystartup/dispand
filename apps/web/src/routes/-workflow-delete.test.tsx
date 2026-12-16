@@ -16,8 +16,7 @@ const { Route } = await import("./_app.settings.workflows.$id.tsx");
 beforeEach(() => {
   fake.agents.list.mockResolvedValue([]);
   fake.tables.list.mockResolvedValue([]);
-  const { home } = fake.pages;
-  home.mockResolvedValue({ id: "home", ownerId: "user_1", kind: "home", title: "Home", widgets: [] });
+  fake.pages.list.mockResolvedValue([]);
 });
 afterEach(cleanup);
 
