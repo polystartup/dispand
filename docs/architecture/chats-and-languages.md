@@ -52,7 +52,8 @@ A chat also says that someone else changed its agent (`runs.changed`, or `agents
 with that agent. What belongs to one harness or to one chat counts from their last conversation there, or with none, from their first with
 the agent: one on another harness, or from another chat, said nothing of it. Writing in an older conversation, which keeps its instructions,
 doesn't hide the line from the next new one. A chat made later, with instructions of its own, says so to whoever knew the agent already.
-A conversation begun and not yet written in says what a new one did as it started, and what reached an open one since.
+A conversation begun and not yet written in says what a new one did as it started, and what reached an open one since. Once its person wrote
+in another one they started later with that agent, it says no more what they were told there: only what reached it since its own start.
 
 | Changed | A new conversation | An open one |
 | --- | --- | --- |
@@ -71,8 +72,9 @@ they changed or signed in to themselves. Nothing is stored for the line: the Aud
 (`agent.updated`, `skill.updated`, `tool.updated`, `tool.signedIn`…), and it shows while one by someone else is newer. A queued message counts
 from when it was written. The page gets the line and an opaque mark of the changes it covers, nothing else of the Audit. It sends the mark it
 showed with the message (`changeSeen`): after another change, the server holds the message back before it writes anything or starts a Job
-(`agent.changedUnseen`), and the message stays in the field, under the line, until it is sent again. A chat's first message is checked twice,
-as its Job starts and as it goes there: held then, it goes to that same conversation once sent again. A send without `changeSeen` (a Job's,
+(`agent.changedUnseen`), and the message stays in the field, under the line, until it is sent again. The first message of an agent's
+chat is checked twice, as its Job starts and as it goes there: held then, it goes to that same conversation once sent again. A workflow's chat
+has neither check before its person wrote in it, as it reads no other conversation of theirs. A send without `changeSeen` (a Job's,
 another client's) is never held back: the check is for the page that shows the line, not a lock.
 
 Its accepted limits:

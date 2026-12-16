@@ -9,6 +9,12 @@ import { POLL_MS } from "../../lib/run-watch.ts";
 /** Asked again while the chat is open, a failed read included, until the read is refused. */
 const untilRefused = (q: { state: { error: unknown } }) => ((q.state.error as { code?: unknown } | null)?.code === "NOT_FOUND" ? false : POLL_MS);
 
+/** Read for each harness picked apart: what was true of the one before never shows while the next one's is on its way. */
+const forPick = <T extends { queryKey: readonly unknown[] }>(options: T, picked: string | undefined) => ({
+  ...options,
+  queryKey: [...options.queryKey, picked],
+});
+
 /**
  * Under a conversation's last message, to its person: its agent now runs on another runner, or calls
  * its model at another address, so the whole conversation goes there. Asked again while the chat is
@@ -18,7 +24,7 @@ const untilRefused = (q: { state: { error: unknown } }) => ((q.state.error as { 
 export function ChatMoved({ runId, messages, status, picked }: { runId: string; messages: number; status: string | undefined; picked?: string }) {
   const { t } = useTranslation("chat");
   const { data, refetch } = useQuery({
-    ...orpc.runs.moved.queryOptions({ input: { runId } }),
+    ...forPick(orpc.runs.moved.queryOptions({ input: { runId } }), picked),
     retry: false,
     refetchInterval: untilRefused,
   });
@@ -52,7 +58,8 @@ export function useAgentChange(
   { enabled, messages, status, picked }: { enabled: boolean; messages: number; status: string | undefined; picked: string | undefined },
 ) {
   const polled = { retry: false, refetchInterval: untilRefused } as const;
-  const started = useQuery({ ...orpc.runs.changed.queryOptions({ input: { runId: runId ?? "" } }), ...polled, enabled: enabled && !!runId });
+  const inRun = (id: string) => forPick(orpc.runs.changed.queryOptions({ input: { runId: id } }), picked);
+  const started = useQuery({ ...inRun(runId ?? ""), ...polled, enabled: enabled && !!runId });
   const ofAgent = orpc.agents.changed.queryOptions({ input: { agentId: agentId ?? "", triggerId, ...(harnessId ? { harnessId } : {}) } });
   const fresh = useQuery({ ...ofAgent, ...polled, enabled: enabled && !runId && !!agentId });
   const { refetch } = started;
@@ -71,7 +78,7 @@ export function useAgentChange(
     },
     holds: async (err: unknown, sentTo: string | null) => {
       if (keyOf(err) !== "agent.changedUnseen") return false;
-      const there = { ...orpc.runs.changed.queryOptions({ input: { runId: sentTo ?? "" } }), retry: false, staleTime: 0 };
+      const there = { ...inRun(sentTo ?? ""), retry: false, staleTime: 0 };
       // A read still on its way may have left before the change.
       await queryClient.cancelQueries({ queryKey: sentTo ? there.queryKey : ofAgent.queryKey });
       const holds = !!(sentTo ? await queryClient.query(there).catch(() => null) : (await fresh.refetch()).data);
