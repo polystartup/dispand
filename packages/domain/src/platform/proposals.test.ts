@@ -1243,6 +1243,28 @@ test("a row proposed by its fields' names is approved, matched and made by their
   expect((await proposalView(s.context.db, s.context.ownerId, id))!.items.map((i) => i.used)).toEqual([false, true]);
 });
 
+test("a field's name tells nothing of a table out of the Job's reach, called directly or proposed", async () => {
+  const s = await setup(["configure", "data"]);
+  const as = { context: s.context };
+  const mine = await call(router.tables.create, { name: "Mine" }, as);
+  const other = await call(router.tables.create, { name: "Payroll" }, as);
+  const row = await call(router.rows.create, { tableId: other.id, values: {} }, as);
+  await call(router.agents.update, { ...s.base, id: s.agent.id, dataTables: [mine.id] }, as);
+  const config = { kind: "primitive", tableId: other.id, operations: ["updated"], fields: ["Bogus"] };
+  const calls: [string, object][] = [
+    ["rows_create", { tableId: other.id, values: { Bogus: "x" } }],
+    ["rows_update", { id: row.id, values: { Bogus: "x" } }],
+    ["fields_reorder", { tableId: other.id, fieldIds: ["Bogus"] }],
+    ["triggers_create", { agentId: s.agent.id, name: "Changed", instructions: "Look.", config }],
+    ["triggers_update", { id: s.trigger.id, config }],
+  ];
+  for (const [tool, input] of calls) {
+    expect(await s.tool(tool, input), tool).toEqual({ ok: false, error: "Not found" });
+    expect(await s.propose([{ tool, input }]), tool).toEqual({ ok: false, error: `Item 1 (${tool}): Not found` });
+  }
+  expect(await s.tool("rows_list", { tableId: other.id, query: { sort: [{ fieldId: "Bogus", dir: "asc" }] } })).toEqual({ ok: false, error: "Not found" });
+});
+
 test("a proposed row shows its values as its own table will hold them, and no file its reader may not open", async () => {
   const s = await setup(["configure", "data"]);
   const as = { context: s.context };
