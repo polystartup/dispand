@@ -991,17 +991,17 @@ test("a running artifact's WebRTC reaches no server in Chromium, the only browse
 
   // The same page without the header: the packets leave, in every browser.
   await signIn(page);
-  await page.route("**/help", async (route) => {
+  await page.route("**/assistant", async (route) => {
     const response = await route.fetch();
     const { "connection-allowlist": _, ...headers } = response.headers();
     await route.fulfill({ response, headers });
   });
-  await page.goto("/help");
+  await page.goto("/assistant");
   await run();
   await expect.poll(() => packets).toBeGreaterThan(0);
-  await page.unroute("**/help");
+  await page.unroute("**/assistant");
 
-  await page.goto("/help");
+  await page.goto("/assistant");
   packets = 0;
   await run();
   await page.waitForTimeout(3000);
