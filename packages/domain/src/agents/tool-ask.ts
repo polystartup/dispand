@@ -133,6 +133,17 @@ type Change = { agentId: string; toolId: string; action: string; permission: Per
 
 type Lists = { actions: { name: string }[]; unasked: string[]; denied: string[]; disabled: string[] };
 
+/** A permission written: whether it wasn't so already. */
+type Written = { changed: boolean };
+
+/** The permission these lists hold for the action. */
+function permissionOf(row: Lists, action: string): Permission {
+  if (row.denied.includes(action)) return "off";
+  return row.unasked.includes(action) ? "run" : "ask";
+}
+
+const sameNames = (a: string[], b: string[]) => a.every((name) => b.includes(name)) && b.every((name) => a.includes(name));
+
 /** The two lists after `to`, or null when it may not be written. */
 function changed(row: Lists | undefined, to: Change, remembering: boolean): { unasked: string[]; denied: string[] } | null {
   if (!row?.actions.some((a) => a.name === to.action) || row.disabled.includes(to.action) || (remembering && row.denied.includes(to.action))) return null;
@@ -156,7 +167,7 @@ export function packagesRequiring(db: Db | Tx, workspaceId: string, agentId: str
 }
 
 /** Owner changes may enable an action; remembering a pending approval must not re-enable it. */
-async function writePermission(db: Db | Tx, workspaceId: string, to: Change, remembering: boolean): Promise<boolean> {
+async function writePermission(db: Db | Tx, workspaceId: string, to: Change, remembering: boolean): Promise<Written | null> {
   return db.transaction(async (tx) => {
     // Its agent first (`lockAgents`), before its entries, packages and tools, as an agent's save and deletion take them.
     await lockAgents(tx, and(eq(agents.id, to.agentId), eq(agents.workspaceId, workspaceId)), "share");
@@ -179,13 +190,16 @@ async function writePermission(db: Db | Tx, workspaceId: string, to: Change, rem
     const { tool } = found;
     const strict = await strictTargets(tx, workspaceId, to.agentId, [tool], []);
     // A stale choice's grants don't ride along with this one.
-    const lists = changed({ actions: tool.actions, disabled: tool.disabled, denied: found.denied, unasked: heldUnasked(strict, found, tool) }, to, remembering);
-    if (!lists) return false;
+    const unasked = heldUnasked(strict, found, tool);
+    const held = { actions: tool.actions, disabled: tool.disabled, denied: found.denied, unasked };
+    const lists = changed(held, to, remembering);
+    if (!lists) return null;
     await tx
       .update(agentTools)
       .set({ ...lists, strictTarget: strict?.(tool) ?? null })
       .where(and(eq(agentTools.agentId, to.agentId), eq(agentTools.toolId, to.toolId)));
-    return true;
+    // Grants that hold no more go with this write, and a conversation begun before the agent was edited still ran them unasked.
+    return { changed: permissionOf(held, to.action) !== to.permission || unasked.length < found.unasked.length };
   });
 }
 
@@ -193,15 +207,15 @@ async function writePermission(db: Db | Tx, workspaceId: string, to: Change, rem
  * A tool the agent gets only with skill packages: one row per such package, bound to the tool's
  * current target. A row written for another target holds nothing: the tool asks again.
  */
-async function writeSkillPermission(tx: Tx, workspaceId: string, to: Change, remembering: boolean): Promise<boolean> {
+async function writeSkillPermission(tx: Tx, workspaceId: string, to: Change, remembering: boolean): Promise<Written | null> {
   // Locked like `agent_tools` above: a setup save dropping the package, or a package save dropping the tool, waits.
   const packages = await packagesRequiring(tx, workspaceId, to.agentId, to.toolId).for("update", { of: [agentSkills, skillPackages, skillPackageTools] });
-  if (!packages.length) return false;
+  if (!packages.length) return null;
   const [tool] = await tx
     .select()
     .from(tools)
     .where(and(eq(tools.id, to.toolId), eq(tools.workspaceId, workspaceId), inArray(tools.kind, ["http", "runner"])));
-  if (!tool) return false;
+  if (!tool) return null;
   const target = toolPermissionTarget(tool);
   const ids = packages.map((p) => p.id);
   const strict = await strictTargets(tx, workspaceId, to.agentId, [tool], ids);
@@ -217,17 +231,15 @@ async function writeSkillPermission(tx: Tx, workspaceId: string, to: Change, rem
         ),
       )
   ).filter((r) => r.target === target);
-  const lists = changed(
-    {
-      actions: tool.actions,
-      disabled: tool.disabled,
-      unasked: [...new Set(saved.flatMap((r) => heldUnasked(strict, r, tool, r.skillPackageId)))],
-      denied: [...new Set(saved.flatMap((r) => r.denied))],
-    },
-    to,
-    remembering,
-  );
-  if (!lists) return false;
+  const unasked = saved.map((r) => heldUnasked(strict, r, tool, r.skillPackageId));
+  const held = {
+    actions: tool.actions,
+    disabled: tool.disabled,
+    unasked: [...new Set(unasked.flat())],
+    denied: [...new Set(saved.flatMap((r) => r.denied))],
+  };
+  const lists = changed(held, to, remembering);
+  if (!lists) return null;
   // Each package's row is bound to its own skill fingerprint under strict permissions.
   await tx
     .insert(agentSkillToolPermissions)
@@ -236,14 +248,21 @@ async function writeSkillPermission(tx: Tx, workspaceId: string, to: Change, rem
       target: [agentSkillToolPermissions.agentId, agentSkillToolPermissions.skillPackageId, agentSkillToolPermissions.toolId],
       set: { target, ...lists, strictTarget: sql`excluded.strict_target` },
     });
-  return true;
+  // Package by package: the choice made with one goes to all, and a conversation may have started with another alone. Grants that held no more: as above.
+  const isNew = (id: string) => {
+    const i = saved.findIndex((r) => r.skillPackageId === id);
+    const before = unasked[i] ?? [];
+    return !sameNames(before, lists.unasked) || !sameNames(saved[i]?.denied ?? [], lists.denied) || before.length < (saved[i]?.unasked.length ?? 0);
+  };
+  return { changed: ids.some(isNew) };
 }
 
-export function setPermission(db: Db | Tx, workspaceId: string, to: Change): Promise<boolean> {
+/** Sets the permission; null when it may not be written. */
+export function setPermission(db: Db | Tx, workspaceId: string, to: Change): Promise<Written | null> {
   return writePermission(db, workspaceId, to, false);
 }
 
 /** The late Always answer is checked under the same row lock as the owner's Off change. */
-export function rememberAllowedAction(db: Db | Tx, workspaceId: string, to: Omit<Change, "permission">): Promise<boolean> {
+export function rememberAllowedAction(db: Db | Tx, workspaceId: string, to: Omit<Change, "permission">): Promise<Written | null> {
   return writePermission(db, workspaceId, { ...to, permission: "run" }, true);
 }

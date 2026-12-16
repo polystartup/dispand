@@ -122,6 +122,21 @@ function Iterations({ loop, step, body, state, card }: { loop: LoopStep; step: S
   );
 }
 
+/**
+ * What a paused step's mark says. Held at an agent's or a person's Stem's budget: whose, and when it goes on; else why it
+ * waits. A call that needs more than the whole budget goes on only once it is raised: no reset is promised.
+ */
+function useMarkText() {
+  const { t } = useTranslation("runs");
+  return ({ paused, pausedBy: by }: Step, agent: string | null) => {
+    if (by?.scope === "another") return t("pausedLine.another");
+    const names = { agent: by?.name ?? agent ?? "", trigger: by?.name ?? "" };
+    if (by?.never) return t(`pausedBy.never.${by.scope}_${by.period}`, names);
+    if (by && by.scope !== "workspace") return t(`pausedBy.${by.scope}_${by.period}`, names);
+    return paused && t(`paused.${paused}`);
+  };
+}
+
 function StepCard({
   step,
   name,
@@ -154,20 +169,11 @@ function StepCard({
   const transcript = state.messages.filter((m) => m.stepRunId === step.id);
   // A consult shows once, in the page's Consults section.
   const asked = state.questions.filter((q) => q.stepRunId === step.id && q.payload.kind !== "consult");
-  // Held at an agent's or a person's Stem's budget: whose, and when it goes on; else why it waits.
-  // A call that needs more than the whole budget goes on only once it is raised: no reset is promised.
-  const by = step.pausedBy;
-  const names = { agent: by?.name ?? agent ?? "", trigger: by?.name ?? "" };
   // Read at use, a workflow run's step says each limit holding it and when it goes on, as a Job's
   // header does (a Job's step leaves that to its header); a mark kept at its pause says only one.
   const job = state.run.source === "agent";
-  const pausedText = held?.length
-    ? null
-    : by?.never
-      ? t(`pausedBy.never.${by.scope}_${by.period}`, names)
-      : by && by.scope !== "workspace"
-        ? t(`pausedBy.${by.scope}_${by.period}`, names)
-        : step.paused && t(`paused.${step.paused}`);
+  const markText = useMarkText();
+  const pausedText = held?.length ? null : markText(step, agent);
   return (
     <section aria-label={name} className="rounded-2xl bg-surface px-5 py-4 shadow-card">
       <header className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">

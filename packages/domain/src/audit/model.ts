@@ -48,6 +48,9 @@ export const AUDIT_ACTIONS = [
   "memory.written",
   "agent.updated",
   "harness.updated",
+  "skill.updated",
+  "tool.updated",
+  "tool.signedIn",
   "trigger.created",
   "trigger.updated",
   "trigger.deleted",
@@ -104,6 +107,7 @@ export const AUDIT_RESOURCES = [
   "question",
   "consult",
   "tool",
+  "skill",
   "trigger",
   "poll",
   "table",
@@ -140,6 +144,8 @@ const name = z.string();
 /** A kind: a short code, never words. */
 const kind = z.string().regex(/^[a-z0-9_.-]{1,64}$/);
 const n = z.number().int().nonnegative();
+/** A kind of setting a save changed, absent when it didn't: never what it was or became. */
+const changed = z.enum(["changed"]);
 /** An amount in cents: a limit, a spend, a top-up. */
 const cents = n;
 /** A model's rate in millionths of a dollar, as the price list keeps it. */
@@ -197,15 +203,25 @@ export const AuditDetails = z
     /** `job.paused` at a budget: `budget`, or `jobLimit` at its limit per Job. */
     reason: kind.or(z.literal("jobLimit")),
     operation: kind,
-    /** A budget's or a limit per Job's subject: `workspace`, `agent`, `trigger`, `stem` or `job` (a memory's: `workspace`, `table`, `agent`). */
+    /** A budget's or a limit per Job's subject: `workspace`, `agent`, `trigger`, `stem` or `job` (a memory's: `workspace`, `table`, `agent`; a trigger's: `agent`, when the chat its agent opens on has other instructions). */
     scope: kind,
     status: kind,
     /** A workspace role given: `manager` or `member`. */
     role: kind,
     elementKind: kind,
-    /** A harness's kind (`claude-code`, `anthropic`), and `changed` when an edit changed where its model is: never the address. */
+    /** A harness's kind (`claude-code`, `anthropic`). */
     harnessKind: kind,
-    address: z.enum(["changed"]),
+    // What an edit of an agent, a harness, a skill, a tool or a plugin changed: what `engine/moved.ts` tells a conversation's person of.
+    /** An agent's instructions, a harness's own or a chat trigger's. */
+    instructions: changed,
+    /** What an agent was given or had taken (skills, tools, native plugins, tables, rights, whom it consults), or the tools a skill requires. */
+    access: changed,
+    /** Which actions run without asking: of the tool `toolId`, of a tool for every agent, of a CLI (`harnessKind`), or a harness's permission mode. */
+    permissions: changed,
+    /** What a skill says, the native version of a plugin, or the version of its own server a tool is. */
+    content: changed,
+    /** Where a harness's model or a tool is. */
+    address: changed,
     /** A trigger's kind (`manual`, `schedule`, `primitive`, `poll`): never its config. */
     triggerKind: kind,
     /** A generated artifact's format (`html`, `svg`). */

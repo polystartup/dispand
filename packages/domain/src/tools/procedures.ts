@@ -5,6 +5,9 @@ import { strictPermissionsOf } from "../agents/tool-ask.ts";
 import { toolHolder } from "../agents/usage.ts";
 import { McpServerName } from "@dispand/runner-protocol";
 import { runs, tools as toolsTable } from "../db/schema.ts";
+import type { AuditDetails } from "../audit/model.ts";
+import { calledBy, recordAudit } from "../audit/record.ts";
+import { recordSignedIn } from "../audit/tool-call.ts";
 import type { Tx } from "../db/client.ts";
 import { newId } from "../ids.ts";
 import { logError } from "../log.ts";
@@ -235,22 +238,26 @@ const fillSettings = managerProcedure
     const headersSealed = Object.fromEntries(
       Object.entries(headers).map(([name, value]) => [name, context.secrets.seal(value, headerAad(current.id, name, entry.url))]),
     );
-    const [row] = await context.db
-      .update(toolsTable)
-      .set({ headersSealed, auth: authOf(false, headersSealed) })
-      // Only while it still calls the address checked above: a change meanwhile saves nothing.
-      .where(
-        and(
-          eq(toolsTable.id, current.id),
-          eq(toolsTable.workspaceId, context.access.workspaceId),
-          eq(toolsTable.url, entry.url),
-          isNull(toolsTable.urlSealed),
-          eq(toolsTable.transport, entry.transport),
-          eq(toolsTable.catalogId, entry.id),
-          ne(toolsTable.auth, "oauth"),
-        ),
-      )
-      .returning();
+    const row = await context.db.transaction(async (tx) => {
+      const [row] = await tx
+        .update(toolsTable)
+        .set({ headersSealed, auth: authOf(false, headersSealed) })
+        // Only while it still calls the address checked above: a change meanwhile saves nothing.
+        .where(
+          and(
+            eq(toolsTable.id, current.id),
+            eq(toolsTable.workspaceId, context.access.workspaceId),
+            eq(toolsTable.url, entry.url),
+            isNull(toolsTable.urlSealed),
+            eq(toolsTable.transport, entry.transport),
+            eq(toolsTable.catalogId, entry.id),
+            ne(toolsTable.auth, "oauth"),
+          ),
+        )
+        .returning();
+      if (row) await recordSignedIn(tx, calledBy(context), row.id);
+      return row;
+    });
     if (!row) throw new ORPCError("CONFLICT", message("tools.changed"));
     const fresh = await refreshActions(context.db, context.secrets, context.tools, row);
     // A step of the conversation's setup just done: its agent carries on. A wake that fails never fails the save.
@@ -261,11 +268,30 @@ const fillSettings = managerProcedure
     return view(context.db, fresh);
   });
 
+/** Records that a tool was changed, in the change's transaction: who, which tool and what kind of change, never its address. */
+export const recordToolUpdated = (
+  tx: Tx,
+  context: Parameters<typeof calledBy>[0],
+  toolId: string,
+  details: Pick<AuditDetails, "address" | "permissions" | "content">,
+) => recordAudit(tx, { ...calledBy(context), action: "tool.updated", resource: { type: "tool", id: toolId }, details });
+
+/** The tool calls another server from now on. */
+async function repointed(tx: Tx, context: Parameters<typeof calledBy>[0], toolId: string) {
+  await askAgain(tx, toolId);
+  await recordToolUpdated(tx, context, toolId, { address: "changed" });
+}
+
 /**
  * Renames a runner tool, or points it at another runner or server name, which that runner must
  * report. While an agent or a skill uses it, it stays on its runner: the agent's harness runs there.
  */
-async function updateRunnerTool(tx: Tx, context: Admitted, current: Row, input: { name?: string; runnerId?: string; runnerTool?: string }) {
+async function updateRunnerTool(
+  tx: Tx,
+  context: Pick<InitialContext, "job"> & Admitted,
+  current: Row,
+  input: { name?: string; runnerId?: string; runnerTool?: string },
+) {
   const runnerId = input.runnerId ?? current.runnerId;
   const runnerTool = input.runnerTool ?? current.runnerTool;
   const moved = runnerId !== current.runnerId || runnerTool !== current.runnerTool;
@@ -288,6 +314,7 @@ async function updateRunnerTool(tx: Tx, context: Admitted, current: Row, input: 
     })
     .where(eq(toolsTable.id, current.id))
     .returning();
+  if (moved) await repointed(tx, context, current.id);
   return { row: row!, moved };
 }
 
@@ -370,13 +397,13 @@ const update = managerProcedure
           )
           .returning();
         if (!row) throw new ORPCError("CONFLICT", message("triggers.fieldChanged"));
+        if (moved) await repointed(tx, context, row.id);
+        // An empty value takes a header away: no other account gets what its agents send.
+        else if (Object.values(input.headers ?? {}).some(Boolean)) await recordSignedIn(tx, calledBy(context), row.id);
         return { current, row, moved };
       })
       .catch((e: unknown) => nameTaken(e, input.name ?? ""));
-    if (moved) {
-      await askAgain(context.db, row.id);
-      await context.engine.narrowWorkspaceSessions(context.access.workspaceId, context.db);
-    }
+    if (moved) await context.engine.narrowWorkspaceSessions(context.access.workspaceId, context.db);
     if (row.kind === "runner") return view(context.db, moved ? await refreshRunnerActions(context.db, context.hub, row) : row);
     const changed = moved || (input.headers !== undefined && Object.keys(input.headers).length > 0) || row.auth !== current.auth;
     // An OAuth tool lists its actions once connected.
@@ -552,6 +579,7 @@ const setActionEnabled = memberProcedure
         .set({ disabled, permissionRevision: sql`${toolsTable.permissionRevision} + 1` })
         .where(eq(toolsTable.id, tool.id))
         .returning();
+      await recordToolUpdated(tx, context, tool.id, { permissions: "changed" });
       return updated!;
     });
     // Enabling revokes too: its new permission revision makes Run grants written for the old one ask (skill and

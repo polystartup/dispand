@@ -1,4 +1,4 @@
-import { and, desc, eq, isNull, ne, or, sql } from "drizzle-orm";
+import { and, desc, eq, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
 import { agents, questions, roots, runs } from "../db/schema.ts";
 import { jobAgentNameSql } from "../jobs/agent-name.ts";
@@ -12,7 +12,8 @@ export const MAX_LISTED = 50;
  * The pending items of the calling Job's agent's own inbox (or the one item `questionId`), newest
  * first; null once that Job is over. One predicate: addressed to the Job's agent, asked in the
  * Job's workspace, asked by a Job the calling one may read (`readableRun`: never from a conversation
- * with another agent), its root going (an item held at a checkpoint is invisible), the asking Job and
+ * with another agent) and, in no conversation, of the calling one's person: every Job reads the
+ * workspace's runs, but answers only what its own person's ask; its root going (an item held at a checkpoint is invisible), the asking Job and
  * the calling one on the same side of `configure` by their snapshots, never by their agents' current
  * settings, and not the Job started for it, whose end is its answer.
  */
@@ -27,7 +28,7 @@ export async function ownInbox(db: Db | Tx, runId: string, questionId?: string) 
   const ownerId = caller.ownerId ?? "";
   const configure = caller.snapshot?.bundles?.includes("configure") ?? false;
   const items = await db
-    .select({ q: questions, agentId: runs.agentId, agentName: jobAgentNameSql })
+    .select({ q: questions, agentId: runs.agentId, agentName: jobAgentNameSql, conversationId: runs.conversationId })
     .from(questions)
     .innerJoin(runs, eq(runs.id, questions.runId))
     .innerJoin(roots, eq(roots.id, runs.rootId))
@@ -38,6 +39,7 @@ export async function ownInbox(db: Db | Tx, runId: string, questionId?: string) 
         eq(questions.status, "pending"),
         eq(runs.workspaceId, caller.workspaceId),
         readableRun({ db, ownerId, job: { runId, agentId, ownerId, workspaceId } }),
+        or(isNotNull(runs.conversationId), eq(runs.ownerId, ownerId)),
         eq(roots.state, "going"),
         sql`coalesce(${runs.snapshot}->'bundles', '[]'::jsonb) @> '["configure"]'::jsonb = ${configure}`,
         or(isNull(questions.consultRunId), ne(questions.consultRunId, runId)),

@@ -118,6 +118,14 @@ function within(kind: Conflict["kind"], field: string, value: unknown, mine: unk
   return sameValue(kind as ElementKind, field, value, mine) || sameValue(kind as ElementKind, field, value, next);
 }
 
+/** Who a decided file's save is by, as the decision's own row says (`audit`). */
+const savedBy = (context: Context, actor: AuditActor, c: Conflict) => ({
+  workspaceId: context.access.workspaceId,
+  ownerId: context.actorId,
+  actor,
+  jobId: c.runId,
+});
+
 async function audit(context: Context, actor: AuditActor, c: Conflict, decision: string, jobId: string | null) {
   // Ids, the field's name and the decision's kind: never a value.
   const [plugin] = await context.db.select({ workspaceId: pluginsTable.workspaceId }).from(pluginsTable).where(eq(pluginsTable.id, c.pluginId));
@@ -307,7 +315,7 @@ export async function ownerChoice(context: Context, actor: AuditActor, conflictI
   if (c.kind === "skill_file") {
     const now = await context.db.transaction(async (tx) => {
       const now = await fileNow(tx, c, true);
-      if (now && choice === "plugin") await putFile(tx, context.access.workspaceId, c.elementId, pathOf(c), now.upstream);
+      if (now && choice === "plugin") await putFile(tx, savedBy(context, actor, c), c.elementId, pathOf(c), now.upstream);
       await tx.delete(pluginConflicts).where(eq(pluginConflicts.id, c.id));
       return now;
     });
@@ -807,7 +815,7 @@ async function decideFile(context: Context, actor: AuditActor, c: Conflict, deci
           : "gone";
       }
       if (!(await tx.delete(pluginConflicts).where(held).returning({ id: pluginConflicts.id })).length) return "gone";
-      await putFile(tx, context.access.workspaceId, c.elementId, pathOf(c), decision.kind === "reset" ? now.upstream : Buffer.from(value as string));
+      await putFile(tx, savedBy(context, actor, c), c.elementId, pathOf(c), decision.kind === "reset" ? now.upstream : Buffer.from(value as string));
       return "applied";
     });
   } catch (err) {
@@ -846,7 +854,7 @@ async function answerFile(context: Context, actor: AuditActor, c: Conflict, appr
       : await tx.update(pluginConflicts).set({ status: "open", merged: null }).where(asAnswered).returning({ id: pluginConflicts.id });
     if (!claimed.length) throw new ORPCError("CONFLICT", message("plugins.override.conflictChanged"));
     if (!fileStands(c, now)) return "reopened" as const;
-    if (approved) await putFile(tx, context.access.workspaceId, c.elementId, pathOf(c), Buffer.from(c.merged as string));
+    if (approved) await putFile(tx, savedBy(context, actor, c), c.elementId, pathOf(c), Buffer.from(c.merged as string));
     return approved ? ("applied" as const) : ("kept" as const);
   });
   if (outcome === "gone") return outcome;

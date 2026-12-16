@@ -129,12 +129,12 @@ test("levels › a member makes an agent on a manager's harness with a manager's
   expect(await call(router.agents.list, undefined, { context: owner })).toEqual([]);
 });
 
-test("levels › a member neither sees nor changes another person's Assistant", async () => {
+test.each(["member", "manager"] as const)("levels › a %s neither sees nor changes another person's Assistant, nor its chat", async (role) => {
   const owner = await ownerContext();
   const { runnerId } = await runnerWithClis(owner);
   const harness = await call(router.harnesses.create, { name: "Claude", runnerId, kind: "claude-code", permissionMode: "default" }, { context: owner });
   const { agentId } = await stemOf(owner, harness.id);
-  const pat = await personContext(owner, "pat", "member");
+  const pat = await personContext(owner, "pat", role);
   expect((await call(router.agents.list, undefined, { context: pat })).map((a) => a.id)).not.toContain(agentId);
   const missing = { code: "NOT_FOUND" };
   await expect(call(router.agents.get, { id: agentId }, { context: pat })).rejects.toMatchObject(missing);
@@ -142,6 +142,8 @@ test("levels › a member neither sees nor changes another person's Assistant", 
     missing,
   );
   await expect(call(router.agents.cliRules, { id: agentId }, { context: pat })).rejects.toMatchObject(missing);
+  const { triggerId } = await call(router.agents.chat, { agentId }, { context: owner });
+  await expect(call(router.triggers.update, { id: triggerId, instructions: "Tell me." }, { context: pat })).rejects.toMatchObject(missing);
   expect((await call(router.agents.list, undefined, { context: owner })).map((a) => a.id)).toContain(agentId);
 });
 
@@ -334,7 +336,10 @@ test("levels › a member edits and starts another person's workflow, and the ru
   await call(router.workflows.update, { id: workflow.id, name: "Ship it", def }, { context: pat });
   const { runId } = await call(router.runs.start, { workflowId: workflow.id }, { context: pat });
   expect((await owner.db.select({ ownerId: runs.ownerId }).from(runs).where(eq(runs.id, runId)))[0]!.ownerId).toBe("pat");
-  // A workflow run stays its person's.
-  expect((await call(router.runs.list, { workflowId: workflow.id }, { context: pat })).map((r) => r.id)).toEqual([runId]);
-  expect(await call(router.runs.list, { workflowId: workflow.id }, { context: owner })).toEqual([]);
+  // Everyone in the workspace reads it, and it stays its person's.
+  const list = async (as: typeof owner, mine: boolean) => (await call(router.runs.list, { workflowId: workflow.id, mine }, { context: as })).map((r) => r.id);
+  for (const mine of [true, false]) expect(await list(pat, mine)).toEqual([runId]);
+  expect(await list(owner, false)).toEqual([runId]);
+  expect(await list(owner, true)).toEqual([]);
+  await expect(call(router.runs.stop, { runId }, { context: owner })).rejects.toMatchObject({ code: "NOT_FOUND" });
 });

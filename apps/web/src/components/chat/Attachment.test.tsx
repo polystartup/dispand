@@ -12,7 +12,7 @@ import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { I18nextProvider } from "react-i18next";
 import { afterEach, expect, test, vi } from "vitest";
-import { heldAttachments } from "../../lib/assistant-runtime.ts";
+import { heldAttachments, heldIdOf } from "../../lib/assistant-runtime.ts";
 import { createI18n } from "../../lib/i18n.ts";
 import { ComposerAttachment, MessageAttachment } from "./Attachment.tsx";
 import "../../test/jsdom-shims.ts";
@@ -82,7 +82,7 @@ test("sending an uploaded file carries its server id through the stock runtime",
   await user.click(screen.getByRole("button", { name: "Attach" }));
   await user.click(screen.getByRole("button", { name: "Send" }));
   await waitFor(() => expect(onNew).toHaveBeenCalledOnce());
-  expect(onNew.mock.calls[0]![0].attachments![0]!.id).toBe("att_sent");
+  expect(onNew.mock.calls[0]![0].attachments!.map(heldIdOf)).toEqual(["att_sent"]);
 });
 
 test("sent files use the authorized download route, never a filename URL", async () => {

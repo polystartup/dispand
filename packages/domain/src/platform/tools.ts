@@ -580,7 +580,7 @@ export const PLATFORM_TOOLS: PlatformTool[] = [
   tool(
     "jobs.list",
     "configure",
-    "Lists the latest Jobs, newest first, of one agent or trigger or with one status if given: what made each, how it went, when, and the ids of its Questions and Approvals still waiting.",
+    "Lists the workspace's latest Jobs, whoever started them, newest first, of one agent or trigger or with one status if given; of the conversations, only those you may read: what made each, how it went, when, and the ids of its Questions and Approvals still waiting.",
     { tables: none, filter: englishStored },
   ),
   tool(
@@ -1009,6 +1009,7 @@ export const NOT_TOOLS: string[] = [
   "agents.ensureAssistant",
   // A person's direct chat with an agent: their own act, never a Job's (`notJob`).
   "agents.chat",
+  "agents.changed",
   "skills.create",
   "skills.update",
   "skills.delete",
@@ -1068,6 +1069,7 @@ export const NOT_TOOLS: string[] = [
   "runs.get",
   "runs.access",
   "runs.moved",
+  "runs.changed",
   "runs.stream",
   "search.resources",
   "runs.list",

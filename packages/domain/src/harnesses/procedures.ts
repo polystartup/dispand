@@ -185,6 +185,8 @@ const update = managerProcedure
         details: {
           harnessKind: updated!.kind,
           ...(readdressed ? { address: "changed" } : {}),
+          ...((updated!.systemPrompt || null) !== (current.systemPrompt || null) ? { instructions: "changed" } : {}),
+          ...(updated!.permissionMode !== current.permissionMode ? { permissions: "changed" } : {}),
           ...(updated!.runnerId && updated!.runnerId !== current.runnerId ? { runnerId: updated!.runnerId } : {}),
         },
       });

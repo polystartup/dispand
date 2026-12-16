@@ -1,0 +1,69 @@
+import { eq, inArray } from "drizzle-orm";
+import type { Db, Tx } from "../db/client.ts";
+import { conversationReads, runs } from "../db/schema.ts";
+import type { InitialContext } from "../rpc/context.ts";
+import { meter } from "../telemetry/index.ts";
+
+// What a private conversation read of its person's other private conversations with the same agent, kept at the read:
+// its answers may quote them, so its person is told before they share it. Each is recorded once, by its id alone.
+
+const reads = meter("workspace").counter("dispand.conversation.reads", {
+  description: "What a private conversation read for the first time of its person's other private things with its agent, by kind",
+});
+
+/** The sources that are no conversation's id: the person's private memory with the agent, and a conversation that began before its reads were kept (migration 0179). */
+const MEMORY = "memory";
+const BEFORE = "before";
+
+/**
+ * `read`'s value; for a Job, with the conversations (`from`, null for a run in none) of the runs whose content it holds
+ * recorded in the same transaction: what can't be recorded isn't given. `read` makes every query on the `db` it gets.
+ */
+export async function recordingReads<T>(
+  { db, job }: Pick<InitialContext, "db" | "job">,
+  read: (db: Db | Tx) => Promise<{ value: T; from: (string | null)[] }>,
+): Promise<T> {
+  if (!job) return (await read(db)).value;
+  return db.transaction(async (tx) => {
+    const { value, from } = await read(tx);
+    await record(tx, job.runId, from);
+    return value;
+  });
+}
+
+/**
+ * Only a conversation's own Job reads another private one (`readableRun`), so a consulted Job and one in no conversation
+ * record nothing. A shared conversation reads only what others may too, left out here by what it read: its own sharing isn't
+ * asked, as it could land between the read and this.
+ */
+async function record(tx: Tx, jobId: string, from: (string | null)[]): Promise<void> {
+  const others = [...new Set(from)].filter((id) => id !== null && id !== jobId) as string[];
+  if (!others.length) return;
+  const rows = await tx
+    .select({ id: runs.id, conversationId: runs.conversationId, sharedAt: runs.sharedAt })
+    .from(runs)
+    .where(inArray(runs.id, [jobId, ...others]));
+  if (rows.find((r) => r.id === jobId)?.conversationId !== jobId) return;
+  // One erased since the read has no row, and still counts.
+  const shared = new Set(rows.flatMap((r) => (r.sharedAt ? [r.id] : [])));
+  // In one order, so that two calls at once never wait for each other.
+  const sources = others.filter((id) => !shared.has(id)).sort((a, b) => (a < b ? -1 : 1));
+  if (!sources.length) return;
+  const added = await tx
+    .insert(conversationReads)
+    .values(sources.map((source) => ({ conversationId: jobId, source })))
+    .onConflictDoNothing()
+    .returning({ source: conversationReads.source });
+  if (added.length) reads.add(added.length, { "dispand.read.kind": "conversation" });
+}
+
+/** What the conversation read, for its person alone: how many of their other conversations, whether their private memory, and whether it began before this was kept. */
+export async function privateReadsOf(db: Db, conversationId: string): Promise<{ conversations: number; memory: boolean; before: boolean }> {
+  const rows = await db.select({ source: conversationReads.source }).from(conversationReads).where(eq(conversationReads.conversationId, conversationId));
+  const sources = rows.map((r) => r.source);
+  return {
+    conversations: sources.filter((s) => s !== MEMORY && s !== BEFORE).length,
+    memory: sources.includes(MEMORY),
+    before: sources.includes(BEFORE),
+  };
+}
