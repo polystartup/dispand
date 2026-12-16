@@ -7,8 +7,8 @@ on:
     paths:
       - deploy/runner/compose/**
       - apps/runner/**
-      - .github/actions/setup-buildx/**
       - .github/pull-image.sh
+      - .github/setup-buildx.sh
       - .github/workflows/deploy-runner-compose.yml
 
 permissions:
@@ -22,7 +22,7 @@ jobs:
         working-directory: deploy/runner/compose
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: ./.github/actions/setup-buildx
+      - run: $GITHUB_WORKSPACE/.github/setup-buildx.sh
       - id: worker
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:

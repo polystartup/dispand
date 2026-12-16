@@ -3,7 +3,6 @@
 /.github/CODEOWNERS  @politician
 /.coderabbit.yaml     @politician
 /.github/workflows/  @politician
-/.github/actions/    @politician
 AGENTS*.md           @politician
 CLAUDE*.md           @politician
 /SECURITY.md         @politician
