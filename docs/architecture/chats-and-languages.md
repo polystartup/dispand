@@ -28,6 +28,9 @@ While it isn't the conversation's, that session may hold what was private: `writ
 those of what it consults to none. The person's next message, or a setup step done there (`wakeChat`), then ends it and starts a new one, on a new token, told the conversation so far as
 when no transcript can resume (below). It waits for the turn under way and for an answer that session is owed, and is never steered into it.
 The web keeps each request until its answer (`lib/sharing.ts`): with no answer the page shows no state, and sends the same one again.
+`/assistant?run=…` opens every conversation its reader may open, by its run alone (`AssistantChat`): one they go on with in the composer of its agent, any other in
+the same thread with the composer disabled and its reason said (`ReadConversation`). The cards know whose conversation it is from `ConversationPerson`
+(`components/chat/reader.ts`) and show a control only for what waits for the reader. Refused, it shows one page whatever the reason, and drops what the browser kept of it (`forgetRun`).
 
 An owner can continue a chat in the same run after it ended: a Job chat that finished, failed
 or was stopped, and a workflow run whose chat trigger is where it failed, stopped or finished,

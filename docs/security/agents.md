@@ -480,11 +480,10 @@
   question and one answer), and the answer to that question from its addressee, given through
   `questions.answer` as a signed-in person, approves it; a denial declines it for good. The
   Inbox and the chat read the items from the server's row and show each whole, to the question's
-  addressee alone: whoever it is when the proposal is read (`proposalView` joins the question, and nothing
-  stores the right), so one who answers because the Job's starter is gone or lost access reads
-  what they approve, and one it moved away from no longer does, even for a Job of their own. Anyone else who reads the
-  run sees the Approval without its items. While no question asks for it (a draft, or one whose
-  Approval expired), its Job's person reads it. A proposal is its addressee's, not a Job's acting in their name: a Job reads
+  addressee, whoever it is when the proposal is read (`proposalView` joins the question, and nothing
+  stores the right), and to anyone who reads the run that made it (`readableRun`): a colleague reads what a shared conversation
+  proposed. Only the addressee decides: one who answers because the Job's starter is gone or lost access reads what they approve,
+  and one it moved away from no longer decides, even for a Job of their own. A proposal is for people, not a Job acting in their name: a Job reads
   (`jobs_get`) only those it made itself, to revise and apply them. Every id an item points at shows with a name (the
   agent, the harness, tools, skills, tables, a field with its table) when it names something
   of the workspace that reader may open, whoever made it; any other, another person's Assistant and its

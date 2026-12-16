@@ -155,6 +155,27 @@ function useWaitsFor(pending: { waitsFor?: string | null }[]): string | null | u
   return (others.length === 0 && people.data?.find((p) => p.id === id)?.name) || null;
 }
 
+/** What the conversation waits for before its next message, and whom when that isn't the reader. */
+function useWaiting(run: RunSnapshot | null, chatStep: Step | undefined) {
+  const pending = run?.questions.filter((q) => q.stepRunId === chatStep?.id && q.status === "pending") ?? [];
+  const waiting: "question" | "proposal" | undefined = pending.some((q) => !q.proposalId || !q.proposal) ? "question" : pending.length ? "proposal" : undefined;
+  const others = useWaitsFor(pending);
+  // A consult waits for its agent, but for the reader once that agent asks them: its line above opens the question.
+  const asksReader = useConsultsQuestion(pending.filter((q) => q.payload.kind === "consult").map((q) => q.id));
+  return { pending, waiting, waitsFor: asksReader ? undefined : others };
+}
+
+function useInterrupt(stopFilter: { mutationKey: ReturnType<typeof turnActionKey> }) {
+  return useMutation({
+    mutationFn: (input: Parameters<typeof api.runs.interruptChat>[0]) => api.runs.interruptChat(input),
+    ...stopFilter,
+    networkMode: "always",
+    onSuccess: async (result, input) => {
+      if (result.outcome === "stale") await refreshRun(input.runId);
+    },
+  });
+}
+
 /** The files held for the message being written: `holding` while one is on its way. */
 function useHeldFiles(session: ChatSession, setError: (error: string) => void) {
   const { t } = useTranslation("chat");
@@ -211,14 +232,7 @@ export function ChatSessionHost({ session }: { session: ChatSession }) {
   const proposalFilter = { mutationKey: turnActionKey(runId, "proposal") };
   const stopping = useIsMutating(stopFilter) > 0;
   const deciding = useIsMutating(proposalFilter) > 0;
-  const interrupt = useMutation({
-    mutationFn: (input: Parameters<typeof api.runs.interruptChat>[0]) => api.runs.interruptChat(input),
-    ...stopFilter,
-    networkMode: "always",
-    onSuccess: async (result, input) => {
-      if (result.outcome === "stale") await refreshRun(input.runId);
-    },
-  });
+  const interrupt = useInterrupt(stopFilter);
   const { t } = useTranslation("chat");
   const { holding, hold, attachments } = useHeldFiles(session, setError);
   const chatField = runDef?.trigger.field.type === "chat" ? runDef.trigger.field.id : undefined;
@@ -226,12 +240,7 @@ export function ChatSessionHost({ session }: { session: ChatSession }) {
   const over = unavailable || !takesMessages(run, runId, chatStep);
   const locked = useLock(readOnly !== undefined, person, run?.run, over);
   const open = !over && !locked;
-  const pending = run?.questions.filter((q) => q.stepRunId === chatStep?.id && q.status === "pending") ?? [];
-  const waiting = pending.some((q) => !q.proposalId || !q.proposal) ? "question" : pending.length ? "proposal" : undefined;
-  const others = useWaitsFor(pending);
-  // A consult waits for its agent, but for the reader once that agent asks them: its line above opens the question.
-  const asksReader = useConsultsQuestion(pending.filter((q) => q.payload.kind === "consult").map((q) => q.id));
-  const waitsFor = asksReader ? undefined : others;
+  const { pending, waiting, waitsFor } = useWaiting(run, chatStep);
   const steering = chatStep?.turnStatus === "running" && chatStep.turnId ? chatStep.steering : null;
   const canSteer = !pending.some((q) => q.proposalId) && !(waiting && steering?.interruptsTools);
   const { draftSelection, picker, saving } = useConversationPicker(
