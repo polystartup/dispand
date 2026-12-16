@@ -3,7 +3,7 @@ import { ClaudePermissionMode, CodexPermissionMode } from "@dispand/runner-proto
 import { and, asc, count, eq, inArray, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import { calledBy, recordAudit } from "../audit/record.ts";
-import type { Db } from "../db/client.ts";
+import type { Db, Tx } from "../db/client.ts";
 import { agents, harnesses as harnessesTable, modelPrices, runners, stepRuns } from "../db/schema.ts";
 import { defaultModel, listModels, ModelListError } from "../cloud/models.ts";
 import { newId } from "../ids.ts";
@@ -96,7 +96,7 @@ function cloudValues(fields: CloudFields, id: string, secrets: SecretBox, keptSe
   };
 }
 
-async function requireRunner(db: Db, workspaceId: string, runnerId: string, kind?: "claude-code" | "codex") {
+async function requireRunner(db: Db | Tx, workspaceId: string, runnerId: string, kind?: "claude-code" | "codex") {
   const [row] = await db
     .select({ clis: runners.clis })
     .from(runners)
@@ -105,11 +105,12 @@ async function requireRunner(db: Db, workspaceId: string, runnerId: string, kind
   if (kind && !row.clis[kind === "claude-code" ? "claude" : "codex"]) bad("harness.cliNotReported", { cli: kind === "codex" ? "Codex" : "Claude Code" });
 }
 
-async function find(db: Db, workspaceId: string, id: string) {
-  const [row] = await db
+async function find(db: Db | Tx, workspaceId: string, id: string, lock = false) {
+  const query = db
     .select()
     .from(harnessesTable)
     .where(and(eq(harnessesTable.id, id), eq(harnessesTable.workspaceId, workspaceId)));
+  const [row] = await (lock ? query.for("update") : query);
   if (!row) throw new ORPCError("NOT_FOUND", message("agent.harnessNotFound"));
   return row;
 }
@@ -149,43 +150,31 @@ const update = managerProcedure
   .input(z.union([ClaudeFields.extend({ id: z.string() }), CodexFields.extend({ id: z.string() }), CloudFields.extend({ id: z.string() })]))
   .handler(async ({ input, context }) => {
     const { id, ...fields } = input;
-    const current = await find(context.db, context.access.workspaceId, id);
-    if ((fields.type ?? "cli") !== current.type) bad("harness.kindFixed");
-    let values;
-    if (fields.type === "cloud") {
-      // The address is listed without a user name and password an older save kept in it: sent back as listed, it keeps them.
-      const baseUrl = current.baseUrl !== null && fields.baseUrl === withoutCredentials(current.baseUrl) ? current.baseUrl : fields.baseUrl;
-      // A saved key only ever goes to the provider and URL it was saved for, and so do the prices a manager set there.
-      const sameTarget = fields.kind === current.kind && (baseUrl ?? null) === current.baseUrl;
-      values = cloudValues({ ...fields, baseUrl }, id, context.secrets, sameTarget ? current.apiKeySealed : null);
-    } else {
-      // Keep existing harnesses editable when the runner or its CLI is gone.
-      if (fields.runnerId !== current.runnerId || fields.kind !== current.kind) {
-        await requireRunner(context.db, context.access.workspaceId, fields.runnerId, fields.kind);
-      }
-      values = { ...fields, type: "cli" as const, model: fields.model ?? null };
-    }
     const row = await context.db.transaction(async (tx) => {
-      // The harness is locked before its prices go, and they go when this save changes its provider or
-      // address as it is now, whatever was read before: a price a proposal applies locks it before
+      // Locked: the key this keeps is the one stored now, never one another save just replaced. And its prices go
+      // when this save changes its provider or address as it is now: a price a proposal applies locks it before
       // writing (`platform/spending-proposals.ts`), so one never outlives the address it was approved for.
-      const where = and(eq(harnessesTable.id, id), eq(harnessesTable.workspaceId, context.access.workspaceId));
-      const [locked] = await tx
-        .select({
-          kind: harnessesTable.kind,
-          baseUrl: harnessesTable.baseUrl,
-          runnerId: harnessesTable.runnerId,
-          systemPrompt: harnessesTable.systemPrompt,
-          permissionMode: harnessesTable.permissionMode,
-        })
-        .from(harnessesTable)
-        .where(where)
-        .for("update");
-      const readdressed = !!locked && (values.kind !== locked.kind || ("baseUrl" in values ? values.baseUrl : null) !== locked.baseUrl);
+      const current = await find(tx, context.access.workspaceId, id, true);
+      if ((fields.type ?? "cli") !== current.type) bad("harness.kindFixed");
+      let values;
+      if (fields.type === "cloud") {
+        // The address is listed without a user name and password an older save kept in it: sent back as listed, it keeps them.
+        const baseUrl = current.baseUrl !== null && fields.baseUrl === withoutCredentials(current.baseUrl) ? current.baseUrl : fields.baseUrl;
+        // A saved key only ever goes to the provider and URL it was saved for, and so do the prices a manager set there.
+        const sameTarget = fields.kind === current.kind && (baseUrl ?? null) === current.baseUrl;
+        values = cloudValues({ ...fields, baseUrl }, id, context.secrets, sameTarget ? current.apiKeySealed : null);
+      } else {
+        // Keep existing harnesses editable when the runner or its CLI is gone.
+        if (fields.runnerId !== current.runnerId || fields.kind !== current.kind) {
+          await requireRunner(tx, context.access.workspaceId, fields.runnerId, fields.kind);
+        }
+        values = { ...fields, type: "cli" as const, model: fields.model ?? null };
+      }
+      const readdressed = values.kind !== current.kind || ("baseUrl" in values ? values.baseUrl : null) !== current.baseUrl;
       const [updated] = await tx
         .update(harnessesTable)
         .set({ ...values, ...(readdressed ? { addressChangedAt: new Date() } : {}) })
-        .where(where)
+        .where(eq(harnessesTable.id, id))
         .returning();
       if (readdressed) await tx.delete(modelPrices).where(eq(modelPrices.harnessId, id));
       // An agent's whole conversations go to its model: who pointed it elsewhere, or moved it to another runner, is recorded.
@@ -196,9 +185,9 @@ const update = managerProcedure
         details: {
           harnessKind: updated!.kind,
           ...(readdressed ? { address: "changed" } : {}),
-          ...((updated!.systemPrompt || null) !== (locked?.systemPrompt || null) ? { instructions: "changed" } : {}),
-          ...(updated!.permissionMode !== locked?.permissionMode ? { permissions: "changed" } : {}),
-          ...(updated!.runnerId && updated!.runnerId !== locked?.runnerId ? { runnerId: updated!.runnerId } : {}),
+          ...((updated!.systemPrompt || null) !== (current.systemPrompt || null) ? { instructions: "changed" } : {}),
+          ...(updated!.permissionMode !== current.permissionMode ? { permissions: "changed" } : {}),
+          ...(updated!.runnerId && updated!.runnerId !== current.runnerId ? { runnerId: updated!.runnerId } : {}),
         },
       });
       return updated!;

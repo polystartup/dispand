@@ -174,6 +174,36 @@ test("a scoped Codex denial stops the session instead of pretending later automa
   expect(s.events).toContainEqual({ type: "error", message: CODEX_DENIAL_UNSUPPORTED });
 });
 
+test("a Codex session's tools are reported by name alone, its calls to its subagents included", async () => {
+  const collab = { type: "collabAgentToolCall", status: "completed", senderThreadId: "thr_1", receiverThreadIds: ["thr_sub"], model: null };
+  const states = { thr_sub: { status: "completed", message: "SECRET" } };
+  const activity = { type: "subAgentActivity", agentThreadId: "thr_sub", agentPath: "/root/SECRET", model: null, reasoningEffort: null };
+  // As Codex 0.174.0 and 0.178.0 send them, `mcpToolCall` and `dynamicToolCall` from its protocol.
+  const items = [
+    { type: "webSearch", id: "ws_1", query: "SECRET", action: { type: "search", query: "SECRET", queries: null }, results: null },
+    { type: "imageView", id: "exec-1", path: "/tmp/SECRET.png" },
+    { type: "imageGeneration", id: "exec-2", status: "completed", revisedPrompt: "SECRET", result: "SECRET", failure: null, generationId: null },
+    { type: "mcpToolCall", id: "m_1", server: "notes", tool: "search", status: "completed", arguments: { q: "SECRET" }, result: null, error: null },
+    { type: "dynamicToolCall", id: "d_1", tool: "ask", status: "completed", arguments: { q: "SECRET" }, contentItems: null, success: true },
+    ...["spawnAgent", "wait", "sendInput", "closeAgent", "resumeAgent"].map((tool) => ({ ...collab, id: tool, tool, prompt: "SECRET", agentsStates: states })),
+    ...["started", "interacted", "interrupted", "completed"].map((kind) => ({ ...activity, id: kind, kind })),
+  ];
+  const names = [
+    ...["WebSearch", "ViewImage", "ImageGeneration", "mcp__notes__search", "ask"],
+    ...["Agent", "WaitAgent", "SendMessage", "CloseAgent", "ResumeAgent"],
+    // `completed`: the subagent ended by itself.
+    ...["Agent", "SendMessage", "InterruptAgent"],
+  ];
+  const s = await run({
+    turns: [
+      [...items.flatMap((item) => ["item/started", "item/completed"].map((notify) => ({ notify, params: { threadId: "$THREAD", item } }))), message("Done")],
+    ],
+  });
+  await s.ended();
+  expect(s.events.filter((e) => e.type === "tool")).toEqual(names.flatMap((name) => ["started", "done"].map((status) => ({ type: "tool", name, status }))));
+  expect(JSON.stringify(s.events)).not.toContain("SECRET");
+});
+
 test("a session starts a thread with Dispand's profile and instructions, streams its turn and ends with its last message", async () => {
   const s = await run({
     turns: [
@@ -872,6 +902,22 @@ test("skill packages are set as extra skill roots before the thread starts, read
   expect((await s.sent("skills/extraRoots/set"))[0]!.params).toEqual({ extraRoots: ["/state/plugins/hello/skills"] });
   const [thread] = await s.sent("thread/start");
   expect(JSON.stringify(thread)).toContain('"/state/plugins":"read"');
+});
+
+test("a skill also installed in Codex's home, which the session can't read, is off in its thread: its own copy is listed and invoked", async () => {
+  const skill = { description: "Greets", enabled: true, scope: "user" };
+  const native = { ...skill, name: "hello:greet", path: "/home/.codex/plugins/cache/mk/hello/1/skills/greet/SKILL.md", pluginId: "hello@mk" };
+  const own = { ...skill, name: "hello:greet", path: "/state/plugins/hello/skills/greet/SKILL.md", pluginId: null };
+  const other = { ...native, name: "other:greet", path: "/home/.codex/plugins/cache/mk/other/1/skills/greet/SKILL.md", pluginId: "other@mk" };
+  const s = await run({
+    start: { prompt: "/hello:greet Ada" },
+    env: { FAKE_CODEX_SKILLS: JSON.stringify([native, own, other]) },
+    deps: { pluginsDir: "/state/plugins", pluginRoots: ["/state/plugins/hello"], skillAliases: [{ alias: "hello", namespace: "hello@mk" }] },
+  });
+  await waitFor(async () => expect(await s.sent("turn/start")).toHaveLength(1));
+  const [thread] = await s.sent("thread/start");
+  expect((thread!.params as { config: { skills: unknown } }).config.skills).toEqual({ config: [{ path: native.path, enabled: false }] });
+  expect((await s.sent("turn/start"))[0]!.params).toMatchObject({ input: [{ type: "skill", name: "hello:greet", path: own.path }, { text: "Ada" }] });
 });
 
 test("a Codex that exits mid-session ends it with an error", async () => {

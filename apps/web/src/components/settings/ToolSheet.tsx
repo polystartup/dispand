@@ -36,6 +36,29 @@ type Props = {
 /** Why a tools procedure refused, when it says; else `fallback`. */
 export const errorMessage = (e: unknown, fallback: string) => refusal(e, fallback, ["BAD_REQUEST", "CONFLICT"]);
 
+/**
+ * Only what the person changed since the sheet opened (`opened`): someone else may have changed the rest. A header's
+ * value goes with the address it was typed for, so it is never sealed for another.
+ */
+function changedFrom(
+  opened: Tool,
+  {
+    name,
+    url,
+    transport,
+    headers,
+    auth,
+  }: { name: string; url: string; transport: keyof typeof transportLabels; headers: Record<string, string>; auth: (typeof SIGN_INS)[number] },
+) {
+  const aimed = url !== opened.url || transport !== opened.transport || Object.values(headers).some(Boolean);
+  return {
+    ...(name !== opened.name ? { name } : {}),
+    ...(aimed ? { url, transport } : {}),
+    headers,
+    ...((auth === "oauth") !== (opened.auth === "oauth") ? { auth } : {}),
+  };
+}
+
 /** "Add MCP server", or the editor of a tool with its actions. Mount it only while open. */
 export function ToolSheet({ tool, onClose, onSaved }: Props) {
   const { t } = useTranslation("tools");
@@ -48,6 +71,7 @@ export function ToolSheet({ tool, onClose, onSaved }: Props) {
   const [nextKey, setNextKey] = useState(headers.length);
   const [error, setError] = useState<string | null>(null);
   const [current, setCurrent] = useState(tool);
+  const [opened] = useState(tool);
   const [askClient, setAskClient] = useState(false);
 
   const create = useMutation(orpc.tools.create.mutationOptions());
@@ -93,11 +117,8 @@ export function ToolSheet({ tool, onClose, onSaved }: Props) {
       else if (row.value.trim() || !row.stored) sent[n] = row.value.trim();
     }
     try {
-      const auth = oauth ? ("oauth" as const) : current?.auth === "oauth" ? ("headers" as const) : undefined;
-      const saved = current
-        ? await update.mutateAsync({ id: current.id, name, url: url.trim(), transport, headers: sent, ...(auth ? { auth } : {}) })
-        : await create.mutateAsync({ name, url: url.trim(), transport, headers: sent, ...(auth ? { auth } : {}) });
-      onSaved(saved);
+      const form = { name, url: url.trim(), transport, headers: sent, auth: signIn };
+      onSaved(opened ? await update.mutateAsync({ id: opened.id, ...changedFrom(opened, form) }) : await create.mutateAsync(form));
     } catch (e) {
       setError(errorMessage(e, t("sheet.saveFailed")));
     }

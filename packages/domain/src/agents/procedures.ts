@@ -533,18 +533,20 @@ const update = memberProcedure.input(AgentFields.extend({ id: z.string() })).han
     await lockConsults(tx, current.workspaceId);
     // Then its tables, before its row (`ownTables`).
     const dataTables = await ownTables(tx, current.workspaceId, input.dataTables);
-    // A plugin's agent: what now differs from the plugin's values is the owner's override.
-    const overridden = overriddenAfter("agent", current, { ...fields, bundles, selfLearning, dataTables, skillPackageIds, toolIds, consults: entries });
     const [locked] = await tx
       .select({ id: agentsTable.id })
       .from(agentsTable)
       .where(and(eq(agentsTable.id, id), seen))
       .for("no key update");
+    if (!locked) throw new ORPCError("NOT_FOUND", message("agent.notFound"));
     // Read whole once held: no save changes its row or its tables meanwhile.
-    const before = locked ? await settingsOf(tx, id) : undefined;
-    // A write that holds only while a field is as it was read (a Stem decision): checked with the row locked.
-    if (context.expectField && !sameValue("agent", context.expectField.field, before?.[context.expectField.field as keyof Settings], context.expectField.value))
+    const [held] = await agentsWithTables(tx).where(eq(agentsTable.id, id));
+    const before = (await settingsOf(tx, id))!;
+    // A write that holds only while a field is as it was read (a Stem decision).
+    if (context.expectField && !sameValue("agent", context.expectField.field, before[context.expectField.field as keyof Settings], context.expectField.value))
       throw new ORPCError("CONFLICT", message("triggers.fieldChanged"));
+    // A plugin's agent: what now differs from the plugin's values is the owner's override.
+    const overridden = overriddenAfter("agent", held!, { ...fields, bundles, selfLearning, dataTables, skillPackageIds, toolIds, consults: entries });
     const [row] = await tx
       .update(agentsTable)
       .set({
@@ -575,7 +577,7 @@ const update = memberProcedure.input(AgentFields.extend({ id: z.string() })).han
     await escalations(tx, row.workspaceId, id, people);
     // A right taken back (an entry removed, a mode narrowed, a bundle change across `configure`) ends the consults in flight on it, at once.
     const ended = await context.engine.endConsults(tx, row.workspaceId, [id]);
-    for (const changes of await changesOf(tx, before!, (await settingsOf(tx, id))!)) await recordAgentUpdated(tx, calledBy(context), current, changes);
+    for (const changes of await changesOf(tx, before, (await settingsOf(tx, id))!)) await recordAgentUpdated(tx, calledBy(context), current, changes);
     // As saved: its row and its tables, read together.
     const [saved] = await agentsWithTables(tx).where(eq(agentsTable.id, id));
     return { row: saved!, ended };

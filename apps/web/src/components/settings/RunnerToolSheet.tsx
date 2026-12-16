@@ -31,6 +31,8 @@ export function RunnerToolSheet({ tool, suggested, onClose, onSaved }: Props) {
   const [runnerTool, setRunnerTool] = useState(tool?.runnerTool ?? suggested?.runnerTool ?? "");
   const [error, setError] = useState<string | null>(null);
   const [current, setCurrent] = useState(tool);
+  // As the form opened on it: what differs is what the person changed.
+  const [opened] = useState(tool);
 
   const create = useMutation(orpc.tools.create.mutationOptions());
   const update = useMutation(orpc.tools.update.mutationOptions());
@@ -57,8 +59,13 @@ export function RunnerToolSheet({ tool, suggested, onClose, onSaved }: Props) {
   async function save() {
     setError(null);
     try {
-      const saved = current
-        ? await update.mutateAsync({ id: current.id, name, runnerId, ...(fromPlugin ? {} : { runnerTool }) })
+      const saved = opened
+        ? // Only what the person changed: the rest may have been changed by someone else since the sheet opened.
+          await update.mutateAsync({
+            id: opened.id,
+            ...(name !== opened.name ? { name } : {}),
+            ...(runnerId !== (opened.runnerId ?? "") || runnerTool !== (opened.runnerTool ?? "") ? { runnerId, ...(fromPlugin ? {} : { runnerTool }) } : {}),
+          })
         : await create.mutateAsync({ kind: "runner", name, runnerId, runnerTool, ...(suggested?.catalogId ? { catalogId: suggested.catalogId } : {}) });
       onSaved(saved);
     } catch (e) {

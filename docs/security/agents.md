@@ -171,8 +171,7 @@
   server), `submit_outputs` and the Job's server. The runner answers no command, file-change or question request and no
   dynamic tool but `submit_outputs`, bypass or not. A restricted Codex start needs Codex ≥ 0.167.0 (`RESTRICTED_MIN_CODEX`):
   an older one may ignore a switch it doesn't know, so the runner refuses it. On any other one (from 0.167.0 up) it runs and the runner logs
-  a warning: after every Codex update, run `codex/restricted-tools.test.ts` on the runner machine, and change the
-  switches if it fails.
+  a warning: CI runs `codex/restricted-tools.test.ts`, signed out and signed in, on the Codex the runner images install; after updating a runner machine's own, run it there, and change the switches if it fails.
 - **A drafted agent holds no right and starts no Job.** `agents_draft` (a grant: an item of
   an approved proposal, by a Job whose person or approver manages the workspace) keeps an agent definition in the setup's generated plugin, as a
   plugin's own definitions are kept: data with no agent id, so no trigger, consult, item
