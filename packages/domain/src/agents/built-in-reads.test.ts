@@ -15,7 +15,7 @@ const DIRS = ["packages/domain/src", "apps/web/src"];
 /** [file, the declaration it is in, how many reads there, why]. */
 const LISTED: [string, string, number, string][] = [
   ["apps/web/src/components/settings/AgentEditor.tsx", "AgentEditor", 1, "its name can't be typed over, and it has no Delete"],
-  ["apps/web/src/routes/_app.settings.plugins.index.tsx", "Plugins", 2, "a marketplace's"],
+  ["apps/web/src/routes/_app.settings.plugins.index.tsx", "Marketplaces", 2, "a marketplace's"],
   ["apps/web/src/routes/_app.settings.skills.tsx", "Skills", 2, "a skill's"],
   ["packages/domain/src/agents/builtin.ts", "assistantGuard", 2, "neither deleted nor renamed"],
   ["packages/domain/src/agents/builtin.ts", "findAssistant", 1, "the one `/assistant` opens"],
@@ -23,7 +23,12 @@ const LISTED: [string, string, number, string][] = [
   ["packages/domain/src/assistant/skill.ts", "syncPlatformSkill", 1, "a skill's"],
   ["packages/domain/src/db/schema.ts", "agents", 2, "one per workspace"],
   ["packages/domain/src/db/schema.ts", "skillPackages", 1, "a skill's"],
-  ["packages/domain/src/plugins/marketplace-procedures.ts", "toMarketplace", 1, "a marketplace's"],
+  ["packages/domain/src/plugins/marketplace-procedures.ts", "listMarketplaces", 1, "a marketplace's"],
+  ["packages/domain/src/plugins/marketplace-procedures.ts", "marketplaceView", 1, "a marketplace's"],
+  ["packages/domain/src/plugins/marketplace-procedures.ts", "removeMarketplace", 1, "a marketplace's"],
+  ["packages/domain/src/skills/procedures.ts", "pluginPackage", 1, "a skill's"],
+  ["packages/domain/src/skills/procedures.ts", "refuseReadOnly", 1, "a skill's"],
+  ["packages/domain/src/skills/procedures.ts", "views", 1, "a skill's"],
 ];
 /** Where a read stands beside the row's person and decides nothing by it: the table's definition, and the row as it is shown. */
 const WHOLE_ROW = ["packages/domain/src/db/schema.ts", "packages/domain/src/agents/procedures.ts"];
