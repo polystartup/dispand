@@ -328,8 +328,8 @@ export function ToolSheet({ tool, onClose, onSaved }: Props) {
               </p>
             ) : (
               <ToolSignIn
-                // The client id shown is the one `current` has, as what is sent says.
-                key={current.enteredClientId}
+                // A client is typed for the tool as it was then: read again with another address or sign-in, it starts over.
+                key={current.reviewed}
                 status={current.oauthStatus}
                 clientId={current.enteredClientId}
                 busy={busy}

@@ -256,7 +256,7 @@ function ToolStep({ step, runId }: { step: Extract<Step, { toolId: string }>; ru
     <>
       {step.kind === "tool-sign-in" ? (
         <ToolSignIn
-          key={tool.enteredClientId}
+          key={tool.reviewed}
           name={step.name}
           status={tool.oauthStatus ?? "authorize"}
           clientId={tool.enteredClientId}

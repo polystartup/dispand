@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent, { type UserEvent } from "@testing-library/user-event";
 import { I18nextProvider } from "react-i18next";
 import { afterEach, expect, test, vi } from "vitest";
@@ -202,6 +202,35 @@ test("a client id is entered for the tool as shown, and a plain Connect says not
   await user.type(screen.getByLabelText("Client id"), "-2");
   await user.click(screen.getByRole("button", { name: "Connect" }));
   expect(fake.tools.authorize.mock.calls[1]![0]).toEqual({ id: "tool_mail", client: { clientId: "given-id-2" }, reviewed: "as-opened" });
+});
+
+const withKey = {
+  id: "firecrawl",
+  kind: "http",
+  name: "Firecrawl",
+  description: "",
+  url: "https://firecrawl.example.com/mcp",
+  transport: "streamable-http",
+  headers: [],
+  actions: [],
+  settings: [{ key: "apiKey", label: "API key", help: "Your key." }],
+};
+
+test.each([
+  ["a client secret", "Client secret", { enteredClientId: "given-id" }],
+  ["a catalog entry's key", "API key", { auth: "none", oauthStatus: null, catalogId: "firecrawl", signIn: "needed" }],
+])("%s typed before someone else changed the tool is cleared once the tool is read again, and kept when nothing changed", async (_what, label, given) => {
+  fake.tools.catalog.mockResolvedValue([withKey] as never);
+  const shown = { ...tool, ...given } as unknown as NonNullable<Tool>;
+  sheet(shown);
+  const user = userEvent.setup();
+  await user.type(await screen.findByLabelText(label), "typed");
+  fake.tools.refresh.mockResolvedValueOnce(shown);
+  await user.click(screen.getByRole("button", { name: "Refresh" }));
+  expect(screen.getByLabelText<HTMLInputElement>(label).value).toBe("typed");
+  fake.tools.refresh.mockResolvedValueOnce({ ...shown, reviewed: "a-colleague's" });
+  await user.click(screen.getByRole("button", { name: "Refresh" }));
+  await waitFor(() => expect(screen.getByLabelText<HTMLInputElement>(label).value).toBe(""));
 });
 
 test("another way to sign in is sent, with no address: the server's may have changed since the sheet opened", async () => {

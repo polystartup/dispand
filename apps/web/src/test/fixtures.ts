@@ -305,6 +305,7 @@ export const toolRow = (given: Partial<Outputs["tools"]["list"][number]> = {}): 
   url: "https://mail.example.com/mcp",
   urlSet: false,
   transport: "streamable-http",
+  reviewed: "as-opened",
   headerNames: [],
   overridden: [],
   auth: "none",

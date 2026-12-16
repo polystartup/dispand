@@ -77,7 +77,9 @@
   catalog entry's key, the plugin's URL put back) goes with the tool's `reviewed`: a hash of the
   address, the sealed headers and URL and the sign-in as the page shows them. Changed since,
   the save is refused (`tools.changed`, compared with the row locked by `unchangedSince`) and the
-  page is to be opened again. A caller that sends no `reviewed` is not compared.
+  page is to be opened again; a key or a client typed before the tool was read again with another
+  `reviewed` is cleared, never sent for what it has become. A caller that sends no `reviewed` is not
+  compared, and a new secret for the same client id isn't told apart.
   Its "Sign-in" picks headers or OAuth; an OAuth tool's sheet (`ToolSignIn.tsx`) says connected,
   not connected yet or re-authorize, offers Connect or Re-authorize (`tools.authorize`, then the
   browser leaves for the server's sign-in and the callback brings it back to
