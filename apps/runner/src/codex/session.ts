@@ -108,14 +108,15 @@ const isObject = (v: unknown): v is Record<string, JsonValue> => typeof v === "o
  * Every type of item Codex reports, and the name its tool call goes out under: the name alone, never what the tool was
  * given or gave back. `null`: not reported as a tool call. `restricted-tools.test.ts` fails on a type missing here.
  */
-export const ITEM_TOOLS: { [T in ThreadItem["type"]]: ((item: Extract<ThreadItem, { type: T }>) => string) | null } = {
-  commandExecution: () => "Shell",
-  fileChange: () => "FileChange",
-  mcpToolCall: (item) => `mcp__${item.server}__${item.tool}`,
-  dynamicToolCall: (item) => item.tool,
-  webSearch: () => "WebSearch",
-  imageView: () => "ViewImage",
-  imageGeneration: () => "ImageGeneration",
+export const ITEM_TOOLS: Record<ThreadItem["type"], string | null> = {
+  commandExecution: "Shell",
+  fileChange: "FileChange",
+  webSearch: "WebSearch",
+  imageView: "ViewImage",
+  imageGeneration: "ImageGeneration",
+  // `toolName` gives the name of the tool called instead.
+  mcpToolCall: "mcp",
+  dynamicToolCall: "dynamic",
   // What was said, thought or planned, and what the session was given.
   userMessage: null,
   agentMessage: null,
@@ -132,6 +133,12 @@ export const ITEM_TOOLS: { [T in ThreadItem["type"]]: ((item: Extract<ThreadItem
   collabAgentToolCall: null,
   subAgentActivity: null,
 };
+
+function toolName(item: ThreadItem): string | null {
+  if (item.type === "mcpToolCall") return `mcp__${item.server}__${item.tool}`;
+  if (item.type === "dynamicToolCall") return item.tool;
+  return ITEM_TOOLS[item.type];
+}
 
 /** What a session's parts change as its turns go: one record, so each part reads the current value. */
 export type CodexState = {
@@ -543,7 +550,7 @@ function codexNotifications(ctx: {
       if (n.params.threadId !== state.threadId) return;
       input.steerJoined(item);
       if (item.type === "agentMessage" && n.method === "item/completed") state.lastText = item.text;
-      const name = (ITEM_TOOLS[item.type] as ((item: ThreadItem) => string) | null | undefined)?.(item);
+      const name = toolName(item);
       if (!name) return;
       if (n.method === "item/started") {
         inFlight.set(item.id, name);
