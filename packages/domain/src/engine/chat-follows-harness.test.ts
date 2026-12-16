@@ -222,6 +222,18 @@ test("a chat's person is told every machine it ran on, and the one its next mess
   });
 });
 
+test("a chat that leaves a runner whose start was never confirmed still names it: the start may have reached it", async () => {
+  const c = await chat();
+  const unseen = { startDeliveredAt: null, cliSessionId: null, lastActivityAt: null };
+  await c.context.db
+    .update(stepRuns)
+    .set(unseen)
+    .where(eq(stepRuns.id, (await c.chatStep()).id));
+  await c.move(c.newRunner);
+  expect(await c.engine.followMoved(c.oldRunner)).toEqual([c.runId]);
+  expect(await c.context.db.select({ source: conversationReads.source }).from(conversationReads)).toEqual([{ source: `ran-on:${c.oldRunner}` }]);
+});
+
 test("a finished chat whose stored runner is still its harness's resumes there, as before", async () => {
   const c = await chat();
   await finish(c);
@@ -429,7 +441,8 @@ test("an open chat on its person's own subscription doesn't say it will move: it
     .where(eq(stepRuns.id, (await c.chatStep()).id));
   await c.move(c.newRunner);
   expect(await movedIn(c)).toBeNull();
-  expect(await machines(c)).toEqual(["Old", "→", "Old"]);
+  // Shared, it would go on in a new session, there.
+  expect(await machines(c)).toEqual(["Old", "→", "New"]);
   await finish(c);
   expect(await movedIn(c)).toEqual({ agent: "Writer", to: "runner", runner: "New", later: false });
   expect(await machines(c)).toEqual(["Old", "→", "New"]);
@@ -461,6 +474,8 @@ test("a finished workflow chat whose agent was given a harness elsewhere says so
   await c.emit(sessionId, { type: "text", delta: "What shall we build?" });
   await engine.stopRun(runId);
   expect(await movedIn({ ...c, runId })).toBeNull();
+  const open = await engine.startRun(flow.id);
+  expect(await machines(c, open)).toEqual(["Old", "→", "Old"]);
   const elsewhere = { name: "Other", kind: "claude-code", permissionMode: "default", runnerId: c.newRunner } as const;
   const other = await call(router.harnesses.create, elsewhere, { context });
   await call(router.agents.update, { id: agentId, name: "Writer", harnessId: other.id, systemPrompt: "Be brief." }, { context });
@@ -468,6 +483,8 @@ test("a finished workflow chat whose agent was given a harness elsewhere says so
   // A Job's chat keeps the harness it was made with.
   expect(await movedIn(c)).toBeNull();
   expect(await machines(c, runId)).toEqual(["Old", "→", "New"]);
+  // One still open too: sharing ends its session, and the next one takes its agent's harness.
+  expect(await machines(c, open)).toEqual(["Old", "→", "New"]);
   // Continued there, its person is told both machines.
   const starts = c.adapter.starts.length;
   await engine.sendChat(runId, "Go on", undefined, [], true);

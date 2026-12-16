@@ -10,7 +10,10 @@ import type { WorkflowDef } from "./model.ts";
 /** `bare`: whoever chats with an agent there can have it read what others' conversations left on its disk. */
 export type ConversationRunner = { id: string; name: string; bare: boolean };
 
-/** The runner the conversation's next message goes to, with the harness it goes on with as it is now (`reopen`); null on a cloud model, or once it is over. */
+/**
+ * The runner the conversation's next message goes to once it is shared: a new session then (`renew`, `reopen`), on the harness
+ * `sessionHarness` gives it, as it is now. Null on a cloud model, or once it is over.
+ */
 async function nextRunnerId(db: Db, run: RunRow, def: WorkflowDef | null): Promise<string | null> {
   const node = def?.trigger.field;
   if (node?.type !== "chat" || run.contentRemovedAt) return null;
@@ -19,11 +22,8 @@ async function nextRunnerId(db: Db, run: RunRow, def: WorkflowDef | null): Promi
     .from(stepRuns)
     .where(and(eq(stepRuns.runId, run.id), eq(stepRuns.nodeId, node.id)));
   if (!step) return null;
-  const open = OPEN_STEP.includes(step.status);
-  if (!open && step.status !== "pending" && !continuationNode(run, def)) return null;
-  // On its person's own subscription it stays there until they go on with it (`movedRunner`).
-  if (open && step.placement?.kind === "personal" && !step.chatSelection?.pending) return step.runnerId;
-  let harnessId = step.chatSelection?.harnessId ?? (open ? step.harness?.id : undefined) ?? run.snapshot?.harnessId;
+  if (!OPEN_STEP.includes(step.status) && step.status !== "pending" && !continuationNode(run, def)) return null;
+  let harnessId = step.chatSelection?.harnessId ?? run.snapshot?.harnessId;
   if (!harnessId) {
     const [agent] = await db
       .select({ harnessId: agents.harnessId })
