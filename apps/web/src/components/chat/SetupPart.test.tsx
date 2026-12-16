@@ -262,7 +262,10 @@ test("SetupPart › settings saved on the card name its conversation, and the st
   await user.type(await within(card()).findByLabelText("Personal access token"), "t");
   await user.click(within(card()).getByRole("button", { name: "Save settings" }));
   // The server wakes this conversation once the step is done.
-  expect(fake.tools.fillSettings).toHaveBeenCalledWith({ id: "tool_github", settings: { token: "t" }, runId: "run_1" }, expect.anything());
+  expect(fake.tools.fillSettings).toHaveBeenCalledWith(
+    { id: "tool_github", settings: { token: "t" }, reviewed: "as-opened", runId: "run_1" },
+    expect.anything(),
+  );
 
   const event = { kind: "event", event: "settings-saved", toolId: "tool_github", name: "GitHub" };
   update(run(message("e1", "user", "[Dispand, not the person] …", 3, event)));

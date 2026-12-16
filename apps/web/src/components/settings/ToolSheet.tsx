@@ -37,8 +37,8 @@ type Props = {
 export const errorMessage = (e: unknown, fallback: string) => refusal(e, fallback, ["BAD_REQUEST", "CONFLICT"]);
 
 /**
- * Only what the person changed since the sheet opened (`opened`): someone else may have changed the rest. A header's
- * value goes with the address it was typed for, so it is never sealed for another.
+ * Only what the person changed since the sheet opened (`opened`): someone else may have changed the rest. What touches
+ * the address or the sign-in goes with the tool as it was then (`reviewed`): refused if either changed since.
  */
 function changedFrom(
   opened: Tool,
@@ -50,14 +50,24 @@ function changedFrom(
     auth,
   }: { name: string; url: string; transport: keyof typeof transportLabels; headers: Record<string, string>; auth: (typeof SIGN_INS)[number] },
 ) {
-  const aimed = url !== opened.url || transport !== opened.transport || Object.values(headers).some(Boolean);
+  const moved = url !== opened.url || transport !== opened.transport;
+  const signedInOtherwise = (auth === "oauth") !== (opened.auth === "oauth");
   return {
     ...(name !== opened.name ? { name } : {}),
-    ...(aimed ? { url, transport } : {}),
+    ...(moved ? { url, transport } : {}),
     headers,
-    ...((auth === "oauth") !== (opened.auth === "oauth") ? { auth } : {}),
+    ...(signedInOtherwise ? { auth } : {}),
+    ...(moved || signedInOtherwise || Object.keys(headers).length > 0 ? { reviewed: opened.reviewed } : {}),
   };
 }
+
+const origin = (value: string) => {
+  try {
+    return new URL(value).origin;
+  } catch {
+    return "";
+  }
+};
 
 /** "Add MCP server", or the editor of a tool with its actions. Mount it only while open. */
 export function ToolSheet({ tool, onClose, onSaved }: Props) {
@@ -71,7 +81,7 @@ export function ToolSheet({ tool, onClose, onSaved }: Props) {
   const [nextKey, setNextKey] = useState(headers.length);
   const [error, setError] = useState<string | null>(null);
   const [current, setCurrent] = useState(tool);
-  const [opened] = useState(tool);
+  const [opened, setOpened] = useState(tool);
   const [askClient, setAskClient] = useState(false);
 
   const create = useMutation(orpc.tools.create.mutationOptions());
@@ -94,13 +104,6 @@ export function ToolSheet({ tool, onClose, onSaved }: Props) {
   const busy = actionEnabled.isPending || create.isPending || update.isPending || del.isPending || refresh.isPending || authorize.isPending;
 
   // Saved headers are for the server they were entered for: another origin or transport starts without them.
-  const origin = (value: string) => {
-    try {
-      return new URL(value).origin;
-    } catch {
-      return "";
-    }
-  };
   const elsewhere = current?.kind === "http" && (origin(url.trim()) !== origin(current.url ?? "") || transport !== current.transport);
   const unsavedTarget = current?.kind === "http" && (url.trim() !== (current.url ?? "") || transport !== current.transport);
   const setRow = (key: number, patch: Partial<HeaderRow>) => setHeaders((rows) => rows.map((r) => (r.key === key ? { ...r, ...patch } : r)));
@@ -139,13 +142,18 @@ export function ToolSheet({ tool, onClose, onSaved }: Props) {
     if (!current || unsavedTarget) return;
     setError(null);
     try {
-      const { url: to } = await authorize.mutateAsync({ id: current.id, ...(client !== undefined ? { client } : {}) });
+      const { url: to } = await authorize.mutateAsync({ id: current.id, ...(client !== undefined ? { client, reviewed: current.reviewed } : {}) });
       window.location.assign(to);
     } catch (e) {
       const message = errorMessage(e, t("sheet.connectFailed"));
       setError(message);
       // The server's authorization server wants a client id it gave the owner: its fields open.
-      if (["tools.fail.needsClient", "tools.fail.otherAuthServer"].includes((e as { data?: { key?: string } }).data?.key ?? "")) setAskClient(true);
+      const { key = "", reviewed } = (e as { data?: { key?: string; reviewed?: string } }).data ?? {};
+      if (["tools.fail.needsClient", "tools.fail.otherAuthServer"].includes(key)) setAskClient(true);
+      if (!reviewed) return;
+      // The client was saved before its sign-in failed: what this page sends next goes with its own write.
+      setCurrent({ ...current, reviewed, enteredClientId: client?.clientId ?? null });
+      if (opened?.reviewed === current.reviewed) setOpened({ ...opened, reviewed });
     }
   }
 
@@ -176,7 +184,7 @@ export function ToolSheet({ tool, onClose, onSaved }: Props) {
                 overridden={current.overridden}
                 labels={fieldLabels}
                 busy={reset.isPending}
-                onReset={(field) => reset.mutate({ kind: "tool", id: current.id, field })}
+                onReset={(field) => reset.mutate({ kind: "tool", id: current.id, field, reviewed: current.reviewed })}
               />
               <StemMarks kind="tool" id={current.id} labels={fieldLabels} onResolved={onClose} />
             </>
@@ -326,6 +334,8 @@ export function ToolSheet({ tool, onClose, onSaved }: Props) {
               </p>
             ) : (
               <ToolSignIn
+                // A client is typed for the tool as it was then: read again with another address or sign-in, it starts over.
+                key={current.reviewed}
                 status={current.oauthStatus}
                 clientId={current.enteredClientId}
                 busy={busy}

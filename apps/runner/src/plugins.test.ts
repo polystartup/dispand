@@ -141,9 +141,20 @@ test("concurrent native operations are refused", async () => {
   const plugins = new NativePlugins({ codex: "codex" }, {}, exec);
   const first = plugins.request({ action: "list" });
   expect((await plugins.request({ action: "list" })).error).toContain("busy");
+  // A session's start needs the answer: it shares the one under way.
+  const sharing = plugins.request({ action: "list" }, "wait");
   finish({ stdout: "{}", failed: true });
-  await first;
+  expect(await sharing).toEqual(await first);
   expect(exec).toHaveBeenCalledTimes(1);
+  // After a change under way, several starts share one list.
+  const change = plugins.request({ action: "remove", name: "demo", targets: ["codex"], dryRun: true });
+  const starts = [plugins.request({ action: "list" }, "wait"), plugins.request({ action: "list" }, "wait")];
+  finish({ stdout: "{}", failed: true });
+  await change;
+  await vi.waitFor(() => expect(exec).toHaveBeenCalledTimes(3));
+  finish({ stdout: "{}", failed: true });
+  for (const report of await Promise.all(starts)) expect(report.error).toContain("could not complete");
+  expect(exec).toHaveBeenCalledTimes(3);
 });
 
 test("protocol refuses local sources, credentials, duplicate targets and unreviewed apply", () => {

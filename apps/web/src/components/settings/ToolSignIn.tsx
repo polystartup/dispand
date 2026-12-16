@@ -59,10 +59,18 @@ export function ToolSignIn({ status, clientId, busy, askClient, onConnect, name 
       {open ? (
         <div className="space-y-3">
           <FormField label={t("signIn.clientId")} htmlFor={`${id_}-client-id`} hint={t("signIn.clientIdHint")}>
-            <Input id={`${id_}-client-id`} value={id} onChange={(e) => setId(e.target.value)} maxLength={500} autoComplete="off" />
+            <Input id={`${id_}-client-id`} disabled={busy} value={id} onChange={(e) => setId(e.target.value)} maxLength={500} autoComplete="off" />
           </FormField>
           <FormField label={t("signIn.clientSecret")} htmlFor={`${id_}-client-secret`} hint={clientId ? t("signIn.secretSet") : t("signIn.secretHint")}>
-            <Input id={`${id_}-client-secret`} type="password" value={secret} onChange={(e) => setSecret(e.target.value)} maxLength={2000} autoComplete="off" />
+            <Input
+              id={`${id_}-client-secret`}
+              disabled={busy}
+              type="password"
+              value={secret}
+              onChange={(e) => setSecret(e.target.value)}
+              maxLength={2000}
+              autoComplete="off"
+            />
           </FormField>
         </div>
       ) : (

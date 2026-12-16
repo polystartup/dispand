@@ -2,14 +2,20 @@ import { execFile, spawn } from "node:child_process";
 import { chmod, mkdir, mkdtemp, readdir, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
-import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { parseRunnerMessage, PROTOCOL_VERSION } from "@dispand/runner-protocol";
 import { contentDigest } from "@dispand/runner-protocol/digest";
 import { expect, test, vi } from "vitest";
 import { WebSocketServer } from "ws";
+import { CodexCopies } from "./codex/standalone.ts";
+import { ownStateDir } from "./config.ts";
+import { ownCodex } from "./fixtures/npm-codex.ts";
 import { PERSONAL_NEEDS_GVISOR } from "./sessions.ts";
+import { sessionPluginsDir, unlock } from "./skills.ts";
+
+/** Where these tests make their folders: a runner refuses to keep its state in a temporary folder sessions may write to. */
+const SCRATCH = "/var/tmp";
 
 test("pair refuses a plain-http server that isn't loopback, before sending the code", async () => {
   const err = await promisify(execFile)(process.execPath, ["src/main.ts", "pair", "--server", "http://dispand.lan", "--root", "/tmp/never-created"], {
@@ -28,7 +34,7 @@ test.each([
   ["a missing CODEX_HOME", (base: string) => ["--root", join(base, "root")], { CODEX_HOME: "/nonexistent-codex-home" }],
   ["a root inside Codex's home", (base: string) => ["--root", join(base, "home", ".codex", "work")], {}],
 ])("pair checks everything locally before spending the code: %s", async (_name, rootArgs, env) => {
-  const base = await realpath(await mkdtemp(join(tmpdir(), "pair-")));
+  const base = await realpath(await mkdtemp(join(SCRATCH, "pair-")));
   let requests = 0;
   const server = createServer((_req, res) => {
     requests++;
@@ -53,7 +59,7 @@ test.each([
 });
 
 test("a valid pairing saves the config and token only once the code is accepted", async () => {
-  const base = await realpath(await mkdtemp(join(tmpdir(), "pair-")));
+  const base = await realpath(await mkdtemp(join(SCRATCH, "pair-")));
   let body = "";
   const server = createServer(async (req, res) => {
     for await (const chunk of req) body += chunk;
@@ -92,7 +98,7 @@ test("a valid pairing saves the config and token only once the code is accepted"
 });
 
 test("run reports installed CLIs and launches a Codex installed after startup on refresh", async () => {
-  const base = await realpath(await mkdtemp(join(tmpdir(), "hello-")));
+  const base = await realpath(await mkdtemp(join(SCRATCH, "hello-")));
   const bin = join(base, "bin");
   await mkdir(bin);
   await writeFile(join(bin, "claude"), "#!/bin/sh\necho '2.1.300 (Claude Code)'\n");
@@ -225,8 +231,74 @@ test("run reports installed CLIs and launches a Codex installed after startup on
   }
 });
 
+test("a runner starting leaves the files of another runner of the same user alone, and clears its own", async () => {
+  const base = await realpath(await mkdtemp(join(SCRATCH, "two-runners-")));
+  await mkdir(join(base, "bin"));
+  await mkdir(join(base, "home"));
+  const { launcher } = await ownCodex(join(base, "home", ".codex"), "1.0.0", "codex");
+  const wss = new WebSocketServer({ port: 0, host: "127.0.0.1" });
+  await new Promise((resolve) => wss.once("listening", resolve));
+  const server = `http://127.0.0.1:${(wss.address() as AddressInfo).port}`;
+  const state = join(base, "state", "dispand-runner");
+  /** Every file a session's start would have left for `name`, as it names them itself. */
+  const left = async (name: string) => {
+    const own = ownStateDir(state, join(base, name));
+    const copies = new CodexCopies(join(own, "codex"));
+    const program = await copies.use(launcher, [join(base, "home", ".codex")]);
+    const skill = join(sessionPluginsDir(own, "s1"), "hello", "SKILL.md");
+    const native = join(own, "native-plugins", "digest", "plugin.json");
+    for (const file of [skill, native]) {
+      await mkdir(join(file, ".."), { recursive: true });
+      await writeFile(file, "");
+    }
+    return [program.path, skill, native];
+  };
+  const exist = (files: string[]) =>
+    Promise.all(
+      files.map((file) =>
+        stat(file)
+          .then(() => true)
+          .catch(() => false),
+      ),
+    );
+  const runners: ReturnType<typeof spawn>[] = [];
+  try {
+    for (const name of ["one", "two"]) {
+      await mkdir(join(base, name));
+      await writeFile(join(base, name, "config.json"), JSON.stringify({ server, roots: [join(base, `root-${name}`)], token: "tok", runnerId: name }));
+    }
+    const [one, two] = [await left("one"), await left("two")];
+    const connected = new Promise((resolve) => wss.once("connection", (ws) => ws.once("message", resolve)));
+    runners.push(
+      spawn(process.execPath, [resolve("src/main.ts"), "run", "--config", join(base, "two")], {
+        cwd: base,
+        env: {
+          ...process.env,
+          HOME: join(base, "home"),
+          XDG_STATE_HOME: join(base, "state"),
+          CLAUDE_CONFIG_DIR: "",
+          CODEX_HOME: "",
+          PATH: "bin",
+        },
+        stdio: "ignore",
+      }),
+    );
+    await connected;
+    expect(await exist(one)).toEqual([true, true, true]);
+    expect(await exist(two)).toEqual([false, false, false]);
+  } finally {
+    for (const runner of runners) {
+      runner.kill("SIGTERM");
+      await new Promise((resolve) => runner.once("exit", resolve));
+    }
+    wss.close();
+    await unlock(base);
+    await rm(base, { recursive: true, force: true });
+  }
+});
+
 test("the bare install reports no subscription and refuses `enroll`: personal subscriptions run only under gVisor", async () => {
-  const base = await realpath(await mkdtemp(join(tmpdir(), "enroll-")));
+  const base = await realpath(await mkdtemp(join(SCRATCH, "enroll-")));
   const bin = join(base, "bin");
   await mkdir(bin);
   await writeFile(join(bin, "codex"), `#!/bin/sh\nexec "${process.execPath}" "${resolve("src/fixtures/fake-codex.ts")}" "$@"\n`);
@@ -309,7 +381,7 @@ test("the bare install reports no subscription and refuses `enroll`: personal su
 });
 
 test("native-plugins opts in locally while preserving pairing and machine restrictions", async () => {
-  const base = await mkdtemp(join(tmpdir(), "native-opt-in-"));
+  const base = await mkdtemp(join(SCRATCH, "native-opt-in-"));
   try {
     const dir = join(base, "config");
     await mkdir(dir);
@@ -332,7 +404,7 @@ test("native-plugins opts in locally while preserving pairing and machine restri
 });
 
 test("model-key takes the key from its variable, else from stdin; an empty variable removes it", async () => {
-  const base = await mkdtemp(join(tmpdir(), "model-key-"));
+  const base = await mkdtemp(join(SCRATCH, "model-key-"));
   try {
     const dir = join(base, "config");
     await mkdir(dir);
@@ -367,7 +439,7 @@ async function allowPlugin(
   legacyToken = false,
   extra: { path: string; content: Buffer }[] = [],
 ) {
-  const base = await realpath(await mkdtemp(join(tmpdir(), "allow-")));
+  const base = await realpath(await mkdtemp(join(SCRATCH, "allow-")));
   const files = [{ path: "server", content: Buffer.from("#!/bin/sh\n") }, { path: "plugin.json", content: Buffer.from("{}") }, ...extra];
   const digest = contentDigest(files);
   let auth: string | undefined;

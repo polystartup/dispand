@@ -126,7 +126,8 @@ test("shutdown aborts live CLIs without an error, flushes the pending delta, kee
 });
 
 test("the runner exits cleanly on SIGTERM", async () => {
-  const base = await realpath(await mkdtemp(join(tmpdir(), "sigterm-")));
+  // Not a temporary folder: a runner refuses to keep its state where sessions may write.
+  const base = await realpath(await mkdtemp("/var/tmp/sigterm-"));
   made.push(base);
   const config = join(base, "config");
   await mkdir(config);
