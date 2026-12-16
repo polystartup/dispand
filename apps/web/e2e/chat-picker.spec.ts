@@ -82,6 +82,14 @@ test("the chat picker on desktop and phone, without changing agent defaults", as
 
     // Short, as with a keyboard open: the search field and the list stay on screen.
     await openChat(360, 360);
+    await picker.getByRole("button", { name: /^Reasoning / }).click();
+    await picker.getByRole("button", { name: "Medium", exact: true }).click();
+    await expect(picker.getByRole("button", { name: "Reasoning Medium" })).toBeFocused();
+    await expect(picker.getByText("This conversation")).toBeVisible();
+    // The sheet hides the page from roles: the button is read once it closes.
+    await page.keyboard.press("Escape");
+    await expect(trigger).toContainText("Medium");
+    await trigger.click();
     await picker.getByRole("button", { name: /^Agent / }).click();
     await expect(picker.getByRole("searchbox", { name: "Search agents" })).toBeInViewport({ ratio: 1 });
     await expect(picker).toBeInViewport({ ratio: 0.99 });
