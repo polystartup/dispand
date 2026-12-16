@@ -142,8 +142,8 @@
   the organization's owner) and the Audit tell them that period's spend, and the Audit which Job paused and
   whose, never what it says; they can let it spend more without reading it. We decided that a budget or a limit
   set on a Stem or on one of its triggers is a setting of the workspace's, not one of the things it keeps
-  private: its Audit rows and its item name the trigger, a deleted trigger's budget keeps its name until it
-  resets, a proposal's refusal quotes the amount, and a conversation its person shared tells its readers which
+  private: its Audit rows and its item name the trigger, the Budgets table may list a deleted trigger's
+  by its name until it resets, a proposal's refusal quotes the amount, and a conversation its person shared tells its readers which
   budget it waits for. Another person's Stem's agent and
   triggers aren't found by the agent and trigger reads, nor its memory by `memory_read`; the Audit,
   which managers read, records a change of an Assistant's trigger (`trigger.*`) by its kind alone, with
