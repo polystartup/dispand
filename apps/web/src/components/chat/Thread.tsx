@@ -167,8 +167,8 @@ const ConsultPart: ToolCallMessagePartComponent<{ questionId: string }> = ({ arg
   );
 };
 
-/** Who answered a question, by name: null for its reader, undefined while a name isn't known. Their own names come from the workspace's people, so someone who left has none. */
-function useAnswerer(q: Question | undefined): string | null | undefined {
+/** Who answered a question, by name: null for its reader. Their own names come from the workspace's people, so someone who left has none. */
+function useAnswerer(q: Question | undefined): string | null {
   const { t } = useTranslation("runs");
   const person = useConversationPerson();
   const by = q?.answeredBy;
@@ -176,7 +176,7 @@ function useAnswerer(q: Question | undefined): string | null | undefined {
   const people = useQuery({ ...orpc.agents.people.queryOptions(), enabled: !!userId });
   if (by === "you") return null;
   if (typeof by === "object" && by.name) return by.name;
-  if (userId) return people.data && (people.data.find((p) => p.id === userId)?.name ?? t("formerMember"));
+  if (userId) return people.data ? (people.data.find((p) => p.id === userId)?.name ?? t("formerMember")) : t("someone");
   // Not recorded: in a chat, its person answers.
   return person === undefined ? null : (person ?? t("formerMember"));
 }
@@ -187,7 +187,7 @@ function useAnsweredText(q: Question | undefined): string {
   const format = useFormat();
   const name = useAnswerer(q);
   const a = q?.answer;
-  if (!a || name === undefined) return t("answered");
+  if (!a) return t("answered");
   if (a.kind === "consult") return a.outcome === "answered" ? t("consultAnswered") : t("consultNone");
   if (name !== null) {
     if (a.kind === "choice") return t("their.answered", { name, answers: format.list(Object.values(a.answers).flat()) });

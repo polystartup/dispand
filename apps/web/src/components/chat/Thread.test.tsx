@@ -384,6 +384,19 @@ test("copy actions copy the original message text, never a tool trace or questio
   expect(copy).toHaveBeenLastCalledWith("A **formatted** reply, continued");
 });
 
+test("while who answered can't be named, their answer still shows, as no one's in particular", async () => {
+  fake.agents.people.mockRejectedValue(new Error("down"));
+  mount(
+    run(
+      [message("m1", "user", "Set up the office", 1)],
+      [question("q_choice", 2, { status: "answered", answer: { kind: "choice", answers: { "Who is it for?": "Me" } }, answeredBy: { userId: "mia" } })],
+    ),
+    undefined,
+    null,
+  );
+  expect(await screen.findByText("someone answered Me")).toBeTruthy();
+});
+
 test("a colleague sees a shared conversation's cards whole and decides nothing: who answered is named, and what waits shows no control", async () => {
   fake.agents.people.mockResolvedValue([
     { id: "ada", name: "Ada" },

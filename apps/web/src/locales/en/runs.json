@@ -54,6 +54,7 @@
   },
   "escalatedTo": "Asked of {{name}} (hop {{hop}} of 3)",
   "formerMember": "a former member",
+  "someone": "someone",
   "askedStarter": "Asked of {{name}}, who started it",
   "nativePlugins": "Native plugins: {{names}}",
   "usage": "Model tokens: {{input}} in, {{output}} out · cache: {{read}} read, {{written}} written",
