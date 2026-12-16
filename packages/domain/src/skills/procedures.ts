@@ -1,7 +1,7 @@
 import { ORPCError } from "@orpc/server";
 import { assertSameWorkspace } from "../db/same-workspace.ts";
 import { createHash } from "node:crypto";
-import { and, asc, eq, inArray, notInArray, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, notInArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Db } from "../db/client.ts";
 import { recordAgentUpdated } from "../agents/audit.ts";
@@ -323,7 +323,11 @@ const update = memberProcedure.input(Fields.extend(PackageId.shape)).handler(asy
         .returning();
       for (const { agentId, toolId, unasked, denied } of forgotten) {
         if (unasked.length + denied.length === 0) continue;
-        const [agent] = await tx.select({ id: agents.id, builtIn: agents.builtIn }).from(agents).where(eq(agents.id, agentId));
+        // Not a person's Stem: what it had saved is theirs alone.
+        const [agent] = await tx
+          .select({ id: agents.id, builtIn: agents.builtIn })
+          .from(agents)
+          .where(and(eq(agents.id, agentId), isNull(agents.builtIn)));
         if (agent) await recordAgentUpdated(tx, calledBy(context), agent, { permissions: "changed", toolId });
       }
       await store(tx, { ...calledBy(context), access }, packageId, files, skills);

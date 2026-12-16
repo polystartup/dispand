@@ -329,6 +329,37 @@ test("with strict permissions, changing one action never gives a skill back the 
   expect(await gets()).toEqual(["erase"]);
 });
 
+test("an Off set with one skill holds with another that brings the tool later, once that one's own list is written", async () => {
+  const s = await setup();
+  const { context } = s;
+  const set = (action: string, permission: "run" | "off") =>
+    call(router.agents.setToolPermission, { agentId: s.agent.id, toolId: s.notes.id, action, permission }, { context });
+  await context.db
+    .update(tools)
+    .set({ actions: sql`${tools.actions} || '[{"name":"erase"}]'::jsonb` })
+    .where(eq(tools.id, s.notes.id));
+  await set("erase", "off");
+  const filing = { name: "filing", description: "Files notes.", instructions: "File it.", requiredToolIds: [s.notes.id] };
+  const { packageId: other } = await call(router.skills.create, filing, { context });
+  await call(router.agents.update, { id: s.agent.id, ...s.fields, skillPackageIds: [s.packageId, other] }, { context });
+  await set("note", "run");
+  // Only the later one brings it now.
+  const first = { packageId: s.packageId, name: "notes", description: "Takes notes.", instructions: "Write it down.", requiredToolIds: [] };
+  await call(router.skills.update, first, { context });
+  const [tool] = await call(router.agents.toolAsk, { id: s.agent.id }, { context }).then((list) => list.filter((t) => t.toolId === s.notes.id));
+  expect(tool!.actions.map((a) => [a.name, a.permission])).toEqual([
+    ["note", "run"],
+    ["erase", "off"],
+  ]);
+});
+
+test("a Run narrows the sessions already running too, as it may drop the tool's older grants", async () => {
+  const s = await setup();
+  const narrow = vi.spyOn(s.context.engine, "narrowSessions");
+  await call(router.agents.setToolPermission, { agentId: s.agent.id, toolId: s.echo.id, action: "echo", permission: "run" }, { context: s.context });
+  expect(narrow).toHaveBeenCalledWith(s.agent.id, s.context.db);
+});
+
 test("with strict permissions, an agent update proposal freezes only the grants that still hold", async () => {
   const s = await setup();
   await s.grant();

@@ -1,6 +1,7 @@
 import { call } from "@orpc/server";
-import { and, eq, inArray, isNotNull } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, isNull } from "drizzle-orm";
 import { expect, onTestFinished, test, vi } from "vitest";
+import { ensureAssistant } from "../agents/builtin.ts";
 import { recordAudit } from "../audit/record.ts";
 import { recordSignedIn } from "../audit/tool-call.ts";
 import { agents, agentSkillToolPermissions, agentTools, audit, chatQueue, messages, plugins, runners, runs, stepRuns, tools } from "../db/schema.ts";
@@ -351,9 +352,15 @@ test("a tool's choice a skill's edit takes with the tool says so where the conve
     return (await toolingOf(q.ben.db, run!, q.agent.id)).httpTools.find((t) => t.id === q.otherTool.id)!.unasked;
   };
   expect([await unasked(), await q.inOpen(q.carol, open)]).toEqual([["post"], null]);
+  // Carol's Stem had one saved too, which is hers alone to know.
+  const stem = await ensureAssistant(q.ben.db, "carol", q.harness.id, q.ben.workspaceId);
+  await q.ben.db
+    .insert(agentSkillToolPermissions)
+    .values({ agentId: stem.agentId, skillPackageId: q.packageId, toolId: q.otherTool.id, target: "any", unasked: ["post"] });
   await requires(skillText.name, q.packageId, []);
   expect(await unasked()).toEqual([]);
   expect(await q.inOpen(q.carol, open)).toMatchObject({ reaches: "tools" });
+  expect(await q.ben.db.$count(audit, and(eq(audit.action, "agent.updated"), isNull(audit.resourceId)))).toBe(0);
 });
 
 test("nobody is told of their own change, nor of one to an agent they never wrote to; a change of theirs hides nobody else's", async () => {

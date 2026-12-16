@@ -702,7 +702,8 @@ const setToolPermission = memberProcedure
       if (!written) throw new ORPCError("NOT_FOUND", message("agent.notFound"));
       await recordAgentUpdated(tx, calledBy(context), agent, written.changed ? { permissions: "changed", toolId: input.toolId } : {});
     });
-    if (input.permission !== "run") await context.engine.narrowSessions(input.agentId, context.db);
+    // A Run too: it may drop the tool's older grants, which strict permissions had stopped honouring but a running session still has.
+    await context.engine.narrowSessions(input.agentId, context.db);
     return { ok: true as const };
   });
 

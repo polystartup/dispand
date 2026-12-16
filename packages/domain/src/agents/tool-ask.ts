@@ -239,9 +239,9 @@ async function writeSkillPermission(tx: Tx, workspaceId: string, to: Change, rem
   const held = listsOf(saved);
   if (!changed(held, to, remembering)) return null;
   // Each package's row is bound to its own skill fingerprint under strict permissions, so it keeps its own grants that still hold
-  // and no other's: one its edited files lost would come back reviewed by nobody.
+  // and no other's: one its edited files lost would come back reviewed by nobody. An Off goes to each: it holds whichever skill brings the tool.
   const written = ids.flatMap((id) => {
-    const lists = changed(listsOf(saved.filter((r) => r.skillPackageId === id)), to, remembering);
+    const lists = changed({ ...listsOf(saved.filter((r) => r.skillPackageId === id)), denied: held.denied }, to, remembering);
     return lists ? [{ agentId: to.agentId, skillPackageId: id, toolId: to.toolId, target, ...lists, strictTarget: strict?.(tool, id) ?? null }] : [];
   });
   await tx
