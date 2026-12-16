@@ -20,7 +20,6 @@ import {
   PLUGIN_NAME,
   loadToken,
   machineConfigPaths,
-  ownStateDir,
   preparePairing,
   type RunnerConfig,
   runnerStateDir,
@@ -30,12 +29,11 @@ import {
 import { callTool, credentialValues, discoverTool } from "./mcp.ts";
 import { PROXY_SPEC, PROXY_TOKEN, ProxySpec, runProxy } from "./mcp-proxy.ts";
 import { codexDenied } from "./boundary.ts";
-import { clearSessions } from "./skills.ts";
+import { clearLeft } from "./left.ts";
 import { Connection } from "./connection.ts";
 import { atLeast, ID, INPUT_GAP, MIN_CLAUDE, type PluginServer } from "@dispand/runner-protocol";
 import { protocolString } from "./sanitize.ts";
 import { Sessions, withCleanup } from "./sessions.ts";
-import { CodexCopies } from "./codex/standalone.ts";
 import { codexRequired, codexStatus } from "./codex/version.ts";
 import { NativePlugins } from "./plugins.ts";
 import { prepareSkillshare } from "./skillshare.ts";
@@ -44,7 +42,6 @@ import { writeDurable } from "./durable.ts";
 import { refuseLaunch, workerImage } from "./image-gate.ts";
 import { ensureClaudeCode } from "./claude-code.ts";
 import { detectRuntime, type Launch, Sandbox } from "./sandbox/worker.ts";
-import { sweepNativePlugins } from "./sandbox/native-plugins.ts";
 import { serveInWorker } from "./sandbox/plugins.ts";
 import { randomUUID } from "node:crypto";
 import { mkdir, rm } from "node:fs/promises";
@@ -322,22 +319,6 @@ async function enroll(args: string[]) {
   }
   if (!answer.ok) fail(answer.message);
   console.log(answer.message);
-}
-
-/**
- * Removes the files of sessions a crash left behind in this runner's own folder (`ownStateDir`), none running yet, and
- * what a runner from before each had its own left in the one they share. That folder, and where this run's copies of Codex go.
- */
-async function clearLeft(shared: string, configDir: string): Promise<{ ownState: string; codexCopies: CodexCopies }> {
-  const ownState = ownStateDir(shared, configDir);
-  const failed = (what: string) => (err: unknown) => console.error(`dispand-runner: can't clear old ${what}:`, (err as Error).message);
-  const copies = (state: string) => new CodexCopies(join(state, "codex"));
-  for (const state of [shared, ownState]) {
-    await clearSessions(state).catch(failed("skill files"));
-    await copies(state).clear().catch(failed("copies of Codex"));
-    await sweepNativePlugins(state).catch(failed("native plugin files"));
-  }
-  return { ownState, codexCopies: copies(ownState) };
 }
 
 async function run(args: string[]) {

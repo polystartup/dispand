@@ -11,7 +11,10 @@ const staged = (s: Skill) => s.path.split(/[\\/]/).includes("plugins");
 const fromPlugin = (s: Skill) => !!s.pluginId || staged(s);
 /** A plugin's skill never takes the name of one outside plugins, whose name is its person's or repository's choice. */
 function commandName(s: Skill, skills: Skill[]): string {
-  const base = (s: Skill) => (fromPlugin(s) ? qualified(s) : skills.some((o) => o !== s && o.name === s.name) ? `${s.scope ?? "local"}:${s.name}` : s.name);
+  const base = (s: Skill) => {
+    if (fromPlugin(s)) return qualified(s);
+    return skills.some((o) => o !== s && o.name === s.name) ? `${s.scope ?? "local"}:${s.name}` : s.name;
+  };
   const name = base(s);
   return skills.some((other) => other !== s && base(other) === name && (fromPlugin(s) || !fromPlugin(other)))
     ? `${name}~${createHash("sha256").update(s.path).digest("hex").slice(0, 12)}`
