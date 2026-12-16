@@ -177,7 +177,7 @@ const ALLOWED: [string, string, string, number, Kind][] = [
   [
     "data/files.ts",
     "readAttachment",
-    "const [row] = await db.select({ file: attachments }).from(attachments).leftJoin(runs, and(eq(runs.id, attachments.jobId), eq(runs.ownerId, attachments.ownerId))).where(and(eq(attachments.id, id), or(isNotNull(attachments.tableId), and(eq(attachments.ownerId, userId), isNull(attachments.jobId)), and(isNull(attachments.tableId), readableRun({ db, ownerId: userId }), or(eq(attachments.ownerId, userId), inUserMessage)))));",
+    "const [row] = await db.select({ file: attachments }).from(attachments).leftJoin(runs, and(eq(runs.id, attachments.jobId), or(eq(runs.ownerId, attachments.ownerId), isNull(runs.ownerId)))).where(and(eq(attachments.id, id), or(isNotNull(attachments.tableId), and(eq(attachments.ownerId, userId), isNull(attachments.jobId)), and(isNull(attachments.tableId), readableRun({ db, ownerId: userId }), or(eq(runs.ownerId, userId), inUserMessage)))));",
     1,
     "caller",
   ],
