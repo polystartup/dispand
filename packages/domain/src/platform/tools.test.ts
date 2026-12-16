@@ -4,6 +4,7 @@ import { z } from "zod";
 import { router } from "../rpc/router.ts";
 import { ownerContext } from "../runners/test-support.ts";
 import { say, stored } from "../messages/index.ts";
+import { ALL_TOOLS } from "./call.ts";
 import { englishSetup, englishStored, NOT_TOOLS, PLATFORM_TOOLS, procedureOf, procedurePaths } from "./tools.ts";
 
 const toolPaths = PLATFORM_TOOLS.map((t) => t.path);
@@ -222,8 +223,11 @@ test('tables.list\'s filter keeps only the tables in scope; "all" keeps everythi
 });
 
 test("every tool's input has a JSON Schema an MCP client or a model can read", () => {
-  for (const tool of PLATFORM_TOOLS) {
-    expect(z.toJSONSchema(tool.input, { io: "input" }), tool.name).toMatchObject({ type: "object" });
+  for (const tool of ALL_TOOLS) {
+    const schema = z.toJSONSchema(tool.input, { io: "input" });
+    expect(schema, tool.name).toMatchObject({ type: "object" });
+    // A pattern of Unicode properties: OpenAI refuses the whole call, whatever tool the model would use. Such a check is a `refine`.
+    expect(JSON.stringify(schema), tool.name).not.toContain("\\\\p{");
   }
 });
 
