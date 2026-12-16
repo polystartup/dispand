@@ -7,7 +7,7 @@ import { recordAudit } from "../audit/record.ts";
 import { loadTableSchemas } from "../data/tables.ts";
 import type { Db, Tx } from "../db/client.ts";
 import type { PendingAction } from "../db/jsonb.ts";
-import { agents, messages, questions, type QueueClass, stepRuns } from "../db/schema.ts";
+import { agents, messages, questions, type QueueClass, runs, stepRuns } from "../db/schema.ts";
 import { newId } from "../ids.ts";
 import { errorKind, logError } from "../log.ts";
 import { stored } from "../messages/index.ts";
@@ -238,6 +238,8 @@ export class SessionStarts {
           start,
           startedAt: new Date(),
           pendingAction: null,
+          // Before its memory is read (`launch`): a sharing that lands between counts as one after it began.
+          ...(node.kind === "trigger" ? { shareVersion: sql`(select ${runs.shareVersion} from ${runs} where ${runs.id} = ${run.id})` } : {}),
         })
         .where(eq(stepRuns.id, step.id))
         .returning();

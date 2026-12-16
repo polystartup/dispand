@@ -61,6 +61,10 @@
       "asked": "Agent consulted",
       "ended": "Consult ended"
     },
+    "conversation": {
+      "shared": "Conversation shared with the workspace",
+      "unshared": "Conversation no longer shared"
+    },
     "platform": {
       "call": "Dispand tool called"
     },
@@ -270,6 +274,7 @@
     "checkpoint": "Checkpoints",
     "question": "Questions and Approvals",
     "consult": "Consults",
+    "conversation": "Conversations",
     "platform": "Dispand tool calls",
     "tool": "Tool actions",
     "poll": "Polls",

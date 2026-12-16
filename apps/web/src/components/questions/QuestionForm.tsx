@@ -25,7 +25,8 @@ export type QuestionFormProps = {
     proposal?: ProposalView | null;
     rootId?: string | null;
   };
-  onAnswer: (answer: Answer) => void;
+  /** Absent: the question is someone else's to answer, so it shows what is asked and no control. */
+  onAnswer: ((answer: Answer) => void) | undefined;
   /** An answer is being sent: the form can't be submitted again. */
   busy?: boolean;
   error?: string | null;
@@ -84,7 +85,7 @@ function Checkpoint({ payload, onAnswer, busy }: Part<Extract<QuestionPayload, {
   const format = useFormat();
   const c = checkpointInput(payload);
   const kind = checkpointKind(c);
-  const send = (decision: "allow" | "allow-always" | "deny") => onAnswer({ kind: "permission", decision });
+  const send = (decision: "allow" | "allow-always" | "deny") => onAnswer?.({ kind: "permission", decision });
   const date = c.since ? new Date(c.since) : null;
   return (
     <div className="flex flex-col gap-3">
@@ -98,17 +99,19 @@ function Checkpoint({ payload, onAnswer, busy }: Part<Extract<QuestionPayload, {
         />
       </p>
       {c.agents.length > 0 && <p className="text-[13px] text-muted">{t("checkpoint.agents", { agents: format.list(c.agents) })}</p>}
-      <div className="flex flex-wrap gap-2">
-        <Button disabled={busy} onClick={() => send("allow")}>
-          {t("checkpoint.goOn")}
-        </Button>
-        <Button variant="outline" disabled={busy} onClick={() => send("allow-always")}>
-          {t("checkpoint.dontAsk")}
-        </Button>
-        <Button variant="outline" disabled={busy} onClick={() => send("deny")}>
-          {t("checkpoint.stop")}
-        </Button>
-      </div>
+      {onAnswer && (
+        <div className="flex flex-wrap gap-2">
+          <Button disabled={busy} onClick={() => send("allow")}>
+            {t("checkpoint.goOn")}
+          </Button>
+          <Button variant="outline" disabled={busy} onClick={() => send("allow-always")}>
+            {t("checkpoint.dontAsk")}
+          </Button>
+          <Button variant="outline" disabled={busy} onClick={() => send("deny")}>
+            {t("checkpoint.stop")}
+          </Button>
+        </div>
+      )}
     </div>
   );
 }
@@ -120,7 +123,7 @@ export function approvalWords(payload: QuestionPayload): string | null {
   return typeof message === "string" ? message : null;
 }
 
-type Part<P extends QuestionPayload> = { payload: P; onAnswer: (answer: Answer) => void; busy?: boolean };
+type Part<P extends QuestionPayload> = { payload: P; onAnswer: ((answer: Answer) => void) | undefined; busy?: boolean };
 
 const inputType = (multi: boolean) => (multi ? "checkbox" : "radio");
 
@@ -137,6 +140,20 @@ function Choice({ payload, onAnswer, busy }: Part<Extract<QuestionPayload, { kin
   };
   const ready = payload.questions.every((_, i) => given(i).length > 0);
 
+  if (!onAnswer)
+    return payload.questions.map((q, i) => (
+      <div key={i} className="flex flex-col gap-2">
+        <p className="text-[15px] font-medium">{q.question}</p>
+        <ul className="list-disc space-y-1 pl-5 text-[14px]">
+          {q.options.map((o) => (
+            <li key={o.label}>
+              {o.label}
+              {o.description && <span className="block text-[13px] text-muted">{o.description}</span>}
+            </li>
+          ))}
+        </ul>
+      </div>
+    ));
   return (
     <form
       className="flex flex-col gap-5"
@@ -232,7 +249,7 @@ function Permission({
   const radio = useId();
   const [message, setMessage] = useState("");
   const send = (decision: "allow" | "allow-always" | "deny") =>
-    onAnswer({
+    onAnswer?.({
       kind: "permission",
       decision,
       ...(message.trim() ? { message: message.trim() } : {}),
@@ -298,7 +315,7 @@ function Permission({
           )}
         </>
       )}
-      {offer && asked === null && !proposalId && (
+      {onAnswer && offer && asked === null && !proposalId && (
         <fieldset className="space-y-2 text-[13px]" disabled={busy}>
           <legend className="mb-2 font-medium">
             {offer.decisions?.length === 1 && offer.decisions[0] === "allow" ? t("rememberAllow") : t("rememberDecision")}
@@ -327,20 +344,24 @@ function Permission({
           )}
         </fieldset>
       )}
-      <Textarea aria-label={t("messageLabel")} placeholder={t("messagePlaceholder")} value={message} onChange={(e) => setMessage(e.target.value)} />
-      <div className="flex flex-wrap gap-2">
-        <Button disabled={busy} onClick={() => send("allow")}>
-          {asked !== null ? t("approve") : t("allow")}
-        </Button>
-        {payload.canAlwaysAllow && !offer && (
-          <Button variant="outline" disabled={busy} onClick={() => send("allow-always")}>
-            {t("alwaysAllow")}
-          </Button>
-        )}
-        <Button variant="outline" disabled={busy} onClick={() => send("deny")}>
-          {t("deny")}
-        </Button>
-      </div>
+      {onAnswer && (
+        <>
+          <Textarea aria-label={t("messageLabel")} placeholder={t("messagePlaceholder")} value={message} onChange={(e) => setMessage(e.target.value)} />
+          <div className="flex flex-wrap gap-2">
+            <Button disabled={busy} onClick={() => send("allow")}>
+              {asked !== null ? t("approve") : t("allow")}
+            </Button>
+            {payload.canAlwaysAllow && !offer && (
+              <Button variant="outline" disabled={busy} onClick={() => send("allow-always")}>
+                {t("alwaysAllow")}
+              </Button>
+            )}
+            <Button variant="outline" disabled={busy} onClick={() => send("deny")}>
+              {t("deny")}
+            </Button>
+          </div>
+        </>
+      )}
     </div>
   );
 }
@@ -362,19 +383,23 @@ function Confirm({ payload, onAnswer, busy }: Part<Extract<QuestionPayload, { ki
           ))}
         </dl>
       )}
-      <Textarea aria-label={t("confirm.feedback")} placeholder={t("confirm.placeholder")} value={feedback} onChange={(e) => setFeedback(e.target.value)} />
-      <div className="flex flex-wrap gap-2">
-        <Button disabled={busy} onClick={() => onAnswer({ kind: "confirm-outputs", confirmed: true })}>
-          {t("confirm.goAhead")}
-        </Button>
-        <Button
-          variant="outline"
-          disabled={busy}
-          onClick={() => onAnswer({ kind: "confirm-outputs", confirmed: false, ...(feedback.trim() ? { feedback: feedback.trim() } : {}) })}
-        >
-          {t("confirm.notYet")}
-        </Button>
-      </div>
+      {onAnswer && (
+        <>
+          <Textarea aria-label={t("confirm.feedback")} placeholder={t("confirm.placeholder")} value={feedback} onChange={(e) => setFeedback(e.target.value)} />
+          <div className="flex flex-wrap gap-2">
+            <Button disabled={busy} onClick={() => onAnswer({ kind: "confirm-outputs", confirmed: true })}>
+              {t("confirm.goAhead")}
+            </Button>
+            <Button
+              variant="outline"
+              disabled={busy}
+              onClick={() => onAnswer({ kind: "confirm-outputs", confirmed: false, ...(feedback.trim() ? { feedback: feedback.trim() } : {}) })}
+            >
+              {t("confirm.notYet")}
+            </Button>
+          </div>
+        </>
+      )}
     </div>
   );
 }

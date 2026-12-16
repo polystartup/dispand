@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, isNotNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
 import {
   agents,
   agentSkills,
@@ -25,6 +25,7 @@ import type { SetupRef } from "../messages/record-result.ts";
 import { inSpan, meter, tracer } from "../telemetry/index.ts";
 import { signInOf } from "../tools/catalog.ts";
 import { refusedListing } from "../tools/mcp.ts";
+import { privateViewer } from "../workspace/access.ts";
 import type { JobIdentity, PlatformApp } from "./call.ts";
 import { CREATES, generatedName } from "./proposals.ts";
 
@@ -124,8 +125,8 @@ async function draftsWaiting(
   return waitingDrafts;
 }
 
-/** What `runId`'s applied proposals made or changed, and what of it can't run yet. */
-export function setupReadiness(app: ReadinessApp, workspaceId: string, runId: string): Promise<Readiness> {
+/** What `runId`'s applied proposals made or changed, and what of it can't run yet. `readerId`: whom it is for (`privateViewer` for a Job), told nothing of another's Stem; left out, the server's own read. */
+export function setupReadiness(app: ReadinessApp, workspaceId: string, runId: string, readerId?: string): Promise<Readiness> {
   const { db } = app;
   return inSpan(traces, "platform.setup_readiness", { "dispand.job.id": runId }, errorKind, async (span) => {
     const applied = await db
@@ -133,6 +134,7 @@ export function setupReadiness(app: ReadinessApp, workspaceId: string, runId: st
       .from(proposals)
       .where(and(eq(proposals.runId, runId), eq(proposals.status, "approved")))
       .orderBy(asc(proposals.createdAt), asc(proposals.id));
+    const shown = readerId !== undefined ? or(isNull(agents.builtIn), eq(agents.ownerId, readerId)) : undefined;
     const agentIds = new Set<string>();
     const toolIds = new Set<string>();
     const triggerIds = new Set<string>();
@@ -188,7 +190,8 @@ export function setupReadiness(app: ReadinessApp, workspaceId: string, runId: st
       ? await db
           .select({ agentId: triggers.agentId, config: triggers.config })
           .from(triggers)
-          .where(and(inArray(triggers.id, [...triggerIds]), eq(triggers.enabled, true)))
+          .innerJoin(agents, eq(agents.id, triggers.agentId))
+          .where(and(inArray(triggers.id, [...triggerIds]), eq(triggers.enabled, true), shown))
       : [];
     for (const t of createdTriggers) {
       agentIds.add(t.agentId);
@@ -201,12 +204,14 @@ export function setupReadiness(app: ReadinessApp, workspaceId: string, runId: st
           db
             .select({ toolId: agentTools.toolId })
             .from(agentTools)
-            .where(inArray(agentTools.agentId, [...agentIds])),
+            .innerJoin(agents, eq(agents.id, agentTools.agentId))
+            .where(and(inArray(agentTools.agentId, [...agentIds]), shown)),
           db
             .select({ toolId: skillPackageTools.toolId })
             .from(agentSkills)
             .innerJoin(skillPackageTools, eq(skillPackageTools.packageId, agentSkills.packageId))
-            .where(inArray(agentSkills.agentId, [...agentIds])),
+            .innerJoin(agents, eq(agents.id, agentSkills.agentId))
+            .where(and(inArray(agentSkills.agentId, [...agentIds]), shown)),
         ])
       : [];
     for (const h of held.flat()) toolIds.add(h.toolId);
@@ -231,7 +236,7 @@ export function setupReadiness(app: ReadinessApp, workspaceId: string, runId: st
         ? db
             .select({ name: agents.name, harnessId: agents.harnessId })
             .from(agents)
-            .where(and(eq(agents.workspaceId, workspaceId), inArray(agents.id, [...agentIds])))
+            .where(and(eq(agents.workspaceId, workspaceId), inArray(agents.id, [...agentIds]), shown))
             .orderBy(asc(agents.name), asc(agents.id))
         : [],
     ]);
@@ -273,6 +278,16 @@ export function setupReadiness(app: ReadinessApp, workspaceId: string, runId: st
     counts.counter("dispand.setup.readiness").add(1, { "dispand.result": !made ? "none" : ready ? "ready" : "steps" });
     return { made, title: title ?? first, steps, waiting: open.length, ready };
   });
+}
+
+/**
+ * `setupReadiness` for the Job's agent: of its person's own Stem what it may see, so nothing once the conversation is
+ * shared. It is ready only when nothing is left at all, else the agent would call done what its person's card doesn't.
+ */
+export async function jobReadiness(app: ReadinessApp, job: JobIdentity): Promise<Readiness> {
+  const viewer = await privateViewer({ db: app.db, job, ownerId: job.ownerId });
+  const seen = await setupReadiness(app, job.workspaceId, job.runId, viewer);
+  return { ...seen, ready: seen.ready && (await setupReadiness(app, job.workspaceId, job.runId)).ready };
 }
 
 /**

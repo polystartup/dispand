@@ -23,7 +23,7 @@ import { messageText } from "./message-parts.ts";
 import { newRoot, rootGoing } from "./roots.ts";
 import { refusedOf, take, type Refused } from "./slots.ts";
 import { markSteered, runnerTakesSteering } from "./steering.ts";
-import { ACTIVE_STEP, followHarness, movedRunner, OPEN_STEP, reopen, replaceSession } from "./step-lifecycle.ts";
+import { ACTIVE_STEP, followHarness, movedRunner, OPEN_STEP, owesAnswer, reopen, replaceSession } from "./step-lifecycle.ts";
 import { defOf, lockRun, personOf, pushStep, release, rootGoingLocked } from "./step-rows.ts";
 import { continuationNode, messageView, type Out, queuedView, type StepRow, stepView } from "./views.ts";
 
@@ -430,6 +430,46 @@ export class Chats {
     });
   }
 
+  /** Keeps a message until its chat can take it: after the turn under way, or once its session owes no answer. */
+  private async enqueue(tx: Tx, runId: string, chatStepId: string, input: { text: string; skillId?: string; attachmentIds: string[] }, out: Out[]) {
+    const sender = await senderOf(tx, runId);
+    const taken = await takeChatFiles(tx, sender, runId, input.attachmentIds);
+    const [item] = await tx
+      .insert(chatQueue)
+      .values({
+        id: newId("msg"),
+        ownerId: sender,
+        runId,
+        stepRunId: chatStepId,
+        text: input.text,
+        skillId: input.skillId ?? null,
+        ...(taken.length ? { files: taken } : {}),
+      })
+      .returning();
+    out.push({ type: "queued", queued: queuedView(item!) });
+    spanEvent("engine.queue", { "dispand.queue.action": "enqueue", "dispand.step.id": chatStepId });
+    return item!.id;
+  }
+
+  /** The chat about to start a new session: on the harness and model chosen since (`setChatSelection`), or as it was, its conversation being shared, or no longer. */
+  private async startedAnew(tx: Tx, chat: StepRow, previous: StepRow, out: Out[]): Promise<StepRow> {
+    const options = { refused: this.refused, secrets: this.secrets };
+    if (!previous.chatSelection?.pending) {
+      if (!chat.sessionId) return chat;
+      const fresh = await followHarness(tx, chat, out, { ...options, renew: true });
+      if (!fresh) throw new EngineError("CLOSED", message("engine.chatOver"));
+      return fresh;
+    }
+    const { pending: _pending, ...choice } = previous.chatSelection;
+    if (OPEN_STEP.includes(previous.status) && chat.sessionId) {
+      const fresh = await followHarness(tx, chat, out, { ...options, selection: choice });
+      if (!fresh) throw new EngineError("CLOSED", message("engine.selectionWait"));
+      chat = fresh;
+    }
+    const [configured] = await tx.update(stepRuns).set({ chatSelection: choice, harnessId: choice.harnessId }).where(eq(stepRuns.id, chat.id)).returning();
+    return configured!;
+  }
+
   /**
    * Sends one message to the run's chat: the owner's (`text`), or a queued one (`queuedId`), which
    * goes only while it is still pending and the chat is idle: its claim and its message are one
@@ -453,19 +493,31 @@ export class Chats {
       // message serialize on the step: a message racing completion either sends or reopens.
       let going = await rootGoingLocked(tx, runId, this.refused, candidate.id);
       // Emptied by retention (`retention/runs.ts`, under this lock): nothing more goes into it.
-      if ((await lockRun(tx, runId))?.contentRemovedAt) throw new EngineError("CLOSED", message("engine.chatRemoved"));
+      const locked = await lockRun(tx, runId);
+      if (locked?.contentRemovedAt) throw new EngineError("CLOSED", message("engine.chatRemoved"));
       let [chat] = await tx.select().from(stepRuns).where(eq(stepRuns.id, candidate.id)).for("update");
       if (!chat) throw new EngineError("CLOSED", message("engine.chatOver"));
+      // Shared, or no longer, since its session began: this message starts a new one, told only what the conversation shows.
+      const renewed = chat.sessionId !== null && chat.shareVersion !== locked?.shareVersion;
+      // Not while the old one owes an answer, which only it can take: the message waits for it, as for a turn.
+      const waits = renewed && OPEN_STEP.includes(chat.status) && (await owesAnswer(tx, chat));
       let text: string, skillId: string | undefined, files: MessageFile[] | undefined, id: string | undefined;
       if ("wake" in input) {
         // Under the chat step's lock, so of two wakes at once the second finds the first's row unanswered.
         // Running, never waiting: a Question or an Approval still open is the person's to answer first.
-        if (!going || chat.status !== "running" || chat.chatSelection?.pending || (await this.chatBusy(tx, chat, true)) || !(await wakeable(tx, chat.id)))
+        if (
+          waits ||
+          !going ||
+          chat.status !== "running" ||
+          chat.chatSelection?.pending ||
+          (await this.chatBusy(tx, chat, true)) ||
+          !(await wakeable(tx, chat.id))
+        )
           return { skipped: "busy" as const };
         text = WAKE_TEXT;
         files = [];
       } else if ("queuedId" in input) {
-        if (await this.chatBusy(tx, chat, false)) return { skipped: "busy" as const };
+        if (waits || (await this.chatBusy(tx, chat, false))) return { skipped: "busy" as const };
         // Locked, read as an edit committed it: an edit or removal still to come finds it dispatched.
         const [item] = await tx
           .select()
@@ -486,23 +538,19 @@ export class Chats {
         files = item.files ?? [];
       } else {
         ({ text, skillId } = input);
-        if (await this.chatBusy(tx, chat, true)) {
-          const sender = await senderOf(tx, runId);
-          const taken = await takeChatFiles(tx, sender, runId, input.attachmentIds);
-          const [item] = await tx
-            .insert(chatQueue)
-            .values({ id: newId("msg"), ownerId: sender, runId, stepRunId: chat.id, text, skillId: skillId ?? null, ...(taken.length ? { files: taken } : {}) })
-            .returning();
-          out.push({ type: "queued", queued: queuedView(item!) });
-          spanEvent("engine.queue", { "dispand.queue.action": "enqueue", "dispand.step.id": chat.id });
-          return { queuedId: item!.id };
+        if (waits || (await this.chatBusy(tx, chat, true))) {
+          return { queuedId: await this.enqueue(tx, runId, chat.id, { text, skillId, attachmentIds: input.attachmentIds }, out) };
         }
       }
       if (chat.idleSince) await tx.update(stepRuns).set({ idleSince: null }).where(eq(stepRuns.id, chat.id));
       const previous = chat;
       const changed = chat.chatSelection?.pending === true;
       if (!OPEN_STEP.includes(chat.status)) {
-        chat = await reopen(tx, chat, out, { continueChat: "continueChat" in input && input.continueChat, secrets: this.secrets, forceFresh: changed });
+        chat = await reopen(tx, chat, out, {
+          continueChat: "continueChat" in input && input.continueChat,
+          secrets: this.secrets,
+          forceFresh: changed || renewed,
+        });
         going = true;
       } else if (going) {
         const [run] = await tx.select({ workspaceId: runs.workspaceId, ownerId: runs.ownerId }).from(runs).where(eq(runs.id, runId));
@@ -511,16 +559,7 @@ export class Chats {
           .set({ rootId: await newRoot(tx, run!.ownerId, run!.workspaceId, "chat", runId) })
           .where(eq(runs.id, runId));
       }
-      if (changed) {
-        const { pending: _pending, ...choice } = previous.chatSelection!;
-        if (OPEN_STEP.includes(previous.status) && chat.sessionId) {
-          const fresh = await followHarness(tx, chat, out, { refused: this.refused, secrets: this.secrets, selection: choice });
-          if (!fresh) throw new EngineError("CLOSED", message("engine.selectionWait"));
-          chat = fresh;
-        }
-        const [configured] = await tx.update(stepRuns).set({ chatSelection: choice, harnessId: choice.harnessId }).where(eq(stepRuns.id, chat.id)).returning();
-        chat = configured!;
-      }
+      if (changed || renewed) chat = await this.startedAnew(tx, chat, previous, out);
       let refresh = false;
       // A live chat whose harness was moved: a skill's new session starts fresh there (`followHarness`), judged for that runner.
       const moved = skillId && OPEN_STEP.includes(chat.status) && chat.sessionId ? await movedRunner(tx, chat) : null;
@@ -557,7 +596,7 @@ export class Chats {
       // A personal chat's grant ended with its last turn: its worker is gone or going, so the message starts a
       // fresh one on a grant of its own (`resume`), never reaching the old session.
       if (chat.placement?.kind === "personal" && chat.sessionId && !(await stepGrant(tx, chat.id))) return { row: row!, working: false, chat, fresh: true };
-      if (!chat.sessionId) return { row: row!, working: true, chat, restart: changed || followed || !OPEN_STEP.includes(previous.status), previous };
+      if (!chat.sessionId) return { row: row!, working: true, chat, restart: changed || renewed || followed || !OPEN_STEP.includes(previous.status), previous };
       // Codex followups stay in the database until the current turn gives its slot back.
       if (chat.harness?.kind === "codex" && (chat.turnStatus !== "idle" || chat.codexInputId)) return { row: row!, working: false, chat };
       if (!going) {
@@ -673,6 +712,8 @@ export class Chats {
     const out: Out[] = [];
     const chat = await this.db.transaction(async (tx) => {
       const going = await rootGoingLocked(tx, runId, this.refused, candidate?.id);
+      // Locked as sharing locks it, before the step as everywhere: no share lands between the check and the send.
+      const run = await lockRun(tx, runId);
       const [chat] = candidate ? await tx.select().from(stepRuns).where(eq(stepRuns.id, candidate.id)).for("update") : [];
       const [item] = await tx
         .select()
@@ -687,7 +728,9 @@ export class Chats {
         chat.turnStatus === "running" &&
         chat.turnId &&
         !chat.resumeAfterSession &&
-        chat.interruptAfterPosition === null;
+        chat.interruptAfterPosition === null &&
+        // Shared, or no longer, since its session began: the message goes after the turn, to a new one (`chatInput`).
+        chat.shareVersion === run?.shareVersion;
       if (!live || !chat.harness || item.skillId) throw new EngineError("CLOSED", message("engine.steerUnavailable"));
       const [steered] = await tx
         .update(chatQueue)

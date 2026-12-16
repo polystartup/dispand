@@ -36,6 +36,8 @@ export const AUDIT_ACTIONS = [
   "question.unanswered",
   "consult.asked",
   "consult.ended",
+  "conversation.shared",
+  "conversation.unshared",
   "platform.call",
   "tool.call",
   "tool.moved",

@@ -802,17 +802,20 @@ test("fallback approver › whoever an Approval goes to once its starter is gone
   expect((await s.inInbox(s.mia))!.proposal).toMatchObject({ status: "approved" });
 });
 
-test("fallback approver › nobody else reads the proposal: not its starter back in the workspace, a member, a former addressee or another workspace", async () => {
+test("fallback approver › whoever reads the Job reads what it proposes, and only the addressee decides: not its starter back in the workspace, a member or a former addressee; another workspace reads nothing", async () => {
   const s = await asksFallback();
   const { db } = s.context;
   await s.comeBack();
+  const decide = (context: typeof s.mia) => call(router.questions.answer, { questionId: s.q, answer: { kind: "permission", decision: "allow" } }, { context });
   // Bo's Job made it and Bo reads the run, but the Approval isn't Bo's any more; Cara reads the run as any member.
+  const asked = { proposal: { id: s.proposalId, status: "asked", items: [{ tool: "rows_create", input: s.input }, {}] }, waitsFor: "mia" };
   for (const context of [s.bo, s.cara, s.context]) {
     expect(await s.inInbox(context)).toBeUndefined();
-    // They read whom it waits for, where the conversation can't go on without them.
-    expect(await s.inRun(context)).toMatchObject({ proposal: null, waitsFor: "mia" });
-    expect(await s.inJob(context)).toMatchObject({ proposal: null, waitsFor: "mia" });
+    expect(await s.inRun(context)).toMatchObject(asked);
+    expect(await s.inJob(context)).toMatchObject(asked);
+    await expect(decide(context)).rejects.toMatchObject({ code: "NOT_FOUND" });
   }
+  expect((await s.inRun(s.bo)).proposal!.names).not.toHaveProperty(s.carasAssistant);
   expect(await s.inRun(s.mia)).not.toHaveProperty("waitsFor");
   // Another workspace: Mia's own Inbox there doesn't list it, and a member of it alone doesn't find the run.
   const elsewhere = { organizationId: "org_b", workspaceId: "ws_b" };
@@ -836,17 +839,18 @@ test("fallback approver › nobody else reads the proposal: not its starter back
     await expect(s.inJob(context)).rejects.toMatchObject({ code: "NOT_FOUND" });
   }
   expect(await s.inInbox(at(dan, elsewhere))).toBeUndefined();
-  // Mia is archived: the Approval moves on, to Bo, whose Job it is; back, Mia reads it no more.
+  // Mia is archived: the Approval moves on, to Bo, whose Job it is; back, Mia decides on it no more.
   await db.update(user).set({ archivedAt: new Date() }).where(eq(user.id, "mia"));
   expect(await s.context.engine.sweepEscalations(new Date())).toBe(1);
   await db.update(user).set({ archivedAt: null }).where(eq(user.id, "mia"));
   expect(await s.inInbox(mia)).toBeUndefined();
-  expect((await s.inRun(mia)).proposal).toBeNull();
+  expect(await s.inRun(mia)).toMatchObject({ ...asked, waitsFor: "bo" });
+  await expect(decide(mia)).rejects.toMatchObject({ code: "NOT_FOUND" });
   expect((await s.inRun(s.bo)).proposal).toMatchObject({ id: s.proposalId, status: "asked" });
   expect((await s.inInbox(s.bo))!.proposal).toMatchObject({ id: s.proposalId });
 });
 
-test("jobs_get gives a Job the proposals it made itself, and no other: they are for whom their Approval is sent to", async () => {
+test("jobs_get gives a Job the proposals it made itself, and no other: what their person was sent is for people to read", async () => {
   const s = await setup(["configure", "data"]);
   const clerk = await call(router.agents.create, { ...s.base, name: "Clerk" }, { context: s.context });
   const maker = await s.start();
@@ -861,10 +865,10 @@ test("jobs_get gives a Job the proposals it made itself, and no other: they are 
   // Another Job of the same person reads that the Job asked, not what the person was sent.
   expect(await readBy(s.job)).toMatchObject({ id: q, proposalId: id, status: "pending", proposal: null });
   expect((await readBy(maker)).proposal).toMatchObject(whole);
-  // Sent to someone else, it is theirs, and still the Job's that made it.
+  // Sent to someone else, its readers still read it, and the Job that made it.
   await personContext(s.context, "mia", "member");
   await s.context.db.update(questions).set({ addresseeId: "mia" }).where(eq(questions.id, q));
-  expect((await inApp()).proposal).toBeNull();
+  expect(await inApp()).toMatchObject({ proposal: whole, waitsFor: "mia" });
   expect((await readBy(maker)).proposal).toMatchObject(whole);
 });
 

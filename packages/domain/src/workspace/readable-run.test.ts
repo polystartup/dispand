@@ -123,30 +123,30 @@ test("every person and Job reads the runs the rule gives them and no other: the 
   const { db, workspaceId } = s.owner;
   await db.delete(runs);
   const stem = s.stemChat.agentId;
-  // `agentId` null: a workflow run.
-  type Row = { id: string; ownerId: string; agentId: string | null; conversationId: string | null; sharedAt: Date | null };
+  type Row = { id: string; ownerId: string; agentId: string | null; source: "agent" | "workflow"; conversationId: string | null; sharedAt: Date | null };
+  const source = "agent" as const;
   const rows: Row[] = [];
   for (const ownerId of ["ana", "bo"]) {
-    rows.push({ id: `flow_${ownerId}`, ownerId, agentId: null, conversationId: null, sharedAt: null });
+    rows.push({ id: `flow_${ownerId}`, ownerId, agentId: null, source: "workflow", conversationId: null, sharedAt: null });
     for (const sharedAt of [null, new Date()]) {
       const id = `flow_chat_${ownerId}_${sharedAt ? "shared" : "private"}`;
-      rows.push({ id, ownerId, agentId: null, conversationId: id, sharedAt });
-      rows.push({ id: `${id}_consulted`, ownerId, agentId: s.clerk.id, conversationId: id, sharedAt: null });
+      rows.push({ id, ownerId, agentId: null, source: "workflow", conversationId: id, sharedAt });
+      rows.push({ id: `${id}_consulted`, ownerId, agentId: s.clerk.id, source, conversationId: id, sharedAt: null });
     }
     for (const agentId of [s.clerk.id, s.expert.id, stem]) {
-      rows.push({ id: `job_${ownerId}_${agentId}`, ownerId, agentId, conversationId: null, sharedAt: null });
+      rows.push({ id: `job_${ownerId}_${agentId}`, ownerId, agentId, source, conversationId: null, sharedAt: null });
       for (const sharedAt of [null, new Date()]) {
         const id = `chat_${ownerId}_${agentId}_${sharedAt ? "shared" : "private"}`;
-        rows.push({ id, ownerId, agentId, conversationId: id, sharedAt });
+        rows.push({ id, ownerId, agentId, source, conversationId: id, sharedAt });
         for (const consulted of [s.clerk.id, s.expert.id])
-          rows.push({ id: `${id}_consulted_${consulted}`, ownerId, agentId: consulted, conversationId: id, sharedAt: null });
+          rows.push({ id: `${id}_consulted_${consulted}`, ownerId, agentId: consulted, source, conversationId: id, sharedAt: null });
       }
     }
   }
-  await db
-    .insert(runs)
-    .values(rows.map((r) => ({ ...r, workspaceId, source: r.agentId ? ("agent" as const) : ("workflow" as const), version: 1, status: "running" as const })));
+  await db.insert(runs).values(rows.map((r) => ({ ...r, workspaceId, version: 1, status: "running" as const })));
   const byId = new Map(rows.map((r) => [r.id, r]));
+  /** In no conversation, and the workspace's to read: any but a Stem's Job. */
+  const open = (r: Row) => r.agentId !== stem;
   const conversationOf = (r: Row) => (r.conversationId ? byId.get(r.conversationId)! : null);
   const read = async (reader: { ownerId: string; job?: JobIdentity }) =>
     (
@@ -167,20 +167,20 @@ test("every person and Job reads the runs the rule gives them and no other: the 
     expect(await read({ ownerId: person }), person).toEqual(
       given((r) => {
         const conversation = conversationOf(r);
-        if (!conversation) return r.ownerId === person || r.agentId !== stem;
+        if (!conversation) return r.ownerId === person || open(r);
         return conversation.ownerId === person || conversation.sharedAt !== null;
       }),
     );
-  for (const job of rows) {
-    if (!job.agentId) continue;
+  for (const job of rows.filter((r) => r.source === "agent")) {
     const own = conversationOf(job);
-    const ids = await read({ ownerId: job.ownerId, job: { runId: job.id, ownerId: job.ownerId, workspaceId, agentId: job.agentId } });
+    const ids = await read({ ownerId: job.ownerId, job: { runId: job.id, ownerId: job.ownerId, workspaceId, agentId: job.agentId! } });
     const its = (r: Row) => r.ownerId === job.ownerId && (r.agentId === job.agentId || r.agentId !== stem);
     expect(ids, job.id).toEqual(
       given((r) => {
         const conversation = conversationOf(r);
         if (conversation?.sharedAt) return true;
-        if (!conversation) return r.agentId !== stem || its(r);
+        // In a shared conversation, not even its own Stem's Jobs: the workspace doesn't read them.
+        if (!conversation) return open(r) || (its(r) && !own?.sharedAt);
         if (!its(r)) return false;
         if (r.id === job.id) return true;
         // Only a conversation's own run reads others, its person's with the same agent.

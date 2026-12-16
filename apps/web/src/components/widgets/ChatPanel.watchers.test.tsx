@@ -87,7 +87,7 @@ test("a conversation refused to its reader shows nothing of it and takes no more
   mountSession();
   await screen.findByText("Check this case");
   await act(async () => revoke.resolve());
-  const notice = await screen.findByText("This conversation isn't available any more.");
+  const notice = await screen.findByText(/^This conversation isn't available\./);
   expect(notice.getAttribute("role")).toBe("status");
   expect(screen.queryByText("Check this case")).toBeNull();
   expect(box().disabled).toBe(true);

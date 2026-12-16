@@ -63,12 +63,13 @@
   wrote those changes until then; the rest of retention goes on for it.
 - **Runs are read through one condition.** A run in a conversation (`runs.conversation_id` names the run that
   began it: a chat points to itself, a consulted run to its asker's) is read by that conversation's person alone;
-  anyone reads it once it is shared, which nothing does yet (`runs.shared_at`). A run in no conversation (a
+  anyone reads it once that person shares it (`runs.shared_at`). A run in no conversation (a
   button's, a schedule's, an event's, a poll's, a workflow's not opened by its chat, and what those consulted) is the workspace's:
   every member and every Job read it, whoever started it. The one exception is another person's Stem's Jobs (its schedules, its review).
   That holds for the runs made before this rule too, their prompts, outputs, transcripts and questions included. A Job reads those, itself
   and, when it is itself a conversation that isn't shared, its person's others with its own agent. A consulted Job reads no conversation but
-  itself, its asker's included; a Job in no conversation reads none. `workspace/run-starts.test.ts` goes through every way a run starts and says who reads each.
+  itself, its asker's included; a Job in no conversation reads none. In a shared conversation, a Job reads no run but itself and
+  those the workspace reads, since everyone reads its answers. `workspace/run-starts.test.ts` goes through every way a run starts and says who reads each.
   A Job an event started because a conversation wrote something is the workspace's, as what was written is: it names that conversation to its person alone.
   **Reading gives no control.** Everything that answers, stops, continues or acknowledges a run says itself who may, besides who reads it:
   a colleague's workflow run is stopped at a budget (`mayStop`, `spending/waits.ts`), stopped at its limit per Job (`itemJobs`,
@@ -78,7 +79,10 @@
   and the Jobs tools (`jobs_list`, `jobs_get`, `jobs_show`). A run created without its pointer would be the workspace's, so the
   database refuses a chat Job without one (`db/private-conversations-migration.test.ts`, `rpc/run-controls.test.ts`).
   A run named by its id is read through one entrance (`inReadableRun`), which answers the same "not found" for an id of
-  no run and for one the caller can't read (to the members of an organization the install refuses, a run of theirs answers that refusal). Every other file that names a table or a column holding what a run says
+  no run and for one the caller can't read (to the members of an organization the install refuses, a run of theirs answers that refusal).
+  A read is several statements, so access is checked again after the last one: one under way when its person stops sharing gives nothing at
+  all, rather than what they said since (`stillReadable`, also around an open page's whole reads, a Job's consults, setup and spending), the list of Jobs leaves out one no longer theirs to read, and the lists of runs and conversations read under one snapshot. A page's later events
+  are each read first, then checked. Every other file that names a table or a column holding what a run says
   is listed, with what keeps its reads right, in `db/run-content.test.ts`: a new one fails until it is. The test doesn't see
   a name inside raw `sql` text: review does.
   A run's id alone tells that a conversation exists and when it started, so what names a run (what caused a Job, its trigger and its prompt included, who
@@ -92,8 +96,20 @@
   conversation's id in the read's own transaction, so a read that can't be recorded fails (`conversation_reads`, `workspace/private-reads.ts`).
   Their private memory with the agent is recorded alike, as one thing (`memory`), by `memory_read` and by a start whose prompt holds an entry the conversation
   didn't write; migration 0181 recorded it on each chat of a Stem whose own memory it moved there.
-  `runs.get` tells its person alone how many there were. `platform/private-reads.test.ts` lists every tool as recording or as telling nothing of
+  `runs.get` tells its person alone how many there were, and which runners keep a copy of the conversation ([Sessions](sessions.md)). `platform/private-reads.test.ts` lists every tool as recording or as telling nothing of
   what a run says: a new one fails until it is. The Audit and the spending tools record nothing: of the runs a Job may read they give ids, names, outcomes, amounts and counts. A CLI that reads another conversation's files on a runner installed without its image isn't seen.
+  **Only its person shares a conversation, by an explicit click, and stops** (`runs.share`, `runs.unshare`: no manager, no Job, no tool).
+  Sharing opens that conversation, its files, its cards and what it consulted to everyone who can open the workspace, from its first message on, with the instructions of the
+  chat trigger it began with (a person's own Stem's too, as its Job's page shows every prompt), and nothing
+  else of that person's; reading it gives no control over it. The dialog warns of their other private conversations and private memory when
+  this one read some, and the page waits for that answer before it can share. A read that lands while the dialog is open isn't in it. A request held back on
+  its way never shares again what they stopped sharing (`runs.share_version`).
+  Its agent reads none of its person's own Stem either, its setup included (`privateViewer`): only that something is left to do there, on its
+  person's card, when an applied proposal changed it, so it doesn't call done what isn't (`jobReadiness`).
+  A session that began before the sharing may hold private things, whatever it read: its own writes go on to its person's private memory, what it
+  consults writes to none, and the person's next message starts another, given only what the conversation shows. A colleague's open page closes at
+  the next event once it is no longer shared, and stopping sends one. Stopping takes back nothing that was read, copied, used, or saved to a shared memory.
+  Every reader is listed in `rpc/conversation-readers.test.ts`, and called on private, shared and no longer shared conversations: a new one fails until it is.
   **Whoever may change an agent receives what people tell it.** A new conversation takes the agent as it is then, and any
   member may edit an ordinary agent. An open one with an agent keeps the instructions it started with, on a cloud model, Claude Code and Codex
   alike, and of the skills and tools it started with those the agent still has (`AgentSnapshot`, `engine/tooling.ts`). On a runner, a skill taken away

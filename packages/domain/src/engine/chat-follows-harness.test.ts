@@ -2,7 +2,7 @@ import { type HarnessEvent, PROTOCOL_VERSION, SESSION_NOT_RUNNING, STEERED_START
 import { call } from "@orpc/server";
 import { and, eq, isNotNull } from "drizzle-orm";
 import { expect, onTestFinished, test, vi } from "vitest";
-import { messages, questions, runners, runs, skills, stepRuns } from "../db/schema.ts";
+import { conversationReads, messages, questions, runners, runs, skills, stepRuns } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
 import { ownerContext, personContext, runnerWithClis, stemOf } from "../runners/test-support.ts";
 import { Engine } from "./engine.ts";
@@ -187,6 +187,51 @@ test.each([
     .where(eq(runners.id, c.oldRunner));
   await c.engine.sendChat(c.runId, "Third", undefined, [], continueChat);
   await freshOnNewRunner(c, "Third");
+  expect(await machines(c)).toEqual(["New", "Old", "→", "New"]);
+});
+
+/** The machines its person is told keep a copy of the conversation, then the one it goes on with. */
+const machines = async (c: Chat, runId = c.runId) => {
+  const read = await call(router.runs.get, { runId }, { context: c.context });
+  return "runners" in read ? [...read.runners!.ranOn.map((r) => r.name), "→", read.runners!.next?.name] : null;
+};
+
+test("a chat's person is told every machine it ran on, and the one its next message goes to: from its Audit for one that moved before they were kept", async () => {
+  const c = await chat();
+  expect(await machines(c)).toEqual(["Old", "→", "Old"]);
+  await finish(c);
+  await c.move(c.newRunner);
+  expect(await machines(c)).toEqual(["Old", "→", "New"]);
+  await c.engine.sendChat(c.runId, "Third");
+  await freshOnNewRunner(c, "Third");
+  expect(await machines(c)).toEqual(["New", "Old", "→", "New"]);
+  // What it read of its person's others isn't counted with them.
+  expect(await call(router.runs.get, { runId: c.runId }, { context: c.context })).toMatchObject({ privateReads: { conversations: 0 } });
+  await c.context.db.delete(conversationReads);
+  expect(await machines(c)).toEqual(["New", "Old", "→", "New"]);
+  // Where every conversation shares the disk, it says so; one removed runs nothing any more.
+  await c.context.db.update(runners).set({ clis: {}, protocolVersion: PROTOCOL_VERSION });
+  await c.context.db.update(runners).set({ revokedAt: new Date() }).where(eq(runners.id, c.oldRunner));
+  const read = await call(router.runs.get, { runId: c.runId }, { context: c.context });
+  expect("runners" in read && read.runners).toEqual({
+    ranOn: [
+      { id: c.newRunner, name: "New", bare: true },
+      { id: c.oldRunner, name: "Old", bare: false },
+    ],
+    next: { id: c.newRunner, name: "New", bare: true },
+  });
+});
+
+test("a chat that leaves a runner whose start was never confirmed still names it: the start may have reached it", async () => {
+  const c = await chat();
+  const unseen = { startDeliveredAt: null, cliSessionId: null, lastActivityAt: null };
+  await c.context.db
+    .update(stepRuns)
+    .set(unseen)
+    .where(eq(stepRuns.id, (await c.chatStep()).id));
+  await c.move(c.newRunner);
+  expect(await c.engine.followMoved(c.oldRunner)).toEqual([c.runId]);
+  expect(await c.context.db.select({ source: conversationReads.source }).from(conversationReads)).toEqual([{ source: `ran-on:${c.oldRunner}` }]);
 });
 
 test("a finished chat whose stored runner is still its harness's resumes there, as before", async () => {
@@ -376,6 +421,9 @@ test("a chat says its agent moved to another runner: at once when its session is
   expect(await movedIn(c)).toBeNull();
   await c.move(c.newRunner);
   expect(await movedIn(c)).toEqual({ agent: "Writer", to: "runner", runner: "New", later: true });
+  // Shared, its next message starts a new session, there, though this one is still open.
+  await call(router.runs.share, { runId: c.runId, version: 0 }, { context: c.context });
+  expect(await movedIn(c)).toEqual({ agent: "Writer", to: "runner", runner: "New", later: false });
   await finish(c);
   expect(await movedIn(c)).toEqual({ agent: "Writer", to: "runner", runner: "New", later: false });
   // Back where it was: nothing moved.
@@ -396,8 +444,11 @@ test("an open chat on its person's own subscription doesn't say it will move: it
     .where(eq(stepRuns.id, (await c.chatStep()).id));
   await c.move(c.newRunner);
   expect(await movedIn(c)).toBeNull();
+  // Shared, it would go on in a new session, there.
+  expect(await machines(c)).toEqual(["Old", "→", "New"]);
   await finish(c);
   expect(await movedIn(c)).toEqual({ agent: "Writer", to: "runner", runner: "New", later: false });
+  expect(await machines(c)).toEqual(["Old", "→", "New"]);
 });
 
 test("a chat whose harness its person picked themselves doesn't say its agent moved, and nobody else may ask", async () => {
@@ -426,12 +477,39 @@ test("a finished workflow chat whose agent was given a harness elsewhere says so
   await c.emit(sessionId, { type: "text", delta: "What shall we build?" });
   await engine.stopRun(runId);
   expect(await movedIn({ ...c, runId })).toBeNull();
+  const open = await engine.startRun(flow.id);
+  expect(await machines(c, open)).toEqual(["Old", "→", "Old"]);
   const elsewhere = { name: "Other", kind: "claude-code", permissionMode: "default", runnerId: c.newRunner } as const;
   const other = await call(router.harnesses.create, elsewhere, { context });
   await call(router.agents.update, { id: agentId, name: "Writer", harnessId: other.id, systemPrompt: "Be brief." }, { context });
   expect(await movedIn({ ...c, runId })).toEqual({ agent: "Writer", to: "runner", runner: "New", later: false });
   // A Job's chat keeps the harness it was made with.
   expect(await movedIn(c)).toBeNull();
+  expect(await machines(c, runId)).toEqual(["Old", "→", "New"]);
+  // One still open too: sharing ends its session, and the next one takes its agent's harness.
+  expect(await machines(c, open)).toEqual(["Old", "→", "New"]);
+  expect(await movedIn({ ...c, runId: open })).toBeNull();
+  await call(router.runs.share, { runId: open, version: 0 }, { context });
+  expect(await movedIn({ ...c, runId: open })).toEqual({ agent: "Writer", to: "runner", runner: "New", later: false });
+  // One whose start waits for a slot keeps the harness it queued on.
+  const queued = {
+    status: "pending",
+    working: false,
+    queuedAt: new Date(),
+    queueClass: "person",
+    pendingAction: { kind: "start" },
+    sessionId: null,
+    start: null,
+  } as const;
+  await context.db.update(stepRuns).set(queued).where(eq(stepRuns.runId, open));
+  expect(await machines(c, open)).toEqual(["→", "Old"]);
+  await context.db.update(stepRuns).set({ working: true, queuedAt: null, queueClass: null }).where(eq(stepRuns.runId, open));
+  expect(await machines(c, open)).toEqual(["→", "Old"]);
+  // Continued there, its person is told both machines.
+  const starts = c.adapter.starts.length;
+  await engine.sendChat(runId, "Go on", undefined, [], true);
+  await vi.waitFor(() => expect(c.adapter.starts.length).toBeGreaterThan(starts));
+  expect(await machines(c, runId)).toEqual(["New", "Old", "→", "New"]);
 });
 
 test("a chat on a cloud model says its address changed since its person's last message, or since the agent's own when they wrote none", async () => {
@@ -439,6 +517,10 @@ test("a chat on a cloud model says its address changed since its person's last m
   const { db } = c.context;
   const model = { type: "cloud", name: "Model", kind: "openai-compatible", model: "m", systemPrompt: "" } as const;
   const { id } = await call(router.harnesses.create, { ...model, baseUrl: "https://one.example.test/v1" }, { context: c.context });
+  const picked = { harnessId: id, model: "m", effort: null };
+  await c.engine.setChatSelection(c.runId, picked, c.context.ownerId);
+  expect(await machines(c)).toEqual(["Old", "→", undefined]);
+  await db.update(stepRuns).set({ chatSelection: null }).where(eq(stepRuns.runId, c.runId));
   const step = await c.chatStep();
   await db
     .update(stepRuns)

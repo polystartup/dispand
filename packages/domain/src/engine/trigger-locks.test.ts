@@ -300,6 +300,8 @@ const LISTED: Record<string, string[]> = {
   // A trigger's creation, edit and deletion take its agent first (`holdAgent`). An edit: then its row, its
   // waiting items through `lockFires`, then the row's write.
   "triggers/procedures.ts": ["insert triggers", "lock triggers update", "lockAgents", "lockFires", "update pollItems", "update triggers"],
+  // A conversation shared or no longer: its own row, after its `lockRun`.
+  "workflows/sharing.ts": ["update runs"],
 };
 
 test("every lock and write of a trigger, its runs and its fires is the order's, or listed with its place in it", () => {
