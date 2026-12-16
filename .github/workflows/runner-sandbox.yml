@@ -21,6 +21,9 @@ jobs:
           echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/gvisor-archive-keyring.gpg] https://storage.googleapis.com/gvisor/releases release main" | sudo tee /etc/apt/sources.list.d/gvisor.list
           sudo apt-get update && sudo apt-get install -y runsc
           sudo runsc install
+          # The builds below pull Docker Hub's images through Google's mirror.
+          config="$(jq '."registry-mirrors" = ["https://mirror.gcr.io"]' /etc/docker/daemon.json)"
+          sudo tee /etc/docker/daemon.json <<<"$config"
           sudo systemctl restart docker
           docker info --format '{{json .Runtimes}}'
       - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
@@ -28,7 +31,7 @@ jobs:
       # A local registry: the cold-start test pulls the worker by digest from it.
       - name: Build the worker and push it to a local registry
         run: |
-          docker run -d -p 127.0.0.1:5000:5000 --name registry registry:3@sha256:82f6ff4a7f982960c8aa51617fea3aabc485df6e55cce80d22deb1de36f1bc3c
+          docker run -d -p 127.0.0.1:5000:5000 --name registry mirror.gcr.io/library/registry:3@sha256:82f6ff4a7f982960c8aa51617fea3aabc485df6e55cce80d22deb1de36f1bc3c
           docker build -q -f apps/runner/worker/Dockerfile -t localhost:5000/dispand-runner-worker:sandbox .
           docker push -q localhost:5000/dispand-runner-worker:sandbox
           digest="$(docker image inspect -f '{{index .RepoDigests 0}}' localhost:5000/dispand-runner-worker:sandbox)"
