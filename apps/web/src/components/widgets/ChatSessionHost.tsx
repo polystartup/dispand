@@ -88,11 +88,12 @@ function useConversationPicker(
       },
     }),
   );
+  const selection = runId ? (chatStep?.chatSelection ?? draftSelection) : draftSelection;
   const picker = pickerAgentId && onPickAgent && (
     <AssistantSettings
       agentId={pickerAgentId}
       onPickAgent={onPickAgent}
-      selection={runId ? (chatStep?.chatSelection ?? draftSelection) : draftSelection}
+      selection={selection}
       disabled={
         disabled ||
         !!(
@@ -108,7 +109,7 @@ function useConversationPicker(
       }}
     />
   );
-  return { draftSelection, picker, saving: changeSelection.isPending };
+  return { draftSelection, selection, picker, saving: changeSelection.isPending };
 }
 
 function useChatDefinition(workflowId: string | undefined, runId: string | null, run: RunSnapshot["run"] | undefined, readOnly: boolean) {
@@ -243,7 +244,7 @@ export function ChatSessionHost({ session }: { session: ChatSession }) {
   const { pending, waiting, waitsFor } = useWaiting(run, chatStep);
   const steering = chatStep?.turnStatus === "running" && chatStep.turnId ? chatStep.steering : null;
   const canSteer = !pending.some((q) => q.proposalId) && !(waiting && steering?.interruptsTools);
-  const { draftSelection, picker, saving } = useConversationPicker(
+  const { draftSelection, selection, picker, saving } = useConversationPicker(
     runId,
     chatStep,
     pickerAgentId,
@@ -384,7 +385,7 @@ export function ChatSessionHost({ session }: { session: ChatSession }) {
         held={held}
         firstMeeting={firstMeeting}
         starterPrompts={!!assistantAgentId}
-        whoWillRead={readOnly === undefined && <WhoWillRead harnessId={draftSelection?.harnessId ?? harnessId} />}
+        whoWillRead={readOnly === undefined && !conversation?.shared && <WhoWillRead harnessId={selection?.harnessId ?? harnessId} />}
         centeredWelcome={!!composerTools || !!assistantAgentId}
         composer={
           <ChatComposer
