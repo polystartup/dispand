@@ -70,10 +70,18 @@ function Audience({
   const { t } = useTranslation("shell");
   const rows = all.filter((row) => row.scope === scope);
   const [expanded, setExpanded] = useState(true);
+  const group = useRef<HTMLDivElement>(null);
+  // Where the rows asked for begin: the first one takes the focus once there, as the button may be gone by then.
+  const from = useRef<number | null>(null);
+  useEffect(() => {
+    if (from.current === null || rows.length <= from.current) return;
+    group.current?.querySelectorAll("a")[from.current]?.focus();
+    from.current = null;
+  }, [rows.length]);
   const Chevron = expanded ? ChevronDown : ChevronRight;
   if (!rows.length) return null;
   return (
-    <div>
+    <div ref={group}>
       <button
         type="button"
         aria-expanded={expanded}
@@ -85,7 +93,14 @@ function Audience({
       </button>
       {expanded && rows.map((row) => <ConversationRow key={row.id} row={row} today={today} onNavigate={onNavigate} />)}
       {expanded && more && (
-        <button type="button" onClick={more} className="min-h-9 rounded-lg px-3 text-xs font-medium text-accent hover:underline">
+        <button
+          type="button"
+          onClick={() => {
+            from.current = rows.length;
+            more();
+          }}
+          className="min-h-9 rounded-lg px-3 text-xs font-medium text-accent hover:underline"
+        >
           {t("history.showMore")}
         </button>
       )}
@@ -133,7 +148,12 @@ export function SidebarConversations({ onNavigate }: { onNavigate: () => void })
       ) : (
         !feed.data.rows.length && <p className="px-3 pb-2 text-xs text-faint">{t("history.empty")}</p>
       )}
-      <Audience scope="personal" all={mine.slice(0, shown)} more={mine.length > shown ? () => setShown(shown + PAGE) : undefined} {...group} />
+      <Audience
+        scope="personal"
+        all={mine.slice(0, shown)}
+        more={mine.length > shown || feed.isPlaceholderData ? () => setShown(shown + PAGE) : undefined}
+        {...group}
+      />
       {/* Under the reader's own: Your work lists no one else's. */}
       <Link to="/work" onClick={onNavigate} className="inline-flex min-h-9 items-center rounded-lg px-3 text-xs font-medium text-accent hover:underline">
         {t("history.viewAll")}

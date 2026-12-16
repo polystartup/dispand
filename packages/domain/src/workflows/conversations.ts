@@ -95,7 +95,8 @@ export const conversations = memberProcedure
           ...(inWorkspace ? [] : [sql`(${runs.status} = 'failed' and ${runs.error} is distinct from ${STOPPED}) desc`]),
           sql`coalesce(${runs.finishedAt}, ${runs.createdAt}) desc`,
         )
-        // Past what is shown: the list orders by the latest activity, which may follow the end (a late answer).
+        // shortcut: cut by the end, while the list orders by the latest activity, which may follow it (a late answer); a
+        // hundred more than shown cover that. Past it, such a one shows further down: keep each run's latest activity then.
         .limit(inWorkspace ? 100 : input.own + 100);
     // One run asked by id (a conversation outside the lists) skips the shortlist and the ranking cut.
     const shortlist =
