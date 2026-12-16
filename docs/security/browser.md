@@ -34,18 +34,25 @@
   answers one `NOT_FOUND`, so the chat can't tell them apart. A tool message gets a Job
   reference only from `jobs_show` run by `callPlatformTool`: an MCP or native tool's result
   shaped like one is never stored as one.
-- **An artifact runs only when its viewer clicks Run, alone in an opaque frame.** Before Run,
-  the chat shows a card (title, format, size) and, on "Show code", the code as plain text:
+- **An artifact runs only for a reader who clicked Run on it, alone in an opaque frame.** Before that
+  click, the chat shows a card (title, format, size) and, on "Show code", the code as plain text:
   nothing of it is rendered as HTML, so no frame, script or request exists
   (`components/chat/ArtifactPart.tsx`). Run first says, in the app's own words, that the code
-  may then send anything it holds outside Dispand; the click is not remembered. The code then
-  runs in a `sandbox="allow-scripts"` `srcdoc` frame (Generative Frame, `opaqueOrigin`, pinned
+  may then send anything it holds outside Dispand, and that it will run by itself from then on. The click is
+  the consent, and the server keeps it (`artifact_consents`, `artifacts.setConsent`) for that person and that
+  exact artifact: at their next visits, on any of their devices, it runs without a click, once scrolled into
+  view. It covers nothing else. A revision is another artifact with its own id, so new code asks once; a
+  colleague who reads a shared conversation is asked for themselves, and nobody's choice runs anything for
+  someone else; a Job can't give it (`notJob`). Stop removes the frame at once and takes the consent back, on every device
+  from its next visit. Giving it, like reading the code, takes access to the artifact's Job at that moment.
+  **Accepted:** code a person let run once runs again later with no new warning, and may then send outside what it holds, which
+  is only its own code and what that person types in it: the frame gets no data of the app's. The code runs in a `sandbox="allow-scripts"` `srcdoc` frame (Generative Frame, `opaqueOrigin`, pinned
   to an exact version): an opaque origin, with no cookies, storage or access to the page. It
   enforces Generative Frame's policy (no CDN, no connection, no nested frame, no `eval`) and
   inherits the page policy above, which still blocks other hosts' scripts, stylesheets,
   images, connections and navigation if the frame's own policy fails. WebRTC is the channel
   no browser's CSP covers: a running artifact could use it to reach a STUN or TURN server.
-  That is why it runs only on a click. Its bridge to the chat gives it no tool; a prompt it
+  That is why it runs only after its reader's click. Its bridge to the chat gives it no tool; a prompt it
   sends only goes into the draft, which the owner still sends; a link opens only if it is
   `https:`, after the owner confirms its address, with `noopener`. Messages count only from
   the frame's own window. Expand exists only on a running artifact and mounts the same frame
@@ -68,7 +75,7 @@
   One difference, which holds nothing: reading `document.cookie` from the frame throws a `SecurityError`
   in Chromium and Firefox, and answers with an empty string in WebKit (the test sets a cookie the page reads and checks the frame gets
   nothing). CI runs these checks in all three browsers. Not covered by any browser's policy, and not tested:
-  WebRTC, which is why an artifact runs only after a click.
+  WebRTC, which is why an artifact runs only once its reader has clicked Run on it.
 - **First-run setup creates the initial owner.** Sign-up is disabled; `auth.setup` (public) creates the
   owner only while no user exists, and only with the one-time code from the server's settings
   (`DISPAND_SETUP_CODE`, random: `deploy/README.md`), so the first-run window can't be claimed from the network.

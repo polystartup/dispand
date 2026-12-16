@@ -50,8 +50,9 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   [`page-security.test.ts`](apps/web/src/server/page-security.test.ts): "a page keeps what it loads and where it sends to its own origin".
 - **An agent's text is shown formatted, and loads nothing.**
   [`AgentText.test.tsx`](apps/web/src/components/chat/AgentText.test.tsx): "it loads nothing from elsewhere: only the app's own files as images, and no raw HTML".
-- **An artifact runs only when its viewer clicks Run, alone in an opaque frame.**
+- **An artifact runs only for a reader who clicked Run on it, alone in an opaque frame**, at that visit and the next ones, until they click Stop.
   [`assistant.spec.ts`](apps/web/e2e/assistant.spec.ts) (end to end): "a generated artifact shows as a card, runs only after Run, in a frame that reaches nothing".
+  [`show.test.ts`](packages/domain/src/artifacts/show.test.ts): "each person lets an artifact run for themselves, for that version alone, and takes it back".
 - **File downloads never run in the app's origin**: only a sniffed raster image is shown inline.
   [`files.test.ts`](apps/web/src/server/files.test.ts): "an SVG or HTML named .png is served as a download, never inline".
 - **First-run setup creates the initial owner** only with the setup code, and only once.
