@@ -223,7 +223,7 @@ export function ChatSessionHost({ session }: { session: ChatSession }) {
   const runDef = useChatDefinition(workflowId, active ? runId : null, run?.run, readOnly !== undefined);
   // `start` makes an agent's Job: a workflow's chat takes no skill command.
   const { harnessId, commandsAgentId } = useChatAgent(pickerAgentId, !!start);
-  const { conversation, lost } = useSharing(active ? runId : null);
+  const { conversation, lost, isPrivate } = useSharing(active ? runId : null);
   // Whose conversation it is, when not the reader's: their name, null once they left.
   const person = conversation && !conversation.mine ? conversation.person : undefined;
   const queryClient = useQueryClient();
@@ -385,7 +385,7 @@ export function ChatSessionHost({ session }: { session: ChatSession }) {
         held={held}
         firstMeeting={firstMeeting}
         starterPrompts={!!assistantAgentId}
-        whoWillRead={(!runId || (!lost && conversation?.shared === false)) && <WhoWillRead harnessId={selection?.harnessId ?? harnessId} />}
+        whoWillRead={readOnly === undefined && (!runId || isPrivate) && <WhoWillRead harnessId={selection?.harnessId ?? harnessId} />}
         centeredWelcome={!!composerTools || !!assistantAgentId}
         composer={
           <ChatComposer
