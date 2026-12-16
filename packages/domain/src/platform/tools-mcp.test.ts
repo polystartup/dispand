@@ -232,7 +232,9 @@ test.each(changesOfTool)("an answer to a question asked before the tool's %s cha
   for (const scope of ["run", "always"] as const)
     await expect(
       call(router.questions.answer, { questionId, answer: { kind: "permission", decision: "allow", remember: scope } }, { context: s.context }),
-    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    ).rejects.toMatchObject({ code: "BAD_REQUEST", message: expect.stringContaining("without remembering") });
+  // What the person is told to do: the question closes, and the call is refused until the agent asks again.
+  await call(router.questions.answer, { questionId, answer: { kind: "permission", decision: "allow" } }, { context: s.context });
   expect(textOf(await s.client.callTool({ name: create, arguments: { title: "Bug" } }))).toMatch(NEEDS);
 });
 
