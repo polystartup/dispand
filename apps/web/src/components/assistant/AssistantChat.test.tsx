@@ -267,7 +267,7 @@ const access = (runId: string, conversation: { shared: boolean; mine: boolean })
   canManage: conversation.mine,
   acknowledged: null,
   canAcknowledge: false,
-  conversation: { id: runId, version: 1, person: "Ada", ...conversation },
+  conversation: { id: runId, workspaceId: "w_1", version: 1, person: "Ada", ...conversation },
 });
 
 test("a colleague's link to a conversation with the same agent opens its run's page, not a chat to write in", async () => {

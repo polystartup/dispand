@@ -186,14 +186,17 @@ export async function readableIds(context: RunReader, ids: (string | null | unde
 
 /**
  * Whose private things (their own Stem's, apart from others') a reader sees: the person, or a Job
- * of their own Stem; any other Job reads as no one, since the workspace reads any other agent's Job.
+ * of their own Stem; any other Job reads as no one, since the workspace reads any other agent's Job, and their
+ * Stem's too in a conversation they shared.
  */
 export async function privateViewer(context: RunReader): Promise<string> {
   if (!context.job) return context.ownerId;
+  const conversation = alias(runs, "run_conversation");
   const [agent] = await context.db
     .select({ builtIn: agents.builtIn, ownerId: agents.ownerId })
     .from(runs)
     .innerJoin(agents, eq(agents.id, runs.agentId))
-    .where(eq(runs.id, context.job.runId));
+    .leftJoin(conversation, eq(conversation.id, runs.conversationId))
+    .where(and(eq(runs.id, context.job.runId), isNull(conversation.sharedAt)));
   return agent?.builtIn === "assistant" && agent.ownerId === context.ownerId ? context.ownerId : "";
 }

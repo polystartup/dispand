@@ -54,6 +54,8 @@ export function useSharing(runId: string | null) {
   return {
     /** Null until it is known, and for a run in no conversation. */
     conversation: lost ? null : conversation,
+    /** The workspace it is in, whichever the page has open. */
+    workspaceId: read.data?.conversation?.workspaceId,
     known: !read.isPending,
     shown,
     pending,

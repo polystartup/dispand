@@ -94,6 +94,7 @@
   else of that person's; reading it gives no control over it. The dialog warns of their other private conversations and private memory when
   this one read some, and the page waits for that answer before it can share. A read that lands while the dialog is open isn't in it. A request held back on
   its way never shares again what they stopped sharing (`runs.share_version`).
+  Its agent reads none of its person's own Stem either, its setup included (`privateViewer`).
   A session that began before the sharing may hold private things, whatever it read: its own writes go on to its person's private memory, what it
   consults writes to none, and the person's next message starts another, given only what the conversation shows. A colleague's open page closes at
   the next event once it is no longer shared, and stopping sends one. Stopping takes back nothing that was read, copied, used, or saved to a shared memory.

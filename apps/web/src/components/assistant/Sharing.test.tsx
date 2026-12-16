@@ -30,7 +30,7 @@ const told = (given: Partial<Conversation> = {}) =>
     canManage: true,
     acknowledged: null,
     canAcknowledge: false,
-    conversation: { id: "run_1", ...server, mine: true, person: "Ada", ...given },
+    conversation: { id: "run_1", workspaceId: "w_1", ...server, mine: true, person: "Ada", ...given },
   }));
 const read = (privateReads: Reads, harnessId = "cloud") =>
   fake.runs.get.mockResolvedValue({
@@ -62,7 +62,14 @@ afterEach(() => {
 function mount(page = <WhoReads runId="run_1" agent="Quill" />, lng: "en" | "fr" = "en") {
   render(
     <I18nextProvider i18n={createI18n(lng)}>
-      <WorkspaceScope workspaces={[{ organizationId: "o", workspaceId: "w_1", name: "Atelier Nord", role: "member" }]} w="w_1">
+      {/* The page has another workspace open: the dialog names the conversation's. */}
+      <WorkspaceScope
+        workspaces={[
+          { organizationId: "o", workspaceId: "w_2", name: "Atelier Sud", role: "member" },
+          { organizationId: "o", workspaceId: "w_1", name: "Atelier Nord", role: "member" },
+        ]}
+        w="w_2"
+      >
         <QueryClientProvider client={createQueryClient({ defaultOptions: { queries: { retry: false } } })}>{page}</QueryClientProvider>
       </WorkspaceScope>
     </I18nextProvider>,
@@ -238,7 +245,7 @@ test("nothing is said before it is known, and whoever may not change it reads pl
     canManage: false,
     acknowledged: null,
     canAcknowledge: false,
-    conversation: { id: "run_1", shared: true, version: 1, mine: false, person: "Nadia Berger", ...given },
+    conversation: { id: "run_1", workspaceId: "w_1", shared: true, version: 1, mine: false, person: "Nadia Berger", ...given },
   });
   fake.runs.access.mockReturnValueOnce(new Promise((resolve) => (known = resolve)) as never);
   mount();
