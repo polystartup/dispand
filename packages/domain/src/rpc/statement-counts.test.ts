@@ -38,7 +38,16 @@ async function fixture() {
     } as never);
     await owner.db
       .insert(stepRuns)
-      .values([1, 2].map((n) => ({ id: `${id}_${n}`, runId: id, nodeId: `n${n}`, status: "running" as const, harnessId: harness.id })));
+      .values(
+        [1, 2].map((n) => ({
+          id: `${id}_${n}`,
+          runId: id,
+          nodeId: `n${n}`,
+          status: "running" as const,
+          harnessId: harness.id,
+          start: { interactive: true } as never,
+        })),
+      );
     await owner.db.insert(messages).values({ id: `${id}_m`, runId: id, stepRunId: `${id}_1`, role: "user", text: "Hello" });
     await owner.db.insert(spendingCalls).values(
       [1, 2].map((n) => ({
