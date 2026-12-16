@@ -95,6 +95,8 @@ const ALLOWED: [string, string, string, number, Kind][] = [
   ],
   // Whose private prices a Stem's person sees (`privateViewer`): its price proposal tells no other.
   ["platform/spending-proposals.ts", "seen", "const sees = await privateViewer({ db: tx, job, ownerId: job.ownerId });", 1, "caller"],
+  // Whose Stem's setup the Job's agent reads (`privateViewer`).
+  ["platform/readiness.ts", "jobReadiness", "const viewer = await privateViewer({ db: app.db, job, ownerId: job.ownerId });", 1, "caller"],
   // The person a proposal goes to: what it shows is counted among what they may read.
   ["platform/tools.ts", "deletedTriggerBudget", "const person = job.ownerId;", 1, "identity"],
   ["platform/tools.ts", "deletedAgentHolds", "const person = job.ownerId;", 1, "identity"],

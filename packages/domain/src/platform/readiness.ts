@@ -25,6 +25,7 @@ import type { SetupRef } from "../messages/record-result.ts";
 import { inSpan, meter, tracer } from "../telemetry/index.ts";
 import { signInOf } from "../tools/catalog.ts";
 import { refusedListing } from "../tools/mcp.ts";
+import { privateViewer } from "../workspace/access.ts";
 import type { JobIdentity, PlatformApp } from "./call.ts";
 import { CREATES, generatedName } from "./proposals.ts";
 
@@ -124,7 +125,7 @@ async function draftsWaiting(
   return waitingDrafts;
 }
 
-/** What `runId`'s applied proposals made or changed, and what of it can't run yet. `readerId`: the person it is for, told nothing of another's Stem. */
+/** What `runId`'s applied proposals made or changed, and what of it can't run yet. `readerId`: whom it is for (`privateViewer` for a Job), told nothing of another's Stem; left out, the server's own read. */
 export function setupReadiness(app: ReadinessApp, workspaceId: string, runId: string, readerId?: string): Promise<Readiness> {
   const { db } = app;
   return inSpan(traces, "platform.setup_readiness", { "dispand.job.id": runId }, errorKind, async (span) => {
@@ -133,7 +134,7 @@ export function setupReadiness(app: ReadinessApp, workspaceId: string, runId: st
       .from(proposals)
       .where(and(eq(proposals.runId, runId), eq(proposals.status, "approved")))
       .orderBy(asc(proposals.createdAt), asc(proposals.id));
-    const shown = readerId ? or(isNull(agents.builtIn), eq(agents.ownerId, readerId)) : undefined;
+    const shown = readerId !== undefined ? or(isNull(agents.builtIn), eq(agents.ownerId, readerId)) : undefined;
     const agentIds = new Set<string>();
     const toolIds = new Set<string>();
     const triggerIds = new Set<string>();
@@ -277,6 +278,12 @@ export function setupReadiness(app: ReadinessApp, workspaceId: string, runId: st
     counts.counter("dispand.setup.readiness").add(1, { "dispand.result": !made ? "none" : ready ? "ready" : "steps" });
     return { made, title: title ?? first, steps, waiting: open.length, ready };
   });
+}
+
+/** `setupReadiness` for the Job's agent: what it may see of its person's own Stem, so nothing once the conversation is shared. */
+export async function jobReadiness(app: ReadinessApp, job: JobIdentity): Promise<Readiness> {
+  const viewer = await privateViewer({ db: app.db, job, ownerId: job.ownerId });
+  return setupReadiness(app, job.workspaceId, job.runId, viewer);
 }
 
 /**

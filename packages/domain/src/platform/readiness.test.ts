@@ -230,6 +230,8 @@ test("a colleague who reads the conversation reads its setup, with nothing of it
   const read = async (context: typeof other) => (await call(router.tools.setupReadiness, { runId: w.job.runId }, { context })).steps;
   expect(await read(w.context)).toEqual([{ kind: "tool-sign-in", toolId: gmail.id, name: "Gmail" }]);
   expect(await read(other)).toEqual([]);
+  // Nor does the agent, whose answers they read.
+  expect(await w.tool("setup_readiness", {})).toMatchObject({ ok: true, output: { steps: [] } });
 });
 
 test("a sign-in started from the setup card comes back to the conversation, and the card then shows the tool connected", async () => {
