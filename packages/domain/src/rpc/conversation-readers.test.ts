@@ -353,10 +353,18 @@ test(
         expect(telling(read, ids), `a Job of ${job.ownerId}`).toEqual([]);
       }
     };
+    // The commands of a message field, read through the runner its session is on: only its person writes there, shared or not.
+    const commands = { agentId: s.clerk.id, runId: lantern.job.runId };
+    expect(hers.has(`assistantCommands ${JSON.stringify(commands)}`)).toBe(true);
+    const noCommands = async () => {
+      for (const person of people) await expect(call(router.assistantCommands, commands, { context: person })).rejects.toMatchObject({ code: "NOT_FOUND" });
+    };
     await closed(all);
+    await noCommands();
 
     const { version } = await call(router.runs.share, { runId: lantern.job.runId, version: 0 }, { context: s.ana });
     await closed(others);
+    await noCommands();
     for (const person of people) {
       const read = await readBy(s, person);
       for (const path of ["runs.get", "runs.stream", "jobs.get"])
