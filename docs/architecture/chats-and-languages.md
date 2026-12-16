@@ -67,7 +67,8 @@ A chat also says that someone else changed its agent (`runs.changed`, or `agents
 `ChatMoved.tsx`), where that reaches it: in an open conversation, since its person last wrote there; in a new one, since they last started one
 with that agent. What belongs to one harness or to one chat counts from their last conversation there, or with none, from their first with
 the agent: one on another harness, or from another chat, said nothing of it. Writing in an older conversation, which keeps its instructions,
-doesn't hide the line from the next new one. A chat made later, with instructions of its own, says so to whoever knew the agent already.
+doesn't hide the line from the next new one. A chat made later, with instructions of its own, says so to whoever knew the agent already. So
+does one that was a button, or was off: not to whoever started a conversation from it before.
 
 | Changed | A new conversation | An open one |
 | --- | --- | --- |
@@ -79,6 +80,7 @@ doesn't hide the line from the next new one. A chat made later, with instruction
 | On a cloud model, its harness's own instructions | Says so | Says so, and no longer that its instructions are the same |
 | A native plugin it is granted, or its new version | Says so | On a runner |
 | On a runner, its harness's permission mode, or a command rule saved for that CLI | Says so | Says so |
+| Another harness for it, whose own instructions or permission mode are others | Says so | Silent: it keeps its harness |
 | The workspace's strict permissions, switched on or off | Says so | Says so |
 | Its name, description or model; whom it may ask | Silent | Silent |
 
@@ -96,6 +98,8 @@ Its accepted limits:
   message waits in the queue or a turn goes on.
 - A change can be said twice, never missed, when its person saw it after the session on a harness began, then goes back to that harness
   in the same conversation.
+- A chat turned off, then on again, says so for nothing to whoever never started a conversation from it.
+- Another harness given to the agent is said once, in the person's next conversation, even one for which they picked the harness it had before.
 - A skill picked for one message isn't covered, nor what a removal takes from a person's Stem, whose rows don't name it.
 - An agent given all the tables, or all the agents to ask, has those there are: one made or deleted changes nothing of the agent.
 - A permission that strict permissions had stopped honouring, saved again as it was, says nothing: a save is compared by what it stores.

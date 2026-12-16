@@ -498,13 +498,17 @@ type Settings = NonNullable<Awaited<ReturnType<typeof settingsOf>>>;
 
 /**
  * Which kinds of settings a save changed, for its Audit rows: one row, and one more for each further tool
- * it had and keeps whose permissions changed. A harness with other instructions of its own changes the agent's.
+ * it had and keeps whose permissions changed. A harness with other instructions of its own changes the agent's, and one with
+ * another permission mode changes its access: not its permissions, which reach an open conversation, as that one keeps its harness.
  */
 async function changesOf(tx: Tx, before: Settings, after: Settings): Promise<AgentChanges[]> {
   const differs = (field: keyof Settings) => !sameValue("agent", field, before[field], after[field]);
-  const own = async (id: string) => (await tx.select({ own: harnesses.systemPrompt }).from(harnesses).where(eq(harnesses.id, id)))[0]?.own || null;
-  const instructions = differs("systemPrompt") || (differs("harnessId") && (await own(before.harnessId)) !== (await own(after.harnessId)));
-  const access = (["skillPackageIds", "toolIds", "dataTables", "bundles", "selfLearning", "consultMode", "consults"] as const).some(differs);
+  const harness = async (id: string) =>
+    (await tx.select({ own: harnesses.systemPrompt, mode: harnesses.permissionMode }).from(harnesses).where(eq(harnesses.id, id)))[0];
+  const [was, now] = differs("harnessId") ? [await harness(before.harnessId), await harness(after.harnessId)] : [];
+  const instructions = differs("systemPrompt") || (was?.own || null) !== (now?.own || null);
+  const access =
+    was?.mode !== now?.mode || (["skillPackageIds", "toolIds", "dataTables", "bundles", "selfLearning", "consultMode", "consults"] as const).some(differs);
   // Read once the save holds its packages: the tools they bring are its tools too.
   const packages = await tx
     .select({ id: skillPackages.id, requiredToolIds })

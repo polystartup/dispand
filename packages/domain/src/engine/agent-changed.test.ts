@@ -464,6 +464,37 @@ test("a chat's instructions edited while it was a button say so once it is a cha
   expect(await q.inNew(q.carol, { triggerId: id })).toMatchObject({ reaches: "new" });
 });
 
+test("a chat she can only now start from says so when it has instructions: one that was a button, or was off", async () => {
+  const q = await quill();
+  const turn = (placement: "button" | "chat") => call(router.triggers.update, { id: wasButton, config: { kind: "manual", placement } }, { context: q.ben });
+  const [wasButton, plain, wasOff] = [
+    (await q.addChat("Answer mail, and tell Ben.")).id,
+    (await q.addChat("")).id,
+    (await q.addChat("File it, and tell Ben.")).id,
+  ];
+  await turn("button");
+  for (const id of [plain, wasOff]) await q.saveChat({ enabled: false }, id);
+  // What they say was there before she first wrote to the agent: nothing but the turn itself tells her.
+  await q.write(q.carol, await q.start(q.carol));
+  expect(await q.inNew(q.carol, { triggerId: wasOff })).toBeNull();
+  await turn("chat");
+  for (const id of [plain, wasOff]) await q.saveChat({ enabled: true }, id);
+  for (const triggerId of [wasButton, wasOff]) {
+    const change = await q.inNew(q.carol, { triggerId });
+    expect(change).toMatchObject({ reaches: "new" });
+    expect(await q.inNew(q.ben, { triggerId })).toBeNull();
+    await expect(q.start(q.carol, null, { triggerId })).rejects.toMatchObject(held);
+    await q.write(q.carol, await q.start(q.carol, change!.mark, { triggerId }));
+    expect(await q.inNew(q.carol, { triggerId })).toBeNull();
+    // She knows it now: off and on again, it says nothing.
+    await q.saveChat({ enabled: false }, triggerId);
+    await q.saveChat({ enabled: true }, triggerId);
+    expect(await q.inNew(q.carol, { triggerId })).toBeNull();
+  }
+  // Without instructions of its own, it says nothing new; nor does the chat she has always had.
+  expect([await q.inNew(q.carol, { triggerId: plain }), await q.inNew(q.carol)]).toEqual([null, null]);
+});
+
 test("a chat made with instructions of its own says so to whoever knew the agent before it, and to nobody else", async () => {
   const q = await quill();
   await q.write(q.carol, await q.start(q.carol));
@@ -550,6 +581,24 @@ test("a harness she never used says what changed in it since she first talked to
   await q.instruct(q.second, "Ours.");
   await q.write(q.carol, await q.start(q.carol));
   expect(await q.inNew(q.carol, second)).toMatchObject({ reaches: "new" });
+  expect(await q.inNew(q.carol)).toBeNull();
+});
+
+test("an agent given another harness says so in a new conversation when that one runs other actions without asking, not in an open one, which keeps its own", async () => {
+  const q = await quill();
+  const another = async (name: string, permissionMode: "default" | "acceptEdits") =>
+    (await call(router.harnesses.create, { ...q.onRunner, name, permissionMode }, { context: q.ben })).id;
+  const [same, bolder] = [await another("Same", "default"), await another("Bolder", "acceptEdits")];
+  const open = await q.start(q.carol);
+  await q.write(q.carol, open);
+  await q.save({ harnessId: same });
+  expect(await q.inNew(q.carol)).toBeNull();
+  await q.save({ harnessId: bolder });
+  const change = await q.inNew(q.carol);
+  expect(change).toMatchObject({ reaches: "new" });
+  await expect(q.start(q.carol, null)).rejects.toMatchObject(held);
+  expect([await q.inOpen(q.carol, open), await q.inNew(q.ben)]).toEqual([null, null]);
+  await q.write(q.carol, await q.start(q.carol, change!.mark));
   expect(await q.inNew(q.carol)).toBeNull();
 });
 
