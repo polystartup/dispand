@@ -162,9 +162,18 @@ type NoticeWords =
   | (Omit<JobLimitPayload, "source"> & { source: JobLimitPayload["source"] | { kind: HiddenSource } })
   | (Omit<ReachedPayload, "reopened"> & { reopened?: { kind: "chat" | "job" | "private"; since: string } });
 
-/** Who closed a notice, as another reads it: themselves, or a person by name while they may still open the workspace. */
-export async function answererOf(db: Db | Tx, workspaceId: string, by: AnsweredBy | null, readerId?: string): Promise<{ you: boolean; name: string } | null> {
+/**
+ * Who closed a notice, as `readerId` reads it: themselves, or a person by name while they may still open the workspace. Only its
+ * person stops a private conversation's Job or workflow run, so to the others nobody's name says whose it was.
+ */
+export async function answererOf(
+  db: Db | Tx,
+  workspaceId: string,
+  { payload, answer, answeredBy: by }: { payload: NoticePayload; answer: NoticeAnswer | null; answeredBy: AnsweredBy | null },
+  readerId: string | null = null,
+): Promise<{ you: boolean; name: string } | null> {
   if (by?.type !== "user") return null;
+  if (answer?.action === "stopped" && by.userId !== readerId && (readerId === null || (await hiddenSource(db, payload, readerId)))) return null;
   const [person] = await db
     .select({ name: user.name })
     .from(user)
@@ -173,13 +182,14 @@ export async function answererOf(db: Db | Tx, workspaceId: string, by: AnsweredB
 }
 
 /** What a second answer to a notice of this workspace is told: who gave the first, when it was a person still there. */
-export async function alreadyAnswered(db: Db | Tx, workspaceId: string, questionId: string) {
-  const [q] = await db
-    .select({ by: questions.answeredBy })
+export async function alreadyAnswered(db: Db | Tx, workspaceId: string, questionId: string, readerId: string) {
+  const [row] = await db
+    .select()
     .from(questions)
     .innerJoin(spending, and(eq(spending.id, questions.spendingId), eq(spending.workspaceId, workspaceId)))
     .where(eq(questions.id, questionId));
-  const by = await answererOf(db, workspaceId, q?.by ?? null);
+  const q = row?.questions as NoticeRow | undefined;
+  const by = q && (await answererOf(db, workspaceId, q, readerId));
   return by ? message("questions.answer.answeredBy", { name: by.name }) : message("questions.answer.notPending");
 }
 
@@ -765,7 +775,8 @@ export async function chosenOf(
     .limit(1);
   const answer = row?.answer as NoticeAnswer | null | undefined;
   if (!row || (answer?.action !== "waited" && answer?.action !== "muted" && answer?.action !== "topped-up")) return null;
-  const chooser = await answererOf(db, workspaceId, row.answeredBy);
-  const { period, end, timeZone } = row.payload as ReachedPayload;
+  const payload = row.payload as ReachedPayload;
+  const chooser = await answererOf(db, workspaceId, { payload, answer, answeredBy: row.answeredBy });
+  const { period, end, timeZone } = payload;
   return chooser && { name: chooser.name, answer, period, end, timeZone };
 }

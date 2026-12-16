@@ -46,15 +46,15 @@ const keyOf = (s: Source) => (s.kind === "trigger" ? `trigger:${s.triggerId}` : 
  * The steps a limit per Job holds now, read at use as the gate reads them (`limitsFor`, `jobSpent`):
  * those held at it, and the open steps of active runs that already spent it (a lowered limit holds
  * them at their next call). One whose limit was raised is off it at once, before its hold is let go. A chat and a step on a
- * person's own subscription have no limit per Job. Of `runIds` only, when given.
+ * person's own subscription have no limit per Job. Of `source` only, when given.
  */
-export async function members(db: Db | Tx, workspaceId: string, now = new Date(), runIds?: string[]): Promise<Member[]> {
+export async function members(db: Db | Tx, workspaceId: string, now = new Date(), source?: Source): Promise<Member[]> {
   // The candidates with their subjects in one statement, as `stepOf` reads each.
   const candidates = await stepsWhere(
     db,
     and(
       eq(runs.workspaceId, workspaceId),
-      runIds && inArray(runs.id, runIds),
+      source && (source.kind === "trigger" ? eq(runs.jobTriggerId, source.triggerId) : and(eq(runs.id, source.runId), isNull(runs.jobTriggerId))),
       activeRun,
       inArray(stepRuns.status, OPEN_STEP),
       isNotNull(stepRuns.harnessId),
@@ -72,11 +72,11 @@ export async function members(db: Db | Tx, workspaceId: string, now = new Date()
     const spentMicros = await jobSpent(db, s, s.stepId);
     const holds = async () => s.pendingAction?.paused === "jobLimit" && (await heldBy(db, s.stepId, now))?.hold === "jobLimit";
     if (spentMicros < limitCents * MICROS_PER_CENT && !(await holds())) continue;
-    const source: Source = s.trigger
+    const its: Source = s.trigger
       ? { kind: "trigger", triggerId: s.trigger.id, ...(s.trigger.name ? { name: s.trigger.name } : {}) }
       : { kind: s.source === "workflow" ? "workflowRun" : "job", runId: s.runId };
     const { stepId, runId, personId, conversationId, agentName } = s;
-    found.push({ stepId, runId, personId, conversationId, agentName, source, limitCents, spentMicros, paused: pausedFor(s) !== undefined });
+    found.push({ stepId, runId, personId, conversationId, agentName, source: its, limitCents, spentMicros, paused: pausedFor(s) !== undefined });
   }
   return found;
 }
@@ -134,13 +134,15 @@ const itemRow = (workspaceId: string, id: string, action: "question.asked" | "qu
   details: { questionKind: "notice", ...details },
 });
 
-/** Locks an item's source row, which whoever opens or closes it takes first. */
-const lockSource = (tx: Tx, item: { spendingId: string | null }) =>
-  tx.select({ id: spending.id }).from(spending).where(eq(spending.id, item.spendingId!)).for("update");
+type Item = { id: string; spendingId: string | null; payload: unknown };
 
-/** Closes an item that no Job is on any more, if it still waits, with its Audit row. */
-async function close(tx: Tx, workspaceId: string, item: { id: string; spendingId: string | null }, answer: NoticeAnswer, by: AnsweredBy): Promise<boolean> {
-  await lockSource(tx, item);
+/**
+ * Closes an item, if it still waits and no Job is on it any more, with its Audit row. Its source's row is locked before its Jobs
+ * are read, as whoever opens one does: of two answers, each for some of its Jobs, the second sees the first's.
+ */
+async function close(tx: Tx, workspaceId: string, item: Item, answer: NoticeAnswer, by: AnsweredBy): Promise<boolean> {
+  await tx.select({ id: spending.id }).from(spending).where(eq(spending.id, item.spendingId!)).for("update");
+  if ((await members(tx, workspaceId, new Date(), (item.payload as JobLimitPayload).source)).length > 0) return false;
   const [done] = await tx
     .update(questions)
     .set({ status: "answered", answer, answeredAt: new Date(), answeredBy: by })
@@ -153,15 +155,10 @@ async function close(tx: Tx, workspaceId: string, item: { id: string; spendingId
   return true;
 }
 
-/** Closes the item `userId` just answered, in the transaction of that answer, unless other Jobs are still on it: no one else closes it in between. */
+/** Closes the item `userId` just answered, in the transaction of that answer (`close`): no one else closes it in between. */
 export async function closeAnswered(tx: Tx, workspaceId: string, questionId: string, answer: NoticeAnswer, userId: string): Promise<void> {
-  const [item] = (await pendingItems(tx, workspaceId)).filter((q) => q.id === questionId);
-  if (!item) return;
-  // Before its Jobs are read: of two answers, each for some of them, the second sees the first's.
-  await lockSource(tx, item);
-  const source = keyOf((item.payload as JobLimitPayload).source);
-  if ((await members(tx, workspaceId)).some((m) => keyOf(m.source) === source)) return;
-  await close(tx, workspaceId, item, answer, { type: "user", userId });
+  const item = (await pendingItems(tx, workspaceId)).find((q) => q.id === questionId);
+  if (item) await close(tx, workspaceId, item, answer, { type: "user", userId });
 }
 
 /**
@@ -183,8 +180,7 @@ export async function reconcileJobLimits(db: Db, workspaceId: string, now = new 
         .from(questions)
         .where(and(eq(questions.spendingId, spendingId), eq(questions.status, "pending"), sql`${questions.payload}->>'notice' = 'jobLimit'`));
       // Read again under its lock: an answer committed meanwhile may have left no Job on it.
-      const ids = group.map((m) => m.runId);
-      if (open || (await members(tx, workspaceId, now, ids)).length === 0) return false;
+      if (open || (await members(tx, workspaceId, now, first.source)).length === 0) return false;
       const payload: JobLimitPayload = {
         kind: "notice",
         notice: "jobLimit",
@@ -216,7 +212,7 @@ export async function reconcileJobLimits(db: Db, workspaceId: string, now = new 
  * `paused`: whether each of its steps on it waits, and not one that still runs past the limit; `pausedAt`: since when, if known.
  */
 export async function itemJobs(db: Db | Tx, workspaceId: string, p: JobLimitPayload, readerId: string, now = new Date()) {
-  const ofSource = (await members(db, workspaceId, now)).filter((m) => keyOf(m.source) === keyOf(p.source));
+  const ofSource = await members(db, workspaceId, now, p.source);
   const ids = ofSource.map((m) => m.runId);
   const started = new Map(
     ids.length

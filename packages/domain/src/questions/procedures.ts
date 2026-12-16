@@ -341,7 +341,7 @@ const notices = memberProcedure.input(z.object({ status: z.enum(["pending", "all
       ),
     };
     out.push({
-      ...noticeView(q, hidden, await answererOf(context.db, context.access.workspaceId, q.answeredBy, context.actorId)),
+      ...noticeView(q, hidden, await answererOf(context.db, context.access.workspaceId, q, context.actorId)),
       ...(by ? { waiting: await waitingCounts(context.db, context.access.workspaceId, by, readable) } : {}),
       // The other limits on the same work (which say when a top-up leaves it held), and the trigger spending most.
       ...(reads ?? {}),
@@ -455,7 +455,7 @@ const acknowledge = memberProcedure
       .where(and(eq(questionsTable.id, input.questionId), eq(questionsTable.kind, "notice"), inbox(context.db, context.actorId, workspaceId)));
     if (!q) throw new ORPCError("NOT_FOUND", message("questions.notFound"));
     if (!(await context.db.transaction((tx) => acknowledgeNotice(tx, workspaceId, input.questionId, context.actorId))))
-      throw new ORPCError("CONFLICT", await alreadyAnswered(context.db, workspaceId, input.questionId));
+      throw new ORPCError("CONFLICT", await alreadyAnswered(context.db, workspaceId, input.questionId, context.actorId));
     context.engine.questionChanged(workspaceId);
   });
 
@@ -476,7 +476,7 @@ const mute = memberProcedure
     if (!q) throw new ORPCError("NOT_FOUND", message("questions.notFound"));
     const done = await context.db.transaction((tx) => muteNotice(tx, workspaceId, input.questionId, context.actorId));
     if (done === "notMutable") throw new ORPCError("BAD_REQUEST", message("inbox.budget.notMutable"));
-    if (done === "none") throw new ORPCError("CONFLICT", await alreadyAnswered(context.db, workspaceId, input.questionId));
+    if (done === "none") throw new ORPCError("CONFLICT", await alreadyAnswered(context.db, workspaceId, input.questionId, context.actorId));
     context.engine.questionChanged(workspaceId);
   });
 
@@ -499,7 +499,7 @@ async function jobLimitItem(context: { db: Db | Tx; actorId: string; access: { w
       ),
     );
   if (!q) throw new ORPCError("NOT_FOUND", message("questions.notFound"));
-  if (q.status !== "pending") throw new ORPCError("CONFLICT", await alreadyAnswered(context.db, context.access.workspaceId, questionId));
+  if (q.status !== "pending") throw new ORPCError("CONFLICT", await alreadyAnswered(context.db, context.access.workspaceId, questionId, context.actorId));
   return q.payload as JobLimitPayload;
 }
 
@@ -539,7 +539,7 @@ const letGoOn = managerProcedure
             .returning({ id: runs.id })
         : [];
       ids = raised.map((r) => r.id);
-      if (ids.length === 0) throw new ORPCError("CONFLICT", await alreadyAnswered(tx, workspaceId, input.questionId));
+      if (ids.length === 0) throw new ORPCError("CONFLICT", await alreadyAnswered(tx, workspaceId, input.questionId, context.actorId));
       await recordAudit(tx, {
         workspaceId,
         ownerId: context.actorId,
@@ -568,12 +568,12 @@ const stopJobLimit = memberProcedure
     const { workspaceId } = context.access;
     const about = await jobLimitItem(context, input.questionId);
     const ids = await answerable(context.db, workspaceId, about, context.actorId, { runIds: input.runIds, stop: true });
-    if (ids.length === 0) throw new ORPCError("CONFLICT", await alreadyAnswered(context.db, workspaceId, input.questionId));
+    if (ids.length === 0) throw new ORPCError("CONFLICT", await alreadyAnswered(context.db, workspaceId, input.questionId, context.actorId));
     const { stopped, out } = await context.db.transaction(async (tx) => {
       const done = await context.engine.stopRuns(tx, ids, (locked) => answerable(tx, workspaceId, about, context.actorId, { runIds: locked, stop: true }));
       // Read once they are locked: still the caller's to answer, and another answer committed meanwhile is told, not repeated.
       await jobLimitItem({ ...context, db: tx }, input.questionId);
-      if (done.stopped.length === 0) throw new ORPCError("CONFLICT", await alreadyAnswered(tx, workspaceId, input.questionId));
+      if (done.stopped.length === 0) throw new ORPCError("CONFLICT", await alreadyAnswered(tx, workspaceId, input.questionId, context.actorId));
       await recordAudit(tx, {
         workspaceId,
         ownerId: context.actorId,

@@ -266,6 +266,14 @@ test("job limit item › a workflow's agent step at its limit opens an Approval 
   });
   await expect(call(router.questions.stopJobLimit, { questionId: item!.id, runIds: ["run_flow"] }, { context })).rejects.toMatchObject({ code: "CONFLICT" });
   expect(await call(router.questions.stopJobLimit, { questionId: item!.id, runIds: ["run_flow"] }, { context: mia })).toEqual({ jobs: 1 });
+  // Who stopped it is whose it was: said of a run everyone reads, never of one a private chat opened.
+  const late = () => call(router.questions.stopJobLimit, { questionId: item!.id, runIds: ["run_flow"] }, { context });
+  expect((await items(context))[0]).toMatchObject({ answer: { action: "stopped" }, answeredBy: { you: false, name: "mia" } });
+  await expect(late()).rejects.toMatchObject({ message: "Already answered by mia." });
+  await inChat("run_chat");
+  expect((await items(context))[0]).toMatchObject({ answer: { action: "stopped" }, answeredBy: null });
+  await expect(late()).rejects.toMatchObject({ code: "CONFLICT", data: { key: "questions.answer.notPending" } });
+  expect((await items(mia))[0]).toMatchObject({ answeredBy: { you: true } });
 });
 
 test("job limit item › every manager may answer it, a former one can't, and a second answer is told who gave the first", async () => {
