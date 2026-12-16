@@ -3,6 +3,7 @@ import { and, eq } from "drizzle-orm";
 import { expect, test } from "vitest";
 import * as schema from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
+import { permissionsOf } from "../agents/test-support.ts";
 import { ownerContext } from "../runners/test-support.ts";
 import { captureTelemetry } from "../telemetry/testing.ts";
 import { answerConflict, closeStemJob, decide, reopenChanged } from "./resolve.ts";
@@ -256,11 +257,12 @@ test("a tool an agent gains through a decision starts with every action on Ask",
     // A change to its tools waits for the owner; accepted, the tool it gains asks before each action.
     expect(await decide(s.ctx, s.actor, id, { kind: "reset" })).toBe("approval");
     expect(await answerConflict(s.ctx, s.actor, id, true)).toBe("applied");
-    const [grant] = await s.ctx.db
+    const gained = await s.ctx.db
       .select()
       .from(schema.agentTools)
       .where(and(eq(schema.agentTools.agentId, s.agent.id), eq(schema.agentTools.toolId, "tool_notes")));
-    expect(grant!.unasked).toEqual([]);
+    expect(gained).toHaveLength(1);
+    expect(await permissionsOf(s.ctx.db, s.agent.id, "tool_notes")).toEqual({ unasked: [], denied: [] });
   } finally {
     s.remove();
   }
