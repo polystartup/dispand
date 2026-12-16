@@ -200,12 +200,12 @@ async function view(db: Db, row: Row, forJob: boolean) {
 
 /**
  * A trigger's Audit row, in its change's transaction: its agent, name and kind, never its config or instructions. It says when a
- * chat's instructions changed, `own`, or those of the chat its agent opens on (`scope`; `opened`, what they were): `engine/moved.ts`
+ * manual trigger's instructions changed, `own` (a button may become a chat), or those of the chat its agent opens on (`scope`; `opened`, what they were): `engine/moved.ts`
  * reads both. A person's Assistant's trigger is theirs alone and managers read the Audit: its row keeps only the kind.
  */
-async function recordTrigger(
+export async function recordTrigger(
   tx: Tx,
-  context: Pick<InitialContext, "job"> & Pick<Admitted, "actorId" | "access">,
+  context: Parameters<typeof calledBy>[0],
   action: Extract<AuditAction, `trigger.${string}`>,
   row: Pick<Row, "id" | "agentId" | "name" | "kind">,
   { opened, own = false, fields }: { opened: string; own?: boolean; fields?: number },
@@ -349,7 +349,7 @@ const update = memberProcedure
       // How many settings the call gave, never their values.
       await recordTrigger(tx, context, "trigger.updated", updated!, {
         opened,
-        own: config.kind === "manual" && config.placement === "chat" && updated!.instructions !== previous.instructions,
+        own: config.kind === "manual" && updated!.instructions !== previous.instructions,
         fields: Object.keys(input).filter((k) => k !== "id" && input[k as keyof typeof input] !== undefined).length,
       });
       return updated!;

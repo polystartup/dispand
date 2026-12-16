@@ -79,6 +79,7 @@ Its accepted limits:
   message waits in the queue or a turn goes on.
 - Strict permissions switched on or off say nothing yet: no Audit row records it.
 - A skill picked for one message isn't covered, nor what a removal takes from a person's Stem, whose rows don't name it.
+- An agent given all the tables, or all the agents to ask, has those there are: one made or deleted changes nothing of the agent.
 - A permission that strict permissions had stopped honouring, saved again as it was, says nothing: a save is compared by what it stores.
 - A permission that only moves from a skill to the agent shows the line for nothing. So can a plugin's new version, on a runner that doesn't
   load it.

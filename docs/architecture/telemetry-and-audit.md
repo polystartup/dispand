@@ -114,21 +114,21 @@
   (with `fields`, how many settings the call gave) and `trigger.deleted`, by the person or the Job,
   with the agent's id, the trigger's name and its kind (`triggerKind`), never its config or
   instructions (a person's Assistant's trigger keeps only its kind: no trigger id, agent or name,
-  since managers read the Audit and its triggers are that person's alone), and `instructions` `changed` when a chat's
+  since managers read the Audit and its triggers are that person's alone), and `instructions` `changed` when a manual trigger's
   own did or, with `scope` `agent`, when the chat its agent opens on now has others; `trigger.deleted` only
-  for the row the call's delete removed; and the "Chat" trigger `agents.chat` makes for an agent that has none
+  for the row the call's delete removed, or one a plugin no longer has while its agent stays; and the "Chat" trigger `agents.chat` makes for an agent that has none
   (`ensureChat`), by the person who opened it. An edit of an agent, in its transaction
   (`agents/audit.ts`): `agent.updated`, with the agent's id, for its page's save, a tool's
   permission, a command rule removed, an answer remembered for its next Jobs and a table its Job made (a person's Assistant isn't named), and for what a removal takes
-  from it (a table, an agent it may consult, a plugin with its tools, skills and chats; none for a person's Assistant). It says which kinds of settings changed, each as `changed`, never
+  from it (a table, an agent it may consult, a plugin's tools and skills; none for a person's Assistant). It says which kinds of settings changed, each as `changed`, never
   what they were or became: `instructions`, `access` (its skills, tools, tables and bundles, whom it may consult) and `permissions` (with the
   tool's id or the CLI's kind, one more row for each further tool); a new name or model writes a row with none. An edit of a harness:
   `harness.updated`, with its kind, `address` `changed` when its provider or address did, `instructions` when its own did, `permissions` when its permission mode did, and the runner it
   moved to; never the address. A save of a skill, a plugin's update and a decided conflict included: `skill.updated`, with the package's id,
   `content` (its text) and `access` (the tools it brings). A tool pointed elsewhere, or one of its actions turned off or on for the workspace:
   `tool.updated`, with its id, `address` or `permissions`; `content` when it is a plugin's own server and the plugin's update brought another
-  version of it. A tool signed in through OAuth, or given other credentials where it is:
-  `tool.signedIn`, with its id and nothing of the account. A native plugin's grant says whether the agent's set changed (`access`), and its
+  version of it, or it was kept without its plugin, which starts it. A tool signed in through OAuth, or given other credentials where it is:
+  `tool.signedIn`, with its id and nothing of the account. A native plugin's grant, its end with the plugin included, says whether the agent's set changed (`access`), and its
   approved version, by itself or with the plugin's update, whether it is another one (`content`). A native plugin's preference per runner and CLI
   (`runners/workspace-plugin.ts`): `plugin.nativeDeclined` when a person removes it there, so later
   reviews there leave it unticked, and `plugin.nativeDeclineCleared` when they install it there

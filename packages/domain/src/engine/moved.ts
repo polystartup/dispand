@@ -128,9 +128,9 @@ function wroteAt(db: Db, personId: string, runId: string, first = false) {
 /**
  * When the person started their last conversation with the agent, of those they wrote in; null when there is none. Writing in
  * an older one says nothing here: it keeps the instructions it started with, and never said that they changed. With `of`, the
- * last one of those; with none of those, their first one of all: nothing of it was ever said to them.
+ * last one of those; with none of those, their first one of all, or `here` when that was before: nothing of it was ever said to them.
  */
-function startedAt(db: Db, personId: string, agent: { id: string; workspaceId: string }, of?: SQL) {
+function startedAt(db: Db, personId: string, agent: { id: string; workspaceId: string }, of?: SQL, here?: SQL) {
   const started = (at: SQL, which?: SQL) =>
     db
       .select({ at })
@@ -160,19 +160,35 @@ function startedAt(db: Db, personId: string, agent: { id: string; workspaceId: s
         ),
       );
   const last = started(sql`max(${runs.createdAt})`, of);
-  return of ? sql<Date | null>`coalesce((${last}), (${started(sql`min(${runs.createdAt})`)}))` : sql<Date | null>`(${last})`;
+  if (!of) return sql<Date | null>`(${last})`;
+  return sql<Date | null>`coalesce((${last}), least((${started(sql`min(${runs.createdAt})`)}), ${here ?? null}))`;
 }
+
+/** The rows of a Job's sessions, each written as it started there or was taken up again: those on the harness, or all. */
+const sessions = (run: { id: SQLWrapper | string; workspaceId: SQLWrapper | string }, harnessId?: string) =>
+  and(
+    eq(audit.workspaceId, run.workspaceId),
+    eq(audit.jobId, run.id),
+    eq(audit.action, "job.started"),
+    harnessId === undefined ? undefined : sql`${audit.details} ->> 'harnessId' = ${harnessId}`,
+  );
 
 /** The conversations that ran on the harness, or are to: one only picked there, and never written to since, told nothing. */
 function ranOn(db: Db, harnessId: string) {
-  const started = (on?: SQL) =>
-    exists(
-      db
-        .select({ id: audit.id })
-        .from(audit)
-        .where(and(eq(audit.workspaceId, runs.workspaceId), eq(audit.jobId, runs.id), eq(audit.action, "job.started"), on)),
-    );
-  return or(started(sql`${audit.details} ->> 'harnessId' = ${harnessId}`), and(sql`${runs.snapshot} ->> 'harnessId' = ${harnessId}`, not(started())));
+  const started = (on?: string) => exists(db.select({ id: audit.id }).from(audit).where(sessions(runs, on)));
+  return or(started(harnessId), and(sql`${runs.snapshot} ->> 'harnessId' = ${harnessId}`, not(started())));
+}
+
+/**
+ * Since when a harness's own settings count for a run whose person just picked it: their last conversation there, or this one's
+ * last session there when that is later, as the message that started it was sent knowing them.
+ */
+function lastThere(db: Db, personId: string, agent: { id: string; workspaceId: string }, run: RunRow, harnessId: string) {
+  const here = db
+    .select({ at: max(audit.at) })
+    .from(audit)
+    .where(sessions(run, harnessId));
+  return sql`greatest(${startedAt(db, personId, agent, ranOn(db, harnessId), wroteAt(db, personId, run.id, true))}, (${here}))`;
 }
 
 /**
@@ -346,7 +362,7 @@ export async function changedIn(db: Db, run: RunRow, def: WorkflowDef | null): P
   if (!wrote?.at) return job ? changedForNew(db, agent, personId, { harnessId, triggerId: run.jobTriggerId ?? undefined }) : null;
   // One they just picked told them nothing here yet, or not since they left it: what it says counts from the last time it did.
   const picked = step?.chatSelection?.pending && step.harness?.id !== harnessId;
-  const harness = picked ? sql`coalesce(${startedAt(db, personId, agent, ranOn(db, harnessId))}, ${wroteAt(db, personId, run.id, true)})` : at;
+  const harness = picked ? lastThere(db, personId, agent, run, harnessId) : at;
   const since = { agent: at, harness };
   const found = await markOf(db, { workspaceId: run.workspaceId, personId, since }, () =>
     job ? openSession(db, run, agent.id, harnessId, since) : wholeAgent(db, agent.id, harnessId, since),

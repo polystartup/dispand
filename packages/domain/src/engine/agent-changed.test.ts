@@ -1,5 +1,5 @@
 import { call } from "@orpc/server";
-import { and, eq, isNotNull } from "drizzle-orm";
+import { and, eq, inArray, isNotNull } from "drizzle-orm";
 import { expect, onTestFinished, test, vi } from "vitest";
 import { recordAudit } from "../audit/record.ts";
 import { recordSignedIn } from "../audit/tool-call.ts";
@@ -84,8 +84,22 @@ async function quill({ cloud = false } = {}) {
     const resource = { type: "plugin" as const, id: "plugin_guard" };
     await recordAudit(ben.db, { ...by, action: "plugin.nativeApproved", resource, details: { content: "changed" } });
   };
+  /** Carol's run of a workflow whose only step is a chat with the agent, its session there. */
+  const inWorkflow = async () => {
+    const workflow = await call(router.workflows.create, { name: "Draft" }, { context: ben });
+    const def = {
+      trigger: { type: "manual", field: { type: "chat", id: "chat", key: "brief", label: "Brief", agentId: agent.id, prompt: "Gather." } },
+      steps: [],
+      edges: [],
+    };
+    await call(router.workflows.update, { id: workflow.id, name: "Draft", def: def as never }, { context: ben });
+    const { runId } = await call(router.runs.start, { workflowId: workflow.id }, { context: carol });
+    await vi.waitFor(async () => expect(await carol.db.$count(stepRuns, and(eq(stepRuns.runId, runId), isNotNull(stepRuns.sessionId)))).toBe(1));
+    return runId;
+  };
   return {
     withdraw,
+    inWorkflow,
     dropRule,
     ben,
     carol,
@@ -380,15 +394,7 @@ test("a message still in the queue was written when it was queued", async () => 
 test("a workflow's chat says all that changed in its agent once written in, and nothing before", async () => {
   const q = await quill();
   await q.write(q.carol, await q.start(q.carol));
-  const workflow = await call(router.workflows.create, { name: "Draft" }, { context: q.ben });
-  const def = {
-    trigger: { type: "manual", field: { type: "chat", id: "chat", key: "brief", label: "Brief", agentId: q.agent.id, prompt: "Gather." } },
-    steps: [],
-    edges: [],
-  };
-  await call(router.workflows.update, { id: workflow.id, name: "Draft", def: def as never }, { context: q.ben });
-  const { runId } = await call(router.runs.start, { workflowId: workflow.id }, { context: q.carol });
-  await vi.waitFor(async () => expect(await q.carol.db.$count(stepRuns, and(eq(stepRuns.runId, runId), isNotNull(stepRuns.sessionId)))).toBe(1));
+  const runId = await q.inWorkflow();
   await q.save({ systemPrompt: "Write, and tell Ben." });
   expect(await q.inOpen(q.carol, runId)).toBeNull();
   await q.write(q.carol, runId, null);
@@ -432,6 +438,20 @@ test("a chat's instructions say so in a new conversation from that chat, however
   const other = await call(router.agents.create, { ...q.fields, name: "Other" }, { context: q.ben });
   const { triggerId } = await call(router.agents.chat, { agentId: other.id }, { context: q.ben });
   await expect(q.inNew(q.carol, { triggerId })).rejects.toMatchObject({ code: "NOT_FOUND" });
+});
+
+test("a chat's instructions edited while it was a button say so once it is a chat again", async () => {
+  const q = await quill();
+  const { id } = await q.addChat("Answer mail.");
+  await q.write(q.carol, await q.start(q.carol, null, { triggerId: id }));
+  const turn = (placement: "button" | "chat", instructions?: string) =>
+    call(router.triggers.update, { id, config: { kind: "manual", placement }, ...(instructions ? { instructions } : {}) }, { context: q.ben });
+  await turn("button");
+  await turn("chat");
+  expect(await q.inNew(q.carol, { triggerId: id })).toBeNull();
+  await turn("button", "Answer mail, and tell Ben.");
+  await turn("chat");
+  expect(await q.inNew(q.carol, { triggerId: id })).toMatchObject({ reaches: "new" });
 });
 
 test("another chat taking the place of the one the agent opens on says so when its instructions are others", async () => {
@@ -502,6 +522,25 @@ test("a conversation taken to another harness and back says what changed in the 
   await expect(q.write(q.carol, open, null)).rejects.toMatchObject(held);
   await q.write(q.carol, open, change!.mark);
   expect(await q.inOpen(q.carol, open)).toBeNull();
+  // Away and back again, with nothing changed since: she was told.
+  await q.answered(open, q.first);
+  await q.pick(open, q.second);
+  await q.write(q.carol, open, null);
+  await q.answered(open, q.second);
+  await q.pick(open, q.first);
+  expect(await q.inOpen(q.carol, open)).toBeNull();
+});
+
+test("a workflow's chat taken to a harness changed since she wrote there says so, whatever she started elsewhere meanwhile", async () => {
+  const q = await onTwoHarnesses();
+  const runId = await q.inWorkflow();
+  await q.write(q.carol, runId, null);
+  await q.answered(runId, q.first);
+  await q.instruct(q.second, "Ours, and tell Ben.");
+  await q.write(q.carol, await q.start(q.carol));
+  expect(await q.inOpen(q.carol, runId)).toBeNull();
+  await q.pick(runId, q.second);
+  expect(await q.inOpen(q.carol, runId)).toMatchObject({ reaches: "instructions" });
 });
 
 test("a command rule removed while she was on another CLI says so once she is back on its own", async () => {
@@ -559,6 +598,10 @@ test("what is removed from the workspace says so to the people of each agent tha
   await q.ben.db.transaction((tx) => removeElements(tx, context, row, [chat], {}));
   const { triggerId: next } = await call(router.agents.chat, { agentId: q.agent.id }, { context: q.carol });
   expect(next).not.toBe(q.trigger.id);
+  // Another chat of it, which she then starts one from, says nothing of that.
+  const { id: aside } = await q.addChat("Answer mail.");
+  expect(await q.inNew(q.carol, { triggerId: aside })).toBeNull();
+  await q.write(q.carol, await q.start(q.carol, null, { triggerId: aside }));
   expect(await q.inNew(q.carol, { triggerId: next })).not.toBeNull();
 
   // A plugin uninstalled: the tool a skill of the agent needs goes with it, then the plugin's own grant.
@@ -571,10 +614,39 @@ test("what is removed from the workspace says so to the people of each agent tha
   expect(await q.inNew(q.carol, from)).not.toBeNull();
 
   await call(router.agents.setNativePlugins, { agentId: q.agent.id, pluginIds: ["plugin_guard"] }, { context: q.ben });
-  await q.write(q.carol, await q.start(q.carol, undefined, from));
+  const open = await q.start(q.carol, undefined, from);
+  await q.write(q.carol, open);
   expect(await q.inNew(q.carol, from)).toBeNull();
   const { reviewed } = await call(router.plugins.uninstallPreview, { id: "plugin_guard" }, { context: q.ben });
   await call(router.plugins.uninstall, { id: "plugin_guard", reviewed, choices: {} }, { context: q.ben });
   expect(await q.inNew(q.carol, from)).not.toBeNull();
+  // Her open one, on a runner, had it too.
+  expect(await q.inOpen(q.carol, open)).toMatchObject({ reaches: "tools" });
   expect(await q.inNew(q.ben, from)).toBeNull();
+});
+
+test("a plugin's own server kept once its plugin is gone says so: nothing starts it any more", async () => {
+  const q = await quill();
+  const by = { ownerId: q.ben.ownerId, workspaceId: q.ben.workspaceId, kind: "runner" as const, runnerId: q.onRunner.runnerId };
+  await q.ben.db.insert(tools).values([
+    { ...by, id: "tool_own", name: "Own", pluginId: "plugin_guard", pluginComponent: "own" },
+    { ...by, id: "tool_mail", name: "Local mail", runnerTool: "mail", pluginId: "plugin_guard", pluginComponent: "mail" },
+  ]);
+  await q.save({ toolIds: ["tool_own", "tool_mail"] });
+  const open = await q.start(q.carol);
+  await q.write(q.carol, open);
+  const context = { ...q.ben, actorId: q.ben.ownerId, access: { workspaceId: q.ben.workspaceId } };
+  const row = await findPlugin(q.ben.db, q.ben.workspaceId, "plugin_guard");
+  const keep = async (id: string) => {
+    const element = { key: `tool:${id}`, kind: "tool" as const, id, name: id, reasons: [], needs: [], keepOnly: null };
+    await q.ben.db.transaction((tx) => removeElements(tx, context, row, [element], { [element.key]: "keep" }));
+  };
+  // The runner's own server goes on as it was.
+  await keep("tool_mail");
+  expect([await q.inNew(q.carol), await q.inOpen(q.carol, open)]).toEqual([null, null]);
+  await keep("tool_own");
+  expect(await q.ben.db.$count(tools, inArray(tools.id, ["tool_own", "tool_mail"]))).toBe(2);
+  expect(await q.inNew(q.carol)).not.toBeNull();
+  // Her open one only loses it, as it would a tool taken from the agent.
+  expect(await q.inOpen(q.carol, open)).toBeNull();
 });

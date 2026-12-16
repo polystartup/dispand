@@ -253,9 +253,9 @@ const WRITERS: Record<string, [tables: string, Verdict]> = {
   "plugins/servers.ts#addRunnerServer": ["tools", NEW],
   "plugins/uninstall-procedures.ts#removeElements": [
     "agentSkills agentTables agentTools agents plugins skillPackageTools skillPackages tools triggers",
-    ["agent.updated", "instructions", "access"],
+    ACCESS,
   ],
-  "plugins/uninstall-procedures.ts#uninstall": ["plugins", ACCESS],
+  "plugins/uninstall-procedures.ts#uninstall": ["plugins", ["plugin.nativeGranted", "access"]],
   "plugins/update-procedures.ts#approveNative": ["plugins", ["plugin.nativeApproved", "content"]],
   "plugins/update-procedures.ts#markCommunity": ["plugins skillPackages", "where it came from: what it says is told, and its agents only ask before more"],
   "plugins/update-procedures.ts#update": ["? plugins skillPackages", ["tool.updated", "content"]],
