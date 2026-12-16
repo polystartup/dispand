@@ -17,7 +17,7 @@ import { blocksSetup, setupReadiness } from "../platform/readiness.ts";
 import { readableRun } from "../workspace/access.ts";
 import { CATALOG, catalogEntry, declaredActions, defaultDisabled, fillHeaders, MissingSetting, runnerSnippet, searchCatalog } from "./catalog.ts";
 import { AUTHS, TRANSPORTS } from "./mcp.ts";
-import { oauthStep, oauthStore } from "./oauth-store.ts";
+import { newSignIn, oauthStep, oauthStore, sameTarget } from "./oauth-store.ts";
 import { pollableActions, pollableNames } from "./pollable.ts";
 import type { Admitted, InitialContext } from "../rpc/context.ts";
 import type { SecretBox } from "../secrets.ts";
@@ -279,8 +279,13 @@ export const recordToolUpdated = (
   tx: Tx,
   context: Parameters<typeof calledBy>[0],
   toolId: string,
-  details: Pick<AuditDetails, "address" | "permissions" | "content">,
+  details: Pick<AuditDetails, "address" | "permissions" | "content" | "operation">,
 ) => recordAudit(tx, { ...calledBy(context), action: "tool.updated", resource: { type: "tool", id: toolId }, details });
+
+/** Records who ended the tool's OAuth sign-in, if `was` had one: the next one may never be made. */
+async function signedOut(tx: Tx, context: Parameters<typeof calledBy>[0], was: Pick<Row, "id" | "oauthStatus">) {
+  if (was.oauthStatus === "connected" || was.oauthStatus === "reauthorize") await recordToolUpdated(tx, context, was.id, { operation: "signed-out" });
+}
 
 /** The tool calls another server from now on. */
 async function repointed(tx: Tx, context: Parameters<typeof calledBy>[0], toolId: string) {
@@ -409,6 +414,7 @@ const update = managerProcedure
         if (moved) await repointed(tx, context, row.id);
         // An empty value takes a header away: no other account gets what its agents send.
         else if (Object.values(input.headers ?? {}).some(Boolean)) await recordSignedIn(tx, calledBy(context), row.id);
+        else if (!oauth) await signedOut(tx, context, current);
         return { current, row, moved };
       })
       .catch((e: unknown) => nameTaken(e, input.name ?? ""));
@@ -463,30 +469,39 @@ const authorize = memberProcedure
     if (row.kind !== "http" || row.auth !== "oauth") bad("tools.notOauth");
     // An OAuth tool can't hold a secret URL, sealed at start or still in plain: it stops until a manager gives it another.
     if (row.urlSealed !== null || splitSecretUrl(row.url!).secretUrl) bad("tools.oauthNoSecretUrl");
-    const store = oauthStore(context.db, context.secrets, row);
+    const changed = () => new ORPCError("CONFLICT", message("tools.changed"));
+    let now = row;
     let reviewed: string | undefined;
     if (input.client !== undefined) {
       const client = input.client;
-      reviewed = await context.db.transaction(async (tx) => {
-        unchangedSince(await find(tx, context.access.workspaceId, row.id, true), input.reviewed);
-        await oauthStore(tx, context.secrets, row).change((state) => {
-          // Another client: what was had with the last one (its client information, its tokens) goes.
+      now = await context.db.transaction(async (tx) => {
+        const was = await find(tx, context.access.workspaceId, row.id, true);
+        unchangedSince(was, input.reviewed);
+        const saved = await oauthStore(tx, context.secrets, { ...row, oauthSealed: was.oauthSealed }).change((state) => {
+          // Another client: what was had with the last one (its client information, its tokens) goes, and nothing under way brings it back.
+          newSignIn(state);
           state.issuers = {};
           delete state.current;
           if (client) state.entered = { client_id: client.clientId, ...(client.clientSecret ? { client_secret: client.clientSecret } : {}) };
           else delete state.entered;
         });
-        return reviewToken(await find(tx, context.access.workspaceId, row.id));
+        if (!saved) throw changed();
+        await signedOut(tx, context, was);
+        const [ended] = await tx.update(toolsTable).set({ oauthStatus: "authorize" }).where(sameTarget(row)).returning();
+        return ended!;
       });
+      reviewed = reviewToken(now);
     }
+    const store = oauthStore(context.db, context.secrets, now);
     return oauthStep("authorize", row.id, async () => {
       const started = await context.tools.authorize({ ...toolTarget(row, context.secrets), oauth: store });
       if (!started) bad("tools.noSignIn", { host: new URL(row.url!).host });
       // The person who started it: the callback takes it only from their session.
       const pending = { ...started.pending, userId: context.actorId, ...(input.runId ? { runId: input.runId } : {}) };
-      await store.change((state) => {
+      const saved = await store.change((state) => {
         state.pending = pending;
       });
+      if (!saved) throw changed();
       return { url: started.url.href };
     }).catch((error: unknown) => {
       const refused = error instanceof SayError ? new ORPCError(error.code, message(error.say.key, error.say.values)) : error;

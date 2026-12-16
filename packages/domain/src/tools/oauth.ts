@@ -13,7 +13,7 @@ import type { SecretBox } from "../secrets.ts";
 import { ToolError } from "./errors.ts";
 import { refusedListing, type ToolConnector } from "./mcp.ts";
 import { clientDocumentUrl, clientMetadata } from "./oauth-provider.ts";
-import { oauthStep, oauthStore, openState, sameTarget, sealState, stateHash } from "./oauth-store.ts";
+import { oauthStep, oauthStore, openState, sealState, stateHash } from "./oauth-store.ts";
 import { refreshActions, toolTarget } from "./store.ts";
 import type { Engine } from "../engine/engine.ts";
 import { blocksSetup } from "../platform/readiness.ts";
@@ -89,18 +89,20 @@ async function finishFlow(
     return { ...back, ok: false };
   };
   if (params.has("error")) return fail(stored("tools.fail.signInRefused"));
-  // What its agents send goes to this person's account from the moment its tokens are saved.
-  const store = oauthStore(app.db, app.secrets, row, (tx) =>
-    recordSignedIn(tx, { workspaceId: row.workspaceId, ownerId, actor: { type: "user", userId: ownerId } }, row.id),
-  );
+  const done: { connected?: typeof row } = {};
+  // What its agents send goes to this person's account from the moment its tokens are saved: it is connected, and told, in that write.
+  const store = oauthStore(app.db, app.secrets, row, async (tx) => {
+    [done.connected] = await tx.update(toolsTable).set({ oauthStatus: "connected", actionsError: null }).where(eq(toolsTable.id, row.id)).returning();
+    await recordSignedIn(tx, { workspaceId: row.workspaceId, ownerId, actor: { type: "user", userId: ownerId } }, row.id);
+  });
   try {
     await oauthStep("callback", row.id, () => app.tools.finishAuthorization({ ...toolTarget(row, app.secrets), oauth: store }, pending, params));
   } catch (error) {
     if (!(error instanceof ToolError)) logError("tools.oauth callback failed", error, { ref: row.id });
     return fail(error instanceof ToolError ? error.stored : stored("tools.fail.signInUnfinished"));
   }
-  // Only while the tool still signs in to the server the flow was for: one pointed elsewhere meanwhile isn't connected by it.
-  const [connected] = await app.db.update(toolsTable).set({ oauthStatus: "connected", actionsError: null }).where(sameTarget(row)).returning();
+  // Nothing was saved for a tool pointed elsewhere meanwhile, or whose sign-in was changed: it isn't connected by this one.
+  const { connected } = done;
   if (!connected) return { ...back, ok: false };
   // A fresh connection, with the tokens just saved.
   const fresh = await refreshActions(app.db, app.secrets, app.tools, connected).catch((error: unknown) => {

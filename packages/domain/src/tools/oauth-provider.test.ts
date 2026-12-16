@@ -17,6 +17,7 @@ function memoryStore(key: string, log: string[]): OAuthStore & { state: OAuthSta
     change: async (edit) => {
       edit(state);
       log.push(`save ${state.issuers[ISSUER]?.tokens?.refresh_token}`);
+      return true;
     },
     reauthorize: async () => {},
   };
@@ -57,6 +58,15 @@ test("oauth-provider: a set lock is held across the refresh and released after",
   ended.release();
   expect(log.slice(4)).toEqual(["lock tool-locked", "unlock tool-locked"]);
   expect(refreshTurns()).toBe(0);
+});
+
+test("oauth-provider: a callback told as failed saves nothing once its deadline passed", async () => {
+  const log: string[] = [];
+  const store = memoryStore("tool-late", log);
+  const callback = createOAuthProvider(store, { kind: "finish", pending: { state: "s", expiresAt: 0 } }, "https://dispand.test", new Set());
+  callback.release();
+  await callback.provider.saveTokens(tokens(2), ctx);
+  expect(log).toEqual([]);
 });
 
 test("oauth-provider: a waiter uses the tokens the first refresh saved", async () => {

@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { ORPCError } from "@orpc/server";
 import { and, eq, isNull } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
@@ -16,6 +16,15 @@ export const stateHash = (state: string) => createHash("sha256").update(state).d
 
 export const emptyState = (): OAuthState => ({ issuers: {} });
 
+/** The tool's sign-in was just made, or just ended: what is under way for the last one ends with it (`oauthStore`), a flow not finished included. */
+export function newSignIn(state: OAuthState): void {
+  state.signIn = randomUUID();
+  delete state.pending;
+}
+
+/** Which sign-in the state holds: one made before they had ids goes by its issuer; null before the first. */
+const signInIn = (state: OAuthState) => state.signIn ?? state.current ?? null;
+
 export function openState(secrets: SecretBox, toolId: string, sealed: string | null): OAuthState {
   return sealed === null ? emptyState() : (JSON.parse(secrets.open(sealed, oauthAad(toolId))) as OAuthState);
 }
@@ -29,31 +38,46 @@ export function sealState(secrets: SecretBox, toolId: string, state: OAuthState)
   };
 }
 
-/** What a store is bound to: the tool, and the server it signs in to. */
+/** The server a tool signs in to. */
 export type OAuthTarget = { id: string; url: string | null; transport: string | null };
 
 /**
  * The tool's OAuth state in the database, sealed with the secret box; each change on the row
- * locked. Bound to the tool as `row` has it: once it is pointed at another server, or no longer
- * signs in with OAuth, the store reads nothing and writes nothing, so a flow or a refresh still
- * under way never gives the old server's tokens to the new one. `signedIn` runs with the tokens a
- * sign-in hands over, in the write that saves them.
+ * locked. Bound to the tool as `row` has it: once it is pointed at another server, no longer
+ * signs in with OAuth, or its sign-in ended or another was made, the store reads nothing and writes
+ * nothing. So a flow, a call or a refresh still under way never gives the old server's tokens to the
+ * new one, nor brings back the account the tool left. `signedIn` runs with the tokens a sign-in
+ * hands over, in the write that saves them.
  */
-export function oauthStore(db: Db | Tx, secrets: SecretBox, row: OAuthTarget, signedIn?: (tx: Tx) => Promise<unknown>): OAuthStore {
+export function oauthStore(
+  db: Db | Tx,
+  secrets: SecretBox,
+  row: OAuthTarget & { oauthSealed: string | null },
+  signedIn?: (tx: Tx) => Promise<unknown>,
+): OAuthStore {
   const toolId = row.id;
   const mine = sameTarget(row);
+  const held = signInIn(openState(secrets, toolId, row.oauthSealed));
+  /** The state, while it is the one the store is bound to; else what a flow hands over belongs to nobody. */
+  const own = (found: { sealed: string | null } | undefined) => {
+    const state = found && openState(secrets, toolId, found.sealed);
+    return state && signInIn(state) === held ? state : undefined;
+  };
+  const locked = (run: (tx: Tx, state: OAuthState) => Promise<void>) =>
+    db.transaction(async (tx) => {
+      const [found] = await tx.select({ sealed: toolsTable.oauthSealed }).from(toolsTable).where(mine).for("update");
+      const state = own(found);
+      if (state) await run(tx, state);
+      return state !== undefined;
+    });
   return {
     key: toolId,
     async read() {
       const [found] = await db.select({ sealed: toolsTable.oauthSealed }).from(toolsTable).where(mine);
-      return openState(secrets, toolId, found?.sealed ?? null);
+      return own(found) ?? emptyState();
     },
-    async change(edit) {
-      await db.transaction(async (tx) => {
-        const [found] = await tx.select({ sealed: toolsTable.oauthSealed }).from(toolsTable).where(mine).for("update");
-        // Deleted, moved, or no longer an OAuth tool: what the flow hands over belongs to nobody.
-        if (!found) return;
-        const state = openState(secrets, toolId, found.sealed);
+    change: (edit) =>
+      locked(async (tx, state) => {
         const tokens = () => state.issuers[state.current ?? ""]?.tokens;
         const had = tokens();
         edit(state);
@@ -62,11 +86,11 @@ export function oauthStore(db: Db | Tx, secrets: SecretBox, row: OAuthTarget, si
           .set(sealState(secrets, toolId, state))
           .where(mine);
         if (tokens() && tokens() !== had) await signedIn?.(tx);
-      });
-    },
-    async reauthorize() {
-      await db.update(toolsTable).set({ oauthStatus: "reauthorize" }).where(mine);
-    },
+      }),
+    reauthorize: () =>
+      locked(async (tx) => {
+        await tx.update(toolsTable).set({ oauthStatus: "reauthorize" }).where(mine);
+      }),
   };
 }
 

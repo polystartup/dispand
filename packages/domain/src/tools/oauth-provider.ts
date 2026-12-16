@@ -9,7 +9,7 @@ import type {
 } from "@modelcontextprotocol/client";
 import { isLoopback } from "../harnesses/model.ts";
 import { ToolError } from "./errors.ts";
-import { countOAuth } from "./oauth-store.ts";
+import { countOAuth, newSignIn } from "./oauth-store.ts";
 
 /**
  * What Dispand keeps of a tool's OAuth sign-in, sealed whole (`tools/oauth.ts`). Client
@@ -19,6 +19,8 @@ export type OAuthState = {
   issuers: Record<string, { client?: StoredOAuthClientInformation; tokens?: StoredOAuthTokens }>;
   /** The issuer of the tokens saved last: the transport's per-request read names none. */
   current?: string;
+  /** Which sign-in this is: another id once one is made, or ends (`newSignIn`). Absent before the first, and on one made before they had ids. */
+  signIn?: string;
   discovery?: OAuthDiscoveryState;
   /**
    * The client the owner entered, for a server that supports neither metadata documents nor
@@ -35,9 +37,10 @@ export type OAuthStore = {
   /** The tool's id: refreshes of one tool run one at a time. */
   key: string;
   read(): Promise<OAuthState>;
-  change(edit: (state: OAuthState) => void): Promise<void>;
+  /** Whether it was changed: not for a tool that moved or was signed in otherwise since (`oauthStore`). */
+  change(edit: (state: OAuthState) => void): Promise<boolean>;
   /** The tool's grant stopped working: its owner signs in again (`oauth_status = reauthorize`). */
-  reauthorize(): Promise<void>;
+  reauthorize(): Promise<unknown>;
 };
 
 /**
@@ -157,6 +160,21 @@ export function stateSecrets(state: OAuthState): string[] {
 }
 
 /**
+ * Drops what the authorization server refused (`scope`, the SDK's). Of the tokens, only those that were `refused`: another
+ * connection may have refreshed meanwhile (rotation), and a callback whose code is refused used none of them.
+ */
+function discard(
+  state: OAuthState,
+  scope: Parameters<NonNullable<OAuthClientProvider["invalidateCredentials"]>>[0],
+  refused: (tokens: StoredOAuthTokens) => boolean,
+): void {
+  const entry = state.issuers[state.current ?? ""];
+  if ((scope === "all" || scope === "tokens") && entry?.tokens && refused(entry.tokens)) delete entry.tokens;
+  if (scope === "all" || scope === "client") for (const each of Object.values(state.issuers)) delete each.client;
+  if (scope === "all" || scope === "discovery") delete state.discovery;
+}
+
+/**
  * The SDK's `OAuthClientProvider` over a tool's sealed state. The SDK runs discovery, the client
  * metadata document or registration, PKCE, the resource indicator, the issuer checks and the
  * refresh; this only keeps what it hands over. `secrets` collects every token and client secret
@@ -258,6 +276,8 @@ export function createOAuthProvider(store: OAuthStore, mode: OAuthMode, appUrl: 
       return tokens;
     },
     async saveTokens(tokens, ctx) {
+      // A callback that ended (its deadline passed) was told as failed: it connects nothing. A refresh always saves, as its token is used up.
+      if (closed && mode.kind === "finish") return;
       keep(tokens);
       if (mode.kind === "use") countOAuth("refresh", "ok");
       used = tokens.refresh_token;
@@ -266,7 +286,9 @@ export function createOAuthProvider(store: OAuthStore, mode: OAuthMode, appUrl: 
         if (!issuer) return;
         state.issuers[issuer] = { ...state.issuers[issuer], tokens };
         state.current = issuer;
-        if (mode.kind === "finish" && mode.pending.discovery) state.discovery = mode.pending.discovery;
+        if (mode.kind !== "finish") return;
+        newSignIn(state);
+        if (mode.pending.discovery) state.discovery = mode.pending.discovery;
       });
       release();
     },
@@ -312,17 +334,7 @@ export function createOAuthProvider(store: OAuthStore, mode: OAuthMode, appUrl: 
       return (await store.read()).discovery;
     },
     async invalidateCredentials(scope) {
-      if (mode.kind === "finish" && scope === "verifier") return;
-      await store.change((state) => {
-        const issuer = state.current ?? "";
-        if (scope === "all" || scope === "tokens") {
-          // Another connection may have refreshed meanwhile (rotation): its tokens stay.
-          const stored = state.issuers[issuer]?.tokens;
-          if (stored && (mode.kind !== "use" || stored.refresh_token === used)) delete state.issuers[issuer]!.tokens;
-        }
-        if (scope === "all" || scope === "client") for (const entry of Object.values(state.issuers)) delete entry.client;
-        if (scope === "all" || scope === "discovery") delete state.discovery;
-      });
+      await store.change((state) => discard(state, scope, (tokens) => mode.kind === "use" && tokens.refresh_token === used));
     },
   };
 

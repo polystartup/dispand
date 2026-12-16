@@ -90,7 +90,10 @@ export class InstalledTools {
       if (current.disabled.includes(action)) return { ok: false, error: stored("tools.call.disabled", { name: tool.name, action }) };
       if (!current.actions.some((a) => a.name === action)) return { ok: false, error: stored("tools.call.noAction", { name: tool.name, action }) };
       if (tool.kind !== "http") return { ok: false, error: stored("tools.call.onRunner", { name: tool.name }) };
-      return { ok: true, result: await this.connector.callAction(connectionTarget(this.db, this.secrets, tool), action, args, signal) };
+      // At the address the caller read, as whom the tool is signed in now.
+      const { oauthSealed, oauthStatus } = current;
+      const target = connectionTarget(this.db, this.secrets, { ...tool, oauthSealed, oauthStatus });
+      return { ok: true, result: await this.connector.callAction(target, action, args, signal) };
     } catch (error) {
       if (error instanceof ToolError) return { ok: false, error: error.stored };
       if (error instanceof SecretError) return { ok: false, error: stored("tools.call.headers", { name: tool.name }) };
