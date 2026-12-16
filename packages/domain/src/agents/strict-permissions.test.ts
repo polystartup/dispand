@@ -1,7 +1,7 @@
 import { call } from "@orpc/server";
 import { and, eq, sql } from "drizzle-orm";
 import { JOB_STEP } from "../engine/job-def.ts";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, expect, onTestFinished, test, vi } from "vitest";
 import { audit, plugins, questions, runs, stepRuns, tools } from "../db/schema.ts";
 import { sessionTooling, toolingOf } from "../engine/tooling.ts";
 import { snapshotToolPermissions } from "../platform/proposals.ts";
@@ -186,7 +186,10 @@ test("each switch of strict permissions leaves one Audit row, with who and the n
   // Again, its settings row there this time.
   await strict(true);
   expect(await rows()).toEqual([row("on"), row("off"), row("on")]);
-  // The row can't be written: the switch isn't made.
+  // The row can't be written: the switch isn't made. The next test files use the same database.
+  onTestFinished(async () => {
+    await context.db.execute(sql`alter table audit drop constraint if exists refused`);
+  });
   await context.db.execute(sql`alter table audit add constraint refused check (details ->> 'status' is distinct from 'off') not valid`);
   await expect(strict(false)).rejects.toThrow();
   expect(await call(router.workspace.strictPermissions, undefined, { context })).toEqual({ strict: true });
