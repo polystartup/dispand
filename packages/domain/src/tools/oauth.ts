@@ -4,7 +4,7 @@ import { recordSignedIn } from "../audit/tool-call.ts";
 import type { Auth } from "../auth.ts";
 import type { Db } from "../db/client.ts";
 import { inScope, SYSTEM } from "../db/scope.ts";
-import { agents, runs, tools as toolsTable, triggers, workspaces } from "../db/schema.ts";
+import { runs, tools as toolsTable, workspaces } from "../db/schema.ts";
 import { asMember } from "../workspace/authorize.ts";
 import { answerRefusal } from "../workspace/gate.ts";
 import { logError } from "../log.ts";
@@ -116,36 +116,19 @@ async function finishFlow(
 }
 
 /**
- * The app path of the person's Job `runId`, in its workspace (`w`): a Job of a chat trigger that
- * is on opens as the sidebar opens it (Stem's by its run alone, another agent's with its agent and
- * trigger), any other (a button's, a schedule's, a chat since turned off) on its Job's page, which
- * the chat page refuses. Built from the run's and trigger's rows only; null for a run that is no longer theirs.
+ * The app path of the person's Job `runId`, in its workspace (`w`): a conversation's is the chat page, as
+ * everywhere it is linked, any other's (a button's, a schedule's) its Job's page. Built from the run's row only;
+ * null for a run that is no longer theirs.
  */
 async function conversationPath(db: Db, ownerId: string, runId: string): Promise<string | null> {
   const [run] = await db
-    .select({
-      agentId: runs.agentId,
-      triggerId: runs.triggerId,
-      workspaceId: runs.workspaceId,
-      builtIn: agents.builtIn,
-      config: triggers.config,
-      enabled: triggers.enabled,
-    })
+    .select({ workspaceId: runs.workspaceId, conversationId: runs.conversationId })
     .from(runs)
-    .leftJoin(agents, eq(agents.id, runs.agentId))
-    .leftJoin(triggers, eq(triggers.id, runs.triggerId))
     .where(and(eq(runs.id, runId), eq(runs.ownerId, ownerId)));
   if (!run) return null;
-  const w = new URLSearchParams({ w: run.workspaceId });
-  const chat = run.enabled === true && run.config?.kind === "manual" && run.config.placement === "chat";
-  if (!chat || !run.agentId || !run.triggerId) return `/settings/workflows/runs/${encodeURIComponent(runId)}?${w.toString()}`;
-  const search = new URLSearchParams({ run: runId });
-  if (run.builtIn !== "assistant") {
-    search.set("agent", run.agentId);
-    search.set("trigger", run.triggerId);
-  }
-  search.set("w", run.workspaceId);
-  return `/assistant?${search.toString()}`;
+  const w = { w: run.workspaceId };
+  if (run.conversationId !== runId) return `/settings/workflows/runs/${encodeURIComponent(runId)}?${new URLSearchParams(w).toString()}`;
+  return `/assistant?${new URLSearchParams({ run: runId, ...w }).toString()}`;
 }
 
 /**

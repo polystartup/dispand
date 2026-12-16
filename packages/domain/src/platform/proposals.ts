@@ -36,6 +36,7 @@ import type { TableScope } from "./bundles.ts";
 import { tableScope } from "./rights.ts";
 import { splitSecretUrl } from "../tools/store.ts";
 import { visible } from "../triggers/procedures.ts";
+import { readableRun } from "../workspace/access.ts";
 import { manages, placeOfRun } from "../workspace/authorize.ts";
 import { workspacePeopleRows } from "../workspace/people.ts";
 import type { JobIdentity, PlatformApp } from "./call.ts";
@@ -832,16 +833,17 @@ const strings = (value: unknown): string[] =>
 /**
  * A proposal as whoever decides on it reads it: every item whole, with the keys of its input that are
  * ids (`refs`), and a name for each of those ids as they are now. An id with no name here names
- * nothing the reader may open: the Inbox says so. Null for anyone but the addressee its Approval has
- * now, read with it (a question moved on, `QuestionFlow.readdress`, takes the right with it), or, while
- * none asks for it, its Job's person. A Job reads those it made itself alone, to revise and apply them:
- * what its person is sent is that person's, not a Job's in their name.
+ * nothing the reader may open: the Inbox says so. Null for a person who is neither the addressee its
+ * Approval has now, read with it (a question moved on, `QuestionFlow.readdress`, takes the right with
+ * it), nor a reader of the run that made it (`readableRun`): only the addressee decides. A Job reads
+ * those it made itself alone, to revise and apply them: what its person is sent is that person's, not
+ * a Job's in their name.
  */
 export async function proposalView(db: Db, reader: string | Pick<JobIdentity, "runId" | "ownerId">, proposalId: string) {
   const readerId = typeof reader === "string" ? reader : reader.ownerId;
   const reads =
     typeof reader === "string"
-      ? or(eq(questions.addresseeId, readerId), and(isNull(proposals.questionId), eq(proposals.ownerId, readerId)))
+      ? or(eq(questions.addresseeId, readerId), readableRun({ db, ownerId: readerId }))
       : eq(proposals.runId, reader.runId);
   const [found] = await db
     .select({ row: proposals, workspaceId: runs.workspaceId })
