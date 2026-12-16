@@ -43,11 +43,11 @@ afterEach(() => {
   vi.resetAllMocks();
 });
 
-function show() {
+function show(client = createQueryClient({ defaultOptions: { queries: { retry: false } } })) {
   const Part = ArtifactPart as unknown as React.ComponentType<{ result: object }>;
   render(
     <I18nextProvider i18n={createI18n("en")}>
-      <QueryClientProvider client={createQueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <QueryClientProvider client={client}>
         <Part result={{ kind: "artifact", artifactId: "art", title: "Chart", format: "html", size: 12 }} />
       </QueryClientProvider>
     </I18nextProvider>,
@@ -78,4 +78,36 @@ test("one its reader never ran reads nothing of its code until they click Run, a
   await vi.waitFor(() => expect(write).toHaveBeenCalledOnce());
   expect(fake.artifacts.setConsent.mock.calls[0]![0]).toEqual({ id: "art", given: true });
   expect((await screen.findByRole("alert")).textContent).toContain("wasn't saved");
+});
+
+test("coming back to the chat asks the server again: one stopped on another device since doesn't run", async () => {
+  const client = createQueryClient({ defaultOptions: { queries: { retry: false } } });
+  fake.artifacts.consent.mockResolvedValueOnce(true).mockResolvedValue(false);
+  show(client);
+  scrollTo();
+  await vi.waitFor(() => expect(write).toHaveBeenCalledOnce());
+  cleanup();
+  await new Promise((done) => setTimeout(done));
+  show(client);
+  expect(screen.queryByRole("button", { name: "Stop" })).toBeNull();
+  scrollTo();
+  await screen.findByRole("button", { name: "Run" });
+  expect(write).toHaveBeenCalledOnce();
+});
+
+test("Stop clicked while Run is still being saved is saved after it", async () => {
+  fake.artifacts.consent.mockResolvedValue(false);
+  let runSaved = () => {};
+  fake.artifacts.setConsent.mockImplementationOnce(() => new Promise<undefined>((resolve) => (runSaved = () => resolve(undefined))));
+  show();
+  scrollTo();
+  fireEvent.click(await screen.findByRole("button", { name: "Run" }));
+  fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Run" }));
+  await vi.waitFor(() => expect(fake.artifacts.setConsent).toHaveBeenCalledOnce());
+  fireEvent.click(await screen.findByRole("button", { name: "Stop" }));
+  await screen.findByRole("button", { name: "Run" });
+  expect(fake.artifacts.setConsent).toHaveBeenCalledOnce();
+  runSaved();
+  await vi.waitFor(() => expect(fake.artifacts.setConsent).toHaveBeenCalledTimes(2));
+  expect(fake.artifacts.setConsent.mock.calls[1]![0]).toEqual({ id: "art", given: false });
 });

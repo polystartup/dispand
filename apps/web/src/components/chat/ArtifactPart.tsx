@@ -64,9 +64,11 @@ export const ArtifactPart: ToolCallMessagePartComponent<Record<string, never>, A
   const id = result?.artifactId ?? "";
   const client = useQueryClient();
   const asked = orpc.artifacts.consent.queryOptions({ input: { id } });
-  const consent = useQuery({ ...asked, enabled: !!result && seen, staleTime: Infinity });
-  const running = consent.data === true;
-  const save = useMutation(orpc.artifacts.setConsent.mutationOptions());
+  // Asked again at each visit, never from the last one's cache: it may have been stopped elsewhere since.
+  const consent = useQuery({ ...asked, enabled: !!result && seen, staleTime: Infinity, gcTime: 0 });
+  const running = seen && consent.data === true;
+  // One at a time, so the last choice is the one kept.
+  const save = useMutation({ ...orpc.artifacts.setConsent.mutationOptions(), scope: { id: `artifact-consent-${id}` } });
   // Here at once, whatever becomes of the save: what is stopped stops.
   const choose = async (given: boolean) => {
     setFailed(false);
