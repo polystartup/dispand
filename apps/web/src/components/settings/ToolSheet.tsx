@@ -61,6 +61,14 @@ function changedFrom(
   };
 }
 
+const origin = (value: string) => {
+  try {
+    return new URL(value).origin;
+  } catch {
+    return "";
+  }
+};
+
 /** "Add MCP server", or the editor of a tool with its actions. Mount it only while open. */
 export function ToolSheet({ tool, onClose, onSaved }: Props) {
   const { t } = useTranslation("tools");
@@ -73,7 +81,7 @@ export function ToolSheet({ tool, onClose, onSaved }: Props) {
   const [nextKey, setNextKey] = useState(headers.length);
   const [error, setError] = useState<string | null>(null);
   const [current, setCurrent] = useState(tool);
-  const [opened] = useState(tool);
+  const [opened, setOpened] = useState(tool);
   const [askClient, setAskClient] = useState(false);
 
   const create = useMutation(orpc.tools.create.mutationOptions());
@@ -96,13 +104,6 @@ export function ToolSheet({ tool, onClose, onSaved }: Props) {
   const busy = actionEnabled.isPending || create.isPending || update.isPending || del.isPending || refresh.isPending || authorize.isPending;
 
   // Saved headers are for the server they were entered for: another origin or transport starts without them.
-  const origin = (value: string) => {
-    try {
-      return new URL(value).origin;
-    } catch {
-      return "";
-    }
-  };
   const elsewhere = current?.kind === "http" && (origin(url.trim()) !== origin(current.url ?? "") || transport !== current.transport);
   const unsavedTarget = current?.kind === "http" && (url.trim() !== (current.url ?? "") || transport !== current.transport);
   const setRow = (key: number, patch: Partial<HeaderRow>) => setHeaders((rows) => rows.map((r) => (r.key === key ? { ...r, ...patch } : r)));
@@ -147,7 +148,12 @@ export function ToolSheet({ tool, onClose, onSaved }: Props) {
       const message = errorMessage(e, t("sheet.connectFailed"));
       setError(message);
       // The server's authorization server wants a client id it gave the owner: its fields open.
-      if (["tools.fail.needsClient", "tools.fail.otherAuthServer"].includes((e as { data?: { key?: string } }).data?.key ?? "")) setAskClient(true);
+      const { key = "", reviewed } = (e as { data?: { key?: string; reviewed?: string } }).data ?? {};
+      if (["tools.fail.needsClient", "tools.fail.otherAuthServer"].includes(key)) setAskClient(true);
+      if (!reviewed) return;
+      // The client was saved before its sign-in failed: what this page sends next goes with its own write.
+      setCurrent({ ...current, reviewed, enteredClientId: client?.clientId ?? null });
+      if (opened?.reviewed === current.reviewed) setOpened({ ...opened, reviewed });
     }
   }
 

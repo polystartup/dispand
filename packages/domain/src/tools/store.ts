@@ -89,7 +89,7 @@ type PluginServerView = { plugin: string; entry: NonNullable<PluginComponents["m
  * ran out is no one's change; another one, or a first one, is. The URL as views show it: no secret goes in the hash.
  * The client id, which views show too, follows the hash as it is.
  */
-const reviewToken = (row: Row) => {
+export const reviewToken = (row: Row) => {
   const hash = canonicalHash([
     row.url && splitSecretUrl(row.url).url,
     row.urlSealed,

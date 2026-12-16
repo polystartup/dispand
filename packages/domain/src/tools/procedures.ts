@@ -11,7 +11,7 @@ import { recordSignedIn } from "../audit/tool-call.ts";
 import type { Tx } from "../db/client.ts";
 import { newId } from "../ids.ts";
 import { logError } from "../log.ts";
-import { message, type MessageKey } from "../messages/index.ts";
+import { message, type MessageKey, SayError } from "../messages/index.ts";
 import { managerProcedure, memberProcedure, notJob } from "../rpc/context.ts";
 import { blocksSetup, setupReadiness } from "../platform/readiness.ts";
 import { readableRun } from "../workspace/access.ts";
@@ -54,6 +54,7 @@ import {
   splitSecretUrl,
   urlAad,
   Reviewed,
+  reviewToken,
   unchangedSince,
 } from "./store.ts";
 
@@ -463,9 +464,10 @@ const authorize = memberProcedure
     // An OAuth tool can't hold a secret URL, sealed at start or still in plain: it stops until a manager gives it another.
     if (row.urlSealed !== null || splitSecretUrl(row.url!).secretUrl) bad("tools.oauthNoSecretUrl");
     const store = oauthStore(context.db, context.secrets, row);
+    let reviewed: string | undefined;
     if (input.client !== undefined) {
       const client = input.client;
-      await context.db.transaction(async (tx) => {
+      reviewed = await context.db.transaction(async (tx) => {
         unchangedSince(await find(tx, context.access.workspaceId, row.id, true), input.reviewed);
         await oauthStore(tx, context.secrets, row).change((state) => {
           // Another client: what was had with the last one (its client information, its tokens) goes.
@@ -474,6 +476,7 @@ const authorize = memberProcedure
           if (client) state.entered = { client_id: client.clientId, ...(client.clientSecret ? { client_secret: client.clientSecret } : {}) };
           else delete state.entered;
         });
+        return reviewToken(await find(tx, context.access.workspaceId, row.id));
       });
     }
     return oauthStep("authorize", row.id, async () => {
@@ -485,6 +488,11 @@ const authorize = memberProcedure
         state.pending = pending;
       });
       return { url: started.url.href };
+    }).catch((error: unknown) => {
+      const refused = error instanceof SayError ? new ORPCError(error.code, message(error.say.key, error.say.values)) : error;
+      if (reviewed === undefined || !(refused instanceof ORPCError)) throw error;
+      // The client stays saved though its sign-in failed: the page that sent it goes on from its own write, read in that write.
+      throw new ORPCError(refused.code, { message: refused.message, data: { ...(refused.data as object), reviewed } });
     });
   });
 

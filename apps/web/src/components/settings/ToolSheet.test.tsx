@@ -204,6 +204,26 @@ test("a client id is entered for the tool as shown, and a plain Connect says not
   expect(fake.tools.authorize.mock.calls[1]![0]).toEqual({ id: "tool_mail", client: { clientId: "given-id-2" }, reviewed: "as-opened" });
 });
 
+test("a client id the server refuses can be corrected and tried again: what this page saved is no one else's change", async () => {
+  const refused = (reviewed: string) => Object.assign(new Error("no"), { code: "BAD_REQUEST", data: { key: "tools.noSignIn", reviewed } });
+  fake.tools.authorize.mockRejectedValueOnce(refused("with-mine")).mockRejectedValueOnce(refused("with-mine-again"));
+  fake.tools.update.mockRejectedValue(new Error("no"));
+  sheet();
+  const user = userEvent.setup();
+  await user.click(screen.getByRole("button", { name: "Enter a client id" }));
+  await user.type(screen.getByLabelText("Client id"), "wrong");
+  await user.click(screen.getByRole("button", { name: "Connect" }));
+  expect(await screen.findByRole("alert")).toBeTruthy();
+  await user.clear(screen.getByLabelText("Client id"));
+  await user.type(screen.getByLabelText("Client id"), "right");
+  await user.click(screen.getByRole("button", { name: "Connect" }));
+  expect(fake.tools.authorize.mock.calls[1]![0]).toEqual({ id: "tool_mail", client: { clientId: "right" }, reviewed: "with-mine" });
+  // The address was the problem: it is saved over what this page saved too.
+  await user.type(screen.getByLabelText("URL"), "/v2");
+  await user.click(screen.getByRole("button", { name: "Save" }));
+  expect(fake.tools.update.mock.calls[0]![0]).toMatchObject({ reviewed: "with-mine-again" });
+});
+
 const withKey = {
   id: "firecrawl",
   kind: "http",

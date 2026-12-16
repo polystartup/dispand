@@ -85,6 +85,24 @@ test("a client entered on an outdated page never replaces the one a colleague en
   await expect(enter("mine", moved.reviewed)).rejects.not.toMatchObject(changed);
 });
 
+test("a client whose sign-in fails gives its page the token to go on with, and no one else's change since", async () => {
+  const context = await ownerContext();
+  const page = await call(router.tools.create, { name: "Mail", url: await fake(), transport: "streamable-http", headers: {}, auth: "oauth" }, { context });
+  const enter = (clientId: string, reviewed: string) =>
+    call(router.tools.authorize, { id: page.id, client: { clientId }, reviewed }, { context }).then(
+      () => undefined,
+      (e: unknown) => (e as { data: { key: string; reviewed: string } }).data,
+    );
+  const first = (await enter("wrong", page.reviewed))!;
+  expect(first.key).not.toBe("tools.changed");
+  expect(first.reviewed).toBe((await call(router.tools.get, { id: page.id }, { context })).reviewed);
+  const second = (await enter("right", first.reviewed))!;
+  expect(second.key).not.toBe("tools.changed");
+  // A colleague signs in: the page's token stays the one of its own write.
+  await context.db.update(tools).set({ oauthStatus: "connected" }).where(eq(tools.id, page.id));
+  await expect(call(router.tools.update, { id: page.id, url: await fake(), reviewed: second.reviewed }, { context })).rejects.toMatchObject(changed);
+});
+
 test("a catalog tool's key saved on an outdated page never replaces the one a colleague saved", async () => {
   const owner = await ownerContext();
   // Its real server is never reached.
