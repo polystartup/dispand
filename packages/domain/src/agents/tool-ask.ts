@@ -140,12 +140,11 @@ export async function strictTargets(
 type Decision = typeof agentToolDecisions.$inferSelect;
 
 /**
- * The one rule for a saved Run: it holds for the tool's address it was given for and, with strict permissions, for what was
- * reviewed then. One that doesn't asks; an Off and an Ask are bound to nothing.
+ * The one rule for a saved Run: with strict permissions, it holds for what was reviewed when it was given. One that doesn't
+ * asks; an Off and an Ask are bound to nothing.
  */
-const holds = (strict: StrictTargets | null, row: Decision, tool: Parameters<StrictTargets>[0] & { addressRevision: number }) => {
-  if (row.decision !== "run" || row.addressRevision !== tool.addressRevision) return false;
-  if (!strict) return true;
+const holds = (strict: StrictTargets | null, row: Decision, tool: Parameters<StrictTargets>[0]) => {
+  if (row.decision !== "run" || !strict) return row.decision === "run";
   const current = strict(tool);
   return current !== null && current === row.strictTarget;
 };
@@ -269,9 +268,8 @@ async function writePermission(db: Db | Tx, workspaceId: string, to: Change, rem
 }
 
 /** A Run of the tool as it is now: what it is checked against at each use (`holds`). */
-const runOn = (tool: Parameters<StrictTargets>[0] & { addressRevision: number }, strict: StrictTargets | null) => ({
+const runOn = (tool: Parameters<StrictTargets>[0], strict: StrictTargets | null) => ({
   decision: "run" as const,
-  addressRevision: tool.addressRevision,
   strictTarget: strict?.(tool) ?? null,
 });
 
@@ -283,7 +281,7 @@ async function decide(tx: Tx, rows: (typeof agentToolDecisions.$inferInsert)[], 
   else
     await insert.onConflictDoUpdate({
       target: [agentToolDecisions.agentId, agentToolDecisions.toolId, agentToolDecisions.action],
-      set: { decision: sql`excluded.decision`, addressRevision: sql`excluded.address_revision`, strictTarget: sql`excluded.strict_target` },
+      set: { decision: sql`excluded.decision`, strictTarget: sql`excluded.strict_target` },
     });
 }
 
@@ -310,7 +308,6 @@ type SavedTool = Pick<
   | "runnerId"
   | "runnerTool"
   | "permissionRevision"
-  | "addressRevision"
   | "disabled"
   | "pluginId"
   | "actionsError"
@@ -394,11 +391,7 @@ async function endRuns(tx: Tx, of: SQL, ended?: SQL) {
   const { agentId, toolId, action, decision } = agentToolDecisions;
   const runs = and(of, eq(decision, "run"));
   await tx.select({ action }).from(agentToolDecisions).where(runs).orderBy(agentId, toolId, action).for("update");
-  const rows = await tx
-    .update(agentToolDecisions)
-    .set({ decision: "ask", addressRevision: null, strictTarget: null })
-    .where(and(runs, ended))
-    .returning({ agentId, toolId });
+  const rows = await tx.update(agentToolDecisions).set({ decision: "ask", strictTarget: null }).where(and(runs, ended)).returning({ agentId, toolId });
   return [...new Map(rows.map((r) => [`${r.agentId} ${r.toolId}`, r])).values()];
 }
 
@@ -427,6 +420,11 @@ export const endRunsLostWith = (tx: Tx, packageId: string) =>
 /** `endLostRuns` for every agent of the workspace, once a plugin's skills or tools went. */
 export const endRunsLostIn = (tx: Tx, workspaceId: string) =>
   endLostRuns(tx, inArray(agentToolDecisions.agentId, tx.select({ id: agents.id }).from(agents).where(eq(agents.workspaceId, workspaceId))));
+
+/** The tool now stands for another server: its Runs were given for the one before, so every action asks again, whatever it is called there. */
+export async function askAgain(db: Db | Tx, toolId: string) {
+  await db.transaction((tx) => endRuns(tx, eq(agentToolDecisions.toolId, toolId)));
+}
 
 /**
  * The tool's server listed its actions again: the Runs of those it no longer lists end, and the agents they were of are returned.

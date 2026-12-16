@@ -257,7 +257,6 @@ async function attach(
           runnerId: toolsTable.runnerId,
           runnerTool: toolsTable.runnerTool,
           permissionRevision: toolsTable.permissionRevision,
-          addressRevision: toolsTable.addressRevision,
           disabled: toolsTable.disabled,
           pluginId: toolsTable.pluginId,
           actionsError: toolsTable.actionsError,
@@ -433,8 +432,7 @@ async function settingsOf(tx: Tx, agentId: string) {
   if (!agent) return undefined;
   const stored = await storedPermissions(tx, agentId);
   // A Run with what it was given for: given again for a tool that changed, it is another.
-  const permissions = (toolId: string) =>
-    stored.filter((r) => r.toolId === toolId && r.decision !== "ask").map((r) => [r.action, r.decision, r.addressRevision, r.strictTarget]);
+  const permissions = (toolId: string) => stored.filter((r) => r.toolId === toolId && r.decision !== "ask").map((r) => [r.action, r.decision, r.strictTarget]);
   return { ...(await agentValues(tx, agent)), permissions };
 }
 type Settings = NonNullable<Awaited<ReturnType<typeof settingsOf>>>;

@@ -577,11 +577,11 @@
   skill packages, or both. Five rules say how long it holds:
   - **An Off is tied to nothing.** It stays when the tool's address, its skill or its listing changes, when the agent loses the tool, and
     when it gets it back; it holds too for a tool that a skill picked for one message brings.
-  - **A Run carries what it was given for, checked at each use** (`holds` in `agents/tool-ask.ts`, the one rule for every reader):
-    the tool's address (`tools.address_revision`, raised by another address, transport or runner tool and by a move to another runner, and
-    never lowered, so pointing the tool back revives nothing) and, under strict permissions, the strict target below.
+  - **Under strict permissions, a Run carries what was reviewed, checked at each use** (`holds` in `agents/tool-ask.ts`, the one rule for
+    every reader): the strict target below.
   - **A Run ends when what it was given for goes.** When the agent has the tool in no way any more (its own save, a package edited, a plugin
-    uninstalled), or when the tool's server stops listing the action, it becomes an Ask in that same transaction: given back, the action asks, and
+    uninstalled), when the tool stands for another server (another address, transport or runner tool, or a move to another runner:
+    `askAgain`), or when its server stops listing the action, it becomes an Ask in that same transaction: given back, or pointed back, the action asks, and
     no default makes it run. A listing that ends some writes an `agent.updated` Audit row for each agent (`reason`: `unlisted`), and one asked at an address the tool has
     left, or before the last one stored, changes nothing. While the agent keeps the tool in some way, it keeps its Runs. An action turned off for everyone
     isn't concerned: its Run waits for it to be turned on.

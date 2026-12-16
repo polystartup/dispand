@@ -1,6 +1,7 @@
 import { ORPCError } from "@orpc/server";
 import { and, asc, eq, isNull, ne, sql } from "drizzle-orm";
 import { z } from "zod";
+import { askAgain } from "../agents/tool-ask.ts";
 import { toolHolder } from "../agents/usage.ts";
 import { McpServerName } from "@dispand/runner-protocol";
 import { runs, tools as toolsTable } from "../db/schema.ts";
@@ -48,7 +49,6 @@ import {
   authOf,
   NO_OAUTH,
   toolColumn,
-  ANOTHER_ADDRESS,
   createTool,
   splitSecretUrl,
   urlAad,
@@ -277,6 +277,7 @@ export const recordToolUpdated = (
 
 /** The tool calls another server from now on. */
 async function repointed(tx: Tx, context: Parameters<typeof calledBy>[0], toolId: string) {
+  await askAgain(tx, toolId);
   await recordToolUpdated(tx, context, toolId, { address: "changed" });
 }
 
@@ -308,7 +309,7 @@ async function updateRunnerTool(
       name: input.name ?? current.name,
       runnerId,
       runnerTool,
-      ...(moved ? { actions: [], refreshedAt: null, catalogId: null, ...ANOTHER_ADDRESS } : {}),
+      ...(moved ? { actions: [], refreshedAt: null, catalogId: null, permissionRevision: sql`${toolsTable.permissionRevision} + 1` } : {}),
     })
     .where(eq(toolsTable.id, current.id))
     .returning();
@@ -384,7 +385,7 @@ const update = managerProcedure
             auth: authOf(oauth, headersSealed),
             ...oauthColumns,
             // Another server's actions don't describe this one, nor does the catalog entry it came from.
-            ...(moved ? { actions: [], refreshedAt: null, catalogId: null, ...ANOTHER_ADDRESS } : {}),
+            ...(moved ? { actions: [], refreshedAt: null, catalogId: null, permissionRevision: sql`${toolsTable.permissionRevision} + 1` } : {}),
           })
           // A write that holds only while a field is as it was read (a Stem decision): compared in the write itself.
           .where(

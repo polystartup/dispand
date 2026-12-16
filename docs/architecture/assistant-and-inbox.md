@@ -129,11 +129,10 @@
   the Runs start from the actions' `readOnly` (the server's `readOnlyHint`, kept at
   listing), or for a catalog tool from its entry's `unasked` alone (`defaultUnasked`), when `agents.create` or `agents.update` adds the tool, only for actions
   nobody decided yet, and are then changed by `agents.setToolPermission` or a future-run answer (`agents.toolAsk` reads them;
-  changing permissions is a proposal-only platform grant). A row is the agent's whichever way it has the tool, chosen or with its skill packages. A Run holds only for the
-  `tools.address_revision` it was given for and, with the workspace's
-  strict permissions on (`workspace.setStrictPermissions`, migration 0081), while its `strict_target` (the target with the tool's listed actions and schemas, its
+  changing permissions is a proposal-only platform grant). A row is the agent's whichever way it has the tool, chosen or with its skill packages. With the workspace's
+  strict permissions on (`workspace.setStrictPermissions`, migration 0081), a Run holds only while its `strict_target` (the target with the tool's listed actions and schemas, its
   plugin's commit, the `fingerprint` of each package that brings a tool the agent didn't choose, and the agent's `revision`) still matches
-  (`holds`); whatever takes the tool from the agent, or the action from the tool's listing, makes it an Ask (`endLostRuns`, `endUnlistedRuns`). What each rule protects against: [security/agents.md](../security/agents.md).
+  (`holds`); whatever takes the tool from the agent, points it at another server or takes the action from its listing makes it an Ask (`endLostRuns`, `askAgain`, `endUnlistedRuns`). What each rule protects against: [security/agents.md](../security/agents.md).
   Every read and write of these rows is in `agents/tool-ask.ts` (a test holds the rest of the code
   to it); `savedPermissions` there is what `toolingOf`, `agents.toolAsk` and proposals read, `unaskedByAgent` what polls do.
   `agent_tools.unasked`, `denied` and `strict_target` and the table `agent_skill_tool_permissions`, where they were before, are read by nothing: they go in the next release. A Job's session start names those actions (`unasked`, their

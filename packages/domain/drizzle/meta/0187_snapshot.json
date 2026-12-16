@@ -1,5 +1,5 @@
 {
-  "id": "f46529e4-a09c-4f83-8b67-fef15dae207d",
+  "id": "17b0681e-4039-4a2c-af83-56767967b564",
   "prevId": "320a758b-42a2-4db3-917a-bc287ecbc664",
   "version": "7",
   "dialect": "postgresql",
@@ -656,12 +656,6 @@
           "primaryKey": false,
           "notNull": true
         },
-        "address_revision": {
-          "name": "address_revision",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
         "strict_target": {
           "name": "strict_target",
           "type": "text",
@@ -731,9 +725,9 @@
           "name": "agent_tool_decisions_decision_check",
           "value": "\"agent_tool_decisions\".\"decision\" in ('run', 'ask', 'off')"
         },
-        "agent_tool_decisions_proof_check": {
-          "name": "agent_tool_decisions_proof_check",
-          "value": "(\"agent_tool_decisions\".\"decision\" = 'run') = (\"agent_tool_decisions\".\"address_revision\" is not null)"
+        "agent_tool_decisions_strict_target_check": {
+          "name": "agent_tool_decisions_strict_target_check",
+          "value": "\"agent_tool_decisions\".\"decision\" = 'run' or \"agent_tool_decisions\".\"strict_target\" is null"
         }
       },
       "isRLSEnabled": false
@@ -9038,13 +9032,6 @@
         },
         "permission_revision": {
           "name": "permission_revision",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "address_revision": {
-          "name": "address_revision",
           "type": "integer",
           "primaryKey": false,
           "notNull": true,

@@ -58,27 +58,25 @@ test("each saved permission keeps what it was, and the stricter one where two me
   await saved("moved", "s1", ["a"], ["b"], { ...rows.moved, permissionRevision: 0 });
 
   await migrateDb(db);
-  const decided = (await db.execute(
-    sql`select tool_id, action, decision, address_revision, strict_target from agent_tool_decisions order by 1, 2`,
-  )) as unknown as {
+  const decided = (await db.execute(sql`select tool_id, action, decision, strict_target from agent_tool_decisions order by 1, 2`)) as unknown as {
     rows: Record<string, unknown>[];
   };
   expect(decided.rows.map((r) => Object.values(r))).toEqual([
-    ["chosen", "a", "run", 0, "strict-chosen"],
-    ["chosen", "b", "off", null, null],
-    ["chosen", "c", "ask", null, null],
-    ["chosen", "gone", "ask", null, null],
-    ["chosen", "paused", "run", 0, "strict-chosen"],
-    ["late", "a", "ask", null, null],
-    ["moved", "a", "ask", null, null],
-    ["moved", "b", "off", null, null],
-    ["one", "a", "run", 0, "strict-one"],
-    ["one", "b", "off", null, null],
-    ["one", "gone", "ask", null, null],
-    ["two", "a", "run", 0, null],
-    ["two", "b", "ask", null, null],
-    ["two", "c", "off", null, null],
-    ["unlisted", "draft", "run", 0, null],
+    ["chosen", "a", "run", "strict-chosen"],
+    ["chosen", "b", "off", null],
+    ["chosen", "c", "ask", null],
+    ["chosen", "gone", "ask", null],
+    ["chosen", "paused", "run", "strict-chosen"],
+    ["late", "a", "ask", null],
+    ["moved", "a", "ask", null],
+    ["moved", "b", "off", null],
+    ["one", "a", "run", "strict-one"],
+    ["one", "b", "off", null],
+    ["one", "gone", "ask", null],
+    ["two", "a", "run", null],
+    ["two", "b", "ask", null],
+    ["two", "c", "off", null],
+    ["unlisted", "draft", "run", null],
   ]);
   // A version taken back finds its Offs, and no Run.
   const old = (await db.execute(

@@ -3,14 +3,12 @@ CREATE TABLE "agent_tool_decisions" (
 	"tool_id" text NOT NULL,
 	"action" text NOT NULL,
 	"decision" text NOT NULL,
-	"address_revision" integer,
 	"strict_target" text,
 	CONSTRAINT "agent_tool_decisions_agent_id_tool_id_action_pk" PRIMARY KEY("agent_id","tool_id","action"),
 	CONSTRAINT "agent_tool_decisions_decision_check" CHECK ("agent_tool_decisions"."decision" in ('run', 'ask', 'off')),
-	CONSTRAINT "agent_tool_decisions_proof_check" CHECK (("agent_tool_decisions"."decision" = 'run') = ("agent_tool_decisions"."address_revision" is not null))
+	CONSTRAINT "agent_tool_decisions_strict_target_check" CHECK ("agent_tool_decisions"."decision" = 'run' or "agent_tool_decisions"."strict_target" is null)
 );
 --> statement-breakpoint
-ALTER TABLE "tools" ADD COLUMN "address_revision" integer DEFAULT 0 NOT NULL;--> statement-breakpoint
 ALTER TABLE "agent_tool_decisions" ADD CONSTRAINT "agent_tool_decisions_agent_id_agents_id_fk" FOREIGN KEY ("agent_id") REFERENCES "public"."agents"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "agent_tool_decisions" ADD CONSTRAINT "agent_tool_decisions_tool_id_tools_id_fk" FOREIGN KEY ("tool_id") REFERENCES "public"."tools"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 CREATE INDEX "agent_tool_decisions_tool_idx" ON "agent_tool_decisions" USING btree ("tool_id");--> statement-breakpoint
@@ -22,8 +20,8 @@ UNION
 SELECT "agent_id", "tool_id", jsonb_array_elements_text("denied"), 'off' FROM "agent_skill_tool_permissions";--> statement-breakpoint
 -- A tool the agent chose: its Runs, given for the same thing as before, but for an action its server no longer lists (one turned
 -- off for everyone waits, and a tool not listed yet keeps its defaults)…
-INSERT INTO "agent_tool_decisions" ("agent_id", "tool_id", "action", "decision", "address_revision", "strict_target")
-SELECT a."agent_id", a."tool_id", run."action", 'run', 0, a."strict_target"
+INSERT INTO "agent_tool_decisions" ("agent_id", "tool_id", "action", "decision", "strict_target")
+SELECT a."agent_id", a."tool_id", run."action", 'run', a."strict_target"
 FROM "agent_tools" a JOIN "tools" t ON t."id" = a."tool_id", jsonb_array_elements_text(a."unasked") run("action")
 WHERE (t."refreshed_at" IS NULL AND length(run."action") <= 200) OR t."disabled" ? run."action" OR t."actions" @> jsonb_build_array(jsonb_build_object('name', run."action"))
 ON CONFLICT DO NOTHING;--> statement-breakpoint
@@ -48,8 +46,8 @@ WITH "brings" AS (
     AND r."target" = encode(sha256(convert_to('[' || concat_ws(',', to_json(t."kind"), coalesce(to_json(t."url"), 'null'), coalesce(to_json(t."url_sealed"), 'null'),
       coalesce(to_json(t."transport"), 'null'), coalesce(to_json(t."runner_id"), 'null'), coalesce(to_json(t."runner_tool"), 'null'), t."permission_revision") || ']', 'UTF8')), 'hex')
 )
-INSERT INTO "agent_tool_decisions" ("agent_id", "tool_id", "action", "decision", "address_revision", "strict_target")
-SELECT "agent_id", "tool_id", "action", 'run', 0, CASE WHEN max("skills") = 1 THEN max("strict_target") END
+INSERT INTO "agent_tool_decisions" ("agent_id", "tool_id", "action", "decision", "strict_target")
+SELECT "agent_id", "tool_id", "action", 'run', CASE WHEN max("skills") = 1 THEN max("strict_target") END
 FROM "runs" GROUP BY "agent_id", "tool_id", "action" HAVING count(*) = max("skills")
 ON CONFLICT DO NOTHING;--> statement-breakpoint
 -- …and an Ask for each other action listed, as above: each one a person left asking with a skill, or that the skills disagree on.

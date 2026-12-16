@@ -182,7 +182,6 @@ const COLUMNS: { table: typeof agents | typeof harnesses | typeof triggers | typ
       name: NAME,
       kind: ROW,
       permissionRevision: "a count of changes each told",
-      addressRevision: "a count of changes each told",
       url: ["tool.updated", "address"],
       urlSealed: ["tool.updated", "address"],
       transport: ["tool.updated", "address"],
@@ -233,7 +232,7 @@ const WRITERS: Record<string, [tables: string, Verdict]> = {
   "agents/tool-ask.ts#decide": ["agentToolDecisions", ASKS],
   "agents/tool-ask.ts#endRuns": [
     "agentToolDecisions",
-    "whose caller tells it: an agent's or a skill's save, a plugin's removal; or what the tool's own server lists",
+    "whose caller tells it: an agent's or a skill's save, a plugin's removal, a tool's new address or runner; or what the tool's own server lists",
   ],
   "agents/tool-ask.ts#saveChosenTools": ["agentTools", SAVED],
   "assistant/skill.ts#syncPlatformSkill": ["skillPackages", "Dispand's own skill, which a new version of Dispand brings"],

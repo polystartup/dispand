@@ -1904,8 +1904,6 @@ export const tools = pgTable(
     kind: text("kind", { enum: TOOL_KINDS }).notNull(),
     // Retargeting invalidates reviewed grants, even when the tool is later pointed back.
     permissionRevision: integer("permission_revision").notNull().default(0),
-    // Raised only when it stands for another server (another address, runner or server there): a Run given for the one before asks again.
-    addressRevision: integer("address_revision").notNull().default(0),
     // With `urlSealed`, the URL's template (with its `${VAR}` placeholders), shown in place of it. Null for a runner tool.
     url: text("url"),
     // A URL holding secrets (a plugin server's `${VAR}` filled in), sealed with them as JSON
@@ -2243,8 +2241,8 @@ const TOOL_DECISIONS = ["run", "ask", "off"] as const;
 /**
  * What an agent may do with a tool's action, as a person decided it, whichever way the agent has the tool: one row per
  * action, written only by `agents/tool-ask.ts`. No row: it asks. An Off or an Ask holds as long as the agent and the tool
- * exist. A Run holds for the address it was given for (`addressRevision`) and, under strict permissions, for what was
- * reviewed (`strictTarget`); it ends when the agent loses the tool, or its server stops listing the action.
+ * exist. A Run ends when the agent loses the tool, when the tool is pointed at another server, or when its server stops
+ * listing the action; under strict permissions, it holds only for what was reviewed (`strictTarget`).
  */
 export const agentToolDecisions = pgTable(
   "agent_tool_decisions",
@@ -2258,14 +2256,13 @@ export const agentToolDecisions = pgTable(
     action: text("action").notNull(),
     decision: text("decision", { enum: TOOL_DECISIONS }).notNull(),
     // Of a Run alone.
-    addressRevision: integer("address_revision"),
     strictTarget: text("strict_target"),
   },
   (t) => [
     primaryKey({ columns: [t.agentId, t.toolId, t.action] }),
     index("agent_tool_decisions_tool_idx").on(t.toolId),
     oneOf(t.decision, TOOL_DECISIONS),
-    check("agent_tool_decisions_proof_check", sql`(${t.decision} = 'run') = (${t.addressRevision} is not null)`),
+    check("agent_tool_decisions_strict_target_check", sql`${t.decision} = 'run' or ${t.strictTarget} is null`),
   ],
 );
 

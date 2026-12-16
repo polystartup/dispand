@@ -32,7 +32,7 @@ const TAKES: Record<string, [tables: string, why: string]> = {
   "skills/procedures.ts#remove": ["skillPackages", "refused while an agent has it"],
   "skills/procedures.ts#setRequiredTools": ["skillPackageTools", "the package's save, whose `endRunsLostWith` comes after it"],
 };
-/** Each function that writes a tool's address or its listing without `ANOTHER_ADDRESS`, and why its Runs are right. */
+/** Each function that writes a tool's address or its listing without asking again (`askAgain`), and why its Runs are right. */
 const KEEPS: Record<string, string> = {
   "secrets-reseal.ts#WORKSPACE_COLUMNS[2].rewrite": "the same address, sealed another way",
   "tools/oauth-store.ts#oauthStore": "its sign-in's sealed state alone (`sealState`)",
@@ -78,17 +78,21 @@ test("every function that takes a tool from an agent says how its Runs end", () 
   );
 });
 
-test("every function that gives a tool another address raises its address revision", () => {
+test("every function that gives a tool another address ends its Runs", () => {
   const without: string[] = [];
-  let moves = 0;
+  const asks: string[] = [];
   writes((key, verb, table, node) => {
     if (verb !== "update" || table !== "tools") return;
-    const set = columns(node);
-    if (set.some((c) => c.includes("ANOTHER_ADDRESS"))) moves++;
-    else if (set.some((c) => c === "?" || ADDRESS.includes(c))) without.push(key);
+    if (!columns(node).some((c) => c === "?" || ADDRESS.some((a) => new RegExp(`\\b${a}\\b`).test(c)))) return;
+    (/\b(askAgain|repointed)\(/.test(owner(node)!.node.getText()) ? asks : without).push(key);
   });
   expect(without.sort()).toEqual(Object.keys(KEEPS).sort());
-  expect(moves).toBe(4);
+  expect(asks.sort()).toEqual([
+    "runners/move-tools.ts#moveRunnerTools",
+    "tools/procedures.ts#update",
+    "tools/procedures.ts#updateRunnerTool",
+    "tools/store.ts#retarget",
+  ]);
 });
 
 /** An agent that has Notes with the skill "notes" alone, its action `note` on Run and `erase` Off. */
@@ -199,13 +203,13 @@ test("a tool chosen in the save that drops the skill bringing it keeps its Runs"
   expect(await s.now()).toEqual(KEPT);
 });
 
-test("a tool pointed elsewhere and back asks: its address is another one each time", async () => {
+test("a tool pointed elsewhere asks, and still does once pointed back", async () => {
   const s = await setup();
   const elsewhere = await startFakeMcp(s.actions);
   onTestFinished(() => elsewhere.close());
   for (const url of [elsewhere.url, s.tool.url!]) {
     await call(router.tools.update, { id: s.tool.id, url }, { context: s.context });
-    expect(await s.now()).toEqual(ENDED);
+    expect(await s.saved()).toEqual(ENDED);
   }
 });
 
@@ -309,8 +313,7 @@ test("a poll doesn't read through a tool the agent has only with a skill, even a
   expect(await note()).toMatchObject({ pollable: true, askedBy: [] });
 });
 
-test("a decision that isn't a Run carries no proof, and a Run carries one", async () => {
+test("only a Run is tied to what was reviewed", async () => {
   const s = await setup();
-  for (const broken of [sql`update agent_tool_decisions set address_revision = null`, sql`update agent_tool_decisions set address_revision = 0`])
-    await expect(s.context.db.execute(broken)).rejects.toThrow();
+  await expect(s.context.db.execute(sql`update agent_tool_decisions set strict_target = 'x' where decision = 'off'`)).rejects.toThrow();
 });
