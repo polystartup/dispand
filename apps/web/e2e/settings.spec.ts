@@ -223,7 +223,9 @@ test("a cloud harness lists its provider's models, and its key is never shown ag
     // Next asks the server for its catalog, with the key not saved yet.
     await sheet.getByRole("button", { name: "Next" }).click();
     await sheet.getByLabel("Name").fill("Local LLM");
-    await sheet.getByRole("button", { name: "local-model", exact: true }).click();
+    await sheet.getByRole("button", { name: /^Default model/ }).click();
+    await page.getByRole("button", { name: "local-model", exact: true }).click();
+    await page.keyboard.press("Escape");
     await sheet.getByRole("button", { name: "Create harness" }).click();
 
     const row = page.getByRole("button", { name: /Local LLM/ });

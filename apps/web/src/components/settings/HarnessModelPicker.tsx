@@ -1,7 +1,7 @@
 import { EFFORTS, type Effort } from "@dispand/domain/harnesses/model";
 import { useQuery } from "@tanstack/react-query";
 import { Aperture, Asterisk, Blocks, Check, ChevronDown, Cloud, Search, Terminal, X } from "lucide-react";
-import { Fragment, useEffect, useRef, useState, type CSSProperties, type InputHTMLAttributes, type ReactNode } from "react";
+import { Fragment, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { qualifiedName } from "@dispand/domain/plugins/names";
 import { Input } from "@/components/ui/input";
@@ -258,7 +258,8 @@ type ModelProps = {
   inheritedEffort?: Effort | null;
   defaultModelId?: string;
   modelInputLabel?: string;
-  modelInputProps?: Pick<InputHTMLAttributes<HTMLInputElement>, "id" | "aria-required" | "aria-invalid" | "aria-describedby" | "maxLength">;
+  /** The longest id that can be typed. */
+  modelMaxLength?: number;
   disabled?: boolean;
 };
 type HarnessChoices = { disabled?: boolean; harnesses: readonly Harness[]; selectedId: string; onSelect: (id: string) => void };
@@ -267,7 +268,7 @@ function CustomModelField({
   value,
   label,
   placeholder,
-  inputProps,
+  maxLength = 100,
   disabled,
   onChange,
   onApply,
@@ -275,10 +276,10 @@ function CustomModelField({
   value: string;
   label: string;
   placeholder?: string;
-  inputProps?: ModelProps["modelInputProps"];
+  maxLength?: number;
   disabled?: boolean;
   onChange: (model: string) => void;
-  onApply?: () => void;
+  onApply: () => void;
 }) {
   const { t } = useTranslation("agents");
   return (
@@ -286,15 +287,14 @@ function CustomModelField({
       <label className="flex min-w-0 flex-1 items-center gap-2">
         <span>{label}</span>
         <Input
-          {...inputProps}
           aria-label={label}
           disabled={disabled}
           value={value}
           placeholder={placeholder}
-          maxLength={inputProps?.maxLength ?? 100}
+          maxLength={maxLength}
           onChange={(e) => onChange(e.target.value)}
           onKeyDown={(e) => {
-            if (onApply && e.key === "Enter" && !e.nativeEvent.isComposing) {
+            if (e.key === "Enter" && !e.nativeEvent.isComposing) {
               e.preventDefault();
               onApply();
             }
@@ -302,11 +302,9 @@ function CustomModelField({
           className="h-8 min-h-8 min-w-0 flex-1"
         />
       </label>
-      {onApply && (
-        <button type="button" disabled={disabled} className="rounded px-2 py-1 font-medium text-fg hover:bg-hover" onClick={onApply}>
-          {t("picker.apply")}
-        </button>
-      )}
+      <button type="button" disabled={disabled} className="rounded px-2 py-1 font-medium text-fg hover:bg-hover" onClick={onApply}>
+        {t("picker.apply")}
+      </button>
     </div>
   );
 }
@@ -322,7 +320,7 @@ export function ModelEffortPicker({
   defaultModelId,
   inheritedEffort,
   modelInputLabel,
-  modelInputProps,
+  modelMaxLength,
   disabled,
   agentPicker,
   harnessPicker,
@@ -392,7 +390,7 @@ export function ModelEffortPicker({
       />
       {status}
       {!shown.length && !status && <Empty />}
-      {agentPicker && custom === null && (
+      {custom === null && (
         <button type="button" disabled={disabled} className={row + " text-muted"} onClick={() => setCustom(model)}>
           {t("picker.custom")}
         </button>
@@ -409,23 +407,20 @@ export function ModelEffortPicker({
       {!efforts.length && <Empty />}
     </>
   );
-  const customField = (!agentPicker || custom !== null) && (
+  const customField = custom !== null && (
     <CustomModelField
       key="custom"
       label={modelInputLabel ?? t("model.model")}
       placeholder={defaultModelLabel}
-      inputProps={modelInputProps}
-      value={custom ?? model}
+      maxLength={modelMaxLength}
+      value={custom}
       disabled={disabled}
-      onChange={agentPicker ? setCustom : selectModel}
-      onApply={
-        agentPicker
-          ? () =>
-              pick(() => {
-                selectModel((custom ?? "").trim());
-                setCustom(null);
-              })
-          : undefined
+      onChange={setCustom}
+      onApply={() =>
+        pick(() => {
+          selectModel(custom.trim());
+          setCustom(null);
+        })
       }
     />
   );
@@ -457,7 +452,7 @@ export function ModelEffortPicker({
   );
 }
 
-/** The lists side by side, or stacked where there is no room: a popover or a form. */
+/** The lists side by side, or stacked where there is no room. */
 function PickerColumns({
   titles,
   agents,
@@ -478,7 +473,7 @@ function PickerColumns({
 }) {
   const columns = [agents && "minmax(0,1.1fr)", harnesses && "minmax(0,1fr)", "minmax(0,1.65fr)", efforts && "minmax(0,.95fr)"].filter(Boolean).join(" ");
   return (
-    <div className="@container min-w-0 overflow-hidden rounded-xl border border-line bg-surface">
+    <div className="@container min-w-0 overflow-hidden bg-surface">
       <div
         style={{ "--picker-columns": columns } as CSSProperties}
         className={`grid ${efforts ? "grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]" : "grid-cols-1"} @min-[32rem]:grid-cols-[var(--picker-columns)]`}

@@ -12,6 +12,7 @@ import { z } from "zod";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { HarnessModelPicker } from "./HarnessModelPicker.tsx";
+import { PickerField } from "./PickerPopup.tsx";
 import { Textarea } from "@/components/ui/textarea";
 import type { api } from "../../lib/api.ts";
 import { orpc } from "../../lib/api.ts";
@@ -135,6 +136,7 @@ export function AgentEditor({
     onSubmit: ({ value }) => save(value),
   });
   const values = useSelector(form.store, (s) => s.values);
+  const harness = harnesses.data?.find((h) => h.id === values.harnessId);
   const { skillPackageIds, toolIds, consultMode, escalateMode, rights } = values;
   const chosen = (packages.data ?? []).filter((p) => skillPackageIds.includes(p.packageId));
   const agentTools = effectiveTools(
@@ -242,17 +244,36 @@ export function AgentEditor({
             </FormField>
           )}
         </form.Field>
-        <HarnessModelPicker
-          harnessId={values.harnessId}
-          model={values.model}
-          effort={values.effort}
-          onEffortChange={(level) => form.setFieldValue("effort", level)}
-          onChange={(id, next, level) => {
-            form.setFieldValue("harnessId", id);
-            form.setFieldValue("model", next);
-            form.setFieldValue("effort", level);
-          }}
-        />
+        <PickerField
+          label={t("model.model")}
+          className="w-[40rem]"
+          value={
+            harness
+              ? [
+                  harness.name,
+                  values.model || harness.model || t("model.cliDefault"),
+                  harness.kind !== "openai-compatible" && values.effort ? tc(`harnesses:cloud.${values.effort}`) : null,
+                ]
+                  .filter(Boolean)
+                  .join(" · ")
+              : t("model.pickHarness")
+          }
+        >
+          {(oneColumn) => (
+            <HarnessModelPicker
+              oneColumn={oneColumn}
+              harnessId={values.harnessId}
+              model={values.model}
+              effort={values.effort}
+              onEffortChange={(level) => form.setFieldValue("effort", level)}
+              onChange={(id, next, level) => {
+                form.setFieldValue("harnessId", id);
+                form.setFieldValue("model", next);
+                form.setFieldValue("effort", level);
+              }}
+            />
+          )}
+        </PickerField>
         <section aria-labelledby="agent-skills" className="space-y-2">
           <h3 id="agent-skills" className="text-[13px] font-medium text-muted">
             {t("editor.skills")}

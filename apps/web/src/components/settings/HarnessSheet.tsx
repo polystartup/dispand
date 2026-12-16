@@ -13,6 +13,7 @@ import { orpc } from "../../lib/api.ts";
 import { refusal } from "../../lib/refusal.ts";
 import { AddRunner } from "./AddRunner.tsx";
 import { ModelEffortPicker } from "./HarnessModelPicker.tsx";
+import { PickerField } from "./PickerPopup.tsx";
 import { CloudHarnessForm } from "./CloudHarnessForm.tsx";
 import { type CloudKey, CloudKeyStep } from "./CloudKeyStep.tsx";
 import { cliLabels, FormField } from "./parts.tsx";
@@ -285,21 +286,32 @@ function CliHarnessForm({ harness, runners, runnerId: connected, runId, step, se
 
           <PermissionField kind={kind} runner={runner} permissionMode={permissionMode} onChange={(v) => form.setFieldValue("permissionMode", v)} />
 
-          <ModelEffortPicker
-            models={models.data ?? []}
-            model={model}
-            effort={effort}
-            showEffort
-            defaultModelLabel={t("sheet.cliDefault")}
-            modelInputLabel={t("sheet.defaultModel")}
-            modelInputProps={{ "aria-describedby": modelHintId }}
-            disabled={busy}
-            onModelChange={(next, nextEffort) => {
-              form.setFieldValue("model", next);
-              form.setFieldValue("effort", nextEffort);
-            }}
-            onEffortChange={(next) => form.setFieldValue("effort", next)}
-          />
+          <PickerField
+            label={t("sheet.defaultModel")}
+            value={[models.data?.find((m) => m.id === model)?.label ?? (model || t("sheet.cliDefault")), effort && t(`cloud.${effort}`)]
+              .filter(Boolean)
+              .join(" · ")}
+            className="w-[32rem]"
+            buttonProps={{ disabled: busy, "aria-describedby": modelHintId }}
+          >
+            {(oneColumn) => (
+              <ModelEffortPicker
+                oneColumn={oneColumn}
+                models={models.data ?? []}
+                model={model}
+                effort={effort}
+                showEffort
+                defaultModelLabel={t("sheet.cliDefault")}
+                modelInputLabel={t("cloud.model")}
+                disabled={busy}
+                onModelChange={(next, nextEffort) => {
+                  form.setFieldValue("model", next);
+                  form.setFieldValue("effort", nextEffort);
+                }}
+                onEffortChange={(next) => form.setFieldValue("effort", next)}
+              />
+            )}
+          </PickerField>
           <p id={modelHintId} className="text-xs text-muted">
             {models.isError ? t("sheet.modelsFailed") : t("sheet.defaultModelHint")}
           </p>
