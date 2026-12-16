@@ -94,15 +94,6 @@ export function awaitsConsentOf(
   );
 }
 
-/**
- * A step as another reader of its run than its person sees it: held at that person's Stem's budget (a workflow's step may
- * run one's own Stem), it says only that another limit holds it, never whose or its period.
- */
-export const stepForOthers = ({ pausedBy, ...step }: ReturnType<typeof stepView>) => ({
-  ...step,
-  ...(pausedBy ? { pausedBy: pausedBy.scope === "stem" ? { scope: "another" as const } : pausedBy } : {}),
-});
-
 export function stepView(s: StepRow) {
   const { id, runId, nodeId, iteration, status, outputs, error, startedAt, finishedAt, queuedAt, turnStatus, turnId, interruptible } = s;
   // prompt: as the step got it, values filled in (for the owner to debug a run); null until started.

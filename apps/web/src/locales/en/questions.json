@@ -581,7 +581,8 @@
     "noFit": "No one listed fits",
     "creator": "The person picked can't be asked",
     "previous": "{{name}} can no longer be asked",
-    "timedOut": "{{name}} didn't answer in 72 h"
+    "timedOut": "{{name}} didn't answer in 72 h",
+    "formerMember": "A former member"
   },
   "consent": {
     "prompt": "Someone else answered this on your personal action. It continues with your subscription only once you agree.",
@@ -627,6 +628,9 @@
     "title_one": "A Job of {{agent}} reached its {{limit}} limit",
     "title_other": "{{count}} Jobs of {{agent}} reached their {{limit}} limit",
     "text": "They wait before their next model call, until someone answers: a limit per Job never resets.",
+    "private": "A private conversation reached a limit per Job",
+    "privateText": "An agent it asked waits before its next model call, until someone answers: a limit per Job never resets.",
+    "notYours": "Only the person whose conversation it comes from can stop it.",
     "done": { "letGoOn": "Let go on, up to {{amount}} each", "stopped": "Stopped", "released": "No limit per Job holds them any more" },
     "jobs": "Its Jobs",
     "job": "Job started {{time}}",

@@ -102,12 +102,24 @@ const NOTICE = "chat:budgetPaused";
 /** The budget a manager tops up from the chat: of those holding it, the one that resets last. */
 function topUpOf(holds: Hold[]): Budget | null {
 <<<<<<< HEAD
+<<<<<<< HEAD
   const budgets = holds.filter(isBudget).filter((h) => h.scope !== "stem" && !h.never);
 ||||||| 4f6dd7ec7
   const budgets = holds.filter((h): h is Budget => h.scope !== "jobLimit" && h.scope !== "stem" && !h.never);
 =======
   const budgets = holds.filter((h): h is Budget => h.scope !== "jobLimit" && !h.never);
 >>>>>>> 018aaf2107d9c5424057acb1da4804a9f655f5fd
+||||||| merged common ancestors
+<<<<<<<<< Temporary merge branch 1
+  const budgets = holds.filter(isBudget).filter((h) => h.scope !== "stem" && !h.never);
+||||||||| 8d52c2538
+  const budgets = holds.filter((h): h is Budget => h.scope !== "jobLimit" && h.scope !== "stem" && !h.never);
+=========
+  const budgets = holds.filter((h): h is Budget => h.scope !== "jobLimit" && !h.never);
+>>>>>>>>> Temporary merge branch 2
+=======
+  const budgets = holds.filter(isBudget).filter((h) => !h.never);
+>>>>>>> fd5fdbe081c752ecc227f52e8d9b18c5522aa876
   return budgets.reduce<Budget | null>((a, b) => (!a || b.resetsAt > a.resetsAt ? b : a), null);
 }
 

@@ -59,10 +59,28 @@ test("a signed-in person's job reads follow current workspace access, including 
   expect(snapshot.queue).toEqual([]);
   await expect(get("workflow-run")).resolves.toMatchObject({ run: { id: "workflow-run" } });
   await expect(get("workflow-chat")).rejects.toMatchObject(missing);
+  // Its author can't open this workspace, so they aren't named.
   await expect(call(router.runs.access, { runId }, { context })).resolves.toEqual({
     workspaceId: engineeringId,
     canManage: false,
+<<<<<<< HEAD
     startedBy: "Author",
+||||||| merged common ancestors
+    startedBy: "Author",
+    acknowledged: null,
+    canAcknowledge: false,
+||||||||| 8d52c2538
+  await expect(get("workflow-run")).rejects.toMatchObject(missing);
+  await expect(call(router.runs.access, { runId }, { context })).resolves.toEqual({ canManage: false, acknowledged: null, canAcknowledge: false });
+=========
+  await expect(get("workflow-run")).rejects.toMatchObject(missing);
+  await expect(call(router.runs.access, { runId }, { context })).resolves.toEqual({
+    canManage: false,
+    acknowledged: null,
+    canAcknowledge: false,
+=======
+    startedBy: null,
+>>>>>>> fd5fdbe081c752ecc227f52e8d9b18c5522aa876
     acknowledged: null,
     canAcknowledge: false,
     conversation: null,

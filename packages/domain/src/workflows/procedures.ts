@@ -24,6 +24,7 @@ import { EngineError, passOn } from "../engine/errors.ts";
 import { messageRow } from "../engine/message-parts.ts";
 import { changedIn, holdUnseen, movedOf } from "../engine/moved.ts";
 import { hasAgents, runIssues } from "../engine/problems.ts";
+import { stepAgentId } from "../engine/tooling.ts";
 import {
   awaitsConsentOf,
   isRunBound,
@@ -32,7 +33,6 @@ import {
   queuedView,
   runBound,
   runView,
-  stepForOthers,
   stepView,
   type RowEvent,
   type RunEvent,
@@ -48,6 +48,7 @@ import { inScope } from "../db/scope.ts";
 import { authorize, hasRole, placeOfRun } from "../workspace/authorize.ts";
 import { loadTableSchemas } from "../data/tables.ts";
 import { runMarks } from "../spending/job.ts";
+import { seesAgent } from "../spending/scopes.ts";
 import { consultMarks } from "../jobs/consults.ts";
 import { JOB } from "../triggers/model.ts";
 import { tableIdsOf } from "./data-steps.ts";
@@ -382,6 +383,22 @@ function shownStep<S extends Pick<ReturnType<typeof stepView>, "outputs" | "prom
   };
 }
 
+type StepView = ReturnType<typeof stepView>;
+/**
+ * A step of `run` as `readerId` sees it: a workflow's step may run its person's own Stem, which nobody else sees. Held at
+ * that Stem's budget, it tells them only that another limit holds it, never whose or its period.
+ */
+async function stepFor(
+  db: Db,
+  readerId: string,
+  run: typeof runsTable.$inferSelect,
+  step: StepView,
+): Promise<Omit<StepView, "pausedBy"> & { pausedBy?: StepView["pausedBy"] | { scope: "another" } }> {
+  if (run.source !== "workflow" || step.pausedBy?.scope !== "agent") return step;
+  const agentId = await stepAgentId(db, run, step.nodeId);
+  return agentId && (await seesAgent(db, readerId, agentId)) ? step : { ...step, pausedBy: { scope: "another" } };
+}
+
 /** Hydrate only an authorized run. The actor's own permissions still apply to related proposals. */
 async function snapshot(reader: RunReader, run: typeof runsTable.$inferSelect) {
   const { db, ownerId } = reader;
@@ -401,10 +418,9 @@ async function snapshot(reader: RunReader, run: typeof runsTable.$inferSelect) {
   // A workflow run keeps no def: its version's says whether its chat can continue.
   const def = await definitionOf(db, run);
   const hidden = await hiddenJobs(reader, [run.trigger]);
-  const viewStep = ownerId === run.ownerId ? stepView : (s: (typeof steps)[number]) => stepForOthers(stepView(s));
   return {
     run: shownRun(runView(run, def), hidden),
-    steps: steps.map((s) => shownStep(viewStep(s), hidden)),
+    steps: await Promise.all(steps.map(async (s) => shownStep(await stepFor(db, ownerId, run, stepView(s)), hidden))),
     messages: transcript.map(messageView),
     queue: queued.map(queuedView),
     // Each with its step's state (`recovery`), and, for the reader, read now, whether it is theirs to consent to.
@@ -549,9 +565,27 @@ const runInput = z.object({ runId: z.string() });
 /**
  * What the reader may do on the run: manage it (its person: stop, its Audit, as `stop`
  * checks), and see to its failure (`jobs/failures.ts`): when it was acknowledged and by whom, and
+<<<<<<< HEAD
  * whether they may acknowledge it now (`mayAcknowledge`). With who reads the conversation it is in (`sharingOf`).
  * Polled by the run page and the chat page, so what changed elsewhere shows there. `startedBy`: the name of its person
  * to anyone else. `workspaceId`: the run's own, which the page that opened it may not be in.
+||||||| merged common ancestors
+<<<<<<<<< Temporary merge branch 1
+ * whether they may acknowledge it now (`mayAcknowledge`). Polled by the run page, so an
+ * acknowledgement made elsewhere shows there. `startedBy`: the name of its person to anyone else.
+||||||||| 8d52c2538
+ * whether they may acknowledge it now (its person, or a manager of its workspace). Polled by the
+ * run page, so an acknowledgement made elsewhere shows there.
+=========
+ * whether they may acknowledge it now (its person, or a manager of its workspace). With who reads the
+ * conversation it is in (`sharingOf`). Polled by the run page and the chat page, so what changed elsewhere shows there.
+>>>>>>>>> Temporary merge branch 2
+=======
+ * whether they may acknowledge it now (`mayAcknowledge`). `startedBy`: the name of its person to anyone else,
+ * null once they may no longer open its workspace.
+ * With who reads the conversation it is in (`sharingOf`). Polled by the run page and the chat page, so what changed
+ * elsewhere shows there.
+>>>>>>> fd5fdbe081c752ecc227f52e8d9b18c5522aa876
  */
 const access = signedInProcedure.input(runInput).handler(async ({ input, context }) => {
   return inReadableRun(context, input.runId, async (run, place) => {
@@ -561,7 +595,12 @@ const access = signedInProcedure.input(runInput).handler(async ({ input, context
     const may =
       !!failure && !context.job && mayAcknowledge(run, context.ownerId, await authorize(context.db, context.ownerId, place.organizationId, place.workspaceId));
     const [starter] =
-      run.ownerId && run.ownerId !== context.ownerId ? await context.db.select({ name: user.name }).from(user).where(eq(user.id, run.ownerId)) : [];
+      run.ownerId && run.ownerId !== context.ownerId
+        ? await context.db
+            .select({ name: user.name })
+            .from(user)
+            .where(and(eq(user.id, run.ownerId), hasRole(context.db, run.ownerId, place.workspaceId)))
+        : [];
     return {
       workspaceId: place.workspaceId,
       canManage: run.ownerId === context.ownerId,
@@ -658,9 +697,10 @@ const stream = signedInProcedure.input(runInput).handler(async function* ({ inpu
   });
   const stop = () => wake?.();
   signal?.addEventListener("abort", stop);
-  // What started the run never changes: kept from the snapshot, for the rows that come after it.
-  let trigger: RunTrigger;
+  // What started the run and its version never change: kept from the snapshot, for the rows that come after it.
+  let run: typeof runsTable.$inferSelect;
   const whole = () =>
+<<<<<<< HEAD
     scoped(() =>
       stillReadable(context, input.runId, async () => {
         const run = await readRun(context, input.runId);
@@ -668,6 +708,18 @@ const stream = signedInProcedure.input(runInput).handler(async function* ({ inpu
         return snapshot(context, run);
       }),
     );
+||||||| merged common ancestors
+    scoped(async () => {
+      const run = await readRun(context, input.runId);
+      trigger = run.trigger;
+      return snapshot(context, run);
+    });
+=======
+    scoped(async () => {
+      run = await readRun(context, input.runId);
+      return snapshot(context, run);
+    });
+>>>>>>> fd5fdbe081c752ecc227f52e8d9b18c5522aa876
   try {
     yield { type: "snapshot" as const, ...(await whole()) };
     while (!signal?.aborted) {
@@ -695,10 +747,10 @@ const stream = signedInProcedure.input(runInput).handler(async function* ({ inpu
           const others = view.ownerId !== context.ownerId;
           if (change.type === "queued" && others) return null;
           if (change.type === "question") return { ...change, question: await runQuestion(context.db, context.ownerId, change.question) };
-          if (change.type === "run") return { ...change, run: shownRun(change.run, await hiddenJobs(context, [trigger])) };
+          if (change.type === "run") return { ...change, run: shownRun(change.run, await hiddenJobs(context, [run.trigger])) };
           if (change.type === "step") {
-            const step = others ? stepForOthers(change.step) : change.step;
-            return { ...change, step: shownStep(step, await hiddenJobs(context, [trigger])) };
+            const step = await stepFor(context.db, context.ownerId, run, change.step);
+            return { ...change, step: shownStep(step, await hiddenJobs(context, [run.trigger])) };
           }
           return change;
         });
@@ -752,7 +804,7 @@ const RunCursor = z
  * runs of both kinds when none is given, of those the reader may read (`readableRun`) in the
  * workspace it is called in: `RUNS_PAGE` at a time, newest first, and when more follow, the last
  * run carries `next`, the next page's `cursor`. `mine` keeps the reader's own, as everything that
- * reopens a run asks; else `startedBy` names the person of one that isn't theirs.
+ * reopens a run asks; else `startedBy` names the person of one that isn't theirs, while they may open the workspace.
  * `kind: "chat"` keeps the Jobs that are conversations (their own definition opens with a chat);
  * `title` is the first words of a conversation's first message, null before it has one.
  * `waitingOn` and `consultedBy`: the agent a Job's pending consult waits on, and the agent that
@@ -789,6 +841,7 @@ const listRuns = memberProcedure
     // Each run with its workflow's name (a deleted workflow's included: the list names its runs), whether a step of it
     // waits for a slot of its harness (`engine/slots.ts`), and its owner's first message, cut in the database (a message
     // can be long), in one statement.
+<<<<<<< HEAD
     // With its marks under one snapshot: a person who stops sharing meanwhile leaves nothing said since in it, and no page cut short.
     const { found, marks, spent } = await inSnapshot(context.db, async (tx) => {
       const reader = { ...asReader(context), db: tx };
@@ -828,6 +881,57 @@ const listRuns = memberProcedure
         spent: await runMarks(
           tx,
           rows.map((r) => r.id),
+||||||| merged common ancestors
+    const found = await context.db
+      .select({
+        run: runsTable,
+        at: sql<string>`to_char(${runsTable.createdAt} at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`,
+        workflowName: workflowsTable.name,
+        startedBy: user.name,
+        queued: sql<boolean>`exists (select 1 from ${stepRuns} where ${stepRuns.runId} = ${runsTable.id} and ${stepRuns.queuedAt} is not null)`,
+        title: sql<
+          string | null
+        >`(select left(${messages.text}, ${TITLE_LENGTH}) from ${messages} where ${messages.runId} = ${runsTable.id} and ${messages.role} = 'user' order by ${messages.position} limit 1)`,
+      })
+      .from(runsTable)
+      .leftJoin(workflowsTable, eq(workflowsTable.id, runsTable.workflowId))
+      .leftJoin(user, and(eq(user.id, runsTable.ownerId), ne(user.id, context.actorId)))
+      .where(
+        and(
+          input.mine ? eq(runsTable.ownerId, context.actorId) : undefined,
+          eq(runsTable.workspaceId, context.access.workspaceId),
+          readableRun(asReader(context)),
+          input.workflowId ? eq(runsTable.workflowId, input.workflowId) : undefined,
+          input.agentId ? eq(runsTable.agentId, input.agentId) : undefined,
+          input.triggerId ? eq(runsTable.triggerId, input.triggerId) : undefined,
+          input.kind ? sql`${runsTable.def} -> 'trigger' -> 'field' ->> 'type' = ${input.kind}` : undefined,
+          input.cursor ? sql`(${runsTable.createdAt}, ${runsTable.id}) < (${input.cursor.at}::timestamptz, ${input.cursor.id})` : undefined,
+=======
+    const found = await context.db
+      .select({
+        run: runsTable,
+        at: sql<string>`to_char(${runsTable.createdAt} at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`,
+        workflowName: workflowsTable.name,
+        startedBy: user.name,
+        queued: sql<boolean>`exists (select 1 from ${stepRuns} where ${stepRuns.runId} = ${runsTable.id} and ${stepRuns.queuedAt} is not null)`,
+        title: sql<
+          string | null
+        >`(select left(${messages.text}, ${TITLE_LENGTH}) from ${messages} where ${messages.runId} = ${runsTable.id} and ${messages.role} = 'user' order by ${messages.position} limit 1)`,
+      })
+      .from(runsTable)
+      .leftJoin(workflowsTable, eq(workflowsTable.id, runsTable.workflowId))
+      .leftJoin(user, and(eq(user.id, runsTable.ownerId), ne(user.id, context.actorId), hasRole(context.db, runsTable.ownerId, runsTable.workspaceId)))
+      .where(
+        and(
+          input.mine ? eq(runsTable.ownerId, context.actorId) : undefined,
+          eq(runsTable.workspaceId, context.access.workspaceId),
+          readableRun(asReader(context)),
+          input.workflowId ? eq(runsTable.workflowId, input.workflowId) : undefined,
+          input.agentId ? eq(runsTable.agentId, input.agentId) : undefined,
+          input.triggerId ? eq(runsTable.triggerId, input.triggerId) : undefined,
+          input.kind ? sql`${runsTable.def} -> 'trigger' -> 'field' ->> 'type' = ${input.kind}` : undefined,
+          input.cursor ? sql`(${runsTable.createdAt}, ${runsTable.id}) < (${input.cursor.at}::timestamptz, ${input.cursor.id})` : undefined,
+>>>>>>> fd5fdbe081c752ecc227f52e8d9b18c5522aa876
         ),
       };
     });

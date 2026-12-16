@@ -287,8 +287,8 @@ test("Jobs at their limit per Job say how many, whose and their limit, with no A
     answeredBy: null,
     jobLimit: {
       jobs: [
-        { runId: "run_a", limitCents: 500, spentMicros: 5_000_000, startedAt: new Date("2026-12-04T14:00:00Z"), agentId: "agt_clerk" },
-        { runId: "run_b", limitCents: 500, spentMicros: 5_100_000, startedAt: new Date("2026-12-04T14:10:00Z"), agentId: "agt_clerk" },
+        { runId: "run_a", limitCents: 500, spentMicros: 5_000_000, startedAt: new Date("2026-12-04T14:00:00Z"), agentId: "agt_clerk", mayStop: true },
+        { runId: "run_b", limitCents: 500, spentMicros: 5_100_000, startedAt: new Date("2026-12-04T14:10:00Z"), agentId: "agt_clerk", mayStop: true },
       ],
     },
   });

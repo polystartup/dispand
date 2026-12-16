@@ -218,9 +218,11 @@ function useNoticeWords() {
         const count = jobs.length;
         const limit = format.money.limit(jobs[0]?.limitCents ?? 0);
         const answer = entry.answer;
+        // Of a conversation they can't read: that a private one paused, and since when, as a budget's item says it.
+        const inPrivate = notice.source.kind === "conversation";
         return {
-          title: t("jobLimit.title", { count, agent: notice.agentName ?? "", limit }),
-          text: [t("jobLimit.text")],
+          title: inPrivate ? t("jobLimit.private") : t("jobLimit.title", { count, agent: notice.agentName ?? "", limit }),
+          text: inPrivate ? [t("budget.reopened.private", { time: format.time(notice.openedAt) }), t("jobLimit.privateText")] : [t("jobLimit.text")],
           lines: [],
           link: t("jobLimit.changeLimit"),
           act: null,

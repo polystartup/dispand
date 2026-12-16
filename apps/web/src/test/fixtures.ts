@@ -287,6 +287,7 @@ export const auditRow = (given: Partial<Outputs["audit"]["list"]["rows"][number]
   details: { harnessId: "hrn_1", harnessName: "Claude" },
   traceId: "0af7651916cd43dd8448eb211c80319c",
   openable: ["run_1"],
+  inPrivate: [],
   ...given,
 });
 

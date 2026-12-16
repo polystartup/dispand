@@ -245,6 +245,7 @@ test("a run's page reads who acknowledged its failure, and whether the reader ma
   const s = await setup();
   const job = await s.run({ ownerId: "user_mia" });
   const access = (as: typeof s.context, runId = job) => call(router.runs.access, { runId }, { context: as });
+<<<<<<< HEAD
   expect(await access(s.mia)).toEqual({
     workspaceId: s.context.workspaceId,
     canManage: true,
@@ -253,6 +254,12 @@ test("a run's page reads who acknowledged its failure, and whether the reader ma
     canAcknowledge: true,
     conversation: null,
   });
+||||||| merged common ancestors
+<<<<<<<<< Temporary merge branch 1
+  expect(await access(s.mia)).toEqual({ canManage: true, startedBy: null, acknowledged: null, canAcknowledge: true });
+=======
+  expect(await access(s.mia)).toEqual({ canManage: true, startedBy: null, acknowledged: null, canAcknowledge: true, conversation: null });
+>>>>>>> fd5fdbe081c752ecc227f52e8d9b18c5522aa876
   expect(await access(s.max)).toMatchObject({ canManage: false, startedBy: "user_mia", acknowledged: null, canAcknowledge: true });
   expect(await access(s.bob)).toMatchObject({ canManage: false, acknowledged: null, canAcknowledge: false });
   await s.acknowledge(s.max, job);
@@ -271,6 +278,7 @@ test("a run's page reads who acknowledged its failure, and whether the reader ma
   });
   // Nothing to see to on a run that didn't fail by itself, even one the upgrade marked.
   const stopped = await s.run({ error: STOPPED, failureAcknowledgedAt: new Date("2026-01-01T00:00:00Z") });
+<<<<<<< HEAD
   expect(await access(s.context, stopped)).toEqual({
     workspaceId: s.context.workspaceId,
     canManage: true,
@@ -279,6 +287,17 @@ test("a run's page reads who acknowledged its failure, and whether the reader ma
     canAcknowledge: false,
     conversation: null,
   });
+||||||| merged common ancestors
+<<<<<<<<< Temporary merge branch 1
+  expect(await access(s.context, stopped)).toEqual({ canManage: true, startedBy: null, acknowledged: null, canAcknowledge: false });
+||||||||| 8d52c2538
+  expect(await access(s.context, stopped)).toEqual({ canManage: true, acknowledged: null, canAcknowledge: false });
+=========
+  expect(await access(s.context, stopped)).toEqual({ canManage: true, acknowledged: null, canAcknowledge: false, conversation: null });
+>>>>>>>>> Temporary merge branch 2
+=======
+  expect(await access(s.context, stopped)).toEqual({ canManage: true, startedBy: null, acknowledged: null, canAcknowledge: false, conversation: null });
+>>>>>>> fd5fdbe081c752ecc227f52e8d9b18c5522aa876
   // Seen to in the run's own workspace, whichever one the request names.
   const { a } = await secondWorkspace(s.context, "ws_other");
   const here = { ...s.context, headers: a.headers };

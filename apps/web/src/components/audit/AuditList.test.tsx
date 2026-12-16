@@ -282,4 +282,23 @@ test("a Job the reader can't open is its id, with no link", async () => {
   mount(<AuditList />);
   expect(await screen.findAllByText("run_1")).toHaveLength(2);
   expect(screen.queryByRole("link")).toBeNull();
+  expect(screen.queryByText(/private conversation/)).toBeNull();
+});
+
+test("a colleague's private conversation reads as one: who and which agent, its id, and no link", async () => {
+  fake.audit.traceUrl.mockResolvedValue({ traceUrl: null });
+  const closed = { openable: [], inPrivate: ["run_1"], resourceType: "job", resourceId: "run_1" } as const;
+  fake.audit.list.mockResolvedValue({
+    rows: [
+      row("aud_1", { ...closed, openable: [], inPrivate: ["run_1"] }),
+      row("aud_2", { ...closed, openable: [], inPrivate: ["run_1"], action: "job.created", actor: { type: "user", userId: "user_2" }, actorName: "Bea" }),
+    ],
+    next: null,
+  });
+  mount(<AuditList />);
+  const [started, created] = await screen.findAllByRole("listitem");
+  expect(started!.textContent).toContain("Writer · a private conversation run_1");
+  expect(created!.textContent).toContain("Job createdJob · a private conversation run_1");
+  expect(within(created!).getByText("Bea")).toBeTruthy();
+  expect(screen.queryByRole("link")).toBeNull();
 });

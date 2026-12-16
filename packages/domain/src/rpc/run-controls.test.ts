@@ -399,6 +399,8 @@ test("run controls › a manager, not a member, sees to a failure and stops a Jo
   await db.update(runs).set({ sharedAt: new Date(), failureAcknowledgedAt: null, failureAcknowledgedBy: null }).where(eq(runs.id, s.runId));
   expect(await answered("runs.acknowledge", failure, s.bo)).toMatchObject({ refused: "NOT_FOUND" });
   expect(await answered("runs.acknowledge", failure, s.mia)).toEqual({ out: { acknowledged: true } });
+  // Nor does sharing let a manager stop what it consulted.
+  expect(await answered("spending.stopJobs", named, s.mia)).toEqual({ out: { jobs: 0 } });
   // Ana's own: the Job her conversation consulted, which no one else could stop.
   expect(await answered("spending.stopJobs", named, s.ana)).toEqual({ out: { jobs: 1 } });
 });
@@ -446,9 +448,17 @@ test("run controls › everyone in the workspace reads a colleague's workflow ru
     ["questions.consent", { questionId: "flow_q" }],
     ["runs.acknowledge", { runId: "flow_failed" }],
     ["runs.acknowledge", { runId: "flow_failed", earlier: true }],
+    ["runs.share", { runId, version: 0 }],
+    ["runs.unshare", { runId, version: 0 }],
   ];
   // Every control that names a run or its question; a notice's are its addressee's (`spending/job-items.test.ts`).
+<<<<<<< HEAD
   // Its setup card is read like the rest of it, and changes nothing.
+||||||| merged common ancestors
+  expect(STARTERS.filter((path) => !controls.some(([c]) => c === path))).toEqual([]);
+=======
+  // What its applied proposals still need is read with the run.
+>>>>>>> fd5fdbe081c752ecc227f52e8d9b18c5522aa876
   expect(STARTERS.filter((path) => !controls.some(([c]) => c === path))).toEqual(["tools.setupReadiness"]);
   const before = await state(db);
   for (const as of [s.bo, s.mia, s.owner, s.job, s.outside, s.inside] as Reader[]) {
@@ -607,10 +617,10 @@ test("run controls › a private conversation's ids reach nobody who can't open 
   expect(await read(s.inside.job!)).toMatchObject({ ok: true, output: { author: { jobId: runId } } });
   // A manager keeps the ids in the Audit, told which of them open; a private one doesn't.
   const audited = async (as: Reader, resourceId: string) =>
-    ((await answered("audit.list", { resourceType: "job", resourceId }, as)).out as { rows: { openable: string[] }[] }).rows;
+    ((await answered("audit.list", { resourceType: "job", resourceId }, as)).out as { rows: { openable: string[]; inPrivate: string[] }[] }).rows;
   expect((await audited(s.mia, runId)).length).toBeGreaterThan(0);
-  for (const row of await audited(s.mia, runId)) expect(row.openable).toEqual([]);
-  expect((await audited(s.ana, runId)).every((row) => row.openable.includes(runId))).toBe(true);
+  for (const row of await audited(s.mia, runId)) expect(row).toMatchObject({ openable: [], inPrivate: expect.arrayContaining([runId]) });
+  expect((await audited(s.ana, runId)).every((row) => row.openable.includes(runId) && !row.inPrivate.length)).toBe(true);
 });
 
 test("run controls › a private chat that started a Job, or consulted one, before its id was kept from them is named only to who can open it", async () => {

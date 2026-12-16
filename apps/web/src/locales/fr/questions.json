@@ -581,7 +581,8 @@
     "noFit": "Personne dans la liste ne convient",
     "creator": "La personne choisie ne peut pas être sollicitée",
     "previous": "{{name}} ne peut plus être sollicité·e",
-    "timedOut": "{{name}} n’a pas répondu en 72 h"
+    "timedOut": "{{name}} n’a pas répondu en 72 h",
+    "formerMember": "Un ancien membre"
   },
   "consent": {
     "prompt": "Quelqu’un d’autre a répondu à votre action personnelle. Elle ne continue avec votre abonnement qu’une fois votre accord donné.",
@@ -627,6 +628,9 @@
     "title_one": "Un Job de {{agent}} a atteint sa limite de {{limit}}",
     "title_other": "{{count}} Jobs de {{agent}} ont atteint leur limite de {{limit}}",
     "text": "Ils attendent avant leur prochain appel au modèle, jusqu’à ce que quelqu’un réponde : une limite par Job ne se réinitialise jamais.",
+    "private": "Une conversation privée a atteint une limite par Job",
+    "privateText": "Un agent qu’elle a consulté attend avant son prochain appel au modèle, jusqu’à ce que quelqu’un réponde : une limite par Job ne se réinitialise jamais.",
+    "notYours": "Seule la personne dont vient cette conversation peut l’arrêter.",
     "done": { "letGoOn": "Autorisés à continuer, jusqu’à {{amount}} chacun", "stopped": "Arrêtés", "released": "Plus aucune limite par Job ne les retient" },
     "jobs": "Ses Jobs",
     "job": "Job lancé {{time}}",

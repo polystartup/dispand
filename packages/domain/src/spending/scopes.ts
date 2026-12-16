@@ -19,6 +19,14 @@ export type Subject =
   { scope: "workspace" } | { scope: "agent"; agentId: string } | { scope: "trigger"; triggerId: string; name: string | null; endsAt?: Date | null };
 /** The agents `readerId` sees: every one but another person's Stem. */
 export const seenBy = (readerId: string) => or(isNull(agents.builtIn), eq(agents.ownerId, readerId));
+/** Whether `readerId` sees agent `agentId`: never a deleted one. */
+export const seesAgent = async (db: Db | Tx, readerId: string, agentId: string) =>
+  (
+    await db
+      .select({ id: agents.id })
+      .from(agents)
+      .where(and(eq(agents.id, agentId), seenBy(readerId)))
+  ).length > 0;
 /** A budget in force on a subject. */
 export type Applying = Subject & { budget: Budget };
 
@@ -42,6 +50,7 @@ export async function stepsWhere(db: Db | Tx, where: SQL | undefined) {
       stepId: stepRuns.id,
       // The run's person: who started it.
       personId: runs.ownerId,
+      conversationId: runs.conversationId,
       nodeId: stepRuns.nodeId,
       // Its definition only where its node names its agent (`stepAgentId`): a Job's can hold long prompts.
       run: {

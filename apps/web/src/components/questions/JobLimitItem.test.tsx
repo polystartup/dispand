@@ -19,7 +19,14 @@ afterEach(() => {
 });
 
 type Source = Extract<Notice["notice"], { notice: "jobLimit" }>["source"];
-const job = (runId: string) => ({ runId, limitCents: 500, spentMicros: 5_000_000, startedAt: new Date("2026-12-04T14:00:00Z"), agentId: "agt_clerk" });
+const job = (runId: string) => ({
+  runId,
+  limitCents: 500,
+  spentMicros: 5_000_000,
+  startedAt: new Date("2026-12-04T14:00:00Z"),
+  agentId: "agt_clerk",
+  mayStop: true,
+});
 const item = (runIds: string[], source: Source = { kind: "trigger", triggerId: "trg_invoice", name: "New invoice" }): Notice => ({
   id: "q_jobs",
   kind: "notice",
@@ -45,7 +52,7 @@ test("JobLimitItem › the answer names only the shown Jobs, for them only, and 
   const onDone = vi.fn();
   render(ui(item(["run_a", "run_b"]), onDone));
   const card = screen.getByRole("article", { name: "Notice: 2 Jobs of Invoice clerk reached their $5 limit" });
-  // Each Job by its start, spend and limit, with no link to it: its addressee may not read it.
+  // Each Job by its start, spend and limit, with no link to it: its addressee decides on it from here.
   const jobs = within(card).getAllByRole("listitem");
   expect(jobs).toHaveLength(2);
   expect(within(jobs[0]!).getByText("$5.00 of $5 spent")).toBeTruthy();
@@ -108,4 +115,28 @@ test("JobLimitItem › a workflow run's item is only stopped here, its limit cha
   expect(screen.getByRole("button", { name: "Stop this Job" })).toBeTruthy();
   expect(screen.getByRole("link", { name: "Change the limit per Job" })).toBeTruthy();
   expect(screen.queryByRole("link", { name: "Open the Jobs" })).toBeNull();
+});
+
+test("JobLimitItem › a private conversation's Job says only that one paused: it is let go on, never stopped or shown", async () => {
+  fake.questions.letGoOn.mockResolvedValue({ jobs: 1 });
+  const n = item(["run_asked"], { kind: "conversation" });
+  n.notice = { kind: "notice", notice: "jobLimit", source: { kind: "conversation" }, openedAt: "2026-12-04T15:00:00.000Z" };
+  n.jobLimit = { jobs: [{ runId: "run_asked", limitCents: 500, mayStop: false, spentMicros: null, startedAt: null, agentId: null }] };
+  render(ui(n));
+  const card = screen.getByRole("article", { name: "Notice: A private conversation reached a limit per Job" });
+  expect(within(card).getByText(/^A private conversation has been paused since /)).toBeTruthy();
+  expect(within(card).queryByRole("listitem")).toBeNull();
+  expect(within(card).queryByRole("button", { name: /^Stop/ })).toBeNull();
+  expect(within(card).getByText("Only the person whose conversation it comes from can stop it.")).toBeTruthy();
+  await userEvent.click(within(card).getByRole("button", { name: "Let it go on, up to $10" }));
+  expect(fake.questions.letGoOn).toHaveBeenCalledWith({ questionId: "q_jobs", runIds: ["run_asked"], cents: 1000 }, expect.anything());
+});
+
+test("JobLimitItem › a Job of a conversation shared with the workspace is shown, and not stopped here", () => {
+  const n = item(["run_asked"], { kind: "job", runId: "run_asked" });
+  n.jobLimit = { jobs: [{ ...job("run_asked"), mayStop: false }] };
+  render(ui(n));
+  expect(screen.getAllByRole("listitem")).toHaveLength(1);
+  expect(screen.queryByRole("button", { name: "Stop this Job" })).toBeNull();
+  expect(screen.getByText("Only the person whose conversation it comes from can stop it.")).toBeTruthy();
 });

@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { I18nextProvider } from "react-i18next";
 import { afterEach, expect, test, vi } from "vitest";
-import { createI18n } from "../../lib/i18n.ts";
+import { createI18n, type Language } from "../../lib/i18n.ts";
 import type { Conversation } from "../../lib/conversation-link.ts";
 
 vi.mock("../../lib/api.ts", async () => (await import("../../test/fake-api.ts")).apiModule());
@@ -48,14 +48,17 @@ const row: Conversation = {
   agentId: "stem",
   triggerId: "personal-trigger",
   isStem: true,
+  shared: false,
+  startedBy: null,
   canContinue: true,
   activityAt: new Date("2026-02-01T12:15:00Z"),
 };
-function show() {
+const theirs: Conversation = { ...row, scope: "workspace", shared: true, agentName: "Clerk", isStem: false, canContinue: false, state: "completed" };
+function show(language: Language = "en") {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const navigate = vi.fn();
   render(
-    <I18nextProvider i18n={createI18n("en")}>
+    <I18nextProvider i18n={createI18n(language)}>
       <QueryClientProvider client={client}>
         <SidebarConversations onNavigate={navigate} />
       </QueryClientProvider>
@@ -67,8 +70,9 @@ function show() {
 test("shows each audience with its permitted targets and status next to the agent", async () => {
   fake.runs.conversations.mockResolvedValue([
     row,
-    { ...row, id: "own", scope: "workspace", title: "Own dispatch", agentName: "Clerk", agentId: "clerk", triggerId: "mail", isStem: false, state: "working" },
-    { ...row, id: "peer", scope: "workspace", title: "Peer dispatch", agentName: "Clerk", isStem: false, canContinue: false, state: "completed" },
+    { ...row, id: "own", shared: true, title: "Own dispatch", agentName: "Clerk", agentId: "clerk", triggerId: "mail", isStem: false, state: "working" },
+    { ...theirs, id: "peer", title: "Peer dispatch", startedBy: "Bea" },
+    { ...theirs, id: "left", title: "Old dispatch" },
   ]);
   const { navigate } = show();
   const personal = await screen.findByRole("link", { name: /Travel receipts/ });
@@ -80,6 +84,14 @@ test("shows each audience with its permitted targets and status next to the agen
   expect(agentLine.querySelector("time")).toBeNull();
   expect(screen.getByRole("link", { name: /Own dispatch/ }).getAttribute("href")).toBe("/assistant?run=own&trigger=mail&agent=clerk");
   expect(screen.getByRole("link", { name: /Peer dispatch/ }).getAttribute("href")).toBe("/assistant?run=peer");
+  // The reader's own say when the workspace reads them; someone else's, whose they are.
+  expect(within(screen.getByRole("link", { name: /Own dispatch/ })).getByText("Shared")).toBeTruthy();
+  expect(within(personal).queryByText("Shared")).toBeNull();
+  expect(screen.getByRole("link", { name: /Peer dispatch/ }).textContent).toContain("Clerk · Bea");
+  expect(screen.getByTitle("Clerk · Bea")).toBeTruthy();
+  expect(screen.getByRole("link", { name: /Old dispatch/ }).textContent).toContain("Clerk · a former member");
+  expect(within(screen.getByRole("link", { name: /Peer dispatch/ })).queryByText("Shared")).toBeNull();
+  expect(screen.getAllByRole("button").map((button) => button.textContent)).toEqual(["Yours", "Shared by others"]);
   fireEvent.click(screen.getByRole("button", { name: "Shared by others" }));
   expect(screen.queryByRole("link", { name: /Peer dispatch/ })).toBeNull();
   expect(screen.getByRole("link", { name: /Travel receipts/ })).toBe(personal);
@@ -87,7 +99,7 @@ test("shows each audience with its permitted targets and status next to the agen
   expect(navigate).toHaveBeenCalledOnce();
 });
 
-test("clears the feed on refusal, offers a retry and shows empty sections when access returns", async () => {
+test("clears the feed on refusal, offers a retry and says once that there is nothing when access returns empty", async () => {
   fake.runs.conversations.mockResolvedValueOnce([row]).mockRejectedValueOnce(new Error("refused")).mockResolvedValue([]);
   const { client } = show();
   await screen.findByRole("link", { name: /Travel receipts/ });
@@ -95,6 +107,17 @@ test("clears the feed on refusal, offers a retry and shows empty sections when a
   const retry = await screen.findByRole("button", { name: "Try again" });
   expect(screen.queryByRole("link", { name: /Travel receipts/ })).toBeNull();
   fireEvent.click(retry);
-  expect(await screen.findAllByText("No conversations to show.")).toHaveLength(2);
+  expect(await screen.findAllByText("No conversations to show.")).toHaveLength(1);
+  expect(screen.queryByRole("button")).toBeNull();
   expect(screen.getByRole("link", { name: "View All" }).getAttribute("href")).toBe("/work");
+});
+
+test("a group with nothing in it isn't there", async () => {
+  fake.runs.conversations.mockResolvedValueOnce([row]).mockResolvedValue([{ ...theirs, id: "peer", title: "Peer dispatch", startedBy: "Bea" }]);
+  const { client } = show("fr");
+  await screen.findByRole("button", { name: "Les vôtres" });
+  expect(screen.queryByRole("button", { name: "Partagées par d’autres" })).toBeNull();
+  await client.invalidateQueries();
+  await screen.findByRole("link", { name: /Peer dispatch/ });
+  expect(screen.queryByRole("button", { name: "Les vôtres" })).toBeNull();
 });

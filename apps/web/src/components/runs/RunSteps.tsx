@@ -123,7 +123,7 @@ function Iterations({ loop, step, body, state, card }: { loop: LoopStep; step: S
 }
 
 /**
- * What a paused step's mark says. Held at an agent's or a person's Stem's budget: whose, and when it goes on; else why it
+ * What a paused step's mark says. Held at an agent's or a trigger's budget: whose, and when it goes on; else why it
  * waits. A call that needs more than the whole budget goes on only once it is raised: no reset is promised.
  */
 function useMarkText() {
@@ -170,6 +170,7 @@ function StepCard({
   // A consult shows once, in the page's Consults section.
   const asked = state.questions.filter((q) => q.stepRunId === step.id && q.payload.kind !== "consult");
 <<<<<<< HEAD
+<<<<<<< HEAD
 ||||||| 4f6dd7ec7
   // Held at an agent's or a person's Stem's budget: whose, and when it goes on; else why it waits.
   // A call that needs more than the whole budget goes on only once it is raised: no reset is promised.
@@ -181,6 +182,21 @@ function StepCard({
   const by = step.pausedBy;
   const names = { agent: by?.name ?? agent ?? "", trigger: by?.name ?? "" };
 >>>>>>> 018aaf2107d9c5424057acb1da4804a9f655f5fd
+||||||| merged common ancestors
+<<<<<<<<< Temporary merge branch 1
+||||||||| 8d52c2538
+  // Held at an agent's or a person's Stem's budget: whose, and when it goes on; else why it waits.
+  // A call that needs more than the whole budget goes on only once it is raised: no reset is promised.
+  const by = step.pausedBy;
+  const names = { agent: by?.name ?? agent ?? "", trigger: by?.name ?? "" };
+=========
+  // Held at an agent's or a trigger's budget: whose, and when it goes on; else why it waits.
+  // A call that needs more than the whole budget goes on only once it is raised: no reset is promised.
+  const by = step.pausedBy;
+  const names = { agent: by?.name ?? agent ?? "", trigger: by?.name ?? "" };
+>>>>>>>>> Temporary merge branch 2
+=======
+>>>>>>> fd5fdbe081c752ecc227f52e8d9b18c5522aa876
   // Read at use, a workflow run's step says each limit holding it and when it goes on, as a Job's
   // header does (a Job's step leaves that to its header); a mark kept at its pause says only one.
   const job = state.run.source === "agent";

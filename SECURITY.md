@@ -89,8 +89,31 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   workspace reads, and itself. A session that began before may still hold private things, so it writes to no shared memory, nor does what it consults,
   until the person's next message starts a new one, given none of them. What people already read or copied, and what agents already used, stays.
   [`conversation-readers.test.ts`](packages/domain/src/rpc/conversation-readers.test.ts): "conversation readers › every procedure and tool is listed: called below, or with why it shows nothing of a conversation",
+<<<<<<< HEAD
   "conversation readers › nobody else reads a private conversation by any of them; shared, that one alone opens; no longer shared, none again",
   "conversation readers › a colleague's read under way when its person stops sharing gives nothing written after, wherever it was";
+||||||| merged common ancestors
+<<<<<<<<< Temporary merge branch 1
+- **Reading a run gives no control of it.** What answers, stops, continues or acknowledges a run says itself who may, whoever reads it: a colleague's
+  workflow run is stopped, and its failure seen to, by its starter alone, and a Job answers in its inbox only what its own person's Jobs ask, outside conversations.
+  [`run-controls.test.ts`](packages/domain/src/rpc/run-controls.test.ts): "everyone in the workspace reads a colleague's workflow run, and no one but them changes it: not a member, a manager or the owner";
+  [`waits.test.ts`](packages/domain/src/spending/waits.test.ts): "waits › a member can't stop another person's Job through a group, and no one stops another person's chat, Stem or workflow run";
+  [`failures.test.ts`](packages/domain/src/jobs/failures.test.ts): "a workflow run's failure is its person's alone to see to: a manager and the owner, who read the run, neither acknowledge it nor are told who did";
+  [`inbox.test.ts`](packages/domain/src/questions/inbox.test.ts): "a colleague's Job of the same agent reads the workspace's Jobs, but neither finds nor answers in its inbox what another person's ask".
+||||||||| 8d52c2538
+=========
+- **Only a conversation's person shares it, and stops; sharing opens that one alone.** Never their other conversations, their private memory, or
+  what those consulted. A request that arrives after a later one changes nothing. Once shared, its agent and what it consults read only what the
+  workspace reads, and itself. A session that began before may still hold private things, so it writes to no shared memory, nor does what it consults,
+  until the person's next message starts a new one, given none of them. What people already read or copied, and what agents already used, stays.
+  [`conversation-readers.test.ts`](packages/domain/src/rpc/conversation-readers.test.ts): "conversation readers › every procedure and tool is listed: called below, or with why it shows nothing of a conversation",
+  "conversation readers › nobody else reads a private conversation by any of them; shared, that one alone opens; no longer shared, none again";
+  [`sharing.test.ts`](packages/domain/src/workflows/sharing.test.ts) (who may, a late request, the open pages that close);
+  [`shared-chat.test.ts`](packages/domain/src/engine/shared-chat.test.ts) (its sessions and their memory).
+>>>>>>>>> Temporary merge branch 2
+=======
+  "conversation readers › nobody else reads a private conversation by any of them; shared, that one alone opens; no longer shared, none again";
+>>>>>>> fd5fdbe081c752ecc227f52e8d9b18c5522aa876
   [`sharing.test.ts`](packages/domain/src/workflows/sharing.test.ts) (who may, a late request, the open pages that close);
   [`shared-chat.test.ts`](packages/domain/src/engine/shared-chat.test.ts) (its sessions and their memory).
 - **Reading a run gives no control of it.** What answers, stops, continues or acknowledges a run says itself who may, whoever reads it: a colleague's
@@ -110,8 +133,10 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   "a checkpoint whose Approval was erased with its person is asked of whoever the Job's questions go to now, once".
 - **Deleting a person erases their conversations that aren't shared**, with what they consulted.
   [`private-conversations-migration.test.ts`](packages/domain/src/db/private-conversations-migration.test.ts): "after 0177, deleting a person deletes their conversations that aren't shared and what those consulted; their shared ones and workspace Jobs stay".
-- **A manager no longer stops another person's private conversation, or what it consulted, from What waits**, and decides a
-  limit per Job's item by the Jobs' ids, with no text and no link. A budget's item opened again for such a conversation says only that a private one paused, and since when.
+- **A manager never stops another person's conversation, or a Job it consulted**, shared or not: not from What waits, nor at a limit per Job. Private,
+  the item of a budget or of a limit per Job tells them only that a private conversation paused, and since when; they may still let it spend more,
+  which names the Job by its id, on no page.
+  [`job-items.test.ts`](packages/domain/src/spending/job-items.test.ts): "job limit item › a Job a private conversation consulted says to a manager only that one paused: they let it spend more, and only its person stops it, shared or not";
   [`run-controls.test.ts`](packages/domain/src/rpc/run-controls.test.ts): "a manager, not a member, sees to a failure and stops a Job at a budget only in runs they read: never a colleague's conversation";
   [`budget-item.test.ts`](packages/domain/src/spending/budget-item.test.ts): "a person's own chat or button Job paused after the item closed opens it again, once per person and period, naming no one".
 - **A run reads its workspace's catalog, never its starter's.**

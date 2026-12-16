@@ -62,7 +62,19 @@ const ALLOWED: [string, string, string, number, Kind][] = [
   [
     "workflows/procedures.ts",
     "access",
+<<<<<<< HEAD
     "return { workspaceId: place.workspaceId, canManage: run.ownerId === context.ownerId, startedBy: starter?.name ?? null, acknowledged: may && failure?.at ? { at: failure.at, by: failure.by } : null, canAcknowledge: may && !!failure?.open, conversation: await sharingOf(context.db, run, context.ownerId), };",
+||||||| merged common ancestors
+<<<<<<<<< Temporary merge branch 1
+    "return { canManage: run.ownerId === context.ownerId, startedBy: starter?.name ?? null, acknowledged: may && failure?.at ? { at: failure.at, by: failure.by } : null, canAcknowledge: may && !!failure?.open, };",
+||||||||| 8d52c2538
+    "return { canManage: run.ownerId === context.ownerId, acknowledged: may && failure?.at ? { at: failure.at, by: failure.by } : null, canAcknowledge: may && !!failure?.open, };",
+=========
+    "return { canManage: run.ownerId === context.ownerId, acknowledged: may && failure?.at ? { at: failure.at, by: failure.by } : null, canAcknowledge: may && !!failure?.open, conversation: await sharingOf(context.db, run, context.ownerId), };",
+>>>>>>>>> Temporary merge branch 2
+=======
+    "return { canManage: run.ownerId === context.ownerId, startedBy: starter?.name ?? null, acknowledged: may && failure?.at ? { at: failure.at, by: failure.by } : null, canAcknowledge: may && !!failure?.open, conversation: await sharingOf(context.db, run, context.ownerId), };",
+>>>>>>> fd5fdbe081c752ecc227f52e8d9b18c5522aa876
     1,
     "caller",
   ],
@@ -70,7 +82,7 @@ const ALLOWED: [string, string, string, number, Kind][] = [
   [
     "workflows/procedures.ts",
     "access",
-    "const [starter] = run.ownerId && run.ownerId !== context.ownerId ? await context.db.select({ name: user.name }).from(user).where(eq(user.id, run.ownerId)) : [];",
+    "const [starter] = run.ownerId && run.ownerId !== context.ownerId ? await context.db .select({ name: user.name }) .from(user) .where(and(eq(user.id, run.ownerId), hasRole(context.db, run.ownerId, place.workspaceId))) : [];",
     1,
     "identity",
   ],
@@ -456,14 +468,6 @@ const ALLOWED: [string, string, string, number, Kind][] = [
     "workflows/procedures.ts",
     "snapshot",
     'const [steps, transcript, asked, queued] = await Promise.all([db.select().from(stepRuns).where(eq(stepRuns.runId, runId)), db.select(messageRow).from(messages).where(eq(messages.runId, runId)).orderBy(asc(messages.position)), db.select().from(questions).where(eq(questions.runId, runId)).orderBy(asc(questions.createdAt)), ownerId !== run.ownerId ? [] : db.select().from(chatQueue).where(and(eq(chatQueue.runId, runId), inArray(chatQueue.state, ["pending", "failed"]))).orderBy(asc(chatQueue.position))]);',
-    1,
-    "identity",
-  ],
-  // Another reader of a workflow run isn't told that its person's Stem's budget holds a step.
-  [
-    "workflows/procedures.ts",
-    "snapshot",
-    "const viewStep = ownerId === run.ownerId ? stepView : (s: (typeof steps)[number]) => stepForOthers(stepView(s));",
     1,
     "identity",
   ],

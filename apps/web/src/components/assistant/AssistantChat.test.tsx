@@ -277,6 +277,8 @@ const listed = (id: string, over: object = {}) => ({
   triggerId: "mail",
   isStem: false,
   activityAt: at,
+  shared: true,
+  startedBy: "Ada",
   canContinue: false,
   ...over,
 });

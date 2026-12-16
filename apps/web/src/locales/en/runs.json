@@ -121,10 +121,18 @@
     "trigger_day": "Paused: its trigger {{name}} reached its daily budget ({{amount}}).",
     "trigger_month": "Paused: its trigger {{name}} reached its monthly budget ({{amount}}).",
 <<<<<<< HEAD
+<<<<<<< HEAD
     "stem_day": "Paused: your Stem reached its daily budget ({{amount}}).",
     "stem_month": "Paused: your Stem reached its monthly budget ({{amount}}).",
+||||||| merged common ancestors
+<<<<<<<<< Temporary merge branch 1
+    "stem_day": "Paused: your Stem reached its daily budget ({{amount}}).",
+    "stem_month": "Paused: your Stem reached its monthly budget ({{amount}}).",
+=======
+>>>>>>> fd5fdbe081c752ecc227f52e8d9b18c5522aa876
     "jobLimit": "Paused: this Job reached its {{amount}} limit per Job.",
     "another": "Paused: another limit is reached."
+<<<<<<< HEAD
 ||||||| 4f6dd7ec7
     "stem_day": "Paused: your Stem reached its daily budget ({{amount}}).",
     "stem_month": "Paused: your Stem reached its monthly budget ({{amount}}).",
@@ -132,6 +140,16 @@
 =======
     "jobLimit": "Paused: this Job reached its {{amount}} limit per Job."
 >>>>>>> 018aaf2107d9c5424057acb1da4804a9f655f5fd
+||||||| merged common ancestors
+||||||||| 8d52c2538
+    "stem_day": "Paused: your Stem reached its daily budget ({{amount}}).",
+    "stem_month": "Paused: your Stem reached its monthly budget ({{amount}}).",
+    "jobLimit": "Paused: this Job reached its {{amount}} limit per Job."
+=========
+    "jobLimit": "Paused: this Job reached its {{amount}} limit per Job."
+>>>>>>>>> Temporary merge branch 2
+=======
+>>>>>>> fd5fdbe081c752ecc227f52e8d9b18c5522aa876
   },
   "goesOn": {
     "manager": "This Job goes on {{reset}}, or as soon as a manager lets the budget spend more.",

@@ -632,14 +632,27 @@ test("a workflow run held at its person's Stem's budget tells its other readers 
   const mia = await personContext(owner, "mia", "member");
   const harnessId = await harness(owner);
   await agentsOf(owner, harnessId, "mia");
-  await call(router.spending.setBudget, { scope: "stem", period: "day", cents: 0 }, { context: owner });
+  await owner.db.insert(spendingLimits).values(
+    ["stem_mia", "agent_writer"].map((agentId) => ({
+      id: `limit_${agentId}`,
+      workspaceId: owner.workspaceId,
+      kind: "budget" as const,
+      scope: "agent" as const,
+      agentId,
+      period: "day" as const,
+      amountCents: 0,
+    })),
+  );
   // A step of her workflow runs her own Stem.
   const def = {
     trigger: { type: "manual", field: { id: "n_go", key: "go", type: "button", label: "Go" } },
-    steps: [{ id: "n_note", key: "note", type: "agent", name: "Note", agentId: "stem_mia", prompt: "" }],
+    steps: [
+      { id: "n_note", key: "note", type: "agent", name: "Note", agentId: "stem_mia", prompt: "" },
+      { id: "n_write", key: "write", type: "agent", name: "Write", agentId: "agent_writer", prompt: "" },
+    ],
     edges: [{ from: "n_go", to: "n_note" }],
   } as never;
-  const by = { scope: "stem", id: "mia", period: "day" } as const;
+  const by = { scope: "agent", id: "stem_mia", name: "Stem", period: "day" } as const;
   await owner.db
     .insert(runs)
     .values({ id: "run_flow", workspaceId: owner.workspaceId, ownerId: "mia", source: "workflow", version: 1, def, status: "running" });
@@ -656,8 +669,8 @@ test("a workflow run held at its person's Stem's budget tells its other readers 
     step: (await call(router.runs.get, { runId: "run_flow" }, { context })).steps[0]!,
   });
   const hers = await read(mia);
-  expect(hers.spending.holds).toMatchObject([{ scope: "stem", period: "day", cents: 0 }]);
-  expect(hers.step).toMatchObject({ paused: "budget", pausedBy: { scope: "stem", period: "day" } });
+  expect(hers.spending.holds).toMatchObject([{ scope: "agent", name: "Stem", period: "day", cents: 0 }]);
+  expect(hers.step).toMatchObject({ paused: "budget", pausedBy: { scope: "agent", name: "Stem", period: "day" } });
   const others = await read(owner);
   expect(others.spending.holds).toEqual([{ scope: "another" }]);
   expect(others.spending.held).toMatchObject([{ stepRunId: "s_flow", holds: [{ scope: "another" }] }]);
@@ -668,5 +681,13 @@ test("a workflow run held at its person's Stem's budget tells its other readers 
   expect(((await events.next()).value as { steps: object[] }).steps).toMatchObject([{ pausedBy: { scope: "another" } }]);
   owner.engine.events.publish("run_flow", { type: "step", step: hers.step as never });
   expect((await events.next()).value).toMatchObject({ type: "step", step: { pausedBy: { scope: "another" } } });
-  expect(JSON.stringify(others)).not.toContain('"stem"');
+  expect(JSON.stringify(others)).not.toMatch(/stem/i);
+  // At an agent's budget everyone sees, they read whose.
+  await owner.db
+    .update(stepRuns)
+    .set({ nodeId: "n_write", pendingAction: { kind: "start", paused: "budget", by: { ...by, id: "agent_writer", name: "Writer" } } as never })
+    .where(eq(stepRuns.id, "s_flow"));
+  const open = await read(owner);
+  expect(open.spending.holds).toMatchObject([{ scope: "agent", name: "Writer", period: "day" }]);
+  expect(open.step).toMatchObject({ pausedBy: { scope: "agent", name: "Writer" } });
 });
