@@ -23,7 +23,7 @@
   expanded outside the read checks, whatever surrounds it. Every Claude Code session runs
   with `disableSkillShellExecution`, so no skill or command runs a shell command as it loads. The files go under
   its state dir (`$XDG_STATE_HOME/dispand-runner`, else `~/.local/state/dispand-runner`,
-  which may neither overlap a root nor the machine's config, nor be inside a temporary folder: checked when the
+  which may overlap neither a root, the machine's config nor a temporary folder: checked when the
   config loads), in `runners/<hash of the config folder>/sessions/<hash of the session id>/plugins`: each runner of a
   user clears its own at start, never another's. Every file is created with `O_EXCL|O_NOFOLLOW`, then
   made 0444, and its folders 0555. Edits there are denied by the boundary (outside the working
@@ -153,7 +153,8 @@
   stripped workspace copy. A Codex session always retains it: its sandbox hides Codex's home, so it couldn't read the installed
   one's files. The installed plugin still loads, with its hooks, commands and servers, but each of its skills the session holds a copy of
   is turned off for that thread (`nativeTwins` in `codex/skills.ts`), so the agent is told of one skill, the one it can read. A skill
-  the machine's owner turned off in Codex is off with its copy (`skillsOff`), in a steered session too: neither told to the agent nor run by its command. The chat's picker, which
+  the machine's owner turned off in Codex is off with its copy (`skillsOff`), in a steered session too: neither told to the agent nor run by its command, unless the
+  native inventory is unavailable: the runner can't tell whose copy it is then. The chat's picker, which
   adds the workspace's skills itself, may still offer it: picked, it reaches the agent as plain text. Native execution failures never trigger automatic fallback or retries.
   A locally overridden Skillshare target must name the same CLI account sessions use.
 - **In the container runner, a native plugin runs in a conversation only when its agent holds a

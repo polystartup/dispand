@@ -507,7 +507,7 @@ export class Sessions {
     // Codex's are asked for even then: a skill the machine's owner turned off there stays off (`skillsOff`).
     const bare = !this.options.sandbox && (start.harness === "codex" || !start.steered);
     const listed = bare && packages.some((pkg) => pkg.nativePlugin) && this.options.nativePlugins;
-    const native = listed ? await listed.request({ action: "list" }) : {};
+    const native = listed ? await listed.request({ action: "list" }, "wait") : {};
     return {
       // A Codex session keeps every package: it can't read the one installed in Codex's home (`nativeTwins`).
       fallback: start.harness === "codex" ? packages : fallbackPackages(packages, start.harness, native),

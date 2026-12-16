@@ -184,11 +184,10 @@ export function overlapping(dir: string, paths: string[]): string | undefined {
  * Where the runner keeps what sessions need outside their run folder (skill packages, written
  * read-only per session): `$XDG_STATE_HOME/dispand-runner` (when absolute), else
  * `~/.local/state/dispand-runner`. It must stay apart from the roots and the machine's config.
- * Links are followed once, here: one in a folder sessions may write to can't lead the runner elsewhere later.
  */
 export function runnerStateDir(env: NodeJS.ProcessEnv = process.env, home = homedir()): string {
   const base = env.XDG_STATE_HOME && isAbsolute(env.XDG_STATE_HOME) ? env.XDG_STATE_HOME : join(home, ".local", "state");
-  return realOf(join(base, "dispand-runner"));
+  return join(base, "dispand-runner");
 }
 
 /**
@@ -207,10 +206,11 @@ function checkRoots(config: RunnerConfig, runnerConfigDir: string, env: NodeJS.P
   const state = runnerStateDir(env, home);
   const stateClash = overlapping(state, machine);
   if (stateClash) throw new Error(`the runner's state dir ${state} must not contain or be inside ${stateClash}`);
-  const temporary = temporaryDirs(env).find((dir) => inside(ownStateDir(state, runnerConfigDir), realOf(dir)));
+  // As written too: a session could replace a link it holds, wherever that leads now.
+  const temporary = overlapping(state, temporaryDirs(env)) ?? temporaryDirs(env).find((dir) => inside(state, resolve(dir)));
   if (temporary) {
     throw new Error(
-      `the runner's state dir ${state} must not be inside the temporary folder ${temporary}, where sessions may write: set XDG_STATE_HOME to another folder`,
+      `the runner's state dir ${state} must not contain or be inside the temporary folder ${temporary}, where sessions may write: set XDG_STATE_HOME to another folder`,
     );
   }
   for (const root of config.roots) {

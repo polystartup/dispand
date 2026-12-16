@@ -141,9 +141,15 @@ test("concurrent native operations are refused", async () => {
   const plugins = new NativePlugins({ codex: "codex" }, {}, exec);
   const first = plugins.request({ action: "list" });
   expect((await plugins.request({ action: "list" })).error).toContain("busy");
+  // A session's start needs the answer: it waits for its turn, behind each one before it.
+  const starts = [plugins.request({ action: "list" }, "wait"), plugins.request({ action: "list" }, "wait")];
   finish({ stdout: "{}", failed: true });
   await first;
-  expect(exec).toHaveBeenCalledTimes(1);
+  for (const n of [2, 3]) {
+    await vi.waitFor(() => expect(exec).toHaveBeenCalledTimes(n));
+    finish({ stdout: "{}", failed: true });
+  }
+  for (const report of await Promise.all(starts)) expect(report.error).toContain("could not complete");
 });
 
 test("protocol refuses local sources, credentials, duplicate targets and unreviewed apply", () => {

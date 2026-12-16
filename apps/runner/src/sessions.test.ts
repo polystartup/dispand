@@ -888,6 +888,7 @@ test.each([false, true])("a Codex session keeps its copy of a package installed 
   const off = { ...skill, path: "/home/.codex/plugins/cache/mk/hello/1/skills/greet/SKILL.md", pluginId: "hello@mk", enabled: false };
   const own = { ...skill, path: join(sessionPluginsDir(stateDir, "ses_1"), "hello", "skills", "greet", "SKILL.md") };
   codex.env.FAKE_CODEX_SKILLS = JSON.stringify([off, own]);
+  codex.env.CODEX_HOME = "/nonexistent/codex-home";
   const start = { ...codexStart("ses_1", "run_a"), skills: [{ packageId: "pkg_1", name: "hello" }], ...(steered ? { steered: true as const } : {}) };
   await sessions.handle({ type: "session.start", start });
   expect(sessions.stagedPackages("ses_1").map((p) => p.name)).toEqual(["hello"]);

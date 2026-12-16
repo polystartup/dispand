@@ -160,7 +160,7 @@
   inside its home, where the sandbox hides it. The home stays hidden whole, and sessions run a copy of that release
   (`codex/standalone.ts`), under the runner's state folder: only a release folder of that installer's layout is ever copied
   (it holds no credential), as files of their own (a hard link would be the hidden file itself), and every session's profile makes the folder
-  of copies read-only. The runner doesn't start with its state folder (`$XDG_STATE_HOME/dispand-runner`) in a temporary folder (`/tmp`, or `TMPDIR`; `checkRoots`): sessions may write
+  of copies read-only. The runner doesn't start with its state folder (`$XDG_STATE_HOME/dispand-runner`) in, over or through a temporary folder (`/tmp`, or `TMPDIR`; `checkRoots`): sessions may write
   there, so they could move the folder itself, with the skills, plugins and copies the runner keeps in it. A command the owner approved outside the sandbox (below) can still write there, as it can to
   an npm, Homebrew or mise Codex, to Claude Code and to anything else the machine user owns: only a denied path resists it, and the sandbox
   must read this one to run it. We accept that for sessions already open; a copy that changed in any way since it was made
