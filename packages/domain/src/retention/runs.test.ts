@@ -42,7 +42,7 @@ const OUTSIDE: Record<string, string> = {
   schedule_fires: "ids and times of a schedule's firing",
   event_fires: "ids, a status and a stored refusal key",
   poll_items: "a polled item: its own content is retention's too, swept as an item",
-  conversation_reads: "ids: which conversations of its person a conversation read",
+  conversation_reads: "ids: which conversations of its person a conversation read, and the runners it left",
   attachments: "files: a Job's go with the messages that carried them (`sweepAttachments`)",
   personal_grants: "ids and times of a personal action's grant",
   plugin_conflicts: "a plugin update's conflicts still to decide: what the owner compares, kept until the plugin or its element goes",

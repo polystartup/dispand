@@ -55,6 +55,7 @@ import { agentIdsOf, defaultWorkflowDef, StorableText, WorkflowDef } from "./mod
 import { cronProblem, nextFireAfter } from "./schedule.ts";
 import { inReadableRun, readableIds, readableRun, runNotFound, type RunReader } from "../workspace/access.ts";
 import { privateReadsOf } from "../workspace/private-reads.ts";
+import { conversationRunners } from "./conversation-runners.ts";
 import { share, sharingOf, unshare } from "./sharing.ts";
 import { toolIdsOf } from "./tool-steps.ts";
 import { conversations, TITLE_LENGTH } from "./conversations.ts";
@@ -565,11 +566,16 @@ const access = signedInProcedure.input(runInput).handler(async ({ input, context
   });
 });
 
-/** The run as it is; its own person's conversation also with what it read of their others (`privateReadsOf`), which nobody else is told. */
+/** The run as it is; its own person's conversation also with what it read of their others (`privateReadsOf`) and the runners that keep a copy (`conversationRunners`), which nobody else is told. */
 const getRun = signedInProcedure.input(runInput).handler(({ input, context }) =>
   inReadableRun(context, input.runId, async (run) => {
     const theirs = run.conversationId === run.id && run.ownerId === context.ownerId && !context.job;
-    return { ...(await snapshot(context, run)), ...(theirs ? { privateReads: await privateReadsOf(context.db, run.id) } : {}) };
+    return {
+      ...(await snapshot(context, run)),
+      ...(theirs
+        ? { privateReads: await privateReadsOf(context.db, run.id), runners: await conversationRunners(context.db, run, await definitionOf(context.db, run)) }
+        : {}),
+    };
   }),
 );
 

@@ -1,3 +1,4 @@
+import { qualifiedName } from "@dispand/domain/plugins/names";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronDown, LockKeyhole, Users, X } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
@@ -7,6 +8,7 @@ import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle, Dia
 import { Input } from "@/components/ui/input";
 import { orpc } from "../../lib/api.ts";
 import { sharedLink } from "../../lib/conversation-link.ts";
+import { useFormat } from "../../lib/format.ts";
 import { useRun } from "../../lib/run-watch.ts";
 import { useSharing } from "../../lib/sharing.ts";
 import { useWorkspaces } from "../../lib/workspace.tsx";
@@ -52,6 +54,18 @@ export function WhoReads({ runId, agent }: { runId: string; agent: string }) {
     <p className={line} title={text}>
       <State shared>{text}</State>
     </p>
+  );
+}
+
+/** The same for a chat on a dashboard, under its title: its agent is told by id. */
+export function WidgetReaders({ runId, agentId }: { runId: string; agentId: string | undefined }) {
+  const { t } = useTranslation("shell");
+  const agents = useQuery(orpc.agents.list.queryOptions());
+  const agent = agents.data?.find((a) => a.id === agentId);
+  return (
+    <div className="flex shrink-0 px-5">
+      <WhoReads key={runId} runId={runId} agent={agent ? qualifiedName(agent.plugin?.name ?? null, agent.name) : t("history.unknownAgent")} />
+    </div>
   );
 }
 
@@ -109,11 +123,9 @@ function Sharing({
   const workspace = useWorkspaces().workspaces.find((w) => w.workspaceId === conversation?.workspaceId)?.name ?? "";
   const link = sharedLink(runId, conversation?.workspaceId);
   const [copied, setCopied] = useState<"copied" | "manual" | null>(null);
-  // What this chat read of its person's others, as of now: nobody shares before they have seen it.
+  // What this chat read of its person's others and the machines that keep a copy, as of now: nobody shares before they have seen it.
   const read = useQuery({ ...orpc.runs.get.queryOptions({ input: { runId } }), gcTime: 0 });
   const reads = read.data?.privateReads;
-  const steps = read.data?.steps;
-  const harnessId = steps?.find((s) => s.interactive)?.chatSelection?.harnessId;
   const was = useRef(shown);
   useEffect(() => {
     if (was.current === shown) return;
@@ -145,9 +157,7 @@ function Sharing({
       ) : (
         <>
           <DialogDescription>{t("share.managers")}</DialogDescription>
-          <p className={`${text} empty:hidden`}>
-            <RunnerLines harnessId={harnessId} />
-          </p>
+          <p className={`${text} empty:hidden`}>{read.data?.runners && <RunnerLines {...read.data.runners} />}</p>
           <div className={text}>
             <p id="share-shows" className="wrap-anywhere">
               {t("share.shows", { workspace })}
@@ -213,30 +223,38 @@ function Sharing({
   );
 }
 
-/** On a CLI harness: the machine that keeps a copy of the conversation, and who can have it read where every conversation shares its disk. */
-function RunnerLines({ harnessId }: { harnessId: string | undefined }) {
+type Machine = { id: string; name: string; bare: boolean };
+
+/**
+ * The machines that keep a copy of the conversation (`ranOn`), and who can have it read where every conversation shares the disk.
+ * `next`, the one it goes on with, is named apart when that is another.
+ */
+function RunnerLines({ ranOn, next }: { ranOn: Machine[]; next: Machine | null }) {
+  const { t } = useTranslation("assistant");
+  const format = useFormat();
+  const former = ranOn.filter((r) => r.id !== next?.id);
+  return [
+    former.length > 0 && t("runnerKept", { count: former.length, runners: format.list(former.map((r) => r.name)) }),
+    next && t(former.length < ranOn.length ? "runnerCopy" : "runnerNext", { runner: next.name }),
+    ...[...former, ...(next ? [next] : [])].map((r) => r.bare && t("runnerShared", { runner: r.name })),
+  ]
+    .filter(Boolean)
+    .join(" ");
+}
+
+/** Last in an empty conversation: who will read it, and which machine keeps it. `harnessId`: the one picked for it. */
+export function WhoWillRead({ harnessId }: { harnessId: string | undefined }) {
   const { t } = useTranslation("assistant");
   const harnesses = useQuery({ ...orpc.harnesses.list.queryOptions(), enabled: !!harnessId });
   const harness = harnesses.data?.find((h) => h.id === harnessId);
   const runnerId = harness?.type === "cli" ? harness.runnerId : undefined;
   const runners = useQuery({ ...orpc.runners.list.queryOptions(), enabled: !!runnerId });
   const runner = runners.data?.find((r) => r.id === runnerId);
-  if (!runner) return null;
-  return (
-    <>
-      {t("runnerCopy", { runner: runner.name })}
-      {runner.kind === "bare" && ` ${t("runnerShared", { runner: runner.name })}`}
-    </>
-  );
-}
-
-/** Last in an empty conversation: who will read it, and which machine keeps it. `harnessId`: the one picked for it. */
-export function WhoWillRead({ harnessId }: { harnessId: string | undefined }) {
-  const { t } = useTranslation("assistant");
+  const machine = runner && { id: runner.id, name: runner.name, bare: runner.kind === "bare" };
   return (
     <p className="max-w-md text-[13px]">
       <LockKeyhole size={14} className="mr-1.5 inline align-[-2px]" aria-hidden />
-      {t("whoReads")} <RunnerLines harnessId={harnessId} />
+      {t("whoReads")} {machine && <RunnerLines ranOn={[machine]} next={machine} />}
     </p>
   );
 }

@@ -834,7 +834,8 @@ export const runs = pgTable(
 
 /**
  * What a private conversation read of its person's other things with the same agent (`workspace/private-reads.ts`).
- * `source`: the id of another conversation; `memory`, their private memory with the agent; `before` for a conversation that began before this was kept. It has no key,
+ * `source`: the id of another conversation; `memory`, their private memory with the agent; `before` for a conversation that began before this was kept;
+ * `ran-on:` and a runner's id, one the conversation left, which keeps a copy of it. It has no key,
  * so what was read still counts once that conversation is erased: what this one quoted of it stays.
  */
 export const conversationReads = pgTable(
