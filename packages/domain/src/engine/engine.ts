@@ -33,6 +33,7 @@ import {
   chatQueue,
   eventFires,
   harnesses,
+  memories,
   messages,
   pollItems,
   questions,
@@ -89,7 +90,7 @@ import { ToolCalls } from "./tool-calls.ts";
 import { checkpointOf, newRoot, pause, refusedRun, rootGoing } from "./roots.ts";
 import { recordInteraction } from "./interactions.ts";
 import { recordJobEvent } from "./jobs-events.ts";
-import { recordAudit } from "../audit/record.ts";
+import { type calledBy, recordAudit } from "../audit/record.ts";
 import { checkPlacement, endStepGrants, stepGrant } from "../runners/grants.ts";
 import type { AuditActor } from "../audit/model.ts";
 import { message, plainText, stored } from "../messages/index.ts";
@@ -988,10 +989,12 @@ export class Engine {
    * stop does; every Job of theirs keeps the agent's name as it is now (`runs.agent_name`) as its
    * link is cleared, and never runs again. Their triggers and entries (skills, tools, consults)
    * go with them, and each consult in flight that loses its entry ends with the reason
-   * (`endConsults`). What it returns goes once `tx` commits (`settled`).
+   * (`endConsults`). So does their memory, people's private entries with them too: each deletion's Audit
+   * row, by `by`, says how many of each, never whose. What it returns goes once `tx` commits (`settled`).
    */
-  async deleteAgents(tx: Tx, workspaceId: string, agentIds: string[], alsoTriggers: string[] = []): Promise<Out[]> {
+  async deleteAgents(tx: Tx, by: ReturnType<typeof calledBy>, agentIds: string[], alsoTriggers: string[] = []): Promise<Out[]> {
     if (agentIds.length === 0) return [];
+    const { workspaceId } = by;
     // First, as for any change of an agent's consults: a consult opened meanwhile is either seen by `endConsults` or sees this change.
     await lockConsults(tx, workspaceId);
     // The agents, then their triggers and `alsoTriggers` (another agent's, deleted in the same transaction:
@@ -1060,6 +1063,19 @@ export class Engine {
           ),
         ),
       );
+    const kept = await tx
+      .select({ agentId: memories.agentId, scope: memories.scope, n: count() })
+      .from(memories)
+      .where(inArray(memories.agentId, ids))
+      .groupBy(memories.agentId, memories.scope);
+    const erased = (agentId: string, scope: "agent" | "person") => kept.find((m) => m.agentId === agentId && m.scope === scope)?.n ?? 0;
+    for (const { id, name: agentName } of deleted)
+      await recordAudit(tx, {
+        ...by,
+        action: "agent.deleted",
+        resource: { type: "agent", id },
+        details: { agentName, memories: erased(id, "agent"), privateMemories: erased(id, "person") },
+      });
     await tx.delete(agents).where(inArray(agents.id, ids));
     out.push(...(await this.consults.endConsults(tx, workspaceId, ids)));
     spanEvent("engine.agents.deleted", { "dispand.agents.count": ids.length, "dispand.jobs.count": going.length });

@@ -19,10 +19,17 @@ import { beforeRemoval } from "../agents/audit.ts";
 import { chatInstructions } from "../agents/chat-trigger.ts";
 import { calledBy } from "../audit/record.ts";
 import { pluginNativeKey } from "../skills/native.ts";
+import { calledBy } from "../audit/record.ts";
 import { message } from "../messages/index.ts";
 import { lockConsults } from "../engine/consults.ts";
 import { lockAgents, lockTables, lockTriggers } from "../engine/step-rows.ts";
+<<<<<<< 8129478545131fb0cd81d442662241b19db0868a
+import { type Admitted, type InitialContext, managerProcedure, memberProcedure, notJob } from "../rpc/context.ts";
+||||||| 018aaf210
+import { type InitialContext, managerProcedure, memberProcedure, notJob } from "../rpc/context.ts";
+=======
 import { managerProcedure, memberProcedure, notJob } from "../rpc/context.ts";
+>>>>>>> ac6a2c76032dc60897e4472634c4f3f99b2b806f
 import { type Tx } from "../skills/procedures.ts";
 import { recordToolUpdated } from "../tools/procedures.ts";
 import { recordTrigger } from "../triggers/procedures.ts";
@@ -100,7 +107,14 @@ async function dropTriggers(tx: Tx, context: PluginContext, ids: string[]) {
  */
 export async function removeElements(
   tx: Tx,
+<<<<<<< 8129478545131fb0cd81d442662241b19db0868a
+  context: Pick<InitialContext, "engine" | "job"> & Pick<Admitted, "actorId" | "access">,
+||||||| 018aaf210
+  workspaceId: string,
+  engine: InitialContext["engine"],
+=======
   context: PluginContext,
+>>>>>>> ac6a2c76032dc60897e4472634c4f3f99b2b806f
   row: PluginRow,
   elements: Element[],
   choices: Record<string, "keep" | "delete">,
@@ -124,7 +138,13 @@ export async function removeElements(
   await forgetConflicts(tx, [...elements.map((e) => e.id), ...agentTriggers.map((t) => t.id)]);
   // Agents first, so what still uses a skill or a tool afterwards is what stays.
   // The dropped triggers of agents that stay too, so every run of both is locked in one sorted pass.
+<<<<<<< 8129478545131fb0cd81d442662241b19db0868a
+  const out = await context.engine.deleteAgents(tx, calledBy(context), of("agent", false), of("trigger", false));
+||||||| 018aaf210
+  const out = await engine.deleteAgents(tx, row.workspaceId, of("agent", false), of("trigger", false));
+=======
   const out = await context.engine.deleteAgents(tx, row.workspaceId, of("agent", false), of("trigger", false));
+>>>>>>> ac6a2c76032dc60897e4472634c4f3f99b2b806f
   for (const id of of("agent", true)) {
     await tx.update(agentsTable).set({ pluginId: null, pluginComponent: null, upstream: null, overridden: [] }).where(eq(agentsTable.id, id));
     await tx.update(triggersTable).set({ pluginId: null, pluginComponent: null, upstream: null, overridden: [] }).where(eq(triggersTable.agentId, id));
@@ -220,7 +240,13 @@ export const uninstall = managerProcedure
         const elements = await inUse(tx, context.access.workspaceId, row.id);
         if (removalReview(elements) !== input.reviewed) throw new ORPCError("CONFLICT", message("plugins.uninstall.changed", { plugin: row.name }));
         checkChoices(elements, input.choices);
+<<<<<<< 8129478545131fb0cd81d442662241b19db0868a
+        const out = await removeElements(tx, context, row, elements, input.choices);
+||||||| 018aaf210
+        const out = await removeElements(tx, context.access.workspaceId, context.engine, row, elements, input.choices);
+=======
         const out = await removeElements(tx, context, row, elements, input.choices, true);
+>>>>>>> ac6a2c76032dc60897e4472634c4f3f99b2b806f
         await tx.delete(pluginsTable).where(eq(pluginsTable.id, row.id));
         return out;
       });

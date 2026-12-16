@@ -259,8 +259,7 @@
   `runners.list` decides, with the protocol each last connected with against the server's
   `PROTOCOL_VERSION`), how long ago this process's scheduler completed a tick (`sinceTick`, stale
   past `STALE_TICK_MS` as for health; none in a process that runs no scheduler), and the enabled
-  poll triggers whose latest poll that ended failed, with its stored message, among the triggers
-  the person sees (not other people's Assistants'). The tick's age is the only install-wide fact
+  poll triggers whose latest poll that ended failed, with its stored message. The tick's age is the only install-wide fact
   on it, and health already tells it to anyone. Online and the tick are the answering process's
   view. It reads only what exists: the model calls' error rate isn't stored per call, so it is
   read from telemetry (`dispand.model.calls`).

@@ -94,9 +94,20 @@ export async function runMarks(db: Db | Tx, runIds: string[]) {
 /**
  * A Job's spend for its page, in total and by step, and the limit per Job it runs under, as the gate
  * reads it (`jobLimitOf`): its agent's own, else the workspace's; none for a chat, a step on a
+<<<<<<< 8129478545131fb0cd81d442662241b19db0868a
+ * person's own subscription or a workflow run, whose agent steps each have their own. Whose personal subscription it ran on (the reader's own, or its subscriber's name; a deleted
+ * person's has none), whether it is paused, and the limits holding it now, once each. Only for a
+ * reader who may open the run. The run is read first, with its checkpoint; each read after it is of that run.
+||||||| 018aaf210
+ * person's own subscription or a workflow run, whose agent steps each have their own. Whose personal subscription it ran on (the reader's own, or its subscriber's name; a deleted
+ * person's has none), whether it is paused, and the limits holding it now, once each. Only for a
+ * reader who may open the run, so every limit on its work is theirs to read (another person's Stem's
+ * Job isn't found). The run is read first, with its checkpoint; each read after it is of that run.
+=======
  * person's own subscription or a workflow run, whose agent steps each have their own. Whose personal subscription it ran on (the reader's own, or its subscriber's name; a former
  * member's has none), whether it is paused, and the limits holding it now, once each, another person's
  * Stem's on a workflow run told as another limit. Only for a reader who may open the run. The run is read first, with its checkpoint; each read after it is of that run.
+>>>>>>> ac6a2c76032dc60897e4472634c4f3f99b2b806f
  */
 export async function jobSpending(db: Db | Tx, workspaceId: string, runId: string, reader: Reader, now = new Date()) {
   const [run] = await db
@@ -147,7 +158,7 @@ export async function jobSpending(db: Db | Tx, workspaceId: string, runId: strin
   const counted = new Map<string, Promise<Waiting>>();
   const waiting = (by: Parameters<typeof waitingCounts>[2] & object) => {
     const key = JSON.stringify(by);
-    if (!counted.has(key)) counted.set(key, waitingCounts(db, workspaceId, by, reader));
+    if (!counted.has(key)) counted.set(key, waitingCounts(db, workspaceId, by, reader.readable));
     return counted.get(key)!;
   };
   const told = (by: Parameters<typeof toldOf>[2]) => toldOf(db, workspaceId, by, now);

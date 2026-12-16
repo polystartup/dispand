@@ -194,9 +194,7 @@ test("a trigger's change shows its fields as they are now beside what they becom
     enabled: true,
     config: { kind: "manual", placement: "button" },
   });
-  const [view2] = (
-    await itemsView(s.context.db, { id: s.context.ownerId, workspaceId: "ws_other" }, [{ tool: "triggers_update", input: { id: s.trigger.id, enabled: true } }])
-  ).items;
+  const [view2] = (await itemsView(s.context.db, "ws_other", [{ tool: "triggers_update", input: { id: s.trigger.id, enabled: true } }])).items;
   expect(view2!.before).toBeUndefined();
 });
 
@@ -743,7 +741,7 @@ test("a Job limited to some tables can't propose a trigger watching another tabl
 
 /**
  * A Job of Builder that Bo started, then Bo lost the workspace: its Approval goes to Mia, who made
- * Builder. Cara is another member. The items point at what Cara made, and at Cara's own Assistant.
+ * Builder. Cara is another member. The items point at what Cara made, and at Stem, which Cara opened first.
  */
 async function asksFallback() {
   const s = await setup(["configure", "data"]);
@@ -756,7 +754,7 @@ async function asksFallback() {
   await db.update(agents).set({ ownerId: "mia" }).where(eq(agents.id, s.agent.id));
   const table = await call(router.tables.create, { name: "Clients" }, { context: cara });
   const field = (await call(router.tables.get, { id: table.id }, { context: cara })).fields[0]!.id;
-  const { agentId: carasAssistant } = await ensureAssistant(db, "cara", s.harness.id, workspaceId);
+  const { agentId: stemId } = await ensureAssistant(db, "cara", s.harness.id, workspaceId);
   const job = { runId: (await call(router.jobs.start, { triggerId: s.trigger.id }, { context: bo })).runId, ownerId: "bo", workspaceId, agentId: s.agent.id };
   const leave = () => db.delete(workspaceMembers).where(eq(workspaceMembers.userId, "bo"));
   const comeBack = () => db.insert(workspaceMembers).values({ workspaceId, userId: "bo", role: "member" });
@@ -765,7 +763,7 @@ async function asksFallback() {
     await s.propose(
       [
         { tool: "rows_create", input },
-        { tool: "agents_set_tool_permission", input: { agentId: carasAssistant, toolId: "tool_none", action: "send", permission: "ask" } },
+        { tool: "agents_set_tool_permission", input: { agentId: stemId, toolId: "tool_none", action: "send", permission: "ask" } },
       ],
       job,
     ),
@@ -775,7 +773,7 @@ async function asksFallback() {
   const inInbox = async (context: typeof bo) => (await call(router.questions.list, { status: "all" }, { context })).find((i) => i.id === q);
   const inRun = async (context: typeof bo) => (await call(router.runs.get, { runId: job.runId }, { context })).questions.find((i) => i.id === q)!;
   const inJob = async (context: typeof bo) => (await call(router.jobs.get, { id: job.runId }, { context })).questions.find((i) => i.id === q)!;
-  return { ...s, bo, mia, cara, table, input, job, q, proposalId, carasAssistant, comeBack, inInbox, inRun, inJob };
+  return { ...s, bo, mia, cara, table, input, job, q, proposalId, stemId, comeBack, inInbox, inRun, inJob };
 }
 
 test("fallback approver › whoever an Approval goes to once its starter is gone reads its proposal in the Inbox and the chat, and decides on it", async () => {
@@ -787,9 +785,8 @@ test("fallback approver › whoever an Approval goes to once its starter is gone
   const shown = [(await s.inInbox(s.mia))!, await s.inRun(s.mia), await s.inJob(s.mia), first.questions.find((i) => i.id === s.q)!].map((i) => i.proposal);
   for (const proposal of shown) {
     expect(proposal).toMatchObject({ id: s.proposalId, status: "asked", outcome: "Set it up", items: [{ tool: "rows_create", input: s.input }, {}] });
-    // What she may open herself is named, whoever made it; another person's Assistant isn't.
-    expect(proposal!.names).toMatchObject({ [s.table.id]: { kind: "table", name: "Clients" } });
-    expect(proposal!.names).not.toHaveProperty(s.carasAssistant);
+    // What she may open herself is named, whoever made it.
+    expect(proposal!.names).toMatchObject({ [s.table.id]: { kind: "table", name: "Clients" }, [s.stemId]: { kind: "agent", name: "Stem" } });
   }
   await call(router.questions.answer, { questionId: s.q, answer: { kind: "permission", decision: "allow" } }, { context: s.mia });
   for (;;) {
@@ -815,7 +812,6 @@ test("fallback approver › whoever reads the Job reads what it proposes, and on
     expect(await s.inJob(context)).toMatchObject(asked);
     await expect(decide(context)).rejects.toMatchObject({ code: "NOT_FOUND" });
   }
-  expect((await s.inRun(s.bo)).proposal!.names).not.toHaveProperty(s.carasAssistant);
   expect(await s.inRun(s.mia)).not.toHaveProperty("waitsFor");
   // Another workspace: Mia's own Inbox there doesn't list it, and a member of it alone doesn't find the run.
   const elsewhere = { organizationId: "org_b", workspaceId: "ws_b" };
@@ -1788,7 +1784,7 @@ test("a poll trigger's tool is named in the view", async () => {
     transport: "streamable-http",
   });
   const input = { agentId: s.agent.id, name: "New mail", config: { kind: "poll", toolId: "tool_mail", action: "search", idPath: "id" } };
-  const view = await itemsView(s.context.db, { id: s.context.ownerId, workspaceId: s.context.workspaceId }, [{ tool: "triggers_create", input }] as never);
+  const view = await itemsView(s.context.db, s.context.workspaceId, [{ tool: "triggers_create", input }] as never);
   expect(view.names.tool_mail).toMatchObject({ kind: "tool", name: "Mail" });
 });
 

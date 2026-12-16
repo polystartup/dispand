@@ -1300,8 +1300,14 @@
     {
       "idx": 185,
       "version": "7",
+<<<<<<< 8129478545131fb0cd81d442662241b19db0868a
+      "when": 1797401324635,
+      "tag": "0186_one_stem_per_workspace",
+||||||| 018aaf210
+=======
       "when": 1797400705716,
       "tag": "0185_strict_permissions_audit",
+>>>>>>> ac6a2c76032dc60897e4472634c4f3f99b2b806f
       "breakpoints": true
     }
   ]

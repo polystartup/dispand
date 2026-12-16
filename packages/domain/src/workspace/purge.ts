@@ -17,7 +17,7 @@ export const DEFAULT_PERSON_RETENTION_DAYS = 90;
 /**
  * Permanently deletes the people archived longer than their archiving organization's retention
  * (`organizations.person_retention_days`, read now). Deleting a person deletes their identity,
- * memberships, push devices, pages and Assistant with its chats (`dispand_person_deleted()`);
+ * memberships, push devices, pages and private conversations (`dispand_person_deleted()`);
  * everything else they made stays with no author. Each deletion is recorded in the archiving
  * organization's workspaces. Runs once a night, for every organization, one the install refuses
  * (`Tenancy.refusal`) included: retention isn't work done for the organization.

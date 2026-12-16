@@ -1,4 +1,4 @@
-import { and, eq, isNull, or, sql, type SQL } from "drizzle-orm";
+import { and, eq, isNull, sql, type SQL } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
 import { agents, harnesses, runs, spending, stepRuns } from "../db/schema.ts";
 import { stepAgentId } from "../engine/tooling.ts";
@@ -17,6 +17,11 @@ const MICROS_PER_CENT = 10_000;
 /** Whose budget: the workspace's, an agent's, or a trigger's (as its Jobs keep it: its name then). */
 export type Subject =
   { scope: "workspace" } | { scope: "agent"; agentId: string } | { scope: "trigger"; triggerId: string; name: string | null; endsAt?: Date | null };
+<<<<<<< 8129478545131fb0cd81d442662241b19db0868a
+||||||| 018aaf210
+/** The agents `readerId` sees: every one but another person's Stem. */
+export const seenBy = (readerId: string) => or(isNull(agents.builtIn), eq(agents.ownerId, readerId));
+=======
 /** The agents `readerId` sees: every one but another person's Stem. */
 export const seenBy = (readerId: string) => or(isNull(agents.builtIn), eq(agents.ownerId, readerId));
 /** Whether `readerId` sees agent `agentId`: never a deleted one. */
@@ -27,6 +32,7 @@ export const seesAgent = async (db: Db | Tx, readerId: string, agentId: string) 
       .from(agents)
       .where(and(eq(agents.id, agentId), seenBy(readerId)))
   ).length > 0;
+>>>>>>> ac6a2c76032dc60897e4472634c4f3f99b2b806f
 /** A budget in force on a subject. */
 export type Applying = Subject & { budget: Budget };
 

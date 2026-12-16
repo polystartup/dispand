@@ -1,6 +1,6 @@
 import { ChatSelection } from "../harnesses/model.ts";
 import { ORPCError } from "@orpc/server";
-import { and, asc, count, desc, eq, inArray, isNull, or } from "drizzle-orm";
+import { and, asc, count, desc, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 import type { Db, Tx } from "../db/client.ts";
 import { agents, type JobCause, messages, questions, runs, stepRuns, triggers } from "../db/schema.ts";
@@ -45,13 +45,7 @@ const start = memberProcedure
       })
       .from(triggers)
       .innerJoin(agents, eq(agents.id, triggers.agentId))
-      .where(
-        and(
-          eq(triggers.id, input.triggerId),
-          eq(agents.workspaceId, context.access.workspaceId),
-          or(isNull(agents.builtIn), eq(agents.ownerId, context.actorId)),
-        ),
-      );
+      .where(and(eq(triggers.id, input.triggerId), eq(agents.workspaceId, context.access.workspaceId)));
     if (!trigger) throw new ORPCError("NOT_FOUND", message("triggers.notFound"));
     if (trigger.config.kind !== "manual") throw new ORPCError("BAD_REQUEST", message("jobs.manualOnly"));
     if (!trigger.enabled) throw new ORPCError("BAD_REQUEST", message("jobs.disabled"));

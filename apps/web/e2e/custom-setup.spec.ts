@@ -62,7 +62,7 @@ test("first launch: setup, Stem's page adds a harness and Stem starts on it, the
   await openWorkspacePage(page, "Skills");
   await expect(page.getByText("dispand-platform")).toBeVisible();
 
-  // With a Stem, Home is Home again.
+  // Stem made, Home is Home again.
   await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Home" }).click();
   await expect(page).toHaveURL(/\/$/);
   await expect(page.getByRole("heading", { name: "Welcome, Ada" })).toBeVisible();

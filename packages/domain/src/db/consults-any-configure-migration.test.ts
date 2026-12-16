@@ -1,6 +1,6 @@
 import { like, sql } from "drizzle-orm";
 import { expect, onTestFinished, test } from "vitest";
-import { closeDb, migrateDb, openDb } from "./client.ts";
+import { closeDb, openDb } from "./client.ts";
 import { agentEscalations, agents, audit, questions, runs } from "./schema.ts";
 import { migrateTo } from "./upgrade-fixture.ts";
 
@@ -40,6 +40,11 @@ test("on upgrade Stem's first-consult Approvals go, with their Audit rows but th
     ('a4', 'space', '{"type":"job","runId":"waits"}', 'consult.declined', 'consult', 'consult', 'ok', '{}'),
     ('a5', 'space', '{"type":"job","runId":"waits"}', 'consult.asked', 'consult', 'consult', 'ok', '{}')`);
 
+<<<<<<< 8129478545131fb0cd81d442662241b19db0868a
+  await migrateTo(db, "0182_consults_any_configure");
+||||||| 018aaf210
+  await migrateDb(db);
+=======
   // Whom each Job may still consult after it: one more Job of each kind, a chat pointing to itself.
   const held = JSON.stringify({ consults: [{ agentId: "clerk", name: "Clerk" }], name: "Stem" });
   await db.execute(sql`insert into runs (id, workspace_id, agent_id, version, status, source, conversation_id, consult_decision, snapshot) values
@@ -79,6 +84,7 @@ test("on upgrade Stem's first-consult Approvals go, with their Audit rows but th
   });
   expect(snapshots.map((r) => r.snapshot!.name)).toEqual(snapshots.map(() => "Stem"));
   await db.delete(runs).where(like(runs.id, "s\\_%"));
+>>>>>>> ac6a2c76032dc60897e4472634c4f3f99b2b806f
   // A session's own permission that happens to bear the name is an ordinary one.
   expect(await db.select({ id: questions.id, status: questions.status, route: questions.route }).from(questions).orderBy(questions.id)).toEqual([
     { id: "consult", status: "pending", route: null },

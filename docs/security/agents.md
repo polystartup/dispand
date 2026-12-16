@@ -31,7 +31,7 @@
   other transcripts, answers, from tables deleted since), so only a Job on every table reads
   them, and only those `readableRun` gives it: the workspace's runs in no conversation, whoever started them, but another person's Stem's; the shared conversations,
   itself and, when it is itself a conversation that isn't shared, its person's others with its own agent. It reads no
-  conversation of theirs with another agent, and no other agent reads their Stem's. A consulted Job reads itself alone,
+  conversation of theirs with another agent. A consulted Job reads itself alone,
   neither its asker's conversation nor its person's with it, since its answer goes to another agent; a Job in no
   conversation reads none that isn't shared.
   Reading the workspace's other runs doesn't steer a Job, as we decided: what a colleague answered in one of them, or what an outside page
@@ -184,7 +184,7 @@
   mode: none (disabled), those a person picked (whitelist), or every agent the pair rule allows in
   its workspace (auto, at most 50 by name); auto widens what an answer may carry, so it is set only
   on the agent's page or by an approved proposal, which reads it out as every agent it may consult, or on
-  a Stem when it is made: we decided Stem answers for the whole workspace, so it is made on auto.
+  Stem when it is made: we decided Stem answers for the whole workspace, so it is made on auto.
   An agent without `configure` never consults one that has it: what it read, rows and outside text,
   would steer an agent that changes the workspace. An agent with `configure`, Stem or another,
   consults both kinds, from a cloud harness or a runner that takes steered starts (protocol 46,
@@ -214,11 +214,19 @@
   what it does without an approval, and the answer can carry what the consulted agent read.
   A question can carry what an agent with `configure` read into an agent with fewer tables, whose
   outward actions stay under its own tool permissions. Asked from no conversation, it is visible to whoever reads
+<<<<<<< 8129478545131fb0cd81d442662241b19db0868a
+  that agent's Jobs: we decided Stem's scheduled Job asks no Approval for it either, as any agent's, since such a Job reads no
+  conversation and no private memory. Its person turns that off with "May consult".
+||||||| 018aaf210
+  that agent's Jobs: we decided a Stem's scheduled Job asks no Approval for it either, as any agent's, since such a Job reads no
+  conversation and no private memory. Its person turns that off with "May consult".
+=======
   that agent's Jobs: we decided a Stem's scheduled Job asks no Approval for it either, as any agent's, since such a Job reads no
   conversation and no private memory. Its person turns that off with "May consult". One that was already going when Stem's memory
   became private may have read it: after that upgrade (migration 0182) it consults nobody, unless its person had let it
   consult any agent, and no question the former Approval still held is ever sent. A conversation whose person had chosen "Don't
   consult" still consults nobody, once continued too.
+>>>>>>> ac6a2c76032dc60897e4472634c4f3f99b2b806f
 - **A steered Job asks before every change, and consults nobody.** A Job is steered from the
   moment it receives outside text: today, an answer to its consult from a Job whose snapshot lacks
   `configure` while its own has it (the answering Job's snapshot, not its agent's bundles now),
@@ -293,9 +301,9 @@
   text when the agent's escalation is disabled now, whatever tool asked and whatever the Job's
   start listed; else the person `to` names only when the Job's start listed them and the mode
   still allows them, else the agent's creator (a workflow run's: the workflow's creator) while
-  `authorize` admits them, else the organization's owner, but never for a Job of a person's Stem, which nobody else
-  reads: its question ends unanswered, and it names another member only once its person picks them or chooses Auto
-  (a Stem is made on Whitelist with nobody picked, and migration 0182 sets one that asked nobody so too). A `to` that resolves to nobody is
+  `authorize` admits them, else the organization's owner, but never for a Job of Stem's: its question ends unanswered,
+  and it names another member only once a person picks them or chooses Auto
+  (Stem is made on Whitelist with nobody picked, and migration 0182 sets one that asked nobody so too). A `to` that resolves to nobody is
   neither stored nor audited. In a chat, the person talking is asked, whatever the mode. Being
   addressed lets a person answer a question, checked again in the transaction that records the
   answer (`QuestionFlow.answer`), so one re-addressed meanwhile refuses whom it left; it never
@@ -326,8 +334,8 @@
 - **An agent changes what the workspace may spend only as a person who manages it approved.** Its monthly budget, its limit per Job, each
   agent's (Stem's included) and trigger's budget and limit per Job, the budget time zone and its models' prices are written by a person who manages the
   workspace, from their own session: every procedure of `spending/procedures.ts` refuses a Job
-  (`notJob`), even one whose person manages it. Only the $5 a day each Stem starts with is nobody's: the platform writes it
-  as it makes the Stem (`ensureAssistant`), and never again, so a budget a person changed or removed stays so. The one way for an agent is its spending tools
+  (`notJob`), even one whose person manages it. Only the $5 a day Stem starts with is nobody's: the platform writes it
+  as it makes Stem (`ensureAssistant`), and never again, so a budget a person changed or removed stays so. The one way for an agent is its spending tools
   (`platform/spending-proposals.ts`), which any agent with `configure` has: each is a grant, so it
   runs only on an item of an approved proposal. One gate stands before every write: the person who
   approved the item manages the workspace (`manages`, `workspace/authorize.ts`). Who started the
@@ -459,11 +467,11 @@
   guard and redaction, or the runner's own checks), and what it reads (items, arguments,
   results) never reaches telemetry.
 - **No agent makes, unmakes or renames Stem.** Stem is the agent
-  marked `built_in = 'assistant'`, one per person and workspace (a unique index). That mark is in no
-  procedure's input: only `agents.ensureAssistant`, a person's for their own Stem and not a tool, makes it. One
+  marked `built_in = 'assistant'`, one per workspace (a unique index). That mark is in no
+  procedure's input: only `agents.ensureAssistant`, a person's and not a tool, makes it, when the workspace has none. One
   check (`assistantGuard`, `agents/builtin.ts`) refuses deleting or renaming it, in the owner's
   procedures and in a proposal's items alike. Its other settings are changed as any agent's: by
-  its person, or by a proposal item they approve. The platform skill is the application's: its files come from the
+  a person, or by a proposal item one approves. The platform skill is the application's: its files come from the
   build, nobody can change or delete the package, and each start puts the build's files back.
   It holds no
   more than any agent given those bundles: its writes that grant go through proposals.
@@ -496,8 +504,7 @@
   and one it moved away from no longer decides, even for a Job of their own. A proposal is for people, not a Job acting in their name: a Job reads
   (`jobs_get`) only those it made itself, to revise and apply them. Every id an item points at shows with a name (the
   agent, the harness, tools, skills, tables, a field with its table) when it names something
-  of the workspace that reader may open, whoever made it; any other, another person's Assistant and its
-  triggers included, is flagged, and what it changes shows without its current value. What the server
+  of the workspace that reader may open, whoever made it; any other is flagged, and what it changes shows without its current value. What the server
   read for an item as it was proposed (`ProposalItem.shown`, less what only its apply checks) shows the same to whoever reads it:
   the agent or trigger a budget or a limit is for, by name; what a budget already reached has spent, over all it covers; how many Jobs
   a deletion stops or a limit per Job pauses, counted among those the Job's person may read. Which values of

@@ -120,7 +120,7 @@ test("the lawyer: a fresh install's Stem sets up the whole workspace from one de
 
   // What the model reads with harnesses_limits and agents_get, known to the script up front.
   ids.cloud = (await rpc<{ id: string }[]>(page, "harnesses/list"))[0]!.id;
-  // A local model that doesn't charge: Stem's budget for each person never holds its calls.
+  // A local model that doesn't charge: Stem's budget never holds its calls.
   await rpc(page, "spending/setPrice", { harnessId: ids.cloud, model: "scripted-model", price: { free: true } });
   ids.assistant = (await rpc<{ agentId: string }>(page, "agents/assistant")).agentId;
   ids.platformSkill = (await rpc<{ skills: { packageId: string }[] }>(page, "agents/get", { id: ids.assistant })).skills[0]!.packageId;

@@ -121,7 +121,7 @@ test("a paused Job has one line per limit holding it, then when it goes on, for 
   expect(screen.queryByText(/^This Job goes on/)).toBeNull();
 });
 
-const NOTHING = { started: null, triggers: [], workflowRuns: null, consults: null, items: [], other: { jobs: 0, items: 0 } };
+const NOTHING = { started: null, triggers: [], workflowRuns: null, consults: null, items: [], otherJobs: 0 };
 const held = { never: false, told: null, waiting: NO_WORK } as const;
 const twoBudgets = [
   { ...held, scope: "workspace", period: "month", name: null, cents: 5_000, resetsAt: new Date(2026, 11, 1), id: null },

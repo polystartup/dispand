@@ -46,6 +46,7 @@ export const AUDIT_ACTIONS = [
   "event.recorded",
   "memory.written",
   "agent.updated",
+  "agent.deleted",
   "harness.updated",
   "skill.updated",
   "tool.updated",
@@ -226,6 +227,9 @@ export const AuditDetails = z
     fields: n,
     events: n,
     found: n,
+    /** The memory entries an `agent.deleted` erased, removed ones too: the agent's own, and those people kept with it, never whose. */
+    memories: n,
+    privateMemories: n,
     /** How many searches a skill directory search sent (`skills_search`): never their words. */
     queries: n,
     /** A size in bytes. */

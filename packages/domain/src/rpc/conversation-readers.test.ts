@@ -1,15 +1,27 @@
 import { call } from "@orpc/server";
+<<<<<<< 8129478545131fb0cd81d442662241b19db0868a
+import { eq } from "drizzle-orm";
+import { expect, onTestFinished, test } from "vitest";
+import { artifacts, attachments, audit, chatQueue, messages, proposals, questions, runs } from "../db/schema.ts";
+||||||| 018aaf210
+import { eq } from "drizzle-orm";
+import { expect, onTestFinished, test } from "vitest";
+import { openAttachment } from "../data/files.ts";
+import { artifacts, attachments, audit, chatQueue, messages, proposals, questions, runs } from "../db/schema.ts";
+=======
 import { eq, inArray } from "drizzle-orm";
 import { expect, onTestFinished, test, vi } from "vitest";
 import { openAttachment } from "../data/files.ts";
 import { artifacts, attachments, audit, chatQueue, messages, proposals, questions, runs, spendingCalls, stepRuns } from "../db/schema.ts";
 import { inScope } from "../db/scope.ts";
+>>>>>>> ac6a2c76032dc60897e4472634c4f3f99b2b806f
 import { CliHarnessAdapter } from "../engine/cli-harness.ts";
 import { Engine } from "../engine/engine.ts";
 import { ALL_TOOLS, callPlatformTool, type JobIdentity } from "../platform/call.ts";
-import { PLATFORM_TOOLS, procedureOf, procedurePaths } from "../platform/tools.ts";
+import { PLATFORM_TOOLS, procedurePaths } from "../platform/tools.ts";
 import { launchedStep, ownerContext, personContext, recordingHub, runnerWithClis, stemOf } from "../runners/test-support.ts";
 import { router } from "./router.ts";
+import { type Ids, readBy, readByJob, READERS, telling, TOOL_READERS } from "./test-support.ts";
 
 // No reader shows a colleague anything of a private conversation, and sharing one opens that one alone: not its
 // person's others, with the same agent or another, nor their private memory, nor what others of them consulted. Every
@@ -18,86 +30,6 @@ import { router } from "./router.ts";
 // and the link back from a person's own sign-in (`conversationPath`, `tools/oauth.ts`).
 
 type Context = Awaited<ReturnType<typeof ownerContext>>;
-type Ids = {
-  agents: string[];
-  runs: string[];
-  questions: string[];
-  artifacts: string[];
-  harnessId: string;
-  runnerId: string;
-  triggers: string[];
-  words: string[];
-};
-
-const eachRun = (s: Ids) => s.runs.map((runId) => ({ runId }));
-const eachAgent = (s: Ids) => s.agents.map((agentId) => ({ agentId }));
-const eachWord = (s: Ids) => s.words.map((query) => ({ query }));
-const once = () => [undefined];
-const STATES = ["approval", "question", "failed", "paused", "queued", "stopped", "idle", "waiting", "completed", "working"];
-
-/** Every procedure that could tell of a conversation, and any other that takes nothing, with the inputs by which it would. */
-const READERS: Record<string, (s: Ids) => unknown[]> = {
-  "runs.get": eachRun,
-  "runs.stream": eachRun,
-  "runs.access": eachRun,
-  "runs.moved": eachRun,
-  "runs.changed": eachRun,
-  "runs.list": (s) => [{}, ...eachAgent(s), ...s.triggers.map((triggerId) => ({ triggerId }))],
-  "runs.conversations": (s) => [{}, ...eachRun(s), ...eachWord(s), { query: "Clerk" }, ...STATES.map((state) => ({ states: [state] }))],
-  "runs.failures": once,
-  "jobs.get": (s) => s.runs.map((id) => ({ id })),
-  "jobs.def": eachRun,
-  "jobs.consults": eachRun,
-  "jobs.list": (s) => [{}, ...eachAgent(s), ...s.triggers.map((triggerId) => ({ triggerId }))],
-  "artifacts.get": (s) => s.artifacts.map((id) => ({ id })),
-  "search.resources": (s) => [...eachWord(s), { query: "Clerk" }],
-  assistantCommands: (s) => s.agents.flatMap((agentId) => [{ agentId }, ...s.runs.map((runId) => ({ agentId, runId }))]),
-  "tools.setupReadiness": eachRun,
-  "questions.list": (s) => [{ status: "all" }, ...s.agents.map((agentId) => ({ status: "all", agentId }))],
-  "questions.notices": () => [{ status: "all" }],
-  "questions.count": once,
-  "questions.stream": once,
-  "memories.list": (s) => [{ scope: "workspace" }, ...s.agents.flatMap((agentId) => ["agent", "person"].map((scope) => ({ scope, agentId })))],
-  "memories.mine": once,
-  "audit.list": (s) => [
-    {},
-    ...s.runs.map((jobId) => ({ jobId })),
-    ...s.runs.map((resourceId) => ({ resourceType: "job", resourceId })),
-    { action: "memory.written" },
-  ],
-  "audit.daily": () => [{ from: "2020-01-01", to: "2020-01-31", timeZone: "UTC" }],
-  "agents.list": once,
-  "agents.get": (s) => s.agents.map((id) => ({ id })),
-  "agents.chat": eachAgent,
-  "agents.changed": eachAgent,
-  "agents.assistant": once,
-  "agents.cliRules": (s) => s.agents.map((id) => ({ id })),
-  "triggers.list": eachAgent,
-  "triggers.get": (s) => s.triggers.map((id) => ({ id })),
-  "workflows.list": once,
-  "harnesses.list": once,
-  "harnesses.limits": once,
-  "harnesses.get": (s) => [{ id: s.harnessId }],
-  "runners.list": once,
-  "runners.work": (s) => [{ runnerId: s.runnerId }],
-  "spending.workspace": once,
-  "spending.month": once,
-  "spending.prices": once,
-  "spending.job": eachRun,
-  "spending.agent": eachAgent,
-  "spending.trigger": (s) => s.triggers.map((triggerId) => ({ triggerId })),
-  "spending.waits": (s) => [{ subject: { scope: "workspace" } }, ...s.agents.map((agentId) => ({ subject: { scope: "agent", agentId } }))],
-  "spending.pastJobLimit": () => [{ subject: { scope: "workspace" }, cents: 1 }],
-  "workspace.review": once,
-  "system.status": once,
-  "pages.home": once,
-  "pages.list": once,
-  "tables.list": once,
-  "tools.list": once,
-  "skills.list": once,
-  "push.list": once,
-  "onboarding.status": once,
-};
 /** These read something, never of a run: by why. */
 const OTHERS: Record<string, string[]> = {
   "a thing of the workspace, named by its own id, that no run writes into": [
@@ -127,17 +59,6 @@ const CHANGES = new Set(
   ].flatMap((line) => line.split(" ")),
 );
 
-/** The tools that are no procedure, with the inputs by which each would tell of a conversation. */
-const TOOL_READERS: Record<string, (s: Ids) => unknown[]> = {
-  jobs_show: (s) => s.runs.map((id) => ({ id })),
-  questions_list: () => [{}],
-  questions_get: (s) => s.questions.map((questionId) => ({ questionId })),
-  memory_read: (s) =>
-    ["workspace", ...s.agents.flatMap((agentId) => ["agent", "person"].map((scope) => ({ scope, agentId })))].map((w) =>
-      w === "workspace" ? { scope: w } : (w as object),
-    ),
-  setup_readiness: () => [{}],
-};
 const TOOL_CHANGES = ["propose", "proposal_apply", "questions_answer", "memory_add", "memory_update", "memory_remove", "artifact_show", "plugin_decide"];
 
 test("conversation readers › every procedure and tool is listed: called below, or with why it shows nothing of a conversation", () => {
@@ -262,49 +183,15 @@ async function setup() {
     triggers: [clerk.chat, clerk.button, expert.chat, expert.button, stem.triggerId],
     words: [...all.map((c) => c.word), memory],
   };
+<<<<<<< 8129478545131fb0cd81d442662241b19db0868a
+  const files = all.flatMap((c) => c.files);
+  return { owner, db, engine, ana, bo, mia, clerk, start, tool, all, lantern, memory, given, files };
+||||||| 018aaf210
+  return { owner, db, engine, ana, bo, mia, clerk, start, tool, all, lantern, memory, given };
+=======
   return { owner, db, engine, ana, bo, mia, clerk, expert, start, tool, all, lantern, memory, given };
+>>>>>>> ac6a2c76032dc60897e4472634c4f3f99b2b806f
 }
-
-/** What each reader gives `as`, by its call: what it answers (a stream's first event), or nothing when it refuses. */
-async function readBy(s: Awaited<ReturnType<typeof setup>>, as: Context) {
-  const read = new Map<string, string>();
-  for (const [path, inputs] of Object.entries(READERS))
-    for (const input of inputs(s.given)) {
-      const name = `${path} ${JSON.stringify(input)}`;
-      try {
-        const out: unknown = await call(procedureOf(router, path) as never, input as never, { context: as as never });
-        if (typeof (out as { next?: unknown } | undefined)?.next === "function") {
-          const events = out as AsyncGenerator<unknown>;
-          read.set(name, JSON.stringify((await events.next()).value));
-          await events.return(undefined);
-        } else read.set(name, JSON.stringify(out) ?? "");
-      } catch (err) {
-        // A wrong input would prove nothing.
-        expect((err as { code?: string }).code, `${name}: ${String(err)}`).toMatch(/^(NOT_FOUND|FORBIDDEN)$/);
-      }
-    }
-  for (const id of s.all.flatMap((c) => c.files)) {
-    const file = await openAttachment(s.owner.db, s.owner.files, as.ownerId, id);
-    if (file) read.set(`file ${id}`, await new Response(file.body as never).text());
-  }
-  return read;
-}
-
-/** What each tool gives the Job `as`. */
-async function readByJob(s: Awaited<ReturnType<typeof setup>>, as: JobIdentity) {
-  const read = new Map<string, string>();
-  const inputs = { ...TOOL_READERS, ...Object.fromEntries(PLATFORM_TOOLS.flatMap((t) => (READERS[t.path] ? [[t.name, READERS[t.path]!]] : []))) };
-  for (const [name, of] of Object.entries(inputs))
-    for (const input of of(s.given)) {
-      const done = await s.tool(as, name, input ?? {});
-      expect(JSON.stringify(done), name).not.toContain("Invalid input");
-      if (done.ok) read.set(`${name} ${JSON.stringify(input)}`, JSON.stringify(done.output));
-    }
-  return read;
-}
-
-/** The calls whose answer holds one of `texts`. */
-const telling = (read: Map<string, string>, texts: string[]) => [...read].filter(([, out]) => texts.some((text) => out.includes(text))).map(([name]) => name);
 
 test(
   "conversation readers › nobody else reads a private conversation by any of them; shared, that one alone opens; no longer shared, none again",

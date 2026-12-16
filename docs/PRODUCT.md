@@ -46,11 +46,17 @@ Status: Prototype
     that one waits, unnamed, when a budget or a limit per Job pauses it, and they can't open or stop it.
   - **What an agent learns in a private conversation goes to that person's private memory with it**, without asking: only
     their private conversations with that agent read it, and they alone see it, on the Memory page, from which they may
+<<<<<<< 8129478545131fb0cd81d442662241b19db0868a
+    move an entry to a memory the workspace reads. An agent that one asks saves nothing.
+||||||| 018aaf210
+    move an entry to a memory the workspace reads. An agent that one asks saves nothing. Each Stem's own memory became its person's private memory with it.
+=======
     move an entry to a memory the workspace reads. An agent that one asks saves nothing in any memory, but may write what it was told in a table. Each Stem's own memory became its person's private memory with it.
   - **A run that isn't a conversation is the workspace's**: every member, and every agent that reads Jobs, can read what a schedule, a poll, an event,
     a button or a dashboard's form started, a workflow's runs and past ones included: prompts, outputs, transcripts and questions. "Runs" lists everyone's
     and says who started each; "Your work" lists yours. Someone else's opens read-only: stopping it, answering its questions and
     going on with it stay with whoever could before. A person's Stem's own Jobs (its schedules, its review) stay theirs.
+>>>>>>> ac6a2c76032dc60897e4472634c4f3f99b2b806f
   - A chat says when **its agent moved** to another runner or model address: the next
     message takes the whole conversation there, or the first one after a pause while its session on the old runner is still open. It is a notice, and asks for no agreement.
   - An agent's schedule trigger set to **one at a time** skips a time that comes while its Job
@@ -199,13 +205,17 @@ Status: Prototype
     answered stays in the Inbox, with who answered and when.
   - An agent can ask for an approval in its own words before it acts; each request waits for
     its own answer, whatever the agent's permission mode.
-  - Stem can't be deleted or renamed, by its person or through a proposal. Everything else on its
-    page is theirs to change, as any agent's, and stays as they leave it: its instructions (it starts
+  - A workspace has one Stem, and everyone talks to the same one: what each tells it, and what it remembers of that, stays
+    theirs. Each person had their own before: the organization owner's stayed, each person kept their chats and, as private
+    memory, what theirs knew, and the triggers of the others moved to it, turned off.
+    It can't be deleted or renamed, by a person or through a proposal. Everything else on its
+    page is anyone's to change, as any agent's, and stays as they leave it: its instructions (it starts
     with some), harness, model, skills (the platform skill too), rights, tables and chat (deleted or
-    turned off, it is made again when they open Stem). It starts working on data and changing tables, on
+    turned off, it is made again when someone opens Stem). It starts working on data and changing tables, on
     every table. Its budget is read on its page, and changed in Settings › Spending. Its "May consult"
     starts on **Auto**, and its "May escalate" on **Whitelist** with nobody picked: what its scheduled Jobs ask
-    reaches its person, and nobody else until they pick them.
+    reaches whoever opened it first, and nobody else until someone picks them. An Approval such a Job waits on goes to
+    whoever last saved the schedule.
   - An agent that can change the workspace (`configure`), Stem or another, may consult any agent but
     Stem; one that can't may consult only agents that can't either. (From a CLI harness whose runner
     predates steered sessions, the first consults only agents that can change it too.) Nobody is
@@ -214,7 +224,7 @@ Status: Prototype
     every change it makes waits for its person's approval, it consults no one more, it is told to ask
     for all the changes left in one proposal (so is any agent that may configure the workspace), and
     on Claude Code or Codex it goes on in a new session that asks before every command and file edit.
-  - Until a person has a Stem, Home
+  - Until the workspace has a Stem, Home
     opens Stem's page, a fresh install's first page. It looks like the chat about to
     start, short of the one thing it needs. While the workspace has no harness, a person who manages it
     pastes an API key in place (the key step of a new cloud harness). Connect checks the key and
@@ -223,7 +233,7 @@ Status: Prototype
     for the key, and the rest stays editable in Settings › Harnesses. A refused key stays in its
     field with the provider's reason. A link offers Claude Code or Codex through a runner
     instead. A member who doesn't manage the workspace is told a manager adds the harness, and
-    the page moves on once one exists. Once there is a harness, the person's Stem is made with
+    the page moves on once one exists. Once there is a harness, Stem is made with
     no choice to make: on the harness just connected, else on the workspace's oldest cloud
     harness, else its oldest CLI harness whose runner is connected, else its oldest harness.
     Its conversations are listed beside the chat, newest first, each named by its first

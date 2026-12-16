@@ -17,7 +17,7 @@ import { CLOUD_KINDS, type CloudKind } from "../harnesses/model.ts";
 // row's lock, so calls of several processes reserve in turn and can't pass a budget together.
 //
 // Lock order, after any run, step or harness lock: the budget time zone (`lockedZone`), then the
-// spending rows by scope: workspace, agent, trigger, Stem, then the Job's. Never a run, step or
+// spending rows by scope: workspace, agent, trigger, then the Job's. Never a run, step or
 // harness lock after a spending row.
 
 const counts = meter("spending");
@@ -78,8 +78,8 @@ export async function jobSpent(db: Db | Tx, s: Pick<StepSubject, "runId" | "sour
 }
 
 /**
- * The limit per Job that holds a step's calls, and what it spent, or null when none does: a chat,
- * a person's Stem's work and a step on a person's own subscription have none. The agent's, else the
+ * The limit per Job that holds a step's calls, and what it spent, or null when none does: a chat
+ * and a step on a person's own subscription have none. The agent's, else the
  * workspace's (`limitsFor`); a workflow run's agent step takes the limit of the agent its node names.
  */
 export async function jobLimitOf(db: Db | Tx, stepId: string): Promise<{ limitMicros: number; spentMicros: number } | null> {
@@ -93,7 +93,7 @@ export async function jobLimitOf(db: Db | Tx, stepId: string): Promise<{ limitMi
  * Whether `call` may go now, in `tx`: priced here, once, at its harness's price as it is now (it
  * reserves and is charged at that price, so a price changed meanwhile only applies to the next
  * call, and a price change needs no lock); held when its limit per Job, or a budget in force on it (the workspace's, its
- * agent's, its person's Stem's) after its settled spend alone, has no room for its worst case; told
+ * agent's, its trigger's) after its settled spend alone, has no room for its worst case; told
  * to wait when only other calls' reservations take the room; else its worst case is reserved on each
  * budget's row of the periods of the clock read under that lock (or of `at`), for `connection` (when given), and it goes at that instant, at that price.
  */

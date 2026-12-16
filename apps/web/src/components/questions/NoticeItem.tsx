@@ -50,7 +50,6 @@ function useOthers() {
     const named = (o: Other) =>
       o.scope === "agent" ? o.name : o.scope === "trigger" ? t("budget.others.trigger", { name: o.name }) : t(`budget.others.${o.scope}`);
     const lines = others.map((o) => {
-      if (o.scope === "another") return t("budget.others.another");
       const { reset, date } = resetOf({ period: o.period, end: new Date(o.resetsAt).toISOString(), timeZone });
       return o.reached
         ? t(`budget.others.reached.${o.period}`, { name: named(o), date, zone })
@@ -66,7 +65,7 @@ function useOthers() {
     // an agent's over its trigger's), spent: a top-up of this one leaves it held until the latest of their resets.
     const contains = (o: Other) =>
       (o.scope === "workspace" && (notice.scope === "agent" || notice.scope === "trigger")) || (o.scope === "agent" && notice.scope === "trigger");
-    const holding = others.filter((o): o is Exclude<Other, { scope: "another" }> => o.scope !== "another" && contains(o) && o.leftMicros === 0);
+    const holding = others.filter((o) => contains(o) && o.leftMicros === 0);
     const last = holding.reduce<(typeof holding)[number] | null>((l, o) => (!l || new Date(o.resetsAt) > new Date(l.resetsAt) ? o : l), null);
     const still = last
       ? t(`budget.still.${last.period}`, {

@@ -99,9 +99,9 @@ test("handed to Stem, a conflict stays the owner's until the Stem Job, which has
   expect(refused).toMatchObject({ role: "tool", isError: true });
 });
 
-test("a person's Assistant in another workspace is never handed this workspace's conflicts", async () => {
+test("another workspace's Stem is never handed this workspace's conflicts", async () => {
   const s = await setUp();
-  // Their Assistant is made in another workspace, on a harness there; this one has none.
+  // The only Stem is another workspace's, on a harness there; this one has none.
   await s.ctx.db.insert(schema.workspaces).values({ id: "ws_other", organizationId: s.ctx.organizationId });
   await s.ctx.db.delete(schema.agents).where(eq(schema.agents.builtIn, "assistant"));
   await ensureAssistant(s.ctx.db, s.ctx.ownerId, (await harnessIn(s.ctx.db, "ws_other", s.ctx.ownerId)).harnessId, "ws_other");

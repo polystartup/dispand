@@ -27,9 +27,6 @@
     "title": "Par agent",
     "agent": "Agent",
     "noAgent": "Étapes sans agent",
-    "stem_one": "Stem ({{count}} personne)",
-    "stem_other": "Stem ({{count}} personnes)",
-    "ownStem": "Votre Stem",
     "other": "Conversations, consultations et autre travail"
   },
   "byModel": {
@@ -129,8 +126,6 @@
     "ownOnly": "Vous ne pouvez arrêter que ce que vous avez lancé.",
     "otherJobs_one": "{{count}} autre Job",
     "otherJobs_other": "{{count}} autres Jobs",
-    "otherItems_one": "{{count}} autre élément",
-    "otherItems_other": "{{count}} autres éléments",
     "stop": {
       "open": "Arrêter ces Jobs",
       "title_one": "Arrêter {{count}} Job ?",

@@ -147,7 +147,7 @@ test("the top-up field's label and currency follow the language, and an amount i
 });
 
 test("an open item offers what waits on its budget", async () => {
-  fake.spending.waits.mockResolvedValue({ started: null, triggers: [], workflowRuns: null, consults: null, items: [], other: { jobs: 0, items: 0 } });
+  fake.spending.waits.mockResolvedValue({ started: null, triggers: [], workflowRuns: null, consults: null, items: [], otherJobs: 0 });
   show(notice(reached({ scope: "trigger", triggerId: "trg_mail", name: "New mail", agentName: "Mail triage", period: "day" })));
   await userEvent.click(screen.getByRole("button", { name: "See what waits" }));
   const sheet = screen.getByRole("dialog", { name: "What waits" });
@@ -231,7 +231,6 @@ test("an open item lists its other limits and the trigger spending most, and say
           reached: false,
           resetsAt: new Date("2026-12-05T00:00:00.000Z"),
         },
-        { scope: "another" },
       ],
       topTrigger: { name: "New mail", deleted: false, spentMicros: 3_100_000 },
     },
@@ -244,7 +243,7 @@ test("an open item lists its other limits and the trigger spending most, and say
     within(item)
       .getAllByRole("listitem")
       .map((li) => li.textContent),
-  ).toEqual(["This workspace: reached · pauses until January 1", "New mail (a trigger): $3.10 of $5.00 today · resets at midnight", "Another limit"]);
+  ).toEqual(["This workspace: reached · pauses until January 1", "New mail (a trigger): $3.10 of $5.00 today · resets at midnight"]);
   const still = "Its work still waits: the workspace budget is reached too, until January 1.";
   const button = within(item).getByRole("button", { name: "Let it spend $3 more today" });
   expect(button.getAttribute("aria-describedby")).toBe(within(item).getByText(still).id);

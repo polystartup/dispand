@@ -7,7 +7,7 @@ import { byOf, type HeldBy, heldByMark, lastPaused } from "./audit.ts";
 import { heldBy } from "./holds.ts";
 import { budgetOf } from "./items.ts";
 import { lockedZone } from "./periods.ts";
-import { type Applying, noRoom, periodState, seenBy, type Subject } from "./scopes.ts";
+import { type Applying, noRoom, periodState, type Subject } from "./scopes.ts";
 
 // What a reached budget holds, as counts that name nothing: the budget's item, a chat's top-up, the
 // agent and trigger callouts and a deletion's proposal line read them.
@@ -81,9 +81,10 @@ const sameSubject = (a: By, b: By) => a.scope === b.scope && (a.scope === "works
 
 /**
  * What a reached budget of the workspace holds now: `by` (the workspace's, an agent's or a
- * trigger's, as the steps' marks and the items name it), else every budget's.
+ * trigger's, as the steps' marks and the items name it), else every budget's; among the runs a person
+ * may read (`readable`), when they read the counts.
  */
-export async function waitingCounts(db: Db | Tx, workspaceId: string, by?: By, reader?: { id: string; readable: SQL | undefined }): Promise<Waiting> {
+export async function waitingCounts(db: Db | Tx, workspaceId: string, by?: By, readable?: SQL): Promise<Waiting> {
   const held = await db
     .select({
       runId: runs.id,
@@ -98,22 +99,19 @@ export async function waitingCounts(db: Db | Tx, workspaceId: string, by?: By, r
         eq(runs.workspaceId, workspaceId),
         inArray(runs.status, ACTIVE_RUN),
         by ? heldByMark(by) : sql`${stepRuns.pendingAction}->>'paused' = 'budget'`,
+<<<<<<< 8129478545131fb0cd81d442662241b19db0868a
+        readable,
+||||||| 018aaf210
+        // Only the runs a person may read, when they read the counts: another person's workflow runs and chats are theirs alone.
+        reader?.readable,
+=======
         // Only the runs a person may read, when they read the counts: another person's chats are theirs alone.
         reader?.readable,
+>>>>>>> ac6a2c76032dc60897e4472634c4f3f99b2b806f
       ),
     );
   const of = (kind: (h: (typeof held)[number]) => boolean) => new Set(held.filter(kind).map((h) => h.runId)).size;
-  const ofWorkspace = db
-    .select({ id: triggers.id })
-    .from(triggers)
-    .innerJoin(agents, eq(agents.id, triggers.agentId))
-    .where(
-      and(
-        eq(agents.workspaceId, workspaceId),
-        // Only the triggers a person may see, when they read the counts: another person's Assistant's are theirs alone.
-        reader ? seenBy(reader.id) : undefined,
-      ),
-    );
+  const ofWorkspace = triggersIn(db, workspaceId);
   const waiting = (table: typeof pollItems | typeof eventFires) => and(inArray(table.triggerId, ofWorkspace), itemHeldBy(table, by));
   const [[items], [changes]] = await Promise.all([
     db
@@ -166,17 +164,36 @@ export type WhatWaits = {
     pollItemIds: string[];
     tableChangeIds: string[];
   }[];
+<<<<<<< 8129478545131fb0cd81d442662241b19db0868a
+  /** The Jobs the reader may not see: another person's workflow runs, conversations and what those consulted. */
+  otherJobs: number;
+||||||| 018aaf210
+  /** What the reader may not see: another person's workflow runs, conversations and what they consulted, and Assistant's work, and its items. */
+  other: { jobs: number; items: number };
+=======
   /**
    * What the reader may not see: another person's conversations and what they consulted, and Assistant's work, counted
    * for a manager alone (nobody else is told that a private conversation is there); and its items.
    */
   other: { jobs: number; items: number };
+>>>>>>> ac6a2c76032dc60897e4472634c4f3f99b2b806f
 };
 
 /** A step of a chat, as `Engine` tells one: started from a chat, or held before its start at the chat its Job's trigger names. */
 const chatStep = sql`(coalesce((${stepRuns.start}->>'interactive')::boolean, false) or (${runs.def}->'trigger'->'field'->>'type' = 'chat' and ${runs.def}->'trigger'->'field'->>'id' = ${stepRuns.nodeId}))`;
 
 /**
+<<<<<<< 8129478545131fb0cd81d442662241b19db0868a
+ * Of `runIds`, those budget `by` holds that `reader` may stop: runs they may read
+ * (`readableRun`), their own, or, for a person who manages the workspace, any but another person's
+ * chat (another person's conversations, what those consulted and workflow runs aren't theirs to
+ * read). Read by the steps' marks, before the runs are locked, and again under their locks
+||||||| 018aaf210
+ * Of `runIds`, those budget `by` holds that `reader` may stop: runs they may read
+ * (`readableRun`), their own, or, for a person who manages the workspace, any but another person's
+ * chat (another person's conversations, what those consulted, Stem's and workflow runs aren't theirs
+ * to read). Read by the steps' marks, before the runs are locked, and again under their locks
+=======
  * Whether `reader` may stop this paused run, of those they read (`readableRun`): their own, or, when they manage the
  * workspace, any but another person's conversation, what it consulted, or workflow run. Being readable, as a shared
  * conversation is, never makes a run theirs to stop.
@@ -186,6 +203,7 @@ const mayStop = (reader: { id: string; manages: boolean }, r: { ownerId: string 
 
 /**
  * Of `runIds`, those budget `by` holds that `reader` may stop (`mayStop`). Read by the steps' marks, before the runs are locked, and again under their locks
+>>>>>>> ac6a2c76032dc60897e4472634c4f3f99b2b806f
  * (`Engine.stopRuns`), with `stillHeld`.
  */
 export async function stoppable(
@@ -230,8 +248,7 @@ export async function stillHeld(tx: Tx, by: By, runIds: string[], now: Date): Pr
 }
 
 /**
- * Drops these waiting items, the ones that name budget `by` of triggers `readerId` may see, while it
- * still holds them now (its period spent, read under its row's lock): they close as stopped
+ * Drops these waiting items, the ones of the workspace that name budget `by`, while it still holds them now (its period spent, read under its row's lock): they close as stopped
  * (`STOPPED_AT_BUDGET`) and start no Job. Another budget spent meanwhile doesn't keep `by` from what
  * it still holds, as a stop's (`stillHeld`). Returns how many it dropped.
  */
@@ -240,7 +257,7 @@ export async function dropWaiting(
   workspaceId: string,
   by: By,
   ids: { pollItemIds: string[]; tableChangeIds: string[] },
-  { readerId, now }: { readerId: string; now: () => Date },
+  now: () => Date,
 ): Promise<number> {
   // `by` read at use: its period's row under its lock, after the budget time zone's (shared, as a top-up takes it), so a
   // top-up or a raise committed since the listing drops nothing, and one committed after waits for this drop.
@@ -259,11 +276,7 @@ export async function dropWaiting(
     }
     at = later;
   }
-  const seen = tx
-    .select({ id: triggers.id })
-    .from(triggers)
-    .innerJoin(agents, eq(agents.id, triggers.agentId))
-    .where(and(eq(agents.workspaceId, workspaceId), seenBy(readerId)));
+  const ofWorkspace = triggersIn(tx, workspaceId);
   const stop = { status: "stopped" as const, message: STOPPED_AT_BUDGET };
   // Only items no other transaction holds: one the scheduler re-marks or starts in its tick (`Scheduler.room`) is
   // skipped, never waited on under the zone's lock and a spending row's.
@@ -277,7 +290,7 @@ export async function dropWaiting(
             tx
               .select({ id: pollItems.id })
               .from(pollItems)
-              .where(and(inArray(pollItems.id, ids.pollItemIds), inArray(pollItems.triggerId, seen), itemHeldBy(pollItems, by)))
+              .where(and(inArray(pollItems.id, ids.pollItemIds), inArray(pollItems.triggerId, ofWorkspace), itemHeldBy(pollItems, by)))
               .for("update", { skipLocked: true }),
           ),
         )
@@ -293,7 +306,7 @@ export async function dropWaiting(
             tx
               .select({ id: eventFires.id })
               .from(eventFires)
-              .where(and(inArray(eventFires.id, ids.tableChangeIds), inArray(eventFires.triggerId, seen), itemHeldBy(eventFires, by)))
+              .where(and(inArray(eventFires.id, ids.tableChangeIds), inArray(eventFires.triggerId, ofWorkspace), itemHeldBy(eventFires, by)))
               .for("update", { skipLocked: true }),
           ),
         )
@@ -302,15 +315,20 @@ export async function dropWaiting(
   return items.length + changes.length;
 }
 
-/** What a budget that holds nothing, or one the reader may not see, holds. */
-export const NOTHING_WAITS: WhatWaits = { started: null, triggers: [], workflowRuns: null, consults: null, items: [], other: { jobs: 0, items: 0 } };
-
 /**
  * What budget `by` holds now, in groups, for `reader`: each of its paused runs once, in the group of
  * what started it, a chat (`Engine` tells one by its step, before its start too) before any other,
  * and a Job that kept no trigger (made before Jobs kept theirs) with the started ones; and its
+<<<<<<< 8129478545131fb0cd81d442662241b19db0868a
+ * waiting items by trigger. Runs the reader may not see are only counted. Read from the same marks
+ * and waiting items as `waitingCounts`, so the groups and `otherJobs` add up to it.
+||||||| 018aaf210
+ * waiting items by trigger. Runs and triggers the reader may not see are only counted. Read
+ * from the same marks and waiting items as `waitingCounts`, so the groups and `other` add up to it.
+=======
  * waiting items by trigger. Triggers the reader may not see are only counted, and runs to a manager alone. Read
  * from the same marks and waiting items as `waitingCounts`, so a manager's groups and `other` add up to it.
+>>>>>>> ac6a2c76032dc60897e4472634c4f3f99b2b806f
  */
 export async function whatWaits(
   db: Db | Tx,
@@ -362,7 +380,7 @@ export async function whatWaits(
     else byTrigger.set(h.triggerId, [h]);
   }
 
-  // Waiting items, by trigger, the triggers the reader may not see counted apart.
+  // Waiting items, by trigger.
   const ofWorkspace = triggersIn(db, workspaceId);
   const waiting = (table: typeof pollItems | typeof eventFires) => and(inArray(table.triggerId, ofWorkspace), itemHeldBy(table, by));
   const seen = (table: typeof pollItems | typeof eventFires, at: typeof pollItems.firstSeen | typeof eventFires.createdAt) =>
@@ -370,7 +388,6 @@ export async function whatWaits(
       .select({
         triggerId: table.triggerId,
         name: triggers.name,
-        shown: sql<boolean>`${triggers.agentId} in (select ${agents.id} from ${agents} where ${seenBy(reader.id)})`,
         n: count(),
         first: min(at),
         last: max(at),
@@ -380,19 +397,14 @@ export async function whatWaits(
       .from(table)
       .innerJoin(triggers, eq(triggers.id, table.triggerId))
       .where(waiting(table))
-      .groupBy(table.triggerId, triggers.name, triggers.agentId);
+      .groupBy(table.triggerId, triggers.name);
   const [polled, changed] = await Promise.all([seen(pollItems, pollItems.firstSeen), seen(eventFires, eventFires.createdAt)]);
   const items = new Map<string, WhatWaits["items"][number]>();
-  let otherItems = 0;
   for (const [rows, kind] of [
     [polled, "pollItems"],
     [changed, "tableChanges"],
   ] as const)
     for (const r of rows) {
-      if (!r.shown) {
-        otherItems += r.n;
-        continue;
-      }
       const at = items.get(r.triggerId) ?? {
         triggerId: r.triggerId,
         name: r.name,
@@ -423,6 +435,12 @@ export async function whatWaits(
     workflowRuns: groupOf(held.filter((h) => h.group === "workflow")),
     consults: groupOf(held.filter((h) => h.group === "consult")),
     items: [...items.values()].sort((a, b) => a.firstSeen.getTime() - b.firstSeen.getTime()),
+<<<<<<< 8129478545131fb0cd81d442662241b19db0868a
+    otherJobs: held.filter((h) => h.group === "other").length,
+||||||| 018aaf210
+    other: { jobs: held.filter((h) => h.group === "other").length, items: otherItems },
+=======
     other: { jobs: reader.manages ? held.filter((h) => h.group === "other").length : 0, items: otherItems },
+>>>>>>> ac6a2c76032dc60897e4472634c4f3f99b2b806f
   };
 }

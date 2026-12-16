@@ -2,7 +2,7 @@ import { ORPCError } from "@orpc/server";
 import { and, eq, exists, inArray, isNotNull, isNull, ne, not, or, sql, type SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type { Db, Tx } from "../db/client.ts";
-import { agents, organizationMembers, runs, stepRuns, workspaceMembers, workspaces } from "../db/schema.ts";
+import { organizationMembers, runs, stepRuns, workspaceMembers, workspaces } from "../db/schema.ts";
 import { message } from "../messages/index.ts";
 import { inPlacedScope, type InitialContext } from "../rpc/context.ts";
 import { placeOfRun } from "./authorize.ts";
@@ -100,12 +100,6 @@ export async function writePrivacyOf(db: Db | Tx, { runId, shareVersion }: { run
  * shared conversation reads only what the workspace reads, so not even its own Stem's Jobs: everyone reads its answers.
  */
 export function readableRun(context: RunReader) {
-  const assistantChat = exists(
-    context.db
-      .select({ id: agents.id })
-      .from(agents)
-      .where(and(eq(agents.id, runs.agentId), eq(agents.builtIn, "assistant"))),
-  );
   const { job } = context;
   const conversation = alias(runs, "run_conversation");
   const ofConversation = (condition: SQL | undefined) =>
@@ -117,11 +111,25 @@ export function readableRun(context: RunReader) {
     );
   const within = inArray(runs.workspaceId, accessibleWorkspaces(context));
   if (!job)
+<<<<<<< 8129478545131fb0cd81d442662241b19db0868a
+    // A chat reads its own row; a consulted run, its conversation's, by its key. In no conversation, a person reads
+    // their own runs and the workspace's agent Jobs.
+||||||| 018aaf210
+    // A chat reads its own row; a consulted run, its conversation's, by its key. In no conversation, a person reads
+    // their own runs and the workspace's agent Jobs, but no other person's Assistant's.
+=======
     // A chat reads its own row; a consulted run, its conversation's, by its key.
+>>>>>>> ac6a2c76032dc60897e4472634c4f3f99b2b806f
     return and(
       within,
       or(
+<<<<<<< 8129478545131fb0cd81d442662241b19db0868a
+        and(isNull(runs.conversationId), or(eq(runs.ownerId, context.ownerId), eq(runs.source, "agent"))),
+||||||| 018aaf210
+        and(isNull(runs.conversationId), or(eq(runs.ownerId, context.ownerId), and(eq(runs.source, "agent"), not(assistantChat)))),
+=======
         and(isNull(runs.conversationId), or(eq(runs.ownerId, context.ownerId), not(assistantChat))),
+>>>>>>> ac6a2c76032dc60897e4472634c4f3f99b2b806f
         and(eq(runs.conversationId, runs.id), or(eq(runs.ownerId, context.ownerId), isNotNull(runs.sharedAt))),
         and(ne(runs.conversationId, runs.id), ofConversation(or(eq(conversation.ownerId, context.ownerId), isNotNull(conversation.sharedAt)))),
       ),
@@ -144,10 +152,15 @@ export function readableRun(context: RunReader) {
       // The workspace's, but a Stem's: that Stem's own, unless its conversation is shared.
       and(isNull(runs.conversationId), or(and(eq(runs.agentId, job.agentId), eq(runs.ownerId, context.ownerId), not(inShared)), not(assistantChat))),
       and(
-        // Its person's runs, but an Assistant's only when it is that Assistant's.
+        // Its person's runs.
         eq(runs.ownerId, context.ownerId),
-        or(eq(runs.agentId, job.agentId), not(assistantChat)),
         or(
+<<<<<<< 8129478545131fb0cd81d442662241b19db0868a
+          and(isNull(runs.conversationId), or(not(inShared), eq(runs.source, "agent"))),
+||||||| 018aaf210
+          and(isNull(runs.conversationId), or(not(inShared), and(eq(runs.source, "agent"), not(assistantChat)))),
+=======
+>>>>>>> ac6a2c76032dc60897e4472634c4f3f99b2b806f
           // A consulted Job reads itself.
           eq(runs.id, job.runId),
           ofConversation(and(sql`${conversation.ownerId} = ${person}`, eq(conversation.agentId, job.agentId))),
@@ -210,21 +223,4 @@ export async function readableIds(context: RunReader, ids: (string | null | unde
     .from(runs)
     .where(and(inArray(runs.id, asked), readableRun(context)));
   return new Set(rows.map((r) => r.id));
-}
-
-/**
- * Whose private things (their own Stem's, apart from others') a reader sees: the person, or a Job
- * of their own Stem; any other Job reads as no one, since the workspace reads any other agent's Job, and their
- * Stem's too in a conversation they shared.
- */
-export async function privateViewer(context: RunReader): Promise<string> {
-  if (!context.job) return context.ownerId;
-  const conversation = alias(runs, "run_conversation");
-  const [agent] = await context.db
-    .select({ builtIn: agents.builtIn, ownerId: agents.ownerId })
-    .from(runs)
-    .innerJoin(agents, eq(agents.id, runs.agentId))
-    .leftJoin(conversation, eq(conversation.id, runs.conversationId))
-    .where(and(eq(runs.id, context.job.runId), isNull(conversation.sharedAt)));
-  return agent?.builtIn === "assistant" && agent.ownerId === context.ownerId ? context.ownerId : "";
 }

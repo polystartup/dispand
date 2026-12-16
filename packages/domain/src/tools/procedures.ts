@@ -499,6 +499,23 @@ export async function ownRun(context: Pick<InitialContext, "db" | "job"> & Admit
 const setupReadinessOf = memberProcedure
   .use(notJob)
   .input(z.object({ runId: z.string().max(100) }))
+<<<<<<< 8129478545131fb0cd81d442662241b19db0868a
+  .handler(async ({ input, context }) => {
+    const [read] = await context.db
+      .select({ id: runs.id })
+      .from(runs)
+      .where(and(eq(runs.id, input.runId), eq(runs.workspaceId, context.access.workspaceId), readableRun({ db: context.db, ownerId: context.actorId })));
+    if (!read) throw runNotFound();
+    return setupReadiness(context, context.access.workspaceId, input.runId);
+||||||| 018aaf210
+  .handler(async ({ input, context }) => {
+    const [read] = await context.db
+      .select({ id: runs.id })
+      .from(runs)
+      .where(and(eq(runs.id, input.runId), eq(runs.workspaceId, context.access.workspaceId), readableRun({ db: context.db, ownerId: context.actorId })));
+    if (!read) throw runNotFound();
+    return setupReadiness(context, context.access.workspaceId, input.runId, context.actorId);
+=======
   .handler(({ input, context }) => {
     const reader = { db: context.db, ownerId: context.actorId };
     return stillReadable(reader, input.runId, async () => {
@@ -509,6 +526,7 @@ const setupReadinessOf = memberProcedure
       if (!read) throw runNotFound();
       return setupReadiness(context, context.access.workspaceId, input.runId, context.actorId);
     });
+>>>>>>> ac6a2c76032dc60897e4472634c4f3f99b2b806f
   });
 
 const refresh = memberProcedure.input(z.object({ id: z.string() })).handler(async ({ input, context }) => {

@@ -60,7 +60,7 @@ test("Assistant catalog supplements native commands, preserves namespaces and fa
   await expect(call(router.assistantCommands, { agentId: "missing" }, { context })).rejects.toMatchObject({ code: "NOT_FOUND" });
 });
 
-test("the catalog is that of any agent with configure, whoever made it: none without it, nor another person's Stem", async () => {
+test("the catalog is that of any agent with configure, Stem included, whoever made it: none without it", async () => {
   const context = await ownerContext();
   const harness = await call(
     router.harnesses.create,
@@ -74,9 +74,9 @@ test("the catalog is that of any agent with configure, whoever made it: none wit
   const clerk = await make("Clerk", ["data"]);
   const stem = await call(router.agents.ensureAssistant, { harnessId: harness.id }, { context });
   const pat = await personContext(context, "pat", "member");
-  expect((await call(router.assistantCommands, { agentId: builder.id }, { context: pat })).entries).toContainEqual(
-    expect.objectContaining({ name: "tidy:tidy", source: "dispand" }),
-  );
-  for (const agentId of [clerk.id, stem.agentId])
-    await expect(call(router.assistantCommands, { agentId }, { context: pat })).rejects.toMatchObject({ code: "NOT_FOUND" });
+  for (const agentId of [builder.id, stem.agentId])
+    expect((await call(router.assistantCommands, { agentId }, { context: pat })).entries).toContainEqual(
+      expect.objectContaining({ name: "tidy:tidy", source: "dispand" }),
+    );
+  await expect(call(router.assistantCommands, { agentId: clerk.id }, { context: pat })).rejects.toMatchObject({ code: "NOT_FOUND" });
 });

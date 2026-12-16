@@ -78,7 +78,7 @@ export type Held = { hold: "jobLimit" } | { hold: "budget"; by: (Applying & { st
 /**
  * What holds the step's model calls now, read at use: once a limit held it, its limit per Job while
  * its next call (`need`) doesn't fit under it; else each budget in force on it (the workspace's,
- * its agent's, its trigger's, its person's Stem's) whose period is spent or, once a budget held it, has no room
+ * its agent's, its trigger's) whose period is spent or, once a budget held it, has no room
  * for that call. Another step's call never holds it: a new one meets the gate with its own worst
  * case (`Engine.reserveCall`). A step with no harness makes none, and one on its person's own
  * subscription costs nothing, so neither is held.

@@ -179,7 +179,7 @@ test("a Job held at a budget writes job.paused once, with its reason", async () 
   });
 });
 
-test("a Stem's Job held at the budget is told as any agent's, under its Job", async () => {
+test("Stem's Job held at the budget is told as any agent's, under its Job", async () => {
   const model = fakeModel(paid, paid, say("Done."));
   const { context, engine, agent } = await setup(model, 5);
   const trigger = await call(

@@ -273,7 +273,7 @@ const retention = orgOwnerProcedure.handler(async ({ context }) => {
 
 /**
  * Sets the organization's data retention, for all its workspaces. Shortening it deletes archived
- * people and their Assistants sooner, erases the trail of what agents did, or removes what runs said
+ * people and their private conversations sooner, erases the trail of what agents did, or removes what runs said
  * sooner: its owner's only, never a Job's, and recorded in every workspace.
  */
 const setRetention = orgOwnerProcedure.input(z.object({ personDays: Days, auditDays: Days, contentDays: Days })).handler(({ context, input }) =>

@@ -289,14 +289,15 @@ test("a trigger on another workspace's table is refused", async () => {
   const table = await call(router.tables.create, { name: "Clients" }, { context });
   await call(router.tables.setPrimitive, { id: table.id, primitive: true }, { context });
   const config: TriggerConfig = { kind: "primitive", tableId: table.id, operations: ["created"] };
-  await checkConfig(context.db, await requireAgent(context.db, context.workspaceId, context.ownerId, agent.id), config);
+  await checkConfig(context.db, await requireAgent(context.db, context.workspaceId, agent.id), config);
   // The same person's table, in a sibling workspace.
   const sibling = (await secondWorkspace(context, "sibling")).b;
   const there = await call(router.tables.create, { name: "Clients" }, { context: sibling });
   await call(router.tables.setPrimitive, { id: there.id, primitive: true }, { context: sibling });
-  await expect(
-    checkConfig(context.db, await requireAgent(context.db, context.workspaceId, context.ownerId, agent.id), { ...config, tableId: there.id }),
-  ).rejects.toMatchObject({ code: "NOT_FOUND", data: { key: "triggers.tableNotFound" } });
+  await expect(checkConfig(context.db, await requireAgent(context.db, context.workspaceId, agent.id), { ...config, tableId: there.id })).rejects.toMatchObject({
+    code: "NOT_FOUND",
+    data: { key: "triggers.tableNotFound" },
+  });
 });
 
 test("a trigger whose new Jobs a budget holds says so in the list, read at use", async () => {
@@ -371,7 +372,12 @@ test.skipIf(!onPostgres)("deleting an agent with another agent's trigger while t
     (tx) => tx.select({ id: runs.id }).from(runs).where(eq(runs.id, "run_b")).for("no key update"),
     () =>
       context.db.transaction(async (tx) => {
-        const out = await context.engine.deleteAgents(tx, context.workspaceId, [a.id], [x.id]);
+        const out = await context.engine.deleteAgents(
+          tx,
+          { workspaceId: context.workspaceId, ownerId: context.ownerId, actor: { type: "user", userId: context.ownerId }, jobId: null },
+          [a.id],
+          [x.id],
+        );
         await deleteTriggers(tx, context.workspaceId, [x.id]);
         return out;
       }),
