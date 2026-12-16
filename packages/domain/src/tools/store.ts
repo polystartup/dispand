@@ -269,15 +269,16 @@ export function connectionTarget(db: Db, secrets: SecretBox, row: Row): ToolTarg
 }
 
 /**
- * Stores what a listing of `row` gave, or why it failed, while the tool still stands for what was asked: an answer from a server
- * it has left since (even if pointed back at it: `permission_revision`), or to a question older than the last one answered, never
- * overwrites what was listed since, nor ends a Run given since. Dropped, the next refresh asks again. The Runs of the actions the
- * server no longer lists end with it, each agent's in its Audit: no one's doing but the server's.
+ * Stores what a listing of `row` gave, or why it failed, while the tool still stands for what was asked (a runner's, at the
+ * permission revision it was asked at too): an answer from a server it has left since, or to a question older than the last one
+ * answered, never overwrites what was listed since, nor ends a Run given since. Dropped, the next refresh asks again. The Runs of
+ * the actions the server no longer lists end with it, each agent's in its Audit: no one's doing but the server's.
  */
 async function storeListing(db: Db, row: Row, asked: Date, values: Partial<Row>): Promise<Row> {
   const updated = await db.transaction(async (tx) => {
     const [now] = await tx.select().from(toolsTable).where(eq(toolsTable.id, row.id)).for("update");
-    if (!now || !sameTool(now, row) || now.permissionRevision !== row.permissionRevision || (now.refreshedAt && now.refreshedAt > asked)) return now;
+    const same = now && (row.kind === "http" ? sameTool(now, row) : now.permissionRevision === row.permissionRevision);
+    if (!same || (now.refreshedAt && now.refreshedAt > asked)) return now;
     const [updated] = await tx.update(toolsTable).set(values).where(eq(toolsTable.id, row.id)).returning();
     if (!values.actions) return updated;
     const by = { workspaceId: now.workspaceId, ownerId: null, actor: { type: "scheduler" as const } };

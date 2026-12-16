@@ -185,12 +185,13 @@ test("a listing asked at an address the tool has left changes nothing", async ()
   expect(await s.now()).toEqual(KEPT);
 });
 
-test("a listing asked before the tool was pointed elsewhere and back changes nothing", async () => {
+test("a listing that answers once another action was turned off still ends what its server dropped", async () => {
   const s = await setup();
-  const [old] = await s.context.db.select().from(tools).where(eq(tools.id, s.tool.id));
-  for (const url of ["http://127.0.0.1:1/mcp", s.tool.url!]) await call(router.tools.update, { id: s.tool.id, url }, { context: s.context });
-  await s.context.db.update(tools).set({ actions: [], refreshedAt: null }).where(eq(tools.id, s.tool.id));
-  expect((await refreshActions(s.context.db, s.context.secrets, s.context.tools, old!)).actions).toEqual([]);
+  const { db, secrets, tools: connector } = s.context;
+  const [asked] = await db.select().from(tools).where(eq(tools.id, s.tool.id));
+  await call(router.tools.setActionEnabled, { toolId: s.tool.id, action: "note", enabled: false }, { context: s.context });
+  s.actions.splice(0, s.actions.length, { name: "note" });
+  expect((await refreshActions(db, secrets, connector, asked!)).actions.map((a) => a.name)).toEqual(["note"]);
 });
 
 test("a Run given for the server a tool was pointed at doesn't hold for its row as read before", async () => {
