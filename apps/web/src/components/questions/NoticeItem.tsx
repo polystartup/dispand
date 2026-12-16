@@ -182,8 +182,6 @@ function useNoticeWords() {
                     ? t(`budget.raised.${answer.budget.period}`, { amount: format.money.limit(answer.budget.cents) })
                     : t("budget.removed")
                   : t("budget.wentOn", { reset });
-        // Its person's Stem: theirs to wait for, never to change, and no amount.
-        const stem = notice.scope === "stem";
         const a = notice.amounts;
         const spent = a ? amount({ estimatedMicros: a.estimatedMicros, subscriptionMicros: a.subscriptionMicros, limitCents: a.limitCents }) : null;
         const body = spent
@@ -199,12 +197,12 @@ function useNoticeWords() {
         const reopened = notice.reopened ? t(`budget.reopened.${notice.reopened.kind}`, { time: format.time(notice.reopened.since) }) : null;
         return {
           title,
-          text: [...(reopened ? [reopened] : []), ...(body ? [body] : []), t(stem ? "budget.stemGoesOn" : "budget.goesOn", { reset })],
+          text: [...(reopened ? [reopened] : []), ...(body ? [body] : []), t("budget.goesOn", { reset })],
           // The subscription-use line once, when the amount holds some.
           lines: [...(spent?.split ? [spent.split] : []), ...(a && a.subscriptionMicros > 0 ? [ts("subscriptionUse")] : []), ...(top ? [top] : [])],
           others,
           still,
-          link: stem ? null : t("notice.changeBudget"),
+          link: t("notice.changeBudget"),
           act: until("wait"),
           // What the work does now: it waits until the latest reset holding it, whatever this budget's own.
           acted: t(`budget.done.waited.${goesOnAt.period}`, { date: resetOf(goesOnAt).date }),
@@ -373,16 +371,11 @@ export function NoticeItem({ notice, onDone }: { notice: NoticeEntry; onDone?: (
   );
   const open = notice.status === "pending";
   const n = notice.notice;
-  // A budget's item goes to a manager, who may top it up; a person's Stem's tells no amount, and offers none.
+  // A budget's item goes to a manager, who may top it up.
   const topUp = n.notice === "reached" && n.amounts ? { ...n, amounts: n.amounts } : null;
-  // What a reached budget holds, from its item: a budget's item goes to a manager, a person's Stem's to that person.
+  // What a reached budget holds, from its item.
   const waits =
-    n.notice === "reached"
-      ? {
-          budget: { subject: waitsSubject(n.scope, n.scope === "agent" ? n.agentId : n.triggerId), period: n.period, about: words.title },
-          manages: n.scope !== "stem",
-        }
-      : null;
+    n.notice === "reached" ? { subject: waitsSubject(n.scope, n.scope === "agent" ? n.agentId : n.triggerId), period: n.period, about: words.title } : null;
   return (
     <article aria-label={t("notice.label", { title: words.title })} className="rounded-2xl bg-surface p-5 shadow-card">
       <p className="mb-3 flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-muted">
@@ -422,7 +415,7 @@ export function NoticeItem({ notice, onDone }: { notice: NoticeEntry; onDone?: (
                 {words.act}
               </Button>
             )}
-            {waits && <SeeWhatWaits budgets={[waits.budget]} manages={waits.manages} className={control} />}
+            {waits && <SeeWhatWaits budgets={[waits]} manages className={control} />}
             {words.mute && (
               <Button variant="outline" className={control} disabled={mute.isPending} onClick={() => mute.mutate({ questionId: notice.id })}>
                 {words.mute}

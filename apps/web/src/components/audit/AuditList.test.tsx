@@ -15,7 +15,7 @@ vi.mock("@tanstack/react-router", () => ({
 }));
 const { AuditList, JobAudit } = await import("./AuditList.tsx");
 const { createI18n } = await import("../../lib/i18n.ts");
-const { AUDIT_ACTIONS, AUDIT_RESOURCES, AuditDetails, STEM_ACTIONS } = await import("@dispand/domain/audit/model");
+const { AUDIT_ACTIONS, AUDIT_RESOURCES, AuditDetails } = await import("@dispand/domain/audit/model");
 const { resources } = await import("../../lib/i18n.ts");
 
 afterEach(() => {
@@ -203,46 +203,14 @@ test("every action, resource and detail has its words in English and French", ()
       const [family, name] = a.split(".") as [string, string];
       expect((words(l).action as Record<string, Record<string, string>>)[family]?.[name], `${l} ${a}`).toBeTruthy();
     }
-    // Words that depend on the row: a Stem's work, and what paused a Job.
-    for (const a of [...STEM_ACTIONS.map((x) => `${x}_stem`), "job.paused_budget", "job.paused_jobLimit"]) {
+    // Words that depend on the row: what paused a Job.
+    for (const a of ["job.paused_budget", "job.paused_jobLimit"]) {
       const [family, name] = a.split(".") as [string, string];
       expect((words(l).action as Record<string, Record<string, string>>)[family]?.[name], `${l} ${a}`).toBeTruthy();
     }
-    expect((words(l).actor as Record<string, string>).stem, `${l} stem`).toBeTruthy();
     for (const r of AUDIT_RESOURCES) expect((words(l).resource as Record<string, string>)[r], `${l} ${r}`).toBeTruthy();
     for (const d of Object.keys(AuditDetails.shape)) expect((words(l).detail as Record<string, string>)[d], `${l} ${d}`).toBeTruthy();
   }
-});
-
-test("a Stem's row reads that a Stem's Job paused at its budget, and names no one", async () => {
-  fake.audit.traceUrl.mockResolvedValue({ traceUrl: null });
-  // The row as the writer stores it: no person, Job, agent, resource id or trace.
-  fake.audit.list.mockResolvedValue({
-    rows: [
-      row("aud_1", {
-        ownerId: null,
-        actor: { type: "stem" },
-        actorAgentId: null,
-        agentName: null,
-        jobId: null,
-        action: "job.paused",
-        resourceType: "job",
-        resourceId: null,
-        traceId: null,
-        details: { reason: "budget", scope: "workspace" },
-      }),
-    ],
-    next: null,
-  });
-  mount(<AuditList />);
-  const item = await screen.findByRole("listitem");
-  expect(within(item).getByText("A Stem's Job paused at its budget")).toBeTruthy();
-  expect(within(item).getByText("A Stem")).toBeTruthy();
-  expect(within(item).getByText("Job")).toBeTruthy();
-  expect(within(item).queryAllByRole("link")).toEqual([]);
-  expect(within(item).queryByRole("button", { name: "Copy the trace id" })).toBeNull();
-  const details = [...item.querySelectorAll("dt")].map((dt) => dt.textContent);
-  expect(details).toEqual(["Reason", "Scope"]);
 });
 
 test("a pause says what paused it, and a budget's amounts and prices read as money", async () => {
@@ -290,20 +258,10 @@ test("a pause says what paused it, and a budget's amounts and prices read as mon
   expect(within(personal!).getByText("Job paused: its subscription can't be used")).toBeTruthy();
 });
 
-test("a Stem's row and a budget's amounts in French", async () => {
+test("a budget's amounts in French", async () => {
   fake.audit.traceUrl.mockResolvedValue({ traceUrl: null });
   fake.audit.list.mockResolvedValue({
     rows: [
-      row("aud_1", {
-        actor: { type: "stem" },
-        actorAgentId: null,
-        agentName: null,
-        jobId: null,
-        action: "budget.reached",
-        resourceType: "budget",
-        resourceId: null,
-        details: { scope: "stem", period: "day" },
-      }),
       row("aud_2", { actor: { type: "scheduler" }, jobId: null, action: "budget.reached", resourceType: "budget", resourceId: null, details: { limit: 5000 } }),
     ],
     next: null,
@@ -315,9 +273,7 @@ test("a Stem's row and a budget's amounts in French", async () => {
       </QueryClientProvider>
     </I18nextProvider>,
   );
-  expect(await screen.findByText("Un Stem a atteint son budget")).toBeTruthy();
-  expect(screen.getByText("Un Stem")).toBeTruthy();
-  expect(screen.getByText("50,00 $US")).toBeTruthy();
+  expect(await screen.findByText("50,00 $US")).toBeTruthy();
 });
 
 test("a Job the reader can't open is its id, with no link", async () => {

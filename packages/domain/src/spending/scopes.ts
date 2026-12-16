@@ -1,4 +1,4 @@
-import { and, eq, isNull, sql, type SQL } from "drizzle-orm";
+import { and, eq, isNull, or, sql, type SQL } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
 import { agents, harnesses, runs, spending, stepRuns } from "../db/schema.ts";
 import { stepAgentId } from "../engine/tooling.ts";
@@ -9,23 +9,30 @@ import type { WorkflowDef } from "../workflows/model.ts";
 
 // Which budgets hold a step's calls, and their rows in the current period, read at use: the one
 // reading the gate (`reservations.ts`), the holds (`holds.ts`) and the counts share, so they never
-// disagree. In lock order: the workspace's row, then its agent's, its trigger's, its person's Stem's.
+// disagree. In lock order: the workspace's row, then its agent's, its trigger's.
 
 /** Millionths of a dollar in a cent. */
 const MICROS_PER_CENT = 10_000;
 
-/** Whose budget: the workspace's, an agent's, a trigger's (as its Jobs keep it: its name then), or a person's Stem's. */
+/** Whose budget: the workspace's, an agent's, or a trigger's (as its Jobs keep it: its name then). */
 export type Subject =
-  | { scope: "workspace" }
-  | { scope: "agent"; agentId: string }
-  | { scope: "trigger"; triggerId: string; name: string | null; endsAt?: Date | null }
-  | { scope: "stem"; personId: string };
+  { scope: "workspace" } | { scope: "agent"; agentId: string } | { scope: "trigger"; triggerId: string; name: string | null; endsAt?: Date | null };
+/** The agents `readerId` sees: every one but another person's Stem. */
+export const seenBy = (readerId: string) => or(isNull(agents.builtIn), eq(agents.ownerId, readerId));
+/** Whether `readerId` sees agent `agentId`: never a deleted one. */
+export const seesAgent = async (db: Db | Tx, readerId: string, agentId: string) =>
+  (
+    await db
+      .select({ id: agents.id })
+      .from(agents)
+      .where(and(eq(agents.id, agentId), seenBy(readerId)))
+  ).length > 0;
 /** A budget in force on a subject. */
 export type Applying = Subject & { budget: Budget };
 
 /**
  * A step as its limits see it: its run, its harness, and its agent (the Job's, or the one its
- * workflow node names), with whether that agent is a person's Stem.
+ * workflow node names).
  */
 export async function stepOf(db: Db | Tx, stepId: string) {
   return (await stepsWhere(db, eq(stepRuns.id, stepId)))[0];
@@ -61,7 +68,7 @@ export async function stepsWhere(db: Db | Tx, where: SQL | undefined) {
       kind: harnesses.kind,
       placement: stepRuns.placement,
       pendingAction: stepRuns.pendingAction,
-      jobAgent: { name: agents.name, builtIn: agents.builtIn, ownerId: agents.ownerId },
+      jobAgent: { name: agents.name },
     })
     .from(stepRuns)
     .innerJoin(runs, eq(runs.id, stepRuns.runId))
@@ -72,18 +79,12 @@ export async function stepsWhere(db: Db | Tx, where: SQL | undefined) {
   for (const { jobAgent, ...row } of rows) {
     const id = await stepAgentId(db, row.run, row.nodeId);
     const [agent] =
-      id === (row.run.agentId ?? undefined)
-        ? [jobAgent ?? undefined]
-        : id
-          ? await db.select({ name: agents.name, builtIn: agents.builtIn, ownerId: agents.ownerId }).from(agents).where(eq(agents.id, id))
-          : [];
+      id === (row.run.agentId ?? undefined) ? [jobAgent ?? undefined] : id ? await db.select({ name: agents.name }).from(agents).where(eq(agents.id, id)) : [];
     found.push({
       ...row,
       source: row.run.source,
       agentId: agent ? id! : null,
       agentName: agent?.name ?? null,
-      stem: agent?.builtIn === "assistant",
-      ownerId: agent?.ownerId ?? null,
       chat: !!row.chat,
       // The trigger its Job was made from, kept once the trigger is deleted.
       trigger: row.jobTriggerId ? { id: row.jobTriggerId, name: row.jobTriggerName } : null,
@@ -93,20 +94,19 @@ export async function stepsWhere(db: Db | Tx, where: SQL | undefined) {
 }
 export type StepSubject = NonNullable<Awaited<ReturnType<typeof stepOf>>>;
 
-/** Whether a limit per Job may hold the step: never a chat's, a person's Stem's work or a step on a person's own subscription. */
-export const hasJobLimit = (s: Pick<StepSubject, "chat" | "stem" | "placement">) => !s.chat && !s.stem && s.placement?.kind !== "personal";
+/** Whether a limit per Job may hold the step: never a chat's or a step on a person's own subscription. */
+export const hasJobLimit = (s: Pick<StepSubject, "chat" | "placement">) => !s.chat && s.placement?.kind !== "personal";
 
 /**
  * The limits on a step's work: the budgets in force on it, in lock order (the workspace's, its
- * agent's, its trigger's, its person's Stem's), and its limit per Job (its Job's own, kept from a
- * deleted trigger; else the trigger's, the agent's, the workspace's; null for a chat, a person's
- * Stem's work and a step on a person's own subscription). A Stem's agent and triggers take no budget
- * or limit per Job of their own: only Stem's budget for each person holds its work. All read in one
- * statement (`appliedLimits`): what its Job kept and what it would inherit, at the same moment.
+ * agent's, its trigger's), and its limit per Job (its Job's own, kept from a deleted trigger; else
+ * the trigger's, the agent's, the workspace's; null for a chat and a step on a person's own
+ * subscription). All read in one statement (`appliedLimits`): what its Job kept and what it would
+ * inherit, at the same moment.
  */
 export async function limitsFor(
   db: Db | Tx,
-  s: Pick<StepSubject, "workspaceId" | "agentId" | "stem" | "ownerId" | "chat" | "placement" | "trigger"> & { runId?: string },
+  s: Pick<StepSubject, "workspaceId" | "agentId" | "chat" | "placement" | "trigger"> & { runId?: string },
   now = new Date(),
 ) {
   const {
@@ -114,16 +114,11 @@ export async function limitsFor(
     agent: own,
     trigger: trig,
     kept,
-  } = await appliedLimits(
-    db,
-    { workspaceId: s.workspaceId, agentId: s.stem ? null : s.agentId, triggerId: s.stem ? null : s.trigger?.id, runId: s.runId },
-    now,
-  );
+  } = await appliedLimits(db, { workspaceId: s.workspaceId, agentId: s.agentId, triggerId: s.trigger?.id, runId: s.runId }, now);
   const budgets: Applying[] = [];
   if (limits.budget) budgets.push({ scope: "workspace", budget: limits.budget });
   if (own?.budget) budgets.push({ scope: "agent", agentId: s.agentId!, budget: own.budget });
   if (trig?.budget) budgets.push({ scope: "trigger", triggerId: s.trigger!.id, name: s.trigger!.name, budget: trig.budget, endsAt: trig.endsAt });
-  if (s.stem && s.ownerId) budgets.push({ scope: "stem", personId: s.ownerId, budget: limits.stem });
   const jobLimitCents = !hasJobLimit(s) ? null : (kept ?? trig?.jobLimitCents ?? own?.jobLimitCents ?? limits.jobLimitCents);
   return { timeZone: limits.timeZone, budgets, jobLimitCents };
 }
@@ -131,13 +126,12 @@ export async function limitsFor(
 /** A budget's row in its current period: what it may spend (a top-up of the period added), what it settled, when the period ends. */
 export type PeriodState = { id: string | null; limitMicros: number; settledMicros: number; end: Date; reachedAt: Date | null };
 
-/** The row's key columns for a subject: the workspace's month has no period kind, an agent's and a Stem's rows have theirs. */
+/** The row's key columns for a subject: the workspace's month has no period kind, an agent's and a trigger's rows have theirs. */
 export function rowOf(b: Applying) {
   return {
     scope: b.scope,
     agentId: b.scope === "agent" ? b.agentId : null,
     triggerId: b.scope === "trigger" ? b.triggerId : null,
-    personId: b.scope === "stem" ? b.personId : null,
     period: b.scope === "workspace" ? null : b.budget.period,
   };
 }
@@ -168,7 +162,6 @@ export async function periodState(
         eq(spending.scope, key.scope),
         key.agentId ? eq(spending.agentId, key.agentId) : isNull(spending.agentId),
         key.triggerId ? eq(spending.triggerId, key.triggerId) : isNull(spending.triggerId),
-        key.personId ? eq(spending.personId, key.personId) : isNull(spending.personId),
         key.period ? eq(spending.period, key.period) : isNull(spending.period),
         eq(spending.periodStart, p.start),
       ),

@@ -1,4 +1,6 @@
-import { and, eq, gt, gte, inArray, isNotNull, isNull, lt, or, type SQL, sql } from "drizzle-orm";
+import { and, eq, exists, gt, gte, inArray, isNotNull, isNull, lt, ne, not, or, type SQL, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
+import { STEM_NAME } from "../assistant/skill.ts";
 import type { Db, Tx } from "../db/client.ts";
 import { agents, runs, spending, spendingCalls, spendingLimits, stepRuns, triggers } from "../db/schema.ts";
 import { activeRun } from "../engine/discovery.ts";
@@ -7,15 +9,12 @@ import { byOf, heldByMark } from "./audit.ts";
 import { agentLimitsOf, type Budget, limitsOf, triggerLimitsOf, type WorkspaceLimits } from "./limits.ts";
 import { limitOwner } from "./past.ts";
 import { periodOf } from "./periods.ts";
-import { type Applying, periodState, stepOf, type Subject } from "./scopes.ts";
+import { type Applying, periodState, seenBy, stepOf, type Subject } from "./scopes.ts";
 import { waitingCounts } from "./waits.ts";
 
 // The limits as Settings › Spending, an agent's page and a budget's item list them, read at use like
 // the gate: each budget's period, what it may spend, and whether it holds work now. A person's Stem
-// is named to that person only; to anyone else it is "another limit", or a count that names no one.
-
-/** Millionths of a dollar in a cent. */
-const MICROS_PER_CENT = 10_000;
+// is named to that person only (`seenBy`); to anyone else it is "another limit", or a count that names no one.
 
 /** Spend in millionths of a dollar, by kind: on keys and endpoints (estimated), and through a runner's plan login (subscription use). */
 export type Spend = { estimatedMicros: number; subscriptionMicros: number };
@@ -33,6 +32,21 @@ export const add = (a: Spend, b: Spend): Spend => ({
   estimatedMicros: a.estimatedMicros + b.estimatedMicros,
   subscriptionMicros: a.subscriptionMicros + b.subscriptionMicros,
 });
+
+/** A person's Stem's calls, by the ledger alone: its agent, or the name it kept of one gone with its person. */
+export const stemCall = sql`coalesce((select ${agents.builtIn} is not null from ${agents} where ${agents.id} = ${spendingCalls.agentId}), ${spendingCalls.agentName} = ${STEM_NAME}, false)`;
+/** The calls `readerId` may read the agent, trigger and model of: every one but another person's Stem's. */
+export const seenCalls = (db: Db | Tx, readerId: string) =>
+  or(
+    not(stemCall),
+    inArray(
+      spendingCalls.agentId,
+      db
+        .select({ id: agents.id })
+        .from(agents)
+        .where(and(isNotNull(agents.builtIn), eq(agents.ownerId, readerId))),
+    ),
+  );
 
 /**
  * Budget `b` in its current period: its spend by kind (its settled spend, of which plan logins'
@@ -53,13 +67,7 @@ export async function budgetRow(db: Db | Tx, workspaceId: string, b: Applying, z
         eq(spendingCalls.planLogin, true),
         gte(spendingCalls.at, p.start),
         lt(spendingCalls.at, p.end),
-        b.scope === "agent"
-          ? and(eq(spendingCalls.agentId, b.agentId), eq(spendingCalls.stem, false))
-          : b.scope === "trigger"
-            ? and(eq(spendingCalls.triggerId, b.triggerId), eq(spendingCalls.stem, false))
-            : b.scope === "stem"
-              ? and(eq(spendingCalls.personId, b.personId), eq(spendingCalls.stem, true))
-              : undefined,
+        b.scope === "agent" ? eq(spendingCalls.agentId, b.agentId) : b.scope === "trigger" ? eq(spendingCalls.triggerId, b.triggerId) : undefined,
       ),
     );
   const subscriptionMicros = Math.min(Number(plan?.micros ?? 0), state.settledMicros);
@@ -80,10 +88,16 @@ export async function budgetRow(db: Db | Tx, workspaceId: string, b: Applying, z
   };
 }
 
-/** Its agents' own budgets, by name: never a Stem's agent, which only Stem's budget for each person holds. */
-async function agentBudgets(db: Db | Tx, workspaceId: string) {
+/** Its agents' own budgets, by name, with whether `readerId` sees each's agent (`seenBy`). */
+async function agentBudgets(db: Db | Tx, workspaceId: string, readerId: string) {
   const set = await db
-    .select({ agentId: agents.id, name: agents.name, period: spendingLimits.period, cents: spendingLimits.amountCents })
+    .select({
+      agentId: agents.id,
+      name: agents.name,
+      period: spendingLimits.period,
+      cents: spendingLimits.amountCents,
+      seen: sql<boolean>`(${seenBy(readerId)}) is true`,
+    })
     .from(spendingLimits)
     .innerJoin(agents, eq(agents.id, spendingLimits.agentId))
     .where(
@@ -91,34 +105,43 @@ async function agentBudgets(db: Db | Tx, workspaceId: string) {
         eq(spendingLimits.workspaceId, workspaceId),
         eq(spendingLimits.kind, "budget"),
         eq(spendingLimits.scope, "agent"),
-        isNull(agents.builtIn),
         isNotNull(spendingLimits.amountCents),
         isNotNull(spendingLimits.period),
       ),
     )
     .orderBy(agents.name, agents.id);
-  return set.map((a) => ({ agentId: a.agentId, name: a.name, budget: { cents: a.cents!, period: a.period! } satisfies Budget }));
+  return set.map((a) => ({ agentId: a.agentId, name: a.name, seen: a.seen, budget: { cents: a.cents!, period: a.period! } satisfies Budget }));
 }
 
-/** The Budgets table's agent rows, each in its own period. */
-export async function agentBudgetRows(db: Db | Tx, workspaceId: string, zone: string, now: Date) {
+/** The Budgets table's agent rows, each in its own period: those `readerId` sees. */
+export async function agentBudgetRows(db: Db | Tx, workspaceId: string, readerId: string, zone: string, now: Date) {
   return Promise.all(
-    (await agentBudgets(db, workspaceId)).map(async ({ agentId, name, budget }) => ({
-      scope: "agent" as const,
-      agentId,
-      name,
-      period: budget.period,
-      ...(await budgetRow(db, workspaceId, { scope: "agent", agentId, budget }, zone, now)),
-    })),
+    (await agentBudgets(db, workspaceId, readerId))
+      .filter((a) => a.seen)
+      .map(async ({ agentId, name, budget }) => ({
+        scope: "agent" as const,
+        agentId,
+        name,
+        period: budget.period,
+        ...(await budgetRow(db, workspaceId, { scope: "agent", agentId, budget }, zone, now)),
+      })),
   );
 }
 
 /**
- * Its triggers' own budgets, by agent and name: never a Stem's trigger, which only Stem's budget for
- * each person holds. A deleted trigger's stays while it holds its Jobs, until the end of the period
- * it was deleted in (`ends_at`), under the name its row kept and with no agent.
+ * Its triggers' own budgets, by agent and name, with whether `readerId` sees each's agent (`seenBy`).
+ * A deleted trigger's stays while it holds its Jobs, until the end of the period it was deleted in
+ * (`ends_at`), under the name its row kept and with no agent: whose it was, its Jobs say.
  */
-async function triggerBudgets(db: Db | Tx, workspaceId: string, now: Date) {
+async function triggerBudgets(db: Db | Tx, workspaceId: string, readerId: string, now: Date) {
+  const keeper = alias(agents, "kept_of");
+  const anothers = exists(
+    db
+      .select({ id: runs.id })
+      .from(runs)
+      .innerJoin(keeper, eq(keeper.id, runs.agentId))
+      .where(and(eq(runs.jobTriggerId, spendingLimits.triggerId), isNotNull(keeper.builtIn), ne(keeper.ownerId, readerId))),
+  );
   const set = await db
     .select({
       triggerId: spendingLimits.triggerId,
@@ -129,6 +152,7 @@ async function triggerBudgets(db: Db | Tx, workspaceId: string, now: Date) {
       agentName: agents.name,
       period: spendingLimits.period,
       cents: spendingLimits.amountCents,
+      seen: sql<boolean>`case when ${triggers.id} is null then not ${anothers} else (${seenBy(readerId)}) is true end`,
     })
     .from(spendingLimits)
     .leftJoin(triggers, and(eq(triggers.id, spendingLimits.triggerId), isNull(spendingLimits.endsAt)))
@@ -140,7 +164,7 @@ async function triggerBudgets(db: Db | Tx, workspaceId: string, now: Date) {
         eq(spendingLimits.scope, "trigger"),
         isNotNull(spendingLimits.amountCents),
         isNotNull(spendingLimits.period),
-        or(and(isNotNull(triggers.id), isNull(agents.builtIn)), gt(spendingLimits.endsAt, now)),
+        or(isNotNull(triggers.id), gt(spendingLimits.endsAt, now)),
       ),
     )
     .orderBy(agents.name, triggers.name, spendingLimits.name, spendingLimits.id);
@@ -153,6 +177,7 @@ async function triggerBudgets(db: Db | Tx, workspaceId: string, now: Date) {
             deleted: t.endsAt !== null,
             agentId: t.agentId,
             agentName: t.agentName,
+            seen: t.seen,
             budget: { cents: t.cents, period: t.period } satisfies Budget,
             endsAt: t.endsAt,
           },
@@ -161,87 +186,30 @@ async function triggerBudgets(db: Db | Tx, workspaceId: string, now: Date) {
   );
 }
 
-/** The Budgets table's trigger rows, each in its own period: a deleted trigger's until its reset. */
-export async function triggerBudgetRows(db: Db | Tx, workspaceId: string, zone: string, now: Date) {
+/** The Budgets table's trigger rows, each in its own period, a deleted trigger's until its reset: those `readerId` sees. */
+export async function triggerBudgetRows(db: Db | Tx, workspaceId: string, readerId: string, zone: string, now: Date) {
   return Promise.all(
-    (await triggerBudgets(db, workspaceId, now)).map(async ({ budget, endsAt, ...t }) => ({
-      scope: "trigger" as const,
-      ...t,
-      period: budget.period,
-      ...(await budgetRow(db, workspaceId, { scope: "trigger", triggerId: t.triggerId, name: t.name, budget, endsAt }, zone, now)),
-    })),
+    (await triggerBudgets(db, workspaceId, readerId, now))
+      .filter((t) => t.seen)
+      .map(async ({ budget, endsAt, seen: _seen, ...t }) => ({
+        scope: "trigger" as const,
+        ...t,
+        period: budget.period,
+        ...(await budgetRow(db, workspaceId, { scope: "trigger", triggerId: t.triggerId, name: t.name, budget, endsAt }, zone, now)),
+      })),
   );
 }
 
 /**
- * Stem's row: its budget for each person, and how many people's Stems it holds now (their period
- * spent, or work held at it), as a count that names no one.
- */
-export async function stemRow(db: Db | Tx, workspaceId: string, limits: WorkspaceLimits, now: Date) {
-  const { start } = await periodOf(db, limits.stem.period, limits.timeZone, now);
-  const spent = await db
-    .select({ personId: spending.personId })
-    .from(spending)
-    .where(
-      and(
-        eq(spending.workspaceId, workspaceId),
-        eq(spending.scope, "stem"),
-        eq(spending.period, limits.stem.period),
-        eq(spending.periodStart, start),
-        isNotNull(spending.personId),
-        sql`${spending.settledMicros} >= (${limits.stem.cents} + ${spending.topUpCents}) * ${MICROS_PER_CENT}`,
-      ),
-    );
-  const held = await db
-    .selectDistinct({ personId: sql<string>`${stepRuns.pendingAction}->'by'->>'id'` })
-    .from(stepRuns)
-    .innerJoin(runs, eq(runs.id, stepRuns.runId))
-    .where(
-      and(
-        eq(runs.workspaceId, workspaceId),
-        activeRun,
-        sql`${stepRuns.pendingAction}->>'paused' = 'budget' and ${stepRuns.pendingAction}->'by'->>'scope' = 'stem'`,
-      ),
-    );
-  const people = new Set([...spent.map((r) => r.personId), ...held.map((r) => r.personId)]);
-  // At $0, a Stem is held before its first call too: every Stem whose period has no room left (none topped up).
-  if (limits.stem.cents === 0) {
-    const roomy = await db
-      .select({ personId: spending.personId })
-      .from(spending)
-      .where(
-        and(
-          eq(spending.workspaceId, workspaceId),
-          eq(spending.scope, "stem"),
-          eq(spending.period, limits.stem.period),
-          eq(spending.periodStart, start),
-          sql`${spending.settledMicros} < ${spending.topUpCents} * ${MICROS_PER_CENT}`,
-        ),
-      );
-    const stems = await db
-      .select({ ownerId: agents.ownerId })
-      .from(agents)
-      .where(and(eq(agents.workspaceId, workspaceId), eq(agents.builtIn, "assistant")));
-    for (const { ownerId } of stems) if (!roomy.some((r) => r.personId === ownerId)) people.add(ownerId);
-  }
-  return { scope: "stem" as const, period: limits.stem.period, limitCents: limits.stem.cents, heldPeople: people.size };
-}
-
-/**
- * The Limits per Job table: the workspace's, each agent's own and each trigger's own (never a
- * Stem's), each with the Jobs paused at it now among the runs the reader may read (`readable`). A
+ * The Limits per Job table: the workspace's, each agent's own and each trigger's own (those the
+ * reader sees), each with the Jobs paused at it now among the runs they may read (`readable`). A
  * paused step goes to the limit that holds it, as the gate reads it (`limitOwner`): its trigger's
  * own, else its agent's, else the workspace's. A workflow run's agent step counts on its own, as its
  * limit does. A deleted trigger's limit, which its Jobs kept, is listed while Jobs are paused at it,
  * under the name they kept.
  */
-export async function jobLimitRows(db: Db | Tx, workspaceId: string, limits: WorkspaceLimits, readable: SQL | undefined) {
-  const own = and(
-    eq(spendingLimits.workspaceId, workspaceId),
-    eq(spendingLimits.kind, "jobLimit"),
-    isNull(agents.builtIn),
-    isNotNull(spendingLimits.amountCents),
-  );
+export async function jobLimitRows(db: Db | Tx, workspaceId: string, limits: WorkspaceLimits, { id: readerId, readable }: Reader) {
+  const own = and(eq(spendingLimits.workspaceId, workspaceId), eq(spendingLimits.kind, "jobLimit"), seenBy(readerId), isNotNull(spendingLimits.amountCents));
   const ofAgents = await db
     .select({ agentId: agents.id, name: agents.name, cents: spendingLimits.amountCents })
     .from(spendingLimits)
@@ -316,20 +284,15 @@ export async function jobLimitRows(db: Db | Tx, workspaceId: string, limits: Wor
 
 /** A limit among the others on the same work: named, with this period's state, or another person's Stem's, told only as "another limit". */
 export type OtherLimit =
-  | ((
-      | { scope: "workspace" }
-      | { scope: "agent"; agentId: string; name: string }
-      | { scope: "trigger"; triggerId: string; name: string; deleted: boolean }
-      | { scope: "stem" }
-    ) &
+  | (({ scope: "workspace" } | { scope: "agent"; agentId: string; name: string } | { scope: "trigger"; triggerId: string; name: string; deleted: boolean }) &
       Pick<Awaited<ReturnType<typeof budgetRow>>, "limitMicros" | "leftMicros" | "reached" | "resetsAt"> & { period: Budget["period"] })
   | { scope: "another" };
 
 /**
  * The other budgets on the work `subject`'s budget holds, for `readerId`: the workspace's holds all
  * of it; an agent's work is held by its triggers' budgets too, a trigger's by its agent's; the
- * workspace's by each agent's and each trigger's budget, and each person's Stem's: the reader's own
- * named, any other person's once, as "another limit".
+ * workspace's by each agent's and each trigger's budget. Those of other people's Stems are told
+ * once, as "another limit".
  */
 export async function otherLimits(db: Db | Tx, workspaceId: string, readerId: string, now: Date, subject: Subject): Promise<OtherLimit[]> {
   const limits = await limitsOf(db, workspaceId);
@@ -337,39 +300,39 @@ export async function otherLimits(db: Db | Tx, workspaceId: string, readerId: st
     const { limitMicros, leftMicros, reached, resetsAt } = await budgetRow(db, workspaceId, b, limits.timeZone, now);
     return { period: b.budget.period, limitMicros, leftMicros, reached, resetsAt };
   };
+  let hidden = false;
+  const told = <T extends { agentId: string | null; seen: boolean }>(set: T[], only?: string) => {
+    const of = set.filter((b) => !only || b.agentId === only);
+    if (of.some((b) => !b.seen)) hidden = true;
+    return of.filter((b) => b.seen);
+  };
   const ofAgents = async (only?: string) =>
     Promise.all(
-      (await agentBudgets(db, workspaceId))
-        .filter((a) => !only || a.agentId === only)
-        .map(async ({ agentId, name, budget }) => ({ scope: "agent" as const, agentId, name, ...(await state({ scope: "agent", agentId, budget })) })),
+      told(await agentBudgets(db, workspaceId, readerId), only).map(async ({ agentId, name, budget }) => ({
+        scope: "agent" as const,
+        agentId,
+        name,
+        ...(await state({ scope: "agent", agentId, budget })),
+      })),
     );
   const ofTriggers = async (only?: string) =>
     Promise.all(
-      (await triggerBudgets(db, workspaceId, now))
-        .filter((t) => !only || t.agentId === only)
-        .map(async ({ triggerId, name, deleted, budget, endsAt }) => ({
-          scope: "trigger" as const,
-          triggerId,
-          name,
-          deleted,
-          ...(await state({ scope: "trigger", triggerId, name, budget, endsAt })),
-        })),
+      told(await triggerBudgets(db, workspaceId, readerId, now), only).map(async ({ triggerId, name, deleted, budget, endsAt }) => ({
+        scope: "trigger" as const,
+        triggerId,
+        name,
+        deleted,
+        ...(await state({ scope: "trigger", triggerId, name, budget, endsAt })),
+      })),
     );
   const others: OtherLimit[] =
     subject.scope !== "workspace" && limits.budget ? [{ scope: "workspace", ...(await state({ scope: "workspace", budget: limits.budget })) }] : [];
-  if (subject.scope === "stem") return others;
-  if (subject.scope === "agent") return [...others, ...(await ofTriggers(subject.agentId))];
-  if (subject.scope === "trigger") {
+  if (subject.scope === "agent") others.push(...(await ofTriggers(subject.agentId)));
+  else if (subject.scope === "trigger") {
     const [trigger] = await db.select({ agentId: triggers.agentId }).from(triggers).where(eq(triggers.id, subject.triggerId));
-    return trigger ? [...others, ...(await ofAgents(trigger.agentId))] : others;
-  }
-  const stems = await db
-    .select({ ownerId: agents.ownerId })
-    .from(agents)
-    .where(and(eq(agents.workspaceId, workspaceId), eq(agents.builtIn, "assistant")));
-  others.push(...(await ofAgents()), ...(await ofTriggers()));
-  if (stems.some((s) => s.ownerId === readerId)) others.push({ scope: "stem", ...(await state({ scope: "stem", personId: readerId, budget: limits.stem })) });
-  if (stems.some((s) => s.ownerId !== readerId)) others.push({ scope: "another" });
+    if (trigger) others.push(...(await ofAgents(trigger.agentId)));
+  } else others.push(...(await ofAgents()), ...(await ofTriggers()));
+  if (hidden) others.push({ scope: "another" });
   return others;
 }
 
@@ -379,25 +342,23 @@ export type Reader = { id: string; readable: SQL | undefined };
 /**
  * One agent's limits, for its page, as `reader` may see it (another person's Stem isn't found): its
  * budget in this period, with what it holds once reached (among the runs the reader may read); its
- * limit per Job, its own or the workspace's; and the other limits on its work. The reader's own Stem
- * has Stem's budget for each person, and no limit per Job.
+ * limit per Job, its own or the workspace's; and the other limits on its work.
  */
 export async function agentSpending(db: Db | Tx, workspaceId: string, reader: Reader, agentId: string, now: Date) {
   const [agent] = await db
-    .select({ id: agents.id, builtIn: agents.builtIn })
+    .select({ id: agents.id })
     .from(agents)
-    .where(and(eq(agents.id, agentId), eq(agents.workspaceId, workspaceId), or(isNull(agents.builtIn), eq(agents.ownerId, reader.id))));
+    .where(and(eq(agents.id, agentId), eq(agents.workspaceId, workspaceId), seenBy(reader.id)));
   if (!agent) return null;
   const limits = await limitsOf(db, workspaceId);
-  const subject: Subject = agent.builtIn ? { scope: "stem", personId: reader.id } : { scope: "agent", agentId: agent.id };
-  const own = agent.builtIn ? null : await agentLimitsOf(db, workspaceId, agent.id);
-  const budget = agent.builtIn ? limits.stem : own!.budget;
-  const applying = budget ? ({ ...subject, budget } as Applying) : null;
+  const subject: Subject = { scope: "agent", agentId: agent.id };
+  const own = await agentLimitsOf(db, workspaceId, agent.id);
+  const applying: Applying | null = own.budget ? { ...subject, budget: own.budget } : null;
   const row = applying ? await budgetRow(db, workspaceId, applying, limits.timeZone, now) : null;
   const waiting = applying && row?.reached ? await waitingCounts(db, workspaceId, byOf(applying), reader) : null;
   return {
     budget: applying && row ? { ...applying.budget, ...row, waiting } : null,
-    jobLimit: own ? { cents: own.jobLimitCents, workspaceCents: limits.jobLimitCents } : null,
+    jobLimit: { cents: own.jobLimitCents, workspaceCents: limits.jobLimitCents },
     others: await otherLimits(db, workspaceId, reader.id, now, subject),
   };
 }
@@ -407,30 +368,26 @@ export async function agentSpending(db: Db | Tx, workspaceId: string, reader: Re
  * found): its budget in this period, with what it holds once reached (among the runs the reader may
  * read); its limit per Job, its own or what it inherits (its agent's, else the workspace's), none on
  * a Chat trigger but one set while it was a button, which still holds the Jobs it made then and can be
- * taken back; and the other limits on its work. A Stem's trigger reads as its Stem's agent does:
- * the reader's Stem's budget, and no limit per Job.
+ * taken back; and the other limits on its work.
  */
 export async function triggerSpending(db: Db | Tx, workspaceId: string, reader: Reader, triggerId: string, now: Date) {
   const [trigger] = await db
-    .select({ id: triggers.id, name: triggers.name, config: triggers.config, agentId: agents.id, builtIn: agents.builtIn })
+    .select({ id: triggers.id, name: triggers.name, config: triggers.config, agentId: agents.id })
     .from(triggers)
     .innerJoin(agents, eq(agents.id, triggers.agentId))
-    .where(and(eq(triggers.id, triggerId), eq(agents.workspaceId, workspaceId), or(isNull(agents.builtIn), eq(agents.ownerId, reader.id))));
+    .where(and(eq(triggers.id, triggerId), eq(agents.workspaceId, workspaceId), seenBy(reader.id)));
   if (!trigger) return null;
   const limits = await limitsOf(db, workspaceId);
-  const subject: Subject = trigger.builtIn ? { scope: "stem", personId: reader.id } : { scope: "trigger", triggerId: trigger.id, name: trigger.name };
-  const own = trigger.builtIn ? null : await triggerLimitsOf(db, workspaceId, trigger.id, now);
-  const budget = own ? own.budget : limits.stem;
-  const applying = budget ? ({ ...subject, budget } as Applying) : null;
+  const subject: Subject = { scope: "trigger", triggerId: trigger.id, name: trigger.name };
+  const own = await triggerLimitsOf(db, workspaceId, trigger.id, now);
+  const applying: Applying | null = own.budget ? { ...subject, budget: own.budget } : null;
   const row = applying ? await budgetRow(db, workspaceId, applying, limits.timeZone, now) : null;
   const waiting = applying && row?.reached ? await waitingCounts(db, workspaceId, byOf(applying), reader) : null;
   const chat = trigger.config.kind === "manual" && trigger.config.placement === "chat";
   return {
-    /** A person's own Stem's trigger: only Stem's budget for each person holds its work. */
-    stem: !!trigger.builtIn,
     budget: applying && row ? { ...applying.budget, ...row, waiting } : null,
     jobLimit:
-      own && (!chat || own.jobLimitCents !== null)
+      !chat || own.jobLimitCents !== null
         ? { cents: own.jobLimitCents, agentCents: (await agentLimitsOf(db, workspaceId, trigger.agentId)).jobLimitCents, workspaceCents: limits.jobLimitCents }
         : null,
     others: await otherLimits(db, workspaceId, reader.id, now, subject),

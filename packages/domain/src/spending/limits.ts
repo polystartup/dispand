@@ -1,4 +1,4 @@
-import { and, eq, gt, inArray, isNull, or } from "drizzle-orm";
+import { and, eq, gt, isNull, or } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
 import { runs, spendingLimits, workspaces, workspaceSettings, type BudgetPeriod } from "../db/schema.ts";
 
@@ -9,7 +9,7 @@ import { runs, spendingLimits, workspaces, workspaceSettings, type BudgetPeriod 
 export const DEFAULT_BUDGET_CENTS = 5000;
 /** The limit per Job while no person has changed it: $5. */
 export const DEFAULT_JOB_LIMIT_CENTS = 500;
-/** Stem's budget for each person while no person has changed it: $5 a day. */
+/** The budget Stem is made with (`agents.ensureAssistant`), an agent's like any other from then on: $5 a day. */
 export const DEFAULT_STEM_BUDGET = { cents: 500, period: "day" } as const satisfies Budget;
 export const DEFAULT_TIME_ZONE = "UTC";
 
@@ -26,8 +26,6 @@ export type WorkspaceLimits = {
   since: Date | null;
   /** The limit per Job of its Jobs whose agent and trigger set none. */
   jobLimitCents: number;
-  /** Stem's budget, for each person's Stem on its own. */
-  stem: Budget;
 };
 
 /** An agent's own limits: its budget (none until a person sets one), and its limit per Job (null: the workspace's). */
@@ -67,7 +65,7 @@ export async function appliedLimits(
       and(
         eq(spendingLimits.workspaceId, workspaces.id),
         or(
-          inArray(spendingLimits.scope, ["workspace", "stem"]),
+          eq(spendingLimits.scope, "workspace"),
           q.agentId ? and(eq(spendingLimits.scope, "agent"), eq(spendingLimits.agentId, q.agentId)) : undefined,
           q.triggerId
             ? and(
@@ -91,7 +89,6 @@ export async function appliedLimits(
     };
   };
   const budget = find("workspace", "budget");
-  const stem = find("stem", "budget");
   const agent = q.agentId ? ownOf("agent") : null;
   return {
     workspace: {
@@ -100,7 +97,6 @@ export async function appliedLimits(
       budgetSet: !!budget,
       since: rows[0]?.since ?? null,
       jobLimitCents: find("workspace", "jobLimit")?.cents ?? DEFAULT_JOB_LIMIT_CENTS,
-      stem: stem?.cents != null && stem.period ? { cents: stem.cents, period: stem.period } : DEFAULT_STEM_BUDGET,
     },
     agent: agent && { budget: agent.budget, jobLimitCents: agent.jobLimitCents },
     trigger: q.triggerId ? ownOf("trigger") : null,

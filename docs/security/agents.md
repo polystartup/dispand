@@ -321,10 +321,11 @@
   first (`rootGoing`). A declined root makes no Job and none of its sessions works again, after a
   reconnect or a restart included. Changing the checkpoint is a grant: an agent does it only
   through a proposal a person approved.
-- **An agent changes what the workspace may spend only as a person who manages it approved.** Its monthly budget, its limit per Job, Stem's
-  budget, each agent's and trigger's budget and limit per Job, the budget time zone and its models' prices are written by a person who manages the
+- **An agent changes what the workspace may spend only as a person who manages it approved.** Its monthly budget, its limit per Job, each
+  agent's (Stem's included) and trigger's budget and limit per Job, the budget time zone and its models' prices are written by a person who manages the
   workspace, from their own session: every procedure of `spending/procedures.ts` refuses a Job
-  (`notJob`), even one whose person manages it. The one way for an agent is its spending tools
+  (`notJob`), even one whose person manages it. Only the $5 a day each Stem starts with is nobody's: the platform writes it
+  as it makes the Stem (`ensureAssistant`), and never again, so a budget a person changed or removed stays so. The one way for an agent is its spending tools
   (`platform/spending-proposals.ts`), which any agent with `configure` has: each is a grant, so it
   runs only on an item of an approved proposal. One gate stands before every write: the person who
   approved the item manages the workspace (`manages`, `workspace/authorize.ts`). Who started the

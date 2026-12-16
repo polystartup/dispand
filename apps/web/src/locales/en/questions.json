@@ -472,9 +472,6 @@
       "budget": {
         "workspace": "this workspace's budget",
         "workspace_month": "this workspace's monthly budget",
-        "stem": "Stem's budget, for each person",
-        "stem_day": "Stem's daily budget, for each person",
-        "stem_month": "Stem's monthly budget, for each person",
         "agent": "{{name}}'s budget",
         "agent_day": "{{name}}'s daily budget",
         "agent_month": "{{name}}'s monthly budget",
@@ -673,12 +670,10 @@
       "trigger": {
         "day": "{{trigger}}, a trigger of {{agent}}, reached its daily budget",
         "month": "{{trigger}}, a trigger of {{agent}}, reached its monthly budget"
-      },
-      "stem": { "day": "Your Stem reached its daily budget", "month": "Your Stem reached its monthly budget" }
+      }
     },
     "reset": { "day": "at midnight", "dayZoned": "at midnight ({{zone}})", "month": "on {{date}}" },
     "goesOn": "Its work goes on {{reset}} under the same budget, whether or not anyone answers.",
-    "stemGoesOn": "Its work goes on {{reset}}.",
     "wait": { "day": "Wait until midnight", "month": "Wait until {{date}}" },
     "waited": { "day": "Waited until midnight", "month": "Waited until {{date}}" },
     "toppedUp": { "day": "Let it spend {{amount}} more today", "month": "Let it spend {{amount}} more this month" },
@@ -730,7 +725,6 @@
     "others": {
       "title": "Also limited by:",
       "workspace": "This workspace",
-      "stem": "Your Stem",
       "trigger": "{{name}} (a trigger)",
       "another": "Another limit",
       "under": "{{name}}: {{spent}} of {{limit}} {{period}} · resets {{reset}}",
@@ -745,8 +739,7 @@
       "names": {
         "workspace": "the workspace budget",
         "agent": "{{name}}'s budget",
-        "trigger": "{{name}}'s budget",
-        "stem": "your Stem's budget"
+        "trigger": "{{name}}'s budget"
       }
     },
     "topTrigger": "Spending most: {{name}} ({{amount}})",

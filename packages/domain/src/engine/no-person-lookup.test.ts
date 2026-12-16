@@ -465,14 +465,6 @@ const ALLOWED: [string, string, string, number, Kind][] = [
     1,
     "identity",
   ],
-  // Another reader of a workflow run isn't told that its person's Stem's budget holds a step.
-  [
-    "workflows/procedures.ts",
-    "snapshot",
-    "const viewStep = ownerId === run.ownerId ? stepView : (s: (typeof steps)[number]) => stepForOthers(stepView(s));",
-    1,
-    "identity",
-  ],
   [
     "data/files.ts",
     "keepJobFiles",

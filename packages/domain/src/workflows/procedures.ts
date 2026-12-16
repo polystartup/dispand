@@ -25,6 +25,7 @@ import { EngineError, passOn } from "../engine/errors.ts";
 import { messageRow } from "../engine/message-parts.ts";
 import { changedIn, holdUnseen, movedOf } from "../engine/moved.ts";
 import { hasAgents, runIssues } from "../engine/problems.ts";
+import { stepAgentId } from "../engine/tooling.ts";
 import {
   awaitsConsentOf,
   isRunBound,
@@ -33,7 +34,6 @@ import {
   queuedView,
   runBound,
   runView,
-  stepForOthers,
   stepView,
   type RowEvent,
   type RunEvent,
@@ -49,6 +49,7 @@ import { inScope } from "../db/scope.ts";
 import { authorize, hasRole, placeOfRun } from "../workspace/authorize.ts";
 import { loadTableSchemas } from "../data/tables.ts";
 import { runMarks } from "../spending/job.ts";
+import { seesAgent } from "../spending/scopes.ts";
 import { consultMarks } from "../jobs/consults.ts";
 import { JOB } from "../triggers/model.ts";
 import { tableIdsOf } from "./data-steps.ts";
@@ -383,6 +384,22 @@ function shownStep<S extends Pick<ReturnType<typeof stepView>, "outputs" | "prom
   };
 }
 
+type StepView = ReturnType<typeof stepView>;
+/**
+ * A step of `run` as `readerId` sees it: a workflow's step may run its person's own Stem, which nobody else sees. Held at
+ * that Stem's budget, it tells them only that another limit holds it, never whose or its period.
+ */
+async function stepFor(
+  db: Db,
+  readerId: string,
+  run: typeof runsTable.$inferSelect,
+  step: StepView,
+): Promise<Omit<StepView, "pausedBy"> & { pausedBy?: StepView["pausedBy"] | { scope: "another" } }> {
+  if (run.source !== "workflow" || step.pausedBy?.scope !== "agent") return step;
+  const agentId = await stepAgentId(db, run, step.nodeId);
+  return agentId && (await seesAgent(db, readerId, agentId)) ? step : { ...step, pausedBy: { scope: "another" } };
+}
+
 /** Hydrate only an authorized run. The actor's own permissions still apply to related proposals. */
 async function snapshot(reader: RunReader, run: typeof runsTable.$inferSelect) {
   const { db, ownerId } = reader;
@@ -402,10 +419,9 @@ async function snapshot(reader: RunReader, run: typeof runsTable.$inferSelect) {
   // A workflow run keeps no def: its version's says whether its chat can continue.
   const def = await definitionOf(db, run);
   const hidden = await hiddenJobs(reader, [run.trigger]);
-  const viewStep = ownerId === run.ownerId ? stepView : (s: (typeof steps)[number]) => stepForOthers(stepView(s));
   return {
     run: shownRun(runView(run, def), hidden),
-    steps: steps.map((s) => shownStep(viewStep(s), hidden)),
+    steps: await Promise.all(steps.map(async (s) => shownStep(await stepFor(db, ownerId, run, stepView(s)), hidden))),
     messages: transcript.map(messageView),
     queue: queued.map(queuedView),
     // Each with its step's state (`recovery`), and, for the reader, read now, whether it is theirs to consent to.
@@ -658,12 +674,11 @@ const stream = signedInProcedure.input(runInput).handler(async function* ({ inpu
   });
   const stop = () => wake?.();
   signal?.addEventListener("abort", stop);
-  // What started the run never changes: kept from the snapshot, for the rows that come after it.
-  let trigger: RunTrigger;
+  // What started the run and its version never change: kept from the snapshot, for the rows that come after it.
+  let run: typeof runsTable.$inferSelect;
   const whole = () =>
     scoped(async () => {
-      const run = await readRun(context, input.runId);
-      trigger = run.trigger;
+      run = await readRun(context, input.runId);
       return snapshot(context, run);
     });
   try {
@@ -693,10 +708,10 @@ const stream = signedInProcedure.input(runInput).handler(async function* ({ inpu
           const others = view.ownerId !== context.ownerId;
           if (change.type === "queued" && others) return null;
           if (change.type === "question") return { ...change, question: await runQuestion(context.db, context.ownerId, change.question) };
-          if (change.type === "run") return { ...change, run: shownRun(change.run, await hiddenJobs(context, [trigger])) };
+          if (change.type === "run") return { ...change, run: shownRun(change.run, await hiddenJobs(context, [run.trigger])) };
           if (change.type === "step") {
-            const step = others ? stepForOthers(change.step) : change.step;
-            return { ...change, step: shownStep(step, await hiddenJobs(context, [trigger])) };
+            const step = await stepFor(context.db, context.ownerId, run, change.step);
+            return { ...change, step: shownStep(step, await hiddenJobs(context, [run.trigger])) };
           }
           return change;
         });
