@@ -1,3 +1,5 @@
+import { randomBytes } from "node:crypto";
+import { remember } from "../agents/remember.ts";
 import { toolPermissionTarget } from "../agents/tool-ask.ts";
 import { runnerServerName } from "../engine/tooling.ts";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
@@ -8,7 +10,9 @@ import { afterEach, expect, onTestFinished, test } from "vitest";
 import { agentTools, harnesses, audit, questions, runs, stepRuns, tools as toolsTable } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
 import { runnerWithClis, asCli, ownerContext } from "../runners/test-support.ts";
+import { createSecretBox } from "../secrets.ts";
 import { createMcpConnector } from "../tools/mcp.ts";
+import { toolMark } from "../tools/store.ts";
 import { changesOfTool, refreshTokens, signInAs } from "../tools/test-support-changes.ts";
 import { startFakeMcp, type FakeMcp } from "../tools/test-server.ts";
 import { jobTokenOf } from "./token.ts";
@@ -236,6 +240,29 @@ test.each(changesOfTool)("an answer to a question asked before the tool's %s cha
   // What the person is told to do: the question closes, and the call is refused until the agent asks again.
   await call(router.questions.answer, { questionId, answer: { kind: "permission", decision: "allow" } }, { context: s.context });
   expect(textOf(await s.client.callTool({ name: create, arguments: { title: "Bug" } }))).toMatch(NEEDS);
+});
+
+test("an answer is never remembered for an account no key opens, as where a replaced key is still in use", async () => {
+  const s = await setup();
+  const create = await named(s.client, "github_create_issue");
+  const row = async () => (await s.context.db.select().from(toolsTable).where(eq(toolsTable.id, s.tool.id)))[0]!;
+  const questionId = await s.ask(`mcp__job_tools__${create}`, { title: "Bug" });
+  const input = { questionId, decision: "allow", scope: "run", by: { type: "user", userId: s.context.ownerId } } as const;
+  const askedWith = async (secrets: typeof s.context.secrets) => {
+    const mark = toolMark(secrets, await row());
+    await s.context.db
+      .update(questions)
+      .set({ remember: sql`${questions.remember} || ${JSON.stringify({ mark })}::jsonb` })
+      .where(eq(questions.id, questionId));
+  };
+  const lost = createSecretBox(randomBytes(32));
+  await signInAs(s.context, s.tool.id, "first");
+  await askedWith(lost);
+  await signInAs(s.context, s.tool.id, "second");
+  expect(await remember(s.context.db, { ...input, secrets: lost })).toBe(false);
+  // The same answer where the account opens.
+  await askedWith(s.context.secrets);
+  expect(await remember(s.context.db, { ...input, secrets: s.context.secrets })).toBe(true);
 });
 
 test("an approval outlives a refresh of the account's tokens", async () => {

@@ -29,12 +29,15 @@ export function openState(secrets: SecretBox, toolId: string, sealed: string | n
   return sealed === null ? emptyState() : (JSON.parse(secrets.open(sealed, oauthAad(toolId))) as OAuthState);
 }
 
-/** Which sign-in a tool's sealed state holds, its tokens refreshed or not; the seal itself when no key opens it any more. */
+/** A sign-in no key opens: nothing is sent with it, and one can't be told from another. */
+export const UNOPENED = "unopened";
+
+/** Which sign-in a tool's sealed state holds, its tokens refreshed or not. */
 export function signInMark(secrets: SecretBox, toolId: string, sealed: string | null): string | null {
   try {
     return signInIn(openState(secrets, toolId, sealed));
   } catch (error) {
-    if (error instanceof SecretError) return sealed;
+    if (error instanceof SecretError) return UNOPENED;
     throw error;
   }
 }

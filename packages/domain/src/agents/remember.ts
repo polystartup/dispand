@@ -8,6 +8,7 @@ import { runnerServerName, sessionTooling } from "../engine/tooling.ts";
 import type { SecretBox } from "../secrets.ts";
 import { meter, tracer } from "../telemetry/index.ts";
 import { ofToolKey } from "../tools/cloud.ts";
+import { signInMark, UNOPENED } from "../tools/oauth-store.ts";
 import { toolMark } from "../tools/store.ts";
 import { recordAgentUpdated } from "./audit.ts";
 import { packagesRequiring, rememberAllowedAction, setPermission, strictTargets, toolPermissionTarget } from "./tool-ask.ts";
@@ -132,7 +133,11 @@ async function write(db: Db | Tx, input: Input): Promise<boolean> {
       .for("share");
     if (!tool || toolPermissionTarget(tool) !== subject.target) return false;
     // Nor is it what the person was asked about once its key or account is another: they are asked about that one first.
-    if (q.remember.mark && (!input.secrets || toolMark(input.secrets, tool) !== q.remember.mark)) return false;
+    if (q.remember.mark) {
+      if (!input.secrets || toolMark(input.secrets, tool) !== q.remember.mark) return false;
+      // Where a replaced key is still in use, the account may be another and look the same.
+      if (signInMark(input.secrets, tool.id, tool.oauthSealed) === UNOPENED) return false;
+    }
     const tooling = await sessionTooling(tx, q.sessionId);
     if (subject.agentId !== tooling.agentId) return false;
     const current = [...tooling.runnerTools, ...tooling.httpTools].find((t) => t.id === subject.toolId);
