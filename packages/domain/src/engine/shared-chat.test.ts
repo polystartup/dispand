@@ -4,6 +4,7 @@ import { and, eq, isNotNull } from "drizzle-orm";
 import { expect, onTestFinished, test, vi } from "vitest";
 import { agentConsults, agents, audit, chatQueue, memories, questions, runners, runs, stepRuns } from "../db/schema.ts";
 import { callPlatformTool, type JobIdentity } from "../platform/call.ts";
+import { jobOfToken, jobTokenOf } from "../platform/token.ts";
 import { router } from "../rpc/router.ts";
 import { launchedStep, ownerContext, runnerWithClis } from "../runners/test-support.ts";
 import { Engine } from "./engine.ts";
@@ -159,6 +160,25 @@ test("shared chats › the session going on keeps saving to its person's private
   expect(JSON.stringify(await renewed(s, 3, "Fourth"))).toContain(SECRET);
   expect(await s.save("workspace", "again.md")).toMatchObject({ ok: false, error: expect.stringMatching(/^This conversation is private/) });
   expect((await s.db.select().from(audit).where(eq(audit.jobId, s.runId))).filter((r) => r.action === "tool.moved")).toEqual([]);
+});
+
+test("shared chats › a call the session before made, still under way once the next one is there, writes for nobody else", async () => {
+  const s = await setup();
+  const admitted = async () => {
+    const [run] = await s.db.select().from(runs).where(eq(runs.id, s.runId));
+    return (await jobOfToken(s.db, jobTokenOf(s.context.secrets, run!)!))!;
+  };
+  const call = await admitted();
+  await s.share(0);
+  await s.send("Second");
+  await renewed(s, 2, "Second");
+  const next = await admitted();
+  expect(await s.save("workspace", "early.md", call)).toMatchObject({
+    ok: false,
+    error: expect.stringMatching(/^This conversation was private when this session began/),
+  });
+  expect(await s.save("workspace", "late.md", next)).toMatchObject({ ok: true });
+  expect(await s.saved()).toEqual(["workspace late.md"]);
 });
 
 test("shared chats › a chat that is over starts anew too, not from its transcript", async () => {

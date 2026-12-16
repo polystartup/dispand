@@ -62,9 +62,10 @@ export async function privacyOf(db: Db | Tx, runId: string): Promise<Privacy> {
  * `privacyOf` for what the Job writes, with `late` when its conversation is shared but the Job's session, or the one
  * that asked it, began before that (`step_runs.share_version`): what it holds may still be private, so it keeps it as a
  * private conversation does, until its person's next message starts a new session. Asked at each write: sharing never
- * waits for a turn to end.
+ * waits for a turn to end. `shareVersion`: what the session that writes began under, when its call was admitted
+ * (`JobIdentity`): one still under way may find the next session there.
  */
-export async function writePrivacyOf(db: Db | Tx, runId: string): Promise<Privacy & { late?: true }> {
+export async function writePrivacyOf(db: Db | Tx, { runId, shareVersion }: { runId: string; shareVersion?: number }): Promise<Privacy & { late?: true }> {
   const privacy = await privacyOf(db, runId);
   if (privacy.kind !== "workspace") return privacy;
   const conversation = alias(runs, "run_conversation");
@@ -72,7 +73,13 @@ export async function writePrivacyOf(db: Db | Tx, runId: string): Promise<Privac
     .select({ id: conversation.id, personId: conversation.ownerId })
     .from(runs)
     .innerJoin(conversation, eq(conversation.id, runs.conversationId))
-    .innerJoin(stepRuns, and(eq(stepRuns.runId, runs.id), ne(stepRuns.shareVersion, conversation.shareVersion)))
+    .innerJoin(
+      stepRuns,
+      and(
+        eq(stepRuns.runId, runs.id),
+        or(ne(stepRuns.shareVersion, conversation.shareVersion), shareVersion === undefined ? undefined : ne(conversation.shareVersion, shareVersion)),
+      ),
+    )
     .where(eq(runs.id, runId))
     .limit(1);
   if (!late) return privacy;
