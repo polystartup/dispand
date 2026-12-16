@@ -23,7 +23,7 @@
   expanded outside the read checks, whatever surrounds it. Every Claude Code session runs
   with `disableSkillShellExecution`, so no skill or command runs a shell command as it loads. The files go under
   its state dir (`$XDG_STATE_HOME/dispand-runner`, else `~/.local/state/dispand-runner`,
-  which may overlap neither a root, the machine's config nor a temporary folder: checked when the
+  which may neither overlap a root nor the machine's config, nor be inside a temporary folder: checked when the
   config loads), in `runners/<hash of the config folder>/sessions/<hash of the session id>/plugins`: each runner of a
   user clears its own at start, never another's. Every file is created with `O_EXCL|O_NOFOLLOW`, then
   made 0444, and its folders 0555. Edits there are denied by the boundary (outside the working
