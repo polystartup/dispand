@@ -276,7 +276,7 @@ Status: Prototype
     nothing and never pause. Agents with `configure` read the limits and the spend, and may
     propose a change of them; it is made only once a person who manages the workspace approves
     it. A proposal's spending changes come first, each with its before and after.
-- **Audit** (sidebar, and a section of each Job's page): what the agents' work did and met,
+- **Audit** (sidebar, and a section of the page of a Job you started; only for the workspace's managers): what the agents' work did and met,
   newest first, 50 at a time. Today a Job's life: created (who or what made it), queued for its
   harness, started (on which harness and runner, or resumed), waiting for an answer, finished or
   failed (stopped by a person, at a declined checkpoint, by a consult taken back, or failed), and
