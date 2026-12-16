@@ -542,6 +542,9 @@ async function handleRequest(
   }
 }
 
+/** How long what a subagent uses waits for its model: budgets count it once it is reported. */
+const MODEL_WAIT_MS = 2000;
+
 /** Codex's notifications, as the session's events: items and their tools, text, and turns starting and ending. */
 function codexNotifications(ctx: {
   start: CodexSessionStart;
@@ -599,6 +602,12 @@ function codexNotifications(ctx: {
         if (state.running) learnTurn(turn.id);
       } else {
         state.others.set(threadId, turn.id);
+        // Codex names a subagent's model only when asked, and may resume it on another one: asked as each of its turns starts.
+        const answered = usage.asked(threadId);
+        const named = (model: string | null) => guarded(n.method, () => answered(model));
+        void state.rpc?.request("thread/read", { threadId }, (read) => named(read.thread.model)).catch(() => named(null));
+        // A later answer still names the model of what comes after it.
+        void setTimeout(MODEL_WAIT_MS, null, { ref: false }).then(named);
         // Held: a subagent's turn that starts now is cut as well.
         if (state.held) void state.rpc?.request("turn/interrupt", { threadId, turnId: turn.id }).catch(() => undefined);
       }
@@ -612,27 +621,31 @@ function codexNotifications(ctx: {
     }
   }
 
-  return {
-    receive: (n: ServerNotification) => {
-      // A throw here would escape the app-server's stdout listener and end the runner with every
-      // session on it. A notification this session can't follow (a Codex whose shapes differ) ends it.
+  /**
+   * A throw while handling a notification would escape the app-server's stdout listener and end the runner with every
+   * session on it. A notification this session can't follow (a Codex whose shapes differ) ends it.
+   */
+  function guarded(method: string, handle: () => void) {
+    try {
+      handle();
+    } catch {
+      // Ended already (by an earlier one, or its outcome): nothing left to stop or log.
+      if (state.finished) return;
+      console.error(`dispand-runner: session ${start.sessionId} got a codex ${method} notification it can't handle: stopped`);
       try {
-        onNotification(n);
+        finish({
+          type: "error",
+          message: `codex sent a notification the runner can't handle (${method}): update dispand-runner, or use a Codex version it supports`,
+        });
       } catch {
-        // Ended already (by an earlier one, or its outcome): nothing left to stop or log.
-        if (state.finished) return;
-        console.error(`dispand-runner: session ${start.sessionId} got a codex ${n.method} notification it can't handle: stopped`);
-        try {
-          finish({
-            type: "error",
-            message: `codex sent a notification the runner can't handle (${n.method}): update dispand-runner, or use a Codex version it supports`,
-          });
-        } catch {
-          // Its error couldn't be written either (a full disk): the session is stopped all the same, and the runner goes on.
-          console.error(`dispand-runner: session ${start.sessionId}'s error couldn't be recorded`);
-        }
+        // Its error couldn't be written either (a full disk): the session is stopped all the same, and the runner goes on.
+        console.error(`dispand-runner: session ${start.sessionId}'s error couldn't be recorded`);
       }
-    },
+    }
+  }
+
+  return {
+    receive: (n: ServerNotification) => guarded(n.method, () => onNotification(n)),
     toolsInFlight: () => inFlight.size,
   };
 }
@@ -894,6 +907,15 @@ async function cutTurn(state: CodexState) {
     await state.rpc.request("turn/interrupt", { threadId: state.threadId, turnId: state.turnId }).catch(() => undefined);
 }
 
+/** Reports what still waits for its model as the runner stops. */
+function settleAtStop(usage: ReturnType<typeof codexUsage>) {
+  try {
+    usage.settle();
+  } catch {
+    // It can't be written (a full disk): the session is stopped all the same.
+  }
+}
+
 /**
  * Runs one Codex session: `codex app-server` in the run folder, with the `dispand` permission
  * profile (`config.ts`) and approval policy `untrusted`. Approvals and the agent's questions
@@ -917,7 +939,10 @@ export function startCodexSession(start: CodexSessionStart, cwd: string, session
     lastText: "",
   };
   const emit = (e: HarnessEvent) => {
-    if (!state.finished) sessionEmit(e.type === "turn-end" && state.turnId ? { ...e, turnId: state.turnId } : e);
+    if (state.finished) return;
+    // What was used comes before the end of the turn, or of the session.
+    if (e.type === "turn-end" || e.type === "result" || e.type === "error") usage.settle();
+    sessionEmit(e.type === "turn-end" && state.turnId ? { ...e, turnId: state.turnId } : e);
   };
   const questions = ownerQuestions(emit);
   const ask = questions.ask;
@@ -1061,7 +1086,8 @@ export function startCodexSession(start: CodexSessionStart, cwd: string, session
     endHeld: () => state.held && (close(), true),
     stop: (message) => finish({ type: "error", message }),
     abort() {
-      // Nothing more is emitted: what was already emitted is in the backlog.
+      // Nothing more is emitted but what was used: what was already emitted is in the backlog.
+      settleAtStop(usage);
       state.finished = true;
       input.drop();
       state.turnAbort.abort();

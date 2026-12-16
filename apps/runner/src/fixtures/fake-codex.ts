@@ -32,6 +32,7 @@
 //   as Codex replays a thread's last token usage.
 // - FAKE_CODEX_SKILLS: the skills `skills/list` returns, as JSON (default none).
 // - FAKE_CODEX_SKILLS_DELAY: milliseconds `skills/list` waits before its reply.
+// - FAKE_CODEX_READ_MODELS: the model each `thread/read` gives its thread, in order, comma-separated (default none).
 // - FAKE_CODEX_INTERRUPT_NOTIFY: JSON array of `{ method, params }`: on a `turn/interrupt`, those whose
 //   `params.threadId` is the one interrupted are sent (a subagent's turn ending, for one).
 // - FAKE_CODEX_TURNS: JSON array, one entry per `turn/start`: the steps that turn plays in order,
@@ -91,6 +92,7 @@ let requestCount = 0;
 const replies = new Map<string, () => void>();
 let onInterrupt: (() => void) | undefined;
 let activeTurn: string | undefined;
+const readModels = env.FAKE_CODEX_READ_MODELS?.split(",");
 
 async function play(steps: Step[], threadId: string, turnId: string) {
   const fill = (v: unknown) =>
@@ -210,5 +212,6 @@ createInterface({ input: process.stdin }).on("line", (line) => {
     );
     if (others.length) for (const n of others) send(n);
     else onInterrupt?.();
-  } else reply({});
+  } else if (msg.method === "thread/read") reply({ thread: { model: readModels?.shift() } });
+  else reply({});
 });

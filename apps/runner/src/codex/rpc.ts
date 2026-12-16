@@ -26,6 +26,7 @@ interface Results {
   "accountSession/list": import("./protocol/v2/AccountSessionsResponse.ts").AccountSessionsResponse;
   "thread/start": ThreadStartResponse;
   "thread/resume": ThreadResumeResponse;
+  "thread/read": import("./protocol/v2/ThreadReadResponse.ts").ThreadReadResponse;
   "turn/start": TurnStartResponse;
   "config/read": import("./protocol/v2/ConfigReadResponse.ts").ConfigReadResponse;
   "hooks/list": import("./protocol/v2/HooksListResponse.ts").HooksListResponse;
@@ -95,11 +96,21 @@ export class CodexRpc {
     return rpc;
   }
 
-  request<M extends Method>(method: M, params: ParamsOf<M>): Promise<ResultOf<M>> {
+  /** `received` gets the result before any line after it is handled, which the promise doesn't ensure; the request rejects if it throws. */
+  request<M extends Method>(method: M, params: ParamsOf<M>, received?: (result: ResultOf<M>) => void): Promise<ResultOf<M>> {
     if (this.gone) return Promise.reject(new Error("codex app-server exited"));
     const id = this.nextId++;
     return new Promise((resolve, reject) => {
-      this.pending.set(id, { resolve: resolve as (r: unknown) => void, reject });
+      const answered = (result: unknown) => {
+        // A throw here would escape the app-server's stdout listener and end the runner.
+        try {
+          received?.(result as ResultOf<M>);
+          resolve(result as ResultOf<M>);
+        } catch (err) {
+          reject(err);
+        }
+      };
+      this.pending.set(id, { resolve: answered, reject });
       this.write({ id, method, params });
     });
   }
