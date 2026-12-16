@@ -399,9 +399,8 @@ test("an old null route during first-send navigation does not replace the promot
   expect(fake.jobs.start).toHaveBeenCalledTimes(1);
 });
 
-test("submitting proposal feedback preserves identical drafts across conversation switches", async () => {
-  const answered = deferred<void>();
-  fake.questions.answer.mockReturnValueOnce(answered.promise);
+test("a message answers the proposal it is written under, and leaves another conversation's draft", async () => {
+  fake.runs.sendChat.mockResolvedValue({});
   fake.runs.stream.mockImplementation(async ({ runId }: { runId: string }, { signal }: { signal?: AbortSignal } = {}) =>
     (async function* () {
       const run = snapshot(runId);
@@ -452,24 +451,12 @@ test("submitting proposal feedback preserves identical drafts across conversatio
   await user.type(await screen.findByLabelText("Message"), "Make it smaller");
   show([{ surfaceKey: "left", runId: "run_1" }]);
   await screen.findByRole("button", { name: "Approve" });
-  await user.type(box(), "Make it smaller");
-  await user.click(screen.getByRole("button", { name: "Request changes" }));
-  await user.type(screen.getByRole("textbox", { name: "What should change?" }), "Make it smaller");
-  await user.click(screen.getByRole("button", { name: "Send feedback" }));
-  await waitFor(() =>
-    expect(fake.questions.answer.mock.calls[0]?.[0]).toEqual({
-      questionId: "q_decline",
-      answer: { kind: "permission", decision: "deny", message: "Make it smaller" },
-    }),
-  );
-
+  expect(screen.getByText("To ask for changes, just reply. Nothing is approved by replying.")).toBeTruthy();
+  await user.type(box(), "Two are enough{Enter}");
+  // With the approvals shown as it was written: the server approves none.
+  await waitFor(() => expect(fake.runs.sendChat).toHaveBeenCalledTimes(1));
+  expect(fake.runs.sendChat.mock.calls[0]![0]).toMatchObject({ runId: "run_1", text: "Two are enough", answers: ["q_decline"] });
+  expect(fake.questions.answer).not.toHaveBeenCalled();
   show([{ surfaceKey: "left", runId: "run_2" }]);
   await waitFor(() => expect(box().value).toBe("Make it smaller"));
-  await act(async () => answered.resolve());
-  expect(box().value).toBe("Make it smaller");
-  expect(fake.runs.sendChat).not.toHaveBeenCalled();
-  show([{ surfaceKey: "left", runId: "run_1" }]);
-  await waitFor(() => expect(box().value).toBe("Make it smaller"));
-  expect((await screen.findByRole<HTMLButtonElement>("button", { name: "Approve" })).disabled).toBe(false);
-  expect(fake.questions.answer).toHaveBeenCalledTimes(1);
 });

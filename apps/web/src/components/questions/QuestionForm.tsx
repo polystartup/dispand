@@ -30,10 +30,12 @@ export type QuestionFormProps = {
   /** An answer is being sent: the form can't be submitted again. */
   busy?: boolean;
   error?: string | null;
+  /** In a conversation: what to do instead of an approval is written there, not on the card. */
+  inChat?: boolean;
 };
 
 /** Renders what an agent asks and hands back the owner's answer. Presentational: sending is the caller's. */
-export function QuestionForm({ question, onAnswer, busy, error }: QuestionFormProps) {
+export function QuestionForm({ question, onAnswer, busy, error, inChat }: QuestionFormProps) {
   const { t } = useTranslation("questions");
   const { payload } = question;
   return (
@@ -50,6 +52,7 @@ export function QuestionForm({ question, onAnswer, busy, error }: QuestionFormPr
           proposal={question.proposal ?? null}
           onAnswer={onAnswer}
           busy={busy}
+          inChat={inChat}
         />
       )}
       {payload.kind === "confirm-outputs" && <Confirm payload={payload} onAnswer={onAnswer} busy={busy} />}
@@ -238,10 +241,12 @@ function Permission({
   proposal,
   onAnswer,
   busy,
+  inChat,
 }: Part<Extract<QuestionPayload, { kind: "permission" }>> & {
   about: About | null;
   proposalId: string | null;
   proposal: ProposalView | null;
+  inChat?: boolean;
   offer?: { scopes: ("run" | "always")[]; label: string; decisions?: ("allow" | "deny")[] };
 }) {
   const { t } = useTranslation("questions");
@@ -346,7 +351,9 @@ function Permission({
       )}
       {onAnswer && (
         <>
-          <Textarea aria-label={t("messageLabel")} placeholder={t("messagePlaceholder")} value={message} onChange={(e) => setMessage(e.target.value)} />
+          {!inChat && (
+            <Textarea aria-label={t("messageLabel")} placeholder={t("messagePlaceholder")} value={message} onChange={(e) => setMessage(e.target.value)} />
+          )}
           <div className="flex flex-wrap gap-2">
             <Button disabled={busy} onClick={() => send("allow")}>
               {asked !== null ? t("approve") : t("allow")}

@@ -36,6 +36,7 @@
     "confirm": "A demandé de confirmer ses valeurs"
   },
   "answer": {
+    "replied": "Réponse dans la conversation, sans approbation",
     "checkpoint": {
       "allow": "Poursuivi",
       "allow-always": "Poursuivi, sans redemander",
@@ -168,11 +169,7 @@
     "refusedCount_one": "{{count}} modification a été refusée.",
     "refusedCount_other": "{{count}} modifications ont été refusées.",
     "contentRemoved": "La conservation des données a effacé le contenu de cette modification.",
-    "requestChanges": "Demander des modifications",
     "decline": "Refuser",
-    "feedback": "Que faut-il modifier ?",
-    "feedbackTooLong": "Limitez votre commentaire à {{max}} caractères.",
-    "sendFeedback": "Envoyer le commentaire",
     "intro": "L’agent vous demande d’approuver ces changements. Approuver lui permet de faire exactement ceux-là, une fois chacun.",
     "says": "L’agent dit :",
     "notForYou": "Une proposition est à approuver. Seule la personne à qui la demande a été envoyée peut la lire et y répondre.",

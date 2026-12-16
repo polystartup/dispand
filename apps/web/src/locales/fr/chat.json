@@ -24,6 +24,7 @@
   "youAnswered": "Vous avez répondu {{answers}}",
   "declined": "Vous l’avez refusé",
   "declinedWith": "Vous l’avez refusé : {{message}}",
+  "replied": "Vous avez répondu au lieu d’approuver",
   "approved": "Vous l’avez approuvé",
   "denied": "Vous l’avez refusé",
   "allowed": "Vous l’avez autorisé",
@@ -38,6 +39,7 @@
     "declined": "Refusé par {{name}}",
     "denied": "Refusé par {{name}}",
     "declinedWith": "Refusé par {{name}} : {{message}}",
+    "replied": "{{name}} a répondu au lieu d’approuver",
     "goAhead": "{{name}} a dit d’y aller",
     "notYet": "{{name}} a dit pas encore"
   },
@@ -61,7 +63,8 @@
   "answerAbove": "Répondez à la question ci-dessus pour continuer.",
   "waitsForPerson": "En attente de la réponse de {{name}} à la question ci-dessus.",
   "waitsForOther": "En attente de la réponse de quelqu’un d’autre.",
-  "draftWhileWaiting": "Vous pouvez rédiger un message ici. Vous pourrez l’envoyer une fois que chaque proposition aura reçu une réponse.",
+  "replyAnswers_one": "Pour demander des modifications, répondez simplement. Répondre n’approuve rien.",
+  "replyAnswers_other": "Pour demander des modifications, répondez simplement : une seule réponse vaut pour les {{count}} demandes ci-dessus. Répondre n’approuve rien.",
   "answerAboveOver": "Votre réponse ci-dessus décide si le travail lancé par cette conversation continue.",
   "newConversation": "Nouvelle conversation",
   "send": "Envoyer",
@@ -229,6 +232,7 @@
     "agent-set-up": "{{tool}} est configuré"
   },
   "proposalStack": "{{count}} propositions pour cette demande",
+  "replyAnswersAll": "une seule réponse vaut pour toutes",
   "awaiting_zero": "aucune n’attend de décision",
   "awaiting_one": "{{count}} attend une décision",
   "awaiting_other": "{{count}} attendent une décision",

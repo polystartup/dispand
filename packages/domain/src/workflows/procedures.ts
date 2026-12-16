@@ -488,6 +488,8 @@ const sendChat = memberProcedure
       continueChat: z.boolean().optional(),
       skillId: z.string().max(64).optional(),
       attachmentIds: z.array(z.string().max(64)).max(MAX_RESULT_FILES).optional(),
+      /** The Approvals waiting in the conversation as the person wrote: the message answers them, and approves none. */
+      answers: z.array(z.string().max(64)).max(100).optional(),
       /** The mark of the agent's change its page showed (`runs.changed`), null for none: left out, nothing is held back. */
       changeSeen: z.string().max(64).nullable().optional(),
     }),
@@ -496,9 +498,18 @@ const sendChat = memberProcedure
     const run = await requireOwnedRun(asReader(context), input.runId);
     if (input.changeSeen !== undefined) holdUnseen(await changedIn(context.db, run, await definitionOf(context.db, run)), input.changeSeen);
     if (context.job && input.skillId) throw new ORPCError("FORBIDDEN", message("workflows.ownerSkill"));
+    if (context.job && input.answers?.length) throw new ORPCError("FORBIDDEN", message("auth.ownerOnly"));
     // Files held for the owner (`files.hold`) go only with the owner's own message.
     if (context.job && input.attachmentIds?.length) throw new ORPCError("FORBIDDEN", message("data.file.agentOnly"));
-    return context.engine.sendChat(input.runId, input.text, input.skillId, input.attachmentIds ?? [], !context.job && input.continueChat).catch(engineError);
+    return context.engine
+      .replyChat(input.runId, {
+        text: input.text,
+        skillId: input.skillId,
+        attachmentIds: input.attachmentIds ?? [],
+        continueChat: !context.job && !!input.continueChat,
+        answers: input.answers,
+      })
+      .catch(engineError);
   });
 
 /** The owner sends a pending queued message now, into the agent's running turn (`Engine.steerQueued`). */

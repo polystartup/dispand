@@ -25,6 +25,7 @@
   "declined": "You declined it",
   "declinedWith": "You declined it: {{message}}",
   "approved": "You approved it",
+  "replied": "You replied instead of approving",
   "denied": "You denied it",
   "allowed": "You allowed it",
   "consultAnswered": "Answered by the agent consulted",
@@ -34,6 +35,7 @@
   "their": {
     "answered": "{{name}} answered {{answers}}",
     "approved": "{{name}} approved it",
+    "replied": "{{name}} replied instead of approving",
     "allowed": "{{name}} allowed it",
     "declined": "{{name}} declined it",
     "denied": "{{name}} declined it",
@@ -61,7 +63,8 @@
   "answerAbove": "Answer the question above to continue.",
   "waitsForPerson": "Waiting for {{name}} to answer the question above.",
   "waitsForOther": "Waiting for an answer from someone else.",
-  "draftWhileWaiting": "You can draft a message here. Send it after each proposal has a decision.",
+  "replyAnswers_one": "To ask for changes, just reply. Nothing is approved by replying.",
+  "replyAnswers_other": "To ask for changes, just reply: one reply answers all {{count}} requests above. Nothing is approved by replying.",
   "answerAboveOver": "Your answer above decides whether the work this conversation started goes on.",
   "newConversation": "New conversation",
   "send": "Send",
@@ -229,6 +232,7 @@
     "agent-set-up": "{{tool}} is set up"
   },
   "proposalStack": "{{count}} proposals for this request",
+  "replyAnswersAll": "one reply answers them all",
   "awaiting_zero": "none awaits a decision",
   "awaiting_one": "{{count}} awaits a decision",
   "awaiting_other": "{{count}} await a decision",

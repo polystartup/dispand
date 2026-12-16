@@ -78,7 +78,7 @@ import { escalationRights } from "../agents/escalations.ts";
 import { skillsAndTools } from "../agents/skills-and-tools.ts";
 import { next, refusedOf, take, type Refused } from "./slots.ts";
 import { BudgetHolds } from "./budget-holds.ts";
-import { Chats } from "./chats.ts";
+import { type ChatMessage, Chats } from "./chats.ts";
 import { QuestionFlow } from "./question-flow.ts";
 import { Checkpoints } from "./checkpoints.ts";
 import { Consulting, type StopReason } from "./consulting.ts";
@@ -318,6 +318,8 @@ export class Engine {
         endSessions: (sessions) => this.endSessions(sessions),
         expire: async (tx, where, out, stop) => void (await this.consults.expire(tx, where, out, stop)),
         syncWaiting: (tx, stepId, runId, out) => this.syncWaiting(tx, stepId, runId, out),
+        reply: (tx, stepId, ids, userId, out) => this.questions.reply(tx, stepId, ids, userId, out),
+        replied: (ended) => this.questions.replied(ended),
       },
     );
     this.questions = new QuestionFlow(
@@ -838,9 +840,16 @@ export class Engine {
     return this.chats.setChatSelection(runId, choice, actorId);
   }
 
-  /** The owner's next chat message to the run's chat session, queued while the chat is busy (`Chats.sendChat`); returns its id then. */
+  /**
+   * The owner's next chat message to the run's chat session, queued while the chat is busy (`Chats.sendChat`); returns its id then.
+   */
   sendChat(runId: string, text: string, skillId?: string, attachmentIds: string[] = [], continueChat = false): Promise<{ queuedId?: string }> {
-    return this.chats.sendChat(runId, text, skillId, attachmentIds, continueChat);
+    return this.replyChat(runId, { text, skillId, attachmentIds, continueChat });
+  }
+
+  /** `sendChat`, with the Approvals the message answers (`answers`), none of them approved. */
+  replyChat(runId: string, input: ChatMessage): Promise<{ queuedId?: string }> {
+    return this.chats.sendChat(runId, input);
   }
 
   /** Wakes the run's chat once a step of its setup is done, with no message from its person (`Chats.wakeChat`); true when it woke. */

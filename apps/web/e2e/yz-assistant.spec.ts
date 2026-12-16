@@ -164,29 +164,29 @@ test("a proposal in Stem's chat: approved or revised on its card while the messa
   }).toPass({ timeout: 30_000 });
   await expect(chat.getByLabel("Quoted text")).toContainText("Let the Assistant box run two sessions at once.");
   await box.fill("Which cases would this affect?");
-  await box.press("Enter");
-  await expect(chat.getByRole("button", { name: "Send", exact: true })).toBeDisabled();
-  await expect(box).toHaveValue("Which cases would this affect?");
+  await expect(chat.getByText("To ask for changes, just reply. Nothing is approved by replying.")).toBeVisible();
   await first.getByRole("button", { name: "Approve", exact: true }).click();
   expect((await runner!.waitFor("session.answer", WAIT_MS)).answer).toEqual({ kind: "permission", decision: "allow" });
   await expect(chat.getByText("You approved it")).toBeVisible();
   await expect(chat.getByRole("button", { name: "Approve" })).toHaveCount(0);
 
   const second = await ask(5, 2);
-  await second.getByRole("button", { name: "Request changes" }).click();
-  await second.getByRole("textbox", { name: "What should change?" }).fill("Approve it, but three at most");
+  await box.fill("Approve it, but three at most");
   await second.evaluate((card) => card.scrollIntoView({ block: "start" }));
   await second.screenshot({ path: test.info().outputPath("proposal-revision.png"), animations: "disabled" });
-  await second.getByRole("button", { name: "Send feedback" }).click();
-  expect((await runner!.waitFor("session.answer", WAIT_MS)).answer).toEqual({ kind: "permission", decision: "deny", message: "Approve it, but three at most" });
-  await expect(chat.getByText("You declined it: Approve it, but three at most")).toBeVisible();
-  await expect(box).toHaveValue("Which cases would this affect?");
+  // Just replied: nothing is approved, whatever the words say, and they go to the agent as themselves.
+  await box.press("Enter");
+  expect((await runner!.waitFor("session.answer", WAIT_MS)).answer).toMatchObject({ kind: "permission", decision: "deny" });
+  expect((await runner!.waitFor("session.send", WAIT_MS)).text).toContain("Approve it, but three at most");
+  await expect(chat.getByText("You replied instead of approving")).toBeVisible();
+  await expect(chat.getByText("Approve it, but three at most")).toHaveCount(1);
+  await expect(box).toHaveValue("");
 
   // The Inbox shows both answered from the chat.
   await page.goto("/inbox");
   const done = page.getByRole("region", { name: "Done" });
   await expect(done.getByRole("article").filter({ hasText: "May the harness run 2 at once?" })).toContainText("Approved");
-  await expect(done.getByRole("article").filter({ hasText: "May the harness run 5 at once?" })).toContainText("Denied: Approve it, but three at most");
+  await expect(done.getByRole("article").filter({ hasText: "May the harness run 5 at once?" })).toContainText("Answered in the conversation, not approved");
 });
 
 test("a skill command in the chat of another agent that changes the workspace, and none in one that doesn't", async ({ page }) => {

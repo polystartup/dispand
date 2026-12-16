@@ -192,7 +192,9 @@ function giveBackMessage(composer: ThreadComposer, message: AppendMessage) {
 /** What the conversation waits for before its next message, and whom when that isn't the reader. */
 function useWaiting(run: RunSnapshot | null, chatStep: Step | undefined) {
   const pending = run?.questions.filter((q) => q.stepRunId === chatStep?.id && q.status === "pending") ?? [];
-  const waiting: "question" | "proposal" | undefined = pending.some((q) => !q.proposalId || !q.proposal) ? "question" : pending.length ? "proposal" : undefined;
+  // An approval of the reader's is answered by what they write too; a checkpoint's decides whether its root's work goes on.
+  const byMessage = pending.every((q) => q.payload.kind === "permission" && !q.rootId && q.waitsFor === undefined && (!q.proposalId || q.proposal));
+  const waiting = !pending.length ? undefined : byMessage ? { approvals: pending.length } : ("question" as const);
   const others = useWaitsFor(pending);
   // A consult waits for its agent, but for the reader once that agent asks them: its line above opens the question.
   const asksReader = useConsultsQuestion(pending.filter((q) => q.payload.kind === "consult").map((q) => q.id));
@@ -289,7 +291,7 @@ export function ChatSessionHost({ session }: { session: ChatSession }) {
     { runId, agentId: triggerId && pickerAgentId, triggerId, harnessId: draftSelection?.harnessId },
     { enabled: active && open, messages: run?.messages.length ?? 0, status: chatStep?.status, picked: pickedIn(chatStep) },
   );
-  const canSend = !saving && active && (!runId || !!run) && open && !waiting && !deciding;
+  const canSend = !saving && active && (!runId || !!run) && open && waiting !== "question" && !deciding;
   const canStop =
     active && open && chatStep?.turnStatus === "running" && ["running", "waiting"].includes(chatStep.status) && chatStep.interruptible && !!chatStep.turnId;
 
@@ -334,6 +336,8 @@ export function ChatSessionHost({ session }: { session: ChatSession }) {
         ...(canReopen(run) ? { continueChat: true } : {}),
         ...(skillId ? { skillId } : {}),
         ...(attachmentIds.length ? { attachmentIds } : {}),
+        // Those shown as they wrote: one that came since is not answered unseen.
+        ...(typeof waiting === "object" ? { answers: pending.map((q) => q.id) } : {}),
       });
       void queryClient.invalidateQueries({ queryKey: orpc.runs.list.key() });
       void queryClient.invalidateQueries({ queryKey: orpc.runs.conversations.key() });
