@@ -626,9 +626,11 @@ const instructions = signedInProcedure.input(runInput).handler(({ input, context
       .where(and(eq(agents.workspaceId, run.workspaceId), inArray(agents.id, ids)));
     const live = new Set(found.map((a) => a.id));
     const hidden = await hiddenJobs(context, [run.trigger]);
+    // `null`: an agent's step whose instructions are no longer told, its agent gone or the run's content removed.
     return steps.flatMap((s, i) => {
       const text = s.start?.systemPrompt;
-      return text && live.has(of[i]!) ? [{ stepRunId: s.id, text: withoutJobs(text, hidden) }] : [];
+      if (text && live.has(of[i]!)) return [{ stepRunId: s.id, text: withoutJobs(text, hidden) }];
+      return of[i] && (text || run.contentRemovedAt) ? [{ stepRunId: s.id, text: null }] : [];
     });
   }),
 );

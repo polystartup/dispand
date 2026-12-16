@@ -298,6 +298,19 @@ test("a chat's step, whose person writes its first message, has no empty section
   expect(screen.queryByText("System prompt")).toBeNull();
 });
 
+test("a step whose instructions are no longer told says so in one line", () => {
+  seconds = 0;
+  render(
+    <RunSteps
+      state={snapshot([row("s0", "n_brief", 0)]) as unknown as RunSnapshot}
+      def={workflow()}
+      agentNames={new Map()}
+      systemPrompts={new Map([["s0", null]])}
+    />,
+  );
+  expect(screen.getByText(/^System prompt: no longer kept/)).toBeTruthy();
+});
+
 test("a step names each model that answered it, between its cost and its tokens", () => {
   seconds = 0;
   const usage = { input: 10, output: 2, cacheRead: 0, cacheWrite: 0 };

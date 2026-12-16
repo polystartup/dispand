@@ -18,6 +18,7 @@
   "outputs": "Outputs",
   "systemPrompt": "System prompt",
   "systemPromptAdded": "The agent's instructions as this step started. Memory, skills and the harness's own instructions are added when the model is called, and aren't shown here.",
+  "systemPromptGone": "System prompt: no longer kept, as this step's agent or the run's content was removed.",
   "firstMessage": "First message",
   "model_one": "Model: {{models}}",
   "model_other": "Models: {{models}}",

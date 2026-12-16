@@ -125,9 +125,9 @@ test("a step's instructions are told while its agent exists: a deleted one's go 
   const told = () => call(router.runs.instructions, { runId }, { context });
   expect((await told()).map((s) => s.text)).toEqual(["Write as me."]);
 
-  // As the merge of the Stems left it: the run reads on, without them.
+  // As the merge of the Stems left it: the run reads on, without them, and says there were some.
   await context.db.delete(agents).where(eq(agents.id, writer.id));
-  expect(await told()).toEqual([]);
+  expect((await told()).map((s) => s.text)).toEqual([null]);
   expect(JSON.stringify(await call(router.runs.get, { runId }, { context }))).not.toContain("Write as me.");
 });
 

@@ -39,7 +39,7 @@ export function RunSteps({
   /** Members by id: whom an escalation went to. */ peopleNames?: Map<string, string>;
   /** Each step's spend by kind (`spending.job`), by step id. */ spend?: Map<string, StepSpend>;
   /** The models that answered each step (`spending.job`). */ models?: JobSpending["models"];
-  /** Each step's instructions as it started (`runs.instructions`), by step id. */ systemPrompts?: Map<string, string>;
+  /** Each step's instructions as it started (`runs.instructions`), by step id. */ systemPrompts?: Map<string, string | null>;
   /** Each paused step's limits holding it now, read at use (`spending.job`), by step id, in the budget time zone `zone`. */ held?: Map<string, Hold[]>;
   /** The held steps whose call's model has no price set. */ unpriced?: Set<string>;
   zone?: string;
@@ -163,7 +163,7 @@ function StepCard({
   peopleNames: Map<string, string>;
   spend: StepSpend | undefined;
   models: string[];
-  systemPrompt: string | undefined;
+  systemPrompt: string | null | undefined;
   held: Hold[] | undefined;
   unpriced: boolean;
   zone: string;
@@ -233,12 +233,7 @@ function StepCard({
               <ChatTranscript messages={transcript} />
             </Fold>
           ))}
-        {systemPrompt && (
-          <Fold title={t("systemPrompt")}>
-            <pre className="whitespace-pre-wrap break-words text-[13px]">{systemPrompt}</pre>
-            <p className="mt-2 text-[12px] text-muted">{t("systemPromptAdded")}</p>
-          </Fold>
-        )}
+        <SystemPrompt text={systemPrompt} />
         {/* A chat's is empty: its person writes the first message, shown in the transcript. */}
         {step.prompt && (
           <Fold title={t("firstMessage")}>
@@ -279,6 +274,19 @@ function StepCard({
         )}
       </div>
     </section>
+  );
+}
+
+/** A step's instructions as it started: `null` when they are no longer told, which one line says. */
+function SystemPrompt({ text }: { text: string | null | undefined }) {
+  const { t } = useTranslation("runs");
+  if (text === null) return <p className="text-[13px] text-muted">{t("systemPromptGone")}</p>;
+  if (!text) return null;
+  return (
+    <Fold title={t("systemPrompt")}>
+      <pre className="whitespace-pre-wrap break-words text-[13px]">{text}</pre>
+      <p className="mt-2 text-[12px] text-muted">{t("systemPromptAdded")}</p>
+    </Fold>
   );
 }
 

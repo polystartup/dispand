@@ -18,6 +18,7 @@
   "outputs": "Sorties",
   "systemPrompt": "Prompt système",
   "systemPromptAdded": "Les instructions de l’agent au démarrage de cette étape. La mémoire, les compétences et les instructions propres au harnais sont ajoutées à l’appel du modèle et ne figurent pas ici.",
+  "systemPromptGone": "Prompt système : il n’est plus conservé, l’agent de cette étape ou le contenu de l’exécution ayant été supprimé.",
   "firstMessage": "Premier message",
   "model_one": "Modèle : {{models}}",
   "model_other": "Modèles : {{models}}",
