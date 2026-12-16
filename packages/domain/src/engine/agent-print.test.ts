@@ -30,7 +30,7 @@ const LEFT_OUT: Partial<Record<keyof typeof schema, Record<string, string>>> = {
   },
   tools: {
     ...{ workspaceId: ROW, ownerId: ROW, name: NAME, kind: ROW, catalogId: ROW, pluginComponent: ROW, upstream: ROW, overridden: ROW, createdAt: ROW },
-    ...{ permissionRevision: "a count of changes that are in", actionsError: LISTED, refreshedAt: LISTED, pollable: WORK },
+    ...{ actionsError: LISTED, refreshedAt: LISTED, pollable: WORK },
     ...{ oauthSealed: SIGN_IN, oauthStatus: SIGN_IN, oauthStateHash: SIGN_IN },
   },
   triggers: {
