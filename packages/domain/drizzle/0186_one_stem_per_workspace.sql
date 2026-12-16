@@ -51,9 +51,15 @@ FROM "ended" WHERE "source" = 'agent';--> statement-breakpoint
 WITH "expired" AS (
   UPDATE "questions" SET "status" = 'expired'
   WHERE "run_id" IN (SELECT "id" FROM "merging_stopped") AND "status" = 'pending' AND "root_id" IS NULL
-  RETURNING "id", "owner_id", "run_id", "kind"
+  RETURNING "id", "owner_id", "run_id", "kind", "payload", "consult_run_id"
 ), "withdrawn" AS (
   UPDATE "proposals" p SET "status" = 'draft', "question_id" = NULL FROM "expired" q WHERE p."question_id" = q."id" AND p."status" = 'asked'
+), "consults" AS (
+  INSERT INTO "audit" ("id", "workspace_id", "owner_id", "actor", "actor_agent_id", "job_id", "action", "resource_type", "resource_id", "result", "details")
+  SELECT 'aud_' || gen_random_uuid(), r."workspace_id", q."owner_id", jsonb_build_object('type', 'job', 'runId', r."id"), r."agent_id", r."id", 'consult.ended',
+    'consult', q."id", 'failed', jsonb_strip_nulls(jsonb_build_object('agentId', a."id", 'consultedJobId', q."consult_run_id", 'outcome', 'stopped'))
+  FROM "expired" q JOIN "runs" r ON r."id" = q."run_id" LEFT JOIN "agents" a ON a."id" = q."payload" ->> 'agentId' AND a."workspace_id" = r."workspace_id"
+  WHERE q."kind" = 'consult'
 )
 INSERT INTO "audit" ("id", "workspace_id", "owner_id", "actor", "actor_agent_id", "job_id", "action", "resource_type", "resource_id", "result", "details")
 SELECT 'aud_' || gen_random_uuid(), r."workspace_id", q."owner_id", jsonb_build_object('type', 'job', 'runId', r."id"), r."agent_id", r."id", 'question.expired',
