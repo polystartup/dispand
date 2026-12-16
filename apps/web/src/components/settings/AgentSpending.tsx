@@ -207,20 +207,21 @@ function Fields({ subject, name, read, onOutcome }: { subject: SpendingSubject; 
   const [limit, setLimit] = useState(text(jobLimit?.cents ?? jobLimit?.agentCents ?? jobLimit?.workspaceCents ?? 500));
   const cents = { budget: parseCents(budget), limit: parseCents(limit) };
   const valid = (period === "none" || cents.budget !== null) && (!own || cents.limit !== null);
+  const budgetNow = period === "none" ? null : { period, cents: cents.budget! };
+  const budgetBefore = read.budget ? { period: read.budget.period, cents: read.budget.cents } : null;
+  const limitNow = own ? cents.limit! : null;
+  const changed = { budget: JSON.stringify(budgetNow) !== JSON.stringify(budgetBefore), limit: !!jobLimit && limitNow !== jobLimit.cents };
   const save = useMutation({
     // Keyed as its last write, which reads its limits and the trigger list's "Waiting for a budget" again once both are done: a read
     // between them would remount the form (its saved budget is its key) while it still saves.
     mutationKey: orpc.spending.setJobLimit.mutationKey(),
     // Only what was changed, one after the other: each write lets held work go on with what it changed.
     mutationFn: async () => {
-      const budgetNow = period === "none" ? null : { period, cents: cents.budget! };
-      const budgetBefore = read.budget ? { period: read.budget.period, cents: read.budget.cents } : null;
-      if (JSON.stringify(budgetNow) !== JSON.stringify(budgetBefore))
+      if (changed.budget)
         await api.spending.setBudget(
           subject.scope === "agent" ? { scope: "agent", agentId: id, budget: budgetNow } : { scope: "trigger", triggerId: id, budget: budgetNow },
         );
-      const limitNow = own ? cents.limit! : null;
-      if (jobLimit && limitNow !== jobLimit.cents)
+      if (changed.limit)
         await api.spending.setJobLimit(
           subject.scope === "agent" ? { scope: "agent", agentId: id, cents: limitNow } : { scope: "trigger", triggerId: id, cents: limitNow },
         );
@@ -229,6 +230,8 @@ function Fields({ subject, name, read, onOutcome }: { subject: SpendingSubject; 
     onSuccess: () => onOutcome({ saved: true }),
     onError: (error) => onOutcome({ error: refusal(error, t("spending.saveFailed"), ["FORBIDDEN", "BAD_REQUEST"]) }),
   });
+  // Nothing to save once a part of it was: the fields started again from it, so a press would say "Saved." of nothing.
+  const ready = valid && (changed.budget || changed.limit) && !save.isPending;
   // Lowered below what it spent this period: its work pauses as soon as it is saved, and no item goes out.
   const spent = read.budget ? read.budget.spend.estimatedMicros + read.budget.spend.subscriptionMicros : 0;
   const lowered =
@@ -244,7 +247,7 @@ function Fields({ subject, name, read, onOutcome }: { subject: SpendingSubject; 
   const enter = (e: KeyboardEvent) => {
     if (e.key !== "Enter") return;
     e.preventDefault();
-    if (valid) save.mutate();
+    if (ready) save.mutate();
   };
   return (
     <div className="space-y-3">
@@ -289,7 +292,7 @@ function Fields({ subject, name, read, onOutcome }: { subject: SpendingSubject; 
         </div>
       )}
       {!valid && <p className="text-[13px] text-danger">{t("spending:workspace.invalidAmount", { max: format.money.limit(MAX_CENTS) })}</p>}
-      <Button type="button" variant="outline" disabled={!valid || save.isPending} onClick={() => save.mutate()}>
+      <Button type="button" variant="outline" disabled={!ready} onClick={() => save.mutate()}>
         {t("spending.save")}
       </Button>
     </div>

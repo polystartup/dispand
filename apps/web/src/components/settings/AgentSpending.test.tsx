@@ -98,6 +98,13 @@ test("a refused limit per Job stays said once the saved budget is read again", a
   await user.click(screen.getByRole("button", { name: "Apply spending limits" }));
   expect(await screen.findByText("$8.10 of $20 today · resets at midnight")).toBeTruthy();
   expect(screen.getByRole("alert").textContent).toBe("Could not save its spending. Try again.");
+  // Back at the saved limit, there is nothing to save: no press says it is, until the limit is set again.
+  const apply = screen.getByRole<HTMLButtonElement>("button", { name: "Apply spending limits" });
+  expect(apply.disabled).toBe(true);
+  await user.type(screen.getAllByRole("textbox")[0]!, "{Enter}");
+  expect(fake.spending.setBudget).toHaveBeenCalledTimes(1);
+  await user.click(screen.getByRole("radio", { name: "Its own" }));
+  expect(apply.disabled).toBe(false);
   expect(screen.queryByText("Saved.")).toBeNull();
 });
 
