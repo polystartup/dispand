@@ -314,8 +314,9 @@
   Tests: `claude-parts.test.ts` (the list and the settings), `claude-verdict.test.ts` ("a subagent (%s) runs inside the
   session…", and the refused tools in every mode), `codex/config.test.ts` ("no session (%o) reaches the machine user's
   account, browser, desktop or other sessions"), and `codex/restricted-tools.test.ts`, which fails on a tool Codex offers
-  that nobody has classified. That one needs a Codex, which CI hasn't: `codex/config.test.ts` fails in CI when the image's
-  Codex moves to a version it wasn't run on, and an account's own tools show only in a signed-in session.
+  that nobody has classified: in CI it runs on the Codex the runner's images install, signed out and signed in to a
+  stand-in ChatGPT account. The account adds image generation: we decided an ordinary session keeps it, as one of Codex's own
+  abilities on the account that already pays for the model; a restricted one doesn't get it.
   `test/oldest-clis.test.ts` covers the oldest version of each CLI the runner accepts, as a CLI ignores a setting it
   doesn't know: in CI it runs both signed in to a stand-in account with these features on, with and without what the
   runner turns off (Codex's apps and memories only: its browser and desktop tools come with its desktop app).

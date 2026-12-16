@@ -188,7 +188,7 @@ test.skipIf(skip)(`Claude Code ${MIN_CLAUDE}, the oldest accepted, runs the runn
       const { tools: _tools, settings: _settings, extraArgs: _extraArgs, ...rest } = options!;
       return (q = query({ prompt, options: runners ? options : rest }));
     };
-    const { bodies, tools } = await run("Say hi.", {}, { env, query: started }, async () => {
+    const { events, bodies, tools } = await run("Say hi.", {}, { env, query: started }, async () => {
       const [socket] = await readdir(join(sockets, "cc-socks"));
       const message = { type: "user", message: { role: "user", content: "From another session." } };
       // Closed by the session once it has read the message.
@@ -201,6 +201,8 @@ test.skipIf(skip)(`Claude Code ${MIN_CLAUDE}, the oldest accepted, runs the runn
       // What a host asks for, which the SDK's types leave out. The stand-in account refuses it.
       await (q as unknown as { enableRemoteControl(on: boolean): Promise<unknown> }).enableRemoteControl(true).catch(() => {});
     });
+    // Nothing above was tried unless the session asked.
+    expect(events.filter((e) => e.type === "question")).toHaveLength(1);
     return {
       tools: tools.some(beyond),
       browser: tools.some((t) => t.startsWith("mcp__claude-in-chrome__")),
