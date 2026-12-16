@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { ChevronLeft } from "lucide-react";
 import { useEffect, useRef } from "react";
@@ -77,6 +77,14 @@ function RunPage() {
   const agents = useQuery(orpc.agents.list.queryOptions());
   // Whom the run's escalations went to, by name: asked before any early return, as every hook is.
   const people = useQuery({ ...orpc.agents.people.queryOptions(), enabled: !!state?.questions.some((q) => q.escalation) });
+  // A step's instructions are kept from its start: asked again as each one starts.
+  const started = state?.steps.filter((s) => s.prompt !== null).length;
+  const instructions = useQuery({
+    ...orpc.runs.instructions.queryOptions({ input: { runId } }),
+    queryKey: [...orpc.runs.instructions.queryKey({ input: { runId } }), started],
+    enabled: !!run,
+    placeholderData: keepPreviousData,
+  });
   // Its spend and what holds it: read in this workspace, so a run opened from another one shows none.
   const spending = useQuery({
     ...orpc.spending.job.queryOptions({ input: { runId } }),
@@ -181,6 +189,7 @@ function RunPage() {
         peopleNames={peopleNames}
         spend={new Map(spending.data?.steps.map((s) => [s.stepRunId, s]))}
         models={spending.data?.models}
+        systemPrompts={new Map(instructions.data?.map((i) => [i.stepRunId, i.text]))}
         held={new Map(spending.data?.held.map((s) => [s.stepRunId, s.holds]))}
         unpriced={new Set(spending.data?.held.filter((s) => s.unpriced).map((s) => s.stepRunId))}
         zone={spending.data?.timeZone}

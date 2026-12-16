@@ -96,9 +96,7 @@ export function awaitsConsentOf(
 
 export function stepView(s: StepRow) {
   const { id, runId, nodeId, iteration, status, outputs, error, startedAt, finishedAt, queuedAt, turnStatus, turnId, interruptible } = s;
-  // prompt: the first message of the session, values filled in ("" for a chat, whose person writes it), and
-  // systemPrompt: the agent's instructions, both as at its start; null until started, and once retention removed them.
-  // What is added as they are sent (memory, which may be private, skills, the harness's own) is not in them.
+  // prompt: as the step got it, values filled in (for the owner to debug a run); null until started.
   // `credential`: the kind of its placement only, never whose subscription.
   // `usage`: its cloud session's model tokens (`cloud/runner.ts`); none for a runner session.
   const paused = pausedFor(s);
@@ -132,7 +130,6 @@ export function stepView(s: StepRow) {
       : {}),
     interactive: s.start?.interactive ?? false,
     prompt: s.start?.prompt ?? null,
-    systemPrompt: s.start?.systemPrompt ?? null,
     ...(s.placement ? { credential: s.placement.kind } : {}),
     ...(s.nativePlugins?.length ? { nativePlugins: s.nativePlugins.map((p) => p.name) } : {}),
     ...(s.inputTokens !== null

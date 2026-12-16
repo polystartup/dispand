@@ -312,6 +312,7 @@ test("every procedure called into a refused organization answers its refusal, bu
     "runs.access": { runId },
     "runs.moved": { runId },
     "runs.changed": { runId },
+    "runs.instructions": { runId },
     "runs.acknowledge": { runId },
     "runs.get": { runId },
     "runs.share": { runId, version: 0 },

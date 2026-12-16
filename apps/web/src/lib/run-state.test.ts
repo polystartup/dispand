@@ -56,7 +56,6 @@ test("the stream stops only once the run is over; otherwise it reconnects, backi
     queuedAt: null,
     interactive: false,
     prompt: null,
-    systemPrompt: null,
   };
   expect(afterStream({ ...over, run: { ...over.run, status: "failed" }, steps: [working] }, 0)).toEqual({ stop: false, delayMs: 1000 });
   // Over, but a checkpoint's Approval asked in it still waits: its answer is still to come.
@@ -91,7 +90,6 @@ test("a successful Job chat keeps listening for its next turn, while closed conv
         queuedAt: null,
         interactive: true,
         prompt: "",
-        systemPrompt: null,
         resumable: true,
       },
     ],
@@ -115,7 +113,6 @@ test("a failed run's chat goes on only while no other step of it failed after it
     finishedAt: at,
     queuedAt: null,
     prompt: "",
-    systemPrompt: null,
   } as const;
   const failed: RunSnapshot = {
     ...snapshot,
@@ -179,7 +176,6 @@ test("an answer awaiting its subscriber stays hers across events, until it is gi
     queuedAt: null,
     interactive: false,
     prompt: null,
-    systemPrompt: null,
   };
   expect(applyRunEvent(state, { type: "step", step })!.questions[0]!.yoursToConsent).toBeUndefined();
   // Another person's question never gains it.

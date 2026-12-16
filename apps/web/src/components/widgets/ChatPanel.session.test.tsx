@@ -50,7 +50,6 @@ function snapshot(runId: string): RunSnapshot {
         queuedAt: null,
         interactive: true,
         prompt: null,
-        systemPrompt: null,
       },
     ],
     messages: [],

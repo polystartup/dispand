@@ -48,7 +48,6 @@ function row(id: string, nodeId: string, iteration: number, over: Partial<Step> 
     turnId: null,
     interruptible: false,
     prompt: null,
-    systemPrompt: null,
     ...over,
   };
 }
@@ -272,8 +271,15 @@ test("a cloud step shows its model tokens; a step without any doesn't", () => {
 test("a step shows its transcript open, then its system prompt, its first message and its outputs, closed", () => {
   seconds = 0;
   const messages = [{ id: "m1", runId: "run_1", stepRunId: "s0", role: "assistant", text: "Done", createdAt: new Date(2026, 10, 7) }];
-  const steps = [row("s0", "n_brief", 0, { systemPrompt: "Answer briefly.", prompt: "Sort the mail.", outputs: { summary: "A" } })];
-  const { container } = render(<RunSteps state={{ ...snapshot(steps), messages } as unknown as RunSnapshot} def={workflow()} agentNames={new Map()} />);
+  const steps = [row("s0", "n_brief", 0, { prompt: "Sort the mail.", outputs: { summary: "A" } })];
+  const { container } = render(
+    <RunSteps
+      state={{ ...snapshot(steps), messages } as unknown as RunSnapshot}
+      def={workflow()}
+      agentNames={new Map()}
+      systemPrompts={new Map([["s0", "Answer briefly."]])}
+    />,
+  );
   const folds = [...container.querySelectorAll("details")].map((d) => [d.querySelector("summary")!.textContent, d.open]);
   expect(folds).toEqual([
     ["Transcript (1)", true],
@@ -286,12 +292,9 @@ test("a step shows its transcript open, then its system prompt, its first messag
 
 test("a chat's step, whose person writes its first message, has no empty section", () => {
   seconds = 0;
-  show([row("s0", "n_brief", 0, { systemPrompt: "Answer briefly.", prompt: "" })]);
-  expect(screen.getByText("System prompt")).toBeTruthy();
+  show([row("s0", "n_brief", 0, { prompt: "" })]);
   expect(screen.queryByText("First message")).toBeNull();
-  cleanup();
-  // Nor an agent without instructions.
-  show([row("s0", "n_brief", 0, { systemPrompt: "", prompt: "" })]);
+  // Nor instructions when none are told.
   expect(screen.queryByText("System prompt")).toBeNull();
 });
 

@@ -163,7 +163,9 @@
   person's private memory with the one that stays, whose own starts empty; a past call keeps its amount and loses its trigger; the
   commands a person always allowed in their chats go, and so does what a Stem's poll found. What stays a Stem's own settings
   becomes the workspace's to read: the kept one's instructions, and the name and instructions of every trigger, the ones that moved to it turned off.
-  A deleted person's unshared conversations with it go with them, as with any agent.
+  A deleted person's unshared conversations with it go with them, as with any agent. A run's page tells a step's
+  instructions only while its agent exists, so a workflow run that used a Stem that went tells nobody its
+  person's (`workflows/procedures.test.ts`).
   (`db/one-stem-migration.test.ts` compares what each person reads before and after.)
   Stem consults and is consulted as any agent with `configure`: the check runs when a consult opens and again when its answer
   is delivered. Only its starting mode differs, every agent (we decided Stem answers for the whole workspace). Its question becomes the input of the consulted agent's Job. Asked in a conversation, that Job belongs to it and only its

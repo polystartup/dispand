@@ -27,6 +27,7 @@ export function RunSteps({
   peopleNames = new Map(),
   spend = new Map(),
   models = [],
+  systemPrompts = new Map(),
   held = new Map(),
   unpriced = new Set(),
   zone = "UTC",
@@ -38,6 +39,7 @@ export function RunSteps({
   /** Members by id: whom an escalation went to. */ peopleNames?: Map<string, string>;
   /** Each step's spend by kind (`spending.job`), by step id. */ spend?: Map<string, StepSpend>;
   /** The models that answered each step (`spending.job`). */ models?: JobSpending["models"];
+  /** Each step's instructions as it started (`runs.instructions`), by step id. */ systemPrompts?: Map<string, string>;
   /** Each paused step's limits holding it now, read at use (`spending.job`), by step id, in the budget time zone `zone`. */ held?: Map<string, Hold[]>;
   /** The held steps whose call's model has no price set. */ unpriced?: Set<string>;
   zone?: string;
@@ -64,6 +66,7 @@ export function RunSteps({
         peopleNames={peopleNames}
         spend={spend.get(step.id)}
         models={models.filter((m) => m.stepRunId === step.id).map((m) => m.model)}
+        systemPrompt={systemPrompts.get(step.id)}
         held={held.get(step.id)}
         unpriced={unpriced.has(step.id)}
         zone={zone}
@@ -147,6 +150,7 @@ function StepCard({
   peopleNames,
   spend,
   models,
+  systemPrompt,
   held,
   unpriced,
   zone,
@@ -159,6 +163,7 @@ function StepCard({
   peopleNames: Map<string, string>;
   spend: StepSpend | undefined;
   models: string[];
+  systemPrompt: string | undefined;
   held: Hold[] | undefined;
   unpriced: boolean;
   zone: string;
@@ -246,9 +251,9 @@ function StepCard({
               <ChatTranscript messages={transcript} />
             </Fold>
           ))}
-        {step.systemPrompt && (
+        {systemPrompt && (
           <Fold title={t("systemPrompt")}>
-            <pre className="whitespace-pre-wrap break-words text-[13px]">{step.systemPrompt}</pre>
+            <pre className="whitespace-pre-wrap break-words text-[13px]">{systemPrompt}</pre>
             <p className="mt-2 text-[12px] text-muted">{t("systemPromptAdded")}</p>
           </Fold>
         )}

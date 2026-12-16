@@ -51,6 +51,7 @@ import { consultMarks } from "../jobs/consults.ts";
 import { JOB } from "../triggers/model.ts";
 import { tableIdsOf } from "./data-steps.ts";
 import { structuralIssues } from "./derive.ts";
+import { stepAgentId } from "../engine/tooling.ts";
 import { agentIdsOf, defaultWorkflowDef, StorableText, WorkflowDef } from "./model.ts";
 import { cronProblem, nextFireAfter } from "./schedule.ts";
 import { inReadableRun, readableIds, readableRun, runNotFound, type RunReader, stillReadable } from "../workspace/access.ts";
@@ -378,7 +379,6 @@ function shownStep(step: ReturnType<typeof stepView>, hidden: string[]) {
     ...step,
     outputs: step.outputs && outputsWithoutJobs(step.outputs, hidden),
     prompt: step.prompt && withoutJobs(step.prompt, hidden),
-    systemPrompt: step.systemPrompt && withoutJobs(step.systemPrompt, hidden),
   };
 }
 
@@ -607,6 +607,31 @@ const changed = signedInProcedure
       run.ownerId === context.ownerId && !context.job ? changedIn(context.db, run, await definitionOf(context.db, run)) : null,
     ),
   );
+
+/**
+ * Each started step's instructions as its session started with them, while the agent they came from still exists: a
+ * deleted one's go with it, as did another person's own Stem (`0186_one_stem_per_workspace`), whose workflow runs
+ * members still read. Memory, which may be private, skills and the harness's own are added as they are sent.
+ */
+const instructions = signedInProcedure.input(runInput).handler(({ input, context }) =>
+  inReadableRun(context, input.runId, async (run) => {
+    const { db } = context;
+    const def = await definitionOf(db, run);
+    const steps = await db.select().from(stepRuns).where(eq(stepRuns.runId, run.id));
+    const of = await Promise.all(steps.map((s) => stepAgentId(db, { ...run, def }, s.nodeId)));
+    const ids = of.filter((id) => id !== undefined);
+    const found = await db
+      .select({ id: agents.id })
+      .from(agents)
+      .where(and(eq(agents.workspaceId, run.workspaceId), inArray(agents.id, ids)));
+    const live = new Set(found.map((a) => a.id));
+    const hidden = await hiddenJobs(context, [run.trigger]);
+    return steps.flatMap((s, i) => {
+      const text = s.start?.systemPrompt;
+      return text && live.has(of[i]!) ? [{ stepRunId: s.id, text: withoutJobs(text, hidden) }] : [];
+    });
+  }),
+);
 
 /** A placeholder where a condition takes an id: the prepared statement fills it in at each call. */
 const slot = (name: string) => sql.placeholder(name) as unknown as string;
@@ -879,6 +904,7 @@ export const runs = {
   access,
   moved,
   changed,
+  instructions,
   start,
   sendChat,
   setChatSelection,
