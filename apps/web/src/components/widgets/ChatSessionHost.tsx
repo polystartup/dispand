@@ -131,6 +131,17 @@ function useWaitsFor(pending: { waitsFor?: string | null }[]): string | null | u
   return (others.length === 0 && people.data?.find((p) => p.id === id)?.name) || null;
 }
 
+/** Starts the conversation of a first message: a Job from the agent's chat trigger, or a workflow's run. */
+function startConversation(
+  { triggerId, workflowId }: { triggerId?: string; workflowId?: string },
+  { skillId, chatSelection, changeSeen }: { skillId?: string; chatSelection?: ChatSelection; changeSeen: string | null },
+) {
+  const selection = chatSelection ? { chatSelection } : {};
+  return triggerId
+    ? api.jobs.start({ triggerId, timezone: localTimezone(), changeSeen, ...(skillId ? { skillId } : {}), ...selection })
+    : api.runs.start({ workflowId: workflowId ?? "", ...selection });
+}
+
 /** Mounted until sign-out: background operations remain attached to their original composer. */
 export function ChatSessionHost({ session }: { session: ChatSession }) {
   const sessions = useChatSessions();
@@ -225,17 +236,7 @@ export function ChatSessionHost({ session }: { session: ChatSession }) {
     try {
       let id = runId;
       if (!id) {
-        id = (
-          await (triggerId
-            ? api.jobs.start({
-                triggerId,
-                timezone: localTimezone(),
-                changeSeen,
-                ...(skillId ? { skillId } : {}),
-                ...(draftSelection ? { chatSelection: draftSelection } : {}),
-              })
-            : api.runs.start({ workflowId: workflowId ?? "", ...(draftSelection ? { chatSelection: draftSelection } : {}) }))
-        ).runId;
+        id = (await startConversation({ triggerId, workflowId }, { skillId, chatSelection: draftSelection, changeSeen })).runId;
         if (!sessions.alive) throw new MessageNotSentError(t("sendFailed"));
         sessions.started(session, id);
         if (session.active) onRunStarted(id);

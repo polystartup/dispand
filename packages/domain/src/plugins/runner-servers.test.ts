@@ -116,10 +116,7 @@ test("an update that changes a file changes the digest; uninstalling keeps the t
     const before = (await call(router.tools.get, { id: tool!.id }, { context: fx.ctx })).pluginServer!.digest;
     // What its agents' conversations are told of (`engine/moved.ts`).
     const recorded = () =>
-      fx.ctx.db
-        .select({ id: audit.resourceId, details: audit.details, by: audit.ownerId })
-        .from(audit)
-        .where(eq(audit.action, "tool.updated"));
+      fx.ctx.db.select({ id: audit.resourceId, details: audit.details, by: audit.ownerId }).from(audit).where(eq(audit.action, "tool.updated"));
     fx.plugin.commit({ "server.mjs": `${SERVER}// one more line\n` });
     await updatePlugin(fx.ctx, pluginId);
     const after = (await call(router.tools.get, { id: tool!.id }, { context: fx.ctx })).pluginServer!.digest;

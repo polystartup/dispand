@@ -274,8 +274,7 @@ export const recordToolUpdated = (
   context: Parameters<typeof calledBy>[0],
   toolId: string,
   details: Pick<AuditDetails, "address" | "permissions" | "content">,
-) =>
-  recordAudit(tx, { ...calledBy(context), action: "tool.updated", resource: { type: "tool", id: toolId }, details });
+) => recordAudit(tx, { ...calledBy(context), action: "tool.updated", resource: { type: "tool", id: toolId }, details });
 
 /** The tool calls another server from now on. */
 async function repointed(tx: Tx, context: Parameters<typeof calledBy>[0], toolId: string) {

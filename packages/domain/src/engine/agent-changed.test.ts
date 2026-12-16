@@ -4,6 +4,8 @@ import { expect, onTestFinished, test, vi } from "vitest";
 import { recordAudit } from "../audit/record.ts";
 import { recordSignedIn } from "../audit/tool-call.ts";
 import { agents, agentSkillToolPermissions, audit, chatQueue, messages, plugins, runners, runs, stepRuns, tools } from "../db/schema.ts";
+import { findPlugin } from "../plugins/common.ts";
+import { removeElements } from "../plugins/uninstall-procedures.ts";
 import { router } from "../rpc/router.ts";
 import { jobIdentity, ownerContext, personContext, runnerWithClis } from "../runners/test-support.ts";
 import { recordToolUpdated } from "../tools/procedures.ts";
@@ -67,8 +69,8 @@ async function quill({ cloud = false } = {}) {
   const saveChat = (changes: { instructions?: string; enabled?: boolean; name?: string }, id = trigger.id, as: As = ben) =>
     call(router.triggers.update, { id, ...changes }, { context: as });
   const inOpen = (as: As, runId: string) => call(router.runs.changed, { runId }, { context: as });
-  const save = (changes: Partial<typeof fields> & { model?: string; description?: string }, as: As = ben) =>
-    call(router.agents.update, { ...fields, id: agent.id, ...changes }, { context: as });
+  type Saved = Partial<typeof fields> & { model?: string; description?: string; dataTables?: string[]; consults?: { agentId: string }[] };
+  const save = (changes: Saved, as: As = ben) => call(router.agents.update, { ...fields, id: agent.id, ...changes }, { context: as });
   const ask = (as: As, permission: "run" | "ask", toolId = tool.id) =>
     call(router.agents.setToolPermission, { agentId: agent.id, toolId, action: "post", permission }, { context: as });
   await ben.db
@@ -529,4 +531,50 @@ test("a tool that went to another runner with its agents says so, in a new conve
   expect(await q.inNew(q.carol)).toMatchObject({ reaches: "new" });
   expect(await q.inOpen(q.carol, open)).toMatchObject({ reaches: "tools" });
   expect(await q.inNew(q.ben)).toBeNull();
+});
+
+test("what is removed from the workspace says so to the people of each agent that had it", { timeout: 60_000 }, async () => {
+  const q = await quill();
+  const context = { ...q.ben, actorId: q.ben.ownerId, access: { workspaceId: q.ben.workspaceId } };
+  const told = async (what: string, remove: () => Promise<unknown>) => {
+    await q.write(q.carol, await q.start(q.carol));
+    expect(await q.inNew(q.carol), `before: ${what}`).toBeNull();
+    await remove();
+    expect(await q.inNew(q.carol), what).not.toBeNull();
+  };
+
+  const table = await call(router.tables.create, { name: "Sales" }, { context: q.ben });
+  const other = await call(router.agents.create, { ...q.fields, name: "Ledger", skillPackageIds: [], toolIds: [] }, { context: q.ben });
+  await q.save({ dataTables: [table.id], consults: [{ agentId: other.id }] });
+  await told("a table", () => call(router.tables.delete, { id: table.id }, { context: q.ben }));
+  await told("an agent it may ask", () => call(router.agents.delete, { id: other.id }, { context: q.ben }));
+
+  // A chat a plugin no longer has, the one the agent opens on.
+  await q.addChat("Greet.");
+  const row = await findPlugin(q.ben.db, q.ben.workspaceId, "plugin_guard");
+  const chat = { key: `trigger:${q.trigger.id}`, kind: "trigger" as const, id: q.trigger.id, name: "Chat", reasons: [], needs: [], keepOnly: null };
+  const { triggerId } = await call(router.agents.chat, { agentId: q.agent.id }, { context: q.carol });
+  expect(triggerId).toBe(q.trigger.id);
+  await q.write(q.carol, await q.start(q.carol));
+  await q.ben.db.transaction((tx) => removeElements(tx, context, row, [chat], {}));
+  const { triggerId: next } = await call(router.agents.chat, { agentId: q.agent.id }, { context: q.carol });
+  expect(next).not.toBe(q.trigger.id);
+  expect(await q.inNew(q.carol, { triggerId: next })).not.toBeNull();
+
+  // A plugin uninstalled: the tool a skill of the agent needs goes with it, then the plugin's own grant.
+  const from = { triggerId: next };
+  await call(router.skills.update, { ...skillText, packageId: q.packageId, requiredToolIds: [q.otherTool.id] }, { context: q.ben });
+  await q.write(q.carol, await q.start(q.carol, undefined, from));
+  const tool = { key: `tool:${q.otherTool.id}`, kind: "tool" as const, id: q.otherTool.id, name: "Mail", reasons: [], needs: [], keepOnly: null };
+  expect(await q.inNew(q.carol, from)).toBeNull();
+  await q.ben.db.transaction((tx) => removeElements(tx, context, row, [tool], {}));
+  expect(await q.inNew(q.carol, from)).not.toBeNull();
+
+  await call(router.agents.setNativePlugins, { agentId: q.agent.id, pluginIds: ["plugin_guard"] }, { context: q.ben });
+  await q.write(q.carol, await q.start(q.carol, undefined, from));
+  expect(await q.inNew(q.carol, from)).toBeNull();
+  const { reviewed } = await call(router.plugins.uninstallPreview, { id: "plugin_guard" }, { context: q.ben });
+  await call(router.plugins.uninstall, { id: "plugin_guard", reviewed, choices: {} }, { context: q.ben });
+  expect(await q.inNew(q.carol, from)).not.toBeNull();
+  expect(await q.inNew(q.ben, from)).toBeNull();
 });

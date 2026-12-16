@@ -5,7 +5,7 @@ import { Link, Navigate } from "@tanstack/react-router";
 import { qualifiedName } from "@dispand/domain/plugins/names";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
-import { api, orpc } from "../../lib/api.ts";
+import { orpc } from "../../lib/api.ts";
 import { useWorkspaces } from "../../lib/workspace.tsx";
 import { CloudConnect } from "../settings/CloudConnect.tsx";
 import { HarnessSheet } from "../settings/HarnessSheet.tsx";

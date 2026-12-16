@@ -524,7 +524,7 @@ export const update = managerProcedure
           const removals = await inUse(tx, context.access.workspaceId, row.id, shown.leaving, shown.after);
           if (canonical(removals) !== canonical(shown.removals)) throw new ORPCError("CONFLICT", message("plugins.update.changed", { plugin: row.name }));
           checkChoices(removals, input.choices);
-          out = await removeElements(tx, context.access.workspaceId, context.engine, row, removals, input.choices);
+          out = await removeElements(tx, context, row, removals, input.choices);
         } else if (Object.keys(input.choices).length) throw new ORPCError("BAD_REQUEST", message("plugins.uninstall.notElement"));
         // An element with nothing to write (its owner's values stay) only gets the plugin's new values underneath: its
         // agents by id, then its triggers, as every path that locks several takes them (`lockAgents`, `lockTriggers`),

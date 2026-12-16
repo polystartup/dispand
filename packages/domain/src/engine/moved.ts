@@ -195,7 +195,11 @@ async function markOf(
   const [any] = await db.select({ id: audit.id }).from(audit).where(others).limit(1);
   if (!any) return null;
   const [found] = await db
-    .select({ rows: count(), last: max(audit.id), harness: sql<boolean>`coalesce(bool_or(${audit.action} = 'harness.updated' and ${says("instructions")}), false)` })
+    .select({
+      rows: count(),
+      last: max(audit.id),
+      harness: sql<boolean>`coalesce(bool_or(${audit.action} = 'harness.updated' and ${says("instructions")}), false)`,
+    })
     .from(audit)
     .where(and(others, await covers()));
   if (!found?.rows) return null;
@@ -227,12 +231,14 @@ const pluginRows = (db: Db, agentId: string) =>
   );
 
 /** Where its tools are, as whom they are signed in, which version of its plugin one runs and what they may do. */
-const toolRows = (ids: string[]) =>
-  or(about("tool.updated", ids, "address", "permissions", "content"), about("tool.signedIn", ids), about("tool.moved", ids));
+const toolRows = (ids: string[]) => or(about("tool.updated", ids, "address", "permissions", "content"), about("tool.signedIn", ids), about("tool.moved", ids));
 
 /** What the harness gives a session on it: its own instructions, what its CLI runs unasked, and the command rules saved for that CLI. */
 const harnessRows = (db: Db, agentId: string, harnessId: string) =>
-  or(about("harness.updated", [harnessId], "instructions", "permissions"), and(about("agent.updated", [agentId], "permissions"), onCli, permissionsHere(db, harnessId)));
+  or(
+    about("harness.updated", [harnessId], "instructions", "permissions"),
+    and(about("agent.updated", [agentId], "permissions"), onCli, permissionsHere(db, harnessId)),
+  );
 
 /** The chat the conversation starts from: its instructions and, when it is the one the agent opens on, that another was before it. */
 function triggerRows(db: Db, agentId: string, triggerId: string) {

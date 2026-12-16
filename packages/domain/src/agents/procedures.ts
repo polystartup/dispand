@@ -28,7 +28,7 @@ import { newId } from "../ids.ts";
 import { managerProcedure, memberProcedure, notJob, type Admitted, type InitialContext } from "../rpc/context.ts";
 import { privateViewer } from "../workspace/access.ts";
 import { calledBy, recordAudit } from "../audit/record.ts";
-import { type AgentChanges, recordAgentUpdated } from "./audit.ts";
+import { type AgentChanges, beforeRemoval, recordAgentUpdated } from "./audit.ts";
 import { lockAgents, lockTables } from "../engine/step-rows.ts";
 import { changedForNew } from "../engine/moved.ts";
 import { MAX_SESSION_NATIVE_PLUGINS } from "../engine/tooling.ts";
@@ -593,7 +593,12 @@ const remove = memberProcedure.input(z.object({ id: z.string() })).handler(async
     throw new ORPCError("CONFLICT", message("agent.workflowUses"));
   }
   // Its Jobs stay: one still going stops first, as a person's stop does (`deleteAgents`).
-  const out = await context.db.transaction((tx) => context.engine.deleteAgents(tx, context.access.workspaceId, [input.id]));
+  const out = await context.db.transaction(async (tx) => {
+    const recordLoss = await beforeRemoval(tx, { agents: [input.id] });
+    const out = await context.engine.deleteAgents(tx, context.access.workspaceId, [input.id]);
+    await recordLoss(calledBy(context));
+    return out;
+  });
   context.engine.settled(out);
 });
 

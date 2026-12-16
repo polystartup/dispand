@@ -49,18 +49,20 @@ person who picked another harness themselves.
 
 A chat also says that someone else changed its agent (`runs.changed`, or `agents.changed` before the first message; `engine/moved.ts`,
 `ChatMoved.tsx`), where that reaches it: in an open conversation, since its person last wrote there; in a new one, since they last started one
-with that agent. Writing in an older conversation, which keeps its instructions, doesn't hide the line from the next new one.
+with that agent. What belongs to one harness or to one chat counts from their last conversation there, or with none, from their first with
+the agent: one on another harness, or from another chat, said nothing of it. Writing in an older conversation, which keeps its instructions,
+doesn't hide the line from the next new one.
 
 | Changed | A new conversation | An open one |
 | --- | --- | --- |
-| The agent's instructions | Says so | Silent: it keeps those it started with |
-| A skill, a tool, a table or a bundle given to it or taken from it; whom it may consult | Says so | Silent: it gains nothing |
+| The agent's instructions, or those of the chat it starts from | Says so | Silent: it keeps those it started with |
+| A skill, a tool, a table or a bundle given to it or taken from it, by its removal too; whom it may consult | Says so | Silent: it gains nothing |
 | What a skill it has says | Says so | Says so |
-| Where a tool it has sends its calls; which of its actions are on, or run without asking | Says so | Says so |
+| Where a tool it has sends its calls or runs, or the version of its plugin it is; which of its actions are on, or run without asking | Says so | Says so |
 | The account a tool it has is signed in to: an OAuth sign-in, or other credentials entered | Says so | Says so |
 | On a cloud model, its harness's own instructions | Says so | Says so, and no longer that its instructions are the same |
 | A native plugin it is granted, or its new version | Says so | On a runner |
-| On a runner, a command rule saved for that CLI | Says so | Says so |
+| On a runner, its harness's permission mode, or a command rule saved for that CLI | Says so | Says so |
 | Its name, description or model; whom it may ask | Silent | Silent |
 
 A workflow's chat takes all of its agent again at each session, so it says all of these once its person wrote in it. Nobody is told of what
@@ -75,15 +77,16 @@ Its accepted limits:
 
 - An edit being saved at the very moment a message goes or a chat starts can pass it, and say nothing after. So does a change made while a
   message waits in the queue or a turn goes on.
-- A skill picked for one message isn't covered, nor is a skill, tool, table or plugin deleted from the workspace, which only takes away.
+- Strict permissions switched on or off say nothing yet: no Audit row records it.
+- A skill picked for one message isn't covered, nor what a removal takes from a person's Stem, whose rows don't name it.
 - A permission that strict permissions had stopped honouring, saved again as it was, says nothing: a save is compared by what it stores.
 - A permission that only moves from a skill to the agent shows the line for nothing. So can a plugin's new version, on a runner that doesn't
   load it.
 
 Also left out: a change whose row is past the Audit's retention, credentials taken away from a tool (that signs it in to no other account), a
-sign-in made on a runner's own machine, which Dispand doesn't see, and what others wrote in a shared memory, a table or an agent it consults.
-So are a tool moved with its runner (`tool.moved`), a new version of a plugin's own server on a runner, the instructions of the chat trigger
-a conversation starts from, and, in a new conversation, a harness's own instructions changed before the person's last one on another harness.
+sign-in, server or plugin of a runner's own machine, which Dispand doesn't see, the actions a tool's own server lists, and what others wrote
+in a shared memory, a table or an agent it consults. `change-sources.test.ts` lists all an agent is given and all that writes it, each told
+or with why not, and fails on a new one.
 
 A continued chat's visible messages, attachments, and questions keep
 their IDs. A failed workflow's steps after the chat that never started wait for it again; steps

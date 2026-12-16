@@ -171,7 +171,13 @@ const update = managerProcedure
       // writing (`platform/spending-proposals.ts`), so one never outlives the address it was approved for.
       const where = and(eq(harnessesTable.id, id), eq(harnessesTable.workspaceId, context.access.workspaceId));
       const [locked] = await tx
-        .select({ kind: harnessesTable.kind, baseUrl: harnessesTable.baseUrl, runnerId: harnessesTable.runnerId, systemPrompt: harnessesTable.systemPrompt, permissionMode: harnessesTable.permissionMode })
+        .select({
+          kind: harnessesTable.kind,
+          baseUrl: harnessesTable.baseUrl,
+          runnerId: harnessesTable.runnerId,
+          systemPrompt: harnessesTable.systemPrompt,
+          permissionMode: harnessesTable.permissionMode,
+        })
         .from(harnessesTable)
         .where(where)
         .for("update");
