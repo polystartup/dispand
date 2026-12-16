@@ -363,6 +363,7 @@ test("a workflow run's failure is its person's alone to see to: a manager and th
       startedBy: "user_mia",
       acknowledged: null,
       canAcknowledge: false,
+      conversation: null,
     });
     for (const earlier of [false, true]) await expect(s.acknowledge(as, flow, earlier)).rejects.toMatchObject({ code: "NOT_FOUND" });
     expect(await s.failures(as)).toEqual([]);

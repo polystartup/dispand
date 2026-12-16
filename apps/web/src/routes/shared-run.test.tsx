@@ -278,15 +278,9 @@ const chat = {
   isStem: false,
   activityAt: new Date(0),
 };
-async function openChat(canContinue: boolean) {
-  fake.runs.access.mockResolvedValue({
-    workspaceId: "ws_theirs",
-    canManage: true,
-    startedBy: null,
-    acknowledged: null,
-    canAcknowledge: false,
-    conversation: null,
-  });
+const mine = { workspaceId: "ws_theirs", canManage: true, startedBy: null, acknowledged: null, canAcknowledge: false, conversation: null };
+async function openChat(canContinue: boolean, access: Awaited<ReturnType<typeof fake.runs.access>> = mine) {
+  fake.runs.access.mockResolvedValue(access);
   streamJob();
   fake.spending.job.mockRejectedValue(new Error("Not found"));
   fake.jobs.def.mockResolvedValue({ trigger: { type: "manual", field: { id: "f", key: "mail", type: "button", label: "Old chat" } }, steps: [], edges: [] });
@@ -308,9 +302,8 @@ test("a conversation the viewer may continue opens in the chat as the sidebar's 
 test("a shared conversation's page says whose it is", async () => {
   const conversation = { id: "job", workspaceId: "w_1", shared: true, version: 1, mine: false, person: "Nadia Berger" };
   const access = { workspaceId: "w_1", canManage: false, startedBy: "Nadia Berger", acknowledged: null, canAcknowledge: false, conversation };
-  await openChat(false);
-  fake.runs.access.mockResolvedValue(access);
-  expect(await screen.findByText("Shared by Nadia Berger", undefined, { timeout: 5000 })).toBeTruthy();
+  await openChat(false, access);
+  expect(await screen.findByText("Shared by Nadia Berger")).toBeTruthy();
 });
 
 test("a conversation the viewer may only read opens in the chat too", async () => {
