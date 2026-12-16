@@ -21,12 +21,8 @@
   "questions": "Questions ({{count}})",
   "page": {
     "continue": "Continue in the chat",
-<<<<<<< e6cd8080
-    "theirs": "Read-only: this run belongs to {{name}}.",
-||||||| 03c816a48
-=======
     "open": "Open in the chat",
->>>>>>> 4f6dd7ec
+    "theirs": "Read-only: this run belongs to {{name}}.",
     "readOnly": "You can read this conversation but not continue it.",
     "failed": "Could not load this run.",
     "runs": "Runs",

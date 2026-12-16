@@ -144,42 +144,17 @@ function RunPage() {
             {run.finishedAt ? t("page.took", { duration: format.duration(run.createdAt, run.finishedAt) }) : t("stillGoing")}
           </span>
         </p>
-<<<<<<< e6cd8080
-        {check.isSuccess && !canManage && (
-          <p role="status" className="mt-3 text-[14px] text-muted">
-            {t("page.theirs", { name: check.data.startedBy ?? t("formerMember") })}
-          </p>
-        )}
-        {canManage &&
-          conversation &&
-          (conversation.canContinue ? (
-            <Link {...conversationTarget(conversation)} className="mt-3 inline-flex min-h-11 items-center text-[14px] font-medium text-accent hover:underline">
-              {t("page.continue")}
-            </Link>
-          ) : (
-            <p role="status" className="mt-3 text-[14px] text-muted">
-              {t("page.readOnly")}
-            </p>
-          ))}
-||||||| 03c816a48
-        {conversation &&
-          (conversation.canContinue ? (
-            <Link {...conversationTarget(conversation)} className="mt-3 inline-flex min-h-11 items-center text-[14px] font-medium text-accent hover:underline">
-              {t("page.continue")}
-            </Link>
-          ) : (
-            <p role="status" className="mt-3 text-[14px] text-muted">
-              {t("page.readOnly")}
-            </p>
-          ))}
-=======
         {check.data?.conversation && <WhoReads runId={runId} agent={agentNames.get(run.agentId ?? "") ?? run.deletedAgentName ?? t("page.agent")} />}
         {conversation && (
           <Link {...conversationTarget(conversation)} className="mt-3 inline-flex min-h-11 items-center text-[14px] font-medium text-accent hover:underline">
             {t(conversation.canContinue ? "page.continue" : "page.open")}
           </Link>
         )}
->>>>>>> 4f6dd7ec
+        {check.isSuccess && !canManage && !check.data.conversation && (
+          <p role="status" className="mt-3 text-[14px] text-muted">
+            {t("page.theirs", { name: check.data.startedBy ?? t("formerMember") })}
+          </p>
+        )}
         {spending.data && <JobSpend spending={spending.data} manages={manages} holdsOnSteps={run.source !== "agent"} />}
         {canManage && (
           <div className="mt-3">

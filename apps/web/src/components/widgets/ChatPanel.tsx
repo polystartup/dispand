@@ -38,16 +38,9 @@ export function ChatPanel({ surfaceKey, ...options }: ChatPanelOptions & { surfa
     () => 0,
   );
   const [session, setSession] = useState<ChatSession | null>(null);
-<<<<<<< e6cd8080
-  const { workflowId, triggerId, runId, onRunStarted, onNewConversation, welcome, firstMeeting, composerTools, assistantAgentId, pickerAgentId, onPickAgent } =
-    options;
-||||||| 03c816a48
-  const { workflowId, start, runId, onRunStarted, onNewConversation, welcome, firstMeeting, composerTools, assistantAgentId, pickerAgentId, onPickAgent } =
-    options;
-=======
   const {
     workflowId,
-    start,
+    triggerId,
     runId,
     onRunStarted,
     onNewConversation,
@@ -59,7 +52,6 @@ export function ChatPanel({ surfaceKey, ...options }: ChatPanelOptions & { surfa
     onPickAgent,
     readOnly,
   } = options;
->>>>>>> 4f6dd7ec
   useLayoutEffect(() => {
     const options = {
       workflowId,

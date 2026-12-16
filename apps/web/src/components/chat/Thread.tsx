@@ -657,63 +657,14 @@ function ChatThreadView({
                   <div role="list" className={`mx-auto flex w-full max-w-3xl flex-col gap-5 ${centeredWelcome ? "px-4" : ""}`}>
                     <ThreadPrimitive.Messages>{threadMessage}</ThreadPrimitive.Messages>
                   </div>
-<<<<<<< e6cd8080
-                )}
-                <div role="list" className={`mx-auto flex w-full max-w-3xl flex-col gap-5 ${centeredWelcome ? "px-4" : ""}`}>
-                  <ThreadPrimitive.Messages>{threadMessage}</ThreadPrimitive.Messages>
-                </div>
-                <div className={`mx-auto w-full max-w-3xl ${centeredWelcome ? "px-4" : ""}`}>
-                  {run && !removed && !empty && (
-                    <ChatMoved
-                      runId={run.run.id}
-                      messages={run.messages.length}
-                      status={run.steps.find((s) => s.id === chatStepId)?.status}
-                      picked={pickedIn(run.steps.find((s) => s.id === chatStepId))}
-                    />
-                  )}
-                  {!empty && changed && <ChatChanged change={changed} held={held} />}
-                  {run && !removed && (
-                    <ChatSpending
-                      runId={run.run.id}
-                      chatStepId={chatStepId}
-                      paused={!!run.steps.find((s) => s.id === chatStepId)?.paused}
-                      messages={run.messages.length}
-                      turn={run.steps.find((s) => s.id === chatStepId)?.turnStatus}
-                    />
-                  )}
-                  {children}
-                </div>
-                {centeredWelcome ? (
-                  <ThreadPrimitive.ViewportFooter className={`z-10 shrink-0 pt-4 ${empty ? "" : "sticky bottom-0 mt-auto bg-surface"}`}>
-                    <div className="relative flex justify-center">
-||||||| 03c816a48
-                )}
-                <div role="list" className={`mx-auto flex w-full max-w-3xl flex-col gap-5 ${centeredWelcome ? "px-4" : ""}`}>
-                  <ThreadPrimitive.Messages>{threadMessage}</ThreadPrimitive.Messages>
-                </div>
-                <div className={`mx-auto w-full max-w-3xl ${centeredWelcome ? "px-4" : ""}`}>
-                  {run && !removed && !empty && (
-                    <ChatMoved runId={run.run.id} messages={run.messages.length} status={run.steps.find((s) => s.id === chatStepId)?.status} />
-                  )}
-                  {!empty && changed && <ChatChanged change={changed} held={held} />}
-                  {run && !removed && (
-                    <ChatSpending
-                      runId={run.run.id}
-                      chatStepId={chatStepId}
-                      paused={!!run.steps.find((s) => s.id === chatStepId)?.paused}
-                      messages={run.messages.length}
-                      turn={run.steps.find((s) => s.id === chatStepId)?.turnStatus}
-                    />
-                  )}
-                  {children}
-                </div>
-                {centeredWelcome ? (
-                  <ThreadPrimitive.ViewportFooter className={`z-10 shrink-0 pt-4 ${empty ? "" : "sticky bottom-0 mt-auto bg-surface"}`}>
-                    <div className="relative flex justify-center">
-=======
                   <div className={`mx-auto w-full max-w-3xl ${centeredWelcome ? "px-4" : ""}`}>
                     {run && !removed && !empty && person === undefined && (
-                      <ChatMoved runId={run.run.id} messages={run.messages.length} status={run.steps.find((s) => s.id === chatStepId)?.status} />
+                      <ChatMoved
+                        runId={run.run.id}
+                        messages={run.messages.length}
+                        status={run.steps.find((s) => s.id === chatStepId)?.status}
+                        picked={pickedIn(run.steps.find((s) => s.id === chatStepId))}
+                      />
                     )}
                     {!empty && changed && <ChatChanged change={changed} held={held} />}
                     {run && !removed && (
@@ -742,7 +693,6 @@ function ChatThreadView({
                     </ThreadPrimitive.ViewportFooter>
                   ) : (
                     <div className="sticky bottom-0 flex h-0 justify-center">
->>>>>>> 4f6dd7ec
                       <ThreadPrimitive.ScrollToBottom
                         aria-label={t("jump")}
                         title={t("jump")}

@@ -9,7 +9,7 @@ import { message } from "../messages/index.ts";
 import { type Admitted, type InitialContext, managerProcedure, memberProcedure, notJob } from "../rpc/context.ts";
 import type { Tx } from "../db/client.ts";
 import { emitLog, meter } from "../telemetry/index.ts";
-import { privateViewer, readableRun } from "../workspace/access.ts";
+import { privateViewer, readableRun, stillReadable } from "../workspace/access.ts";
 import { type HeldBy, heldByMark } from "./audit.ts";
 import { jobsPast } from "./past.ts";
 import { claimDecided, rearmStems, topUp as topUpBudget } from "./items.ts";
@@ -136,7 +136,10 @@ const trigger = memberProcedure.input(z.object({ triggerId: z.string() })).handl
 
 /** What one Job spent, by kind and by step, its limit per Job and what holds it now (`job.ts`): only a run the reader may open. */
 const job = memberProcedure.input(z.object({ runId: z.string() })).handler(async ({ input, context }) => {
-  const cost = await jobSpending(context.db, context.access.workspaceId, input.runId, await reader(context), now(context));
+  const at = { db: context.db, job: context.job, ownerId: context.actorId };
+  const cost = await stillReadable(at, input.runId, async () =>
+    jobSpending(context.db, context.access.workspaceId, input.runId, await reader(context), now(context)),
+  );
   if (!cost) throw new ORPCError("NOT_FOUND", message("workflows.runNotFound"));
   return cost;
 });

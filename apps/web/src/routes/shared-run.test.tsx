@@ -54,16 +54,15 @@ function streamJob(finish?: Promise<void>, given: Partial<Run> = {}, steps: Step
   );
 }
 
-<<<<<<< e6cd8080
 test("someone else's Job opens read-only, says whose it is, and a denied refetch clears the cached result", async () => {
-  fake.runs.access.mockResolvedValue({ workspaceId: "ws_theirs", canManage: false, startedBy: "Ana", acknowledged: null, canAcknowledge: false });
-||||||| 03c816a48
-test("a shared job opens read-only and a denied refetch clears the cached result", async () => {
-  fake.runs.access.mockResolvedValue({ canManage: false, acknowledged: null, canAcknowledge: false });
-=======
-test("a shared job opens read-only and a denied refetch clears the cached result", async () => {
-  fake.runs.access.mockResolvedValue({ canManage: false, acknowledged: null, canAcknowledge: false, conversation: null });
->>>>>>> 4f6dd7ec
+  fake.runs.access.mockResolvedValue({
+    workspaceId: "ws_theirs",
+    canManage: false,
+    startedBy: "Ana",
+    acknowledged: null,
+    canAcknowledge: false,
+    conversation: null,
+  });
   streamJob();
   fake.jobs.consults.mockResolvedValue({
     asked: [
@@ -108,13 +107,14 @@ test("a shared job opens read-only and a denied refetch clears the cached result
 });
 
 test("a paused Job's page says so, with each limit holding it and its cost", async () => {
-<<<<<<< e6cd8080
-  fake.runs.access.mockResolvedValue({ workspaceId: "ws_theirs", canManage: false, startedBy: "Ana", acknowledged: null, canAcknowledge: false });
-||||||| 03c816a48
-  fake.runs.access.mockResolvedValue({ canManage: false, acknowledged: null, canAcknowledge: false });
-=======
-  fake.runs.access.mockResolvedValue({ canManage: false, acknowledged: null, canAcknowledge: false, conversation: null });
->>>>>>> 4f6dd7ec
+  fake.runs.access.mockResolvedValue({
+    workspaceId: "ws_theirs",
+    canManage: false,
+    startedBy: "Ana",
+    acknowledged: null,
+    canAcknowledge: false,
+    conversation: null,
+  });
   streamJob();
   fake.jobs.def.mockResolvedValue({ trigger: { type: "manual", field: { id: "f", key: "mail", type: "button", label: "New mail" } }, steps: [], edges: [] });
   fake.spending.job.mockResolvedValue({
@@ -140,13 +140,14 @@ test("a paused Job's page says so, with each limit holding it and its cost", asy
 });
 
 test("a Job that finishes while its page is open reads its spend once more: the poll stops then, after its last calls", async () => {
-<<<<<<< e6cd8080
-  fake.runs.access.mockResolvedValue({ workspaceId: "ws_theirs", canManage: false, startedBy: "Ana", acknowledged: null, canAcknowledge: false });
-||||||| 03c816a48
-  fake.runs.access.mockResolvedValue({ canManage: false, acknowledged: null, canAcknowledge: false });
-=======
-  fake.runs.access.mockResolvedValue({ canManage: false, acknowledged: null, canAcknowledge: false, conversation: null });
->>>>>>> 4f6dd7ec
+  fake.runs.access.mockResolvedValue({
+    workspaceId: "ws_theirs",
+    canManage: false,
+    startedBy: "Ana",
+    acknowledged: null,
+    canAcknowledge: false,
+    conversation: null,
+  });
   let done!: () => void;
   streamJob(new Promise<void>((resolve) => (done = resolve)));
   fake.jobs.def.mockResolvedValue({ trigger: { type: "manual", field: { id: "f", key: "mail", type: "button", label: "New mail" } }, steps: [], edges: [] });
@@ -200,7 +201,14 @@ test.each([
   ["its workflow's runs", false, "/settings/workflows/wf_1/runs?w=ws_theirs"],
   ["every run, once its workflow is archived", true, "/settings/workflows/runs?w=ws_theirs"],
 ])("a former member's workflow run goes back to %s, in its own workspace, with its steps and no control", async (_where, archived, href) => {
-  fake.runs.access.mockResolvedValue({ workspaceId: "ws_theirs", canManage: false, startedBy: null, acknowledged: null, canAcknowledge: false });
+  fake.runs.access.mockResolvedValue({
+    workspaceId: "ws_theirs",
+    canManage: false,
+    startedBy: null,
+    acknowledged: null,
+    canAcknowledge: false,
+    conversation: null,
+  });
   streamJob(undefined, { source: "workflow", workflowId: "wf_1", agentId: null }, [heldStep]);
   fake.agents.list.mockResolvedValue([agentRow({ id: "agent_1", name: "Clerk" })]);
   fake.workflows.get.mockResolvedValue(
@@ -235,7 +243,14 @@ test.each([
   ["a workflow's run", { source: "workflow", workflowId: "wf_1", agentId: null }, "Runs", "/settings/workflows/runs?w=ws_theirs"],
   ["an agent's Job", {}, "Agent", "/settings/agents/agent_1?tab=jobs&w=ws_theirs"],
 ] as const)("%s of another workspace than the tab's goes back to where that one lists it", async (_what, given, name, href) => {
-  fake.runs.access.mockResolvedValue({ workspaceId: "ws_theirs", canManage: false, startedBy: "Ana", acknowledged: null, canAcknowledge: false });
+  fake.runs.access.mockResolvedValue({
+    workspaceId: "ws_theirs",
+    canManage: false,
+    startedBy: "Ana",
+    acknowledged: null,
+    canAcknowledge: false,
+    conversation: null,
+  });
   streamJob(undefined, given);
   // What the tab's workspace reads of it: nothing.
   fake.agents.list.mockResolvedValue([]);
@@ -263,14 +278,9 @@ const chat = {
   isStem: false,
   activityAt: new Date(0),
 };
-async function openChat(canContinue: boolean) {
-<<<<<<< e6cd8080
-  fake.runs.access.mockResolvedValue({ workspaceId: "ws_theirs", canManage: true, startedBy: null, acknowledged: null, canAcknowledge: false });
-||||||| 03c816a48
-  fake.runs.access.mockResolvedValue({ canManage: false, acknowledged: null, canAcknowledge: false });
-=======
-  fake.runs.access.mockResolvedValue({ canManage: false, acknowledged: null, canAcknowledge: false, conversation: null });
->>>>>>> 4f6dd7ec
+const mine = { workspaceId: "ws_theirs", canManage: true, startedBy: null, acknowledged: null, canAcknowledge: false, conversation: null };
+async function openChat(canContinue: boolean, access: Awaited<ReturnType<typeof fake.runs.access>> = mine) {
+  fake.runs.access.mockResolvedValue(access);
   streamJob();
   fake.spending.job.mockRejectedValue(new Error("Not found"));
   fake.jobs.def.mockResolvedValue({ trigger: { type: "manual", field: { id: "f", key: "mail", type: "button", label: "Old chat" } }, steps: [], edges: [] });
@@ -289,18 +299,11 @@ test("a conversation the viewer may continue opens in the chat as the sidebar's 
   expect(fake.runs.conversations).toHaveBeenCalledWith({ runId: "job" }, expect.anything());
 });
 
-<<<<<<< e6cd8080
-test("one's own conversation whose chat is gone says it can't be continued", async () => {
-||||||| 03c816a48
-test("a conversation the viewer may only read says so", async () => {
-=======
 test("a shared conversation's page says whose it is", async () => {
   const conversation = { id: "job", workspaceId: "w_1", shared: true, version: 1, mine: false, person: "Nadia Berger" };
-  const access = { canManage: false, acknowledged: null, canAcknowledge: false, conversation };
->>>>>>> 4f6dd7ec
-  await openChat(false);
-  fake.runs.access.mockResolvedValue(access);
-  expect(await screen.findByText("Shared by Nadia Berger", undefined, { timeout: 5000 })).toBeTruthy();
+  const access = { workspaceId: "w_1", canManage: false, startedBy: "Nadia Berger", acknowledged: null, canAcknowledge: false, conversation };
+  await openChat(false, access);
+  expect(await screen.findByText("Shared by Nadia Berger")).toBeTruthy();
 });
 
 test("a conversation the viewer may only read opens in the chat too", async () => {

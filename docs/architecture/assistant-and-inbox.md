@@ -409,17 +409,8 @@
   person from the same source still open and finished no later than it is acknowledged too, each
   with its own Audit row, as each run's Audit lists them; a failure that came after the item was
   shown stays, and a source's next failure starts a new item. The run page acknowledges that run
-<<<<<<< e6cd8080
   only, and its item counts one less. Its person may acknowledge it, or, for a Job they may read
-  (`readableRun`, so never another person's conversation), a manager of its workspace; another person's workflow run, never (`mayAcknowledge`),
-||||||| 03c816a48
-  only, and its item counts one less. Its person may acknowledge it, or a manager of its workspace
-  who may read it (`readableRun`, so never another person's conversation or workflow run),
-=======
-  only, and its item counts one less. Its person may acknowledge it, or a manager of its workspace
-  who may read it (`readableRun`, so never another person's private conversation, a workflow's
-  chat included, nor a workflow run they started otherwise),
->>>>>>> 4f6dd7ec
+  (`readableRun`, so never another person's private conversation), a manager of its workspace; another person's workflow run, never (`mayAcknowledge`),
   checked at use on the locked run, in the run's own workspace whichever one the request names.
   The run page (`components/runs/RunFailure.tsx`) offers Acknowledge to them, and says who
   acknowledged it and when, to them only; `runs.access`, which the page polls, gives both, so one

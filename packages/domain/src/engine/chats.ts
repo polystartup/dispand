@@ -712,6 +712,8 @@ export class Chats {
     const out: Out[] = [];
     const chat = await this.db.transaction(async (tx) => {
       const going = await rootGoingLocked(tx, runId, this.refused, candidate?.id);
+      // Locked as sharing locks it, before the step as everywhere: no share lands between the check and the send.
+      const run = await lockRun(tx, runId);
       const [chat] = candidate ? await tx.select().from(stepRuns).where(eq(stepRuns.id, candidate.id)).for("update") : [];
       const [item] = await tx
         .select()
@@ -719,7 +721,6 @@ export class Chats {
         .where(and(eq(chatQueue.id, queuedId), eq(chatQueue.runId, runId), eq(chatQueue.state, "pending")))
         .for("update");
       if (!item || !chat || item.stepRunId !== chat.id) throw new EngineError("NOT_PENDING", message("engine.queuedGone"));
-      const [run] = await tx.select({ shareVersion: runs.shareVersion }).from(runs).where(eq(runs.id, runId));
       // Only into a turn under way that the harness can take it in; a skill may replace the session, so it waits.
       const live =
         going &&

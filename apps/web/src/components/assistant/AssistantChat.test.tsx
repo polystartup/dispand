@@ -258,7 +258,9 @@ test("an agent's chat that can't be made says so under the agent's name, its plu
 
 /** What `runs.access` tells of the conversation `runId`. */
 const access = (runId: string, conversation: { shared: boolean; mine: boolean }) => ({
+  workspaceId: "w_1",
   canManage: conversation.mine,
+  startedBy: conversation.mine ? null : "Ada",
   acknowledged: null,
   canAcknowledge: false,
   conversation: { id: runId, workspaceId: "w_1", version: 1, person: "Ada", ...conversation },

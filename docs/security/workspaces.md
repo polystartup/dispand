@@ -63,39 +63,26 @@
   wrote those changes until then; the rest of retention goes on for it.
 - **Runs are read through one condition.** A run in a conversation (`runs.conversation_id` names the run that
   began it: a chat points to itself, a consulted run to its asker's) is read by that conversation's person alone;
-<<<<<<< e6cd8080
-  anyone reads it once it is shared, which nothing does yet (`runs.shared_at`). A run in no conversation (a
+  anyone reads it once that person shares it (`runs.shared_at`). A run in no conversation (a
   button's, a schedule's, an event's, a poll's, a workflow's not opened by its chat, and what those consulted) is the workspace's:
   every member and every Job read it, whoever started it. The one exception is another person's Stem's Jobs (its schedules, its review).
   That holds for the runs made before this rule too, their prompts, outputs, transcripts and questions included. A Job reads those, itself
   and, when it is itself a conversation that isn't shared, its person's others with its own agent. A consulted Job reads no conversation but
-  itself, its asker's included; a Job in no conversation reads none. `workspace/run-starts.test.ts` goes through every way a run starts and says who reads each.
+  itself, its asker's included; a Job in no conversation reads none. In a shared conversation, a Job reads no run but itself and
+  those the workspace reads, since everyone reads its answers. `workspace/run-starts.test.ts` goes through every way a run starts and says who reads each.
   A Job an event started because a conversation wrote something is the workspace's, as what was written is: it names that conversation to its person alone.
   **Reading gives no control.** Everything that answers, stops, continues or acknowledges a run says itself who may, besides who reads it:
   a colleague's workflow run is stopped at a budget (`mayStop`, `spending/waits.ts`), stopped at its limit per Job (`itemJobs`,
   `spending/job-items.ts`) and its failure acknowledged (`mayAcknowledge`, `jobs/failures.ts`) by its starter alone, not by a manager
   either; a Job's inbox gives it, outside conversations, only what its own person's Jobs ask (`ownInbox`).
-||||||| 03c816a48
-  anyone reads it once it is shared, which nothing does yet (`runs.shared_at`). A run in no conversation (a
-  button, a schedule, an event, a poll, a Job started by hand) is read as before: the workspace's agent Jobs, a workflow run
-  by its starter, never another person's Stem. A Job reads less: itself; of the runs in no conversation, those its own
-  person started, never a colleague's, and their Stem's only when it is one of that Stem's; and, when it is itself a
-  conversation that isn't shared, its person's others with its own agent. A consulted Job reads no conversation but
-  itself, its asker's included; a Job in no conversation reads none.
-=======
-  anyone reads it once that person shares it (`runs.shared_at`). A run in no conversation (a
-  button, a schedule, an event, a poll, a Job started by hand) is read as before: the workspace's agent Jobs, a workflow run
-  by its starter, never another person's Stem. A Job reads less: itself; of the runs in no conversation, those its own
-  person started, never a colleague's, and their Stem's only when it is one of that Stem's; and, when it is itself a
-  conversation that isn't shared, its person's others with its own agent. A consulted Job reads no conversation but
-  itself, its asker's included; a Job in no conversation reads none. In a shared conversation, a Job reads no run but itself and
-  those the workspace reads, since everyone reads its answers.
->>>>>>> 4f6dd7ec
   The same condition (`readableRun`) serves the transcript, the steps, the lists, the search, the consults between runs
   and the Jobs tools (`jobs_list`, `jobs_get`, `jobs_show`). A run created without its pointer would be the workspace's, so the
   database refuses a chat Job without one (`db/private-conversations-migration.test.ts`, `rpc/run-controls.test.ts`).
   A run named by its id is read through one entrance (`inReadableRun`), which answers the same "not found" for an id of
-  no run and for one the caller can't read (to the members of an organization the install refuses, a run of theirs answers that refusal). Every other file that names a table or a column holding what a run says
+  no run and for one the caller can't read (to the members of an organization the install refuses, a run of theirs answers that refusal).
+  A read is several statements, so access is checked again after the last one: one under way when its person stops sharing gives nothing at
+  all, rather than what they said since (`stillReadable`, also around an open page's whole reads, a Job's consults, setup and spending), and a list leaves out a run that is no longer theirs to read. A page's later events
+  are each read first, then checked. Every other file that names a table or a column holding what a run says
   is listed, with what keeps its reads right, in `db/run-content.test.ts`: a new one fails until it is. The test doesn't see
   a name inside raw `sql` text: review does.
   A run's id alone tells that a conversation exists and when it started, so what names a run (what caused a Job, its trigger and its prompt included, who

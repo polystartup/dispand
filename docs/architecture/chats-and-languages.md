@@ -59,7 +59,7 @@ open, or an answer given after the agent's last message, resumes where it ran in
 transcript can take it. A personal step follows only when its owner continues it explicitly,
 which chooses its credential again. A live session is never moved. An open chat says under its
 last one that its agent moved (`runs.moved`, `engine/moved.ts`, `ChatMoved.tsx`): to another runner, from the next message or, while its
-session is still open, after a pause; or to another model address (`harnesses.address_changed_at`, which a cloud session reads
+session is still open and takes its messages (not once shared, or stopped, since it began), after a pause; or to another model address (`harnesses.address_changed_at`, which a cloud session reads
 at each call). It is read from the harness the chat goes on with, as it is, never stored with the chat, so it goes once a message went there, and isn't shown to a
 person who picked another harness themselves.
 

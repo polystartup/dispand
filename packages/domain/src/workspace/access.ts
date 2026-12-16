@@ -62,9 +62,10 @@ export async function privacyOf(db: Db | Tx, runId: string): Promise<Privacy> {
  * `privacyOf` for what the Job writes, with `late` when its conversation is shared but the Job's session, or the one
  * that asked it, began before that (`step_runs.share_version`): what it holds may still be private, so it keeps it as a
  * private conversation does, until its person's next message starts a new session. Asked at each write: sharing never
- * waits for a turn to end.
+ * waits for a turn to end. `shareVersion`: what the session that writes began under, when its call was admitted
+ * (`JobIdentity`): one still under way may find the next session there.
  */
-export async function writePrivacyOf(db: Db | Tx, runId: string): Promise<Privacy & { late?: true }> {
+export async function writePrivacyOf(db: Db | Tx, { runId, shareVersion }: { runId: string; shareVersion?: number }): Promise<Privacy & { late?: true }> {
   const privacy = await privacyOf(db, runId);
   if (privacy.kind !== "workspace") return privacy;
   const conversation = alias(runs, "run_conversation");
@@ -72,7 +73,13 @@ export async function writePrivacyOf(db: Db | Tx, runId: string): Promise<Privac
     .select({ id: conversation.id, personId: conversation.ownerId })
     .from(runs)
     .innerJoin(conversation, eq(conversation.id, runs.conversationId))
-    .innerJoin(stepRuns, and(eq(stepRuns.runId, runs.id), ne(stepRuns.shareVersion, conversation.shareVersion)))
+    .innerJoin(
+      stepRuns,
+      and(
+        eq(stepRuns.runId, runs.id),
+        or(ne(stepRuns.shareVersion, conversation.shareVersion), shareVersion === undefined ? undefined : ne(conversation.shareVersion, shareVersion)),
+      ),
+    )
     .where(eq(runs.id, runId))
     .limit(1);
   if (!late) return privacy;
@@ -89,15 +96,8 @@ export async function writePrivacyOf(db: Db | Tx, runId: string): Promise<Privac
  * at use, so sharing and stopping carry every run it consulted. A person's conversations are those they started. A Job
  * that is itself a conversation, not shared, has those its person started with its own agent: anyone who may edit an
  * agent could have it write down what it reads, so no agent reads what its person told another one. A consulted Job has
-<<<<<<< e6cd8080
- * none and reads itself alone, since it answers another agent; a Job in no conversation has none either.
-||||||| 03c816a48
- * none and reads itself alone, since it answers another agent; a Job in no conversation has none either. What isn't
- * shared, a Job reads only within the rule for runs in none.
-=======
- * none and reads itself alone, since it answers another agent; a Job in no conversation has none either. What isn't
- * shared, a Job reads only within the rule for runs in none; one in a shared conversation, only those the workspace reads.
->>>>>>> 4f6dd7ec
+ * none and reads itself alone, since it answers another agent; a Job in no conversation has none either. One in a
+ * shared conversation reads only what the workspace reads, so not even its own Stem's Jobs: everyone reads its answers.
  */
 export function readableRun(context: RunReader) {
   const assistantChat = exists(
@@ -141,19 +141,13 @@ export function readableRun(context: RunReader) {
     within,
     or(
       ofConversation(isNotNull(conversation.sharedAt)),
-      // The workspace's, but another person's Stem's.
-      and(isNull(runs.conversationId), or(and(eq(runs.agentId, job.agentId), eq(runs.ownerId, context.ownerId)), not(assistantChat))),
+      // The workspace's, but a Stem's: that Stem's own, unless its conversation is shared.
+      and(isNull(runs.conversationId), or(and(eq(runs.agentId, job.agentId), eq(runs.ownerId, context.ownerId), not(inShared)), not(assistantChat))),
       and(
         // Its person's runs, but an Assistant's only when it is that Assistant's.
         eq(runs.ownerId, context.ownerId),
         or(eq(runs.agentId, job.agentId), not(assistantChat)),
         or(
-<<<<<<< e6cd8080
-||||||| 03c816a48
-          isNull(runs.conversationId),
-=======
-          and(isNull(runs.conversationId), or(not(inShared), and(eq(runs.source, "agent"), not(assistantChat)))),
->>>>>>> 4f6dd7ec
           // A consulted Job reads itself.
           eq(runs.id, job.runId),
           ofConversation(and(sql`${conversation.ownerId} = ${person}`, eq(conversation.agentId, job.agentId))),
@@ -166,8 +160,19 @@ export function readableRun(context: RunReader) {
 export const runNotFound = () => new ORPCError("NOT_FOUND", message("workflows.runNotFound"));
 
 /**
+ * What `read` gives of the run, once it is still the reader's to read after it. `read` checks first and is several
+ * statements: between two, its person may stop sharing and go on, and the later one finds what they then said. All of it
+ * is older than this check, so either the sharing had not ended when it was read, or the reader gets none of it.
+ */
+export async function stillReadable<T>(reader: RunReader, runId: string, read: () => Promise<T>, notFound = runNotFound): Promise<T> {
+  const value = await read();
+  if (!(await readableIds(reader, [runId])).has(runId)) throw notFound();
+  return value;
+}
+
+/**
  * The entrance to a run named by its id: `read` in its workspace's scope, with its row and its place, once the caller
- * is admitted there and `readableRun` lets them read it. Every refusal answers `notFound`, as for an id of no run.
+ * is admitted there and `readableRun` lets them read it, before and after (`stillReadable`). Every refusal answers `notFound`, as for an id of no run.
  */
 export async function inReadableRun<T>(
   context: InitialContext & { ownerId: string },
@@ -176,14 +181,21 @@ export async function inReadableRun<T>(
   notFound = runNotFound,
 ): Promise<T> {
   const place = runId === undefined ? undefined : await placeOfRun(context.db, runId);
-  return inPlacedScope(context, place, notFound, async () => {
-    const [run] = await context.db
-      .select()
-      .from(runs)
-      .where(and(eq(runs.id, runId!), readableRun(context)));
-    if (!run) throw notFound();
-    return read(run, place!);
-  });
+  return inPlacedScope(context, place, notFound, () =>
+    stillReadable(
+      context,
+      runId!,
+      async () => {
+        const [run] = await context.db
+          .select()
+          .from(runs)
+          .where(and(eq(runs.id, runId!), readableRun(context)));
+        if (!run) throw notFound();
+        return read(run, place!);
+      },
+      notFound,
+    ),
+  );
 }
 
 /**

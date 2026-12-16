@@ -12,7 +12,7 @@ import { knownTimezone } from "../workflows/schedule.ts";
 import { engineError, runQuestion } from "../workflows/procedures.ts";
 import { jobAgentNameSql } from "./agent-name.ts";
 import { consultsOfJob } from "./consults.ts";
-import { inReadableRun, readableIds, readableRun, runNotFound, type RunReader } from "../workspace/access.ts";
+import { inReadableRun, readableIds, readableRun, runNotFound, type RunReader, stillReadable } from "../workspace/access.ts";
 import { recordingReads } from "../workspace/private-reads.ts";
 import { message } from "../messages/index.ts";
 
@@ -83,14 +83,16 @@ const def = signedInProcedure.input(z.object({ runId: z.string() })).handler(({ 
 );
 
 /** The consults of a Job, for its page: those it asked, and the one it answers (`consults.ts`). */
-const consults = memberProcedure.input(z.object({ runId: z.string() })).handler(async ({ input, context }) => {
-  const [run] = await context.db
-    .select({ id: runs.id, workspaceId: runs.workspaceId, cause: runs.cause })
-    .from(runs)
-    .where(and(eq(runs.id, input.runId), visibleJobs(context)));
-  if (!run) throw runNotFound();
-  return consultsOfJob(asReader(context), run);
-});
+const consults = memberProcedure.input(z.object({ runId: z.string() })).handler(({ input, context }) =>
+  stillReadable(asReader(context), input.runId, async () => {
+    const [run] = await context.db
+      .select({ id: runs.id, workspaceId: runs.workspaceId, cause: runs.cause })
+      .from(runs)
+      .where(and(eq(runs.id, input.runId), visibleJobs(context)));
+    if (!run) throw runNotFound();
+    return consultsOfJob(asReader(context), run);
+  }),
+);
 
 /**
  * A Job as `jobs.list` and `jobs.get` show it: what made it, how it went, never its token or
@@ -114,11 +116,14 @@ function causeView(cause: JobCause, readable: Set<string>) {
 }
 
 type JobRow = Awaited<ReturnType<typeof selectJobs>>[number];
-/** The Jobs the causes of `rows` name that the reader can open. */
+/** Of these Jobs, and those their causes name, the ones the reader can open. */
 const readableCauses = (reader: RunReader, rows: JobRow[]) =>
   readableIds(
     reader,
-    rows.flatMap(({ run: { cause } }) => (cause?.kind === "event" ? [cause.jobId, cause.rootJobId] : cause?.kind === "consult" ? [cause.jobId] : [])),
+    rows.flatMap(({ run: { id, cause } }) => [
+      id,
+      ...(cause?.kind === "event" ? [cause.jobId, cause.rootJobId] : cause?.kind === "consult" ? [cause.jobId] : []),
+    ]),
   );
 
 /** Jobs with their agent's name, as `jobView` takes them. */
@@ -162,9 +167,11 @@ const list = memberProcedure
             .orderBy(asc(questions.createdAt))
         : [];
       const readable = await readableCauses(asReader(reader), rows);
+      // Their questions are newer than the rows: one no longer shared since is left out (`stillReadable`).
+      const shown = rows.filter((r) => readable.has(r.run.id));
       return {
-        value: rows.map((r) => ({ ...jobView(r, readable), openQuestionIds: open.filter((q) => q.runId === r.run.id).map((q) => q.id) })),
-        from: rows.map((r) => r.run.conversationId),
+        value: shown.map((r) => ({ ...jobView(r, readable), openQuestionIds: open.filter((q) => q.runId === r.run.id).map((q) => q.id) })),
+        from: shown.map((r) => r.run.conversationId),
       };
     }),
   );

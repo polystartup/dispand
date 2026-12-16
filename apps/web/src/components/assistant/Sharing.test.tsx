@@ -9,7 +9,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 vi.mock("../../lib/api.ts", async () => (await import("../../test/fake-api.ts")).apiModule());
 const { fake, idleStream } = await import("../../test/fake-api.ts");
-const { cliHarness, cloudHarness, runnerRow } = await import("../../test/fixtures.ts");
+const { cliHarness, cloudHarness, runnerRow, runRow } = await import("../../test/fixtures.ts");
 vi.mock("@tanstack/react-router", () => ({ retainSearchParams: () => () => ({}), useNavigate: () => vi.fn() }));
 const { WhoReads, WhoWillRead } = await import("./Sharing.tsx");
 const { useSharing } = await import("../../lib/sharing.ts");
@@ -28,7 +28,9 @@ const answer = async (ask: { version: number }, shared: boolean) => {
 };
 const told = (given: Partial<Conversation> = {}) =>
   fake.runs.access.mockImplementation(async () => ({
+    workspaceId: "w_1",
     canManage: true,
+    startedBy: null,
     acknowledged: null,
     canAcknowledge: false,
     conversation: { id: "run_1", workspaceId: "w_1", ...server, mine: true, person: "Ada", ...given },
@@ -265,7 +267,9 @@ test("where the browser refuses the clipboard, the link is there to copy by hand
 test("nothing is said before it is known, and whoever may not change it reads plain text", async () => {
   let known!: (value: Outputs["runs"]["access"]) => void;
   const page = (given: Partial<Conversation>): Outputs["runs"]["access"] => ({
+    workspaceId: "w_1",
     canManage: false,
+    startedBy: null,
     acknowledged: null,
     canAcknowledge: false,
     conversation: { id: "run_1", workspaceId: "w_1", shared: true, version: 1, mine: false, person: "Nadia Berger", ...given },
@@ -289,6 +293,21 @@ test("nothing is said before it is known, and whoever may not change it reads pl
     expect(await screen.findByText(said)).toBeTruthy();
     expect(screen.queryByRole("button")).toBeNull();
   }
+});
+
+test("a conversation whose content was removed can't be shared any more, but one shared before can be stopped", async () => {
+  fake.runs.stream.mockImplementation((async (_input: unknown, { signal }: { signal: AbortSignal }) =>
+    (async function* () {
+      const run = runRow({ id: "run_1", contentRemovedAt: new Date() });
+      yield { type: "snapshot", run, steps: [], messages: [], questions: [], queue: [] };
+      await new Promise((resolve) => signal.addEventListener("abort", resolve));
+    })()) as never);
+  server = { shared: true, version: 1 };
+  const { user, dialog } = await open(SHARED);
+  await user.click(dialog.getByRole("button", { name: "Stop sharing" }));
+  await waitFor(() => expect(screen.queryByRole("button")).toBeNull());
+  expect(screen.getByText("Private")).toBeTruthy();
+  expect(server).toEqual({ shared: false, version: 2 });
 });
 
 test("an empty conversation says who will read it, and on a runner which machine keeps a copy and who can reach it there", async () => {

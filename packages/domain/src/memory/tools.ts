@@ -175,7 +175,7 @@ async function writable(
   rights: Rights,
   proposed: boolean,
 ): Promise<MemoryScope | string> {
-  const privacy = await writePrivacyOf(db, job.runId);
+  const privacy = await writePrivacyOf(db, job);
   if (privacy.kind === "consulted") return CONSULTED;
   if (input.scope === "person") {
     if (privacy.kind !== "private") return NOT_PRIVATE;

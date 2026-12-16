@@ -62,13 +62,7 @@ const ALLOWED: [string, string, string, number, Kind][] = [
   [
     "workflows/procedures.ts",
     "access",
-<<<<<<< e6cd8080
-    "return { workspaceId: place.workspaceId, canManage: run.ownerId === context.ownerId, startedBy: starter?.name ?? null, acknowledged: may && failure?.at ? { at: failure.at, by: failure.by } : null, canAcknowledge: may && !!failure?.open, };",
-||||||| 03c816a48
-    "return { canManage: run.ownerId === context.ownerId, acknowledged: may && failure?.at ? { at: failure.at, by: failure.by } : null, canAcknowledge: may && !!failure?.open, };",
-=======
-    "return { canManage: run.ownerId === context.ownerId, acknowledged: may && failure?.at ? { at: failure.at, by: failure.by } : null, canAcknowledge: may && !!failure?.open, conversation: await sharingOf(context.db, run, context.ownerId), };",
->>>>>>> 4f6dd7ec
+    "return { workspaceId: place.workspaceId, canManage: run.ownerId === context.ownerId, startedBy: starter?.name ?? null, acknowledged: may && failure?.at ? { at: failure.at, by: failure.by } : null, canAcknowledge: may && !!failure?.open, conversation: await sharingOf(context.db, run, context.ownerId), };",
     1,
     "caller",
   ],
@@ -115,13 +109,7 @@ const ALLOWED: [string, string, string, number, Kind][] = [
   ["platform/tools.ts", "deletedTriggerBudget", "const person = job.ownerId;", 1, "identity"],
   ["platform/tools.ts", "deletedAgentHolds", "const person = job.ownerId;", 1, "identity"],
   ["platform/token.ts", "jobOfToken", "if (!run?.agentId || !run.tokenHash || !run.ownerId) return null;", 1, "identity"],
-  [
-    "platform/cloud.ts",
-    "jobOfSession",
-    "return row?.agentId && row.ownerId ? { runId: row.runId, ownerId: row.ownerId, workspaceId: row.workspaceId, agentId: row.agentId } : null;",
-    1,
-    "identity",
-  ],
+  ["platform/cloud.ts", "jobOfSession", "return row?.agentId && row.ownerId ? { ...row, ownerId: row.ownerId, agentId: row.agentId } : null;", 1, "identity"],
   [
     "engine/tooling.ts",
     "sessionTooling",
@@ -460,7 +448,7 @@ const ALLOWED: [string, string, string, number, Kind][] = [
   [
     "platform/token.ts",
     "jobOfToken",
-    "return { runId: run.id, ownerId: run.ownerId, workspaceId: run.workspaceId, agentId: run.agentId, scope, traceId: run.traceId, spanId: run.spanId };",
+    "return { runId: run.id, ownerId: run.ownerId, workspaceId: run.workspaceId, agentId: run.agentId, shareVersion: live.shareVersion ?? undefined, scope, traceId: run.traceId, spanId: run.spanId, };",
     1,
     "identity",
   ],

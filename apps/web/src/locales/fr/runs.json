@@ -21,12 +21,8 @@
   "questions": "Questions ({{count}})",
   "page": {
     "continue": "Continuer dans le chat",
-<<<<<<< e6cd8080
-    "theirs": "En lecture seule : cette exécution appartient à {{name}}.",
-||||||| 03c816a48
-=======
     "open": "Ouvrir dans le chat",
->>>>>>> 4f6dd7ec
+    "theirs": "En lecture seule : cette exécution appartient à {{name}}.",
     "readOnly": "Vous pouvez lire cette conversation, mais pas la poursuivre.",
     "failed": "Impossible de charger cette exécution.",
     "runs": "Exécutions",

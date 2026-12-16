@@ -14,7 +14,7 @@ import { logError } from "../log.ts";
 import { message, type MessageKey } from "../messages/index.ts";
 import { managerProcedure, memberProcedure, notJob } from "../rpc/context.ts";
 import { blocksSetup, setupReadiness } from "../platform/readiness.ts";
-import { readableRun, runNotFound } from "../workspace/access.ts";
+import { readableRun, runNotFound, stillReadable } from "../workspace/access.ts";
 import { CATALOG, catalogEntry, declaredActions, defaultDisabled, fillHeaders, MissingSetting, runnerSnippet, searchCatalog } from "./catalog.ts";
 import { AUTHS, TRANSPORTS } from "./mcp.ts";
 import { oauthStep, oauthStore } from "./oauth-store.ts";
@@ -499,13 +499,16 @@ export async function ownRun(context: Pick<InitialContext, "db" | "job"> & Admit
 const setupReadinessOf = memberProcedure
   .use(notJob)
   .input(z.object({ runId: z.string().max(100) }))
-  .handler(async ({ input, context }) => {
-    const [read] = await context.db
-      .select({ id: runs.id })
-      .from(runs)
-      .where(and(eq(runs.id, input.runId), eq(runs.workspaceId, context.access.workspaceId), readableRun({ db: context.db, ownerId: context.actorId })));
-    if (!read) throw runNotFound();
-    return setupReadiness(context, context.access.workspaceId, input.runId, context.actorId);
+  .handler(({ input, context }) => {
+    const reader = { db: context.db, ownerId: context.actorId };
+    return stillReadable(reader, input.runId, async () => {
+      const [read] = await context.db
+        .select({ id: runs.id })
+        .from(runs)
+        .where(and(eq(runs.id, input.runId), eq(runs.workspaceId, context.access.workspaceId), readableRun(reader)));
+      if (!read) throw runNotFound();
+      return setupReadiness(context, context.access.workspaceId, input.runId, context.actorId);
+    });
   });
 
 const refresh = memberProcedure.input(z.object({ id: z.string() })).handler(async ({ input, context }) => {

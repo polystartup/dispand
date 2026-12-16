@@ -299,15 +299,9 @@ const LISTED: Record<string, string[]> = {
   "tools/store.ts": ["lock ? no key update"],
   // A trigger's creation, edit and deletion take its agent first (`holdAgent`). An edit: then its row, its
   // waiting items through `lockFires`, then the row's write.
-<<<<<<< e6cd8080
   "triggers/procedures.ts": ["insert triggers", "lock triggers update", "lockAgents", "lockFires", "update pollItems", "update triggers"],
-||||||| 03c816a48
-  "triggers/procedures.ts": ["insert triggers", "lock triggers update", "lockFires", "update pollItems", "update triggers"],
-=======
-  "triggers/procedures.ts": ["insert triggers", "lock triggers update", "lockFires", "update pollItems", "update triggers"],
   // A conversation shared or no longer: its own row, after its `lockRun`.
   "workflows/sharing.ts": ["update runs"],
->>>>>>> 4f6dd7ec
 };
 
 test("every lock and write of a trigger, its runs and its fires is the order's, or listed with its place in it", () => {

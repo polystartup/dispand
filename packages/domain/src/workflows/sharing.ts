@@ -4,8 +4,7 @@ import { z } from "zod";
 import { recordAudit } from "../audit/record.ts";
 import type { Db } from "../db/client.ts";
 import { runs, user } from "../db/schema.ts";
-import { defOf, lockRun } from "../engine/step-rows.ts";
-import { runView } from "../engine/views.ts";
+import { lockRun } from "../engine/step-rows.ts";
 import { errorKind } from "../log.ts";
 import { message } from "../messages/index.ts";
 import { notJob, signedInProcedure } from "../rpc/context.ts";
@@ -68,9 +67,9 @@ const setShared = (shared: boolean) =>
           changes.add(1, { "dispand.share.asked": asked, "dispand.result": result });
           if (changed) {
             // Each page open on it, or on what it consulted, checks again at the next event of its run: a quiet one gets this.
-            const inIt = await db.select().from(runs).where(eq(runs.conversationId, found.id));
-            for (const run of inIt)
-              context.engine.events.publish(run.id, { type: "run", run: runView(run, run.def || run.workflowId ? await defOf(run, db) : null) });
+            const inIt = await db.select({ id: runs.id }).from(runs).where(eq(runs.conversationId, found.id));
+            // Read again by each page, so none is told a status older than the engine's last.
+            for (const { id } of inIt) context.engine.events.publish(id, { type: "changed", rows: [{ kind: "run", id }] });
           }
           return state;
         }),

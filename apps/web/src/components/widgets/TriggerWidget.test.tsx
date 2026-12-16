@@ -111,7 +111,9 @@ test("a chat on a dashboard says who reads it, and its person shares it and stop
   fake.agents.list.mockResolvedValue([agentRow({ id: "agent_1", name: "Quill" })]);
   let sharing = { shared: false, version: 1 };
   fake.runs.access.mockImplementation(async () => ({
+    workspaceId: "w_1",
     canManage: false,
+    startedBy: null,
     acknowledged: null,
     canAcknowledge: false,
     conversation: { id: "run_1", workspaceId: "w_1", ...sharing, mine: true, person: "Ada" },

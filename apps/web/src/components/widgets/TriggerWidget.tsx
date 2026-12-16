@@ -63,16 +63,8 @@ export function TriggerWidget({ widget, editing }: Props) {
       ) : shown === "chat" ? (
         <ChatPanel
           surfaceKey={surfaceKey}
-<<<<<<< e6cd8080
           triggerId={widget.triggerId}
-          pickerAgentId={jobDef.data?.trigger.field.type === "chat" ? jobDef.data.trigger.field.agentId : trigger.data.agentId}
-||||||| 03c816a48
-          start={start}
-          pickerAgentId={jobDef.data?.trigger.field.type === "chat" ? jobDef.data.trigger.field.agentId : trigger.data.agentId}
-=======
-          start={start}
           pickerAgentId={agentId}
->>>>>>> 4f6dd7ec
           onPickAgent={(agent) => void navigate({ to: "/assistant", search: { agent } })}
           runId={runId}
           onRunStarted={setChosen}

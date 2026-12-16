@@ -5,18 +5,10 @@ import { Link, Navigate, useNavigate } from "@tanstack/react-router";
 import { qualifiedName } from "@dispand/domain/plugins/names";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
-<<<<<<< e6cd8080
 import { orpc } from "../../lib/api.ts";
-||||||| 03c816a48
-import { api, orpc } from "../../lib/api.ts";
-import { localTimezone } from "../agents/TriggerSheet.tsx";
-=======
-import { api, orpc } from "../../lib/api.ts";
 import { conversationTarget, type Conversation as Row } from "../../lib/conversation-link.ts";
 import { forgetRun } from "../../lib/query-client.ts";
 import { useRunWatch } from "../../lib/run-watch.ts";
-import { localTimezone } from "../agents/TriggerSheet.tsx";
->>>>>>> 4f6dd7ec
 import { useWorkspaces } from "../../lib/workspace.tsx";
 import { CloudConnect } from "../settings/CloudConnect.tsx";
 import { HarnessSheet } from "../settings/HarnessSheet.tsx";
@@ -282,9 +274,7 @@ function Conversation({
         assistantAgentId={stem ? agentId : undefined}
         pickerAgentId={agentId}
         onPickAgent={onPickAgent}
-        start={(skillId, chatSelection, changeSeen) =>
-          api.jobs.start({ triggerId, timezone: localTimezone(), changeSeen, ...(skillId ? { skillId } : {}), ...(chatSelection ? { chatSelection } : {}) })
-        }
+        triggerId={triggerId}
         runId={runId}
         onRunStarted={(id) => {
           onStarted(id);
@@ -346,44 +336,8 @@ function Frame({
           {expanded ? <Minimize2 aria-hidden /> : <Maximize2 aria-hidden />}
         </Button>
       </header>
-<<<<<<< e6cd8080
-      <section aria-label={t("chat", { assistant: assistantName })} className="flex min-h-0 flex-1 flex-col">
-        <ChatPanel
-          surfaceKey={surfaceKey}
-          assistantAgentId={stem ? agentId : undefined}
-          pickerAgentId={agentId}
-          onPickAgent={onPickAgent}
-          triggerId={triggerId}
-          runId={runId}
-          onRunStarted={(id) => {
-            setStartedHere(id);
-            onOpen(id, { replace: true });
-          }}
-          welcome={stem ? t("welcome") : undefined}
-          firstMeeting={justMet && jobs.data.length === 0}
-        />
-||||||| 03c816a48
-      <section aria-label={t("chat", { assistant: assistantName })} className="flex min-h-0 flex-1 flex-col">
-        <ChatPanel
-          surfaceKey={surfaceKey}
-          assistantAgentId={stem ? agentId : undefined}
-          pickerAgentId={agentId}
-          onPickAgent={onPickAgent}
-          start={(skillId, chatSelection, changeSeen) =>
-            api.jobs.start({ triggerId, timezone: localTimezone(), changeSeen, ...(skillId ? { skillId } : {}), ...(chatSelection ? { chatSelection } : {}) })
-          }
-          runId={runId}
-          onRunStarted={(id) => {
-            setStartedHere(id);
-            onOpen(id, { replace: true });
-          }}
-          welcome={stem ? t("welcome") : undefined}
-          firstMeeting={justMet && jobs.data.length === 0}
-        />
-=======
       <section aria-label={label} className="flex min-h-0 flex-1 flex-col">
         {children}
->>>>>>> 4f6dd7ec
       </section>
     </div>
   );

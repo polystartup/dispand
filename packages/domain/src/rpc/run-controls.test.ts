@@ -429,7 +429,6 @@ test("run controls › everyone in the workspace reads a colleague's workflow ru
   const runId = "flow";
   const controls: [string, object][] = [
     ["assistantCommands", { agentId: s.clerk.id, runId }],
-    ["tools.setupReadiness", { runId }],
     ["tools.authorize", { id: "tool_none", runId }],
     ["tools.fillSettings", { id: "tool_none", settings: {}, runId }],
     ["plugins.setUp", { id: "plugin_none", pick: { agents: [], primitives: [], triggers: [] }, reviewed: "a".repeat(64), runId }],
@@ -441,13 +440,16 @@ test("run controls › everyone in the workspace reads a colleague's workflow ru
     ["runs.sendChat", { runId, text: "And this" }],
     ["runs.interruptChat", { runId, turnId: "turn" }],
     ["runs.stop", { runId }],
+    ["runs.share", { runId, version: 0 }],
+    ["runs.unshare", { runId, version: 0 }],
     ["questions.answer", { questionId: "flow_q", answer: { kind: "permission", decision: "allow" } }],
     ["questions.consent", { questionId: "flow_q" }],
     ["runs.acknowledge", { runId: "flow_failed" }],
     ["runs.acknowledge", { runId: "flow_failed", earlier: true }],
   ];
   // Every control that names a run or its question; a notice's are its addressee's (`spending/job-items.test.ts`).
-  expect(STARTERS.filter((path) => !controls.some(([c]) => c === path))).toEqual([]);
+  // Its setup card is read like the rest of it, and changes nothing.
+  expect(STARTERS.filter((path) => !controls.some(([c]) => c === path))).toEqual(["tools.setupReadiness"]);
   const before = await state(db);
   for (const as of [s.bo, s.mia, s.owner, s.job, s.outside, s.inside] as Reader[]) {
     for (const id of ["flow", "flow_failed"]) expect(await answered("runs.get", { runId: id }, as), who(as)).toMatchObject({ out: { run: { id } } });

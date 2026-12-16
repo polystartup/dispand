@@ -90,14 +90,8 @@ all of its members. [workspaces.md](workspaces.md), [agents.md](agents.md),
 - the workspace's settings, its Audit and who is in it;
 - acknowledging the failure of a Job it may read, another member's too (`runs.acknowledge`): the
   failure leaves that member's Inbox and bell, the run stays failed, and an Audit row names the
-<<<<<<< e6cd8080
-  manager. Never another person's conversation or Assistant's Job, which it can't read, nor their workflow run, which it reads.
-||||||| 03c816a48
-  manager. Never another person's Assistant chat or workflow run, which it can't read.
-=======
-  manager. Never another person's private conversation, a workflow's chat included, nor a workflow
-  run they started otherwise, which it can't read; a conversation they shared, it can.
->>>>>>> 4f6dd7ec
+  manager. Never another person's private conversation or Assistant's Job, which it can't read, nor their workflow run, which it reads;
+  a Job of a conversation they shared, it can.
 
 **Out of reach:** another person's Assistant, pages and Inbox through the app (but see the harness
 above); a stored secret's value; the organization's files limit and data retention.
