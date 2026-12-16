@@ -6,7 +6,6 @@ import { qualifiedName } from "@dispand/domain/plugins/names";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { api, orpc } from "../../lib/api.ts";
-import { localTimezone } from "../agents/TriggerSheet.tsx";
 import { useWorkspaces } from "../../lib/workspace.tsx";
 import { CloudConnect } from "../settings/CloudConnect.tsx";
 import { HarnessSheet } from "../settings/HarnessSheet.tsx";
@@ -251,9 +250,7 @@ function Conversation({
           assistantAgentId={stem ? agentId : undefined}
           pickerAgentId={agentId}
           onPickAgent={onPickAgent}
-          start={(skillId, chatSelection, changeSeen) =>
-            api.jobs.start({ triggerId, timezone: localTimezone(), changeSeen, ...(skillId ? { skillId } : {}), ...(chatSelection ? { chatSelection } : {}) })
-          }
+          triggerId={triggerId}
           runId={runId}
           onRunStarted={(id) => {
             setStartedHere(id);

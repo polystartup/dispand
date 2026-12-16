@@ -171,7 +171,7 @@ const update = managerProcedure
       // writing (`platform/spending-proposals.ts`), so one never outlives the address it was approved for.
       const where = and(eq(harnessesTable.id, id), eq(harnessesTable.workspaceId, context.access.workspaceId));
       const [locked] = await tx
-        .select({ kind: harnessesTable.kind, baseUrl: harnessesTable.baseUrl, runnerId: harnessesTable.runnerId, systemPrompt: harnessesTable.systemPrompt })
+        .select({ kind: harnessesTable.kind, baseUrl: harnessesTable.baseUrl, runnerId: harnessesTable.runnerId, systemPrompt: harnessesTable.systemPrompt, permissionMode: harnessesTable.permissionMode })
         .from(harnessesTable)
         .where(where)
         .for("update");
@@ -191,6 +191,7 @@ const update = managerProcedure
           harnessKind: updated!.kind,
           ...(readdressed ? { address: "changed" } : {}),
           ...((updated!.systemPrompt || null) !== (locked?.systemPrompt || null) ? { instructions: "changed" } : {}),
+          ...(updated!.permissionMode !== locked?.permissionMode ? { permissions: "changed" } : {}),
           ...(updated!.runnerId && updated!.runnerId !== locked?.runnerId ? { runnerId: updated!.runnerId } : {}),
         },
       });

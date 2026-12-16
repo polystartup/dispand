@@ -16,6 +16,7 @@ import {
   skillPackages,
   tables as tablesTable,
   tools as toolsTable,
+  triggers,
 } from "../db/schema.ts";
 import { message } from "../messages/index.ts";
 import { MEMORY_TARGETS } from "../memory/model.ts";
@@ -35,7 +36,7 @@ import { enabledActions, defaultUnasked } from "../tools/catalog.ts";
 import { StorableText } from "../workflows/model.ts";
 import { agentInUse } from "../workflows/procedures.ts";
 import { assistantGuard, ensureAssistant, findAssistant } from "./builtin.ts";
-import { ensureChat } from "./chat-trigger.ts";
+import { ensureChat, firstChatTrigger } from "./chat-trigger.ts";
 import { consultsOf, MAX_CONSULTS, pairProblem, ROUTING_MODES, setConsults, type ConsultEntry } from "./consults.ts";
 import { escalationsOf, MAX_ESCALATIONS, members, setEscalations } from "./escalations.ts";
 import { lockConsults } from "../engine/consults.ts";
@@ -841,12 +842,23 @@ const chat = memberProcedure
 
 /**
  * Whether someone else changed the agent since the person last started a conversation with it (`changedForNew`), for the conversation they
- * are about to start on it, on the harness they picked if any. Polled by a new conversation's page.
+ * are about to start on it: on the harness they picked if any, from the chat trigger it starts from (left out, the one the
+ * agent opens on). Polled by a new conversation's page.
  */
 const changed = memberProcedure
   .use(notJob)
-  .input(z.object({ agentId: z.string().max(64), harnessId: z.string().max(64).optional() }))
-  .handler(async ({ input, context }) => changedForNew(context.db, await find(context, input.agentId), context.actorId, input.harnessId));
+  .input(z.object({ agentId: z.string().max(64), harnessId: z.string().max(64).optional(), triggerId: z.string().max(64).optional() }))
+  .handler(async ({ input, context }) => {
+    const agent = await find(context, input.agentId);
+    const [trigger] = input.triggerId
+      ? await context.db
+          .select({ id: triggers.id })
+          .from(triggers)
+          .where(and(eq(triggers.id, input.triggerId), eq(triggers.agentId, agent.id)))
+      : await firstChatTrigger(context.db, agent.id);
+    if (input.triggerId && !trigger) throw new ORPCError("NOT_FOUND", message("triggers.notFound"));
+    return changedForNew(context.db, agent, context.actorId, { harnessId: input.harnessId, triggerId: trigger?.id });
+  });
 
 export const agents = {
   create,

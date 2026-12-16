@@ -36,18 +36,18 @@ export const keyOf = (err: unknown) => (err as { data?: { key?: string } } | nul
 
 /**
  * Whether someone else changed the agent since the person last wrote, as it reaches their conversation
- * (`runs.changed`), or the one they are about to start on `agentId` (`agents.changed`; none for a workflow's,
+ * (`runs.changed`), or the one they are about to start on `agentId` from its chat `triggerId` (`agents.changed`; none for a workflow's,
  * which reads no other). `enabled`: the chat is the one shown. `seen` is what the page showed when a message
  * goes (`changeSeen`); `holds`, whether the server held it back for a change since, which then shows (`held`).
  */
 export function useAgentChange(
-  { runId, agentId, harnessId }: { runId: string | null; agentId: string | undefined; harnessId: string | undefined },
+  { runId, agentId, triggerId, harnessId }: { runId: string | null; agentId: string | undefined; triggerId: string | undefined; harnessId: string | undefined },
   { enabled, messages, status }: { enabled: boolean; messages: number; status: string | undefined },
 ) {
   const polled = { retry: false, refetchInterval: untilRefused } as const;
   const started = useQuery({ ...orpc.runs.changed.queryOptions({ input: { runId: runId ?? "" } }), ...polled, enabled: enabled && !!runId });
   const fresh = useQuery({
-    ...orpc.agents.changed.queryOptions({ input: { agentId: agentId ?? "", ...(harnessId ? { harnessId } : {}) } }),
+    ...orpc.agents.changed.queryOptions({ input: { agentId: agentId ?? "", triggerId, ...(harnessId ? { harnessId } : {}) } }),
     ...polled,
     enabled: enabled && !runId && !!agentId,
   });

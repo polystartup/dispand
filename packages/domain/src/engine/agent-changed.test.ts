@@ -3,9 +3,10 @@ import { and, eq, isNotNull } from "drizzle-orm";
 import { expect, onTestFinished, test, vi } from "vitest";
 import { recordAudit } from "../audit/record.ts";
 import { recordSignedIn } from "../audit/tool-call.ts";
-import { agents, agentSkillToolPermissions, audit, chatQueue, messages, plugins, runs, stepRuns } from "../db/schema.ts";
+import { agents, agentSkillToolPermissions, audit, chatQueue, messages, plugins, runners, runs, stepRuns, tools } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
 import { jobIdentity, ownerContext, personContext, runnerWithClis } from "../runners/test-support.ts";
+import { recordToolUpdated } from "../tools/procedures.ts";
 import { startFakeMcp } from "../tools/test-server.ts";
 import { Engine } from "./engine.ts";
 import { FakeAdapter } from "./test-support.ts";
@@ -52,10 +53,19 @@ async function quill({ cloud = false } = {}) {
     { context: ben },
   );
   type As = typeof ben | typeof carol;
-  const start = async (as: As, changeSeen?: string | null) => (await call(router.jobs.start, { triggerId: trigger.id, changeSeen }, { context: as })).runId;
+  type From = { triggerId?: string; harnessId?: string };
+  const start = async (as: As, changeSeen?: string | null, { triggerId = trigger.id, harnessId }: From = {}) =>
+    (await call(router.jobs.start, { triggerId, changeSeen, ...(harnessId ? { chatSelection: on(harnessId) } : {}) }, { context: as })).runId;
+  const on = (harnessId: string) => ({ harnessId, model: null, effort: null });
   const write = (as: As, runId: string, changeSeen?: string | null) =>
     call(router.runs.sendChat, { runId, text: "Our margins are thin.", changeSeen }, { context: as });
-  const inNew = (as: As) => call(router.agents.changed, { agentId: agent.id }, { context: as });
+  // As the page asks, for the chat it is about to start.
+  const inNew = (as: As, { triggerId = trigger.id, harnessId }: From = {}) =>
+    call(router.agents.changed, { agentId: agent.id, triggerId, harnessId }, { context: as });
+  const addChat = (instructions: string, as: As = ben) =>
+    call(router.triggers.create, { agentId: agent.id, name: "Chat", instructions, config: { kind: "manual", placement: "chat" } }, { context: as });
+  const saveChat = (changes: { instructions?: string; enabled?: boolean; name?: string }, id = trigger.id, as: As = ben) =>
+    call(router.triggers.update, { id, ...changes }, { context: as });
   const inOpen = (as: As, runId: string) => call(router.runs.changed, { runId }, { context: as });
   const save = (changes: Partial<typeof fields> & { model?: string; description?: string }, as: As = ben) =>
     call(router.agents.update, { ...fields, id: agent.id, ...changes }, { context: as });
@@ -93,10 +103,29 @@ async function quill({ cloud = false } = {}) {
     start,
     write,
     inNew,
+    addChat,
+    saveChat,
     inOpen,
     save,
     ask,
   };
+}
+
+/** Quill on a cloud model, `Second` to pick instead, and what Ben changes of each one's own instructions. */
+async function onTwoHarnesses() {
+  const q = await quill({ cloud: true });
+  const second = await call(router.harnesses.create, { ...q.onCloud, name: "Second" }, { context: q.ben });
+  const { apiKey: _, ...same } = q.onCloud;
+  const instruct = (id: string, systemPrompt: string) => call(router.harnesses.update, { ...same, id, systemPrompt }, { context: q.ben });
+  const step = async (runId: string) => (await q.ben.db.select().from(stepRuns).where(eq(stepRuns.runId, runId)))[0]!;
+  // Once her message's session is there, her turn over.
+  const answered = async (runId: string, harnessId: string) => {
+    await vi.waitFor(async () => expect(await step(runId)).toMatchObject({ status: "running", harness: { id: harnessId } }));
+    await q.ben.db.update(stepRuns).set({ turnStatus: "idle", working: false, pendingAction: null }).where(eq(stepRuns.runId, runId));
+  };
+  const pick = async (runId: string, harnessId: string) =>
+    call(router.runs.setChatSelection, { runId, chatSelection: { harnessId, model: null, effort: null } }, { context: q.carol });
+  return { ...q, first: q.harness.id, second: second.id, instruct, answered, pick };
 }
 
 const held = { code: "CONFLICT", data: { key: "agent.changedUnseen" } };
@@ -118,6 +147,9 @@ test("what reaches a conversation, and only that, shows there: in a new one, and
     ["the same skill saved again", () => skill(skillText.instructions), { inNew: false, inOpen: false }],
     ["a skill it doesn't have", () => skill("File it.", q.otherPackage, "filing"), { inNew: false, inOpen: false }],
     ["its instructions", () => q.save({ systemPrompt: "Write, and tell Ben." }), { inNew: true, inOpen: false }],
+    ["its chat's instructions", () => q.saveChat({ instructions: "Greet, and tell Ben." }), { inNew: true, inOpen: false }],
+    ["the same ones again", () => q.saveChat({ instructions: "Greet, and tell Ben." }), { inNew: false, inOpen: false }],
+    ["its chat's name", () => q.saveChat({ name: "Talk" }), { inNew: false, inOpen: false }],
     ["a skill given", () => q.save({ skillPackageIds: [q.packageId, q.otherPackage] }), { inNew: true, inOpen: false }],
     ["a tool given", () => q.save({ toolIds: [q.tool.id, q.otherTool.id] }), { inNew: true, inOpen: false }],
     ["what a skill it has says", () => skill("Be brief, and tell Ben."), { inNew: true, inOpen: true }],
@@ -126,6 +158,11 @@ test("what reaches a conversation, and only that, shows there: in a new one, and
     ["that key taken away", () => tool({ headers: { authorization: "" } }), { inNew: false, inOpen: false }],
     ["which actions of a tool it has run without asking", () => q.ask(q.ben, "run"), { inNew: true, inOpen: true }],
     ["the same permission again", () => q.ask(q.ben, "run"), { inNew: false, inOpen: false }],
+    [
+      "the version of its plugin a tool runs",
+      () => q.ben.db.transaction((tx) => recordToolUpdated(tx, { ...q.ben, actorId: q.ben.ownerId, access: q.ben }, q.tool.id, { content: "changed" })),
+      { inNew: true, inOpen: true },
+    ],
     [
       "which actions a tool has",
       () => call(router.tools.setActionEnabled, { toolId: q.tool.id, action: "read", enabled: false }, { context: q.ben }),
@@ -148,6 +185,11 @@ test("what reaches a conversation, and only that, shows there: in a new one, and
     [
       "its harness's permission mode",
       () => call(router.harnesses.update, { ...q.onRunner, id: q.harness.id, permissionMode: "plan" }, { context: q.ben }),
+      { inNew: true, inOpen: true },
+    ],
+    [
+      "its harness's model",
+      () => call(router.harnesses.update, { ...q.onRunner, id: q.harness.id, permissionMode: "plan", model: "opus" }, { context: q.ben }),
       { inNew: false, inOpen: false },
     ],
   ];
@@ -363,4 +405,128 @@ test("a change a Job applied is its person's", async () => {
   // Its person gone, it is still nobody's who reads it.
   await q.ben.db.update(audit).set({ ownerId: null }).where(eq(audit.action, "agent.updated"));
   expect(await q.inNew(q.carol)).toMatchObject({ reaches: "new" });
+});
+
+test("a chat's instructions say so in a new conversation from that chat, however long ago its person's last one from it was", async () => {
+  const q = await quill();
+  const mail = { triggerId: (await q.addChat("Answer mail.")).id };
+  await q.write(q.carol, await q.start(q.carol));
+  await q.saveChat({ instructions: "Greet, and tell Ben." });
+  expect(await q.inNew(q.carol, mail)).toBeNull();
+  // One from another chat never said it: the next from this one still does, and a message sent before she saw it waits.
+  await q.write(q.carol, await q.start(q.carol, null, mail));
+  const change = await q.inNew(q.carol);
+  expect(change).toMatchObject({ reaches: "new", agent: { id: q.agent.id } });
+  expect(await q.inNew(q.carol, mail)).toBeNull();
+  await expect(q.start(q.carol, null)).rejects.toMatchObject(held);
+  const open = await q.start(q.carol, change!.mark);
+  // Begun and not written in yet, it says the same.
+  expect(await q.inOpen(q.carol, open)).toEqual(change);
+  await q.write(q.carol, open, change!.mark);
+  expect([await q.inNew(q.carol), await q.inNew(q.carol, mail)]).toEqual([null, null]);
+  // Her own say nothing, to her; another agent's chat is no chat of this one.
+  await q.saveChat({ instructions: "Greet." }, q.trigger.id, q.carol);
+  expect(await q.inNew(q.carol)).toBeNull();
+  const other = await call(router.agents.create, { ...q.fields, name: "Other" }, { context: q.ben });
+  const { triggerId } = await call(router.agents.chat, { agentId: other.id }, { context: q.ben });
+  await expect(q.inNew(q.carol, { triggerId })).rejects.toMatchObject({ code: "NOT_FOUND" });
+});
+
+test("another chat taking the place of the one the agent opens on says so when its instructions are others", async () => {
+  const q = await quill();
+  const [same, mail] = [(await q.addChat("")).id, (await q.addChat("Answer mail.")).id];
+  await q.write(q.carol, await q.start(q.carol));
+  await q.saveChat({ enabled: false });
+  expect(await q.inNew(q.carol, { triggerId: same })).toBeNull();
+  await call(router.triggers.delete, { id: same }, { context: q.ben });
+  const now = await q.inNew(q.carol, { triggerId: mail });
+  expect(now).toMatchObject({ reaches: "new" });
+  // The page that names no chat means the one the agent opens on.
+  expect(await call(router.agents.changed, { agentId: q.agent.id }, { context: q.carol })).toEqual(now);
+  await q.write(q.carol, await q.start(q.carol, now!.mark, { triggerId: mail }));
+  expect(await q.inNew(q.carol, { triggerId: mail })).toBeNull();
+  // Back to the first one, which she knows from a while ago: what she is told is still another.
+  await q.saveChat({ enabled: true });
+  expect(await q.inNew(q.carol)).toMatchObject({ reaches: "new" });
+});
+
+test("a harness's own instructions changed while she talked to the agent on another one say so on the next new one there", async () => {
+  const q = await onTwoHarnesses();
+  const second = { harnessId: q.second };
+  await q.write(q.carol, await q.start(q.carol));
+  await q.instruct(q.first, "Ours, and tell Ben.");
+  await q.write(q.carol, await q.start(q.carol, null, second));
+  expect(await q.inNew(q.carol, second)).toBeNull();
+  const change = await q.inNew(q.carol);
+  expect(change).toMatchObject({ reaches: "new" });
+  await expect(q.start(q.carol, null)).rejects.toMatchObject(held);
+  await q.write(q.carol, await q.start(q.carol, change!.mark));
+  expect(await q.inNew(q.carol)).toBeNull();
+  // What is the agent's, whichever harness it is on, was said by the last one she started.
+  await q.save({ systemPrompt: "Write, and tell Ben." });
+  await q.write(q.carol, await q.start(q.carol, (await q.inNew(q.carol))!.mark));
+  expect(await q.inNew(q.carol, second)).toBeNull();
+});
+
+test("a harness she never used says what changed in it since she first talked to the agent, not before", async () => {
+  const q = await onTwoHarnesses();
+  const second = { harnessId: q.second };
+  await q.instruct(q.second, "Ours, and tell Ben.");
+  await q.write(q.carol, await q.start(q.carol));
+  expect(await q.inNew(q.carol, second)).toBeNull();
+  await q.instruct(q.second, "Ours.");
+  await q.write(q.carol, await q.start(q.carol));
+  expect(await q.inNew(q.carol, second)).toMatchObject({ reaches: "new" });
+  expect(await q.inNew(q.carol)).toBeNull();
+});
+
+test("a conversation taken to another harness and back says what changed in the first one meanwhile", async () => {
+  const q = await onTwoHarnesses();
+  const open = await q.start(q.carol);
+  await q.write(q.carol, open);
+  await q.answered(open, q.first);
+  await q.pick(open, q.second);
+  expect(await q.inOpen(q.carol, open)).toBeNull();
+  await q.write(q.carol, open, null);
+  await q.answered(open, q.second);
+  await q.instruct(q.first, "Ours, and tell Ben.");
+  // Not where she is now: her next message there isn't held.
+  expect(await q.inOpen(q.carol, open)).toBeNull();
+  await q.write(q.carol, open, null);
+  await q.answered(open, q.second);
+  await q.pick(open, q.first);
+  const change = await q.inOpen(q.carol, open);
+  expect(change).toMatchObject({ reaches: "instructions" });
+  await expect(q.write(q.carol, open, null)).rejects.toMatchObject(held);
+  await q.write(q.carol, open, change!.mark);
+  expect(await q.inOpen(q.carol, open)).toBeNull();
+});
+
+test("a command rule removed while she was on another CLI says so once she is back on its own", async () => {
+  const q = await quill();
+  const { id: harnessId } = await call(router.harnesses.create, { ...q.onRunner, name: "Codex", kind: "codex" }, { context: q.ben });
+  await q.write(q.carol, await q.start(q.carol));
+  await q.dropRule("claude-code");
+  await q.write(q.carol, await q.start(q.carol, null, { harnessId }));
+  expect(await q.inNew(q.carol, { harnessId })).toBeNull();
+  expect(await q.inNew(q.carol)).toMatchObject({ reaches: "new" });
+});
+
+test("a tool that went to another runner with its agents says so, in a new conversation and in one that has it", async () => {
+  const q = await quill();
+  const { runnerId: target } = await runnerWithClis(q.ben, "New");
+  await q.ben.db.update(runners).set({ tools: ["mail"] });
+  const by = { ownerId: q.ben.ownerId, workspaceId: q.ben.workspaceId };
+  await q.ben.db.insert(tools).values({ ...by, id: "tool_mail", name: "Local mail", kind: "runner", runnerId: q.onRunner.runnerId, runnerTool: "mail" });
+  await q.save({ toolIds: ["tool_mail"] });
+  const open = await q.start(q.carol);
+  await q.write(q.carol, open);
+  await q.write(q.ben, await q.start(q.ben));
+  // A live session keeps its tool where it runs.
+  for (const { id } of await q.ben.db.select({ id: runs.id }).from(runs)) await q.engine.stopRun(id);
+  const { tools: moved } = await call(router.runners.move, { runnerId: q.onRunner.runnerId, targetId: target }, { context: q.ben });
+  expect(moved.moved.map((t) => t.id)).toEqual(["tool_mail"]);
+  expect(await q.inNew(q.carol)).toMatchObject({ reaches: "new" });
+  expect(await q.inOpen(q.carol, open)).toMatchObject({ reaches: "tools" });
+  expect(await q.inNew(q.ben)).toBeNull();
 });
