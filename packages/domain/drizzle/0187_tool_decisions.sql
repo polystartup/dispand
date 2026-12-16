@@ -57,6 +57,12 @@ INSERT INTO "agent_tool_decisions" ("agent_id", "tool_id", "action", "decision")
 SELECT r."agent_id", r."tool_id", listed."action" ->> 'name', 'ask'
 FROM "agent_skill_tool_permissions" r JOIN "tools" t ON t."id" = r."tool_id", jsonb_array_elements(t."actions") listed("action")
 ON CONFLICT DO NOTHING;--> statement-breakpoint
+-- …and an Ask for each Run of those lists not kept above: an action listed again asks, whatever its tool's defaults.
+INSERT INTO "agent_tool_decisions" ("agent_id", "tool_id", "action", "decision")
+SELECT "agent_id", "tool_id", jsonb_array_elements_text("unasked"), 'ask' FROM "agent_tools"
+UNION
+SELECT "agent_id", "tool_id", jsonb_array_elements_text("unasked"), 'ask' FROM "agent_skill_tool_permissions"
+ON CONFLICT DO NOTHING;--> statement-breakpoint
 -- The old lists stay a release, for a version taken back: with no Run left in them, one given for an address the tool has left since can't come back.
 UPDATE "agent_tools" SET "unasked" = '[]' WHERE "unasked" <> '[]';--> statement-breakpoint
 UPDATE "agent_skill_tool_permissions" SET "unasked" = '[]' WHERE "unasked" <> '[]';
