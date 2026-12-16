@@ -55,7 +55,7 @@ function streamJob(finish?: Promise<void>, given: Partial<Run> = {}, steps: Step
 }
 
 test("someone else's Job opens read-only, says whose it is, and a denied refetch clears the cached result", async () => {
-  fake.runs.access.mockResolvedValue({ canManage: false, startedBy: "Ana", acknowledged: null, canAcknowledge: false });
+  fake.runs.access.mockResolvedValue({ workspaceId: "ws_theirs", canManage: false, startedBy: "Ana", acknowledged: null, canAcknowledge: false });
   streamJob();
   fake.jobs.consults.mockResolvedValue({
     asked: [
@@ -100,7 +100,7 @@ test("someone else's Job opens read-only, says whose it is, and a denied refetch
 });
 
 test("a paused Job's page says so, with each limit holding it and its cost", async () => {
-  fake.runs.access.mockResolvedValue({ canManage: false, startedBy: "Ana", acknowledged: null, canAcknowledge: false });
+  fake.runs.access.mockResolvedValue({ workspaceId: "ws_theirs", canManage: false, startedBy: "Ana", acknowledged: null, canAcknowledge: false });
   streamJob();
   fake.jobs.def.mockResolvedValue({ trigger: { type: "manual", field: { id: "f", key: "mail", type: "button", label: "New mail" } }, steps: [], edges: [] });
   fake.spending.job.mockResolvedValue({
@@ -126,7 +126,7 @@ test("a paused Job's page says so, with each limit holding it and its cost", asy
 });
 
 test("a Job that finishes while its page is open reads its spend once more: the poll stops then, after its last calls", async () => {
-  fake.runs.access.mockResolvedValue({ canManage: false, startedBy: "Ana", acknowledged: null, canAcknowledge: false });
+  fake.runs.access.mockResolvedValue({ workspaceId: "ws_theirs", canManage: false, startedBy: "Ana", acknowledged: null, canAcknowledge: false });
   let done!: () => void;
   streamJob(new Promise<void>((resolve) => (done = resolve)));
   fake.jobs.def.mockResolvedValue({ trigger: { type: "manual", field: { id: "f", key: "mail", type: "button", label: "New mail" } }, steps: [], edges: [] });
@@ -177,10 +177,10 @@ const heldStep: Step = {
 };
 
 test.each([
-  ["its workflow's runs", false, "/settings/workflows/wf_1/runs"],
-  ["every run, once its workflow is archived", true, "/settings/workflows/runs"],
-])("a former member's workflow run goes back to %s, with its steps and no control", async (_where, archived, href) => {
-  fake.runs.access.mockResolvedValue({ canManage: false, startedBy: null, acknowledged: null, canAcknowledge: false });
+  ["its workflow's runs", false, "/settings/workflows/wf_1/runs?w=ws_theirs"],
+  ["every run, once its workflow is archived", true, "/settings/workflows/runs?w=ws_theirs"],
+])("a former member's workflow run goes back to %s, in its own workspace, with its steps and no control", async (_where, archived, href) => {
+  fake.runs.access.mockResolvedValue({ workspaceId: "ws_theirs", canManage: false, startedBy: null, acknowledged: null, canAcknowledge: false });
   streamJob(undefined, { source: "workflow", workflowId: "wf_1", agentId: null }, [heldStep]);
   fake.agents.list.mockResolvedValue([agentRow({ id: "agent_1", name: "Clerk" })]);
   fake.workflows.get.mockResolvedValue(
@@ -211,6 +211,27 @@ test.each([
   expect(screen.queryByRole("button")).toBeNull();
 });
 
+test.each([
+  ["a workflow's run", { source: "workflow", workflowId: "wf_1", agentId: null }, "Runs", "/settings/workflows/runs?w=ws_theirs"],
+  ["an agent's Job", {}, "Agent", "/settings/agents/agent_1?tab=jobs&w=ws_theirs"],
+] as const)("%s of another workspace than the tab's goes back to where that one lists it", async (_what, given, name, href) => {
+  fake.runs.access.mockResolvedValue({ workspaceId: "ws_theirs", canManage: false, startedBy: "Ana", acknowledged: null, canAcknowledge: false });
+  streamJob(undefined, given);
+  // What the tab's workspace reads of it: nothing.
+  fake.agents.list.mockResolvedValue([]);
+  fake.workflows.get.mockRejectedValue(new Error("Not found"));
+  fake.runs.conversations.mockResolvedValue([]);
+  fake.spending.job.mockRejectedValue(new Error("Not found"));
+  fake.jobs.def.mockResolvedValue({ trigger: { type: "manual", field: { id: "f", key: "mail", type: "button", label: "New mail" } }, steps: [], edges: [] });
+  const Page = Route.options.component as () => React.JSX.Element;
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <Page />
+    </QueryClientProvider>,
+  );
+  await waitFor(() => expect(screen.getByRole("link", { name }).getAttribute("href")).toBe(href));
+});
+
 const chat = {
   id: "job",
   scope: "workspace" as const,
@@ -223,7 +244,7 @@ const chat = {
   activityAt: new Date(0),
 };
 async function openChat(canContinue: boolean) {
-  fake.runs.access.mockResolvedValue({ canManage: true, startedBy: null, acknowledged: null, canAcknowledge: false });
+  fake.runs.access.mockResolvedValue({ workspaceId: "ws_theirs", canManage: true, startedBy: null, acknowledged: null, canAcknowledge: false });
   streamJob();
   fake.spending.job.mockRejectedValue(new Error("Not found"));
   fake.jobs.def.mockResolvedValue({ trigger: { type: "manual", field: { id: "f", key: "mail", type: "button", label: "Old chat" } }, steps: [], edges: [] });

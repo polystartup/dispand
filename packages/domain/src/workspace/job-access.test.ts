@@ -60,6 +60,7 @@ test("a signed-in person's job reads follow current workspace access, including 
   await expect(get("workflow-run")).resolves.toMatchObject({ run: { id: "workflow-run" } });
   await expect(get("workflow-chat")).rejects.toMatchObject(missing);
   await expect(call(router.runs.access, { runId }, { context })).resolves.toEqual({
+    workspaceId: engineeringId,
     canManage: false,
     startedBy: "Author",
     acknowledged: null,

@@ -534,7 +534,8 @@ const runInput = z.object({ runId: z.string() });
  * What the reader may do on the run: manage it (its person: stop, its Audit, as `stop`
  * checks), and see to its failure (`jobs/failures.ts`): when it was acknowledged and by whom, and
  * whether they may acknowledge it now (`mayAcknowledge`). Polled by the run page, so an
- * acknowledgement made elsewhere shows there. `startedBy`: the name of its person to anyone else.
+ * acknowledgement made elsewhere shows there. `startedBy`: the name of its person to anyone else. `workspaceId`: the run's own,
+ * which the page that opened it may not be in.
  */
 const access = signedInProcedure.input(runInput).handler(async ({ input, context }) => {
   return inReadableRun(context, input.runId, async (run, place) => {
@@ -546,6 +547,7 @@ const access = signedInProcedure.input(runInput).handler(async ({ input, context
     const [starter] =
       run.ownerId && run.ownerId !== context.ownerId ? await context.db.select({ name: user.name }).from(user).where(eq(user.id, run.ownerId)) : [];
     return {
+      workspaceId: place.workspaceId,
       canManage: run.ownerId === context.ownerId,
       startedBy: starter?.name ?? null,
       acknowledged: may && failure?.at ? { at: failure.at, by: failure.by } : null,
