@@ -92,7 +92,14 @@ export async function moveRunnerTools(context: Context, source: { id: string }, 
         const reset = await tx
           .update(triggers)
           .set({ pollCursor: null, lastCheckedAt: null })
-          .where(and(eq(triggers.kind, "poll"), sql`${triggers.config} ->> 'toolId' = ${tool.id}`))
+          .where(
+            and(
+              eq(triggers.kind, "poll"),
+              sql`${triggers.config} ->> 'toolId' = ${tool.id}`,
+              // A poll that is off may name any tool: one of another workspace's isn't this tool's, nor its name this manager's to read.
+              inArray(triggers.agentId, tx.select({ id: agents.id }).from(agents).where(eq(agents.workspaceId, workspaceId))),
+            ),
+          )
           .returning({ id: triggers.id, name: triggers.name });
         if (reset.length) {
           const resetItems = inArray(

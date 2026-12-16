@@ -130,8 +130,8 @@
   conversation is held at it says that a private conversation paused, and since when: no agent, person, title or link (`spending/budget-item.test.ts`). What a conversation's agent wrote
   in a row, a file or an e-mail is not made private by this: it is the workspace's.
 - **A workspace has one Stem, its default agent, and what each person does with it is theirs.** The database keeps one per
-  workspace (`agents_one_assistant_idx`). It is the workspace's as any agent: every member reads and changes its page, its
-  triggers and its budget, and reads its Jobs in no conversation (its scheduled review's). A person's conversations with it,
+  workspace (`agents_one_assistant_idx`). It is the workspace's as any agent: every member reads and changes its page and its
+  triggers, reads its budget, which only a manager changes, and reads its Jobs in no conversation (its scheduled review's). A person's conversations with it,
   what those consulted and their private memory with it are theirs alone, under the rules of any agent's ([Agents](agents.md)).
   It was one per person before migration 0186, which keeps the organization owner's, else the oldest. Nothing of one person's past
   becomes another's: each past Job of every Stem, the kept one's too, is made a private conversation of its person's, marked as
