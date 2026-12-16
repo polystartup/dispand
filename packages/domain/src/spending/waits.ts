@@ -326,6 +326,8 @@ export async function whatWaits(
     when ${runs.jobTriggerId} is not null then 'trigger'
     else 'started' end`;
   const heldHere = and(eq(runs.workspaceId, workspaceId), inArray(runs.status, ACTIVE_RUN), heldByMark(by));
+  // When each held Job last paused, from its `job.paused`: only the visible ones' are told. Read before who sees which: sharing may stop meanwhile.
+  const paused = await lastPaused(db, workspaceId, db.select({ id: runs.id }).from(stepRuns).innerJoin(runs, eq(runs.id, stepRuns.runId)).where(heldHere));
   const held = await db
     .select({
       runId: runs.id,
@@ -343,8 +345,6 @@ export async function whatWaits(
     .leftJoin(triggers, eq(triggers.id, runs.jobTriggerId))
     .where(heldHere)
     .groupBy(runs.id, triggers.name);
-  // When each held Job last paused, from its `job.paused`: only the visible ones' are read.
-  const paused = await lastPaused(db, workspaceId, db.select({ id: runs.id }).from(stepRuns).innerJoin(runs, eq(runs.id, stepRuns.runId)).where(heldHere));
   const groupOf = (rows: typeof held): JobGroup | null => {
     if (rows.length === 0) return null;
     const times = rows.flatMap((r) => (paused.get(r.runId) ? [paused.get(r.runId)!.getTime()] : []));
