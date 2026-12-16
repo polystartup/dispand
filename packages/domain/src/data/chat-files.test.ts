@@ -259,6 +259,10 @@ test("a file sent in a person's chat with any agent is read through that chat: n
   expect((await s.context.db.select({ ownerId: runs.ownerId }).from(runs).where(eq(runs.id, runId)))[0]).toEqual({ ownerId: null });
   expect(await open("user_bob")).not.toBeNull();
   expect(await openAttachment(s.context.db, s.context.files, "user_bob", unsent.id)).toBeNull();
+  // Nor one no message carries, for whoever it is kept under: a tool's result is kept under its agent's creator there.
+  const kept = await s.hold("result.png", PNG);
+  await s.context.db.update(attachments).set({ jobId: runId }).where(eq(attachments.id, kept.id));
+  expect(await openAttachment(s.context.db, s.context.files, s.context.ownerId, kept.id)).toBeNull();
 });
 
 test("a file is taken only from its owner's own held files: never another person's, nor one another chat took", async () => {

@@ -160,7 +160,8 @@ const PRIVATE =
 const LATE =
   "This conversation was private when this session began, so what it holds may be too: until the person's next message, write to the person scope, which only their private conversations with you read.";
 // Says where to write instead: an agent whose chat was just shared may still take it for private, and would give up.
-const NOT_PRIVATE = "Only a private conversation writes to the person scope, and this Job isn't in one: write to the agent, workspace or table scope.";
+const NOT_PRIVATE =
+  "Only a private conversation writes to the person scope, and this Job isn't in one. What others may read goes to the agent, workspace or table scope.";
 
 /**
  * Where a write lands, or why the Job may not write there: the scope's target, and `data` for a table. A private

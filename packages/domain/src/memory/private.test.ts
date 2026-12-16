@@ -200,7 +200,8 @@ test("private memory › a private conversation writes no shared memory but as a
     for (const done of await writes(job, { scope: "person" }))
       expect(done).toEqual({
         ok: false,
-        error: "Only a private conversation writes to the person scope, and this Job isn't in one: write to the agent, workspace or table scope.",
+        error:
+          "Only a private conversation writes to the person scope, and this Job isn't in one. What others may read goes to the agent, workspace or table scope.",
       });
   }
   expect(await s.db.select({ id: memories.id }).from(memories).where(eq(memories.scope, "person"))).toEqual([{ id: s.id }]);

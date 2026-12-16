@@ -385,7 +385,7 @@ export function ChatSessionHost({ session }: { session: ChatSession }) {
         held={held}
         firstMeeting={firstMeeting}
         starterPrompts={!!assistantAgentId}
-        whoWillRead={readOnly === undefined && !conversation?.shared && <WhoWillRead harnessId={selection?.harnessId ?? harnessId} />}
+        whoWillRead={readOnly === undefined && (!runId || conversation?.shared === false) && <WhoWillRead harnessId={selection?.harnessId ?? harnessId} />}
         centeredWelcome={!!composerTools || !!assistantAgentId}
         composer={
           <ChatComposer
