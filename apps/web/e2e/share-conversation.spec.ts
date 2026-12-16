@@ -7,7 +7,7 @@ import { openApp, signIn } from "./session.ts";
 
 const expect = baseExpect.configure({ timeout: 20_000 });
 const WCAG = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
-const colleague = { name: "Bea", email: "bea@example.test", password: "a-colleague-password" };
+const colleague = { name: "Bea", email: "bea@example.test", password: "bea's own password" };
 
 // Two people, each on a browser of their own, on one conversation: what it removes at the end is all it made.
 test("a conversation opens to a colleague once its person shares it, live and to read only, and closes when they stop", async ({ page, browser, baseURL }) => {
