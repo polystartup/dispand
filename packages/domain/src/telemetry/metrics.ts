@@ -175,7 +175,7 @@ export const METRICS = {
   // Jobs a person stopped, and waiting items they dropped, from what a reached budget holds (`spending/procedures.ts`).
   "dispand.spending.stopped": [],
   "dispand.spending.dropped": [],
-  // A spending setting a person changed (`spending/settings.ts`): `budget`, `stemBudget`, `jobLimit`, `agentBudget`, `agentJobLimit`, `triggerBudget`, `triggerJobLimit`, `timeZone` or `price`.
+  // A spending setting a person changed (`spending/settings.ts`): `budget`, `jobLimit`, `agentBudget`, `agentJobLimit`, `triggerBudget`, `triggerJobLimit`, `timeZone` or `price`.
   "dispand.spending.set": ["dispand.spending.setting"],
   // An idle pool connection the database ended (`db/client.ts`): the error's class and SQLSTATE, never its message.
   "dispand.db.connections.lost": ["error.type", "db.response.status_code"],

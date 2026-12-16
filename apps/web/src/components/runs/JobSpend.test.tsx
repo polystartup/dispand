@@ -7,6 +7,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import { createQueryClient } from "../../lib/query-client.ts";
 import { orpc } from "../../lib/api.ts";
 import { fake } from "../../test/fake-api.ts";
+import { NO_WORK } from "../../test/fixtures.ts";
 import { WhatWaitsHost } from "../spending/WhatWaits.tsx";
 import { JobSpend, type JobSpending } from "./JobSpend.tsx";
 
@@ -59,8 +60,18 @@ test("a step on a personal subscription is included in the reader's, or in its s
 
 test("a paused Job has one line per limit holding it, then when it goes on, for a manager or a member", () => {
   const holds = [
-    { scope: "workspace", period: "month", name: null, cents: 5_000, resetsAt: new Date(2026, 11, 1), never: false, told: null, id: null, waiting: null },
-    { scope: "agent", period: "day", name: "Mail triage", cents: 1_000, resetsAt: new Date(2026, 10, 30), never: false, told: null, id: null, waiting: null },
+    { scope: "workspace", period: "month", name: null, cents: 5_000, resetsAt: new Date(2026, 11, 1), never: false, told: null, id: null, waiting: NO_WORK },
+    {
+      scope: "agent",
+      period: "day",
+      name: "Mail triage",
+      cents: 1_000,
+      resetsAt: new Date(2026, 10, 30),
+      never: false,
+      told: null,
+      id: null,
+      waiting: NO_WORK,
+    },
   ] satisfies JobSpending["holds"];
   const { rerender } = render(<JobSpend spending={read({ holds })} manages />);
   expect(screen.getByText("Paused: this workspace reached its monthly budget ($50).")).toBeTruthy();
@@ -105,7 +116,7 @@ test("a paused Job has one line per limit holding it, then when it goes on, for 
 });
 
 const NOTHING = { started: null, triggers: [], workflowRuns: null, consults: null, items: [], other: { jobs: 0, items: 0 } };
-const held = { never: false, told: null, waiting: null } as const;
+const held = { never: false, told: null, waiting: NO_WORK } as const;
 const twoBudgets = [
   { ...held, scope: "workspace", period: "month", name: null, cents: 5_000, resetsAt: new Date(2026, 11, 1), id: null },
   { ...held, scope: "agent", period: "day", name: "Mail triage", cents: 1_000, resetsAt: new Date(2026, 10, 30), id: "agt_mail" },

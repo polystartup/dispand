@@ -1282,6 +1282,13 @@
       "when": 1797370662860,
       "tag": "0182_consults_any_configure",
       "breakpoints": true
+    },
+    {
+      "idx": 184,
+      "version": "7",
+      "when": 1797383348815,
+      "tag": "0184_stem_ordinary_budget",
+      "breakpoints": true
     }
   ]
 }

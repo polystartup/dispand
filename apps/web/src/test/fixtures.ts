@@ -334,6 +334,9 @@ export const widgetRow = (): Outputs["widgets"]["create"] => ({
   layout: placeBelow([], "button"),
 });
 
+/** A budget that holds nothing now, in counts (`Waiting`). */
+export const NO_WORK = { jobs: 0, chats: 0, consults: 0, workflowRuns: 0, pollItems: 0, tableChanges: 0 };
+
 type Spending = Outputs["spending"]["workspace"];
 
 /** The workspace's limits as `spending.workspace` reads them, its budget set by a person or not. */
@@ -343,7 +346,6 @@ export const limits = (budgetSet: boolean, budget: Spending["budget"] = { cents:
   budget,
   budgetSet,
   jobLimitCents: 500,
-  stem: { cents: 500, period: "day" },
   month: {
     start: new Date("2026-12-01T00:00:00Z"),
     end: new Date("2027-01-01T00:00:00Z"),

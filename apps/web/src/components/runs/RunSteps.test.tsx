@@ -7,6 +7,7 @@ import { I18nextProvider } from "react-i18next";
 import { afterEach, expect, test, vi } from "vitest";
 import { createI18n } from "../../lib/i18n.ts";
 import type { RunSnapshot } from "../../lib/run-state.ts";
+import { NO_WORK } from "../../test/fixtures.ts";
 import "../../test/jsdom-shims.ts";
 import { RunSteps } from "./RunSteps.tsx";
 
@@ -236,11 +237,11 @@ test("a step held at a budget says whose, and promises no reset when its call ne
   expect(within(agent!).getByText("Paused: Writer's daily budget is reached; it goes on at midnight")).toBeTruthy();
   cleanup();
   show([
-    row("s0", "n_brief", 0, { paused: "budget", pausedBy: { scope: "stem", period: "day", never: true }, status: "running", finishedAt: null }),
+    row("s0", "n_brief", 0, { paused: "budget", pausedBy: { scope: "agent", period: "day", name: "Stem", never: true }, status: "running", finishedAt: null }),
     row("s1", "n_wrap", 0, { paused: "budget", pausedBy: { scope: "workspace", period: "month", never: true }, status: "running", finishedAt: null }),
   ]);
   const [stem, whole] = screen.getAllByRole("region", { name: /./ });
-  expect(within(stem!).getByText("Paused: this call needs more than your Stem's whole daily budget; it goes on once that budget is raised")).toBeTruthy();
+  expect(within(stem!).getByText("Paused: this call needs more than Stem's whole daily budget; it goes on once that budget is raised")).toBeTruthy();
   expect(
     within(whole!).getByText("Paused: this call needs more than the workspace's whole monthly budget; it goes on once that budget is raised"),
   ).toBeTruthy();
@@ -325,7 +326,7 @@ test("a workflow run's paused step says each limit holding it and when it goes o
           never: false,
           told: null,
           id: null,
-          waiting: null,
+          waiting: NO_WORK,
         },
         {
           scope: "trigger" as const,
@@ -336,7 +337,7 @@ test("a workflow run's paused step says each limit holding it and when it goes o
           never: false,
           told: null,
           id: null,
-          waiting: null,
+          waiting: NO_WORK,
         },
       ],
     ],

@@ -3,7 +3,7 @@ import type { Db, Tx } from "../db/client.ts";
 import { spendingCalls, triggers } from "../db/schema.ts";
 import { type NoticeRow, type ReachedPayload, subjectOf } from "./items.ts";
 import { limitsOf } from "./limits.ts";
-import { type OtherLimit, otherLimits, spendColumns, spendOf, total } from "./rows.ts";
+import { type OtherLimit, otherLimits, seenCalls, spendColumns, spendOf, total } from "./rows.ts";
 
 // What a reached budget's open item says beyond what it was opened with, read at use for its
 // reader: every other limit on the same work, and the trigger spending most under it.
@@ -13,10 +13,10 @@ export type TopTrigger = { name: string; deleted: boolean; spentMicros: number }
 
 /**
  * The trigger whose Jobs spent most this period under the workspace's or an agent's budget: the
- * work of a person's Stem left out, as no one but that person may see it. None for a trigger's
+ * work of another person's Stem left out, as no one but that person may see it. None for a trigger's
  * budget (it is its own) or when no trigger spent.
  */
-async function topTrigger(db: Db | Tx, workspaceId: string, p: ReachedPayload): Promise<TopTrigger | null> {
+async function topTrigger(db: Db | Tx, workspaceId: string, readerId: string, p: ReachedPayload): Promise<TopTrigger | null> {
   if (p.scope !== "workspace" && p.scope !== "agent") return null;
   const [top] = await db
     // By trigger, whatever names its Jobs kept (a rename mid-period splits nothing).
@@ -26,7 +26,7 @@ async function topTrigger(db: Db | Tx, workspaceId: string, p: ReachedPayload): 
       and(
         eq(spendingCalls.workspaceId, workspaceId),
         eq(spendingCalls.personal, false),
-        eq(spendingCalls.stem, false),
+        seenCalls(db, readerId),
         isNotNull(spendingCalls.triggerId),
         gte(spendingCalls.at, new Date(p.start)),
         lt(spendingCalls.at, new Date(p.end)),
@@ -44,10 +44,9 @@ async function topTrigger(db: Db | Tx, workspaceId: string, p: ReachedPayload): 
 }
 
 /**
- * What an open item of a reached budget (but a person's Stem's, which its person alone reads) says
- * now, for `readerId`: the other limits on the same work, each with its state this period, another
- * person's Stem's only as "another limit" (`otherLimits`), in the budget time zone in force; and the
- * trigger spending most.
+ * What an open item of a reached budget says now, for `readerId`: the other limits on the same work,
+ * each with its state this period, another person's Stem's only as "another limit" (`otherLimits`),
+ * in the budget time zone in force; and the trigger spending most.
  */
 export async function itemReads(
   db: Db | Tx,
@@ -57,10 +56,10 @@ export async function itemReads(
   now = new Date(),
 ): Promise<{ others: OtherLimit[]; topTrigger: TopTrigger | null; timeZone: string } | null> {
   const p = q.payload;
-  if (q.status !== "pending" || p.notice !== "reached" || p.scope === "stem") return null;
+  if (q.status !== "pending" || p.notice !== "reached") return null;
   return {
-    others: await otherLimits(db, workspaceId, readerId, now, await subjectOf(db, q)),
-    topTrigger: await topTrigger(db, workspaceId, p),
+    others: await otherLimits(db, workspaceId, readerId, now, subjectOf(q)),
+    topTrigger: await topTrigger(db, workspaceId, readerId, p),
     // The budget time zone in force now, which the other limits' resets read in.
     timeZone: (await limitsOf(db, workspaceId)).timeZone,
   };

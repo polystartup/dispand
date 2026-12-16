@@ -1,9 +1,22 @@
-import { and, eq, gt, gte, inArray, isNull, lt, lte, or, sql } from "drizzle-orm";
+import { and, eq, gt, gte, inArray, isNull, lt, lte, not, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
 import { agents, harnesses, spending, spendingCalls, triggers } from "../db/schema.ts";
 import { limitsOf } from "./limits.ts";
 import { periodOf } from "./periods.ts";
-import { add, agentBudgetRows, jobLimitRows, NONE, type Reader, type Spend, spendColumns, spendOf, stemRow, total, triggerBudgetRows } from "./rows.ts";
+import {
+  add,
+  agentBudgetRows,
+  jobLimitRows,
+  NONE,
+  type Reader,
+  seenCalls,
+  type Spend,
+  spendColumns,
+  spendOf,
+  stemCall,
+  total,
+  triggerBudgetRows,
+} from "./rows.ts";
 import { workspaceSpending } from "./settings.ts";
 
 // What the workspace spent this month, read from the ledger as it kept each call, under the
@@ -34,7 +47,8 @@ const STEM_FOLD = 3;
 /**
  * This month of the workspace, for `reader`: spend by agent (each with its triggers, and the rest
  * of its work), its Stems as one row, by harness and model, and every budget (the workspace's, each
- * agent's, each trigger's, a deleted one's until its reset, Stem's for each person) and limit per Job. A person's own subscription costs nothing and isn't here.
+ * agent's, each trigger's, a deleted one's until its reset) and limit per Job, but those of other
+ * people's Stems. A person's own subscription costs nothing and isn't here.
  */
 export async function monthReads(db: Db | Tx, workspaceId: string, reader: Reader, now: Date) {
   const readerId = reader.id;
@@ -57,7 +71,7 @@ export async function monthReads(db: Db | Tx, workspaceId: string, reader: Reade
       ...spendColumns,
     })
     .from(spendingCalls)
-    .where(and(inMonth, eq(spendingCalls.stem, false)))
+    .where(and(inMonth, not(stemCall)))
     .groupBy(spendingCalls.agentId, spendingCalls.agentName, spendingCalls.triggerId, spendingCalls.triggerName);
   const agentIds = [...new Set(agentRows.map((r) => r.agentId).filter((id): id is string => !!id))];
   const triggerIds = [...new Set(agentRows.map((r) => r.triggerId).filter((id): id is string => !!id))];
@@ -110,12 +124,13 @@ export async function monthReads(db: Db | Tx, workspaceId: string, reader: Reade
 
   // Each person's Stem (a deleted person's too): the reader's own, and the others' only folded, once there are enough of them.
   const stemRows = await db
-    .select({ personId: spendingCalls.personId, ...spendColumns })
+    .select({ ownerId: agents.ownerId, ...spendColumns })
     .from(spendingCalls)
-    .where(and(inMonth, eq(spendingCalls.stem, true)))
-    .groupBy(spendingCalls.personId);
-  const others = stemRows.filter((r) => r.personId !== readerId);
-  const own = stemRows.find((r) => r.personId === readerId);
+    .leftJoin(agents, eq(agents.id, spendingCalls.agentId))
+    .where(and(inMonth, stemCall))
+    .groupBy(spendingCalls.agentId, agents.ownerId);
+  const others = stemRows.filter((r) => r.ownerId !== readerId);
+  const own = stemRows.find((r) => r.ownerId === readerId);
   const foldsOthers = others.length >= STEM_FOLD;
 
   // Harnesses and models, named for the work the reader may see: no other person's Stem's model.
@@ -134,7 +149,7 @@ export async function monthReads(db: Db | Tx, workspaceId: string, reader: Reade
     })
     .from(spendingCalls)
     .leftJoin(harnesses, eq(harnesses.id, spendingCalls.harnessId))
-    .where(and(inMonth, or(eq(spendingCalls.stem, false), eq(spendingCalls.personId, readerId))))
+    .where(and(inMonth, seenCalls(db, readerId)))
     .groupBy(spendingCalls.harnessId, harnesses.name, spendingCalls.model, spendingCalls.planLogin);
   const byModel = modelRows
     .map((r) => ({
@@ -185,10 +200,9 @@ export async function monthReads(db: Db | Tx, workspaceId: string, reader: Reade
         reachedAt: row?.reachedAt ?? null,
         resetsAt: month.end,
       },
-      ...(await agentBudgetRows(db, workspaceId, limits.timeZone, now)),
-      ...(await triggerBudgetRows(db, workspaceId, limits.timeZone, now)),
-      await stemRow(db, workspaceId, limits, now),
+      ...(await agentBudgetRows(db, workspaceId, readerId, limits.timeZone, now)),
+      ...(await triggerBudgetRows(db, workspaceId, readerId, limits.timeZone, now)),
     ],
-    jobLimits: await jobLimitRows(db, workspaceId, limits, reader.readable),
+    jobLimits: await jobLimitRows(db, workspaceId, limits, reader),
   };
 }

@@ -124,15 +124,16 @@
   once it covers at least three people besides the reader. In a smaller workspace the month's total
   less the rest still gives it by subtraction: we accept that, since spend isn't among what an
   Assistant keeps private (its chats, triggers and memory). Among the limits on some work, another
-  person's Stem's budget is only "another limit", and Stem's row says how many people's Stems it
-  holds now, naming none: in a workspace of two, that count tells a member whether the other
-  person's Stem is held, which we accept for the same reason. Another person's Stem's agent and
+  person's Stem's budget is only "another limit". Its budget is an ordinary agent budget, so whoever manages
+  it learns when it is reached, as for any agent: its Inbox item (to its last setter while they manage, else
+  the organization's owner) and the Audit tell them that period's spend, and the Audit which Job paused and
+  whose, never what it says; they can let it spend more without reading it. Another person's Stem's agent and
   triggers aren't found by the agent and trigger reads, nor its memory by `memory_read`; the Audit,
   which managers read, records a change of an Assistant's trigger (`trigger.*`) by its kind alone, with
   no trigger id, agent, name or settings count, so it names who changed a trigger of theirs and when, not which; a shared
   Job a person started reads their own Stem as another person's too, as only that Stem's own Jobs
-  find it (`privateViewer`). No Stem's trigger has a row of its own
-  in the Budgets or Limits per Job tables. Prices list a harness's model, the models of the agents
+  find it (`privateViewer`). The
+  Budgets and Limits per Job tables list the reader's own Stem and its triggers, never another person's. Prices list a harness's model, the models of the agents
   the reader sees and the prices the reader set, never another person's price on a model only their
   Stem uses (`harnessPrices`); a price's Audit row names its model only to the same readers, or to
   whoever set it (`listAudit`); a Job reads another person's private prices only as that person's

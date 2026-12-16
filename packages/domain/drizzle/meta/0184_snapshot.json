@@ -1,6 +1,6 @@
 {
-  "id": "302a8cc1-966a-44b4-bd1a-fc6259db45aa",
-  "prevId": "468365f3-3145-43d3-9135-31816a15f7dd",
+  "id": "50f38e5d-d5f1-4dbf-aec3-e8b92502a8bd",
+  "prevId": "153b5f3e-9396-49aa-bb14-60034d050d3a",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -1499,7 +1499,7 @@
       "checkConstraints": {
         "audit_action_check": {
           "name": "audit_action_check",
-          "value": "\"audit\".\"action\" in ('job.created', 'job.queued', 'job.started', 'job.grantIssued', 'job.paused', 'job.turn', 'job.turnInterrupt', 'job.reopened', 'job.chatSelection', 'job.woken', 'job.steered', 'job.waiting', 'job.finished', 'job.failed', 'job.skipped', 'job.failureAcknowledged', 'checkpoint.reached', 'checkpoint.answered', 'question.asked', 'question.answered', 'question.awaitingConsent', 'question.consented', 'question.expired', 'question.refused', 'question.rerouted', 'question.unanswered', 'consult.asked', 'consult.ended', 'consult.confirmAsked', 'consult.continued', 'consult.declined', 'platform.call', 'tool.call', 'tool.moved', 'poll.run', 'poll.itemRetried', 'event.recorded', 'memory.written', 'agent.updated', 'harness.updated', 'skill.updated', 'tool.updated', 'tool.signedIn', 'trigger.created', 'trigger.updated', 'trigger.deleted', 'plugin.decided', 'plugin.nativeGranted', 'plugin.nativeApproved', 'plugin.nativeWanted', 'plugin.nativeDeclined', 'plugin.nativeDeclineCleared', 'workspace.created', 'workspace.renamed', 'workspace.runnerRegistered', 'workspace.runnerRevoked', 'workspace.harnessMoved', 'workspace.subscriptionEnrolled', 'workspace.subscriptionEnded', 'workspace.memberRemoved', 'workspace.memberAssigned', 'workspace.organizationMemberRemoved', 'workspace.ownershipTransferred', 'workspace.personArchived', 'workspace.personPurged', 'workspace.personRestored', 'workspace.retentionChanged', 'workspace.contentRemoved', 'workspace.invited', 'workspace.invitationRevoked', 'workspace.invitationAccepted', 'profile.updated', 'budget.set', 'budget.warned', 'budget.reached', 'budget.answered', 'budget.stopped', 'budget.resumed', 'budget.jobLimitReached', 'budget.jobLimitAnswered')"
+          "value": "\"audit\".\"action\" in ('job.created', 'job.queued', 'job.started', 'job.grantIssued', 'job.paused', 'job.turn', 'job.turnInterrupt', 'job.reopened', 'job.chatSelection', 'job.woken', 'job.steered', 'job.waiting', 'job.finished', 'job.failed', 'job.skipped', 'job.failureAcknowledged', 'checkpoint.reached', 'checkpoint.answered', 'question.asked', 'question.answered', 'question.awaitingConsent', 'question.consented', 'question.expired', 'question.refused', 'question.rerouted', 'question.unanswered', 'consult.asked', 'consult.ended', 'platform.call', 'tool.call', 'tool.moved', 'poll.run', 'poll.itemRetried', 'event.recorded', 'memory.written', 'agent.updated', 'harness.updated', 'skill.updated', 'tool.updated', 'tool.signedIn', 'trigger.created', 'trigger.updated', 'trigger.deleted', 'plugin.decided', 'plugin.nativeGranted', 'plugin.nativeApproved', 'plugin.nativeWanted', 'plugin.nativeDeclined', 'plugin.nativeDeclineCleared', 'workspace.created', 'workspace.renamed', 'workspace.runnerRegistered', 'workspace.runnerRevoked', 'workspace.harnessMoved', 'workspace.subscriptionEnrolled', 'workspace.subscriptionEnded', 'workspace.memberRemoved', 'workspace.memberAssigned', 'workspace.organizationMemberRemoved', 'workspace.ownershipTransferred', 'workspace.personArchived', 'workspace.personPurged', 'workspace.personRestored', 'workspace.retentionChanged', 'workspace.contentRemoved', 'workspace.invited', 'workspace.invitationRevoked', 'workspace.invitationAccepted', 'profile.updated', 'budget.set', 'budget.warned', 'budget.reached', 'budget.answered', 'budget.stopped', 'budget.resumed', 'budget.jobLimitReached', 'budget.jobLimitAnswered')"
         },
         "audit_resource_type_check": {
           "name": "audit_resource_type_check",
@@ -6400,12 +6400,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "consult_decision": {
-          "name": "consult_decision",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
         "conversation_id": {
           "name": "conversation_id",
           "type": "text",
@@ -6745,10 +6739,6 @@
         "runs_status_check": {
           "name": "runs_status_check",
           "value": "\"runs\".\"status\" in ('running', 'waiting', 'succeeded', 'failed')"
-        },
-        "runs_consult_decision_check": {
-          "name": "runs_consult_decision_check",
-          "value": "\"runs\".\"consult_decision\" in ('continue', 'continue-steering', 'decline')"
         }
       },
       "isRLSEnabled": false
@@ -7495,12 +7485,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "person_id": {
-          "name": "person_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
         "run_id": {
           "name": "run_id",
           "type": "text",
@@ -7590,19 +7574,6 @@
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
-        "spending_person_id_user_id_fk": {
-          "name": "spending_person_id_user_id_fk",
-          "tableFrom": "spending",
-          "tableTo": "user",
-          "columnsFrom": [
-            "person_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
         "spending_topped_up_by_user_id_fk": {
           "name": "spending_topped_up_by_user_id_fk",
           "tableFrom": "spending",
@@ -7627,7 +7598,6 @@
             "scope",
             "agent_id",
             "trigger_id",
-            "person_id",
             "run_id",
             "period",
             "period_start"
@@ -7638,7 +7608,7 @@
       "checkConstraints": {
         "spending_scope_check": {
           "name": "spending_scope_check",
-          "value": "\"spending\".\"scope\" in ('workspace', 'agent', 'trigger', 'stem', 'jobLimit')"
+          "value": "\"spending\".\"scope\" in ('workspace', 'agent', 'trigger', 'jobLimit')"
         },
         "spending_period_check": {
           "name": "spending_period_check",
@@ -7716,19 +7686,6 @@
           "type": "text",
           "primaryKey": false,
           "notNull": false
-        },
-        "person_id": {
-          "name": "person_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "stem": {
-          "name": "stem",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
         },
         "input_tokens": {
           "name": "input_tokens",
@@ -7845,19 +7802,6 @@
             "id"
           ],
           "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "spending_calls_person_id_user_id_fk": {
-          "name": "spending_calls_person_id_user_id_fk",
-          "tableFrom": "spending_calls",
-          "tableTo": "user",
-          "columnsFrom": [
-            "person_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
           "onUpdate": "no action"
         }
       },
@@ -8006,7 +7950,7 @@
         },
         "spending_limits_scope_check": {
           "name": "spending_limits_scope_check",
-          "value": "\"spending_limits\".\"scope\" in ('workspace', 'agent', 'trigger', 'stem')"
+          "value": "\"spending_limits\".\"scope\" in ('workspace', 'agent', 'trigger')"
         },
         "spending_limits_period_check": {
           "name": "spending_limits_period_check",

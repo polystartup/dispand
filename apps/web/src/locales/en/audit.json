@@ -14,8 +14,7 @@
     "unattended": "An agent, unattended",
     "deletedAgent": "A deleted agent",
     "anAgent": "An agent",
-    "itsJob": "its Job",
-    "stem": "A Stem"
+    "itsJob": "its Job"
   },
   "trace": {
     "label": "Trace",
@@ -29,7 +28,6 @@
       "paused": "Job paused: its subscription can't be used",
       "paused_budget": "Job paused at a budget",
       "paused_jobLimit": "Job paused at its limit per Job",
-      "paused_stem": "A Stem's Job paused at its budget",
       "started": "Job started",
       "turn": "Job turn activity changed",
       "turnInterrupt": "Stop requested for a Job response",
@@ -130,13 +128,9 @@
       "set": "Spending setting changed",
       "warned": "Workspace budget 80% spent",
       "reached": "Budget reached",
-      "reached_stem": "A Stem reached its budget",
       "answered": "Budget item answered",
-      "answered_stem": "A Stem's budget item answered",
       "stopped": "Paused work stopped or dropped",
-      "stopped_stem": "A Stem's paused work stopped",
       "resumed": "Paused work went on",
-      "resumed_stem": "A Stem's paused work went on",
       "jobLimitReached": "Job reached its limit per Job",
       "jobLimitAnswered": "Limit per Job answered"
     }

@@ -2,9 +2,10 @@ import { call } from "@orpc/server";
 import { eq, ne } from "drizzle-orm";
 import { expect, onTestFinished, test } from "vitest";
 import { ensureAssistant } from "../agents/builtin.ts";
-import { agents, audit, conversationReads, memories, memoryRevisions, runs, user, workspaceMembers } from "../db/schema.ts";
+import { agents, audit, conversationReads, memories, memoryRevisions, runs, triggers, user, workspaceMembers } from "../db/schema.ts";
 import { CliHarnessAdapter } from "../engine/cli-harness.ts";
 import { Engine } from "../engine/engine.ts";
+import { Scheduler } from "../engine/scheduler.ts";
 import { callPlatformTool, type JobIdentity } from "../platform/call.ts";
 import { router } from "../rpc/router.ts";
 import { approveAs, harnessIn, ownerContext, personContext, recordingHub } from "../runners/test-support.ts";
@@ -148,6 +149,41 @@ test("private memory › no other Job reads it, by any path: not in its prompt, 
     expect(JSON.stringify(found), name).not.toContain(s.id);
     expect(await s.recorded(job), name).toEqual([]);
   }
+});
+
+test("private memory › a scheduled Stem's Job reads no conversation and no private memory of its person's, their own with Stem included", async () => {
+  const s = await setup();
+  const mine = await call(
+    router.triggers.create,
+    { agentId: s.stem, name: "Mine", instructions: "Work.", config: { kind: "manual", placement: "chat" } },
+    { context: s.ana },
+  );
+  const chat = await s.start(s.ana, { id: s.stem, chat: mine.id, button: mine.id }, "chat");
+  const kept = entry("with-stem.md", SECRET);
+  expect(await s.tool(chat, "memory_add", { scope: "person", ...kept })).toMatchObject({ ok: true });
+  const { id } = await call(
+    router.triggers.create,
+    { agentId: s.stem, name: "Weekly", instructions: "Work.", config: { kind: "schedule", cron: "0 9 * * 1", timezone: "Europe/Paris" } },
+    { context: s.ana },
+  );
+  const [weekly] = await s.db.select().from(triggers).where(eq(triggers.id, id));
+  const [runId] = await new Scheduler(s.db, s.owner.engine, { now: () => new Date(weekly!.nextFireAt!.getTime() + 30_000) }).tick();
+  const scheduled = { runId: runId!, ownerId: "ana", workspaceId: s.workspaceId, agentId: s.stem };
+  expect(await s.runRow(scheduled.runId)).toMatchObject({ agentId: s.stem, conversationId: null, cause: { kind: "schedule" } });
+  // Her next words to Stem read it; the Job its schedule made doesn't.
+  expect(await s.tool(chat, "memory_read", { scope: "person", path: kept.path })).toMatchObject({ ok: true });
+  const { prompt, memory } = await jobMemoryPrompt(s.db, await s.runRow(scheduled.runId), true);
+  const found: unknown[] = [prompt, jobMemoryFiles(memory, 1024 * 1024)];
+  for (const agentId of [undefined, s.stem, s.quill.id]) {
+    expect(await s.tool(scheduled, "memory_read", { scope: "person", agentId })).toEqual(notFound);
+    expect(await s.tool(scheduled, "memory_read", { scope: "person", agentId, path: kept.path })).toEqual(notFound);
+  }
+  for (const id of [chat.runId, s.chat.runId]) expect(await s.tool(scheduled, "jobs_get", { id })).toEqual(notFound);
+  const jobs = await s.tool(scheduled, "jobs_list");
+  expect(jobs).toMatchObject({ ok: true });
+  found.push(jobs, await s.tool(scheduled, "questions_list"));
+  for (const hidden of [SECRET, chat.runId, s.chat.runId]) expect(JSON.stringify(found)).not.toContain(hidden);
+  expect(await s.recorded(scheduled)).toEqual([]);
 });
 
 test("private memory › nothing of it goes in a runner's memory files, for the conversation that reads it either", async () => {

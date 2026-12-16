@@ -310,12 +310,12 @@ const notices = memberProcedure.input(z.object({ status: z.enum(["pending", "all
   const rows = [...(await of(true)), ...(input.status === "all" ? await of(false).limit(MAX_DONE) : [])];
   const out = [];
   // A reached budget's item that waits: what it holds now, as counts naming nothing, of the runs the
-  // caller may read (another person's workflow runs, chats and Assistant triggers are theirs alone); none on a person's Stem's item.
+  // caller may read (another person's workflow runs, chats and Assistant triggers are theirs alone).
   const reader = { id: context.actorId, readable: readableRun({ db: context.db, job: context.job, ownerId: context.actorId }) };
   for (const q of rows.filter(isNotice)) {
     const p = q.payload;
     const by =
-      q.status !== "pending" || p.notice !== "reached" || p.scope === "stem"
+      q.status !== "pending" || p.notice !== "reached"
         ? null
         : p.scope === "workspace"
           ? { scope: "workspace" as const, period: p.period }

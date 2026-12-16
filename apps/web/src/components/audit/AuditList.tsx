@@ -18,15 +18,14 @@ const shownAt = (at: string) => new Date(`${at.slice(0, 23)}Z`);
 const CENTS = new Set<string>(AUDIT_CENTS);
 const PRICES = new Set<string>(AUDIT_PRICES);
 
-/** Which words a row's action takes: a Stem's row names no one, and a pause says what paused it. */
-const wordsFor = (row: Row) => (row.actor.type === "stem" ? "stem" : row.action === "job.paused" ? row.details.reason : undefined);
+/** Which words a row's action takes: a pause says what paused it. */
+const wordsFor = (row: Row) => (row.action === "job.paused" ? row.details.reason : undefined);
 
 function Actor({ row }: { row: Row }) {
   const { t } = useTranslation("audit");
   if (row.actor.type === "user") return <span>{row.byYou ? t("actor.you") : (row.actorName ?? t("actor.formerMember"))}</span>;
   const agent = row.actorAgentId ? (row.agentName ?? t("actor.deletedAgent")) : null;
   if (row.actor.type === "scheduler") return <span>{t("actor.scheduler")}</span>;
-  if (row.actor.type === "stem") return <span>{t("actor.stem")}</span>;
   // An agent's unattended work (a trigger's firing, a poll): the agent itself.
   if (row.actor.type === "agent") return <span>{agent ?? t("actor.deletedAgent")}</span>;
   return (

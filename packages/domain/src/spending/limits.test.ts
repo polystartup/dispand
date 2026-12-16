@@ -7,7 +7,7 @@ import { migrateTo } from "../db/upgrade-fixture.ts";
 import { ownerContext, personContext } from "../runners/test-support.ts";
 import { limitsOf } from "./limits.ts";
 
-test("a workspace no person set holds $50 a month, $5 per Job and Stem's $5 a day, in UTC", async () => {
+test("a workspace no person set holds $50 a month and $5 per Job, in UTC", async () => {
   const { db, workspaceId } = await ownerContext();
   expect(await limitsOf(db, workspaceId)).toEqual({
     timeZone: "UTC",
@@ -15,7 +15,6 @@ test("a workspace no person set holds $50 a month, $5 per Job and Stem's $5 a da
     budgetSet: false,
     since: null,
     jobLimitCents: 500,
-    stem: { cents: 500, period: "day" },
   });
 });
 
@@ -24,9 +23,8 @@ test("an explicit none has no workspace budget; what a person set is read at use
   await db.insert(spendingLimits).values([
     { id: "lim_budget", workspaceId, kind: "budget", scope: "workspace", period: "month", amountCents: null, setBy: ownerId },
     { id: "lim_job", workspaceId, kind: "jobLimit", scope: "workspace", amountCents: 1000, setBy: ownerId },
-    { id: "lim_stem", workspaceId, kind: "budget", scope: "stem", period: "month", amountCents: 2000, setBy: ownerId },
   ]);
-  expect(await limitsOf(db, workspaceId)).toMatchObject({ budget: null, budgetSet: true, jobLimitCents: 1000, stem: { cents: 2000, period: "month" } });
+  expect(await limitsOf(db, workspaceId)).toMatchObject({ budget: null, budgetSet: true, jobLimitCents: 1000 });
   // The workspace's budget is monthly only.
   await expect(db.update(spendingLimits).set({ period: "day" }).where(eq(spendingLimits.id, "lim_budget"))).rejects.toThrow();
 
@@ -104,23 +102,18 @@ test("a notice needs no run and cascades with its spending row; a question with 
   expect(await db.select().from(questions)).toEqual([]);
 });
 
-test("deleting a person drops their Stem's spending rows and clears what they set", async () => {
+test("deleting a person clears what they set, and no amount already spent", async () => {
   const owner = await ownerContext();
   const { db, workspaceId } = owner;
   await personContext(owner, "pat", "manager");
   const periodStart = new Date("2026-12-01T00:00:00Z");
-  await db.insert(spending).values([
-    { id: "sp_pat", workspaceId, scope: "stem", personId: "pat", periodStart },
-    { id: "sp_ada", workspaceId, scope: "stem", personId: owner.ownerId, periodStart },
-    { id: "sp_ws", workspaceId, scope: "workspace", periodStart, topUpCents: 1000, toppedUpBy: "pat" },
-  ]);
+  await db.insert(spending).values([{ id: "sp_ws", workspaceId, scope: "workspace", periodStart, settledMicros: 7, topUpCents: 1000, toppedUpBy: "pat" }]);
   await db.insert(spendingLimits).values({ id: "lim", workspaceId, kind: "budget", scope: "workspace", period: "month", amountCents: 2000, setBy: "pat" });
 
   await db.delete(user).where(eq(user.id, "pat"));
 
-  expect(await db.select({ id: spending.id, toppedUpBy: spending.toppedUpBy }).from(spending).orderBy(spending.id)).toEqual([
-    { id: "sp_ada", toppedUpBy: null },
-    { id: "sp_ws", toppedUpBy: null },
+  expect(await db.select({ id: spending.id, settled: spending.settledMicros, toppedUpBy: spending.toppedUpBy }).from(spending)).toEqual([
+    { id: "sp_ws", settled: 7, toppedUpBy: null },
   ]);
   expect(await db.select({ setBy: spendingLimits.setBy, amountCents: spendingLimits.amountCents }).from(spendingLimits)).toEqual([
     { setBy: null, amountCents: 2000 },

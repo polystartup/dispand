@@ -31,8 +31,8 @@ export async function limitOwner(db: Db | Tx, workspaceId: string, s: NonNullabl
  * Job holds it once the budget lets it go); one already held at its limit per Job doesn't. A trigger's
  * or an agent's limit holds its Jobs whether it is set yet or not, unless a trigger's own limit comes
  * first; the workspace's, the Jobs nothing else sets one for. A workflow run's agent step counts on
- * its own, as its limit does; a chat, a person's Stem's work and a step on a person's own
- * subscription have no limit per Job, and a deleted trigger's Jobs keep theirs.
+ * its own, as its limit does; a chat and a step on a person's own subscription have no limit per Job,
+ * and a deleted trigger's Jobs keep theirs.
  */
 export async function jobsPast(db: Db | Tx, workspaceId: string, subject: JobLimitSubject, cents: number, readable: SQL | undefined): Promise<number> {
   // What each step's Job spent, as `jobSpent` counts it: its run's calls, a workflow run's step's own.

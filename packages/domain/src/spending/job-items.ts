@@ -43,8 +43,7 @@ const keyOf = (s: Source) => (s.kind === "trigger" ? `trigger:${s.triggerId}` : 
 /**
  * The steps a limit per Job holds now, read at use as the gate reads them (`limitsFor`, `jobSpent`):
  * those held at it, and the open steps of active runs that already spent it (a lowered limit holds
- * them at their next call). A chat, a person's Stem's work and a step on a person's own subscription
- * have no limit per Job.
+ * them at their next call). A chat and a step on a person's own subscription have no limit per Job.
  */
 export async function members(db: Db | Tx, workspaceId: string, now = new Date()): Promise<Member[]> {
   // The candidates with their subjects in one statement, as `stepOf` reads each.

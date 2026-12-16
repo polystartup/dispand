@@ -63,8 +63,8 @@ async function setup() {
   await owner.db
     .insert(spendingCalls)
     .values([
-      spent("c_mia", 1_000_000, { personId: "mia", stem: true, agentId: stems.mia.agentId, agentName: "Stem", runId: stems.mia.job.runId, model: "mias-pick" }),
-      spent("c_lea", 2_000_000, { personId: "lea", stem: true, agentId: stems.lea.agentId, agentName: "Stem", runId: stems.lea.job.runId, model: "leas-pick" }),
+      spent("c_mia", 1_000_000, { agentId: stems.mia.agentId, agentName: "Stem", runId: stems.mia.job.runId, model: "mias-pick" }),
+      spent("c_lea", 2_000_000, { agentId: stems.lea.agentId, agentName: "Stem", runId: stems.lea.job.runId, model: "leas-pick" }),
       spent("c_builder", 3_000_000, { agentId: builder.agentId, agentName: "Builder", runId: builder.runId }),
     ]);
   const tool = (as: JobIdentity, name: string, input: unknown = {}) => callPlatformTool(owner, as, name, input);
@@ -106,7 +106,7 @@ test("tool › folds another person's Stem", async () => {
   // Among the limits on the workspace's work, every Stem's budget is only "another limit".
   const builderAgent = await s.tool(s.builder, "spending_agent", { agentId: s.builder.agentId });
   expect(builderAgent).toMatchObject({ ok: true });
-  expect(JSON.stringify(builderAgent)).not.toContain('"scope":"stem"');
+  for (const stem of [s.stems.mia, s.stems.lea]) expect(JSON.stringify(builderAgent)).not.toContain(stem.agentId);
 
   // Mia's own Stem reads hers, and Lea's only folded.
   const stemMonth = await s.tool(s.stems.mia.job, "spending_month");

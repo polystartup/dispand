@@ -11,8 +11,6 @@ import { Choice } from "./Choice.tsx";
 import { amountText, MAX_CENTS, MoneyInput, parseCents } from "./MoneyInput.tsx";
 import { useResetDate, type WorkspaceSpending } from "./ThisMonth.tsx";
 
-type Period = "day" | "month";
-
 let zones: string[] | undefined;
 /** The time zones this browser knows, for the zone fields' suggestions. */
 const timeZones = () => (zones ??= Intl.supportedValuesOf("timeZone"));
@@ -91,7 +89,7 @@ export function ThisWorkspace({ spending, manages }: { spending: WorkspaceSpendi
         <>
           {/* Saved values in its key: once saved, or changed elsewhere, the form starts again from them. */}
           <LimitsForm
-            key={JSON.stringify([spending.budget, spending.jobLimitCents, spending.stem, spending.timeZone, checkpoint])}
+            key={JSON.stringify([spending.budget, spending.jobLimitCents, spending.timeZone, checkpoint])}
             spending={spending}
             checkpoint={checkpoint}
             onOutcome={setOutcome}
@@ -112,7 +110,6 @@ export function ThisWorkspace({ spending, manages }: { spending: WorkspaceSpendi
               [
                 [t("workspace.budget"), spending.budget ? format.money.limit(spending.budget.cents) : t("workspace.none")],
                 [t("workspace.jobLimit"), format.money.limit(spending.jobLimitCents)],
-                [t("workspace.stem"), t(`workspace.stemValue_${spending.stem.period}`, { amount: format.money.limit(spending.stem.cents) })],
                 [t("workspace.timeZone"), spending.timeZone],
                 ...(checkpoint === undefined
                   ? []
@@ -152,22 +149,19 @@ function LimitsForm({
   const [budgetOn, setBudgetOn] = useState(spending.budget !== null);
   const [budget, setBudget] = useState(text(spending.budget?.cents ?? 5000));
   const [jobLimit, setJobLimit] = useState(text(spending.jobLimitCents));
-  const [stemPeriod, setStemPeriod] = useState<Period>(spending.stem.period);
-  const [stem, setStem] = useState(text(spending.stem.cents));
   const [zone, setZone] = useState(spending.timeZone);
   const [jobs, setJobs] = useState(String(checkpoint ?? ""));
 
-  const cents = { budget: parseCents(budget), jobLimit: parseCents(jobLimit), stem: parseCents(stem) };
+  const cents = { budget: parseCents(budget), jobLimit: parseCents(jobLimit) };
   const invalid = t("workspace.invalidAmount", { max: format.money.limit(MAX_CENTS) });
   const zoneKnown = knownTimezone(zone.trim());
   const n = Number(jobs);
   const checkpointValid = checkpoint === undefined || (jobs.trim() !== "" && Number.isInteger(n) && n >= 1 && n <= CHECKPOINT_MAX);
-  const valid = (!budgetOn || cents.budget !== null) && cents.jobLimit !== null && cents.stem !== null && zoneKnown && checkpointValid;
+  const valid = (!budgetOn || cents.budget !== null) && cents.jobLimit !== null && zoneKnown && checkpointValid;
   const newBudget = budgetOn ? cents.budget : null;
   const changed = {
     budget: newBudget !== (spending.budget?.cents ?? null) || (spending.budget === null) !== !budgetOn,
     jobLimit: cents.jobLimit !== spending.jobLimitCents,
-    stem: cents.stem !== spending.stem.cents || stemPeriod !== spending.stem.period,
     zone: zone.trim() !== spending.timeZone,
     checkpoint: checkpoint !== undefined && n !== checkpoint,
   };
@@ -185,7 +179,6 @@ function LimitsForm({
       const results = await Promise.allSettled([
         changed.budget && api.spending.setBudget({ scope: "workspace", cents: newBudget }),
         changed.jobLimit && api.spending.setJobLimit({ scope: "workspace", cents: cents.jobLimit! }),
-        changed.stem && api.spending.setBudget({ scope: "stem", period: stemPeriod, cents: cents.stem! }),
         changed.zone && api.spending.setTimeZone({ timeZone: zone.trim() }),
         changed.checkpoint && api.workspace.setCheckpoint({ checkpoint: n }),
       ]);
@@ -238,18 +231,6 @@ function LimitsForm({
         error={cents.jobLimit === null ? invalid : undefined}
       >
         <MoneyInput id="spending-job-limit" value={jobLimit} onChange={setJobLimit} />
-      </FormField>
-      <FormField label={t("workspace.stem")} htmlFor="spending-stem" hint={t("workspace.stemHint")} error={cents.stem === null ? invalid : undefined}>
-        <Choice
-          label={t("workspace.stem")}
-          value={stemPeriod}
-          options={[
-            { value: "day", label: t("workspace.perDay") },
-            { value: "month", label: t("workspace.perMonth") },
-          ]}
-          onChange={setStemPeriod}
-        />
-        <MoneyInput id="spending-stem" value={stem} onChange={setStem} />
       </FormField>
       <FormField
         label={t("workspace.timeZone")}

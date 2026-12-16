@@ -14,8 +14,7 @@
     "unattended": "Un agent, sans personne",
     "deletedAgent": "Un agent supprimé",
     "anAgent": "Un agent",
-    "itsJob": "son Job",
-    "stem": "Un Stem"
+    "itsJob": "son Job"
   },
   "trace": {
     "label": "Trace",
@@ -29,7 +28,6 @@
       "paused": "Job en pause : son abonnement ne peut pas être utilisé",
       "paused_budget": "Job en pause : un budget est atteint",
       "paused_jobLimit": "Job en pause : sa limite par Job est atteinte",
-      "paused_stem": "Job d’un Stem en pause : son budget est atteint",
       "started": "Job démarré",
       "turn": "Activité du tour du Job modifiée",
       "turnInterrupt": "Arrêt demandé pour une réponse du Job",
@@ -130,13 +128,9 @@
       "set": "Réglage des dépenses modifié",
       "warned": "80 % du budget de l’espace de travail dépensés",
       "reached": "Budget atteint",
-      "reached_stem": "Un Stem a atteint son budget",
       "answered": "Élément de budget répondu",
-      "answered_stem": "Élément de budget d’un Stem répondu",
       "stopped": "Travail en pause arrêté ou abandonné",
-      "stopped_stem": "Travail en pause d’un Stem arrêté",
       "resumed": "Le travail en pause a repris",
-      "resumed_stem": "Le travail en pause d’un Stem a repris",
       "jobLimitReached": "Job arrivé à sa limite par Job",
       "jobLimitAnswered": "Limite par Job répondue"
     }

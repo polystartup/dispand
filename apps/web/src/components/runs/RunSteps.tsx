@@ -154,7 +154,7 @@ function StepCard({
   const transcript = state.messages.filter((m) => m.stepRunId === step.id);
   // A consult shows once, in the page's Consults section.
   const asked = state.questions.filter((q) => q.stepRunId === step.id && q.payload.kind !== "consult");
-  // Held at an agent's or a person's Stem's budget: whose, and when it goes on; else why it waits.
+  // Held at an agent's or a trigger's budget: whose, and when it goes on; else why it waits.
   // A call that needs more than the whole budget goes on only once it is raised: no reset is promised.
   const by = step.pausedBy;
   const names = { agent: by?.name ?? agent ?? "", trigger: by?.name ?? "" };

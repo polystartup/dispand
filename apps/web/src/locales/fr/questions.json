@@ -472,9 +472,6 @@
       "budget": {
         "workspace": "le budget de cet espace de travail",
         "workspace_month": "le budget mensuel de cet espace de travail",
-        "stem": "le budget de Stem, pour chaque personne",
-        "stem_day": "le budget quotidien de Stem, pour chaque personne",
-        "stem_month": "le budget mensuel de Stem, pour chaque personne",
         "agent": "le budget de {{name}}",
         "agent_day": "le budget quotidien de {{name}}",
         "agent_month": "le budget mensuel de {{name}}",
@@ -673,12 +670,10 @@
       "trigger": {
         "day": "{{trigger}}, un déclencheur de {{agent}}, a atteint son budget quotidien",
         "month": "{{trigger}}, un déclencheur de {{agent}}, a atteint son budget mensuel"
-      },
-      "stem": { "day": "Votre Stem a atteint son budget quotidien", "month": "Votre Stem a atteint son budget mensuel" }
+      }
     },
     "reset": { "day": "à minuit", "dayZoned": "à minuit ({{zone}})", "month": "le {{date}}" },
     "goesOn": "Son travail reprend {{reset}} avec le même budget, que quelqu’un réponde ou non.",
-    "stemGoesOn": "Son travail reprend {{reset}}.",
     "wait": { "day": "Attendre jusqu’à minuit", "month": "Attendre jusqu’au {{date}}" },
     "waited": { "day": "Attendu jusqu’à minuit", "month": "Attendu jusqu’au {{date}}" },
     "toppedUp": { "day": "Autorisé à dépenser {{amount}} de plus aujourd’hui", "month": "Autorisé à dépenser {{amount}} de plus ce mois-ci" },
@@ -736,7 +731,6 @@
     "others": {
       "title": "Également limité par :",
       "workspace": "Cet espace de travail",
-      "stem": "Votre Stem",
       "trigger": "{{name}} (un déclencheur)",
       "another": "Une autre limite",
       "under": "{{name}} : {{spent}} sur {{limit}} {{period}} · se réinitialise {{reset}}",
@@ -751,8 +745,7 @@
       "names": {
         "workspace": "le budget de l’espace de travail",
         "agent": "le budget de {{name}}",
-        "trigger": "le budget de {{name}}",
-        "stem": "le budget de votre Stem"
+        "trigger": "le budget de {{name}}"
       }
     },
     "topTrigger": "Dépense le plus : {{name}} ({{amount}})",

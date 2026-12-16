@@ -96,9 +96,9 @@ type Budget = Extract<Hold, { period: string }>;
 /** The notice's goes-on words (`useGoesOn`). */
 const NOTICE = "chat:budgetPaused";
 
-/** The budget a manager tops up from the chat: of those holding it, the one that resets last; none for a person's Stem's, which only resets. */
+/** The budget a manager tops up from the chat: of those holding it, the one that resets last. */
 function topUpOf(holds: Hold[]): Budget | null {
-  const budgets = holds.filter((h): h is Budget => h.scope !== "jobLimit" && h.scope !== "stem" && !h.never);
+  const budgets = holds.filter((h): h is Budget => h.scope !== "jobLimit" && !h.never);
   return budgets.reduce<Budget | null>((a, b) => (!a || b.resetsAt > a.resetsAt ? b : a), null);
 }
 

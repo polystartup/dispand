@@ -413,8 +413,6 @@
     "other_workspace_month": "This workspace's monthly budget",
     "other_agent_day": "{{name}}'s daily budget",
     "other_agent_month": "{{name}}'s monthly budget",
-    "other_stem_day": "Your Stem's daily budget",
-    "other_stem_month": "Your Stem's monthly budget",
     "otherLeft": "{{left}} left of {{limit}}",
     "otherReached": "reached ({{limit}})",
     "another": "another limit",

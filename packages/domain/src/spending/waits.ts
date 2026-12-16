@@ -1,4 +1,4 @@
-import { and, count, countDistinct, eq, inArray, isNotNull, isNull, max, min, or, type SQL, sql } from "drizzle-orm";
+import { and, count, countDistinct, eq, inArray, isNotNull, max, min, type SQL, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
 import { agents, audit, eventFires, type ItemHolder, pollItems, runs, stepRuns, triggers } from "../db/schema.ts";
 import { ACTIVE_RUN } from "../engine/discovery.ts";
@@ -7,7 +7,7 @@ import { byOf, type HeldBy, heldByMark } from "./audit.ts";
 import { heldBy } from "./holds.ts";
 import { budgetOf } from "./items.ts";
 import { lockedZone } from "./periods.ts";
-import { type Applying, noRoom, periodState, type Subject } from "./scopes.ts";
+import { type Applying, noRoom, periodState, seenBy, type Subject } from "./scopes.ts";
 
 // What a reached budget holds, as counts that name nothing: the budget's item, a chat's top-up, the
 // agent and trigger callouts and a deletion's proposal line read them.
@@ -74,16 +74,14 @@ const subjectOf = (by: By): Subject =>
     ? { scope: "workspace" }
     : by.scope === "agent"
       ? { scope: "agent", agentId: by.id! }
-      : by.scope === "trigger"
-        ? { scope: "trigger", triggerId: by.id!, name: null }
-        : { scope: "stem", personId: by.id! };
+      : { scope: "trigger", triggerId: by.id!, name: null };
 
 /** Whether two budgets are the same subject's, whatever their periods (a confirmation names none). */
 const sameSubject = (a: By, b: By) => a.scope === b.scope && (a.scope === "workspace" || a.id === b.id);
 
 /**
- * What a reached budget of the workspace holds now: `by` (the workspace's, an agent's or a person's
- * Stem's, as the steps' marks and the items name it), else every budget's.
+ * What a reached budget of the workspace holds now: `by` (the workspace's, an agent's or a
+ * trigger's, as the steps' marks and the items name it), else every budget's.
  */
 export async function waitingCounts(db: Db | Tx, workspaceId: string, by?: By, reader?: { id: string; readable: SQL | undefined }): Promise<Waiting> {
   const held = await db
@@ -113,7 +111,7 @@ export async function waitingCounts(db: Db | Tx, workspaceId: string, by?: By, r
       and(
         eq(agents.workspaceId, workspaceId),
         // Only the triggers a person may see, when they read the counts: another person's Assistant's are theirs alone.
-        reader ? or(isNull(agents.builtIn), eq(agents.ownerId, reader.id)) : undefined,
+        reader ? seenBy(reader.id) : undefined,
       ),
     );
   const waiting = (table: typeof pollItems | typeof eventFires) => and(inArray(table.triggerId, ofWorkspace), itemHeldBy(table, by));
@@ -137,7 +135,7 @@ export async function waitingCounts(db: Db | Tx, workspaceId: string, by?: By, r
   };
 }
 
-/** A group of paused Jobs a reader may see: how many, and since when the first of them paused (none known for a workflow run, or a Stem's, which write no `job.paused` with their Job). */
+/** A group of paused Jobs a reader may see: how many, and since when the first of them paused (none known for a workflow run, which writes no `job.paused`). */
 export type JobGroup = {
   count: number;
   since: Date | null;
@@ -257,7 +255,7 @@ export async function dropWaiting(
     .select({ id: triggers.id })
     .from(triggers)
     .innerJoin(agents, eq(agents.id, triggers.agentId))
-    .where(and(eq(agents.workspaceId, workspaceId), or(isNull(agents.builtIn), eq(agents.ownerId, readerId))));
+    .where(and(eq(agents.workspaceId, workspaceId), seenBy(readerId)));
   const stop = { status: "stopped" as const, message: STOPPED_AT_BUDGET };
   // Only items no other transaction holds: one the scheduler re-marks or starts in its tick (`Scheduler.room`) is
   // skipped, never waited on under the zone's lock and a spending row's.
@@ -377,7 +375,7 @@ export async function whatWaits(
       .select({
         triggerId: table.triggerId,
         name: triggers.name,
-        shown: sql<boolean>`${triggers.agentId} in (select ${agents.id} from ${agents} where ${agents.builtIn} is null or ${agents.ownerId} = ${reader.id})`,
+        shown: sql<boolean>`${triggers.agentId} in (select ${agents.id} from ${agents} where ${seenBy(reader.id)})`,
         n: count(),
         first: min(at),
         last: max(at),
