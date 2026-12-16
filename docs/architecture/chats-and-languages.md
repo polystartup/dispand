@@ -17,6 +17,22 @@ Its agent may read that person's other private chats with it: each one read is k
 (`recordingReads`, `workspace/private-reads.ts`), by its id, which stays once that chat is erased. A chat that began before
 migration `0179` has the source `before` instead: what it read until then wasn't kept. The read's `platform.call` Audit row is the only one;
 `dispand.conversation.reads` counts what is kept, by kind (`dispand.read.kind`), never which.
+The same table keeps each runner the chat leaves (`ran-on:` and its id), in the transaction that replaces its session, since its step tells the last one alone (`workflows/conversation-runners.ts`).
+
+Its person shares it, and stops (`runs.share`, `runs.unshare`, `workflows/sharing.ts`): `runs.shared_at` on the chat's own row decides who reads it
+and all it consulted. `runs.share_version` counts the times it changed. It is changed in its own workspace, the one the dialog names, whichever the page has open. A request names the version its page showed: after another change it writes
+nothing, so one held back on its way never shares again what was stopped, and its answer is the state. `runs.access` tells every reader how the
+conversation stands. Each change is an Audit row (`conversation.shared`, `conversation.unshared`) and publishes the `run` event of the
+chat and of each run it consulted, so `runs.stream` checks its reader again: an open page with nothing going on closes too.
+A session notes the version it began under (`step_runs.share_version`; a consulted Job takes that of the session that asked).
+While it isn't the conversation's, that session may hold what was private: `writePrivacyOf` keeps its writes to the person's private memory, and
+those of what it consults to none. The person's next message, or a setup step done there (`wakeChat`), then ends it and starts a new one, on a new token, told the conversation so far as
+when no transcript can resume (below). It waits for the turn under way and for an answer that session is owed, and is never steered into it.
+The web keeps each request until its answer (`lib/sharing.ts`): with no answer the page shows no state, and sends the same one again.
+The same control (`WhoReads`) is under the title of the chat page, of the chat's Job page and of a dashboard widget's chat.
+`/assistant?run=…` opens every conversation its reader may open, by its run alone (`AssistantChat`): one they go on with in the composer of its agent, any other in
+the same thread with the composer disabled and its reason said (`ReadConversation`). The cards know whose conversation it is from `ConversationPerson`
+(`components/chat/reader.ts`) and show a control only for what waits for the reader. Refused, it shows one page whatever the reason, and drops what the browser kept of it (`forgetRun`).
 
 An owner can continue a chat in the same run after it ended: a Job chat that finished, failed
 or was stopped, and a workflow run whose chat trigger is where it failed, stopped or finished,

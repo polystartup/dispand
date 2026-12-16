@@ -35,6 +35,7 @@ test("a stopped run shows, in place, what it completed, what it recorded, the id
   render(
     <StoppedWork
       def={undefined}
+      next="startAnew"
       run={snapshot({
         run: { error: lost },
         steps: [step("s_other", "succeeded", null, 7, 8), step("s_chat", "failed", lost, 1, 9)],
@@ -92,6 +93,7 @@ test("a conversation the person can go on with says so; words from outside have 
   render(
     <StoppedWork
       def={undefined}
+      next="sendMessage"
       run={snapshot({
         run: { source: "workflow", continuationNodeId: "s_chat", error: "claude is not signed in" },
         steps: [step("s_chat", "failed", "claude is not signed in", 1, 2)],
@@ -113,6 +115,7 @@ test("an emptied run says retention removed its reason and its tools' names, rat
   render(
     <StoppedWork
       def={undefined}
+      next="startAnew"
       run={snapshot({
         run: { contentRemovedAt: at(10) },
         steps: [step("s_chat", "failed", null, 1, 3)],
@@ -123,4 +126,11 @@ test("an emptied run says retention removed its reason and its tools' names, rat
   await userEvent.setup().click(screen.getByRole("button", { name: "Inspect what happened" }));
   expect(part(/^Stopped on /).getByText("Retention removed the reason with the content.")).toBeTruthy();
   expect(part("Recorded activity").getByText("Tool called")).toBeTruthy();
+});
+
+test("a colleague reads what happened, not what to do next: that is its person's", async () => {
+  render(<StoppedWork def={undefined} next={null} run={snapshot({ steps: [step("s_chat", "failed", null, 1, 2)] })} />);
+  await userEvent.setup().click(screen.getByRole("button", { name: "Inspect what happened" }));
+  expect(part("Recorded activity").getByText("Step stopped")).toBeTruthy();
+  expect(screen.queryByRole("region", { name: "Next step" })).toBeNull();
 });

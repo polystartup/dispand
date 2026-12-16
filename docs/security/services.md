@@ -42,8 +42,7 @@
   the session of the person who started a flow finishes it, with the `state` it sealed, once and within
   10 minutes. A flow started from a setup card keeps, sealed with it, the id of the caller's own
   conversation (`tools.authorize` checks the run is theirs); the callback builds the app path it
-  goes back to (`/assistant` with the run, its agent and trigger for a chat other than Stem's, and its
-  workspace) from that run's row, never from the request. Credentials go from
+  goes back to (`/assistant` with the run and its workspace) from that run's row, never from the request. Credentials go from
   the person's session to `tools.authorize` and `tools.fillSettings` only: the card shows states,
   and neither the transcript, the agent nor the Audit gets a value. A step done there wakes only
   the conversation the card names, the caller's own (a runner connecting later wakes only the

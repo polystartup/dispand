@@ -137,12 +137,18 @@ const counts = meter("engine");
  * depth down, or in none when its asker is in none; any other Job is the workspace's. The consults, never the root:
  * an event's Job set off by a row a chat wrote is in no conversation.
  */
-async function conversationOf(tx: Tx, runId: string, def: WorkflowDef, cause: JobCause): Promise<string | null> {
+async function conversationOf(tx: Tx, runId: string, def: WorkflowDef, cause: JobCause): Promise<{ id: string | null; shareVersion: number }> {
   if (cause.kind === "consult") {
-    const [asker] = await tx.select({ conversationId: runs.conversationId }).from(runs).where(eq(runs.id, cause.jobId));
-    return asker?.conversationId ?? null;
+    // With what its asker's session began under: the question may hold what that session does (`writePrivacyOf`).
+    const [asker] = await tx
+      .select({ id: runs.conversationId, shareVersion: stepRuns.shareVersion })
+      .from(runs)
+      .innerJoin(stepRuns, eq(stepRuns.runId, runs.id))
+      .where(eq(runs.id, cause.jobId))
+      .limit(1);
+    if (asker) return asker;
   }
-  return def.trigger.field.type === "chat" ? runId : null;
+  return { id: def.trigger.field.type === "chat" ? runId : null, shareVersion: 0 };
 }
 
 /** Who made a Job, for its `job.created` row: the person who started it, the asking Job of a consult, else its agent, fired unattended. */
@@ -618,11 +624,12 @@ export class Engine {
     const span = withJob(runId, () =>
       markSpan(traces, "engine.job", { "dispand.job.id": runId, "dispand.agent.id": agentId, "dispand.run.trigger": firing.type }),
     );
+    const conversation = await conversationOf(tx, runId, def, cause);
     await tx.insert(runs).values({
       id: runId,
       workspaceId: agent.workspaceId,
       ownerId,
-      conversationId: await conversationOf(tx, runId, def, cause),
+      conversationId: conversation.id,
       source: "agent",
       ...(token ? { tokenHash: token.hash, tokenSealed: token.sealed } : {}),
       version: 0,
@@ -676,6 +683,7 @@ export class Engine {
         nodeId: n.id,
         harnessId: n.agentId ? snapshot.harnessId : null,
         ...(chatSelection ? { chatSelection } : {}),
+        shareVersion: conversation.shareVersion,
         status: "pending" as const,
       })),
     );

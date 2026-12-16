@@ -14,6 +14,7 @@ import { HarnessSheet } from "../settings/HarnessSheet.tsx";
 import { PluginSetupSheet } from "../settings/PluginSetupSheet.tsx";
 import { ToolSignIn } from "../settings/ToolSignIn.tsx";
 import { errorMessage } from "../settings/ToolSheet.tsx";
+import { useConversationPerson } from "./reader.ts";
 
 // A conversation's setup card: what its applied proposals made that can't run yet, read from the
 // server (`tools.setupReadiness`), so it says the same whatever the agent wrote. Each step has its
@@ -35,6 +36,9 @@ export const SetupPart: ToolCallMessagePartComponent<Record<string, never>, Setu
     refetchInterval: (q) => (q.state.data?.steps.some((s) => ["harness", "runner", "set-up"].includes(s.kind)) ? 10_000 : false),
   });
   const { refetch } = setup;
+  // What someone else clears here is cleared for everyone, but only its person's steps wake the conversation's agent.
+  const mine = useConversationPerson() === undefined;
+  const wakes = mine ? runId : undefined;
   const seen = useRef(changed);
   useEffect(() => {
     if (seen.current === changed) return;
@@ -74,20 +78,20 @@ export const SetupPart: ToolCallMessagePartComponent<Record<string, never>, Setu
           </div>
           {data.steps.map((step, i) =>
             "tool" in step ? (
-              <UnmadeStep key={`item-${i}`} step={step} />
+              <UnmadeStep key={`item-${i}`} step={step} mine={mine} />
             ) : (
               // An agent's row keeps its key as its step changes (runner, then set-up), so an open flow stays open.
               <div key={"toolId" in step ? `${step.kind}:${step.toolId}` : `agent:${step.name}`} className="border-t border-line pt-3">
                 {"toolId" in step ? (
-                  <ToolStep step={step} runId={runId} />
+                  <ToolStep step={step} runId={wakes} />
                 ) : (
                   // One model unblocks every draft waiting for one: its key step shows once.
-                  <AgentStep step={step} runId={runId} keyStep={step === data.steps.find((s) => s.kind === "harness")} onDone={() => void refetch()} />
+                  <AgentStep step={step} runId={wakes} keyStep={step === data.steps.find((s) => s.kind === "harness")} onDone={() => void refetch()} />
                 )}
               </div>
             ),
           )}
-          {data.waiting > 0 && <p className="text-muted">{t("setup.waiting", { count: data.waiting })}</p>}
+          {mine && data.waiting > 0 && <p className="text-muted">{t("setup.waiting", { count: data.waiting })}</p>}
         </>
       )}
     </section>
@@ -95,13 +99,13 @@ export const SetupPart: ToolCallMessagePartComponent<Record<string, never>, Setu
 };
 
 /** An item of an applied proposal that wasn't made: the agent proposes it again, so the step says what and why. */
-function UnmadeStep({ step }: { step: Extract<Step, { tool: string }> }) {
+function UnmadeStep({ step, mine }: { step: Extract<Step, { tool: string }>; mine: boolean }) {
   const { t } = useTranslation(["chat", "questions"]);
   const what = t(`questions:proposal.titles.${step.tool}`, { defaultValue: step.tool });
   return (
     <div className="border-t border-line pt-3">
       <p className="break-words font-medium">{step.name ? t("setup.itemNamed", { what, name: step.name }) : what}</p>
-      <p className="text-muted">{t(step.kind === "item-refused" ? "setup.itemRefused" : "setup.itemNotMade")}</p>
+      {mine && <p className="text-muted">{t(step.kind === "item-refused" ? "setup.itemRefused" : "setup.itemNotMade")}</p>}
     </div>
   );
 }
@@ -123,7 +127,7 @@ function AgentStep({
   keyStep,
   onDone,
 }: {
-  runId: string;
+  runId: string | undefined;
   step: Extract<Step, { kind: "harness" | "runner" | "set-up" }>;
   keyStep: boolean;
   onDone: () => void;
@@ -212,7 +216,7 @@ function AgentStep({
  * The in-app Add Runner flow in place, then the CLI harness on that runner (the harness sheet, on the
  * runner just connected). A runner already connected skips to its CLI.
  */
-function RunnerConnect({ runId, onClose }: { runId: string; onClose: () => void }) {
+function RunnerConnect({ runId, onClose }: { runId: string | undefined; onClose: () => void }) {
   const runners = useQuery({ ...orpc.runners.list.queryOptions(), refetchInterval: 5000 });
   const [connected, setConnected] = useState<string | null>(null);
   if (!runners.data) return null;
@@ -222,14 +226,14 @@ function RunnerConnect({ runId, onClose }: { runId: string; onClose: () => void 
 }
 
 /** The draft's plugin's Set up, as its row in Settings › Plugins opens it. */
-function DraftSetup({ pluginId, runId, onClose }: { pluginId: string; runId: string; onClose: () => void }) {
+function DraftSetup({ pluginId, runId, onClose }: { pluginId: string; runId: string | undefined; onClose: () => void }) {
   const plugins = useQuery(orpc.plugins.list.queryOptions());
   const plugin = plugins.data?.find((p) => p.id === pluginId);
   return plugin ? <PluginSetupSheet plugin={plugin} runId={runId} onClose={onClose} /> : null;
 }
 
 /** A tool's step and its action: a sign-in for any member, settings for a manager (the line saying so for anyone else). */
-function ToolStep({ step, runId }: { step: Extract<Step, { toolId: string }>; runId: string }) {
+function ToolStep({ step, runId }: { step: Extract<Step, { toolId: string }>; runId: string | undefined }) {
   const { t } = useTranslation(["chat", "tools"]);
   const read = useQuery(orpc.tools.get.queryOptions({ input: { id: step.toolId } }));
   const manages = useManages();
@@ -241,7 +245,7 @@ function ToolStep({ step, runId }: { step: Extract<Step, { toolId: string }>; ru
   async function connect(client?: { clientId: string; clientSecret?: string } | null) {
     setError(null);
     try {
-      const { url } = await authorize.mutateAsync({ id: step.toolId, runId, ...(client !== undefined ? { client } : {}) });
+      const { url } = await authorize.mutateAsync({ id: step.toolId, ...(runId ? { runId } : {}), ...(client !== undefined ? { client } : {}) });
       window.location.assign(url);
     } catch (e) {
       setError(errorMessage(e, t("tools:sheet.connectFailed")));

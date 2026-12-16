@@ -2,7 +2,7 @@ import { ORPCError } from "@orpc/server";
 import { and, eq, exists, inArray, isNotNull, isNull, ne, not, or, sql, type SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type { Db, Tx } from "../db/client.ts";
-import { agents, organizationMembers, runs, workspaceMembers, workspaces } from "../db/schema.ts";
+import { agents, organizationMembers, runs, stepRuns, workspaceMembers, workspaces } from "../db/schema.ts";
 import { message } from "../messages/index.ts";
 import { inPlacedScope, type InitialContext } from "../rpc/context.ts";
 import { placeOfRun } from "./authorize.ts";
@@ -59,6 +59,27 @@ export async function privacyOf(db: Db | Tx, runId: string): Promise<Privacy> {
 }
 
 /**
+ * `privacyOf` for what the Job writes, with `late` when its conversation is shared but the Job's session, or the one
+ * that asked it, began before that (`step_runs.share_version`): what it holds may still be private, so it keeps it as a
+ * private conversation does, until its person's next message starts a new session. Asked at each write: sharing never
+ * waits for a turn to end.
+ */
+export async function writePrivacyOf(db: Db | Tx, runId: string): Promise<Privacy & { late?: true }> {
+  const privacy = await privacyOf(db, runId);
+  if (privacy.kind !== "workspace") return privacy;
+  const conversation = alias(runs, "run_conversation");
+  const [late] = await db
+    .select({ id: conversation.id, personId: conversation.ownerId })
+    .from(runs)
+    .innerJoin(conversation, eq(conversation.id, runs.conversationId))
+    .innerJoin(stepRuns, and(eq(stepRuns.runId, runs.id), ne(stepRuns.shareVersion, conversation.shareVersion)))
+    .where(eq(runs.id, runId))
+    .limit(1);
+  if (!late) return privacy;
+  return late.id === runId && late.personId ? { kind: "private", personId: late.personId, late: true } : { kind: "consulted", late: true };
+}
+
+/**
  * The one condition on reading a run, for a person or a Job: the reader may open its workspace, and the run is in no
  * conversation, or its conversation is shared, or it is the reader's. A run in none (a schedule's, a poll's, an event's,
  * a button's, a workflow's not opened by its chat, and what those consulted) is the workspace's: every member and every
@@ -68,7 +89,8 @@ export async function privacyOf(db: Db | Tx, runId: string): Promise<Privacy> {
  * at use, so sharing and stopping carry every run it consulted. A person's conversations are those they started. A Job
  * that is itself a conversation, not shared, has those its person started with its own agent: anyone who may edit an
  * agent could have it write down what it reads, so no agent reads what its person told another one. A consulted Job has
- * none and reads itself alone, since it answers another agent; a Job in no conversation has none either.
+ * none and reads itself alone, since it answers another agent; a Job in no conversation has none either. One in a
+ * shared conversation reads only what the workspace reads, so not even its own Stem's Jobs: everyone reads its answers.
  */
 export function readableRun(context: RunReader) {
   const assistantChat = exists(
@@ -97,14 +119,23 @@ export function readableRun(context: RunReader) {
         and(ne(runs.conversationId, runs.id), ofConversation(or(eq(conversation.ownerId, context.ownerId), isNotNull(conversation.sharedAt)))),
       ),
     );
-  // Read once per statement.
+  // Each read once per statement.
   const person = sql`(${privatePerson(context.db, job.runId)})`;
+  const caller = alias(runs, "shared_job");
+  const asked = alias(runs, "shared_conversation");
+  const inShared = exists(
+    context.db
+      .select({ id: caller.id })
+      .from(caller)
+      .innerJoin(asked, eq(asked.id, caller.conversationId))
+      .where(and(eq(caller.id, job.runId), isNotNull(asked.sharedAt))),
+  );
   return and(
     within,
     or(
       ofConversation(isNotNull(conversation.sharedAt)),
-      // The workspace's, but another person's Stem's.
-      and(isNull(runs.conversationId), or(and(eq(runs.agentId, job.agentId), eq(runs.ownerId, context.ownerId)), not(assistantChat))),
+      // The workspace's, but a Stem's: that Stem's own, unless its conversation is shared.
+      and(isNull(runs.conversationId), or(and(eq(runs.agentId, job.agentId), eq(runs.ownerId, context.ownerId), not(inShared)), not(assistantChat))),
       and(
         // Its person's runs, but an Assistant's only when it is that Assistant's.
         eq(runs.ownerId, context.ownerId),
@@ -158,14 +189,17 @@ export async function readableIds(context: RunReader, ids: (string | null | unde
 
 /**
  * Whose private things (their own Stem's, apart from others') a reader sees: the person, or a Job
- * of their own Stem; any other Job reads as no one, since the workspace reads any other agent's Job.
+ * of their own Stem; any other Job reads as no one, since the workspace reads any other agent's Job, and their
+ * Stem's too in a conversation they shared.
  */
 export async function privateViewer(context: RunReader): Promise<string> {
   if (!context.job) return context.ownerId;
+  const conversation = alias(runs, "run_conversation");
   const [agent] = await context.db
     .select({ builtIn: agents.builtIn, ownerId: agents.ownerId })
     .from(runs)
     .innerJoin(agents, eq(agents.id, runs.agentId))
-    .where(eq(runs.id, context.job.runId));
+    .leftJoin(conversation, eq(conversation.id, runs.conversationId))
+    .where(and(eq(runs.id, context.job.runId), isNull(conversation.sharedAt)));
   return agent?.builtIn === "assistant" && agent.ownerId === context.ownerId ? context.ownerId : "";
 }

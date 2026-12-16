@@ -14,7 +14,7 @@ import { logError } from "../log.ts";
 import { message, type MessageKey } from "../messages/index.ts";
 import { managerProcedure, memberProcedure, notJob } from "../rpc/context.ts";
 import { blocksSetup, setupReadiness } from "../platform/readiness.ts";
-import { readableRun } from "../workspace/access.ts";
+import { readableRun, runNotFound } from "../workspace/access.ts";
 import { CATALOG, catalogEntry, declaredActions, defaultDisabled, fillHeaders, MissingSetting, runnerSnippet, searchCatalog } from "./catalog.ts";
 import { AUTHS, TRANSPORTS } from "./mcp.ts";
 import { oauthStep, oauthStore } from "./oauth-store.ts";
@@ -493,15 +493,19 @@ export async function ownRun(context: Pick<InitialContext, "db" | "job"> & Admit
 
 /**
  * A conversation's setup card: what its applied proposals made that can't run yet
- * (`platform/readiness.ts`), for the person whose conversation it is. A person's read, never a
- * Job's: a Job reads it through `setup_readiness`.
+ * (`platform/readiness.ts`), for whoever reads the conversation; what clears a step stays each
+ * action's own right. A person's read, never a Job's: a Job reads it through `setup_readiness`.
  */
 const setupReadinessOf = memberProcedure
   .use(notJob)
   .input(z.object({ runId: z.string().max(100) }))
   .handler(async ({ input, context }) => {
-    await ownRun(context, input.runId);
-    return setupReadiness(context, context.access.workspaceId, input.runId);
+    const [read] = await context.db
+      .select({ id: runs.id })
+      .from(runs)
+      .where(and(eq(runs.id, input.runId), eq(runs.workspaceId, context.access.workspaceId), readableRun({ db: context.db, ownerId: context.actorId })));
+    if (!read) throw runNotFound();
+    return setupReadiness(context, context.access.workspaceId, input.runId, context.actorId);
   });
 
 const refresh = memberProcedure.input(z.object({ id: z.string() })).handler(async ({ input, context }) => {
