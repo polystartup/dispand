@@ -372,7 +372,8 @@ async function readAttachment(db: Db, store: FileStore, userId: string, id: stri
   const [row] = await db
     .select({ file: attachments })
     .from(attachments)
-    .leftJoin(runs, and(eq(runs.id, attachments.jobId), eq(runs.ownerId, attachments.ownerId)))
+    // A purged person's shared conversation stays, with no owner.
+    .leftJoin(runs, and(eq(runs.id, attachments.jobId), or(eq(runs.ownerId, attachments.ownerId), isNull(runs.ownerId))))
     .where(
       and(
         eq(attachments.id, id),
