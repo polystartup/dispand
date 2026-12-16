@@ -143,7 +143,8 @@
   whose, never what it says; they can let it spend more without reading it. Until a workspace has one Stem, what limits a Stem's trigger
   still names that trigger to other people in three places: the Audit rows of its budget or limit per Job
   (`budget.*`), the item of its budget or of Jobs held at their limit per Job (the workspace's default limit
-  included), and the Budgets table for a deleted trigger that had a budget and never ran, until it resets. A
+  included), and, for a deleted trigger whose budget hasn't reset and none of whose Jobs remain (it never ran,
+  or its person was deleted), the Budgets table and the other limits an item lists. A
   proposal's refusal quotes the amount of a Stem's budget, and a conversation its person shared tells its readers which
   budget it waits for. Another person's Stem's agent and
   triggers aren't found by the agent and trigger reads, nor its memory by `memory_read`; the Audit,
