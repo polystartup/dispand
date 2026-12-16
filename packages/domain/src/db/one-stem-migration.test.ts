@@ -867,15 +867,19 @@ async function small(db: Db, id: string, people: (string | null)[]) {
 
 test("on upgrade a workspace of one keeps its Stem, one with none gains none, and one whose only Stem's person left keeps that one for everyone", async () => {
   const db = await old();
-  for (const p of ["sol", "ann", "lee", "max"]) await put(db, "user", { id: p, name: p, email: `${p}@example.com` });
-  for (const id of ["solo", "bare", "left"]) await put(db, "organizations", { id: `org_${id}` });
+  for (const p of ["sol", "ann", "lee", "max", "kim"]) await put(db, "user", { id: p, name: p, email: `${p}@example.com` });
+  for (const id of ["solo", "bare", "left", "kept"]) await put(db, "organizations", { id: `org_${id}` });
   const member = (id: string, user: string, role: string) => put(db, "organization_members", { organization_id: `org_${id}`, user_id: user, role });
   await member("solo", "sol", "owner");
   await member("bare", "ann", "owner");
   await member("left", "max", "owner");
+  await member("kept", "kim", "owner");
   await small(db, "solo", ["sol"]);
   await small(db, "bare", []);
   await small(db, "left", ["lee", null]);
+  // Retention has deleted the one Job of Kim's Stem since; their chat may still quote it.
+  await small(db, "kept", ["kim"]);
+  await db.delete(runs).where(eq(runs.id, "job_kept_kim"));
   const call = { input_tokens: 0, cache_read_tokens: 0, cache_write_tokens: 0, cache_write_1h_tokens: 0, output_tokens: 0, run_id: "r", step_run_id: "s" };
   await put(db, "spending_calls", {
     ...call,
@@ -892,9 +896,14 @@ test("on upgrade a workspace of one keeps its Stem, one with none gains none, an
   await put(db, "spending_calls", { ...call, workspace_id: "bare", id: "b2", at: now, model: "m", agent_id: "stem_two", agent_name: "Stem", cost_micros: 4 });
 
   await migrateDb(db);
-  expect((await db.select({ id: agents.id }).from(agents).orderBy(asc(agents.id))).map((a) => a.id)).toEqual(["stem_left_lee", "stem_solo_sol"]);
+  expect((await db.select({ id: agents.id }).from(agents).orderBy(asc(agents.id))).map((a) => a.id)).toEqual([
+    "stem_kept_kim",
+    "stem_left_lee",
+    "stem_solo_sol",
+  ]);
   const ran = await db.select({ id: runs.id, owner: runs.ownerId, of: runs.conversationId, agent: runs.agentId }).from(runs).orderBy(asc(runs.id));
   expect(ran).toEqual([
+    { id: "chat_kept_kim", owner: "kim", of: "chat_kept_kim", agent: "stem_kept_kim" },
     { id: "chat_left_lee", owner: "lee", of: "chat_left_lee", agent: "stem_left_lee" },
     { id: "chat_solo_sol", owner: "sol", of: "chat_solo_sol", agent: "stem_solo_sol" },
     { id: "job_left_lee", owner: "lee", of: "job_left_lee", agent: "stem_left_lee" },
@@ -907,6 +916,7 @@ test("on upgrade a workspace of one keeps its Stem, one with none gains none, an
   );
   expect([...max]).toEqual([]);
   expect((await db.select().from(memories).orderBy(asc(memories.id))).map((m) => [m.id, m.scope, m.personId, m.agentId])).toEqual([
+    ["m_kept_kim", "person", "kim", "stem_kept_kim"],
     ["m_left_lee", "person", "lee", "stem_left_lee"],
     ["m_solo_sol", "person", "sol", "stem_solo_sol"],
   ]);
@@ -918,6 +928,7 @@ test("on upgrade a workspace of one keeps its Stem, one with none gains none, an
     ["job_solo_sol", "before"],
     ["job_solo_sol", "memory"],
   ]);
+  expect(reads.filter((r) => r.conversationId === "chat_kept_kim").map((r) => r.source)).toEqual(["before", "memory"]);
   // With no Stem, what one spent is told as Stem's, of no agent and one row.
   expect((await db.select().from(spendingCalls).orderBy(asc(spendingCalls.id))).map((c) => [c.agentId, c.agentName, c.triggerId, c.costMicros])).toEqual([
     [null, "Stem", null, 3],
