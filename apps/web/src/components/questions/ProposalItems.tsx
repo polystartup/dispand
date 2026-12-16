@@ -1,4 +1,5 @@
 import type { Text } from "@dispand/domain";
+import { Link } from "@tanstack/react-router";
 import { Trans, useTranslation } from "react-i18next";
 import { useFormat } from "../../lib/format.ts";
 import { lineDiff } from "../../lib/line-diff.ts";
@@ -32,7 +33,7 @@ export type ProposalView = {
     /** Retention removed the row values or the memory entry it held: its input is only where it wrote. */ contentRemoved?: boolean;
     /** An agent update's fields as they are now. */ before?: Record<string, unknown>;
     /** A row's values by the names of their fields: `field` null for one deleted since, `text` what a choice, a row or a file is called (null once gone, or for a file the reader may not open). */
-    cells?: { field: string | null; value: unknown; text?: string | null }[];
+    cells?: { field: string | null; value: unknown; text?: string | null; /** A row's table. */ tableId?: string }[];
   }[];
   names: Record<string, { kind: string; name: string; detail?: Text; /** A row's table. */ tableId?: string }>;
   /** The generated plugin ("Generated: <business name>") that records what the items create. */
@@ -125,6 +126,18 @@ export function Id({ value, items, names }: { value: unknown; items: Items; name
 const BY_NAME = new Set(["table", "field", "row"]);
 const DELETED = { tbl: "proposal.deleted.table", fld: "proposal.deleted.field", row: "proposal.deleted.row" } as const;
 
+/** A row by what it is called, opening it in its table: two rows may be called the same. */
+function RowName({ id, tableId, name }: { id: string; tableId?: string; name: string }) {
+  const { t } = useTranslation("questions");
+  const label = name || t("proposal.untitledRow");
+  if (!tableId) return label;
+  return (
+    <Link to="/settings/data/$tableId" params={{ tableId }} search={{ row: id }} target="_blank" className="underline underline-offset-2">
+      {label}
+    </Link>
+  );
+}
+
 function Ref({ id, names }: { id: string; names: ProposalView["names"] }) {
   const text = useText();
   const { t } = useTranslation("questions");
@@ -140,19 +153,7 @@ function Ref({ id, names }: { id: string; names: ProposalView["names"] }) {
   }
   return (
     <span>
-      {found.kind === "row" && found.tableId ? (
-        // Its whole, in the table: two rows may be called the same.
-        <a
-          href={`/settings/data/${encodeURIComponent(found.tableId)}?row=${encodeURIComponent(id)}`}
-          target="_blank"
-          rel="noreferrer"
-          className="underline underline-offset-2"
-        >
-          {found.name || t("proposal.untitledRow")}
-        </a>
-      ) : (
-        found.name
-      )}
+      {found.kind === "row" ? <RowName id={id} tableId={found.tableId} name={found.name} /> : found.name}
       {found.detail ? ` (${text(found.detail)})` : ""}
       {!BY_NAME.has(found.kind) && (
         <>
@@ -259,7 +260,7 @@ function Cells({ cells, items, names }: { cells: NonNullable<Items[number]["cell
   if (cells.length === 0) return <span className="text-faint">{t("proposal.none")}</span>;
   return (
     <dl className="grid grid-cols-[fit-content(40%)_minmax(0,1fr)] gap-x-3 gap-y-1.5 rounded-lg bg-hover p-2">
-      {cells.map(({ field, value, text }, i) => (
+      {cells.map(({ field, value, text, tableId }, i) => (
         <div key={i} className="contents">
           <dt className={field === null ? "text-faint" : "text-muted"}>{field ?? t("proposal.deleted.field")}</dt>
           <dd className="min-w-0">
@@ -267,6 +268,8 @@ function Cells({ cells, items, names }: { cells: NonNullable<Items[number]["cell
               <span className="text-faint">{t("proposal.empty")}</span>
             ) : text === null ? (
               <span className="text-faint">{t("proposal.deleted.value")}</span>
+            ) : tableId !== undefined ? (
+              <RowName id={String(value)} tableId={tableId} name={text ?? ""} />
             ) : typeof value === "number" ? (
               // Exactly as it will be saved.
               String(value)

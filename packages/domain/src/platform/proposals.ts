@@ -891,13 +891,15 @@ export async function proposalView(db: Db, reader: string | Pick<JobIdentity, "r
   const reads =
     typeof reader === "string" ? or(eq(questions.addresseeId, readerId), readableRun({ db, ownerId: readerId })) : eq(proposals.runId, reader.runId);
   const [found] = await db
-    .select({ row: proposals, workspaceId: runs.workspaceId })
+    .select({ row: proposals, workspaceId: runs.workspaceId, ownerId: runs.ownerId })
     .from(proposals)
     .innerJoin(runs, eq(runs.id, proposals.runId))
     .leftJoin(questions, eq(questions.id, proposals.questionId))
     .where(and(eq(proposals.id, proposalId), reads));
   if (!found) return null;
-  const { row, workspaceId } = found;
+  const { row, workspaceId, ownerId } = found;
+  // A file its tools returned is the Job's owner's alone to open until a table has it (`openAttachment`).
+  const person = typeof reader !== "string" ? null : ownerId === readerId ? { runId: row.runId } : {};
   return {
     id: row.id,
     status: row.status,
@@ -905,7 +907,7 @@ export async function proposalView(db: Db, reader: string | Pick<JobIdentity, "r
     outcome: row.outcome,
     difference: row.difference,
     groups: row.groups,
-    ...(await itemsView(db, workspaceId, row.items, typeof reader === "string" ? { runId: row.runId } : null)),
+    ...(await itemsView(db, workspaceId, row.items, person)),
   };
 }
 
@@ -1107,16 +1109,17 @@ function configPointsAt(config: { kind?: unknown; tableId?: unknown; fields?: un
  * proposal creates it; null once deleted. `text`: what a choice, a reference or a file is called; null when it is gone, or
  * is a file its reader may not open.
  */
-export type ProposalCell = { field: string | null; value: Cell; text?: string | null };
+export type ProposalCell = { field: string | null; value: Cell; text?: string | null; /** A reference's table, where its row opens. */ tableId?: string };
 
 /**
  * The values of the rows the items write, by the names of their fields (`ProposalCell`). Read in the workspace alone, as
- * any table is by its members; a file only of a table or of the run that proposes it (`runId`).
+ * any table is by its members; a file only of a table or of `runId`.
  */
 async function cellsOf(db: Db, workspaceId: string, items: ProposalItem[], runId: string | null) {
   const valuesOf = (item: ProposalItem) =>
     item.tool === "rows_create" || item.tool === "rows_update" ? (item.input as { values?: Record<string, Cell> } | null)?.values : undefined;
-  const ids = [...new Set(items.flatMap((item) => Object.keys(valuesOf(item) ?? {})))];
+  // The fields the items made too, as they are now.
+  const ids = [...new Set(items.flatMap((item) => (item.tool === "fields_create" ? strings(item.createdId) : Object.keys(valuesOf(item) ?? {}))))];
   const found = ids.length
     ? await db
         .select({ id: fields.id, name: fields.name, type: fields.type, choices: fields.choices })
@@ -1132,7 +1135,10 @@ async function cellsOf(db: Db, workspaceId: string, items: ProposalItem[], runId
       // A row of a table the proposal creates is keyed by the names its fields will have, as its items define them: never read as ids.
       const { tableId } = item.input as { tableId?: unknown };
       const added = isRef(tableId)
-        ? fieldsAdded(items.slice(0, n), tableId).map((i) => i.input as { name: string; type: Field["type"]; choices?: Field["choices"] })
+        ? fieldsAdded(items.slice(0, n), tableId).map((i) => {
+            const input = i.input as { name: string; type: Field["type"]; choices?: Field["choices"] };
+            return { ...input, ...found.find((f) => f.id === i.createdId), name: input.name };
+          })
         : null;
       const fieldOf = (key: string): Field | undefined => {
         if (!added) return found.find((f) => f.id === key);
@@ -1153,7 +1159,7 @@ async function cellsOf(db: Db, workspaceId: string, items: ProposalItem[], runId
       return { ...named, text: value.every((id) => files[id]) ? value.map((id) => files[id]!.name).join(", ") : null };
     if (typeof value !== "string") return named;
     if (field.type === "single-select") return { ...named, text: field.choices.find((c) => c.id === value)?.label ?? null };
-    if (field.type === "reference") return { ...named, text: rows[value]?.label ?? null };
+    if (field.type === "reference") return { ...named, text: rows[value]?.label ?? null, ...(rows[value] ? { tableId: rows[value].tableId } : {}) };
     return named;
   };
   return (item: ProposalItem): ProposalCell[] | undefined => cells.get(item)?.map(cell);
@@ -1181,7 +1187,7 @@ function itemView(item: ProposalItem, before: Record<string, unknown> | undefine
 
 /**
  * Items as a person deciding on them reads them, as in a proposal (`proposalView`): a plugin's setup shows its own so. Only
- * what the reader may open is named, whoever made it. `person`: the run that proposes them, if one does; null for a Job,
+ * what the reader may open is named, whoever made it. `person`: the run whose files they may open, if any; null for a Job,
  * which reads its own items by their ids, and is told nothing of rows its tables may leave out.
  */
 export async function itemsView(db: Db, workspaceId: string, items: ProposalItem[], person: { runId?: string } | null = {}) {

@@ -1223,7 +1223,7 @@ test("a row proposed by its fields' names is approved, matched and made by their
   expect(view.items[0]!.cells).toEqual([
     { field: "Full name", value: "Grace" },
     { field: "Status", value: open, text: "Open" },
-    { field: "Firm", value: acme.id, text: "Acme" },
+    { field: "Firm", value: acme.id, text: "Acme", tableId: firms.id },
     { field: null, value: "x" },
   ]);
   expect(view.items[1]!.cells).toEqual([{ field: "Full name", value: "Ada L." }]);

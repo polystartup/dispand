@@ -1,8 +1,15 @@
 // @vitest-environment jsdom
 import { say } from "@dispand/domain/messages/index.ts";
 import { cleanup, render, screen, within } from "@testing-library/react";
-import { afterEach, expect, test } from "vitest";
+import type { ReactNode } from "react";
+import { afterEach, expect, test, vi } from "vitest";
 import { ProposalItems, type ProposalView } from "./ProposalItems.tsx";
+
+vi.mock("@tanstack/react-router", () => ({
+  Link: ({ children, to, params, search }: { children: ReactNode; to: string; params: { tableId: string }; search: { row: string } }) => (
+    <a href={`${to.replace("$tableId", params.tableId)}?row=${search.row}`}>{children}</a>
+  ),
+}));
 
 afterEach(cleanup);
 
@@ -872,6 +879,7 @@ test("a row reads by the names of its table, its fields and what its values poin
               { field: "Name", value: "Grace" },
               { field: "Status", value: "c_1", text: "Open" },
               { field: "Firm", value: "row_9", text: null },
+              { field: "Other firm", value: "row_8", text: "Acme", tableId: "tbl_2" },
               { field: null, value: "x" },
               { field: "Active", value: true },
               { field: "Phone", value: null },
@@ -898,6 +906,7 @@ test("a row reads by the names of its table, its fields and what its values poin
   expect(container.textContent).not.toMatch(/(fld|tbl|row|c)_\d/);
   // Two rows may be called the same: each opens in its table.
   expect(screen.getByRole("link", { name: "Untitled row" }).getAttribute("href")).toBe("/settings/data/tbl_1?row=row_2");
+  expect(screen.getByRole("link", { name: "Acme" }).getAttribute("href")).toBe("/settings/data/tbl_2?row=row_8");
 });
 
 test("a write whose values retention removed says so, and still names where it wrote", () => {
