@@ -605,7 +605,7 @@ function codexNotifications(ctx: {
         // Codex names a subagent's model only when asked, and may resume it on another one: asked as each of its turns starts.
         const answered = usage.asked(threadId);
         const named = (model: string | null) => guarded(n.method, () => answered(model));
-        void state.rpc?.request("thread/read", { threadId }, (read) => named(read.thread?.model ?? null)).catch(() => named(null));
+        void state.rpc?.request("thread/read", { threadId }, (read) => named(read.thread.model)).catch(() => named(null));
         // A later answer still names the model of what comes after it.
         void setTimeout(MODEL_WAIT_MS, null, { ref: false }).then(named);
         // Held: a subagent's turn that starts now is cut as well.
