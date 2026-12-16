@@ -96,7 +96,7 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
 - **Reading a run gives no control of it.** What answers, stops, continues or acknowledges a run says itself who may, whoever reads it: a colleague's
   workflow run is stopped, and its failure seen to, by its starter alone, and a Job answers in its inbox only what its own person's Jobs ask, outside conversations.
   [`run-controls.test.ts`](packages/domain/src/rpc/run-controls.test.ts): "everyone in the workspace reads a colleague's workflow run, and no one but them changes it: not a member, a manager or the owner";
-  [`waits.test.ts`](packages/domain/src/spending/waits.test.ts): "waits › a member can't stop another person's Job through a group, and no one stops another person's chat, Stem or workflow run";
+  [`waits.test.ts`](packages/domain/src/spending/waits.test.ts): "waits › a member can't stop another person's Job through a group, and no one stops another person's chat or workflow run";
   [`failures.test.ts`](packages/domain/src/jobs/failures.test.ts): "a workflow run's failure is its person's alone to see to: a manager and the owner, who read the run, neither acknowledge it nor are told who did";
   [`inbox.test.ts`](packages/domain/src/questions/inbox.test.ts): "a colleague's Job of the same agent reads the workspace's Jobs, but neither finds nor answers in its inbox what another person's ask".
 - **A conversation's questions go to its person alone, then end unanswered.** The agent's creator and the organization's owner are never asked,

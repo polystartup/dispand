@@ -70,10 +70,10 @@ DELETE FROM "plugin_conflicts" WHERE "kind" = 'table' AND "run_id" IN (SELECT "i
 UPDATE "plugin_conflicts" SET "status" = 'open', "merged" = NULL
 WHERE "status" IN ('stem', 'approval') AND "run_id" IN (SELECT "id" FROM "merging_stopped");--> statement-breakpoint
 -- Each Stem's past Jobs were read by its person alone: each becomes a private conversation of theirs, which may hold their
--- memory, and which no other agent is told of any more.
+-- memory, and which no other agent is told of any more. That Stem's chats may quote them, and kept no read of them.
 WITH "pointed" AS (
   UPDATE "runs" r SET "conversation_id" = r."id" FROM "merging_stems" s WHERE s."id" = r."agent_id" AND r."conversation_id" IS NULL
-  RETURNING r."id"
+  RETURNING r."id", r."agent_id"
 ), "told" AS (
   UPDATE "events" e SET "processed_at" = now() FROM "pointed" p WHERE e."table_id" = 'job' AND e."row_id" = p."id" AND e."processed_at" IS NULL
 ), "unfired" AS (
@@ -82,6 +82,8 @@ WITH "pointed" AS (
 )
 INSERT INTO "conversation_reads" ("conversation_id", "source")
 SELECT p."id", r."source" FROM "pointed" p CROSS JOIN (VALUES ('before'), ('memory')) r ("source")
+UNION ALL
+SELECT c."id", 'before' FROM "runs" c WHERE c."conversation_id" = c."id" AND c."agent_id" IN (SELECT "agent_id" FROM "pointed")
 ON CONFLICT DO NOTHING;--> statement-breakpoint
 -- One of a deleted person's goes, as their private conversations did with them.
 DELETE FROM "runs" r USING "merging_stems" s
