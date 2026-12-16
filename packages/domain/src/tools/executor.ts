@@ -13,7 +13,7 @@ import { coerceArguments, toolErrorText, toolOutputs, type ArgValue } from "./ar
 import { stored } from "../messages/index.ts";
 import { ToolError, type ToolConnector, type ToolResult } from "./mcp.ts";
 import { enabledActions } from "./catalog.ts";
-import { connectionTarget } from "./store.ts";
+import { connectionTarget, sameAddress } from "./store.ts";
 
 type Row = typeof toolsTable.$inferSelect;
 
@@ -90,7 +90,9 @@ export class InstalledTools {
       if (current.disabled.includes(action)) return { ok: false, error: stored("tools.call.disabled", { name: tool.name, action }) };
       if (!current.actions.some((a) => a.name === action)) return { ok: false, error: stored("tools.call.noAction", { name: tool.name, action }) };
       if (tool.kind !== "http") return { ok: false, error: stored("tools.call.onRunner", { name: tool.name }) };
-      // At the address the caller read, as whom the tool is signed in now.
+      // What was meant for one server is never sent to another, nor to the one the tool just left.
+      if (!sameAddress(current, tool)) return { ok: false, error: stored("tools.changed") };
+      // As whom the tool is signed in now.
       const { oauthSealed, oauthStatus } = current;
       const target = connectionTarget(this.db, this.secrets, { ...tool, oauthSealed, oauthStatus });
       return { ok: true, result: await this.connector.callAction(target, action, args, signal) };

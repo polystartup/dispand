@@ -815,6 +815,21 @@ test("a caller that read the tool before another account was signed in calls as 
   expect(await installed.call(read, "echo", { text: "hi" }, new AbortController().signal)).toMatchObject({ ok: true });
 });
 
+test("a caller that read the tool before it was pointed elsewhere and signed in sends the last server nothing", async () => {
+  const sent: unknown[] = [];
+  const last = await startFakeMcp([{ ...echo, call: (args) => (sent.push(args), { content: [] }) }], "streamable-http");
+  closers.push(last.close);
+  const { mcp } = await servers({ metadataDocuments: true });
+  const ctx = await context();
+  const { id } = await oauthTool(ctx, last.url);
+  const read = await row(ctx, id);
+  await call(router.tools.update, { id, url: mcp.url, transport: "streamable-http" }, { context: ctx });
+  await connect(ctx, id);
+  const installed = new InstalledTools(ctx.db, ctx.secrets, ctx.tools);
+  expect(await installed.call(read, "echo", { text: "hi" }, new AbortController().signal)).toMatchObject({ ok: false });
+  expect(sent).toEqual([]);
+});
+
 test("a sign-in that starts while someone else's is made is refused, and theirs stays", async () => {
   const t = await interrupted();
   let since: Awaited<ReturnType<typeof t.signedIn>> | undefined;
