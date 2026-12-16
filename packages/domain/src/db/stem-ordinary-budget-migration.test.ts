@@ -30,47 +30,45 @@ async function upgraded(stems = true) {
   await db.execute(sql`insert into spending_limits (id, workspace_id, kind, scope, agent_id, period, amount_cents, set_by) values
     ('l_home', 'home', 'budget', 'workspace', null, 'month', 10000, 'ada'), ('l_stem', 'home', 'budget', 'stem', null, 'month', 2000, 'ada'),
     ('l_clerk', 'home', 'budget', 'agent', 'clerk', 'day', 700, 'ada')`);
-  const row = (id: string, ws: string, scope: string, of: { agent?: string; person?: string }, period: "day" | "month" | null, settled: number, more = {}) => {
-    const { topUp = 0, reached = null } = more as { topUp?: number; reached?: string | null };
+  type Row = [id: string, ws: string, scope: string, period: "day" | "month" | null, settled: number];
+  const row = ([id, ws, scope, period, settled]: Row, more: { agent?: string; person?: string; topUp?: number; reached?: string } = {}) => {
+    const { agent = null, person = null, topUp = 0, reached = null } = more;
     const [start, end] = period === "day" ? DAY : MONTH;
-    return sql`(${id}, ${ws}, ${scope}, ${of.agent ?? null}, ${of.person ?? null}, ${period}, ${start}::timestamptz, ${end}::timestamptz, ${settled}, ${topUp}, ${reached}::timestamptz)`;
+    return sql`(${id}, ${ws}, ${scope}, ${agent}, ${person}, ${period}, ${start}::timestamptz, ${end}::timestamptz, ${settled}, ${topUp}, ${reached}::timestamptz)`;
   };
   await db.execute(sql`insert into spending (id, workspace_id, scope, agent_id, person_id, period, period_start, period_end, settled_micros, top_up_cents, reached_at) values
     ${sql.join(
       [
-        row("s_home", "home", "workspace", {}, null, 31_000_000),
-        row("s_clerk", "home", "agent", { agent: "clerk" }, "day", 1_000_000),
-        row("s_ada_day", "home", "stem", { person: "ada" }, "day", 6_000_000),
-        row("s_ada_month", "home", "stem", { person: "ada" }, "month", 20_000_000, { reached: "2026-12-16T09:00:00Z" }),
-        row("s_grace", "home", "stem", { person: "grace" }, "month", 8_000_000),
-        row("s_linus", "home", "stem", { person: "linus" }, "month", 2_000_000),
-        row("s_plain", "plain", "stem", { person: "ada" }, "day", 4_000_000, { topUp: 100 }),
+        row(["s_home", "home", "workspace", null, 31_000_000]),
+        row(["s_clerk", "home", "agent", "day", 1_000_000], { agent: "clerk" }),
+        row(["s_ada_day", "home", "stem", "day", 6_000_000], { person: "ada" }),
+        row(["s_ada_month", "home", "stem", "month", 20_000_000], { person: "ada", reached: "2026-12-16T09:00:00Z" }),
+        row(["s_grace", "home", "stem", "month", 8_000_000], { person: "grace" }),
+        row(["s_linus", "home", "stem", "month", 2_000_000], { person: "linus" }),
+        row(["s_plain", "plain", "stem", "day", 4_000_000], { person: "ada", topUp: 100 }),
       ],
       sql`, `,
     )}`);
   await db.execute(sql`insert into spending_reservations (id, workspace_id, spending_id, step_run_id, connection, micros) values
     ('held', 'plain', 's_plain', 'call', 'process', 250000)`);
-  const call = (id: string, ws: string, at: string, agent: string, person: string | null, cost: number, more = {}) => {
-    const {
-      trigger = null,
-      plan = false,
-      name = "Stem",
-      personal = false,
-    } = more as { trigger?: string | null; plan?: boolean; name?: string | null; personal?: boolean };
+  type Call = [id: string, ws: string, at: string, agent: string, person: string | null, cost: number];
+  type More = { trigger?: string; plan?: boolean; name?: string | null; personal?: boolean };
+  const call = ([id, ws, at, agent, person, cost]: Call, more: More = {}) => {
+    const { trigger = null, plan = false, name = "Stem", personal = false } = more;
     return sql`(${id}, ${ws}, ${at}::timestamptz, 'run', 'step', 'claude-sonnet', ${agent}, ${name}, ${trigger}, ${person}, ${name !== "Clerk"}, 0, 0, 0, 0, 0, ${cost}, ${plan}, ${personal})`;
   };
   await db.execute(sql`insert into spending_calls (id, workspace_id, at, run_id, step_run_id, model, agent_id, agent_name, trigger_id, person_id, stem, input_tokens, cache_read_tokens,
     cache_write_tokens, cache_write_1h_tokens, output_tokens, cost_micros, plan_login, personal) values
     ${sql.join(
       [
-        call("c1", "home", "2026-12-03T10:00:00Z", "stem_ada", "ada", 14_000_000, { trigger: "t_stem" }),
-        call("c2", "home", "2026-12-16T08:00:00Z", "stem_ada", "ada", 4_000_000, { trigger: "t_stem", plan: true }),
-        call("c3", "home", "2026-12-16T09:00:00Z", "stem_ada", "ada", 2_000_000),
-        call("c4", "home", "2026-12-16T09:00:00Z", "stem_ada", "ada", 0, { trigger: "t_stem", personal: true }),
-        call("c5", "home", "2026-12-10T09:00:00Z", "stem_grace", "grace", 8_000_000),
-        call("c6", "home", "2026-12-10T09:00:00Z", "stem_linus", null, 2_000_000, { name: null }),
-        call("c7", "home", "2026-12-16T09:00:00Z", "clerk", null, 1_000_000, { name: "Clerk", trigger: "t_clerk" }),
-        call("c8", "plain", "2026-12-16T09:00:00Z", "stem_plain", "ada", 4_000_000),
+        call(["c1", "home", "2026-12-03T10:00:00Z", "stem_ada", "ada", 14_000_000], { trigger: "t_stem" }),
+        call(["c2", "home", "2026-12-16T08:00:00Z", "stem_ada", "ada", 4_000_000], { trigger: "t_stem", plan: true }),
+        call(["c3", "home", "2026-12-16T09:00:00Z", "stem_ada", "ada", 2_000_000]),
+        call(["c4", "home", "2026-12-16T09:00:00Z", "stem_ada", "ada", 0], { trigger: "t_stem", personal: true }),
+        call(["c5", "home", "2026-12-10T09:00:00Z", "stem_grace", "grace", 8_000_000]),
+        call(["c6", "home", "2026-12-10T09:00:00Z", "stem_linus", null, 2_000_000], { name: null }),
+        call(["c7", "home", "2026-12-16T09:00:00Z", "clerk", null, 1_000_000], { name: "Clerk", trigger: "t_clerk" }),
+        call(["c8", "plain", "2026-12-16T09:00:00Z", "stem_plain", "ada", 4_000_000]),
       ],
       sql`, `,
     )}`);
