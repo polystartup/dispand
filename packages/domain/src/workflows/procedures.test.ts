@@ -9,6 +9,7 @@ import {
   runs,
   scheduleFires,
   schedules,
+  stepRuns,
   tools,
   user,
   workflowVersions,
@@ -129,6 +130,11 @@ test("a step's instructions are told while its agent exists: a deleted one's go 
   await context.db.delete(agents).where(eq(agents.id, writer.id));
   expect((await told()).map((s) => s.text)).toEqual([null]);
   expect(JSON.stringify(await call(router.runs.get, { runId }, { context }))).not.toContain("Write as me.");
+
+  // As retention leaves it: the session's step still says so, the trigger's says nothing.
+  await context.db.update(stepRuns).set({ start: null }).where(eq(stepRuns.runId, runId));
+  await context.db.update(runs).set({ contentRemovedAt: new Date() }).where(eq(runs.id, runId));
+  expect((await told()).map((s) => s.text)).toEqual([null]);
 });
 
 test("an agent used by a run still going cannot be deleted, even once the workflow dropped it", async () => {
