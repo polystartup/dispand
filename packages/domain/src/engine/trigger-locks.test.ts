@@ -126,7 +126,6 @@ const LISTED: Record<string, string[]> = {
     "insert agentNativePlugins",
     "insert agentSkills",
     "insert agentTables",
-    "insert agentTools",
     "lock agents no key update",
     "lock agents update",
     "lock agents update",
@@ -137,8 +136,8 @@ const LISTED: Record<string, string[]> = {
   // A question and its one run (`write`), after `QuestionFlow.answer`'s `lockAsker`, which took the agent of a
   // CLI rule first; a checkpoint's question, which it then refuses, first. Then that agent's and that run's rows.
   "agents/remember.ts": ["lock agents update", "lock agents update", "lock runs update", "update agents", "update runs", "update runs"],
-  // A tool permission: its agent first (`lockAgents`), then its entries.
-  "agents/tool-ask.ts": ["insert agentSkillToolPermissions", "lockAgents"],
+  // A tool permission: its agent first (`lockAgents`), then its entries. An agent's save: rows of the agent it holds or made.
+  "agents/tool-ask.ts": ["insert agentSkillToolPermissions", "insert agentTools", "lockAgents"],
   // Another table: an Audit row's batch.
   "audit/sweep.ts": ["delete ?"],
   // A budget's change: the schedules it releases, by id through the helper, then their write in that statement.

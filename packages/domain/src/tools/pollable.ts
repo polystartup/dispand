@@ -1,8 +1,8 @@
 import { and, eq, exists, isNull, ne, or, type SQL } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
 import { skillsAndTools } from "../agents/skills-and-tools.ts";
-import { heldUnasked, strictTargets } from "../agents/tool-ask.ts";
-import { agents, agentTools, runners, tools } from "../db/schema.ts";
+import { unaskedByAgent } from "../agents/tool-ask.ts";
+import { agents, runners, tools } from "../db/schema.ts";
 import { type Message, say, stored } from "../messages/index.ts";
 
 // Polls only read: the scheduler calls a tool outside any Job, so an action it may
@@ -18,15 +18,12 @@ export async function pollableActions(db: Db | Tx, workspaceId: string, toolId: 
   // Every agent that holds the tool, chosen or through a skill that requires it; one without a
   // choice of its own asks before every action.
   const owned = await db.select({ id: agents.id, name: agents.name }).from(agents).where(eq(agents.workspaceId, workspaceId));
-  const chosen = await db
-    .select({ agentId: agentTools.agentId, unasked: agentTools.unasked, strictTarget: agentTools.strictTarget })
-    .from(agentTools)
-    .where(eq(agentTools.toolId, toolId));
+  // Under strict permissions, only the grants that still hold, as in its Jobs.
+  const chosen = await unaskedByAgent(db, workspaceId, tool);
   const holders: { name: string; unasked: string[] }[] = [];
   for (const agent of owned) {
-    const mine = chosen.find((c) => c.agentId === agent.id);
-    // Under strict permissions, only the grants that still hold (`heldUnasked`), as in its Jobs.
-    if (mine) holders.push({ name: agent.name, unasked: heldUnasked(await strictTargets(db, workspaceId, agent.id, [tool], []), mine, tool) });
+    const mine = chosen.get(agent.id);
+    if (mine) holders.push({ name: agent.name, unasked: mine });
     else if ((await skillsAndTools(db, agent.id)).tools.some((t) => t.toolId === toolId)) holders.push({ name: agent.name, unasked: [] });
   }
   const allowed = new Set(tool.pollable ?? tool.actions.flatMap((a) => (a.readOnly ? [a.name] : [])));
