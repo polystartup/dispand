@@ -842,9 +842,7 @@ const strings = (value: unknown): string[] =>
 export async function proposalView(db: Db, reader: string | Pick<JobIdentity, "runId" | "ownerId">, proposalId: string) {
   const readerId = typeof reader === "string" ? reader : reader.ownerId;
   const reads =
-    typeof reader === "string"
-      ? or(eq(questions.addresseeId, readerId), readableRun({ db, ownerId: readerId }))
-      : eq(proposals.runId, reader.runId);
+    typeof reader === "string" ? or(eq(questions.addresseeId, readerId), readableRun({ db, ownerId: readerId })) : eq(proposals.runId, reader.runId);
   const [found] = await db
     .select({ row: proposals, workspaceId: runs.workspaceId })
     .from(proposals)

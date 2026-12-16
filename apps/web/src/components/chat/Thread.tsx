@@ -10,6 +10,7 @@ import {
   SuggestionPrimitive,
   Tools,
   groupPartByType,
+  useAuiState,
   type AppendMessage,
   type AssistantRuntime,
   type TextMessagePartComponent,
@@ -56,6 +57,7 @@ import { SetupPart } from "./SetupPart.tsx";
 import { EventPart } from "./EventPart.tsx";
 import { WorkPart } from "./WorkPart.tsx";
 import { MessageAttachment } from "./Attachment.tsx";
+import { ConversationPerson, useConversationPerson } from "./reader.ts";
 import { StemGreeting } from "../assistant/StemGreeting.tsx";
 
 type Question = RunSnapshot["questions"][number];
@@ -152,31 +154,60 @@ const ConsultPart: ToolCallMessagePartComponent<{ questionId: string }> = ({ arg
             </Link>
           </>
         )}
+        {q.status !== "pending" && q.consultRunId && (
+          <>
+            {" · "}
+            <Link to="/settings/workflows/runs/$runId" params={{ runId: q.consultRunId }} className="text-accent hover:underline">
+              {t("seeConsult", { agent })}
+            </Link>
+          </>
+        )}
       </span>
     </p>
   );
 };
 
-function useAnsweredText() {
+/** Who answered a question, by name: null for its reader. Their own names come from the workspace's people, so someone who left has none. */
+function useAnswerer(q: Question | undefined): string | null {
+  const { t } = useTranslation("runs");
+  const person = useConversationPerson();
+  const by = q?.answeredBy;
+  const userId = typeof by === "object" ? by.userId : undefined;
+  const people = useQuery({ ...orpc.agents.people.queryOptions(), enabled: !!userId });
+  if (by === "you") return null;
+  if (typeof by === "object" && by.name) return by.name;
+  if (userId && people.data) return people.data.find((p) => p.id === userId)?.name ?? t("formerMember");
+  // Not recorded, or its name is still on its way: in a chat, its person answers.
+  return person === undefined ? null : (person ?? t("formerMember"));
+}
+
+/** A question's answer, as a sentence that may start with a name: `first-letter:uppercase` where it stands alone. */
+function useAnsweredText(q: Question | undefined): string {
   const { t } = useTranslation("chat");
   const format = useFormat();
-  return (q: Question): string => {
-    const a = q.answer;
-    if (!a) return t("answered");
-    if (a.kind === "choice") return t("youAnswered", { answers: format.list(Object.values(a.answers).flat()) });
-    if (a.kind === "permission" && q.proposalId)
-      return a.decision === "deny" ? (a.message ? t("declinedWith", { message: a.message }) : t("declined")) : t("approved");
-    if (a.kind === "permission") return a.decision === "deny" ? t("denied") : t("allowed");
-    if (a.kind === "consult") return a.outcome === "answered" ? t("consultAnswered") : t("consultNone");
-    return a.confirmed ? t("goAhead") : t("notYet");
-  };
+  const name = useAnswerer(q);
+  const a = q?.answer;
+  if (!a) return t("answered");
+  if (a.kind === "consult") return a.outcome === "answered" ? t("consultAnswered") : t("consultNone");
+  if (name !== null) {
+    if (a.kind === "choice") return t("their.answered", { name, answers: format.list(Object.values(a.answers).flat()) });
+    if (a.kind === "confirm-outputs") return t(a.confirmed ? "their.goAhead" : "their.notYet", { name });
+    if (a.decision !== "deny") return t(q.proposalId ? "their.approved" : "their.allowed", { name });
+    if (!q.proposalId) return t("their.denied", { name });
+    return a.message ? t("their.declinedWith", { name, message: a.message }) : t("their.declined", { name });
+  }
+  if (a.kind === "choice") return t("youAnswered", { answers: format.list(Object.values(a.answers).flat()) });
+  if (a.kind === "permission" && q.proposalId)
+    return a.decision === "deny" ? (a.message ? t("declinedWith", { message: a.message }) : t("declined")) : t("approved");
+  if (a.kind === "permission") return a.decision === "deny" ? t("denied") : t("allowed");
+  return a.confirmed ? t("goAhead") : t("notYet");
 }
 
 /** A question of the chat, answered here or in the Inbox (whichever comes first). The answer goes through `questions.answer`, as everywhere. */
 const QuestionPart: ToolCallMessagePartComponent<{ questionId: string }> = ({ args }) => {
   const { t } = useTranslation("chat");
-  const answeredText = useAnsweredText();
   const q = useContext(Questions).get(args.questionId);
+  const answeredText = useAnsweredText(q);
   const queryClient = useQueryClient();
   const stop = { mutationKey: turnActionKey(q?.runId, "stop") };
   const stopping = useIsMutating(stop) > 0;
@@ -195,6 +226,8 @@ const QuestionPart: ToolCallMessagePartComponent<{ questionId: string }> = ({ ar
     ...(q?.proposal && { mutationKey: turnActionKey(q.runId, "proposal"), onSuccess: refresh }),
   });
   if (!q) return null;
+  // Someone else's to answer (`waitsFor`): the reader sees what is asked, with no control.
+  const theirs = q.waitsFor !== undefined;
   const onAnswer = (value: Answer) => {
     if (q.proposal && queryClient.isMutating(stop)) return;
     // The submitted control disappears when the run publishes its decision.
@@ -205,6 +238,7 @@ const QuestionPart: ToolCallMessagePartComponent<{ questionId: string }> = ({ ar
     return (
       <ProposalCard question={q} ref={card}>
         {q.status === "pending" &&
+          !theirs &&
           (conflict ? (
             <p role="status">{t("conflict")}</p>
           ) : (
@@ -222,7 +256,7 @@ const QuestionPart: ToolCallMessagePartComponent<{ questionId: string }> = ({ ar
   if (q.status === "answered")
     return (
       <>
-        <p className="px-1 text-right text-[12px] text-faint">{answeredText(q)}</p>
+        <p className="px-1 text-right text-[12px] text-faint first-letter:uppercase">{answeredText}</p>
         <div className="mr-6">
           <ConsentPrompt question={q} />
         </div>
@@ -235,7 +269,12 @@ const QuestionPart: ToolCallMessagePartComponent<{ questionId: string }> = ({ ar
           {t("conflict")}
         </p>
       ) : (
-        <QuestionForm question={q} busy={answer.isPending} error={answer.error && !conflict ? answer.error.message : null} onAnswer={onAnswer} />
+        <QuestionForm
+          question={q}
+          busy={answer.isPending}
+          error={answer.error && !conflict ? answer.error.message : null}
+          onAnswer={theirs ? undefined : onAnswer}
+        />
       )}
     </div>
   );
@@ -245,7 +284,7 @@ const QuestionPart: ToolCallMessagePartComponent<{ questionId: string }> = ({ ar
 function ProposalCard({ question, children, ref }: { question: Question; children: ReactNode; ref: Ref<HTMLElement> }) {
   const { t } = useTranslation(["chat", "questions"]);
   const asked = approvalWords(question.payload);
-  const answeredText = useAnsweredText();
+  const answeredText = useAnsweredText(question);
   const answered = question.status === "answered";
   // Keep the scope the reader was already inspecting when a live decision arrives.
   const [wasPending] = useState(!answered);
@@ -268,7 +307,7 @@ function ProposalCard({ question, children, ref }: { question: Question; childre
         {answered ? (
           <>
             {question.proposal!.outcome && <p className="text-[15px] font-semibold">{question.proposal!.outcome}</p>}
-            <p className="text-[15px]">{answeredText(question)}</p>
+            <p className="text-[15px] first-letter:uppercase">{answeredText}</p>
             <RecordedProposalScope proposal={question.proposal!} defaultOpen={wasPending} />
           </>
         ) : (
@@ -420,8 +459,18 @@ const messageAttachment = () => <MessageAttachment />;
 const threadMessage = ({ message }: { message: { role: string } }) =>
   message.role === "user" ? <OwnerMessage /> : message.role === "assistant" ? <AgentMessage /> : null;
 
+/** Above each group of the person's messages, to anyone else: whose they are. */
+function PersonName() {
+  const { t } = useTranslation("audit");
+  const person = useConversationPerson();
+  const first = useAuiState((s) => s.thread.messages[s.message.index - 1]?.role !== "user");
+  if (person === undefined || !first) return null;
+  return <p className="mb-1 truncate pl-10 text-right text-[12px] text-muted">{person ?? t("actor.formerMember")}</p>;
+}
+
 const OwnerMessage = () => (
   <MessagePrimitive.Root role="listitem">
+    <PersonName />
     <div className="mb-1 flex flex-wrap justify-end gap-1.5 empty:hidden">
       <MessagePrimitive.Attachments>{messageAttachment}</MessagePrimitive.Attachments>
     </div>
@@ -472,6 +521,8 @@ type Props = {
   chatStepId: string | undefined;
   canSend: boolean;
   canDraft?: boolean;
+  /** Whose conversation it is, when not the reader's (`ConversationPerson`). */
+  person?: string | null;
   onSend: (message: AppendMessage) => Promise<void>;
   /** Holds a file attached in the composer (`files.hold`): absent, the composer takes no file. */
   onAttach?: (file: File) => Promise<{ id: string; image: boolean }>;
@@ -522,6 +573,7 @@ function ChatThreadView({
   chatStepId,
   canSend,
   canDraft = canSend,
+  person,
   children,
   composer,
   welcome,
@@ -552,110 +604,112 @@ function ChatThreadView({
   );
   return (
     <AssistantRuntimeProvider runtime={runtime} config={toolConfig}>
-      <DraftPrompt.Provider value={canDraft && composer ? draft : undefined}>
-        <Questions.Provider value={questions}>
-          <Stacks.Provider value={stacks}>
-            <ThreadPrimitive.Root className="relative flex min-h-0 flex-1 flex-col">
-              <ThreadPrimitive.Viewport
-                className={
-                  centeredWelcome
-                    ? `flex min-h-0 flex-1 flex-col overflow-y-auto pt-6 ${empty ? "justify-center-safe" : ""}`
-                    : "min-h-0 flex-1 overflow-y-auto px-4 py-6"
-                }
-                aria-live="polite"
-              >
-                {empty && (
-                  <div className="flex min-h-36 shrink-0 flex-col items-center justify-center gap-3 px-4 text-center text-muted">
-                    {!centeredWelcome && <MessageSquare size={28} className="text-accent" aria-hidden />}
-                    {removed ? (
-                      <p role="status" className="max-w-md text-sm">
-                        {t("contentRemoved", { when: format.date(removed) })}
-                      </p>
-                    ) : welcome ? (
-                      <StemGreeting unfurl={firstMeeting}>{welcome}</StemGreeting>
-                    ) : (
-                      <>
-                        <p className="text-[16px] font-medium text-fg">{t("sayHello")}</p>
-                        <p className="max-w-64 text-[13px]">{t("sayHelloText")}</p>
-                      </>
-                    )}
-                    {!removed && changed && <ChatChanged change={changed} held={held} before />}
-                    {starterPrompts && canSend && !removed && (
-                      <AuiIf condition={(s) => !s.composer.text && !s.composer.quote}>
-                        <div className="flex flex-wrap justify-center gap-2 px-4">
-                          <ThreadPrimitive.Suggestions>
-                            {() => (
-                              <SuggestionPrimitive.Trigger
-                                send={false}
-                                className="min-h-11 rounded-lg border border-input px-3 py-2 text-sm text-fg hover:bg-soft focus-visible:outline-2 focus-visible:outline-accent"
-                              >
-                                <SuggestionPrimitive.Title />
-                              </SuggestionPrimitive.Trigger>
-                            )}
-                          </ThreadPrimitive.Suggestions>
-                        </div>
-                      </AuiIf>
-                    )}
-                    {!removed && whoWillRead}
+      <ConversationPerson.Provider value={person}>
+        <DraftPrompt.Provider value={canDraft && composer ? draft : undefined}>
+          <Questions.Provider value={questions}>
+            <Stacks.Provider value={stacks}>
+              <ThreadPrimitive.Root className="relative flex min-h-0 flex-1 flex-col">
+                <ThreadPrimitive.Viewport
+                  className={
+                    centeredWelcome
+                      ? `flex min-h-0 flex-1 flex-col overflow-y-auto pt-6 ${empty ? "justify-center-safe" : ""}`
+                      : "min-h-0 flex-1 overflow-y-auto px-4 py-6"
+                  }
+                  aria-live="polite"
+                >
+                  {empty && (
+                    <div className="flex min-h-36 shrink-0 flex-col items-center justify-center gap-3 px-4 text-center text-muted">
+                      {!centeredWelcome && <MessageSquare size={28} className="text-accent" aria-hidden />}
+                      {removed ? (
+                        <p role="status" className="max-w-md text-sm">
+                          {t("contentRemoved", { when: format.date(removed) })}
+                        </p>
+                      ) : welcome ? (
+                        <StemGreeting unfurl={firstMeeting}>{welcome}</StemGreeting>
+                      ) : (
+                        <>
+                          <p className="text-[16px] font-medium text-fg">{t("sayHello")}</p>
+                          <p className="max-w-64 text-[13px]">{t("sayHelloText")}</p>
+                        </>
+                      )}
+                      {!removed && changed && <ChatChanged change={changed} held={held} before />}
+                      {starterPrompts && canSend && !removed && (
+                        <AuiIf condition={(s) => !s.composer.text && !s.composer.quote}>
+                          <div className="flex flex-wrap justify-center gap-2 px-4">
+                            <ThreadPrimitive.Suggestions>
+                              {() => (
+                                <SuggestionPrimitive.Trigger
+                                  send={false}
+                                  className="min-h-11 rounded-lg border border-input px-3 py-2 text-sm text-fg hover:bg-soft focus-visible:outline-2 focus-visible:outline-accent"
+                                >
+                                  <SuggestionPrimitive.Title />
+                                </SuggestionPrimitive.Trigger>
+                              )}
+                            </ThreadPrimitive.Suggestions>
+                          </div>
+                        </AuiIf>
+                      )}
+                      {!removed && whoWillRead}
+                    </div>
+                  )}
+                  <div role="list" className={`mx-auto flex w-full max-w-3xl flex-col gap-5 ${centeredWelcome ? "px-4" : ""}`}>
+                    <ThreadPrimitive.Messages>{threadMessage}</ThreadPrimitive.Messages>
                   </div>
-                )}
-                <div role="list" className={`mx-auto flex w-full max-w-3xl flex-col gap-5 ${centeredWelcome ? "px-4" : ""}`}>
-                  <ThreadPrimitive.Messages>{threadMessage}</ThreadPrimitive.Messages>
-                </div>
-                <div className={`mx-auto w-full max-w-3xl ${centeredWelcome ? "px-4" : ""}`}>
-                  {run && !removed && !empty && (
-                    <ChatMoved runId={run.run.id} messages={run.messages.length} status={run.steps.find((s) => s.id === chatStepId)?.status} />
-                  )}
-                  {!empty && changed && <ChatChanged change={changed} held={held} />}
-                  {run && !removed && (
-                    <ChatSpending
-                      runId={run.run.id}
-                      chatStepId={chatStepId}
-                      paused={!!run.steps.find((s) => s.id === chatStepId)?.paused}
-                      messages={run.messages.length}
-                      turn={run.steps.find((s) => s.id === chatStepId)?.turnStatus}
-                    />
-                  )}
-                  {children}
-                </div>
-                {centeredWelcome ? (
-                  <ThreadPrimitive.ViewportFooter className={`z-10 shrink-0 pt-4 ${empty ? "" : "sticky bottom-0 mt-auto bg-surface"}`}>
-                    <div className="relative flex justify-center">
+                  <div className={`mx-auto w-full max-w-3xl ${centeredWelcome ? "px-4" : ""}`}>
+                    {run && !removed && !empty && person === undefined && (
+                      <ChatMoved runId={run.run.id} messages={run.messages.length} status={run.steps.find((s) => s.id === chatStepId)?.status} />
+                    )}
+                    {!empty && changed && <ChatChanged change={changed} held={held} />}
+                    {run && !removed && (
+                      <ChatSpending
+                        runId={run.run.id}
+                        chatStepId={chatStepId}
+                        paused={!!run.steps.find((s) => s.id === chatStepId)?.paused}
+                        messages={run.messages.length}
+                        turn={run.steps.find((s) => s.id === chatStepId)?.turnStatus}
+                      />
+                    )}
+                    {children}
+                  </div>
+                  {centeredWelcome ? (
+                    <ThreadPrimitive.ViewportFooter className={`z-10 shrink-0 pt-4 ${empty ? "" : "sticky bottom-0 mt-auto bg-surface"}`}>
+                      <div className="relative flex justify-center">
+                        <ThreadPrimitive.ScrollToBottom
+                          aria-label={t("jump")}
+                          title={t("jump")}
+                          className="absolute bottom-2 grid size-11 place-items-center rounded-full border border-line bg-surface p-2 text-fg shadow-md disabled:invisible"
+                        >
+                          <ArrowDown size={18} aria-hidden />
+                        </ThreadPrimitive.ScrollToBottom>
+                      </div>
+                      {composer}
+                    </ThreadPrimitive.ViewportFooter>
+                  ) : (
+                    <div className="sticky bottom-0 flex h-0 justify-center">
                       <ThreadPrimitive.ScrollToBottom
                         aria-label={t("jump")}
                         title={t("jump")}
-                        className="absolute bottom-2 grid size-11 place-items-center rounded-full border border-line bg-surface p-2 text-fg shadow-md disabled:invisible"
+                        className="absolute bottom-0 grid size-11 place-items-center rounded-full border border-line bg-surface p-2 text-fg shadow-md disabled:invisible"
                       >
                         <ArrowDown size={18} aria-hidden />
                       </ThreadPrimitive.ScrollToBottom>
                     </div>
-                    {composer}
-                  </ThreadPrimitive.ViewportFooter>
-                ) : (
-                  <div className="sticky bottom-0 flex h-0 justify-center">
-                    <ThreadPrimitive.ScrollToBottom
-                      aria-label={t("jump")}
-                      title={t("jump")}
-                      className="absolute bottom-0 grid size-11 place-items-center rounded-full border border-line bg-surface p-2 text-fg shadow-md disabled:invisible"
-                    >
-                      <ArrowDown size={18} aria-hidden />
-                    </ThreadPrimitive.ScrollToBottom>
-                  </div>
+                  )}
+                </ThreadPrimitive.Viewport>
+                {!centeredWelcome && composer}
+                {canDraft && composer && (
+                  <SelectionToolbarPrimitive.Root className="z-50 rounded-lg border border-line bg-surface p-1 shadow-md">
+                    <SelectionToolbarPrimitive.Quote className="flex min-h-11 items-center gap-2 rounded px-3 py-2 text-sm text-fg hover:bg-hover focus-visible:outline-2 focus-visible:outline-accent">
+                      <Quote size={16} aria-hidden />
+                      {t("quoteReply")}
+                    </SelectionToolbarPrimitive.Quote>
+                  </SelectionToolbarPrimitive.Root>
                 )}
-              </ThreadPrimitive.Viewport>
-              {!centeredWelcome && composer}
-              {canDraft && composer && (
-                <SelectionToolbarPrimitive.Root className="z-50 rounded-lg border border-line bg-surface p-1 shadow-md">
-                  <SelectionToolbarPrimitive.Quote className="flex min-h-11 items-center gap-2 rounded px-3 py-2 text-sm text-fg hover:bg-hover focus-visible:outline-2 focus-visible:outline-accent">
-                    <Quote size={16} aria-hidden />
-                    {t("quoteReply")}
-                  </SelectionToolbarPrimitive.Quote>
-                </SelectionToolbarPrimitive.Root>
-              )}
-            </ThreadPrimitive.Root>
-          </Stacks.Provider>
-        </Questions.Provider>
-      </DraftPrompt.Provider>
+              </ThreadPrimitive.Root>
+            </Stacks.Provider>
+          </Questions.Provider>
+        </DraftPrompt.Provider>
+      </ConversationPerson.Provider>
     </AssistantRuntimeProvider>
   );
 }

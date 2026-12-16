@@ -140,6 +140,13 @@ const retry = (failures: number, error: DefaultError) => failures < 3 && !(error
 export const invalidatePaths = (client: QueryClient, paths: string[]) =>
   Promise.all(paths.map((path) => client.invalidateQueries({ queryKey: [path.split(".")] })));
 
+/** Drops what was read of a run once the server refuses it: nothing of it may stay. The refusal itself, read from `runs.access`, stays. */
+export const forgetRun = (client: QueryClient, runId: string) =>
+  client.removeQueries({
+    predicate: ({ queryKey: [path, options] }) =>
+      (options as { input?: { runId?: string } } | undefined)?.input?.runId === runId && !(Array.isArray(path) && path.join(".") === "runs.access"),
+  });
+
 /**
  * The page's query client: every mutation that succeeds reads again what it made stale (`makesStale`),
  * before its own callbacks run; one in `staleOnFailure` does so after a failure too, without waiting.

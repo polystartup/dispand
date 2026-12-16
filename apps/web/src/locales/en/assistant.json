@@ -53,6 +53,7 @@
   "settings": "{{assistant}} settings",
   "newChat": "New chat",
   "newConversation": "New conversation",
+  "unavailableTitle": "Conversation",
   "fullPage": "Full page",
   "exitFullPage": "Exit full page",
   "welcome": "Describe your business or use case and how you'd like to automate it.",

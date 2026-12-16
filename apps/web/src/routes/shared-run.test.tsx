@@ -173,9 +173,9 @@ test("a shared conversation's page says whose it is", async () => {
   expect(await screen.findByText("Shared by Nadia Berger", undefined, { timeout: 5000 })).toBeTruthy();
 });
 
-test("a conversation the viewer may only read says so", async () => {
+test("a conversation the viewer may only read opens in the chat too", async () => {
   await openChat(false);
-  expect(await screen.findByText("You can read this conversation but not continue it.")).toBeTruthy();
+  expect((await screen.findByRole("link", { name: "Open in the chat" })).getAttribute("href")).toBe("/assistant?run=job");
   expect(screen.queryByRole("link", { name: "Continue in the chat" })).toBeNull();
 });
 

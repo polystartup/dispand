@@ -66,7 +66,7 @@ function RunPage() {
       void refetchSpending();
     }
   }, [finished, refetchSpending]);
-  // A chat reached from "View all" continues in the chat as the sidebar's link does; one the viewer may only read says so.
+  // A conversation reached from a list of Jobs goes on, or is read, in the chat as the sidebar's link does.
   // It follows the run while it is open (continuation changes with the trigger and the steps), and only this run's own row counts.
   const found = useQuery({
     ...orpc.runs.conversations.queryOptions({ input: { runId } }),
@@ -139,16 +139,11 @@ function RunPage() {
           </span>
         </p>
         {check.data?.conversation && <WhoReads runId={runId} agent={agentNames.get(run.agentId ?? "") ?? run.deletedAgentName ?? t("page.agent")} />}
-        {conversation &&
-          (conversation.canContinue ? (
-            <Link {...conversationTarget(conversation)} className="mt-3 inline-flex min-h-11 items-center text-[14px] font-medium text-accent hover:underline">
-              {t("page.continue")}
-            </Link>
-          ) : (
-            <p role="status" className="mt-3 text-[14px] text-muted">
-              {t("page.readOnly")}
-            </p>
-          ))}
+        {conversation && (
+          <Link {...conversationTarget(conversation)} className="mt-3 inline-flex min-h-11 items-center text-[14px] font-medium text-accent hover:underline">
+            {t(conversation.canContinue ? "page.continue" : "page.open")}
+          </Link>
+        )}
         {spending.data && <JobSpend spending={spending.data} manages={manages} holdsOnSteps={run.source !== "agent"} />}
         {canManage && (
           <div className="mt-3">

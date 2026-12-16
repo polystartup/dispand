@@ -19,6 +19,7 @@
   "openQuestion": "Open the question",
   "noAnswerFrom": "{{agent}} gave no answer",
   "consulted": "Consulted {{agent}}",
+  "seeConsult": "See what {{agent}} did",
   "answered": "Answered",
   "youAnswered": "You answered {{answers}}",
   "declined": "You declined it",
@@ -30,6 +31,16 @@
   "consultNone": "No answer",
   "goAhead": "You said go ahead",
   "notYet": "You said not yet",
+  "their": {
+    "answered": "{{name}} answered {{answers}}",
+    "approved": "{{name}} approved it",
+    "allowed": "{{name}} allowed it",
+    "declined": "{{name}} declined it",
+    "denied": "{{name}} declined it",
+    "declinedWith": "{{name}} declined it: {{message}}",
+    "goAhead": "{{name}} said go ahead",
+    "notYet": "{{name}} said not yet"
+  },
   "conflict": "This question was already answered elsewhere.",
   "proposal": "Proposal",
   "copyMessage": "Copy message",
@@ -44,6 +55,9 @@
   "messageShared": "Message · everyone in the workspace can read it",
   "messageSharedShort": "Message · shared",
   "over": "This conversation is over",
+  "onlyPerson": "Only {{name}} can send messages in this conversation.",
+  "personLeft": "The person who started this conversation has left, so it can't go on.",
+  "agentDeleted": "The agent {{agent}} was deleted, so this conversation can't go on.",
   "answerAbove": "Answer the question above to continue.",
   "waitsForPerson": "Waiting for {{name}} to answer the question above.",
   "waitsForOther": "Waiting for an answer from someone else.",
@@ -87,7 +101,7 @@
     "startAnew": "Nothing runs again by itself, and this conversation takes no more messages. Check the reason above, then start new work for what is still needed."
   },
   "reconnecting": "Reconnecting to live updates…",
-  "unavailable": "This conversation isn't available any more.",
+  "unavailable": "This conversation isn't available. If someone sent you the link, ask them whether they still share it.",
   "progress": "Progress",
   "step": "Step",
   "stepStatus": {

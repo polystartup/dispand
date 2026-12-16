@@ -1,7 +1,7 @@
 import { call } from "@orpc/server";
 import { and, eq, like } from "drizzle-orm";
 import { expect, onTestFinished, test } from "vitest";
-import { audit, conversationReads, runs, workspaceMembers } from "../db/schema.ts";
+import { audit, conversationReads, questions, runs, stepRuns, workspaceMembers } from "../db/schema.ts";
 import { CliHarnessAdapter } from "../engine/cli-harness.ts";
 import { Engine } from "../engine/engine.ts";
 import { router } from "../rpc/router.ts";
@@ -68,6 +68,46 @@ test("sharing › its person shares a conversation and stops: what they and a co
     { action: "conversation.shared", ...row },
     { action: "conversation.unshared", ...row },
   ]);
+});
+
+test("sharing › a colleague reads whom a question waits for, who answered it and which Job a consult made", async () => {
+  const s = await setup();
+  const [step] = await s.db.select({ id: stepRuns.id }).from(stepRuns).where(eq(stepRuns.runId, s.runId));
+  const common = {
+    runId: s.runId,
+    stepRunId: step!.id,
+    placement: "chat" as const,
+    status: "pending" as const,
+    payload: { kind: "choice" as const, questions: [] },
+  };
+  const answered = { status: "answered" as const, answer: { kind: "choice" as const, answers: {} }, answeredAt: new Date() };
+  await s.db.insert(questions).values([
+    { ...common, id: "q_waits", addresseeId: "ana" },
+    { ...common, id: "q_ana", addresseeId: "ana", ...answered, answeredBy: { type: "user", userId: "ana" } },
+    {
+      ...common,
+      id: "q_consult",
+      ...answered,
+      answeredBy: { type: "agent", agentId: s.agentId, runId: s.consultedId, name: "Expert" },
+      consultRunId: s.consultedId,
+    },
+  ]);
+  const read = async (context: typeof s.ana) =>
+    new Map(
+      (await call(router.runs.get, { runId: s.runId }, { context })).questions.map(({ id, waitsFor, answeredBy, consultRunId }) => [
+        id,
+        { waitsFor, answeredBy, consultRunId },
+      ]),
+    );
+  await s.share(0);
+  expect(Object.fromEntries(await read(s.ana))).toMatchObject({ q_waits: { waitsFor: undefined }, q_ana: { answeredBy: "you" } });
+  for (const context of [s.bo, s.mia])
+    expect(Object.fromEntries(await read(context))).toEqual({
+      q_waits: { waitsFor: "ana" },
+      q_ana: { answeredBy: { userId: "ana" } },
+      q_consult: { answeredBy: { name: "Expert" }, consultRunId: s.consultedId },
+    });
+  await expect(call(router.questions.answer, { questionId: "q_waits", answer: answered.answer }, { context: s.bo })).rejects.toMatchObject(NOT_FOUND);
 });
 
 test("sharing › nobody else shares or stops it, nor a Job of its person, and only a conversation is shared", async () => {

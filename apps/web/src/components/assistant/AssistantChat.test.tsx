@@ -11,12 +11,14 @@ import type { RunSnapshot } from "../../lib/run-state.ts";
 vi.mock("../../lib/api.ts", async () => (await import("../../test/fake-api.ts")).apiModule());
 const { fake, idleStream: idle } = await import("../../test/fake-api.ts");
 const { agentRow, attachment, chatDef, cliHarness, cloudHarness, runRow, triggerRow } = await import("../../test/fixtures.ts");
+const navigate = vi.fn();
 // The harness form reads the tab's workspace (`lib/workspace.tsx`), whose search middleware is made as it loads.
 vi.mock("@tanstack/react-router", () => ({
   Link: ({ children }: { children: unknown }) => children,
-  Navigate: ({ params }: { params: { runId: string } }) => `run page ${params.runId}`,
+  Navigate: ({ to, params, search }: { to: string; params?: { runId: string }; search?: Record<string, string> }) =>
+    `to ${to.replace("$runId", params?.runId ?? "")}${search ? `?${new URLSearchParams(search).toString()}` : ""}`,
   retainSearchParams: () => () => ({}),
-  useNavigate: () => vi.fn(),
+  useNavigate: () => navigate,
 }));
 const { AssistantChat } = await import("./AssistantChat.tsx");
 const { createI18n } = await import("../../lib/i18n.ts");
@@ -254,14 +256,6 @@ test("an agent's chat that can't be made says so under the agent's name, its plu
   expect(fake.agents.chat).toHaveBeenCalledTimes(1);
 });
 
-test("a conversation of a chat Stem no longer has opens on its run's page", async () => {
-  fake.agents.assistant.mockResolvedValue({ agentId: "agent_a", triggerId: "made" });
-  fake.runs.list.mockResolvedValue([]);
-  fake.jobs.def.mockResolvedValue(chatDef("deleted", "agent_a"));
-  mount("run_old");
-  expect(await screen.findByText("run page run_old")).toBeTruthy();
-});
-
 /** What `runs.access` tells of the conversation `runId`. */
 const access = (runId: string, conversation: { shared: boolean; mine: boolean }) => ({
   canManage: conversation.mine,
@@ -270,15 +264,123 @@ const access = (runId: string, conversation: { shared: boolean; mine: boolean })
   conversation: { id: runId, workspaceId: "w_1", version: 1, person: "Ada", ...conversation },
 });
 
-test("a colleague's link to a conversation with the same agent opens its run's page, not a chat to write in", async () => {
+/** The conversation `runId` as its list tells it: Ada's, with the Clerk. */
+const listed = (id: string, over: object = {}) => ({
+  id,
+  scope: "workspace" as const,
+  state: "working" as const,
+  title: "Late supplier",
+  agentName: "Clerk",
+  agentId: "clerk",
+  triggerId: "mail",
+  isStem: false,
+  activityAt: at,
+  canContinue: false,
+  ...over,
+});
+
+test("a colleague opens a shared conversation on the chat page: everything in it, its person's name, and a closed message field that says why", async () => {
   fake.agents.assistant.mockResolvedValue({ agentId: "agent_a", triggerId: "trigger_chat" });
+  fake.agents.list.mockResolvedValue([
+    agentRow({ id: "agent_a", name: "Stem", builtIn: "assistant", harnessId: "h1" }),
+    agentRow({ id: "clerk", name: "Clerk", model: "clerk-model", harnessId: "h1" }),
+  ]);
   fake.runs.list.mockResolvedValue([job("run_mine", "Mine", at)]);
   fake.jobs.def.mockResolvedValue(chatGraph);
   fake.runs.access.mockResolvedValue(access("run_theirs", { shared: true, mine: false }));
-  fake.runs.stream.mockImplementation(idle);
-  mount("run_theirs");
-  expect(await screen.findByText("run page run_theirs")).toBeTruthy();
+  fake.runs.conversations.mockResolvedValue([listed("run_theirs")]);
+  const theirs = conversation("run_theirs", "Write to the supplier", "Here is a reply.");
+  theirs.messages.splice(1, 0, { ...theirs.messages[0]!, id: "run_theirs_more", text: "Today, please" });
+  fake.runs.stream.mockImplementation(streams({ run_theirs: theirs }));
+  const { user, queryClient } = mount("run_theirs");
+  expect(await screen.findByText("Here is a reply.")).toBeTruthy();
+  expect(screen.getByRole("heading", { name: "Late supplier" })).toBeTruthy();
+  expect(screen.getByText("Shared by Ada").tagName).toBe("SPAN");
+  // Once above a group of messages.
+  expect(screen.getAllByText("Ada")).toHaveLength(1);
+  const field = screen.getByLabelText<HTMLTextAreaElement>("Message");
+  expect(field.disabled).toBe(true);
+  expect(document.getElementById(field.getAttribute("aria-describedby")!)!.textContent).toBe("Only Ada can send messages in this conversation.");
+  expect(screen.getByRole<HTMLButtonElement>("button", { name: "Attach a file" }).disabled).toBe(true);
+  expect(screen.getByText(/Clerk · clerk-model/)).toBeTruthy();
+  expect(screen.queryByRole("button", { name: /Clerk settings|Stop|Choose who can read/ })).toBeNull();
+  // Nothing of it is the reader's to ask for, or to say they saw.
+  expect(fake.runs.changed).not.toHaveBeenCalled();
+  expect(fake.runs.moved).not.toHaveBeenCalled();
+  // A new one is theirs, with the same agent.
+  await user.click(screen.getByRole("button", { name: "New conversation" }));
+  expect(navigate).toHaveBeenCalledWith({ to: "/assistant", search: { run: "new", agent: "clerk" } });
+
+  // Ada stops sharing: all of it leaves the page, and what the page kept.
+  fake.runs.access.mockRejectedValue(new ORPCError("NOT_FOUND"));
+  fake.runs.conversations.mockResolvedValue([]);
+  await queryClient.invalidateQueries();
+  const gone = await screen.findByText(/^This conversation isn't available/);
+  expect(document.activeElement).toBe(gone);
+  expect(screen.getByRole("heading").textContent).toBe("Conversation");
+  for (const left of [/Late supplier/, /Here is a reply/, /Write to the supplier/, /Ada/, /Clerk/]) expect(document.body.textContent).not.toMatch(left);
+  await waitFor(() =>
+    expect(
+      JSON.stringify(
+        queryClient
+          .getQueryCache()
+          .findAll()
+          .map((query) => query.state.data ?? null),
+      ),
+    ).not.toMatch(/Late supplier|Here is a reply/),
+  );
+  await user.click(screen.getByRole("button", { name: "New conversation" }));
+  expect(navigate).toHaveBeenLastCalledWith({ to: "/assistant", search: { run: "new" } });
+});
+
+test("a conversation never shared, deleted or never there reads the same", async () => {
+  fake.agents.assistant.mockResolvedValue({ agentId: "agent_a", triggerId: "trigger_chat" });
+  fake.runs.list.mockResolvedValue([]);
+  fake.runs.access.mockRejectedValue(new ORPCError("NOT_FOUND"));
+  fake.runs.stream.mockRejectedValue(new ORPCError("NOT_FOUND"));
+  fake.runs.conversations.mockResolvedValue([]);
+  mount("run_none");
+  expect(await screen.findByText(/^This conversation isn't available/)).toBeTruthy();
   expect(screen.queryByLabelText("Message")).toBeNull();
+});
+
+test("a link that names a conversation by its run alone finds its agent; a consulted agent's Job opens its own page; another workspace's opens there", async () => {
+  fake.agents.assistant.mockResolvedValue({ agentId: "agent_a", triggerId: "trigger_chat" });
+  fake.runs.list.mockResolvedValue([]);
+  fake.runs.stream.mockImplementation(idle);
+  fake.runs.access.mockResolvedValue(access("run_mine", { shared: false, mine: true }));
+  fake.runs.conversations.mockResolvedValue([listed("run_mine", { canContinue: true })]);
+  mount("run_mine");
+  expect(await screen.findByText("to /assistant?run=run_mine&trigger=mail&agent=clerk")).toBeTruthy();
+  cleanup();
+
+  fake.runs.access.mockResolvedValue(access("run_theirs", { shared: true, mine: false }));
+  fake.runs.conversations.mockResolvedValue([]);
+  mount("run_consulted");
+  expect(await screen.findByText("to /settings/workflows/runs/run_consulted")).toBeTruthy();
+  cleanup();
+
+  mount("run_theirs", "member");
+  expect(await screen.findByText("to /assistant?run=run_theirs&w=w_1")).toBeTruthy();
+});
+
+test("the reader's own conversation that can't go on opens to read, and says why", async () => {
+  fake.agents.assistant.mockResolvedValue({ agentId: "agent_a", triggerId: "trigger_chat" });
+  fake.runs.list.mockResolvedValue([]);
+  fake.jobs.def.mockResolvedValue(chatGraph);
+  fake.runs.access.mockResolvedValue(access("run_old", { shared: false, mine: true }));
+  fake.runs.conversations.mockResolvedValue([listed("run_old", { agentId: null, agentName: "Clerk (Deleted)" })]);
+  const old = conversation("run_old", "Sort the mail", "Sorted.");
+  old.run = { ...old.run, agentId: null, deletedAgentName: "Clerk (Deleted)" };
+  fake.runs.stream.mockImplementation(streams({ run_old: old }));
+  mount("run_old");
+  expect(await screen.findByText("Sorted.")).toBeTruthy();
+  const field = screen.getByLabelText<HTMLTextAreaElement>("Message");
+  expect(field.disabled).toBe(true);
+  expect(document.getElementById(field.getAttribute("aria-describedby")!)!.textContent).toMatch(/Clerk/);
+  // Theirs: no name above their messages, and still theirs to share.
+  expect(screen.queryByText("Ada")).toBeNull();
+  expect(screen.getByRole("button", { name: /Choose who can read this conversation/ })).toBeTruthy();
 });
 
 test("while it is shared, the message field says who reads what is sent; private, it says nothing", async () => {

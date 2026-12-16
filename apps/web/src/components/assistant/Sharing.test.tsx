@@ -118,7 +118,7 @@ test("its person shares it from the line under its title, sends the link, and st
   const copy = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
   await user.click(dialog.getByRole("button", { name: "Copy link" }));
   expect((await dialog.findByText("Link copied")).closest('[role="status"]')).toBeTruthy();
-  expect(copy).toHaveBeenCalledWith("http://localhost:3000/settings/workflows/runs/run_1?w=w_1");
+  expect(copy).toHaveBeenCalledWith("http://localhost:3000/assistant?run=run_1&w=w_1");
 
   await user.click(dialog.getByRole("button", { name: "Stop sharing" }));
   expect(await dialog.findByRole("heading", { name: "Only you can read this conversation" })).toBeTruthy();

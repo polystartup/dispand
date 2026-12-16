@@ -243,28 +243,28 @@ test("a sign-in started from the setup card comes back to the conversation, and 
     expect(done.status).toBe(303);
     return done.headers.get("location");
   };
-  // Another agent's chat opens with its agent and trigger, in the conversation's workspace.
-  expect(await signIn(w.job.runId)).toBe(`/assistant?run=${w.job.runId}&agent=${w.builder.id}&trigger=${w.go.id}&w=${w.context.workspaceId}`);
+  // Every conversation opens by its run alone, in its workspace: the chat page finds its agent.
+  const chatPage = (runId: string) => `/assistant?run=${runId}&w=${w.context.workspaceId}`;
+  expect(await signIn(w.job.runId)).toBe(chatPage(w.job.runId));
   expect(await call(router.tools.setupReadiness, { runId: w.job.runId }, { context: w.context })).toMatchObject({ steps: [], ready: true });
   // The step it cleared wakes that conversation's agent (`Engine.wakeChat`), as Dispand's event, once.
   expect(wakeChat.mock.calls).toEqual([[w.job.runId, { kind: "event", event: "signed-in", toolId: mail.id, name: "Mail" }, w.context.ownerId]]);
 
-  // Stem's opens by its run alone, as the sidebar opens it.
   const { triggerId } = await stemOf(w.context, w.harness.id);
   const { runId: stem } = await call(router.jobs.start, { triggerId }, { context: w.context });
-  expect(await signIn(stem)).toBe(`/assistant?run=${stem}&w=${w.context.workspaceId}`);
+  expect(await signIn(stem)).toBe(chatPage(stem));
 
-  // A Job with no chat to open (a button's, a schedule's, a chat since turned off): its Job's page.
-  const jobPage = (runId: string) => `/settings/workflows/runs/${runId}?w=${w.context.workspaceId}`;
+  // A Job in no conversation (a button's, a schedule's): its Job's page.
   const button = await call(
     router.triggers.create,
     { agentId: w.builder.id, name: "Sort", instructions: "Sort.", config: { kind: "manual", placement: "button" } },
     { context: w.context },
   );
   const { runId: pressed } = await call(router.jobs.start, { triggerId: button.id }, { context: w.context });
-  expect(await signIn(pressed)).toBe(jobPage(pressed));
+  expect(await signIn(pressed)).toBe(`/settings/workflows/runs/${pressed}?w=${w.context.workspaceId}`);
+  // A conversation whose chat was turned off since still opens, to read.
   await call(router.triggers.update, { id: w.go.id, enabled: false }, { context: w.context });
-  expect(await signIn(w.job.runId)).toBe(jobPage(w.job.runId));
+  expect(await signIn(w.job.runId)).toBe(chatPage(w.job.runId));
   // Signed in already: no step was cleared, so nothing wakes.
   expect(wakeChat).toHaveBeenCalledTimes(1);
 });

@@ -21,6 +21,7 @@
   "questions": "Questions ({{count}})",
   "page": {
     "continue": "Continue in the chat",
+    "open": "Open in the chat",
     "readOnly": "You can read this conversation but not continue it.",
     "failed": "Could not load this run.",
     "runs": "Runs",

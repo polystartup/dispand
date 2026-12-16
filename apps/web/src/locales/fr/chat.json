@@ -19,6 +19,7 @@
   "openQuestion": "Ouvrir la question",
   "noAnswerFrom": "Aucune réponse : {{agent}}",
   "consulted": "Agent consulté : {{agent}}",
+  "seeConsult": "Voir ce que {{agent}} a fait",
   "answered": "Répondu",
   "youAnswered": "Vous avez répondu {{answers}}",
   "declined": "Vous l’avez refusé",
@@ -30,6 +31,16 @@
   "consultNone": "Pas de réponse",
   "goAhead": "Vous avez dit d’y aller",
   "notYet": "Vous avez dit pas encore",
+  "their": {
+    "answered": "{{name}} a répondu {{answers}}",
+    "approved": "Approuvé par {{name}}",
+    "allowed": "Autorisé par {{name}}",
+    "declined": "Refusé par {{name}}",
+    "denied": "Refusé par {{name}}",
+    "declinedWith": "Refusé par {{name}} : {{message}}",
+    "goAhead": "{{name}} a dit d’y aller",
+    "notYet": "{{name}} a dit pas encore"
+  },
   "conflict": "Cette question a déjà reçu une réponse ailleurs.",
   "proposal": "Proposition",
   "copyMessage": "Copier le message",
@@ -44,6 +55,9 @@
   "messageShared": "Message · lisible par tout l’espace de travail",
   "messageSharedShort": "Message · partagé",
   "over": "Cette conversation est terminée",
+  "onlyPerson": "{{name}} est la seule personne à pouvoir envoyer des messages dans cette conversation.",
+  "personLeft": "La personne qui a commencé cette conversation est partie : la conversation ne peut plus continuer.",
+  "agentDeleted": "L’agent {{agent}} a été supprimé : cette conversation ne peut plus continuer.",
   "answerAbove": "Répondez à la question ci-dessus pour continuer.",
   "waitsForPerson": "En attente de la réponse de {{name}} à la question ci-dessus.",
   "waitsForOther": "En attente de la réponse de quelqu’un d’autre.",
@@ -87,7 +101,7 @@
     "startAnew": "Rien ne se relance tout seul, et cette conversation n’accepte plus de messages. Vérifiez la raison ci-dessus, puis lancez un nouveau travail pour ce qui manque encore."
   },
   "reconnecting": "Reconnexion aux mises à jour en direct…",
-  "unavailable": "Cette conversation n’est plus disponible.",
+  "unavailable": "Cette conversation n’est pas disponible. Si quelqu’un vous a envoyé le lien, demandez-lui si le partage est toujours actif.",
   "progress": "Progression",
   "step": "Étape",
   "stepStatus": {

@@ -79,6 +79,16 @@ test("a legacy empty-output confirmation remains answerable without a special ch
   expect(onAnswer).toHaveBeenLastCalledWith({ kind: "confirm-outputs", confirmed: true });
 });
 
+test.each<[string, QuestionPayload, string]>([
+  ["a choice", choice, "Which tone?"],
+  ["a permission", { kind: "permission", toolName: "Bash", input: { command: "ls" }, canAlwaysAllow: true }, "Bash"],
+  ["a confirmation", { kind: "confirm-outputs", values: { total: "12" } }, "12"],
+])("%s someone else answers shows what is asked, with nothing to press or fill in", (_, payload, shown) => {
+  render(<QuestionForm question={{ payload }} onAnswer={undefined} />);
+  expect(screen.getByText(shown)).toBeTruthy();
+  for (const role of ["button", "radio", "checkbox", "textbox"]) expect(screen.queryByRole(role)).toBeNull();
+});
+
 test("busy disables the buttons, the error and the restart note show", () => {
   setup({ kind: "confirm-outputs", values: {} }, { busy: true, error: "Already answered", orphaned: true });
   expect(screen.getByRole("button", { name: "Go ahead" }).hasAttribute("disabled")).toBe(true);

@@ -53,6 +53,7 @@
   "settings": "Réglages de {{assistant}}",
   "newChat": "Nouveau chat",
   "newConversation": "Nouvelle conversation",
+  "unavailableTitle": "Conversation",
   "fullPage": "Pleine page",
   "exitFullPage": "Quitter la pleine page",
   "welcome": "Décrivez votre activité ou votre cas d’usage et comment vous aimeriez l’automatiser.",
