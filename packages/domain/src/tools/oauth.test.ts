@@ -815,19 +815,21 @@ test("a caller that read the tool before another account was signed in is refuse
   expect(await installed.call(read, "echo", { text: "hi" }, new AbortController().signal)).toEqual({ ok: false, error: keyed("tools.changed") });
 });
 
-test("a call sends the headers the tool has now, not those its caller read", async () => {
+test.each([
+  ["replaced", "Bearer next"],
+  ["removed", ""],
+])("a caller that read the tool before its key was %s is refused, and neither key is sent", async (_, authorization) => {
   const mcp = await startFakeMcp([echo], "streamable-http");
   closers.push(mcp.close);
   const ctx = await context();
   const given = { name: "Mail", url: mcp.url, transport: "streamable-http" as const, headers: { authorization: "Bearer last", "x-team": "a" } };
   const { id } = await call(router.tools.create, given, { context: ctx });
   const read = await row(ctx, id);
-  await call(router.tools.update, { id, headers: { authorization: "" } }, { context: ctx });
-  const sent: Record<string, string>[] = [];
-  const connector: Ctx["tools"] = { ...ctx.tools, callAction: async (target, ...rest) => (sent.push(target.headers), ctx.tools.callAction(target, ...rest)) };
-  const installed = new InstalledTools(ctx.db, ctx.secrets, connector);
-  expect(await installed.call(read, "echo", { text: "hi" }, new AbortController().signal)).toMatchObject({ ok: true });
-  expect(sent).toEqual([{ "x-team": "a" }]);
+  await call(router.tools.update, { id, headers: { authorization } }, { context: ctx });
+  const callAction = vi.fn(ctx.tools.callAction);
+  const installed = new InstalledTools(ctx.db, ctx.secrets, { ...ctx.tools, callAction });
+  expect(await installed.call(read, "echo", { text: "hi" }, new AbortController().signal)).toEqual({ ok: false, error: keyed("tools.changed") });
+  expect(callAction).not.toHaveBeenCalled();
 });
 
 test("a caller that read the tool before it was pointed elsewhere and signed in sends the last server nothing", async () => {

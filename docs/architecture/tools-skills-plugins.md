@@ -67,7 +67,7 @@
   once a callback saves tokens or a client is entered or removed (`newSignIn`, which also drops a flow
   not finished) or the tool starts over (`noSignIn`: pointed elsewhere, or back to OAuth). A refresh, a call or a flow that started with
   another sign-in reads and writes nothing, and marks nothing `reauthorize`. A listing
-  saves neither its actions nor its failure once the tool is pointed elsewhere or signed in otherwise, and a call is
+  saves neither its actions nor its failure once the tool is pointed elsewhere, given other headers or signed in otherwise, and a call is
   refused when that happened since its caller read the tool (`sameTool`). A
   token endpoint's refusal (any status) is reduced to its error code (`bareTokenErrors`, after
   the connection's screen) before the SDK, which logs the description, reads it; an OAuth
