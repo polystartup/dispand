@@ -45,6 +45,7 @@ test("on upgrade Stem's first-consult Approvals go, with their Audit rows but th
   await db.execute(sql`insert into runs (id, workspace_id, agent_id, version, status, source, conversation_id, consult_decision, snapshot) values
     ('s_chat', 'space', 'stem', 0, 'waiting', 'agent', 's_chat', null, ${held}::jsonb),
     ('s_chat_held', 'space', 'stem', 0, 'waiting', 'agent', 's_chat_held', null, ${held}::jsonb),
+    ('s_chat_second_held', 'space', 'stem', 0, 'waiting', 'agent', 's_chat_second_held', 'continue', ${held}::jsonb),
     ('s_clerk', 'space', 'clerk', 0, 'waiting', 'agent', null, null, ${held}::jsonb),
     ('s_over', 'space', 'stem', 0, 'succeeded', 'agent', null, null, ${held}::jsonb),
     ('s_weekly', 'space', 'stem', 0, 'running', 'agent', null, null, ${held}::jsonb),
@@ -52,7 +53,7 @@ test("on upgrade Stem's first-consult Approvals go, with their Audit rows but th
     ('s_weekly_agreed_half', 'space', 'stem', 0, 'waiting', 'agent', null, 'continue', ${held}::jsonb),
     ('s_weekly_declined', 'space', 'stem', 0, 'running', 'agent', null, 'decline', ${held}::jsonb),
     ('s_weekly_held', 'space', 'stem', 0, 'waiting', 'agent', null, null, ${held}::jsonb)`);
-  for (const id of ["s_chat_held", "s_weekly_held"])
+  for (const id of ["s_chat_held", "s_chat_second_held", "s_weekly_held"])
     await db.execute(
       sql`insert into questions (id, run_id, placement, kind, payload, status) values (${`q_${id}`}, ${id}, 'chat', 'approval', ${confirm}::jsonb, 'pending')`,
     );
@@ -63,6 +64,7 @@ test("on upgrade Stem's first-consult Approvals go, with their Audit rows but th
   expect(Object.fromEntries(snapshots.map((r) => [r.id, r.snapshot!.consults!.length]))).toEqual({
     s_chat: 1,
     s_chat_held: 0,
+    s_chat_second_held: 0,
     s_clerk: 1,
     s_over: 1,
     s_weekly: 0,
