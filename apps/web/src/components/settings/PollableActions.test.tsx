@@ -13,7 +13,7 @@ afterEach(() => {
   vi.resetAllMocks();
 });
 
-test("each action says whether polls may read it and why not, and a tick changes the list", async () => {
+test("each action says whether polls may read it and why not, and a tick sends its own action alone", async () => {
   fake.tools.pollable.mockResolvedValue([
     { name: "search", readOnly: true, allowed: true, askedBy: [], pollable: true },
     { name: "read", readOnly: false, allowed: true, askedBy: ["Clerk"], pollable: false },
@@ -28,5 +28,5 @@ test("each action says whether polls may read it and why not, and a tick changes
   expect(await screen.findByText("Not polled: Clerk must ask before using it.")).toBeTruthy();
   expect(screen.getByText("read-only, says the server")).toBeTruthy();
   await userEvent.setup().click(screen.getByRole("checkbox", { name: /send/ }));
-  expect(fake.tools.setPollable.mock.calls[0]![0]).toEqual({ id: "tool_mail", actions: ["search", "read", "send"] });
+  expect(fake.tools.setPollable.mock.calls[0]![0]).toEqual({ id: "tool_mail", action: "send", allowed: true });
 });

@@ -72,6 +72,12 @@
   `dispand.tool.oauth` (step, result). Settings → Tools
   (`_app.settings.tools.tsx`, `ToolSheet.tsx`) lists the tools, adds and edits them (header
   values are password fields, shown as "Set" once stored) and shows each action's parameters.
+  A page may be open since before someone else's save, so a save sends only what its person
+  changed, and what touches the address or the sign-in (a header, the URL, an OAuth client, a
+  catalog entry's key, the plugin's URL put back) goes with the tool's `reviewed`: a hash of the
+  address, the sealed headers and URL and the sign-in as the page shows them. Changed since,
+  the save is refused (`tools.changed`, compared with the row locked by `unchangedSince`) and the
+  page is to be opened again. A caller that sends no `reviewed` is not compared.
   Its "Sign-in" picks headers or OAuth; an OAuth tool's sheet (`ToolSignIn.tsx`) says connected,
   not connected yet or re-authorize, offers Connect or Re-authorize (`tools.authorize`, then the
   browser leaves for the server's sign-in and the callback brings it back to

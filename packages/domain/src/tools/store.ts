@@ -17,6 +17,7 @@ import { emitLog } from "../telemetry/index.ts";
 import { message, plainText, stored, type MessageKey, type MessageValues } from "../messages/index.ts";
 import { type RunnerHub, RunnerRequestFailed } from "../runners/hub.ts";
 import { secretAad, type SecretBox } from "../secrets.ts";
+import { canonicalHash } from "../platform/approvals.ts";
 import { workspaceRefusal } from "../workspace/gate.ts";
 import { catalogEntry, signInOf } from "./catalog.ts";
 import { ToolError, type ToolAction, type ToolAuth, type ToolConnector, type ToolTarget, type ToolTransport } from "./mcp.ts";
@@ -83,6 +84,30 @@ type PluginRef = { id: string; name: string };
 type PluginServerView = { plugin: string; entry: NonNullable<PluginComponents["mcpServers"][number]["entry"]>; digest: string; commandIsFile: boolean };
 
 /**
+ * The tool's address and what signs in to it, as one token: a page sends back the one it opened on (`unchangedSince`).
+ * Every save of a header or a secret URL seals it anew, so the token changes though no value is read. A sign-in that
+ * ran out is no one's change; another one, or a first one, is. The URL as views show it: no secret goes in the hash.
+ */
+const reviewToken = (row: Row) =>
+  canonicalHash([
+    row.url && splitSecretUrl(row.url).url,
+    row.urlSealed,
+    row.transport,
+    row.headersSealed,
+    row.auth,
+    row.oauthClientId,
+    row.oauthStatus === "connected" || row.oauthStatus === "reauthorize",
+  ]);
+
+/**
+ * Refuses a write from a page open since before someone else's: it would drop what they entered, or send there what was
+ * typed for another server. `row` is read locked, in the transaction that writes. Without a token nothing is compared.
+ */
+export function unchangedSince(row: Row, reviewed: string | undefined) {
+  if (reviewed !== undefined && reviewed !== reviewToken(row)) throw new ORPCError("CONFLICT", message("tools.changed"));
+}
+
+/**
  * The owner's view: header names only, never their values (sealed or not). A secret URL shows
  * as its template, with `urlSet`.
  */
@@ -94,6 +119,7 @@ function toView(row: Row, plugin: PluginRef | null, pluginServer: PluginServerVi
     // Checked at use: a URL still holding a secret in plain (one the start-up pass couldn't seal) shows as its template too.
     url: row.url === null ? null : splitSecretUrl(row.url).url,
     urlSet: row.urlSealed !== null,
+    reviewed: reviewToken(row),
     transport: row.transport,
     headerNames: Object.keys(row.headersSealed).sort(),
     overridden: row.overridden,

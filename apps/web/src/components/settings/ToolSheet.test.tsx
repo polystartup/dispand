@@ -31,6 +31,7 @@ const tool = {
   kind: "http",
   url: "https://mail.example.com/mcp",
   urlSet: false,
+  reviewed: "as-opened",
   transport: "streamable-http",
   headerNames: [],
   auth: "oauth",
@@ -123,7 +124,7 @@ test("a catalog tool added without its key asks for its entry's settings, and sa
   const user = userEvent.setup();
   await user.type(screen.getByLabelText("API key"), "fc-1");
   await user.click(screen.getByRole("button", { name: "Save settings" }));
-  expect(fake.tools.fillSettings.mock.calls[0]![0]).toEqual({ id: "tool_mail", settings: { apiKey: "fc-1" } });
+  expect(fake.tools.fillSettings.mock.calls[0]![0]).toEqual({ id: "tool_mail", settings: { apiKey: "fc-1" }, reviewed: "as-opened" });
   expect(saved).toHaveBeenCalledWith(expect.objectContaining({ signIn: "connected" }));
   expect(await screen.findByText(/Connected\. Enter new settings/)).toBeTruthy();
 });
@@ -149,7 +150,7 @@ test("a plugin's tool has no Delete, and a field its owner changed goes back to 
   expect(screen.getByText(/It is law-firm's/)).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Delete" })).toBeNull();
   await userEvent.setup().click(screen.getByRole("button", { name: "Reset URL to the plugin's" }));
-  expect(fake.plugins.resetOverride.mock.calls[0]![0]).toEqual({ kind: "tool", id: "tool_mail", field: "url" });
+  expect(fake.plugins.resetOverride.mock.calls[0]![0]).toEqual({ kind: "tool", id: "tool_mail", field: "url", reviewed: "as-opened" });
 });
 
 test("the owner's own tool keeps its Delete and says nothing of a plugin", () => {
@@ -158,7 +159,7 @@ test("the owner's own tool keeps its Delete and says nothing of a plugin", () =>
   expect(screen.queryByText(/An update of the plugin/)).toBeNull();
 });
 
-test("saving sends only what the person changed, and a header's value with the address it was typed for", async () => {
+test("saving sends only what the person changed, and a header with the tool as the sheet opened on it", async () => {
   const shown = { ...tool, auth: "headers", oauthStatus: null, headerNames: ["authorization"] } as unknown as NonNullable<Tool>;
   fake.tools.update.mockResolvedValue(shown);
   sheet(shown);
@@ -174,10 +175,33 @@ test("saving sends only what the person changed, and a header's value with the a
   expect(fake.tools.update.mock.calls[1]![0]).toEqual({
     id: "tool_mail",
     name: "Mail 2",
-    url: "https://mail.example.com/mcp",
-    transport: "streamable-http",
     headers: { "x-key": "k" },
+    reviewed: "as-opened",
   });
+});
+
+test("a header removed goes with the tool as the sheet opened on it, even once Refresh has read what a colleague saved since", async () => {
+  const shown = { ...tool, auth: "headers", oauthStatus: null, headerNames: ["authorization"] } as unknown as NonNullable<Tool>;
+  fake.tools.refresh.mockResolvedValue({ ...shown, reviewed: "a-colleague's" });
+  fake.tools.update.mockRejectedValue(Object.assign(new Error("The tool changed meanwhile: open it again."), { code: "CONFLICT" }));
+  sheet(shown);
+  const user = userEvent.setup();
+  await user.click(screen.getByRole("button", { name: "Refresh" }));
+  await user.click(await screen.findByRole("button", { name: /Remove authorization/ }));
+  await user.click(screen.getByRole("button", { name: "Save" }));
+  expect(fake.tools.update.mock.calls[0]![0]).toEqual({ id: "tool_mail", headers: { authorization: "" }, reviewed: "as-opened" });
+  expect((await screen.findByRole("alert")).textContent).toBe("The tool changed meanwhile: open it again.");
+});
+
+test("a client id is entered for the tool as shown, and a plain Connect says nothing of it", async () => {
+  fake.tools.authorize.mockRejectedValue(new Error("no"));
+  sheet({ ...tool, enteredClientId: "given-id" } as unknown as NonNullable<Tool>);
+  const user = userEvent.setup();
+  await user.click(screen.getByRole("button", { name: "Connect" }));
+  expect(fake.tools.authorize.mock.calls[0]![0]).toEqual({ id: "tool_mail" });
+  await user.type(screen.getByLabelText("Client id"), "-2");
+  await user.click(screen.getByRole("button", { name: "Connect" }));
+  expect(fake.tools.authorize.mock.calls[1]![0]).toEqual({ id: "tool_mail", client: { clientId: "given-id-2" }, reviewed: "as-opened" });
 });
 
 test("another way to sign in is sent, with no address: the server's may have changed since the sheet opened", async () => {
@@ -187,7 +211,7 @@ test("another way to sign in is sent, with no address: the server's may have cha
   const user = userEvent.setup();
   await pick(user, "Sign-in", "OAuth sign-in");
   await user.click(screen.getByRole("button", { name: "Save" }));
-  expect(fake.tools.update.mock.calls[0]![0]).toEqual({ id: "tool_mail", headers: {}, auth: "oauth" });
+  expect(fake.tools.update.mock.calls[0]![0]).toEqual({ id: "tool_mail", headers: {}, auth: "oauth", reviewed: "as-opened" });
 });
 
 test("a tool added sends its whole form", async () => {

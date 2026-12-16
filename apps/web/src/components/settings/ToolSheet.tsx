@@ -37,8 +37,8 @@ type Props = {
 export const errorMessage = (e: unknown, fallback: string) => refusal(e, fallback, ["BAD_REQUEST", "CONFLICT"]);
 
 /**
- * Only what the person changed since the sheet opened (`opened`): someone else may have changed the rest. A header's
- * value goes with the address it was typed for, so it is never sealed for another.
+ * Only what the person changed since the sheet opened (`opened`): someone else may have changed the rest. What touches
+ * the address or the sign-in goes with the tool as it was then (`reviewed`): refused if either changed since.
  */
 function changedFrom(
   opened: Tool,
@@ -50,12 +50,14 @@ function changedFrom(
     auth,
   }: { name: string; url: string; transport: keyof typeof transportLabels; headers: Record<string, string>; auth: (typeof SIGN_INS)[number] },
 ) {
-  const aimed = url !== opened.url || transport !== opened.transport || Object.values(headers).some(Boolean);
+  const moved = url !== opened.url || transport !== opened.transport;
+  const signedInOtherwise = (auth === "oauth") !== (opened.auth === "oauth");
   return {
     ...(name !== opened.name ? { name } : {}),
-    ...(aimed ? { url, transport } : {}),
+    ...(moved ? { url, transport } : {}),
     headers,
-    ...((auth === "oauth") !== (opened.auth === "oauth") ? { auth } : {}),
+    ...(signedInOtherwise ? { auth } : {}),
+    ...(moved || signedInOtherwise || Object.keys(headers).length > 0 ? { reviewed: opened.reviewed } : {}),
   };
 }
 
@@ -139,7 +141,7 @@ export function ToolSheet({ tool, onClose, onSaved }: Props) {
     if (!current || unsavedTarget) return;
     setError(null);
     try {
-      const { url: to } = await authorize.mutateAsync({ id: current.id, ...(client !== undefined ? { client } : {}) });
+      const { url: to } = await authorize.mutateAsync({ id: current.id, ...(client !== undefined ? { client, reviewed: current.reviewed } : {}) });
       window.location.assign(to);
     } catch (e) {
       const message = errorMessage(e, t("sheet.connectFailed"));
@@ -176,7 +178,7 @@ export function ToolSheet({ tool, onClose, onSaved }: Props) {
                 overridden={current.overridden}
                 labels={fieldLabels}
                 busy={reset.isPending}
-                onReset={(field) => reset.mutate({ kind: "tool", id: current.id, field })}
+                onReset={(field) => reset.mutate({ kind: "tool", id: current.id, field, reviewed: current.reviewed })}
               />
               <StemMarks kind="tool" id={current.id} labels={fieldLabels} onResolved={onClose} />
             </>
@@ -326,6 +328,8 @@ export function ToolSheet({ tool, onClose, onSaved }: Props) {
               </p>
             ) : (
               <ToolSignIn
+                // The client id shown is the one `current` has, as what is sent says.
+                key={current.enteredClientId}
                 status={current.oauthStatus}
                 clientId={current.enteredClientId}
                 busy={busy}

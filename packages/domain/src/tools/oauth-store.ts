@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { ORPCError } from "@orpc/server";
 import { and, eq, isNull } from "drizzle-orm";
-import type { Db } from "../db/client.ts";
+import type { Db, Tx } from "../db/client.ts";
 import { tools as toolsTable } from "../db/schema.ts";
 import { secretAad, type SecretBox } from "../secrets.ts";
 import { meter, recordError, tracer } from "../telemetry/index.ts";
@@ -38,7 +38,7 @@ export type OAuthTarget = { id: string; url: string | null; transport: string | 
  * signs in with OAuth, the store reads nothing and writes nothing, so a flow or a refresh still
  * under way never gives the old server's tokens to the new one.
  */
-export function oauthStore(db: Db, secrets: SecretBox, row: OAuthTarget): OAuthStore {
+export function oauthStore(db: Db | Tx, secrets: SecretBox, row: OAuthTarget): OAuthStore {
   const toolId = row.id;
   const mine = sameTarget(row);
   return {

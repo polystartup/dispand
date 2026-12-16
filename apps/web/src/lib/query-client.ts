@@ -108,6 +108,11 @@ const makesStale: Partial<Record<OrpcPath, OrpcPath[]>> = {
  */
 const staleOnFailure: Partial<Record<OrpcPath, OrpcPath[]>> = {
   "runs.stop": ["runs.list"],
+  // A tool someone else changed since its page opened: opened again, it is the one saved now.
+  "tools.update": ["tools.list"],
+  "tools.authorize": ["tools.list", "tools.get"],
+  "tools.fillSettings": ["tools.list", "tools.get"],
+  "plugins.resetOverride": ["tools.list"],
   "workspace.revokeInvitation": ["workspace.invitations"],
   // A write of a set that went out in part, or that found a budget already changed.
   "spending.setBudget": ["spending", "triggers"],
