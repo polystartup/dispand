@@ -2,7 +2,7 @@
 import "../../test/jsdom-shims.ts";
 import { ChatSessionsProvider } from "../../lib/chat-sessions.tsx";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -287,12 +287,24 @@ test("a colleague opens a shared conversation on the chat page: everything in it
   ]);
   fake.runs.list.mockResolvedValue([job("run_mine", "Mine", at)]);
   fake.jobs.def.mockResolvedValue(chatGraph);
-  fake.runs.access.mockResolvedValue(access("run_theirs", { shared: true, mine: false }));
+  // Whose it is comes after the rest: until then, no field to write in, and their own Stem is made no chat.
+  let tell = () => {};
+  const asked = new Promise<void>((resolve) => (tell = resolve));
+  fake.runs.access.mockImplementation(async () => {
+    await asked;
+    return access("run_theirs", { shared: true, mine: false });
+  });
   fake.runs.conversations.mockResolvedValue([listed("run_theirs")]);
   const theirs = conversation("run_theirs", "Write to the supplier", "Here is a reply.");
   theirs.messages.splice(1, 0, { ...theirs.messages[0]!, id: "run_theirs_more", text: "Today, please" });
   fake.runs.stream.mockImplementation(streams({ run_theirs: theirs }));
   const { user, queryClient } = mount("run_theirs");
+  await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+  expect(fake.runs.conversations).toHaveBeenCalled();
+  expect(screen.queryByLabelText("Message")).toBeNull();
+  expect(navigate).not.toHaveBeenCalled();
+  expect(fake.agents.chat).not.toHaveBeenCalled();
+  tell();
   expect(await screen.findByText("Here is a reply.")).toBeTruthy();
   expect(screen.getByRole("heading", { name: "Late supplier" })).toBeTruthy();
   expect(screen.getByText("Shared by Ada").tagName).toBe("SPAN");

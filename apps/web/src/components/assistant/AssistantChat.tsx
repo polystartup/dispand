@@ -38,11 +38,12 @@ type Props = {
  * can go on. `gone`: the reader may not open it, or no longer.
  */
 function useNamedConversation(run: string | null) {
-  const { conversation, answered, refused } = useSharing(run);
+  const { conversation, known, answered, refused } = useSharing(run);
   const { current } = useWorkspaces();
   const { unavailable } = useRunWatch(run);
   const found = useQuery({ ...orpc.runs.conversations.queryOptions({ input: { runId: run ?? "" } }), enabled: !!run });
-  const row = found.data?.find((c) => c.id === run);
+  // Nothing of it, nor a field to write in, before the server said whose it is.
+  const row = conversation ? found.data?.find((c) => c.id === run) : undefined;
   return {
     gone: !!run && (refused || unavailable),
     // A Job an agent consulted, or a run in no conversation: it has a page of its own.
@@ -50,8 +51,8 @@ function useNamedConversation(run: string | null) {
     // A link followed while the page has another workspace open.
     workspaceId: current && conversation && conversation.workspaceId !== current.workspaceId ? conversation.workspaceId : null,
     row,
-    reads: !!row && !!conversation && !(conversation.mine && row.canContinue),
-    failed: found.isError && !row,
+    reads: !!row && !(conversation?.mine && row.canContinue),
+    failed: !row && (found.isError || (known && !answered)),
   };
 }
 
