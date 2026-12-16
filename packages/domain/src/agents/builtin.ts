@@ -11,9 +11,9 @@ import { emitLog, inSpan, tracer } from "../telemetry/index.ts";
 import type { TriggerConfig } from "../triggers/model.ts";
 import { DEFAULT_TIMEZONE } from "../workflows/schedule.ts";
 
-// Stem: an agent like the others, marked `builtIn: "assistant"`, one per person in each workspace they open. It is made
-// with the settings below, and they are its row's from then on: nothing puts them back. Only its place and its name are
-// not its person's to change (`assistantGuard`, for the procedures and for proposals alike).
+// Stem: an agent like the others, marked `builtIn: "assistant"`, one per workspace. It is made with the settings
+// below, and they are its row's from then on: nothing puts them back. Only its place and its name are not for anyone to
+// change (`assistantGuard`, for the procedures and for proposals alike).
 
 const traces = tracer("assistant");
 
@@ -45,21 +45,21 @@ export async function assistantGuard(db: Db | Tx, workspaceId: string, agentId: 
   return change.name === agent.name ? null : say("agent.guard.rename");
 }
 
-/** The person's Stem in the workspace, with the chat `/assistant` opens (null while it has none that is on). */
+/** The workspace's Stem, with the chat `/assistant` opens (null while it has none that is on). */
 export type Assistant = { agentId: string; triggerId: string | null };
 
-/** The person's Stem in the workspace (its row's key, `agents_one_assistant_idx`), or null when there is none yet. */
-export async function findAssistant(db: Db | Tx, ownerId: string, workspaceId: string): Promise<Assistant | null> {
+/** The workspace's Stem (its row's key, `agents_one_assistant_idx`), or null when there is none yet. */
+export async function findAssistant(db: Db | Tx, workspaceId: string): Promise<Assistant | null> {
   const [agent] = await db
     .select({ agentId: agents.id, triggerId: sql<string | null>`(${firstChatTrigger(db, agents.id)})` })
     .from(agents)
-    .where(and(eq(agents.workspaceId, workspaceId), eq(agents.ownerId, ownerId), eq(agents.builtIn, "assistant")));
+    .where(and(eq(agents.workspaceId, workspaceId), eq(agents.builtIn, "assistant")));
   return agent ?? null;
 }
 
 /**
- * Makes the person's Stem in the workspace, on `harnessId`, with its platform skill (written from the build's files
- * first, `syncPlatformSkill`), its chat, its review and its budget (no person set it: theirs to change); the one there is, is given as it is. One row per person and
+ * Makes the workspace's Stem for `ownerId`, who opened it first, on `harnessId`, with its platform skill (written from the build's files
+ * first, `syncPlatformSkill`), its chat, its review and its budget (no person set it: theirs to change); the one there is, is given as it is. One row per
  * workspace whatever runs it at once (the partial unique index). `harnessId` must be the workspace's: the caller checks it.
  */
 export async function ensureAssistant(db: Db, ownerId: string, harnessId: string, workspaceId: string): Promise<Assistant> {
@@ -79,8 +79,8 @@ export async function ensureAssistant(db: Db, ownerId: string, harnessId: string
           selfLearning: ["workspace"],
           // Every agent: Stem answers for the whole workspace.
           consultMode: "auto",
-          // So the questions of its scheduled Jobs, which nobody started, reach its person. Anyone else, only once that
-          // person picks them: nobody else reads its Jobs.
+          // So the questions of its scheduled Jobs, which nobody started, reach whoever set them up. Anyone else, only
+          // once they are picked.
           escalateMode: "whitelist",
           builtIn: "assistant",
         })
@@ -99,7 +99,7 @@ export async function ensureAssistant(db: Db, ownerId: string, harnessId: string
         await tx.insert(spendingLimits).values({ id: newId("limit"), workspaceId, kind: "budget", scope: "agent", agentId, period, amountCents });
         emitLog("assistant", "info", "assistant.created", { "dispand.agent.id": agentId });
       }
-      const assistant = (await findAssistant(tx, ownerId, workspaceId))!;
+      const assistant = (await findAssistant(tx, workspaceId))!;
       span.setAttributes({ "dispand.agent.id": assistant.agentId, "dispand.result": made ? "created" : "existing" });
       return assistant;
     }),

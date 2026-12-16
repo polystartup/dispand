@@ -19,7 +19,7 @@
   workspace made them, and never reaches another workspace's, its starter's included (`engine/no-person-lookup.test.ts` lists every read of a
   run's person). A tool's headers act for the workspace. A change that takes away a grant
   narrows the live sessions of every agent of the workspace.
-- **Workspace membership management requires a signed-in person.** Organization owners and explicitly assigned workspace managers can inspect that workspace’s directory and remove explicit assignments. Removal preserves organization ownership and assignments in other workspaces. Roles are checked at use, with no lock: every request checks the caller's role live, and a directory write (an invitation, a removal, a runner registered or revoked for the workspace) checks it again inside its own transaction. A removal that commits while another manager's request is in flight doesn't undo that request: its writes stand, and the next request is refused. Runners are the workspace's: every member lists them, and only its managers register, rename, revoke or update one, whoever registered it; plugins and skills are installed natively on a runner only by the manager who registered it, since they run under its machine's account. Workflows are the workspace's: every member reads, edits, schedules, deletes and starts them; a run is its starter's (its schedule's runs, the workflow's creator's) and its chat, queue and stop stay with that person. A person's Inbox holds the Questions and Approvals addressed to them in the workspace they open, and its live count ends once their role there is gone. Agents are the workspace's: every member makes, changes and deletes them, with the workspace's harnesses, skill packages, tools and tables, whoever made those, and only its managers grant an agent a native plugin; each person's Assistant, and its chats, stay theirs. Triggers are their agent's: every member adds, changes and removes them, and starts the workspace's agents; the Jobs list shows the workspace's Jobs but no one else's conversations. Skill packages are the workspace's: every member makes, changes and deletes them, whoever made them. Tools are the workspace's: every member reads them, refreshes their actions, sets which run, and connects one by OAuth, or connects it again to another account, which shares that account with the whole workspace; a sign-in is finished only by the person who started it. A tool's address is shown to every member without its credentials: a credential goes in its headers or its OAuth sign-in, or in a query parameter whose name says it holds one (key, token, secret, password, auth, signature, credential, session), which is sealed with the URL, shown as a `${name}` template and never returned; a manager replaces it, nobody reads it back (`splitSecretUrl`). A user name and password in a tool's URL are refused. A secret in the URL's path isn't told apart and is shown to every member: put it in a header or such a query parameter instead. A URL saved before secrets were sealed is sealed once at server start, and its tool's own listing redacted; members may already have read it, and a server may have echoed it into saved settings, so rotate any credential that was ever in a tool's URL. Only managers add, change (URL, transport, headers, settings) or delete one. Harnesses are the workspace's: every member reads them and picks one for an agent, and only its managers create, change or delete one, set its limit, or list the models of a runner or of a key typed in the form.
+- **Workspace membership management requires a signed-in person.** Organization owners and explicitly assigned workspace managers can inspect that workspace’s directory and remove explicit assignments. Removal preserves organization ownership and assignments in other workspaces. Roles are checked at use, with no lock: every request checks the caller's role live, and a directory write (an invitation, a removal, a runner registered or revoked for the workspace) checks it again inside its own transaction. A removal that commits while another manager's request is in flight doesn't undo that request: its writes stand, and the next request is refused. Runners are the workspace's: every member lists them, and only its managers register, rename, revoke or update one, whoever registered it; plugins and skills are installed natively on a runner only by the manager who registered it, since they run under its machine's account. Workflows are the workspace's: every member reads, edits, schedules, deletes and starts them; a run is its starter's (its schedule's runs, the workflow's creator's) and its chat, queue and stop stay with that person. A person's Inbox holds the Questions and Approvals addressed to them in the workspace they open, and its live count ends once their role there is gone. Agents are the workspace's: every member makes, changes and deletes them, with the workspace's harnesses, skill packages, tools and tables, whoever made those, and only its managers grant an agent a native plugin; each person's conversations with one stay theirs. Triggers are their agent's: every member adds, changes and removes them, and starts the workspace's agents; the Jobs list shows the workspace's Jobs but no one else's conversations. Skill packages are the workspace's: every member makes, changes and deletes them, whoever made them. Tools are the workspace's: every member reads them, refreshes their actions, sets which run, and connects one by OAuth, or connects it again to another account, which shares that account with the whole workspace; a sign-in is finished only by the person who started it. A tool's address is shown to every member without its credentials: a credential goes in its headers or its OAuth sign-in, or in a query parameter whose name says it holds one (key, token, secret, password, auth, signature, credential, session), which is sealed with the URL, shown as a `${name}` template and never returned; a manager replaces it, nobody reads it back (`splitSecretUrl`). A user name and password in a tool's URL are refused. A secret in the URL's path isn't told apart and is shown to every member: put it in a header or such a query parameter instead. A URL saved before secrets were sealed is sealed once at server start, and its tool's own listing redacted; members may already have read it, and a server may have echoed it into saved settings, so rotate any credential that was ever in a tool's URL. Only managers add, change (URL, transport, headers, settings) or delete one. Harnesses are the workspace's: every member reads them and picks one for an agent, and only its managers create, change or delete one, set its limit, or list the models of a runner or of a key typed in the form.
 - **A workspace's tables are its members'.** Every member reads and writes its tables, fields, rows and the files in their cells, whoever made them, and uploads files to them; a live view of rows re-checks the person's role before every change it sends, and ends once the role is gone.
 - **A signed-in person learns only whom to ask.** `workspace.contacts` gives a signed-in person (never a Job) the name of each organization they belong to, with its owner's name and e-mail address, found from their own membership rows; it opens that organization's scope only to read that owner, also for an organization the install refuses. Another organization's owner is never returned.
 - **Workspace invitations require a trusted handoff.** A signed-in workspace manager or organization owner gives the single-use token directly to the intended recipient through a trusted channel after verifying their identity. Clients keep the token out of query strings and send it in an RPC request body. The database stores a digest. Reissuing an invitation replaces the previous token. It expires after seven days. Existing accounts must sign in with the invited email. A new recipient can preview the inviter, workspaces and roles after supplying the token and the matching email for an eligible new account. For a new account, only a handoff from the organization's owner permits password enrollment, checked when it is used, and only on a server that creates its own people (first-run setup on); a server whose people come from another flow enrolls nobody this way. A workspace manager can grant access to their workspace to an existing identity. Only the organization's owner invites one person to several of its workspaces, a role for each, with one token (`organization.invite`): one row per workspace, so each workspace's managers list and revoke its own, and reissuing one workspace alone takes it out of the earlier token. The server checks the inviter’s current authority when the invitation is previewed and claimed: a manager's over their workspace, and for an invitation made to several, the owner's over the organization, however few of its workspaces are left. Acceptance grants ordinary organization membership and every workspace assignment the token still holds in one transaction, or none; a role the person already holds in a workspace stays (the preview says so). A workspace deleted since the invitation was made is skipped and named, from the names and roles the invitation kept when it was made: a workspace withdrawn from it (revoked or reissued alone) and deleted later is named too, as the recipient was shown it when the invitation was made. Accepting an invitation to several workspaces runs in the organization's scope, where it reads no workspace row: it claims the token's rows, checks the inviter and writes the memberships and their Audit rows. Removing an assignment also withdraws invitations addressed to that person or issued by them in that workspace.
@@ -30,7 +30,7 @@
   names are schema-qualified, and it re-checks inside, on the database's clock, that the person is
   archived, in no organization, and archived longer than the archiving organization's retention:
   called for anyone else, it deletes nothing and returns false. It deletes the person (their
-  Assistant, its chats and Jobs, and their conversations that aren't shared, with what those consulted, go with them, through `dispand_person_deleted()`) and writes the
+  conversations that aren't shared, with what those consulted, and their private memory go with them, through `dispand_person_deleted()` and the keys) and writes the
   `workspace.personPurged` Audit rows. A login may be granted EXECUTE on it and no DELETE on `user`.
   The purge, like the Audit, attachment and content sweeps, runs for an organization its install refuses
   too: retention never waits for an organization to be allowed again.
@@ -65,11 +65,11 @@
   began it: a chat points to itself, a consulted run to its asker's) is read by that conversation's person alone;
   anyone reads it once that person shares it (`runs.shared_at`). A run in no conversation (a
   button's, a schedule's, an event's, a poll's, a workflow's not opened by its chat, and what those consulted) is the workspace's:
-  every member and every Job read it, whoever started it. The one exception is another person's Stem's Jobs (its schedules, its review).
+  every member and every Job read it, whoever started it.
   That holds for the runs made before this rule too, their prompts, outputs, transcripts and questions included. A Job reads those, itself
   and, when it is itself a conversation that isn't shared, its person's others with its own agent. A consulted Job reads no conversation but
   itself, its asker's included; a Job in no conversation reads none. In a shared conversation, a Job reads no run but itself and
-  those the workspace reads, not even its own Stem's Jobs, since everyone reads its answers. `workspace/run-starts.test.ts` goes through every way a run starts and says who reads each.
+  those the workspace reads, since everyone reads its answers. `workspace/run-starts.test.ts` goes through every way a run starts and says who reads each.
   A Job an event started because a conversation wrote something is the workspace's, as what was written is: it names that conversation to its person alone.
   **Reading gives no control.** Everything that answers, stops, continues or acknowledges a run says itself who may, besides who reads it:
   a colleague's workflow run is stopped at a budget (`mayStop`, `spending/waits.ts`), stopped at its limit per Job (`itemJobs`,
@@ -92,6 +92,12 @@
   and the limit per Job's item. A Job that a private chat started before this rule, or that a Job its reader can't open fired, still holds that id:
   a read leaves it out of its trigger, its steps' values and its prompt, not out of what its agent wrote in a message, and a chat's one still to start
   at the upgrade is given it.
+  **A notice about spending is read by who manages the workspace now.** Open or closed, it keeps a budget's amounts and the names of then,
+  so each read, answer and push asks for that role again (`readsNotice`, `spending/items.ts`): whoever lost it since lists none, not even those
+  they closed. A workflow run's limit per Job is its starter's, whatever their role. Of a Job in a conversation its reader can't open, an open
+  limit per Job's item gives only what letting it spend more takes: its id, its limit and since when it is paused, never its spend, start or agent
+  (`hiddenSource`); closed, only that a private conversation was concerned. The Jobs of a schedule or another trigger, Stem's included, are in no
+  conversation, so their item tells a manager nothing that a member can't open.
   **What a private conversation read of its person's others is kept**, since its answers may quote them: each tool of Dispand's that tells
   what a run says (`jobs_list`, `jobs_get`, `jobs_def`, `questions_list`, `questions_get`, `workspace_review`) records the other private
   conversation's id in the read's own transaction, so a read that can't be recorded fails (`conversation_reads`, `workspace/private-reads.ts`).
@@ -101,12 +107,10 @@
   what a run says: a new one fails until it is. The Audit and the spending tools record nothing: of the runs a Job may read they give ids, names, outcomes, amounts and counts. A CLI that reads another conversation's files on a runner installed without its image isn't seen.
   **Only its person shares a conversation, by an explicit click, and stops** (`runs.share`, `runs.unshare`: no manager, no Job, no tool).
   Sharing opens that conversation, its files, its cards and what it consulted to everyone who can open the workspace, from its first message on, with the instructions of the
-  chat trigger it began with (a person's own Stem's too, as its Job's page shows every prompt), and nothing
+  chat trigger it began with, as its Job's page shows every prompt, and nothing
   else of that person's; reading it gives no control over it. The dialog warns of their other private conversations and private memory when
   this one read some, and the page waits for that answer before it can share. A read that lands while the dialog is open isn't in it. A request held back on
   its way never shares again what they stopped sharing (`runs.share_version`).
-  Its agent reads none of its person's own Stem either, its setup included (`privateViewer`): only that something is left to do there, on its
-  person's card, when an applied proposal changed it, so it doesn't call done what isn't (`jobReadiness`).
   A session that began before the sharing may hold private things, whatever it read: its own writes go on to its person's private memory, what it
   consults writes to none, and the person's next message starts another, given only what the conversation shows. A colleague's open page closes at
   the next event once it is no longer shared, and stopping sends one. Stopping takes back nothing that was read, copied, used, or saved to a shared memory.
@@ -137,8 +141,7 @@
   stores nothing, so someone back before the tick loses nothing, and someone back later goes on with a message. What they
   shared stays readable, and the workspace's Jobs they started go on. A checkpoint's Approval is the exception: it moves on to whoever the Job's
   questions go to then, since the workspace's Jobs wait behind it (`engine/leaving.test.ts`).
-  A manager never stops another person's conversation, or a Job it consulted, from What waits or at a limit per Job, nor a
-  Job of their Stem
+  A manager never stops another person's conversation, or a Job it consulted, from What waits or at a limit per Job
   (`spending/waits.test.ts`, `spending/job-items.test.ts`). Both are told to them alike: the item of a limit per Job such a Job reached, and a budget's item opened again because
   one is held at it, say that a private conversation paused, and since when: no person, agent, title, spend or link (`spending/budget-item.test.ts`), and
   neither does the push. They may let that Job spend more, as they may raise a budget: the answer names it by its id, which no page shows.
@@ -152,55 +155,40 @@
   else (its page, the lists, its failure, its subscription, whom its question went to first) does only while they may open the
   workspace: after that, they are a former member (`workflows/sharing.test.ts`); the Audit keeps the names. What a conversation's agent wrote
   in a row, a file or an e-mail is not made private by this: it is the workspace's.
-- **A person's Assistant is theirs alone.** Other members neither see nor change it, its triggers, its chats or its memory, and no Job of another person reads its chats or memory. We decided that no Job consults an Assistant, whoever runs it, whatever the asking agent's consult mode, since a consult's answer lands in a Job the workspace reads; an Assistant still consults other agents. The check runs when a consult opens and again when its answer is delivered. A Stem's question becomes the input of the consulted agent's Job. Asked in a conversation, that Job belongs to it and only its person reads it; asked by a scheduled review, it is in none and the workspace's members read it; Stem consults every agent by default (we decided Stem answers for the whole workspace), and none it isn't allowed to.
-  Its spend is folded into the workspace's figures and not shown apart to anyone else, but for a step it worked on in a
-  workflow run the workspace reads, whose page gives what each step cost: Settings ›
-  Spending names a person's Stem's spend and models only to that person, and the Stems' sum only
-  once it covers at least three people besides the reader. In a smaller workspace the month's total
-  less the rest still gives it by subtraction: we accept that, since spend isn't among what an
-  Assistant keeps private (its chats, triggers and memory). Among the limits on some work, another
-  person's Stem's budget is only "another limit", on a step of their workflow run that their Stem works on too. Its budget is an ordinary agent budget, so whoever manages
-  it learns when it is reached, as for any agent: its Inbox item (to its last setter while they manage, else
-  the organization's owner) and the Audit tell them that period's spend, and the Audit which Job paused and
-  whose, never what it says; they can let it spend more without reading it. Until a workspace has one Stem, what limits a Stem's trigger
-  still names that trigger to other people in three places: the Audit rows of its budget or limit per Job
-  (`budget.*`; to who manages the workspace, never to a Job of theirs, `listAudit`), the item of its budget or of Jobs held at their limit per Job (the workspace's default limit
-  included), and, for a deleted trigger whose budget hasn't reset and none of whose Jobs remain (it never ran,
-  or its person was deleted), the Budgets table and the other limits an item lists. A
-  proposal's refusal quotes the amount of a Stem's budget, and a conversation its person shared tells its readers which
-  budget it waits for. Another person's Stem's agent and
-  triggers aren't found by the agent and trigger reads, nor its memory by `memory_read`; the Audit,
-  which managers read, records a change of an Assistant's trigger (`trigger.*`) by its kind alone, with
-  no trigger id, agent, name or settings count, so it names who changed a trigger of theirs and when, not which; a shared
-  Job a person started reads their own Stem as another person's too, as only that Stem's own Jobs
-  find it (`privateViewer`). The
-  Budgets and Limits per Job tables list the reader's own Stem and its triggers, never another person's but for
-  that deleted trigger. Prices list a harness's model, the models of the agents
-  the reader sees and the prices the reader set, never another person's price on a model only their
-  Stem uses (`harnessPrices`); a price's Audit row names its model only to the same readers, or to
-  whoever set it (`listAudit`); a Job reads another person's private prices only as that person's
-  own Stem, never as a shared Job they started (`privateViewer`). An agent proposes and applies a price
-  only on a model its Job sees, checked in the write's transaction before the write, with the
-  same refusal whether a price is set or not, so its refusals never tell another person's price
-  (`platform/spending-proposals.ts`); a manager in Settings › Spending prices any model, as before. What a reached budget holds (`spending.waits`) names to a reader only
-  the runs and triggers they may see; another person's chats and Assistant's work are only
-  counted, as "other", and to a manager alone, and another's Assistant's waiting items are counted to anyone, which in a quiet
-  workspace can tell that such work waits: we accept that for the same reason. From it, a person stops the Jobs a budget holds that are their
-  own, and a manager any other but another person's conversation or what it consulted, their Stem's Jobs and their workflow
-  runs, which they read; only managers drop waiting items. Each action acts on the ids its confirmation
-  named, checked again under the runs' locks in its transaction, and never from a Job
-  (`spending.stopJobs`, `spending.dropItems`). A top-up acts on the budget its form showed: from
+- **A workspace has one Stem, its default agent, and what each person does with it is theirs.** The database keeps one per
+  workspace (`agents_one_assistant_idx`). It is the workspace's as any agent: every member reads and changes its page and its
+  triggers, reads its budget, which only a manager changes, and reads its Jobs in no conversation (its scheduled review's). A person's conversations with it,
+  what those consulted and their private memory with it are theirs alone, under the rules of any agent's ([Agents](agents.md)).
+  It was one per person before migration 0186, which keeps the organization owner's, else the oldest. Nothing of one person's past
+  becomes another's: each past Job of every Stem, the kept one's too, is made a private conversation of its person's, marked as
+  holding their private memory and as begun before Dispand recorded what a conversation reads; each Stem's own memory becomes its
+  person's private memory with the one that stays, whose own starts empty; a past call keeps its amount and loses its trigger; the
+  commands a person always allowed in their chats go, and so does what a Stem's poll found. What stays a Stem's own settings
+  becomes the workspace's to read: the kept one's instructions, and the name and instructions of every trigger, the ones that moved to it turned off.
+  A deleted person's unshared conversations with it go with them, as with any agent.
+  (`db/one-stem-migration.test.ts` compares what each person reads before and after.)
+  No Job consults Stem, whatever the asking agent's consult mode: the check runs when a consult opens and again when its answer
+  is delivered. Stem consults every agent by default (we decided Stem answers for the whole workspace), and none it isn't allowed
+  to. Its question becomes the input of the consulted agent's Job. Asked in a conversation, that Job belongs to it and only its
+  person reads it; asked by a scheduled review, it is in none and the workspace's members read it.
+- **Spending is the workspace's to read, and names no conversation.** Every member reads the month's spend by agent, trigger,
+  harness and model, every budget, limit per Job and model price, Stem's like any other's. Where an agent's conversations are few, its total
+  tells what they cost: we accept that, since spend isn't among what a conversation keeps private. Whoever manages a budget
+  learns when it is reached: its Inbox item (to its last setter while they manage, else the organization's owner) and the Audit
+  tell them that period's spend, and the Audit which Job paused and whose, never what it says; they can let it spend more
+  without reading it. What a reached budget holds (`spending.waits`) names to a reader only the runs they may see; another
+  person's private conversations are only counted, as "other", and to a manager alone, which in a quiet workspace can tell that such work
+  waits: we accept that for the same reason. From it, a person stops the Jobs a budget holds that are their own, and a manager
+  any other but another person's conversation or what it consulted, and their workflow runs, which they read; only managers drop
+  waiting items. Each action acts on the ids its confirmation named, checked again under the runs' locks in its transaction, and
+  never from a Job (`spending.stopJobs`, `spending.dropItems`). A top-up acts on the budget its form showed: from
   its Inbox item, only while that item is open on its period; from a paused chat, only while the
   budget is still the period kind and amount the form showed, in the period it showed; never bound
   to nothing. Both are checked under the budget time zone's lock, which every spending setting's
   change takes exclusively, with the clock read again once the top-up's locks are held, so a top-up
   never lands across a budget change or a reset (`spending.topUp`). "Let them go on" reads each
   Job's limit under the same lock and never lowers one raised since it was shown. Agents with `configure` read the same figures through
-  read-only tools (`spending_month`, `spending_agent`, `spending_trigger`, `spending_job`) as the
-  person their Job runs for, except that only that person's own Stem is told their Stem apart: any
-  other agent is the workspace's to change, and its Jobs outside conversations are the workspace's
-  to read, so to it every Stem is another person's
-  (`spending/procedures.ts`, `reader`).
+  read-only tools (`spending_month`, `spending_agent`, `spending_trigger`, `spending_job`) as the person their Job runs for.
 - **Workspace access to a job is checked against the current membership.** The job belongs to one workspace.
   Its organization owners can read it. Other organization members need an assignment to that workspace.
   Inside the workspace, one condition decides who reads a run (`readableRun`, `workspace/access.ts`, below). A job link allows inspection of an agent job the reader may read and the messages committed to its transcript,
@@ -208,7 +196,7 @@
   before delivering subsequent stream events. Other procedures admit their caller through a gate: `member` or `manager` in the workspace
   the request names, `orgOwner` in the organization it names, or `signedIn` with a check of the resource itself. Runner credentials and job tokens retain
   their separate grants.
-- **Pages are each person's; memory is the workspace's, but for each person's private one with an agent ([Agents](agents.md)).** A person's Home and pages, in each workspace, are theirs alone; their widgets show the workspace's tables, workflows and triggers (but other people's Assistants'), whoever made them. Every member reads and writes the workspace's memory, its tables' and its agents', and its writes record who made them.
+- **Pages are each person's; memory is the workspace's, but for each person's private one with an agent ([Agents](agents.md)).** A person's Home and pages, in each workspace, are theirs alone; their widgets show the workspace's tables, workflows and triggers, whoever made them. Every member reads and writes the workspace's memory, its tables' and its agents', and its writes record who made them.
 - **A workspace's settings are its managers'; an agent has its person's rights.** Every member reads the workspace's settings; only its managers change the checkpoint and strict permissions, and only the organization's owner its files limit and its data retention (archived people, the Audit and run content). The Audit is read by managers. We decided an agent has the rights of the person it acts for, checked at each call: a Job a person started by hand, from a chat or by "Let Stem deal with it", passes a manager's procedure, such as reading the Audit (still limited to the Job's own tables' rows), only while that person manages the workspace; what a trigger, a schedule, a poll, an event or a consult fired acts for no one, whatever its agent (Stem's scheduled review included) and whoever wrote the trigger. What a manager's Job reads, it may repeat in its transcript. When that Job is the manager's conversation, no one else reads it; a Job they started by hand outside a conversation is read by the workspace's members: we accept it, as the manager chose to run it. What needs a proposal still needs one; when its procedure is a manager's, the item is made only while the person the Job acts for or the item's approver manages the workspace (a Job no person stands behind has only its approver). For the checkpoint and what the workspace may spend, only the item's approver counts ([Agents](agents.md)). Each person's push devices are theirs.
 - **A workspace's plugins and marketplaces are its managers' to change.** Every member sees the plugins installed in the workspace, its marketplaces and what an update or a removal would ask; only its managers add, sync or remove a marketplace, and install, set up, update, resolve or remove a plugin. Each plugin's elements are looked up in the workspace that installed it, never by the person who did.
 - **A profile is written only by its person, as the session of the moment.** `profile.update`
@@ -220,4 +208,4 @@
   already write. Each time the profile dialog opens it shows only a text it read, successfully,
   for the person signed in then; a dialog left open while another account signs in elsewhere
   keeps what it showed until it is closed.
-- **One owner per organization; a workspace's data is its members'.** Each person's Assistant, pages, push devices and conversations are theirs alone.
+- **One owner per organization; a workspace's data is its members'.** Each person's pages and push devices are theirs alone, and who reads a run is above.

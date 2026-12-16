@@ -1,14 +1,14 @@
 import { call } from "@orpc/server";
-import { and, eq } from "drizzle-orm";
+import { and, eq, isNotNull } from "drizzle-orm";
 import { expect, onTestFinished, test, vi } from "vitest";
 import type { ToolCaller } from "../cloud/runner.ts";
 import { fakeModel, say, type Script } from "../cloud/test-model.ts";
-import { agents, audit, modelPrices, questions, runs, spendingCalls, stepRuns, triggers, workspaceMembers } from "../db/schema.ts";
+import { audit, modelPrices, questions, runs, spendingCalls, stepRuns, triggers, workspaceMembers } from "../db/schema.ts";
 import { createEngine } from "../engine/cli-harness.ts";
 import { type PushPayload, PushSender, type Send } from "../push/sender.ts";
 import * as stepRows from "../engine/step-rows.ts";
 import { router } from "../rpc/router.ts";
-import { jobStepOf, ownerContext, personContext } from "../runners/test-support.ts";
+import { jobStepOf, ownerContext, personContext, stemOf } from "../runners/test-support.ts";
 import { readableRun } from "../workspace/access.ts";
 import { defaultWorkflowDef } from "../workflows/model.ts";
 import { reconcileHeldJobLimits, reconcileJobLimits } from "./job-items.ts";
@@ -275,13 +275,54 @@ test("job limit item › a former manager can't answer it, and it moves to the o
     .set({ role: "member" })
     .where(and(eq(workspaceMembers.userId, "pat")));
   await expect(call(router.questions.letGoOn, { questionId: item!.id, runIds: ["run_pat"], cents: 1000 }, { context: pat })).rejects.toThrow();
-  // Still addressed to Pat until the next reconcile: stopping a trigger's Jobs takes a manager, read now.
+  // Still addressed to Pat until the next reconcile: they no longer read it.
   await expect(call(router.questions.stopJobLimit, { questionId: item!.id, runIds: ["run_pat"] }, { context: pat })).rejects.toMatchObject({
-    code: "FORBIDDEN",
+    code: "NOT_FOUND",
   });
   expect((await items(owner)).map((i) => i.id)).toEqual([item!.id]);
   expect(await items(ana)).toEqual([]);
   expect((await owner.db.select({ to: questions.addresseeId }).from(questions).where(eq(questions.id, item!.id)))[0]).toEqual({ to: owner.ownerId });
+});
+
+test("job limit item › a colleague's scheduled Job of Stem tells its manager only what every member reads on the Job", async () => {
+  const owner = await ownerContext();
+  const mia = await personContext(owner, "mia", "manager");
+  const ana = await personContext(owner, "ana", "member");
+  const bo = await personContext(owner, "bo", "member");
+  const { agent } = await clerk(owner);
+  await call(router.spending.setJobLimit, { scope: "workspace", cents: 500 }, { context: mia });
+  const stem = await stemOf(ana, agent.harnessId);
+  await owner.db.update(triggers).set({ enabled: true }).where(eq(triggers.id, stem.reviewId));
+  const at = "2026-12-01T09:00:00.000Z";
+  // As the scheduler makes it, so it is in the conversation the engine puts it in: none.
+  const runId = await owner.db.transaction((tx) =>
+    owner.engine.createJob(tx, {
+      ownerId: "ana",
+      agentId: stem.agentId,
+      triggerId: stem.reviewId,
+      cause: { kind: "schedule", scheduledFor: at, depth: 0 },
+      firing: { type: "schedule", scheduledFor: at },
+    }),
+  );
+  const step = and(eq(stepRuns.runId, runId), isNotNull(stepRuns.harnessId));
+  const [held] = await owner.db
+    .update(stepRuns)
+    .set({ status: "running", pendingAction: { kind: "deliver", paused: "jobLimit", need: 100_000 } as never })
+    .where(step)
+    .returning();
+  await owner.db.insert(spendingCalls).values({
+    ...{ id: "call_review", workspaceId: owner.workspaceId, at: new Date(), runId, stepRunId: held!.id, harnessId: agent.harnessId, model: "m" },
+    ...{ agentId: stem.agentId, agentName: "Stem", triggerId: stem.reviewId, triggerName: "Review the workspace", costMicros: 5_123_456 },
+    ...{ inputTokens: 1, cacheReadTokens: 0, cacheWriteTokens: 0, cacheWrite1hTokens: 0, outputTokens: 1 },
+  });
+  await reconcileJobLimits(owner.db, owner.workspaceId);
+  const [item] = await items(mia);
+  const [told] = item!.jobLimit!.jobs;
+  expect(told).toMatchObject({ runId, spentMicros: 5_123_456, agentId: stem.agentId });
+  for (const context of [mia, bo]) {
+    expect(await call(router.jobs.get, { id: runId }, { context })).toMatchObject({ agentId: told!.agentId, createdAt: told!.startedAt });
+    expect(await call(router.spending.job, { runId }, { context })).toMatchObject({ spend: { estimatedMicros: told!.spentMicros } });
+  }
 });
 
 test("job limit item › a Job a private conversation consulted says to a manager only that one paused: they let it spend more, and only its person stops it, shared or not", async () => {
@@ -397,28 +438,6 @@ test("job limit item › a manager whose own conversation consulted the Job read
   const [item] = await items(owner);
   expect(item).toMatchObject({ notice: { agentName: "Invoice clerk" }, jobLimit: { jobs: [{ runId: "run_asked", agentId: agent.id, mayStop: true }] } });
   expect(await call(router.questions.stopJobLimit, { questionId: item!.id, runIds: ["run_asked"] }, { context: owner })).toEqual({ jobs: 1 });
-});
-
-test("job limit item › a manager lets another person's Stem's Job spend more, and only that person stops it", async () => {
-  const owner = await ownerContext();
-  const mia = await personContext(owner, "mia", "member");
-  const { job } = await clerk(owner);
-  await job("run_review", 5, { ownerId: "mia" });
-  const [step] = await owner.db.select({ harnessId: stepRuns.harnessId }).from(stepRuns).where(eq(stepRuns.runId, "run_review"));
-  const stem = { id: "agent_stem_mia", name: "Stem", builtIn: "assistant" as const, systemPrompt: "" };
-  await owner.db.insert(agents).values({ ...stem, workspaceId: owner.workspaceId, ownerId: "mia", harnessId: step!.harnessId! });
-  await owner.db
-    .update(runs)
-    .set({ agentId: stem.id, def: defaultWorkflowDef("job") })
-    .where(eq(runs.id, "run_review"));
-  const [item] = await items(owner);
-  expect(item).toMatchObject({ status: "pending", jobLimit: { jobs: [{ runId: "run_review", mayStop: false }] } });
-  const named = { questionId: item!.id, runIds: ["run_review"] };
-  await expect(call(router.questions.stopJobLimit, named, { context: owner })).rejects.toMatchObject({ code: "CONFLICT" });
-  expect((await owner.db.select({ status: runs.status }).from(runs).where(eq(runs.id, "run_review")))[0]).toEqual({ status: "running" });
-  expect(await call(router.questions.letGoOn, { ...named, cents: 1000 }, { context: owner })).toEqual({ jobs: 1 });
-  await call(router.runs.stop, { runId: "run_review" }, { context: mia });
-  expect((await owner.db.select({ status: runs.status }).from(runs).where(eq(runs.id, "run_review")))[0]).toEqual({ status: "failed" });
 });
 
 test("job limit item › its push to a manager says that a private conversation is concerned, and no agent", async () => {

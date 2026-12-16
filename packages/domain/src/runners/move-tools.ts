@@ -23,7 +23,6 @@ import { ACTIVE_STEP } from "../engine/step-lifecycle.ts";
 import { lockFires, lockTriggers } from "../engine/step-rows.ts";
 import { runnerServers, sessionTooling } from "../engine/tooling.ts";
 import { askAgain, refreshRunnerActions } from "../tools/store.ts";
-import { visible } from "../triggers/procedures.ts";
 import type { RunnerHub } from "./hub.ts";
 
 /** Why a runner tool stays on its runner for now: each is bound to it until it ends. */
@@ -58,16 +57,16 @@ export async function moveRunnerTools(context: Context, source: { id: string }, 
       .where(and(eq(stepRuns.runnerId, source.id), inArray(stepRuns.status, ACTIVE_STEP), inArray(runs.status, ACTIVE_RUN), isNotNull(stepRuns.sessionId)));
     for (const { sessionId } of sessions) for (const t of runnerServers(await sessionTooling(context.db, sessionId!), source.id)) live.add(t.id);
   }
-  const moved: { id: string; name: string; polls: string[]; otherPolls: boolean; abandoned: boolean }[] = [];
+  const moved: { id: string; name: string; polls: string[]; abandoned: boolean }[] = [];
   const left: { id: string; name: string; reasons: ToolLeft[] }[] = [];
   for (const candidate of candidates) {
     const outcome = await context.db.transaction(
-      async (tx): Promise<{ reasons: ToolLeft[] } | { row: typeof tools.$inferSelect; polls: string[]; otherPolls: boolean; abandoned: boolean } | null> => {
+      async (tx): Promise<{ reasons: ToolLeft[] } | { row: typeof tools.$inferSelect; polls: string[]; abandoned: boolean } | null> => {
         // Its poll triggers first (as a poll that starts a Job locks its trigger, then its agent, and an
         // agent save its agent, then the tool), then the tool row; both before anything is read. A page
         // being recorded waits (no Job, item or walk lands between this check and the reset), while a
         // failed poll Job's retry, which only shares its trigger's key, does not.
-        await lockTriggers(tx, and(eq(triggers.kind, "poll"), sql`${triggers.config} ->> 'toolId' = ${candidate.id}`), "no key update");
+        await lockTriggers(tx, pollsOn(tx, candidate.id, workspaceId), "no key update");
         const [tool] = await tx
           .select()
           .from(tools)
@@ -93,8 +92,8 @@ export async function moveRunnerTools(context: Context, source: { id: string }, 
         const reset = await tx
           .update(triggers)
           .set({ pollCursor: null, lastCheckedAt: null })
-          .where(and(eq(triggers.kind, "poll"), sql`${triggers.config} ->> 'toolId' = ${tool.id}`))
-          .returning({ id: triggers.id, name: triggers.name, agentId: triggers.agentId });
+          .where(pollsOn(tx, tool.id, workspaceId))
+          .returning({ id: triggers.id, name: triggers.name });
         if (reset.length) {
           const resetItems = inArray(
             pollItems.triggerId,
@@ -104,22 +103,6 @@ export async function moveRunnerTools(context: Context, source: { id: string }, 
           await lockFires(tx, { items: resetItems }, "update");
           await tx.delete(pollItems).where(resetItems);
         }
-        // The polls to grant again that the person may see by name; the others only as "other polls".
-        const seen = reset.length
-          ? await tx
-              .select({ id: agents.id })
-              .from(agents)
-              .where(
-                and(
-                  inArray(
-                    agents.id,
-                    reset.flatMap((t) => (t.agentId ? [t.agentId] : [])),
-                  ),
-                  visible(workspaceId, context.actorId),
-                ),
-              )
-          : [];
-        const polls = reset.filter((t) => seen.some((a) => a.id === t.agentId)).map((t) => t.name);
         await recordAudit(tx, {
           workspaceId,
           ownerId: context.actorId,
@@ -128,7 +111,7 @@ export async function moveRunnerTools(context: Context, source: { id: string }, 
           resource: { type: "tool", id: tool.id },
           details: { toolName: tool.name, runnerId: target.id, runnerName: target.name, ...(abandoned ? { outcome: "poll-abandoned" } : {}) },
         });
-        return { row: row!, polls, otherPolls: polls.length < reset.length, abandoned };
+        return { row: row!, polls: reset.map((t) => t.name), abandoned };
       },
     );
     if (!outcome) continue;
@@ -136,13 +119,21 @@ export async function moveRunnerTools(context: Context, source: { id: string }, 
       left.push({ id: candidate.id, name: candidate.name, reasons: outcome.reasons });
       continue;
     }
-    moved.push({ id: candidate.id, name: candidate.name, polls: outcome.polls, otherPolls: outcome.otherPolls, abandoned: outcome.abandoned });
+    moved.push({ id: candidate.id, name: candidate.name, polls: outcome.polls, abandoned: outcome.abandoned });
     // Discovered again on the target, after the commit: a hub round trip holds no row.
     await refreshRunnerActions(context.db, context.hub, outcome.row);
   }
   if (moved.length) await context.engine.narrowWorkspaceSessions(workspaceId);
   return { moved, left };
 }
+
+/** The workspace's polls on the tool. One that is off may name any tool: another workspace's is neither held, reset nor named. */
+const pollsOn = (tx: Tx, toolId: string, workspaceId: string) =>
+  and(
+    eq(triggers.kind, "poll"),
+    sql`${triggers.config} ->> 'toolId' = ${toolId}`,
+    inArray(triggers.agentId, tx.select({ id: agents.id }).from(agents).where(eq(agents.workspaceId, workspaceId))),
+  );
 
 /** What still binds the tool to its runner, read under its row's lock. */
 async function holds(tx: Tx, toolId: string, workspaceId: string, targetId: string, live: boolean): Promise<ToolLeft[]> {
@@ -203,8 +194,7 @@ async function holds(tx: Tx, toolId: string, workspaceId: string, targetId: stri
     .from(triggers)
     .where(
       and(
-        eq(triggers.kind, "poll"),
-        sql`${triggers.config} ->> 'toolId' = ${toolId}`,
+        pollsOn(tx, toolId, workspaceId),
         or(
           isNotNull(triggers.pollCursor),
           exists(

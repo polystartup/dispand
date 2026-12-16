@@ -415,7 +415,6 @@
     "other_agent_month": "Le budget mensuel de {{name}}",
     "otherLeft": "il reste {{left}} sur {{limit}}",
     "otherReached": "atteint ({{limit}})",
-    "another": "une autre limite",
     "other_workspace_day": "Le budget quotidien de cet espace de travail",
     "other_trigger_day": "Le budget quotidien de {{name}}",
     "other_trigger_month": "Le budget mensuel de {{name}}",

@@ -51,13 +51,20 @@ test("a table no agent but the Assistant works on is a signal, until one gets da
   const s = await setup();
   const matters = await call(router.tables.create, { name: "Matters" }, { context: s.context });
   expect(await s.review()).toEqual([{ key: `table-not-read:${matters.id}`, kind: "table-not-read", tableId: matters.id, name: "Matters" }]);
-  // configure alone, or data on another table, reads nothing of it.
+  // configure alone, or data on another table, reads nothing of it; one that configures the workspace reaches every table, as the Assistant.
   const other = await call(router.tables.create, { name: "Other" }, { context: s.context });
   const builder = await s.agent("Builder", { bundles: ["configure"], dataTables: "all" });
+  const keeper = await s.agent("Keeper", { bundles: ["data", "configure"], dataTables: "all" });
+  await s.button(keeper.id);
   const clerk = await s.agent("Clerk", { bundles: ["data"], dataTables: [other.id] });
   await s.button(builder.id);
   await s.button(clerk.id);
   expect(await s.kinds()).toEqual([`table-not-read:${matters.id}`]);
+  // One that configures too, given this table by name, works on it.
+  const chosen = await s.agent("Chosen", { bundles: ["data", "configure"], dataTables: [matters.id] });
+  await s.button(chosen.id);
+  expect(await s.review()).toEqual([]);
+  await call(router.agents.delete, { id: chosen.id }, { context: s.context });
   const reader = await s.agent("Reader", { bundles: ["data"], dataTables: "all" });
   await s.button(reader.id);
   expect(await s.review()).toEqual([]);
@@ -241,7 +248,7 @@ test("a conversation's open questions and declined proposals are signals only to
   });
   const asJob = (runId: string) => ({ runId, ownerId: "user_mia", workspaceId: s.context.workspaceId, agentId: clerk.id });
   const keys = async (id: string, job?: ReturnType<typeof asJob>) =>
-    (await reviewSignals(s.context.db, s.context.workspaceId, { id, sees: job ? "" : id, job }, NOW, "UTC")).map((x) => x.key);
+    (await reviewSignals(s.context.db, s.context.workspaceId, { id, job }, NOW, "UTC")).map((x) => x.key);
   for (const job of [undefined, asJob(await start(chat.id))]) {
     expect(await keys("user_mia", job)).toContain(`question-open:${hers.id}`);
     expect(await keys("user_mia", job)).not.toContain(declinedKey);

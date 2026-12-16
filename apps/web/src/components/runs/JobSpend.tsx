@@ -10,7 +10,7 @@ import { SeeWhatWaits, waitsSubject } from "../spending/WhatWaits.tsx";
 export type JobSpending = Awaited<ReturnType<typeof api.spending.job>>;
 export type Hold = JobSpending["holds"][number];
 type Budget = Extract<Hold, { period: string }>;
-/** A budget the reader is told of, with its amount and reset; not a limit per Job, nor another limit (a colleague's Stem's budget). */
+/** A budget the reader is told of, with its amount and reset; not a limit per Job. */
 export const isBudget = (h: Hold): h is Budget => "period" in h;
 
 /** When a budget resets, as its goes-on line says it: "at midnight" for a day, "on 1 January" for a month, its time zone named when it isn't the reader's. */
@@ -27,7 +27,7 @@ function useResetWords() {
 
 /**
  * What holds work, as lines: one "Paused: …" line per limit, then, unless a call needs more than a
- * whole budget (its line says so) or another limit the reader isn't told more of holds it, `goesOn` with when (`reset`, the latest of the budgets holding it)
+ * whole budget (its line says so), `goesOn` with when (`reset`, the latest of the budgets holding it)
  * or, held only at its limit per Job, with none; and whom that budget's Inbox item went to, and
  * whether they chose to wait, in the Inbox item's own words (`questions:budget.told`, `.chose`).
  */
@@ -37,7 +37,6 @@ export function useHoldLines() {
   const resetWords = useResetWords();
   const told = useTold();
   const line = (h: Hold) => {
-    if (h.scope === "another") return t("pausedLine.another");
     if (h.scope === "jobLimit") return t("pausedLine.jobLimit", { amount: format.money.limit(h.cents) });
     if (h.never) return t(`pausedBy.never.${h.scope}_${h.period}`, { agent: h.name ?? "", trigger: h.name ?? "" });
     return t(`pausedLine.${h.scope}_${h.period}`, { name: h.name ?? "", amount: format.money.limit(h.cents) });
@@ -47,7 +46,7 @@ export function useHoldLines() {
     const last = budgets.reduce<(typeof budgets)[number] | null>((a, b) => (!a || b.resetsAt > a.resetsAt ? b : a), null);
     return {
       lines: holds.map(line),
-      goesOn: holds.some((h) => h.scope === "another" || (isBudget(h) && h.never))
+      goesOn: budgets.some((b) => b.never)
         ? null
         : last
           ? {

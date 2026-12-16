@@ -6,7 +6,7 @@ import { deferredEventFire, deferredPollItem } from "../engine/discovery.ts";
 import { router } from "../rpc/router.ts";
 import { jobIdentity, ownerContext, personContext } from "../runners/test-support.ts";
 import { recordPaused } from "./audit.ts";
-import { dropWaiting, NOTHING_WAITS, STOPPED_AT_BUDGET, waitingAt, waitingCounts } from "./waits.ts";
+import { dropWaiting, STOPPED_AT_BUDGET, waitingAt, waitingCounts } from "./waits.ts";
 
 type Owner = Awaited<ReturnType<typeof ownerContext>>;
 
@@ -30,9 +30,9 @@ const held = (by: object = WORKSPACE) => ({ kind: "start", paused: "budget", by 
 /**
  * A workspace whose monthly budget holds: the owner's chat with Writer, Mia's button Job, two Jobs
  * of Writer's trigger Mail and one of a deleted trigger, Mia's workflow run, a consult and Mia's
- * Stem's chat; waiting items of New invoice and Mail, and one of Mia's Stem's trigger. A Job held
- * at Writer's own budget isn't the workspace's. The workspace's budget and Mia's
- * Stem's are $0: they hold now, as the marks say.
+ * private chat with Stem; waiting items of New invoice and Mail, and one of Stem's trigger. A Job
+ * held at Writer's own budget isn't the workspace's. The workspace's budget and Stem's are $0: they
+ * hold now, as the marks say.
  */
 async function flood() {
   const owner = await ownerContext();
@@ -45,17 +45,17 @@ async function flood() {
   const base = { workspaceId: owner.workspaceId, harnessId: harness.id, systemPrompt: "" };
   await owner.db.insert(agents).values([
     { ...base, id: "agent_writer", ownerId: owner.ownerId, name: "Writer" },
-    { ...base, id: "stem_mia", ownerId: "mia", name: "Stem", builtIn: "assistant" },
+    { ...base, id: "stem", ownerId: owner.ownerId, name: "Stem", builtIn: "assistant" },
   ]);
   const button = { kind: "manual", placement: "button" } as never;
   await owner.db.insert(triggers).values([
     { id: "trg_mail", agentId: "agent_writer", kind: "manual", name: "Mail", config: button },
     { id: "trg_invoice", agentId: "agent_writer", kind: "poll", name: "New invoice", config: button },
-    { id: "trg_mia", agentId: "stem_mia", kind: "poll", name: "Mia's inbox", config: button },
+    { id: "trg_stem", agentId: "stem", kind: "poll", name: "Stem's inbox", config: button },
   ]);
   await owner.db.insert(spendingLimits).values([
     { id: "lim", workspaceId: owner.workspaceId, kind: "budget", scope: "workspace", period: "month", amountCents: 0 },
-    { id: "lim_stem", workspaceId: owner.workspaceId, kind: "budget", scope: "agent", agentId: "stem_mia", period: "day", amountCents: 0 },
+    { id: "lim_stem", workspaceId: owner.workspaceId, kind: "budget", scope: "agent", agentId: "stem", period: "day", amountCents: 0 },
   ]);
   const job = async (id: string, over: Partial<typeof runs.$inferInsert>, pendingAction = held(), start?: object) => {
     await owner.db.insert(runs).values({
@@ -87,7 +87,7 @@ async function flood() {
   await job("run_gone", { cause: { kind: "schedule", scheduledFor: "x", depth: 0 }, jobTriggerId: "trg_gone", jobTriggerName: "Old mail" });
   await job("run_workflow", { ownerId: "mia", source: "workflow", agentId: null });
   await job("run_consult", { cause: { kind: "consult", questionId: "q", jobId: "run_x", depth: 1 } });
-  await job("run_stem", { ownerId: "mia", agentId: "stem_mia", cause: { kind: "user", depth: 0 } }, held(), chat);
+  await job("run_stem", { ownerId: "mia", agentId: "stem", conversationId: "run_stem", cause: { kind: "user", depth: 0 } }, held(), chat);
   await job("run_writers", { jobTriggerId: "trg_mail", jobTriggerName: "Mail" }, held({ scope: "agent", id: "agent_writer", period: "day" }));
   const item = (id: string, triggerId: string, firstSeen: Date) => ({
     id,
@@ -100,7 +100,7 @@ async function flood() {
     heldBy: WORKSPACE,
     message: waitingAt(WORKSPACE),
   });
-  await owner.db.insert(pollItems).values([item("item_1", "trg_invoice", T1), item("item_2", "trg_invoice", T2), item("item_mia", "trg_mia", T1)]);
+  await owner.db.insert(pollItems).values([item("item_1", "trg_invoice", T1), item("item_2", "trg_invoice", T2), item("item_stem", "trg_stem", T1)]);
   await owner.db.insert(events).values({
     id: "event",
     workspaceId: owner.workspaceId,
@@ -127,6 +127,9 @@ async function flood() {
   return { owner, mia, harness };
 }
 
+/** What a budget that holds nothing answers. */
+const NOTHING = { started: null, triggers: [], workflowRuns: null, consults: null, items: [], otherJobs: 0 };
+
 const waits = (context: Owner, subject: object = { scope: "workspace" }) => call(router.spending.waits, { subject } as never, { context });
 
 test("what waits › a reached budget's work in groups, and what the reader may not see folded into unnamed counts", async () => {
@@ -152,10 +155,20 @@ test("what waits › a reached budget's work in groups, and what the reader may 
         pollItemIds: ["item_1", "item_2"],
         tableChangeIds: [],
       },
+      {
+        triggerId: "trg_stem",
+        name: "Stem's inbox",
+        pollItems: 1,
+        tableChanges: 0,
+        firstSeen: T1,
+        lastSeen: T1,
+        pollItemIds: ["item_stem"],
+        tableChangeIds: [],
+      },
       { triggerId: "trg_mail", name: "Mail", pollItems: 0, tableChanges: 1, firstSeen: T3, lastSeen: T3, pollItemIds: [], tableChangeIds: ["fire"] },
     ],
-    // Mia's Stem's chat; her Stem's trigger's item.
-    other: { jobs: 1, items: 1 },
+    // Mia's chat.
+    otherJobs: 1,
   });
 });
 
@@ -163,48 +176,47 @@ test("what waits › folded groups name nothing, and every reader's groups add u
   const { owner, mia } = await flood();
   const total = await waitingCounts(owner.db, owner.workspaceId, WORKSPACE);
   const jobsOf = (w: Awaited<ReturnType<typeof waits>>) =>
-    [w.started, w.workflowRuns, w.consults, ...w.triggers].reduce((n, g) => n + (g?.count ?? 0), 0) + w.other.jobs;
-  const itemsOf = (w: Awaited<ReturnType<typeof waits>>) => w.items.reduce((n, i) => n + i.pollItems + i.tableChanges, 0) + w.other.items;
+    [w.started, w.workflowRuns, w.consults, ...w.triggers].reduce((n, g) => n + (g?.count ?? 0), 0) + w.otherJobs;
+  const itemsOf = (w: Awaited<ReturnType<typeof waits>>) => w.items.reduce((n, i) => n + i.pollItems + i.tableChanges, 0);
   for (const context of [owner, mia]) {
     const w = await waits(context);
     expect(jobsOf(w)).toBe(total.jobs + total.chats + total.consults + total.workflowRuns);
     expect(itemsOf(w)).toBe(total.pollItems + total.tableChanges);
   }
-  // Mia sees her Stem's chat and trigger; to the owner, they are only counts.
+  // Mia sees her chat; to the owner, it is only a count.
   // She may stop only her own Jobs, not the owner's chat, and drops no items.
   const own = await waits(mia);
   expect(own.started?.runIds).toEqual(["run_button", "run_stem"]);
   expect(own.items.flatMap((i) => [...i.pollItemIds, ...i.tableChangeIds])).toEqual([]);
-  expect(own).toMatchObject({ started: { count: 3 }, workflowRuns: { count: 1 }, other: { jobs: 0, items: 0 } });
-  expect(own.items.map((i) => i.name)).toContain("Mia's inbox");
+  expect(own).toMatchObject({ started: { count: 3 }, workflowRuns: { count: 1 }, otherJobs: 0 });
   expect(JSON.stringify(await waits(owner))).not.toMatch(/mia|Mia/);
 });
 
-test("what waits › an agent's and a trigger's budget hold only their own work, and another person's Stem's is only counted to a manager, and nothing to a member", async () => {
+test("what waits › an agent's and a trigger's budget hold only their own work, Stem's as any agent's: another person's chat with it is only counted", async () => {
   const { owner, mia } = await flood();
   expect(await waits(owner, { scope: "agent", agentId: "agent_writer" })).toMatchObject({
     started: null,
     triggers: [{ triggerId: "trg_mail", count: 1 }],
-    other: { jobs: 0 },
+    otherJobs: 0,
   });
   // Nothing waits at Mail's own budget.
-  expect(await waits(owner, { scope: "trigger", triggerId: "trg_mail" })).toMatchObject({ started: null, triggers: [], other: { jobs: 0 } });
-  // Mia's Stem and its trigger hold nothing to anyone else, as ids that name nothing: her trigger's waiting item isn't even counted.
+  expect(await waits(owner, { scope: "trigger", triggerId: "trg_mail" })).toMatchObject({ started: null, triggers: [], otherJobs: 0 });
+  // Nor at Stem's, or its trigger's: what they wait for names the workspace's budget.
   for (const subject of [
-    { scope: "agent", agentId: "stem_mia" },
-    { scope: "trigger", triggerId: "trg_mia" },
+    { scope: "agent", agentId: "stem" },
+    { scope: "trigger", triggerId: "trg_stem" },
     { scope: "trigger", triggerId: "trg_none" },
   ])
-    expect(await waits(owner, subject)).toEqual(NOTHING_WAITS);
+    expect(await waits(owner, subject)).toEqual(NOTHING);
   await owner.db
     .update(stepRuns)
-    .set({ pendingAction: held({ scope: "agent", id: "stem_mia", period: "day" }) })
+    .set({ pendingAction: held({ scope: "agent", id: "stem", period: "day" }) })
     .where(eq(stepRuns.id, "run_stem_step"));
-  expect(await waits(mia, { scope: "agent", agentId: "stem_mia" })).toMatchObject({ started: { count: 1 }, other: { jobs: 0 } });
+  expect(await waits(mia, { scope: "agent", agentId: "stem" })).toMatchObject({ started: { count: 1 }, otherJobs: 0 });
   // Who manages the workspace gets its item: they read how much it holds, and no more. A member reads nothing.
-  expect(await waits(owner, { scope: "agent", agentId: "stem_mia" })).toEqual({ ...NOTHING_WAITS, other: { jobs: 1, items: 0 } });
+  expect(await waits(owner, { scope: "agent", agentId: "stem" })).toEqual({ ...NOTHING, otherJobs: 1 });
   const lea = await personContext(owner, "lea", "member");
-  expect(await waits(lea, { scope: "agent", agentId: "stem_mia" })).toEqual(NOTHING_WAITS);
+  expect(await waits(lea, { scope: "agent", agentId: "stem" })).toEqual(NOTHING);
 });
 
 test("what waits › a chat held before its first session counts as a chat, not a Job", async () => {
@@ -242,13 +254,13 @@ test("waits › stop acts on the named Jobs only, never on one that joined after
   expect(await statusOf(owner, "run_gone")).toBe("running");
 });
 
-test("waits › a member can't stop another person's Job through a group, and no one stops another person's chat, Stem or workflow run", async () => {
+test("waits › a member can't stop another person's Job through a group, and no one stops another person's chat or workflow run", async () => {
   const { owner, mia, harness } = await flood();
   // Mia stops her own button Job; the owner's Jobs she names stay paused.
   expect(await stop(mia, ["run_button", "run_mail_1", "run_chat"])).toEqual({ jobs: 1 });
   expect(await statusOf(owner, "run_button")).toBe("failed");
   expect(await statusOf(owner, "run_mail_1")).toBe("running");
-  // A manager stops any Job of a group, but not Mia's chat with a shared agent, her Stem's or her workflow run, even by id.
+  // A manager stops any Job of a group, but not Mia's chats, with Stem or another agent, or her workflow run, even by id.
   await owner.db.insert(runs).values({
     id: "run_mia_chat",
     workspaceId: owner.workspaceId,
@@ -303,10 +315,10 @@ test("waits › a manager neither sees nor stops a colleague's private conversat
   await run("run_mia_asked", { conversationId: "run_mia_chat", cause: { kind: "consult", questionId: "q_mia", jobId: "run_mia_chat", depth: 1 } });
   // Counted with what the owner may not read, named nowhere.
   const seen = await waits(owner);
-  expect(seen.other).toEqual({ jobs: 3, items: 1 });
+  expect(seen.otherJobs).toBe(3);
   expect(JSON.stringify(seen)).not.toMatch(/run_mia/);
   const pat = await personContext(owner, "pat", "member");
-  expect((await waits(pat)).other).toEqual({ jobs: 0, items: 1 });
+  expect((await waits(pat)).otherJobs).toBe(0);
   expect(await stop(owner, ["run_mia_chat", "run_mia_asked"])).toEqual({ jobs: 0 });
   for (const id of ["run_mia_chat", "run_mia_asked"]) expect(await statusOf(owner, id)).toBe("running");
   // Mia stops both.
@@ -317,23 +329,23 @@ test("waits › dropping items leaves the Jobs paused, and stopping Jobs leaves 
   const { owner, mia } = await flood();
   expect(await stop(owner, ["run_mail_1", "run_mail_2"])).toEqual({ jobs: 2 });
   expect(await waitingCounts(owner.db, owner.workspaceId, { scope: "workspace", period: "month" })).toMatchObject({ pollItems: 3, tableChanges: 1 });
-  // Only managers drop items, and only those still waiting at this budget that they may see: Mia's Stem's stays.
+  // Only managers drop items, and only those still waiting at this budget.
   await expect(drop(mia, { pollItemIds: ["item_1"] })).rejects.toMatchObject({ code: "FORBIDDEN" });
-  expect(await drop(owner, { pollItemIds: ["item_1", "item_2", "item_mia"], tableChangeIds: ["fire"] })).toEqual({ items: 3 });
+  expect(await drop(owner, { pollItemIds: ["item_1", "item_2", "item_stem"], tableChangeIds: ["fire"] })).toEqual({ items: 4 });
   expect(await owner.db.select({ id: pollItems.id, status: pollItems.status, message: pollItems.message }).from(pollItems).orderBy(pollItems.id)).toEqual([
     { id: "item_1", status: "stopped", message: STOPPED_AT_BUDGET },
     { id: "item_2", status: "stopped", message: STOPPED_AT_BUDGET },
-    { id: "item_mia", status: "deferred", message: waitingAt(WORKSPACE) },
+    { id: "item_stem", status: "stopped", message: STOPPED_AT_BUDGET },
   ]);
   expect((await owner.db.select({ status: eventFires.status }).from(eventFires))[0]?.status).toBe("stopped");
   // The scheduler retries only deferred items and fires: these start no Job.
-  expect(await owner.db.select({ id: pollItems.id }).from(pollItems).where(deferredPollItem)).toEqual([{ id: "item_mia" }]);
+  expect(await owner.db.select({ id: pollItems.id }).from(pollItems).where(deferredPollItem)).toEqual([]);
   expect(await owner.db.select({ id: eventFires.id }).from(eventFires).where(deferredEventFire)).toEqual([]);
   // The Jobs still paused stay so.
   expect(await statusOf(owner, "run_gone")).toBe("running");
 });
 
-test("waits › budget.stopped counts what it did, by whom, at a Stem's budget as at any agent's", async () => {
+test("waits › budget.stopped counts what it did, by whom, at Stem's budget as at any agent's", async () => {
   const { owner, mia } = await flood();
   await stop(owner, ["run_mail_1"]);
   await drop(owner, { pollItemIds: ["item_1"] });
@@ -347,18 +359,18 @@ test("waits › budget.stopped counts what it did, by whom, at a Stem's budget a
     { action: "budget.stopped", actor: { type: "user", userId: owner.ownerId }, ownerId: owner.ownerId, details: { scope: "workspace", jobs: 1 } },
     { action: "budget.stopped", actor: { type: "user", userId: owner.ownerId }, ownerId: owner.ownerId, details: { scope: "workspace", items: 1 } },
   ]);
-  // Her Stem's budget holds her Stem's chat, the workspace's too: she stops it at her Stem's.
+  // Stem's budget holds her chat, the workspace's too: she stops it at Stem's.
   await owner.db
     .update(stepRuns)
-    .set({ pendingAction: held({ scope: "agent", id: "stem_mia", period: "day" }) })
+    .set({ pendingAction: held({ scope: "agent", id: "stem", period: "day" }) })
     .where(eq(stepRuns.id, "run_stem_step"));
-  expect(await stop(mia, ["run_stem"], { scope: "agent", agentId: "stem_mia" })).toEqual({ jobs: 1 });
+  expect(await stop(mia, ["run_stem"], { scope: "agent", agentId: "stem" })).toEqual({ jobs: 1 });
   expect(
     await owner.db
       .select({ actor: audit.actor, agentId: audit.actorAgentId, details: audit.details })
       .from(audit)
       .where(and(eq(audit.action, "budget.stopped"), eq(audit.ownerId, "mia"))),
-  ).toEqual([{ actor: { type: "user", userId: "mia" }, agentId: "stem_mia", details: { scope: "agent", jobs: 1 } }]);
+  ).toEqual([{ actor: { type: "user", userId: "mia" }, agentId: "stem", details: { scope: "agent", jobs: 1 } }]);
 });
 
 test("waits › a Job can't stop or drop what a budget holds", async () => {
@@ -420,21 +432,21 @@ test("waits › an item is counted, listed and dropped under the budget it names
   expect(await owner.db.select({ id: pollItems.id, status: pollItems.status }).from(pollItems).orderBy(pollItems.id)).toEqual([
     { id: "item_1", status: "deferred" },
     { id: "item_2", status: "deferred" },
-    { id: "item_mia", status: "deferred" },
     { id: "item_reader", status: "deferred" },
+    { id: "item_stem", status: "deferred" },
     { id: "item_writer", status: "stopped" },
   ]);
 });
 
 test("waits › a confirmation of one budget stops nothing another budget holds now", async () => {
   const { owner, mia } = await flood();
-  // Her step's mark names her Stem's budget, raised since: only the workspace's holds it now, before the engine's sweep marks it so.
+  // Her step's mark names Stem's budget, raised since: only the workspace's holds it now, before the engine's sweep marks it so.
   await owner.db
     .update(stepRuns)
-    .set({ pendingAction: held({ scope: "agent", id: "stem_mia", period: "day" }) })
+    .set({ pendingAction: held({ scope: "agent", id: "stem", period: "day" }) })
     .where(eq(stepRuns.id, "run_stem_step"));
   await owner.db.update(spendingLimits).set({ amountCents: 100 }).where(eq(spendingLimits.id, "lim_stem"));
-  expect(await stop(mia, ["run_stem"], { scope: "agent", agentId: "stem_mia" })).toEqual({ jobs: 0 });
+  expect(await stop(mia, ["run_stem"], { scope: "agent", agentId: "stem" })).toEqual({ jobs: 0 });
   expect(await statusOf(owner, "run_stem")).toBe("running");
 });
 
@@ -447,7 +459,7 @@ test("waits › a drop that waited on its locks past a reset reads the new perio
     let reads = 0;
     return () => (reads++ === 0 ? at : new Date(at.getTime() + 40 * 86_400_000));
   };
-  const dropAcross = () => owner.db.transaction((tx) => dropWaiting(tx, owner.workspaceId, WORKSPACE, ids, { readerId: owner.ownerId, now: across() }));
+  const dropAcross = () => owner.db.transaction((tx) => dropWaiting(tx, owner.workspaceId, WORKSPACE, ids, across()));
   // $1 a month, this month's spent: the next month has room, so nothing is dropped.
   await owner.db.update(spendingLimits).set({ amountCents: 100 }).where(eq(spendingLimits.id, "lim"));
   await owner.db.insert(spending).values({
@@ -483,9 +495,9 @@ test("waits › a top-up or a raise since the listing: nothing is dropped or sto
   await owner.db.update(spendingLimits).set({ amountCents: 100 }).where(eq(spendingLimits.id, "lim_stem"));
   await owner.db
     .update(stepRuns)
-    .set({ pendingAction: held({ scope: "agent", id: "stem_mia", period: "day" }) })
+    .set({ pendingAction: held({ scope: "agent", id: "stem", period: "day" }) })
     .where(eq(stepRuns.id, "run_stem_step"));
-  expect(await stop(mia, ["run_stem"], { scope: "agent", agentId: "stem_mia" })).toEqual({ jobs: 0 });
+  expect(await stop(mia, ["run_stem"], { scope: "agent", agentId: "stem" })).toEqual({ jobs: 0 });
   // The workspace's, its top-up: the Jobs it held go on, whoever's they are.
   expect(await stop(owner, ["run_mail_1", "run_button", "run_consult"])).toEqual({ jobs: 0 });
   expect(await stop(mia, ["run_button"])).toEqual({ jobs: 0 });

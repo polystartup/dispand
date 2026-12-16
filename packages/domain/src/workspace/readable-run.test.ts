@@ -12,7 +12,7 @@ import { readableRun } from "./access.ts";
 const SECRET = "Should the merger with the other firm go ahead?";
 
 /**
- * Ana, a manager, with her Stem, and two ordinary agents, Clerk and Expert; Bo, a member of her workspace, has edited
+ * Ana, a manager, the workspace's Stem, and two ordinary agents, Clerk and Expert; Bo, a member of her workspace, has edited
  * Clerk to read every Job and write every table. `SECRET` is what she told Stem, which asked Clerk about it.
  */
 async function edited() {
@@ -118,7 +118,7 @@ test("an agent a colleague edited reads nothing its person told another agent: n
   expect(await s.tool(asked, "jobs_get", { id: asked.runId })).toMatchObject({ ok: true });
 });
 
-test("every person and Job reads the runs the rule gives them and no other: the workspace's, whoever started them, but another's Stem's; and of the conversations, no Job more than its person's", async () => {
+test("every person and Job reads the runs the rule gives them and no other: the workspace's, whoever started them; and of the conversations, no Job more than its person's", async () => {
   const s = await edited();
   const { db, workspaceId } = s.owner;
   await db.delete(runs);
@@ -145,8 +145,6 @@ test("every person and Job reads the runs the rule gives them and no other: the 
   }
   await db.insert(runs).values(rows.map((r) => ({ ...r, workspaceId, version: 1, status: "running" as const })));
   const byId = new Map(rows.map((r) => [r.id, r]));
-  /** In no conversation, and the workspace's to read: any but a Stem's Job. */
-  const open = (r: Row) => r.agentId !== stem;
   const conversationOf = (r: Row) => (r.conversationId ? byId.get(r.conversationId)! : null);
   const read = async (reader: { ownerId: string; job?: JobIdentity }) =>
     (
@@ -167,27 +165,21 @@ test("every person and Job reads the runs the rule gives them and no other: the 
     expect(await read({ ownerId: person }), person).toEqual(
       given((r) => {
         const conversation = conversationOf(r);
-        if (!conversation) return r.ownerId === person || open(r);
-        return conversation.ownerId === person || conversation.sharedAt !== null;
+        return !conversation || conversation.ownerId === person || conversation.sharedAt !== null;
       }),
     );
   for (const job of rows.filter((r) => r.source === "agent")) {
     const own = conversationOf(job);
     const ids = await read({ ownerId: job.ownerId, job: { runId: job.id, ownerId: job.ownerId, workspaceId, agentId: job.agentId! } });
-    const its = (r: Row) => r.ownerId === job.ownerId && (r.agentId === job.agentId || r.agentId !== stem);
     expect(ids, job.id).toEqual(
       given((r) => {
         const conversation = conversationOf(r);
-        if (conversation?.sharedAt) return true;
-        // In a shared conversation, not even its own Stem's Jobs: the workspace doesn't read them.
-        if (!conversation) return open(r) || (its(r) && !own?.sharedAt);
-        if (!its(r)) return false;
-        if (r.id === job.id) return true;
+        if (!conversation || conversation.sharedAt || r.id === job.id) return true;
         // Only a conversation's own run reads others, its person's with the same agent.
         return own === job && own.sharedAt === null && conversation.ownerId === own.ownerId && conversation.agentId === job.agentId;
       }),
     );
-    // Whatever the rule becomes: of the conversations that aren't shared, never another person's, nor a Stem's but its own.
-    expect(ids.map((id) => byId.get(id)!).filter((r) => conversationOf(r) && !conversationOf(r)!.sharedAt && !its(r))).toEqual([]);
+    // Whatever the rule becomes: of the conversations that aren't shared, never another person's.
+    expect(ids.map((id) => byId.get(id)!).filter((r) => conversationOf(r) && !conversationOf(r)!.sharedAt && r.ownerId !== job.ownerId)).toEqual([]);
   }
 });

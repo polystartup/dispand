@@ -1,4 +1,4 @@
-import { and, asc, eq, gte, inArray, isNull, lt, ne, or } from "drizzle-orm";
+import { and, asc, eq, gte, inArray, isNull, lt, ne } from "drizzle-orm";
 import type { Db } from "../db/client.ts";
 import { agents, questions, runs, tables, tools, triggers } from "../db/schema.ts";
 import { errorKind } from "../log.ts";
@@ -41,49 +41,42 @@ const hourIn = (timezone: string) => {
 
 /**
  * What the review finds in the owner's workspace, each signal with the ids it names and a `key`
- * that stands for it (its kind and its id): agents with no trigger; tables no agent but
- * Stem works on; tools waiting for their owner to sign in;
+ * that stands for it (its kind and its id): agents with no trigger; tables no agent works on but
+ * those that configure the workspace and so reach every table; tools waiting for their owner to sign in;
  * Questions and Approvals open more than three days; a button started at least four times in two
  * weeks within one hour of the day in `timezone`. A signal is left out when an Approval that
  * names its key was denied in the last 30 days, whichever agent asked: the owner said no to it.
- */
-/** The workspace's agents a person sees: all but other people's Assistants. */
-const visibleAgents = (workspaceId: string, personId: string) =>
-  and(eq(agents.workspaceId, workspaceId), or(isNull(agents.builtIn), eq(agents.ownerId, personId)));
-
-/**
- * What could be better in the workspace, as `person` sees it: its agents, tables, tools and triggers,
- * and the person's own questions and runs, of the runs the reader may read (`readableRun`: a Job in
- * no conversation reads no conversation). `person`: who reads (`id`), the Job reading for them if any (`job`),
- * and whose Assistant they see (`sees`, `privateViewer`): the person, or no one for a shared Job.
+ * Questions and starts are the person's own (`id`), of the runs the reader may read (`readableRun`),
+ * the Job reading for them if any (`job`): one in no conversation reads no conversation.
  */
 export async function reviewSignals(
   db: Db,
   workspaceId: string,
-  person: string | { id: string; sees: string; job: RunReader["job"] },
+  person: string | { id: string; job: RunReader["job"] },
   now: Date,
   timezone: string,
 ): Promise<ReviewSignal[]> {
-  const { id: personId, sees, job } = typeof person === "string" ? { id: person, sees: person, job: undefined } : person;
+  const { id: personId, job } = typeof person === "string" ? { id: person, job: undefined } : person;
   return inSpan(traces, "assistant.review", {}, errorKind, async (span) => {
     const [ownAgents, ownTables, ownTools, ownTriggers] = await Promise.all([
       db
-        .select({ id: agents.id, name: agents.name, bundles: agents.bundles, dataTables: tableScope, builtIn: agents.builtIn })
+        .select({ id: agents.id, name: agents.name, bundles: agents.bundles, dataTables: tableScope })
         .from(agents)
-        .where(visibleAgents(workspaceId, sees))
+        .where(eq(agents.workspaceId, workspaceId))
         .orderBy(asc(agents.name), asc(agents.id)),
       db.select({ id: tables.id, name: tables.name }).from(tables).where(eq(tables.workspaceId, workspaceId)).orderBy(asc(tables.name), asc(tables.id)),
       db.select().from(tools).where(eq(tools.workspaceId, workspaceId)).orderBy(asc(tools.name), asc(tools.id)),
       db
         .select({ id: triggers.id, agentId: triggers.agentId, name: triggers.name, config: triggers.config })
         .from(triggers)
-        .where(inArray(triggers.agentId, db.select({ id: agents.id }).from(agents).where(visibleAgents(workspaceId, sees)))),
+        .innerJoin(agents, eq(agents.id, triggers.agentId))
+        .where(eq(agents.workspaceId, workspaceId)),
     ]);
     const signals: ReviewSignal[] = [];
     const triggered = new Set(ownTriggers.map((t) => t.agentId));
     for (const a of ownAgents)
       if (!triggered.has(a.id)) signals.push({ key: `agent-without-trigger:${a.id}`, kind: "agent-without-trigger", agentId: a.id, name: a.name });
-    const readers = ownAgents.filter((a) => a.builtIn !== "assistant" && a.bundles.includes("data"));
+    const readers = ownAgents.filter((a) => a.bundles.includes("data") && !(a.dataTables === "all" && a.bundles.includes("configure")));
     const reads = (scope: TableScope, tableId: string) => scope === "all" || scope.includes(tableId);
     for (const t of ownTables)
       if (!readers.some((a) => reads(a.dataTables, t.id))) signals.push({ key: `table-not-read:${t.id}`, kind: "table-not-read", tableId: t.id, name: t.name });

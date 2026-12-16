@@ -24,7 +24,6 @@ import { EngineError, passOn } from "../engine/errors.ts";
 import { messageRow } from "../engine/message-parts.ts";
 import { changedIn, holdUnseen, movedOf } from "../engine/moved.ts";
 import { hasAgents, runIssues } from "../engine/problems.ts";
-import { stepAgentId } from "../engine/tooling.ts";
 import {
   awaitsConsentOf,
   isRunBound,
@@ -48,7 +47,6 @@ import { inScope } from "../db/scope.ts";
 import { authorize, hasRole, placeOfRun } from "../workspace/authorize.ts";
 import { loadTableSchemas } from "../data/tables.ts";
 import { runMarks } from "../spending/job.ts";
-import { seesAgent } from "../spending/scopes.ts";
 import { consultMarks } from "../jobs/consults.ts";
 import { JOB } from "../triggers/model.ts";
 import { tableIdsOf } from "./data-steps.ts";
@@ -130,9 +128,9 @@ async function defOf(db: Db, workflowId: string, version: number): Promise<Workf
 /** A run's definition: a Job's own, or its workflow's at the version it runs. */
 const definitionOf = async (db: Db, run: typeof runsTable.$inferSelect) => run.def ?? (run.workflowId ? defOf(db, run.workflowId, run.version) : null);
 
-/** Every agent the definition names must be the workspace's, and no other person's Assistant. */
-async function requireAgents(db: Db, actorId: string, workspaceId: string, def: WorkflowDef) {
-  if (!(await hasAgents(db, actorId, workspaceId, agentIdsOf(def)))) throw new ORPCError("NOT_FOUND", message("workflows.agentNotFound"));
+/** Every agent the definition names must be the workspace's. */
+async function requireAgents(db: Db, workspaceId: string, def: WorkflowDef) {
+  if (!(await hasAgents(db, workspaceId, agentIdsOf(def)))) throw new ORPCError("NOT_FOUND", message("workflows.agentNotFound"));
 }
 
 /** Every table the definition's data steps name must be one of the owner's. */
@@ -186,7 +184,7 @@ const update = memberProcedure.input(z.object({ id: z.string(), name: Name, def:
   const scheduleProblem = trigger.type === "schedule" ? cronProblem(trigger.field.cron, trigger.field.timezone) : null;
   if (scheduleProblem) throw new ORPCError("BAD_REQUEST", message(scheduleProblem.key, scheduleProblem.values));
   const now = (context.now ?? (() => new Date()))();
-  await requireAgents(context.db, context.actorId, workflow.workspaceId, input.def);
+  await requireAgents(context.db, workflow.workspaceId, input.def);
   await requireTables(context.db, workflow.workspaceId, input.def);
   await requireTools(context.db, workflow.workspaceId, input.def);
   const row = await context.db.transaction(async (tx) => {
@@ -374,29 +372,13 @@ function shownRun(run: ReturnType<typeof runView>, hidden: string[]) {
   const { trigger } = run;
   return hidden.length && "outputs" in trigger ? { ...run, trigger: { ...trigger, outputs: outputsWithoutJobs(trigger.outputs, hidden) } } : run;
 }
-function shownStep<S extends Pick<ReturnType<typeof stepView>, "outputs" | "prompt">>(step: S, hidden: string[]) {
+function shownStep(step: ReturnType<typeof stepView>, hidden: string[]) {
   if (!hidden.length) return step;
   return {
     ...step,
     outputs: step.outputs && outputsWithoutJobs(step.outputs, hidden),
     prompt: step.prompt && withoutJobs(step.prompt, hidden),
   };
-}
-
-type StepView = ReturnType<typeof stepView>;
-/**
- * A step of `run` as `readerId` sees it: a workflow's step may run its person's own Stem, which nobody else sees. Held at
- * that Stem's budget, it tells them only that another limit holds it, never whose or its period.
- */
-async function stepFor(
-  db: Db,
-  readerId: string,
-  run: typeof runsTable.$inferSelect,
-  step: StepView,
-): Promise<Omit<StepView, "pausedBy"> & { pausedBy?: NonNullable<StepView["pausedBy"]> | { scope: "another" } }> {
-  if (run.source !== "workflow" || step.pausedBy?.scope !== "agent") return step;
-  const agentId = await stepAgentId(db, run, step.nodeId);
-  return agentId && (await seesAgent(db, readerId, agentId)) ? step : { ...step, pausedBy: { scope: "another" } };
 }
 
 /** Hydrate only an authorized run. The actor's own permissions still apply to related proposals. */
@@ -420,7 +402,7 @@ async function snapshot(reader: RunReader, run: typeof runsTable.$inferSelect) {
   const hidden = await hiddenJobs(reader, [run.trigger]);
   return {
     run: shownRun(runView(run, def), hidden),
-    steps: await Promise.all(steps.map(async (s) => shownStep(await stepFor(db, ownerId, run, stepView(s)), hidden))),
+    steps: steps.map((s) => shownStep(stepView(s), hidden)),
     messages: transcript.map(messageView),
     queue: queued.map(queuedView),
     // Each with its step's state (`recovery`), and, for the reader, read now, whether it is theirs to consent to.
@@ -480,7 +462,6 @@ const start = memberProcedure.input(z.object({ workflowId: z.string(), chatSelec
   const def = await defOf(context.db, workflow.id, workflow.currentVersion);
   const [issue] = await runIssues(context.db, workflow.workspaceId, def);
   if (issue) throw new ORPCError("BAD_REQUEST", message(issue.message.key, issue.message.values));
-  await requireAgents(context.db, context.actorId, workflow.workspaceId, def);
   if (context.job && input.chatSelection) throw new ORPCError("FORBIDDEN", message("auth.ownerOnly"));
   const runId = await context.engine.startRun(workflow.id, context.actorId, input.chatSelection).catch(engineError);
   if (def.trigger.field.type !== "chat") return { runId };
@@ -680,12 +661,13 @@ const stream = signedInProcedure.input(runInput).handler(async function* ({ inpu
   });
   const stop = () => wake?.();
   signal?.addEventListener("abort", stop);
-  // What started the run and its version never change: kept from the snapshot, for the rows that come after it.
-  let run: typeof runsTable.$inferSelect;
+  // What started the run never changes: kept from the snapshot, for the rows that come after it.
+  let trigger: RunTrigger;
   const whole = () =>
     scoped(() =>
       stillReadable(context, input.runId, async () => {
-        run = await readRun(context, input.runId);
+        const run = await readRun(context, input.runId);
+        trigger = run.trigger;
         return snapshot(context, run);
       }),
     );
@@ -716,11 +698,8 @@ const stream = signedInProcedure.input(runInput).handler(async function* ({ inpu
           const others = view.ownerId !== context.ownerId;
           if (change.type === "queued" && others) return null;
           if (change.type === "question") return { ...change, question: await runQuestion(context.db, context.ownerId, change.question) };
-          if (change.type === "run") return { ...change, run: shownRun(change.run, await hiddenJobs(context, [run.trigger])) };
-          if (change.type === "step") {
-            const step = await stepFor(context.db, context.ownerId, run, change.step);
-            return { ...change, step: shownStep(step, await hiddenJobs(context, [run.trigger])) };
-          }
+          if (change.type === "run") return { ...change, run: shownRun(change.run, await hiddenJobs(context, [trigger])) };
+          if (change.type === "step") return { ...change, step: shownStep(change.step, await hiddenJobs(context, [trigger])) };
           return change;
         });
         if (out) yield out;

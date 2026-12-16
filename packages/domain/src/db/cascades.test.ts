@@ -106,7 +106,7 @@ test("deleting a person keeps the plugin they installed and its tools, even one 
   ]);
 });
 
-test("deleting a person deletes their Assistant with its chats; the agents they made and the rows they wrote stay", async () => {
+test("deleting a person deletes their chats with Stem; Stem they opened, the agents they made and the rows they wrote stay", async () => {
   const owner = await ownerContext();
   const pat = await personContext(owner, "pat", "manager");
   const harness = await call(
@@ -114,19 +114,26 @@ test("deleting a person deletes their Assistant with its chats; the agents they 
     { type: "cloud", name: "Claude API", kind: "anthropic", apiKey: "sk-ant-test", model: "claude-opus-5-5", systemPrompt: "" },
     { context: owner },
   );
-  const { agentId: assistantId } = await ensureAssistant(owner.db, "pat", harness.id, owner.workspaceId);
+  const { agentId: stem } = await ensureAssistant(owner.db, "pat", harness.id, owner.workspaceId);
   const writer = await call(router.agents.create, { name: "Writer", harnessId: harness.id, systemPrompt: "" }, { context: pat });
-  await owner.db
-    .insert(runs)
-    .values({ id: "pats-chat", workspaceId: owner.workspaceId, ownerId: "pat", agentId: assistantId, source: "agent", version: 0, status: "running" });
+  await owner.db.insert(runs).values({
+    id: "pats-chat",
+    conversationId: "pats-chat",
+    workspaceId: owner.workspaceId,
+    ownerId: "pat",
+    agentId: stem,
+    source: "agent",
+    version: 0,
+    status: "running",
+  });
   const table = await call(router.tables.create, { name: "Notes" }, { context: pat });
   await owner.db.delete(user).where(eq(user.id, "pat"));
   expect(
     await owner.db
       .select({ id: agents.id, ownerId: agents.ownerId })
       .from(agents)
-      .where(inArray(agents.id, [assistantId, writer.id])),
-  ).toEqual([{ id: writer.id, ownerId: null }]);
+      .where(inArray(agents.id, [stem, writer.id])),
+  ).toEqual(expect.arrayContaining([stem, writer.id].map((id) => ({ id, ownerId: null }))));
   expect(await owner.db.select().from(runs).where(eq(runs.id, "pats-chat"))).toEqual([]);
   expect(await owner.db.select({ ownerId: tables.ownerId }).from(tables).where(eq(tables.id, table.id))).toEqual([{ ownerId: null }]);
 });

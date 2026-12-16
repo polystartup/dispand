@@ -186,7 +186,7 @@ test("an entry agents that configure don't read says so, with Accept; an accepte
 });
 
 function showPrivate(groups: { agent: string; list: Memories }[], lng: "en" | "fr" = "en") {
-  fake.memories.mine.mockResolvedValue(groups.map(({ agent }) => ({ id: `agt_${agent}`, name: agent, builtIn: null })));
+  fake.memories.mine.mockResolvedValue(groups.map(({ agent }) => ({ id: `agt_${agent}`, name: agent })));
   fake.memories.list.mockImplementation(async (where: Where) => groups.find((g) => "agentId" in where && where.agentId === `agt_${g.agent}`)!.list);
   render(
     <I18nextProvider i18n={createI18n(lng)}>

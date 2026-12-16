@@ -27,7 +27,7 @@ const control = "w-full sm:w-auto";
 const CHANGED = ["spending", "questions", "runs", "jobs", "triggers"];
 
 /** Whether a budget holds anything this reader is told of. */
-const holdsAny = (w: Waits) => !!(w.started || w.triggers.length || w.workflowRuns || w.consults || w.items.length || w.other.jobs || w.other.items);
+const holdsAny = (w: Waits) => !!(w.started || w.triggers.length || w.workflowRuns || w.consults || w.items.length || w.otherJobs);
 
 /** A confirmation as its opener named it: its words, and the action on exactly what it counted, which says what it did. */
 type Asking = { title: string; body: string; act: string; keep: string; failed: string; run: () => Promise<string> };
@@ -266,9 +266,6 @@ function Budget({ budget, manages, waits: w, failed, ask }: { budget: WaitsBudge
     );
   // Work the reader reads but can't stop: another person's chat to a manager, anyone else's to a member; a workflow run, to all but its starter.
   const theirs = (g: JobGroup | null | undefined) => !!g && g.runIds.length < g.count;
-  const other = w
-    ? [...(w.other.jobs ? [t("waits.otherJobs", { count: w.other.jobs })] : []), ...(w.other.items ? [t("waits.otherItems", { count: w.other.items })] : [])]
-    : [];
   return (
     <section aria-labelledby={id} className="flex flex-col gap-3">
       <h3 id={id} className="text-[14px] text-muted">
@@ -295,7 +292,7 @@ function Budget({ budget, manages, waits: w, failed, ask }: { budget: WaitsBudge
               {i.pollItemIds.length + i.tableChangeIds.length > 0 && <Opener label={t("waits.drop.open")} onClick={ask.drop(i)} />}
             </Group>
           ))}
-          {other.length > 0 && <Group title={null} lines={other} />}
+          {w.otherJobs > 0 && <Group title={null} lines={[t("waits.otherJobs", { count: w.otherJobs })]} />}
         </>
       )}
     </section>

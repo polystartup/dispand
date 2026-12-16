@@ -71,14 +71,14 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
 - **One condition decides who reads a run.** `readableRun` (`workspace/access.ts`): a run in a conversation (it points
   to the run that began it: a chat to itself, a consulted run to its asker's) is read by that conversation's person, or by
   anyone once its person shares it. A run in none (a schedule's, a poll's, an event's, a button's, a workflow's not opened by its chat,
-  and what those consulted, past ones included) is the workspace's: every member and every Job read it, but another person's Stem's Jobs.
+  and what those consulted, past ones included) is the workspace's: every member and every Job read it.
   Of its person's conversations, a Job reads those with its own agent, when it is one itself and not shared: a consulted Job reads none.
   A missing pointer would publish a chat, so the database refuses a chat Job without one. A run named by its id goes through one entrance
   (`inReadableRun`), which checks again after the read (`stillReadable`), and a run's id is given only to who can open it, but in the Audit and a limit per Job's item, for managers, and in a Job that a trigger on Jobs started.
   [`run-content.test.ts`](packages/domain/src/db/run-content.test.ts) (it doesn't see names inside raw `sql` text): "every file that names what a run holds is listed with what keeps another person's private conversation out of it";
   [`readable-run.test.ts`](packages/domain/src/workspace/readable-run.test.ts): "an agent a colleague edited reads nothing its person told another agent: not from her chat with it, nor consulted, nor through its inbox",
-  "every person and Job reads the runs the rule gives them and no other: the workspace's, whoever started them, but another's Stem's; and of the conversations, no Job more than its person's";
-  [`run-starts.test.ts`](packages/domain/src/workspace/run-starts.test.ts): "run starts › whatever starts a run, it is read by whom its way of starting says, through every procedure and tool: the workspace's by every member and Job, a conversation's and a Stem's by its person";
+  "every person and Job reads the runs the rule gives them and no other: the workspace's, whoever started them; and of the conversations, no Job more than its person's";
+  [`run-starts.test.ts`](packages/domain/src/workspace/run-starts.test.ts): "run starts › whatever starts a run, it is read by whom its way of starting says, through every procedure and tool: the workspace's by every member and Job, a conversation's by its person";
   [`run-controls.test.ts`](packages/domain/src/rpc/run-controls.test.ts): "a person's chat with an agent, and the Job it consulted, are read by that person and their Jobs of that agent alone",
   "only its person sends in a chat, changes its model or its queue, interrupts, stops, answers or sets it up: never a colleague, a manager, the owner or a Job",
   "each kind of run the engine makes points to its conversation: a chat and a workflow chat to themselves, a consult to its asker's, any other to none",
@@ -93,10 +93,15 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   "conversation readers › a colleague's read under way when its person stops sharing gives nothing written after, wherever it was";
   [`sharing.test.ts`](packages/domain/src/workflows/sharing.test.ts) (who may, a late request, the open pages that close);
   [`shared-chat.test.ts`](packages/domain/src/engine/shared-chat.test.ts) (its sessions and their memory).
+- **A notice about spending, open or closed, is read by who manages the workspace now.** The role is asked at each read, answer and push
+  (`readsNotice`, `spending/items.ts`), so whoever lost it reads none any more; a workflow run's limit per Job stays its starter's.
+  [`items.test.ts`](packages/domain/src/spending/items.test.ts): "a notice of any kind, closed or open, is read while its person manages the workspace: not once they lost the role, and again once it is back";
+  [`job-items.test.ts`](packages/domain/src/spending/job-items.test.ts): "job limit item › a colleague's scheduled Job of Stem tells its manager only what every member reads on the Job",
+  "job limit item › a Job a private conversation consulted says to a manager only that one paused: they let it spend more, and only its person stops it, shared or not".
 - **Reading a run gives no control of it.** What answers, stops, continues or acknowledges a run says itself who may, whoever reads it: a colleague's
   workflow run is stopped, and its failure seen to, by its starter alone, and a Job answers in its inbox only what its own person's Jobs ask, outside conversations.
   [`run-controls.test.ts`](packages/domain/src/rpc/run-controls.test.ts): "everyone in the workspace reads a colleague's workflow run, and no one but them changes it: not a member, a manager or the owner";
-  [`waits.test.ts`](packages/domain/src/spending/waits.test.ts): "waits › a member can't stop another person's Job through a group, and no one stops another person's chat, Stem or workflow run";
+  [`waits.test.ts`](packages/domain/src/spending/waits.test.ts): "waits › a member can't stop another person's Job through a group, and no one stops another person's chat or workflow run";
   [`failures.test.ts`](packages/domain/src/jobs/failures.test.ts): "a workflow run's failure is its person's alone to see to: a manager and the owner, who read the run, neither acknowledge it nor are told who did";
   [`inbox.test.ts`](packages/domain/src/questions/inbox.test.ts): "a colleague's Job of the same agent reads the workspace's Jobs, but neither finds nor answers in its inbox what another person's ask".
 - **A conversation's questions go to its person alone, then end unanswered.** The agent's creator and the organization's owner are never asked,
@@ -120,9 +125,13 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   [`no-person-lookup.test.ts`](packages/domain/src/engine/no-person-lookup.test.ts): "no code finds a run's rows by the run's person, but the listed sites".
 - **An organization's refusal tells an outsider nothing.**
   [`gate.test.ts`](packages/domain/src/workspace/gate.test.ts): "a person who isn't a member of the refused organization still gets NOT_FOUND there".
-- **A person's Assistant is theirs alone.**
-  [`levels.test.ts`](packages/domain/src/rpc/levels.test.ts): "a member neither sees nor changes another person's Assistant";
-  [`levels-consults.test.ts`](packages/domain/src/rpc/levels-consults.test.ts): "no Job consults an Assistant, another person's or its own person's".
+- **A workspace has one Stem, and what each person did with their own before stays theirs.**
+  [`one-stem-migration.test.ts`](packages/domain/src/db/one-stem-migration.test.ts): "on upgrade one Stem stays, the organization owner's, and every person reads exactly what they read before",
+  "after the upgrade no reader, whoever or whatever Job asks, shows one person's past to another",
+  "an upgrade that stops halfway changes nothing, and works when it is run again";
+  [`levels.test.ts`](packages/domain/src/rpc/levels.test.ts): "levels › Stem is the workspace's: a member opens the one there is and changes it as any agent, and nobody renames or deletes it",
+  "levels › a shared agent's Job, started by a person, finds Stem as any agent, and their chats with it or its Questions through no Job tool";
+  [`levels-consults.test.ts`](packages/domain/src/rpc/levels-consults.test.ts): "levels › no Job consults Stem".
 
 ### [Agents](docs/security/agents.md)
 

@@ -1,5 +1,5 @@
 import { tableIdsOf, validateDataSteps, type TableSchema } from "@dispand/domain/workflows/data-steps";
-import { deriveExpectedOutputs, validateWorkflow } from "@dispand/domain/workflows/derive";
+import { deriveExpectedOutputs, validateAgents, validateWorkflow } from "@dispand/domain/workflows/derive";
 import { addStep, type AddAt, type StepType, type WorkflowDef } from "@dispand/domain/workflows/model";
 import { useMutation, useQueries, useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
@@ -39,6 +39,12 @@ type Workflow = Awaited<ReturnType<typeof api.workflows.get>>;
 function combineTables(results: UseQueryResult<TableSchema>[]) {
   return { tables: results.flatMap((r) => (r.data ? [r.data] : [])), settled: results.every((r) => !r.isPending) };
 }
+/** What is wrong with the workflow. An agent or a table still loading (`null`) isn't reported as gone. */
+const issuesOf = (def: WorkflowDef, agents: { id: string }[] | undefined, tables: TableSchema[] | null) => [
+  ...validateWorkflow(def),
+  ...(agents ? validateAgents(def, new Set(agents.map((a) => a.id))) : []),
+  ...(tables ? validateDataSteps(def, tables) : []),
+];
 type SaveInput = { id: string; name: string; def: WorkflowDef };
 
 function Editor({ workflow }: { workflow: Workflow }) {
@@ -124,8 +130,7 @@ function Editor({ workflow }: { workflow: Workflow }) {
   });
   const tableNames = useMemo(() => new Map(tableList.data?.map((t) => [t.id, t.name])), [tableList.data]);
   const expected = useMemo(() => deriveExpectedOutputs(def, tables), [def, tables]);
-  // A table still loading isn't reported as gone.
-  const issues = useMemo(() => [...validateWorkflow(def), ...(settled ? validateDataSteps(def, tables) : [])], [def, tables, settled]);
+  const issues = useMemo(() => issuesOf(def, agents.data, settled ? tables : null), [def, agents.data, tables, settled]);
   const issueCounts = useMemo(() => {
     const counts = new Map<string, number>();
     for (const i of issues) counts.set(i.nodeId, (counts.get(i.nodeId) ?? 0) + 1);

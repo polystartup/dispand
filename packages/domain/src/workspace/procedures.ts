@@ -13,7 +13,6 @@ import { checkpointOf, DEFAULT_CHECKPOINT } from "../engine/roots.ts";
 import { filesLimitOf } from "../data/files.ts";
 import { managerProcedure, memberProcedure, notJob } from "../rpc/context.ts";
 import { limitsOf } from "../spending/limits.ts";
-import { privateViewer } from "./access.ts";
 import { manages } from "./authorize.ts";
 
 /** How many Jobs of one root cause go before a person is asked to let them go on. */
@@ -132,16 +131,8 @@ const setStrictPermissions = managerProcedure.input(z.object({ strict: z.boolean
 
 /** What could be better in the workspace (`assistant/review.ts`), its hours read in the workspace's budget time zone. */
 const review = memberProcedure.handler(async ({ context }) => {
-  // Whose Assistant the reader sees: a shared Job doesn't read its signals.
-  const sees = await privateViewer({ db: context.db, job: context.job, ownerId: context.actorId });
   const { timeZone } = await limitsOf(context.db, context.access.workspaceId);
-  return reviewSignals(
-    context.db,
-    context.access.workspaceId,
-    { id: context.actorId, sees, job: context.job },
-    (context.now ?? (() => new Date()))(),
-    timeZone,
-  );
+  return reviewSignals(context.db, context.access.workspaceId, { id: context.actorId, job: context.job }, (context.now ?? (() => new Date()))(), timeZone);
 });
 
 export const workspace = {

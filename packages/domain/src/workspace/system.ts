@@ -4,7 +4,6 @@ import { agents, polls, triggers } from "../db/schema.ts";
 import { STALE_TICK_MS } from "../engine/scheduler.ts";
 import { managerProcedure } from "../rpc/context.ts";
 import { workspaceRunners } from "../runners/procedures.ts";
-import { visible } from "../triggers/procedures.ts";
 
 /**
  * What a workspace's managers check when something seems wrong (the System page): its runners and
@@ -15,7 +14,7 @@ import { visible } from "../triggers/procedures.ts";
 const status = managerProcedure.handler(async ({ context }) => {
   const { workspaceId } = context.access;
   const since = context.scheduler?.sinceTick();
-  // Each enabled poll trigger's latest poll that ended (one under way says nothing yet), among those the person sees.
+  // Each enabled poll trigger's latest poll that ended (one under way says nothing yet).
   const latest = context.db
     .selectDistinctOn([polls.triggerId], {
       triggerId: polls.triggerId,
@@ -29,7 +28,7 @@ const status = managerProcedure.handler(async ({ context }) => {
     .from(polls)
     .innerJoin(triggers, eq(triggers.id, polls.triggerId))
     .innerJoin(agents, eq(agents.id, triggers.agentId))
-    .where(and(visible(workspaceId, context.actorId), eq(triggers.kind, "poll"), eq(triggers.enabled, true), ne(polls.status, "calling")))
+    .where(and(eq(agents.workspaceId, workspaceId), eq(triggers.kind, "poll"), eq(triggers.enabled, true), ne(polls.status, "calling")))
     .orderBy(polls.triggerId, desc(polls.at), desc(polls.id))
     .as("latest");
   const failingPolls = await context.db

@@ -129,7 +129,6 @@ function Iterations({ loop, step, body, state, card }: { loop: LoopStep; step: S
 function useMarkText() {
   const { t } = useTranslation("runs");
   return ({ paused, pausedBy: by }: Step, agent: string | null) => {
-    if (by?.scope === "another") return t("pausedLine.another");
     const names = { agent: by?.name ?? agent ?? "", trigger: by?.name ?? "" };
     if (by?.never) return t(`pausedBy.never.${by.scope}_${by.period}`, names);
     if (by && by.scope !== "workspace") return t(`pausedBy.${by.scope}_${by.period}`, names);

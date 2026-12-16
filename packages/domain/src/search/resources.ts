@@ -1,4 +1,4 @@
-import { and, asc, eq, exists, isNull, ne, or, sql, type SQLWrapper } from "drizzle-orm";
+import { and, asc, eq, isNull, ne, or, sql, type SQLWrapper } from "drizzle-orm";
 import { z } from "zod";
 import { agents, fields, harnesses, memories, pages, plugins, runners, skillPackages, tables, tools, user } from "../db/schema.ts";
 import { memberProcedure, notJob } from "../rpc/context.ts";
@@ -19,7 +19,6 @@ export const searchResources = memberProcedure
         const { workspaceId } = access;
         // A literal substring, including SQL wildcard characters typed by the user.
         const matches = (...columns: SQLWrapper[]) => or(...columns.map((column) => sql`strpos(lower(${column}), lower(${input.query})) > 0`));
-        const readableAgent = and(eq(agents.workspaceId, workspaceId), or(isNull(agents.builtIn), eq(agents.ownerId, actorId)));
         const agentLabel = sql<string>`concat_ws('/', ${plugins.name}, ${agents.name})`;
         const catalog = (table: typeof plugins | typeof harnesses | typeof tools | typeof skillPackages, ...extra: SQLWrapper[]) =>
           db
@@ -39,7 +38,7 @@ export const searchResources = memberProcedure
             .select({ id: agents.id, name: agentLabel })
             .from(agents)
             .leftJoin(plugins, and(eq(plugins.id, agents.pluginId), eq(plugins.workspaceId, workspaceId)))
-            .where(and(readableAgent, matches(agentLabel, agents.name, agents.description)))
+            .where(and(eq(agents.workspaceId, workspaceId), matches(agentLabel, agents.name, agents.description)))
             .orderBy(asc(agents.name), asc(agents.id))
             .limit(LIMIT),
           memories: await db
@@ -49,17 +48,8 @@ export const searchResources = memberProcedure
               and(
                 eq(memories.workspaceId, workspaceId),
                 isNull(memories.removedAt),
-                // Another person's private memory is never found, whoever may see its agent.
+                // Another person's private memory is never found.
                 or(ne(memories.scope, "person"), eq(memories.personId, actorId)),
-                or(
-                  isNull(memories.agentId),
-                  exists(
-                    db
-                      .select({ id: agents.id })
-                      .from(agents)
-                      .where(and(eq(agents.id, memories.agentId), readableAgent)),
-                  ),
-                ),
                 matches(memories.name, memories.path, memories.description, memories.body),
               ),
             )

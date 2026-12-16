@@ -124,7 +124,7 @@ export async function removeElements(
   await forgetConflicts(tx, [...elements.map((e) => e.id), ...agentTriggers.map((t) => t.id)]);
   // Agents first, so what still uses a skill or a tool afterwards is what stays.
   // The dropped triggers of agents that stay too, so every run of both is locked in one sorted pass.
-  const out = await context.engine.deleteAgents(tx, row.workspaceId, of("agent", false), of("trigger", false));
+  const out = await context.engine.deleteAgents(tx, calledBy(context), of("agent", false), of("trigger", false));
   for (const id of of("agent", true)) {
     await tx.update(agentsTable).set({ pluginId: null, pluginComponent: null, upstream: null, overridden: [] }).where(eq(agentsTable.id, id));
     await tx.update(triggersTable).set({ pluginId: null, pluginComponent: null, upstream: null, overridden: [] }).where(eq(triggersTable.agentId, id));

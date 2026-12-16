@@ -61,19 +61,16 @@ test("system › the workspace's runners, each with the protocol it last connect
   expect((await call(router.system.status, undefined, { context: b })).runners.map((r) => r.name)).toEqual(["Elsewhere"]);
 });
 
-test("system › the poll triggers whose latest poll that ended failed, newest first, among those the person sees", async () => {
+test("system › the poll triggers whose latest poll that ended failed, newest first, Stem's among them", async () => {
   const owner = await ownerContext();
   const { a, b } = await secondWorkspace(owner);
-  const pat = await personContext(owner, "pat", "member");
   const me = { ownerId: owner.ownerId };
   await pollTrigger(a.db, a.workspaceId, "failing", [["polled"], ["failed", "first"], ["failed", "second"]], me);
   await pollTrigger(a.db, a.workspaceId, "recovered", [["failed", "old"], ["polled"]], me);
   // A poll under way says nothing yet: the one before it is the latest.
-  await pollTrigger(a.db, a.workspaceId, "calling", [["failed", "before the call"], ["calling"]], me);
+  await pollTrigger(a.db, a.workspaceId, "calling", [["failed", "before the call"], ["calling"]], { ...me, builtIn: "assistant" });
   await pollTrigger(a.db, a.workspaceId, "skipped", [["skipped", "needs a sign-in"]], me);
   await pollTrigger(a.db, a.workspaceId, "off", [["failed", "off"]], { ...me, enabled: false });
-  // Another person's Assistant stays theirs, even to a manager.
-  await pollTrigger(a.db, a.workspaceId, "pats", [["failed", "pat's"]], { ownerId: pat.ownerId, builtIn: "assistant" });
   await pollTrigger(b.db, b.workspaceId, "elsewhere", [["failed", "elsewhere"]], me);
   const { failingPolls } = await call(router.system.status, undefined, { context: a });
   expect(failingPolls).toEqual([

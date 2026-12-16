@@ -27,10 +27,9 @@ async function setup() {
     workspaceId: owner.workspaceId,
     agentId,
   });
-  const miaStem = await stemOf(mia, harness.id);
-  const leaStem = await stemOf(lea, harness.id);
-  const stem = await start(mia, "mia", miaStem.triggerId, miaStem.agentId);
-  const leas = await start(lea, "lea", leaStem.triggerId, leaStem.agentId);
+  const { triggerId, agentId } = await stemOf(mia, harness.id);
+  const stem = await start(mia, "mia", triggerId, agentId);
+  const leas = await start(lea, "lea", triggerId, agentId);
   const made = await call(router.agents.create, { name: "Builder", harnessId: harness.id, systemPrompt: "", bundles: ["configure"] }, { context: mia });
   const go = await call(
     router.triggers.create,
@@ -54,7 +53,7 @@ async function setup() {
       .select({ actor: audit.actor, details: audit.details })
       .from(audit)
       .where(and(eq(audit.action, "budget.set"), eq(audit.workspaceId, owner.workspaceId)));
-  return { owner, mia, stem, leas, leaStem, builder, leasBuilder, harness, agentId: made.id, triggerId: go.id, tool, approved, budget, sets };
+  return { owner, mia, stem, leas, builder, leasBuilder, harness, agentId: made.id, triggerId: go.id, tool, approved, budget, sets };
 }
 
 /** Builder's Job has spent `micros`. */
@@ -115,15 +114,6 @@ test("spending proposals › an approved raise applies once, as its approver's c
   expect(await s.sets()).toContainEqual({
     actor: { type: "user", userId: s.owner.ownerId },
     details: { setting: "budget", scope: "workspace", period: "month", before: 25_000, after: 30_000 },
-  });
-});
-
-test("spending proposals › another person's Stem isn't found, as for the approver", async () => {
-  const s = await setup();
-  const leaStemBudget = { tool: "spending_set_budget", input: { change: { scope: "agent", agentId: s.leaStem.agentId, budget: null }, before: null } };
-  expect(await s.tool(s.stem, "propose", { outcome: "Set it up", difference: "It works once approved.", items: [leaStemBudget] })).toMatchObject({
-    ok: false,
-    error: expect.stringMatching(/doesn't exist/),
   });
 });
 
@@ -237,38 +227,4 @@ test("spending proposals › a price applies only to the endpoint it was approve
   // Approved for the endpoint as it is, it applies.
   await s.approved(s.stem, [free]);
   expect(await s.tool(s.stem, "spending_set_price", free.input)).toMatchObject({ ok: true });
-});
-
-test("spending proposals › a price is told only to who may see it, and applies only while they do", async () => {
-  const s = await setup();
-  const cloud = { type: "cloud", name: "API", kind: "openai-compatible", baseUrl: "https://llm.test/v1", model: "m", systemPrompt: "" };
-  const harness = await call(router.harnesses.create, cloud as never, { context: s.owner });
-  // The owner's own Stem picks a model no shared agent uses, and the owner prices it.
-  const ownStem = { id: "agent_owner_stem", name: "Stem", builtIn: "assistant" as const, model: "owners-pick", systemPrompt: "" };
-  await s.owner.db.insert(agents).values({ ...ownStem, workspaceId: s.owner.workspaceId, ownerId: s.owner.ownerId, harnessId: harness.id });
-  const set = { input: 1_234_567, output: 1_234_567, cacheRead: 1_234_567, cacheWrite: 1_234_567 };
-  await call(router.spending.setPrice, { harnessId: harness.id, model: "owners-pick", price: set }, { context: s.owner });
-  const free = (before: unknown) => ({
-    tool: "spending_set_price",
-    input: { change: { harnessId: harness.id, model: "owners-pick", price: { free: true } }, before },
-  });
-  // Mia's Stem learns neither that price nor that there is one, whatever before it gives.
-  for (const before of [null, { input: 1, output: 1, cacheRead: 1, cacheWrite: 1 }]) {
-    const refused = await s.tool(s.stem, "propose", { outcome: "Set it up", difference: "It works once approved.", items: [free(before)] });
-    expect(refused).toMatchObject({ ok: false, error: expect.stringMatching(/Only a model you see/) });
-    expect(JSON.stringify(refused)).not.toContain("1234567");
-  }
-  // Once a shared agent uses it, Mia sees it: her Stem is told the price, and may propose from it.
-  const writer = await call(router.agents.create, { name: "Writer", harnessId: harness.id, model: "owners-pick", systemPrompt: "" }, { context: s.owner });
-  expect(await s.tool(s.stem, "propose", { outcome: "Set it up", difference: "It works once approved.", items: [free(null)] })).toMatchObject({
-    ok: false,
-    error: expect.stringContaining("1234567"),
-  });
-  await s.approved(s.stem, [free(set)]);
-  // Writer moves to another model before it applies: the price is the owner's alone again, and stays as it is.
-  await s.owner.db.update(agents).set({ model: "m" }).where(eq(agents.id, writer.id));
-  const refused = await s.tool(s.stem, "spending_set_price", free(set).input);
-  expect(refused).toMatchObject({ ok: false, error: expect.stringMatching(/Only a model you see/) });
-  expect(JSON.stringify(refused)).not.toContain("1234567");
-  expect(await s.sets()).toHaveLength(1);
 });

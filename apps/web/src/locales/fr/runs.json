@@ -120,8 +120,7 @@
     "agent_month": "En pause : {{name}} a atteint son budget mensuel ({{amount}}).",
     "trigger_day": "En pause : son déclencheur {{name}} a atteint son budget quotidien ({{amount}}).",
     "trigger_month": "En pause : son déclencheur {{name}} a atteint son budget mensuel ({{amount}}).",
-    "jobLimit": "En pause : ce Job a atteint sa limite par Job de {{amount}}.",
-    "another": "En pause : une autre limite est atteinte."
+    "jobLimit": "En pause : ce Job a atteint sa limite par Job de {{amount}}."
   },
   "goesOn": {
     "manager": "Ce Job reprend {{reset}}, ou dès qu’un responsable laisse le budget dépenser davantage.",

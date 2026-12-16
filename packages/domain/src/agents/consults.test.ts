@@ -284,22 +284,12 @@ describe("consult modes", () => {
     expect(await pairProblem(context.db, context.workspaceId, owner.id, clerk.id)).toBeNull();
   });
 
-  test("auto lists no Stem: another person's Stem, which no Job may consult, is never offered", async () => {
-    const { context, harness, make } = await setup();
+  test("auto never lists Stem, which no Job may consult", async () => {
+    const { context, harness, base, make } = await setup();
     await make("Builder", ["configure"]);
-    await context.db.insert(user).values({ id: "user_other", name: "Eve", email: "eve@example.com" });
-    await context.db.insert(agents).values({
-      workspaceId: context.workspaceId,
-      id: "agent_eve_stem",
-      ownerId: "user_other",
-      name: "Stem",
-      harnessId: harness.id,
-      systemPrompt: "",
-      bundles: ["data", "configure"],
-      builtIn: "assistant",
-    });
-    const stem = await ensureAssistant(context.db, context.ownerId, harness.id, context.workspaceId);
-    expect((await consultRights(context.db, stem.agentId)).map((a) => a.name)).toEqual(["Builder"]);
+    await ensureAssistant(context.db, context.ownerId, harness.id, context.workspaceId);
+    const operator = await call(router.agents.create, { ...base, name: "Operator", bundles: ["configure"], consultMode: "auto" }, { context });
+    expect((await consultRights(context.db, operator.id)).map((a) => a.name)).toEqual(["Builder"]);
   });
 
   test.each(["Stem", "Operator"])("%s reaches both sides of `configure` only while it has it", async (name) => {

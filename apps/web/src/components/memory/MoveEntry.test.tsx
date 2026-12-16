@@ -27,7 +27,7 @@ const entry = {
 };
 
 beforeEach(() => {
-  fake.memories.mine.mockResolvedValue([{ id: "agt_1", name: "Quill", builtIn: null }]);
+  fake.memories.mine.mockResolvedValue([{ id: "agt_1", name: "Quill" }]);
   fake.memories.list.mockResolvedValue({ index: "", entries: [entry], removed: [] });
   fake.tables.list.mockResolvedValue([
     { id: "tbl_1", name: "Suppliers" },

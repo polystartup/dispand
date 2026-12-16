@@ -108,7 +108,6 @@ const triggerRow = (over: Partial<Extract<Budget, { scope: "trigger" }>> = {}): 
 /** This month's reads: nothing spent, the workspace's budget and its limit per Job. */
 const monthOf = (over: Partial<Month> = {}): Month => ({
   byAgent: [],
-  stem: { people: 0, total: null, own: null },
   byModel: [],
   budgets: [workspaceRow],
   jobLimits: [{ scope: "workspace", cents: 500, paused: 0 }],
@@ -407,15 +406,6 @@ test("Spending tables › each agent opens to its triggers and the rest of its w
     ["Old mail (Deleted)", "$1.00"],
     ["Chats, consults and other work", "$1.00"],
   ]);
-});
-
-test("Spending tables › the Stems' row shows only once it covers three people besides the reader; until then, the reader's own", async () => {
-  const own = { estimatedMicros: 4_000_000, subscriptionMicros: 0 };
-  open(spendingOf(), "member", { month: monthOf({ stem: { people: 3, total: null, own } }) });
-  expect(await tableRows("By agent")).toEqual([["Your Stem", "$4.00"]]);
-  cleanup();
-  open(spendingOf(), "member", { month: monthOf({ stem: { people: 4, total: { estimatedMicros: 15_000_000, subscriptionMicros: 0 }, own } }) });
-  expect(await tableRows("By agent")).toEqual([["Stem (4 people)", "$15.00"]]);
 });
 
 /** Harness "Anthropic" with an unpriced model and a priced one, and an OpenAI-compatible endpoint with its own prices. */
