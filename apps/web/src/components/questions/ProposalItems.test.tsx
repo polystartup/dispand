@@ -850,6 +850,53 @@ test("ProposalItems › before and after lines", () => {
   expect(rows[0]).not.toContain("agent_mail");
 });
 
+test("a row reads by the names of its table, its fields and what its values point at, never by their ids", () => {
+  const { container } = render(
+    <ProposalItems
+      proposal={{
+        id: "prop_rows",
+        status: "asked",
+        names: {
+          tbl_1: { kind: "table", name: "Clients" },
+          row_1: { kind: "row", name: "Ada", detail: say("data.field.ofTable", { table: "Clients" }) },
+          row_2: { kind: "row", name: "", detail: say("data.field.ofTable", { table: "Clients" }) },
+        },
+        items: [
+          {
+            tool: "rows_create",
+            used: false,
+            refs: ["tableId"],
+            input: { tableId: "tbl_1", values: { fld_1: "Grace", fld_2: "c_1", fld_3: "row_9", fld_4: "x", fld_5: true, fld_6: null } },
+            cells: [
+              { field: "Name", value: "Grace" },
+              { field: "Status", value: "c_1", text: "Open" },
+              { field: "Firm", value: "row_9", text: null },
+              { field: null, value: "x" },
+              { field: "Active", value: true },
+              { field: "Phone", value: null },
+            ],
+          },
+          {
+            tool: "rows_update",
+            used: false,
+            refs: ["id"],
+            input: { id: "row_1", values: { fld_1: 12345.6789 } },
+            cells: [{ field: "Age", value: 12345.6789 }],
+          },
+          { tool: "rows_delete", used: false, refs: ["ids"], input: { ids: ["row_1", "row_2", "row_3"] } },
+        ],
+      }}
+    />,
+  );
+  const [created, updated, deleted] = screen.getAllByRole("listitem").map((li) => li.textContent!);
+  for (const part of ["Add a row to Clients", "NameGrace", "StatusOpen", "FirmDeleted since", "Deleted fieldx", "Activeyes", "PhoneEmpty"])
+    expect(created!.toLowerCase()).toContain(part.toLowerCase());
+  expect(updated).toContain("Change values of the row Ada (of the table Clients).");
+  expect(updated).toContain("Age12345.6789");
+  for (const part of ["Ada (of the table Clients)", "Untitled row (of the table Clients)", "Deleted row"]) expect(deleted).toContain(part);
+  expect(container.textContent).not.toMatch(/(fld|tbl|row|c)_\d/);
+});
+
 test("a write whose values retention removed says so, and still names where it wrote", () => {
   const swept = (tool: string, input: unknown) => ({ tool, input, refs: ["tableId"], used: true, contentRemoved: true });
   render(

@@ -424,25 +424,33 @@ export const PLATFORM_TOOLS: PlatformTool[] = [
     tables: none,
     filter: (output, scope) => (scope === "all" ? output : (output as { id: string }[]).filter((t) => scope.includes(t.id))),
   }),
-  tool("tables.get", "data", "Gives one table with its fields: their ids, names, types and choices. Row values are keyed by field id.", {
-    tables: named("id"),
-  }),
-  tool("rows.list", "data", "Lists the rows of a table, with optional filters, a sort and paging (offset, limit).", {
-    tables: named("tableId"),
-    filter: referencesWithin,
-  }),
+  tool(
+    "tables.get",
+    "data",
+    "Gives one table with its fields: their names, ids, types and choices. Rows come back keyed by field id; give fields by name in your own calls.",
+    {
+      tables: named("id"),
+    },
+  ),
+  tool(
+    "rows.list",
+    "data",
+    "Lists the rows of a table, with optional filters, a sort and paging (offset, limit). In a filter or a sort, fieldId takes the field's name.",
+    {
+      tables: named("tableId"),
+      filter: referencesWithin,
+    },
+  ),
   tool("rows.get", "data", "Gives one row by its id.", {
     tables: (db, workspaceId, input) => tablesOfRows(db, workspaceId, [str(input, "id") ?? ""]),
     filter: referencesWithin,
   }),
   // Row writes need no proposal but may be items of one: a steered Job's must be (`platform/steered.ts`).
-  tool(
-    "rows.create",
-    "data",
-    "Creates a row in a table. Values are keyed by field id, or by field name in a proposal that also creates the table; fields left out stay empty.",
-    { tables: named("tableId"), write: true },
-  ),
-  tool("rows.update", "data", "Changes values of a row. Only the fields given change.", {
+  tool("rows.create", "data", "Creates a row in a table. Key the values by the fields' names; fields left out stay empty.", {
+    tables: named("tableId"),
+    write: true,
+  }),
+  tool("rows.update", "data", "Changes values of a row. Key the values by the fields' names. Only the fields given change.", {
     tables: (db, workspaceId, input) => tablesOfRows(db, workspaceId, [str(input, "id") ?? ""]),
     write: true,
   }),
@@ -489,7 +497,10 @@ export const PLATFORM_TOOLS: PlatformTool[] = [
     },
   ),
   tool("fields.update", "configure", "Renames a field or changes its choices.", { tables: tableOfField, write: true }),
-  tool("fields.reorder", "configure", "Sets the order of a table's fields: give every field id, in the new order.", { tables: named("tableId"), write: true }),
+  tool("fields.reorder", "configure", "Sets the order of a table's fields: give every field, by name, in the new order.", {
+    tables: named("tableId"),
+    write: true,
+  }),
   tool("agents.list", "configure", "Lists the agents, with their ids, harness, instructions and what their Jobs may do.", { tables: none }),
   tool("agents.get", "configure", "Gives one agent by its id, with its skills and tools.", { tables: none, filter: englishConsults }),
   tool("agents.create", "configure", `Creates an agent. ${NEEDS_PROPOSAL}`, { tables: none, grant: true }),
@@ -566,10 +577,15 @@ export const PLATFORM_TOOLS: PlatformTool[] = [
     filter: englishStored,
   }),
   tool("triggers.get", "configure", "Gives one trigger by its id.", { tables: none, filter: englishStored }),
-  tool("triggers.create", "configure", `Creates a trigger for an agent: what starts a Job and what the agent is told then. ${NEEDS_PROPOSAL}`, {
-    tables: async (_db, _workspaceId, input) => watchedBy((input as { config?: unknown })?.config),
-    grant: true,
-  }),
+  tool(
+    "triggers.create",
+    "configure",
+    `Creates a trigger for an agent: what starts a Job and what the agent is told then. On a table's changes, fields takes the fields' names. ${NEEDS_PROPOSAL}`,
+    {
+      tables: async (_db, _workspaceId, input) => watchedBy((input as { config?: unknown })?.config),
+      grant: true,
+    },
+  ),
   tool(
     "triggers.update",
     "configure",

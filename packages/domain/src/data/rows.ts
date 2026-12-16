@@ -346,7 +346,7 @@ export type ReferenceLabel = { label: string; tableId: string };
 export async function referencesOf(
   db: Db | Tx,
   workspaceId: string,
-  fields: FieldSchema[],
+  fields: Pick<FieldSchema, "id" | "type">[],
   page: { values: Record<string, Cell> }[],
 ): Promise<Record<string, ReferenceLabel>> {
   const ids = [
@@ -357,11 +357,18 @@ export async function referencesOf(
         .filter((v): v is string => typeof v === "string"),
     ),
   ];
+  const labels = await rowLabels(db, workspaceId, ids);
+  return Object.fromEntries(Object.entries(labels).map(([id, { label, tableId }]) => [id, { label, tableId }]));
+}
+
+/** What each of these rows of the workspace is called: its first field, as text, with its table and that table's name. */
+export async function rowLabels(db: Db | Tx, workspaceId: string, ids: string[]): Promise<Record<string, ReferenceLabel & { table: string }>> {
   if (ids.length === 0) return {};
   const named = await db
-    .select({ id: rowsTable.id, tableId: rowsTable.tableId, values: rowsTable.values })
+    .select({ id: rowsTable.id, tableId: rowsTable.tableId, values: rowsTable.values, table: tablesTable.name })
     .from(rowsTable)
-    .where(and(inArray(rowsTable.id, ids), inTables(db, workspaceId)));
+    .innerJoin(tablesTable, eq(tablesTable.id, rowsTable.tableId))
+    .where(and(inArray(rowsTable.id, ids), eq(tablesTable.workspaceId, workspaceId)));
   const tableIds = [...new Set(named.map((r) => r.tableId))];
   const firsts = tableIds.length
     ? await db
@@ -369,11 +376,11 @@ export async function referencesOf(
         .from(fieldsTable)
         .where(and(inArray(fieldsTable.tableId, tableIds), eq(fieldsTable.position, 0)))
     : [];
-  const labels: Record<string, ReferenceLabel> = {};
+  const labels: Record<string, ReferenceLabel & { table: string }> = {};
   for (const r of named) {
     const first = firsts.find((f) => f.tableId === r.tableId);
     const value = first ? r.values[first.id] : null;
-    labels[r.id] = { label: first && value !== null && value !== undefined ? cellText(schemaOf(first), value) : "", tableId: r.tableId };
+    labels[r.id] = { label: first && value !== null && value !== undefined ? cellText(schemaOf(first), value) : "", tableId: r.tableId, table: r.table };
   }
   return labels;
 }
@@ -385,7 +392,7 @@ const AnyCell = z.union([
   z.array(z.string().max(200)).max(CELL_LIMITS.attachments),
   z.null(),
 ]);
-// Keys: field ids, or field names in a proposal that creates the table (`byFieldId`), so as long as a name may be.
+// Keys: field ids here. An agent may give names (`platform/field-names.ts`), so as long as a name may be.
 const Values = z.record(z.string().max(100), AnyCell).refine((v) => Object.keys(v).length <= MAX_FIELDS, `At most ${MAX_FIELDS} values`);
 
 const list = memberProcedure
