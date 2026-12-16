@@ -130,7 +130,7 @@ export function ThisWorkspace({ spending, manages }: { spending: WorkspaceSpendi
 }
 
 /** How the last save ended: saved, or refused with why (some of it may be saved). */
-type Outcome = { saved: true; error?: undefined } | { saved?: undefined; error: string } | null;
+export type Outcome = { saved: true; error?: undefined } | { saved?: undefined; error: string } | null;
 
 /** `onOutcome(null)` as a save starts, then how it ended. `checkpoint`: none until it is read. */
 function LimitsForm({

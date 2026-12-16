@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { createQueryClient } from "../../lib/query-client.ts";
 import "../../test/jsdom-shims.ts";
 import { afterEach, expect, test, vi } from "vitest";
 
@@ -44,7 +45,7 @@ const read = (over: Partial<Read> = {}): Read =>
 
 function mount() {
   render(
-    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+    <QueryClientProvider client={createQueryClient({ defaultOptions: { queries: { retry: false } } })}>
       <AgentSpending agentId="agent_1" name="Mail triage" />
     </QueryClientProvider>,
   );
@@ -80,6 +81,49 @@ test("a manager sets its own limit per Job and a monthly budget, saved apart fro
   expect(fake.spending.setBudget).toHaveBeenCalledWith({ scope: "agent", agentId: "agent_1", budget: { period: "month", cents: 4000 } });
   expect(fake.spending.setJobLimit).toHaveBeenCalledWith({ scope: "agent", agentId: "agent_1", cents: 250 });
   expect(await screen.findByText("Saved.")).toBeTruthy();
+});
+
+test("a refused limit per Job stays said once the saved budget is read again", async () => {
+  fake.spending.agent.mockResolvedValue(read());
+  fake.spending.setBudget.mockResolvedValue(undefined as never);
+  fake.spending.setJobLimit.mockRejectedValue(new Error("down"));
+  mount();
+  const user = userEvent.setup();
+  const budget = (await screen.findAllByRole("textbox"))[0]!;
+  await user.clear(budget);
+  await user.type(budget, "20");
+  await user.click(screen.getByRole("radio", { name: "Its own" }));
+  // The budget is saved, the limit isn't: read again, the fields start from the saved budget.
+  fake.spending.agent.mockResolvedValue(read({ budget: { ...read().budget!, cents: 2000, limitMicros: 20_000_000 } }));
+  await user.click(screen.getByRole("button", { name: "Apply spending limits" }));
+  expect(await screen.findByText("$8.10 of $20 today · resets at midnight")).toBeTruthy();
+  expect(screen.getByRole("alert").textContent).toBe("Could not save its spending. Try again.");
+  expect(screen.queryByText("Saved.")).toBeNull();
+});
+
+test("a limit per Job of $0 is kept while the budget changes, and can be set", async () => {
+  fake.spending.agent.mockResolvedValue(read({ jobLimit: { cents: 0, workspaceCents: 500 } }));
+  fake.spending.setBudget.mockResolvedValue(undefined as never);
+  fake.spending.setJobLimit.mockResolvedValue(undefined as never);
+  mount();
+  const user = userEvent.setup();
+  const [budget, limit] = await screen.findAllByRole("textbox");
+  await user.clear(budget!);
+  await user.type(budget!, "20");
+  await user.click(screen.getByRole("button", { name: "Apply spending limits" }));
+  expect(await screen.findByText("Saved.")).toBeTruthy();
+  expect(fake.spending.setBudget).toHaveBeenCalledWith({ scope: "agent", agentId: "agent_1", budget: { period: "day", cents: 2000 } });
+  expect(fake.spending.setJobLimit).not.toHaveBeenCalled();
+  expect((limit as HTMLInputElement).value).toBe("0");
+  cleanup();
+  fake.spending.agent.mockResolvedValue(read());
+  mount();
+  await user.click(await screen.findByRole("radio", { name: "Its own" }));
+  const own = screen.getAllByRole("textbox")[1]!;
+  await user.clear(own);
+  await user.type(own, "0");
+  await user.click(screen.getByRole("button", { name: "Apply spending limits" }));
+  expect(fake.spending.setJobLimit).toHaveBeenCalledWith({ scope: "agent", agentId: "agent_1", cents: 0 });
 });
 
 test("a reached budget heads the section with when, and what it holds as counts", async () => {
