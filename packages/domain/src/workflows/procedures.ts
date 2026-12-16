@@ -506,7 +506,7 @@ const sendChat = memberProcedure
     const sent = await context.engine
       .sendChat(input.runId, input.text, input.skillId, input.attachmentIds ?? [], !context.job && input.continueChat)
       .catch(engineError);
-    if (print && !context.job) await keepPrint(context.db, run.id, print);
+    if (print && !context.job) await keepPrint(context.db, run.id, print, !input.updateSeen);
     return sent;
   });
 

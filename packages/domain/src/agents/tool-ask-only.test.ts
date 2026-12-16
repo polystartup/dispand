@@ -8,7 +8,8 @@ import { parse, where } from "../test-support-source.ts";
 // saved choice still holds. Other files may use `agent_tools` for which tools an agent chose, never for what it may do with them.
 
 const SRC = join(import.meta.dirname, "..");
-const OWNERS = ["agents/tool-ask.ts", "db/schema.ts"];
+/** `agent-print.ts` only hashes them, with all an agent is made of: it decides nothing with them. */
+const OWNERS = ["agents/tool-ask.ts", "db/schema.ts", "engine/agent-print.ts"];
 /** `agent_tools`' columns that say which tools, not what may be done with them. */
 const MEMBERSHIP = ["agentId", "toolId"];
 
