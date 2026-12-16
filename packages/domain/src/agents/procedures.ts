@@ -1,5 +1,5 @@
 import { ORPCError } from "@orpc/server";
-import { MAX_CLI_RULE_LENGTH } from "@dispand/runner-protocol";
+import { MAX_CLI_RULE_LENGTH, McpAction } from "@dispand/runner-protocol";
 import { and, asc, eq, inArray, notInArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Db } from "../db/client.ts";
@@ -86,7 +86,7 @@ export const AgentFields = z.object({
       z.object({
         toolId: z.string().max(64),
         unasked: z
-          .array(StorableText(1000).min(1))
+          .array(McpAction.shape.name.min(1))
           .max(2000)
           .transform((names) => [...new Set(names)]),
       }),

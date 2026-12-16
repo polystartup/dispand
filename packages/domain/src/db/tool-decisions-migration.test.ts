@@ -41,8 +41,10 @@ test("each saved permission keeps what it was, and the stricter one where two me
   const brings = { one: ["s1"], two: ["s1", "s2"], late: ["s1", "s2"], moved: ["s1"] };
   for (const [tool, packages] of Object.entries(brings))
     for (const id of packages) await db.execute(sql`insert into skill_package_tools (package_id, tool_id) values (${id}, ${tool})`);
+  // What the API took, though no action has such a name: too long for the new table's index.
+  const endless = Array.from({ length: 1000 }, (_, i) => String.fromCodePoint(0x4e00 + ((i * 7919) % 20000))).join("");
   await db.execute(sql`insert into agent_tools (agent_id, tool_id, unasked, denied, strict_target)
-    values ('agent', 'chosen', ${json(["a", "gone", "paused"])}, ${json(["b"])}, 'strict-chosen'), ('agent', 'unlisted', ${json(["draft"])}, '[]', null)`);
+    values ('agent', 'chosen', ${json(["a", "gone", "paused", endless])}, ${json(["b"])}, 'strict-chosen'), ('agent', 'unlisted', ${json(["draft", endless])}, '[]', null)`);
   const saved = (tool: keyof typeof rows, id: string, unasked: string[], denied: string[], as: Tool = rows[tool]) =>
     db.execute(sql`insert into agent_skill_tool_permissions (agent_id, skill_package_id, tool_id, target, strict_target, unasked, denied)
       values ('agent', ${id}, ${tool}, ${toolPermissionTarget(as)}, ${`strict-${tool}`}, ${json(unasked)}, ${json(denied)})`);

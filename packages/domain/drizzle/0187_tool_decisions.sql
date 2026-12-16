@@ -25,7 +25,7 @@ SELECT "agent_id", "tool_id", jsonb_array_elements_text("denied"), 'off' FROM "a
 INSERT INTO "agent_tool_decisions" ("agent_id", "tool_id", "action", "decision", "address_revision", "strict_target")
 SELECT a."agent_id", a."tool_id", run."action", 'run', 0, a."strict_target"
 FROM "agent_tools" a JOIN "tools" t ON t."id" = a."tool_id", jsonb_array_elements_text(a."unasked") run("action")
-WHERE t."refreshed_at" IS NULL OR t."disabled" ? run."action" OR t."actions" @> jsonb_build_array(jsonb_build_object('name', run."action"))
+WHERE (t."refreshed_at" IS NULL AND length(run."action") <= 200) OR t."disabled" ? run."action" OR t."actions" @> jsonb_build_array(jsonb_build_object('name', run."action"))
 ON CONFLICT DO NOTHING;--> statement-breakpoint
 -- …and an Ask for each other action listed, as a person may have set it.
 INSERT INTO "agent_tool_decisions" ("agent_id", "tool_id", "action", "decision")
@@ -58,10 +58,12 @@ SELECT r."agent_id", r."tool_id", listed."action" ->> 'name', 'ask'
 FROM "agent_skill_tool_permissions" r JOIN "tools" t ON t."id" = r."tool_id", jsonb_array_elements(t."actions") listed("action")
 ON CONFLICT DO NOTHING;--> statement-breakpoint
 -- …and an Ask for each Run of those lists not kept above: an action listed again asks, whatever its tool's defaults.
+-- A name longer than any action's (`McpAction`), which could be saved, is dropped: it names nothing, and may not fit the index.
 INSERT INTO "agent_tool_decisions" ("agent_id", "tool_id", "action", "decision")
-SELECT "agent_id", "tool_id", jsonb_array_elements_text("unasked"), 'ask' FROM "agent_tools"
-UNION
-SELECT "agent_id", "tool_id", jsonb_array_elements_text("unasked"), 'ask' FROM "agent_skill_tool_permissions"
+SELECT "agent_id", "tool_id", "action", 'ask'
+FROM (SELECT "agent_id", "tool_id", "unasked" FROM "agent_tools" UNION ALL SELECT "agent_id", "tool_id", "unasked" FROM "agent_skill_tool_permissions") lists,
+  jsonb_array_elements_text("unasked") run("action")
+WHERE length("action") <= 200
 ON CONFLICT DO NOTHING;--> statement-breakpoint
 -- The old lists stay a release, for a version taken back: with no Run left in them, one given for an address the tool has left since can't come back.
 UPDATE "agent_tools" SET "unasked" = '[]' WHERE "unasked" <> '[]';--> statement-breakpoint
