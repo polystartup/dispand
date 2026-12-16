@@ -524,11 +524,18 @@ test("a conversation taken to another harness and back says what changed in the 
   expect(await q.inOpen(q.carol, open)).toBeNull();
   // Away and back again, with nothing changed since: she was told.
   await q.answered(open, q.first);
+  await vi.waitFor(async () => expect(await q.ben.db.$count(audit, and(eq(audit.action, "job.started"), eq(audit.jobId, open)))).toBe(3));
   await q.pick(open, q.second);
   await q.write(q.carol, open, null);
   await q.answered(open, q.second);
   await q.pick(open, q.first);
   expect(await q.inOpen(q.carol, open)).toBeNull();
+  // Changed, then its session there resumed with no word of hers: she wasn't told.
+  await q.instruct(q.first, "Ours.");
+  const by = { workspaceId: q.ben.workspaceId, ownerId: "carol", actor: { type: "job" as const, runId: open }, jobId: open };
+  const resumed = { status: "resumed", harnessId: q.first } as const;
+  await recordAudit(q.ben.db, { ...by, action: "job.started", resource: { type: "job", id: open }, details: resumed });
+  expect(await q.inOpen(q.carol, open)).toMatchObject({ reaches: "instructions" });
 });
 
 test("a workflow's chat taken to a harness changed since she wrote there says so, whatever she started elsewhere meanwhile", async () => {
@@ -623,6 +630,8 @@ test("what is removed from the workspace says so to the people of each agent tha
   // Her open one, on a runner, had it too.
   expect(await q.inOpen(q.carol, open)).toMatchObject({ reaches: "tools" });
   expect(await q.inNew(q.ben, from)).toBeNull();
+  const grants = await q.ben.db.select({ details: audit.details }).from(audit).where(eq(audit.action, "plugin.nativeGranted")).orderBy(audit.id);
+  expect(grants.map((g) => g.details.items)).toEqual([1, 0]);
 });
 
 test("a plugin's own server kept once its plugin is gone says so: nothing starts it any more", async () => {
@@ -632,6 +641,13 @@ test("a plugin's own server kept once its plugin is gone says so: nothing starts
     { ...by, id: "tool_own", name: "Own", pluginId: "plugin_guard", pluginComponent: "own" },
     { ...by, id: "tool_mail", name: "Local mail", runnerTool: "mail", pluginId: "plugin_guard", pluginComponent: "mail" },
   ]);
+  const entry = { command: "./server.mjs", args: [], env: {} };
+  const mcpServers = [{ name: "own", type: "stdio" as const, settings: [], entry }];
+  const components = { skills: [], mcpServers, agents: [] };
+  await q.ben.db
+    .update(plugins)
+    .set({ digest: `sha256:${"b".repeat(64)}`, components })
+    .where(eq(plugins.id, "plugin_guard"));
   await q.save({ toolIds: ["tool_own", "tool_mail"] });
   const open = await q.start(q.carol);
   await q.write(q.carol, open);

@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, isNull, or } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, notInArray, or } from "drizzle-orm";
 import type { AuditDetails } from "../audit/model.ts";
 import { type AuditEntry, recordAudit } from "../audit/record.ts";
 import type { Tx } from "../db/client.ts";
@@ -46,7 +46,8 @@ export async function beforeRemoval(tx: Tx, gone: Partial<Record<"agents" | "ski
     for (const agent of left) {
       if (lose.has(agent.id)) await recordAgentUpdated(tx, by, agent, { access: "changed" });
       if (!ungranted.has(agent.id)) continue;
-      const items = await tx.$count(agentNativePlugins, eq(agentNativePlugins.agentId, agent.id));
+      // Its other ones: the plugin's own row, and this grant with it, may go last.
+      const items = await tx.$count(agentNativePlugins, and(eq(agentNativePlugins.agentId, agent.id), notInArray(agentNativePlugins.pluginId, nativePlugins)));
       const details = { agentId: agent.id, items, access: "changed" } as const;
       await recordAudit(tx, { ...by, action: "plugin.nativeGranted", resource: { type: "agent", id: agent.id }, details });
     }

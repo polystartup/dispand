@@ -28,6 +28,7 @@ import { recordToolUpdated } from "../tools/procedures.ts";
 import { recordTrigger } from "../triggers/procedures.ts";
 import { checkChoices, type Element, inUse } from "./closure.ts";
 import { forgetConflicts } from "./resolve.ts";
+import { runnerTarget } from "./runner-servers.ts";
 import { deleteTriggers } from "../spending/kept.ts";
 import { canonicalHash } from "../platform/approvals.ts";
 import { acted, Id, type PluginContext, PluginRow, findPlugin } from "./common.ts";
@@ -146,12 +147,13 @@ export async function removeElements(
   const toolNames = await names(toolsTable);
   for (const id of of("tool", true)) {
     const [tool] = await tx.select().from(toolsTable).where(eq(toolsTable.id, id));
+    const started = tool!.kind === "runner" ? await runnerTarget(tx, tool!) : null;
     await tx
       .update(toolsTable)
       .set({ name: freeName(toolNames, tool!.name, row.name), pluginId: null, pluginComponent: null, upstream: null, overridden: [] })
       .where(eq(toolsTable.id, id));
-    // The plugin's own server on a runner has nothing left to start (`runnerTarget`).
-    if (tool!.kind === "runner" && tool!.runnerTool === null) await recordToolUpdated(tx, context, id, { content: "changed" });
+    // The plugin's own server on a runner: nothing starts it any more.
+    if (started && typeof started !== "string" && !("error" in started)) await recordToolUpdated(tx, context, id, { content: "changed" });
   }
   // Every table to delete at once: they may name each other's rows, and no table that stays names theirs (`checkChoices`).
   const goneTables = gone("table");

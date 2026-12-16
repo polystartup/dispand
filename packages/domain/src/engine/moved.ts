@@ -110,18 +110,20 @@ const after = (at: SQL, rows: SQL | undefined) => and(sql`${audit.at} > ${at}`, 
 const sentBy = (personId: string) => and(eq(messages.role, "user"), eq(messages.ownerId, personId));
 const queuedBy = (personId: string) => and(eq(chatQueue.ownerId, personId), inArray(chatQueue.state, ["pending", "steering"]));
 
-/** When the person last wrote in the run (or `first` did); null when they never did. A queued message was written when it was queued. */
-function wroteAt(db: Db, personId: string, runId: string, first = false) {
+/** When the person last wrote in the run (or `first` did), up to `until`; null when they never did. A queued message was written when it was queued. */
+function wroteAt(db: Db, personId: string, runId: string, { first = false, until }: { first?: boolean; until?: SQLWrapper } = {}) {
   const end = sql.raw(first ? "min" : "max");
+  const sentAt = sql`coalesce(${chatQueue.createdAt}, ${messages.createdAt})`;
+  const before = (at: SQLWrapper) => until && sql`${at} <= (${until})`;
   const sent = db
-    .select({ at: sql`${end}(coalesce(${chatQueue.createdAt}, ${messages.createdAt}))` })
+    .select({ at: sql`${end}(${sentAt})` })
     .from(messages)
     .leftJoin(chatQueue, eq(chatQueue.id, messages.id))
-    .where(and(sentBy(personId), eq(messages.runId, runId)));
+    .where(and(sentBy(personId), eq(messages.runId, runId), before(sentAt)));
   const queued = db
     .select({ at: sql`${end}(${chatQueue.createdAt})` })
     .from(chatQueue)
-    .where(and(queuedBy(personId), eq(chatQueue.runId, runId)));
+    .where(and(queuedBy(personId), eq(chatQueue.runId, runId), before(chatQueue.createdAt)));
   return sql<Date | null>`${sql.raw(first ? "least" : "greatest")}(${sent}, ${queued})`;
 }
 
@@ -180,15 +182,17 @@ function ranOn(db: Db, harnessId: string) {
 }
 
 /**
- * Since when a harness's own settings count for a run whose person just picked it: their last conversation there, or this one's
- * last session there when that is later, as the message that started it was sent knowing them.
+ * Since when a harness's own settings count for a run whose person just picked it: their last conversation there, or what they
+ * last wrote in this one before its last session there, when that is later. Not that session itself, as one resumes unasked, nor what
+ * they wrote after it began, which may have gone elsewhere: a change can be said twice, never missed.
  */
 function lastThere(db: Db, personId: string, agent: { id: string; workspaceId: string }, run: RunRow, harnessId: string) {
   const here = db
     .select({ at: max(audit.at) })
     .from(audit)
     .where(sessions(run, harnessId));
-  return sql`greatest(${startedAt(db, personId, agent, ranOn(db, harnessId), wroteAt(db, personId, run.id, true))}, (${here}))`;
+  const before = startedAt(db, personId, agent, ranOn(db, harnessId), wroteAt(db, personId, run.id, { first: true }));
+  return sql`greatest(${before}, ${wroteAt(db, personId, run.id, { until: here })})`;
 }
 
 /**
