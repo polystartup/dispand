@@ -21,7 +21,7 @@ import { canonicalHash } from "../platform/approvals.ts";
 import { workspaceRefusal } from "../workspace/gate.ts";
 import { catalogEntry, signInOf } from "./catalog.ts";
 import { ToolError, type ToolAction, type ToolAuth, type ToolConnector, type ToolTarget, type ToolTransport } from "./mcp.ts";
-import { oauthStore, signInMark } from "./oauth-store.ts";
+import { oauthStore, signInMark, UNOPENED } from "./oauth-store.ts";
 import type { Admitted, InitialContext } from "../rpc/context.ts";
 import { uniqueConstraint } from "../db/unique.ts";
 
@@ -304,8 +304,9 @@ export function connectionTarget(db: Db, secrets: SecretBox, row: Row): ToolTarg
 export const toolMark = (secrets: SecretBox, row: Row) =>
   canonicalHash([row.url, row.urlSealed, row.transport, row.auth, row.headersSealed, signInMark(secrets, row.id, row.oauthSealed)]);
 
-/** Whether a tool read twice is still at the same address, with the same headers and the same sign-in. */
-export const sameTool = (secrets: SecretBox, a: Row, b: Row) => toolMark(secrets, a) === toolMark(secrets, b);
+/** Whether a tool read twice is still at the same address, with the same headers and the same sign-in: the same seal, when no key opens it. */
+export const sameTool = (secrets: SecretBox, a: Row, b: Row) =>
+  toolMark(secrets, a) === toolMark(secrets, b) && (a.oauthSealed === b.oauthSealed || signInMark(secrets, a.id, a.oauthSealed) !== UNOPENED);
 
 /**
  * Lists the tool's actions again and stores them, or the reason it failed (the last actions
