@@ -8,6 +8,7 @@ import { jobAgentNameSql } from "../jobs/agent-name.ts";
 import { errorKind, logError } from "../log.ts";
 import { type Language, rendered } from "../messages/index.ts";
 import type { SecretBox } from "../secrets.ts";
+import { readsNotice } from "../spending/items.ts";
 import { hiddenSource } from "../spending/job-items.ts";
 import { inSpan, meter, recordError, tracer } from "../telemetry/index.ts";
 import { authorize } from "../workspace/authorize.ts";
@@ -74,8 +75,18 @@ type Options = {
  * was asked, that it hasn't reached. Read across workspaces under SYSTEM, so by ids and kinds only.
  */
 const unsent = and(eq(questions.status, "pending"), ne(questions.kind, "consult"), isNull(pushDeliveries.questionId));
-/** What waits, read in a workspace's scope: of the notices, only a reached budget's item and a limit-per-Job item are pushed. */
-const waiting = and(unsent, or(ne(questions.kind, "notice"), sql`${questions.payload}->>'notice' in ('reached', 'jobLimit')`));
+/**
+ * What waits, read in a workspace's scope: of the notices, only a reached budget's item and a limit-per-Job item are
+ * pushed, to whom may still read them.
+ */
+const waiting = (db: Db) =>
+  and(
+    unsent,
+    or(
+      ne(questions.kind, "notice"),
+      and(sql`${questions.payload}->>'notice' in ('reached', 'jobLimit')`, readsNotice(db, questions.addresseeId, spending.workspaceId)),
+    ),
+  );
 /** An item's workspace: its run's, or, for a notice, its spending row's. */
 const ofItem = eq(workspaces.id, sql`coalesce(${runs.workspaceId}, ${spending.workspaceId})`);
 const reaching = and(eq(pushSubscriptions.ownerId, questions.addresseeId), gt(questions.createdAt, pushSubscriptions.createdAt));
@@ -125,7 +136,7 @@ function waitingItems(db: Db) {
     .leftJoin(agents, eq(agents.id, runs.agentId))
     .leftJoin(workflows, eq(workflows.id, runs.workflowId))
     .leftJoin(pushDeliveries, reached)
-    .where(waiting)
+    .where(waiting(db))
     .orderBy(desc(questions.createdAt), desc(questions.id));
 }
 

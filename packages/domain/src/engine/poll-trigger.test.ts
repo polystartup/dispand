@@ -325,7 +325,7 @@ test("each poll that ends leaves one Audit row on its trigger, with the new item
   s.time.add(5 * MINUTE);
   s.mailbox.push({ id: "m2", subject: "Invoice" }, { id: "m3", subject: "Contract" });
   await scheduler.tick();
-  await call(router.tools.setPollable, { id: s.tool.id, actions: [] }, { context: s.context });
+  await call(router.tools.setPollable, { id: s.tool.id, action: "list_mail", allowed: false }, { context: s.context });
   s.time.add(5 * MINUTE);
   await scheduler.tick();
   const rows = await s.context.db.select().from(audit).where(eq(audit.action, "poll.run")).orderBy(asc(audit.at), asc(audit.id));
@@ -377,13 +377,13 @@ test("a poll whose action an owner unticked, or an agent must now ask before usi
   await scheduler.tick();
   expect(s.calls).toHaveLength(1);
 
-  await call(router.tools.setPollable, { id: s.tool.id, actions: [] }, { context: s.context });
+  await call(router.tools.setPollable, { id: s.tool.id, action: "list_mail", allowed: false }, { context: s.context });
   s.time.add(5 * MINUTE);
   expect(await scheduler.tick()).toEqual([]);
   expect(s.calls).toHaveLength(1);
   expect((await s.pollsOf(trigger.id)).at(-1)).toMatchObject({ status: "skipped", message: stored("tools.poll.notReadable") });
 
-  await call(router.tools.setPollable, { id: s.tool.id, actions: ["list_mail"] }, { context: s.context });
+  await call(router.tools.setPollable, { id: s.tool.id, action: "list_mail", allowed: true }, { context: s.context });
   await call(router.agents.setToolPermission, { agentId: s.clerk.id, toolId: s.tool.id, action: "list_mail", permission: "ask" }, { context: s.context });
   s.time.add(5 * MINUTE);
   s.mailbox.push({ id: "m1", subject: "Hello" });
@@ -573,7 +573,7 @@ test("a poll waiting for another of its runner's tool is checked again before it
   const a = await s.watch({ toolId: "tool_runner_mail", action: "list-mail-messages", arguments: { top: 10 } });
   const b = await s.watch({ toolId: "tool_runner_mail", action: "list-mail-messages", arguments: { top: 5 } });
   // The owner unticks the action while the first poll's call is under way.
-  s.during.call = () => call(router.tools.setPollable, { id: "tool_runner_mail", actions: [] }, { context: s.context });
+  s.during.call = () => call(router.tools.setPollable, { id: "tool_runner_mail", action: "list-mail-messages", allowed: false }, { context: s.context });
   await s.scheduler().tick();
   expect(s.runnerCalls).toHaveLength(1);
   const statuses = [...(await s.pollsOf(a.id)), ...(await s.pollsOf(b.id))].map((p) => p.status).sort();

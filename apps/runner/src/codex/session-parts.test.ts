@@ -62,7 +62,7 @@ function threadOptions(
     programs,
     configured: o.configured ?? [],
     nativePrompts: {},
-    skillsOff: [],
+    without: [],
   });
 }
 

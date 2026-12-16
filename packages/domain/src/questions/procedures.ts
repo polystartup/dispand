@@ -12,7 +12,7 @@ import { awaitsConsentOf, isRunBound, questionView } from "../engine/views.ts";
 import { jobAgentNameSql } from "../jobs/agent-name.ts";
 import { consultsAbove } from "../jobs/consults.ts";
 import { proposalView } from "../platform/proposals.ts";
-import { acknowledgeNotice, closeRelieved, isNotice, muteNotice, noticeView, readdressNotices } from "../spending/items.ts";
+import { acknowledgeNotice, closeRelieved, isNotice, muteNotice, noticeView, readdressNotices, readsNotice } from "../spending/items.ts";
 import { itemReads } from "../spending/item-reads.ts";
 import { activeRun } from "../engine/discovery.ts";
 import { qualifies } from "../engine/routing.ts";
@@ -36,9 +36,17 @@ const ofWorkspace = (db: Db, workspaceId: string) =>
     inArray(questionsTable.spendingId, db.select({ id: spending.id }).from(spending).where(eq(spending.workspaceId, workspaceId))),
   );
 
-/** A person's Inbox items in a workspace: every Question and Approval addressed to them, never a consult, which an agent's Job answers (`engine/consults.ts`). */
+/**
+ * A person's Inbox items in a workspace: every Question and Approval addressed to them, never a consult, which an agent's
+ * Job answers (`engine/consults.ts`), and the notices they may still read (`readsNotice`).
+ */
 const inbox = (db: Db, userId: string, workspaceId: string) =>
-  and(eq(questionsTable.addresseeId, userId), ne(questionsTable.kind, "consult"), ofWorkspace(db, workspaceId));
+  and(
+    eq(questionsTable.addresseeId, userId),
+    ne(questionsTable.kind, "consult"),
+    or(ne(questionsTable.kind, "notice"), readsNotice(db, userId, workspaceId)),
+    ofWorkspace(db, workspaceId),
+  );
 
 /**
  * Another person's answers to the caller's own personal actions, waiting for their consent
@@ -477,7 +485,7 @@ const JobCents = z.number().int().min(1).max(100_000_000);
 /** At most this many Jobs an answer names: what the item showed. */
 const JobIds = z.array(z.string()).max(10_000);
 
-/** A pending limit-per-Job item of the workspace addressed to the caller. */
+/** A pending limit-per-Job item of the workspace addressed to the caller, who manages it now or started its workflow run (`inbox`). */
 async function jobLimitItem(context: { db: Db; actorId: string; access: { workspaceId: string } }, questionId: string) {
   const [q] = await context.db
     .select()
@@ -564,9 +572,6 @@ const stopJobLimit = memberProcedure
   .handler(async ({ input, context }) => {
     const { workspaceId } = context.access;
     const q = await jobLimitItem(context, input.questionId);
-    // A member stops only their own workflow run; others' Jobs take a manager, read now (a demoted addressee's item hasn't moved yet).
-    const own = (q.payload as JobLimitPayload).source.kind === "workflowRun";
-    if (!own && context.access.role !== "owner" && context.access.role !== "manager") throw new ORPCError("FORBIDDEN", message("workspace.managerOnly"));
     const ids = await answerable(context.db, workspaceId, q, input.runIds, { stop: true });
     if (ids.length === 0) throw new ORPCError("CONFLICT", message("questions.answer.notPending"));
     const { stopped, out } = await context.db.transaction(async (tx) => {

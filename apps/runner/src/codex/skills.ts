@@ -8,11 +8,17 @@ type Skill = { name: string; path: string; enabled: boolean; pluginId?: string |
 const qualified = (s: Skill) => (s.name.includes(":") ? s.name : `${s.pluginId ?? basename(dirname(dirname(dirname(s.path))))}:${s.name}`);
 
 const staged = (s: Skill) => s.path.split(/[\\/]/).includes("plugins");
+const fromPlugin = (s: Skill) => !!s.pluginId || staged(s);
+/** A plugin's skill never takes the name of one outside plugins, whose name is its person's or repository's choice. */
 function commandName(s: Skill, skills: Skill[]): string {
-  const base = (s: Skill) =>
-    s.pluginId || staged(s) ? qualified(s) : skills.some((o) => o !== s && o.name === s.name) ? `${s.scope ?? "local"}:${s.name}` : s.name;
+  const base = (s: Skill) => {
+    if (fromPlugin(s)) return qualified(s);
+    return skills.some((o) => o !== s && o.name === s.name) ? `${s.scope ?? "local"}:${s.name}` : s.name;
+  };
   const name = base(s);
-  return skills.some((other) => other !== s && base(other) === name) ? `${name}~${createHash("sha256").update(s.path).digest("hex").slice(0, 12)}` : name;
+  return skills.some((other) => other !== s && base(other) === name && (fromPlugin(s) || !fromPlugin(other)))
+    ? `${name}~${createHash("sha256").update(s.path).digest("hex").slice(0, 12)}`
+    : name;
 }
 
 /**
@@ -32,12 +38,18 @@ export function nativeTwins<S extends Skill>(skills: S[], aliases: { alias: stri
   return twins;
 }
 
+/** The skills a session goes without: each native one it holds a copy of, and that copy too when the machine's owner turned the native one off. */
+export function skillsOff<S extends Skill>(skills: S[], aliases: { alias: string; namespace: string }[] = []): S[] {
+  return [...nativeTwins(skills, aliases)].flatMap(([native, own]) => (native.enabled ? [native] : [native, own]));
+}
+
 const SLASH = /^\/([^\s]+)(?:\s+([\s\S]*))?$/;
 
 /** A package alias (`native-skills.ts`) applies only when no catalog name matches exactly. */
 export function skillInputs(text: string, skills: Skill[], aliases: { alias: string; namespace: string }[] = []): UserInput[] {
   const twins = nativeTwins(skills, aliases);
-  const enabled = skills.filter((s) => s.enabled && !twins.has(s));
+  const off = skillsOff(skills, aliases);
+  const enabled = skills.filter((s) => s.enabled && !off.includes(s));
   const exactly = (t: string) => enabled.filter((s) => commandName(s, enabled) === SLASH.exec(t)?.[1]);
   if (!exactly(text).length) text = resolveSkillAlias(text, aliases);
   const match = SLASH.exec(text);
@@ -54,7 +66,7 @@ export function skillInputs(text: string, skills: Skill[], aliases: { alias: str
 
 /** Catalog and invocation use the same identity, including scope collisions. */
 export function skillCommands(skills: (Skill & { description: string })[], aliases: { alias: string; namespace: string }[] = []) {
-  const twins = nativeTwins(skills, aliases);
-  const enabled = skills.filter((s) => s.enabled && !twins.has(s));
+  const off = skillsOff(skills, aliases);
+  const enabled = skills.filter((s) => s.enabled && !off.includes(s));
   return enabled.map((s) => ({ name: commandName(s, enabled), description: s.description, ...(s.pluginId ? { nativeNamespace: s.pluginId } : {}) }));
 }

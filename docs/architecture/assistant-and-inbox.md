@@ -125,7 +125,7 @@
   (`questions.consumed_at`), for the tool name the CLI asked about
   (`mcp__job_tools__<name>`) and canonically equal arguments. What may be called is read again
   at call time, before an approval is used. An action the agent has a Run for
-  (`agent_tool_decisions`: one row per agent, tool and action, `run`, `ask` or `off`; migration 0187) needs no approval, there and in a cloud session (`ask: false` on its spec):
+  (`agent_tool_decisions`: one row per agent, tool and action, `run`, `ask` or `off`; migration 0188) needs no approval, there and in a cloud session (`ask: false` on its spec):
   the Runs start from the actions' `readOnly` (the server's `readOnlyHint`, kept at
   listing), or for a catalog tool from its entry's `unasked` alone (`defaultUnasked`), when `agents.create` or `agents.update` adds the tool, only for actions
   nobody decided yet, and are then changed by `agents.setToolPermission` or a future-run answer (`agents.toolAsk` reads them;
@@ -312,6 +312,7 @@
   call, and `isPollable` adds that no agent holding the tool must ask before using it (the
   action has a Run that holds for every agent that chose it; an agent that has the tool only through a
   skill's required tools never lets a poll read, whatever it may run in a Job). `tools.pollable` and `tools.setPollable`
+  (one action at a time, so an outdated page never undoes another's choice)
   are the owner's (never platform tools); the tool sheets show each action's state and why one
   isn't polled. Polls check `isPollable` when a trigger is made and at every dispatch.
 - **Proposals** (`platform/proposals.ts`, table `proposals`, migration 0034). Agent items save

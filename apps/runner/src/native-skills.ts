@@ -31,14 +31,17 @@ export function resolveSkillAlias(text: string, aliases: { alias: string; namesp
   return found ? `/${found.namespace}:${match[2]}${match[3]}` : text;
 }
 
+const HASHED = /~[a-f0-9]{12}$/;
+
 /**
  * The runner wrote these packages into the session itself, so their `<package>:<skill>` commands
- * carry the package's key, as a verified native installation's do. A `~<hash>` name shares its
- * identity with another skill: it stays unbound.
+ * carry the package's key, as a verified native installation's do. A name that is, or has beside it,
+ * a `~<hash>` one shares its identity with another skill: it stays unbound.
  */
 export function stagedSources(commands: HarnessCommand[], staged: SkillPackage[]): HarnessCommand[] {
+  const shared = new Set(commands.flatMap((c) => (HASHED.test(c.name) ? [c.name, c.name.replace(HASHED, "")] : [])));
   return commands.map((c) => {
-    const pkg = c.sourceKey || /~[a-f0-9]{12}$/.test(c.name) ? undefined : staged.find((p) => p.nativeKey && c.name.startsWith(`${p.name}:`));
+    const pkg = c.sourceKey || shared.has(c.name) ? undefined : staged.find((p) => p.nativeKey && c.name.startsWith(`${p.name}:`));
     return pkg ? { ...c, sourceKey: pkg.nativeKey! } : c;
   });
 }

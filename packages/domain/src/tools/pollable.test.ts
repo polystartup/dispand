@@ -46,17 +46,20 @@ test("by default a poll reads what the server marks read-only, and nothing else"
 
 test("the owner's choice replaces the default, names only the tool's actions, and survives a new listing", async () => {
   const context = await setup();
-  await call(router.tools.setPollable, { id: "tool_mail", actions: ["send"] }, { context });
+  await call(router.tools.setPollable, { id: "tool_mail", action: "send", allowed: true }, { context });
+  await call(router.tools.setPollable, { id: "tool_mail", action: "search", allowed: false }, { context });
   expect(await isPollable(context.db, context.workspaceId, "tool_mail", "search")).toBe(false);
   expect(await isPollable(context.db, context.workspaceId, "tool_mail", "send")).toBe(true);
-  await expect(call(router.tools.setPollable, { id: "tool_mail", actions: ["delete"] }, { context })).rejects.toThrow("The tool has no action delete");
-  await expect(call(router.tools.setPollable, { id: "tool_other", actions: [] }, { context })).rejects.toMatchObject({ code: "NOT_FOUND" });
+  await expect(call(router.tools.setPollable, { id: "tool_mail", action: "delete", allowed: true }, { context })).rejects.toThrow(
+    "The tool has no action delete",
+  );
+  await expect(call(router.tools.setPollable, { id: "tool_other", action: "send", allowed: true }, { context })).rejects.toMatchObject({ code: "NOT_FOUND" });
 });
 
 test("an action an agent must ask before using is never polled, whatever the owner allowed", async () => {
   // The agent runs `search` unasked, and asks before `send`.
   const context = await setup(["search"]);
-  await call(router.tools.setPollable, { id: "tool_mail", actions: ["search", "send"] }, { context });
+  await call(router.tools.setPollable, { id: "tool_mail", action: "send", allowed: true }, { context });
   const actions = await call(router.tools.pollable, { id: "tool_mail" }, { context });
   expect(actions.find((a) => a.name === "send")).toMatchObject({ allowed: true, askedBy: ["Clerk"], pollable: false });
   expect(actions.find((a) => a.name === "search")).toMatchObject({ pollable: true });
@@ -82,7 +85,7 @@ test("a workspace-disabled action cannot be polled and enabling it restores poll
   const context = await setup();
   await call(router.tools.setActionEnabled, { toolId: "tool_mail", action: "search", enabled: false }, { context });
   expect(await isPollable(context.db, context.workspaceId, "tool_mail", "search")).toBe(false);
-  await call(router.tools.setPollable, { id: "tool_mail", actions: ["search"] }, { context });
+  await call(router.tools.setPollable, { id: "tool_mail", action: "search", allowed: true }, { context });
   expect(await isPollable(context.db, context.workspaceId, "tool_mail", "search")).toBe(false);
   await call(router.tools.setActionEnabled, { toolId: "tool_mail", action: "search", enabled: true }, { context });
   expect(await isPollable(context.db, context.workspaceId, "tool_mail", "search")).toBe(true);

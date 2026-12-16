@@ -49,7 +49,7 @@ import { approvalWords, QuestionForm } from "../questions/QuestionForm.tsx";
 import { Button } from "../ui/button.tsx";
 import { Textarea } from "../ui/textarea.tsx";
 import { AgentText } from "./AgentText.tsx";
-import { type AgentChange, ChatChanged, ChatMoved, pickedIn } from "./ChatMoved.tsx";
+import { ChatLine, ChatMoved, pickedIn } from "./ChatMoved.tsx";
 import { ChatSpending } from "./ChatSpending.tsx";
 import { ArtifactPart, DraftPrompt } from "./ArtifactPart.tsx";
 import { JobPart } from "./JobPart.tsx";
@@ -534,9 +534,8 @@ type Props = {
   whoWillRead?: ReactNode;
   /** The invitation an empty conversation shows in place of the plain hello. */
   welcome?: string;
-  /** Someone else changed the agent since the person last wrote (`useAgentChange`). `held`: the message they just sent waits in the field. */
-  changed?: AgentChange | null;
-  held?: boolean;
+  /** The agent was updated since the reader's last message here. */
+  agentUpdated?: boolean;
   centeredWelcome?: boolean;
   /** The person's first sight of Stem, just started: its mark unfurls. */
   firstMeeting?: boolean;
@@ -577,8 +576,7 @@ function ChatThreadView({
   children,
   composer,
   welcome,
-  changed,
-  held = false,
+  agentUpdated = false,
   centeredWelcome,
   firstMeeting,
   starterPrompts,
@@ -634,7 +632,6 @@ function ChatThreadView({
                           <p className="max-w-64 text-[13px]">{t("sayHelloText")}</p>
                         </>
                       )}
-                      {!removed && changed && <ChatChanged change={changed} held={held} before />}
                       {starterPrompts && canSend && !removed && (
                         <AuiIf condition={(s) => !s.composer.text && !s.composer.quote}>
                           <div className="flex flex-wrap justify-center gap-2 px-4">
@@ -666,7 +663,7 @@ function ChatThreadView({
                         picked={pickedIn(run.steps.find((s) => s.id === chatStepId))}
                       />
                     )}
-                    {!empty && changed && <ChatChanged change={changed} held={held} />}
+                    {!empty && agentUpdated && <ChatLine>{t("agentUpdated")}</ChatLine>}
                     {run && !removed && (
                       <ChatSpending
                         runId={run.run.id}

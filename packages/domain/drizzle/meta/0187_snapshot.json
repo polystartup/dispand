@@ -1,5 +1,5 @@
 {
-  "id": "17b0681e-4039-4a2c-af83-56767967b564",
+  "id": "3b486ad0-dd09-442f-96cd-0027d164f1f7",
   "prevId": "320a758b-42a2-4db3-917a-bc287ecbc664",
   "version": "7",
   "dialect": "postgresql",
@@ -626,110 +626,6 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.agent_tool_decisions": {
-      "name": "agent_tool_decisions",
-      "schema": "",
-      "columns": {
-        "agent_id": {
-          "name": "agent_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "tool_id": {
-          "name": "tool_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "action": {
-          "name": "action",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "decision": {
-          "name": "decision",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "strict_target": {
-          "name": "strict_target",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        }
-      },
-      "indexes": {
-        "agent_tool_decisions_tool_idx": {
-          "name": "agent_tool_decisions_tool_idx",
-          "columns": [
-            {
-              "expression": "tool_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "agent_tool_decisions_agent_id_agents_id_fk": {
-          "name": "agent_tool_decisions_agent_id_agents_id_fk",
-          "tableFrom": "agent_tool_decisions",
-          "tableTo": "agents",
-          "columnsFrom": [
-            "agent_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "agent_tool_decisions_tool_id_tools_id_fk": {
-          "name": "agent_tool_decisions_tool_id_tools_id_fk",
-          "tableFrom": "agent_tool_decisions",
-          "tableTo": "tools",
-          "columnsFrom": [
-            "tool_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "agent_tool_decisions_agent_id_tool_id_action_pk": {
-          "name": "agent_tool_decisions_agent_id_tool_id_action_pk",
-          "columns": [
-            "agent_id",
-            "tool_id",
-            "action"
-          ]
-        }
-      },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "agent_tool_decisions_decision_check": {
-          "name": "agent_tool_decisions_decision_check",
-          "value": "\"agent_tool_decisions\".\"decision\" in ('run', 'ask', 'off')"
-        },
-        "agent_tool_decisions_strict_target_check": {
-          "name": "agent_tool_decisions_strict_target_check",
-          "value": "\"agent_tool_decisions\".\"decision\" = 'run' or \"agent_tool_decisions\".\"strict_target\" is null"
-        }
-      },
       "isRLSEnabled": false
     },
     "public.agent_tools": {
@@ -6516,6 +6412,12 @@
           "primaryKey": false,
           "notNull": true,
           "default": 0
+        },
+        "agent_print": {
+          "name": "agent_print",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {
@@ -9165,6 +9067,12 @@
         "oauth_client_id": {
           "name": "oauth_client_id",
           "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "signed_in_at": {
+          "name": "signed_in_at",
+          "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
         },

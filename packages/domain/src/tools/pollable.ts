@@ -8,6 +8,10 @@ import { type Message, say, stored } from "../messages/index.ts";
 // Polls only read: the scheduler calls a tool outside any Job, so an action it may
 // call is one the workspace lets polls read, and never one an agent must ask before using.
 
+/** The actions polls may read: the owner's choice, or the ones the server marks read-only until there is one. */
+export const pollableNames = (tool: Pick<typeof tools.$inferSelect, "pollable" | "actions">) =>
+  tool.pollable ?? tool.actions.flatMap((a) => (a.readOnly ? [a.name] : []));
+
 /** Each of the tool's actions, whether a poll may read it now, and the agents that must ask before using it. */
 export async function pollableActions(db: Db | Tx, workspaceId: string, toolId: string) {
   const [tool] = await db
@@ -26,7 +30,7 @@ export async function pollableActions(db: Db | Tx, workspaceId: string, toolId: 
     if (mine) holders.push({ name: agent.name, unasked: mine });
     else if ((await skillsAndTools(db, agent.id)).tools.some((t) => t.toolId === toolId)) holders.push({ name: agent.name, unasked: [] });
   }
-  const allowed = new Set(tool.pollable ?? tool.actions.flatMap((a) => (a.readOnly ? [a.name] : [])));
+  const allowed = new Set(pollableNames(tool));
   return tool.actions.map((a) => {
     const askedBy = holders.filter((h) => !h.unasked.includes(a.name)).map((h) => h.name);
     return {
