@@ -241,3 +241,14 @@ test("sharing › its span and its count say what was asked and whether it chang
   const spans = telemetry.spans().filter((span) => span.name === "conversation.sharing");
   expect(spans.map((span) => span.attributes)).toEqual(attributes.map((a) => expect.objectContaining({ ...a, "dispand.run.id": s.runId })));
 });
+
+test("sharing › the organization's owner, who is in no workspace, still has their name on what they shared", async () => {
+  const s = await setup();
+  await s.db.delete(workspaceMembers).where(eq(workspaceMembers.userId, s.owner.ownerId));
+  await s.db.update(runs).set({ ownerId: s.owner.ownerId }).where(eq(runs.id, s.runId));
+  await s.share(0, s.owner);
+  expect(await s.access(s.bo)).toMatchObject({ mine: false, person: "Ada" });
+  expect(await call(router.runs.access, { runId: s.runId }, { context: s.bo })).toMatchObject({ startedBy: "Ada" });
+  const listed = await call(router.runs.list, {}, { context: s.bo });
+  expect(listed.find((r) => r.id === s.runId)).toMatchObject({ startedBy: "Ada" });
+});

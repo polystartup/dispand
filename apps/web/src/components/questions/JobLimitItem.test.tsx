@@ -26,6 +26,8 @@ const job = (runId: string) => ({
   startedAt: new Date("2026-12-04T14:00:00Z"),
   agentId: "agt_clerk",
   mayStop: true,
+  paused: true,
+  pausedAt: new Date("2026-12-04T15:00:00Z"),
 });
 const item = (runIds: string[], source: Source = { kind: "trigger", triggerId: "trg_invoice", name: "New invoice" }): Notice => ({
   id: "q_jobs",
@@ -74,14 +76,14 @@ test("JobLimitItem › an amount at or below their limit is refused", async () =
   expect(screen.getByRole<HTMLButtonElement>("button", { name: "Let it go on, up to $0" }).disabled).toBe(true);
 });
 
-test("JobLimitItem › the confirmation opens on keeping them paused, returns focus when cancelled, and stops only the shown Jobs", async () => {
+test("JobLimitItem › the confirmation opens on not stopping them, returns focus when cancelled, and stops only the shown Jobs", async () => {
   fake.questions.stopJobLimit.mockResolvedValue({ jobs: 2 });
   const onDone = vi.fn();
   const { rerender } = render(ui(item(["run_a", "run_b"]), onDone));
   const stop = screen.getByRole("button", { name: "Stop these 2 Jobs" });
   await userEvent.click(stop);
   const dialog = screen.getByRole("dialog", { name: "Stop these 2 Jobs?" });
-  expect(document.activeElement).toBe(within(dialog).getByRole("button", { name: "Keep them paused" }));
+  expect(document.activeElement).toBe(within(dialog).getByRole("button", { name: "Don't stop them" }));
   await userEvent.keyboard("{Enter}");
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(document.activeElement).toBe(stop);
@@ -121,7 +123,8 @@ test("JobLimitItem › a private conversation's Job says only that one paused: i
   fake.questions.letGoOn.mockResolvedValue({ jobs: 1 });
   const n = item(["run_asked"], { kind: "conversation" });
   n.notice = { kind: "notice", notice: "jobLimit", source: { kind: "conversation" }, openedAt: "2026-12-04T15:00:00.000Z" };
-  n.jobLimit = { jobs: [{ runId: "run_asked", limitCents: 500, mayStop: false, spentMicros: null, startedAt: null, agentId: null }] };
+  const asked = { ...job("run_asked"), mayStop: false, spentMicros: null, startedAt: null, agentId: null };
+  n.jobLimit = { jobs: [asked] };
   render(ui(n));
   const card = screen.getByRole("article", { name: "Notice: A private conversation reached a limit per Job" });
   expect(within(card).getByText(/^A private conversation has been paused since /)).toBeTruthy();
@@ -130,6 +133,11 @@ test("JobLimitItem › a private conversation's Job says only that one paused: i
   expect(within(card).getByText("Only the person whose conversation it comes from can stop it.")).toBeTruthy();
   await userEvent.click(within(card).getByRole("button", { name: "Let it go on, up to $10" }));
   expect(fake.questions.letGoOn).toHaveBeenCalledWith({ questionId: "q_jobs", runIds: ["run_asked"], cents: 1000 }, expect.anything());
+  cleanup();
+  // Still running past a lowered limit: it isn't paused yet.
+  render(ui({ ...n, jobLimit: { jobs: [{ ...asked, paused: false, pausedAt: null }] } }));
+  expect(screen.getByText(/^An agent it asked still runs, and waits at its next model call/)).toBeTruthy();
+  expect(screen.queryByText(/paused since/)).toBeNull();
 });
 
 test("JobLimitItem › a Job of a conversation shared with the workspace is shown, and not stopped here", () => {
@@ -139,4 +147,24 @@ test("JobLimitItem › a Job of a conversation shared with the workspace is show
   expect(screen.getAllByRole("listitem")).toHaveLength(1);
   expect(screen.queryByRole("button", { name: "Stop this Job" })).toBeNull();
   expect(screen.getByText("Only the person whose conversation it comes from can stop it.")).toBeTruthy();
+});
+
+test("JobLimitItem › one of its Jobs still runs past a lowered limit: it doesn't say that they all wait", () => {
+  const n = item(["run_a", "run_b"]);
+  n.jobLimit!.jobs[1] = { ...job("run_b"), paused: false, pausedAt: null };
+  render(ui(n));
+  expect(screen.getByText("Each waits at its next model call, if it doesn't already, until someone answers: a limit per Job never resets.")).toBeTruthy();
+  expect(screen.queryByText(/^They wait/)).toBeNull();
+});
+
+test.each([
+  ["a trigger's", { kind: "trigger", triggerId: "trg_invoice", name: "New invoice" }, "Jobs of Invoice clerk reached their limit per Job"],
+  ["a private conversation's", { kind: "conversation" }, "A private conversation reached a limit per Job"],
+  ["a deleted Job's", { kind: "gone" }, "A Job reached a limit per Job"],
+] as const)("JobLimitItem › closed, %s item says that a limit was reached, with no count, and nothing of what waits", (_whose, source, title) => {
+  const { jobLimit: _, ...n } = item([], source);
+  render(ui({ ...n, status: "answered", answer: { kind: "notice", action: "released" }, answeredAt: new Date("2026-12-05T09:00:00Z") }));
+  const card = screen.getByRole("article", { name: `Notice: ${title}` });
+  expect(within(card).getByText(/^No limit per Job holds them any more · /)).toBeTruthy();
+  expect(card.textContent).not.toMatch(/paused since|wait/);
 });

@@ -394,7 +394,7 @@ async function stepFor(
   readerId: string,
   run: typeof runsTable.$inferSelect,
   step: StepView,
-): Promise<Omit<StepView, "pausedBy"> & { pausedBy?: StepView["pausedBy"] | { scope: "another" } }> {
+): Promise<Omit<StepView, "pausedBy"> & { pausedBy?: NonNullable<StepView["pausedBy"]> | { scope: "another" } }> {
   if (run.source !== "workflow" || step.pausedBy?.scope !== "agent") return step;
   const agentId = await stepAgentId(db, run, step.nodeId);
   return agentId && (await seesAgent(db, readerId, agentId)) ? step : { ...step, pausedBy: { scope: "another" } };

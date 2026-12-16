@@ -25,7 +25,7 @@ export const Route = createFileRoute("/_app/settings/workflows/runs/$runId")({ c
 type Run = NonNullable<ReturnType<typeof useRun>>["run"];
 
 /** Where the run is listed: its workflow's runs (every run once that is `archived`: it has no page then), or its agent's Jobs. */
-function Back({ run, archived, agentName }: { run: Run; archived: boolean; agentName: string | undefined }) {
+function Back({ run, archived, agentName }: Readonly<{ run: Run; archived: boolean; agentName: string | undefined }>) {
   const { t } = useTranslation("runs");
   const link = "mb-1 inline-flex min-h-11 items-center gap-1 text-[13px] text-muted transition hover:text-fg";
   if (run.workflowId)

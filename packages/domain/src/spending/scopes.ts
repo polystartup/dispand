@@ -69,6 +69,9 @@ export async function stepsWhere(db: Db | Tx, where: SQL | undefined) {
       kind: harnesses.kind,
       placement: stepRuns.placement,
       pendingAction: stepRuns.pendingAction,
+      status: stepRuns.status,
+      working: stepRuns.working,
+      queuedAt: stepRuns.queuedAt,
       jobAgent: { name: agents.name },
     })
     .from(stepRuns)

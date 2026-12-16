@@ -309,6 +309,20 @@ test("job limit item › a Job a private conversation consulted says to a manage
       .where(eq(runs.id, id));
   }
   await reconcileJobLimits(owner.db, owner.workspaceId);
+  const pausedAt = new Date("2026-12-04T15:00:00Z");
+  await owner.db.insert(audit).values({
+    id: "audit_paused",
+    workspaceId: owner.workspaceId,
+    ownerId: "mia",
+    actor: { type: "job", runId: "run_asked_b" },
+    action: "job.paused",
+    resourceType: "job",
+    resourceId: "run_asked_b",
+    jobId: "run_asked_b",
+    result: "ok",
+    details: {},
+    at: pausedAt,
+  });
   expect(
     await owner.db
       .select({ id: runs.id })
@@ -322,10 +336,15 @@ test("job limit item › a Job a private conversation consulted says to a manage
       .map((j) => j.runId)
       .sort(),
   ).toEqual(["run_asked_a", "run_asked_b"]);
-  // As of the conversation itself: that one paused, and since when. No agent, no spend, no start.
+  // As of the conversation itself: whether it paused, and since when. No agent, no spend, no start.
   for (const i of held) {
     expect(i.notice).toEqual({ kind: "notice", notice: "jobLimit", source: { kind: "conversation" }, openedAt: expect.any(String) });
-    expect(i.jobLimit!.jobs).toEqual([{ runId: expect.any(String), limitCents: 500, mayStop: false, spentMicros: null, startedAt: null, agentId: null }]);
+    const [asked] = i.jobLimit!.jobs;
+    // The one that runs past its limit isn't told as paused.
+    const pause = asked!.runId === "run_asked_b" ? { paused: true, pausedAt } : { paused: false, pausedAt: null };
+    expect(i.jobLimit!.jobs).toEqual([
+      { runId: expect.any(String), limitCents: 500, mayStop: false, spentMicros: null, startedAt: null, agentId: null, ...pause },
+    ]);
     expect(JSON.stringify(i)).not.toMatch(/mia|run_chat|Invoice clerk/);
   }
   const of = (id: string) => held.find((i) => i.jobLimit!.jobs[0]!.runId === id)!.id;
@@ -408,4 +427,27 @@ test("job limit item › its push to a manager says that a private conversation 
   await reconcileJobLimits(owner.db, owner.workspaceId);
   await sender.flush();
   expect(sent).toEqual(["A private conversation reached a limit per Job."]);
+});
+
+test("job limit item › its Job deleted since, it says neither that a private conversation is concerned nor which agent, in the Inbox and the push", async () => {
+  const context = await ownerContext();
+  await call(
+    router.push.subscribe,
+    { endpoint: "https://push.example.com/phone", keys: { p256dh: "p256dh-key", auth: "auth-key" }, language: "en" },
+    { context },
+  );
+  const sent: string[] = [];
+  const send: Send = async (_subscription, payload) => void sent.push((JSON.parse(payload) as PushPayload).text);
+  const sender = new PushSender(context.db, context.engine, context.secrets, { subject: "mailto:push@example.com", send, windowMs: 10_000 });
+  onTestFinished(() => sender.stop());
+  const { job } = await clerk(context);
+  // The workspace's own, in no conversation.
+  await job("run_alone", 5);
+  await reconcileJobLimits(context.db, context.workspaceId);
+  await context.db.delete(runs).where(eq(runs.id, "run_alone"));
+  await sender.flush();
+  expect(sent).toEqual(["A Job reached a limit per Job."]);
+  const [item] = await items(context);
+  expect(item).toMatchObject({ status: "answered", notice: { source: { kind: "gone" } } });
+  expect(JSON.stringify(item)).not.toContain("Invoice clerk");
 });

@@ -126,18 +126,20 @@ export type NoticeAnswer =
 export type NoticeRow = Omit<StoredQuestion, "payload" | "answer"> & { kind: "notice"; payload: NoticePayload; answer: NoticeAnswer | null };
 export const isNotice = (q: StoredQuestion): q is NoticeRow => q.kind === "notice";
 
-/** A notice's words as a reader gets them: a limit per Job's item about a conversation they can't read names no Job and no agent. */
-type NoticeWords =
-  Exclude<NoticePayload, JobLimitPayload> | (Omit<JobLimitPayload, "source"> & { source: JobLimitPayload["source"] | { kind: "conversation" } });
+/** Why a limit per Job's item says nothing of its Job: it is in a conversation its reader can't read, or was deleted since (`hiddenSource`). */
+export type HiddenSource = "conversation" | "gone";
+
+/** A notice's words as a reader gets them: a limit per Job's item about a Job hidden from them names no Job and no agent. */
+type NoticeWords = Exclude<NoticePayload, JobLimitPayload> | (Omit<JobLimitPayload, "source"> & { source: JobLimitPayload["source"] | { kind: HiddenSource } });
 
 /**
- * A notice as the Inbox lists it: what it says (but whose work reopened it), and who closed it and when. `inPrivate`: a
- * limit per Job's item about a conversation its addressee can't read (`ofPrivateConversation`).
+ * A notice as the Inbox lists it: what it says (but whose work reopened it), and who closed it and when. `hidden`: why a
+ * limit per Job's item says nothing of its Job.
  */
-export function noticeView(q: NoticeRow, inPrivate = false) {
+export function noticeView(q: NoticeRow, hidden: HiddenSource | null = null) {
   const { id, status, payload, answer, createdAt, answeredAt, answeredBy } = q;
   let notice: NoticeWords = payload;
-  if (payload.notice === "jobLimit" && inPrivate) notice = { kind: "notice", notice: "jobLimit", source: { kind: "conversation" }, openedAt: payload.openedAt };
+  if (payload.notice === "jobLimit" && hidden) notice = { kind: "notice", notice: "jobLimit", source: { kind: hidden }, openedAt: payload.openedAt };
   if (payload.notice === "reached" && payload.reopened) notice = { ...payload, reopened: { kind: payload.reopened.kind, since: payload.reopened.since } };
   return { id, kind: q.kind, status, notice, answer, createdAt, answeredAt, answeredBy };
 }
@@ -553,7 +555,8 @@ export async function reopenFor(
   // A chat before its start too: its Job's chat trigger.
   const own = chat || run?.chat ? "chat" : run?.cause === "user" ? "job" : null;
   // Of work its recipient may not read, only that a private conversation paused.
-  const kind = run?.readable ? own : run?.inConversation ? "private" : null;
+  const unread = run?.inConversation ? "private" : null;
+  const kind = run?.readable ? own : unread;
   const person = run?.ownerId;
   if (!person || !kind) return null;
   if (items.some((i) => (i.payload as ReachedPayload).reopened?.for === person)) return null;

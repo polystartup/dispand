@@ -53,7 +53,7 @@ function ConversationRow({ row, today, onNavigate }: { row: Conversation; today:
 }
 
 /** One group of the list, gone when it has nothing. */
-function Audience({ scope, all, today, onNavigate }: { scope: Conversation["scope"]; all: Conversation[]; today: string; onNavigate: () => void }) {
+function Audience({ scope, all, today, onNavigate }: Readonly<{ scope: Conversation["scope"]; all: Conversation[]; today: string; onNavigate: () => void }>) {
   const { t } = useTranslation("shell");
   const rows = all.filter((row) => row.scope === scope);
   const [expanded, setExpanded] = useState(true);

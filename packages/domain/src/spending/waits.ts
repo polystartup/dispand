@@ -1,9 +1,9 @@
 import { and, count, countDistinct, eq, inArray, isNotNull, max, min, type SQL, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
-import { agents, audit, eventFires, type ItemHolder, pollItems, runs, stepRuns, triggers } from "../db/schema.ts";
+import { agents, eventFires, type ItemHolder, pollItems, runs, stepRuns, triggers } from "../db/schema.ts";
 import { ACTIVE_RUN } from "../engine/discovery.ts";
 import { stored } from "../messages/index.ts";
-import { byOf, type HeldBy, heldByMark } from "./audit.ts";
+import { byOf, type HeldBy, heldByMark, lastPaused } from "./audit.ts";
 import { heldBy } from "./holds.ts";
 import { budgetOf } from "./items.ts";
 import { lockedZone } from "./periods.ts";
@@ -344,21 +344,7 @@ export async function whatWaits(
     .where(heldHere)
     .groupBy(runs.id, triggers.name);
   // When each held Job last paused, from its `job.paused`: only the visible ones' are read.
-  const paused = new Map(
-    (
-      await db
-        .select({ jobId: audit.jobId, at: max(audit.at) })
-        .from(audit)
-        .where(
-          and(
-            eq(audit.workspaceId, workspaceId),
-            eq(audit.action, "job.paused"),
-            inArray(audit.jobId, db.select({ id: runs.id }).from(stepRuns).innerJoin(runs, eq(runs.id, stepRuns.runId)).where(heldHere)),
-          ),
-        )
-        .groupBy(audit.jobId)
-    ).map((r) => [r.jobId, r.at]),
-  );
+  const paused = await lastPaused(db, workspaceId, db.select({ id: runs.id }).from(stepRuns).innerJoin(runs, eq(runs.id, stepRuns.runId)).where(heldHere));
   const groupOf = (rows: typeof held): JobGroup | null => {
     if (rows.length === 0) return null;
     const times = rows.flatMap((r) => (paused.get(r.runId) ? [paused.get(r.runId)!.getTime()] : []));

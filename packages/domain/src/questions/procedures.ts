@@ -17,7 +17,7 @@ import { itemReads } from "../spending/item-reads.ts";
 import { activeRun } from "../engine/discovery.ts";
 import { qualifies } from "../engine/routing.ts";
 import { lockRuns } from "../engine/step-rows.ts";
-import { answerable, itemJobs, ofPrivateConversation, reconcileJobLimits } from "../spending/job-items.ts";
+import { answerable, hiddenSource, itemJobs, reconcileJobLimits } from "../spending/job-items.ts";
 import { lockedZone } from "../spending/periods.ts";
 import type { JobLimitPayload } from "../spending/items.ts";
 import { waitingCounts } from "../spending/waits.ts";
@@ -330,12 +330,12 @@ const notices = memberProcedure.input(z.object({ status: z.enum(["pending", "all
           : { scope: p.scope, id: (p.scope === "agent" ? p.agentId : p.triggerId)!, period: p.period };
     const reads = await itemReads(context.db, context.access.workspaceId, context.actorId, q);
     // A limit-per-Job item that waits: its Jobs, each by its id, spend, limit and start; of a conversation the caller
-    // can't read, only its Job's id and limit, to let it spend more.
-    const inPrivate = p.notice === "jobLimit" && (await ofPrivateConversation(context.db, q));
+    // can't read, only its Job's id and limit, to let it spend more, and whether it waits and since when.
+    const hidden = p.notice === "jobLimit" ? await hiddenSource(context.db, q) : null;
     const held = q.status === "pending" && p.notice === "jobLimit" ? await itemJobs(context.db, context.access.workspaceId, q) : null;
-    const jobs = held && { jobs: held.map((j) => (inPrivate ? { ...j, spentMicros: null, startedAt: null, agentId: null } : j)) };
+    const jobs = held && { jobs: held.map((j) => (hidden ? { ...j, spentMicros: null, startedAt: null, agentId: null } : j)) };
     out.push({
-      ...noticeView(q, inPrivate),
+      ...noticeView(q, hidden),
       ...(by ? { waiting: await waitingCounts(context.db, context.access.workspaceId, by, reader) } : {}),
       // The other limits on the same work (which say when a top-up leaves it held), and the trigger spending most.
       ...(reads ?? {}),
