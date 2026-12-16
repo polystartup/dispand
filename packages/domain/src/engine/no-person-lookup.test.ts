@@ -112,7 +112,7 @@ const ALLOWED: [string, string, string, number, Kind][] = [
   [
     "platform/cloud.ts",
     "jobOfSession",
-    "return row?.agentId && row.ownerId ? { runId: row.runId, ownerId: row.ownerId, workspaceId: row.workspaceId, agentId: row.agentId } : null;",
+    "return row?.agentId && row.ownerId ? { ...row, ownerId: row.ownerId, agentId: row.agentId } : null;",
     1,
     "identity",
   ],
@@ -454,7 +454,7 @@ const ALLOWED: [string, string, string, number, Kind][] = [
   [
     "platform/token.ts",
     "jobOfToken",
-    "return { runId: run.id, ownerId: run.ownerId, workspaceId: run.workspaceId, agentId: run.agentId, scope, traceId: run.traceId, spanId: run.spanId };",
+    "return { runId: run.id, ownerId: run.ownerId, workspaceId: run.workspaceId, agentId: run.agentId, shareVersion: live.shareVersion ?? undefined, scope, traceId: run.traceId, spanId: run.spanId, };",
     1,
     "identity",
   ],

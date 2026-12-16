@@ -499,12 +499,13 @@ test(
         left = 0;
         // It sent fewer statements: each gap was tried.
         if (ended) {
-          // One that reads a run by its id ends on the check: stopped any sooner, it refuses. The list of conversations reads all in one transaction.
-          if (/^(?!runs.conversations)[^ ]+ \{"(runId|id)":"(run|art)_/.test(name)) expect(Math.min(...gave), name).toBe(after - 1);
+          // One that reads a run by its id ends on the check: stopped any sooner, it refuses; the lists of runs and Jobs leave it out.
+          // The list of conversations reads all in one transaction.
+          if (/^(?!runs.conversations)[^ ]+ \{"(runId|id)":"(run|art)_|^(runs|jobs)\.list /.test(name)) expect(Math.min(...gave), name).toBe(after - 1);
           break;
         }
         if (out.includes(late)) told.push(`${name}, after ${after}`);
-        if (out) gave.push(after);
+        if ([lantern.word, late, ...its].some((text) => out.includes(text))) gave.push(after);
         ({ version } = await call(router.runs.share, { runId, version }, { context: ana }));
       }
     }

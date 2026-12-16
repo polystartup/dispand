@@ -69,7 +69,7 @@ export async function jobOfToken(db: Db, token: string): Promise<(JobIdentity & 
     db
       .select({ shareVersion: min(stepRuns.shareVersion) })
       .from(runs)
-      .innerJoin(stepRuns, eq(stepRuns.runId, runs.id))
+      .leftJoin(stepRuns, eq(stepRuns.runId, runs.id))
       .where(
         and(
           eq(runs.id, run.id),
@@ -94,7 +94,7 @@ export async function jobOfToken(db: Db, token: string): Promise<(JobIdentity & 
     ownerId: run.ownerId,
     workspaceId: run.workspaceId,
     agentId: run.agentId,
-    shareVersion: live.shareVersion!,
+    shareVersion: live.shareVersion ?? undefined,
     scope,
     traceId: run.traceId,
     spanId: run.spanId,
