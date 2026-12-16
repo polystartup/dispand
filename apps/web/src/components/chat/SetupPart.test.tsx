@@ -241,6 +241,8 @@ test("SetupPart › an item a partly applied proposal didn't make is a step, wit
 
 test("SetupPart › a colleague of a shared conversation's person may clear a step, which wakes nobody's agent, and is told nothing waits for them", async () => {
   fake.tools.setupReadiness.mockResolvedValue({
+    made: true,
+    title: "Software factory",
     ready: false,
     waiting: 2,
     steps: [step(gmail), { kind: "item-not-made", tool: "agents_create", name: "Clerk" }],

@@ -2,7 +2,7 @@ import { ORPCError } from "@orpc/client";
 import { createTanstackQueryUtils } from "@orpc/tanstack-query";
 import { MutationObserver, QueryObserver } from "@tanstack/react-query";
 import { expect, test, vi } from "vitest";
-import { createQueryClient, PLUGIN_WORK, staleQueries } from "./query-client.ts";
+import { createQueryClient, forgetRun, PLUGIN_WORK, staleQueries } from "./query-client.ts";
 
 const fake = {
   skills: { list: vi.fn(async () => []), get: vi.fn(async () => ({})), create: vi.fn(async () => ({})), delete: vi.fn(async () => ({})) },
@@ -244,4 +244,19 @@ test("a query is asked again up to three times, but not after the server refused
   expect(retry(3, new Error("down"))).toBe(false);
   expect(retry(0, new ORPCError("NOT_FOUND", { status: 404 }))).toBe(false);
   expect(retry(0, new ORPCError("INTERNAL_SERVER_ERROR", { status: 500 }))).toBe(true);
+});
+
+test("a run refused leaves nothing in the page but its refusal, and the sidebar's list is read again", () => {
+  const client = createQueryClient();
+  const key = (path: string[], input: object) => [path, { input, type: "query" }];
+  const [of, other, refusal, list] = [
+    key(["runs", "get"], { runId: "run_1" }),
+    key(["runs", "get"], { runId: "run_2" }),
+    key(["runs", "access"], { runId: "run_1" }),
+    key(["runs", "conversations"], {}),
+  ];
+  for (const each of [of, other, refusal, list]) client.setQueryData(each, "kept");
+  forgetRun(client, "run_1");
+  expect(client.getQueryData(of)).toBeUndefined();
+  expect([other, refusal, list].map((each) => client.getQueryState(each)?.isInvalidated)).toEqual([false, false, true]);
 });

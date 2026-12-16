@@ -140,12 +140,14 @@ const retry = (failures: number, error: DefaultError) => failures < 3 && !(error
 export const invalidatePaths = (client: QueryClient, paths: string[]) =>
   Promise.all(paths.map((path) => client.invalidateQueries({ queryKey: [path.split(".")] })));
 
-/** Drops what was read of a run once the server refuses it: nothing of it may stay. The refusal itself, read from `runs.access`, stays. */
-export const forgetRun = (client: QueryClient, runId: string) =>
+/** Drops what was read of a run once the server refuses it: nothing of it may stay, its title in the sidebar included. The refusal itself, read from `runs.access`, stays. */
+export function forgetRun(client: QueryClient, runId: string) {
   client.removeQueries({
     predicate: ({ queryKey: [path, options] }) =>
       (options as { input?: { runId?: string } } | undefined)?.input?.runId === runId && !(Array.isArray(path) && path.join(".") === "runs.access"),
   });
+  void invalidatePaths(client, ["runs.conversations"]);
+}
 
 /**
  * The page's query client: every mutation that succeeds reads again what it made stale (`makesStale`),
