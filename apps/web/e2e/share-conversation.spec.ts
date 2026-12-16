@@ -60,7 +60,7 @@ test("a conversation opens to a colleague once its person shares it, live and to
 
     await bea.goto(link);
     await expect(bea.getByText("Here is a first draft.", { exact: true })).toBeVisible();
-    await expect(bea.getByText(/^Shared by /)).toBeVisible();
+    await expect(bea.getByText(/^Shared by (?!others)/)).toBeVisible();
     await expect(bea.getByRole("textbox", { name: "Message", exact: true })).toBeDisabled();
     await expect(bea.getByText(/^Only .* can send messages in this conversation\.$/)).toBeVisible();
     expect((await new AxeBuilder({ page: bea }).withTags(WCAG).analyze()).violations).toEqual([]);

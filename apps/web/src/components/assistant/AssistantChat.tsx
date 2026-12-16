@@ -88,9 +88,11 @@ export function AssistantChat({ run, onOpen, agent, trigger, onTarget }: Props) 
   const [justMet, setJustMet] = useState(false);
   const lacksChat = agent ? !!selected && !trigger && chats?.length === 0 : assistant.data?.triggerId === null;
   const openFailed = opening.isError && opening.variables?.agentId === target;
+  // A conversation only read, not known yet or not there needs none.
+  const opensChat = lacksChat && (!named || (!!row && !reads));
   useEffect(() => {
-    if (lacksChat && !opening.isPending && !openFailed) opening.mutate({ agentId: target! });
-  }, [lacksChat, target, opening, openFailed]);
+    if (opensChat && !opening.isPending && !openFailed) opening.mutate({ agentId: target! });
+  }, [opensChat, target, opening, openFailed]);
   /** A conversation of the reader's own: with the agent of `row` while there is one they can see, else with Stem. */
   function startNew(row?: Row) {
     const other = row && !row.isStem && agents.data?.some((item) => item.id === row.agentId) ? (row.agentId ?? undefined) : undefined;

@@ -2,7 +2,7 @@ import { call } from "@orpc/server";
 import { and, asc, eq, isNotNull, sql } from "drizzle-orm";
 import { afterEach, expect, test, vi } from "vitest";
 import type { Db } from "../db/client.ts";
-import { agents, audit, messages, plugins, proposals, stepRuns, tools } from "../db/schema.ts";
+import { agents, agentTools, audit, messages, plugins, proposals, stepRuns, tools } from "../db/schema.ts";
 import type { SetupEvent } from "../messages/record-result.ts";
 import { stored } from "../messages/index.ts";
 import { router } from "../rpc/router.ts";
@@ -212,6 +212,24 @@ test("a conversation's setup is its person's to read: another member is refused 
   await expect(call(router.tools.setupReadiness, { runId: w.job.runId }, { context: other })).rejects.toMatchObject({ code: "NOT_FOUND" });
   await expect(call(router.tools.authorize, { id: "tool_any", runId: w.job.runId }, { context: other })).rejects.toMatchObject({ code: "NOT_FOUND" });
   expect(await w.tool("tools_setupReadiness", { runId: w.job.runId })).toEqual({ ok: false, error: "Unknown tool" });
+});
+
+test("a colleague who reads the conversation reads its setup, with nothing of its person's own Stem", async () => {
+  const w = await world();
+  const other = await personContext(w.context, "user_bob", "member");
+  const gmail = await call(router.tools.addFromCatalog, { catalogId: "gmail" }, { context: w.context });
+  const { agentId, triggerId } = await stemOf(w.context, w.harness.id);
+  await w.context.db.insert(agentTools).values({ agentId, toolId: gmail.id });
+  await w.apply([{ tool: "tables_create", input: { name: "Issues" } }]);
+  const [applied] = await w.context.db.select().from(proposals).where(eq(proposals.runId, w.job.runId));
+  const usedAt = new Date().toISOString();
+  await w.context.db.update(proposals).set({
+    items: [...applied!.items, { tool: "agents_update", input: { id: agentId }, usedAt }, { tool: "triggers_update", input: { id: triggerId }, usedAt }],
+  });
+  await call(router.runs.share, { runId: w.job.runId, version: 0 }, { context: w.context });
+  const read = async (context: typeof w.context) => (await call(router.tools.setupReadiness, { runId: w.job.runId }, { context })).steps;
+  expect(await read(w.context)).toEqual([{ kind: "tool-sign-in", toolId: gmail.id, name: "Gmail" }]);
+  expect(await read(other)).toEqual([]);
 });
 
 test("a sign-in started from the setup card comes back to the conversation, and the card then shows the tool connected", async () => {

@@ -255,8 +255,10 @@ test("a run refused leaves nothing in the page but its refusal, and the sidebar'
     key(["runs", "access"], { runId: "run_1" }),
     key(["runs", "conversations"], {}),
   ];
-  for (const each of [of, other, refusal, list]) client.setQueryData(each, "kept");
+  for (const each of [of, other, refusal]) client.setQueryData(each, "kept");
+  client.setQueryData(list, [{ id: "run_1" }, { id: "run_2" }]);
   forgetRun(client, "run_1");
   expect(client.getQueryData(of)).toBeUndefined();
+  expect(client.getQueryData(list)).toEqual([{ id: "run_2" }]);
   expect([other, refusal, list].map((each) => client.getQueryState(each)?.isInvalidated)).toEqual([false, false, true]);
 });

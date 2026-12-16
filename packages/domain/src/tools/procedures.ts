@@ -505,7 +505,7 @@ const setupReadinessOf = memberProcedure
       .from(runs)
       .where(and(eq(runs.id, input.runId), eq(runs.workspaceId, context.access.workspaceId), readableRun({ db: context.db, ownerId: context.actorId })));
     if (!read) throw runNotFound();
-    return setupReadiness(context, context.access.workspaceId, input.runId);
+    return setupReadiness(context, context.access.workspaceId, input.runId, context.actorId);
   });
 
 const refresh = memberProcedure.input(z.object({ id: z.string() })).handler(async ({ input, context }) => {

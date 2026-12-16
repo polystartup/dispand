@@ -280,7 +280,7 @@ const listed = (id: string, over: object = {}) => ({
 });
 
 test("a colleague opens a shared conversation on the chat page: everything in it, its person's name, and a closed message field that says why", async () => {
-  fake.agents.assistant.mockResolvedValue({ agentId: "agent_a", triggerId: "trigger_chat" });
+  fake.agents.assistant.mockResolvedValue({ agentId: "agent_a", triggerId: null });
   fake.agents.list.mockResolvedValue([
     agentRow({ id: "agent_a", name: "Stem", builtIn: "assistant", harnessId: "h1" }),
     agentRow({ id: "clerk", name: "Clerk", model: "clerk-model", harnessId: "h1" }),
@@ -331,6 +331,8 @@ test("a colleague opens a shared conversation on the chat page: everything in it
   );
   await user.click(screen.getByRole("button", { name: "New conversation" }));
   expect(navigate).toHaveBeenLastCalledWith({ to: "/assistant", search: { run: "new" } });
+  // Only read, it makes their own Stem no chat.
+  expect(fake.agents.chat).not.toHaveBeenCalled();
 });
 
 test("a conversation never shared, deleted or never there reads the same", async () => {

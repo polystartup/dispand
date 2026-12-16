@@ -146,6 +146,8 @@ export function forgetRun(client: QueryClient, runId: string) {
     predicate: ({ queryKey: [path, options] }) =>
       (options as { input?: { runId?: string } } | undefined)?.input?.runId === runId && !(Array.isArray(path) && path.join(".") === "runs.access"),
   });
+  // Off screen or offline, a list is read again later only: its row goes now.
+  client.setQueriesData<{ id: string }[]>({ queryKey: [["runs", "conversations"]] }, (rows) => rows?.filter((row) => row.id !== runId));
   void invalidatePaths(client, ["runs.conversations"]);
 }
 
