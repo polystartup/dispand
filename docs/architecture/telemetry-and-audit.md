@@ -133,7 +133,8 @@
   (`runners/workspace-plugin.ts`): `plugin.nativeDeclined` when a person removes it there, so later
   reviews there leave it unticked, and `plugin.nativeDeclineCleared` when they install it there
   again, one row per harness whose preference changed (`runnerId`, `harnessId`), none when it
-  didn't or when an update's move removes it. **Budgets** (migration 0147): the `budget` family records a budget's life, on the `budget` resource
+  didn't or when an update's move removes it. Strict permissions (`workspace.setStrictPermissions`): `workspace.strictPermissionsSwitched`, on the
+  workspace, by the person who switched them, with `status` `on` or `off`, and none when they were so already. **Budgets** (migration 0147): the `budget` family records a budget's life, on the `budget` resource
   (a limit per Job's rows on its Job): `budget.set` (a person sets, changes or removes a budget, a
   limit per Job, the budget time zone or a model's prices; when an agent applied a proposal, the
   person who approved it is the actor and the trace is that of the Job that applied it),
@@ -145,20 +146,13 @@
   cents (`limit`, `spent`, of which `subscriptionUse`, `before`, `after`, `topUp`, `reserve`), a model's
   four rates in millionths of a dollar (after, and `…Before`), the budget time zone (an IANA name
   `Intl` knows), the period (`day`, `month`), the budget's `scope` (`workspace`, `agent`, `trigger`,
-  `stem`, `job`), and fixed words (`setting`, `why`, `answer`, `via`); the page shows amounts as
-  money, and subscription use apart. A person's Stem's work (`STEM_ACTIONS`: `job.paused`,
-  `budget.reached`, `budget.answered`, `budget.stopped`, `budget.resumed`) is recorded by the `stem`
-  actor, whichever budget holds it, and `recordAudit` writes such a row with no person
-  (`owner_id`), Job, agent, resource id, trace (a Job's rows share its trace) or amount, keeping only
-  `scope`, `reason`, `why`, `answer`, `period`, `jobs` and `items`, whatever its caller passed: what is
-  never stored can't be read back, and the page reads "A Stem's Job paused at its budget". So a
-  person finds their Stem's pauses on its chat and Job pages, not in the Audit, and nothing finds a
-  Stem's row by its Job. A change to Stem's budget setting is a person's ordinary `budget.set`; one
-  to an agent's budget or limit per Job is filed under that agent (`agentId`), with its name then
+  `job`), and fixed words (`setting`, `why`, `answer`); the page shows amounts as
+  money, and subscription use apart. A Stem's rows are written as any agent's, with their Job, agent
+  and amounts; the ones written before migration 0184 had none of these, and still name no one. A change to an agent's budget or limit per Job is filed under that agent (`agentId`), with its name then
   (`agentName`), and one to a trigger's under its agent, with the trigger's id and name then
   (`triggerId`, `triggerName`).
   `audit.list` (the workspace's rows, each person actor named, "you" for the reader; owner, or a `configure` Job as
-  `audit_list`, which gets only rows naming no table or one of its own, and no run it can't read; each row says which of the Jobs it names its reader can open (`openable`), and the page links those alone; keyset pages of 50 on
+  `audit_list`, which gets only rows naming no table or one of its own, no run it can't read and, of another person's Stem, no budget and nothing it did unattended; each row says which of the Jobs it names its reader can open (`openable`), and the page links those alone, and which of the others are in a private conversation (`inPrivate`), which the page says beside the id; keyset pages of 50 on
   `(at, id)`, the cursor carrying `at` to the microsecond) filters by actor type, agent, Job,
   action or family, resource, result and dates; `audit.traceUrl` gives the page
   `DISPAND_TRACE_URL`. Each row counts in `dispand.audit.rows` (by action, and `failed` for a

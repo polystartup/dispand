@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 import type { api } from "./api.ts";
 
 export type Conversation = Awaited<ReturnType<typeof api.runs.conversations>>[number];
@@ -15,4 +16,13 @@ export function conversationTarget(row: Pick<Conversation, "id" | "triggerId" | 
   const search: { run: string; agent?: string; trigger?: string } = { run: row.id };
   if (row.canContinue && !row.isStem && row.agentId && row.triggerId) Object.assign(search, { trigger: row.triggerId, agent: row.agentId });
   return { to: "/assistant", search } as const;
+}
+
+/** Whose a listed conversation is, in one line: its agent, with its person's name when it is someone else's. */
+export function useAgentAndPerson() {
+  const { t } = useTranslation(["shell", "runs"]);
+  return (row: Conversation) => {
+    const agent = row.agentName ?? t("shell:history.unknownAgent");
+    return row.scope === "personal" ? agent : t("shell:history.agentAndPerson", { agent, name: row.startedBy ?? t("runs:formerMember") });
+  };
 }

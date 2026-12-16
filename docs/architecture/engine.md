@@ -251,7 +251,7 @@ scheduled_for)`, so a time never fires twice: `skipped-overlap` while a run of t
   the Assistant answers from them. A transcript or a definition holds whatever its Job read,
   so only a Job on every table reads one (its tool names the table `*`, which no list holds); a
   poll item's id stays out of `cause`; what `runs.*` change stays the run's person's.
-  `runs.list` takes an `agentId`, a `triggerId` and `kind: "chat"` (the Jobs whose own definition opens with a chat), and gives each run a `title`: its first message's first 80 characters, whitespace folded, null before one. It lists the runs of the workspace it is called in that the caller may read (`readableRun`), each that isn't theirs with who started it (`startedBy`), or, with `mine`, the caller's own, which is what a widget, an agent's chat or Your work asks for, as they reopen a run; newest first, `RUNS_PAGE` (50) at a time, keyed on `(created_at, id)`: when more follow, the last run carries `next`, the `cursor` of the next page, which keeps `created_at` as PostgreSQL prints it (to the microsecond), so no run of the boundary's millisecond is skipped. The runs lists read on with "Load more". Your work (`/work`, `routes/_app.work.tsx`, in the sidebar under Stem) is that list with `mine` alone: every run of the person's in the workspace, of every kind (workflow runs, an archived workflow's included, the Jobs they or their triggers started, their chats named by their first message), with its state in words; the All runs tab, which lists everyone's, links to it. Deleting an agent keeps its Jobs (`Engine.deleteAgents`, the one
+  `runs.list` takes an `agentId`, a `triggerId` and `kind: "chat"` (the Jobs whose own definition opens with a chat), and gives each run a `title`: its first message's first 80 characters, whitespace folded, null before one. It lists the runs of the workspace it is called in that the caller may read (`readableRun`), each that isn't theirs with who started it (`startedBy`, null once they may no longer open the workspace), or, with `mine`, the caller's own, which is what a widget, an agent's chat or Your work asks for, as they reopen a run; newest first, `RUNS_PAGE` (50) at a time, keyed on `(created_at, id)`: when more follow, the last run carries `next`, the `cursor` of the next page, which keeps `created_at` as PostgreSQL prints it (to the microsecond), so no run of the boundary's millisecond is skipped. The runs lists read on with "Load more". Your work (`/work`, `routes/_app.work.tsx`, in the sidebar under Stem) is that list with `mine` alone: every run of the person's in the workspace, of every kind (workflow runs, an archived workflow's included, the Jobs they or their triggers started, their chats named by their first message), with its state in words; the All runs tab, which lists everyone's, links to it. Deleting an agent keeps its Jobs (`Engine.deleteAgents`, the one
   path for `agents.delete` and agents selected in `plugins.uninstall`): in the deleting transaction it takes the consult
   lock, then locks the agent's triggers and the agent (`createJob` and the scheduler take them in
   the same order, so a Job being created at that moment is seen or then finds no agent), stops
@@ -479,9 +479,9 @@ UPDATE`, records nothing when the trigger was turned off or changed meanwhile, e
 - **Budgets:** a workspace's monthly budget (`spending/limits.ts`, $50 until a person sets or
   removes it) holds its model calls once the month's settled spend reaches it (`spending/holds.ts`,
   read at use from the month's spending row, which every recorded call moves: `spending/ledger.ts`).
-  Each call also moves its agent's day and month rows (`spending.period`), or, for a person's Stem,
-  that person's, kept whether or not a budget is set; its ledger row names the step's agent (a
-  workflow run's node names it) and keeps `stem` once the person is gone. The same gate, asked for a step (`rootGoing(runId, refused, stepId)`), holds it at a start, a
+  Each call also moves its agent's day and month rows (`spending.period`), and its trigger's, kept
+  whether or not a budget is set; its ledger row names the step's agent (a workflow run's node names
+  it) and keeps that name once the agent is gone. The same gate, asked for a step (`rootGoing(runId, refused, stepId)`), holds it at a start, a
   hand-over, a wake, a chat message and a delivery. Before each model call, a cloud session reserves
   the call's worst case (`Engine.reserveCall`, `spending/reservations.ts`): its estimated input with a
   quarter more at the dearest of the input and cache rates, plus its output cap (`outputCap`: the
@@ -500,19 +500,19 @@ UPDATE`, records nothing when the trigger was turned off or changed meanwhile, e
   context is asked once more without the cap, for that call only: what it may write is then less
   than the cap. A step on its person's own subscription costs nothing and is
   never held, nor is a step with no harness.
-- **Agent and Stem budgets:** an agent's budget (per day or month; none until a person sets one)
-  holds its Jobs, chats, the consults it answers and the workflow steps naming it; Stem's budget for
-  each person ($5 a day until a manager changes it) holds that person's Stem's work alone. Read with
+- **Agent budgets:** an agent's budget (per day or month; none until a person sets one)
+  holds its Jobs, chats, the consults it answers and the workflow steps naming it. Stem's is an
+  ordinary one, written as each Stem is made at $5 a day (`DEFAULT_STEM_BUDGET`, `ensureAssistant`),
+  set by no one: a person changes or removes it as any other. Read with
   the workspace's (`spending/scopes.ts`: `limitsFor`, `periodState`), in lock order (the workspace's
-  row, then the agent's, the trigger's, the Stem's), each call reserves on every row in force and is
+  row, then the agent's, the trigger's), each call reserves on every row in force and is
   held by the first with no room; a held step goes on once none holds it, at the latest of their
   resets, and its mark names whose budget held it (`by`), for its words and its counts
   (`waitingCounts`). A call that needs more than that budget's whole amount is never let past it
   (no cap is lowered for it): its mark says so (`never`), and its words promise no reset, only that
   it goes on once the budget is raised. A person who manages the workspace sets an agent's or a
   trigger's budget and its limit per Job (`spending.setBudget` and `spending.setJobLimit` with
-  `scope: agent` or `trigger`; none, or inherited, deletes its row). A Stem's agent and triggers take
-  no budget or limit per Job of their own: the writes refuse them, and rows set on them are not read.
+  `scope: agent` or `trigger`; none, or inherited, deletes its row), Stem's and its triggers' included.
   A Chat trigger takes no new limit per Job (a chat has none); one set while it was a button holds
   the Jobs it made then, and can be taken back. A trigger is share-locked while its limits are
   written, so its deletion keeps what was set.
@@ -524,8 +524,8 @@ UPDATE`, records nothing when the trigger was turned off or changed meanwhile, e
   (`runs.job_limit_cents`). Deleting an agent stops its Jobs and drops its and its triggers' budgets;
   its spend stays.
 - **Limit per Job:** each Job, and each agent step of a workflow run on its own, may spend at most
-  its own (kept from a deleted trigger), else its trigger's, its agent's, the workspace's ($5 until a person sets it); chats, a person's Stem's
-  Jobs and steps on a person's own subscription have none. Counted from the ledger (`jobLimitOf`), it holds a call as
+  its own (kept from a deleted trigger), else its trigger's, its agent's, the workspace's ($5 until a person sets it); chats
+  and steps on a person's own subscription have none. Counted from the ledger (`jobLimitOf`), it holds a call as
   the budget does, with `jobLimit`, and never lets go at a reset: only once the limit is raised.
   Lowered, it holds a running Job at its next call; `spending.pastJobLimit` (`jobsPast`) tells the
   form beforehand how many running Jobs have already spent the new amount.
@@ -564,11 +564,13 @@ UPDATE`, records nothing when the trigger was turned off or changed meanwhile, e
   holds it); a stop or a drop of one budget acts on what names it while that budget still holds it,
   even if another budget, spent since, would be named first at the next sweep or tick.
   A reached budget opens one Inbox item (`spending/items.ts`), to whoever last set it while they
-  manage, else the organization owner (a person's Stem's to that person). Its period's reach is
+  manage, else the organization owner. Its period's reach is
   claimed on its spending row; a top-up or a raise closes the item in its own write and lets the
   period be told reached again, so a reach after it opens a new item, pushed once. A person's own
   chat or button Job paused at it after the item closed opens it again, once per person and period,
-  naming no one; a chat its recipient can't read is told as a private conversation, with no more than the time it paused. "Don't tell me again this month" (an agent's or a trigger's) closes it and keeps
+  naming no one; a conversation its recipient can't read, or a Job it consulted, is told as a private conversation, with no more than the time it paused.
+  The budget's own heading still names its agent or trigger, since the budget is theirs, and the item's Audit row carries no
+  trace, which the conversation's other rows share. "Don't tell me again this month" (an agent's or a trigger's) closes it and keeps
   that budget's later reaches to the Audit until its month ends in the budget time zone (or until
   the Audit sweep removes its period's record, under an Audit period shorter than that). An item
   opened again for a person's own work never moves to another recipient, who may not read that
@@ -582,7 +584,11 @@ UPDATE`, records nothing when the trigger was turned off or changed meanwhile, e
   manage, else the organization's owner, and to the owner when its addressee loses the role.
   "Let them go on, up to $X each" sets each shown Job's own limit (`runs.job_limit_cents`) and
   "Stop" stops them, each only for the Jobs it showed that are still on it, with
-  `budget.jobLimitAnswered`; nothing answers it for its addressee.
+  `budget.jobLimitAnswered`; nothing answers it for its addressee. A Job a conversation consulted is
+  its person's alone to stop: a manager only lets it go on, and while they can't read it, the item and
+  its push say no more than that a private conversation paused (`hiddenSource`). A Job past a lowered limit that isn't held yet
+  is said to wait at its next model call, not to be paused, nor, a private conversation's, what it does meanwhile; once its run is deleted, the closed item names no agent and no conversation, since nothing
+  says any more whether it was private. A closed item says what happened, never that something waits.
 - **CLI sessions (protocol 42):** a runner reports what its CLI's calls used once they end (`usage`),
   so a CLI session reserves nothing and can pass a limit by what it spent since its last report.
   Each report is priced at its harness's prices (a manager's, else the list's: Anthropic's for

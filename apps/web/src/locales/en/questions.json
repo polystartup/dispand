@@ -472,9 +472,6 @@
       "budget": {
         "workspace": "this workspace's budget",
         "workspace_month": "this workspace's monthly budget",
-        "stem": "Stem's budget, for each person",
-        "stem_day": "Stem's daily budget, for each person",
-        "stem_month": "Stem's monthly budget, for each person",
         "agent": "{{name}}'s budget",
         "agent_day": "{{name}}'s daily budget",
         "agent_month": "{{name}}'s monthly budget",
@@ -584,7 +581,8 @@
     "noFit": "No one listed fits",
     "creator": "The person picked can't be asked",
     "previous": "{{name}} can no longer be asked",
-    "timedOut": "{{name}} didn't answer in 72 h"
+    "timedOut": "{{name}} didn't answer in 72 h",
+    "formerMember": "A former member"
   },
   "consent": {
     "prompt": "Someone else answered this on your personal action. It continues with your subscription only once you agree.",
@@ -629,7 +627,14 @@
   "jobLimit": {
     "title_one": "A Job of {{agent}} reached its {{limit}} limit",
     "title_other": "{{count}} Jobs of {{agent}} reached their {{limit}} limit",
+    "titleThen": "Jobs of {{agent}} reached their limit per Job",
     "text": "They wait before their next model call, until someone answers: a limit per Job never resets.",
+    "running": "Each waits at its next model call, if it doesn't already, until someone answers: a limit per Job never resets.",
+    "gone": "A Job reached a limit per Job",
+    "private": "A private conversation reached a limit per Job",
+    "privateText": "An agent it asked waits before its next model call, until someone answers: a limit per Job never resets.",
+    "privateNext": "An agent it asked waits at its next model call, if it doesn't already, until someone answers: a limit per Job never resets.",
+    "notYours": "Only the person it works for can stop it.",
     "done": { "letGoOn": "Let go on, up to {{amount}} each", "stopped": "Stopped", "released": "No limit per Job holds them any more" },
     "jobs": "Its Jobs",
     "job": "Job started {{time}}",
@@ -651,8 +656,8 @@
       "title_other": "Stop these {{count}} Jobs?",
       "text_one": "It ends now, before its next model call. What it did so far stays.",
       "text_other": "They end now, before their next model call. What they did so far stays.",
-      "keep_one": "Keep it paused",
-      "keep_other": "Keep them paused",
+      "keep_one": "Don't stop it",
+      "keep_other": "Don't stop them",
       "stop_one": "Stop it",
       "stop_other": "Stop them"
     },
@@ -673,12 +678,10 @@
       "trigger": {
         "day": "{{trigger}}, a trigger of {{agent}}, reached its daily budget",
         "month": "{{trigger}}, a trigger of {{agent}}, reached its monthly budget"
-      },
-      "stem": { "day": "Your Stem reached its daily budget", "month": "Your Stem reached its monthly budget" }
+      }
     },
     "reset": { "day": "at midnight", "dayZoned": "at midnight ({{zone}})", "month": "on {{date}}" },
     "goesOn": "Its work goes on {{reset}} under the same budget, whether or not anyone answers.",
-    "stemGoesOn": "Its work goes on {{reset}}.",
     "wait": { "day": "Wait until midnight", "month": "Wait until {{date}}" },
     "waited": { "day": "Waited until midnight", "month": "Waited until {{date}}" },
     "toppedUp": { "day": "Let it spend {{amount}} more today", "month": "Let it spend {{amount}} more this month" },
@@ -727,10 +730,14 @@
       "job": "A Job has been paused since {{time}}.",
       "private": "A private conversation has been paused since {{time}}."
     },
+    "reopenedThen": {
+      "chat": "A chat paused at {{time}}.",
+      "job": "A Job paused at {{time}}.",
+      "private": "A private conversation paused at {{time}}."
+    },
     "others": {
       "title": "Also limited by:",
       "workspace": "This workspace",
-      "stem": "Your Stem",
       "trigger": "{{name}} (a trigger)",
       "another": "Another limit",
       "under": "{{name}}: {{spent}} of {{limit}} {{period}} · resets {{reset}}",
@@ -745,8 +752,7 @@
       "names": {
         "workspace": "the workspace budget",
         "agent": "{{name}}'s budget",
-        "trigger": "{{name}}'s budget",
-        "stem": "your Stem's budget"
+        "trigger": "{{name}}'s budget"
       }
     },
     "topTrigger": "Spending most: {{name}} ({{amount}})",

@@ -61,8 +61,8 @@ export type Call = {
 /**
  * Records a cloud model call: its row, priced now at the harness's price for its model, and the
  * totals of the periods it started in: the workspace's month, and its agent's and its Job's trigger's
- * day and month, or its person's Stem's (all kept whether or not a budget is set, so one set later
- * counts the whole period). Its agent is the step's: a workflow run's node names it. Its trigger is the
+ * day and month (all kept whether or not a budget is set, so one set later counts the whole
+ * period). Its agent is the step's: a workflow run's node names it. Its trigger is the
  * one the Job keeps, a deleted one too. A later price change leaves it.
  */
 export async function recordCall(db: Db, call: Call): Promise<void> {
@@ -86,11 +86,7 @@ export async function recordCall(db: Db, call: Call): Promise<void> {
       // Its step was deleted meanwhile (its run, by retention): nothing left to count it toward.
       if (!who) return;
       const agentId = (await stepAgentId(tx, who.run, who.nodeId)) ?? null;
-      const [agent] = agentId
-        ? await tx.select({ name: agents.name, builtIn: agents.builtIn, ownerId: agents.ownerId }).from(agents).where(eq(agents.id, agentId))
-        : [];
-      const stem = agent?.builtIn === "assistant";
-      const personId = stem ? agent.ownerId : null;
+      const [agent] = agentId ? await tx.select({ name: agents.name }).from(agents).where(eq(agents.id, agentId)) : [];
       const price = call.price ?? (await priceOf(tx, call.harness, call.model));
       const c = countsOf(call.usage);
       const cost = call.personal ? 0 : costOf(price, c);
@@ -106,8 +102,6 @@ export async function recordCall(db: Db, call: Call): Promise<void> {
         agentName: agent?.name ?? (agentId === who.run.agentId ? who.runAgentName : null),
         triggerId: who.triggerId,
         triggerName: who.triggerName,
-        personId,
-        stem,
         inputTokens: c.input,
         cacheReadTokens: c.cacheRead,
         cacheWriteTokens: c.cacheWrite,
@@ -120,43 +114,23 @@ export async function recordCall(db: Db, call: Call): Promise<void> {
         personal: !!call.personal,
       });
       const zone = await lockedZone(tx, who.workspaceId);
-      const add = (row: Pick<typeof spending.$inferInsert, "scope" | "agentId" | "triggerId" | "personId" | "period" | "periodStart" | "periodEnd">) =>
+      const add = (row: Pick<typeof spending.$inferInsert, "scope" | "agentId" | "triggerId" | "period" | "periodStart" | "periodEnd">) =>
         tx
           .insert(spending)
           .values({ id: newId("spend"), workspaceId: who.workspaceId, settledMicros: cost, ...row })
           .onConflictDoUpdate({
-            target: [
-              spending.workspaceId,
-              spending.scope,
-              spending.agentId,
-              spending.triggerId,
-              spending.personId,
-              spending.runId,
-              spending.period,
-              spending.periodStart,
-            ],
+            target: [spending.workspaceId, spending.scope, spending.agentId, spending.triggerId, spending.runId, spending.period, spending.periodStart],
             set: { settledMicros: sql`${spending.settledMicros} + ${cost}` },
           });
-      // In the fixed order: the workspace's row, then the agent's, the trigger's, or the Stem's, each day before its month.
+      // In the fixed order: the workspace's row, then the agent's, then the trigger's, each day before its month.
       // A call on a person's own subscription moves none of them.
       const month = await periodOf(tx, "month", zone, call.at);
       if (!call.personal) await add({ scope: "workspace", periodStart: month.start, periodEnd: month.end });
-      // A Stem whose person is gone counts toward the workspace only, never as an agent of its own.
-      const subject = call.personal
-        ? null
-        : stem
-          ? personId
-            ? { scope: "stem" as const, personId }
-            : null
-          : agentId
-            ? { scope: "agent" as const, agentId }
-            : null;
-      for (const period of subject ? BUDGET_PERIODS : []) {
+      for (const period of !call.personal && agentId ? BUDGET_PERIODS : []) {
         const p = await periodOf(tx, period, zone, call.at);
-        await add({ ...subject!, period, periodStart: p.start, periodEnd: p.end });
+        await add({ scope: "agent", agentId, period, periodStart: p.start, periodEnd: p.end });
       }
-      // A Stem's triggers take no budget of their own.
-      for (const period of !call.personal && !stem && who.triggerId ? BUDGET_PERIODS : []) {
+      for (const period of !call.personal && who.triggerId ? BUDGET_PERIODS : []) {
         const p = await periodOf(tx, period, zone, call.at);
         await add({ scope: "trigger", triggerId: who.triggerId, period, periodStart: p.start, periodEnd: p.end });
       }

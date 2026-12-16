@@ -1,7 +1,7 @@
-import { and, countDistinct, eq, gte, inArray, isNull, lt, sql } from "drizzle-orm";
+import { and, countDistinct, eq, gte, inArray, isNull, lt, max, type SQLWrapper, sql } from "drizzle-orm";
 import { recordAudit, recordAuditAfter } from "../audit/record.ts";
 import type { Db, Tx } from "../db/client.ts";
-import { agents, runs, spending, spendingCalls, stepRuns } from "../db/schema.ts";
+import { audit, runs, spending, spendingCalls, stepRuns } from "../db/schema.ts";
 import { ACTIVE_RUN } from "../engine/discovery.ts";
 import { emitLog, meter, untraced } from "../telemetry/index.ts";
 import type { PendingAction } from "../db/jsonb.ts";
@@ -13,8 +13,7 @@ import { type Applying, noRoom, periodState, type Subject } from "./scopes.ts";
 
 // What a budget's holds tell: a Job paused at it, once per pause (the step's mark, never the
 // Audit trail, says it was told); the budget reached, once per period (again once a top-up or a
-// raise let its item go), claimed on its spending row; and its work going on again. A person's Stem's work is told by the `stem` actor, whose row
-// the writer keeps free of any person, Job or amount (`audit/record.ts`).
+// raise let its item go), claimed on its spending row; and its work going on again.
 
 const counts = meter("spending");
 
@@ -28,29 +27,23 @@ export type ResumedWhy = "reset" | "raise" | "removal" | "top-up";
 export type JobSpend = { limitMicros: number; spentMicros: number };
 
 /** Whose budget a row is about, as the step's mark keeps it (`PendingAction.by`); `job` for a limit per Job. */
-export type HeldBy = { scope: "workspace" | "agent" | "trigger" | "stem"; id?: string; period: BudgetPeriod } | { scope: "job"; agentId?: string };
+export type HeldBy = { scope: "workspace" | "agent" | "trigger"; id?: string; period: BudgetPeriod } | { scope: "job"; agentId?: string };
 
 /**
  * A step newly held by a budget (`scope`: whose, the workspace's by default), or by its limit per
- * Job (`job`): its Job's `job.paused`. A person's Stem's names no one. A workflow run's step writes
- * none, as no workflow step does.
+ * Job (`job`): its Job's `job.paused`. A workflow run's step writes none, as no workflow step does.
  */
 export async function recordPaused(tx: Tx, stepId: string, reason: Hold, job?: JobSpend, scope: Subject["scope"] = "workspace"): Promise<void> {
   const [run] = await tx
-    .select({ id: runs.id, workspaceId: runs.workspaceId, ownerId: runs.ownerId, agentId: runs.agentId, source: runs.source, builtIn: agents.builtIn })
+    .select({ id: runs.id, workspaceId: runs.workspaceId, ownerId: runs.ownerId, agentId: runs.agentId, source: runs.source })
     .from(stepRuns)
     .innerJoin(runs, eq(runs.id, stepRuns.runId))
-    .leftJoin(agents, eq(agents.id, runs.agentId))
     .where(eq(stepRuns.id, stepId));
   if (!run) return;
   counts.counter("dispand.spending.pauses", { description: "Steps a budget held" }).add(1, { "dispand.pause.reason": reason });
   emitLog("spending", "info", "step held at a budget", { "dispand.step.id": stepId, "dispand.pause.reason": reason });
   if (run.source !== "agent") return;
   const details = job ? ({ reason, scope: "job", limit: toCents(job.limitMicros), spent: toCents(job.spentMicros) } as const) : ({ reason, scope } as const);
-  if (run.builtIn === "assistant") {
-    await recordAudit(tx, { workspaceId: run.workspaceId, ownerId: null, actor: { type: "stem" }, action: "job.paused", resource: { type: "job" }, details });
-    return;
-  }
   await recordAudit(tx, {
     workspaceId: run.workspaceId,
     ownerId: run.ownerId,
@@ -61,6 +54,16 @@ export async function recordPaused(tx: Tx, stepId: string, reason: Hold, job?: J
     resource: { type: "job", id: run.id },
     details,
   });
+}
+
+/** When each of `jobs` last paused, from its `job.paused`: none for a workflow run, which writes none. */
+export async function lastPaused(db: Db | Tx, workspaceId: string, jobs: string[] | SQLWrapper): Promise<Map<string | null, Date | null>> {
+  const rows = await db
+    .select({ jobId: audit.jobId, at: max(audit.at) })
+    .from(audit)
+    .where(and(eq(audit.workspaceId, workspaceId), eq(audit.action, "job.paused"), inArray(audit.jobId, jobs)))
+    .groupBy(audit.jobId);
+  return new Map(rows.map((r) => [r.jobId, r.at]));
 }
 
 /** The steps of a workspace's active runs a budget's subject holds, by the mark (`PendingAction.by`): the workspace's own when it names none. */
@@ -89,16 +92,15 @@ export const sameBy = (a: PendingAction["by"], b: PendingAction["by"]) =>
 export const byOf = (b: Applying): Exclude<HeldBy, { scope: "job" }> =>
   b.scope === "workspace"
     ? { scope: "workspace", period: b.budget.period }
-    : { scope: b.scope, id: b.scope === "agent" ? b.agentId : b.scope === "trigger" ? b.triggerId : b.personId, period: b.budget.period };
+    : { scope: b.scope, id: b.scope === "agent" ? b.agentId : b.triggerId, period: b.budget.period };
 
 /**
  * The budget a hold names (`named`), as it is in force now, reached in its current period: claimed
  * on its spending row (`reached_at`, the row made first for a budget reached before any call), so
  * however many steps it holds, it is told once per period, and again once a top-up or a raise let
  * its item go (`spending/items.ts`), with its amounts by kind, what the next call could cost
- * (`needMicros`, when a call was held) and the Jobs it holds then. An agent's names the agent; a
- * person's Stem's is told by the `stem` actor, with no person or amount. Told already, the hold of a
- * person's own chat or button Job (`runId`) may open its item again (`reopenFor`).
+ * (`needMicros`, when a call was held) and the Jobs it holds then. An agent's names the agent. Told
+ * already, the hold of a person's own chat or button Job (`runId`) may open its item again (`reopenFor`).
  */
 export async function recordReached(
   tx: Tx,
@@ -140,13 +142,7 @@ export async function recordReached(
           eq(spendingCalls.planLogin, true),
           gte(spendingCalls.at, row!.start!),
           lt(spendingCalls.at, row!.end!),
-          b.scope === "agent"
-            ? eq(spendingCalls.agentId, b.agentId)
-            : b.scope === "trigger"
-              ? eq(spendingCalls.triggerId, b.triggerId)
-              : b.scope === "stem"
-                ? eq(spendingCalls.personId, b.personId)
-                : undefined,
+          b.scope === "agent" ? eq(spendingCalls.agentId, b.agentId) : b.scope === "trigger" ? eq(spendingCalls.triggerId, b.triggerId) : undefined,
         ),
       );
     return {
@@ -171,12 +167,12 @@ export async function recordReached(
     .from(stepRuns)
     .innerJoin(runs, eq(runs.id, stepRuns.runId))
     .where(and(eq(runs.workspaceId, workspaceId), inArray(runs.status, ACTIVE_RUN), heldByMark(by)));
-  // About the budget, not the Job whose call reached it (a person's Stem's, maybe): it keeps no trace.
+  // About the budget, not the Job whose call reached it (a private conversation, maybe): it keeps no trace.
   await untraced(() =>
     recordAudit(tx, {
       workspaceId,
       ownerId: null,
-      actor: b.scope === "stem" ? { type: "stem" } : { type: "scheduler" },
+      actor: { type: "scheduler" },
       agentId: b.scope === "agent" ? b.agentId : null,
       action: "budget.reached",
       resource: { type: "budget" },
@@ -204,7 +200,7 @@ export async function recordReached(
 /**
  * A Job held at its limit per Job: `budget.jobLimitReached`, with the limit, what it spent and what
  * its next call could cost (`needMicros`). Told once per pause, from the step's mark, as `job.paused`
- * is. Chats and a person's Stem's Jobs have no such limit.
+ * is. Chats have no such limit.
  */
 export async function recordJobLimitReached(tx: Tx, stepId: string, job: JobSpend, needMicros: number): Promise<void> {
   const [run] = await tx
@@ -231,14 +227,13 @@ export async function recordJobLimitReached(tx: Tx, stepId: string, job: JobSpen
 
 /**
  * Work a budget held going on again (`by`: whose, as the steps' marks named it; `job` for a limit
- * per Job): `jobs` of its runs, and why. Written once their release has run. A person's Stem's is
- * told by the `stem` actor.
+ * per Job): `jobs` of its runs, and why. Written once their release has run.
  */
 export async function recordResumed(db: Db, workspaceId: string, by: HeldBy, jobs: number, why: ResumedWhy): Promise<void> {
   await recordAuditAfter(db, {
     workspaceId,
     ownerId: null,
-    actor: by.scope === "stem" ? { type: "stem" } : { type: "scheduler" },
+    actor: { type: "scheduler" },
     // An agent's budget, or the limit per Job of the agent whose Jobs go on.
     agentId: by.scope === "agent" ? (by.id ?? null) : by.scope === "job" ? (by.agentId ?? null) : null,
     action: "budget.resumed",

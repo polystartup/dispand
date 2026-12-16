@@ -15,16 +15,12 @@ import {
   AuditDetails,
   type AuditResource,
   type AuditResult,
-  STEM_ACTIONS,
-  STEM_DETAILS,
 } from "./model.ts";
 
 // The one writer of Audit rows. A row that records a database change is written in
 // that change's transaction (`recordAudit`), so a change rolled back leaves no row; one that
 // records a call outside the database is written after it (`recordAuditAfter`), and a failure to
-// write it is logged, never turned into a refusal of the call. A person's Stem's row (the `stem`
-// actor) is written with no person, Job, agent, resource id, trace or amount, whatever its writer
-// passed: what is never stored can't be read back.
+// write it is logged, never turned into a refusal of the call.
 
 const counts = meter("audit");
 
@@ -65,25 +61,22 @@ export const calledBy = (context: Pick<InitialContext, "job"> & { actorId: strin
 });
 
 const Id = z.string().regex(/^[A-Za-z0-9_.:-]{1,200}$/);
-const Entry = z
-  .object({
-    workspaceId: Id.optional(),
-    ownerId: Id.nullable(),
-    actor: z.discriminatedUnion("type", [
-      z.strictObject({ type: z.literal("user"), userId: Id }),
-      z.strictObject({ type: z.literal("job"), runId: Id }),
-      z.strictObject({ type: z.literal("agent"), agentId: Id }),
-      z.strictObject({ type: z.literal("scheduler") }),
-      z.strictObject({ type: z.literal("stem") }),
-    ]),
-    agentId: Id.nullish(),
-    jobId: Id.nullish(),
-    action: z.enum(AUDIT_ACTIONS),
-    resource: z.strictObject({ type: z.enum(AUDIT_RESOURCES), id: Id.nullish() }),
-    result: z.enum(AUDIT_RESULTS).default("ok"),
-    details: AuditDetails.default({}),
-  })
-  .refine((e) => e.actor.type !== "stem" || (STEM_ACTIONS as readonly string[]).includes(e.action), "a Stem's row records only its work");
+const Entry = z.object({
+  workspaceId: Id.optional(),
+  ownerId: Id.nullable(),
+  actor: z.discriminatedUnion("type", [
+    z.strictObject({ type: z.literal("user"), userId: Id }),
+    z.strictObject({ type: z.literal("job"), runId: Id }),
+    z.strictObject({ type: z.literal("agent"), agentId: Id }),
+    z.strictObject({ type: z.literal("scheduler") }),
+  ]),
+  agentId: Id.nullish(),
+  jobId: Id.nullish(),
+  action: z.enum(AUDIT_ACTIONS),
+  resource: z.strictObject({ type: z.enum(AUDIT_RESOURCES), id: Id.nullish() }),
+  result: z.enum(AUDIT_RESULTS).default("ok"),
+  details: AuditDetails.default({}),
+});
 
 /** The details as stored: strings cut, any value equal to an opened secret dropped, the whole within `MAX_DETAILS`. */
 function cutDetails(details: AuditDetails): AuditDetails {
@@ -103,10 +96,8 @@ function cutDetails(details: AuditDetails): AuditDetails {
 async function insert(db: Db | Tx, entry: AuditEntry): Promise<void> {
   // Throws on an entry outside the schema: its transaction fails with it.
   const parsed = Entry.parse(entry);
-  const stem = parsed.actor.type === "stem";
-  const agentId = stem
-    ? null
-    : parsed.actor.type === "agent"
+  const agentId =
+    parsed.actor.type === "agent"
       ? parsed.actor.agentId
       : parsed.agentId !== undefined
         ? parsed.agentId
@@ -115,22 +106,20 @@ async function insert(db: Db | Tx, entry: AuditEntry): Promise<void> {
           : null;
   const workspaceId = parsed.workspaceId ?? (await db.select({ workspaceId: runs.workspaceId }).from(runs).where(eq(runs.id, parsed.jobId!)))[0]?.workspaceId;
   if (!workspaceId) throw new Error("audit row with no workspace");
-  const resourceId = !stem && parsed.resource.id && !isOpenedSecret(parsed.resource.id) ? parsed.resource.id : null;
-  const details = stem ? Object.fromEntries(STEM_DETAILS.flatMap((k) => (parsed.details[k] === undefined ? [] : [[k, parsed.details[k]]]))) : parsed.details;
+  const resourceId = parsed.resource.id && !isOpenedSecret(parsed.resource.id) ? parsed.resource.id : null;
   await db.insert(audit).values({
     id: `aud_${nextUlid()}`,
     workspaceId,
-    ownerId: stem ? null : parsed.ownerId,
+    ownerId: parsed.ownerId,
     actor: parsed.actor,
     actorAgentId: agentId,
-    jobId: stem ? null : (parsed.jobId ?? null),
+    jobId: parsed.jobId ?? null,
     action: parsed.action,
     resourceType: parsed.resource.type,
     resourceId,
     result: parsed.result,
-    details: cutDetails(details),
-    // A Job's rows share its trace: a Stem's row would lead back to its Job.
-    traceId: stem ? null : (currentTraceId() ?? null),
+    details: cutDetails(parsed.details),
+    traceId: currentTraceId() ?? null,
   });
 }
 

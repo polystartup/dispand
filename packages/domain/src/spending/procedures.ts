@@ -12,7 +12,7 @@ import { emitLog, meter } from "../telemetry/index.ts";
 import { privateViewer, readableRun, stillReadable } from "../workspace/access.ts";
 import { type HeldBy, heldByMark } from "./audit.ts";
 import { jobsPast } from "./past.ts";
-import { claimDecided, rearmStems, topUp as topUpBudget } from "./items.ts";
+import { claimDecided, topUp as topUpBudget } from "./items.ts";
 import { reconcileJobLimits } from "./job-items.ts";
 import { jobSpending } from "./job.ts";
 import { monthReads } from "./reads.ts";
@@ -27,7 +27,6 @@ import {
   setAgentJobLimit,
   setJobLimit as putJobLimit,
   setPrice as putPrice,
-  setStemBudget,
   setTimeZone as putTimeZone,
   setTriggerBudget,
   setTriggerJobLimit,
@@ -94,9 +93,6 @@ async function changing(w: Writer, write: (tx: Tx, at: Setter) => Promise<Change
     if (change.setting === "agentBudget" && change.after) await claimDecided(tx, at.workspaceId, { scope: "agent", agentId: change.agentId }, change.after);
     if (change.setting === "triggerBudget" && change.after)
       await claimDecided(tx, at.workspaceId, { scope: "trigger", triggerId: change.triggerId, name: change.triggerName }, change.after);
-    // Raised (or another period kind): every person's Stem's period with room now may be told reached again.
-    if (change.setting === "stemBudget" && (change.after.period !== change.before.period || change.after.cents > change.before.cents))
-      await rearmStems(tx, at.workspaceId, change.after, now(w));
     // Why held work goes on, for its `budget.resumed`: a budget removed, else raised (or another limit changed).
     const removed = (change.setting === "budget" || change.setting === "agentBudget" || change.setting === "triggerBudget") && change.after === null;
     return w.engine.budgetChanged(tx, w.at.workspaceId, removed ? "removal" : "raise");
@@ -151,12 +147,11 @@ const prices = memberProcedure.handler(({ context }) => harnessPrices(context.db
 export const OwnBudget = z.object({ period: z.enum(BUDGET_PERIODS), cents: Cents }).nullable();
 
 /**
- * The workspace's monthly budget (null: none); Stem's budget for each person, per day or per month,
- * which is never none; or an agent's or a trigger's budget, per day or per month (null: none).
+ * The workspace's monthly budget (null: none), or an agent's or a trigger's budget, per day or per
+ * month (null: none).
  */
 export const BudgetInput = z.discriminatedUnion("scope", [
   z.object({ scope: z.literal("workspace"), cents: Cents.nullable() }),
-  z.object({ scope: z.literal("stem"), period: z.enum(BUDGET_PERIODS), cents: Cents }),
   z.object({ scope: z.literal("agent"), agentId: z.string(), budget: OwnBudget }),
   z.object({ scope: z.literal("trigger"), triggerId: z.string(), budget: OwnBudget }),
 ]);
@@ -166,8 +161,6 @@ export function changeBudget(w: Writer, input: z.infer<typeof BudgetInput>): Pro
     switch (input.scope) {
       case "workspace":
         return setWorkspaceBudget(tx, at, input.cents);
-      case "stem":
-        return setStemBudget(tx, at, { cents: input.cents, period: input.period });
       case "agent":
         return setAgentBudget(tx, at, input.agentId, input.budget);
       case "trigger":
@@ -278,20 +271,23 @@ const setPrice = managerProcedure
     await changePrice(person(context), input);
   });
 
-/** Whose budget, as "What waits" names it: the workspace's, an agent's, a trigger's, or the reader's own Stem's. */
+/** Whose budget, as "What waits" names it: the workspace's, an agent's or a trigger's. */
 const WaitsSubject = z.discriminatedUnion("scope", [
   z.object({ scope: z.literal("workspace") }),
   z.object({ scope: z.literal("agent"), agentId: z.string() }),
   z.object({ scope: z.literal("trigger"), triggerId: z.string() }),
-  z.object({ scope: z.literal("stem") }),
 ]);
 /** At most this many ids an action names: what its confirmation counted (`MAX_IDS`, as the groups name them). */
 const Ids = z.array(z.string()).max(MAX_IDS);
 
+/** Whether the person manages the workspace, as they were admitted. */
+const managing = ({ access }: Admitted) => access.role === "owner" || access.role === "manager";
+
 /**
  * The budget `subject` names, as the steps' marks name it (by its subject alone, whatever its
- * period), or none: another person's Stem, or its trigger, holds nothing to this reader, exactly as
- * an id that names nothing, so neither is ever told apart. A deleted trigger's budget outlives it.
+ * period), or none: another person's Stem, or its trigger, holds nothing to a member, exactly as an
+ * id that names nothing, so neither is ever told apart. A person who manages the workspace gets its
+ * item, and reads what it holds as counts alone (`whatWaits`). A deleted trigger's budget outlives it.
  */
 async function heldByOf(
   context: InitialContext & Admitted,
@@ -304,14 +300,14 @@ async function heldByOf(
       : subject.scope === "trigger"
         ? inArray(agents.id, context.db.select({ id: triggers.agentId }).from(triggers).where(eq(triggers.id, subject.triggerId)))
         : null;
-  if (ofAgent) {
+  if (ofAgent && (context.job || !managing(context))) {
     const [stem] = await context.db
       .select({ id: agents.id })
       .from(agents)
       .where(and(ofAgent, eq(agents.workspaceId, context.access.workspaceId), isNotNull(agents.builtIn), ne(agents.ownerId, readerId)));
     if (stem) return null;
   }
-  const id = subject.scope === "agent" ? subject.agentId : subject.scope === "trigger" ? subject.triggerId : subject.scope === "stem" ? readerId : undefined;
+  const id = subject.scope === "agent" ? subject.agentId : subject.scope === "trigger" ? subject.triggerId : undefined;
   return { scope: subject.scope, id, period: "month" };
 }
 
@@ -319,15 +315,14 @@ async function heldByOf(
 const waits = memberProcedure.input(z.object({ subject: WaitsSubject })).handler(async ({ input, context }) => {
   const who = await reader(context);
   const by = await heldByOf(context, who.id, input.subject);
-  const manages = context.access.role === "owner" || context.access.role === "manager";
-  return by ? whatWaits(context.db, context.access.workspaceId, by, { ...who, manages }) : NOTHING_WAITS;
+  return by ? whatWaits(context.db, context.access.workspaceId, by, { ...who, manages: managing(context) }) : NOTHING_WAITS;
 });
 
-/** `budget.stopped` about `by`'s budget, by `userId`: what it stopped or dropped. A person's Stem's by the `stem` actor, naming no one. */
+/** `budget.stopped` about `by`'s budget, by `userId`: what it stopped or dropped. */
 const stoppedRow = (workspaceId: string, by: Exclude<HeldBy, { scope: "job" }>, userId: string, details: { jobs: number } | { items: number }): AuditEntry => ({
   workspaceId,
-  ownerId: by.scope === "stem" ? null : userId,
-  actor: by.scope === "stem" ? { type: "stem" } : { type: "user", userId },
+  ownerId: userId,
+  actor: { type: "user", userId },
   agentId: by.scope === "agent" ? by.id! : null,
   action: "budget.stopped",
   resource: { type: "budget" },
@@ -347,7 +342,7 @@ const stopJobs = memberProcedure
     const by = await heldByOf(context, who.id, input.subject);
     if (!by || input.runIds.length === 0) return { jobs: 0 };
     const workspaceId = context.access.workspaceId;
-    const manages = context.access.role === "owner" || context.access.role === "manager";
+    const manages = managing(context);
     const { stopped, out } = await context.db.transaction(async (tx) => {
       // Only runs the reader may stop are locked, then checked again under the locks, and the hold read at use (`stillHeld`).
       const named = await stoppable(tx, workspaceId, by, { ...who, manages }, input.runIds);

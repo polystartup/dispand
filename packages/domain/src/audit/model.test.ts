@@ -29,7 +29,6 @@ test("audit details accept a budget's cents, millionths, counts, fixed words and
     timeZoneBefore: "UTC",
     why: "top-up",
     answer: "let-go-on",
-    via: "stem",
     reason: "jobLimit",
   };
   expect(AuditDetails.parse(details)).toEqual(details);
