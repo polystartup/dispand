@@ -33,14 +33,18 @@ function mount() {
   );
 }
 
-test("JobList shows the agent's Jobs newest first with their trigger name", async () => {
+test("JobList shows the agent's Jobs newest first with their trigger name, and who started one that isn't the reader's", async () => {
   // As `runs.list` gives them: newest first.
-  fake.runs.list.mockResolvedValue([job("run_2", "trigger_1", "running", "2026-11-05T10:00:00Z"), job("run_1", null, "succeeded", "2026-11-05T09:00:00Z")]);
+  fake.runs.list.mockResolvedValue([
+    job("run_2", "trigger_1", "running", "2026-11-05T10:00:00Z"),
+    { ...job("run_1", null, "succeeded", "2026-11-05T09:00:00Z"), startedBy: "Ana" },
+  ]);
   fake.triggers.list.mockResolvedValue([triggerRow({ id: "trigger_1", name: "Morning mail" })]);
   mount();
   const rows = await screen.findAllByRole("listitem");
   expect(rows.map((r) => r.textContent)).toEqual([expect.stringContaining("Morning mail"), expect.stringContaining("Deleted trigger")]);
   expect(rows[0]!.textContent).toContain("running");
+  expect(rows.map((r) => r.textContent.includes("Ana · "))).toEqual([false, true]);
   expect(fake.runs.list.mock.calls[0]![0]).toEqual({ agentId: "agent_1" });
 });
 
@@ -62,7 +66,7 @@ test("JobList says when the agent has no Job yet", async () => {
 
 test("JobList shows an asker waiting on the agent it consulted, and a consulted Job's origin in place of its trigger", async () => {
   fake.runs.list.mockResolvedValue([
-    { ...job("run_2", null, "running", "2026-11-05T10:00:00Z"), trigger: { type: "consult", questionId: "q1", outputs: {} }, consultedBy: "Asker" },
+    { ...job("run_2", null, "running", "2026-11-05T10:00:00Z"), trigger: { type: "consult" }, consultedBy: "Asker" },
     { ...job("run_1", "trigger_1", "waiting", "2026-11-05T09:00:00Z"), waitingOn: "Architect" },
   ]);
   fake.triggers.list.mockResolvedValue([triggerRow({ id: "trigger_1", name: "Morning mail" })]);

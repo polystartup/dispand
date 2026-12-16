@@ -150,7 +150,7 @@ test("Stem's chat starts a Job of its chat trigger with the first message", asyn
   await waitFor(() => expect(fake.runs.sendChat.mock.calls[0]![0]).toEqual({ runId: "run_1", text: "Which agents touch Matters?" }));
   expect(fake.jobs.start.mock.calls[0]![0]).toEqual({ triggerId: "trigger_chat", timezone: localTimezone(), changeSeen: null });
   // Only Stem's chat Jobs are followed.
-  expect(fake.runs.list.mock.calls[0]![0]).toEqual({ triggerId: "trigger_chat", kind: "chat" });
+  expect(fake.runs.list.mock.calls[0]![0]).toEqual({ triggerId: "trigger_chat", kind: "chat", mine: true });
   // The URL takes the conversation it started.
   expect(opened).toEqual(["run_1"]);
 });
@@ -226,7 +226,7 @@ test("Stem without a chat gets one when its page opens, never the first run", as
   mount();
   expect(await screen.findByRole("region", { name: "Stem" })).toBeTruthy();
   expect(fake.agents.chat.mock.calls.map((c) => c[0])).toEqual([{ agentId: "agent_a" }]);
-  expect(fake.runs.list.mock.calls[0]![0]).toEqual({ triggerId: "made", kind: "chat" });
+  expect(fake.runs.list.mock.calls[0]![0]).toEqual({ triggerId: "made", kind: "chat", mine: true });
   expect(fake.agents.ensureAssistant).not.toHaveBeenCalled();
 });
 

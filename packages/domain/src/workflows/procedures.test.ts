@@ -99,6 +99,7 @@ test("an agent used by a run still going cannot be deleted, even once the workfl
     {
       ...got.run,
       workflowName: "Ship",
+      startedBy: null,
       queued: false,
       title: null,
       waitingOn: null,

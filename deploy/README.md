@@ -48,7 +48,8 @@ Run them from this folder; run both again to update, after a backup (below). Ope
 
 Dispand needs HTTPS, with HTTP/2 for several tabs. Plain HTTP is for a first try only, on a network
 you trust: your password and API keys cross it unencrypted. For that, set `BETTER_AUTH_URL` in
-`compose.yaml` to the address you open (`http://<server>:3000`), or signing in is refused.
+`compose.yaml` to the address you open (`http://<server>:3000`), or signing in is refused. Run
+`docker compose up -d` again after changing it.
 
 ## Back up and restore
 

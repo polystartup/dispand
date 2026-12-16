@@ -336,7 +336,10 @@ test("levels › a member edits and starts another person's workflow, and the ru
   await call(router.workflows.update, { id: workflow.id, name: "Ship it", def }, { context: pat });
   const { runId } = await call(router.runs.start, { workflowId: workflow.id }, { context: pat });
   expect((await owner.db.select({ ownerId: runs.ownerId }).from(runs).where(eq(runs.id, runId)))[0]!.ownerId).toBe("pat");
-  // A workflow run stays its person's.
-  expect((await call(router.runs.list, { workflowId: workflow.id }, { context: pat })).map((r) => r.id)).toEqual([runId]);
-  expect(await call(router.runs.list, { workflowId: workflow.id }, { context: owner })).toEqual([]);
+  // Everyone in the workspace reads it, and it stays its person's.
+  const list = async (as: typeof owner, mine: boolean) => (await call(router.runs.list, { workflowId: workflow.id, mine }, { context: as })).map((r) => r.id);
+  for (const mine of [true, false]) expect(await list(pat, mine)).toEqual([runId]);
+  expect(await list(owner, false)).toEqual([runId]);
+  expect(await list(owner, true)).toEqual([]);
+  await expect(call(router.runs.stop, { runId }, { context: owner })).rejects.toMatchObject({ code: "NOT_FOUND" });
 });

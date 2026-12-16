@@ -21,7 +21,8 @@ const MICROS_PER_CENT = 10_000;
 
 /**
  * A limit holding the Job now: a budget (whose, its period and amount, when it resets, and `never`
- * when its next call needs more than the whole budget, so no reset lets it go), or its limit per Job.
+ * when its next call needs more than the whole budget, so no reset lets it go), its limit per Job, or
+ * another person's Stem's budget, told only as another limit (a step of their workflow runs their own Stem).
  */
 export type JobHold =
   | {
@@ -37,7 +38,8 @@ export type JobHold =
       id: string | null;
       waiting: Waiting | null;
     }
-  | { scope: "jobLimit"; cents: number };
+  | { scope: "jobLimit"; cents: number }
+  | { scope: "another" };
 
 /**
  * Each run's spend by kind (a person's own subscription costs nothing) and whether it is paused: at
@@ -92,9 +94,8 @@ export async function runMarks(db: Db | Tx, runIds: string[]) {
  * reads it (`jobLimitOf`): its agent's own, else the workspace's; none for a chat, a person's Stem's
  * work, a step on a person's own subscription or a workflow run, whose agent steps each have their
  * own. Whose personal subscription it ran on (the reader's own, or its subscriber's name; a deleted
- * person's has none), whether it is paused, and the limits holding it now, once each. Only for a
- * reader who may open the run, so every limit on its work is theirs to read (another person's Stem's
- * Job isn't found). The run is read first, with its checkpoint; each read after it is of that run.
+ * person's has none), whether it is paused, and the limits holding it now, once each, another person's
+ * Stem's told as another limit. Only for a reader who may open the run. The run is read first, with its checkpoint; each read after it is of that run.
  */
 export async function jobSpending(db: Db | Tx, workspaceId: string, runId: string, reader: Reader, now = new Date()) {
   const [run] = await db
@@ -152,7 +153,11 @@ export async function jobSpending(db: Db | Tx, workspaceId: string, runId: strin
       const limit = await jobLimitOf(db, s.id);
       if (limit) own.push({ scope: "jobLimit", cents: limit.limitMicros / MICROS_PER_CENT });
     } else if (by)
-      for (const b of by.by)
+      for (const b of by.by) {
+        if (b.scope === "stem" && b.personId !== reader.id) {
+          own.push({ scope: "another" });
+          continue;
+        }
         own.push({
           scope: b.scope,
           period: b.budget.period,
@@ -178,6 +183,7 @@ export async function jobSpending(db: Db | Tx, workspaceId: string, runId: strin
                   period: b.budget.period,
                 }),
         });
+      }
     // Its held call's model has no price, read at use: it counts at the dearest rates until a manager prices it.
     const call = s.pendingAction?.call;
     const cloud = (CLOUD_KINDS as readonly string[]).includes(s.kind ?? "") ? (s.kind as CloudKind) : null;
@@ -199,9 +205,11 @@ export async function jobSpending(db: Db | Tx, workspaceId: string, runId: strin
   };
 }
 
+const isBudget = (h: JobHold): h is Extract<JobHold, { period: string }> => "period" in h;
+
 /** One line per limit: steps held by the same budget with different next calls tell it once, as `never` if any can't fit. */
 function addHold(holds: JobHold[], h: JobHold) {
-  const same = holds.find((o) => o.scope === h.scope && (o.scope === "jobLimit" || (h.scope !== "jobLimit" && o.period === h.period && o.name === h.name)));
+  const same = holds.find((o) => o.scope === h.scope && (!isBudget(o) || (isBudget(h) && o.period === h.period && o.name === h.name)));
   if (!same) holds.push({ ...h });
-  else if (same.scope !== "jobLimit" && h.scope !== "jobLimit") same.never ||= h.never;
+  else if (isBudget(same) && isBudget(h)) same.never ||= h.never;
 }
