@@ -1,4 +1,4 @@
-import { eq, type SQL, type SQLWrapper, sql } from "drizzle-orm";
+import { and, eq, isNull, type SQL, type SQLWrapper, sql } from "drizzle-orm";
 import type { PgColumn } from "drizzle-orm/pg-core";
 import type { Db } from "../db/client.ts";
 import {
@@ -70,6 +70,8 @@ export function printOf(db: Db, agentId: string) {
       ...[sql`extract(epoch from ${tools.signedInAt})`, tools.runnerId, tools.runnerTool, sorted(tools.disabled)],
       sql`(select jsonb_agg(jsonb_build_array(a -> 'name', ${schemas}) order by a ->> 'name') from jsonb_array_elements(${tools.actions}) as a)`,
       ...[plugins.digest, sql`case when ${strict} then ${plugins.sha} end`],
+      // Strict permissions end its Runs as an action is turned off and on, and while its server can't be listed.
+      sql`case when ${strict} then jsonb_build_array(${tools.permissionRevision}, ${tools.actionsError} is null) end`,
       // An Ask is what an action nobody decided on does too.
       each(
         sql`${own(agentToolDecisions)} and ${agentToolDecisions.toolId} = ${tools.id} and ${agentToolDecisions.decision} <> 'ask'`,
@@ -102,11 +104,11 @@ export async function agentUpdated(db: Db, run: RunRow, def: WorkflowDef | null)
 
 /**
  * Keeps the hash of the agent as its person knows it, once their message went: one read before it, so a change made meanwhile is
- * said after it. Not kept, the line is only said again.
+ * said after it. Not kept, the line is only said again. `first`: their first message, whose hash another tab's doesn't replace.
  */
-export const keepPrint = (db: Db, runId: string, print: string): Promise<unknown> =>
+export const keepPrint = (db: Db, runId: string, print: string, first: boolean): Promise<unknown> =>
   db
     .update(runs)
     .set({ agentPrint: print })
-    .where(eq(runs.id, runId))
+    .where(and(eq(runs.id, runId), first ? isNull(runs.agentPrint) : undefined))
     .catch((err: unknown) => logError("the agent's hash not kept", err, { ref: runId }));
