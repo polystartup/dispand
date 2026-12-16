@@ -1,10 +1,8 @@
-import { and, desc, eq, gte, inArray, isNotNull, isNull, like, lte, ne, notLike, or, type SQL, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNotNull, isNull, like, lte, ne, or, type SQL, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Db, Tx } from "../db/client.ts";
-import { agents, audit, runs, triggers, user } from "../db/schema.ts";
+import { agents, audit, runs, user } from "../db/schema.ts";
 import { jobAgentNameSql } from "../jobs/agent-name.ts";
-import { seenBy } from "../spending/scopes.ts";
-import { harnessPrices } from "../spending/settings.ts";
 import type { TableScope } from "../platform/bundles.ts";
 import { readableIds, readableRun, type RunReader } from "../workspace/access.ts";
 import { AUDIT_ACTIONS, AUDIT_FAMILIES, AUDIT_RESOURCES, AUDIT_RESULTS } from "./model.ts";
@@ -69,29 +67,6 @@ export function readableRows(readable: SQL): SQL {
 }
 
 /**
- * What a Job reads of what names an agent or a trigger and no run, its budgets and what it did unattended (a firing skipped,
- * a poll): those of the agents it sees (`sees`, its `privateViewer`). Another person's Stem's are for who manages the
- * workspace, never for a Job of theirs, whose transcript others may read. A deleted agent's, or a deleted trigger's where
- * the row names no agent, don't say whose they were: left out too. A row of a Job is `readableRows`' to judge.
- */
-const seenAgents = (db: Db | Tx, workspaceId: string, sees: string) => {
-  const seen = db
-    .select({ id: agents.id })
-    .from(agents)
-    .where(and(eq(agents.workspaceId, workspaceId), seenBy(sees)));
-  const triggerId = sql`${audit.details}->>'triggerId'`;
-  return or(
-    isNotNull(audit.jobId),
-    and(notLike(audit.action, "budget.%"), sql`${audit.actor}->>'type' <> 'agent'`),
-    inArray(audit.actorAgentId, seen),
-    and(
-      isNull(audit.actorAgentId),
-      or(isNull(triggerId), inArray(triggerId, db.select({ id: triggers.id }).from(triggers).where(inArray(triggers.agentId, seen)))),
-    ),
-  );
-};
-
-/**
  * A write to a person's private memory shows in that person's own list alone, a manager's and their Jobs' left out: it
  * would tell who keeps what with which agent.
  */
@@ -118,24 +93,20 @@ function decode(cursor: string): z.infer<typeof Cursor> {
  */
 export async function listAudit(
   db: Db | Tx,
-  /**
-   * Who reads (`id`), and whose Stem and private prices they see (`sees`, `privateViewer`): the person, or no one for a shared Job;
-   * a Job's rows leave out those of runs it can't read (`readableRows`) and of agents it doesn't see (`seenAgents`).
-   */
-  viewer: string | { id: string; sees: string; job?: RunReader["job"] },
+  /** Who reads, and the Job reading for them if any: its rows leave out those of runs it can't read (`readableRows`). */
+  viewer: string | { id: string; job?: RunReader["job"] },
   workspaceId: string,
   filter: AuditFilter,
   cursor?: string,
   tables: TableScope = "all",
 ): Promise<{ rows: AuditRow[]; next: string | null }> {
-  const { id: viewerId, sees, job } = typeof viewer === "string" ? { id: viewer, sees: viewer, job: undefined } : viewer;
+  const { id: viewerId, job } = typeof viewer === "string" ? { id: viewer, job: undefined } : viewer;
   const reader = { db: db as Db, ownerId: viewerId, job };
   const where: (SQL | undefined)[] = [
     eq(audit.workspaceId, workspaceId),
     ...jobView(tables),
     ownMemory(viewerId, !!job),
     job ? readableRows(readableRun(reader)!) : undefined,
-    job ? seenAgents(db, workspaceId, sees) : undefined,
   ];
   if (filter.actorType) where.push(sql`${audit.actor}->>'type' = ${filter.actorType}`);
   if (filter.agentId) where.push(eq(audit.actorAgentId, filter.agentId));
@@ -181,21 +152,9 @@ export async function listAudit(
         ).map((r) => r.id)
       : [],
   );
-  // A price names its model only to whoever may see that price (`harnessPrices`: the harness's own
-  // model, those of the agents the reader sees, the prices they set), or set it: never a model only
-  // another person's Stem uses.
-  const priced = page.some(({ row }) => row.action === "budget.set" && row.details?.setting === "price");
-  const seen = priced ? new Set((await harnessPrices(db, workspaceId, sees)).flatMap((h) => h.models.map((m) => `${h.id}\n${m.model}`))) : null;
-  const shown = (row: (typeof page)[number]["row"]) => {
-    const d = row.details;
-    if (!seen || row.action !== "budget.set" || d?.setting !== "price" || !d.model) return row;
-    if ((row.actor.type === "user" && row.actor.userId === sees) || seen.has(`${d.harnessId}\n${d.model}`)) return row;
-    const { model: _model, ...details } = d;
-    return { ...row, details };
-  };
   return {
     rows: page.map((r) => ({
-      ...shown(r.row),
+      ...r.row,
       at: r.at,
       agentName: r.agentName,
       actorName: r.actorName,

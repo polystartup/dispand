@@ -153,6 +153,11 @@ export function structuralIssues(def: WorkflowDef): WorkflowIssue[] {
   return issues;
 }
 
+/** The steps whose agent no longer exists, `agents` being the workspace's. */
+export function validateAgents(def: WorkflowDef, agents: ReadonlySet<string>): WorkflowIssue[] {
+  return nodesOf(def).flatMap((n) => (n.agentId && !agents.has(n.agentId) ? [{ nodeId: n.id, message: say("workflows.issue.agentGone") }] : []));
+}
+
 /** What keeps the workflow from running: the structural issues, steps without an agent, unknown or not-upstream references. */
 export function validateWorkflow(def: WorkflowDef): WorkflowIssue[] {
   const expected = deriveExpectedOutputs(def);

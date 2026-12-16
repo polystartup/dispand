@@ -16,10 +16,9 @@ test("search only returns accessible records, including field-name and memory-bo
   const field = await call(router.fields.create, { tableId: table.id, name: "Budget limit", type: "text" }, { context: owner });
   const entry = { path: "budget.md", type: "fact" as const, name: "Policy", description: "Purchasing", body: "budget data" };
   const shared = await call(router.memories.write, { where: { scope: "workspace" }, entry }, { context: owner });
-  const personal = await call(router.memories.write, { where: { scope: "agent", agentId }, entry }, { context: owner });
+  const personal = await call(router.memories.write, { where: { scope: "person", agentId }, entry }, { context: owner });
   const find = (context: typeof owner | typeof pat, query: string) => call(router.search.resources, { query }, { context });
-  expect((await find(owner, "Stem")).agents).toEqual([{ id: agentId, name: "Stem" }]);
-  expect((await find(pat, "Stem")).agents).toEqual([]);
+  for (const context of [owner, pat]) expect((await find(context, "Stem")).agents).toEqual([{ id: agentId, name: "Stem" }]);
   const mine = await find(owner, "BUDGET");
   expect(mine.pages).toEqual([{ id: page.id, name: "Budget %" }]);
   expect(mine.memories.map((r) => r.id).sort()).toEqual([shared.id, personal.id].sort());

@@ -24,7 +24,7 @@ import type { CliHarness } from "../engine/harness.ts";
 import { FakeAdapter } from "../engine/test-support.ts";
 import { router } from "../rpc/router.ts";
 import { discoverUnlisted } from "../tools/store.ts";
-import { jobStepOf, ownerContext, personContext, refusing, runnerWithClis, secondWorkspace, stemOf } from "./test-support.ts";
+import { harnessIn, jobStepOf, ownerContext, personContext, refusing, runnerWithClis, secondWorkspace, stemOf } from "./test-support.ts";
 
 // A manager moves a runner's harnesses to another runner of the workspace, so the old one can be
 // revoked: steps not started yet and a chat's next session follow; live sessions stay.
@@ -142,6 +142,33 @@ test("runners.move › another workspace's runner can't be the target", async ()
   await expect(call(router.runners.move, { runnerId: elsewhere, targetId: s.target }, { context: s.context })).rejects.toMatchObject({
     code: "NOT_FOUND",
   });
+});
+
+test("runners.move › a poll of another workspace that names the tool, turned off, is neither reset nor named", async () => {
+  const s = await setup();
+  const { trigger } = await withTool(s);
+  await s.context.db.update(triggers).set({ pollCursor: null }).where(eq(triggers.id, trigger.id));
+  const { a, b } = await secondWorkspace(s.context);
+  const { harnessId } = await harnessIn(s.context.db, b.workspaceId, s.context.ownerId);
+  const agent = await call(router.agents.create, { name: "Other", harnessId, systemPrompt: "" }, { context: b });
+  const at = new Date();
+  const walk = { lastPoll: "x", startedAt: "y", token: "t" };
+  const { ownerId, config } = (await s.context.db.select().from(triggers).where(eq(triggers.id, trigger.id)))[0]!;
+  await s.context.db.insert(triggers).values({
+    id: "trigger_other",
+    ownerId,
+    agentId: agent.id,
+    kind: "poll",
+    name: "Secret mail",
+    config,
+    enabled: false,
+    lastCheckedAt: at,
+    pollCursor: walk,
+  });
+  const moved = await call(router.runners.move, { runnerId: s.source, targetId: s.target }, { context: a });
+  expect(moved.tools.moved).toEqual([{ id: "tool_mail", name: "Local mail", polls: ["New mail"], abandoned: false }]);
+  const [other] = await s.context.db.select().from(triggers).where(eq(triggers.id, "trigger_other"));
+  expect(other).toMatchObject({ lastCheckedAt: at, pollCursor: walk });
 });
 
 test("runners.work › the card lists only readable work; a manager's says other work remains, with no count, and a member's says nothing of it", async () => {
@@ -366,7 +393,7 @@ test("runners.move › a moved tool's actions are discovered again, its Run gran
   // Nothing holds it but the walk: once it ends, the tool follows its agent's harness.
   await s.context.db.update(triggers).set({ pollCursor: null }).where(eq(triggers.id, trigger.id));
   const moved = await moveTo(s);
-  expect(moved.tools).toEqual({ moved: [{ id: "tool_mail", name: "Local mail", polls: ["New mail"], otherPolls: false, abandoned: false }], left: [] });
+  expect(moved.tools).toEqual({ moved: [{ id: "tool_mail", name: "Local mail", polls: ["New mail"], abandoned: false }], left: [] });
   const [tool] = await s.context.db.select().from(tools).where(eq(tools.id, "tool_mail"));
   // Discovered again on the target (offline here: none yet), under a new permission revision.
   expect(tool).toMatchObject({ runnerId: s.target, actions: [], permissionRevision: 1 });
@@ -510,7 +537,7 @@ test("runners.move › a tool whose poll walk can't finish moves only when a man
   expect((await moveTo(s)).tools.left).toEqual([{ id: "tool_mail", name: "Local mail", reasons: ["poll"] }]);
   // Abandoning the walk moves it, dropping the walk and the waiting item, and the Audit row says so.
   const again = await call(router.runners.move, { runnerId: s.source, targetId: s.target, abandon: ["tool_mail"] }, { context: s.context });
-  expect(again.tools.moved).toEqual([{ id: "tool_mail", name: "Local mail", polls: ["New mail"], otherPolls: false, abandoned: true }]);
+  expect(again.tools.moved).toEqual([{ id: "tool_mail", name: "Local mail", polls: ["New mail"], abandoned: true }]);
   expect(await s.context.db.select().from(pollItems).where(eq(pollItems.triggerId, trigger.id))).toEqual([]);
   expect((await s.context.db.select({ details: audit.details }).from(audit).where(eq(audit.action, "tool.moved")))[0]!.details).toMatchObject({
     outcome: "poll-abandoned",

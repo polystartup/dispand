@@ -1,5 +1,5 @@
 import { cliTooOld, SessionStart, TEXT } from "@dispand/runner-protocol";
-import { and, eq, inArray, isNull, or } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
 import { agents, type Placement, type runners } from "../db/schema.ts";
 import { personalOnly, PROVIDER } from "../runners/grants.ts";
@@ -7,8 +7,8 @@ import { type MessageKey, stored } from "../messages/index.ts";
 import { loadTableSchemas } from "../data/tables.ts";
 import { loadToolSchemas } from "../tools/executor.ts";
 import { tableIdsOf, validateDataSteps } from "../workflows/data-steps.ts";
-import { validateWorkflow, type WorkflowIssue } from "../workflows/derive.ts";
-import type { WorkflowDef } from "../workflows/model.ts";
+import { validateAgents, validateWorkflow, type WorkflowIssue } from "../workflows/derive.ts";
+import { agentIdsOf, type WorkflowDef } from "../workflows/model.ts";
 import { toolIdsOf, validateToolSteps } from "../workflows/tool-steps.ts";
 import type { CliHarness, StartParams } from "./harness.ts";
 
@@ -77,21 +77,26 @@ export async function credentialProblem(
   return cliProblem(kind, runner);
 }
 
-/** What keeps `def` from running: its own issues, its data steps' and Tool steps' against the workspace's tables and tools. */
+/** What keeps `def` from running: its own issues, its agents', data steps' and Tool steps' against the workspace's agents, tables and tools. */
 export async function runIssues(db: Db | Tx, workspaceId: string, def: WorkflowDef): Promise<WorkflowIssue[]> {
   return [
     ...validateWorkflow(def),
+    ...validateAgents(def, await presentAgents(db, workspaceId, agentIdsOf(def))),
     ...validateDataSteps(def, await loadTableSchemas(db, workspaceId, tableIdsOf(def))),
     ...validateToolSteps(def, await loadToolSchemas(db, workspaceId, toolIdsOf(def))),
   ];
 }
 
-/** Whether each of these agents (each id once) is the workspace's still, and no other person's Assistant than `actorId`'s. */
-export async function hasAgents(db: Db | Tx, actorId: string | null, workspaceId: string, ids: string[]): Promise<boolean> {
-  if (ids.length === 0) return true;
+/** Those of these agents that are the workspace's still. */
+async function presentAgents(db: Db | Tx, workspaceId: string, ids: string[]): Promise<Set<string>> {
+  if (ids.length === 0) return new Set();
   const rows = await db
     .select({ id: agents.id })
     .from(agents)
-    .where(and(eq(agents.workspaceId, workspaceId), or(isNull(agents.builtIn), actorId ? eq(agents.ownerId, actorId) : undefined), inArray(agents.id, ids)));
-  return rows.length === ids.length;
+    .where(and(eq(agents.workspaceId, workspaceId), inArray(agents.id, ids)));
+  return new Set(rows.map((r) => r.id));
 }
+
+/** Whether each of these agents (each id once) is the workspace's still. */
+export const hasAgents = async (db: Db | Tx, workspaceId: string, ids: string[]): Promise<boolean> =>
+  (await presentAgents(db, workspaceId, ids)).size === ids.length;

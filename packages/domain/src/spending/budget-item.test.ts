@@ -205,7 +205,7 @@ test("a raise anywhere closes the item as raised by its setter; the reset closes
   );
 });
 
-test("a Stem's item is any agent's: to whoever manages its budget, with its amounts, a top-up and a raise, and no word of whose it is", async () => {
+test("Stem's item is any agent's: to whoever manages its budget, with its amounts, a top-up and a raise, and no word of who opened it first", async () => {
   const owner = await ownerContext();
   const pat = await personContext(owner, "pat", "member");
   const { agent } = await spender(owner);
@@ -253,7 +253,7 @@ test("the item counts what waits and names no Job, chat or person", async () => 
   expect(await context.db.select().from(questions).where(eq(questions.runId, "run_1"))).toEqual([]);
 });
 
-test("the item's counts leave out another person's Assistant chats and its triggers' waiting items", async () => {
+test("the item counts the waiting items of Stem's triggers as any agent's, and leaves out another person's chats", async () => {
   const context = await ownerContext();
   await personContext(context, "pat", "member");
   await call(router.spending.setBudget, { scope: "workspace", cents: 1000 }, { context });
@@ -268,9 +268,16 @@ test("the item's counts leave out another person's Assistant chats and its trigg
     systemPrompt: "",
     builtIn: "assistant",
   });
-  await context.db
-    .insert(runs)
-    .values({ id: "run_pat", workspaceId: context.workspaceId, ownerId: "pat", source: "agent", version: 1, agentId: "stem_pat", status: "running" });
+  await context.db.insert(runs).values({
+    id: "run_pat",
+    workspaceId: context.workspaceId,
+    ownerId: "pat",
+    source: "agent",
+    conversationId: "run_pat",
+    version: 1,
+    agentId: "stem_pat",
+    status: "running",
+  });
   await context.db.insert(stepRuns).values({ id: "step_pat", runId: "run_pat", nodeId: "job", status: "running", start: { interactive: true } as never });
   await context.db
     .update(stepRuns)
@@ -297,7 +304,7 @@ test("the item's counts leave out another person's Assistant chats and its trigg
   });
   await reach(context, workspaceBudget(1000));
   const [item] = await notices(context);
-  expect(item!.waiting).toMatchObject({ jobs: 1, chats: 0, pollItems: 0 });
+  expect(item!.waiting).toMatchObject({ jobs: 1, chats: 0, pollItems: 1 });
 });
 
 test("a trigger's budget opens its item, named by the trigger and its agent, and its push names the agent", async () => {
@@ -650,10 +657,10 @@ test("a person's own chat or button Job paused after the item closed opens it ag
   items = await reachedItems(context);
   expect(items.map((i) => i.notice.notice === "reached" && i.notice.reopened?.kind)).toEqual(["job", "private", undefined]);
   await sender.flush();
-  // Another person's Stem Job, in no conversation, stays theirs: it opens nothing for whoever the item goes to.
+  // A Job of Stem's a person started, in no conversation, is the workspace's, as any agent's.
   await call(router.questions.acknowledge, { questionId: items[0]!.id }, { context });
   await context.db.insert(agents).values({
-    id: "stem_zoe",
+    id: "agent_stem",
     workspaceId: context.workspaceId,
     ownerId: "mia",
     name: "Stem",
@@ -661,17 +668,13 @@ test("a person's own chat or button Job paused after the item closed opens it ag
     systemPrompt: "",
     builtIn: "assistant",
   });
-  await run("stem_job_zoe", "zoe", false, "stem_zoe");
+  await run("stem_job_zoe", "zoe", false, "agent_stem");
   await reachFor(context, workspaceBudget(1000), "stem_job_zoe");
-  expect(await reachedItems(context)).toHaveLength(3);
-  // Their chat with it is a private conversation like any other.
-  await run("stem_chat_zoe", "zoe", true, "stem_zoe");
-  await run("chat_lee", "lee", true);
-  await reachFor(context, workspaceBudget(1000), "stem_chat_zoe");
-  expect((await reachedItems(context))[0]).toMatchObject({ status: "pending", notice: { reopened: { kind: "private" } } });
+  expect((await reachedItems(context))[0]).toMatchObject({ status: "pending", notice: { reopened: { kind: "job" } } });
   await sender.flush();
   expect(sent).toHaveLength(4);
   // What a private conversation consulted, held while the conversation itself isn't, is told in the same words.
+  await run("chat_lee", "lee", true);
   await call(router.questions.acknowledge, { questionId: (await reachedItems(context))[0]!.id }, { context });
   await context.db.insert(runs).values({
     id: "run_lee_asked",
@@ -741,7 +744,7 @@ test("an item opened again for a person's own work never moves: its addressee go
   expect(await reachedItems(owner)).toEqual([]);
 });
 
-test("an open item lists every other limit on its work, the reached ones among them, and the trigger spending most, never a Stem's", async () => {
+test("an open item lists every other limit on its work, the reached ones among them, and the trigger spending most, Stem's as any agent's", async () => {
   const context = await ownerContext();
   await personContext(context, "pat", "member");
   await call(router.spending.setBudget, { scope: "workspace", cents: 1000 }, { context });
@@ -784,8 +787,7 @@ test("an open item lists every other limit on its work, the reached ones among t
     // Its Jobs before a rename kept the old name: one trigger, $5 in all, ahead of another's $4.
     ledger("c_mail_before", 2_000_000, { agentId: agent.id, agentName: "Mail triage", triggerId: "trg_mail", triggerName: "Old mail" }),
     ledger("c_digest", 4_000_000, { agentId: agent.id, agentName: "Mail triage", triggerId: "trg_digest", triggerName: "Digest" }),
-    // A person's Stem's trigger spent more: no one else may see it.
-    ledger("c_stem", 6_000_000, { agentId: "stem_pat", agentName: "Stem", triggerId: "trg_pat", triggerName: "Pat's mail" }),
+    ledger("c_stem", 6_000_000, { agentId: "agent_stem", agentName: "Stem", triggerId: "trg_stem", triggerName: "Morning mail" }),
   ]);
 
   const items = await reachedItems(context);
@@ -796,9 +798,8 @@ test("an open item lists every other limit on its work, the reached ones among t
   });
   expect(byScope("workspace")).toMatchObject({
     others: [{ scope: "agent", agentId: agent.id, name: "Mail triage", period: "day", reached: true }],
-    topTrigger: { name: "New mail" },
+    topTrigger: { name: "Morning mail", spentMicros: 6_000_000 },
   });
-  expect(JSON.stringify(items)).not.toContain("Pat's mail");
   // Answered, it says only what it was.
   await call(router.questions.acknowledge, { questionId: byScope("agent").id }, { context });
   const answered = (await reachedItems(context)).find((i) => i.notice.notice === "reached" && i.notice.scope === "agent");

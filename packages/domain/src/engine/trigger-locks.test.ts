@@ -110,7 +110,7 @@ test("the scan finds what a statement locks or writes, and the order's helpers",
  * lock or write of another table (`?`: a builder locked later, a table chosen at run time).
  */
 const LISTED: Record<string, string[]> = {
-  // A person's Stem: its skill, its triggers and its budget, rows of the agent it just made.
+  // Stem: its skill, its triggers and its budget, rows of the agent it just made.
   "agents/builtin.ts": ["insert agentSkills", "insert spendingLimits", "insert triggers"],
   // A person's direct chat with an agent: that agent first, alone, then its new chat trigger (`ensureChat`).
   "agents/chat-trigger.ts": ["insert triggers", "lock agents update"],

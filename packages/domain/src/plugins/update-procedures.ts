@@ -510,7 +510,7 @@ export const update = managerProcedure
       )
         throw new ORPCError("BAD_REQUEST", message("plugins.update.stemScope"));
       const toStem = handed.length + handedTables.length > 0;
-      const assistant = toStem ? await findAssistant(context.db, context.actorId, context.access.workspaceId) : null;
+      const assistant = toStem ? await findAssistant(context.db, context.access.workspaceId) : null;
       if (toStem && !assistant) throw new ORPCError("BAD_REQUEST", message("plugins.update.assistantFirst"));
       const elements = (await elementPlans(context.db, context.access.workspaceId, row, contents, input.take)).filter(
         (e) => !shown.leaving.has(`${e.kind}:${e.id}`),

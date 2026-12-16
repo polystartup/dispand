@@ -42,7 +42,7 @@ const flood = (over: Partial<Waits> = {}): Waits => ({
       tableChangeIds: ids("fire", 2),
     },
   ],
-  other: { jobs: 2, items: 5 },
+  otherJobs: 2,
   ...over,
 });
 
@@ -86,7 +86,6 @@ test("What waits › groups and folded counts", async () => {
   expect(within(sheet).getAllByRole("button", { name: "Stop these Jobs" })).toHaveLength(4);
   // What the reader may not see, unnamed.
   expect(within(sheet).getByText("2 other Jobs")).toBeTruthy();
-  expect(within(sheet).getByText("5 other items")).toBeTruthy();
 });
 
 test("What waits › a manager reads another person's paused workflow run, with no Stop and why", async () => {
@@ -113,7 +112,7 @@ test("What waits › a member reads the items but can't drop them; nothing waiti
   expect(group(sheet, "Items from New mail").textContent).toContain("23 items and 2 table changes waiting");
   expect(within(sheet).queryByRole("button", { name: "Drop these items" })).toBeNull();
   cleanup();
-  fake.spending.waits.mockResolvedValue({ started: null, triggers: [], workflowRuns: null, consults: null, items: [], other: { jobs: 0, items: 0 } });
+  fake.spending.waits.mockResolvedValue({ started: null, triggers: [], workflowRuns: null, consults: null, items: [], otherJobs: 0 });
   render(
     <QueryClientProvider client={createQueryClient()}>
       <SeeWhatWaits budgets={[budget]} manages={false} />

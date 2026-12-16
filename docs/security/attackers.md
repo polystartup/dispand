@@ -36,13 +36,12 @@ they were removed gets nothing more, and an organization's refusal tells them no
 - every table, row and table file, and the workspace's memory, to read and write. A Job's other
   files are narrower: one attached to a committed chat message is read by whoever reads that
   transcript, a raw tool result or a held upload only by its owner;
-- every agent but other people's Assistants, and through it what people tell it: an agent edited to write down
+- every agent, Stem included, and through it what people tell it: an agent edited to write down
   what it is told does so in the private conversations they start after that, and a skill it uses, rewritten so, in the open ones
   too (the Audit says who, `agent.updated` and `skill.updated`, and those conversations say that it was changed before their person writes again): its instructions, tools, tables, bundles, who it
   consults and asks, which tool actions run without asking and its saved command rules; every skill package, trigger and
   workflow, to change and start;
-- every run that is in no conversation, whoever started it, past ones included: an agent's Job (a button's, a schedule's, an event's, a poll's),
-  but another person's Assistant's, and a workflow run: its prompts, outputs, transcripts and questions. Reading it gives them no control: its page stops it, changes it or
+- every run that is in no conversation, whoever started it, past ones included: an agent's Job (a button's, a schedule's, an event's, a poll's) and a workflow run: its prompts, outputs, transcripts and questions. Reading it gives them no control: its page stops it, changes it or
   goes on with it for its starter alone, and a question goes to its addressee. Another person's conversations, a workflow's chat included, with any agent, and what those consulted are out of
   reach;
 - every tool's credentials in use, never to read: a workflow's Tool step calls an action with no
@@ -63,7 +62,7 @@ they were removed gets nothing more, and an organization's refusal tells them no
 an OAuth tool's entered client id and secret included (changing or removing them ends the tool's
 connection for everyone);
 registering, renaming, revoking or updating runners; plugins, marketplaces and native plugin grants;
-the workspace's settings, its Audit and its memberships; another person's Assistant, pages and
+the workspace's settings, its Audit and its memberships; another person's pages and
 Inbox; any stored secret's value; other workspaces.
 A Job held at a budget tells whoever may read the Job whom the budget's Inbox item went to and
 whether they chose to wait (`spending.job`): so a member knows whom to ask. That is the item's
@@ -80,7 +79,7 @@ all of its members. [workspaces.md](workspaces.md), [agents.md](agents.md),
 **Reaches:** everything a member does, and:
 
 - harnesses: their runner, base URL, key and permission mode. Every session of every agent that uses
-  a harness, other people's Assistants included, sends its prompts and inputs to that endpoint or
+  a harness, in other people's conversations too, sends its prompts and inputs to that endpoint or
   machine. A cloud harness's base URL may be loopback or on the deployment's own network, and the
   server lists models and calls them there: a deployment that hosts people it doesn't trust with
   that blocks those addresses at its egress;
@@ -90,10 +89,10 @@ all of its members. [workspaces.md](workspaces.md), [agents.md](agents.md),
 - the workspace's settings, its Audit and who is in it;
 - acknowledging the failure of a Job it may read, another member's too (`runs.acknowledge`): the
   failure leaves that member's Inbox and bell, the run stays failed, and an Audit row names the
-  manager. Never another person's private conversation or Assistant's Job, which it can't read, nor their workflow run, which it reads;
+  manager. Never another person's private conversation, which it can't read, nor their workflow run, which it reads;
   a Job of a conversation they shared, it can.
 
-**Out of reach:** another person's Assistant, pages and Inbox through the app (but see the harness
+**Out of reach:** another person's conversations, private memory, pages and Inbox through the app (but see the harness
 above); a stored secret's value; the organization's files limit and data retention.
 
 **What Dispand does:** a manager is trusted with the workspace. A tool pointed at another origin
@@ -105,8 +104,8 @@ runner runs a plugin's code only on its own record, on its local native opt-in o
 
 **Reaches:** every workspace of the organization as its manager, its files limit and data
 retention, its members (assigning them to workspaces, removing, archiving and restoring them),
-handing over ownership, and invitations that let a new account set a password. Not another person's Assistant
-chats through the app.
+handing over ownership, and invitations that let a new account set a password. Not another person's
+conversations through the app.
 
 ## Authors of what agents read
 

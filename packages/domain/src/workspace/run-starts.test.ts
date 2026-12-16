@@ -13,7 +13,7 @@ import type { WorkflowDef } from "../workflows/model.ts";
 
 // Who reads a run, by the way it started: every one is made as the engine makes it, then asked for by each kind of
 // reader through every procedure and tool that gives a run. One in no conversation is the workspace's; one of a
-// conversation, its person's; a Stem's Job, its person's and that Stem's.
+// conversation, its person's.
 
 const CAUSES: Record<JobCause["kind"], true> = { user: true, schedule: true, event: true, poll: true, consult: true, stem: true };
 const FIRINGS: Record<RunTrigger["type"], true> = { manual: true, schedule: true, event: true, poll: true, consult: true, stem: true };
@@ -46,12 +46,9 @@ async function workspace() {
   const [clerk, expert] = [await agentOf("Clerk"), await agentOf("Expert")];
   await db.update(agents).set({ consultMode: "whitelist" }).where(eq(agents.id, clerk.id));
   await db.insert(agentConsults).values({ agentId: clerk.id, consultedId: expert.id });
-  const stems = { ana: await stemOf(ana, harness.id), bo: await stemOf(bo, harness.id) };
-  // The review is off until its person turns it on.
-  await db
-    .update(triggers)
-    .set({ enabled: true })
-    .where(inArray(triggers.id, [stems.ana.reviewId, stems.bo.reviewId]));
+  const stem = await stemOf(ana, harness.id);
+  // The review is off until someone turns it on.
+  await db.update(triggers).set({ enabled: true }).where(eq(triggers.id, stem.reviewId));
 
   const press = async (as: typeof ana, triggerId: string) => (await call(router.jobs.start, { triggerId }, { context: as })).runId;
   const fire = (ownerId: string, agentId: string, triggerId: string | undefined, cause: JobCause, firing: RunTrigger) =>
@@ -90,16 +87,16 @@ async function workspace() {
     return id;
   };
   const startFlow = async (trigger: WorkflowDef["trigger"]) => (await call(router.runs.start, { workflowId: await flow(trigger) }, { context: ana })).runId;
-  return { owner, ana, bo, mia, engine, harness, clerk, expert, stems, press, fire, at, daily, scheduled, consult, flow, startFlow };
+  return { owner, ana, bo, mia, engine, harness, clerk, expert, stem, press, fire, at, daily, scheduled, consult, flow, startFlow };
 }
 
 type Made = Awaited<ReturnType<typeof workspace>>;
 
 /** Every way a run of Ana's starts, with whose it is to read. */
 async function starts(s: Made) {
-  const { ana, clerk, stems, engine, at } = s;
+  const { ana, clerk, stem, engine, at } = s;
   const { db } = s.owner;
-  const all: { how: string; id: string; whose: "workspace" | "conversation" | "stem" }[] = [];
+  const all: { how: string; id: string; whose: "workspace" | "conversation" }[] = [];
   const add = (whose: (typeof all)[number]["whose"], how: string, id: string) => {
     all.push({ how, id, whose });
     return id;
@@ -107,7 +104,7 @@ async function starts(s: Made) {
   // A conversation, and what it consults.
   const chat = add("conversation", "a chat with an agent", await s.press(ana, clerk.chat));
   add("conversation", "a Job consulted from that chat", await s.consult(chat));
-  add("conversation", "a chat with her Stem", await s.press(ana, stems.ana.triggerId));
+  add("conversation", "a chat with Stem", await s.press(ana, stem.triggerId));
   add(
     "conversation",
     "a workflow opened by its chat",
@@ -164,12 +161,11 @@ async function starts(s: Made) {
     .set({ status: "succeeded", createdAt: new Date("2026-01-01"), finishedAt: new Date("2026-01-02") })
     .where(eq(runs.id, past));
 
-  // Her Stem's Jobs, until a workspace has one Stem.
-  add("stem", "her Stem's review", await s.scheduled(ana, stems.ana.agentId, stems.ana.reviewId));
+  add("workspace", "Stem's review", await s.scheduled(ana, stem.agentId, stem.reviewId));
   add(
-    "stem",
-    "what she handed to her Stem",
-    await s.fire("ana", stems.ana.agentId, undefined, { kind: "stem", pluginId: "plugin", depth: 0 }, { type: "stem", pluginId: "plugin", outputs: {} }),
+    "workspace",
+    "what she handed to Stem",
+    await s.fire("ana", stem.agentId, undefined, { kind: "stem", pluginId: "plugin", depth: 0 }, { type: "stem", pluginId: "plugin", outputs: {} }),
   );
   return { all, chat };
 }
@@ -201,11 +197,11 @@ async function reads(path: string, input: object, as: object): Promise<boolean> 
 }
 
 test(
-  "run starts › whatever starts a run, it is read by whom its way of starting says, through every procedure and tool: the workspace's by every member and Job, a conversation's and a Stem's by its person",
+  "run starts › whatever starts a run, it is read by whom its way of starting says, through every procedure and tool: the workspace's by every member and Job, a conversation's by its person",
   { timeout: 300_000 },
   async () => {
     const s = await workspace();
-    const { owner, ana, bo, mia, clerk, expert, stems } = s;
+    const { owner, ana, bo, mia, clerk, expert, stem } = s;
     const { db, workspaceId } = owner;
     const { all, chat } = await starts(s);
     const jobOf = (ownerId: string, agentId: string, runId: string): JobIdentity => ({ runId, ownerId, workspaceId, agentId });
@@ -214,14 +210,13 @@ test(
     await db.update(workspaceMembers).set({ workspaceId: b.workspaceId }).where(eq(workspaceMembers.userId, "zoe"));
     const idOf = (how: string) => all.find((r) => r.how === how)!.id;
 
-    /** The Jobs that read, and what each reads of Ana's: her conversations with its own agent, or her Stem's. */
-    const jobs: { name: string; job: JobIdentity; conversations: string[]; stem?: true }[] = [
+    /** The Jobs that read, and what each reads of Ana's conversations: those with its own agent. */
+    const jobs: { name: string; job: JobIdentity; conversations: string[] }[] = [
       { name: "Bo's scheduled Job", job: jobOf("bo", expert.id, await s.scheduled(bo, expert.id, await expert.trigger(bo, s.daily))), conversations: [] },
       { name: "Bo's button Job of the same agent", job: jobOf("bo", clerk.id, await s.press(bo, clerk.button)), conversations: [] },
       { name: "Bo's chat with the same agent", job: jobOf("bo", clerk.id, await s.press(bo, clerk.chat)), conversations: [] },
       { name: "Mia's chat with the same agent", job: jobOf("mia", clerk.id, await s.press(mia, clerk.chat)), conversations: [] },
-      { name: "Bo's Stem, in its chat", job: jobOf("bo", stems.bo.agentId, await s.press(bo, stems.bo.triggerId)), conversations: [] },
-      { name: "Bo's Stem's review", job: jobOf("bo", stems.bo.agentId, await s.scheduled(bo, stems.bo.agentId, stems.bo.reviewId)), conversations: [] },
+      { name: "Bo's chat with Stem", job: jobOf("bo", stem.agentId, await s.press(bo, stem.triggerId)), conversations: [] },
       {
         name: "Ana's own scheduled Job",
         job: jobOf("ana", expert.id, await s.scheduled(ana, expert.id, await expert.trigger(ana, s.daily))),
@@ -237,12 +232,11 @@ test(
         job: jobOf("ana", clerk.id, await s.press(ana, clerk.chat)),
         conversations: [chat, idOf("a Job consulted from that chat"), idOf("a chat reopened once ended")],
       },
-      { name: "Ana's Stem's review", job: jobOf("ana", stems.ana.agentId, idOf("her Stem's review")), conversations: [], stem: true },
+      { name: "Stem's review", job: jobOf("ana", stem.agentId, idOf("Stem's review")), conversations: [] },
       {
-        name: "Ana's Stem, in another chat",
-        job: jobOf("ana", stems.ana.agentId, await s.press(ana, stems.ana.triggerId)),
-        conversations: [idOf("a chat with her Stem")],
-        stem: true,
+        name: "Ana's other chat with Stem",
+        job: jobOf("ana", stem.agentId, await s.press(ana, stem.triggerId)),
+        conversations: [idOf("a chat with Stem")],
       },
     ];
     await s.engine.idle();
@@ -309,7 +303,7 @@ test(
     for (const { how, id } of all)
       for (const [path, input] of BY_ID) expect(await reads(path, input(id), zoe), `${path}: Zoe, elsewhere, reads ${how}`).toBe(false);
 
-    for (const { name, job, conversations, stem } of jobs) {
+    for (const { name, job, conversations } of jobs) {
       // The same Job through the API, and through its tools.
       const as = { ...owner, ownerId: job.ownerId, headers: new Headers(), job };
       const [runList, jobList] = [await listed(as, "runs.list"), await listed(as, "jobs.list")];
@@ -318,7 +312,7 @@ test(
       expect(runList, name).not.toMatch(/"(outputs|questionId|eventId)"/);
       const told = [jobList, JSON.stringify(await tool("jobs_list", {}))];
       for (const { how, id, whose } of all) {
-        const may = whose === "workspace" || conversations.includes(id) || (whose === "stem" && !!stem);
+        const may = whose === "workspace" || conversations.includes(id);
         for (const [path, input] of [...BY_ID, ...(isJob.has(id) ? JOB_BY_ID : [])])
           expect(await reads(path, input(id), as), `${path}: ${name} reads ${how}`).toBe(may);
         expect(runList.includes(id), `runs.list: ${name} is given ${how}`).toBe(may);

@@ -4,7 +4,7 @@ import { expect, test } from "vitest";
 import { eq } from "drizzle-orm";
 import { account, organizationMembers, messages, questions, runs as runsTable, user, workspaceMembers } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
-import { runnerWithClis, asCli, jobStepOf, ownerContext, personContext, stemOf } from "../runners/test-support.ts";
+import { runnerWithClis, asCli, jobStepOf, ownerContext, personContext } from "../runners/test-support.ts";
 import type { TriggerConfig } from "../triggers/model.ts";
 import { consultMarks } from "./consults.ts";
 
@@ -273,16 +273,15 @@ test("a person's chat and what it consulted are listed, and their consults read,
 
 test("a consult says what it knows of its asker only to a reader of that asker", async () => {
   const s = await privateChat();
-  // A scheduled Job of Mia's Stem, only hers to read, consulted the Clerk: the workspace reads that Job.
-  const stem = await stemOf(s.mia, s.harness.id);
-  await s.context.db
-    .insert(runsTable)
-    .values({ id: "review", workspaceId: s.context.workspaceId, ownerId: "user_mia", source: "agent", agentId: stem.agentId, version: 0, status: "running" });
-  const consulted = await consult(s.context.db, "review", s.agent.id, null);
-  const [row] = await s.context.db.select().from(runsTable).where(eq(runsTable.id, consulted));
-  const marks = async (ownerId: string) => (await consultMarks({ db: s.context.db, ownerId }, [row!])).get(consulted);
-  expect(await marks("user_mia")).toEqual({ waitingOn: null, consultedBy: "Stem" });
-  expect(await marks("user_bob")).toEqual({ waitingOn: null, consultedBy: null });
-  expect((await call(router.jobs.consults, { runId: consulted }, { context: s.mia })).answering).toMatchObject({ runId: "review", question: SECRET });
-  expect((await call(router.jobs.consults, { runId: consulted }, { context: s.bob })).answering).toBeNull();
+  const marks = async (as: typeof s.mia & { job?: typeof s.inside.job }) => {
+    const [row] = await s.context.db.select().from(runsTable).where(eq(runsTable.id, s.consulted));
+    return (await consultMarks({ db: s.context.db, ownerId: as.ownerId, job: as.job }, [row!])).get(s.consulted);
+  };
+  // The consulted Job reads itself, and not the chat that asked it: its answer goes to another agent.
+  const itself = { ...s.mia, job: { ...s.inside.job, runId: s.consulted } };
+  expect(await marks(s.mia)).toEqual({ waitingOn: null, consultedBy: s.agent.name });
+  expect(await marks(itself)).toEqual({ waitingOn: null, consultedBy: null });
+  const answering = async (as: typeof s.mia) => (await call(router.jobs.consults, { runId: s.consulted }, { context: as })).answering;
+  expect(await answering(s.mia)).toMatchObject({ runId: s.chatId, question: SECRET });
+  expect(await answering(itself)).toBeNull();
 });

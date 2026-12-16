@@ -1,6 +1,6 @@
 import { like, sql } from "drizzle-orm";
 import { expect, onTestFinished, test } from "vitest";
-import { closeDb, migrateDb, openDb } from "./client.ts";
+import { closeDb, openDb } from "./client.ts";
 import { agentEscalations, agents, audit, questions, runs } from "./schema.ts";
 import { migrateTo } from "./upgrade-fixture.ts";
 
@@ -60,7 +60,7 @@ test("on upgrade Stem's first-consult Approvals go, with their Audit rows but th
       sql`insert into questions (id, run_id, placement, kind, payload, status) values (${`q_${id}`}, ${id}, 'chat', 'approval', ${confirm}::jsonb, 'pending')`,
     );
 
-  await migrateDb(db);
+  await migrateTo(db, "0182_consults_any_configure");
   // Not one whose question was held, nor one whose person refused, even over, nor a Stem's Job outside any chat whose person didn't let it consult every agent: the engine refuses them.
   const snapshots = await db.select({ id: runs.id, snapshot: runs.snapshot }).from(runs).where(like(runs.id, "s\\_%")).orderBy(runs.id);
   expect(Object.fromEntries(snapshots.map((r) => [r.id, r.snapshot!.consults!.length]))).toEqual({

@@ -176,7 +176,7 @@ test("a Job that finishes while its page is open reads its spend once more: the 
   expect(await screen.findByText("Estimated cost: $0.19")).toBeTruthy();
 });
 
-/** A step of run "job" that waits at its starter's Stem's budget, as another reader gets it. */
+/** A step of run "job" that waits at its agent's budget. */
 const heldStep: Step = {
   id: "s",
   runId: "job",
@@ -194,7 +194,7 @@ const heldStep: Step = {
   interruptible: false,
   prompt: null,
   paused: "budget",
-  pausedBy: { scope: "another" },
+  pausedBy: { scope: "agent", period: "day", name: "Writer" },
 };
 
 test.each([
@@ -217,7 +217,7 @@ test.each([
       archived,
       def: {
         trigger: { type: "manual", field: { id: "n_go", key: "go", type: "button", label: "Go" } },
-        steps: [{ id: "n_note", key: "note", type: "agent", name: "Note", agentId: "agent_stem", prompt: "" } as never],
+        steps: [{ id: "n_note", key: "note", type: "agent", name: "Note", agentId: "agent_theirs", prompt: "" } as never],
         edges: [{ from: "n_go", to: "n_note" }],
       },
     }),
@@ -233,9 +233,9 @@ test.each([
   expect(await screen.findByRole("heading", { name: "Invoices" })).toBeTruthy();
   await waitFor(() => expect(screen.getByRole("link", { name: "Runs" }).getAttribute("href")).toBe(href));
   expect(screen.getByText("Read-only: this run belongs to a former member.")).toBeTruthy();
-  // Its step is on an agent the reader can't see (that person's Stem): named neutrally, as what holds it is.
+  // Its step is on an agent the tab's workspace doesn't have: named neutrally.
   expect(screen.getByRole("heading", { name: /^Note\s*Agent$/ })).toBeTruthy();
-  expect(screen.getByText("Paused: another limit is reached.")).toBeTruthy();
+  expect(screen.getByText("Paused: Writer's daily budget is reached; it goes on at midnight")).toBeTruthy();
   expect(screen.queryByRole("button")).toBeNull();
 });
 

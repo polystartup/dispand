@@ -58,12 +58,6 @@ test("a step on a personal subscription is included in the reader's, or in its s
   expect(text()).toBe("Included in Ana's subscription");
 });
 
-test("a limit the reader isn't told more of has its line, and no promise of when the Job goes on nor what to raise", () => {
-  render(<JobSpend spending={read({ limitCents: null, paused: "step", holds: [{ scope: "another" }, { scope: "jobLimit", cents: 500 }] })} manages />);
-  expect(text()).toBe("Paused: another limit is reached.Paused: this Job reached its $5 limit per Job.Estimated cost: $0.19");
-  expect(screen.queryByRole("button")).toBeNull();
-});
-
 test("a paused Job has one line per limit holding it, then when it goes on, for a manager or a member", () => {
   const holds = [
     { scope: "workspace", period: "month", name: null, cents: 5_000, resetsAt: new Date(2026, 11, 1), never: false, told: null, id: null, waiting: NO_WORK },
@@ -121,7 +115,7 @@ test("a paused Job has one line per limit holding it, then when it goes on, for 
   expect(screen.queryByText(/^This Job goes on/)).toBeNull();
 });
 
-const NOTHING = { started: null, triggers: [], workflowRuns: null, consults: null, items: [], other: { jobs: 0, items: 0 } };
+const NOTHING = { started: null, triggers: [], workflowRuns: null, consults: null, items: [], otherJobs: 0 };
 const held = { never: false, told: null, waiting: NO_WORK } as const;
 const twoBudgets = [
   { ...held, scope: "workspace", period: "month", name: null, cents: 5_000, resetsAt: new Date(2026, 11, 1), id: null },

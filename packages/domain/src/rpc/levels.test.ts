@@ -2,7 +2,7 @@ import { call } from "@orpc/server";
 import { expect, test } from "vitest";
 import { runnerWithClis, jobIdentity, ownerContext, personContext, stemOf } from "../runners/test-support.ts";
 import { eq } from "drizzle-orm";
-import { agents, questions, runs, tools, triggers, workspaceMembers } from "../db/schema.ts";
+import { questions, runs, tools, triggers, workspaceMembers } from "../db/schema.ts";
 import { callPlatformTool, type JobIdentity } from "../platform/call.ts";
 import { newId } from "../ids.ts";
 import { router } from "./router.ts";
@@ -129,25 +129,24 @@ test("levels › a member makes an agent on a manager's harness with a manager's
   expect(await call(router.agents.list, undefined, { context: owner })).toEqual([]);
 });
 
-test.each(["member", "manager"] as const)("levels › a %s neither sees nor changes another person's Assistant, nor its chat", async (role) => {
+test("levels › Stem is the workspace's: a member opens the one there is and changes it as any agent, and nobody renames or deletes it", async () => {
   const owner = await ownerContext();
   const { runnerId } = await runnerWithClis(owner);
   const harness = await call(router.harnesses.create, { name: "Claude", runnerId, kind: "claude-code", permissionMode: "default" }, { context: owner });
-  const { agentId } = await stemOf(owner, harness.id);
-  const pat = await personContext(owner, "pat", role);
-  expect((await call(router.agents.list, undefined, { context: pat })).map((a) => a.id)).not.toContain(agentId);
-  const missing = { code: "NOT_FOUND" };
-  await expect(call(router.agents.get, { id: agentId }, { context: pat })).rejects.toMatchObject(missing);
-  await expect(call(router.agents.update, { id: agentId, name: "Mine", harnessId: harness.id, systemPrompt: "" }, { context: pat })).rejects.toMatchObject(
-    missing,
-  );
-  await expect(call(router.agents.cliRules, { id: agentId }, { context: pat })).rejects.toMatchObject(missing);
-  const { triggerId } = await call(router.agents.chat, { agentId }, { context: owner });
-  await expect(call(router.triggers.update, { id: triggerId, instructions: "Tell me." }, { context: pat })).rejects.toMatchObject(missing);
-  expect((await call(router.agents.list, undefined, { context: owner })).map((a) => a.id)).toContain(agentId);
+  const { agentId, triggerId } = await stemOf(owner, harness.id);
+  const pat = await personContext(owner, "pat", "member");
+  expect(await call(router.agents.ensureAssistant, { harnessId: harness.id }, { context: pat })).toEqual({ agentId, triggerId });
+  const as = { id: agentId, harnessId: harness.id, systemPrompt: "Be brief." };
+  await call(router.agents.update, { ...as, name: "Stem" }, { context: pat });
+  await call(router.triggers.update, { id: triggerId, instructions: "Say hello." }, { context: pat });
+  expect(await call(router.agents.get, { id: agentId }, { context: owner })).toMatchObject({ systemPrompt: "Be brief." });
+  for (const context of [pat, owner]) {
+    await expect(call(router.agents.update, { ...as, name: "Mine" }, { context })).rejects.toMatchObject({ message: "Stem can't be renamed." });
+    await expect(call(router.agents.delete, { id: agentId }, { context })).rejects.toMatchObject({ message: "Stem can't be deleted." });
+  }
 });
 
-test("levels › a member triggers and starts another person's agent, and sees its Jobs but not another person's Assistant chats", async () => {
+test("levels › a member triggers and starts another person's agent, and sees its Jobs but not another person's chats with Stem", async () => {
   const owner = await ownerContext();
   const { runnerId } = await runnerWithClis(owner);
   const harness = await call(router.harnesses.create, { name: "Claude", runnerId, kind: "claude-code", permissionMode: "default" }, { context: owner });
@@ -164,14 +163,8 @@ test("levels › a member triggers and starts another person's agent, and sees i
   const seen = (await call(router.jobs.list, {}, { context: pat })).map((j) => j.id);
   expect(seen).toContain(runId);
   expect(seen).not.toContain(chat.runId);
-  await expect(call(router.jobs.start, { triggerId: assistant.triggerId }, { context: pat })).rejects.toMatchObject({ code: "NOT_FOUND" });
   await expect(call(router.jobs.consults, { runId: chat.runId }, { context: pat })).rejects.toMatchObject({ code: "NOT_FOUND" });
-  // Nor read, by its id, another person's Assistant chat, or its triggers.
   await expect(call(router.jobs.get, { id: chat.runId }, { context: pat })).rejects.toMatchObject({ code: "NOT_FOUND" });
-  await expect(call(router.triggers.list, { agentId: assistant.agentId }, { context: pat })).rejects.toMatchObject({ code: "NOT_FOUND" });
-  await expect(call(router.triggers.update, { id: assistant.triggerId, instructions: "Mine now." }, { context: pat })).rejects.toMatchObject({
-    code: "NOT_FOUND",
-  });
   // A trigger someone else made starts all the same, as the person who starts it.
   const button = await call(
     router.triggers.create,
@@ -213,7 +206,7 @@ test("levels › a person's chat with an ordinary agent is theirs alone: no coll
   }
 });
 
-test("levels › a shared agent's Job, started by a person, can't read that person's Assistant chats", async () => {
+test("levels › a shared agent's Job, started by a person, can't read that person's chats with Stem", async () => {
   const owner = await ownerContext();
   const { runnerId } = await runnerWithClis(owner);
   const harness = await call(router.harnesses.create, { name: "Claude", runnerId, kind: "claude-code", permissionMode: "default" }, { context: owner });
@@ -231,13 +224,11 @@ test("levels › a shared agent's Job, started by a person, can't read that pers
   await expect(call(router.jobs.get, { id: chat.runId }, { context: job })).rejects.toMatchObject({ code: "NOT_FOUND" });
 });
 
-test("levels › a shared agent's Job, started by a person, finds their Assistant through no Job tool: its agent, model, triggers, memory, chats or Questions", async () => {
+test("levels › a shared agent's Job, started by a person, finds Stem as any agent, and their chats with it or its Questions through no Job tool", async () => {
   const owner = await ownerContext();
   const { runnerId } = await runnerWithClis(owner);
   const harness = await call(router.harnesses.create, { name: "Claude", runnerId, kind: "claude-code", permissionMode: "default" }, { context: owner });
   const stem = await stemOf(owner, harness.id);
-  // A model no shared agent uses: naming it would tell the Assistant apart.
-  await owner.db.update(agents).set({ model: "owners-pick" }).where(eq(agents.id, stem.agentId));
   const chat = await call(router.jobs.start, { triggerId: stem.triggerId }, { context: owner });
   // A Question of the chat open four days: the workspace's review would name it and its chat.
   await owner.db.insert(questions).values({
@@ -263,7 +254,6 @@ test("levels › a shared agent's Job, started by a person, finds their Assistan
   const shared = as({ ...ids, runId, agentId: clerk.id });
   const own = as({ ...ids, runId: chat.runId, agentId: stem.agentId });
   // Every Job tool that reads an agent, its triggers, its memory, its Jobs or their Questions.
-  const lists = ["agents_list", "jobs_list", "workspace_review"];
   const reads: [string, unknown][] = [
     ["agents_list", {}],
     ["jobs_list", {}],
@@ -276,23 +266,13 @@ test("levels › a shared agent's Job, started by a person, finds their Assistan
   ];
   for (const [name, input] of reads) {
     const read = JSON.stringify(await shared(name, input));
-    for (const own of [stem.agentId, stem.triggerId, chat.runId, "owners-pick"]) expect(read, name).not.toContain(own);
-    expect(JSON.parse(read), name).toMatchObject({ ok: lists.includes(name) });
-    // The Assistant's own Job still finds it, as its person does.
+    expect(read, name).not.toContain(chat.runId);
+    expect(JSON.parse(read), name).toMatchObject({ ok: true });
     expect(await own(name, input), name).toMatchObject({ ok: true });
   }
-  expect(JSON.stringify(await own("agents_list", {}))).toContain("owners-pick");
+  for (const as of [shared, own]) expect(JSON.stringify(await as("agents_list", {}))).toContain(stem.agentId);
   for (const name of ["jobs_list", "workspace_review"]) expect(JSON.stringify(await own(name, {})), name).toContain(chat.runId);
   expect(JSON.stringify(await call(router.workspace.review, undefined, { context: owner }))).toContain(chat.runId);
-  expect((await call(router.agents.list, undefined, { context: owner })).map((a) => a.id)).toContain(stem.agentId);
-  await expect(call(router.triggers.get, { id: stem.triggerId }, { context: owner })).resolves.toMatchObject({ id: stem.triggerId });
-  // In a chat its person shared, the Assistant tells none of its own setup: whoever reads the chat can't read that.
-  await call(router.runs.share, { runId: chat.runId, version: 0 }, { context: owner });
-  for (const [name, input] of reads.filter(([name]) => /^(agents|triggers)_/.test(name))) {
-    const read = JSON.stringify(await own(name, input));
-    for (const id of [stem.agentId, stem.triggerId, "owners-pick"]) expect(read, name).not.toContain(id);
-    expect(JSON.parse(read), name).toMatchObject({ ok: lists.includes(name) });
-  }
 });
 
 test("streams › a member removed mid-stream gets FORBIDDEN on the next event", async () => {

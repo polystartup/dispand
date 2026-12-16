@@ -120,8 +120,7 @@
     "agent_month": "Paused: {{name}} reached its monthly budget ({{amount}}).",
     "trigger_day": "Paused: its trigger {{name}} reached its daily budget ({{amount}}).",
     "trigger_month": "Paused: its trigger {{name}} reached its monthly budget ({{amount}}).",
-    "jobLimit": "Paused: this Job reached its {{amount}} limit per Job.",
-    "another": "Paused: another limit is reached."
+    "jobLimit": "Paused: this Job reached its {{amount}} limit per Job."
   },
   "goesOn": {
     "manager": "This Job goes on {{reset}}, or as soon as a manager lets the budget spend more.",

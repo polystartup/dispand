@@ -90,7 +90,7 @@ test("jobs_show refuses alike every Job its Job may not read, and a Job without 
   const max = await personContext(context, "user_max", "manager");
   const bobs = await clerk.start(bob);
   const maxs = await clerk.start(max);
-  // The person's own Assistant chat: shown to that Assistant alone.
+  // The person's own chat with Stem: shown to that chat alone.
   const assistant = await assistantChat(context, clerk.harness.id);
   // The person's own Job in another workspace.
   // With two workspaces, the owner's requests name theirs (`a`).

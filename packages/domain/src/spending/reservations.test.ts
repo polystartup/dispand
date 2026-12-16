@@ -358,7 +358,7 @@ test("job limit › a Job held for a model with no price goes on once a manager 
   expect(model.inputs).toHaveLength(1);
 });
 
-test("job limit › a chat and a step on a person's own subscription have no limit per Job; a Stem's Job has one, as any agent's", async () => {
+test("job limit › a chat and a step on a person's own subscription have no limit per Job; Stem's Job has one, as any agent's", async () => {
   const { context, harness, agent } = await workspace(1);
   const stem = await call(router.agents.create, { name: "Stem", harnessId: harness.id, systemPrompt: "" }, { context });
   await context.db.update(agents).set({ builtIn: "assistant" }).where(eq(agents.id, stem.id));

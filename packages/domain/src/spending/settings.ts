@@ -12,7 +12,6 @@ import { workspaceMonth } from "./holds.ts";
 import { agentLimitsOf, type Budget, limitsOf, triggerLimitsOf } from "./limits.ts";
 import { lockedZone, periodOf } from "./periods.ts";
 import { listPrice, type Rates } from "./prices.ts";
-import { seenBy } from "./scopes.ts";
 
 // What a workspace may spend, as people read and change it on Settings › Spending: its limits, its
 // month, and its models' prices. Only a person who manages the workspace writes them
@@ -186,15 +185,12 @@ export async function setJobLimit(tx: Tx, at: Setter, cents: number): Promise<Ch
   return changed(tx, at, { setting: "jobLimit", before, after: cents });
 }
 
-/**
- * The workspace's agent `agentId` whose limits `at.by` sets. Another person's Stem isn't found, as
- * the person reads agents.
- */
+/** The workspace's agent `agentId`, whose limits `at.by` sets. */
 async function limitedAgent(tx: Tx, at: Setter, agentId: string) {
   const [agent] = await tx
     .select({ id: agents.id, name: agents.name })
     .from(agents)
-    .where(and(eq(agents.id, agentId), eq(agents.workspaceId, at.workspaceId), seenBy(at.by)))
+    .where(and(eq(agents.id, agentId), eq(agents.workspaceId, at.workspaceId)))
     // Shared-locked until the write commits, as a trigger is: a deletion of the agent waits for it, or this waits for the deletion.
     .for("share");
   if (!agent) throw new ORPCError("NOT_FOUND", message("agent.notFound"));
@@ -242,8 +238,7 @@ export async function setAgentJobLimit(tx: Tx, at: Setter, agentId: string, cent
 
 /**
  * The workspace's trigger `triggerId` whose limit `at.by` sets, shared-locked until the write commits
- * so a deletion that would keep its limits waits for it. Another person's Stem's trigger isn't found;
- * a new limit per Job on a Chat trigger is refused (`chatRefused`: a chat has none). One set while it
+ * so a deletion that would keep its limits waits for it. A new limit per Job on a Chat trigger is refused (`chatRefused`: a chat has none). One set while it
  * was a button can always be taken back.
  */
 async function limitedTrigger(tx: Tx, at: Setter, triggerId: string, chatRefused: boolean) {
@@ -251,7 +246,7 @@ async function limitedTrigger(tx: Tx, at: Setter, triggerId: string, chatRefused
     .select({ id: triggers.id, name: triggers.name, config: triggers.config, agentId: agents.id })
     .from(triggers)
     .innerJoin(agents, eq(agents.id, triggers.agentId))
-    .where(and(eq(triggers.id, triggerId), eq(agents.workspaceId, at.workspaceId), seenBy(at.by)))
+    .where(and(eq(triggers.id, triggerId), eq(agents.workspaceId, at.workspaceId)))
     .for("share", { of: triggers });
   if (!trigger) throw new ORPCError("NOT_FOUND", message("triggers.notFound"));
   if (chatRefused && trigger.config.kind === "manual" && trigger.config.placement === "chat")
@@ -375,11 +370,9 @@ export async function setPrice(tx: Tx, at: Setter, harnessId: string, model: str
 
 /**
  * Each cloud harness of the workspace with its models' prices: the harness's model, those its
- * agents pick (of the Assistants, only the reader's own), and those the reader priced. Another
- * person's price on a model no agent the reader sees picks stays unlisted: it would name a model
- * only their Assistant uses. A model nobody priced counts at the dearest rates (`notSet`), and comes first.
+ * agents pick, and those priced. A model nobody priced counts at the dearest rates (`notSet`), and comes first.
  */
-export async function harnessPrices(db: Db | Tx, workspaceId: string, readerId: string) {
+export async function harnessPrices(db: Db | Tx, workspaceId: string) {
   const cloud = await db
     .select({ id: harnesses.id, name: harnesses.name, kind: harnesses.kind, model: harnesses.model })
     .from(harnesses)
@@ -390,7 +383,7 @@ export async function harnessPrices(db: Db | Tx, workspaceId: string, readerId: 
     ? await db
         .select({ harnessId: agents.harnessId, model: agents.model })
         .from(agents)
-        .where(and(inArray(agents.harnessId, ids), isNotNull(agents.model), seenBy(readerId)))
+        .where(and(inArray(agents.harnessId, ids), isNotNull(agents.model)))
     : [];
   const set = ids.length ? await db.select().from(modelPrices).where(inArray(modelPrices.harnessId, ids)) : [];
   return cloud.map((h) => {
@@ -398,7 +391,7 @@ export async function harnessPrices(db: Db | Tx, workspaceId: string, readerId: 
     const models = new Set([
       h.model,
       ...picked.filter((p) => p.harnessId === h.id).map((p) => p.model),
-      ...set.filter((s) => s.harnessId === h.id && s.setBy === readerId).map((s) => s.model),
+      ...set.filter((s) => s.harnessId === h.id).map((s) => s.model),
     ]);
     return {
       id: h.id,

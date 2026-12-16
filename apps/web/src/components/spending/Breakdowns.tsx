@@ -12,19 +12,13 @@ type Prices = Awaited<ReturnType<typeof api.spending.prices>>;
 
 /**
  * This month by agent: each agent's spend, which opens to its triggers and the rest of its work
- * (chats, consults, workflow steps), and the Stems as one row once it covers enough people that no
- * one's can be told apart; until then, the reader's own Stem.
+ * (chats, consults, workflow steps).
  */
 export function ByAgent({ month }: { month: MonthReads }) {
   const { t } = useTranslation("spending");
   const [open, setOpen] = useState<string[]>([]);
-  const { byAgent, stem } = month;
-  const stemRow = stem.total
-    ? { key: "stem", label: t("byAgent.stem", { count: stem.people }), spend: stem.total }
-    : stem.own
-      ? { key: "stem", label: t("byAgent.ownStem"), spend: stem.own }
-      : null;
-  if (byAgent.length === 0 && !stemRow) return null;
+  const { byAgent } = month;
+  if (byAgent.length === 0) return null;
   const row = (key: string, label: ReactNode, spend: Spend, nested = false) => (
     <tr key={key}>
       <th scope="row" className={`${cell} font-normal ${nested ? "pl-9 text-muted" : ""}`}>
@@ -62,7 +56,6 @@ export function ByAgent({ month }: { month: MonthReads }) {
             </Fragment>
           );
         })}
-        {stemRow && row(stemRow.key, stemRow.label, stemRow.spend)}
       </SpendingTable>
     </SpendingSection>
   );

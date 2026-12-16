@@ -487,7 +487,7 @@ const setupReview = (items: unknown) => canonicalHash(items);
 /** The items `setUp` would make now, in words as a proposal shows them, and what can't be made yet. */
 const setupPreview = memberProcedure.input(SetupInput).handler(async ({ input, context }) => {
   const setup = await setupItems(context.db, context.access.workspaceId, input.id, input.pick);
-  const { items, names } = await itemsView(context.db, { id: context.actorId, workspaceId: context.access.workspaceId }, setup.items);
+  const { items, names } = await itemsView(context.db, context.access.workspaceId, setup.items);
   return { items, names, waiting: setup.waiting, reviewed: setupReview(setup.items) };
 });
 
@@ -644,7 +644,7 @@ const resolveConflict = managerProcedure
         );
       if (!c) throw new ORPCError("NOT_FOUND", message("plugins.override.conflictNotFound"));
       const now = await fieldNow(context.db, c);
-      const assistant = await findAssistant(context.db, context.actorId, context.access.workspaceId);
+      const assistant = await findAssistant(context.db, context.access.workspaceId);
       if (!now) throw new ORPCError("BAD_REQUEST", message("plugins.override.notPlugins"));
       if (!assistant) throw new ORPCError("BAD_REQUEST", message("plugins.update.assistantFirst"));
       const table = elementTable(c.kind);

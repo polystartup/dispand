@@ -101,10 +101,6 @@ const ALLOWED: [string, string, string, number, Kind][] = [
     1,
     "identity",
   ],
-  // Whose private prices a Stem's person sees (`privateViewer`): its price proposal tells no other.
-  ["platform/spending-proposals.ts", "seen", "const sees = await privateViewer({ db: tx, job, ownerId: job.ownerId });", 1, "caller"],
-  // Whose Stem's setup the Job's agent reads (`privateViewer`).
-  ["platform/readiness.ts", "jobReadiness", "const viewer = await privateViewer({ db: app.db, job, ownerId: job.ownerId });", 1, "caller"],
   // The person a proposal goes to: what it shows is counted among what they may read.
   ["platform/tools.ts", "deletedTriggerBudget", "const person = job.ownerId;", 1, "identity"],
   ["platform/tools.ts", "deletedAgentHolds", "const person = job.ownerId;", 1, "identity"],
@@ -153,8 +149,6 @@ const ALLOWED: [string, string, string, number, Kind][] = [
     1,
     "identity",
   ],
-  // Another person's Assistant memory stays theirs: whose Assistant the Job sees (`privateViewer`) may read it.
-  ["memory/tools.ts", "read", "const viewer = await privateViewer({ db: app.db, job, ownerId: job.ownerId });", 1, "caller"],
   // The generated plugin a draft is kept in, made for the Job's person as `recordInPlugin` makes it.
   [
     "plugins/drafts.ts",
@@ -360,14 +354,6 @@ const ALLOWED: [string, string, string, number, Kind][] = [
     "spending/audit.ts",
     "recordPaused",
     'await recordAudit(tx, { workspaceId: run.workspaceId, ownerId: run.ownerId, actor: { type: "job", runId: run.id }, agentId: run.agentId, jobId: run.id, action: "job.paused", resource: { type: "job", id: run.id }, details });',
-    1,
-    "identity",
-  ],
-  // A workflow chat going on: its later steps' agents, which may be its person's own Stem (`requireAgents`, at a start).
-  [
-    "engine/step-lifecycle.ts",
-    "reopen",
-    'if (!(await hasAgents(tx, run.ownerId, run.workspaceId, agentIds))) throw new EngineError("INVALID", message("engine.laterAgentGone"));',
     1,
     "identity",
   ],
