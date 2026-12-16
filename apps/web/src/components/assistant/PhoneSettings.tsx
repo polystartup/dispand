@@ -16,6 +16,8 @@ export function usePhone() {
       return () => query.removeEventListener("change", changed);
     },
     () => window.matchMedia(PHONE).matches,
+    // The server has no screen: it renders the wide layout, and a phone switches after hydration.
+    () => false,
   );
 }
 

@@ -500,4 +500,6 @@ test("HarnessSheet › back on the key's provider, the form has the detected mod
     await user.click(await screen.findByRole("option", { name }));
   }
   await vi.waitFor(() => expect(screen.getByRole("button", { name: /^Default model/ }).textContent).toBe("Claude Sonnet 5.5"));
+  await user.click(screen.getByRole("button", { name: /^Default model/ }));
+  expect(screen.getByRole("button", { name: "Claude Sonnet 5.5" }).getAttribute("aria-pressed")).toBe("true");
 });

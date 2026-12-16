@@ -287,6 +287,8 @@ function CustomModelField({
       <label className="flex min-w-0 flex-1 items-center gap-2">
         <span>{label}</span>
         <Input
+          // eslint-disable-next-line jsx-a11y/no-autofocus -- "Custom model…" was activated to type here
+          autoFocus
           aria-label={label}
           disabled={disabled}
           value={value}

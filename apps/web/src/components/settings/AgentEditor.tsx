@@ -5,7 +5,7 @@ import { revalidateLogic, useForm, useSelector } from "@tanstack/react-form";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { Lock, X } from "lucide-react";
-import { useState } from "react";
+import { useState, type ComponentProps } from "react";
 import type { i18n } from "i18next";
 import { Trans, useTranslation } from "react-i18next";
 import { z } from "zod";
@@ -136,7 +136,6 @@ export function AgentEditor({
     onSubmit: ({ value }) => save(value),
   });
   const values = useSelector(form.store, (s) => s.values);
-  const harness = harnesses.data?.find((h) => h.id === values.harnessId);
   const { skillPackageIds, toolIds, consultMode, escalateMode, rights } = values;
   const chosen = (packages.data ?? []).filter((p) => skillPackageIds.includes(p.packageId));
   const agentTools = effectiveTools(
@@ -244,36 +243,17 @@ export function AgentEditor({
             </FormField>
           )}
         </form.Field>
-        <PickerField
-          label={t("model.model")}
-          className="w-[40rem]"
-          value={
-            harness
-              ? [
-                  harness.name,
-                  values.model || harness.model || t("model.cliDefault"),
-                  harness.kind !== "openai-compatible" && values.effort ? tc(`harnesses:cloud.${values.effort}`) : null,
-                ]
-                  .filter(Boolean)
-                  .join(" · ")
-              : t("model.pickHarness")
-          }
-        >
-          {(oneColumn) => (
-            <HarnessModelPicker
-              oneColumn={oneColumn}
-              harnessId={values.harnessId}
-              model={values.model}
-              effort={values.effort}
-              onEffortChange={(level) => form.setFieldValue("effort", level)}
-              onChange={(id, next, level) => {
-                form.setFieldValue("harnessId", id);
-                form.setFieldValue("model", next);
-                form.setFieldValue("effort", level);
-              }}
-            />
-          )}
-        </PickerField>
+        <ModelSetting
+          harnessId={values.harnessId}
+          model={values.model}
+          effort={values.effort}
+          onEffortChange={(level) => form.setFieldValue("effort", level)}
+          onChange={(id, next, level) => {
+            form.setFieldValue("harnessId", id);
+            form.setFieldValue("model", next);
+            form.setFieldValue("effort", level);
+          }}
+        />
         <section aria-labelledby="agent-skills" className="space-y-2">
           <h3 id="agent-skills" className="text-[13px] font-medium text-muted">
             {t("editor.skills")}
@@ -460,6 +440,21 @@ export function AgentEditor({
         </div>
       </form>
     </>
+  );
+}
+
+/** The agent's harness, model and effort: a button saying them, which opens the chat's lists. */
+function ModelSetting(picker: Omit<ComponentProps<typeof HarnessModelPicker>, "oneColumn" | "agentPicker" | "disabledModelSelection">) {
+  const { t } = useTranslation(["agents", "harnesses"]);
+  const harness = useQuery(orpc.harnesses.list.queryOptions()).data?.find((h) => h.id === picker.harnessId);
+  const effort = harness?.kind === "openai-compatible" ? null : picker.effort;
+  const value = harness
+    ? [harness.name, picker.model || harness.model || t("model.cliDefault"), effort && t(`harnesses:cloud.${effort}`)].filter(Boolean).join(" · ")
+    : t("model.pickHarness");
+  return (
+    <PickerField label={t("model.model")} value={value} className="w-[40rem]">
+      {(oneColumn) => <HarnessModelPicker {...picker} oneColumn={oneColumn} />}
+    </PickerField>
   );
 }
 

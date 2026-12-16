@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { renderToString } from "react-dom/server";
 import { afterEach, expect, test, vi } from "vitest";
 import { ModelEffortPicker } from "./HarnessModelPicker.tsx";
 import { PickerField } from "./PickerPopup.tsx";
@@ -8,6 +9,16 @@ import { PickerField } from "./PickerPopup.tsx";
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+});
+
+test("the closed picker renders on the server, which has no screen to ask", () => {
+  expect(
+    renderToString(
+      <PickerField label="Default model" value="Sonnet">
+        {() => null}
+      </PickerField>,
+    ),
+  ).toContain("Sonnet");
 });
 
 test("on a phone a single list opens straight away, with a saved model the list no longer offers still ticked", async () => {
