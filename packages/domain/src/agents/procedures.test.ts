@@ -633,7 +633,8 @@ test.skipIf(!onPostgres)(
   },
 );
 
-test("an agent saved along with another save keeps the override that one made", async () => {
+// On PostgreSQL behind a pool only: PGlite's one connection never interleaves two saves.
+test.skipIf(!onPostgres)("an agent saved along with another save keeps the override that one made", async () => {
   const { context, harness } = await setup();
   const fields = { name: "Drafting", harnessId: harness.id, systemPrompt: "Draft." };
   const agent = await call(router.agents.create, { ...fields, selfLearning: ["agent"] }, { context });
@@ -641,10 +642,13 @@ test("an agent saved along with another save keeps the override that one made", 
     .update(agentsTable)
     .set({ upstream: { selfLearning: ["agent"] } })
     .where(eq(agentsTable.id, agent.id));
-  await Promise.all([
-    call(router.agents.update, { ...fields, id: agent.id, selfLearning: [] }, { context }),
-    call(router.agents.update, { ...fields, id: agent.id, preferAgents: true }, { context }),
-  ]);
+  const results = await forced(
+    context.db,
+    (tx) => tx.select({ id: agentsTable.id }).from(agentsTable).where(eq(agentsTable.id, agent.id)).for("update"),
+    () => call(router.agents.update, { ...fields, id: agent.id, selfLearning: [] }, { context }),
+    () => call(router.agents.update, { ...fields, id: agent.id, preferAgents: true }, { context }),
+  );
+  expect(results).toEqual([null, null]);
   const [row] = await context.db.select().from(agentsTable).where(eq(agentsTable.id, agent.id));
   expect(row).toMatchObject({ preferAgents: true, selfLearning: [], overridden: ["selfLearning"] });
 });

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
+import userEvent, { type UserEvent } from "@testing-library/user-event";
 import { afterEach, expect, test, vi } from "vitest";
 
 vi.mock("../../lib/api.ts", async () => (await import("../../test/fake-api.ts")).apiModule());
@@ -14,6 +14,15 @@ afterEach(() => {
   cleanup();
   vi.resetAllMocks();
 });
+
+// jsdom has no layout: a Select's open list scrolls its option into view.
+Element.prototype.scrollIntoView = () => {};
+/** Picks `option` in the Select `label`, by its keyboard. */
+async function pick(user: UserEvent, label: string, option: string) {
+  screen.getByRole("combobox", { name: label }).focus();
+  await user.keyboard("{Enter}");
+  await user.click(await screen.findByRole("option", { name: option }));
+}
 
 const digest = `sha256:${"a".repeat(64)}`;
 const tool = {
@@ -30,7 +39,10 @@ const tool = {
 } as unknown as Tool;
 
 function sheet(shown: Tool, kind: "container" | "bare" | "unknown" = "container") {
-  fake.runners.list.mockResolvedValue([runnerRow({ id: "runner_1", name: "Workstation", kind })]);
+  fake.runners.list.mockResolvedValue([
+    runnerRow({ id: "runner_1", name: "Workstation", kind, tools: ["notes", "files"] }),
+    runnerRow({ id: "runner_2", name: "Laptop", kind }),
+  ]);
   fake.tools.pollable.mockResolvedValue([]);
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
@@ -90,4 +102,21 @@ test("a rename sends the name alone: the runner and server may have changed sinc
   await user.type(screen.getByLabelText("Name"), " 2");
   await user.click(screen.getByRole("button", { name: "Save" }));
   expect(fake.tools.update.mock.calls[0]![0]).toEqual({ id: "tool_notes", name: "notes 2" });
+});
+
+test("another server or runner is sent as one place, and a plugin's server names its runner alone", async () => {
+  const own = { ...tool, runnerTool: "notes", plugin: null, pluginServer: null, actionsError: null };
+  fake.tools.update.mockResolvedValue(tool);
+  const user = userEvent.setup();
+  sheet(own);
+  await screen.findAllByText("Workstation");
+  await pick(user, "MCP server", "files");
+  await user.click(screen.getByRole("button", { name: "Save" }));
+  expect(fake.tools.update.mock.calls[0]![0]).toEqual({ id: "tool_notes", runnerId: "runner_1", runnerTool: "files" });
+  cleanup();
+  sheet(tool);
+  await screen.findAllByText("Workstation");
+  await pick(user, "Runner", "Laptop");
+  await user.click(screen.getByRole("button", { name: "Save" }));
+  expect(fake.tools.update.mock.calls[1]![0]).toEqual({ id: "tool_notes", runnerId: "runner_2" });
 });
