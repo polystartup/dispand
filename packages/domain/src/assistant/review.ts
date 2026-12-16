@@ -42,7 +42,7 @@ const hourIn = (timezone: string) => {
 /**
  * What the review finds in the owner's workspace, each signal with the ids it names and a `key`
  * that stands for it (its kind and its id): agents with no trigger; tables no agent works on but
- * those that configure the workspace; tools waiting for their owner to sign in;
+ * those that configure the workspace and so reach every table; tools waiting for their owner to sign in;
  * Questions and Approvals open more than three days; a button started at least four times in two
  * weeks within one hour of the day in `timezone`. A signal is left out when an Approval that
  * names its key was denied in the last 30 days, whichever agent asked: the owner said no to it.
@@ -76,7 +76,7 @@ export async function reviewSignals(
     const triggered = new Set(ownTriggers.map((t) => t.agentId));
     for (const a of ownAgents)
       if (!triggered.has(a.id)) signals.push({ key: `agent-without-trigger:${a.id}`, kind: "agent-without-trigger", agentId: a.id, name: a.name });
-    const readers = ownAgents.filter((a) => a.bundles.includes("data") && !a.bundles.includes("configure"));
+    const readers = ownAgents.filter((a) => a.bundles.includes("data") && !(a.dataTables === "all" && a.bundles.includes("configure")));
     const reads = (scope: TableScope, tableId: string) => scope === "all" || scope.includes(tableId);
     for (const t of ownTables)
       if (!readers.some((a) => reads(a.dataTables, t.id))) signals.push({ key: `table-not-read:${t.id}`, kind: "table-not-read", tableId: t.id, name: t.name });

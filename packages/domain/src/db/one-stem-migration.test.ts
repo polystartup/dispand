@@ -527,7 +527,7 @@ test("on upgrade one Stem stays, the organization owner's, and every person read
     {
       "agents": -4,
       "artifacts": -2,
-      "audit": 26,
+      "audit": 34,
       "conversation_reads": 29,
       "event_fires": -5,
       "memories": -3,
@@ -692,6 +692,7 @@ test("on upgrade what a Stem that goes was doing stops whole, and nothing of it 
   // Told as any stop: no word of what it was doing.
   const told = await db.select().from(audit).where(eq(audit.jobId, "going_ada")).orderBy(asc(audit.action));
   expect(told.map((r) => [r.action, r.result, r.details])).toEqual([
+    ["consult.ended", "failed", { agentId: "quill", consultedJobId: "asked_ada", outcome: "stopped" }],
     ["job.failed", "failed", { reason: "stopped" }],
     ["question.expired", "ok", { questionKind: "approval" }],
     ["question.expired", "ok", { questionKind: "question" }],

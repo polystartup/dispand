@@ -51,13 +51,20 @@ test("a table no agent but the Assistant works on is a signal, until one gets da
   const s = await setup();
   const matters = await call(router.tables.create, { name: "Matters" }, { context: s.context });
   expect(await s.review()).toEqual([{ key: `table-not-read:${matters.id}`, kind: "table-not-read", tableId: matters.id, name: "Matters" }]);
-  // configure alone, or data on another table, reads nothing of it.
+  // configure alone, or data on another table, reads nothing of it; one that configures the workspace reaches every table, as the Assistant.
   const other = await call(router.tables.create, { name: "Other" }, { context: s.context });
   const builder = await s.agent("Builder", { bundles: ["configure"], dataTables: "all" });
+  const keeper = await s.agent("Keeper", { bundles: ["data", "configure"], dataTables: "all" });
+  await s.button(keeper.id);
   const clerk = await s.agent("Clerk", { bundles: ["data"], dataTables: [other.id] });
   await s.button(builder.id);
   await s.button(clerk.id);
   expect(await s.kinds()).toEqual([`table-not-read:${matters.id}`]);
+  // One that configures too, given this table by name, works on it.
+  const chosen = await s.agent("Chosen", { bundles: ["data", "configure"], dataTables: [matters.id] });
+  await s.button(chosen.id);
+  expect(await s.review()).toEqual([]);
+  await call(router.agents.delete, { id: chosen.id }, { context: s.context });
   const reader = await s.agent("Reader", { bundles: ["data"], dataTables: "all" });
   await s.button(reader.id);
   expect(await s.review()).toEqual([]);
