@@ -32,7 +32,8 @@ export function AddToPage({ form, name, disabled, size }: { form: Form; name: st
 
   return (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-      <span role="status" className="min-w-0 truncate text-[13px] text-muted">
+      {/* Not a role="status": the workflow editor keeps the one for its save state. */}
+      <span aria-live="polite" className="min-w-0 truncate text-[13px] text-muted">
         {on && (
           <Trans
             t={t}

@@ -32,7 +32,6 @@ function Page() {
 type LoadedPage = Awaited<ReturnType<typeof api.pages.get>>;
 
 function Loaded({ page }: { page: LoadedPage }) {
-  const { t } = useTranslation("dashboard");
   const heading = (title: string) => <h1 className="truncate text-[28px] font-semibold leading-tight tracking-tight">{title}</h1>;
   return (
     <PageView

@@ -1,7 +1,7 @@
 import { sql } from "drizzle-orm";
 import { expect, onTestFinished, test } from "vitest";
 import { closeDb, migrateDb, openDb } from "./client.ts";
-import { pages, widgets } from "./schema.ts";
+import { pages, widgets, workflows } from "./schema.ts";
 import { migrateTo } from "./upgrade-fixture.ts";
 
 test("every Home goes with its widgets, in every workspace; the pages people made stay, with theirs", async () => {
@@ -23,5 +23,5 @@ test("every Home goes with its widgets, in every workspace; the pages people mad
   expect(await db.select({ id: pages.id, title: pages.title }).from(pages)).toEqual([{ id: "made", title: "Mine" }]);
   expect(await db.select({ id: widgets.id }).from(widgets)).toEqual([{ id: "on_page" }]);
   // What the widgets showed stays.
-  expect((await db.execute(sql`select id from workflows`)).rows).toEqual([{ id: "wf" }]);
+  expect(await db.select({ id: workflows.id }).from(workflows)).toEqual([{ id: "wf" }]);
 });

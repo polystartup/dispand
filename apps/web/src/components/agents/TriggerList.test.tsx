@@ -68,12 +68,12 @@ test("TriggerList adds a manual trigger to a page of the person's, or to a new o
   await user.click(add);
   await user.click(await screen.findByRole("menuitem", { name: "Support" }));
   expect(fake.widgets.create.mock.calls[0]![0]).toEqual({ pageId: "page_1", type: "trigger-form", triggerId: "trigger_2" });
-  await vi.waitFor(() => expect(screen.getByRole("status").textContent).toBe("Added to Support"));
+  await vi.waitFor(() => expect(document.querySelector("[aria-live]")!.textContent).toBe("Added to Support"));
 
   fake.pages.create.mockResolvedValue({ id: "page_2", title: "Ask the clerk" });
   await user.click(add);
   await user.click(await screen.findByRole("menuitem", { name: "New page" }));
-  await vi.waitFor(() => expect(screen.getByRole("status").textContent).toBe("Added to Ask the clerk"));
+  await vi.waitFor(() => expect(document.querySelector("[aria-live]")!.textContent).toBe("Added to Ask the clerk"));
   expect(fake.pages.create.mock.calls[0]![0]).toEqual({ title: "Ask the clerk" });
   expect(fake.widgets.create.mock.calls[1]![0]).toEqual({ pageId: "page_2", type: "trigger-form", triggerId: "trigger_2" });
 

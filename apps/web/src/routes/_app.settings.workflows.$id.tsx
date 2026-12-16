@@ -150,7 +150,9 @@ function Editor({ workflow }: { workflow: Workflow }) {
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-surface px-5 py-4 shadow-card">
             <p className="text-[15px] font-medium">{t("editor.saved")}</p>
             {/* The widget copies the saved workflow: wait for the edits to land. */}
-            <AddToPage form={{ type: "workflow-form", workflowId: workflow.id }} name={name.trim()} disabled={state !== "saved"} />
+            {def.trigger.type === "manual" && (
+              <AddToPage form={{ type: "workflow-form", workflowId: workflow.id }} name={name.trim()} disabled={state !== "saved"} />
+            )}
           </div>
         )}
       </BannerSlot>
