@@ -174,15 +174,25 @@ test("a scoped Codex denial stops the session instead of pretending later automa
   expect(s.events).toContainEqual({ type: "error", message: CODEX_DENIAL_UNSUPPORTED });
 });
 
-test("a Codex session's tools are reported by name alone, and its subagents' activity isn't a tool call", async () => {
-  // The first three as Codex 0.174.0 and 0.178.0 send them, the others from its protocol.
+test("a Codex session's tools are reported by name alone, its calls to its subagents included", async () => {
+  const collab = { type: "collabAgentToolCall", status: "completed", senderThreadId: "thr_1", receiverThreadIds: ["thr_sub"], model: null };
+  const states = { thr_sub: { status: "completed", message: "SECRET" } };
+  const activity = { type: "subAgentActivity", agentThreadId: "thr_sub", agentPath: "/root/SECRET", model: null, reasoningEffort: null };
+  // As Codex 0.174.0 and 0.178.0 send them, `mcpToolCall` and `dynamicToolCall` from its protocol.
   const items = [
     { type: "webSearch", id: "ws_1", query: "SECRET", action: { type: "search", query: "SECRET", queries: null }, results: null },
     { type: "imageView", id: "exec-1", path: "/tmp/SECRET.png" },
     { type: "imageGeneration", id: "exec-2", status: "completed", revisedPrompt: "SECRET", result: "SECRET", failure: null, generationId: null },
     { type: "mcpToolCall", id: "m_1", server: "notes", tool: "search", status: "completed", arguments: { q: "SECRET" }, result: null, error: null },
     { type: "dynamicToolCall", id: "d_1", tool: "ask", status: "completed", arguments: { q: "SECRET" }, contentItems: null, success: true },
-    { type: "subAgentActivity", id: "a_1", kind: "started", agentThreadId: "thr_sub", agentPath: "SECRET", model: null, reasoningEffort: null },
+    ...["spawnAgent", "wait", "sendInput", "closeAgent", "resumeAgent"].map((tool) => ({ ...collab, id: tool, tool, prompt: "SECRET", agentsStates: states })),
+    ...["started", "interacted", "interrupted", "completed"].map((kind) => ({ ...activity, id: kind, kind })),
+  ];
+  const names = [
+    ...["WebSearch", "ViewImage", "ImageGeneration", "mcp__notes__search", "ask"],
+    ...["Agent", "WaitAgent", "SendMessage", "CloseAgent", "ResumeAgent"],
+    // `completed`: the subagent ended by itself.
+    ...["Agent", "SendMessage", "InterruptAgent"],
   ];
   const s = await run({
     turns: [
@@ -190,11 +200,7 @@ test("a Codex session's tools are reported by name alone, and its subagents' act
     ],
   });
   await s.ended();
-  expect(s.events.filter((e) => e.type === "tool")).toEqual(
-    ["WebSearch", "ViewImage", "ImageGeneration", "mcp__notes__search", "ask"].flatMap((name) =>
-      ["started", "done"].map((status) => ({ type: "tool", name, status })),
-    ),
-  );
+  expect(s.events.filter((e) => e.type === "tool")).toEqual(names.flatMap((name) => ["started", "done"].map((status) => ({ type: "tool", name, status }))));
   expect(JSON.stringify(s.events)).not.toContain("SECRET");
 });
 

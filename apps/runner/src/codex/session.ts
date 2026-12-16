@@ -42,7 +42,9 @@ import type { JsonValue } from "./protocol/serde_json/JsonValue.ts";
 import type { RequestId } from "./protocol/RequestId.ts";
 import type { ServerNotification } from "./protocol/ServerNotification.ts";
 import type { ServerRequest } from "./protocol/ServerRequest.ts";
+import type { CollabAgentTool } from "./protocol/v2/CollabAgentTool.ts";
 import type { FileUpdateChange } from "./protocol/v2/FileUpdateChange.ts";
+import type { SubAgentActivityKind } from "./protocol/v2/SubAgentActivityKind.ts";
 import type { ThreadItem } from "./protocol/v2/ThreadItem.ts";
 import type { Turn } from "./protocol/v2/Turn.ts";
 import { CodexRpc } from "./rpc.ts";
@@ -117,6 +119,8 @@ export const ITEM_TOOLS: Record<ThreadItem["type"], string | null> = {
   // `toolName` gives the name of the tool called instead.
   mcpToolCall: "mcp",
   dynamicToolCall: "dynamic",
+  collabAgentToolCall: "collab",
+  subAgentActivity: "subagent",
   // What was said, thought or planned, and what the session was given.
   userMessage: null,
   agentMessage: null,
@@ -129,14 +133,34 @@ export const ITEM_TOOLS: Record<ThreadItem["type"], string | null> = {
   contextCompaction: null,
   enteredReviewMode: null,
   exitedReviewMode: null,
-  // Its subagents: counted in its usage (`usage.subagent`), not shown as calls yet.
-  collabAgentToolCall: null,
-  subAgentActivity: null,
+};
+
+/**
+ * A session's calls to its subagents, a start named as Claude Code's. Codex reports each once: on its older models as the
+ * tool called, on the newer ones as what happened to the subagent (there, only `wait` is a tool).
+ */
+export const SUBAGENT_CALLS: Record<CollabAgentTool | SubAgentActivityKind, string | null> = {
+  spawnAgent: "Agent",
+  started: "Agent",
+  sendInput: "SendMessage",
+  sendMessage: "SendMessage",
+  followupTask: "SendMessage",
+  interacted: "SendMessage",
+  wait: "WaitAgent",
+  interruptAgent: "InterruptAgent",
+  interrupted: "InterruptAgent",
+  closeAgent: "CloseAgent",
+  resumeAgent: "ResumeAgent",
+  listAgents: "ListAgents",
+  // The subagent ended by itself: nobody called it.
+  completed: null,
 };
 
 function toolName(item: ThreadItem): string | null {
   if (item.type === "mcpToolCall") return `mcp__${item.server}__${item.tool}`;
   if (item.type === "dynamicToolCall") return item.tool;
+  if (item.type === "collabAgentToolCall") return SUBAGENT_CALLS[item.tool];
+  if (item.type === "subAgentActivity") return SUBAGENT_CALLS[item.kind];
   return ITEM_TOOLS[item.type];
 }
 
