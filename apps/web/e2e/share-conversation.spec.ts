@@ -78,7 +78,7 @@ test("a conversation opens to a colleague once its person shares it, live and to
     await bea.screenshot({ path: test.info().outputPath("shared-conversation-found.png"), animations: "disabled" });
     await bea.keyboard.press("Escape");
     await theirs.click();
-    await expect(bea).toHaveURL(new RegExp(`run=${run}`));
+    await expect.poll(() => new URL(bea.url()).searchParams.get("run")).toBe(run);
     await expect(bea.getByText("Here is a first draft.", { exact: true })).toBeVisible();
     await expect(bea.getByText(/^Shared by (?!others)/)).toBeVisible();
     await expect(bea.getByRole("textbox", { name: "Message", exact: true })).toBeDisabled();
