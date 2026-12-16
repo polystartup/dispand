@@ -1,4 +1,4 @@
-import { and, desc, eq, gt, isNull, ne, or, sql } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, isNull, ne, or, sql } from "drizzle-orm";
 import { generateRequestDetails, type PushSubscription, type RequestOptions, WebPushError } from "web-push";
 import type { Db } from "../db/client.ts";
 import { agents, pushDeliveries, pushSubscriptions, questions, runs, spending, user, workflows, workspaces } from "../db/schema.ts";
@@ -254,12 +254,28 @@ export class PushSender {
   private async sendOne(waiting: Waiting[], vapid: { publicKey: string; privateKey: string }): Promise<string> {
     // Check at use, on every flush, retries included: an escalation whose addressee may no longer
     // be asked moves on (`checkEscalation`), and reaches its new addressee on the next flush instead.
-    const items: Waiting[] = [];
+    let items: Waiting[] = [];
     for (const item of waiting) if (!item.route || (await this.engine.checkEscalation(item.itemId, { type: "scheduler" })) === item.ownerId) items.push(item);
+    const to = waiting[0]!;
+    // The recipient's role now, read on every flush, retries included: a person removed from the workspace gets nothing more,
+    // nor one who manages it no more its notices.
+    if (!(await authorize(this.db, to.ownerId, to.organizationId, to.workspaceId))) return "skipped";
+    const theirs = await this.db
+      .select({ id: questions.id })
+      .from(questions)
+      .where(
+        and(
+          inArray(
+            questions.id,
+            items.map((i) => i.itemId),
+          ),
+          isFor(this.db, to.ownerId, to.workspaceId),
+        ),
+      );
+    const ids = new Set(theirs.map((q) => q.id));
+    items = items.filter((i) => ids.has(i.itemId));
     const newest = items[0];
     if (!newest) return "skipped";
-    // The recipient's role now, read on every flush, retries included: a person removed from the workspace gets nothing more.
-    if (!(await authorize(this.db, newest.ownerId, newest.organizationId, newest.workspaceId))) return "skipped";
     return traces.startActiveSpan(
       "push.send",
       { attributes: { "dispand.push.subscription": newest.subscriptionId, "dispand.push.count": items.length } },

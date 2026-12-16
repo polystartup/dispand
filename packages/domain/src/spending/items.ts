@@ -172,9 +172,13 @@ export async function answererOf(db: Db | Tx, workspaceId: string, by: AnsweredB
   return person ? { you: by.userId === readerId, name: person.name } : null;
 }
 
-/** What a second answer to an item is told: who gave the first, when it was a person still there. */
+/** What a second answer to a notice of this workspace is told: who gave the first, when it was a person still there. */
 export async function alreadyAnswered(db: Db | Tx, workspaceId: string, questionId: string) {
-  const [q] = await db.select({ by: questions.answeredBy }).from(questions).where(eq(questions.id, questionId));
+  const [q] = await db
+    .select({ by: questions.answeredBy })
+    .from(questions)
+    .innerJoin(spending, and(eq(spending.id, questions.spendingId), eq(spending.workspaceId, workspaceId)))
+    .where(eq(questions.id, questionId));
   const by = await answererOf(db, workspaceId, q?.by ?? null);
   return by ? message("questions.answer.answeredBy", { name: by.name }) : message("questions.answer.notPending");
 }

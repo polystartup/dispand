@@ -38,8 +38,6 @@ export type Member = {
   spentMicros: number;
   /** Whether it waits now: one running past a lowered limit goes on until its next model call. */
   paused: boolean;
-  /** Held at its limit per Job by the gate, until its hold is let go (`itemJobs`). */
-  held: boolean;
 };
 
 const keyOf = (s: Source) => (s.kind === "trigger" ? `trigger:${s.triggerId}` : `run:${s.runId}`);
@@ -47,7 +45,7 @@ const keyOf = (s: Source) => (s.kind === "trigger" ? `trigger:${s.triggerId}` : 
 /**
  * The steps a limit per Job holds now, read at use as the gate reads them (`limitsFor`, `jobSpent`):
  * those held at it, and the open steps of active runs that already spent it (a lowered limit holds
- * them at their next call). A chat and a step on a person's own subscription have no limit per Job.
+ * them at their next call). One whose limit was raised is off it at once, before its hold is let go. A chat and a step on a person's own subscription have no limit per Job.
  */
 export async function members(db: Db | Tx, workspaceId: string, now = new Date()): Promise<Member[]> {
   // The candidates with their subjects in one statement, as `stepOf` reads each.
@@ -70,13 +68,13 @@ export async function members(db: Db | Tx, workspaceId: string, now = new Date()
     const limitCents = (await limitsFor(db, s, now)).jobLimitCents;
     if (limitCents === null) continue;
     const spentMicros = await jobSpent(db, s, s.stepId);
-    const held = s.pendingAction?.paused === "jobLimit";
-    if (!held && spentMicros < limitCents * MICROS_PER_CENT) continue;
+    const holds = async () => s.pendingAction?.paused === "jobLimit" && (await heldBy(db, s.stepId, now))?.hold === "jobLimit";
+    if (spentMicros < limitCents * MICROS_PER_CENT && !(await holds())) continue;
     const source: Source = s.trigger
       ? { kind: "trigger", triggerId: s.trigger.id, ...(s.trigger.name ? { name: s.trigger.name } : {}) }
       : { kind: s.source === "workflow" ? "workflowRun" : "job", runId: s.runId };
     const { stepId, runId, personId, conversationId, agentName } = s;
-    found.push({ stepId, runId, personId, conversationId, agentName, source, limitCents, spentMicros, paused: pausedFor(s) !== undefined, held });
+    found.push({ stepId, runId, personId, conversationId, agentName, source, limitCents, spentMicros, paused: pausedFor(s) !== undefined });
   }
   return found;
 }
@@ -134,17 +132,36 @@ const itemRow = (workspaceId: string, id: string, action: "question.asked" | "qu
   details: { questionKind: "notice", ...details },
 });
 
+/** Closes an item that no Job is on any more, if it still waits, its source's row locked first, with its Audit row. */
+async function close(tx: Tx, workspaceId: string, item: { id: string; spendingId: string | null }, answer: NoticeAnswer, by: AnsweredBy): Promise<boolean> {
+  await tx.select({ id: spending.id }).from(spending).where(eq(spending.id, item.spendingId!)).for("update");
+  const [done] = await tx
+    .update(questions)
+    .set({ status: "answered", answer, answeredAt: new Date(), answeredBy: by })
+    .where(and(eq(questions.id, item.id), eq(questions.status, "pending")))
+    .returning({ id: questions.id });
+  if (!done) return false;
+  await untraced(() =>
+    recordAudit(tx, itemRow(workspaceId, item.id, "question.answered", { decision: answer.action, answeredBy: by.type === "user" ? "person" : "nobody" })),
+  );
+  return true;
+}
+
+/** Closes the item `userId` just answered, in the transaction of that answer, unless other Jobs are still on it: no one else closes it in between. */
+export async function closeAnswered(tx: Tx, workspaceId: string, questionId: string, answer: NoticeAnswer, userId: string): Promise<void> {
+  const [item] = (await pendingItems(tx, workspaceId)).filter((q) => q.id === questionId);
+  if (!item) return;
+  const source = keyOf((item.payload as JobLimitPayload).source);
+  if ((await members(tx, workspaceId)).some((m) => keyOf(m.source) === source)) return;
+  await close(tx, workspaceId, item, answer, { type: "user", userId });
+}
+
 /**
  * Brings a workspace's limit-per-Job items in line with who is on them now (`members`): a source with
- * Jobs and no open item opens one, pushed once (`push/sender.ts`); an open item with none left closes,
- * as `answer` by `by` when it is the one just answered (`answered`), else as released. Each source in a
- * transaction of its own, which locks its one row. How many items opened or closed.
+ * Jobs and no open item opens one, pushed once (`push/sender.ts`); an open item with none left closes
+ * as released. Each source in a transaction of its own, which locks its one row. How many items opened or closed.
  */
-export async function reconcileJobLimits(
-  db: Db,
-  workspaceId: string,
-  { now = new Date(), answer, by, answered }: { now?: Date; answer?: NoticeAnswer; by?: AnsweredBy; answered?: string } = {},
-): Promise<number> {
+export async function reconcileJobLimits(db: Db, workspaceId: string, now = new Date()): Promise<number> {
   const all = await members(db, workspaceId, now);
   const bySource = new Map<string, Member[]>();
   for (const m of all) bySource.set(keyOf(m.source), [...(bySource.get(keyOf(m.source)) ?? []), m]);
@@ -157,7 +174,8 @@ export async function reconcileJobLimits(
         .select({ id: questions.id })
         .from(questions)
         .where(and(eq(questions.spendingId, spendingId), eq(questions.status, "pending"), sql`${questions.payload}->>'notice' = 'jobLimit'`));
-      if (open) return false;
+      // Read again under its lock: an answer committed meanwhile may have left no Job on it.
+      if (open || !(await members(tx, workspaceId, now)).some((m) => keyOf(m.source) === keyOf(first.source))) return false;
       const payload: JobLimitPayload = {
         kind: "notice",
         notice: "jobLimit",
@@ -175,23 +193,7 @@ export async function reconcileJobLimits(
   for (const q of await pendingItems(db, workspaceId)) {
     const p = q.payload as JobLimitPayload;
     if (bySource.has(keyOf(p.source))) continue;
-    // The item just answered closes as that answer, by its answerer; any other as released, by nobody.
-    const mine = q.id === answered && answer && by;
-    const closing: NoticeAnswer = mine ? answer : { kind: "notice", action: "released" };
-    const who: AnsweredBy = mine ? by : { type: "nobody" };
-    const closed = await db.transaction(async (tx) => {
-      await tx.select({ id: spending.id }).from(spending).where(eq(spending.id, q.spendingId!)).for("update");
-      const [done] = await tx
-        .update(questions)
-        .set({ status: "answered", answer: closing, answeredAt: now, answeredBy: who })
-        .where(and(eq(questions.id, q.id), eq(questions.status, "pending")))
-        .returning({ id: questions.id });
-      if (!done) return false;
-      await untraced(() =>
-        recordAudit(tx, itemRow(workspaceId, q.id, "question.answered", { decision: closing.action, answeredBy: who.type === "user" ? "person" : "nobody" })),
-      );
-      return true;
-    });
+    const closed = await db.transaction((tx) => close(tx, workspaceId, q, { kind: "notice", action: "released" }, { type: "nobody" }));
     if (closed) changed++;
   }
   return changed;
@@ -201,13 +203,11 @@ export async function reconcileJobLimits(
  * The Jobs on a source's item that its limit still holds, one each, with its limit, its spend, when it started and its
  * agent: what `readerId` decides on by id, whether or not they may read the Job (a run a private conversation consulted is
  * its person's). Nobody but its starter stops a workflow run, nor but a conversation's person what it consulted, shared or
- * not (`mayStop`). One an answer just let go on is off it at once, before its hold is: a second answer finds nothing.
+ * not (`mayStop`).
  * `paused`: whether each of its steps on it waits, and not one that still runs past the limit; `pausedAt`: since when, if known.
  */
 export async function itemJobs(db: Db | Tx, workspaceId: string, p: JobLimitPayload, readerId: string, now = new Date()) {
-  const ofSource: Member[] = [];
-  for (const m of await members(db, workspaceId, now))
-    if (keyOf(m.source) === keyOf(p.source) && (!m.held || (await heldBy(db, m.stepId, now))?.hold === "jobLimit")) ofSource.push(m);
+  const ofSource = (await members(db, workspaceId, now)).filter((m) => keyOf(m.source) === keyOf(p.source));
   const ids = ofSource.map((m) => m.runId);
   const started = new Map(
     ids.length
@@ -257,6 +257,6 @@ export async function reconcileHeldJobLimits(db: Db, now = new Date()): Promise<
     .innerJoin(runs, eq(runs.id, stepRuns.runId))
     .where(and(activeRun, sql`${stepRuns.pendingAction}->>'paused' = 'jobLimit'`));
   const changed: string[] = [];
-  for (const { workspaceId } of held) if (await reconcileJobLimits(db, workspaceId, { now })) changed.push(workspaceId);
+  for (const { workspaceId } of held) if (await reconcileJobLimits(db, workspaceId, now)) changed.push(workspaceId);
   return changed;
 }
