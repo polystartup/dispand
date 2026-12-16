@@ -86,13 +86,11 @@ const ALLOWED: [string, string, string, number, Kind][] = [
   ["workflows/procedures.ts", "getRun", "const theirs = run.conversationId === run.id && run.ownerId === context.ownerId && !context.job;", 1, "caller"],
   [
     "workflows/procedures.ts",
-    "changed",
-    "const changed = signedInProcedure .input(runInput) .handler(({ input, context }) => inReadableRun(context, input.runId, async (run) => run.ownerId === context.ownerId && !context.job ? changedIn(context.db, run, await definitionOf(context.db, run)) : null, ), );",
+    "agentUpdated",
+    "const agentUpdated = signedInProcedure .input(runInput) .handler(({ input, context }) => inReadableRun(context, input.runId, async (run) => run.ownerId === context.ownerId && !context.job ? updatedIn(context.db, run, await definitionOf(context.db, run)) : false, ), );",
     1,
     "caller",
   ],
-  // When its person last wrote, and what others changed since.
-  ["engine/moved.ts", "changedIn", "const personId = run.ownerId;", 1, "identity"],
   // Who the agent's new table came from.
   [
     "platform/rights.ts",

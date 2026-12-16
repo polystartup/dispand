@@ -206,7 +206,7 @@ export const AuditDetails = z
     elementKind: kind,
     /** A harness's kind (`claude-code`, `anthropic`). */
     harnessKind: kind,
-    // What an edit of an agent, a harness, a skill, a tool or a plugin changed: what `engine/moved.ts` tells a conversation's person of.
+    // What an edit of an agent, a harness, a skill, a tool or a plugin changed, for who reads the Audit.
     /** An agent's instructions, a harness's own or a chat trigger's. */
     instructions: changed,
     /** What an agent was given or had taken (skills, tools, native plugins, tables, rights, whom it consults), or the tools a skill requires. */
