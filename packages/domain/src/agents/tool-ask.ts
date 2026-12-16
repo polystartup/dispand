@@ -83,8 +83,11 @@ async function heldTools(db: Db | Tx, agentId: string, toolIds: string[]): Promi
 }
 
 /** What a tool's skills were reviewed as: their files, each package's. One the agent chose isn't tied to any. */
-const filesOf = (held: Held | undefined) =>
-  !held || held.chosen ? null : held.files.length === 1 ? held.files[0]! : JSON.stringify(held.files.map((f) => f ?? "").sort());
+function filesOf(held: Held | undefined): string | null {
+  if (!held || held.chosen) return null;
+  if (held.files.length === 1) return held.files[0]!;
+  return JSON.stringify(held.files.map((f) => f ?? "").sort((a, b) => a.localeCompare(b)));
+}
 
 /** A tool's strict target for one agent, or null when its last listing failed. */
 export type StrictTargets = (tool: TargetOf & { id: string; pluginId: string | null; actionsError: string | null }) => string | null;
@@ -361,7 +364,8 @@ export async function saveChosenTools(
     const given = permissions.find((p) => p.toolId === tool.id)?.unasked;
     // One its server no longer lists asks if it comes back, as `endUnlistedRuns` has it; a tool not listed yet takes the names it is given.
     const listed = (action: string) => !tool.refreshedAt || tool.disabled.includes(action) || tool.actions.some((a) => a.name === action);
-    const requested = reviewed || !given ? given?.filter(listed) : isNew ? [] : undefined;
+    const unverified = isNew ? [] : undefined;
+    const requested = reviewed || !given ? given?.filter(listed) : unverified;
     if (!requested) {
       // Only here are the catalog's choice and the server's read-only hints read: later, they change nothing by themselves.
       if (isNew) await decide(tx, defaultUnasked(tool).map(run), { undecided: true });
