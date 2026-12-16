@@ -261,4 +261,11 @@ test("a run refused leaves nothing in the page but its refusal, and the sidebar'
   expect(client.getQueryData(of)).toBeUndefined();
   expect(client.getQueryData(list)).toEqual([{ id: "run_2" }]);
   expect([other, refusal, list].map((each) => client.getQueryState(each)?.isInvalidated)).toEqual([false, false, true]);
+  // A list that failed still says so.
+  client
+    .getQueryCache()
+    .find({ queryKey: list })!
+    .setState({ status: "error", error: new Error("down") });
+  forgetRun(client, "run_2");
+  expect(client.getQueryState(list)?.status).toBe("error");
 });

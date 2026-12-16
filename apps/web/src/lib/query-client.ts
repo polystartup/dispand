@@ -1,7 +1,7 @@
 import { ORPCError } from "@orpc/client";
 import type { RouterClient } from "@orpc/server";
 import type { Router } from "@dispand/domain";
-import { type DefaultError, MutationCache, type MutationKey, QueryClient, type QueryClientConfig } from "@tanstack/react-query";
+import { type DefaultError, MutationCache, type MutationKey, type Query, QueryClient, type QueryClientConfig } from "@tanstack/react-query";
 
 type Client = RouterClient<Router>;
 /** An oRPC namespace (`"skills"`) or one of its procedures (`"skills.list"`): only those name a query's key, so the compiler refuses any other. */
@@ -147,7 +147,9 @@ export function forgetRun(client: QueryClient, runId: string) {
       (options as { input?: { runId?: string } } | undefined)?.input?.runId === runId && !(Array.isArray(path) && path.join(".") === "runs.access"),
   });
   // Off screen or offline, a list is read again later only: its row goes now.
-  client.setQueriesData<{ id: string }[]>({ queryKey: [["runs", "conversations"]] }, (rows) => rows?.filter((row) => row.id !== runId));
+  // Not a list that failed: set, it would count as read.
+  const read = { queryKey: [["runs", "conversations"]], predicate: (q: Query) => q.state.status === "success" };
+  client.setQueriesData<{ id: string }[]>(read, (rows) => rows?.filter((row) => row.id !== runId));
   void invalidatePaths(client, ["runs.conversations"]);
 }
 

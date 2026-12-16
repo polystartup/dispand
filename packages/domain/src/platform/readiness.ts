@@ -280,10 +280,14 @@ export function setupReadiness(app: ReadinessApp, workspaceId: string, runId: st
   });
 }
 
-/** `setupReadiness` for the Job's agent: what it may see of its person's own Stem, so nothing once the conversation is shared. */
+/**
+ * `setupReadiness` for the Job's agent: of its person's own Stem what it may see, so nothing once the conversation is
+ * shared. It is ready only when nothing is left at all, else the agent would call done what its person's card doesn't.
+ */
 export async function jobReadiness(app: ReadinessApp, job: JobIdentity): Promise<Readiness> {
   const viewer = await privateViewer({ db: app.db, job, ownerId: job.ownerId });
-  return setupReadiness(app, job.workspaceId, job.runId, viewer);
+  const seen = await setupReadiness(app, job.workspaceId, job.runId, viewer);
+  return { ...seen, ready: seen.ready && (await setupReadiness(app, job.workspaceId, job.runId)).ready };
 }
 
 /**
