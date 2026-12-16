@@ -5,6 +5,7 @@ import { strictPermissionsOf } from "../agents/tool-ask.ts";
 import { toolHolder } from "../agents/usage.ts";
 import { McpServerName } from "@dispand/runner-protocol";
 import { runs, tools as toolsTable } from "../db/schema.ts";
+import type { Tx } from "../db/client.ts";
 import { newId } from "../ids.ts";
 import { logError } from "../log.ts";
 import { message, type MessageKey } from "../messages/index.ts";
@@ -264,24 +265,20 @@ const fillSettings = managerProcedure
  * Renames a runner tool, or points it at another runner or server name, which that runner must
  * report. While an agent or a skill uses it, it stays on its runner: the agent's harness runs there.
  */
-async function updateRunnerTool(
-  context: Pick<InitialContext, "db" | "hub" | "engine"> & Admitted,
-  current: Row,
-  input: { name?: string; runnerId?: string; runnerTool?: string },
-) {
+async function updateRunnerTool(tx: Tx, context: Admitted, current: Row, input: { name?: string; runnerId?: string; runnerTool?: string }) {
   const runnerId = input.runnerId ?? current.runnerId;
   const runnerTool = input.runnerTool ?? current.runnerTool;
   const moved = runnerId !== current.runnerId || runnerTool !== current.runnerTool;
   if (moved) {
     // A plugin's stdio server (no `runnerTool`) runs on any of the owner's runners that allows it.
     if (runnerId === null || (runnerTool === null && current.pluginComponent === null)) bad("tools.pickRunner");
-    await requireRunnerTool(context.db, context.access.workspaceId, runnerId, runnerTool);
+    await requireRunnerTool(tx, context.access.workspaceId, runnerId, runnerTool);
     if (runnerId !== current.runnerId) {
-      const holder = await toolHolder(context.db, context.access.workspaceId, current.id);
+      const holder = await toolHolder(tx, context.access.workspaceId, current.id);
       if (holder) throw new ORPCError("CONFLICT", message(STAYS[holder.key], holder.values));
     }
   }
-  const [row] = await context.db
+  const [row] = await tx
     .update(toolsTable)
     .set({
       name: input.name ?? current.name,
@@ -289,15 +286,9 @@ async function updateRunnerTool(
       runnerTool,
       ...(moved ? { actions: [], refreshedAt: null, catalogId: null, permissionRevision: sql`${toolsTable.permissionRevision} + 1` } : {}),
     })
-    .where(and(eq(toolsTable.id, current.id), eq(toolsTable.workspaceId, context.access.workspaceId)))
-    .returning()
-    .catch((e: unknown) => nameTaken(e, input.name ?? current.name));
-  if (!row) throw new ORPCError("NOT_FOUND", message("tools.notFound"));
-  if (moved) {
-    await askAgain(context.db, row.id);
-    await context.engine.narrowWorkspaceSessions(context.access.workspaceId, context.db);
-  }
-  return view(context.db, moved ? await refreshRunnerActions(context.db, context.hub, row) : row);
+    .where(eq(toolsTable.id, current.id))
+    .returning();
+  return { row: row!, moved };
 }
 
 const update = managerProcedure
@@ -314,74 +305,79 @@ const update = managerProcedure
     }),
   )
   .handler(async ({ input, context }) => {
-    const current = await find(context.db, context.access.workspaceId, input.id);
-    if (current.kind === "runner") {
-      if (input.url !== undefined || input.transport !== undefined || input.headers !== undefined || input.auth !== undefined) {
-        bad("tools.runnerNoUrl");
-      }
-      return updateRunnerTool(context, current, input);
-    }
-    if (input.runnerId !== undefined || input.runnerTool !== undefined) bad("tools.httpNoRunner");
-    // Its template sent back unchanged keeps the sealed URL; a new URL typed with secrets is sealed, and shown as its template.
-    // Unchanged: as stored, or as views show it (`toView`, checked at use).
-    const kept = input.url === undefined || input.url === current.url || (current.url !== null && input.url === splitSecretUrl(current.url).url);
-    // A changed URL that still shows a secret's placeholder would seal the placeholder in its place.
-    if (!kept && /\$\{[^}]*\}/.test(input.url!)) bad("tools.urlPlaceholder");
-    const split = kept ? null : splitSecretUrl(input.url!);
-    const url = split?.url ?? current.url!;
-    const transport = input.transport ?? current.transport!;
-    // Headers are for the server they were entered for: at another origin, or over another
-    // transport, the tool starts without them, and only those given with the change are kept.
-    const elsewhere = originOf(url) !== originOf(current.url!) || transport !== current.transport;
-    const oauth = (input.auth ?? current.auth) === "oauth";
-    // An OAuth tool sends no header (they would reach its authorization server too); "none" drops them.
-    const headersSealed = elsewhere || oauth || input.auth === "none" ? {} : { ...current.headersSealed };
-    for (const [name, value] of Object.entries(normalize(input.headers ?? {}))) {
-      if (value && (oauth || input.auth === "none")) bad("tools.oauthOrNoneNoHeaders");
-      if (value) headersSealed[name] = context.secrets.seal(value, headerAad(current.id, name, url));
-      else delete headersSealed[name];
-    }
-    if (Object.keys(headersSealed).length > MAX_HEADERS) bad("tools.headersMax");
-    const urlSealed = kept ? current.urlSealed : split!.secretUrl ? context.secrets.seal(JSON.stringify(split!.secretUrl), urlAad(current.id)) : null;
-    if (oauth && urlSealed !== null) bad("tools.oauthNoSecretUrl");
-    const target = kept ? (urlSealed === null ? url : toolTarget(current, context.secrets).url) : (split!.secretUrl?.url ?? url);
-    checkTarget(target, Object.keys(headersSealed).length > 0 || urlSealed !== null || oauth);
-    // The URL it calls, not its template: another token on the same template is another target.
-    // One that no longer opens (another key) is replaced as another target.
-    const was = current.urlSealed === null ? current.url : openedUrl(current, context.secrets);
-    const moved = target !== was || transport !== current.transport;
-    // A sign-in is for the server it was made with: another server, or another way, starts over.
-    const oauthColumns = !oauth ? NO_OAUTH : current.auth !== "oauth" || moved ? { ...NO_OAUTH, oauthStatus: "authorize" as const } : {};
-    const [row] = await context.db
-      .update(toolsTable)
-      .set({
-        name: input.name ?? current.name,
-        url,
-        urlSealed,
-        transport,
-        // A plugin's tool: what now differs from the plugin's values is the owner's override.
-        overridden: overriddenAfter("tool", current, { name: input.name ?? current.name, url, transport }),
-        headersSealed,
-        auth: authOf(oauth, headersSealed),
-        ...oauthColumns,
-        // Another server's actions don't describe this one, nor does the catalog entry it came from.
-        ...(moved ? { actions: [], refreshedAt: null, catalogId: null, permissionRevision: sql`${toolsTable.permissionRevision} + 1` } : {}),
+    const { current, row, moved } = await context.db
+      .transaction(async (tx) => {
+        // Locked: what the change keeps (the address, headers, the sign-in) is what is stored now, never what another save just replaced.
+        const current = await find(tx, context.access.workspaceId, input.id, true);
+        if (current.kind === "runner") {
+          if (input.url !== undefined || input.transport !== undefined || input.headers !== undefined || input.auth !== undefined) {
+            bad("tools.runnerNoUrl");
+          }
+          return { current, ...(await updateRunnerTool(tx, context, current, input)) };
+        }
+        if (input.runnerId !== undefined || input.runnerTool !== undefined) bad("tools.httpNoRunner");
+        // Its template sent back unchanged keeps the sealed URL; a new URL typed with secrets is sealed, and shown as its template.
+        // Unchanged: as stored, or as views show it (`toView`, checked at use).
+        const kept = input.url === undefined || input.url === current.url || (current.url !== null && input.url === splitSecretUrl(current.url).url);
+        // A changed URL that still shows a secret's placeholder would seal the placeholder in its place.
+        if (!kept && /\$\{[^}]*\}/.test(input.url!)) bad("tools.urlPlaceholder");
+        const split = kept ? null : splitSecretUrl(input.url!);
+        const url = split?.url ?? current.url!;
+        const transport = input.transport ?? current.transport!;
+        // Headers are for the server they were entered for: at another origin, or over another
+        // transport, the tool starts without them, and only those given with the change are kept.
+        const elsewhere = originOf(url) !== originOf(current.url!) || transport !== current.transport;
+        const oauth = (input.auth ?? current.auth) === "oauth";
+        // An OAuth tool sends no header (they would reach its authorization server too); "none" drops them.
+        const headersSealed = elsewhere || oauth || input.auth === "none" ? {} : { ...current.headersSealed };
+        for (const [name, value] of Object.entries(normalize(input.headers ?? {}))) {
+          if (value && (oauth || input.auth === "none")) bad("tools.oauthOrNoneNoHeaders");
+          if (value) headersSealed[name] = context.secrets.seal(value, headerAad(current.id, name, url));
+          else delete headersSealed[name];
+        }
+        if (Object.keys(headersSealed).length > MAX_HEADERS) bad("tools.headersMax");
+        const urlSealed = kept ? current.urlSealed : split!.secretUrl ? context.secrets.seal(JSON.stringify(split!.secretUrl), urlAad(current.id)) : null;
+        if (oauth && urlSealed !== null) bad("tools.oauthNoSecretUrl");
+        const target = kept ? (urlSealed === null ? url : toolTarget(current, context.secrets).url) : (split!.secretUrl?.url ?? url);
+        checkTarget(target, Object.keys(headersSealed).length > 0 || urlSealed !== null || oauth);
+        // The URL it calls, not its template: another token on the same template is another target.
+        // One that no longer opens (another key) is replaced as another target.
+        const was = current.urlSealed === null ? current.url : openedUrl(current, context.secrets);
+        const moved = target !== was || transport !== current.transport;
+        // A sign-in is for the server it was made with: another server, or another way, starts over.
+        const oauthColumns = !oauth ? NO_OAUTH : current.auth !== "oauth" || moved ? { ...NO_OAUTH, oauthStatus: "authorize" as const } : {};
+        const [row] = await tx
+          .update(toolsTable)
+          .set({
+            name: input.name ?? current.name,
+            url,
+            urlSealed,
+            transport,
+            // A plugin's tool: what now differs from the plugin's values is the owner's override.
+            overridden: overriddenAfter("tool", current, { name: input.name ?? current.name, url, transport }),
+            headersSealed,
+            auth: authOf(oauth, headersSealed),
+            ...oauthColumns,
+            // Another server's actions don't describe this one, nor does the catalog entry it came from.
+            ...(moved ? { actions: [], refreshedAt: null, catalogId: null, permissionRevision: sql`${toolsTable.permissionRevision} + 1` } : {}),
+          })
+          // A write that holds only while a field is as it was read (a Stem decision): compared in the write itself.
+          .where(
+            and(
+              eq(toolsTable.id, current.id),
+              ...(context.expectField ? [eq(toolColumn(context.expectField.field), context.expectField.value as string)] : []),
+            ),
+          )
+          .returning();
+        if (!row) throw new ORPCError("CONFLICT", message("triggers.fieldChanged"));
+        return { current, row, moved };
       })
-      // A write that holds only while a field is as it was read (a Stem decision): compared in the write itself.
-      .where(
-        and(
-          eq(toolsTable.id, current.id),
-          eq(toolsTable.workspaceId, context.access.workspaceId),
-          ...(context.expectField ? [eq(toolColumn(context.expectField.field), context.expectField.value as string)] : []),
-        ),
-      )
-      .returning()
-      .catch((e: unknown) => nameTaken(e, input.name ?? current.name));
-    if (!row) throw context.expectField ? new ORPCError("CONFLICT", message("triggers.fieldChanged")) : new ORPCError("NOT_FOUND", message("tools.notFound"));
+      .catch((e: unknown) => nameTaken(e, input.name ?? ""));
     if (moved) {
       await askAgain(context.db, row.id);
       await context.engine.narrowWorkspaceSessions(context.access.workspaceId, context.db);
     }
+    if (row.kind === "runner") return view(context.db, moved ? await refreshRunnerActions(context.db, context.hub, row) : row);
     const changed = moved || (input.headers !== undefined && Object.keys(input.headers).length > 0) || row.auth !== current.auth;
     // An OAuth tool lists its actions once connected.
     const listable = row.auth !== "oauth" || row.oauthStatus === "connected";

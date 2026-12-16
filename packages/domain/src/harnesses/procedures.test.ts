@@ -2,8 +2,10 @@ import { call } from "@orpc/server";
 import { asc, eq } from "drizzle-orm";
 import { expect, test, vi } from "vitest";
 import { audit, harnesses, organizations, runners, user, workspaces } from "../db/schema.ts";
+import { forced } from "../db/test-support.ts";
 import { router } from "../rpc/router.ts";
 import { runnerWithClis, ownerContext, personContext } from "../runners/test-support.ts";
+import { onPostgres } from "../runners/test-tags.ts";
 import { SecretError } from "../secrets.ts";
 import { loadCloudHarness } from "./cloud.ts";
 
@@ -222,6 +224,21 @@ test("update without apiKey keeps it; an empty one clears it", async () => {
   const cleared = await call(router.harnesses.update, { ...local, id: compatible.id, apiKey: "" }, { context });
   expect(cleared.type === "cloud" && cleared.apiKeySet).toBe(false);
   expect(await loadCloudHarness(context.db, context.secrets, context.workspaceId, compatible.id)).not.toHaveProperty("apiKey");
+});
+
+// On PostgreSQL behind a pool only: PGlite's one connection never interleaves two saves.
+test.skipIf(!onPostgres)("a save that keeps the key, along with one that replaces it, never writes the old key back", async () => {
+  const { context } = await setup();
+  const created = await call(router.harnesses.create, cloud, { context });
+  const results = await forced(
+    context.db,
+    (tx) => tx.select({ id: harnesses.id }).from(harnesses).where(eq(harnesses.id, created.id)).for("update"),
+    () => call(router.harnesses.update, { ...cloud, id: created.id, apiKey: `${KEY}-new` }, { context }),
+    () => call(router.harnesses.update, { ...cloud, id: created.id, apiKey: undefined, name: "Renamed" }, { context }),
+  );
+  expect(results).toEqual([null, null]);
+  expect((await call(router.harnesses.get, { id: created.id }, { context })).name).toBe("Renamed");
+  expect((await loadCloudHarness(context.db, context.secrets, context.workspaceId, created.id)).apiKey).toBe(`${KEY}-new`);
 });
 
 test("a sealed key copied to another harness doesn't open", async () => {

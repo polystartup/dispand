@@ -484,21 +484,21 @@ const update = memberProcedure.input(AgentFields.extend({ id: z.string() })).han
     await lockConsults(tx, current.workspaceId);
     // Then its tables, before its row (`ownTables`).
     const dataTables = await ownTables(tx, current.workspaceId, input.dataTables);
-    // A plugin's agent: what now differs from the plugin's values is the owner's override.
-    const overridden = overriddenAfter("agent", current, { ...fields, bundles, selfLearning, dataTables, skillPackageIds, toolIds, consults: entries });
-    // A write that holds only while a field is as it was read (a Stem decision): checked with the row locked.
+    const [locked] = await tx
+      .select({ id: agentsTable.id })
+      .from(agentsTable)
+      .where(and(eq(agentsTable.id, id), seen))
+      .for("no key update");
+    if (!locked) throw new ORPCError("NOT_FOUND", message("agent.notFound"));
+    // Read whole once held: no save changes its row or its tables meanwhile.
+    const [held] = await agentsWithTables(tx).where(eq(agentsTable.id, id));
+    // A write that holds only while a field is as it was read (a Stem decision).
     if (context.expectField) {
-      const [locked] = await tx
-        .select({ id: agentsTable.id })
-        .from(agentsTable)
-        .where(and(eq(agentsTable.id, id), seen))
-        .for("update");
-      // Read whole once held: no save changes its row or its tables meanwhile.
-      const [held] = locked ? await agentsWithTables(tx).where(eq(agentsTable.id, id)) : [];
-      const now = held ? (await agentValues(tx, held))[context.expectField.field as keyof Awaited<ReturnType<typeof agentValues>>] : undefined;
-      if (!locked || !sameValue("agent", context.expectField.field, now, context.expectField.value))
-        throw new ORPCError("CONFLICT", message("triggers.fieldChanged"));
+      const now = (await agentValues(tx, held!))[context.expectField.field as keyof Awaited<ReturnType<typeof agentValues>>];
+      if (!sameValue("agent", context.expectField.field, now, context.expectField.value)) throw new ORPCError("CONFLICT", message("triggers.fieldChanged"));
     }
+    // A plugin's agent: what now differs from the plugin's values is the owner's override.
+    const overridden = overriddenAfter("agent", held!, { ...fields, bundles, selfLearning, dataTables, skillPackageIds, toolIds, consults: entries });
     const [row] = await tx
       .update(agentsTable)
       .set({

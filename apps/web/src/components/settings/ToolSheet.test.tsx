@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render, screen } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
+import userEvent, { type UserEvent } from "@testing-library/user-event";
 import { I18nextProvider } from "react-i18next";
 import { afterEach, expect, test, vi } from "vitest";
 
@@ -10,6 +10,15 @@ const { fake } = await import("../../test/fake-api.ts");
 const { ToolSheet } = await import("./ToolSheet.tsx");
 const { createI18n } = await import("../../lib/i18n.ts");
 type Tool = Parameters<typeof ToolSheet>[0]["tool"];
+
+// jsdom has no layout: a Select's open list scrolls its option into view.
+Element.prototype.scrollIntoView = () => {};
+/** Picks `option` in the Select `label`, by its keyboard. */
+async function pick(user: UserEvent, label: string, option: string) {
+  screen.getByRole("combobox", { name: label }).focus();
+  await user.keyboard("{Enter}");
+  await user.click(await screen.findByRole("option", { name: option }));
+}
 
 afterEach(() => {
   cleanup();
@@ -38,11 +47,12 @@ const tool = {
   createdAt: new Date(),
 } as unknown as NonNullable<Tool>;
 
-function sheet(shown: NonNullable<Tool> = tool, onSaved: (t: NonNullable<Tool>) => void = () => {}) {
+/** The sheet on `shown`; null: adding a tool. */
+function sheet(shown: NonNullable<Tool> | null = tool, onSaved: (t: NonNullable<Tool>) => void = () => {}) {
   fake.tools.pollable.mockResolvedValue([]);
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-      <ToolSheet tool={shown} onClose={() => {}} onSaved={onSaved} />
+      <ToolSheet tool={shown ?? undefined} onClose={() => {}} onSaved={onSaved} />
     </QueryClientProvider>,
   );
 }
@@ -146,4 +156,52 @@ test("the owner's own tool keeps its Delete and says nothing of a plugin", () =>
   sheet({ ...tool, overridden: [] });
   expect(screen.getByRole("button", { name: "Delete" })).toBeTruthy();
   expect(screen.queryByText(/An update of the plugin/)).toBeNull();
+});
+
+test("saving sends only what the person changed, and a header's value with the address it was typed for", async () => {
+  const shown = { ...tool, auth: "headers", oauthStatus: null, headerNames: ["authorization"] } as unknown as NonNullable<Tool>;
+  fake.tools.update.mockResolvedValue(shown);
+  sheet(shown);
+  const user = userEvent.setup();
+  // Someone else may have moved the tool since it was opened: a rename says nothing of its address or sign-in.
+  await user.type(screen.getByLabelText("Name"), " 2");
+  await user.click(screen.getByRole("button", { name: "Save" }));
+  expect(fake.tools.update.mock.calls[0]![0]).toEqual({ id: "tool_mail", name: "Mail 2", headers: {} });
+  await user.click(screen.getByRole("button", { name: /Add header/ }));
+  await user.type(screen.getAllByLabelText(/^Header name/).at(-1)!, "x-key");
+  await user.type(screen.getByLabelText("Value of x-key"), "k");
+  await user.click(screen.getByRole("button", { name: "Save" }));
+  expect(fake.tools.update.mock.calls[1]![0]).toEqual({
+    id: "tool_mail",
+    name: "Mail 2",
+    url: "https://mail.example.com/mcp",
+    transport: "streamable-http",
+    headers: { "x-key": "k" },
+  });
+});
+
+test("another way to sign in is sent, with no address: the server's may have changed since the sheet opened", async () => {
+  const shown = { ...tool, auth: "none", oauthStatus: null } as unknown as NonNullable<Tool>;
+  fake.tools.update.mockResolvedValue(shown);
+  sheet(shown);
+  const user = userEvent.setup();
+  await pick(user, "Sign-in", "OAuth sign-in");
+  await user.click(screen.getByRole("button", { name: "Save" }));
+  expect(fake.tools.update.mock.calls[0]![0]).toEqual({ id: "tool_mail", headers: {}, auth: "oauth" });
+});
+
+test("a tool added sends its whole form", async () => {
+  fake.tools.create.mockResolvedValue(tool as never);
+  sheet(null);
+  const user = userEvent.setup();
+  await user.type(screen.getByLabelText("Name"), "Mail");
+  await user.type(screen.getByLabelText("URL"), "https://mail.example.com/mcp");
+  await user.click(screen.getByRole("button", { name: "Add server" }));
+  expect(fake.tools.create.mock.calls[0]![0]).toEqual({
+    name: "Mail",
+    url: "https://mail.example.com/mcp",
+    transport: "streamable-http",
+    headers: {},
+    auth: "headers",
+  });
 });
