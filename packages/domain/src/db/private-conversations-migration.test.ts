@@ -1,6 +1,6 @@
 import { sql } from "drizzle-orm";
 import { expect, onTestFinished, test } from "vitest";
-import { closeDb, openDb } from "./client.ts";
+import { closeDb, migrateDb, openDb } from "./client.ts";
 import { migrateTo } from "./upgrade-fixture.ts";
 import { readableRun } from "../workspace/access.ts";
 import { runs } from "./schema.ts";
@@ -165,7 +165,7 @@ test("0177 places every past run in its conversation, erases a deleted person's,
     ('new_chat', 'space', 'ana', 'agent', 0, 'clerk', ${JSON.stringify(chat("clerk"))}::jsonb, 'running', 'new_chat')`);
 });
 
-test("after 0177, a colleague, and a Job of his, read the past runs of the workspace and none of a past conversation", async () => {
+test("after the whole upgrade, a colleague, and a Job of his, read the past runs of the workspace and none of a past conversation, Stem's Jobs included", async () => {
   const db = await openDb("pglite://memory");
   onTestFinished(() => closeDb(db));
   await migrateTo(db, "0176_review_ordinary_trigger");
@@ -178,7 +178,8 @@ test("after 0177, a colleague, and a Job of his, read the past runs of the works
     await db.execute(sql`insert into organization_members (organization_id, user_id, role) values ('org', ${id}, 'member')`);
     await db.execute(sql`insert into workspace_members (workspace_id, user_id, role) values ('space', ${id}, 'member')`);
   }
-  await migrateTo(db, "0177_private_conversations");
+  // 0177, then 0186, which makes a Stem's past Job its person's private conversation.
+  await migrateDb(db);
   const read = async (ownerId: string, job?: { runId: string; agentId: string }) =>
     (
       await db
