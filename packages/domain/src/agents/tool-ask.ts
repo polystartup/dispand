@@ -1,5 +1,5 @@
 import { ORPCError } from "@orpc/server";
-import { and, eq, inArray, notExists, notInArray, type SQL, sql } from "drizzle-orm";
+import { and, eq, getTableColumns, inArray, notExists, notInArray, type SQL, sql } from "drizzle-orm";
 import { lockAgents } from "../engine/step-rows.ts";
 import { z } from "zod";
 import { createHash } from "node:crypto";
@@ -137,21 +137,29 @@ export async function strictTargets(
         });
 }
 
-type Decision = typeof agentToolDecisions.$inferSelect;
+/** A decision as saved, with its tool's revision in that same read: a tool moved since its own row was read is another one. */
+const DECISION = { ...getTableColumns(agentToolDecisions), toolRevision: tools.permissionRevision };
+type Decision = typeof agentToolDecisions.$inferSelect & { toolRevision: number };
 
 /**
- * The one rule for a saved Run: with strict permissions, it holds for what was reviewed when it was given. One that doesn't
- * asks; an Off and an Ask are bound to nothing.
+ * The one rule for a saved Run: it holds for the tool as it was read with it and, with strict permissions, for what was reviewed
+ * when it was given. One that doesn't asks; an Off and an Ask are bound to nothing.
  */
 const holds = (strict: StrictTargets | null, row: Decision, tool: Parameters<StrictTargets>[0]) => {
-  if (row.decision !== "run" || !strict) return row.decision === "run";
+  if (row.decision !== "run" || row.toolRevision !== tool.permissionRevision) return false;
+  if (!strict) return true;
   const current = strict(tool);
   return current !== null && current === row.strictTarget;
 };
 
 /** The agent's decisions as saved, whether its Runs still hold or not: for each of its tools, action by action. */
 export function storedPermissions(db: Db | Tx, agentId: string): Promise<Decision[]> {
-  return db.select().from(agentToolDecisions).where(eq(agentToolDecisions.agentId, agentId)).orderBy(agentToolDecisions.toolId, agentToolDecisions.action);
+  return db
+    .select(DECISION)
+    .from(agentToolDecisions)
+    .innerJoin(tools, eq(tools.id, agentToolDecisions.toolId))
+    .where(eq(agentToolDecisions.agentId, agentId))
+    .orderBy(agentToolDecisions.toolId, agentToolDecisions.action);
 }
 
 /**
@@ -196,8 +204,9 @@ export async function savedPermissions(
  */
 export async function unaskedByAgent(db: Db | Tx, workspaceId: string, tool: ToolRow): Promise<Map<string, string[]>> {
   const rows = await db
-    .select({ agentId: agentTools.agentId, saved: agentToolDecisions })
+    .select({ agentId: agentTools.agentId, saved: agentToolDecisions, toolRevision: tools.permissionRevision })
     .from(agentTools)
+    .innerJoin(tools, eq(tools.id, agentTools.toolId))
     .leftJoin(agentToolDecisions, and(eq(agentToolDecisions.agentId, agentTools.agentId), eq(agentToolDecisions.toolId, agentTools.toolId)))
     .where(eq(agentTools.toolId, tool.id));
   const unasked = new Map<string, string[]>();
@@ -205,7 +214,7 @@ export async function unaskedByAgent(db: Db | Tx, workspaceId: string, tool: Too
     const strict = await strictTargets(db, workspaceId, agentId, [tool]);
     unasked.set(
       agentId,
-      rows.flatMap((r) => (r.agentId === agentId && r.saved && holds(strict, r.saved, tool) ? [r.saved.action] : [])),
+      rows.flatMap((r) => (r.agentId === agentId && r.saved && holds(strict, { ...r.saved, toolRevision: r.toolRevision }, tool) ? [r.saved.action] : [])),
     );
   }
   return unasked;
@@ -256,8 +265,9 @@ async function writePermission(db: Db | Tx, workspaceId: string, to: Change, rem
     if (!tool?.actions.some((a) => a.name === to.action) || tool.disabled.includes(to.action)) return null;
     const { agentId, toolId, action, permission: decision } = to;
     const [was] = await tx
-      .select()
+      .select(DECISION)
       .from(agentToolDecisions)
+      .innerJoin(tools, eq(tools.id, agentToolDecisions.toolId))
       .where(and(eq(agentToolDecisions.agentId, agentId), eq(agentToolDecisions.toolId, toolId), eq(agentToolDecisions.action, action)));
     if (remembering && was?.decision === "off") return null;
     const strict = await strictTargets(tx, workspaceId, agentId, [tool]);

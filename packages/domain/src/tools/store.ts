@@ -269,15 +269,15 @@ export function connectionTarget(db: Db, secrets: SecretBox, row: Row): ToolTarg
 }
 
 /**
- * Stores what a listing of `row` gave, or why it failed, while the tool still stands for what was asked (`still`): an answer from
- * a server it has left since, or to a question older than the last one answered, never overwrites what was listed since, nor
- * ends a Run given since. Dropped, the next refresh asks again. The Runs of the actions the server no longer lists end with it,
- * each agent's in its Audit: no one's doing but the server's.
+ * Stores what a listing of `row` gave, or why it failed, while the tool still stands for what was asked: an answer from a server
+ * it has left since (even if pointed back at it: `permission_revision`), or to a question older than the last one answered, never
+ * overwrites what was listed since, nor ends a Run given since. Dropped, the next refresh asks again. The Runs of the actions the
+ * server no longer lists end with it, each agent's in its Audit: no one's doing but the server's.
  */
-async function storeListing(db: Db, row: Row, asked: Date, values: Partial<Row>, still: (now: Row) => boolean): Promise<Row> {
+async function storeListing(db: Db, row: Row, asked: Date, values: Partial<Row>): Promise<Row> {
   const updated = await db.transaction(async (tx) => {
     const [now] = await tx.select().from(toolsTable).where(eq(toolsTable.id, row.id)).for("update");
-    if (!now || !still(now) || (now.refreshedAt && now.refreshedAt > asked)) return now;
+    if (!now || !sameTool(now, row) || now.permissionRevision !== row.permissionRevision || (now.refreshedAt && now.refreshedAt > asked)) return now;
     const [updated] = await tx.update(toolsTable).set(values).where(eq(toolsTable.id, row.id)).returning();
     if (!values.actions) return updated;
     const by = { workspaceId: now.workspaceId, ownerId: null, actor: { type: "scheduler" as const } };
@@ -305,7 +305,7 @@ export async function refreshActions(db: Db, secrets: SecretBox, connector: Tool
     if (!(error instanceof ToolError)) logError("tools.refresh failed", error, { ref: row.id });
     values = { actionsError: error instanceof ToolError ? error.stored : stored("tools.fail.listFailed") };
   }
-  return storeListing(db, row, asked, values, (now) => sameTool(now, row));
+  return storeListing(db, row, asked, values);
 }
 
 /**
@@ -328,14 +328,7 @@ export async function refreshRunnerActions(db: Db, hub: Pick<RunnerHub, "request
       values = { actionsError: stored(error.message === "timed out" ? "tools.fail.runnerTimeout" : "tools.fail.runnerOffline") };
     }
   }
-  // At the permission revision it was asked at too: not one a grant change overtook.
-  return storeListing(
-    db,
-    row,
-    asked,
-    values,
-    (now) => now.runnerId === row.runnerId && now.runnerTool === row.runnerTool && now.permissionRevision === row.permissionRevision,
-  );
+  return storeListing(db, row, asked, values);
 }
 
 /**

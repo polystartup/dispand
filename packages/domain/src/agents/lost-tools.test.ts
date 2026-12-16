@@ -14,6 +14,7 @@ import { CATALOG, defaultUnasked } from "../tools/catalog.ts";
 import { pollableActions } from "../tools/pollable.ts";
 import { refreshActions } from "../tools/store.ts";
 import { type FakeAction, startFakeMcp } from "../tools/test-server.ts";
+import { savedPermissions } from "./tool-ask.ts";
 import { givePermissions, permissionsNow, permissionsOf } from "./test-support.ts";
 
 // A Run ends with what it was given for: the agent's hold on the tool, the action in its server's list, the tool's address.
@@ -182,6 +183,26 @@ test("a listing asked at an address the tool has left changes nothing", async ()
   const now = await refreshActions(s.context.db, s.context.secrets, s.context.tools, old!);
   expect(now.actions.map((a) => a.name)).toEqual(["note", "erase"]);
   expect(await s.now()).toEqual(KEPT);
+});
+
+test("a listing asked before the tool was pointed elsewhere and back changes nothing", async () => {
+  const s = await setup();
+  const [old] = await s.context.db.select().from(tools).where(eq(tools.id, s.tool.id));
+  for (const url of ["http://127.0.0.1:1/mcp", s.tool.url!]) await call(router.tools.update, { id: s.tool.id, url }, { context: s.context });
+  await s.context.db.update(tools).set({ actions: [], refreshedAt: null }).where(eq(tools.id, s.tool.id));
+  expect((await refreshActions(s.context.db, s.context.secrets, s.context.tools, old!)).actions).toEqual([]);
+});
+
+test("a Run given for the server a tool was pointed at doesn't hold for its row as read before", async () => {
+  const s = await setup();
+  const { db, workspaceId } = s.context;
+  const before = await db.select().from(tools).where(eq(tools.id, s.tool.id));
+  const elsewhere = await startFakeMcp([...s.actions]);
+  onTestFinished(() => elsewhere.close());
+  await call(router.tools.update, { id: s.tool.id, url: elsewhere.url }, { context: s.context });
+  await call(router.agents.setToolPermission, { agentId: s.agent.id, toolId: s.tool.id, action: "note", permission: "run" }, { context: s.context });
+  expect(await s.now()).toEqual(KEPT);
+  expect((await savedPermissions(db, { workspaceId, agentId: s.agent.id, toolRows: before })).get(s.tool.id)).toMatchObject(ENDED);
 });
 
 test("a listing asked before the last one stored changes nothing, though it answers after", async () => {
