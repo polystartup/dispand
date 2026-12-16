@@ -189,9 +189,10 @@ test("a listing that answers once another action was turned off still ends what 
   const s = await setup();
   const { db, secrets, tools: connector } = s.context;
   const [asked] = await db.select().from(tools).where(eq(tools.id, s.tool.id));
-  await call(router.tools.setActionEnabled, { toolId: s.tool.id, action: "note", enabled: false }, { context: s.context });
-  s.actions.splice(0, s.actions.length, { name: "note" });
-  expect((await refreshActions(db, secrets, connector, asked!)).actions.map((a) => a.name)).toEqual(["note"]);
+  await call(router.tools.setActionEnabled, { toolId: s.tool.id, action: "erase", enabled: false }, { context: s.context });
+  s.actions.splice(0, 1);
+  await refreshActions(db, secrets, connector, asked!);
+  expect(await s.saved()).toEqual(ENDED);
 });
 
 test("a Run given for the server a tool was pointed at doesn't hold for its row as read before", async () => {
