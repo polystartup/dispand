@@ -223,7 +223,10 @@ test('tables.list\'s filter keeps only the tables in scope; "all" keeps everythi
 
 test("every tool's input has a JSON Schema an MCP client or a model can read", () => {
   for (const tool of PLATFORM_TOOLS) {
-    expect(z.toJSONSchema(tool.input, { io: "input" }), tool.name).toMatchObject({ type: "object" });
+    const schema = z.toJSONSchema(tool.input, { io: "input" });
+    expect(schema, tool.name).toMatchObject({ type: "object" });
+    // A pattern of Unicode properties: OpenAI refuses the whole call, whatever tool the model would use. Such a check is a `refine`.
+    expect(JSON.stringify(schema), tool.name).not.toContain("\\\\p{");
   }
 });
 
