@@ -605,11 +605,7 @@ function codexNotifications(ctx: {
         // Codex names a subagent's model only when asked, and may resume it on another one: asked as each of its turns starts.
         const answered = usage.asked(threadId);
         const named = (model: string | null) => guarded(n.method, () => answered(model));
-        void state.rpc
-          ?.request("thread/read", { threadId })
-          .then((read) => read.thread.model)
-          .catch(() => null)
-          .then(named);
+        void state.rpc?.request("thread/read", { threadId }, (read) => named(read.thread?.model ?? null)).catch(() => named(null));
         // A later answer still names the model of what comes after it.
         void setTimeout(MODEL_WAIT_MS, null, { ref: false }).then(named);
         // Held: a subagent's turn that starts now is cut as well.
@@ -911,6 +907,15 @@ async function cutTurn(state: CodexState) {
     await state.rpc.request("turn/interrupt", { threadId: state.threadId, turnId: state.turnId }).catch(() => undefined);
 }
 
+/** Reports what still waits for its model as the runner stops. */
+function settleAtStop(usage: ReturnType<typeof codexUsage>) {
+  try {
+    usage.settle();
+  } catch {
+    // It can't be written (a full disk): the session is stopped all the same.
+  }
+}
+
 /**
  * Runs one Codex session: `codex app-server` in the run folder, with the `dispand` permission
  * profile (`config.ts`) and approval policy `untrusted`. Approvals and the agent's questions
@@ -1081,7 +1086,8 @@ export function startCodexSession(start: CodexSessionStart, cwd: string, session
     endHeld: () => state.held && (close(), true),
     stop: (message) => finish({ type: "error", message }),
     abort() {
-      // Nothing more is emitted: what was already emitted is in the backlog.
+      // Nothing more is emitted but what was used: what was already emitted is in the backlog.
+      settleAtStop(usage);
       state.finished = true;
       input.drop();
       state.turnAbort.abort();

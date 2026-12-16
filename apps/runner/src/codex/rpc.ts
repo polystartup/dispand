@@ -96,11 +96,16 @@ export class CodexRpc {
     return rpc;
   }
 
-  request<M extends Method>(method: M, params: ParamsOf<M>): Promise<ResultOf<M>> {
+  /** `received` gets the result before any line after it is handled, which the promise doesn't ensure. It must not throw. */
+  request<M extends Method>(method: M, params: ParamsOf<M>, received?: (result: ResultOf<M>) => void): Promise<ResultOf<M>> {
     if (this.gone) return Promise.reject(new Error("codex app-server exited"));
     const id = this.nextId++;
     return new Promise((resolve, reject) => {
-      this.pending.set(id, { resolve: resolve as (r: unknown) => void, reject });
+      const answered = (result: unknown) => {
+        received?.(result as ResultOf<M>);
+        resolve(result as ResultOf<M>);
+      };
+      this.pending.set(id, { resolve: answered, reject });
       this.write({ id, method, params });
     });
   }

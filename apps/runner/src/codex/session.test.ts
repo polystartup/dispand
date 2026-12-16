@@ -1544,14 +1544,13 @@ test("codex › a subagent counts under the model Codex gives for its thread as 
         // Resumed, on another model.
         subTurn,
         updated("thr_sub", tokens(15_000, 0, 150), tokens(8000, 0, 80)),
-        // Its questions reach Codex, then their answers the runner.
-        roundTrip,
+        // Its questions reach Codex, which sends their answers in one write with all that follows.
         roundTrip,
         updated("$THREAD", tokens(3000, 0, 30), tokens(2000, 0, 20)),
         message("Done"),
       ],
     ],
-    env: { FAKE_CODEX_READ_MODELS: "gpt-5.5,gpt-5-codex" },
+    env: { FAKE_CODEX_READ_MODELS: "gpt-5.5,gpt-5-codex", FAKE_CODEX_BATCH: "1" },
   });
   await s.ended();
   expect((await s.sent("thread/read")).map((r) => r.params)).toEqual([{ threadId: "thr_sub" }, { threadId: "thr_sub" }]);
@@ -1581,6 +1580,17 @@ test("codex › a subagent whose model Codex is slow to give is reported while t
   await waitFor(() => expect(modelsOf(s.events)).toEqual([["gpt-5-codex", 7000, 70]]));
   expect(s.events.some((e) => e.type === "turn-end")).toBe(false);
   s.session.stop("test finished");
+  await s.session.done;
+});
+
+test("codex › a runner that stops reports what a subagent used before its model was known", async () => {
+  const s = await run({
+    turns: [[subTurn, updated("thr_sub", tokens(7000, 0, 70), tokens(7000, 0, 70)), streamed("Working"), { waitInterrupt: true }]],
+    env: { FAKE_CODEX_HANG_ON: "thread/read" },
+  });
+  await waitFor(() => expect(s.events.some((e) => e.type === "text")).toBe(true));
+  s.session.abort();
+  expect(modelsOf(s.events)).toEqual([["gpt-5-codex", 7000, 70]]);
   await s.session.done;
 });
 
