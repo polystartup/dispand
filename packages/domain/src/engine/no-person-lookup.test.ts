@@ -109,13 +109,7 @@ const ALLOWED: [string, string, string, number, Kind][] = [
   ["platform/tools.ts", "deletedTriggerBudget", "const person = job.ownerId;", 1, "identity"],
   ["platform/tools.ts", "deletedAgentHolds", "const person = job.ownerId;", 1, "identity"],
   ["platform/token.ts", "jobOfToken", "if (!run?.agentId || !run.tokenHash || !run.ownerId) return null;", 1, "identity"],
-  [
-    "platform/cloud.ts",
-    "jobOfSession",
-    "return row?.agentId && row.ownerId ? { ...row, ownerId: row.ownerId, agentId: row.agentId } : null;",
-    1,
-    "identity",
-  ],
+  ["platform/cloud.ts", "jobOfSession", "return row?.agentId && row.ownerId ? { ...row, ownerId: row.ownerId, agentId: row.agentId } : null;", 1, "identity"],
   [
     "engine/tooling.ts",
     "sessionTooling",

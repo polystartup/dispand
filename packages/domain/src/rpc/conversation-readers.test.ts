@@ -491,6 +491,7 @@ test(
       if (![lantern.word, late, ...its].some((text) => text && shown.includes(text))) continue;
       tried.push(name);
       const gave: number[] = [];
+      const list = /^(runs|jobs)\.list /.test(name);
       for (let after = 1; ; after++) {
         const read = await open();
         left = after;
@@ -501,11 +502,12 @@ test(
         if (ended) {
           // One that reads a run by its id ends on the check: stopped any sooner, it refuses; the lists of runs and Jobs leave it out.
           // The list of conversations reads all in one transaction.
-          if (/^(?!runs.conversations)[^ ]+ \{"(runId|id)":"(run|art)_|^(runs|jobs)\.list /.test(name)) expect(Math.min(...gave), name).toBe(after - 1);
+          if (list || /^(?!runs.conversations)[^ ]+ \{"(runId|id)":"(run|art)_/.test(name)) expect(Math.min(...gave), name).toBe(after - 1);
           break;
         }
         if (out.includes(late)) told.push(`${name}, after ${after}`);
-        if ([lantern.word, late, ...its].some((text) => out.includes(text))) gave.push(after);
+        // A list still answers with what else it holds; anything else that answers at all gave something.
+        if (list ? [lantern.word, late, ...its].some((text) => out.includes(text)) : out) gave.push(after);
         ({ version } = await call(router.runs.share, { runId, version }, { context: ana }));
       }
     }
