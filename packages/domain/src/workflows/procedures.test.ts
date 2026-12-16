@@ -102,7 +102,9 @@ test("a workflow whose agent no longer exists can't start, by hand or on its sch
   await context.db.delete(agents).where(eq(agents.id, agent.id));
   const start = () => call(router.runs.start, { workflowId: wf.id }, { context });
   await expect(start()).rejects.toMatchObject({ code: "BAD_REQUEST", message: "This step's agent no longer exists" });
-  await context.db.update(schedules).set({ nextFireAt: new Date(Date.now() - 1000) });
+  // A day has passed since it was set.
+  const yesterday = new Date(Date.now() - 25 * 60 * 60 * 1000);
+  await context.db.update(schedules).set({ nextFireAt: yesterday, lastCheckedAt: yesterday });
   await new Scheduler(context.db, context.engine).tick();
   expect(await context.db.select({ status: scheduleFires.status, message: scheduleFires.message }).from(scheduleFires)).toEqual([
     { status: "refused", message: stored("workflows.issue.agentGone") },
