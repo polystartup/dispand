@@ -312,7 +312,8 @@
   On both CLIs, each call of a tool the session keeps is a step in its chat with the tool's name alone: never the query, the
   path, the image, a subagent's task or what came back (an approval shows what it asks about). In
   `apps/runner/src/codex/session.ts`, `ITEM_TOOLS` lists every type of item Codex reports, with the name its step takes or
-  that it has none (its reasoning), and `SUBAGENT_CALLS` every call to a subagent.
+  that it has none (its reasoning), and `SUBAGENT_CALLS` every call to a subagent. Codex reports nothing when a subagent's
+  start is refused or its subagents are listed: those leave no step.
   In the container image the same holds, and the account is out of reach anyway: a worker's only way to the provider is
   a forwarder or relay that sends model calls alone (above), and its home is fresh.
   Tests: `claude-parts.test.ts` (the list and the settings), `claude-verdict.test.ts` ("a subagent (%s) runs inside the
