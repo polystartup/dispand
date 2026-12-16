@@ -184,7 +184,10 @@ test("private memory › a private conversation writes no shared memory but as a
     expect(prompt).toContain("This question comes from a private conversation.");
     for (const where of [...shared, { scope: "person" }])
       for (const done of await writes(consulted, where))
-        expect(done).toEqual({ ok: false, error: expect.stringMatching(/^This question comes from a private conversation, so this Job writes to no memory/) });
+        expect(done).toEqual({
+          ok: false,
+          error: expect.stringMatching(/^This question comes from a conversation that was private when it was asked, so this Job writes to no memory/),
+        });
     const made = proposal("memory_add", { scope: "workspace", ...entry("a.md", "a") });
     expect(JSON.stringify(await s.tool(consulted, "propose", made))).toContain("writes to no memory");
   }

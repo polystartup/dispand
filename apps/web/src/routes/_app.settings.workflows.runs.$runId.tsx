@@ -3,6 +3,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { ChevronLeft } from "lucide-react";
 import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
+import { WhoReads } from "../components/assistant/Sharing.tsx";
 import { JobAudit } from "../components/audit/AuditList.tsx";
 import { RunConsults } from "../components/runs/RunConsults.tsx";
 import { JobSpend } from "../components/runs/JobSpend.tsx";
@@ -137,6 +138,7 @@ function RunPage() {
             {run.finishedAt ? t("page.took", { duration: format.duration(run.createdAt, run.finishedAt) }) : t("stillGoing")}
           </span>
         </p>
+        {check.data?.conversation && <WhoReads runId={runId} agent={agentNames.get(run.agentId ?? "") ?? run.deletedAgentName ?? t("page.agent")} />}
         {conversation &&
           (conversation.canContinue ? (
             <Link {...conversationTarget(conversation)} className="mt-3 inline-flex min-h-11 items-center text-[14px] font-medium text-accent hover:underline">

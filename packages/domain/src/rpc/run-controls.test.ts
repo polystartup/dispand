@@ -67,6 +67,9 @@ const STARTERS = [
   "runs.removeQueued",
   "runs.interruptChat",
   "runs.stop",
+  // Who reads it: no manager's to decide either.
+  "runs.share",
+  "runs.unshare",
   // The setup of a conversation, and the sign-ins and settings that wake it once done.
   "tools.setupReadiness",
   "tools.authorize",
@@ -325,6 +328,8 @@ test("run controls › only its person sends in a chat, changes its model or its
     ["runs.removeQueued", { runId, queuedId: "queued" }],
     ["runs.sendChat", { runId, text: "And this" }],
     ["runs.interruptChat", { runId, turnId: "turn" }],
+    ["runs.share", { runId, version: 0 }],
+    ["runs.unshare", { runId, version: 1 }],
     ["questions.answer", { questionId: "q", answer: { kind: "permission", decision: "allow" } }],
     ["questions.consent", { questionId: "q" }],
     ["questions.mute", { questionId: "notice" }],

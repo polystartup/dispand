@@ -1068,6 +1068,9 @@ export const NOT_TOOLS: string[] = [
   "runs.removeQueued",
   "runs.interruptChat",
   "runs.stop",
+  // Who reads a conversation: its person's own act, never an agent's.
+  "runs.share",
+  "runs.unshare",
   "runs.get",
   "runs.access",
   "runs.moved",

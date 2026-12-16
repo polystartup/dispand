@@ -430,6 +430,46 @@ export class Chats {
     });
   }
 
+  /** Keeps a message until its chat can take it: after the turn under way, or once its session owes no answer. */
+  private async enqueue(tx: Tx, runId: string, chatStepId: string, input: { text: string; skillId?: string; attachmentIds: string[] }, out: Out[]) {
+    const sender = await senderOf(tx, runId);
+    const taken = await takeChatFiles(tx, sender, runId, input.attachmentIds);
+    const [item] = await tx
+      .insert(chatQueue)
+      .values({
+        id: newId("msg"),
+        ownerId: sender,
+        runId,
+        stepRunId: chatStepId,
+        text: input.text,
+        skillId: input.skillId ?? null,
+        ...(taken.length ? { files: taken } : {}),
+      })
+      .returning();
+    out.push({ type: "queued", queued: queuedView(item!) });
+    spanEvent("engine.queue", { "dispand.queue.action": "enqueue", "dispand.step.id": chatStepId });
+    return item!.id;
+  }
+
+  /** The chat about to start a new session: on the harness and model chosen since (`setChatSelection`), or as it was, its conversation being shared, or no longer. */
+  private async startedAnew(tx: Tx, chat: StepRow, previous: StepRow, out: Out[]): Promise<StepRow> {
+    const options = { refused: this.refused, secrets: this.secrets };
+    if (!previous.chatSelection?.pending) {
+      if (!chat.sessionId) return chat;
+      const fresh = await followHarness(tx, chat, out, { ...options, renew: true });
+      if (!fresh) throw new EngineError("CLOSED", message("engine.chatOver"));
+      return fresh;
+    }
+    const { pending: _pending, ...choice } = previous.chatSelection;
+    if (OPEN_STEP.includes(previous.status) && chat.sessionId) {
+      const fresh = await followHarness(tx, chat, out, { ...options, selection: choice });
+      if (!fresh) throw new EngineError("CLOSED", message("engine.selectionWait"));
+      chat = fresh;
+    }
+    const [configured] = await tx.update(stepRuns).set({ chatSelection: choice, harnessId: choice.harnessId }).where(eq(stepRuns.id, chat.id)).returning();
+    return configured!;
+  }
+
   /**
    * Sends one message to the run's chat: the owner's (`text`), or a queued one (`queuedId`), which
    * goes only while it is still pending and the chat is idle: its claim and its message are one
@@ -465,7 +505,14 @@ export class Chats {
       if ("wake" in input) {
         // Under the chat step's lock, so of two wakes at once the second finds the first's row unanswered.
         // Running, never waiting: a Question or an Approval still open is the person's to answer first.
-        if (waits || !going || chat.status !== "running" || chat.chatSelection?.pending || (await this.chatBusy(tx, chat, true)) || !(await wakeable(tx, chat.id)))
+        if (
+          waits ||
+          !going ||
+          chat.status !== "running" ||
+          chat.chatSelection?.pending ||
+          (await this.chatBusy(tx, chat, true)) ||
+          !(await wakeable(tx, chat.id))
+        )
           return { skipped: "busy" as const };
         text = WAKE_TEXT;
         files = [];
@@ -492,22 +539,18 @@ export class Chats {
       } else {
         ({ text, skillId } = input);
         if (waits || (await this.chatBusy(tx, chat, true))) {
-          const sender = await senderOf(tx, runId);
-          const taken = await takeChatFiles(tx, sender, runId, input.attachmentIds);
-          const [item] = await tx
-            .insert(chatQueue)
-            .values({ id: newId("msg"), ownerId: sender, runId, stepRunId: chat.id, text, skillId: skillId ?? null, ...(taken.length ? { files: taken } : {}) })
-            .returning();
-          out.push({ type: "queued", queued: queuedView(item!) });
-          spanEvent("engine.queue", { "dispand.queue.action": "enqueue", "dispand.step.id": chat.id });
-          return { queuedId: item!.id };
+          return { queuedId: await this.enqueue(tx, runId, chat.id, { text, skillId, attachmentIds: input.attachmentIds }, out) };
         }
       }
       if (chat.idleSince) await tx.update(stepRuns).set({ idleSince: null }).where(eq(stepRuns.id, chat.id));
       const previous = chat;
       const changed = chat.chatSelection?.pending === true;
       if (!OPEN_STEP.includes(chat.status)) {
-        chat = await reopen(tx, chat, out, { continueChat: "continueChat" in input && input.continueChat, secrets: this.secrets, forceFresh: changed || renewed });
+        chat = await reopen(tx, chat, out, {
+          continueChat: "continueChat" in input && input.continueChat,
+          secrets: this.secrets,
+          forceFresh: changed || renewed,
+        });
         going = true;
       } else if (going) {
         const [run] = await tx.select({ workspaceId: runs.workspaceId, ownerId: runs.ownerId }).from(runs).where(eq(runs.id, runId));
@@ -516,21 +559,7 @@ export class Chats {
           .set({ rootId: await newRoot(tx, run!.ownerId, run!.workspaceId, "chat", runId) })
           .where(eq(runs.id, runId));
       }
-      if (renewed && !changed && chat.sessionId) {
-        const fresh = await followHarness(tx, chat, out, { refused: this.refused, secrets: this.secrets, renew: true });
-        if (!fresh) throw new EngineError("CLOSED", message("engine.chatOver"));
-        chat = fresh;
-      }
-      if (changed) {
-        const { pending: _pending, ...choice } = previous.chatSelection!;
-        if (OPEN_STEP.includes(previous.status) && chat.sessionId) {
-          const fresh = await followHarness(tx, chat, out, { refused: this.refused, secrets: this.secrets, selection: choice });
-          if (!fresh) throw new EngineError("CLOSED", message("engine.selectionWait"));
-          chat = fresh;
-        }
-        const [configured] = await tx.update(stepRuns).set({ chatSelection: choice, harnessId: choice.harnessId }).where(eq(stepRuns.id, chat.id)).returning();
-        chat = configured!;
-      }
+      if (changed || renewed) chat = await this.startedAnew(tx, chat, previous, out);
       let refresh = false;
       // A live chat whose harness was moved: a skill's new session starts fresh there (`followHarness`), judged for that runner.
       const moved = skillId && OPEN_STEP.includes(chat.status) && chat.sessionId ? await movedRunner(tx, chat) : null;

@@ -14,7 +14,9 @@ import { useChatSelection, useChatSessions } from "../../lib/chat-sessions.tsx";
 import { ChatPanel } from "../widgets/ChatPanel.tsx";
 // This page always shows a chat: its code arrives with the page, not one request after it.
 import "../widgets/ChatSessionHost.tsx";
+import { PrivateLine, WhoReads } from "./Sharing.tsx";
 import { StemGreeting } from "./StemGreeting.tsx";
+import { useSharing } from "../../lib/sharing.ts";
 
 import { NEW_CONVERSATION } from "../../lib/chat-sessions-context.ts";
 
@@ -180,6 +182,7 @@ function Conversation({
   const unlisted = !!runId && runId !== startedHere && !!jobs.data && !jobs.data.some((job) => job.id === runId);
   const definition = useQuery({ ...orpc.jobs.def.queryOptions({ input: { runId: runId ?? "" } }), enabled: unlisted, staleTime: Infinity });
   const field = definition.data?.trigger.field;
+  const { conversation, known } = useSharing(unlisted ? runId : null);
   const matches = !unlisted || (field?.type === "chat" && field.id === triggerId && field.agentId === agentId);
   useEffect(() => {
     if (jobs.data && matches) setChosen(runId);
@@ -206,9 +209,10 @@ function Conversation({
         <Starting assistantName={assistantName} />
       </FirstMeeting>
     );
-  if (!jobs.data || (unlisted && definition.isPending)) return <p>{t("common:loading")}</p>;
-  // Started in another chat, such as one deleted since: still readable, on its run's page.
-  if (!matches && definition.data) return <Navigate to="/settings/workflows/runs/$runId" params={{ runId }} replace />;
+  if (!jobs.data || (unlisted && (definition.isPending || !known))) return <p>{t("common:loading")}</p>;
+  // Started in another chat, such as one deleted since, or by a colleague who shares it: still readable, on its run's page.
+  if (runId && definition.data && (!matches || conversation?.mine === false))
+    return <Navigate to="/settings/workflows/runs/$runId" params={{ runId }} replace />;
   if (!matches)
     return (
       <div className="space-y-3 p-4">
@@ -229,7 +233,7 @@ function Conversation({
           <h1 className="truncate text-sm font-semibold min-[521px]:text-base" title={title}>
             {title}
           </h1>
-          <span className="text-[13px] text-muted">{t("privateChat")}</span>
+          {runId ? <WhoReads key={runId} runId={runId} agent={assistantName} /> : <PrivateLine />}
           {triggerPicker}
         </div>
         <Button variant="ghost" size="icon" aria-label={t("newConversation")} onClick={() => open(NEW_CONVERSATION)}>
@@ -269,13 +273,12 @@ function Conversation({
 
 /** The page before Stem's chat, laid out as that chat: its header, the greeting, and in the composer's place what is still missing. */
 function FirstMeeting({ title, actions, greeting, children }: { title: string; actions?: ReactNode; greeting?: ReactNode; children?: ReactNode }) {
-  const { t } = useTranslation("assistant");
   return (
     <div className="flex min-h-0 flex-1 flex-col bg-surface">
       <header className="flex min-h-16 shrink-0 items-center justify-between gap-3 border-b border-line px-3">
         <div>
           <h1 className="text-sm font-semibold min-[521px]:text-base">{title}</h1>
-          <span className="text-[13px] text-muted">{t("privateChat")}</span>
+          <PrivateLine />
         </div>
         {actions}
       </header>

@@ -37,7 +37,10 @@ Status: Prototype
     never to a private conversation's, and says so wherever it is set up or shown. An agent's own Jobs never fire it.
   - **A conversation is private**: with any agent, only the person who started it reads it, with what its agent asked
     other agents. Managers see in the Audit that it exists, never what it says. What an agent writes
-    from it (a row, a file) is the workspace's, and shows a link to the conversation only to its person. Nothing shares one yet.
+    from it (a row, a file) is the workspace's, and shows a link to the conversation only to its person.
+  - **Its person may share a conversation with the workspace**, all of it and what comes next, and stop at any time. The dialog says what
+    colleagues will read, and which of their private conversations and memory it may quote, when it read some. Colleagues read it live; only its person writes in it, and
+    nobody is told. While it is shared, its agents read what the workspace reads and save to its memories. When its person leaves, it stops and stays readable.
   - **What an agent learns in a private conversation goes to that person's private memory with it**, without asking: only
     their private conversations with that agent read it, and they alone see it, on the Memory page, from which they may
     move an entry to a memory the workspace reads. An agent that one asks saves nothing. Each Stem's own memory became its person's private memory with it.

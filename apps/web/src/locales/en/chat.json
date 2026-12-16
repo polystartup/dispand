@@ -41,6 +41,8 @@
   "attachFailed": "The file couldn't be attached.",
   "sendFailed": "Could not send the message",
   "message": "Message",
+  "messageShared": "Message · everyone in the workspace can read it",
+  "messageSharedShort": "Message · shared",
   "over": "This conversation is over",
   "answerAbove": "Answer the question above to continue.",
   "waitsForPerson": "Waiting for {{name}} to answer the question above.",

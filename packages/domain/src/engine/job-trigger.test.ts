@@ -6,7 +6,6 @@ import { callPlatformTool } from "../platform/call.ts";
 import { router } from "../rpc/router.ts";
 import { runnerWithClis, approveAs, asCli, launchedStep, ownerContext, inDataBlock } from "../runners/test-support.ts";
 import { JOB } from "../triggers/model.ts";
-import { recordJobEvent } from "./jobs-events.ts";
 import { Engine } from "./engine.ts";
 import { FakeAdapter } from "./test-support.ts";
 import { Scheduler } from "./scheduler.ts";
@@ -193,9 +192,13 @@ test("a private conversation's Job records no event, so no trigger on Jobs fires
   expect(await s.scheduler.tick()).toEqual([]);
   expect(await s.firesOf(on.id)).toEqual([]);
 
-  // Shared (by hand: nothing shares yet): the next event is recorded, the one before stays unrecorded.
-  await s.context.db.update(runs).set({ sharedAt: new Date() }).where(eq(runs.id, runId));
-  const run = await s.runOf(runId);
-  await s.context.db.transaction((tx) => recordJobEvent(tx, { ...run, status: "succeeded" }, "finished"));
+  // Shared, its end is recorded and fires, once; its creation, before that, never does.
+  await call(router.runs.share, { runId, version: 0 }, { context: { ...s.context, engine: s.engine } });
+  expect(await s.scheduler.tick()).toEqual([]);
+  await s.emit(runId, { type: "outputs-accepted", values: {} });
+  expect((await s.runOf(runId)).status).toBe("succeeded");
   expect((await s.jobEvents(runId)).map((e) => e.operation)).toEqual(["finished"]);
+  const fired = await s.scheduler.tick();
+  expect(fired).toHaveLength(1);
+  expect((await s.jobsOf(on.id)).map((r) => [r.id, r.cause])).toEqual([[fired[0], expect.objectContaining({ kind: "event", jobId: runId })]]);
 });

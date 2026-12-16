@@ -16,6 +16,8 @@ type Props = {
   draftHarnessId?: string;
   tools?: ReactNode;
   open: boolean;
+  /** The workspace reads what is sent here. */
+  shared?: boolean;
   waiting?: "question" | "proposal";
   /** Set when none of what waits is the reader's to answer: whom it waits for, or null when no name can be given. */
   waitsFor?: string | null;
@@ -46,6 +48,7 @@ export function ChatComposer({
   draftHarnessId,
   tools,
   open,
+  shared,
   waiting,
   waitsFor,
   busy,
@@ -72,7 +75,7 @@ export function ChatComposer({
       // eslint-disable-next-line jsx-a11y/no-autofocus -- the key form just left with the focus; the chat that replaces it takes it
       autoFocus={firstMeeting}
       disabled={!open || waiting === "question"}
-      placeholder={!open ? t("over") : t("message")}
+      placeholder={!open ? t("over") : t(!shared ? "message" : window.matchMedia("(max-width: 639px)").matches ? "messageSharedShort" : "messageShared")}
       onKeyDown={(e) => {
         // The stock input blocks Enter during a turn without a queue; Dispand accepts steering.
         if (running && canSend && e.key === "Enter" && !e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey && !e.nativeEvent.isComposing) {

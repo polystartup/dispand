@@ -213,7 +213,7 @@ test("an agent without a chat trigger is talked to straight away, in the chat th
   await user.click(await screen.findByRole("button", { name: /Stem settings/ }));
   await user.click(await screen.findByRole("button", { name: "Spec Writer" }));
   expect(await screen.findByRole("region", { name: "Spec Writer" })).toBeTruthy();
-  expect(await screen.findByText("Private chat")).toBeTruthy();
+  expect(await screen.findByText("Private")).toBeTruthy();
   expect(fake.agents.chat.mock.calls.map((c) => c[0])).toEqual([{ agentId: "writer" }]);
   await user.type(screen.getByLabelText("Message"), "Draft the spec{Enter}");
   await waitFor(() => expect(fake.jobs.start.mock.calls[0]?.[0]).toEqual({ triggerId: "made", timezone: localTimezone(), changeSeen: null }));
@@ -260,6 +260,40 @@ test("a conversation of a chat Stem no longer has opens on its run's page", asyn
   fake.jobs.def.mockResolvedValue(chatDef("deleted", "agent_a"));
   mount("run_old");
   expect(await screen.findByText("run page run_old")).toBeTruthy();
+});
+
+/** What `runs.access` tells of the conversation `runId`. */
+const access = (runId: string, conversation: { shared: boolean; mine: boolean }) => ({
+  canManage: conversation.mine,
+  acknowledged: null,
+  canAcknowledge: false,
+  conversation: { id: runId, version: 1, person: "Ada", ...conversation },
+});
+
+test("a colleague's link to a conversation with the same agent opens its run's page, not a chat to write in", async () => {
+  fake.agents.assistant.mockResolvedValue({ agentId: "agent_a", triggerId: "trigger_chat" });
+  fake.runs.list.mockResolvedValue([job("run_mine", "Mine", at)]);
+  fake.jobs.def.mockResolvedValue(chatGraph);
+  fake.runs.access.mockResolvedValue(access("run_theirs", { shared: true, mine: false }));
+  fake.runs.stream.mockImplementation(idle);
+  mount("run_theirs");
+  expect(await screen.findByText("run page run_theirs")).toBeTruthy();
+  expect(screen.queryByLabelText("Message")).toBeNull();
+});
+
+test("while it is shared, the message field says who reads what is sent; private, it says nothing", async () => {
+  fake.agents.assistant.mockResolvedValue({ agentId: "agent_a", triggerId: "trigger_chat" });
+  fake.runs.list.mockResolvedValue([job("run_1", "Invoices", at)]);
+  fake.jobs.def.mockResolvedValue(chatGraph);
+  fake.runs.stream.mockImplementation(streams({ run_1: conversation("run_1", "Hi", "Hello") }));
+  fake.runs.access.mockResolvedValue(access("run_1", { shared: false, mine: true }));
+  const { queryClient } = mount("run_1");
+  expect(await screen.findByRole("button", { name: "Private. Choose who can read this conversation" })).toBeTruthy();
+  expect(screen.getByLabelText("Message").getAttribute("placeholder")).toBe("Message");
+  fake.runs.access.mockResolvedValue(access("run_1", { shared: true, mine: true }));
+  await queryClient.invalidateQueries();
+  await waitFor(() => expect(screen.getByLabelText("Message").getAttribute("placeholder")).toBe("Message · everyone in the workspace can read it"));
+  expect(screen.getByRole("button", { name: "Shared with the workspace. Choose who can read this conversation" })).toBeTruthy();
 });
 
 test("Stem's composer takes files: an image pasted before the first message goes with it", async () => {

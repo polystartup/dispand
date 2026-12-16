@@ -37,7 +37,12 @@ const setShared = (shared: boolean) =>
       const asked = shared ? "share" : "stop";
       return inSpan(traces, "conversation.sharing", { "dispand.run.id": input.runId, "dispand.share.asked": asked }, errorKind, async (span) => {
         const { db, actorId } = context;
-        const theirs = and(eq(runs.id, input.runId), eq(runs.conversationId, runs.id), eq(runs.ownerId, actorId), readableRun({ db, ownerId: actorId, job: undefined }));
+        const theirs = and(
+          eq(runs.id, input.runId),
+          eq(runs.conversationId, runs.id),
+          eq(runs.ownerId, actorId),
+          readableRun({ db, ownerId: actorId, job: undefined }),
+        );
         const [found] = await db.select({ id: runs.id }).from(runs).where(theirs);
         if (!found) throw runNotFound();
         const { state, changed } = await db.transaction(async (tx) => {
@@ -69,7 +74,8 @@ const setShared = (shared: boolean) =>
         if (changed) {
           // Each page open on it, or on what it consulted, checks again at the next event of its run: a quiet one gets this.
           const inIt = await db.select().from(runs).where(eq(runs.conversationId, input.runId));
-          for (const run of inIt) context.engine.events.publish(run.id, { type: "run", run: runView(run, run.def || run.workflowId ? await defOf(run, db) : null) });
+          for (const run of inIt)
+            context.engine.events.publish(run.id, { type: "run", run: runView(run, run.def || run.workflowId ? await defOf(run, db) : null) });
         }
         return state;
       });
@@ -79,10 +85,14 @@ export const share = setShared(true);
 export const unshare = setShared(false);
 
 /**
- * How the conversation a run is in stands, for whoever reads the run: whether it is shared, whether it is the reader's,
- * and its person's name, null once they may no longer open its workspace. Null for a run in no conversation.
+ * How the conversation a run is in stands, for whoever reads the run: which it is, whether it is shared, whether it is the
+ * reader's, and its person's name, null once they may no longer open its workspace. Null for a run in no conversation.
  */
-export async function sharingOf(db: Db, run: typeof runs.$inferSelect, readerId: string): Promise<(Sharing & { mine: boolean; person: string | null }) | null> {
+export async function sharingOf(
+  db: Db,
+  run: typeof runs.$inferSelect,
+  readerId: string,
+): Promise<(Sharing & { id: string; mine: boolean; person: string | null }) | null> {
   if (!run.conversationId) return null;
   const [conversation] = await db
     .select({ ownerId: runs.ownerId, sharedAt: runs.sharedAt, version: runs.shareVersion, person: user.name })
@@ -91,5 +101,5 @@ export async function sharingOf(db: Db, run: typeof runs.$inferSelect, readerId:
     .where(eq(runs.id, run.conversationId));
   if (!conversation) return null;
   const { ownerId, sharedAt, version, person } = conversation;
-  return { shared: sharedAt !== null, version, mine: ownerId === readerId, person };
+  return { id: run.conversationId, shared: sharedAt !== null, version, mine: ownerId === readerId, person };
 }

@@ -182,7 +182,8 @@
   `dispand.memory.reads` (scope, result).
   **Private memory**: `privacyOf` (`workspace/access.ts`) says whether a Job is a private conversation (it reads and writes the
   `person` scope, its person's with its agent, with any target), was consulted from one (it reads no private memory and writes
-  none at all) or is neither (it never reaches the scope). It is asked at each start and each call. A private conversation
+  none at all) or is neither (it never reaches the scope; a shared conversation is one). It is asked at each start and each call, and
+  `writePrivacyOf` at each write, for a session begun before its conversation was shared ([Chats](chats-and-languages.md)). A private conversation
   writes a shared memory only as an item of a proposal its person approved (the day-one setup's business). The store finds another
   person's private entry for no one, whatever id it is given. What such a conversation reads of the scope that it didn't
   write itself is recorded (`conversation_reads`, `memory`), at its start and by `memory_read`.

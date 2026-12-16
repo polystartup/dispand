@@ -406,6 +406,7 @@
 - **What an agent learns in a private conversation goes to its person's private memory with that agent, which nobody else reads.**
   The scope names both (`person`, `person_id` with `agent_id`), and one function says where a Job stands to it, at each start and each call
   (`privacyOf`, `workspace/access.ts`): only a Job that is itself a conversation, not shared, reads and writes it, its own person's with its own agent.
+  Once it is shared, a session begun before still writes there and nowhere else, until the next message starts one that doesn't (`writePrivacyOf`).
   Its direct writes go nowhere else; a shared memory gets one only as an item of a proposal that person approved, having read the
   entry. The person themselves, never a Job, moves an entry to a shared memory from the Memory page (`memories.move`), told first who will read it. A Job it consulted, of the same agent too, reads none and writes to no memory, shared or private, approved or not: each has a reader
   who shouldn't get the question. Its prompt says that the question is private, which is an instruction, not a check. Every other

@@ -1,5 +1,6 @@
 import type { ChatSelection } from "@dispand/domain/harnesses/model";
 import { AssistantSettings } from "../assistant/AssistantSettings.tsx";
+import { WhoWillRead } from "../assistant/Sharing.tsx";
 import { keyOf, useAgentChange } from "../chat/ChatMoved.tsx";
 import { ChatComposer } from "../chat/Composer.tsx";
 import { QueuedMessages } from "../chat/QueuedMessages.tsx";
@@ -15,6 +16,7 @@ import { api, orpc } from "../../lib/api.ts";
 import { canReopen, type RunSnapshot } from "../../lib/run-state.ts";
 import { refreshRun, useRunWatch } from "../../lib/run-watch.ts";
 import { useSeenFailure } from "../../lib/seen-failure.ts";
+import { useSharing } from "../../lib/sharing.ts";
 import { StoppedWork } from "../chat/StoppedWork.tsx";
 import { ChatThread, turnActionKey, useConsultsQuestion } from "../chat/Thread.tsx";
 import { useStored } from "@/lib/message";
@@ -123,10 +125,11 @@ function useChatDefinition(workflowId: string | undefined, runId: string | null,
   return workflowId ? versionDef : jobDef;
 }
 
-/** The chat's agent when it has `configure`, whose chats take skill commands; null when it hasn't, undefined when not asked. */
-function useCommandsAgent(agentId: string | undefined, enabled: boolean): string | null | undefined {
-  const agents = useQuery({ ...orpc.agents.list.queryOptions(), enabled });
-  return enabled ? (agents.data?.find((a) => a.id === agentId && a.bundles.includes("configure"))?.id ?? null) : undefined;
+/** The chat's agent: its harness, and whether its chats take skill commands (`configure`): null when they don't, undefined when not asked. */
+function useChatAgent(agentId: string | undefined, commands: boolean) {
+  const agents = useQuery({ ...orpc.agents.list.queryOptions(), enabled: !!agentId });
+  const agent = agents.data?.find((a) => a.id === agentId);
+  return { harnessId: agent?.harnessId, commandsAgentId: commands ? (agent?.bundles.includes("configure") ? agent.id : null) : undefined };
 }
 
 /** Whom these questions wait for when none is the reader's to answer: their name if it is one member, else null. */
@@ -138,6 +141,30 @@ function useWaitsFor(pending: { waitsFor?: string | null }[]): string | null | u
   return (others.length === 0 && people.data?.find((p) => p.id === id)?.name) || null;
 }
 
+/** The files held for the message being written: `holding` while one is on its way. */
+function useHeldFiles(session: ChatSession, setError: (error: string) => void) {
+  const { t } = useTranslation("chat");
+  const sessions = useChatSessions();
+  const [holding, setHolding] = useState(0);
+  const hold = useCallback(
+    async (file: File) => {
+      sessions.begin(session);
+      setHolding((n) => n + 1);
+      try {
+        return await api.files.hold({ file });
+      } catch (err) {
+        setError(err instanceof Error ? err.message : t("attachFailed"));
+        throw err;
+      } finally {
+        setHolding((n) => n - 1);
+        sessions.settle(session);
+      }
+    },
+    [t, sessions, session, setError],
+  );
+  return { holding, hold, attachments: useMemo(() => heldAttachments(hold), [hold]) };
+}
+
 /** Mounted until sign-out: background operations remain attached to their original composer. */
 export function ChatSessionHost({ session }: { session: ChatSession }) {
   const sessions = useChatSessions();
@@ -147,7 +174,8 @@ export function ChatSessionHost({ session }: { session: ChatSession }) {
   const { state: run, interrupted, unavailable } = useRunWatch(active ? runId : null);
   const runDef = useChatDefinition(workflowId, active ? runId : null, run?.run.version);
   // `start` makes an agent's Job: a workflow's chat takes no skill command.
-  const commandsAgentId = useCommandsAgent(pickerAgentId, !!start);
+  const { harnessId, commandsAgentId } = useChatAgent(pickerAgentId, !!start);
+  const { conversation } = useSharing(active ? runId : null);
   const queryClient = useQueryClient();
   const [error, setError] = useState<string | { closed: true } | null>(null);
   const [sending, setSending] = useState(false);
@@ -163,24 +191,8 @@ export function ChatSessionHost({ session }: { session: ChatSession }) {
       if (result.outcome === "stale") await refreshRun(input.runId);
     },
   });
-  const [holding, setHolding] = useState(0);
   const { t } = useTranslation("chat");
-  const hold = useCallback(
-    async (file: File) => {
-      sessions.begin(session);
-      setHolding((n) => n + 1);
-      try {
-        return await api.files.hold({ file });
-      } catch (err) {
-        setError(err instanceof Error ? err.message : t("attachFailed"));
-        throw err;
-      } finally {
-        setHolding((n) => n - 1);
-        sessions.settle(session);
-      }
-    },
-    [t, sessions, session],
-  );
+  const { holding, hold, attachments } = useHeldFiles(session, setError);
   const chatField = runDef?.trigger.field.type === "chat" ? runDef.trigger.field.id : undefined;
   const chatStep = run?.steps.find((s) => s.interactive) ?? run?.steps.find((s) => s.nodeId === (run.run.continuationNodeId ?? chatField));
   const open = !unavailable && takesMessages(run, runId, chatStep);
@@ -304,7 +316,6 @@ export function ChatSessionHost({ session }: { session: ChatSession }) {
     }
   }
 
-  const attachments = useMemo(() => heldAttachments(hold), [hold]);
   const runtime = useRunThread({
     run,
     chatStepId: chatStep?.id,
@@ -333,6 +344,7 @@ export function ChatSessionHost({ session }: { session: ChatSession }) {
         held={held}
         firstMeeting={firstMeeting}
         starterPrompts={!!assistantAgentId}
+        whoWillRead={<WhoWillRead harnessId={draftSelection?.harnessId ?? harnessId} />}
         centeredWelcome={!!composerTools || !!assistantAgentId}
         composer={
           <ChatComposer
@@ -342,6 +354,7 @@ export function ChatSessionHost({ session }: { session: ChatSession }) {
             draftHarnessId={draftSelection?.harnessId}
             tools={composerTools ?? picker}
             open={open}
+            shared={conversation?.shared}
             waiting={waiting}
             waitsFor={waitsFor}
             busy={sending || stopping || deciding}

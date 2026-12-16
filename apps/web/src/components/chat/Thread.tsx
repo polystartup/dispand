@@ -479,6 +479,8 @@ type Props = {
   children?: ReactNode;
   composer?: ReactNode;
   starterPrompts?: boolean;
+  /** Last in an empty conversation: who will read it. */
+  whoWillRead?: ReactNode;
   /** The invitation an empty conversation shows in place of the plain hello. */
   welcome?: string;
   /** Someone else changed the agent since the person last wrote (`useAgentChange`). `held`: the message they just sent waits in the field. */
@@ -528,6 +530,7 @@ function ChatThreadView({
   centeredWelcome,
   firstMeeting,
   starterPrompts,
+  whoWillRead,
 }: Props & { runtime: AssistantRuntime }) {
   const { t } = useTranslation("chat");
   const format = useFormat();
@@ -593,6 +596,7 @@ function ChatThreadView({
                         </div>
                       </AuiIf>
                     )}
+                    {!removed && whoWillRead}
                   </div>
                 )}
                 <div role="list" className={`mx-auto flex w-full max-w-3xl flex-col gap-5 ${centeredWelcome ? "px-4" : ""}`}>

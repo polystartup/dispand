@@ -41,6 +41,8 @@
   "attachFailed": "Le fichier n’a pas pu être joint.",
   "sendFailed": "Impossible d’envoyer le message",
   "message": "Message",
+  "messageShared": "Message · lisible par tout l’espace de travail",
+  "messageSharedShort": "Message · partagé",
   "over": "Cette conversation est terminée",
   "answerAbove": "Répondez à la question ci-dessus pour continuer.",
   "waitsForPerson": "En attente de la réponse de {{name}} à la question ci-dessus.",

@@ -6,7 +6,7 @@ import { agents, audit, eventFires, events, memories, organizationMembers, organ
 import { forced } from "../db/test-support.ts";
 import { Scheduler } from "../engine/scheduler.ts";
 import { router } from "../rpc/router.ts";
-import { ownerContext, personContext } from "../runners/test-support.ts";
+import { harnessIn, ownerContext, personContext } from "../runners/test-support.ts";
 import { onPostgres } from "../runners/test-tags.ts";
 import { stopTelemetry } from "../telemetry/index.ts";
 import { captureTelemetry } from "../telemetry/testing.ts";
@@ -74,7 +74,7 @@ test("the purge deletes people archived longer than their organization's retenti
   expect(await db.select({ days: organizations.personRetentionDays }).from(organizations)).toEqual([{ days: 7 }]);
 });
 
-test("the purge takes a person's conversations that aren't shared, with what they consulted; their shared ones and their Jobs in none stay", async () => {
+test("the purge takes a person's conversations that aren't shared, with what they consulted; their shared ones stay, those with their Stem too, and their Jobs in none but the Stem's", async () => {
   const owner = await ownerContext();
   const { db, organizationId, workspaceId } = owner;
   const named = { ...owner, headers: new Headers([...owner.headers, [ORGANIZATION_HEADER, organizationId]]) };
@@ -89,19 +89,47 @@ test("the purge takes a person's conversations that aren't shared, with what the
     conversationId,
     sharedAt,
   });
-  await db.insert(runs).values([run("private", "private"), run("shared", "shared", new Date()), run("job", null)]);
-  await db.insert(runs).values([run("private_consult", "private"), run("shared_consult", "shared")]);
+  const { harnessId } = await harnessIn(db, workspaceId, owner.ownerId);
+  const { agentId: stem } = await ensureAssistant(db, "pat", harnessId, workspaceId);
+  const ofStem = { agentId: stem };
+  await db
+    .insert(runs)
+    .values([
+      ...[run("private", "private"), run("shared", "shared", new Date()), run("job", null)],
+      ...[run("stem_private", "stem_private"), run("stem_shared", "stem_shared", new Date()), run("stem_job", null)].map((r) => ({ ...r, ...ofStem })),
+    ]);
+  await db.insert(runs).values([
+    ...[run("private_consult", "private"), run("shared_consult", "shared"), run("stem_shared_consult", "stem_shared")],
+    // Their Stem, consulted in another conversation of theirs that they shared.
+    { ...run("shared_stem_consult", "shared"), ...ofStem },
+  ]);
   await call(router.organization.archiveMember, { userId: "pat" }, { context: named });
   await db
     .update(user)
     .set({ archivedAt: new Date(Date.now() - 100 * day) })
     .where(eq(user.id, "pat"));
   expect(await purgeArchivedPeople(owner, new Date())).toEqual({ purged: 1 });
-  expect(await db.select({ id: runs.id, ownerId: runs.ownerId }).from(runs).orderBy(runs.id)).toEqual([
-    { id: "job", ownerId: null },
-    { id: "shared", ownerId: null },
-    { id: "shared_consult", ownerId: null },
+  // The Stem is gone; what stays of it keeps its name.
+  expect(await db.select().from(agents).where(eq(agents.id, stem))).toEqual([]);
+  const left = { id: runs.id, ownerId: runs.ownerId, agentId: runs.agentId, agentName: runs.agentName };
+  const gone = { ownerId: null, agentId: null };
+  expect(await db.select(left).from(runs).orderBy(runs.id)).toEqual([
+    { id: "job", ...gone, agentName: null },
+    { id: "shared", ...gone, agentName: null },
+    { id: "shared_consult", ...gone, agentName: null },
+    { id: "shared_stem_consult", ...gone, agentName: "Stem" },
+    { id: "stem_shared", ...gone, agentName: "Stem" },
+    { id: "stem_shared_consult", ...gone, agentName: null },
   ]);
+  // A colleague still reads it.
+  const bo = await personContext(owner, "bo", "member");
+  expect((await call(router.runs.get, { runId: "stem_shared" }, { context: bo })).run.id).toBe("stem_shared");
+  expect((await call(router.runs.access, { runId: "stem_shared" }, { context: bo })).conversation).toEqual({
+    shared: true,
+    version: 0,
+    mine: false,
+    person: null,
+  });
 });
 
 test("only the organization's owner reads and sets its data retention, within 1 to 3650 days", async () => {
