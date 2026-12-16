@@ -297,6 +297,38 @@ test("with strict permissions, an Always answer for a skill's tool holds only fo
   expect((await s.nextJob()).notes).toEqual(["note"]);
 });
 
+test("with strict permissions, changing one action never gives a skill back the others its edited files lost", async () => {
+  const s = await setup();
+  const { context } = s;
+  const gets = async () => (await s.nextJob()).notes;
+  const set = (action: string, permission: "run" | "ask" | "off") =>
+    call(router.agents.setToolPermission, { agentId: s.agent.id, toolId: s.notes.id, action, permission }, { context });
+  // Two skills bring Notes, which has a second action.
+  const filing = { name: "filing", description: "Files notes.", instructions: "File it.", requiredToolIds: [s.notes.id] };
+  const { packageId: other } = await call(router.skills.create, filing, { context });
+  await call(router.agents.update, { id: s.agent.id, ...s.fields, skillPackageIds: [s.packageId, other] }, { context });
+  await context.db
+    .update(tools)
+    .set({ actions: sql`${tools.actions} || '[{"name":"erase"}]'::jsonb` })
+    .where(eq(tools.id, s.notes.id));
+  await s.strict(true);
+  await set("note", "run");
+  expect(await gets()).toEqual(["note"]);
+
+  // The first one's files change: only the other's grant holds, when a choice is made for another action.
+  await s.edits.skillFile();
+  await set("erase", "run");
+  expect((await gets()).sort()).toEqual(["erase", "note"]);
+  // Now the other's change too: nobody reviewed "note" with either as it is.
+  await call(router.skills.update, { packageId: other, ...filing, instructions: "File it all." }, { context });
+  expect(await gets()).toEqual(["erase"]);
+  // Off reaches both, and so does undoing it.
+  await set("erase", "off");
+  expect(await gets()).toEqual([]);
+  await set("erase", "run");
+  expect(await gets()).toEqual(["erase"]);
+});
+
 test("with strict permissions, an agent update proposal freezes only the grants that still hold", async () => {
   const s = await setup();
   await s.grant();

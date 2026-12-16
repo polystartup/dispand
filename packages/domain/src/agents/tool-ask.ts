@@ -224,21 +224,26 @@ async function writeSkillPermission(tx: Tx, workspaceId: string, to: Change, rem
         ),
       )
   ).filter((r) => r.target === target);
-  const held = {
+  const listsOf = (rows: typeof saved) => ({
     actions: tool.actions,
     disabled: tool.disabled,
-    unasked: [...new Set(saved.flatMap((r) => heldUnasked(strict, r, tool, r.skillPackageId)))],
-    denied: [...new Set(saved.flatMap((r) => r.denied))],
-  };
-  const lists = changed(held, to, remembering);
-  if (!lists) return null;
-  // Each package's row is bound to its own skill fingerprint under strict permissions.
+    unasked: [...new Set(rows.flatMap((r) => heldUnasked(strict, r, tool, r.skillPackageId)))],
+    denied: [...new Set(rows.flatMap((r) => r.denied))],
+  });
+  const held = listsOf(saved);
+  if (!changed(held, to, remembering)) return null;
+  // Each package's row is bound to its own skill fingerprint under strict permissions, so it keeps its own grants that still hold
+  // and no other's: one its edited files lost would come back reviewed by nobody.
+  const written = ids.flatMap((id) => {
+    const lists = changed(listsOf(saved.filter((r) => r.skillPackageId === id)), to, remembering);
+    return lists ? [{ agentId: to.agentId, skillPackageId: id, toolId: to.toolId, target, ...lists, strictTarget: strict?.(tool, id) ?? null }] : [];
+  });
   await tx
     .insert(agentSkillToolPermissions)
-    .values(ids.map((id) => ({ agentId: to.agentId, skillPackageId: id, toolId: to.toolId, target, ...lists, strictTarget: strict?.(tool, id) ?? null })))
+    .values(written)
     .onConflictDoUpdate({
       target: [agentSkillToolPermissions.agentId, agentSkillToolPermissions.skillPackageId, agentSkillToolPermissions.toolId],
-      set: { target, ...lists, strictTarget: sql`excluded.strict_target` },
+      set: { target, unasked: sql`excluded.unasked`, denied: sql`excluded.denied`, strictTarget: sql`excluded.strict_target` },
     });
   return { changed: differs(held, to) };
 }

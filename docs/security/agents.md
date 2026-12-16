@@ -590,7 +590,8 @@
   that came with a skill) and the agent's `revision` (raised by every `agents.update`). A choice whose
   strict target differs, was written while strict was off, or can't be checked (the tool's last
   listing failed) asks again; its Off stays (a stale Off asking would widen). An explicit change
-  under strict drops the stale grants of that tool rather than carrying them over. Turning strict on
+  under strict drops the stale grants of that tool rather than carrying them over, skill by skill: a
+  grant that still holds with one skill never goes to another that brings the tool too. Turning strict on
   makes choices remembered while it was off ask; turning it off keeps every choice. A Job is held to
   the agent revision it was made from (its snapshot's), so a grant given after an edit doesn't reach
   a Job still running the earlier configuration. Polls read only grants that still hold
