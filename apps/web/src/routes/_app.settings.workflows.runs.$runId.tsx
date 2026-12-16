@@ -28,7 +28,7 @@ type Run = NonNullable<ReturnType<typeof useRun>>["run"];
  * Where the run is listed, in its own workspace `w`, which the tab may not be in: its workflow's runs (every run once that is
  * `archived`: it has no page then), or its agent's Jobs.
  */
-function Back({ run, w, archived, agentName }: { run: Run; w: string; archived: boolean; agentName: string | undefined }) {
+function Back({ run, w, archived, agentName }: Readonly<{ run: Run; w: string; archived: boolean; agentName: string | undefined }>) {
   const { t } = useTranslation("runs");
   const link = "mb-1 inline-flex min-h-11 items-center gap-1 text-[13px] text-muted transition hover:text-fg";
   if (run.workflowId)

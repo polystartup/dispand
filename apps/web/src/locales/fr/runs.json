@@ -120,36 +120,8 @@
     "agent_month": "En pause : {{name}} a atteint son budget mensuel ({{amount}}).",
     "trigger_day": "En pause : son déclencheur {{name}} a atteint son budget quotidien ({{amount}}).",
     "trigger_month": "En pause : son déclencheur {{name}} a atteint son budget mensuel ({{amount}}).",
-<<<<<<< HEAD
-<<<<<<< HEAD
-    "stem_day": "En pause : votre Stem a atteint son budget quotidien ({{amount}}).",
-    "stem_month": "En pause : votre Stem a atteint son budget mensuel ({{amount}}).",
-||||||| merged common ancestors
-<<<<<<<<< Temporary merge branch 1
-    "stem_day": "En pause : votre Stem a atteint son budget quotidien ({{amount}}).",
-    "stem_month": "En pause : votre Stem a atteint son budget mensuel ({{amount}}).",
-=======
->>>>>>> fd5fdbe081c752ecc227f52e8d9b18c5522aa876
     "jobLimit": "En pause : ce Job a atteint sa limite par Job de {{amount}}.",
     "another": "En pause : une autre limite est atteinte."
-<<<<<<< HEAD
-||||||| 4f6dd7ec7
-    "stem_day": "En pause : votre Stem a atteint son budget quotidien ({{amount}}).",
-    "stem_month": "En pause : votre Stem a atteint son budget mensuel ({{amount}}).",
-    "jobLimit": "En pause : ce Job a atteint sa limite par Job de {{amount}}."
-=======
-    "jobLimit": "En pause : ce Job a atteint sa limite par Job de {{amount}}."
->>>>>>> 018aaf2107d9c5424057acb1da4804a9f655f5fd
-||||||| merged common ancestors
-||||||||| 8d52c2538
-    "stem_day": "En pause : votre Stem a atteint son budget quotidien ({{amount}}).",
-    "stem_month": "En pause : votre Stem a atteint son budget mensuel ({{amount}}).",
-    "jobLimit": "En pause : ce Job a atteint sa limite par Job de {{amount}}."
-=========
-    "jobLimit": "En pause : ce Job a atteint sa limite par Job de {{amount}}."
->>>>>>>>> Temporary merge branch 2
-=======
->>>>>>> fd5fdbe081c752ecc227f52e8d9b18c5522aa876
   },
   "goesOn": {
     "manager": "Ce Job reprend {{reset}}, ou dès qu’un responsable laisse le budget dépenser davantage.",

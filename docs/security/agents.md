@@ -48,10 +48,10 @@
   `callPlatformTool` after the call: the tool's name, the reason code of a refusal, and only ids
   the server resolved (a table of the owner's within the Job's, what the call created or
   returned); never the call's input or output, and a failure to write it never changes the
-  call's result. A Job with `configure` whose person manages the workspace reads the Audit (`audit_list`), without the rows naming a table
+  call's result. A Job with `configure` whose person manages the workspace reads the Audit (`audit_list`), without the budgets and skipped runs of another person's Stem (`audit/list.ts`, `seenAgents`) and without the rows naming a table
   outside the Job's, nor those of a run it can't read or that is gone (`readableRun`: another conversation's, such as a
   colleague's private chat, erased or not; a Job a manager starts would otherwise repeat them in a transcript every
-  member reads): both left out in the query, so a page and its cursor say nothing of them. The
+  member reads): all left out in the query, so a page and its cursor say nothing of them. The
   trace link's address (`audit.traceUrl`) is no tool. How long Audit keeps its rows is the organization's owner's
   only: shortening it erases the trail of what agents did, so its procedures are no tool
   and no proposal can carry them.
@@ -589,8 +589,8 @@
   package's `skill_package_tools` row for the tool. A tool pointed at another address or transport asks for everything
   again on every agent for enabled actions: the unasked list named the old server's actions.
   That reset holds in both modes of the workspace's strict permissions (`workspace_settings.strict_permissions`,
-  off until a manager turns it on in Settings; no tool or proposal reads or sets it; each switch is an
-  Audit row, `workspace.strictPermissionsSwitched`, written with it). Off, a remembered
+  off until a manager turns it on in Settings; no tool or proposal sets it; each switch is an
+  Audit row, `workspace.strictPermissionsSwitched`, written with it, which a manager's `configure` Job reads as they do). Off, a remembered
   choice (`agent_tools.unasked`, an `agent_skill_tool_permissions` row) is bound to the tool id and
   its target only, as above. On, it is also bound to a strict target, written beside its lists and compared
   only while strict is on, one rule for every reader (`heldUnasked`, `toolPermissionTarget` with versions

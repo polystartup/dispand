@@ -627,10 +627,14 @@
   "jobLimit": {
     "title_one": "A Job of {{agent}} reached its {{limit}} limit",
     "title_other": "{{count}} Jobs of {{agent}} reached their {{limit}} limit",
+    "titleThen": "Jobs of {{agent}} reached their limit per Job",
     "text": "They wait before their next model call, until someone answers: a limit per Job never resets.",
+    "running": "Each waits at its next model call, if it doesn't already, until someone answers: a limit per Job never resets.",
+    "gone": "A Job reached a limit per Job",
     "private": "A private conversation reached a limit per Job",
     "privateText": "An agent it asked waits before its next model call, until someone answers: a limit per Job never resets.",
-    "notYours": "Only the person whose conversation it comes from can stop it.",
+    "privateNext": "An agent it asked waits at its next model call, if it doesn't already, until someone answers: a limit per Job never resets.",
+    "notYours": "Only the person it works for can stop it.",
     "done": { "letGoOn": "Let go on, up to {{amount}} each", "stopped": "Stopped", "released": "No limit per Job holds them any more" },
     "jobs": "Its Jobs",
     "job": "Job started {{time}}",
@@ -652,8 +656,8 @@
       "title_other": "Stop these {{count}} Jobs?",
       "text_one": "It ends now, before its next model call. What it did so far stays.",
       "text_other": "They end now, before their next model call. What they did so far stays.",
-      "keep_one": "Keep it paused",
-      "keep_other": "Keep them paused",
+      "keep_one": "Don't stop it",
+      "keep_other": "Don't stop them",
       "stop_one": "Stop it",
       "stop_other": "Stop them"
     },
@@ -725,6 +729,11 @@
       "chat": "A chat has been paused since {{time}}.",
       "job": "A Job has been paused since {{time}}.",
       "private": "A private conversation has been paused since {{time}}."
+    },
+    "reopenedThen": {
+      "chat": "A chat paused at {{time}}.",
+      "job": "A Job paused at {{time}}.",
+      "private": "A private conversation paused at {{time}}."
     },
     "others": {
       "title": "Also limited by:",

@@ -62,19 +62,7 @@ const ALLOWED: [string, string, string, number, Kind][] = [
   [
     "workflows/procedures.ts",
     "access",
-<<<<<<< HEAD
     "return { workspaceId: place.workspaceId, canManage: run.ownerId === context.ownerId, startedBy: starter?.name ?? null, acknowledged: may && failure?.at ? { at: failure.at, by: failure.by } : null, canAcknowledge: may && !!failure?.open, conversation: await sharingOf(context.db, run, context.ownerId), };",
-||||||| merged common ancestors
-<<<<<<<<< Temporary merge branch 1
-    "return { canManage: run.ownerId === context.ownerId, startedBy: starter?.name ?? null, acknowledged: may && failure?.at ? { at: failure.at, by: failure.by } : null, canAcknowledge: may && !!failure?.open, };",
-||||||||| 8d52c2538
-    "return { canManage: run.ownerId === context.ownerId, acknowledged: may && failure?.at ? { at: failure.at, by: failure.by } : null, canAcknowledge: may && !!failure?.open, };",
-=========
-    "return { canManage: run.ownerId === context.ownerId, acknowledged: may && failure?.at ? { at: failure.at, by: failure.by } : null, canAcknowledge: may && !!failure?.open, conversation: await sharingOf(context.db, run, context.ownerId), };",
->>>>>>>>> Temporary merge branch 2
-=======
-    "return { canManage: run.ownerId === context.ownerId, startedBy: starter?.name ?? null, acknowledged: may && failure?.at ? { at: failure.at, by: failure.by } : null, canAcknowledge: may && !!failure?.open, conversation: await sharingOf(context.db, run, context.ownerId), };",
->>>>>>> fd5fdbe081c752ecc227f52e8d9b18c5522aa876
     1,
     "caller",
   ],

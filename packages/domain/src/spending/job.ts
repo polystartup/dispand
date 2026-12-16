@@ -93,56 +93,10 @@ export async function runMarks(db: Db | Tx, runIds: string[]) {
 
 /**
  * A Job's spend for its page, in total and by step, and the limit per Job it runs under, as the gate
-<<<<<<< HEAD
-<<<<<<< HEAD
- * reads it (`jobLimitOf`): its agent's own, else the workspace's; none for a chat, a person's Stem's
- * work, a step on a person's own subscription or a workflow run, whose agent steps each have their
- * own. Whose personal subscription it ran on (the reader's own, or its subscriber's name; a deleted
- * person's has none), whether it is paused, and the limits holding it now, once each, another person's
- * Stem's told as another limit. Only for a reader who may open the run. The run is read first, with its checkpoint; each read after it is of that run.
-||||||| 4f6dd7ec7
- * reads it (`jobLimitOf`): its agent's own, else the workspace's; none for a chat, a person's Stem's
- * work, a step on a person's own subscription or a workflow run, whose agent steps each have their
- * own. Whose personal subscription it ran on (the reader's own, or its subscriber's name; a deleted
- * person's has none), whether it is paused, and the limits holding it now, once each. Only for a
- * reader who may open the run, so every limit on its work is theirs to read (another person's Stem's
- * Job isn't found). The run is read first, with its checkpoint; each read after it is of that run.
-=======
-||||||| merged common ancestors
-<<<<<<<<< Temporary merge branch 1
- * reads it (`jobLimitOf`): its agent's own, else the workspace's; none for a chat, a person's Stem's
- * work, a step on a person's own subscription or a workflow run, whose agent steps each have their
- * own. Whose personal subscription it ran on (the reader's own, or its subscriber's name; a deleted
- * person's has none), whether it is paused, and the limits holding it now, once each, another person's
- * Stem's told as another limit. Only for a reader who may open the run. The run is read first, with its checkpoint; each read after it is of that run.
-||||||||| 8d52c2538
- * reads it (`jobLimitOf`): its agent's own, else the workspace's; none for a chat, a person's Stem's
- * work, a step on a person's own subscription or a workflow run, whose agent steps each have their
- * own. Whose personal subscription it ran on (the reader's own, or its subscriber's name; a deleted
- * person's has none), whether it is paused, and the limits holding it now, once each. Only for a
- * reader who may open the run, so every limit on its work is theirs to read (another person's Stem's
- * Job isn't found). The run is read first, with its checkpoint; each read after it is of that run.
-=========
-=======
->>>>>>> fd5fdbe081c752ecc227f52e8d9b18c5522aa876
  * reads it (`jobLimitOf`): its agent's own, else the workspace's; none for a chat, a step on a
-<<<<<<< HEAD
- * person's own subscription or a workflow run, whose agent steps each have their own. Whose personal subscription it ran on (the reader's own, or its subscriber's name; a deleted
- * person's has none), whether it is paused, and the limits holding it now, once each. Only for a
- * reader who may open the run, so every limit on its work is theirs to read (another person's Stem's
- * Job isn't found). The run is read first, with its checkpoint; each read after it is of that run.
->>>>>>> 018aaf2107d9c5424057acb1da4804a9f655f5fd
-||||||| merged common ancestors
- * person's own subscription or a workflow run, whose agent steps each have their own. Whose personal subscription it ran on (the reader's own, or its subscriber's name; a deleted
- * person's has none), whether it is paused, and the limits holding it now, once each. Only for a
- * reader who may open the run, so every limit on its work is theirs to read (another person's Stem's
- * Job isn't found). The run is read first, with its checkpoint; each read after it is of that run.
->>>>>>>>> Temporary merge branch 2
-=======
  * person's own subscription or a workflow run, whose agent steps each have their own. Whose personal subscription it ran on (the reader's own, or its subscriber's name; a former
  * member's has none), whether it is paused, and the limits holding it now, once each, another person's
  * Stem's on a workflow run told as another limit. Only for a reader who may open the run. The run is read first, with its checkpoint; each read after it is of that run.
->>>>>>> fd5fdbe081c752ecc227f52e8d9b18c5522aa876
  */
 export async function jobSpending(db: Db | Tx, workspaceId: string, runId: string, reader: Reader, now = new Date()) {
   const [run] = await db

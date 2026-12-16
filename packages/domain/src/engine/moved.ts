@@ -106,20 +106,10 @@ const about = <A extends Change>(action: A, ids: string[] | SQLWrapper, ...kinds
 /**
  * Since when a change counts. Most of an agent is the same in all its conversations (`agent`). Its harness's own settings and the
  * instructions of the chat it starts from are not: a conversation on another harness, or from another chat, said nothing of them.
-<<<<<<< HEAD
  * `begun`: when the conversation started, if its person wrote nothing in it yet.
-||||||| merged common ancestors
-=======
  * `opened`: null once the person started one from that chat, as it being there is then nothing new to them.
->>>>>>> 246d7da0ad1c163466cb02f74e7cc9387f0c7edc
  */
-<<<<<<< HEAD
-type Since = { agent: SQL; harness: SQL; trigger?: SQL; begun?: SQL };
-||||||| merged common ancestors
-type Since = { agent: SQL; harness: SQL; trigger?: SQL };
-=======
-type Since = { agent: SQL; harness: SQL; trigger?: SQL; opened?: SQL };
->>>>>>> 246d7da0ad1c163466cb02f74e7cc9387f0c7edc
+type Since = { agent: SQL; harness: SQL; trigger?: SQL; opened?: SQL; begun?: SQL };
 const after = (at: SQL, rows: SQL | undefined) => and(sql`${audit.at} > ${at}`, rows);
 
 const sentBy = (personId: string) => and(eq(messages.role, "user"), eq(messages.ownerId, personId));
@@ -370,23 +360,13 @@ export async function changedForNew(
   personId: string,
   { harnessId = agent.harnessId, triggerId, begun }: { harnessId?: string; triggerId?: string; begun?: RunRow },
 ): Promise<AgentChange | null> {
-<<<<<<< HEAD
-  const start = begun && sql`(${db.select({ at: runs.createdAt }).from(runs).where(eq(runs.id, begun.id))})`;
-||||||| merged common ancestors
-=======
   const fromChat = triggerId ? eq(runs.jobTriggerId, triggerId) : undefined;
->>>>>>> 246d7da0ad1c163466cb02f74e7cc9387f0c7edc
+  const start = begun && sql`(${db.select({ at: runs.createdAt }).from(runs).where(eq(runs.id, begun.id))})`;
   const since = {
     agent: startedAt(db, personId, agent),
     harness: startedAt(db, personId, agent, ranOn(db, harnessId)),
-<<<<<<< HEAD
-    ...(triggerId ? { trigger: startedAt(db, personId, agent, eq(runs.jobTriggerId, triggerId)) } : {}),
-    ...(start ? { begun: start } : {}),
-||||||| merged common ancestors
-    ...(triggerId ? { trigger: startedAt(db, personId, agent, eq(runs.jobTriggerId, triggerId)) } : {}),
-=======
     ...(fromChat ? { trigger: startedAt(db, personId, agent, fromChat), opened: unlessFrom(db, personId, agent, fromChat) } : {}),
->>>>>>> 246d7da0ad1c163466cb02f74e7cc9387f0c7edc
+    ...(start ? { begun: start } : {}),
   };
   const found = await markOf(db, { workspaceId: agent.workspaceId, personId, since }, async () => {
     const whole = await wholeAgent(db, agent.id, harnessId, since, { triggerId, kept: begun?.snapshot });

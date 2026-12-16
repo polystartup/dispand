@@ -69,47 +69,20 @@
   That holds for the runs made before this rule too, their prompts, outputs, transcripts and questions included. A Job reads those, itself
   and, when it is itself a conversation that isn't shared, its person's others with its own agent. A consulted Job reads no conversation but
   itself, its asker's included; a Job in no conversation reads none. In a shared conversation, a Job reads no run but itself and
-<<<<<<< HEAD
-  those the workspace reads, since everyone reads its answers. `workspace/run-starts.test.ts` goes through every way a run starts and says who reads each.
-||||||| merged common ancestors
-  itself, its asker's included; a Job in no conversation reads none. `workspace/run-starts.test.ts` goes through every way a run starts and says who reads each.
-=======
   those the workspace reads, not even its own Stem's Jobs, since everyone reads its answers. `workspace/run-starts.test.ts` goes through every way a run starts and says who reads each.
->>>>>>> fd5fdbe081c752ecc227f52e8d9b18c5522aa876
   A Job an event started because a conversation wrote something is the workspace's, as what was written is: it names that conversation to its person alone.
   **Reading gives no control.** Everything that answers, stops, continues or acknowledges a run says itself who may, besides who reads it:
   a colleague's workflow run is stopped at a budget (`mayStop`, `spending/waits.ts`), stopped at its limit per Job (`itemJobs`,
   `spending/job-items.ts`) and its failure acknowledged (`mayAcknowledge`, `jobs/failures.ts`) by its starter alone, not by a manager
-<<<<<<< HEAD
-  either; a Job's inbox gives it, outside conversations, only what its own person's Jobs ask (`ownInbox`).
-||||||| merged common ancestors
-  either; a Job's inbox gives it, outside conversations, only what its own person's Jobs ask (`ownInbox`).
-||||||||| 8d52c2538
-  anyone reads it once it is shared, which nothing does yet (`runs.shared_at`). A run in no conversation (a
-  button, a schedule, an event, a poll, a Job started by hand) is read as before: the workspace's agent Jobs, a workflow run
-  by its starter, never another person's Stem. A Job reads less: itself; of the runs in no conversation, those its own
-  person started, never a colleague's, and their Stem's only when it is one of that Stem's; and, when it is itself a
-  conversation that isn't shared, its person's others with its own agent. A consulted Job reads no conversation but
-  itself, its asker's included; a Job in no conversation reads none.
-=========
-  anyone reads it once that person shares it (`runs.shared_at`). A run in no conversation (a
-  button, a schedule, an event, a poll, a Job started by hand) is read as before: the workspace's agent Jobs, a workflow run
-  by its starter, never another person's Stem. A Job reads less: itself; of the runs in no conversation, those its own
-  person started, never a colleague's, and their Stem's only when it is one of that Stem's; and, when it is itself a
-  conversation that isn't shared, its person's others with its own agent. A consulted Job reads no conversation but
-  itself, its asker's included; a Job in no conversation reads none. In a shared conversation, a Job reads no run but itself and
-  those the workspace reads, since everyone reads its answers.
->>>>>>>>> Temporary merge branch 2
-=======
   either; a conversation, and a Job it consulted, shared or not, is stopped by its person alone, at a budget and at a limit per Job alike; a Job's inbox gives it, outside conversations, only what its own person's Jobs ask (`ownInbox`).
->>>>>>> fd5fdbe081c752ecc227f52e8d9b18c5522aa876
   The same condition (`readableRun`) serves the transcript, the steps, the lists, the search, the consults between runs
   and the Jobs tools (`jobs_list`, `jobs_get`, `jobs_show`). A run created without its pointer would be the workspace's, so the
   database refuses a chat Job without one (`db/private-conversations-migration.test.ts`, `rpc/run-controls.test.ts`).
   A run named by its id is read through one entrance (`inReadableRun`), which answers the same "not found" for an id of
   no run and for one the caller can't read (to the members of an organization the install refuses, a run of theirs answers that refusal).
   A read is several statements, so access is checked again after the last one: one under way when its person stops sharing gives nothing at
-  all, rather than what they said since (`stillReadable`, also around an open page's whole reads, a Job's consults, setup and spending), the list of Jobs leaves out one no longer theirs to read, and the lists of runs and conversations read under one snapshot. A page's later events
+  all, rather than what they said since (`stillReadable`, also around an open page's whole reads, a Job's consults, setup and spending), the list of Jobs leaves out one no longer theirs to read, and the lists of runs and conversations read under one snapshot. A limit per Job's
+  item and what a budget holds also ask who may read a Job last, once the rest is read. A page's later events
   are each read first, then checked. Every other file that names a table or a column holding what a run says
   is listed, with what keeps its reads right, in `db/run-content.test.ts`: a new one fails until it is. The test doesn't see
   a name inside raw `sql` text: review does.
@@ -164,7 +137,8 @@
   stores nothing, so someone back before the tick loses nothing, and someone back later goes on with a message. What they
   shared stays readable, and the workspace's Jobs they started go on. A checkpoint's Approval is the exception: it moves on to whoever the Job's
   questions go to then, since the workspace's Jobs wait behind it (`engine/leaving.test.ts`).
-  A manager never stops another person's conversation, or a Job it consulted, from What waits or at a limit per Job
+  A manager never stops another person's conversation, or a Job it consulted, from What waits or at a limit per Job, nor a
+  Job of their Stem
   (`spending/waits.test.ts`, `spending/job-items.test.ts`). Both are told to them alike: the item of a limit per Job such a Job reached, and a budget's item opened again because
   one is held at it, say that a private conversation paused, and since when: no person, agent, title, spend or link (`spending/budget-item.test.ts`), and
   neither does the push. They may let that Job spend more, as they may raise a budget: the answer names it by its id, which no page shows.
@@ -185,46 +159,16 @@
   once it covers at least three people besides the reader. In a smaller workspace the month's total
   less the rest still gives it by subtraction: we accept that, since spend isn't among what an
   Assistant keeps private (its chats, triggers and memory). Among the limits on some work, another
-<<<<<<< HEAD
-<<<<<<< HEAD
-  person's Stem's budget is only "another limit", on a step of their workflow run that their Stem works on too, and Stem's row says how many people's Stems it
-  holds now, naming none: in a workspace of two, that count tells a member whether the other
-  person's Stem is held, which we accept for the same reason. Another person's Stem's agent and
-||||||| 4f6dd7ec7
-  person's Stem's budget is only "another limit", and Stem's row says how many people's Stems it
-  holds now, naming none: in a workspace of two, that count tells a member whether the other
-  person's Stem is held, which we accept for the same reason. Another person's Stem's agent and
-=======
-  person's Stem's budget is only "another limit". Its budget is an ordinary agent budget, so whoever manages
-||||||| merged common ancestors
-<<<<<<<<< Temporary merge branch 1
-  person's Stem's budget is only "another limit", on a step of their workflow run that their Stem works on too, and Stem's row says how many people's Stems it
-  holds now, naming none: in a workspace of two, that count tells a member whether the other
-  person's Stem is held, which we accept for the same reason. Another person's Stem's agent and
-||||||||| 8d52c2538
-  person's Stem's budget is only "another limit", and Stem's row says how many people's Stems it
-  holds now, naming none: in a workspace of two, that count tells a member whether the other
-  person's Stem is held, which we accept for the same reason. Another person's Stem's agent and
-=========
-  person's Stem's budget is only "another limit". Its budget is an ordinary agent budget, so whoever manages
-=======
   person's Stem's budget is only "another limit", on a step of their workflow run that their Stem works on too. Its budget is an ordinary agent budget, so whoever manages
->>>>>>> fd5fdbe081c752ecc227f52e8d9b18c5522aa876
   it learns when it is reached, as for any agent: its Inbox item (to its last setter while they manage, else
   the organization's owner) and the Audit tell them that period's spend, and the Audit which Job paused and
   whose, never what it says; they can let it spend more without reading it. Until a workspace has one Stem, what limits a Stem's trigger
   still names that trigger to other people in three places: the Audit rows of its budget or limit per Job
-  (`budget.*`), the item of its budget or of Jobs held at their limit per Job (the workspace's default limit
+  (`budget.*`; to who manages the workspace, never to a Job of theirs, `listAudit`), the item of its budget or of Jobs held at their limit per Job (the workspace's default limit
   included), and, for a deleted trigger whose budget hasn't reset and none of whose Jobs remain (it never ran,
   or its person was deleted), the Budgets table and the other limits an item lists. A
   proposal's refusal quotes the amount of a Stem's budget, and a conversation its person shared tells its readers which
   budget it waits for. Another person's Stem's agent and
-<<<<<<< HEAD
->>>>>>> 018aaf2107d9c5424057acb1da4804a9f655f5fd
-||||||| merged common ancestors
->>>>>>>>> Temporary merge branch 2
-=======
->>>>>>> fd5fdbe081c752ecc227f52e8d9b18c5522aa876
   triggers aren't found by the agent and trigger reads, nor its memory by `memory_read`; the Audit,
   which managers read, records a change of an Assistant's trigger (`trigger.*`) by its kind alone, with
   no trigger id, agent, name or settings count, so it names who changed a trigger of theirs and when, not which; a shared

@@ -17,7 +17,7 @@ import { itemReads } from "../spending/item-reads.ts";
 import { activeRun } from "../engine/discovery.ts";
 import { qualifies } from "../engine/routing.ts";
 import { lockRuns } from "../engine/step-rows.ts";
-import { answerable, itemJobs, ofPrivateConversation, reconcileJobLimits } from "../spending/job-items.ts";
+import { answerable, hiddenSource, itemJobs, reconcileJobLimits } from "../spending/job-items.ts";
 import { lockedZone } from "../spending/periods.ts";
 import type { JobLimitPayload } from "../spending/items.ts";
 import { waitingCounts } from "../spending/waits.ts";
@@ -318,25 +318,7 @@ const notices = memberProcedure.input(z.object({ status: z.enum(["pending", "all
   const rows = [...(await of(true)), ...(input.status === "all" ? await of(false).limit(MAX_DONE) : [])];
   const out = [];
   // A reached budget's item that waits: what it holds now, as counts naming nothing, of the runs the
-<<<<<<< HEAD
-<<<<<<< HEAD
-  // caller may read (another person's chats and Assistant triggers are theirs alone); none on a person's Stem's item.
-||||||| 4f6dd7ec7
-  // caller may read (another person's workflow runs, chats and Assistant triggers are theirs alone); none on a person's Stem's item.
-=======
-  // caller may read (another person's workflow runs, chats and Assistant triggers are theirs alone).
->>>>>>> 018aaf2107d9c5424057acb1da4804a9f655f5fd
-||||||| merged common ancestors
-<<<<<<<<< Temporary merge branch 1
-  // caller may read (another person's chats and Assistant triggers are theirs alone); none on a person's Stem's item.
-||||||||| 8d52c2538
-  // caller may read (another person's workflow runs, chats and Assistant triggers are theirs alone); none on a person's Stem's item.
-=========
-  // caller may read (another person's workflow runs, chats and Assistant triggers are theirs alone).
->>>>>>>>> Temporary merge branch 2
-=======
   // caller may read (another person's chats and Assistant triggers are theirs alone).
->>>>>>> fd5fdbe081c752ecc227f52e8d9b18c5522aa876
   const reader = { id: context.actorId, readable: readableRun({ db: context.db, job: context.job, ownerId: context.actorId }) };
   for (const q of rows.filter(isNotice)) {
     const p = q.payload;
@@ -348,12 +330,13 @@ const notices = memberProcedure.input(z.object({ status: z.enum(["pending", "all
           : { scope: p.scope, id: (p.scope === "agent" ? p.agentId : p.triggerId)!, period: p.period };
     const reads = await itemReads(context.db, context.access.workspaceId, context.actorId, q);
     // A limit-per-Job item that waits: its Jobs, each by its id, spend, limit and start; of a conversation the caller
-    // can't read, only its Job's id and limit, to let it spend more.
-    const inPrivate = p.notice === "jobLimit" && (await ofPrivateConversation(context.db, q));
+    // can't read, only its Job's id and limit, to let it spend more, and since when it is paused: never that it isn't.
     const held = q.status === "pending" && p.notice === "jobLimit" ? await itemJobs(context.db, context.access.workspaceId, q) : null;
-    const jobs = held && { jobs: held.map((j) => (inPrivate ? { ...j, spentMicros: null, startedAt: null, agentId: null } : j)) };
+    // Asked after they are read, as `stillReadable` does: sharing may stop meanwhile.
+    const hidden = p.notice === "jobLimit" ? await hiddenSource(context.db, q) : null;
+    const jobs = held && { jobs: held.map((j) => (hidden ? { ...j, spentMicros: null, startedAt: null, agentId: null, paused: null } : j)) };
     out.push({
-      ...noticeView(q, inPrivate),
+      ...noticeView(q, hidden),
       ...(by ? { waiting: await waitingCounts(context.db, context.access.workspaceId, by, reader) } : {}),
       // The other limits on the same work (which say when a top-up leaves it held), and the trigger spending most.
       ...(reads ?? {}),

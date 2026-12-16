@@ -452,13 +452,7 @@ test("run controls › everyone in the workspace reads a colleague's workflow ru
     ["runs.unshare", { runId, version: 0 }],
   ];
   // Every control that names a run or its question; a notice's are its addressee's (`spending/job-items.test.ts`).
-<<<<<<< HEAD
   // Its setup card is read like the rest of it, and changes nothing.
-||||||| merged common ancestors
-  expect(STARTERS.filter((path) => !controls.some(([c]) => c === path))).toEqual([]);
-=======
-  // What its applied proposals still need is read with the run.
->>>>>>> fd5fdbe081c752ecc227f52e8d9b18c5522aa876
   expect(STARTERS.filter((path) => !controls.some(([c]) => c === path))).toEqual(["tools.setupReadiness"]);
   const before = await state(db);
   for (const as of [s.bo, s.mia, s.owner, s.job, s.outside, s.inside] as Reader[]) {

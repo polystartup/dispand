@@ -55,7 +55,6 @@ function streamJob(finish?: Promise<void>, given: Partial<Run> = {}, steps: Step
 }
 
 test("someone else's Job opens read-only, says whose it is, and a denied refetch clears the cached result", async () => {
-<<<<<<< HEAD
   fake.runs.access.mockResolvedValue({
     workspaceId: "ws_theirs",
     canManage: false,
@@ -64,18 +63,6 @@ test("someone else's Job opens read-only, says whose it is, and a denied refetch
     canAcknowledge: false,
     conversation: null,
   });
-||||||| merged common ancestors
-  fake.runs.access.mockResolvedValue({ canManage: false, startedBy: "Ana", acknowledged: null, canAcknowledge: false });
-||||||||| 8d52c2538
-test("a shared job opens read-only and a denied refetch clears the cached result", async () => {
-  fake.runs.access.mockResolvedValue({ canManage: false, acknowledged: null, canAcknowledge: false });
-=========
-test("a shared job opens read-only and a denied refetch clears the cached result", async () => {
-  fake.runs.access.mockResolvedValue({ canManage: false, acknowledged: null, canAcknowledge: false, conversation: null });
->>>>>>>>> Temporary merge branch 2
-=======
-  fake.runs.access.mockResolvedValue({ canManage: false, startedBy: "Ana", acknowledged: null, canAcknowledge: false, conversation: null });
->>>>>>> fd5fdbe081c752ecc227f52e8d9b18c5522aa876
   streamJob();
   fake.jobs.consults.mockResolvedValue({
     asked: [
@@ -120,7 +107,6 @@ test("a shared job opens read-only and a denied refetch clears the cached result
 });
 
 test("a paused Job's page says so, with each limit holding it and its cost", async () => {
-<<<<<<< HEAD
   fake.runs.access.mockResolvedValue({
     workspaceId: "ws_theirs",
     canManage: false,
@@ -129,17 +115,6 @@ test("a paused Job's page says so, with each limit holding it and its cost", asy
     canAcknowledge: false,
     conversation: null,
   });
-||||||| merged common ancestors
-<<<<<<<<< Temporary merge branch 1
-  fake.runs.access.mockResolvedValue({ canManage: false, startedBy: "Ana", acknowledged: null, canAcknowledge: false });
-||||||||| 8d52c2538
-  fake.runs.access.mockResolvedValue({ canManage: false, acknowledged: null, canAcknowledge: false });
-=========
-  fake.runs.access.mockResolvedValue({ canManage: false, acknowledged: null, canAcknowledge: false, conversation: null });
->>>>>>>>> Temporary merge branch 2
-=======
-  fake.runs.access.mockResolvedValue({ canManage: false, startedBy: "Ana", acknowledged: null, canAcknowledge: false, conversation: null });
->>>>>>> fd5fdbe081c752ecc227f52e8d9b18c5522aa876
   streamJob();
   fake.jobs.def.mockResolvedValue({ trigger: { type: "manual", field: { id: "f", key: "mail", type: "button", label: "New mail" } }, steps: [], edges: [] });
   fake.spending.job.mockResolvedValue({
@@ -165,7 +140,6 @@ test("a paused Job's page says so, with each limit holding it and its cost", asy
 });
 
 test("a Job that finishes while its page is open reads its spend once more: the poll stops then, after its last calls", async () => {
-<<<<<<< HEAD
   fake.runs.access.mockResolvedValue({
     workspaceId: "ws_theirs",
     canManage: false,
@@ -174,17 +148,6 @@ test("a Job that finishes while its page is open reads its spend once more: the 
     canAcknowledge: false,
     conversation: null,
   });
-||||||| merged common ancestors
-<<<<<<<<< Temporary merge branch 1
-  fake.runs.access.mockResolvedValue({ canManage: false, startedBy: "Ana", acknowledged: null, canAcknowledge: false });
-||||||||| 8d52c2538
-  fake.runs.access.mockResolvedValue({ canManage: false, acknowledged: null, canAcknowledge: false });
-=========
-  fake.runs.access.mockResolvedValue({ canManage: false, acknowledged: null, canAcknowledge: false, conversation: null });
->>>>>>>>> Temporary merge branch 2
-=======
-  fake.runs.access.mockResolvedValue({ canManage: false, startedBy: "Ana", acknowledged: null, canAcknowledge: false, conversation: null });
->>>>>>> fd5fdbe081c752ecc227f52e8d9b18c5522aa876
   let done!: () => void;
   streamJob(new Promise<void>((resolve) => (done = resolve)));
   fake.jobs.def.mockResolvedValue({ trigger: { type: "manual", field: { id: "f", key: "mail", type: "button", label: "New mail" } }, steps: [], edges: [] });
@@ -235,7 +198,6 @@ const heldStep: Step = {
 };
 
 test.each([
-<<<<<<< HEAD
   ["its workflow's runs", false, "/settings/workflows/wf_1/runs?w=ws_theirs"],
   ["every run, once its workflow is archived", true, "/settings/workflows/runs?w=ws_theirs"],
 ])("a former member's workflow run goes back to %s, in its own workspace, with its steps and no control", async (_where, archived, href) => {
@@ -247,17 +209,6 @@ test.each([
     canAcknowledge: false,
     conversation: null,
   });
-||||||| merged common ancestors
-  ["its workflow's runs", false, "/settings/workflows/wf_1/runs"],
-  ["every run, once its workflow is archived", true, "/settings/workflows/runs"],
-])("a former member's workflow run goes back to %s, with its steps and no control", async (_where, archived, href) => {
-  fake.runs.access.mockResolvedValue({ canManage: false, startedBy: null, acknowledged: null, canAcknowledge: false });
-=======
-  ["its workflow's runs", false, "/settings/workflows/wf_1/runs"],
-  ["every run, once its workflow is archived", true, "/settings/workflows/runs"],
-])("a former member's workflow run goes back to %s, with its steps and no control", async (_where, archived, href) => {
-  fake.runs.access.mockResolvedValue({ canManage: false, startedBy: null, acknowledged: null, canAcknowledge: false, conversation: null });
->>>>>>> fd5fdbe081c752ecc227f52e8d9b18c5522aa876
   streamJob(undefined, { source: "workflow", workflowId: "wf_1", agentId: null }, [heldStep]);
   fake.agents.list.mockResolvedValue([agentRow({ id: "agent_1", name: "Clerk" })]);
   fake.workflows.get.mockResolvedValue(
@@ -329,23 +280,9 @@ const chat = {
   shared: true,
   startedBy: "Ana",
 };
-<<<<<<< HEAD
-const mine = { workspaceId: "ws_theirs", canManage: true, startedBy: null, acknowledged: null, canAcknowledge: false, conversation: null };
-async function openChat(canContinue: boolean, access: Awaited<ReturnType<typeof fake.runs.access>> = mine) {
+const hers = { workspaceId: "ws_theirs", canManage: false, startedBy: "Ana", acknowledged: null, canAcknowledge: false, conversation: null };
+async function openChat(canContinue: boolean, access: Awaited<ReturnType<typeof fake.runs.access>> = hers) {
   fake.runs.access.mockResolvedValue(access);
-||||||| merged common ancestors
-async function openChat(canContinue: boolean) {
-<<<<<<<<< Temporary merge branch 1
-  fake.runs.access.mockResolvedValue({ canManage: true, startedBy: null, acknowledged: null, canAcknowledge: false });
-||||||||| 8d52c2538
-  fake.runs.access.mockResolvedValue({ canManage: false, acknowledged: null, canAcknowledge: false });
-=========
-  fake.runs.access.mockResolvedValue({ canManage: false, acknowledged: null, canAcknowledge: false, conversation: null });
->>>>>>>>> Temporary merge branch 2
-=======
-async function openChat(canContinue: boolean) {
-  fake.runs.access.mockResolvedValue({ canManage: false, startedBy: "Ana", acknowledged: null, canAcknowledge: false, conversation: null });
->>>>>>> fd5fdbe081c752ecc227f52e8d9b18c5522aa876
   streamJob();
   fake.spending.job.mockRejectedValue(new Error("Not found"));
   fake.jobs.def.mockResolvedValue({ trigger: { type: "manual", field: { id: "f", key: "mail", type: "button", label: "Old chat" } }, steps: [], edges: [] });
@@ -366,22 +303,9 @@ test("a conversation the viewer may continue opens in the chat as the sidebar's 
 
 test("a shared conversation's page says whose it is", async () => {
   const conversation = { id: "job", workspaceId: "w_1", shared: true, version: 1, mine: false, person: "Nadia Berger" };
-<<<<<<< HEAD
   const access = { workspaceId: "w_1", canManage: false, startedBy: "Nadia Berger", acknowledged: null, canAcknowledge: false, conversation };
   await openChat(false, access);
   expect(await screen.findByText("Shared by Nadia Berger")).toBeTruthy();
-||||||| merged common ancestors
-  const access = { canManage: false, acknowledged: null, canAcknowledge: false, conversation };
->>>>>>>>> Temporary merge branch 2
-  await openChat(false);
-  fake.runs.access.mockResolvedValue(access);
-  expect(await screen.findByText("Shared by Nadia Berger", undefined, { timeout: 5000 })).toBeTruthy();
-=======
-  const access = { canManage: false, startedBy: "Ana", acknowledged: null, canAcknowledge: false, conversation };
-  await openChat(false);
-  fake.runs.access.mockResolvedValue(access);
-  expect(await screen.findByText("Shared by Nadia Berger", undefined, { timeout: 5000 })).toBeTruthy();
->>>>>>> fd5fdbe081c752ecc227f52e8d9b18c5522aa876
 });
 
 test("a conversation the viewer may only read opens in the chat too", async () => {

@@ -669,6 +669,28 @@ test("a chat she can only now start from says so when it has instructions: one t
   expect([await q.inNew(q.carol, { triggerId: plain }), await q.inNew(q.carol)]).toEqual([null, null]);
 });
 
+test("a conversation begun from a chat she could only then start from says so until she is told, whatever becomes of that chat since", async () => {
+  const q = await quill();
+  const triggerId = (await q.addChat("Answer mail, and tell Ben.")).id;
+  const turn = (enabled: boolean) => q.saveChat({ enabled }, triggerId);
+  await turn(false);
+  await q.write(q.carol, await q.start(q.carol));
+  await turn(true);
+  const change = await q.inNew(q.carol, { triggerId });
+  const [empty, other] = [await q.start(q.carol, change!.mark, { triggerId }), await q.start(q.carol, change!.mark, { triggerId })];
+  expect(await q.inOpen(q.carol, empty)).toEqual(change);
+  // Off and on again since: news to the next new one, not to these, which had started.
+  await turn(false);
+  await turn(true);
+  expect((await q.inNew(q.carol, { triggerId }))!.mark).not.toBe(change!.mark);
+  expect(await q.inOpen(q.carol, empty)).toEqual(change);
+  await expect(q.write(q.carol, empty, null)).rejects.toMatchObject(held);
+  await q.write(q.carol, empty, change!.mark);
+  // Told there, she knows that chat everywhere.
+  expect([await q.inOpen(q.carol, empty), await q.inOpen(q.carol, other), await q.inNew(q.carol, { triggerId })]).toEqual([null, null, null]);
+  await q.write(q.carol, other, null);
+});
+
 test("a chat made with instructions of its own says so to whoever knew the agent before it, and to nobody else", async () => {
   const q = await quill();
   await q.write(q.carol, await q.start(q.carol));

@@ -393,7 +393,7 @@ async function stepFor(
   readerId: string,
   run: typeof runsTable.$inferSelect,
   step: StepView,
-): Promise<Omit<StepView, "pausedBy"> & { pausedBy?: StepView["pausedBy"] | { scope: "another" } }> {
+): Promise<Omit<StepView, "pausedBy"> & { pausedBy?: NonNullable<StepView["pausedBy"]> | { scope: "another" } }> {
   if (run.source !== "workflow" || step.pausedBy?.scope !== "agent") return step;
   const agentId = await stepAgentId(db, run, step.nodeId);
   return agentId && (await seesAgent(db, readerId, agentId)) ? step : { ...step, pausedBy: { scope: "another" } };
@@ -565,27 +565,10 @@ const runInput = z.object({ runId: z.string() });
 /**
  * What the reader may do on the run: manage it (its person: stop, its Audit, as `stop`
  * checks), and see to its failure (`jobs/failures.ts`): when it was acknowledged and by whom, and
-<<<<<<< HEAD
- * whether they may acknowledge it now (`mayAcknowledge`). With who reads the conversation it is in (`sharingOf`).
- * Polled by the run page and the chat page, so what changed elsewhere shows there. `startedBy`: the name of its person
- * to anyone else. `workspaceId`: the run's own, which the page that opened it may not be in.
-||||||| merged common ancestors
-<<<<<<<<< Temporary merge branch 1
- * whether they may acknowledge it now (`mayAcknowledge`). Polled by the run page, so an
- * acknowledgement made elsewhere shows there. `startedBy`: the name of its person to anyone else.
-||||||||| 8d52c2538
- * whether they may acknowledge it now (its person, or a manager of its workspace). Polled by the
- * run page, so an acknowledgement made elsewhere shows there.
-=========
- * whether they may acknowledge it now (its person, or a manager of its workspace). With who reads the
- * conversation it is in (`sharingOf`). Polled by the run page and the chat page, so what changed elsewhere shows there.
->>>>>>>>> Temporary merge branch 2
-=======
  * whether they may acknowledge it now (`mayAcknowledge`). `startedBy`: the name of its person to anyone else,
  * null once they may no longer open its workspace.
  * With who reads the conversation it is in (`sharingOf`). Polled by the run page and the chat page, so what changed
- * elsewhere shows there.
->>>>>>> fd5fdbe081c752ecc227f52e8d9b18c5522aa876
+ * elsewhere shows there. `workspaceId`: the run's own, which the page that opened it may not be in.
  */
 const access = signedInProcedure.input(runInput).handler(async ({ input, context }) => {
   return inReadableRun(context, input.runId, async (run, place) => {
@@ -700,26 +683,12 @@ const stream = signedInProcedure.input(runInput).handler(async function* ({ inpu
   // What started the run and its version never change: kept from the snapshot, for the rows that come after it.
   let run: typeof runsTable.$inferSelect;
   const whole = () =>
-<<<<<<< HEAD
     scoped(() =>
       stillReadable(context, input.runId, async () => {
-        const run = await readRun(context, input.runId);
-        trigger = run.trigger;
+        run = await readRun(context, input.runId);
         return snapshot(context, run);
       }),
     );
-||||||| merged common ancestors
-    scoped(async () => {
-      const run = await readRun(context, input.runId);
-      trigger = run.trigger;
-      return snapshot(context, run);
-    });
-=======
-    scoped(async () => {
-      run = await readRun(context, input.runId);
-      return snapshot(context, run);
-    });
->>>>>>> fd5fdbe081c752ecc227f52e8d9b18c5522aa876
   try {
     yield { type: "snapshot" as const, ...(await whole()) };
     while (!signal?.aborted) {
@@ -841,7 +810,6 @@ const listRuns = memberProcedure
     // Each run with its workflow's name (a deleted workflow's included: the list names its runs), whether a step of it
     // waits for a slot of its harness (`engine/slots.ts`), and its owner's first message, cut in the database (a message
     // can be long), in one statement.
-<<<<<<< HEAD
     // With its marks under one snapshot: a person who stops sharing meanwhile leaves nothing said since in it, and no page cut short.
     const { found, marks, spent } = await inSnapshot(context.db, async (tx) => {
       const reader = { ...asReader(context), db: tx };
@@ -858,7 +826,7 @@ const listRuns = memberProcedure
         })
         .from(runsTable)
         .leftJoin(workflowsTable, eq(workflowsTable.id, runsTable.workflowId))
-        .leftJoin(user, and(eq(user.id, runsTable.ownerId), ne(user.id, context.actorId)))
+        .leftJoin(user, and(eq(user.id, runsTable.ownerId), ne(user.id, context.actorId), hasRole(tx, runsTable.ownerId, runsTable.workspaceId)))
         .where(
           and(
             input.mine ? eq(runsTable.ownerId, context.actorId) : undefined,
@@ -881,57 +849,6 @@ const listRuns = memberProcedure
         spent: await runMarks(
           tx,
           rows.map((r) => r.id),
-||||||| merged common ancestors
-    const found = await context.db
-      .select({
-        run: runsTable,
-        at: sql<string>`to_char(${runsTable.createdAt} at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`,
-        workflowName: workflowsTable.name,
-        startedBy: user.name,
-        queued: sql<boolean>`exists (select 1 from ${stepRuns} where ${stepRuns.runId} = ${runsTable.id} and ${stepRuns.queuedAt} is not null)`,
-        title: sql<
-          string | null
-        >`(select left(${messages.text}, ${TITLE_LENGTH}) from ${messages} where ${messages.runId} = ${runsTable.id} and ${messages.role} = 'user' order by ${messages.position} limit 1)`,
-      })
-      .from(runsTable)
-      .leftJoin(workflowsTable, eq(workflowsTable.id, runsTable.workflowId))
-      .leftJoin(user, and(eq(user.id, runsTable.ownerId), ne(user.id, context.actorId)))
-      .where(
-        and(
-          input.mine ? eq(runsTable.ownerId, context.actorId) : undefined,
-          eq(runsTable.workspaceId, context.access.workspaceId),
-          readableRun(asReader(context)),
-          input.workflowId ? eq(runsTable.workflowId, input.workflowId) : undefined,
-          input.agentId ? eq(runsTable.agentId, input.agentId) : undefined,
-          input.triggerId ? eq(runsTable.triggerId, input.triggerId) : undefined,
-          input.kind ? sql`${runsTable.def} -> 'trigger' -> 'field' ->> 'type' = ${input.kind}` : undefined,
-          input.cursor ? sql`(${runsTable.createdAt}, ${runsTable.id}) < (${input.cursor.at}::timestamptz, ${input.cursor.id})` : undefined,
-=======
-    const found = await context.db
-      .select({
-        run: runsTable,
-        at: sql<string>`to_char(${runsTable.createdAt} at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`,
-        workflowName: workflowsTable.name,
-        startedBy: user.name,
-        queued: sql<boolean>`exists (select 1 from ${stepRuns} where ${stepRuns.runId} = ${runsTable.id} and ${stepRuns.queuedAt} is not null)`,
-        title: sql<
-          string | null
-        >`(select left(${messages.text}, ${TITLE_LENGTH}) from ${messages} where ${messages.runId} = ${runsTable.id} and ${messages.role} = 'user' order by ${messages.position} limit 1)`,
-      })
-      .from(runsTable)
-      .leftJoin(workflowsTable, eq(workflowsTable.id, runsTable.workflowId))
-      .leftJoin(user, and(eq(user.id, runsTable.ownerId), ne(user.id, context.actorId), hasRole(context.db, runsTable.ownerId, runsTable.workspaceId)))
-      .where(
-        and(
-          input.mine ? eq(runsTable.ownerId, context.actorId) : undefined,
-          eq(runsTable.workspaceId, context.access.workspaceId),
-          readableRun(asReader(context)),
-          input.workflowId ? eq(runsTable.workflowId, input.workflowId) : undefined,
-          input.agentId ? eq(runsTable.agentId, input.agentId) : undefined,
-          input.triggerId ? eq(runsTable.triggerId, input.triggerId) : undefined,
-          input.kind ? sql`${runsTable.def} -> 'trigger' -> 'field' ->> 'type' = ${input.kind}` : undefined,
-          input.cursor ? sql`(${runsTable.createdAt}, ${runsTable.id}) < (${input.cursor.at}::timestamptz, ${input.cursor.id})` : undefined,
->>>>>>> fd5fdbe081c752ecc227f52e8d9b18c5522aa876
         ),
       };
     });

@@ -120,7 +120,7 @@ export function JobLimitItem({ questionId, notice, jobs, onDone }: { questionId:
               </Button>
             </DialogTrigger>
             <DialogContent
-              // The safe answer first: keeping them paused.
+              // The safe answer first: not stopping them.
               onOpenAutoFocus={(e) => {
                 e.preventDefault();
                 keep.current?.focus();
