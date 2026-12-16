@@ -39,7 +39,7 @@ Status: Prototype
     other agents. Managers see in the Audit that it exists, never what it says. What an agent writes
     from it (a row, a file) is the workspace's, and shows a link to the conversation only to its person.
   - **Its person may share a conversation with the workspace**, all of it and what comes next, and stop at any time. The dialog says what
-    colleagues will read, and which of their private conversations and memory it may quote, when it read some. Colleagues read it live on the same chat page, its cards included, and answer, approve and stop nothing; only its person writes in it, and
+    colleagues will read, which of their private conversations and memory it may quote, when it read some, and which machines keep a copy. A chat on a dashboard is shared from there too. Colleagues read it live on the same chat page, its cards included, and answer, approve and stop nothing; only its person writes in it, and
     nobody is told. While it is shared, its agents read what the workspace reads and save to its memories. When its person leaves, it stops and stays readable.
   - **What an agent learns in a private conversation goes to that person's private memory with it**, without asking: only
     their private conversations with that agent read it, and they alone see it, on the Memory page, from which they may

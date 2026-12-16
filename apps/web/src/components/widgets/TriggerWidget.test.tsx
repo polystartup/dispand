@@ -8,7 +8,7 @@ import { afterEach, expect, test, vi } from "vitest";
 
 vi.mock("../../lib/api.ts", async () => (await import("../../test/fake-api.ts")).apiModule());
 const { fake, idleStream: idle } = await import("../../test/fake-api.ts");
-const { attachment, buttonDef, chatDef, runRow, triggerRow } = await import("../../test/fixtures.ts");
+const { agentRow, attachment, buttonDef, chatDef, runRow, triggerRow } = await import("../../test/fixtures.ts");
 vi.mock("@tanstack/react-router", async (original) => ({
   ...(await original<typeof import("@tanstack/react-router")>()),
   useNavigate: () => vi.fn(),
@@ -95,6 +95,47 @@ test("TriggerWidget says when its trigger is disabled or gone", async () => {
   fake.triggers.get.mockRejectedValue(Object.assign(new Error("gone"), { code: "NOT_FOUND" }));
   mount();
   expect(await screen.findByText("This trigger is no longer available.")).toBeTruthy();
+});
+
+test("a chat on a dashboard says who reads it, and its person shares it and stops from there; one not started has nothing to share", async () => {
+  fake.triggers.get.mockResolvedValue(trigger("chat"));
+  fake.runs.list.mockResolvedValue([]);
+  fake.runs.stream.mockImplementation(idle);
+  mount();
+  await screen.findByLabelText("Message");
+  expect(screen.queryByText("Private")).toBeNull();
+  cleanup();
+
+  fake.runs.list.mockResolvedValue([runRow({ id: "run_1", triggerId: "trigger_1" })]);
+  fake.jobs.def.mockResolvedValue(chatDef("trigger_1", "agent_1"));
+  fake.agents.list.mockResolvedValue([agentRow({ id: "agent_1", name: "Quill" })]);
+  let sharing = { shared: false, version: 1 };
+  fake.runs.access.mockImplementation(async () => ({
+    canManage: false,
+    acknowledged: null,
+    canAcknowledge: false,
+    conversation: { id: "run_1", workspaceId: "w_1", ...sharing, mine: true, person: "Ada" },
+  }));
+  fake.runs.share.mockImplementation(async () => (sharing = { shared: true, version: 2 }));
+  fake.runs.unshare.mockImplementation(async () => (sharing = { shared: false, version: 3 }));
+  fake.runs.get.mockResolvedValue({
+    run: {},
+    steps: [],
+    messages: [],
+    questions: [],
+    queue: [],
+    privateReads: { conversations: 1, memory: false, before: false },
+    runners: { ranOn: [], next: null },
+  } as never);
+  const user = mount();
+  await user.click(await screen.findByRole("button", { name: /^Private\. / }));
+  const dialog = within(await screen.findByRole("dialog"));
+  expect(await dialog.findByText("what it quoted from one of your other private conversations with Quill")).toBeTruthy();
+  await user.click(dialog.getByRole("button", { name: "Share with the workspace" }));
+  await user.click(await dialog.findByRole("button", { name: "Stop sharing" }));
+  await dialog.findByRole("button", { name: "Share with the workspace" });
+  expect(fake.runs.share.mock.calls.map(([ask]) => ask)).toEqual([{ runId: "run_1", version: 1 }]);
+  expect(fake.runs.unshare.mock.calls.map(([ask]) => ask)).toEqual([{ runId: "run_1", version: 2 }]);
 });
 
 test("a chat Job stays a chat after its trigger became a button", async () => {

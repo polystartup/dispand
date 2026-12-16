@@ -87,7 +87,7 @@
   conversation's id in the read's own transaction, so a read that can't be recorded fails (`conversation_reads`, `workspace/private-reads.ts`).
   Their private memory with the agent is recorded alike, as one thing (`memory`), by `memory_read` and by a start whose prompt holds an entry the conversation
   didn't write; migration 0181 recorded it on each chat of a Stem whose own memory it moved there.
-  `runs.get` tells its person alone how many there were. `platform/private-reads.test.ts` lists every tool as recording or as telling nothing of
+  `runs.get` tells its person alone how many there were, and which runners keep a copy of the conversation ([Sessions](sessions.md)). `platform/private-reads.test.ts` lists every tool as recording or as telling nothing of
   what a run says: a new one fails until it is. The Audit and the spending tools record nothing: of the runs a Job may read they give ids, names, outcomes, amounts and counts. A CLI that reads another conversation's files on a runner installed without its image isn't seen.
   **Only its person shares a conversation, by an explicit click, and stops** (`runs.share`, `runs.unshare`: no manager, no Job, no tool).
   Sharing opens that conversation, its files, its cards and what it consulted to everyone who can open the workspace, from its first message on, with the instructions of the

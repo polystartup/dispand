@@ -47,6 +47,12 @@ test("a run keeps the trigger of its own version: the chat stays a chat after it
       await new Promise((resolve) => signal!.addEventListener("abort", resolve));
     })(),
   );
+  fake.runs.access.mockResolvedValue({
+    canManage: false,
+    acknowledged: null,
+    canAcknowledge: false,
+    conversation: { id: run.id, workspaceId: "w_1", shared: true, version: 1, mine: true, person: "Ada" },
+  });
   const widget = { id: "w1", pageId: "p", type: "workflow-form", title: "W", workflowId: "wf_1", layout: {} } as never;
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
@@ -57,6 +63,8 @@ test("a run keeps the trigger of its own version: the chat stays a chat after it
   );
   expect(await screen.findByLabelText("Message")).toBeTruthy();
   expect(screen.queryByRole("button", { name: /Go|Run/ })).toBeNull();
+  // Its person shares it, or stops, from here.
+  expect(await screen.findByRole("button", { name: /^Shared with the workspace\. / })).toBeTruthy();
 });
 
 test("the workflow chat picker applies the model to its bound workflow, and other recipients open separate chats", async () => {

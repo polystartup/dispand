@@ -33,15 +33,9 @@ const told = (given: Partial<Conversation> = {}) =>
     canAcknowledge: false,
     conversation: { id: "run_1", workspaceId: "w_1", ...server, mine: true, person: "Ada", ...given },
   }));
-const read = (privateReads: Reads, harnessId = "cloud") =>
-  fake.runs.get.mockResolvedValue({
-    run: {},
-    steps: [{ interactive: true, chatSelection: { harnessId, model: null, effort: null } }],
-    messages: [],
-    questions: [],
-    queue: [],
-    privateReads,
-  } as never);
+type Runners = NonNullable<Extract<Outputs["runs"]["get"], { runners?: unknown }>["runners"]>;
+const read = (privateReads: Reads, runners: Runners = { ranOn: [], next: null }) =>
+  fake.runs.get.mockResolvedValue({ run: {}, steps: [], messages: [], questions: [], queue: [], privateReads, runners } as never);
 const NOTHING: Reads = { conversations: 0, memory: false, before: false };
 
 beforeEach(() => {
@@ -308,9 +302,28 @@ test("an empty conversation says who will read it, and on a runner which machine
   await says("cli", `${who} It runs on Workshop: that machine keeps a copy.`);
   fake.runners.list.mockResolvedValue([runnerRow({ name: "Workshop", kind: "bare" })]);
   await says("cli", `${who} It runs on Workshop: that machine keeps a copy. Anyone who chats with an agent on Workshop can have it read that copy.`);
-  read(NOTHING, "cli");
+});
+
+test("the dialog names the machines it ran on, and the next one only when that is another", async () => {
+  const workshop = { id: "runner_1", name: "Workshop", bare: true };
+  const attic = { id: "runner_2", name: "Attic", bare: false };
+  const reach = "Anyone who chats with an agent on Workshop can have it read that copy.";
+  for (const [ranOn, next, says] of [
+    [[workshop], workshop, `It runs on Workshop: that machine keeps a copy. ${reach}`],
+    [[workshop], null, `It ran on Workshop: that machine still has a copy. ${reach}`],
+    [[attic, workshop], null, `It ran on Attic and Workshop: those machines still have a copy. ${reach}`],
+    [[attic], workshop, `It ran on Attic: that machine still has a copy. Next, it will run on Workshop: that machine will keep a copy. ${reach}`],
+    [[attic, workshop], workshop, `It ran on Attic: that machine still has a copy. It runs on Workshop: that machine keeps a copy. ${reach}`],
+    [[], workshop, `Next, it will run on Workshop: that machine will keep a copy. ${reach}`],
+  ] as const) {
+    read(NOTHING, { ranOn: [...ranOn], next });
+    const { dialog } = await open();
+    expect(await dialog.findByText(says)).toBeTruthy();
+    cleanup();
+  }
+  read(NOTHING);
   const { dialog } = await open();
-  expect(await dialog.findByText(/^It runs on Workshop.* can have it read that copy\.$/)).toBeTruthy();
+  expect(dialog.queryByText(/ copy/)).toBeNull();
 });
 
 test("in French", async () => {

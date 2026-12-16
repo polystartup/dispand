@@ -8,6 +8,9 @@
   "sharedChatAction": "Shared with the workspace. Choose who can read this conversation",
   "whoReads": "Only you can read this conversation until you share it. Everyone sees what it changes in the workspace.",
   "runnerCopy": "It runs on {{runner}}: that machine keeps a copy.",
+  "runnerKept_one": "It ran on {{runners}}: that machine still has a copy.",
+  "runnerKept_other": "It ran on {{runners}}: those machines still have a copy.",
+  "runnerNext": "Next, it will run on {{runner}}: that machine will keep a copy.",
   "runnerShared": "Anyone who chats with an agent on {{runner}} can have it read that copy.",
   "share": {
     "privateTitle": "Only you can read this conversation",

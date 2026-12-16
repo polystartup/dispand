@@ -10,6 +10,7 @@ import { issueJobToken } from "../platform/token.ts";
 import type { SecretBox } from "../secrets.ts";
 import { spanEvent } from "../telemetry/index.ts";
 import { nodesOf } from "../workflows/model.ts";
+import { recordRunner } from "../workspace/private-reads.ts";
 import { EngineError } from "./errors.ts";
 import { foldParts } from "./message-parts.ts";
 import { CLOUD_SOURCE, isCloud, type StartParams } from "./harness.ts";
@@ -208,6 +209,7 @@ export async function followHarness(
   if (!runnerId || (await owesAnswer(tx, step))) return undefined;
   const token = run.source === "agent" && secrets ? issueJobToken(secrets, step.runId) : null;
   if (token) await tx.update(runs).set({ tokenHash: token.hash, tokenSealed: token.sealed }).where(eq(runs.id, step.runId));
+  await recordRunner(tx, step);
   await release(tx, step, out, refused);
   await retell(tx, step.id);
   await forgetInputs(tx, step.id);
@@ -244,6 +246,8 @@ export async function followUnseen(tx: Tx, step: StepRow, runnerId: string, out:
     await tx.update(runs).set({ tokenHash: token.hash, tokenSealed: token.sealed }).where(eq(runs.id, step.runId));
   }
   const { working, queuedAt, queueClass, pendingAction } = step;
+  // Written just before a crash, its start may have reached it. A workflow's other steps aren't the conversation.
+  if (step.start?.interactive) await recordRunner(tx, step);
   await forgetInputs(tx, step.id);
   const [row] = await tx
     .update(stepRuns)
@@ -365,7 +369,10 @@ export async function reopen(
           harness,
         }
       : freshSession(moved ?? (harness ? (isCloud(harness) ? CLOUD_SOURCE : harness.runnerId) : null));
-  if (!next.sessionId) await retell(tx, step.id);
+  if (!next.sessionId) {
+    if (step.sessionId) await recordRunner(tx, step);
+    await retell(tx, step.id);
+  }
   await forgetInputs(tx, step.id);
   const [chat] = await tx
     .update(stepRuns)
