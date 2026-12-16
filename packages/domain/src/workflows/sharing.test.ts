@@ -1,7 +1,7 @@
 import { call } from "@orpc/server";
 import { and, eq, like } from "drizzle-orm";
 import { expect, onTestFinished, test } from "vitest";
-import { audit, conversationReads, questions, runs, stepRuns, workspaceMembers } from "../db/schema.ts";
+import { agents, audit, conversationReads, questions, runs, stepRuns, workspaceMembers } from "../db/schema.ts";
 import { CliHarnessAdapter } from "../engine/cli-harness.ts";
 import { Engine } from "../engine/engine.ts";
 import { router } from "../rpc/router.ts";
@@ -186,6 +186,35 @@ test("sharing › a shared conversation says whose it was only while they can op
   await s.db.delete(workspaceMembers).where(and(eq(workspaceMembers.userId, "ana"), eq(workspaceMembers.workspaceId, s.owner.workspaceId)));
   expect(await s.access(s.bo)).toEqual({ id: s.runId, workspaceId: s.owner.workspaceId, shared: true, version: 1, mine: false, person: null });
   await expect(s.unshare(1)).rejects.toMatchObject({ code: expect.stringMatching(/NOT_FOUND|FORBIDDEN/) });
+});
+
+test("sharing › whatever names a run's person to someone else does only while they can open its workspace: its page, the lists, its failure and its question", async () => {
+  const s = await setup();
+  await s.share(0);
+  // Ana saw to the failure of her Job, whose question then went to the owner.
+  await s.db.update(runs).set({ status: "failed", failureAcknowledgedAt: new Date(), failureAcknowledgedBy: "ana" }).where(eq(runs.id, s.buttonId));
+  await s.db.update(agents).set({ escalateMode: "auto" }).where(eq(agents.id, s.agentId));
+  await s.db.insert(questions).values({
+    id: "q_moved",
+    runId: s.buttonId,
+    ownerId: s.owner.ownerId,
+    addresseeId: s.owner.ownerId,
+    placement: "notifications",
+    kind: "question",
+    status: "pending",
+    payload: { kind: "choice", questions: [] },
+    route: { hop: 3, reason: "orgOwner", tried: ["ana", s.owner.ownerId], left: "notAllowed" },
+  });
+  const named = async () => ({
+    page: (await call(router.runs.access, { runId: s.buttonId }, { context: s.mia })).startedBy,
+    conversation: (await call(router.runs.access, { runId: s.runId }, { context: s.bo })).startedBy,
+    list: [...new Set((await call(router.runs.list, {}, { context: s.bo })).map((r) => r.startedBy))],
+    failure: (await call(router.runs.access, { runId: s.buttonId }, { context: s.mia })).acknowledged?.by,
+    question: (await call(router.questions.list, { status: "pending" }, { context: s.owner })).find((q) => q.id === "q_moved")?.escalation?.previous,
+  });
+  expect(await named()).toEqual({ page: "ana", conversation: "ana", list: ["ana"], failure: "ana", question: "ana" });
+  await s.db.delete(workspaceMembers).where(and(eq(workspaceMembers.userId, "ana"), eq(workspaceMembers.workspaceId, s.owner.workspaceId)));
+  expect(await named()).toEqual({ page: null, conversation: null, list: [null], failure: null, question: null });
 });
 
 test("sharing › what it had read of its person's private things stays told to them alone", async () => {

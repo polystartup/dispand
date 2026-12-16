@@ -74,7 +74,7 @@
   **Reading gives no control.** Everything that answers, stops, continues or acknowledges a run says itself who may, besides who reads it:
   a colleague's workflow run is stopped at a budget (`mayStop`, `spending/waits.ts`), stopped at its limit per Job (`itemJobs`,
   `spending/job-items.ts`) and its failure acknowledged (`mayAcknowledge`, `jobs/failures.ts`) by its starter alone, not by a manager
-  either; a Job's inbox gives it, outside conversations, only what its own person's Jobs ask (`ownInbox`).
+  either; a conversation, and a Job it consulted, shared or not, is stopped by its person alone, at a budget and at a limit per Job alike; a Job's inbox gives it, outside conversations, only what its own person's Jobs ask (`ownInbox`).
   The same condition (`readableRun`) serves the transcript, the steps, the lists, the search, the consults between runs
   and the Jobs tools (`jobs_list`, `jobs_get`, `jobs_show`). A run created without its pointer would be the workspace's, so the
   database refuses a chat Job without one (`db/private-conversations-migration.test.ts`, `rpc/run-controls.test.ts`).
@@ -133,15 +133,19 @@
   stores nothing, so someone back before the tick loses nothing, and someone back later goes on with a message. What they
   shared stays readable, and the workspace's Jobs they started go on. A checkpoint's Approval is the exception: it moves on to whoever the Job's
   questions go to then, since the workspace's Jobs wait behind it (`engine/leaving.test.ts`).
-  A manager no longer stops another person's private conversation, or what it consulted, from What waits, and
-  decides a limit per Job's item by the Jobs' ids, with no text and no link. A budget's item opened again because such a
-  conversation is held at it says that a private conversation paused, and since when: no person, title or link (`spending/budget-item.test.ts`). The budget's own heading still
+  A manager never stops another person's conversation, or a Job it consulted, from What waits or at a limit per Job
+  (`spending/waits.test.ts`, `spending/job-items.test.ts`). Both are told to them alike: the item of a limit per Job such a Job reached, and a budget's item opened again because
+  one is held at it, say that a private conversation paused, and since when: no person, agent, title, spend or link (`spending/budget-item.test.ts`), and
+  neither does the push. They may let that Job spend more, as they may raise a budget: the answer names it by its id, which no page shows.
+  Deleting an agent still ends its Jobs, a conversation's included. The budget's own heading still
   names its agent or trigger, so a manager knows which agent that conversation is with when the budget is an agent's, as the Audit
   tells them; the item's Audit row has no trace to connect it to one of them.
   In the Audit a manager reads who chatted with which agent, when, and what the conversation changed, by its id and as "a private
   conversation": never the text, a title or a link to it (`audit/list.ts`, `inPrivate`). A shared conversation is in everyone's list and
   search with its person's name; a private one is in nobody else's, under no word of it or name of its person
-  (`workflows/conversations.test.ts`), and a member who isn't a manager isn't told that one waits at a budget. What a conversation's agent wrote
+  (`workflows/conversations.test.ts`), and a member who isn't a manager isn't told that one waits at a budget. What names a run's person to someone
+  else (its page, the lists, its failure, its subscription, whom its question went to first) does only while they may open the
+  workspace: after that, they are a former member (`workflows/sharing.test.ts`); the Audit keeps the names. What a conversation's agent wrote
   in a row, a file or an e-mail is not made private by this: it is the workspace's.
 - **A person's Assistant is theirs alone.** Other members neither see nor change it, its triggers, its chats or its memory, and no Job of another person reads its chats or memory. We decided that no Job consults an Assistant, whoever runs it, whatever the asking agent's consult mode, since a consult's answer lands in a Job the workspace reads; an Assistant still consults other agents. The check runs when a consult opens and again when its answer is delivered. A Stem's question becomes the input of the consulted agent's Job. Asked in a conversation, that Job belongs to it and only its person reads it; asked by a scheduled review, it is in none and the workspace's members read it; Stem consults every agent by default (we decided Stem answers for the whole workspace), and none it isn't allowed to.
   Its spend is folded into the workspace's figures and not shown apart to anyone else, but for a step it worked on in a

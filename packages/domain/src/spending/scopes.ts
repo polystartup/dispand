@@ -50,6 +50,7 @@ export async function stepsWhere(db: Db | Tx, where: SQL | undefined) {
       stepId: stepRuns.id,
       // The run's person: who started it.
       personId: runs.ownerId,
+      conversationId: runs.conversationId,
       nodeId: stepRuns.nodeId,
       // Its definition only where its node names its agent (`stepAgentId`): a Job's can hold long prompts.
       run: {

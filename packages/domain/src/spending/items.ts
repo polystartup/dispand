@@ -126,10 +126,18 @@ export type NoticeAnswer =
 export type NoticeRow = Omit<StoredQuestion, "payload" | "answer"> & { kind: "notice"; payload: NoticePayload; answer: NoticeAnswer | null };
 export const isNotice = (q: StoredQuestion): q is NoticeRow => q.kind === "notice";
 
-/** A notice as the Inbox lists it: what it says (but whose work reopened it), and who closed it and when. */
-export function noticeView(q: NoticeRow) {
+/** A notice's words as a reader gets them: a limit per Job's item about a conversation they can't read names no Job and no agent. */
+type NoticeWords =
+  Exclude<NoticePayload, JobLimitPayload> | (Omit<JobLimitPayload, "source"> & { source: JobLimitPayload["source"] | { kind: "conversation" } });
+
+/**
+ * A notice as the Inbox lists it: what it says (but whose work reopened it), and who closed it and when. `inPrivate`: a
+ * limit per Job's item about a conversation its addressee can't read (`ofPrivateConversation`).
+ */
+export function noticeView(q: NoticeRow, inPrivate = false) {
   const { id, status, payload, answer, createdAt, answeredAt, answeredBy } = q;
-  let notice: NoticePayload = payload;
+  let notice: NoticeWords = payload;
+  if (payload.notice === "jobLimit" && inPrivate) notice = { kind: "notice", notice: "jobLimit", source: { kind: "conversation" }, openedAt: payload.openedAt };
   if (payload.notice === "reached" && payload.reopened) notice = { ...payload, reopened: { kind: payload.reopened.kind, since: payload.reopened.since } };
   return { id, kind: q.kind, status, notice, answer, createdAt, answeredAt, answeredBy };
 }
@@ -512,8 +520,8 @@ export async function openReached(
 /**
  * The reached budget's item opened again for a person's own work: run `runId` (that person's chat,
  * or a Job they started with a button) paused at budget `b` after its item of the period closed
- * (waited, but not muted). Once per person and period, with `question.asked`. A chat whoever it goes
- * to can't read opens it as `private`; other work they can't read opens nothing. None while an item
+ * (waited, but not muted). Once per person and period, with `question.asked`. A conversation whoever it goes
+ * to can't read, or a Job it consulted, opens it as `private`; other work they can't read opens nothing. None while an item
  * is pending or if none ever opened.
  */
 export async function reopenFor(
@@ -545,7 +553,7 @@ export async function reopenFor(
   // A chat before its start too: its Job's chat trigger.
   const own = chat || run?.chat ? "chat" : run?.cause === "user" ? "job" : null;
   // Of work its recipient may not read, only that a private conversation paused.
-  const kind = run?.readable ? own : own === "chat" && run?.inConversation ? "private" : null;
+  const kind = run?.readable ? own : run?.inConversation ? "private" : null;
   const person = run?.ownerId;
   if (!person || !kind) return null;
   if (items.some((i) => (i.payload as ReachedPayload).reopened?.for === person)) return null;

@@ -930,7 +930,9 @@
     "jobLimit": {
       "workflowRun": "A workflow run's steps go on once their agent's limit per Job is raised in Settings › Spending.",
       "push_one": "Jobs of {{agent}} reached their limit per Job.",
-      "push_other": "Jobs of {{agent}} reached their limit per Job, and {{count}} items wait in all."
+      "push_other": "Jobs of {{agent}} reached their limit per Job, and {{count}} items wait in all.",
+      "pushPrivate_one": "A private conversation reached a limit per Job.",
+      "pushPrivate_other": "A private conversation reached a limit per Job, and {{count}} items wait in all."
     },
     "budget": {
       "noBudget": "This budget isn't set: there is nothing to top up.",

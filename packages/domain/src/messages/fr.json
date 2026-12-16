@@ -930,7 +930,9 @@
     "jobLimit": {
       "workflowRun": "Les étapes d’une exécution de workflow reprennent une fois la limite par Job de leur agent relevée dans Réglages › Dépenses.",
       "push_one": "Des Jobs de {{agent}} ont atteint leur limite par Job.",
-      "push_other": "Des Jobs de {{agent}} ont atteint leur limite par Job, et {{count}} éléments attendent en tout."
+      "push_other": "Des Jobs de {{agent}} ont atteint leur limite par Job, et {{count}} éléments attendent en tout.",
+      "pushPrivate_one": "Une conversation privée a atteint une limite par Job.",
+      "pushPrivate_other": "Une conversation privée a atteint une limite par Job, et {{count}} éléments attendent en tout."
     },
     "budget": {
       "noBudget": "Ce budget n’est pas défini : il n’y a rien à compléter.",

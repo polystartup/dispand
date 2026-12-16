@@ -598,6 +598,7 @@ test("a person's own chat or button Job paused after the item closed opens it ag
   await personContext(context, "pat", "member");
   await personContext(context, "mia", "member");
   await personContext(context, "zoe", "member");
+  await personContext(context, "lee", "member");
   await call(router.spending.setBudget, { scope: "workspace", cents: 1000 }, { context });
   const { agent, spend } = await spender(context);
   const run = async (id: string, ownerId: string, chat: boolean, agentId = agent.id) => {
@@ -665,17 +666,35 @@ test("a person's own chat or button Job paused after the item closed opens it ag
   expect(await reachedItems(context)).toHaveLength(3);
   // Their chat with it is a private conversation like any other.
   await run("stem_chat_zoe", "zoe", true, "stem_zoe");
+  await run("chat_lee", "lee", true);
   await reachFor(context, workspaceBudget(1000), "stem_chat_zoe");
   expect((await reachedItems(context))[0]).toMatchObject({ status: "pending", notice: { reopened: { kind: "private" } } });
   await sender.flush();
   expect(sent).toHaveLength(4);
+  // What a private conversation consulted, held while the conversation itself isn't, is told in the same words.
+  await call(router.questions.acknowledge, { questionId: (await reachedItems(context))[0]!.id }, { context });
+  await context.db.insert(runs).values({
+    id: "run_lee_asked",
+    workspaceId: context.workspaceId,
+    ownerId: "lee",
+    source: "agent",
+    version: 1,
+    agentId: agent.id,
+    status: "running",
+    conversationId: "chat_lee",
+    cause: { kind: "consult", questionId: "q_lee", jobId: "chat_lee", depth: 1 },
+  });
+  await reachFor(context, workspaceBudget(1000), "run_lee_asked");
+  const [asking] = await reachedItems(context);
+  expect(asking).toMatchObject({ status: "pending", notice: { reopened: { kind: "private" } } });
+  expect(JSON.stringify(asking)).not.toMatch(/lee|Mail triage/);
   // Nor does the Audit name whose, or which: not by its trace either.
   const asked = await context.db
     .select({ details: audit.details, ownerId: audit.ownerId, jobId: audit.jobId, traceId: audit.traceId })
     .from(audit)
     .where(eq(audit.action, "question.asked"));
   expect(asked).toEqual(
-    Array.from({ length: 3 }, () => ({ details: { questionKind: "notice", scope: "workspace" }, ownerId: null, jobId: null, traceId: null })),
+    Array.from({ length: 4 }, () => ({ details: { questionKind: "notice", scope: "workspace" }, ownerId: null, jobId: null, traceId: null })),
   );
 });
 

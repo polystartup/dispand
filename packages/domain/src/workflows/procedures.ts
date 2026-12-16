@@ -566,7 +566,8 @@ const runInput = z.object({ runId: z.string() });
 /**
  * What the reader may do on the run: manage it (its person: stop, its Audit, as `stop`
  * checks), and see to its failure (`jobs/failures.ts`): when it was acknowledged and by whom, and
- * whether they may acknowledge it now (`mayAcknowledge`). `startedBy`: the name of its person to anyone else.
+ * whether they may acknowledge it now (`mayAcknowledge`). `startedBy`: the name of its person to anyone else,
+ * null once they may no longer open its workspace.
  * With who reads the conversation it is in (`sharingOf`). Polled by the run page and the chat page, so what changed
  * elsewhere shows there.
  */
@@ -578,7 +579,12 @@ const access = signedInProcedure.input(runInput).handler(async ({ input, context
     const may =
       !!failure && !context.job && mayAcknowledge(run, context.ownerId, await authorize(context.db, context.ownerId, place.organizationId, place.workspaceId));
     const [starter] =
-      run.ownerId && run.ownerId !== context.ownerId ? await context.db.select({ name: user.name }).from(user).where(eq(user.id, run.ownerId)) : [];
+      run.ownerId && run.ownerId !== context.ownerId
+        ? await context.db
+            .select({ name: user.name })
+            .from(user)
+            .where(and(eq(user.id, run.ownerId), hasRole(context.db, run.ownerId, place.workspaceId)))
+        : [];
     return {
       canManage: run.ownerId === context.ownerId,
       startedBy: starter?.name ?? null,
@@ -765,7 +771,7 @@ const RunCursor = z
  * runs of both kinds when none is given, of those the reader may read (`readableRun`) in the
  * workspace it is called in: `RUNS_PAGE` at a time, newest first, and when more follow, the last
  * run carries `next`, the next page's `cursor`. `mine` keeps the reader's own, as everything that
- * reopens a run asks; else `startedBy` names the person of one that isn't theirs.
+ * reopens a run asks; else `startedBy` names the person of one that isn't theirs, while they may open the workspace.
  * `kind: "chat"` keeps the Jobs that are conversations (their own definition opens with a chat);
  * `title` is the first words of a conversation's first message, null before it has one.
  * `waitingOn` and `consultedBy`: the agent a Job's pending consult waits on, and the agent that
@@ -815,7 +821,7 @@ const listRuns = memberProcedure
       })
       .from(runsTable)
       .leftJoin(workflowsTable, eq(workflowsTable.id, runsTable.workflowId))
-      .leftJoin(user, and(eq(user.id, runsTable.ownerId), ne(user.id, context.actorId)))
+      .leftJoin(user, and(eq(user.id, runsTable.ownerId), ne(user.id, context.actorId), hasRole(context.db, runsTable.ownerId, runsTable.workspaceId)))
       .where(
         and(
           input.mine ? eq(runsTable.ownerId, context.actorId) : undefined,

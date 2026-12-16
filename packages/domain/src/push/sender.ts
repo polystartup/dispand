@@ -8,6 +8,7 @@ import { jobAgentNameSql } from "../jobs/agent-name.ts";
 import { errorKind, logError } from "../log.ts";
 import { type Language, rendered } from "../messages/index.ts";
 import type { SecretBox } from "../secrets.ts";
+import { ofPrivateConversation } from "../spending/job-items.ts";
 import { inSpan, meter, recordError, tracer } from "../telemetry/index.ts";
 import { authorize } from "../workspace/authorize.ts";
 import { subscriptionKeysAad, vapidKeys } from "./keys.ts";
@@ -258,7 +259,9 @@ export class PushSender {
                 count: items.length,
               })
             : newest.kind === "notice" && newest.payload.kind === "notice" && newest.payload.notice === "jobLimit"
-              ? rendered(language, "inbox.jobLimit.push", { agent: newest.payload.agentName ?? "", count: items.length })
+              ? (await ofPrivateConversation(this.db, { payload: newest.payload, addresseeId: newest.ownerId }))
+                ? rendered(language, "inbox.jobLimit.pushPrivate", { count: items.length })
+                : rendered(language, "inbox.jobLimit.push", { agent: newest.payload.agentName ?? "", count: items.length })
               : rendered(language, `push.${kind}`, { agent, count: items.length });
           const payload: PushPayload = { text, count: items.length, itemId: newest.itemId };
           const keys = JSON.parse(this.secrets.open(newest.keys, subscriptionKeysAad(newest.endpoint))) as PushSubscription["keys"];

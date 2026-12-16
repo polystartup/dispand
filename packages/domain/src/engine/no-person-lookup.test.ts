@@ -70,7 +70,7 @@ const ALLOWED: [string, string, string, number, Kind][] = [
   [
     "workflows/procedures.ts",
     "access",
-    "const [starter] = run.ownerId && run.ownerId !== context.ownerId ? await context.db.select({ name: user.name }).from(user).where(eq(user.id, run.ownerId)) : [];",
+    "const [starter] = run.ownerId && run.ownerId !== context.ownerId ? await context.db .select({ name: user.name }) .from(user) .where(and(eq(user.id, run.ownerId), hasRole(context.db, run.ownerId, place.workspaceId))) : [];",
     1,
     "identity",
   ],
