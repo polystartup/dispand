@@ -32,6 +32,11 @@ The web keeps each request until its answer (`lib/sharing.ts`): with no answer t
 the same thread with the composer disabled and its reason said (`ReadConversation`). The cards know whose conversation it is from `ConversationPerson`
 (`components/chat/reader.ts`) and show a control only for what waits for the reader. Refused, it shows one page whatever the reason, and drops what the browser kept of it (`forgetRun`).
 
+The sidebar and the search list the conversations their reader may open (`runs.conversations`, `workflows/conversations.ts`), in two groups: the
+reader's own, each saying whether it is shared, and those others shared, each with its person's name (`startedBy`, null once that person may no longer
+open the workspace: the page says "a former member"). The search reads titles, agents and those names. Without one, each group gives its top three: what waits for the reader's answer, their own
+failures, what is at work, then what ended last. Someone else's failure is theirs to see to, so it ranks as one more ended conversation.
+
 An owner can continue a chat in the same run after it ended: a Job chat that finished, failed
 or was stopped, and a workflow run whose chat trigger is where it failed, stopped or finished,
 unless another of its steps failed after it started (that step never runs again, so the run could

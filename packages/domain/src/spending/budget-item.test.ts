@@ -20,6 +20,8 @@ import {
 import { PushSender, type PushPayload, type Send } from "../push/sender.ts";
 import { router } from "../rpc/router.ts";
 import { ownerContext, personContext } from "../runners/test-support.ts";
+import { tracer } from "../telemetry/index.ts";
+import { captureTelemetry } from "../telemetry/testing.ts";
 import { recordReached } from "./audit.ts";
 import { closeRelieved, type ReachedPayload, toldOf, topUp } from "./items.ts";
 import { recordCall } from "./ledger.ts";
@@ -623,7 +625,13 @@ test("a person's own chat or button Job paused after the item closed opens it ag
   await sender.flush();
   await call(router.questions.acknowledge, { questionId: first!.id }, { context });
 
-  await reachFor(context, workspaceBudget(1000), "chat_pat");
+  // As the engine tells it, within the trace of the conversation that paused.
+  const telemetry = await captureTelemetry();
+  onTestFinished(telemetry.stop);
+  await tracer("test").startActiveSpan("job", async (span) => {
+    await reachFor(context, workspaceBudget(1000), "chat_pat");
+    span.end();
+  });
   await run("chat_pat_2", "pat", true);
   await reachFor(context, workspaceBudget(1000), "chat_pat_2");
   let items = await reachedItems(context);
@@ -662,12 +670,14 @@ test("a person's own chat or button Job paused after the item closed opens it ag
   expect((await reachedItems(context))[0]).toMatchObject({ status: "pending", notice: { reopened: { kind: "private" } } });
   await sender.flush();
   expect(sent).toHaveLength(4);
-  // Nor does the Audit name whose, or which.
+  // Nor does the Audit name whose, or which: not by its trace either.
   const asked = await context.db
-    .select({ details: audit.details, ownerId: audit.ownerId, jobId: audit.jobId })
+    .select({ details: audit.details, ownerId: audit.ownerId, jobId: audit.jobId, traceId: audit.traceId })
     .from(audit)
     .where(eq(audit.action, "question.asked"));
-  expect(asked).toEqual(Array.from({ length: 3 }, () => ({ details: { questionKind: "notice", scope: "workspace" }, ownerId: null, jobId: null })));
+  expect(asked).toEqual(
+    Array.from({ length: 3 }, () => ({ details: { questionKind: "notice", scope: "workspace" }, ownerId: null, jobId: null, traceId: null })),
+  );
 });
 
 test("an item opened again for a person's own work never moves: its addressee gone, it closes as waited, and tells no one else", async () => {

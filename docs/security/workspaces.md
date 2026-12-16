@@ -135,7 +135,13 @@
   questions go to then, since the workspace's Jobs wait behind it (`engine/leaving.test.ts`).
   A manager no longer stops another person's private conversation, or what it consulted, from What waits, and
   decides a limit per Job's item by the Jobs' ids, with no text and no link. A budget's item opened again because such a
-  conversation is held at it says that a private conversation paused, and since when: no agent, person, title or link (`spending/budget-item.test.ts`). What a conversation's agent wrote
+  conversation is held at it says that a private conversation paused, and since when: no person, title or link (`spending/budget-item.test.ts`). The budget's own heading still
+  names its agent or trigger, so a manager knows which agent that conversation is with when the budget is an agent's, as the Audit
+  tells them; the item's Audit row has no trace to connect it to one of them.
+  In the Audit a manager reads who chatted with which agent, when, and what the conversation changed, by its id and as "a private
+  conversation": never the text, a title or a link to it (`audit/list.ts`, `inPrivate`). A shared conversation is in everyone's list and
+  search with its person's name; a private one is in nobody else's, under no word of it or name of its person
+  (`workflows/conversations.test.ts`), and a member who isn't a manager isn't told that one waits at a budget. What a conversation's agent wrote
   in a row, a file or an e-mail is not made private by this: it is the workspace's.
 - **A person's Assistant is theirs alone.** Other members neither see nor change it, its triggers, its chats or its memory, and no Job of another person reads its chats or memory. We decided that no Job consults an Assistant, whoever runs it, whatever the asking agent's consult mode, since a consult's answer lands in a Job the workspace reads; an Assistant still consults other agents. The check runs when a consult opens and again when its answer is delivered. A Stem's question becomes the input of the consulted agent's Job. Asked in a conversation, that Job belongs to it and only its person reads it; asked by a scheduled review, it is in none and the workspace's members read it; Stem consults every agent by default (we decided Stem answers for the whole workspace), and none it isn't allowed to.
   Its spend is folded into the workspace's figures and not shown apart to anyone else, but for a step it worked on in a
@@ -160,9 +166,9 @@
   only on a model its Job sees, checked in the write's transaction before the write, with the
   same refusal whether a price is set or not, so its refusals never tell another person's price
   (`platform/spending-proposals.ts`); a manager in Settings › Spending prices any model, as before. What a reached budget holds (`spending.waits`) names to a reader only
-  the runs and triggers they may see; another person's chats and Assistant's work and
-  items are only counted, as "other", which in a quiet workspace can tell that such work waits: we
-  accept that for the same reason. From it, a person stops the Jobs a budget holds that are their
+  the runs and triggers they may see; another person's chats and Assistant's work are only
+  counted, as "other", and to a manager alone, and another's Assistant's waiting items are counted to anyone, which in a quiet
+  workspace can tell that such work waits: we accept that for the same reason. From it, a person stops the Jobs a budget holds that are their
   own, and a manager any other but another person's conversation or what it consulted, their Stem's Jobs and their workflow
   runs, which they read; only managers drop waiting items. Each action acts on the ids its confirmation
   named, checked again under the runs' locks in its transaction, and never from a Job

@@ -50,6 +50,17 @@ test("a conversation opens to a colleague once its person shares it, live and to
     const closed = bea.getByText("This conversation isn't available.", { exact: false });
     await bea.goto(link);
     await expect(closed).toBeVisible();
+    // Nor does anything list it, or find it by its words.
+    const theirs = bea.getByRole("region", { name: "Conversations", exact: true }).getByRole("link", { name: /Write to the paper supplier/ });
+    const found = bea.getByRole("option", { name: /Write to the paper supplier/ });
+    const search = async (words: string) => {
+      await bea.getByRole("button", { name: "Search workspace" }).click();
+      await bea.getByRole("combobox").fill(words);
+    };
+    await search("paper supplier");
+    await expect(bea.getByText("No matches for “paper supplier”.")).toBeVisible();
+    await bea.keyboard.press("Escape");
+    await expect(theirs).toHaveCount(0);
 
     await page.getByRole("button", { name: "Private. Choose who can read this conversation" }).click();
     const dialog = page.getByRole("dialog");
@@ -58,7 +69,16 @@ test("a conversation opens to a colleague once its person shares it, live and to
     expect((await new AxeBuilder({ page }).withTags(WCAG).analyze()).violations).toEqual([]);
     await page.keyboard.press("Escape");
 
-    await bea.goto(link);
+    // Shared, a colleague finds it without its address: in the sidebar, and in the search by its words, with its person's name.
+    await bea.reload();
+    await hydrated(bea);
+    await expect(theirs).toContainText(/Quill · \S/);
+    await search("paper supplier");
+    await expect(found).toContainText(/Quill · \S/);
+    await bea.screenshot({ path: test.info().outputPath("shared-conversation-found.png"), animations: "disabled" });
+    await bea.keyboard.press("Escape");
+    await theirs.click();
+    await expect(bea).toHaveURL(new RegExp(`run=${run}`));
     await expect(bea.getByText("Here is a first draft.", { exact: true })).toBeVisible();
     await expect(bea.getByText(/^Shared by (?!others)/)).toBeVisible();
     await expect(bea.getByRole("textbox", { name: "Message", exact: true })).toBeDisabled();
@@ -76,6 +96,8 @@ test("a conversation opens to a colleague once its person shares it, live and to
     await page.getByRole("dialog").getByRole("button", { name: "Stop sharing" }).click();
     await expect(closed).toBeVisible();
     await expect(closed).toBeFocused();
+    await bea.reload();
+    await expect(closed).toBeVisible();
     await expect(bea.getByText(/first draft|paper supplier|firm date/)).toHaveCount(0);
   } finally {
     await elsewhere.close();

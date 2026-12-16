@@ -168,7 +168,10 @@ export type WhatWaits = {
     pollItemIds: string[];
     tableChangeIds: string[];
   }[];
-  /** What the reader may not see: another person's conversations and what they consulted, and Assistant's work, and its items. */
+  /**
+   * What the reader may not see: another person's conversations and what they consulted, and Assistant's work, counted
+   * for a manager alone (nobody else is told that a private conversation is there); and its items.
+   */
   other: { jobs: number; items: number };
 };
 
@@ -307,8 +310,8 @@ export const NOTHING_WAITS: WhatWaits = { started: null, triggers: [], workflowR
  * What budget `by` holds now, in groups, for `reader`: each of its paused runs once, in the group of
  * what started it, a chat (`Engine` tells one by its step, before its start too) before any other,
  * and a Job that kept no trigger (made before Jobs kept theirs) with the started ones; and its
- * waiting items by trigger. Runs and triggers the reader may not see are only counted. Read
- * from the same marks and waiting items as `waitingCounts`, so the groups and `other` add up to it.
+ * waiting items by trigger. Triggers the reader may not see are only counted, and runs to a manager alone. Read
+ * from the same marks and waiting items as `waitingCounts`, so a manager's groups and `other` add up to it.
  */
 export async function whatWaits(
   db: Db | Tx,
@@ -434,6 +437,6 @@ export async function whatWaits(
     workflowRuns: groupOf(held.filter((h) => h.group === "workflow")),
     consults: groupOf(held.filter((h) => h.group === "consult")),
     items: [...items.values()].sort((a, b) => a.firstSeen.getTime() - b.firstSeen.getTime()),
-    other: { jobs: held.filter((h) => h.group === "other").length, items: otherItems },
+    other: { jobs: reader.manages ? held.filter((h) => h.group === "other").length : 0, items: otherItems },
   };
 }

@@ -38,7 +38,10 @@ function Actor({ row }: { row: Row }) {
           {t("actor.itsJob")}
         </Link>
       ) : (
-        <span className="font-mono break-all">{row.actor.runId}</span>
+        <>
+          {row.inPrivate.includes(row.actor.runId) && <>{t("privateConversation")} </>}
+          <span className="font-mono break-all">{row.actor.runId}</span>
+        </>
       )}
     </span>
   );
@@ -71,7 +74,7 @@ function Trace({ traceId, traceUrl }: { traceId: string; traceUrl: string | null
 /**
  * Audit rows, newest first, as `filter` narrows them: when, who, what, on what, how
  * it ended, the ids and names it names, and its trace, with a link where traces are opened
- * (`DISPAND_TRACE_URL`). A Job the reader can't open is its id, with no link. "Load more" reads the next page.
+ * (`DISPAND_TRACE_URL`). A Job the reader can't open is its id, with no link, and says when it is in a private conversation. "Load more" reads the next page.
  */
 export function AuditList({ filter = {}, live = false }: { filter?: Filter; live?: boolean }) {
   const { t } = useTranslation("audit");
@@ -136,7 +139,12 @@ export function AuditList({ filter = {}, live = false }: { filter?: Filter; live
                     </Link>
                   </>
                 ) : (
-                  row.resourceId && <span className="font-mono"> {row.resourceId}</span>
+                  row.resourceId && (
+                    <>
+                      {row.inPrivate.includes(row.resourceId) && <> · {t("privateConversation")}</>}
+                      <span className="font-mono break-all"> {row.resourceId}</span>
+                    </>
+                  )
                 )}
               </span>
             </div>

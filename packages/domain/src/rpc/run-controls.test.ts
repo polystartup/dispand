@@ -607,10 +607,10 @@ test("run controls › a private conversation's ids reach nobody who can't open 
   expect(await read(s.inside.job!)).toMatchObject({ ok: true, output: { author: { jobId: runId } } });
   // A manager keeps the ids in the Audit, told which of them open; a private one doesn't.
   const audited = async (as: Reader, resourceId: string) =>
-    ((await answered("audit.list", { resourceType: "job", resourceId }, as)).out as { rows: { openable: string[] }[] }).rows;
+    ((await answered("audit.list", { resourceType: "job", resourceId }, as)).out as { rows: { openable: string[]; inPrivate: string[] }[] }).rows;
   expect((await audited(s.mia, runId)).length).toBeGreaterThan(0);
-  for (const row of await audited(s.mia, runId)) expect(row.openable).toEqual([]);
-  expect((await audited(s.ana, runId)).every((row) => row.openable.includes(runId))).toBe(true);
+  for (const row of await audited(s.mia, runId)) expect(row).toMatchObject({ openable: [], inPrivate: expect.arrayContaining([runId]) });
+  expect((await audited(s.ana, runId)).every((row) => row.openable.includes(runId) && !row.inPrivate.length)).toBe(true);
 });
 
 test("run controls › a private chat that started a Job, or consulted one, before its id was kept from them is named only to who can open it", async () => {

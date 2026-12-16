@@ -262,7 +262,7 @@ test("waits › a member can't stop another person's Job through a group, and no
   expect(await stop(mia, ["run_mia_chat"])).toEqual({ jobs: 1 });
 });
 
-test("waits › a manager neither sees nor stops a colleague's private conversation, nor what it consulted", async () => {
+test("waits › a manager neither sees nor stops a colleague's private conversation, nor what it consulted, only their count; a member isn't told there is one", async () => {
   const { owner, mia, harness } = await flood();
   const run = async (id: string, over: Partial<typeof runs.$inferInsert>, start?: object) => {
     await owner.db.insert(runs).values({
@@ -292,6 +292,8 @@ test("waits › a manager neither sees nor stops a colleague's private conversat
   const seen = await waits(owner);
   expect(seen.other).toEqual({ jobs: 3, items: 1 });
   expect(JSON.stringify(seen)).not.toMatch(/run_mia/);
+  const pat = await personContext(owner, "pat", "member");
+  expect((await waits(pat)).other).toEqual({ jobs: 0, items: 1 });
   expect(await stop(owner, ["run_mia_chat", "run_mia_asked"])).toEqual({ jobs: 0 });
   for (const id of ["run_mia_chat", "run_mia_asked"]) expect(await statusOf(owner, id)).toBe("running");
   // Mia stops both.

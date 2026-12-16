@@ -221,6 +221,8 @@ const chat = {
   triggerId: "mail",
   isStem: false,
   activityAt: new Date(0),
+  shared: true,
+  startedBy: "Ana",
 };
 async function openChat(canContinue: boolean) {
   fake.runs.access.mockResolvedValue({ canManage: false, startedBy: "Ana", acknowledged: null, canAcknowledge: false, conversation: null });

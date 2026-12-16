@@ -575,14 +575,17 @@ export async function reopenFor(
   // Only the period's figures, as it was first told: nothing of the run that reopened it but its line, which a move hides.
   const id = await openReached(tx, workspaceId, b, { ...r, needMicros: null }, { now, to, reopened: { kind, since: now.toISOString(), for: person } });
   if (!id) return null;
-  await recordAudit(tx, {
-    workspaceId,
-    ownerId: null,
-    actor: { type: "scheduler" },
-    action: "question.asked",
-    resource: { type: "question", id },
-    details: { questionKind: "notice", scope: b.scope },
-  });
+  // Not in the run's trace, which its other rows carry: it would say whose conversation paused.
+  await untraced(() =>
+    recordAudit(tx, {
+      workspaceId,
+      ownerId: null,
+      actor: { type: "scheduler" },
+      action: "question.asked",
+      resource: { type: "question", id },
+      details: { questionKind: "notice", scope: b.scope },
+    }),
+  );
   return id;
 }
 

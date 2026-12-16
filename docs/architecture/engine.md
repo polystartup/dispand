@@ -568,7 +568,9 @@ UPDATE`, records nothing when the trigger was turned off or changed meanwhile, e
   claimed on its spending row; a top-up or a raise closes the item in its own write and lets the
   period be told reached again, so a reach after it opens a new item, pushed once. A person's own
   chat or button Job paused at it after the item closed opens it again, once per person and period,
-  naming no one; a chat its recipient can't read is told as a private conversation, with no more than the time it paused. "Don't tell me again this month" (an agent's or a trigger's) closes it and keeps
+  naming no one; a chat its recipient can't read is told as a private conversation, with no more than the time it paused.
+  The budget's own heading still names its agent or trigger, since the budget is theirs, and the item's Audit row carries no
+  trace, which the conversation's other rows share. "Don't tell me again this month" (an agent's or a trigger's) closes it and keeps
   that budget's later reaches to the Audit until its month ends in the budget time zone (or until
   the Audit sweep removes its period's record, under an Audit period shorter than that). An item
   opened again for a person's own work never moves to another recipient, who may not read that
