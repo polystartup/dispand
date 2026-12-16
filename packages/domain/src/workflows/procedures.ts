@@ -55,7 +55,7 @@ import { tableIdsOf } from "./data-steps.ts";
 import { structuralIssues } from "./derive.ts";
 import { agentIdsOf, defaultWorkflowDef, StorableText, WorkflowDef } from "./model.ts";
 import { cronProblem, nextFireAfter } from "./schedule.ts";
-import { inReadableRun, readableIds, readableRun, runNotFound, type RunReader } from "../workspace/access.ts";
+import { inReadableRun, readableIds, readableRun, runNotFound, type RunReader, stillReadable } from "../workspace/access.ts";
 import { privateReadsOf } from "../workspace/private-reads.ts";
 import { conversationRunners } from "./conversation-runners.ts";
 import { share, sharingOf, unshare } from "./sharing.ts";
@@ -662,11 +662,13 @@ const stream = signedInProcedure.input(runInput).handler(async function* ({ inpu
   // What started the run never changes: kept from the snapshot, for the rows that come after it.
   let trigger: RunTrigger;
   const whole = () =>
-    scoped(async () => {
-      const run = await readRun(context, input.runId);
-      trigger = run.trigger;
-      return snapshot(context, run);
-    });
+    scoped(() =>
+      stillReadable(context, input.runId, async () => {
+        const run = await readRun(context, input.runId);
+        trigger = run.trigger;
+        return snapshot(context, run);
+      }),
+    );
   try {
     yield { type: "snapshot" as const, ...(await whole()) };
     while (!signal?.aborted) {
@@ -824,7 +826,10 @@ const listRuns = memberProcedure
     const marks = await consultMarks(asReader(context), rows);
     // Each run's spend by kind, and whether it is paused (`spending/job.ts`).
     const spent = await runMarks(context.db, ids);
-    return page.map(({ run: r, workflowName, startedBy, queued, title }) => ({
+    // The marks are newer than the rows: one no longer shared since is left out (`stillReadable`).
+    const readable = await readableIds(asReader(context), ids);
+    const shown = page.filter(({ run }) => readable.has(run.id));
+    return shown.map(({ run: r, workflowName, startedBy, queued, title }) => ({
       ...runView(r),
       // What started it, without what that firing gave: an event's or a consult's may name a run its reader can't open.
       trigger: r.trigger.type === "schedule" ? r.trigger : { type: r.trigger.type },
@@ -834,7 +839,7 @@ const listRuns = memberProcedure
       ...spent.get(r.id)!,
       title: title?.replace(/\s+/g, " ").trim() || null,
       ...marks.get(r.id)!,
-      ...(next && r.id === last!.run.id ? { next } : {}),
+      ...(next && r.id === shown.at(-1)!.run.id ? { next } : {}),
     }));
   });
 

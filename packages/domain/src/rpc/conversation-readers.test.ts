@@ -1,8 +1,8 @@
 import { call } from "@orpc/server";
-import { eq } from "drizzle-orm";
-import { expect, onTestFinished, test } from "vitest";
+import { eq, inArray } from "drizzle-orm";
+import { expect, onTestFinished, test, vi } from "vitest";
 import { openAttachment } from "../data/files.ts";
-import { artifacts, attachments, audit, chatQueue, messages, proposals, questions, runs } from "../db/schema.ts";
+import { artifacts, attachments, audit, chatQueue, messages, proposals, questions, runs, stepRuns } from "../db/schema.ts";
 import { CliHarnessAdapter } from "../engine/cli-harness.ts";
 import { Engine } from "../engine/engine.ts";
 import { ALL_TOOLS, callPlatformTool, type JobIdentity } from "../platform/call.ts";
@@ -261,7 +261,7 @@ async function setup() {
     triggers: [clerk.chat, clerk.button, expert.chat, expert.button, stem.triggerId],
     words: [...all.map((c) => c.word), memory],
   };
-  return { owner, db, engine, ana, bo, mia, clerk, start, tool, all, lantern, memory, given };
+  return { owner, db, engine, ana, bo, mia, clerk, expert, start, tool, all, lantern, memory, given };
 }
 
 /** What each reader gives `as`, by its call: what it answers (a stream's first event), or nothing when it refuses. */
@@ -387,5 +387,141 @@ test(
     const rows = await s.db.select().from(audit).where(eq(audit.resourceId, lantern.job.runId));
     expect(rows.filter((r) => r.action.startsWith("conversation.")).map((r) => r.action)).toEqual(["conversation.shared", "conversation.unshared"]);
     expect(JSON.stringify(rows)).not.toContain(lantern.word);
+  },
+);
+
+// A read is several statements, and the access check is one of them: between any two, its person may stop sharing and go on.
+test(
+  "conversation readers › a colleague's read under way when its person stops sharing gives nothing written after, wherever it was",
+  { timeout: 600_000 },
+  async () => {
+    const s = await setup();
+    const { ana, bo, db, lantern } = s;
+    const { runId } = lantern.job;
+    const job = await s.start(bo, s.clerk.id, s.clerk.button);
+    await s.engine.idle();
+
+    const its = [runId, lantern.consulted.runId];
+    let { version } = await call(router.runs.share, { runId, version: 0 }, { context: ana });
+    let late = "";
+    /** Ana stops sharing, then everything her conversation holds says a word it never said while it was shared. */
+    const stopAndGoOn = async () => {
+      ({ version } = await call(router.runs.unshare, { runId, version }, { context: ana }));
+      late = `later${version}`;
+      await db.update(messages).set({ text: late }).where(inArray(messages.runId, its));
+      await db.update(artifacts).set({ title: late, code: late }).where(eq(artifacts.id, lantern.artifact));
+      await db.update(runs).set({ error: late }).where(inArray(runs.id, its));
+      await db
+        .update(stepRuns)
+        .set({ outputs: { said: late } })
+        .where(inArray(stepRuns.runId, its));
+      await db
+        .update(proposals)
+        .set({ items: [{ tool: "tables_create", input: { name: late } }] as never })
+        .where(eq(proposals.runId, runId));
+      const [approval, consult] = lantern.questions;
+      await db
+        .update(questions)
+        .set({ payload: { kind: "permission", toolName: "request_approval", input: { message: late }, canAlwaysAllow: false } })
+        .where(eq(questions.id, approval!));
+      await db
+        .update(questions)
+        .set({ payload: { kind: "consult", agentId: s.expert.id, question: late }, answer: { kind: "consult", text: late } as never })
+        .where(eq(questions.id, consult!));
+    };
+    // Outside a transaction, each statement is one: what another person does lands between two of them.
+    type Query = (...args: unknown[]) => Promise<unknown>;
+    const client = (db as unknown as { $client: { query: Query } }).$client;
+    const query: Query = client.query.bind(client);
+    let left = 0;
+    const spy = vi.spyOn(client, "query").mockImplementation(async (...args) => {
+      const out = await query(...args);
+      if (left > 0 && --left === 0) await stopAndGoOn();
+      return out;
+    });
+    onTestFinished(() => spy.mockRestore());
+
+    const answer = async (read: () => Promise<unknown>) => {
+      try {
+        return JSON.stringify(await read()) ?? "";
+      } catch (err) {
+        expect((err as { code?: string }).code, String(err)).toMatch(/^(NOT_FOUND|FORBIDDEN)$/);
+        return "";
+      }
+    };
+    /** Each reader, once opened: what it then reads. */
+    const readers: Record<string, () => Promise<() => Promise<unknown>>> = {};
+    const streamed = (events: unknown) => events as AsyncGenerator<unknown>;
+    for (const [path, inputs] of Object.entries(READERS))
+      for (const input of inputs(s.given))
+        readers[`${path} ${JSON.stringify(input)}`] = async () => async () => {
+          const out: unknown = await call(procedureOf(router, path) as never, input as never, { context: bo as never });
+          if (typeof (out as { next?: unknown } | undefined)?.next !== "function") return out;
+          try {
+            return (await streamed(out).next()).value;
+          } finally {
+            await streamed(out).return(undefined);
+          }
+        };
+    const tools = { ...TOOL_READERS, ...Object.fromEntries(PLATFORM_TOOLS.flatMap((t) => (READERS[t.path] ? [[t.name, READERS[t.path]!]] : []))) };
+    for (const [name, inputs] of Object.entries(tools))
+      for (const input of inputs(s.given)) readers[`a Job's ${name} ${JSON.stringify(input)}`] = async () => () => s.tool(job, name, input ?? {});
+    // An open page: each kind of row, read again as it changes.
+    const [step] = await db.select({ id: stepRuns.id }).from(stepRuns).where(eq(stepRuns.runId, runId));
+    const rows = { run: runId, step: step!.id, message: "asked_lantern", question: lantern.questions[0]! };
+    for (const [kind, id] of Object.entries(rows) as [keyof typeof rows, string][])
+      readers[`an open page, ${kind}`] = async () => {
+        const events = streamed(await call(router.runs.stream, { runId }, { context: bo }));
+        await events.next();
+        return async () => {
+          s.engine.events.publish(runId, { type: "changed", rows: [{ kind, id }] });
+          try {
+            return (await events.next()).value;
+          } finally {
+            await events.return(undefined);
+          }
+        };
+      };
+
+    const told: string[] = [];
+    const tried: string[] = [];
+    for (const [name, open] of Object.entries(readers)) {
+      // Only those that tell of it while it is shared have something to keep back.
+      const shown = await answer(await open());
+      if (![lantern.word, late, ...its].some((text) => text && shown.includes(text))) continue;
+      tried.push(name);
+      const gave: number[] = [];
+      for (let after = 1; ; after++) {
+        const read = await open();
+        left = after;
+        const out = await answer(read);
+        const ended = left > 0;
+        left = 0;
+        // It sent fewer statements: each gap was tried.
+        if (ended) {
+          // One that reads a run by its id ends on the check: stopped any sooner, it refuses. The list of conversations reads all in one transaction.
+          if (/^(?!runs.conversations)[^ ]+ \{"(runId|id)":"(run|art)_/.test(name)) expect(Math.min(...gave), name).toBe(after - 1);
+          break;
+        }
+        if (out.includes(late)) told.push(`${name}, after ${after}`);
+        if (out) gave.push(after);
+        ({ version } = await call(router.runs.share, { runId, version }, { context: ana }));
+      }
+    }
+    for (const path of [
+      "runs.get",
+      "runs.stream",
+      "jobs.get",
+      "jobs.consults",
+      "artifacts.get",
+      "runs.conversations",
+      "a Job's jobs_get",
+      "an open page, question",
+    ])
+      expect(
+        tried.some((name) => name.startsWith(path)),
+        path,
+      ).toBe(true);
+    expect(told).toEqual([]);
   },
 );

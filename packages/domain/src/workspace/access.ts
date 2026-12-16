@@ -153,8 +153,19 @@ export function readableRun(context: RunReader) {
 export const runNotFound = () => new ORPCError("NOT_FOUND", message("workflows.runNotFound"));
 
 /**
+ * What `read` gives of the run, once it is still the reader's to read after it. `read` checks first and is several
+ * statements: between two, its person may stop sharing and go on, and the later one finds what they then said. All of it
+ * is older than this check, so either the sharing had not ended when it was read, or the reader gets none of it.
+ */
+export async function stillReadable<T>(reader: RunReader, runId: string, read: () => Promise<T>, notFound = runNotFound): Promise<T> {
+  const value = await read();
+  if (!(await readableIds(reader, [runId])).has(runId)) throw notFound();
+  return value;
+}
+
+/**
  * The entrance to a run named by its id: `read` in its workspace's scope, with its row and its place, once the caller
- * is admitted there and `readableRun` lets them read it. Every refusal answers `notFound`, as for an id of no run.
+ * is admitted there and `readableRun` lets them read it, before and after (`stillReadable`). Every refusal answers `notFound`, as for an id of no run.
  */
 export async function inReadableRun<T>(
   context: InitialContext & { ownerId: string },
@@ -163,14 +174,21 @@ export async function inReadableRun<T>(
   notFound = runNotFound,
 ): Promise<T> {
   const place = runId === undefined ? undefined : await placeOfRun(context.db, runId);
-  return inPlacedScope(context, place, notFound, async () => {
-    const [run] = await context.db
-      .select()
-      .from(runs)
-      .where(and(eq(runs.id, runId!), readableRun(context)));
-    if (!run) throw notFound();
-    return read(run, place!);
-  });
+  return inPlacedScope(context, place, notFound, () =>
+    stillReadable(
+      context,
+      runId!,
+      async () => {
+        const [run] = await context.db
+          .select()
+          .from(runs)
+          .where(and(eq(runs.id, runId!), readableRun(context)));
+        if (!run) throw notFound();
+        return read(run, place!);
+      },
+      notFound,
+    ),
+  );
 }
 
 /**

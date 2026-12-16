@@ -79,7 +79,10 @@
   and the Jobs tools (`jobs_list`, `jobs_get`, `jobs_show`). A run created without its pointer would be the workspace's, so the
   database refuses a chat Job without one (`db/private-conversations-migration.test.ts`, `rpc/run-controls.test.ts`).
   A run named by its id is read through one entrance (`inReadableRun`), which answers the same "not found" for an id of
-  no run and for one the caller can't read (to the members of an organization the install refuses, a run of theirs answers that refusal). Every other file that names a table or a column holding what a run says
+  no run and for one the caller can't read (to the members of an organization the install refuses, a run of theirs answers that refusal).
+  A read is several statements, so access is checked again after the last one: one under way when its person stops sharing gives nothing at
+  all, rather than what they said since (`stillReadable`, also around an open page's whole reads, a Job's consults, setup and spending), and a list leaves out a run that is no longer theirs to read. A page's later events
+  are each read first, then checked. Every other file that names a table or a column holding what a run says
   is listed, with what keeps its reads right, in `db/run-content.test.ts`: a new one fails until it is. The test doesn't see
   a name inside raw `sql` text: review does.
   A run's id alone tells that a conversation exists and when it started, so what names a run (what caused a Job, its trigger and its prompt included, who
