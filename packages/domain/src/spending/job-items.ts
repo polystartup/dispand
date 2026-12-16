@@ -279,7 +279,7 @@ export async function ofPrivateConversation(db: Db | Tx, q: { payload: unknown; 
   const [open] = await db
     .select({ id: runs.id })
     .from(runs)
-    .where(and(eq(runs.id, source.runId), or(isNull(runs.conversationId), readableRun({ db: db as Db, ownerId: q.addresseeId }))));
+    .where(and(eq(runs.id, source.runId), or(isNull(runs.conversationId), readableRun({ db, ownerId: q.addresseeId }))));
   return !open;
 }
 
