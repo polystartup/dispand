@@ -505,7 +505,9 @@
   creates), a choice or a row by its label, and a file by its name only to who may open it, and otherwise as not
   available. Two rows may share a label: each links to itself in its table. An agent may name a field by its name
   (`platform/field-names.ts`): it becomes the id once the table is known to be the Job's, so a refusal lists no field
-  of another table, and before the proposal is stored, so what is approved and made holds ids.
+  of another table, and before the proposal is stored, so what is approved and made holds ids. Only a row of a table the same proposal
+  creates keeps names, its fields having no ids yet: when it is made, each name stands for the field that proposal made under it, and
+  no other (`byFieldId`).
   What the server read for an item as it was proposed (`ProposalItem.shown`, less what only its apply checks) shows the same to whoever reads it:
   the agent or trigger a budget or a limit is for, by name; what a budget already reached has spent, over all it covers; how many Jobs
   a deletion stops or a limit per Job pauses, counted among those the Job's person may read. Which values of
