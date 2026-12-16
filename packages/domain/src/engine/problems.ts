@@ -1,5 +1,5 @@
 import { cliTooOld, SessionStart, TEXT } from "@dispand/runner-protocol";
-import { and, eq, inArray, isNull, or } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
 import { agents, type Placement, type runners } from "../db/schema.ts";
 import { personalOnly, PROVIDER } from "../runners/grants.ts";

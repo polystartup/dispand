@@ -260,26 +260,21 @@ test("a manager sets an agent's budget, per day or per month, and its own limit 
   expect(await call(router.spending.workspace, undefined, { context })).toMatchObject({ budget: { cents: 5000 }, budgetSet: false, jobLimitCents: 500 });
 });
 
-test("a manager's own Stem takes a budget and a limit per Job as any agent; another person's Stem isn't found", async () => {
+test("Stem takes a budget and a limit per Job as any agent, whoever opened it first", async () => {
   const owner = await ownerContext();
   const harness = await endpoint(owner);
   await personContext(owner, "mia", "member");
-  for (const [id, ownerId] of [
-    ["agent_own_stem", owner.ownerId],
-    ["agent_mia_stem", "mia"],
-  ] as const)
-    await owner.db
-      .insert(agents)
-      .values({ id, workspaceId: owner.workspaceId, ownerId, name: "Stem", harnessId: harness.id, systemPrompt: "", builtIn: "assistant" });
+  await owner.db
+    .insert(agents)
+    .values({ id: "agent_stem", workspaceId: owner.workspaceId, ownerId: "mia", name: "Stem", harnessId: harness.id, systemPrompt: "", builtIn: "assistant" });
   const attempts = (agentId: string) => [
     () => call(router.spending.setBudget, { scope: "agent", agentId, budget: { period: "day", cents: 100 } }, { context: owner }),
     () => call(router.spending.setJobLimit, { scope: "agent", agentId, cents: 100 }, { context: owner }),
   ];
-  for (const agentId of ["agent_mia_stem", "agent_none"])
-    for (const attempt of attempts(agentId)) await expect(attempt()).rejects.toMatchObject({ code: "NOT_FOUND", data: { key: "agent.notFound" } });
+  for (const attempt of attempts("agent_none")) await expect(attempt()).rejects.toMatchObject({ code: "NOT_FOUND", data: { key: "agent.notFound" } });
   expect(await owner.db.select().from(spendingLimits)).toEqual([]);
-  for (const attempt of attempts("agent_own_stem")) await attempt();
-  expect(await agentLimitsOf(owner.db, owner.workspaceId, "agent_own_stem")).toEqual({ budget: { cents: 100, period: "day" }, jobLimitCents: 100 });
+  for (const attempt of attempts("agent_stem")) await attempt();
+  expect(await agentLimitsOf(owner.db, owner.workspaceId, "agent_stem")).toEqual({ budget: { cents: 100, period: "day" }, jobLimitCents: 100 });
 });
 
 test("another workspace's agent or trigger isn't found, and nothing is written", async () => {
@@ -391,7 +386,7 @@ test("lowering a limit per Job: the form counts the running Jobs past it, and ea
   expect(await past({ scope: "agent", agentId: "agent_other" }, 0)).toBe(0);
   expect(await past({ scope: "workspace" }, 2)).toBe(0);
 
-  // A chat has no limit per Job, and isn't counted; a person's Stem's other work is, as any agent's.
+  // A chat has no limit per Job, and isn't counted; Stem's other work is, as any agent's.
   await context.db.insert(agents).values({
     id: "agent_stem",
     workspaceId: context.workspaceId,
@@ -449,7 +444,7 @@ test("lowering a limit per Job: the form counts the running Jobs past it, and ea
   expect(await callHeld(context.db, "step_1", 1)).toMatchObject({ hold: "jobLimit" });
 });
 
-test("a trigger's budget and limit per Job are set and taken back, a Stem's as any agent's; a chat takes no limit per Job", async () => {
+test("a trigger's budget and limit per Job are set and taken back, Stem's as any agent's; a chat takes no limit per Job", async () => {
   const owner = await ownerContext();
   const harness = await endpoint(owner);
   const agent = await agentOn(owner, harness.id);
@@ -481,24 +476,23 @@ test("a trigger's budget and limit per Job are set and taken back, a Stem's as a
     context: owner,
   });
 
-  // A Stem's triggers: the person's own take both, another person's aren't found, nor is one that doesn't exist.
+  // Stem's triggers take both, whoever made them; one that doesn't exist isn't found.
   await personContext(owner, "mia", "member");
-  for (const [agentId, ownerId] of [
-    ["agent_own_stem", owner.ownerId],
-    ["agent_mia_stem", "mia"],
-  ] as const) {
-    await owner.db
-      .insert(agents)
-      .values({ id: agentId, workspaceId: owner.workspaceId, ownerId, name: "Stem", harnessId: harness.id, systemPrompt: "", builtIn: "assistant" });
-    await owner.db
-      .insert(triggers)
-      .values({ id: `${agentId}_trigger`, agentId, ownerId, kind: "manual", name: "Review", config: { kind: "manual", placement: "button" } as never });
-  }
+  await owner.db
+    .insert(agents)
+    .values({ id: "agent_stem", workspaceId: owner.workspaceId, ownerId: "mia", name: "Stem", harnessId: harness.id, systemPrompt: "", builtIn: "assistant" });
+  await owner.db.insert(triggers).values({
+    id: "stem_trigger",
+    agentId: "agent_stem",
+    ownerId: "mia",
+    kind: "manual",
+    name: "Review",
+    config: { kind: "manual", placement: "button" } as never,
+  });
   const attempts = (triggerId: string) => [() => budget(triggerId, { period: "day", cents: 100 }), () => jobLimit(triggerId, 100)];
-  for (const attempt of attempts("agent_own_stem_trigger")) await attempt();
-  expect(await own("agent_own_stem_trigger")).toEqual({ budget: { cents: 100, period: "day" }, jobLimitCents: 100, endsAt: null });
-  for (const triggerId of ["agent_mia_stem_trigger", "trigger_none"])
-    for (const attempt of attempts(triggerId)) await expect(attempt()).rejects.toMatchObject({ code: "NOT_FOUND", data: { key: "triggers.notFound" } });
+  for (const attempt of attempts("stem_trigger")) await attempt();
+  expect(await own("stem_trigger")).toEqual({ budget: { cents: 100, period: "day" }, jobLimitCents: 100, endsAt: null });
+  for (const attempt of attempts("trigger_none")) await expect(attempt()).rejects.toMatchObject({ code: "NOT_FOUND", data: { key: "triggers.notFound" } });
 
   // Deleted, a trigger keeps its budget until its reset, and isn't found to change.
   await budget(mail, { period: "day", cents: 100 });
@@ -645,52 +639,28 @@ test("a manager sets a model's prices, or says an endpoint doesn't charge, for n
   expect(await priceOf(context.db, { id: local.id, kind: "openai-compatible" }, "qwen-local")).toMatchObject({ notSet: true });
 });
 
-test("another person's Stem's model isn't listed with the prices", async () => {
+test("every member reads the prices of the models in use, Stem's among them, and of any a manager priced", async () => {
   const owner = await ownerContext();
   const harness = await endpoint(owner);
-  await personContext(owner, "mia", "member");
+  const mia = await personContext(owner, "mia", "member");
+  const max = await personContext(owner, "max", "manager");
   await owner.db.insert(agents).values({
-    id: "agent_mia_stem",
+    id: "agent_stem",
     workspaceId: owner.workspaceId,
     ownerId: "mia",
     name: "Stem",
     harnessId: harness.id,
     systemPrompt: "",
     builtIn: "assistant",
-    model: "mias-pick",
+    model: "stems-pick",
   });
-  expect((await call(router.spending.prices, undefined, { context: owner }))[0]!.models.map((m) => m.model)).toEqual(["m"]);
-});
-
-test("a priced model is listed only to whoever may see a use of it, or priced it", async () => {
-  const owner = await ownerContext();
-  const harness = await endpoint(owner);
-  const mia = await personContext(owner, "mia", "member");
-  const max = await personContext(owner, "max", "manager");
-  await owner.db.insert(agents).values({
-    id: "agent_own_stem",
-    workspaceId: owner.workspaceId,
-    ownerId: owner.ownerId,
-    name: "Stem",
-    harnessId: harness.id,
-    systemPrompt: "",
-    builtIn: "assistant",
-    model: "owners-pick",
-  });
+  const models = async (context: typeof owner) => (await call(router.spending.prices, undefined, { context }))[0]!.models.map((m) => m.model).sort();
+  for (const reader of [owner, mia, max]) expect(await models(reader)).toEqual(["m", "stems-pick"]);
   const $1 = { input: 1e6, output: 1e6, cacheRead: 1e6, cacheWrite: 1e6 };
-  await call(router.spending.setPrice, { harnessId: harness.id, model: "owners-pick", price: $1 }, { context: owner });
-  const models = async (context: typeof owner) => (await call(router.spending.prices, undefined, { context }))[0]!.models.map((m) => m.model);
-  // The owner sees their own Stem's model; nobody else does, though it is priced.
-  expect(await models(owner)).toEqual(["m", "owners-pick"]);
-  expect(await models(mia)).toEqual(["m"]);
-  expect(await models(max)).toEqual(["m"]);
-  // A price set on a model no agent uses any more stays listed to whoever set it, to take back.
-  await owner.db.update(agents).set({ model: null }).where(eq(agents.id, "agent_own_stem"));
-  expect(await models(owner)).toEqual(["m", "owners-pick"]);
-  expect(await models(mia)).toEqual(["m"]);
-  // Once a shared agent picks it, everyone sees it.
-  await call(router.agents.create, { name: "Writer", harnessId: harness.id, model: "owners-pick", systemPrompt: "" }, { context: owner });
-  expect(await models(mia)).toEqual(["m", "owners-pick"]);
+  await call(router.spending.setPrice, { harnessId: harness.id, model: "stems-pick", price: $1 }, { context: owner });
+  // A price set on a model no agent uses any more stays listed, for any manager to take back.
+  await owner.db.update(agents).set({ model: null }).where(eq(agents.id, "agent_stem"));
+  for (const reader of [owner, mia, max]) expect(await models(reader)).toEqual(["m", "stems-pick"]);
 });
 
 test("a manager prices a model no agent uses yet: a new harness's own, or any other", async () => {

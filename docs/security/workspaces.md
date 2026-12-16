@@ -181,4 +181,4 @@
   already write. Each time the profile dialog opens it shows only a text it read, successfully,
   for the person signed in then; a dialog left open while another account signs in elsewhere
   keeps what it showed until it is closed.
-- **One owner per organization; a workspace's data is its members'.** Each person's Assistant, pages, push devices and workflow runs are theirs alone.
+- **One owner per organization; a workspace's data is its members'.** Each person's pages and push devices are theirs alone, and who reads a run is above.

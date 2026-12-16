@@ -49,7 +49,7 @@ function reads(source: ts.SourceFile): ts.Node[] {
     );
   });
 }
-const namesPerson = (read: ts.Node) => /\b(?:owner_?id|actor_?id|user_?id|creator|privateViewer)\b/i.test(statementOf(read).getText());
+const namesPerson = (read: ts.Node) => /\b(?:owner_?id|actor_?id|user_?id|creator)\b/i.test(statementOf(read).getText());
 
 const found = DIRS.flatMap((d) => sources(join(ROOT, d))).flatMap((path) => reads(parse(path)).map((read) => ({ file: relative(ROOT, path), read })));
 

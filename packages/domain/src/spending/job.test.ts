@@ -180,7 +180,7 @@ test("the lists carry each run's spend, and whether it is paused, at a checkpoin
   });
 });
 
-test("a Stem held because its model has no price says so, and goes on once a manager prices the model", async () => {
+test("Stem, held because its model has no price, says so, and goes on once a manager prices the model", async () => {
   const owner = await ownerContext();
   const harness = await call(
     router.harnesses.create,

@@ -1075,7 +1075,7 @@ function itemView(item: ProposalItem, before: Record<string, unknown> | undefine
 
 /**
  * Items as a person deciding on them reads them, as in a proposal (`proposalView`): a plugin's setup shows its own so. Only
- * what the reader may open is named, whoever made it: the workspace's things, but another person's Assistant.
+ * what the reader may open is named, whoever made it.
  */
 export async function itemsView(db: Db, workspaceId: string, items: ProposalItem[]) {
   const beforeOf = await beforesOf(db, workspaceId, items);

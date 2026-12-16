@@ -1,7 +1,7 @@
 import { call } from "@orpc/server";
 import { eq } from "drizzle-orm";
 import { expect, test } from "vitest";
-import { agents, runs, spending, spendingCalls, spendingLimits, stepRuns, triggers } from "../db/schema.ts";
+import { agents, runs, spending, spendingCalls, stepRuns, triggers } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
 import { ownerContext, personContext } from "../runners/test-support.ts";
 import { periodOf } from "./periods.ts";
@@ -486,7 +486,7 @@ test("a Job's cost by kind and its limit, and another person's private chat isn'
   // Mia's chat is theirs alone: its cost is named to them; to the owner, it isn't found.
   expect(await call(router.spending.job, { runId: "run_mias" }, { context: member })).toEqual({
     spend: { estimatedMicros: 70_000, subscriptionMicros: 0 },
-    limitCents: 500,
+    limitCents: 100,
     steps: [{ stepRunId: "step_gone", spend: { estimatedMicros: 70_000, subscriptionMicros: 0 }, sizeEstimated: false }],
     subscription: null,
     paused: null,

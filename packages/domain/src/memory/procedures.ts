@@ -84,9 +84,8 @@ const notFound = () => new ORPCError("NOT_FOUND", message("memory.notFound"));
  * `memory_read` for what they may read of it.
  */
 function scopeOf(context: Caller, where: z.infer<typeof Scope>): MemoryScope {
-  if (where.scope !== "person") return where;
-  if (context.job) throw notFound();
-  return { ...where, personId: context.actorId };
+  if (where.scope === "person" && context.job) throw notFound();
+  return where.scope === "person" ? { ...where, personId: context.actorId } : where;
 }
 
 /** The same for an entry named by its id; another person's private one, the store doesn't find (`store.ts`, `reachable`). */

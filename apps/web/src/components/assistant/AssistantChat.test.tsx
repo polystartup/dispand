@@ -288,7 +288,7 @@ test("a colleague opens a shared conversation on the chat page: everything in it
   ]);
   fake.runs.list.mockResolvedValue([job("run_mine", "Mine", at)]);
   fake.jobs.def.mockResolvedValue(chatGraph);
-  // Whose it is comes after the rest: until then, no field to write in, and their own Stem is made no chat.
+  // Whose it is comes after the rest: until then, no field to write in, and Stem is made no chat.
   let tell = () => {};
   const asked = new Promise<void>((resolve) => (tell = resolve));
   fake.runs.access.mockImplementation(async () => {
@@ -344,7 +344,7 @@ test("a colleague opens a shared conversation on the chat page: everything in it
   );
   await user.click(screen.getByRole("button", { name: "New conversation" }));
   expect(navigate).toHaveBeenLastCalledWith({ to: "/assistant", search: { run: "new" } });
-  // Only read, it makes their own Stem no chat.
+  // Only read, it makes Stem no chat.
   expect(fake.agents.chat).not.toHaveBeenCalled();
 });
 

@@ -30,7 +30,6 @@ const ago = (days: number) => new Date(now.getTime() - days * DAY_MS);
  * Gil was deleted; Ben never had one. The word of each is in everything theirs.
  */
 const WORDS = { ada: "zanzibar", mia: "marzipan", olga: "obsidian", lee: "licorice", gil: "gossamer", ben: "birchwood" } as const;
-type Person = keyof typeof WORDS;
 const STEMS = ["ada", "mia", "olga", "lee", "gil"] as const;
 const PEOPLE = ["ada", "mia", "olga", "ben"] as const;
 
@@ -145,7 +144,9 @@ async function seeded() {
   };
   const asks = (id: string, of: Row, person: string | null, more: Row) => ({ ...of, id, addressee_id: person, status: "pending", placement: "chat", ...more });
 
-  const entry = async (id: string, scope: string, person: string | null, agentId: string | null, path: string, body: string, more: Row = {}) => {
+  /** An entry of `person`'s with `agentId`: `at` is its scope and its path. */
+  const entry = async (id: string, at: [scope: string, path: string], [person, agentId]: [string | null, string | null], body: string, more: Row = {}) => {
+    const [scope, path] = at;
     const author = { type: "agent", agentId: agentId ?? "quill", runId: `chat_${person}`, configure: false };
     const text = { path, name: body.slice(0, 80), description: body, type: "fact", body };
     await put(db, "memories", {
@@ -309,13 +310,13 @@ async function seeded() {
 
     // Memory: what is private to them already, and what their Stem kept as its own since.
     if (owner) {
-      await entry(`note_${person}`, "person", owner, stem, "notes.md", `${word} one`);
-      await entry(`long_${person}`, "person", owner, stem, longPath, `${word} long`);
-      await entry(`quill_${person}`, "person", owner, "quill", "notes.md", `${word} with Quill`);
+      await entry(`note_${person}`, ["person", "notes.md"], [owner, stem], `${word} one`);
+      await entry(`long_${person}`, ["person", longPath], [owner, stem], `${word} long`);
+      await entry(`quill_${person}`, ["person", "notes.md"], [owner, "quill"], `${word} with Quill`);
     }
-    await entry(`own_${person}`, "agent", owner, stem, "notes.md", `${word} two`);
-    await entry(`own_long_${person}`, "agent", owner, stem, longPath, `${word} long two`);
-    await entry(`own_gone_${person}`, "agent", owner, stem, "old.md", `${word} removed`, { removed_at: ago(1) });
+    await entry(`own_${person}`, ["agent", "notes.md"], [owner, stem], `${word} two`);
+    await entry(`own_long_${person}`, ["agent", longPath], [owner, stem], `${word} long two`);
+    await entry(`own_gone_${person}`, ["agent", "old.md"], [owner, stem], `${word} removed`, { removed_at: ago(1) });
 
     // Money.
     const { amount, period, ...spent } = amounts[person];
@@ -404,8 +405,8 @@ async function seeded() {
       });
   }
   // Ada's memory is full, and over it once the two are one.
-  for (let i = 0; i < 98; i++) await entry(`more_${i}`, "person", "ada", "stem_ada", `more/${i}.md`, `${WORDS.ada} ${i}`);
-  await entry("shared_note", "workspace", null, null, "notes.md", "everyone-knows");
+  for (let i = 0; i < 98; i++) await entry(`more_${i}`, ["person", `more/${i}.md`], ["ada", "stem_ada"], `${WORDS.ada} ${i}`);
+  await entry("shared_note", ["workspace", "notes.md"], [null, null], "everyone-knows");
   // With an ordinary agent: Ada's chat, the one Ben shared, and its Job.
   const quillChat = (id: string, person: string, more: Row = {}) =>
     asRun(id, person, "quill", "running", { def: chatDef("quill", "quill_chat"), trigger_id: "quill_chat", conversation_id: id, ...more });
@@ -562,7 +563,7 @@ test("on upgrade one Stem stays, the organization owner's, and every person read
     const { entries, removed } = await call(router.memories.list, { scope: "person", agentId: "stem_olga" }, { context: people[p] });
     const quill = await call(router.memories.list, { scope: "person", agentId: "quill" }, { context: people[p] });
     expect([...entries, ...removed, ...quill.entries].map((e) => e.body).sort(), p).toEqual([...memory[p]!].sort());
-    expect((await call(router.memories.mine, undefined, { context: people[p] })).map((a) => a.id)).toEqual(p === "ben" ? [] : ["stem_olga", "quill"]);
+    expect((await call(router.memories.mine, undefined, { context: people[p] })).map((a) => a.id)).toEqual(p === "ben" ? [] : ["quill", "stem_olga"]);
   }
   // What Stem itself remembers starts empty, and is the workspace's.
   expect(await call(router.memories.list, { scope: "agent", agentId: "stem_olga" }, { context: people.ada })).toMatchObject({ entries: [], removed: [] });

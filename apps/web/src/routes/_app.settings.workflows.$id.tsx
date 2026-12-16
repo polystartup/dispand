@@ -39,6 +39,12 @@ type Workflow = Awaited<ReturnType<typeof api.workflows.get>>;
 function combineTables(results: UseQueryResult<TableSchema>[]) {
   return { tables: results.flatMap((r) => (r.data ? [r.data] : [])), settled: results.every((r) => !r.isPending) };
 }
+/** What is wrong with the workflow. An agent or a table still loading (`null`) isn't reported as gone. */
+const issuesOf = (def: WorkflowDef, agents: { id: string }[] | undefined, tables: TableSchema[] | null) => [
+  ...validateWorkflow(def),
+  ...(agents ? validateAgents(def, new Set(agents.map((a) => a.id))) : []),
+  ...(tables ? validateDataSteps(def, tables) : []),
+];
 type SaveInput = { id: string; name: string; def: WorkflowDef };
 
 function Editor({ workflow }: { workflow: Workflow }) {
@@ -124,15 +130,7 @@ function Editor({ workflow }: { workflow: Workflow }) {
   });
   const tableNames = useMemo(() => new Map(tableList.data?.map((t) => [t.id, t.name])), [tableList.data]);
   const expected = useMemo(() => deriveExpectedOutputs(def, tables), [def, tables]);
-  // An agent or a table still loading isn't reported as gone.
-  const issues = useMemo(
-    () => [
-      ...validateWorkflow(def),
-      ...(agents.data ? validateAgents(def, new Set(agents.data.map((a) => a.id))) : []),
-      ...(settled ? validateDataSteps(def, tables) : []),
-    ],
-    [def, agents.data, tables, settled],
-  );
+  const issues = useMemo(() => issuesOf(def, agents.data, settled ? tables : null), [def, agents.data, tables, settled]);
   const issueCounts = useMemo(() => {
     const counts = new Map<string, number>();
     for (const i of issues) counts.set(i.nodeId, (counts.get(i.nodeId) ?? 0) + 1);

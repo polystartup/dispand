@@ -52,16 +52,12 @@ test("an agent's chat trigger that is on is the chat; one that is off doesn't st
 test("no chat without the right to start the agent's Jobs", async () => {
   const { owner, agent } = await setup();
   // Another workspace's agent is no one's to talk to from here.
-  const { a, b } = await secondWorkspace(owner);
+  const { b } = await secondWorkspace(owner);
   await expect(call(router.agents.chat, { agentId: agent.id }, { context: b })).rejects.toMatchObject({ code: "NOT_FOUND" });
   // A person of the organization who isn't a member of the workspace.
   const outsider = await personContext(owner, "user_cy", "member");
   await owner.db.delete(workspaceMembers).where(and(eq(workspaceMembers.userId, "user_cy"), eq(workspaceMembers.workspaceId, owner.workspaceId)));
   await expect(call(router.agents.chat, { agentId: agent.id }, { context: outsider })).rejects.toMatchObject({ code: "NOT_FOUND" });
-  // Another workspace's Stem.
-  const stem = await call(router.agents.ensureAssistant, { harnessId: agent.harnessId }, { context: a });
-  const member = await personContext(owner, "user_di", "member");
-  await expect(call(router.agents.chat, { agentId: stem.agentId }, { context: member })).rejects.toMatchObject({ code: "NOT_FOUND" });
   expect(await chatsOf(owner, agent.id)).toEqual([]);
 });
 
@@ -76,7 +72,8 @@ test("Stem's chat, deleted, is made again when someone opens it, and the Audit n
   const stem = await stemOf(owner, harness.id);
   expect(await call(router.agents.chat, { agentId: stem.agentId }, { context: owner })).toEqual({ triggerId: stem.triggerId });
   await call(router.triggers.delete, { id: stem.triggerId }, { context: owner });
-  const { triggerId } = await call(router.agents.chat, { agentId: stem.agentId }, { context: owner });
+  const member = await personContext(owner, "user_di", "member");
+  const { triggerId } = await call(router.agents.chat, { agentId: stem.agentId }, { context: member });
   expect(await owner.db.select({ enabled: triggers.enabled, name: triggers.name }).from(triggers).where(eq(triggers.id, triggerId))).toEqual([
     { enabled: true, name: "Chat" },
   ]);

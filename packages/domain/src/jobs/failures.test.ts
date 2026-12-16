@@ -120,7 +120,7 @@ test("its person acknowledges a failure once: it leaves the bell and the Inbox, 
   expect((await s.context.db.select().from(runs).where(eq(runs.id, stopped)))[0]!.failureAcknowledgedAt).toBeNull();
 });
 
-test("a manager acknowledges a member's shared Job; no member but its person, and nobody another person's Assistant chat or workflow run", async () => {
+test("a manager acknowledges a member's shared Job; no member but its person, and nobody another person's private chat or workflow run", async () => {
   const s = await setup();
   const job = await s.run({ ownerId: "user_mia" });
   await expect(s.acknowledge(s.bob, job)).rejects.toMatchObject({ code: "NOT_FOUND" });
@@ -130,6 +130,7 @@ test("a manager acknowledges a member's shared Job; no member but its person, an
 
   const { agentId } = await call(router.agents.ensureAssistant, { harnessId: s.harness.id }, { context: s.mia });
   const chat = await s.run({ ownerId: "user_mia", agentId });
+  await s.context.db.update(runs).set({ conversationId: chat }).where(eq(runs.id, chat));
   const workflowRun = await s.run({ ownerId: "user_mia", source: "workflow", agentId: null });
   for (const as of [s.max, s.context]) for (const id of [chat, workflowRun]) await expect(s.acknowledge(as, id)).rejects.toMatchObject({ code: "NOT_FOUND" });
   expect(await s.count(s.mia)).toEqual({ count: 2 });

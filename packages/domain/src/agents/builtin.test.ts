@@ -462,7 +462,7 @@ test("a person in two workspaces gets one Stem in each, made once per workspace 
   );
 });
 
-test("with rows kept to the workspace in scope, the second workspace gets its own Stem, not an internal error", async () => {
+test("with rows kept to the workspace in scope, the second workspace gets one too, not an internal error", async () => {
   const { db, a, b } = await twoWorkspaces();
   const confined = await confineAgents(db);
   const inA = await confined(a.context.workspaceId, () => call(router.agents.ensureAssistant, { harnessId: a.harness.id }, { context: a.context }));

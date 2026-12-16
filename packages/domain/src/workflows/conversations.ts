@@ -1,6 +1,6 @@
 import { and, eq, inArray, or, sql } from "drizzle-orm";
 import { z } from "zod";
-import { agents, questions, runs, workflowVersions } from "../db/schema.ts";
+import { questions, runs, workflowVersions } from "../db/schema.ts";
 import { idleChatTurn, noQueuedChatInput } from "../engine/discovery.ts";
 import { qualifies } from "../engine/routing.ts";
 import { logError } from "../log.ts";

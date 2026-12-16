@@ -214,7 +214,7 @@ test("a conversation's setup is its person's to read: another member is refused 
   expect(await w.tool("tools_setupReadiness", { runId: w.job.runId })).toEqual({ ok: false, error: "Unknown tool" });
 });
 
-test("a colleague who reads the conversation reads its setup, with nothing of its person's own Stem", async () => {
+test("a colleague who reads the conversation reads its whole setup, what Stem still needs as any agent's", async () => {
   const w = await world();
   const other = await personContext(w.context, "user_bob", "member");
   const gmail = await call(router.tools.addFromCatalog, { catalogId: "gmail" }, { context: w.context });
@@ -228,10 +228,10 @@ test("a colleague who reads the conversation reads its setup, with nothing of it
   });
   await call(router.runs.share, { runId: w.job.runId, version: 0 }, { context: w.context });
   const read = async (context: typeof other) => (await call(router.tools.setupReadiness, { runId: w.job.runId }, { context })).steps;
-  expect(await read(w.context)).toEqual([{ kind: "tool-sign-in", toolId: gmail.id, name: "Gmail" }]);
-  expect(await read(other)).toEqual([]);
-  // Nor does the agent, whose answers they read: only that it isn't done.
-  expect(await w.tool("setup_readiness", {})).toMatchObject({ ok: true, output: { steps: [], waiting: 0, ready: false } });
+  const signIn = { kind: "tool-sign-in", toolId: gmail.id, name: "Gmail" };
+  expect(await read(w.context)).toEqual([signIn]);
+  expect(await read(other)).toEqual([signIn]);
+  expect(await w.tool("setup_readiness", {})).toMatchObject({ ok: true, output: { steps: [signIn], waiting: 0, ready: false } });
 });
 
 test("a sign-in started from the setup card comes back to the conversation, and the card then shows the tool connected", async () => {

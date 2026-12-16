@@ -41,9 +41,9 @@ test("levels › a member reads and writes Stem's own memory as any agent's, and
   await call(router.memories.write, { where: shared, entry: { ...entry, body: "Everyone's." } }, { context: owner });
   const { id } = await call(router.memories.write, { where: { scope: "person", agentId }, entry }, { context: owner });
   const pat = await personContext(owner, "pat", "member");
-  expect((await call(router.memories.list, shared, { context: pat })).map((m) => m.body)).toEqual(["Everyone's."]);
+  expect((await call(router.memories.list, shared, { context: pat })).entries.map((m) => m.body)).toEqual(["Everyone's."]);
   await call(router.memories.write, { where: shared, entry: { ...entry, body: "Changed." } }, { context: pat });
-  expect(await call(router.memories.list, { scope: "person", agentId }, { context: pat })).toEqual([]);
+  expect(await call(router.memories.list, { scope: "person", agentId }, { context: pat })).toEqual({ index: "", entries: [], removed: [] });
   await expect(call(router.memories.remove, { id }, { context: pat })).rejects.toMatchObject({ code: "NOT_FOUND" });
 });
 
@@ -66,8 +66,7 @@ test("levels › a configuring Job can't read another person's private memory wi
   const job = { runId, ownerId: owner.ownerId, workspaceId: owner.workspaceId, agentId: agent.id };
   // What the Job may read, it reads; another person's private entry, as if it weren't there.
   expect(await callPlatformTool(owner, job, "memory_read", { scope: "workspace", path: "shared.md" })).toMatchObject({ ok: true });
-  expect(await callPlatformTool(owner, job, "memory_read", { scope: "agent", agentId: assistant.agentId, path: "me.md" })).toEqual({
-    ok: false,
-    error: "Not found",
-  });
+  const read = (scope: string) => callPlatformTool(owner, job, "memory_read", { scope, agentId: assistant.agentId, path: "me.md" });
+  expect(await read("person")).toEqual({ ok: false, error: "Not found" });
+  expect(await read("agent")).toEqual({ ok: false, error: "There is no entry me.md." });
 });

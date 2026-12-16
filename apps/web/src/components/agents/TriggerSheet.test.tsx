@@ -451,7 +451,7 @@ test("TriggerSheet › an existing trigger's Spending section comes after its co
   expect(fake.spending.trigger).toHaveBeenCalledWith({ triggerId: "trigger_1" }, expect.anything());
 });
 
-test("TriggerSheet › no limit per Job on a chat, and no fields on the reader's own Stem's trigger", async () => {
+test("TriggerSheet › no limit per Job on a chat", async () => {
   fake.spending.trigger.mockResolvedValue(spendingRead({ jobLimit: null }));
   mount(triggerRow({ id: "trigger_chat", config: { kind: "manual", placement: "chat" } as never }));
   const chat = await screen.findByRole("group", { name: "Spending" });
