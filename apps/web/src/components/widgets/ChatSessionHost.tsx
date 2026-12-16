@@ -1,4 +1,5 @@
 import type { ChatSelection } from "@dispand/domain/harnesses/model";
+import { localTimezone } from "../agents/TriggerSheet.tsx";
 import { AssistantChoice, AssistantSettings } from "../assistant/AssistantSettings.tsx";
 import { WhoWillRead } from "../assistant/Sharing.tsx";
 import { keyOf, useAgentChange } from "../chat/ChatMoved.tsx";
@@ -156,6 +157,17 @@ function useWaitsFor(pending: { waitsFor?: string | null }[]): string | null | u
   return (others.length === 0 && people.data?.find((p) => p.id === id)?.name) || null;
 }
 
+/** Starts the conversation of a first message: a Job from the agent's chat trigger, or a workflow's run. */
+function startConversation(
+  { triggerId, workflowId }: { triggerId?: string; workflowId?: string },
+  { skillId, chatSelection, changeSeen }: { skillId?: string; chatSelection?: ChatSelection; changeSeen: string | null },
+) {
+  const selection = chatSelection ? { chatSelection } : {};
+  return triggerId
+    ? api.jobs.start({ triggerId, timezone: localTimezone(), changeSeen, ...(skillId ? { skillId } : {}), ...selection })
+    : api.runs.start({ workflowId: workflowId ?? "", ...selection });
+}
+
 /** What the conversation waits for before its next message, and whom when that isn't the reader. */
 function useWaiting(run: RunSnapshot | null, chatStep: Step | undefined) {
   const pending = run?.questions.filter((q) => q.stepRunId === chatStep?.id && q.status === "pending") ?? [];
@@ -206,7 +218,7 @@ export function ChatSessionHost({ session }: { session: ChatSession }) {
   const sessions = useChatSessions();
   const {
     workflowId,
-    start,
+    triggerId,
     runId,
     onRunStarted,
     onNewConversation,
@@ -221,8 +233,8 @@ export function ChatSessionHost({ session }: { session: ChatSession }) {
   const active = useSyncExternalStore(session.subscribe, session.getActive, session.getActive);
   const { state: run, interrupted, unavailable } = useRunWatch(active ? runId : null);
   const runDef = useChatDefinition(workflowId, active ? runId : null, run?.run, readOnly !== undefined);
-  // `start` makes an agent's Job: a workflow's chat takes no skill command.
-  const { harnessId, commandsAgentId } = useChatAgent(pickerAgentId, !!start);
+  // A workflow's chat, which has no trigger, takes no skill command.
+  const { harnessId, commandsAgentId } = useChatAgent(pickerAgentId, !!triggerId);
   const { conversation, lost, isPrivate } = useSharing(active ? runId : null);
   // Whose conversation it is, when not the reader's: their name, null once they left.
   const person = conversation && !conversation.mine ? conversation.person : undefined;
@@ -252,8 +264,8 @@ export function ChatSessionHost({ session }: { session: ChatSession }) {
     !open || sending || stopping || deciding || !!waiting,
   );
   const { change, held, seen, holds } = useAgentChange(
-    // Without `start`, it is a workflow's: it reads no conversation the person had with the agent.
-    { runId, agentId: start && pickerAgentId, harnessId: draftSelection?.harnessId },
+    // Without a trigger, it is a workflow's: it reads no conversation the person had with the agent.
+    { runId, agentId: triggerId && pickerAgentId, triggerId, harnessId: draftSelection?.harnessId },
     { enabled: active && open, messages: run?.messages.length ?? 0, status: chatStep?.status },
   );
   const canSend = !saving && active && (!runId || !!run) && open && !waiting && !deciding;
@@ -286,11 +298,7 @@ export function ChatSessionHost({ session }: { session: ChatSession }) {
     try {
       let id = runId;
       if (!id) {
-        id = (
-          await (start
-            ? start(skillId, draftSelection, changeSeen)
-            : api.runs.start({ workflowId: workflowId ?? "", ...(draftSelection ? { chatSelection: draftSelection } : {}) }))
-        ).runId;
+        id = (await startConversation({ triggerId, workflowId }, { skillId, chatSelection: draftSelection, changeSeen })).runId;
         if (!sessions.alive) throw new MessageNotSentError(t("sendFailed"));
         sessions.started(session, id);
         if (session.active) onRunStarted(id);

@@ -1,4 +1,3 @@
-import type { ChatSelection } from "@dispand/domain/harnesses/model";
 import { useLayoutEffect, useState, useSyncExternalStore, type ReactNode } from "react";
 import type { ChatSession } from "../../lib/chat-sessions.tsx";
 import { StemGreeting } from "../assistant/StemGreeting.tsx";
@@ -9,8 +8,8 @@ import { useChatSessions } from "../../lib/chat-sessions-context.ts";
 export type ChatPanelOptions = {
   /** The workflow whose Chat field this is; absent for an agent's chat trigger, whose Job has its own definition. */
   workflowId?: string;
-  /** Starts the conversation's run (default: a run of `workflowId`). `changeSeen`: the mark of the agent's change its page showed, null for none. */
-  start?: (skillId: string | undefined, selection: ChatSelection | undefined, changeSeen: string | null) => Promise<{ runId: string }>;
+  /** The agent's chat trigger whose Job this is, or that the first message starts one of. */
+  triggerId?: string;
   /** The conversation shown; null: a new one starts with the first message. */
   runId: string | null;
   onRunStarted: (runId: string) => void;
@@ -41,7 +40,7 @@ export function ChatPanel({ surfaceKey, ...options }: ChatPanelOptions & { surfa
   const [session, setSession] = useState<ChatSession | null>(null);
   const {
     workflowId,
-    start,
+    triggerId,
     runId,
     onRunStarted,
     onNewConversation,
@@ -56,7 +55,7 @@ export function ChatPanel({ surfaceKey, ...options }: ChatPanelOptions & { surfa
   useLayoutEffect(() => {
     const options = {
       workflowId,
-      start,
+      triggerId,
       runId,
       onRunStarted,
       onNewConversation,
@@ -82,7 +81,7 @@ export function ChatPanel({ surfaceKey, ...options }: ChatPanelOptions & { surfa
     surfaceKey,
     generation,
     workflowId,
-    start,
+    triggerId,
     runId,
     onRunStarted,
     onNewConversation,

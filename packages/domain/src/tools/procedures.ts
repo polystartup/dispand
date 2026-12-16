@@ -269,8 +269,12 @@ const fillSettings = managerProcedure
   });
 
 /** Records that a tool was changed, in the change's transaction: who, which tool and what kind of change, never its address. */
-const recordToolUpdated = (tx: Tx, context: Parameters<typeof calledBy>[0], toolId: string, details: Pick<AuditDetails, "address" | "permissions">) =>
-  recordAudit(tx, { ...calledBy(context), action: "tool.updated", resource: { type: "tool", id: toolId }, details });
+export const recordToolUpdated = (
+  tx: Tx,
+  context: Parameters<typeof calledBy>[0],
+  toolId: string,
+  details: Pick<AuditDetails, "address" | "permissions" | "content">,
+) => recordAudit(tx, { ...calledBy(context), action: "tool.updated", resource: { type: "tool", id: toolId }, details });
 
 /** The tool calls another server from now on. */
 async function repointed(tx: Tx, context: Parameters<typeof calledBy>[0], toolId: string) {
