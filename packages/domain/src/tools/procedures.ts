@@ -17,7 +17,7 @@ import { blocksSetup, setupReadiness } from "../platform/readiness.ts";
 import { readableRun } from "../workspace/access.ts";
 import { CATALOG, catalogEntry, declaredActions, defaultDisabled, fillHeaders, MissingSetting, runnerSnippet, searchCatalog } from "./catalog.ts";
 import { AUTHS, TRANSPORTS } from "./mcp.ts";
-import { newSignIn, oauthStep, oauthStore, sameTarget } from "./oauth-store.ts";
+import { newSignIn, noSignIn, oauthStep, oauthStore, sameTarget } from "./oauth-store.ts";
 import { pollableActions, pollableNames } from "./pollable.ts";
 import type { Admitted, InitialContext } from "../rpc/context.ts";
 import type { SecretBox } from "../secrets.ts";
@@ -386,7 +386,7 @@ const update = managerProcedure
         const was = current.urlSealed === null ? current.url : openedUrl(current, context.secrets);
         const moved = target !== was || transport !== current.transport;
         // A sign-in is for the server it was made with: another server, or another way, starts over.
-        const oauthColumns = !oauth ? NO_OAUTH : current.auth !== "oauth" || moved ? { ...NO_OAUTH, oauthStatus: "authorize" as const } : {};
+        const oauthColumns = !oauth ? NO_OAUTH : current.auth !== "oauth" || moved ? noSignIn(context.secrets, current.id) : {};
         const [row] = await tx
           .update(toolsTable)
           .set({

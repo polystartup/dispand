@@ -276,14 +276,13 @@ export function createOAuthProvider(store: OAuthStore, mode: OAuthMode, appUrl: 
       return tokens;
     },
     async saveTokens(tokens, ctx) {
-      // A callback that ended (its deadline passed) was told as failed: it connects nothing. A refresh always saves, as its token is used up.
-      if (closed && mode.kind === "finish") return;
       keep(tokens);
       if (mode.kind === "use") countOAuth("refresh", "ok");
       used = tokens.refresh_token;
       await store.change((state) => {
         const issuer = issuerOf(state, ctx) ?? tokens.issuer;
-        if (!issuer) return;
+        // A callback whose deadline passed was told as failed: it connects nothing. A refresh always saves, as its token is used up.
+        if (!issuer || (closed && mode.kind === "finish")) return;
         state.issuers[issuer] = { ...state.issuers[issuer], tokens };
         state.current = issuer;
         if (mode.kind !== "finish") return;

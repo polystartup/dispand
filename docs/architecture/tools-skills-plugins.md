@@ -65,7 +65,7 @@
   pointed elsewhere meanwhile, it reads and writes nothing, and the callback connects nothing. It
   is bound to its sign-in the same way: the sealed state has the sign-in's id (`signIn`), another one
   once a callback saves tokens or a client is entered or removed (`newSignIn`, which also drops a flow
-  not finished), and none once the tool left OAuth. A refresh, a call or a flow that started with
+  not finished) or the tool starts over (`noSignIn`: pointed elsewhere, or back to OAuth). A refresh, a call or a flow that started with
   another sign-in reads and writes nothing, and marks nothing `reauthorize`. A
   token endpoint's refusal (any status) is reduced to its error code (`bareTokenErrors`, after
   the connection's screen) before the SDK, which logs the description, reads it; an OAuth

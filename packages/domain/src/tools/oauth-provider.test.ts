@@ -64,9 +64,14 @@ test("oauth-provider: a callback told as failed saves nothing once its deadline 
   const log: string[] = [];
   const store = memoryStore("tool-late", log);
   const callback = createOAuthProvider(store, { kind: "finish", pending: { state: "s", expiresAt: 0 } }, "https://dispand.test", new Set());
-  callback.release();
+  // The deadline passes while the save waits for the tool's row.
+  const change = store.change;
+  store.change = async (edit) => {
+    callback.release();
+    return change(edit);
+  };
   await callback.provider.saveTokens(tokens(2), ctx);
-  expect(log).toEqual([]);
+  expect(store.state).toEqual({ issuers: { [ISSUER]: { tokens: tokens(1) } }, current: ISSUER });
 });
 
 test("oauth-provider: a waiter uses the tokens the first refresh saved", async () => {

@@ -38,6 +38,13 @@ export function sealState(secrets: SecretBox, toolId: string, state: OAuthState)
   };
 }
 
+/** The columns of a tool that starts over with no sign-in: told apart from one it had, or never finished, before. */
+export function noSignIn(secrets: SecretBox, toolId: string) {
+  const state = emptyState();
+  newSignIn(state);
+  return { ...sealState(secrets, toolId, state), oauthStatus: "authorize" as const };
+}
+
 /** The server a tool signs in to. */
 export type OAuthTarget = { id: string; url: string | null; transport: string | null };
 

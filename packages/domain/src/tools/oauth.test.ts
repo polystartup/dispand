@@ -807,6 +807,33 @@ test.each(ENDS)("a sign-in that finishes while the tool is %s doesn't connect it
   expect(await t.told()).toHaveLength(2);
 });
 
+test("a first sign-in that finishes once the tool left OAuth and came back doesn't connect it", async () => {
+  let toolId = "";
+  const { mcp } = await servers({
+    metadataDocuments: true,
+    beforeToken: async () => {
+      await call(router.tools.update, { id: toolId, auth: "none" }, { context: ctx });
+      await call(router.tools.update, { id: toolId, auth: "oauth" }, { context: ctx });
+    },
+  });
+  const ctx = await context();
+  toolId = (await oauthTool(ctx, mcp.url)).id;
+  const { url } = await call(router.tools.authorize, { id: toolId }, { context: ctx });
+  expect(await finishToolAuthorization(ctx, ctx.ownerId, await signIn(url))).toEqual({ toolId, ok: false });
+  const now = await row(ctx, toolId);
+  expect([now.oauthStatus, openState(ctx.secrets, toolId, now.oauthSealed).issuers]).toEqual(["authorize", {}]);
+});
+
+test("a sign-in that fails once someone else's connected the tool leaves no error on it", async () => {
+  const t = await interrupted();
+  const { url } = await call(router.tools.authorize, { id: t.id }, { context: t.ctx });
+  const params = await signIn(url);
+  params.set("code", "not-the-code");
+  t.meanwhile(() => connect(t.ctx, t.id));
+  expect(await finishToolAuthorization(t.ctx, t.ctx.ownerId, params)).toEqual({ toolId: t.id, ok: false });
+  expect(await row(t.ctx, t.id)).toMatchObject({ oauthStatus: "connected", actionsError: null });
+});
+
 test("a tool given another client is no longer connected, though its new sign-in can't start, and is told once", async () => {
   const t = await interrupted();
   const down = { ...t.ctx, tools: { ...t.ctx.tools, authorize: () => Promise.reject(new Error("down")) } };
