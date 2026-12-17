@@ -221,7 +221,8 @@ test("a Job's tool listings, installed tools, runner tools' files and cloud sess
     .set({ sessionId })
     .where(and(eq(stepRuns.runId, job.runId), eq(stepRuns.nodeId, JOB_STEP)));
   const installed = { call: vi.fn(async () => ({ ok: true, result: { text: "ran", isError: false } })) };
-  const caller = installedToolCaller(s.owner.db, installed as unknown as InstalledTools);
+  const caller = installedToolCaller(s.owner.db, s.owner.secrets, installed as unknown as InstalledTools);
+  const key = (await caller.specs(sessionId)).find((t) => t.label.endsWith("get_mail"))!.key;
   const upload = () =>
     handleJobFiles(
       new Request("https://dispand.test/mcp/job/files", {
@@ -238,7 +239,7 @@ test("a Job's tool listings, installed tools, runner tools' files and cloud sess
   expect(await platform.callTool({ name: "questions_list", arguments: {} })).toMatchObject({ isError: true, content: [{ type: "text", text: REFUSED }] });
   const refusedUpload = await upload();
   expect([refusedUpload.status, await refusedUpload.json()]).toEqual([403, { error: REFUSED }]);
-  expect(await caller.call(sessionId, `tool:${mail.id}:get_mail`, {}, new AbortController().signal)).toEqual({ text: REFUSED, isError: true });
+  expect(await caller.call(sessionId, key, {}, new AbortController().signal)).toEqual({ text: REFUSED, isError: true });
   expect(installed.call).not.toHaveBeenCalled();
   // Allowed again: the same listings and calls go through.
   allow();
@@ -246,7 +247,7 @@ test("a Job's tool listings, installed tools, runner tools' files and cloud sess
   expect((await platform.listTools()).tools.map((t) => t.name)).toEqual(platformTools);
   expect(await client.callTool({ name, arguments: {} })).toMatchObject({ content: [{ type: "text", text: "Your mail." }] });
   expect((await upload()).status).toBe(200);
-  expect(await caller.call(sessionId, `tool:${mail.id}:get_mail`, {}, new AbortController().signal)).toEqual({ text: "ran", isError: false });
+  expect(await caller.call(sessionId, key, {}, new AbortController().signal)).toEqual({ text: "ran", isError: false });
 });
 
 test("an OAuth callback into a refused organization answers 403 with its sentence and leaves the flow as it was", async () => {

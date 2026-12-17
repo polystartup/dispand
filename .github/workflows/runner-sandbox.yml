@@ -31,7 +31,8 @@ jobs:
       # A local registry: the cold-start test pulls the worker by digest from it.
       - name: Build the worker and push it to a local registry
         run: |
-          docker run -d -p 127.0.0.1:5000:5000 --name registry mirror.gcr.io/library/registry:3@sha256:82f6ff4a7f982960c8aa51617fea3aabc485df6e55cce80d22deb1de36f1bc3c
+          registry=$(.github/pull-image.sh library/registry:3@sha256:82f6ff4a7f982960c8aa51617fea3aabc485df6e55cce80d22deb1de36f1bc3c)
+          docker run -d -p 127.0.0.1:5000:5000 --name registry "$registry"
           docker build -q -f apps/runner/worker/Dockerfile -t localhost:5000/dispand-runner-worker:sandbox .
           docker push -q localhost:5000/dispand-runner-worker:sandbox
           digest="$(docker image inspect -f '{{index .RepoDigests 0}}' localhost:5000/dispand-runner-worker:sandbox)"
