@@ -1,4 +1,4 @@
-import { PAGE_POWERS } from "@dispand/domain/pages/powers";
+import { powerOf } from "@dispand/domain/pages/powers";
 
 /** A call a page's code makes: `genframe.callTool(name, args)`. */
 export type PageCall = { name: string; arguments?: Record<string, unknown> };
@@ -24,7 +24,7 @@ export function limitedCalls(run: (call: PageCall) => Promise<unknown>, refusal:
  * The answers a page gets before anyone approved it, from the examples in its own code and never from
  * the workspace: `<script type="application/json" id="examples">`, by call, then by the id the call
  * names (`tableId`, else `id`, else "all"). A change with no example goes through, changes nothing and
- * answers what it was given, so the page can be tried without one for each.
+ * answers an id, as the real one does, so the page can be tried without one for each.
  */
 export function exampleCalls(code: string) {
   const text = new DOMParser().parseFromString(code, "text/html").getElementById("examples")?.textContent;
@@ -33,8 +33,9 @@ export function exampleCalls(code: string) {
     const { tableId, id } = (call.arguments ?? {}) as { tableId?: string; id?: string };
     const key = tableId ?? id ?? "all";
     const example = examples[call.name]?.[key];
-    const reads: readonly string[] = PAGE_POWERS.read.calls;
-    if (example === undefined && !reads.includes(call.name)) return { id: "example", ...call.arguments };
+    const power = powerOf(call.name);
+    if (!power) throw new Error(`A page has no call named ${call.name}`);
+    if (example === undefined && power !== "read") return { id: id ?? "example" };
     if (example === undefined) throw new Error(`The examples hold no ${call.name} for ${key}`);
     return example;
   };

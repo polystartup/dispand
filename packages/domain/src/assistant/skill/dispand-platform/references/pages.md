@@ -65,7 +65,8 @@ Each takes a list of table ids or `"all"`, as `read` does, and gives only its ow
 shows the rows it changes declares `read` too. To work on the tables it creates, its other powers must
 be on `"all"`.
 
-The page doesn't follow the tables by itself: after a change, call `rows_list` again. A change can be
+A change answers only the `id` of what it made or changed, and `tables_create` the table with its
+fields. The page doesn't follow the tables by itself: after a change, call `rows_list` again. A change can be
 refused (a value the field doesn't take, a table a workflow uses): catch it, and say in the page what
 wasn't saved. Changing rows of a table an agent watches starts that agent, and the card says so.
 
@@ -75,7 +76,7 @@ Until it is approved the page has no table to read, in the chat or on the card, 
 example your code holds for it. Put examples in, shaped exactly like the real results, with made-up
 names and never the workspace's own data. They are keyed by call, then by the table's or row's id in
 the arguments, or `"all"` when there is none. A change needs no example: it changes nothing and answers
-its own arguments with an `id`:
+an `id`. Give one for `tables_create` when the code uses the new table's fields:
 
 ```html
 <script type="application/json" id="examples">

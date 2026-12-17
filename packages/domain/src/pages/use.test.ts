@@ -103,7 +103,9 @@ test("a page changes what it declares and nothing else, for a member, with who a
   const id = await s.page({ addRows: on, changeRows: on, deleteRows: on, changeTables: on, deleteTables: on });
   const pat = await personContext(s.owner, "pat", "member");
   const added = (await s.use(id, "rows_create", { tableId: s.stock.id, values: { [s.stock.nameField]: "Stock 2" } }, pat)) as { id: string };
-  await s.use(id, "rows_update", { id: added.id, values: { [s.stock.nameField]: "Stock 3" } }, pat);
+  // It reads nothing: a change answers an id, not the row as it is now.
+  expect(added).toEqual({ id: expect.any(String) });
+  expect(await s.use(id, "rows_update", { id: added.id, values: { [s.stock.nameField]: "Stock 3" } }, pat)).toEqual({ id: added.id });
   await s.use(id, "rows_delete", { ids: [s.stock.rowId] }, pat);
   expect((await call(router.rows.list, { tableId: s.stock.id }, { context: s.owner })).rows).toMatchObject([
     { id: added.id, values: { [s.stock.nameField]: "Stock 3" } },

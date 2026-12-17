@@ -58,12 +58,16 @@ export const use = memberProcedure
         path: tool.path.split("."),
       });
       await record("ok", changedBy(tool, parsed.data, output, touched[0]));
+      if (tool.write || tool.grant) return answerOf(tool.name, output);
       return tool.filter ? tool.filter(output, scope) : output;
     } catch (err) {
       await record(err instanceof ORPCError ? "refused" : "failed");
       throw err;
     }
   });
+
+/** What a change answers: the id of what it made or changed, as the rest may be data the page doesn't read. A table it made holds nothing else. */
+const answerOf = (name: string, output: unknown) => (name === "tables_create" ? output : { id: (output as { id?: string } | null)?.id });
 
 /** What a call that went through changed, by id. Only then: what the page's code sends may be any text, and the Audit holds none. */
 function changedBy(tool: PlatformTool, input: unknown, output: unknown, tableId: string | null | undefined): AuditDetails {
