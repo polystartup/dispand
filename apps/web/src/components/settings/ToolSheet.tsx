@@ -151,8 +151,8 @@ export function ToolSheet({ tool, onClose, onSaved }: Props) {
       const { key = "", reviewed } = (e as { data?: { key?: string; reviewed?: string } }).data ?? {};
       if (["tools.fail.needsClient", "tools.fail.otherAuthServer"].includes(key)) setAskClient(true);
       if (!reviewed) return;
-      // The client was saved before its sign-in failed: what this page sends next goes with its own write.
-      setCurrent({ ...current, reviewed, enteredClientId: client?.clientId ?? null });
+      // The client was saved, which ended the last sign-in, before the new one failed: what this page sends next goes with its own write.
+      setCurrent({ ...current, oauthStatus: "authorize", reviewed, enteredClientId: client?.clientId ?? null });
       if (opened?.reviewed === current.reviewed) setOpened({ ...opened, reviewed });
     }
   }

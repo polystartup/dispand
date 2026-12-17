@@ -16,11 +16,7 @@ expected=$(node -e 'import("./apps/web/src/server/page-security.ts").then((m) =>
 cleanup() { docker rm -fv "$net-app" "$net-pg" >/dev/null 2>&1 || true; docker network rm "$net" >/dev/null 2>&1 || true; }
 trap cleanup EXIT
 docker network create "$net" >/dev/null
-docker run -d --name "$net-pg" --network "$net" --network-alias postgres \
-  -e POSTGRES_USER=dispand -e POSTGRES_PASSWORD=shell -e POSTGRES_DB=dispand \
-  -e POSTGRES_INITDB_ARGS="--locale-provider=builtin --locale=C.UTF-8" \
-  postgres:18@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328 >/dev/null
-for _ in $(seq 60); do docker exec "$net-pg" pg_isready -q -U dispand -d dispand && break; sleep 1; done
+"$(dirname "$0")/start-postgres.sh" "$net-pg" shell --network "$net" --network-alias postgres
 # Throwaway values, valid for this run only.
 docker run -d --name "$net-app" --network "$net" -p 127.0.0.1::3000 \
   -e DATABASE_URL=postgres://dispand:shell@postgres:5432/dispand \

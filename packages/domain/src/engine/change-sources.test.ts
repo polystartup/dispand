@@ -276,6 +276,7 @@ const WRITERS: Record<string, [tables: string, Verdict]> = {
   "tools/oauth-store.ts#oauthStore": ["tools", "the tokens of one sign-in, or its end: the next one is told"],
   "tools/oauth.ts#finishFlow": ["tools", ["tool.signedIn"]],
   "tools/oauth.ts#takeFlow": ["tools", "a sign-in under way: its end is told"],
+  "tools/procedures.ts#authorize": ["tools", "ends its sign-in: the next one is told"],
   "tools/procedures.ts#createRunnerTool": ["tools", NEW],
   "tools/procedures.ts#fillSettings": ["tools", ["tool.signedIn"]],
   "tools/procedures.ts#remove": ["tools", "refused while an agent has it"],
