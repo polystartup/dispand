@@ -33,6 +33,7 @@ const STATUS_OF = new Map([
   ["conflict_error", 409],
   ["request_too_large", 413],
   ["insufficient_quota", 429],
+  ["project_spend_limit_exceeded", 429],
   ["rate_limit_error", 429],
   ["rate_limit_exceeded", 429],
   ["api_error", 500],
@@ -42,7 +43,7 @@ const STATUS_OF = new Map([
 ]);
 
 /** The types and codes of an account with no credit left, or at its spend limit: asking again changes nothing. */
-const OUT_OF_CREDIT = ["billing_error", "insufficient_quota"];
+const OUT_OF_CREDIT = ["billing_error", "insufficient_quota", "project_spend_limit_exceeded"];
 
 /**
  * What a provider answered a failed call with, whether as the response itself or inside its stream: its status (from its
@@ -58,7 +59,7 @@ export function failureOf(err: unknown): { status?: number; type?: string; outOf
   // What a gateway sends could be anything: only what is documented is kept.
   const known = [type, code].filter((t): t is string => typeof t === "string" && STATUS_OF.has(t));
   const told = Number(code);
-  const found = typeof status === "number" ? status : told >= 400 && told < 600 ? told : known.map((t) => STATUS_OF.get(t)!)[0];
+  const found = typeof status === "number" ? status : Number.isInteger(told) && told >= 400 && told < 600 ? told : known.map((t) => STATUS_OF.get(t)!)[0];
   return {
     ...(found === undefined ? {} : { status: found }),
     ...(typeof type === "string" && known.includes(type) ? { type } : {}),

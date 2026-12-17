@@ -116,6 +116,7 @@ test("an error a provider sends inside its stream is told and retried as the sam
     // As OpenAI sends it: an `error` event, then the response that failed.
     ["openai", fixture("responses-spend-limit.sse"), outOfCredit, false],
     ["openai", failed({ code: "insufficient_quota", message: "secret words" }), outOfCredit, false],
+    ["openai", failed({ code: "project_spend_limit_exceeded", message: "secret words" }), outOfCredit, false],
     ["openai", failed({ code: "rate_limit_exceeded", message: "secret words" }), rateLimited, true],
     ["openai", failed({ code: "server_error", message: "secret words" }), stored("cloud.fail.providerError", { status: 500 }), true],
     ["openai", failed({ code: "context_length_exceeded", message: "secret words" }), stored("cloud.fail.contextTooLong"), false],
@@ -127,6 +128,7 @@ test("an error a provider sends inside its stream is told and retried as the sam
     ["openai-compatible", chat({ code: 429 }), rateLimited, true],
     ["openai-compatible", chat({ code: 502 }), stored("cloud.fail.providerError", { status: 502 }), true],
     ["openai-compatible", chat({ code: "invalid_api_key" }), keyRefused, false],
+    ["openai-compatible", chat({ code: 500.123 }), stored("cloud.fail.providerFailed"), false],
     ["openai-compatible", chat({}), stored("cloud.fail.providerFailed"), false],
     ["anthropic", anthropic("billing_error"), outOfCredit, false],
     ["anthropic", anthropic("rate_limit_error"), rateLimited, true],
