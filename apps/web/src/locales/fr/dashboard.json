@@ -9,7 +9,10 @@
   },
   "pages": {
     "title": "Pages",
-    "subtitle": "Vos pages de widgets. Elles ne sont visibles que par vous, et celles que vous épinglez sont dans votre barre latérale.",
+    "subtitle": "Les outils créés par vos agents pour cet espace de travail, et vos propres pages de widgets.",
+    "builtBy": "Créée par {{agent}} · Tout l’espace de travail",
+    "builtByGone": "Créée par un agent · Tout l’espace de travail",
+    "onlyYou": "Widgets · Vous seulement",
     "new": "Nouvelle page",
     "newTitle": "Titre de la nouvelle page",
     "create": "Créer",
@@ -39,6 +42,11 @@
     "delete": "Supprimer",
     "deleteTitle": "Supprimer « {{title}} » et ses widgets ?",
     "deleteText": "Les workflows et les tables qu’ils affichent restent.",
+    "builtBy": "Créée par {{agent}}. N’y saisissez ni mot de passe ni secret.",
+    "builtByGone": "Créée par un agent. N’y saisissez ni mot de passe ni secret.",
+    "broken": "Cette page contient une erreur et peut ne pas fonctionner.",
+    "deleteBuiltTitle": "Supprimer « {{title}} » pour tout le monde ?",
+    "deleteBuiltText": "La page et ses versions sont supprimées. Les lignes de vos tables restent.",
     "deleteFailed": "Impossible de supprimer la page. Réessayez.",
     "deletePage": "Supprimer la page",
     "layoutFailed": "Impossible d’enregistrer la disposition : les widgets sont revenus là où ils étaient enregistrés. Déplacez-les de nouveau pour réessayer."

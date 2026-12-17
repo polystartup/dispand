@@ -20,6 +20,8 @@ command:
   fires on.
 - [references/setup.md](references/setup.md): bundles, what needs a proposal, and how to
   propose a whole setup.
+- [references/pages.md](references/pages.md): making a page, a tool of their own that people of
+  the workspace open from their sidebar.
 - [references/memory.md](references/memory.md): the workspace's, the tables' and the agents'
   memory, a person's private memory with you, what belongs in each, and what the agents you
   create should learn.

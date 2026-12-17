@@ -33,6 +33,7 @@ import { addSetupCard, setupReadiness } from "./readiness.ts";
 import { rightsOf, type JobIdentity } from "./rights.ts";
 import { workspaceRefusal } from "../workspace/gate.ts";
 import { SPENDING_PROPOSALS } from "./spending-proposals.ts";
+import { tellPageMade } from "../pages/build.ts";
 import { isSteered, markSteered, onCloudHarness } from "../engine/steering.ts";
 import { STEERED_NEEDS_PROPOSAL, STEERED_REFUSED, STEERING_TOOL_ON_CLI, steeredAsks, steeredFree } from "./steered.ts";
 import {
@@ -42,6 +43,7 @@ import {
   INBOX_TOOLS,
   JOBS_SHOW,
   MEMORY_TOOLS,
+  PAGES_BUILD,
   PLATFORM_TOOLS,
   procedureOf,
   PROPOSE,
@@ -70,6 +72,7 @@ export const ALL_TOOLS = [
   ...MEMORY_TOOLS,
   PLUGIN_DECIDE,
   ARTIFACT_SHOW,
+  PAGES_BUILD,
   JOBS_SHOW,
   SETUP_READINESS,
   SKILLS_SEARCH,
@@ -244,8 +247,11 @@ async function attempt(app: PlatformApp, job: JobIdentity, tool: PlatformTool, i
       }
       const result = await tool.run(app, job, parsed.data, rights, approved);
       seen.details = tool.details?.(parsed.data, result.ok ? result.output : undefined);
-      if (taken) await recordOutcome(app.db, taken, result.ok ? {} : { failed: true });
+      const made = result.ok && tool.creates?.id(result.output);
+      if (taken) await recordOutcome(app.db, taken, !result.ok ? { failed: true } : made ? { createdId: made } : {});
       if (taken && result.ok) await setupCard(app, job, tool);
+      if (taken && made && tool === PAGES_BUILD)
+        await tellPageMade(app, taken.proposalId).catch((e: unknown) => logError("page card not refreshed", e, { ref: job.runId }));
       return done(result);
     }
     let approvedInput: unknown = parsed.data;
@@ -306,8 +312,8 @@ async function steer(app: PlatformApp, job: JobIdentity, tool: PlatformTool): Pr
  * the generated plugin: a failure never turns the write that was made into a refusal.
  */
 async function setupCard(app: PlatformApp, job: JobIdentity, tool: PlatformTool): Promise<void> {
-  // A search sets nothing up.
-  if ((!tool.creates && !tool.grant) || tool.spending || tool === SKILLS_SEARCH) return;
+  // A search sets nothing up, and a page works as soon as it is made.
+  if ((!tool.creates && !tool.grant) || tool.spending || tool === SKILLS_SEARCH || tool === PAGES_BUILD) return;
   await addSetupCard(app, job).catch((e: unknown) => logError("setup card not added", e, { ref: job.runId }));
 }
 

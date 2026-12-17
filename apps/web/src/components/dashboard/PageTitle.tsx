@@ -11,11 +11,13 @@ import { PageMenu } from "./PageMenu.tsx";
 /** A page's title as `children` shows it, and its "…" menu: Rename edits the title in place. `pinButton` also shows its pin, where there is room. */
 export function PageTitle({
   page,
+  built,
   pinButton,
   inputClass,
   children,
 }: {
   page: { id: string; title: string };
+  built: boolean;
   pinButton?: boolean;
   inputClass?: string;
   children: (title: string) => ReactNode;
@@ -73,7 +75,7 @@ export function PageTitle({
             <Pin aria-hidden className={cn(pinned && "fill-current")} /> {t("page.pin")}
           </Button>
         )}
-        <PageMenu ref={menu} page={page} pinned={pinned} onPin={setPinned} onRename={() => setTitle(shown)} />
+        <PageMenu ref={menu} page={page} built={built} pinned={pinned} onPin={setPinned} onRename={() => setTitle(shown)} />
       </div>
       {(rename.isError || pin.isError) && (
         <p role="alert" className="text-[14px] text-danger">

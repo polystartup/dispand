@@ -274,7 +274,8 @@
       "rows_create": "Add a row to a table",
       "rows_update": "Change values of a row",
       "rows_delete": "Delete rows",
-      "memory_remove": "Remove an entry of a memory: later Jobs no longer start from it"
+      "memory_remove": "Remove an entry of a memory: later Jobs no longer start from it",
+      "pages_build": "Make a page"
     },
     "labelsOf": {
       "tables_create": {
@@ -451,7 +452,8 @@
       "rows_update": "Change values of the row <0/>.",
       "rows_delete": "Delete these rows.",
       "memory_remove": "Remove the memory entry {{path}}.",
-      "memory_remove_table": "Remove the memory entry {{path}} of <0/>."
+      "memory_remove_table": "Remove the memory entry {{path}} of <0/>.",
+      "pages_build": "Make the page {{title}}. Anyone in this workspace can open it."
     },
     "was": "Was:",
     "becomes": "Becomes:",
@@ -535,7 +537,20 @@
     "reviewAll_one": "Review {{count}} change",
     "reviewAll_other": "Review {{count}} changes",
     "groupCount_one": "{{count}} change",
-    "groupCount_other": "{{count}} changes"
+    "groupCount_other": "{{count}} changes",
+    "page": {
+      "title": "New page: {{title}}",
+      "noPowers": "It can't read, change, delete or start anything.",
+      "who": "Anyone in this workspace can open this page.",
+      "preview": "Preview of the page",
+      "try": "Try the page",
+      "tryWarning": "The agent wrote its code, which may send anything it holds outside Dispand.",
+      "unread": "This page can't be shown here. Decline, and ask for it to be proposed again.",
+      "broken": "This page has an error and may not work.",
+      "ready": "{{title}} is ready",
+      "pinned": "Pinned to your sidebar.",
+      "open": "Open page"
+    }
   },
   "inbox": {
     "title": "Inbox",

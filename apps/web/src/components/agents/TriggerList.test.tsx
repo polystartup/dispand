@@ -31,7 +31,10 @@ const daily = triggerRow({
 const ask = triggerRow({ id: "trigger_2", name: "Ask the clerk", kind: "manual", config: { kind: "manual", placement: "chat" } });
 
 function mount() {
-  fake.pages.list.mockResolvedValue([{ id: "page_1", title: "Support", pinnedAt: null }]);
+  fake.pages.list.mockResolvedValue([
+    { id: "page_1", title: "Support", built: false, builtBy: null, pinnedAt: null },
+    { id: "page_9", title: "Refunds", built: true, builtBy: "Clerk", pinnedAt: null },
+  ]);
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
       <TriggerList agentId="agent_1" />
@@ -67,7 +70,9 @@ test("TriggerList adds a manual trigger to a page of the person's, or to a new o
   const add = await screen.findByRole("button", { name: "Add Ask the clerk to a page" });
   expect(screen.getAllByRole("button", { name: /to a page$/ })).toEqual([add]);
   await user.click(add);
-  await user.click(await screen.findByRole("menuitem", { name: "Support" }));
+  // A page an agent built holds no widget.
+  expect((await screen.findAllByRole("menuitem")).map((item) => item.textContent.trim())).toEqual(["Support", "New page"]);
+  await user.click(screen.getByRole("menuitem", { name: "Support" }));
   expect(fake.widgets.create.mock.calls[0]![0]).toEqual({ pageId: "page_1", type: "trigger-form", triggerId: "trigger_2" });
   await vi.waitFor(() => expect(document.querySelector("[aria-live]")!.textContent).toBe("Added to Support"));
   expect(screen.getByRole("link", { name: "Support" }).getAttribute("href")).toBe("page_1");

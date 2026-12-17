@@ -5,6 +5,7 @@ import { z } from "zod";
 import type { Db } from "../db/client.ts";
 import {
   agents,
+  artifacts,
   type CREATED_KINDS,
   fields,
   harnesses,
@@ -806,7 +807,7 @@ export const harnessDetail = (kind: string, runner: string | null, mode: string 
       : { text: kind };
 
 export type ProposalName = {
-  kind: "agent" | "harness" | "tool" | "skill" | "table" | "field" | "row" | "trigger" | "catalog" | "plugin";
+  kind: "agent" | "harness" | "tool" | "skill" | "table" | "field" | "row" | "trigger" | "catalog" | "plugin" | "page";
   /** A row's is its first field, as text: empty when that is. */ name: string;
   detail?: Text;
   /** A row's table, where the person opens it: two rows may be called the same. */ tableId?: string;
@@ -900,6 +901,20 @@ export async function proposalView(db: Db, reader: string | Pick<JobIdentity, "r
   const { row, workspaceId, ownerId } = found;
   // A file its tools returned is the Job's owner's alone to open until a table has it (`openAttachment`).
   const person = typeof reader !== "string" ? null : ownerId === readerId ? { runId: row.runId } : {};
+  const view = await itemsView(db, workspaceId, row.items, person);
+  // The pages it makes, for the person deciding alone: the very code they approve, not the agent's word for it.
+  const pageOf = (item: { tool: string; input: unknown }) =>
+    item.tool === "pages_build" ? strings((item.input as { artifactId?: unknown } | null)?.artifactId) : [];
+  const shownPages = typeof reader === "string" && row.status === "asked" ? row.items.flatMap(pageOf) : [];
+  const codes = new Map(
+    (shownPages.length
+      ? await db
+          .select({ id: artifacts.id, code: artifacts.code })
+          .from(artifacts)
+          .where(and(inArray(artifacts.id, shownPages), eq(artifacts.runId, row.runId)))
+      : []
+    ).map((a) => [a.id, a.code]),
+  );
   return {
     id: row.id,
     status: row.status,
@@ -907,7 +922,11 @@ export async function proposalView(db: Db, reader: string | Pick<JobIdentity, "r
     outcome: row.outcome,
     difference: row.difference,
     groups: row.groups,
-    ...(await itemsView(db, workspaceId, row.items, person)),
+    ...view,
+    items: view.items.map((item) => {
+      const code = codes.get(pageOf(item)[0] ?? "");
+      return code === undefined ? item : { ...item, code };
+    }),
   };
 }
 
@@ -968,6 +987,8 @@ export const CONSEQUENCES: Record<string, (input: Input, before: Input) => Conse
   memory_update: (input) => (input.scope === "workspace" ? ["information"] : []),
   memory_remove: () => ["loss"],
   skills_search: () => ["information"],
+  // Every member can open it: what its code says is theirs to read.
+  pages_build: () => ["information"],
   spending_set_budget: () => ["costs"],
   spending_set_job_limit: () => ["costs"],
   spending_set_price: () => ["costs"],

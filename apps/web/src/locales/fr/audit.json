@@ -97,6 +97,10 @@
       "updated": "Déclencheur modifié",
       "deleted": "Déclencheur supprimé"
     },
+    "page": {
+      "renamed": "Page renommée",
+      "deleted": "Page supprimée"
+    },
     "plugin": {
       "decided": "Modification de plugin décidée",
       "nativeGranted": "Plugins natifs accordés à un agent",
@@ -162,6 +166,7 @@
     "marketplace": "Marketplace",
     "memory": "Mémoire",
     "artifact": "Artefact",
+    "page": "Page",
     "workspace": "Espace de travail",
     "user": "Personne",
     "budget": "Budget"
@@ -284,6 +289,7 @@
     "harness": "Harnais",
     "skill": "Compétences",
     "trigger": "Déclencheurs",
+    "page": "Pages",
     "plugin": "Changements de plugins",
     "workspace": "Accès à l’espace de travail",
     "profile": "Profil",

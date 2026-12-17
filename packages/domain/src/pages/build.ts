@@ -1,0 +1,94 @@
+import { ORPCError } from "@orpc/server";
+import { and, count, eq, isNull, sql } from "drizzle-orm";
+import { z } from "zod";
+import { ID } from "@dispand/runner-protocol";
+import type { Db, Tx } from "../db/client.ts";
+import { artifacts, pagePins, pages, pageVersions, questions, stepRuns } from "../db/schema.ts";
+import { questionView, runBound } from "../engine/views.ts";
+import { newId } from "../ids.ts";
+import { errorKind } from "../log.ts";
+import { message } from "../messages/index.ts";
+import type { JobIdentity, PlatformApp, ToolResult } from "../platform/call.ts";
+import { inSpan, tracer } from "../telemetry/index.ts";
+import { MAX_PAGES, PageTitle } from "./procedures.ts";
+
+// `pages_build`: an agent proposes a page it showed in its conversation, and once a person
+// approves it, its code is the workspace's page. The approval is the consent: what they approved
+// is the artifact, which never changes, so the page is exactly the code their card showed.
+
+const traces = tracer("pages");
+
+export const BuildInput = z.object({
+  artifactId: z.string().min(1).max(ID).describe("The artifact artifact_show gave you in this conversation, in the html format: its code is the page"),
+  title: PageTitle.describe("The page's name in the sidebar"),
+});
+
+export const BUILD_DESCRIPTION =
+  'Makes a page of an HTML artifact you showed in this conversation: every member of the workspace can open it, and it is pinned in the sidebar of the person who approves it. Show the finished page with artifact_show first, then propose it: the person can try it on the card. A page runs only its own <script> elements: set handlers with addEventListener, as attributes such as onclick="…" never run.';
+
+/** A handler written as an attribute: a page's policy never runs it, whoever wrote it. */
+const INLINE_HANDLER = /<[a-z][^<>]*\son[a-z]+\s*=/i;
+
+/** A page's markup without what its scripts hold: a handler written in a string there is text. */
+const markup = (code: string) =>
+  code
+    .split(/<script/i)
+    .map((part, i) => (i === 0 ? part : part.slice(part.toLowerCase().indexOf("</script"))))
+    .join("");
+
+/** The code of the artifact a page is made of, or why it can't be one. */
+async function pageCode(db: Db | Tx, job: JobIdentity, artifactId: string): Promise<{ code: string } | { refused: string }> {
+  const [made] = await db
+    .select({ format: artifacts.format, code: artifacts.code })
+    .from(artifacts)
+    .where(and(eq(artifacts.id, artifactId), eq(artifacts.runId, job.runId)));
+  if (!made) return { refused: "artifactId names no artifact of this Job: show the page with artifact_show first" };
+  if (made.format !== "html") return { refused: "A page is made of an html artifact, and this one is an svg" };
+  if (INLINE_HANDLER.test(markup(made.code)))
+    return { refused: 'A handler attribute such as onclick="…" never runs on a page: set it with addEventListener, show the page again and propose that one' };
+  return { code: made.code };
+}
+
+/** Why a page can't be proposed: a string, as `PlatformTool.shown` refuses. */
+export async function pageRefusal(app: PlatformApp, job: JobIdentity, input: unknown): Promise<string | undefined> {
+  const found = await pageCode(app.db, job, (input as z.infer<typeof BuildInput>).artifactId);
+  return "refused" in found ? found.refused : undefined;
+}
+
+export function buildPageTool(app: PlatformApp, job: JobIdentity, input: unknown, approvedBy: string | undefined): Promise<ToolResult> {
+  const { artifactId, title } = input as z.infer<typeof BuildInput>;
+  return inSpan(traces, "pages.build", { "dispand.job.id": job.runId }, errorKind, () =>
+    app.db.transaction(async (tx): Promise<ToolResult> => {
+      const found = await pageCode(tx, job, artifactId);
+      if ("refused" in found) return { ok: false, error: found.refused };
+      if (!approvedBy) return { ok: false, error: "Nobody approved this page: propose it again" };
+      return { ok: true, output: await buildPage(tx, { workspaceId: job.workspaceId, title, code: found.code, agentId: job.agentId, approvedBy }) };
+    }),
+  );
+}
+
+/** Tells the open chat that the page its card proposed is made, once the proposal says so: the card then opens it. */
+export async function tellPageMade(app: PlatformApp, proposalId: string): Promise<void> {
+  const [asked] = await app.db
+    .select({ q: questions, step: stepRuns })
+    .from(questions)
+    .leftJoin(stepRuns, eq(stepRuns.id, questions.stepRunId))
+    .where(eq(questions.proposalId, proposalId));
+  if (asked?.q.runId) app.engine.settled([{ type: "question", question: questionView(runBound(asked.q), asked.step) }]);
+}
+
+/** Makes a page of what a person approved, in the workspace's pages and their own sidebar. */
+export async function buildPage(tx: Tx, page: { workspaceId: string; title: string; code: string; agentId: string; approvedBy: string }) {
+  const { workspaceId, title, code, agentId, approvedBy } = page;
+  await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`dispand:pages:${workspaceId}`}))`);
+  const [n] = await tx
+    .select({ n: count() })
+    .from(pages)
+    .where(and(isNull(pages.ownerId), eq(pages.workspaceId, workspaceId)));
+  if (n!.n >= MAX_PAGES) throw new ORPCError("BAD_REQUEST", message("pages.tooMany", { max: MAX_PAGES }));
+  const id = newId("page");
+  await tx.insert(pages).values({ id, workspaceId, title });
+  await tx.insert(pageVersions).values({ pageId: id, version: 1, code, agentId, approvedBy });
+  await tx.insert(pagePins).values({ pageId: id, userId: approvedBy });
+  return { id, title };
+}

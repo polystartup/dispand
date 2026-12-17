@@ -39,9 +39,9 @@ test.each([
   "the $language sidebar puts the pinned pages after Inbox, in the order they were pinned, and opens search",
   async ({ language, inbox, fresh, search }) => {
     fake.pages.list.mockResolvedValue([
-      { id: "page_1", title: "Support", pinnedAt: new Date("2026-12-02") },
-      { id: "page_2", title: "Drafts", pinnedAt: null },
-      { id: "page_3", title: "Orders", pinnedAt: new Date("2026-12-01") },
+      { id: "page_1", title: "Support", built: false, builtBy: null, pinnedAt: new Date("2026-12-02") },
+      { id: "page_2", title: "Drafts", built: false, builtBy: null, pinnedAt: null },
+      { id: "page_3", title: "Orders", built: false, builtBy: null, pinnedAt: new Date("2026-12-01") },
     ]);
     fake.questions.count.mockResolvedValue({ count: 2 });
     const sessions = new ChatSessions();

@@ -1463,18 +1463,34 @@ export const questions = pgTable(
   ],
 );
 
-// Dashboards: a person's pages in a workspace and their widgets.
+/** A page: a person's own, with their widgets, or the workspace's (no owner), built by an agent: what its latest version shows. */
 export const pages = pgTable("pages", {
   id: text("id").primaryKey(),
-  ownerId: text("owner_id")
-    .notNull()
-    .references(() => user.id, { onDelete: "cascade" }),
+  ownerId: text("owner_id").references(() => user.id, { onDelete: "cascade" }),
   workspaceId: text("workspace_id")
     .notNull()
     .references(() => workspaces.id, { onDelete: "cascade" }),
   title: text("title").notNull(),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
+
+/** What each approval of a built page let it run: a copy of the artifact's code, which goes with its conversation. The latest is the page. */
+export const pageVersions = pgTable(
+  "page_versions",
+  {
+    pageId: text("page_id")
+      .notNull()
+      .references(() => pages.id, { onDelete: "cascade" }),
+    version: integer("version").notNull(),
+    code: text("code").notNull(),
+    /** The agent that built it, while it exists. */
+    agentId: text("agent_id").references(() => agents.id, { onDelete: "set null" }),
+    /** Who approved it, while they exist. */
+    approvedBy: text("approved_by").references(() => user.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.pageId, t.version] }), index("page_versions_agent_idx").on(t.agentId)],
+);
 
 /** The pages each person keeps in their sidebar, in the order they pinned them. */
 export const pagePins = pgTable(

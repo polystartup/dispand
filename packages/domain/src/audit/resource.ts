@@ -32,6 +32,8 @@ export const RESOURCE_OF: Record<string, AuditResource> = {
   plugin: "plugin",
   // `artifact_show`: the artifact it stored.
   artifact: "artifact",
+  // `pages_build`: the page it made.
+  pages: "page",
   // `setup_readiness`: what the Job's own conversation set up.
   setup: "job",
   // `skills_search`: a search of the skill directory, outside the workspace: no row of its own.

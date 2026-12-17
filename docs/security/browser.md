@@ -67,6 +67,15 @@
   the frame's own window. Expand exists only on a running artifact and mounts the same frame
   with the same options in a dialog under the app's own line saying the agent generated it and not to enter secrets
   in it; the frame is given the app's theme (colors and font), no data.
+- **A page an agent built runs as soon as it is opened, and only the scripts a person approved run in it.**
+  Its code is a copy kept by its approval (`page_versions`), read through `pages.get` by the members of its
+  workspace, and runs in the same frame as an artifact with a stricter policy (`apps/web/src/lib/approved-code.ts`):
+  each of its scripts carries a nonce made for that frame (one loaded from an address gets none), the frame library's own is allowed by its hash
+  (a test recomputes it at each upgrade), and nothing else runs: no `onclick="…"` attribute, no `javascript:`
+  link, no script made of text the page shows, no `eval`. The app's own line above the frame names the agent that
+  built it and says not to enter secrets in it. Before the approval, its card shows its code as text and runs it on a click only, as an artifact.
+  **Accepted:** WebRTC stays open in Firefox and Safari, so there a page's approved code could itself send out what
+  the page holds. Whoever approves a page approves its code.
 - **The frame's isolation holds in Chromium, Firefox and WebKit.** The end-to-end checks of the two
   items above (`apps/web/e2e/assistant.spec.ts`: the probe artifact, the page policy alone, the foreign
   messages, Expand) run in each browser (`E2E_BROWSER=firefox` or `webkit`, one of Playwright's own

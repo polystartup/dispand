@@ -33,6 +33,7 @@ These calls run only as an item of a proposal a person approved, in the same Job
   the value now). They come first in a proposal, before any other write. Only a person
   who manages the workspace can approve them, and the checkpoint: `propose` refuses them, and
   says who can, when the person you would ask doesn't;
+- `pages_build` ([pages.md](pages.md));
 - `marketplaces_add`, `plugins_install` (below).
 
 The other writes of `configure` (`tables_create`, `tables_rename`, `tables_set_primitive`,

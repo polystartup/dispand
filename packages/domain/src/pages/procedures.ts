@@ -1,5 +1,5 @@
 import { ORPCError } from "@orpc/server";
-import { and, asc, count, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Db } from "../db/client.ts";
 import {
@@ -7,12 +7,14 @@ import {
   fields as fieldsTable,
   pagePins,
   pages as pagesTable,
+  pageVersions,
   tables as tablesTable,
   triggers,
   widgets as widgetsTable,
   workflows,
   workflowVersions,
 } from "../db/schema.ts";
+import { calledBy, recordAudit } from "../audit/record.ts";
 import { queryProblem } from "../data/query.ts";
 import { message, type MessageKey, type MessageValues } from "../messages/index.ts";
 import { newId } from "../ids.ts";
@@ -33,13 +35,24 @@ function toWidget(w: typeof widgetsTable.$inferSelect) {
   return { ...base, type: "table" as const, tableId: w.tableId!, config: w.config as TableConfig };
 }
 
-async function requirePage(db: Db, ownerId: string, workspaceId: string, id: string) {
+/** The pages a person sees in a workspace: their own, and the workspace's, which every member opens, renames and deletes. */
+const visible = (userId: string, workspaceId: string) =>
+  and(eq(pagesTable.workspaceId, workspaceId), or(eq(pagesTable.ownerId, userId), isNull(pagesTable.ownerId)));
+
+async function requirePage(db: Db, userId: string, workspaceId: string, id: string) {
   const [row] = await db
     .select()
     .from(pagesTable)
-    .where(and(eq(pagesTable.id, id), eq(pagesTable.ownerId, ownerId), eq(pagesTable.workspaceId, workspaceId)));
+    .where(and(eq(pagesTable.id, id), visible(userId, workspaceId)));
   if (!row) throw new ORPCError("NOT_FOUND", message("pages.notFound"));
   return row;
+}
+
+/** A page that holds widgets: one of the person's own. */
+async function requireWidgetPage(db: Db, userId: string, workspaceId: string, id: string) {
+  const page = await requirePage(db, userId, workspaceId, id);
+  if (page.ownerId === null) throw new ORPCError("NOT_FOUND", message("pages.notFound"));
+  return page;
 }
 
 async function requireWidget(db: Db, ownerId: string, workspaceId: string, id: string) {
@@ -52,26 +65,40 @@ async function requireWidget(db: Db, ownerId: string, workspaceId: string, id: s
   return row.widget;
 }
 
-/** The most pages an owner makes. */
+/** The most pages an owner makes, and the most built ones a workspace has. */
 export const MAX_PAGES = 50;
 
-const PageTitle = StorableText(100).trim().min(1);
+export const PageTitle = StorableText(100).trim().min(1);
 
-/** The owner's pages in the order they were made, each with when they pinned it to their sidebar (null: not pinned). */
+/** The name of the agent that built a page's latest version, while it exists. */
+const builtBy = sql<string | null>`(select ${agents.name} from ${pageVersions} left join ${agents} on ${agents.id} = ${pageVersions.agentId}
+  where ${pageVersions.pageId} = ${pagesTable.id} order by ${pageVersions.version} desc limit 1)`;
+
+/** The pages a person sees, in the order they were made, each with whether an agent built it and when they pinned it to their sidebar (null: not pinned). */
 const list = memberProcedure.handler(({ context }) =>
   context.db
-    .select({ id: pagesTable.id, title: pagesTable.title, pinnedAt: pagePins.createdAt })
+    .select({ id: pagesTable.id, title: pagesTable.title, built: sql<boolean>`${pagesTable.ownerId} is null`, builtBy, pinnedAt: pagePins.createdAt })
     .from(pagesTable)
     .leftJoin(pagePins, and(eq(pagePins.pageId, pagesTable.id), eq(pagePins.userId, context.actorId)))
-    .where(and(eq(pagesTable.ownerId, context.actorId), eq(pagesTable.workspaceId, context.access.workspaceId)))
+    .where(visible(context.actorId, context.access.workspaceId))
     .orderBy(asc(pagesTable.createdAt), asc(pagesTable.id)),
 );
 
-/** A page with its widgets. */
+/** A page: its widgets, or the version of it that runs (`built`). */
 const get = memberProcedure.input(z.object({ id: z.string() })).handler(async ({ input, context }) => {
   const { id, ownerId, title } = await requirePage(context.db, context.actorId, context.access.workspaceId, input.id);
+  if (ownerId === null) {
+    const [built] = await context.db
+      .select({ version: pageVersions.version, code: pageVersions.code, by: agents.name })
+      .from(pageVersions)
+      .leftJoin(agents, eq(agents.id, pageVersions.agentId))
+      .where(eq(pageVersions.pageId, id))
+      .orderBy(desc(pageVersions.version))
+      .limit(1);
+    return { id, ownerId, title, built: built!, widgets: [] };
+  }
   const rows = await context.db.select().from(widgetsTable).where(eq(widgetsTable.pageId, id)).orderBy(asc(widgetsTable.createdAt), asc(widgetsTable.id));
-  return { id, ownerId, title, widgets: rows.map(toWidget) };
+  return { id, ownerId, title, built: null, widgets: rows.map(toWidget) };
 });
 
 /** A new page is pinned: it is made to be used. */
@@ -96,7 +123,11 @@ const createPage = memberProcedure.input(z.object({ title: PageTitle })).handler
 
 const renamePage = memberProcedure.input(z.object({ id: z.string(), title: PageTitle })).handler(async ({ input, context }) => {
   const page = await requirePage(context.db, context.actorId, context.access.workspaceId, input.id);
-  await context.db.update(pagesTable).set({ title: input.title }).where(eq(pagesTable.id, page.id));
+  await context.db.transaction(async (tx) => {
+    await tx.update(pagesTable).set({ title: input.title }).where(eq(pagesTable.id, page.id));
+    // The workspace's page: the Audit says who. A person's own is theirs alone.
+    if (page.ownerId === null) await recordAudit(tx, { ...calledBy(context), action: "page.renamed", resource: { type: "page", id: page.id } });
+  });
 });
 
 /** Puts a page in the caller's own sidebar, or takes it out; pinning one again keeps its place. */
@@ -107,10 +138,13 @@ const setPinned = memberProcedure.input(z.object({ id: z.string(), pinned: z.boo
   else await context.db.delete(pagePins).where(and(eq(pagePins.pageId, pin.pageId), eq(pagePins.userId, pin.userId)));
 });
 
-/** Deletes a page and, by cascade, its widgets and pins. */
+/** Deletes a page and, by cascade, its widgets, versions and pins. */
 const removePage = memberProcedure.input(z.object({ id: z.string() })).handler(async ({ input, context }) => {
   const page = await requirePage(context.db, context.actorId, context.access.workspaceId, input.id);
-  await context.db.delete(pagesTable).where(and(eq(pagesTable.id, page.id), eq(pagesTable.ownerId, context.actorId)));
+  await context.db.transaction(async (tx) => {
+    await tx.delete(pagesTable).where(eq(pagesTable.id, page.id));
+    if (page.ownerId === null) await recordAudit(tx, { ...calledBy(context), action: "page.deleted", resource: { type: "page", id: page.id } });
+  });
 });
 
 export const pages = { list, get, create: createPage, rename: renamePage, setPinned, delete: removePage };
@@ -150,7 +184,7 @@ export async function checkConfig(db: Db, workspaceId: string, tableId: string, 
 const create = memberProcedure
   .input(z.discriminatedUnion("type", [createForm, createTriggerForm, createGrid, createTable]))
   .handler(async ({ input, context }) => {
-    const page = await requirePage(context.db, context.actorId, context.access.workspaceId, input.pageId);
+    const page = await requireWidgetPage(context.db, context.actorId, context.access.workspaceId, input.pageId);
     if (input.type === "trigger-form") {
       const [trigger] = await context.db
         .select({ name: triggers.name, config: triggers.config })
