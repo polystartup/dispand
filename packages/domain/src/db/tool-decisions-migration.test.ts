@@ -4,7 +4,7 @@ import { toolPermissionTarget } from "../agents/tool-ask.ts";
 import { closeDb, migrateDb, openDb } from "./client.ts";
 import { migrateTo } from "./upgrade-fixture.ts";
 
-// What each agent could do with its tools' actions, saved as lists in two tables, becomes one decision per action (0188).
+// What each agent could do with its tools' actions, saved as lists in two tables, becomes one decision per action (0189).
 // Where two lists meet, the stricter one stays: nothing that asked or was Off runs.
 
 test("each saved permission keeps what it was, and the stricter one where two meet", async () => {

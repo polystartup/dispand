@@ -19,7 +19,7 @@ const NAME = "a name or a description: cosmetic";
 const MOVED = "where it runs: a line of its own says it (`movedOf`)";
 const WORK = "when and how much it works";
 const LISTED = "when its actions were listed: what was listed is in";
-const OLD = "read by nothing since migration 0188";
+const OLD = "read by nothing since migration 0189";
 const SIGN_IN = "the state of a sign-in, refreshed on its own: who signed it in is in (`signed_in_at`)";
 
 /** What of those tables the hash leaves out, with why. A new column fails until it is in one or the other. */
@@ -65,7 +65,7 @@ const LEFT_OUT: Partial<Record<keyof typeof schema, Record<string, string>>> = {
   agentEscalations: {},
   skillPackageTools: {},
 };
-/** The other tables with a row for an agent: what it did, keeps or may spend, and what nothing reads since migration 0188. */
+/** The other tables with a row for an agent: what it did, keeps or may spend, and what nothing reads since migration 0189. */
 const NOT_OF_IT = ["agentSkillToolPermissions", "memories", "questions", "runs", "spendingLimits"];
 
 test("everything an agent is made of is in the hash, or says why not", async () => {

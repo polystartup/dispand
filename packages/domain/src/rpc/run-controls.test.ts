@@ -79,7 +79,7 @@ const STARTERS = [
   // The skills a conversation's message box offers.
   "assistantCommands",
 ];
-/** Answers an item of the Inbox: whoever it goes to. */
+/** Answers an item of the Inbox: whoever it goes to; a notice about spending, whoever manages the workspace. */
 const ADDRESSEES = [
   "questions.answer",
   "questions.consent",
@@ -181,7 +181,6 @@ async function conversation() {
   await db.insert(schema.spending).values({ id: "held", workspaceId, scope: "workspace" });
   await db.insert(questions).values({
     id: "notice",
-    ownerId: "ana",
     spendingId: "held",
     addresseeId: "ana",
     placement: "notifications",
@@ -346,13 +345,17 @@ test("run controls › only its person sends in a chat, changes its model or its
   for (const [path, input] of controls) {
     for (const as of [s.bo, s.mia, s.owner, s.zoe, s.job, s.elsewhere] as Reader[]) {
       const refusal = await answered(path, input, as);
-      expect(["NOT_FOUND", "FORBIDDEN"], `${path} as ${who(as)}: ${JSON.stringify(refusal)}`).toContain((refusal as { refused?: string }).refused);
+      // A manager reads the notice, and can do no more to her run from it.
+      const read = JSON.stringify(input).includes('"notice"') && [s.mia, s.owner].includes(as);
+      expect(read ? ["BAD_REQUEST", "CONFLICT"] : ["NOT_FOUND", "FORBIDDEN"], `${path} as ${who(as)}: ${JSON.stringify(refusal)}`).toContain(
+        (refusal as { refused?: string }).refused,
+      );
       if (as === s.owner) refusals.set(`${path} ${JSON.stringify(input)}`, refusal);
     }
   }
   expect(await state(s.owner.db)).toEqual(before);
   // The same calls pass that check for Ana: what stops one then is the state it finds, never whose run it is.
-  for (const [path, input] of controls.filter(([path]) => path !== "questions.consent"))
+  for (const [path, input] of controls.filter(([path, input]) => path !== "questions.consent" && !JSON.stringify(input).includes('"notice"')))
     expect(await answered(path, input, s.ana), path).not.toEqual(refusals.get(`${path} ${JSON.stringify(input)}`));
 });
 
@@ -451,7 +454,7 @@ test("run controls › everyone in the workspace reads a colleague's workflow ru
     ["runs.share", { runId, version: 0 }],
     ["runs.unshare", { runId, version: 0 }],
   ];
-  // Every control that names a run or its question; a notice's are its addressee's (`spending/job-items.test.ts`).
+  // Every control that names a run or its question; from a notice, a manager can't stop it either (`spending/job-items.test.ts`).
   // Its setup card is read like the rest of it, and changes nothing.
   expect(STARTERS.filter((path) => !controls.some(([c]) => c === path))).toEqual(["tools.setupReadiness"]);
   const before = await state(db);
