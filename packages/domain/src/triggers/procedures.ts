@@ -218,7 +218,7 @@ const holdAgent = (tx: Tx, agentId: string | SQLWrapper) => lockAgents(tx, eq(ag
 /**
  * A trigger's Audit row, in its change's transaction: its agent, name and kind, never its config or instructions. It says when a
  * manual trigger's instructions changed, `own` (a button may become a chat), or those of the chat its agent opens on (`scope`; `opened`, what they were): `engine/moved.ts`
- * reads both. `startable`: people can now start this chat, which has instructions, and couldn't before (`status`). Stem's trigger keeps only its kind.
+ * reads both. `startable`: people can now start this chat, which has instructions, and couldn't before (`status`).
  */
 export async function recordTrigger(
   tx: Tx,
@@ -227,20 +227,19 @@ export async function recordTrigger(
   row: Pick<Row, "id" | "agentId" | "name" | "kind">,
   { opened, own = false, startable = false, fields }: { opened: string; own?: boolean; startable?: boolean; fields?: number },
 ) {
-  const [agent] = await tx.select({ builtIn: agents.builtIn }).from(agents).where(eq(agents.id, row.agentId));
-  const named = !agent?.builtIn;
   const another = (await chatInstructions(tx, row.agentId)) !== opened;
   await recordAudit(tx, {
     ...calledBy(context),
     action,
-    resource: { type: "trigger", id: named ? row.id : null },
+    resource: { type: "trigger", id: row.id },
     details: {
-      ...(named ? { agentId: row.agentId, triggerName: row.name } : {}),
+      agentId: row.agentId,
+      triggerName: row.name,
       triggerKind: row.kind,
-      ...(named && (own || another) ? { instructions: "changed" as const } : {}),
-      ...(named && another ? { scope: "agent" } : {}),
-      ...(named && startable ? { status: "on" } : {}),
-      ...(named && fields !== undefined ? { fields } : {}),
+      ...(own || another ? { instructions: "changed" as const } : {}),
+      ...(another ? { scope: "agent" } : {}),
+      ...(startable ? { status: "on" } : {}),
+      ...(fields === undefined ? {} : { fields }),
     },
   });
 }

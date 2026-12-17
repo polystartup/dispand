@@ -6,10 +6,9 @@ import { agents, agentSkills, spendingLimits, triggers } from "../db/schema.ts";
 import { newId } from "../ids.ts";
 import { errorKind } from "../log.ts";
 import { type Message, say } from "../messages/index.ts";
-import { DEFAULT_STEM_BUDGET } from "../spending/limits.ts";
+import { DEFAULT_STEM_BUDGET, limitsOf } from "../spending/limits.ts";
 import { emitLog, inSpan, tracer } from "../telemetry/index.ts";
 import type { TriggerConfig } from "../triggers/model.ts";
-import { DEFAULT_TIMEZONE } from "../workflows/schedule.ts";
 
 // Stem: an agent like the others, marked `builtIn: "assistant"`, one per workspace. It is made with the settings
 // below, and they are its row's from then on: nothing puts them back. Only its place and its name are not for anyone to
@@ -24,14 +23,14 @@ export const STARTING_INSTRUCTIONS = [
 ].join(" ");
 
 /**
- * The review of the workspace Stem is made with: a schedule like any other, Mondays at 09:00, off until someone turns
- * it on. One at a time: a review waiting on their answers isn't doubled by the next Monday's.
+ * The review of the workspace Stem is made with: a schedule like any other, Mondays at 09:00 in the workspace's budget
+ * time zone, off until someone turns it on. One at a time: a review waiting on their answers isn't doubled by the next
+ * Monday's.
  */
-export const REVIEW = {
+const REVIEW = {
   name: "Review the workspace",
   instructions:
     "Review the workspace, as your platform skill's review section says: call workspace_review, then make one proposal for each signal it gives, and ask for each with request_approval. Apply what is approved with proposal_apply. Change nothing else.",
-  config: { kind: "schedule", cron: "0 9 * * 1", timezone: DEFAULT_TIMEZONE } satisfies TriggerConfig,
 };
 
 /** Why this change of the agent can't be made, or null when it can: Stem is neither deleted nor renamed. */
@@ -90,10 +89,11 @@ export async function ensureAssistant(db: Db, ownerId: string, harnessId: string
         const agentId = made.id;
         const packageId = await syncPlatformSkill(tx, workspaceId, ownerId);
         await tx.insert(agentSkills).values({ agentId, packageId });
+        const review: TriggerConfig = { kind: "schedule", cron: "0 9 * * 1", timezone: (await limitsOf(tx, workspaceId)).timeZone };
         await tx.insert(triggers).values([
           { id: newId("trigger"), ownerId, agentId, kind: "manual", name: "Chat", instructions: "", config: { kind: "manual", placement: "chat" } },
           // Off, so no time to fire: turning it on computes its next Monday (`scheduleColumns`).
-          { id: newId("trigger"), ownerId, agentId, kind: "schedule", ...REVIEW, enabled: false, concurrency: "one-at-a-time" },
+          { id: newId("trigger"), ownerId, agentId, kind: "schedule", ...REVIEW, config: review, enabled: false, concurrency: "one-at-a-time" },
         ]);
         const { cents: amountCents, period } = DEFAULT_STEM_BUDGET;
         await tx.insert(spendingLimits).values({ id: newId("limit"), workspaceId, kind: "budget", scope: "agent", agentId, period, amountCents });

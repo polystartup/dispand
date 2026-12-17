@@ -7,14 +7,18 @@ import { createI18n, type Language } from "../../lib/i18n.ts";
 import type { Conversation } from "../../lib/conversation-link.ts";
 
 vi.mock("../../lib/api.ts", async () => (await import("../../test/fake-api.ts")).apiModule());
+const shown: { run?: string } = {};
 vi.mock("@tanstack/react-router", () => ({
+  useSearch: ({ select }: { select: (search: typeof shown) => unknown }) => select(shown),
   Link: ({
+    "aria-current": current,
     to,
     search,
     params,
     onClick,
     children,
   }: {
+    "aria-current"?: "page";
     to: string;
     search?: Record<string, string>;
     params?: { runId: string };
@@ -22,6 +26,7 @@ vi.mock("@tanstack/react-router", () => ({
     children: React.ReactNode;
   }) => (
     <a
+      aria-current={current}
       href={params ? to.replace("$runId", params.runId) : to + (search ? "?" + new URLSearchParams(search).toString() : "")}
       onClick={(event) => {
         event.preventDefault();
@@ -37,6 +42,7 @@ const { SidebarConversations } = await import("./SidebarConversations.tsx");
 
 afterEach(() => {
   cleanup();
+  delete shown.run;
   vi.resetAllMocks();
 });
 const row: Conversation = {
@@ -47,13 +53,12 @@ const row: Conversation = {
   agentName: "Stem",
   agentId: "stem",
   triggerId: "personal-trigger",
-  isStem: true,
   shared: false,
   startedBy: null,
   canContinue: true,
   activityAt: new Date("2026-02-01T12:15:00Z"),
 };
-const theirs: Conversation = { ...row, scope: "workspace", shared: true, agentName: "Clerk", isStem: false, canContinue: false, state: "completed" };
+const theirs: Conversation = { ...row, scope: "workspace", shared: true, agentName: "Clerk", canContinue: false, state: "completed" };
 function show(language: Language = "en") {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const navigate = vi.fn();
@@ -67,16 +72,24 @@ function show(language: Language = "en") {
   return { client, navigate };
 }
 
+test("marks the conversation that is open, whatever else its address says", async () => {
+  fake.runs.conversations.mockResolvedValue([row, { ...row, id: "other", title: "Other" }]);
+  shown.run = "private";
+  show();
+  expect((await screen.findByRole("link", { name: /Travel receipts/ })).getAttribute("aria-current")).toBe("page");
+  expect(screen.getByRole("link", { name: /Other/ }).getAttribute("aria-current")).toBeNull();
+});
+
 test("shows each audience with its permitted targets and status next to the agent", async () => {
   fake.runs.conversations.mockResolvedValue([
     row,
-    { ...row, id: "own", shared: true, title: "Own dispatch", agentName: "Clerk", agentId: "clerk", triggerId: "mail", isStem: false, state: "working" },
+    { ...row, id: "own", shared: true, title: "Own dispatch", agentName: "Clerk", agentId: "clerk", triggerId: "mail", state: "working" },
     { ...theirs, id: "peer", title: "Peer dispatch", startedBy: "Bea" },
     { ...theirs, id: "left", title: "Old dispatch" },
   ]);
   const { navigate } = show();
   const personal = await screen.findByRole("link", { name: /Travel receipts/ });
-  expect(personal.getAttribute("href")).toBe("/assistant?run=private");
+  expect(personal.getAttribute("href")).toBe("/assistant?run=private&trigger=personal-trigger&agent=stem");
   const titleLine = within(personal).getByText("Travel receipts").parentElement!;
   const agentLine = within(personal).getByText("Stem").parentElement!;
   expect(titleLine.querySelector("time")).toBeTruthy();

@@ -154,7 +154,7 @@ test("a trigger reads as what starts Jobs: its agent by name, its instructions a
           name: "Every morning",
           instructions: "Read the mail and file it.",
           concurrency: "parallel",
-          config: { kind: "schedule", cron: "0 8 * * *", timezone: "Europe/Paris" },
+          config: { kind: "schedule", cron: "0 8 * * *", timezone: "Asia/Kathmandu" },
         },
       },
     ],
@@ -167,7 +167,7 @@ test("a trigger reads as what starts Jobs: its agent by name, its instructions a
   expect(within(item!).getByText("What the agent is told")).toBeTruthy();
   expect(within(item!).getByText("Read the mail and file it.")).toBeTruthy();
   expect(item!.textContent).toContain("0 8 * * *");
-  expect(item!.textContent).toContain("Europe/Paris");
+  expect(item!.textContent).toContain("Asia/Kathmandu");
 });
 
 test("a tool to add shows its address whole and the host calls will go to", () => {

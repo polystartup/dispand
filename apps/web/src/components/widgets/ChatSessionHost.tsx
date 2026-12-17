@@ -1,5 +1,5 @@
 import type { ChatSelection } from "@dispand/domain/harnesses/model";
-import { localTimezone } from "../agents/TriggerSheet.tsx";
+import { localTimezone } from "../../lib/timezone.ts";
 import { AssistantChoice, AssistantSettings } from "../assistant/AssistantSettings.tsx";
 import { WhoWillRead } from "../assistant/Sharing.tsx";
 import { keyOf, pickedIn, useAgentChange } from "../chat/ChatMoved.tsx";

@@ -208,10 +208,11 @@ Status: Prototype
     turned off, it is made again when someone opens Stem). It starts working on data and changing tables, on
     every table. Its budget is read on its page, and changed in Settings › Spending. Its "May consult"
     starts on **Auto**, and its "May escalate" on **Whitelist** with nobody picked: what its scheduled Jobs ask
-    reaches whoever opened it first, and nobody else until someone picks them. An Approval such a Job waits on goes to
-    whoever last saved the schedule.
-  - An agent that can change the workspace (`configure`), Stem or another, may consult any agent but
-    Stem; one that can't may consult only agents that can't either. (From a CLI harness whose runner
+    reaches whoever opened it first, then the organization's owner, and nobody else until someone picks them.
+    An Approval such a Job waits on goes to whoever had last saved the schedule when it started, or, once they have left
+    the workspace, to whoever opened Stem first, then the organization's owner.
+  - An agent that can change the workspace (`configure`), Stem or another, may consult any agent, Stem
+    included; one that can't may consult only agents that can't either. (From a CLI harness whose runner
     predates steered sessions, the first consults only agents that can change it too.) Nobody is
     asked first: what an agent does when asked from a conversation is as private as the conversation,
     and its own questions go to that person. Once an agent without `configure` has answered it, the conversation is steered:
@@ -236,7 +237,7 @@ Status: Prototype
     conversations and Jobs; existing conversations keep theirs. Leaving the model empty uses
     the harness default, and picking another harness clears the model override.
   - Stem's **weekly review** is a trigger like any other: a schedule it is made with, Mondays at
-    09:00, turned off. The owner turns it on from Stem's triggers, where its time and time zone are
+    09:00 in the workspace's budget time zone, turned off. The owner turns it on from Stem's triggers, where its time and time zone are
     set, and can edit or delete it; another agent with `configure` can be given one. It looks for
     agents with no trigger, tables no agent works on, tools waiting for a sign-in, Questions open more than
     three days and buttons pressed at the same hour often enough to be a schedule, and asks for

@@ -109,7 +109,7 @@ Its accepted limits:
   in the same conversation.
 - A chat turned off, then on again, says so for nothing to whoever never started a conversation from it.
 - Another harness given to the agent is said once, in the person's next conversation, even one for which they picked the harness it had before.
-- A skill picked for one message isn't covered, nor what a removal takes from Stem, whose rows don't name it.
+- A skill picked for one message isn't covered.
 - An agent given all the tables, or all the agents to ask, has those there are: one made or deleted changes nothing of the agent.
 - A permission that strict permissions had stopped honouring, saved again as it was with the agent's settings, says nothing: that save is
   compared by what it stores. Set by itself, it says so when a conversation begun before the agent was edited still had it, and then in one

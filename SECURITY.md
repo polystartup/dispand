@@ -131,7 +131,9 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   "an upgrade that stops halfway changes nothing, and works when it is run again";
   [`levels.test.ts`](packages/domain/src/rpc/levels.test.ts): "levels › Stem is the workspace's: a member opens the one there is and changes it as any agent, and nobody renames or deletes it",
   "levels › a shared agent's Job, started by a person, finds Stem as any agent, and their chats with it or its Questions through no Job tool";
-  [`levels-consults.test.ts`](packages/domain/src/rpc/levels-consults.test.ts): "levels › no Job consults Stem".
+  [`levels-consults.test.ts`](packages/domain/src/rpc/levels-consults.test.ts): "levels › a Job of an agent with `configure` consults Stem as any other, and no longer once its agent may not";
+  [`built-in-reads.test.ts`](packages/domain/src/agents/built-in-reads.test.ts): "every read of the built-in agent's marker is listed with why it is no rule of Stem's alone",
+  "no statement pairs the marker with a person: Stem is nobody's".
 
 ### [Agents](docs/security/agents.md)
 

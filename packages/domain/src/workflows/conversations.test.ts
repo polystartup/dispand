@@ -106,15 +106,16 @@ test("classifies by readership, opens only current chat targets, and reads the s
   const list = (context: typeof a | typeof peer, query?: string) => call(router.runs.conversations, { query }, { context });
   expect(await list(a)).toEqual(
     expect.arrayContaining([
-      expect.objectContaining({ id: "shared", scope: "workspace", shared: true, startedBy: "pat", canContinue: false, isStem: false }),
-      expect.objectContaining({ id: "my-stem", scope: "personal", shared: false, startedBy: null, canContinue: true, isStem: true }),
-      expect.objectContaining({ id: "extra-stem", scope: "personal", canContinue: false }),
+      expect.objectContaining({ id: "shared", scope: "workspace", shared: true, startedBy: "pat", canContinue: false }),
+      expect.objectContaining({ id: "my-stem", scope: "personal", shared: false, startedBy: null, canContinue: true }),
+      // In another of Stem's chats: it goes on there, as with any agent.
+      expect.objectContaining({ id: "extra-stem", scope: "personal", canContinue: true }),
       expect.objectContaining({ id: "legacy1", scope: "personal", canContinue: false, title: "Mail", agentName: "Clerk" }),
     ]),
   );
   expect((await list(a, "mail")).map((s) => s.id).sort()).toEqual(["extra-stem", "legacy1", "my-stem", "own", "shared"]);
   // Whose it is decides the scope, whatever the agent: the owner's chat with the Clerk is theirs.
-  expect(await list(a, "mail")).toEqual(expect.arrayContaining([expect.objectContaining({ id: "own", scope: "personal", canContinue: true, isStem: false })]));
+  expect(await list(a, "mail")).toEqual(expect.arrayContaining([expect.objectContaining({ id: "own", scope: "personal", canContinue: true })]));
   expect((await list(peer, "mail")).map((s) => [s.id, s.scope, s.canContinue]).sort()).toEqual([
     ["peer-stem", "personal", true],
     ["private", "personal", true],

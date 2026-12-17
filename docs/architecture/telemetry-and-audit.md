@@ -113,13 +113,13 @@
   life, in its change's transaction (`triggers/procedures.ts`): `trigger.created`, `trigger.updated`
   (with `fields`, how many settings the call gave) and `trigger.deleted`, by the person or the Job,
   with the agent's id, the trigger's name and its kind (`triggerKind`), never its config or
-  instructions (Stem's trigger keeps only its kind: no trigger id, agent or name), and `instructions` `changed` when a manual trigger's
+  instructions, and `instructions` `changed` when a manual trigger's
   own did or, with `scope` `agent`, when the chat its agent opens on now has others; `trigger.deleted` only
   for the row the call's delete removed, or one a plugin no longer has while its agent stays; and the "Chat" trigger `agents.chat` makes for an agent that has none
   (`ensureChat`), by the person who opened it. An edit of an agent, in its transaction
   (`agents/audit.ts`): `agent.updated`, with the agent's id, for its page's save, a tool's
-  permission, a command rule removed, an answer remembered for its next Jobs and a table its Job made (Stem isn't named), and for what a removal takes
-  from it (a table, an agent it may consult, a plugin's tools and skills; none for Stem). It says which kinds of settings changed, each as `changed`, never
+  permission, a command rule removed, an answer remembered for its next Jobs and a table its Job made, and for what a removal takes
+  from it (a table, an agent it may consult, a plugin's tools and skills). It says which kinds of settings changed, each as `changed`, never
   what they were or became: `instructions`, `access` (its skills, tools, tables and bundles, whom it may consult) and `permissions` (with the
   tool's id or the CLI's kind, one more row for each further tool); a new name or model writes a row with none. An edit of a harness:
   `harness.updated`, with its kind, `address` `changed` when its provider or address did, `instructions` when its own did, `permissions` when its permission mode did, and the runner it

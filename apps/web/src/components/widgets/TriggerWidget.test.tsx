@@ -17,7 +17,7 @@ vi.mock("@tanstack/react-router", async (original) => ({
 const { TriggerWidget } = await import("./TriggerWidget.tsx");
 // Loaded up front, or the first chat's wait would include transforming the whole chat stack.
 await import("./ChatSessionHost.tsx");
-const { localTimezone } = await import("../agents/TriggerSheet.tsx");
+const { localTimezone } = await import("../../lib/timezone.ts");
 // jsdom has no layout.
 Element.prototype.scrollIntoView = () => {};
 

@@ -67,7 +67,7 @@ test("an agent deleted while its chat opens gets none", async () => {
   expect(await ensureChat(owner.db, agent.id, owner.ownerId)).toBeNull();
 });
 
-test("Stem's chat, deleted, is made again when anyone of the workspace opens it; the Audit keeps only its kind", async () => {
+test("Stem's chat, deleted, is made again when someone opens it, and the Audit names it as any agent's", async () => {
   const { owner, harness } = await setup();
   const stem = await stemOf(owner, harness.id);
   expect(await call(router.agents.chat, { agentId: stem.agentId }, { context: owner })).toEqual({ triggerId: stem.triggerId });
@@ -77,8 +77,7 @@ test("Stem's chat, deleted, is made again when anyone of the workspace opens it;
   expect(await owner.db.select({ enabled: triggers.enabled, name: triggers.name }).from(triggers).where(eq(triggers.id, triggerId))).toEqual([
     { enabled: true, name: "Chat" },
   ]);
-  // A person's Stem is theirs alone, and managers read the Audit.
   expect(await owner.db.select({ resourceId: audit.resourceId, details: audit.details }).from(audit).where(eq(audit.action, "trigger.created"))).toEqual([
-    { resourceId: null, details: { triggerKind: "manual" } },
+    { resourceId: triggerId, details: { agentId: stem.agentId, triggerName: "Chat", triggerKind: "manual" } },
   ]);
 });

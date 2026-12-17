@@ -1,4 +1,3 @@
-import { DEFAULT_TIMEZONE, knownTimezone } from "@dispand/domain/workflows/schedule";
 import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -11,6 +10,7 @@ import { StemMarks } from "../settings/StemMarks.tsx";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import { orpc } from "../../lib/api.ts";
+import { useScheduleTimezone } from "../../lib/timezone.ts";
 import { FormField } from "../settings/parts.tsx";
 import { ScheduleTriggerPanel } from "../workflow/panels/ScheduleTriggerPanel.tsx";
 import { type PollForm, PollTriggerPanel } from "./PollTriggerPanel.tsx";
@@ -23,12 +23,6 @@ const STARTS: Starts[] = ["chat", "button", "schedule", "change", "poll"];
 
 /** What a trigger's kind lets it become: a manual one moves between chat and button only. */
 const KINDS: Record<string, Starts[]> = { manual: ["chat", "button"], schedule: ["schedule"], primitive: ["change"], poll: ["poll"] };
-
-/** The browser's timezone when schedules accept it, else the default. */
-export function localTimezone(): string {
-  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
-  return knownTimezone(zone) ? zone : DEFAULT_TIMEZONE;
-}
 
 type Props = {
   agentId: string;
@@ -68,9 +62,15 @@ export function TriggerSheet({ agentId, trigger, onClose }: Props) {
   );
   const [change, setChange] = useState<ChangeConfig>(trigger?.config.kind === "primitive" ? trigger.config : { tableId: "", operations: ["updated"] });
   const [rateCap, setRateCap] = useState(trigger?.rateCap ?? 60);
+  const zone = useScheduleTimezone();
+  // A new one's zone is taken when Schedule is picked, and kept from then on.
   const [schedule, setSchedule] = useState(
-    trigger?.config.kind === "schedule" ? { cron: trigger.config.cron, timezone: trigger.config.timezone } : { cron: "0 9 * * *", timezone: localTimezone() },
+    trigger?.config.kind === "schedule" ? { cron: trigger.config.cron, timezone: trigger.config.timezone } : { cron: "0 9 * * *", timezone: "" },
   );
+  function pickStart(s: Starts) {
+    if (s === "schedule" && !schedule.timezone && zone) setSchedule({ ...schedule, timezone: zone });
+    setStarts(s);
+  }
   const [oneAtATime, setOneAtATime] = useState(trigger?.concurrency === "one-at-a-time");
   const [enabled, setEnabled] = useState(trigger?.enabled ?? true);
   const [problem, setProblem] = useState<string | null>(null);
@@ -176,7 +176,8 @@ export function TriggerSheet({ agentId, trigger, onClose }: Props) {
                   type="button"
                   role="radio"
                   aria-checked={starts === s}
-                  onClick={() => setStarts(s)}
+                  disabled={s === "schedule" && !zone}
+                  onClick={() => pickStart(s)}
                   className={cn(segment, starts === s ? "bg-surface shadow-card" : "text-muted hover:text-fg")}
                 >
                   {t(`sheet.start.${s}.label`)}

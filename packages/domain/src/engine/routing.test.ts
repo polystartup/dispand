@@ -265,7 +265,7 @@ describe("routing", () => {
       expect(await s.ask(sessionId, choice())).toMatchObject({ status: "answered", answer: { answers: { "Which region?": REFUSED_TEXT } } });
     });
 
-    test("Stem's scheduled Job, which no person started, asks its creator alone, only while it may ask people: nobody its creator didn't pick, and never the organization's owner, who can't read it", async () => {
+    test("Stem's scheduled Job, which no person started, asks as any agent's: its creator, then the organization's owner, nobody else unpicked, and no one once it may not ask people", async () => {
       const s = await setup();
       const { agentId } = await inScope({ userId: "user_bob", organizationId: s.context.organizationId, workspaceId: s.context.workspaceId }, () =>
         ensureAssistant(s.context.db, "user_bob", s.agent.harnessId, s.context.workspaceId),
@@ -290,14 +290,17 @@ describe("routing", () => {
           s.context.db.transaction((tx) => firstHop(tx, "run_stem", undefined)),
         );
       expect(await hop()).toEqual({ addresseeId: "user_bob", route: { hop: 2, reason: "noFit", tried: ["user_bob"] } });
-      // Their hop lapsed: no one else is asked.
+      // Their hop lapsed: the organization's owner, then no one else.
+      const owner = s.context.ownerId;
       const asked = { runId: "run_stem", addresseeId: "user_bob", route: { hop: 2 as const, reason: "noFit" as const, tried: ["user_bob"] } };
-      expect(await s.context.db.transaction((tx) => nextMove(tx, asked))).toEqual({ settle: NOBODY_TEXT });
+      expect(await s.context.db.transaction((tx) => nextMove(tx, asked))).toMatchObject({ addresseeId: owner, route: { hop: 3, tried: ["user_bob", owner] } });
+      const last = { runId: "run_stem", addresseeId: owner, route: { hop: 3 as const, reason: "orgOwner" as const, tried: ["user_bob", owner] } };
+      expect(await s.context.db.transaction((tx) => nextMove(tx, last))).toEqual({ settle: NOBODY_TEXT });
       await s.context.db.update(agents).set({ escalateMode: "disabled" }).where(eq(agents.id, agentId));
       expect(await hop()).toBeNull();
-      await s.context.db.update(agents).set({ escalateMode: "auto" }).where(eq(agents.id, agentId));
+      await s.context.db.update(agents).set({ escalateMode: "whitelist" }).where(eq(agents.id, agentId));
       await s.context.db.delete(workspaceMembers).where(eq(workspaceMembers.userId, "user_bob"));
-      expect(await hop()).toBeNull();
+      expect(await hop()).toEqual({ addresseeId: owner, route: { hop: 3, reason: "orgOwner", tried: [owner] } });
     });
 
     test("a Stem Job is offered no ask, even with both modes on auto: a consult it sends is refused, a question goes to the person who handed it the conflicts", async () => {
@@ -437,7 +440,7 @@ describe("routing", () => {
     const sweep = (s: Awaited<ReturnType<typeof setup>>, now: Date) =>
       inScope({ organizationId: s.context.organizationId, workspaceId: s.context.workspaceId }, () => s.engine.sweepEscalations(now));
 
-    test("a question of Stem's scheduled Job doesn't wait for a colleague who left: it goes to its creator at once, and ends unanswered once they left too", async () => {
+    test("a question of Stem's scheduled Job doesn't wait for a colleague who left: it goes to its creator at once, then to the organization's owner, as any agent's", async () => {
       const s = await setup();
       const { sessionId } = await s.start();
       await s.set({ builtIn: "assistant" });
@@ -453,8 +456,7 @@ describe("routing", () => {
       });
       await s.context.db.delete(workspaceMembers).where(eq(workspaceMembers.userId, "user_bob"));
       expect(await sweep(s, new Date())).toBe(1);
-      // Never the organization's owner, who can't read that Job.
-      expect(await s.row(q.id)).toMatchObject({ status: "answered", addresseeId: null, answer: { answers: { "Which region?": NOBODY_TEXT } } });
+      expect(await s.row(q.id)).toMatchObject({ status: "pending", addresseeId: s.context.ownerId, route: { hop: 3, reason: "orgOwner", left: "notAllowed" } });
     });
 
     test("each hop gets 72 h; a lapsed hop moves once, with a new 72 h, past someone who didn't answer", async () => {

@@ -568,7 +568,7 @@ const update = memberProcedure.input(AgentFields.extend({ id: z.string() })).han
     await escalations(tx, row.workspaceId, id, people);
     // A right taken back (an entry removed, a mode narrowed, a bundle change across `configure`) ends the consults in flight on it, at once.
     const ended = await context.engine.endConsults(tx, row.workspaceId, [id]);
-    for (const changes of await changesOf(tx, before, (await settingsOf(tx, id))!)) await recordAgentUpdated(tx, calledBy(context), current, changes);
+    for (const changes of await changesOf(tx, before, (await settingsOf(tx, id))!)) await recordAgentUpdated(tx, calledBy(context), id, changes);
     // As saved: its row and its tables, read together.
     const [saved] = await agentsWithTables(tx).where(eq(agentsTable.id, id));
     return { row: saved!, ended };
@@ -689,7 +689,7 @@ const setToolPermission = memberProcedure
     await context.db.transaction(async (tx) => {
       const written = await setPermission(tx, agent.workspaceId, input);
       if (!written) throw new ORPCError("NOT_FOUND", message("agent.notFound"));
-      await recordAgentUpdated(tx, calledBy(context), agent, written.changed ? { permissions: "changed", toolId: input.toolId } : {});
+      await recordAgentUpdated(tx, calledBy(context), agent.id, written.changed ? { permissions: "changed", toolId: input.toolId } : {});
     });
     // A Run too: it may drop the tool's older grants, which strict permissions had stopped honouring but a running session still has.
     await context.engine.narrowSessions(input.agentId, context.db);
@@ -772,7 +772,7 @@ const removeCliRule = memberProcedure
     const ofWorkspace = eq(agentsTable.workspaceId, context.access.workspaceId);
     await context.db.transaction(async (tx) => {
       const [agent] = await tx
-        .select({ id: agentsTable.id, builtIn: agentsTable.builtIn, cliRules: agentsTable.cliRules })
+        .select({ cliRules: agentsTable.cliRules })
         .from(agentsTable)
         .where(and(eq(agentsTable.id, input.id), ofWorkspace))
         .for("update");
@@ -785,7 +785,7 @@ const removeCliRule = memberProcedure
       await recordAgentUpdated(
         tx,
         calledBy(context),
-        agent,
+        input.id,
         cliRules.length === agent.cliRules.length ? {} : { permissions: "changed", harnessKind: input.cli },
       );
     });
@@ -804,7 +804,7 @@ const assistant = memberProcedure.handler(({ context }) => findAssistant(context
  * The harness the workspace's Stem is made on when its maker names none: the workspace's oldest cloud harness, else its oldest
  * CLI harness whose runner is connected now, else its oldest harness (ordered and connected as `harnesses.limits` says).
  */
-async function stemHarness(db: Db, hub: Pick<InitialContext["hub"], "isOnline">, workspaceId: string): Promise<string> {
+async function firstHarness(db: Db, hub: Pick<InitialContext["hub"], "isOnline">, workspaceId: string): Promise<string> {
   const rows = await db
     .select({ id: harnesses.id, type: harnesses.type, runnerId: harnesses.runnerId, revokedAt: runners.revokedAt })
     .from(harnesses)
@@ -818,11 +818,11 @@ async function stemHarness(db: Db, hub: Pick<InitialContext["hub"], "isOnline">,
 }
 
 /**
- * Makes the workspace's Stem on this harness (none named: `stemHarness`), or gives the one there is (as it is, on
+ * Makes the workspace's Stem on this harness (none named: `firstHarness`), or gives the one there is (as it is, on
  * its own harness).
  */
 const ensure = memberProcedure.input(z.object({ harnessId: z.string().optional() })).handler(async ({ input, context }) => {
-  const harnessId = input.harnessId ?? (await stemHarness(context.db, context.hub, context.access.workspaceId));
+  const harnessId = input.harnessId ?? (await firstHarness(context.db, context.hub, context.access.workspaceId));
   await requireHarness(context.db, context.access.workspaceId, harnessId);
   return ensureAssistant(context.db, context.actorId, harnessId, context.access.workspaceId);
 });

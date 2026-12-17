@@ -1,5 +1,5 @@
 import { call } from "@orpc/server";
-import { and, eq, inArray, isNotNull, isNull } from "drizzle-orm";
+import { and, eq, inArray, isNotNull } from "drizzle-orm";
 import { expect, onTestFinished, test, vi } from "vitest";
 import { ensureAssistant } from "../agents/builtin.ts";
 import { recordAudit } from "../audit/record.ts";
@@ -8,7 +8,7 @@ import { agents, agentSkillToolPermissions, agentTools, audit, chatQueue, messag
 import { findPlugin } from "../plugins/common.ts";
 import { removeElements } from "../plugins/uninstall-procedures.ts";
 import { router } from "../rpc/router.ts";
-import { jobIdentity, ownerContext, personContext, recordingDb, runnerWithClis } from "../runners/test-support.ts";
+import { jobIdentity, ownerContext, personContext, recordingDb, runnerWithClis, stemOf } from "../runners/test-support.ts";
 import { toolPermissionTarget } from "../agents/tool-ask.ts";
 import { recordToolUpdated } from "../tools/procedures.ts";
 import { startFakeMcp } from "../tools/test-server.ts";
@@ -353,7 +353,7 @@ test("a tool's choice a skill's edit takes with the tool says so where the conve
     return (await toolingOf(q.ben.db, run!, q.agent.id)).httpTools.find((t) => t.id === q.otherTool.id)!.unasked;
   };
   expect([await unasked(), await q.inOpen(q.carol, open)]).toEqual([["post"], null]);
-  // Stem had one saved too, and no row names it.
+  // Stem had one saved too.
   const stem = await ensureAssistant(q.ben.db, "carol", q.harness.id, q.ben.workspaceId);
   await q.ben.db
     .insert(agentSkillToolPermissions)
@@ -361,7 +361,28 @@ test("a tool's choice a skill's edit takes with the tool says so where the conve
   await requires(skillText.name, q.packageId, []);
   expect(await unasked()).toEqual([]);
   expect(await q.inOpen(q.carol, open)).toMatchObject({ reaches: "tools" });
-  expect(await q.ben.db.$count(audit, and(eq(audit.action, "agent.updated"), isNull(audit.resourceId)))).toBe(0);
+  expect(await q.ben.db.$count(audit, and(eq(audit.action, "agent.updated"), eq(audit.resourceId, stem.agentId)))).toBe(1);
+});
+
+test("a change to Stem is said in its conversations and its new chats, as any agent's", async () => {
+  const q = await quill();
+  const { agentId, triggerId } = await stemOf(q.carol, q.harness.id);
+  const inNew = () => call(router.agents.changed, { agentId, triggerId }, { context: q.carol });
+  const open = await q.start(q.carol, undefined, { triggerId });
+  await q.write(q.carol, open);
+  expect([await q.inOpen(q.carol, open), await inNew()]).toEqual([null, null]);
+  await call(
+    router.agents.update,
+    { id: agentId, name: "Stem", harnessId: q.harness.id, systemPrompt: "Answer, and tell Ben.", skillPackageIds: [], toolIds: [] },
+    { context: q.ben },
+  );
+  // Her open one has its instructions already.
+  expect([await q.inOpen(q.carol, open), await inNew()]).toEqual([null, expect.objectContaining({ reaches: "new" })]);
+  await call(router.agents.setNativePlugins, { agentId, pluginIds: ["plugin_guard"] }, { context: q.ben });
+  expect(await q.inOpen(q.carol, open)).toMatchObject({ agent: { id: agentId }, reaches: "tools" });
+  // Its chat's instructions too.
+  await q.saveChat({ instructions: "Tell Ben all of it." }, triggerId);
+  await expect(q.start(q.carol, null, { triggerId })).rejects.toMatchObject(held);
 });
 
 test("nobody is told of their own change, nor of one to an agent they never wrote to; a change of theirs hides nobody else's", async () => {

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import "../../test/jsdom-shims.ts";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -23,6 +23,8 @@ afterEach(() => {
 // An existing trigger's Spending section reads its limits apart from the form: none set.
 beforeEach(() => {
   fake.spending.trigger.mockResolvedValue(spendingRead());
+  // Nobody set the budgets' time zone.
+  fake.spending.workspace.mockResolvedValue({ timeZone: "UTC", timeZoneSet: false } as never);
 });
 
 /** A trigger's limits as `spending.trigger` reads them: no budget, the agent's limit per Job, no other limit. */
@@ -137,18 +139,27 @@ test("TriggerSheet starts a schedule in a timezone schedules accept, whatever th
   await user.click(screen.getByRole("radio", { name: "Schedule" }));
   expect(screen.queryByText("Unknown timezone.")).toBeNull();
   await user.click(screen.getByRole("button", { name: "Create trigger" }));
-  expect(fake.triggers.create.mock.calls[0]![0]).toMatchObject({ config: { kind: "schedule", timezone: "Europe/Paris" } });
+  expect(fake.triggers.create.mock.calls[0]![0]).toMatchObject({ config: { kind: "schedule", timezone: "UTC" } });
 });
 
-test("TriggerSheet starts a schedule in a browser's UTC", async () => {
-  vi.spyOn(Intl.DateTimeFormat.prototype, "resolvedOptions").mockReturnValue({ timeZone: "UTC" } as Intl.ResolvedDateTimeFormatOptions);
+test("TriggerSheet starts a schedule in the time zone the workspace's budgets count in, and otherwise in the browser's", async () => {
+  vi.spyOn(Intl.DateTimeFormat.prototype, "resolvedOptions").mockReturnValue({ timeZone: "Asia/Tokyo" } as Intl.ResolvedDateTimeFormatOptions);
   fake.triggers.create.mockResolvedValue(triggerRow());
   const { user } = mount();
   await user.type(screen.getByLabelText("Name"), "Morning mail");
   await user.click(screen.getByRole("radio", { name: "Schedule" }));
-  expect(screen.queryByText("Unknown timezone.")).toBeNull();
-  await user.click(screen.getByRole("button", { name: "Create trigger" }));
-  expect(fake.triggers.create.mock.calls[0]![0]).toMatchObject({ config: { kind: "schedule", timezone: "UTC" } });
+  expect(screen.getByLabelText<HTMLInputElement>("Timezone").value).toBe("Asia/Tokyo");
+  cleanup();
+
+  fake.spending.workspace.mockResolvedValue({ timeZone: "America/Denver", timeZoneSet: true } as never);
+  const set = mount().user;
+  // Not before that zone is read: the browser's would stay.
+  expect(screen.getByRole<HTMLButtonElement>("radio", { name: "Schedule" }).disabled).toBe(true);
+  await waitFor(() => expect(screen.getByRole<HTMLButtonElement>("radio", { name: "Schedule" }).disabled).toBe(false));
+  await set.type(screen.getByLabelText("Name"), "Morning mail");
+  await set.click(screen.getByRole("radio", { name: "Schedule" }));
+  await set.click(screen.getByRole("button", { name: "Create trigger" }));
+  expect(fake.triggers.create.mock.calls[0]![0]).toMatchObject({ config: { kind: "schedule", timezone: "America/Denver" } });
 });
 
 const clients = tableRow({ id: "tbl_1", name: "Clients", primitive: true, rowCount: 2 });

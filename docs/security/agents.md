@@ -136,8 +136,8 @@
   (which agents that may consult it read), change the same way: a person on the agent's page,
   or an approved `agents_create` or `agents_update` item. An entry never names an agent
   with `configure` for one without it, nor the agent itself; an agent with `configure` may name
-  agents with it and without it (below). Nothing consults Stem.
-  "Let Stem deal with it" hands an update's conflicts to one Job of the Assistant that holds a
+  agents with it and without it (below), Stem as any other.
+  "Let Stem deal with it" hands an update's conflicts to one Job of Stem's that holds a
   single tool, `plugin_decide`, and nothing else of Dispand's (no row, configuration, proposal or
   memory tool, no skill, installed tool or consult), because its prompt carries the plugin's new
   text: whatever that text says, the Job can only decide the fields handed to it. A decision
@@ -293,8 +293,7 @@
   text when the agent's escalation is disabled now, whatever tool asked and whatever the Job's
   start listed; else the person `to` names only when the Job's start listed them and the mode
   still allows them, else the agent's creator (a workflow run's: the workflow's creator) while
-  `authorize` admits them, else the organization's owner, but never for a Job of Stem's: its question ends unanswered,
-  and it names another member only once a person picks them or chooses Auto
+  `authorize` admits them, else the organization's owner, Stem's Jobs as any agent's
   (Stem is made on Whitelist with nobody picked, and migration 0182 sets one that asked nobody so too). A `to` that resolves to nobody is
   neither stored nor audited. In a chat, the person talking is asked, whatever the mode. Being
   addressed lets a person answer a question, checked again in the transaction that records the

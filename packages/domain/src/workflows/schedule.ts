@@ -3,9 +3,6 @@ import { type Message, say } from "../messages/index.ts";
 
 // Pure: imported by the web editor too (`@dispand/domain/workflows/schedule`).
 
-/** Where a new schedule's times are read, and the one the editor doesn't name. */
-export const DEFAULT_TIMEZONE = "Europe/Paris";
-
 /** What a schedule trigger gives the steps after it. */
 export const SCHEDULE_OUTPUTS = ["scheduled_for"] as const;
 
@@ -16,8 +13,6 @@ export type SchedulePreset =
   | { kind: "weekdays"; time: string }
   | { kind: "weekly"; weekday: 0 | 1 | 2 | 3 | 4 | 5 | 6; time: string }
   | { kind: "monthly"; day: number; time: string };
-
-const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"] as const;
 
 /**
  * Whether schedules can be read in `timezone`: any zone `Intl.DateTimeFormat` takes, `UTC` and
@@ -204,34 +199,4 @@ export function fromCron(cron: string): SchedulePreset | null {
   const day = dow === "*" ? num(dom, 28, 1) : null;
   if (day !== null) return { kind: "monthly", day, time };
   return null;
-}
-
-/** The schedule in words: "Every weekday at 09:00"; the timezone named when it isn't Paris. */
-export function describeSchedule(cron: string, timezone: string): string {
-  const p = fromCron(cron);
-  const text = (() => {
-    switch (p?.kind) {
-      case undefined:
-        return `Custom: ${cron.trim()}`;
-      case "hourly":
-        return `Every hour at :${pad(p.minute)}`;
-      case "daily":
-        return `Every day at ${p.time}`;
-      case "weekdays":
-        return `Every weekday at ${p.time}`;
-      case "weekly":
-        return `Every ${WEEKDAYS[p.weekday]} at ${p.time}`;
-      case "monthly":
-        return `Every month on day ${p.day} at ${p.time}`;
-    }
-  })();
-  return timezone === DEFAULT_TIMEZONE ? text : `${text} (${timezone})`;
-}
-
-/** A new schedule trigger: weekdays at 09:00, Paris time. */
-export function scheduleTrigger(id: string) {
-  return {
-    type: "schedule" as const,
-    field: { id, key: "schedule", type: "schedule" as const, label: "Schedule", cron: "0 9 * * 1-5", timezone: DEFAULT_TIMEZONE },
-  };
 }

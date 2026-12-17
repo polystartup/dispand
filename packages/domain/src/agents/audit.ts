@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, isNull, notInArray, or } from "drizzle-orm";
+import { and, asc, eq, inArray, notInArray, or } from "drizzle-orm";
 import type { AuditDetails } from "../audit/model.ts";
 import { type AuditEntry, recordAudit } from "../audit/record.ts";
 import type { Tx } from "../db/client.ts";
@@ -11,16 +11,16 @@ type By = Pick<AuditEntry, "ownerId" | "actor"> & { workspaceId: string; jobId?:
 
 /**
  * Records that an agent was changed, in the change's transaction: who, which agent and which kinds of
- * settings, never their content. Stem isn't named, as its triggers aren't.
+ * settings, never their content.
  */
-export async function recordAgentUpdated(tx: Tx, by: By, agent: Pick<typeof agents.$inferSelect, "id" | "builtIn">, details: AgentChanges = {}): Promise<void> {
-  await recordAudit(tx, { ...by, action: "agent.updated", resource: { type: "agent", id: agent.builtIn ? null : agent.id }, details });
+export async function recordAgentUpdated(tx: Tx, by: By, agentId: string, details: AgentChanges = {}): Promise<void> {
+  await recordAudit(tx, { ...by, action: "agent.updated", resource: { type: "agent", id: agentId }, details });
 }
 
 /**
  * What is about to be removed, by id, may be something agents that stay have. Called before the removal; what it returns, called
  * after, in the same transaction, records it for each of them, as a save of theirs, or of its native plugins, would have. Not for
- * Stem, which no row names, nor for an agent given all the tables, or all the agents to ask: it still has them all.
+ * an agent given all the tables, or all the agents to ask: it still has them all.
  */
 export async function beforeRemoval(tx: Tx, gone: Partial<Record<"agents" | "skills" | "tools" | "tables" | "nativePlugins", string[]>>) {
   const { agents: consulted = [], skills = [], tools = [], tables = [], nativePlugins = [] } = gone;
@@ -44,12 +44,12 @@ export async function beforeRemoval(tx: Tx, gone: Partial<Record<"agents" | "ski
   const ungranted = new Set(granted.map((a) => a.id));
   return async (by: By) => {
     const left = await tx
-      .select({ id: agents.id, builtIn: agents.builtIn })
+      .select({ id: agents.id })
       .from(agents)
-      .where(and(inArray(agents.id, [...lose, ...ungranted]), isNull(agents.builtIn)))
+      .where(inArray(agents.id, [...lose, ...ungranted]))
       .orderBy(asc(agents.id));
     for (const agent of left) {
-      if (lose.has(agent.id)) await recordAgentUpdated(tx, by, agent, { access: "changed" });
+      if (lose.has(agent.id)) await recordAgentUpdated(tx, by, agent.id, { access: "changed" });
       if (!ungranted.has(agent.id)) continue;
       // Its other ones: the plugin's own row, and this grant with it, may go last.
       const items = await tx.$count(agentNativePlugins, and(eq(agentNativePlugins.agentId, agent.id), notInArray(agentNativePlugins.pluginId, nativePlugins)));

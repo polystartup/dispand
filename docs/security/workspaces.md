@@ -167,9 +167,8 @@
   becomes the workspace's to read: the kept one's instructions, and the name and instructions of every trigger, the ones that moved to it turned off.
   A deleted person's unshared conversations with it go with them, as with any agent.
   (`db/one-stem-migration.test.ts` compares what each person reads before and after.)
-  No Job consults Stem, whatever the asking agent's consult mode: the check runs when a consult opens and again when its answer
-  is delivered. Stem consults every agent by default (we decided Stem answers for the whole workspace), and none it isn't allowed
-  to. Its question becomes the input of the consulted agent's Job. Asked in a conversation, that Job belongs to it and only its
+  Stem consults and is consulted as any agent with `configure`: the check runs when a consult opens and again when its answer
+  is delivered. Only its starting mode differs, every agent (we decided Stem answers for the whole workspace). Its question becomes the input of the consulted agent's Job. Asked in a conversation, that Job belongs to it and only its
   person reads it; asked by a scheduled review, it is in none and the workspace's members read it.
 - **Spending is the workspace's to read, and names no conversation.** Every member reads the month's spend by agent, trigger,
   harness and model, every budget, limit per Job and model price, Stem's like any other's. Where an agent's conversations are few, its total
