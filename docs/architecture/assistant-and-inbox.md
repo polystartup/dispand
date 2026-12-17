@@ -253,7 +253,8 @@
   comes back to the conversation (`/assistant` for a Job of an enabled chat trigger, the Job's page
   for a button, scheduled or other Job), and `CatalogSettings` for a manager, with app-written instructions that open.
   What is done stays, ticked, under a count of the person's steps; a list done whole is folded when the
-  conversation is opened again. The platform skill's done
+  conversation is opened again. `components/chat/SetupBar.tsx` shows its person the next required
+  step above the composer, from the same read and with the same rows. The platform skill's done
   rule (`references/setup.md`) tells the agent to call a setup ready only when it is.
   A step done from the card wakes the conversation's agent with no message from its person
   (`Engine.wakeChat`, `engine/chats.ts`): the sign-in's callback (`finishFlow`) and

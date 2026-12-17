@@ -214,12 +214,23 @@
     "askDraft": "About “{{step}}”: ",
     "about": {
       "tool-sign-in": "Sign in to {{name}}",
-      "tool-settings": "The settings of {{name}}",
-      "harness": "An AI model for {{name}}",
-      "runner": "A runner for {{name}}",
-      "runnerAway": "The runner of {{name}}",
-      "set-up": "Setting up {{name}}"
+      "tool-settings": "Enter the settings of {{name}}",
+      "harness": "Connect an AI model for {{name}}",
+      "runner": "Connect a runner for {{name}}",
+      "runnerAway": "Start the runner of {{name}}",
+      "set-up": "Set up {{name}}"
     },
+    "do": {
+      "tool-sign-in": "Sign in",
+      "tool-settings": "Enter settings",
+      "harness": "Connect",
+      "runner": "Connect",
+      "runnerAway": "See how",
+      "set-up": "Set up",
+      "asked": "Mark as done"
+    },
+    "bar": "Next step",
+    "next": "Next: {{step}}",
     "cant": "I can’t do this",
     "canAfterAll": "I can do it after all",
     "youCant": "You said you can’t.",

@@ -176,6 +176,10 @@ Status: Prototype
     a step: the card then shows what the agent does instead, or the agent looks for another way. "Ask
     about this" starts a question in the message box, which the person finishes and sends. The agent
     is told never to ask for a key or a password in a step.
+    While a required step is theirs to do, the person of the conversation also sees the next one in
+    a line above the message box, once the card has scrolled away too: what it is, how many are
+    done and its action. The line opens on the whole list, and goes once nothing required is left
+    for them.
     A plugin's table definitions are set up from its row (Settings, Plugins, Installed, Set up):
     the owner ticks them, reads the same changes a proposal would list, and makes them. A setup
     that stops keeps what it made, and the next one goes on from there: it reuses the tables and
