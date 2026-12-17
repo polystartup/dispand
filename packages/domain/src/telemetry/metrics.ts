@@ -106,7 +106,7 @@ export const METRICS = {
   "dispand.setup.cards": [],
   // A drafted agent kept in a setup's generated plugin (`plugins/drafts.ts`): ok, or refused.
   "dispand.setup.drafts": ["dispand.result"],
-  // Steps an agent asked its person to do (`platform/setup-steps.ts`), and each one the person ticked (done) or unticked (open).
+  // Steps an agent asked its person to do (`platform/setup-steps.ts`), and each one the person ticked (done), unticked (open) or said they can't do (cant).
   "dispand.setup.steps": [],
   "dispand.setup.ticks": ["dispand.result"],
   // A setup's step done waking its conversation (`engine/chats.ts`, `wakeChat`): woken, or skipped (busy, held, not its card's).

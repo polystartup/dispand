@@ -194,6 +194,7 @@ async function pastRun(
     runId: id,
     title: "Tell Bob's bank",
     note: "He earns 3,000",
+    otherwise: "Read bob.md instead",
     instructions: ["Open bob.md"],
     required: true,
     state: "done",

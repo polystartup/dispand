@@ -61,6 +61,7 @@
     },
     "conversation": {
       "shared": "Conversation partagée avec l’espace de travail",
+      "stepDeclined": "Étape de mise en place que la personne ne peut pas faire",
       "stepTicked": "Étape de mise en place cochée",
       "stepUnticked": "Étape de mise en place décochée",
       "unshared": "Conversation plus partagée"

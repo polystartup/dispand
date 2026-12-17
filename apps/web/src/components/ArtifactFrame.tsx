@@ -23,8 +23,8 @@ const THEME_SOURCES: Parameters<typeof useThemeTokens>[1] = {
   "--font-sans": "--font",
 };
 
-/** Puts an artifact's prompt in the composer's draft, which the owner still sends; absent where there is no composer. */
-export const DraftPrompt = createContext<((text: string) => void) | undefined>(undefined);
+/** Adds `text` to the reader's draft, never sent for them; `focus` takes them to the message box. Undefined where they can't write. */
+export const DraftPrompt = createContext<((text: string, focus?: boolean) => void) | undefined>(undefined);
 
 /**
  * An agent's code, running alone in its frame: in the chat as soon as its reader clicks Run, or as
@@ -61,7 +61,7 @@ export function ArtifactFrame({
     // sizes it (below) through every window resize. So it scrolls whenever its content is taller, whatever the frame would decide.
     css: "html { overflow-y: auto !important; }",
     ...(expanded ? {} : { maxHeight: 480 }),
-    ...(prompt ? { onPrompt: prompt } : {}),
+    ...(prompt ? { onPrompt: (text: string) => prompt(text) } : {}),
     onCallTool: calls,
     onOpenLink: (url) => {
       // The address the owner reads stays the one Open opens: a later request waits for the dialog to close.

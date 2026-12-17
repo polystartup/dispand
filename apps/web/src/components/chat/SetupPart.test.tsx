@@ -18,7 +18,7 @@ const { fake } = await import("../../test/fake-api.ts");
 const { generatedPlugin, runnerRow, toolRow } = await import("../../test/fixtures.ts");
 const { createQueryClient } = await import("../../lib/query-client.ts");
 const { WorkspaceScope } = await import("../../lib/workspace.tsx");
-const { ChatThread } = await import("./Thread.tsx");
+const { ChatInput, ChatThread } = await import("./Thread.tsx");
 
 afterEach(() => {
   cleanup();
@@ -65,7 +65,7 @@ function mount(role: "owner" | "member", snapshot = run(), person?: string) {
   const view = (snap: RunSnapshot) => (
     <WorkspaceScope workspaces={[{ organizationId: "o", workspaceId: "w", name: "Acme", role }]} w="w">
       <QueryClientProvider client={client}>
-        <ChatThread run={snap} chatStepId="s_chat" canSend onSend={async () => {}} person={person} />
+        <ChatThread run={snap} chatStepId="s_chat" canSend onSend={async () => {}} person={person} composer={<ChatInput aria-label="Message" />} />
       </QueryClientProvider>
     </WorkspaceScope>
   );
@@ -313,6 +313,7 @@ const asked = (id: string, over: Record<string, unknown> = {}) => ({
   title: "Add a sender",
   note: null,
   instructions: ["Open [the settings](https://mail.example/settings).", "Choose **Add**."],
+  otherwise: null,
   required: true,
   state: "open" as const,
   changedAt: null,
@@ -349,7 +350,7 @@ test("SetupPart › the person opens an asked step's instructions without tickin
     ready: true,
   });
   await user.click(box);
-  expect(fake.tools.tickSetupStep).toHaveBeenCalledWith({ runId: "run_1", stepId: "sts_1", done: true }, expect.anything());
+  expect(fake.tools.tickSetupStep).toHaveBeenCalledWith({ runId: "run_1", stepId: "sts_1", state: "done" }, expect.anything());
   expect(await within(card()).findByText("Everything needed is done")).toBeTruthy();
   expect(box.checked).toBe(true);
   expect(how.getAttribute("aria-expanded")).toBe("true");
@@ -430,4 +431,41 @@ test("SetupPart › finished steps stay, ticked and counted; a list done whole i
   expect(within(card()).queryByText("Gmail")).toBeNull();
   await user.click(folded);
   expect(within(card()).getByText("Gmail")).toBeTruthy();
+});
+
+test("SetupPart › the person says they can't do a step: the card says what the agent does instead, until they can after all", async () => {
+  const base = { made: false, title: null, steps: [], done: [], waiting: 0 };
+  const other = asked("sts_2", { title: "Find your VAT number", instructions: [] });
+  fake.tools.setupReadiness.mockResolvedValue({ ...base, asked: [asked("sts_1"), other], ready: false });
+  fake.tools.tickSetupStep.mockResolvedValue(undefined as never);
+  const { user } = mount("owner");
+  await user.click(await within(card()).findByRole("button", { name: /Add a sender/ }));
+  const cant = { state: "cant" as const, otherwise: "I’ll reply from your own address instead." };
+  fake.tools.setupReadiness.mockResolvedValue({ ...base, asked: [asked("sts_1", cant), asked("sts_2", { ...other, state: "cant" })], ready: false });
+  await user.click(within(card()).getByRole("button", { name: "I can’t do this" }));
+  expect(fake.tools.tickSetupStep).toHaveBeenCalledWith({ runId: "run_1", stepId: "sts_1", state: "cant" }, expect.anything());
+  expect(await within(card()).findByText("You said you can’t. I’ll reply from your own address instead.")).toBeTruthy();
+  // No other way known yet for the second: it is still to do.
+  expect(within(card()).getByText("You said you can’t. The agent looks for another way.")).toBeTruthy();
+  expect(within(card()).getByText("1 step before it can run")).toBeTruthy();
+  expect(within(card()).getByText("0 of 1 done")).toBeTruthy();
+
+  const can = within(card()).getByRole("button", { name: "I can do it after all" });
+  expect(document.activeElement).toBe(can);
+  await user.click(can);
+  expect(fake.tools.tickSetupStep).toHaveBeenLastCalledWith({ runId: "run_1", stepId: "sts_1", state: "open" }, expect.anything());
+});
+
+test("SetupPart › asking about a step adds to the draft and takes the person to it, sending nothing", async () => {
+  fake.tools.setupReadiness.mockResolvedValue({ made: true, title: null, steps: [step(gmail)], done: [], asked: [asked("sts_1")], waiting: 0, ready: false });
+  const { user } = mount("owner");
+  const input = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Message" });
+  await user.type(input, "Thanks");
+  await user.click(await within(card()).findByRole("button", { name: /Add a sender/ }));
+  await user.click(within(card()).getByRole("button", { name: "Ask about this" }));
+  expect(input.value).toBe("Thanks\n\nAbout “Add a sender”: ");
+  expect(document.activeElement).toBe(input);
+  await user.click(within(card()).getByRole("button", { name: /How to do this/ }));
+  await user.click(within(card()).getAllByRole("button", { name: "Ask about this" })[0]!);
+  expect(input.value).toContain("About “Sign in to Gmail”: ");
 });

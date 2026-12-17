@@ -1360,7 +1360,8 @@ export const proposals = pgTable(
   (t) => [index("proposals_run_idx").on(t.runId), oneOf(t.status, PROPOSAL_STATUSES)],
 );
 
-export const SETUP_STEP_STATES = ["open", "done"] as const;
+/** `cant`: its person said they can't do it. */
+export const SETUP_STEP_STATES = ["open", "done", "cant"] as const;
 /**
  * What a conversation's agent asked its person to do themselves (`platform/setup-steps.ts`), shown on the setup card: the
  * agent's words, and the person's own word on whether it is done. They grant nothing.
@@ -1376,11 +1377,13 @@ export const setupSteps = pgTable(
     title: text("title").notNull(),
     note: text("note"),
     instructions: jsonb("instructions").$type<string[]>().notNull(),
+    // What the agent does instead when its person can't: with it, a step they can't do holds nothing back.
+    otherwise: text("otherwise"),
     // A required one holds the setup's `ready` back.
     required: boolean("required").notNull(),
     state: text("state", { enum: SETUP_STEP_STATES }).notNull().default("open"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-    // When its person last ticked or unticked it.
+    // When its person last changed its state.
     changedAt: timestamp("changed_at", { withTimezone: true }),
   },
   (t) => [index("setup_steps_run_idx").on(t.runId, t.position), oneOf(t.state, SETUP_STEP_STATES)],

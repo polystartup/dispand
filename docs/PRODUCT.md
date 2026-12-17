@@ -172,8 +172,10 @@ Status: Prototype
     short line and instructions that open. The person of the conversation ticks them; others who read it see them
     without the box. A tick is the person's word that it is done: it approves nothing, and the agent
     is told nobody checked it. The agent carries on once the last required step is done, whatever
-    it was doing meanwhile; an optional step holds nothing back. The agent is told never to
-    ask for a key or a password in a step.
+    it was doing meanwhile; an optional step holds nothing back. The person may also say they can't do
+    a step: the card then shows what the agent does instead, or the agent looks for another way. "Ask
+    about this" starts a question in the message box, which the person finishes and sends. The agent
+    is told never to ask for a key or a password in a step.
     A plugin's table definitions are set up from its row (Settings, Plugins, Installed, Set up):
     the owner ticks them, reads the same changes a proposal would list, and makes them. A setup
     that stops keeps what it made, and the next one goes on from there: it reuses the tables and

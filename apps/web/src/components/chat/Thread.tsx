@@ -530,12 +530,14 @@ function ChatThreadView({
   const empty = !!removed || (messages.length === 0 && run?.steps.find((s) => s.id === chatStepId)?.status !== "failed");
   const questions = new Map((run?.questions ?? []).map((q) => [q.id, q]));
   const stacks = proposalStacks(messages, (id) => !!questions.get(id)?.proposalId);
+  const root = useRef<HTMLDivElement>(null);
   // An artifact's prompt goes after the draft, as the owner's words given back do (`ChatSessionHost`).
   const draft = useCallback(
-    (text: string) => {
+    (text: string, focus = false) => {
       const composer = runtime.thread.composer;
       const current = composer.getState().text;
       composer.setText(current.trim() ? `${current}\n\n${text}` : text);
+      if (focus) root.current?.querySelector<HTMLTextAreaElement>('textarea[name="input"]')?.focus();
     },
     [runtime],
   );
@@ -545,7 +547,7 @@ function ChatThreadView({
         <DraftPrompt.Provider value={canDraft && composer ? draft : undefined}>
           <Questions.Provider value={questions}>
             <Stacks.Provider value={stacks}>
-              <ThreadPrimitive.Root className="relative flex min-h-0 flex-1 flex-col">
+              <ThreadPrimitive.Root ref={root} className="relative flex min-h-0 flex-1 flex-col">
                 <ThreadPrimitive.Viewport
                   className={
                     centeredWelcome
