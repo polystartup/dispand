@@ -78,7 +78,7 @@ export function BuiltPage({
             {t(latest.tableGone ? "page.tableGone" : "page.broken")}
           </p>
           <div className="flex flex-wrap max-sm:-ml-3">
-            <Button variant="ghost" onClick={() => void askAgent(t("page.fixDraft", { title: page.title, id }), id)}>
+            <Button variant="ghost" onClick={() => void askAgent(t("page.fixDraft", { title: page.title }), id)}>
               {t("page.askFix")}
             </Button>
             {latest.version > 1 && (
