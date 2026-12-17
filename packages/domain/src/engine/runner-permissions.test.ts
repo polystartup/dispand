@@ -1,7 +1,8 @@
+import { givePermissions } from "../agents/test-support.ts";
 import { call } from "@orpc/server";
-import { and, eq } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { expect, test, vi } from "vitest";
-import { agentTools, runs, stepRuns, tools } from "../db/schema.ts";
+import { runs, stepRuns, tools } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
 import { jobStepOf, launchedStep, pendingQuestion } from "../runners/test-support.ts";
 import { type Numbered, startedJob, waitFor } from "../runners/test-support-runner.ts";
@@ -30,11 +31,7 @@ test("an update narrows against what the session had: unasked where both let it,
 });
 
 /** Lets only `run` run unasked on the Job's agent, straight in its row: no update goes for it. */
-const runOnly = (s: Awaited<ReturnType<typeof startedJob>>, run: string[]) =>
-  s.context.db
-    .update(agentTools)
-    .set({ unasked: run })
-    .where(and(eq(agentTools.agentId, s.agentId), eq(agentTools.toolId, "tool_mail")));
+const runOnly = (s: Awaited<ReturnType<typeof startedJob>>, run: string[]) => givePermissions(s.context.db, s.agentId, "tool_mail", { unasked: run });
 
 /** What the session's step stored as its runner session's permissions. */
 const stored = async (s: Awaited<ReturnType<typeof startedJob>>, sessionId = s.sessionId) =>

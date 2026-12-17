@@ -2233,15 +2233,42 @@ export const agentTools = pgTable(
     toolId: text("tool_id")
       .notNull()
       .references(() => tools.id),
-    // The tool's actions that run without asking the owner, for this agent; other enabled
-    // actions ask before use. Filled from the actions' read-only hints when a person adds the tool,
-    // then changed by a person only: taking an action off the asking ones is a grant.
+    // Until 0189, what the agent may do with it: now `agent_tool_decisions`. Read by nothing, and gone a release later.
     unasked: jsonb("unasked").$type<string[]>().notNull().default([]),
     denied: jsonb("denied").$type<string[]>().notNull().default([]),
-    // The strict target (`toolPermissionTarget` with versions) `unasked` was written for under strict permissions; null when written without.
     strictTarget: text("strict_target"),
   },
   (t) => [primaryKey({ columns: [t.agentId, t.toolId] }), index("agent_tools_tool_idx").on(t.toolId)],
+);
+
+const TOOL_DECISIONS = ["run", "ask", "off"] as const;
+
+/**
+ * What an agent may do with a tool's action, as a person decided it, whichever way the agent has the tool: one row per
+ * action, written only by `agents/tool-ask.ts`. No row: it asks. An Off or an Ask holds as long as the agent and the tool
+ * exist. A Run ends when the agent loses the tool, when the tool is pointed at another server, or when its server stops
+ * listing the action; under strict permissions, it holds only for what was reviewed (`strictTarget`).
+ */
+export const agentToolDecisions = pgTable(
+  "agent_tool_decisions",
+  {
+    agentId: text("agent_id")
+      .notNull()
+      .references(() => agents.id, { onDelete: "cascade" }),
+    toolId: text("tool_id")
+      .notNull()
+      .references(() => tools.id, { onDelete: "cascade" }),
+    action: text("action").notNull(),
+    decision: text("decision", { enum: TOOL_DECISIONS }).notNull(),
+    // Of a Run alone.
+    strictTarget: text("strict_target"),
+  },
+  (t) => [
+    primaryKey({ columns: [t.agentId, t.toolId, t.action] }),
+    index("agent_tool_decisions_tool_idx").on(t.toolId),
+    oneOf(t.decision, TOOL_DECISIONS),
+    check("agent_tool_decisions_strict_target_check", sql`${t.decision} = 'run' or ${t.strictTarget} is null`),
+  ],
 );
 
 /** The tables an agent's Jobs may work on while its `all_tables` is false: gone with the table or the agent. */
@@ -2258,11 +2285,7 @@ export const agentTables = pgTable(
   (t) => [primaryKey({ columns: [t.agentId, t.tableId] }), index("agent_tables_table_idx").on(t.tableId)],
 );
 
-/**
- * The same two lists as `agent_tools`, for a tool the agent gets only with a skill package
- * (`agents/tool-ask.ts`). A row holds while its package is the agent's and still requires the
- * tool, and only for the tool's `target` (`toolPermissionTarget`) it was written for.
- */
+/** Until 0189, what an agent may do with a tool its skills bring: now `agent_tool_decisions`. Read by nothing, and gone a release later. */
 export const agentSkillToolPermissions = pgTable(
   "agent_skill_tool_permissions",
   {

@@ -10,6 +10,8 @@ import { parse, where } from "../test-support-source.ts";
 const SRC = join(import.meta.dirname, "..");
 /** `agent-print.ts` only hashes them, with all an agent is made of: it decides nothing with them. */
 const OWNERS = ["agents/tool-ask.ts", "db/schema.ts", "engine/agent-print.ts"];
+/** Where they are saved, and the older places that nothing reads any more. */
+const PERMISSIONS = ["agentToolDecisions", "agentSkillToolPermissions"];
 /** `agent_tools`' columns that say which tools, not what may be done with them. */
 const MEMBERSHIP = ["agentId", "toolId"];
 
@@ -21,10 +23,10 @@ function uses(source: ts.SourceFile): string[] {
     if (!ts.isIdentifier(node)) return;
     // Imported under another name, its uses would go unseen.
     if (ts.isImportSpecifier(node.parent)) {
-      if (node.parent.propertyName === node && ["agentTools", "agentSkillToolPermissions"].includes(node.text)) found.push(where(node));
+      if (node.parent.propertyName === node && ["agentTools", ...PERMISSIONS].includes(node.text)) found.push(where(node));
       return;
     }
-    if (node.text === "agentSkillToolPermissions") found.push(where(node));
+    if (PERMISSIONS.includes(node.text)) found.push(where(node));
     if (node.text !== "agentTools") return;
     const parent = node.parent;
     if (ts.isPropertyAccessExpression(parent) && parent.expression === node) {
@@ -47,9 +49,13 @@ function uses(source: ts.SourceFile): string[] {
 test("only tool-ask.ts reads or writes what an agent may do with its tools", () => {
   const files = readdirSync(SRC, { recursive: true, encoding: "utf8" })
     .map((f) => f.replaceAll("\\", "/"))
-    .filter((f) => f.endsWith(".ts") && !f.endsWith(".test.ts") && !OWNERS.includes(f));
+    .filter((f) => f.endsWith(".ts") && !/\.test\.ts$|test-support/.test(f) && !OWNERS.includes(f));
   expect(files.length).toBeGreaterThan(100);
-  expect(files.flatMap((f) => (readFileSync(join(SRC, f), "utf8").match(/agentTools|agentSkillToolPermissions/) ? uses(parse(join(SRC, f))) : []))).toEqual([]);
+  expect(
+    files.flatMap((f) =>
+      readFileSync(join(SRC, f), "utf8").match(/agentTools|agentToolDecisions|agentSkillToolPermissions/) ? uses(parse(join(SRC, f))) : [],
+    ),
+  ).toEqual([]);
 });
 
 test.each([
@@ -60,6 +66,7 @@ test.each([
   ["tx.delete(agentTools).where(eq(agentTools.toolId, id)).returning();", 1],
   ["tx.insert(agentTools).values({ agentId, toolId, denied });", 1],
   ["tx.delete(agentSkillToolPermissions);", 1],
+  ["db.select({ action: agentToolDecisions.action }).from(agentToolDecisions);", 2],
   ["const table = agentTools;", 1],
   ['import { agentTools as chosen } from "../db/schema.ts";', 1],
   ['import * as schema from "../db/schema.ts";\ndb.select().from(schema.agentTools);', 1],

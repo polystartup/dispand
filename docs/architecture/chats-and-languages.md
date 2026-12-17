@@ -85,7 +85,7 @@ before this was kept says nothing until its person writes there again.
 We chose that a message never waits for the line. The page sends the hash it said it for with the message (`updateSeen`), and the line
 goes. An update made since, or one the page had not said yet, shows after the message: the hash kept is always one read before the message
 went, so no update is missed. With strict permissions on, any save of the agent counts, as it ends what the agent ran without asking, and so do an action turned off and on and a listing that failed. So
-does the operator sealing stored credentials with another key.
+does the operator sealing stored credentials with another key, and an upgrade that changes what the hash holds.
 
 A continued chat's visible messages, attachments, and questions keep
 their IDs. A failed workflow's steps after the chat that never started wait for it again; steps

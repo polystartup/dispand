@@ -1,7 +1,8 @@
 import { ORPCError } from "@orpc/server";
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
-import { askAgain, strictPermissionsOf } from "../agents/tool-ask.ts";
+import { recordAgentUpdated } from "../agents/audit.ts";
+import { askAgain, endUnlistedRuns } from "../agents/tool-ask.ts";
 import { type Holder } from "../agents/usage.ts";
 import type { Db, Tx } from "../db/client.ts";
 import { posix } from "node:path";
@@ -309,22 +310,20 @@ export const sameTool = (secrets: SecretBox, a: Row, b: Row) =>
   toolMark(secrets, a) === toolMark(secrets, b) && (a.oauthSealed === b.oauthSealed || signInMark(secrets, a.id, a.oauthSealed) !== UNOPENED);
 
 /**
- * Lists the tool's actions again and stores them, or the reason it failed (the last actions
- * stay). The reason is a `ToolError`'s short text, never the server's answer.
+ * Stores what a listing of `row` gave, or why it failed, while the tool still stands for what was asked (a runner's, at the
+ * permission revision it was asked at too): an answer from a server it has left since, or to a question older than the last one
+ * answered, never overwrites what was listed since, nor ends a Run given since. Dropped, the next refresh asks again. The Runs of
+ * the actions the server no longer lists end with it, each agent's in its Audit: no one's doing but the server's.
  */
-export async function refreshActions(db: Db, secrets: SecretBox, connector: ToolConnector, row: Row): Promise<Row> {
-  let values: Partial<Row>;
-  try {
-    values = { actions: await connector.listActions(connectionTarget(db, secrets, row)), actionsError: null, refreshedAt: new Date() };
-  } catch (error) {
-    if (!(error instanceof ToolError)) logError("tools.refresh failed", error, { ref: row.id });
-    values = { actionsError: error instanceof ToolError ? error.stored : stored("tools.fail.listFailed") };
-  }
+async function storeListing(db: Db, row: Row, asked: Date, values: Partial<Row>, same: (now: Row) => boolean): Promise<Row> {
   const updated = await db.transaction(async (tx) => {
     const [now] = await tx.select().from(toolsTable).where(eq(toolsTable.id, row.id)).for("update");
-    // Pointed elsewhere or signed in otherwise meanwhile: neither the actions nor the failure is about what the tool is now.
-    if (!now || !sameTool(secrets, now, row)) return now;
-    return (await tx.update(toolsTable).set(values).where(eq(toolsTable.id, row.id)).returning())[0];
+    if (!now || !same(now) || (now.refreshedAt && now.refreshedAt > asked)) return now;
+    const [updated] = await tx.update(toolsTable).set(values).where(eq(toolsTable.id, row.id)).returning();
+    if (!values.actions) return updated;
+    const by = { workspaceId: now.workspaceId, ownerId: null, actor: { type: "scheduler" as const } };
+    for (const agentId of await endUnlistedRuns(tx, updated!)) await recordAgentUpdated(tx, by, agentId, { toolId: row.id, reason: "unlisted" });
+    return updated;
   });
   // Deleted meanwhile: what was listed belongs to nobody.
   if (!updated) throw new ORPCError("NOT_FOUND", message("tools.notFound"));
@@ -332,10 +331,27 @@ export async function refreshActions(db: Db, secrets: SecretBox, connector: Tool
 }
 
 /**
+ * Lists the tool's actions again and stores them, or the reason it failed (the last actions
+ * stay). The reason is a `ToolError`'s short text, never the server's answer.
+ */
+export async function refreshActions(db: Db, secrets: SecretBox, connector: ToolConnector, row: Row): Promise<Row> {
+  const asked = new Date();
+  let values: Partial<Row>;
+  try {
+    values = { actions: await connector.listActions(connectionTarget(db, secrets, row)), actionsError: null, refreshedAt: asked };
+  } catch (error) {
+    if (!(error instanceof ToolError)) logError("tools.refresh failed", error, { ref: row.id });
+    values = { actionsError: error instanceof ToolError ? error.stored : stored("tools.fail.listFailed") };
+  }
+  return storeListing(db, row, asked, values, (now) => sameTool(secrets, now, row));
+}
+
+/**
  * Asks the tool's runner to list its actions, and stores them or the reason it failed (the last
  * actions stay). The reason is the runner's own words, or "runner offline".
  */
 export async function refreshRunnerActions(db: Db, hub: Pick<RunnerHub, "request">, row: Row): Promise<Row> {
+  const asked = new Date();
   let values: Partial<Row>;
   const target = await runnerTarget(db, row);
   if (typeof target === "object" && "error" in target) values = { actionsError: target.error };
@@ -343,33 +359,21 @@ export async function refreshRunnerActions(db: Db, hub: Pick<RunnerHub, "request
     try {
       const reply = await hub.request(row.runnerId!, { type: "tool.discover", requestId: newId("req"), tool: target });
       values = reply.actions
-        ? { actions: reply.actions, actionsError: null, refreshedAt: new Date() }
+        ? { actions: reply.actions, actionsError: null, refreshedAt: asked }
         : { actionsError: reply.error === undefined ? stored("tools.fail.runnerNoActions") : plainText(reply.error) };
     } catch (error) {
       if (!(error instanceof RunnerRequestFailed)) throw error;
       values = { actionsError: stored(error.message === "timed out" ? "tools.fail.runnerTimeout" : "tools.fail.runnerOffline") };
     }
   }
-  // Only while the tool still stands for what was asked, at the permission revision it was asked at:
-  // a reply from a runner it has left (moved, re-pointed since), or one a grant change overtook, never
-  // overwrites what was listed since. Dropped, the listing is asked again by the next refresh.
-  const sameServer = row.runnerTool === null ? isNull(toolsTable.runnerTool) : eq(toolsTable.runnerTool, row.runnerTool);
-  const [updated] = await db
-    .update(toolsTable)
-    .set(values)
-    .where(and(eq(toolsTable.id, row.id), eq(toolsTable.runnerId, row.runnerId!), sameServer, eq(toolsTable.permissionRevision, row.permissionRevision)))
-    .returning();
-  if (updated) return updated;
-  const [current] = await db.select().from(toolsTable).where(eq(toolsTable.id, row.id));
-  if (!current) throw new ORPCError("NOT_FOUND", message("tools.notFound"));
-  return current;
+  return storeListing(db, row, asked, values, (now) => now.permissionRevision === row.permissionRevision);
 }
 
 /**
  * The runner tools never listed on `runnerId` (moved to it, or pointed at it, while it was away):
  * listed now that it has connected, each as `tools.refresh` lists one. Before each, a refused
  * organization starts no tool work (its runner still connects: they are listed at its next
- * connection, or by a refresh); after each, under strict permissions read then, running sessions
+ * connection, or by a refresh); after each, running sessions
  * lose the grants the listing ended. One that fails (deleted meanwhile) leaves the others to list.
  */
 export async function discoverUnlisted(db: Db, hub: Pick<RunnerHub, "request">, engine: Pick<Engine, "narrowWorkspaceSessions">, runnerId: string) {
@@ -383,7 +387,7 @@ export async function discoverUnlisted(db: Db, hub: Pick<RunnerHub, "request">, 
     try {
       await refreshRunnerActions(db, hub, row);
       listed++;
-      if (await strictPermissionsOf(db, row.workspaceId)) await engine.narrowWorkspaceSessions(row.workspaceId, db);
+      await engine.narrowWorkspaceSessions(row.workspaceId, db);
     } catch (err) {
       logError("runner tool not listed on connect", err, { runnerId, ref: row.id });
     }
