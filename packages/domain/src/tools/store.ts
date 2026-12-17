@@ -21,7 +21,7 @@ import { canonicalHash } from "../platform/approvals.ts";
 import { workspaceRefusal } from "../workspace/gate.ts";
 import { catalogEntry, signInOf } from "./catalog.ts";
 import { ToolError, type ToolAction, type ToolAuth, type ToolConnector, type ToolTarget, type ToolTransport } from "./mcp.ts";
-import { oauthStore } from "./oauth-store.ts";
+import { oauthStore, signInMark, UNOPENED } from "./oauth-store.ts";
 import type { Admitted, InitialContext } from "../rpc/context.ts";
 import { uniqueConstraint } from "../db/unique.ts";
 
@@ -298,6 +298,17 @@ export function connectionTarget(db: Db, secrets: SecretBox, row: Row): ToolTarg
 }
 
 /**
+ * Where a call of the tool goes and as whom, as one mark: its address, its headers and its OAuth sign-in, its tokens refreshed or
+ * not. An approval is kept with it, and holds only while it is the tool's.
+ */
+export const toolMark = (secrets: SecretBox, row: Row) =>
+  canonicalHash([row.url, row.urlSealed, row.transport, row.auth, row.headersSealed, signInMark(secrets, row.id, row.oauthSealed)]);
+
+/** Whether a tool read twice is still at the same address, with the same headers and the same sign-in: the same seal, when no key opens it. */
+export const sameTool = (secrets: SecretBox, a: Row, b: Row) =>
+  toolMark(secrets, a) === toolMark(secrets, b) && (a.oauthSealed === b.oauthSealed || signInMark(secrets, a.id, a.oauthSealed) !== UNOPENED);
+
+/**
  * Lists the tool's actions again and stores them, or the reason it failed (the last actions
  * stay). The reason is a `ToolError`'s short text, never the server's answer.
  */
@@ -309,7 +320,12 @@ export async function refreshActions(db: Db, secrets: SecretBox, connector: Tool
     if (!(error instanceof ToolError)) logError("tools.refresh failed", error, { ref: row.id });
     values = { actionsError: error instanceof ToolError ? error.stored : stored("tools.fail.listFailed") };
   }
-  const [updated] = await db.update(toolsTable).set(values).where(eq(toolsTable.id, row.id)).returning();
+  const updated = await db.transaction(async (tx) => {
+    const [now] = await tx.select().from(toolsTable).where(eq(toolsTable.id, row.id)).for("update");
+    // Pointed elsewhere or signed in otherwise meanwhile: neither the actions nor the failure is about what the tool is now.
+    if (!now || !sameTool(secrets, now, row)) return now;
+    return (await tx.update(toolsTable).set(values).where(eq(toolsTable.id, row.id)).returning())[0];
+  });
   // Deleted meanwhile: what was listed belongs to nobody.
   if (!updated) throw new ORPCError("NOT_FOUND", message("tools.notFound"));
   return updated;

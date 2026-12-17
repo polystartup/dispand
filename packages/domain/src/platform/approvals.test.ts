@@ -8,6 +8,7 @@ import { canonical, takeApproval } from "./approvals.ts";
 import type { JobIdentity } from "./call.ts";
 
 const TOOL = "mcp__job_tools__github_create_issue";
+const MARK = "the tool as it was asked about";
 
 /** A Job still going, with a way to record the runner's permission question and the owner's answer. */
 async function setup() {
@@ -45,6 +46,7 @@ async function setup() {
           placement: "notifications",
           kind: "approval",
           payload: { kind: "permission", toolName, input: input as never, canAlwaysAllow: false },
+          remember: { scopes: [], subject: { kind: "tool", agentId: agent.id, toolId: "tool_github", action: "create_issue", target: "" }, mark: MARK },
           status: decision ? "answered" : "pending",
           answer: decision ? { kind: "permission", decision } : null,
           answeredAt: decision ? new Date() : null,
@@ -60,14 +62,14 @@ test("an allowed approval is taken once", async () => {
   const { context, job } = await setup();
   const j = await job();
   const id = await j.ask(TOOL, { title: "Bug" });
-  expect(await takeApproval(context.db, j, TOOL, { title: "Bug" })).toBe(true);
+  expect(await takeApproval(context.db, j, TOOL, { title: "Bug" }, MARK)).toBe(true);
   const [row] = await context.db.select().from(questions).where(eq(questions.id, id));
   expect(row!.consumedAt).toBeInstanceOf(Date);
-  expect(await takeApproval(context.db, j, TOOL, { title: "Bug" })).toBe(false);
+  expect(await takeApproval(context.db, j, TOOL, { title: "Bug" }, MARK)).toBe(false);
   // Asked and allowed again: one more call.
   await j.ask(TOOL, { title: "Bug" });
-  expect(await takeApproval(context.db, j, TOOL, { title: "Bug" })).toBe(true);
-  expect(await takeApproval(context.db, j, TOOL, { title: "Bug" })).toBe(false);
+  expect(await takeApproval(context.db, j, TOOL, { title: "Bug" }, MARK)).toBe(true);
+  expect(await takeApproval(context.db, j, TOOL, { title: "Bug" }, MARK)).toBe(false);
 });
 
 test("key order doesn't matter, content does", async () => {
@@ -81,18 +83,30 @@ test("key order doesn't matter, content does", async () => {
     { title: "bug", labels: ["a", "b"], meta: { x: 1, y: null } },
     { title: "Bug", labels: ["a", "b"], meta: { x: "1", y: null } },
   ]) {
-    expect(await takeApproval(context.db, j, TOOL, changed)).toBe(false);
+    expect(await takeApproval(context.db, j, TOOL, changed, MARK)).toBe(false);
   }
-  expect(await takeApproval(context.db, j, TOOL, { meta: { y: null, x: 1 }, labels: ["a", "b"], title: "Bug" })).toBe(true);
+  expect(await takeApproval(context.db, j, TOOL, { meta: { y: null, x: 1 }, labels: ["a", "b"], title: "Bug" }, MARK)).toBe(true);
   expect(canonical({ b: 1, a: [{ d: 1, c: 2 }] })).toBe(canonical({ a: [{ c: 2, d: 1 }], b: 1 }));
   expect(canonical({ a: 1 })).not.toBe(canonical({ a: "1" }));
+});
+
+test("an approval is for the tool as it was asked about: not taken once its mark is another", async () => {
+  const { context, job } = await setup();
+  const j = await job();
+  await j.ask(TOOL, {});
+  expect(await takeApproval(context.db, j, TOOL, {}, "the tool at another address")).toBe(false);
+  expect(await takeApproval(context.db, j, TOOL, {}, MARK)).toBe(true);
 });
 
 test("two concurrent takes get one", async () => {
   const { context, job } = await setup();
   const j = await job();
   await j.ask(TOOL, {});
-  const taken = await Promise.all([takeApproval(context.db, j, TOOL, {}), takeApproval(context.db, j, TOOL, {}), takeApproval(context.db, j, TOOL, {})]);
+  const taken = await Promise.all([
+    takeApproval(context.db, j, TOOL, {}, MARK),
+    takeApproval(context.db, j, TOOL, {}, MARK),
+    takeApproval(context.db, j, TOOL, {}, MARK),
+  ]);
   expect(taken.filter(Boolean)).toHaveLength(1);
 });
 
@@ -105,21 +119,21 @@ test("a denied, pending or other Job's approval, or one for another tool, is nev
   await other.ask(TOOL, { n: 3 });
   await j.ask("mcp__job__rows_create", { n: 4 });
   await j.ask("Bash", { n: 5 });
-  for (const n of [1, 2, 3, 4, 5]) expect(await takeApproval(context.db, j, TOOL, { n })).toBe(false);
+  for (const n of [1, 2, 3, 4, 5]) expect(await takeApproval(context.db, j, TOOL, { n }, MARK)).toBe(false);
   // An identity that doesn't match its run takes nothing.
   await j.ask(TOOL, { n: 6 });
-  expect(await takeApproval(context.db, { ...j, workspaceId: "ws_nobody" }, TOOL, { n: 6 })).toBe(false);
-  expect(await takeApproval(context.db, { ...j, agentId: other.agentId }, TOOL, { n: 6 })).toBe(false);
-  expect(await takeApproval(context.db, j, TOOL, { n: 6 })).toBe(true);
+  expect(await takeApproval(context.db, { ...j, workspaceId: "ws_nobody" }, TOOL, { n: 6 }, MARK)).toBe(false);
+  expect(await takeApproval(context.db, { ...j, agentId: other.agentId }, TOOL, { n: 6 }, MARK)).toBe(false);
+  expect(await takeApproval(context.db, j, TOOL, { n: 6 }, MARK)).toBe(true);
 });
 
 test("an approval of a Job that is over is not taken, and always-allow is one call like allow", async () => {
   const { context, job } = await setup();
   const j = await job();
   await j.ask(TOOL, { n: 1 }, "allow-always");
-  expect(await takeApproval(context.db, j, TOOL, { n: 1 })).toBe(true);
-  expect(await takeApproval(context.db, j, TOOL, { n: 1 })).toBe(false);
+  expect(await takeApproval(context.db, j, TOOL, { n: 1 }, MARK)).toBe(true);
+  expect(await takeApproval(context.db, j, TOOL, { n: 1 }, MARK)).toBe(false);
   await j.ask(TOOL, { n: 2 });
   await context.engine.stopRun(j.runId);
-  expect(await takeApproval(context.db, j, TOOL, { n: 2 })).toBe(false);
+  expect(await takeApproval(context.db, j, TOOL, { n: 2 }, MARK)).toBe(false);
 });
