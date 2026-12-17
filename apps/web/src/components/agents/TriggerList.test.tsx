@@ -2,6 +2,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import type { ReactNode } from "react";
 import { afterEach, expect, test, vi } from "vitest";
 
 vi.mock("../../lib/api.ts", async () => (await import("../../test/fake-api.ts")).apiModule());
@@ -10,7 +11,7 @@ const { widgetRow, triggerRow } = await import("../../test/fixtures.ts");
 const navigate = vi.hoisted(() => vi.fn());
 vi.mock("@tanstack/react-router", async (original) => ({
   ...(await original<typeof import("@tanstack/react-router")>()),
-  Link: ({ children }: { children: unknown }) => children,
+  Link: ({ children, params }: { children: ReactNode; params?: { pageId?: string } }) => <a href={params?.pageId}>{children}</a>,
   useNavigate: () => navigate,
 }));
 const { TriggerList } = await import("./TriggerList.tsx");
@@ -69,11 +70,13 @@ test("TriggerList adds a manual trigger to a page of the person's, or to a new o
   await user.click(await screen.findByRole("menuitem", { name: "Support" }));
   expect(fake.widgets.create.mock.calls[0]![0]).toEqual({ pageId: "page_1", type: "trigger-form", triggerId: "trigger_2" });
   await vi.waitFor(() => expect(document.querySelector("[aria-live]")!.textContent).toBe("Added to Support"));
+  expect(screen.getByRole("link", { name: "Support" }).getAttribute("href")).toBe("page_1");
 
   fake.pages.create.mockResolvedValue({ id: "page_2", title: "Ask the clerk" });
   await user.click(add);
   await user.click(await screen.findByRole("menuitem", { name: "New page" }));
   await vi.waitFor(() => expect(document.querySelector("[aria-live]")!.textContent).toBe("Added to Ask the clerk"));
+  expect(screen.getByRole("link", { name: "Ask the clerk" }).getAttribute("href")).toBe("page_2");
   expect(fake.pages.create.mock.calls[0]![0]).toEqual({ title: "Ask the clerk" });
   expect(fake.widgets.create.mock.calls[1]![0]).toEqual({ pageId: "page_2", type: "trigger-form", triggerId: "trigger_2" });
 
@@ -81,6 +84,11 @@ test("TriggerList adds a manual trigger to a page of the person's, or to a new o
   await user.click(add);
   await user.click(await screen.findByRole("menuitem", { name: "Support" }));
   expect((await screen.findByRole("alert")).textContent).toBe("Could not add it to the page. Try again.");
+  expect(fake.pages.delete).not.toHaveBeenCalled();
+  // A new page the form could not be put on doesn't stay behind, empty.
+  await user.click(add);
+  await user.click(await screen.findByRole("menuitem", { name: "New page" }));
+  await vi.waitFor(() => expect(fake.pages.delete.mock.calls.map(([input]) => input)).toEqual([{ id: "page_2" }]));
 });
 
 test("TriggerList is in French", async () => {

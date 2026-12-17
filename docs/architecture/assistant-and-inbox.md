@@ -71,7 +71,7 @@
   assistant-ui's thread list), the open one held in the URL's `run` (absent: the latest;
   `new`: one that hasn't started), or first launch while there is no Stem: the harness
   sheet when the owner has no harness, then a picker that calls `agents.ensureAssistant`.
-  `onboarding.status` (Stem's id or null, and whether a harness exists) decides which. `/` has no
+  `agents.assistant` and `harnesses.list` decide which. `/` has no
   page of its own: its route's `beforeLoad` redirects to `/assistant?run=new`.
 - **The enhancement review:** `ensureAssistant` also gives Stem an ordinary schedule trigger
   (`REVIEW`), Mondays at 09:00 in the workspace's budget time zone of that moment (one made earlier keeps its own), one at a time, made **off**. Nothing marks it: it is turned on,

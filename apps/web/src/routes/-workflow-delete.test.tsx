@@ -42,7 +42,7 @@ function show() {
 test("a saved edit offers to add the workflow's form to a page, which a schedule has none of", async () => {
   const user = userEvent.setup();
   const manual = { type: "manual" as const, field: { id: "start", key: "start", type: "button" as const, label: "Run" } };
-  const schedule = { type: "schedule" as const, field: { id: "start", key: "start", label: "Every day", cron: "0 9 * * *", timezone: "UTC" } };
+  const schedule = { type: "schedule" as const, field: { id: "start", key: "start", type: "schedule" as const, label: "Every day", cron: "0 9 * * *", timezone: "UTC" } };
   for (const trigger of [manual, schedule]) {
     const workflow = {
       id: "wf_1",
