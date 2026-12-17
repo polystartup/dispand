@@ -30,6 +30,7 @@ test("before its approval a page gets the examples its code holds, and says whic
   const values = { field_1: "Blue chair" };
   expect(await ask({ name: "rows_create", arguments: { tableId: "table_1", values } })).toEqual({ id: "example" });
   expect(await ask({ name: "rows_update", arguments: { id: "row_1", values } })).toEqual({ id: "row_1" });
+  expect(await ask({ name: "rows_delete", arguments: { ids: ["row_1"] } })).toEqual({});
   await expect(ask({ name: "rows_udpate", arguments: { id: "row_1", values } })).rejects.toThrow("no call named rows_udpate");
   await expect(exampleCalls("<p>Stock</p>")({ name: "tables_list" })).rejects.toThrow("The examples hold no tables_list for all");
 });
