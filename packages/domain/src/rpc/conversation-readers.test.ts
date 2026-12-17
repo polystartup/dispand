@@ -47,7 +47,17 @@ const CHANGES = new Set(
   ].flatMap((line) => line.split(" ")),
 );
 
-const TOOL_CHANGES = ["propose", "proposal_apply", "questions_answer", "memory_add", "memory_update", "memory_remove", "artifact_show", "plugin_decide"];
+const TOOL_CHANGES = [
+  "propose",
+  "proposal_apply",
+  "questions_answer",
+  "memory_add",
+  "memory_update",
+  "memory_remove",
+  "artifact_show",
+  "pages_build",
+  "plugin_decide",
+];
 
 test("conversation readers › every procedure and tool is listed: called below, or with why it shows nothing of a conversation", () => {
   const rest = procedurePaths(router).filter((path) => !CHANGES.has(path.split(".").at(-1)!));
