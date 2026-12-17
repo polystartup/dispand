@@ -6,6 +6,7 @@ import { keepJobFiles } from "../data/files.ts";
 import { logError } from "../log.ts";
 import { inJobTrace } from "../telemetry/index.ts";
 import { InstalledTools } from "../tools/executor.ts";
+import { toolMark } from "../tools/store.ts";
 import { takeApproval } from "./approvals.ts";
 import { askedName, exposedTools } from "./exposed.ts";
 import type { PlatformApp } from "./call.ts";
@@ -23,7 +24,7 @@ import { jobOf, jobOfRequest, refuseListing, RESTART_HINT } from "./mcp.ts";
 const VERSION = "1.0.0";
 const GONE = "This tool is not available.";
 const NEEDS_APPROVAL =
-  "This call needs the owner's approval: the action asks before use. It is asked when the session's permission mode asks before using tools; it was not approved, or the arguments changed since. If you were not asked, don't retry: this session can't ask for it, as when the tool's address changed after it started. Tell the person the two ways to allow it: in a conversation, stop its Job on the Job's own page (Stop in the chat only ends the answer) and write again, so that a new session asks; or turn off asking before this action on the agent's page, for every later call of it, in its other Jobs too.";
+  "This call needs the owner's approval: the action asks before use. It is asked when the session's permission mode asks before using tools; it was not approved, or the arguments, or the tool's address or account, changed since. If you were not asked, don't retry: this session can't ask for it, as when the tool's address changed after it started. Tell the person the two ways to allow it: in a conversation, stop its Job on the Job's own page (Stop in the chat only ends the answer) and write again, so that a new session asks; or turn off asking before this action on the agent's page, for every later call of it, in its other Jobs too.";
 
 const text = (t: string, isError = false) => ({ content: [{ type: "text" as const, text: t }], ...(isError ? { isError: true } : {}) });
 
@@ -60,7 +61,7 @@ function toolsHandler(app: PlatformApp) {
           if (!job || !item || !tool) return text(GONE, true);
           const args = call.params.arguments ?? {};
           // The name the session's CLI asked the owner about: this server's tool, which stands for this tool and action only.
-          if (item.ask && !(await takeApproval(app.db, job, askedName(item.name), args))) {
+          if (item.ask && !(await takeApproval(app.db, job, askedName(item.name), args, toolMark(app.secrets, tool)))) {
             await recordToolCall(app.db, job, tool, item.action, "not-approved");
             return text(NEEDS_APPROVAL, true);
           }
