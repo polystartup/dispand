@@ -266,13 +266,15 @@ test("going back to a version says who approved it and what it may do, from the 
   document.dispatchEvent(new Event("visibilitychange", { bubbles: true }));
   expect(await confirm.findByText("Add rows to Invoices")).toBeTruthy();
 
-  // Another version came in meanwhile: it says so, and stays open.
+  // Another version came in meanwhile: it says so, and they choose again from the list.
   fake.pages.restore.mockRejectedValueOnce(Object.assign(new Error("changed"), { code: "CONFLICT" }));
   await user.click(confirm.getByRole("button", { name: "Use this version" }));
-  expect((await confirm.findByRole("alert")).textContent).toContain("The page may have changed");
-  fake.pages.restore.mockResolvedValue({ version: 3 });
-  await user.click(confirm.getByRole("button", { name: "Use this version" }));
+  expect((await screen.findByRole("alert")).textContent).toContain("The page may have changed");
   expect(fake.pages.restore.mock.lastCall![0]).toEqual({ id: "page_1", version: 1, latest: 2 });
+  fake.pages.restore.mockResolvedValue({ version: 4 });
+  await user.click(screen.getByRole("button", { name: /^Use the version of Jan 1, 2026/ }));
+  await user.click(screen.getByRole("button", { name: "Use this version" }));
+  expect(fake.pages.restore.mock.lastCall![0]).toEqual({ id: "page_1", version: 1, latest: 3 });
   await vi.waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   await vi.waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "Options for Refunds" })));
 });
@@ -297,6 +299,10 @@ test("a page whose table was deleted says so, and goes back to the version befor
 
   await user.click(screen.getByRole("button", { name: "Utiliser la version précédente" }));
   const confirm = within(await screen.findByRole("dialog", { name: /^Utiliser la version du 1 janv. 2026/ }));
+  fake.pages.restore.mockRejectedValueOnce(Object.assign(new Error("changed"), { code: "CONFLICT" }));
+  await user.click(confirm.getByRole("button", { name: "Utiliser cette version" }));
+  expect((await screen.findByRole("alert")).textContent).toContain("La page a peut-être changé");
+  await user.click(screen.getByRole("button", { name: /^Utiliser la version du 1 janv. 2026/ }));
   fake.pages.restore.mockImplementation(async () => {
     fake.pages.get.mockResolvedValue(at(3, false));
     return { version: 3 };

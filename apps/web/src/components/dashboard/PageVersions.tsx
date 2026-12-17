@@ -30,16 +30,22 @@ export function PageVersions({
   const format = useFormat();
   const read = useQuery({ ...orpc.pages.versions.queryOptions({ input: { id: page.id } }), gcTime: 0 });
   // The choice stays as it was made while what that version may do is read again: the server refuses it once `latest` isn't.
-  const [picked, setPicked] = useState<{ version: number; latest: number } | null>(null);
+  // Null: they choose from the list.
+  const [picked, setPicked] = useState<{ version: number; latest: number } | null | undefined>(previous ? undefined : null);
   const versions = read.data?.versions ?? [];
   const [latest, before] = versions;
-  if (previous && !picked && latest && before) setPicked({ version: before.version, latest: latest.version });
+  if (picked === undefined && latest && before) setPicked({ version: before.version, latest: latest.version });
   const chosen = versions.find((v) => v.version === picked?.version);
   const restore = useMutation(
     orpc.pages.restore.mutationOptions({
       onSuccess: ({ version }) => {
         onRestored?.(version);
         onClose();
+      },
+      // Maybe another version came in: they choose again, from the list read again.
+      onError: () => {
+        setPicked(null);
+        void read.refetch();
       },
     }),
   );
@@ -54,11 +60,6 @@ export function PageVersions({
             <DialogDescription>{t("versions.useText")}</DialogDescription>
             <PagePowers page={chosen.page} names={names} />
             {tableGone && <p className="text-[14px]">{t("page.tableGone")}</p>}
-            {restore.error && (
-              <p role="alert" className="text-[13px] text-danger">
-                {t("versions.useFailed")}
-              </p>
-            )}
             <div className="flex flex-wrap justify-end gap-2">
               <DialogClose asChild>
                 <Button variant="outline">{t("common:actions.cancel")}</Button>
@@ -75,6 +76,11 @@ export function PageVersions({
             {read.error && (
               <p role="alert" className="text-[14px] text-danger">
                 {t("versions.failed")}
+              </p>
+            )}
+            {restore.error && (
+              <p role="alert" className="text-[13px] text-danger">
+                {t("versions.useFailed")}
               </p>
             )}
             <ul className="flex flex-col gap-1">

@@ -63,6 +63,7 @@
   a right. Its declared powers are lines of the card, and a test fails when a power has none. The approval is the consent: a page may
   change and delete rows and tables, and start agents and workflows, as declared, for every member, and nothing asks again; the card opens on what can lose data.
   Going back to an earlier version is an approval too: the person is told what that one may do, in the same lines, before it is the page again.
+  **Accepted:** the agents its changes start are those of the moment the card or that dialog was read; a trigger enabled later starts its agent without a new approval.
   An agent started by a page works for the person who has it open but not as them: page code may run as the page opens, so the Job has no
   manager's right and never spends their own subscription.
   A change answers an id alone, as the rest may be data the page doesn't read, and each one it makes or
