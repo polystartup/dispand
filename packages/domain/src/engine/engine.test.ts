@@ -51,7 +51,7 @@ import { packageForRunner } from "../skills/runner-access.ts";
 import { Engine } from "./engine.ts";
 import type { Db } from "../db/client.ts";
 import type { QuestionRow, StepRow } from "./views.ts";
-import { RESUME_PROMPT, resumePrompt } from "./answers.ts";
+import { REPLIED, RESUME_PROMPT, resumePrompt } from "./answers.ts";
 import { STATE_UNREADABLE, STOPPED, TOOL_RESTARTED } from "./errors.ts";
 import type { PendingAction } from "../db/jsonb.ts";
 import { CLOUD_SOURCE, type CliHarness, type Harness, type StartParams } from "./harness.ts";
@@ -509,6 +509,66 @@ test.each(["claude-code", "codex"] as const)("send now steers a pending queued m
   // Claude Code takes it by cutting the running tools; Codex beside them.
   const chat = (await call(router.runs.get, { runId }, { context })).steps.find((s) => s.interactive)!;
   expect(chat.steering).toEqual({ interruptsTools: kind === "claude-code" });
+});
+
+test.each(["claude-code", "codex"] as const)("a message answers every approval %s waits on, and joins the turn they held", async (kind) => {
+  const { context, harness, workflow, runnerId } = await setup(chatThenStep);
+  if (kind === "codex") await context.db.update(harnessesTable).set({ kind, permissionMode: "default" }).where(eq(harnessesTable.id, harness.id));
+  const sent: ServerToRunner[] = [];
+  const engine = new Engine(context.db, new CliHarnessAdapter(context.db, recordingHub(sent)));
+  onTestFinished(() => engine.stop());
+  let seq = 0;
+  const emit = (event: Parameters<Engine["onHarnessEvent"]>[1]) => engine.onHarnessEvent(sessionId, event, { runnerId, seq: ++seq });
+  const runId = await engine.startRun(workflow.id);
+  await vi.waitFor(() => expect(sent).toHaveLength(1));
+  const sessionId = (sent[0] as Extract<ServerToRunner, { type: "session.start" }>).start.sessionId;
+  await emit({ type: "received", n: 1 });
+  await emit({ type: "turn-start", turnId: "first", interruptible: true });
+  const earlier = await engine.sendChat(runId, "Written before they asked");
+  const ask = (questionId: string, message: string) =>
+    emit({ type: "question", questionId, payload: { kind: "permission", toolName: "request_approval", input: { message }, canAlwaysAllow: false } });
+  await ask("r1", "Add a clerk?");
+  await ask("r2", "Add a typist?");
+  await ask("r3", "Add a cook?");
+  const asked = () => context.db.select().from(questions).where(eq(questions.runId, runId)).orderBy(questions.createdAt, questions.id);
+  const byRunner = async (id: string) => (await asked()).find((q) => q.runnerQuestionId === id)!;
+  // One answered from the Inbox just before stays as it was answered.
+  const person = { type: "user" as const, userId: context.ownerId };
+  await engine.answer((await byRunner("r3")).id, { kind: "permission", decision: "allow" }, person);
+  await engine.replyChat(runId, { text: "x".repeat(9000), attachmentIds: [], continueChat: false, answers: (await asked()).map((q) => q.id) });
+  const inputs = () => sent.flatMap((m) => (m.type === "session.answer" ? [m.answer as unknown] : m.type === "session.send" ? [m.text.slice(0, 5)] : []));
+  const denied = { kind: "permission", decision: "deny", message: REPLIED };
+  const allowed = { kind: "permission", decision: "allow" };
+  // Claude Code's turn is cut by a message joining it, so its answers go first; Codex has the message before it goes on.
+  await vi.waitFor(() => expect(inputs()).toEqual(kind === "codex" ? ["xxxxx", allowed, denied, denied] : [allowed, denied, denied, "xxxxx"]));
+  expect((await byRunner("r1")).answeredBy).toEqual({ ...person, replied: true });
+  expect((await byRunner("r3")).answeredBy).toEqual(person);
+  const steer = sent.find((m) => m.type === "session.send");
+  expect(steer).toMatchObject({ steer: { turnId: "first" } });
+  // What was written before they asked answers nothing: it still waits for the turn's end.
+  const [waiting] = await context.db.select().from(chatQueue).where(eq(chatQueue.id, earlier.queuedId!));
+  expect(waiting!.state).toBe("pending");
+});
+
+test("a message that names no approval, or while a question waits too, approves and cuts nothing", async () => {
+  const { context, engine, emit, runId, sessionId, queue, adapter } = await busyChat();
+  const ask = (questionId: string, payload: Extract<Parameters<typeof emit>[1], { type: "question" }>["payload"]) =>
+    emit(sessionId, { type: "question", questionId, payload });
+  await ask("r1", { kind: "permission", toolName: "Bash", input: { command: "ls" }, canAlwaysAllow: false });
+  await ask("r2", { kind: "choice", questions: [{ question: "Which?", header: "Which", multiSelect: false, options: [{ label: "A" }, { label: "B" }] }] });
+  const status = async (): Promise<Record<string, typeof questions.$inferSelect>> =>
+    Object.fromEntries((await context.db.select().from(questions).where(eq(questions.runId, runId))).map((q) => [q.runnerQuestionId, q]));
+  await engine.sendChat(runId, "Written before the card showed");
+  expect(Object.values(await status()).map((q) => q.status)).toEqual(["pending", "pending"]);
+  const all = Object.values(await status()).map((q) => q.id);
+  await engine.replyChat(runId, { text: "Not that folder", attachmentIds: [], continueChat: false, answers: all });
+  expect(await status()).toMatchObject({ r1: { status: "answered", answer: { decision: "deny" } }, r2: { status: "pending" } });
+  // The question still holds the turn: the message waits, and none is lost.
+  expect(adapter.steers).toEqual([]);
+  expect((await queue()).map((q) => [q.state, q.text])).toEqual([
+    ["pending", "Written before the card showed"],
+    ["pending", "Not that folder"],
+  ]);
 });
 
 test.each([

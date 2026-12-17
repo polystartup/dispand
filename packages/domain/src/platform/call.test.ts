@@ -6,6 +6,7 @@ import { router } from "../rpc/router.ts";
 import { recordingDb, runnerWithClis, asCli, ownerContext } from "../runners/test-support.ts";
 import { type Bundle, MAX_AGENT_TABLES, type TableScope } from "./bundles.ts";
 import { callPlatformTool, toolsOf, type JobIdentity } from "./call.ts";
+import { toFieldIds } from "./field-names.ts";
 import { joinCreatedTable, tableScope } from "./rights.ts";
 
 /** An agent with `bundles` on `tables` (t1 by default), two tables with a row each, and a Job of the agent still going. */
@@ -62,6 +63,47 @@ test("a data Job lists, reads, creates, updates and deletes rows of its table", 
   expect(await tool("rows_delete", { ids: [id] })).toMatchObject({ ok: true });
   await expect(call(router.rows.get, { id }, { context })).rejects.toMatchObject({ code: "NOT_FOUND" });
   expect(await tool("tables_get", { id: t1.id })).toMatchObject({ ok: true, output: { id: t1.id, fields: [{ id: name.id }] } });
+});
+
+test("fields go by name in rows, filters, sorts and orders: the exact name, else any case; ids still do, and what is stored is keyed by id", async () => {
+  const { context, t1, r1, name, tool } = await setup(["data", "configure"]);
+  const phone = idOf(await tool("fields_create", { tableId: t1.id, name: "Phone", type: "text" }));
+  const made = await tool("rows_create", { tableId: t1.id, values: { Name: "Grace", phone: "555" } });
+  expect(made).toMatchObject({ ok: true, output: { values: { [name.id]: "Grace", [phone]: "555" } } });
+  expect(await tool("rows_update", { id: r1.id, values: { PHONE: "777", [name.id]: "Ada L." } })).toMatchObject({ ok: true });
+  expect((await call(router.rows.get, { id: r1.id }, { context })).values).toEqual({ [name.id]: "Ada L.", [phone]: "777" });
+  const query = { filters: [{ fieldId: "Phone", op: "is", value: "555" }], sort: [{ fieldId: "name", dir: "asc" }] };
+  expect(await tool("rows_list", { tableId: t1.id, query })).toMatchObject({ ok: true, output: { total: 1, rows: [{ id: idOf(made) }] } });
+  expect(await tool("fields_reorder", { tableId: t1.id, fieldIds: ["Phone", name.id] })).toMatchObject({ ok: true });
+});
+
+test("a name that is no field's is refused with the table's field names, and one field given twice too; a table out of reach tells none", async () => {
+  const { context, t1, t2, r1, r2, name, tool } = await setup();
+  await call(router.fields.create, { tableId: t1.id, name: "Phone", type: "text" }, { context });
+  const unknown = { ok: false, error: "“Clients” has no field “Email”. Its fields: Name, Phone" };
+  expect(await tool("rows_create", { tableId: t1.id, values: { Name: "Grace", Email: "g@example.com" } })).toEqual(unknown);
+  expect(await tool("rows_update", { id: r1.id, values: { Email: "g@example.com" } })).toEqual(unknown);
+  expect(await tool("rows_list", { tableId: t1.id, query: { filters: [{ fieldId: "Email", op: "empty" }] } })).toEqual(unknown);
+  expect(await tool("rows_list", { tableId: t1.id, query: { sort: [{ fieldId: "Email", dir: "asc" }] } })).toEqual(unknown);
+  for (const same of ["Name", "name"])
+    expect(await tool("rows_create", { tableId: t1.id, values: { [same]: "Grace", [name.id]: "Ada" } })).toEqual({
+      ok: false,
+      error: `“${same}” and “${name.id}” are the same field of “Clients”: give it once`,
+    });
+  expect((await call(router.rows.list, { tableId: t1.id }, { context })).total).toBe(1);
+  expect(await tool("rows_create", { tableId: t2.id, values: { Email: "g@example.com" } })).toEqual(notFound);
+  expect(await tool("rows_update", { id: r2.id, values: { Email: "g@example.com" } })).toEqual(notFound);
+});
+
+test("a name that fits several fields but for its case is refused, unless it is exactly one's", () => {
+  const known = [
+    { id: "fld_1", name: "Ref" },
+    { id: "fld_2", name: "REF" },
+  ];
+  expect(toFieldIds({ values: { REF: 1 } }, known, "“T”")).toEqual({ input: { values: { fld_2: 1 } } });
+  expect(toFieldIds({ values: { ref: 1 } }, known, "“T”")).toEqual({
+    error: "“ref” may be any of these fields of “T”: Ref, REF. Give the exact name",
+  });
 });
 
 test("tables_list shows only the Job's tables", async () => {

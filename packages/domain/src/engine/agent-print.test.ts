@@ -244,12 +244,12 @@ test("first messages sent from two tabs at once: an update between them shows", 
   const q = await quill();
   const open = await q.start();
   // The second tab finds the agent updated, and is done before the first tab's message goes.
-  const sendChat: Engine["sendChat"] = async (...args) => {
+  const replyChat: Engine["replyChat"] = async (...args) => {
     await q.save({ systemPrompt: "Write, and tell Ben." });
     await q.write(open);
-    return q.engine.sendChat(...args);
+    return q.engine.replyChat(...args);
   };
-  const engine = new Proxy(q.engine, { get: (of, key) => (key === "sendChat" ? sendChat : Reflect.get(of, key)) });
+  const engine = new Proxy(q.engine, { get: (of, key) => (key === "replyChat" ? replyChat : Reflect.get(of, key)) });
   await q.write(open, false, { ...q.carol, engine });
   expect(await q.updated(open)).toBe(true);
 });
@@ -334,11 +334,11 @@ for (const kind of ["permission", "skill", "harness"] as const) {
     await q.write(open);
     const save = edits(q);
     await save();
-    const sendChat: Engine["sendChat"] = async (...args) => {
+    const replyChat: Engine["replyChat"] = async (...args) => {
       await save();
-      return q.engine.sendChat(...args);
+      return q.engine.replyChat(...args);
     };
-    const engine = new Proxy(q.engine, { get: (of, key) => (key === "sendChat" ? sendChat : Reflect.get(of, key)) });
+    const engine = new Proxy(q.engine, { get: (of, key) => (key === "replyChat" ? replyChat : Reflect.get(of, key)) });
     await q.write(open, true, { ...q.carol, engine });
     expect(await q.updated(open)).toBe(true);
   });
