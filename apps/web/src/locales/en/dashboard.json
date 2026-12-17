@@ -13,13 +13,16 @@
     "builtBy": "Built by {{agent}} · Everyone in this workspace",
     "builtByGone": "Built by an agent · Everyone in this workspace",
     "onlyYou": "Widgets · Only you",
+    "ask": "Ask an agent for a page",
+    "askDraft": "Build a page that ",
     "new": "New page",
+    "newWidgets": "New widget page",
     "newTitle": "New page title",
     "create": "Create",
     "createFailed": "Could not create the page. Try again.",
     "failed": "Could not load your pages.",
     "emptyTitle": "No pages yet",
-    "emptyText": "Put the forms that start your workflows and the rows of your tables on a page of your own."
+    "emptyText": "Ask an agent for a tool your team needs, such as a refund tracker. You approve it before anyone can open it."
   },
   "page": {
     "addWidget": "Add widget",
@@ -38,6 +41,10 @@
     "pinToSidebar": "Pin to sidebar",
     "unpin": "Unpin",
     "pinFailed": "Could not change your sidebar. Try again.",
+    "askChange": "Ask for a change",
+    "changeDraft": "Change the page “{{title}}” ({{id}}): ",
+    "newVersion": "A new version is ready",
+    "reload": "Reload",
     "rename": "Rename",
     "delete": "Delete",
     "deleteTitle": "Delete “{{title}}” and its widgets?",

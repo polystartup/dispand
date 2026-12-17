@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { orpc } from "../../lib/api.ts";
 
-/** "New page": asks for the title in place, then makes the page and opens it; Escape or Cancel goes back to the button. */
+/** "New widget page": asks for the title in place, then makes the page and opens it; Escape or Cancel goes back to the button. */
 export function NewPage({ className }: { className?: string }) {
   const { t } = useTranslation(["dashboard", "common"]);
   const [title, setTitle] = useState<string | null>(null);
@@ -22,8 +22,8 @@ export function NewPage({ className }: { className?: string }) {
 
   if (title === null) {
     return (
-      <Button ref={button} className={className} onClick={() => setTitle("")}>
-        <Plus aria-hidden /> {t("pages.new")}
+      <Button ref={button} variant="outline" className={className} onClick={() => setTitle("")}>
+        <Plus aria-hidden /> {t("pages.newWidgets")}
       </Button>
     );
   }

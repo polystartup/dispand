@@ -134,6 +134,17 @@ test("a page that can lose data says so first, then the rest, whom it starts, an
   expect(screen.queryByText("It can't change, delete or start anything.")).toBeNull();
 });
 
+test("a change names the page as it is now, whatever the agent calls it", () => {
+  const item = build("<p>Stock</p>");
+  const view = proposal([{ ...item, input: { ...item.input, changes: { pageId: "page_1", version: 1 } } }]);
+  show(<ProposalSummary proposal={{ ...view, names: { ...view.names, page_1: { kind: "page", name: "Stock desk" } } }} />);
+  expect(screen.getByText("New version of the page Stock desk")).toBeTruthy();
+  expect(screen.queryByText(/Stock by warehouse/)).toBeNull();
+  cleanup();
+  show(<ProposalSummary proposal={{ ...view, names: { page_1: { kind: "page", name: "Stock desk" } } }} />, "fr");
+  expect(screen.getByText("Nouvelle version de la page Stock desk")).toBeTruthy();
+});
+
 test("a page that starts an agent or a workflow says which, whose, and that it can cost money", () => {
   const view = proposal([build("<p>Stock</p>", { startAgents: ["trigger_1"], startWorkflows: ["wf_1"] })]);
   const started = {
@@ -168,7 +179,7 @@ test("a page among other changes runs in its own item", async () => {
 });
 
 test("a page that was made is opened from its card, under its name now, and says what was decided once it is deleted", async () => {
-  const page = { id: "page_1", title: "Stock", built: true, builtBy: "Stem", pinnedAt: new Date() };
+  const page = { id: "page_1", title: "Stock", built: true, builtBy: "Stem", builtById: "agent_stem", pinnedAt: new Date() };
   fake.pages.list.mockResolvedValue([page]);
   show(<PageReady id="page_1" />);
   expect((await screen.findByRole("link", { name: "Open page" })).getAttribute("href")).toBe("/p/page_1");

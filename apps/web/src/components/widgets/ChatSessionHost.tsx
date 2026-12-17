@@ -10,7 +10,7 @@ import { nodesOf, type WorkflowDef } from "@dispand/domain/workflows/model";
 import { useIsMutating, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, CircleAlert, Loader2 } from "lucide-react";
 import type { TFunction } from "i18next";
-import { useCallback, useLayoutEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
 import { api, orpc } from "../../lib/api.ts";
 import { canReopen, type RunSnapshot } from "../../lib/run-state.ts";
@@ -390,6 +390,12 @@ export function ChatSessionHost({ session }: { session: ChatSession }) {
     queue,
     suggestions: assistantAgentId ? starters(t) : [],
   });
+  const { composer } = runtime.thread;
+  useEffect(() => {
+    if (!active || runId || !pickerAgentId) return;
+    const draft = sessions.takeDraft(assistantAgentId ? undefined : pickerAgentId);
+    if (draft) giveBack(composer, draft);
+  }, [active, runId, pickerAgentId, assistantAgentId, sessions, composer]);
   const view = (
     <div className="flex min-h-0 flex-1 flex-col">
       <p role="status" className="mx-auto w-full max-w-3xl shrink-0 px-4 py-2 text-[13px] text-muted empty:py-0">

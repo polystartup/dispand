@@ -540,6 +540,7 @@
     "groupCount_other": "{{count}} changes",
     "page": {
       "title": "New page: {{title}}",
+      "changeTitle": "New version of the page {{title}}",
       "noPowers": "It can't read, change, delete or start anything.",
       "can": "This page can:",
       "powers": {

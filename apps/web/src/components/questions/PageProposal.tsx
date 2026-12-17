@@ -23,9 +23,13 @@ export function pageOf(proposal: ProposalView): (Item & { title: string }) | nul
 /** What approving a new page gives, in the app's own words, and the page itself: the agent's words say nothing here. */
 export function PageProposal({ page, names, asked }: { page: Item & { title: string }; names: ProposalView["names"]; asked: boolean }) {
   const { t } = useTranslation("questions");
+  // The next version of a page: named as it is now, whatever the agent calls it.
+  const { changes } = page.input as { changes?: { pageId: string } };
   return (
     <>
-      <p className="text-[17px] leading-snug font-semibold tracking-[-0.01em]">{t("proposal.page.title", { title: page.title })}</p>
+      <p className="text-[17px] leading-snug font-semibold tracking-[-0.01em]">
+        {changes ? t("proposal.page.changeTitle", { title: names[changes.pageId]?.name ?? page.title }) : t("proposal.page.title", { title: page.title })}
+      </p>
       <PagePowers page={page} names={names} />
       {asked && <PagePreview page={page} />}
     </>

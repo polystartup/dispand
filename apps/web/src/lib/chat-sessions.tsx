@@ -61,6 +61,7 @@ export class ChatSessions {
   private selections = new Map<string, string | null | undefined>();
   private listeners = new Set<() => void>();
   private hosts: ChatSession[] = [];
+  private draft: { agentId: string | undefined; text: string } | undefined;
   subscribe = (listener: () => void) => {
     this.listeners.add(listener);
     return () => {
@@ -116,8 +117,9 @@ export class ChatSessions {
     session.update({ ...session.options, runId });
     if (wasFresh && this.selection(session.surfaceKey) === null) this.select(session.surfaceKey, runId);
   }
-  /** With Stem, or with `agentId`, whose unsent drafts stay: which of its chats opens isn't known here. */
-  newAssistantConversation(agentId?: string) {
+  /** With Stem, or with `agentId`, whose unsent drafts stay: which of its chats opens isn't known here. `draft`: words its message starts with, which its person sends or not. */
+  newAssistantConversation(agentId?: string, draft?: string) {
+    this.draft = draft === undefined ? undefined : { agentId, text: draft };
     // The sidebar can start a fresh draft after the trigger's query has left the cache.
     for (const host of this.hosts) {
       if (
@@ -127,6 +129,13 @@ export class ChatSessions {
         this.newConversation(host.surfaceKey);
       }
     }
+  }
+  /** The words waiting for a new conversation with Stem (no `agentId`) or that agent, once. */
+  takeDraft(agentId?: string) {
+    if (!this.draft || this.draft.agentId !== agentId) return undefined;
+    const { text } = this.draft;
+    this.draft = undefined;
+    return text;
   }
   newConversation(surfaceKey: string) {
     const key = JSON.stringify([surfaceKey, null]);

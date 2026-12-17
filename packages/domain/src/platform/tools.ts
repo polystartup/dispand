@@ -14,7 +14,7 @@ import type { JobIdentity, PlatformApp, ToolResult } from "./call.ts";
 import { signalsWithin } from "../assistant/review.ts";
 import { AnswerInput, answerQuestion, getQuestion, GetInput, listQuestions, ListInput } from "../questions/inbox.ts";
 import { SHOW_DESCRIPTION, showArtifact, showDetails, ShowInput } from "../artifacts/show.ts";
-import { BUILD_DESCRIPTION, BuildInput, buildPageTool, pageShown } from "../pages/build.ts";
+import { BUILD_DESCRIPTION, BuildInput, buildPageTool, listPagesTool, pageShown, ReadPageInput, readPageTool } from "../pages/build.ts";
 import { SHOW_DESCRIPTION as SHOW_JOB_DESCRIPTION, showJob, ShowInput as ShowJobInput } from "../jobs/show.ts";
 import { readMemory, ReadInput, refuseProposedWrite, RemoveInput, removeMemoryTool, tablesOf, WriteInput, writeMemoryTool } from "../memory/tools.ts";
 import type { Rights } from "./rights.ts";
@@ -893,6 +893,29 @@ export const PAGES_BUILD: PlatformTool = {
   shown: pageShown,
   run: (app, job, input, _rights, approved) => buildPageTool(app, job, input, approved?.by),
 };
+
+/** What an agent reads to change a page: the workspace's, which every member opens. */
+export const PAGES_READS: PlatformTool[] = [
+  {
+    path: "",
+    name: "pages_list",
+    bundle: "configure",
+    description: "Lists the pages that agents built for this workspace, with their ids and names.",
+    input: z.strictObject({}),
+    tables: none,
+    run: (app, job) => listPagesTool(app, job),
+  },
+  {
+    path: "",
+    name: "pages_get",
+    bundle: "configure",
+    description:
+      "Gives a page an agent built: its code and what it may do (powers). To change it, show the whole new code with artifact_show, then propose pages_build with changes: this page's id and version.",
+    input: ReadPageInput,
+    tables: none,
+    run: (app, job, input) => readPageTool(app, job, input),
+  },
+];
 
 /** A Job shows another Job in its chat (`jobs/show.ts`), with the bundle that lists and reads Jobs. */
 export const JOBS_SHOW: PlatformTool = {

@@ -1,10 +1,11 @@
 import { call } from "@orpc/server";
 import { and, eq } from "drizzle-orm";
 import { expect, test } from "vitest";
-import { audit, proposals } from "../db/schema.ts";
+import { audit, pageVersions, proposals } from "../db/schema.ts";
 import { callPlatformTool, type JobIdentity } from "../platform/call.ts";
 import { proposalView } from "../platform/proposals.ts";
 import { router } from "../rpc/router.ts";
+import { KEPT_VERSIONS } from "./build.ts";
 import { approveAs, asCli, ownerContext, runnerWithClis, stemOf } from "../runners/test-support.ts";
 
 // `pages_build`: an agent makes a page only of an artifact it showed, only once a person approved it, and the page is
@@ -79,6 +80,59 @@ test("pages build › a page is made of the artifact its person approved, for th
     { action: "page.renamed", actor: person, details: {} },
     { action: "page.deleted", actor: person, details: {} },
   ]);
+});
+
+test("pages build › a change is the page's next version, for everyone: its name and its pins stay", async () => {
+  const s = await setup();
+  /** Proposes `code` for the page `pageId`, or a new one, and applies it once approved. */
+  const build = async (code: string, changes?: { pageId: string; version: number }, meanwhile?: (proposalId: string) => Promise<unknown>) => {
+    const input = { artifactId: await s.show(code), title: "Renamed by the agent", changes };
+    const proposed = await s.tool("propose", { outcome: "A page", difference: "Everyone sees it.", items: [{ tool: "pages_build", input }] });
+    if (!proposed.ok) return proposed.error;
+    const { proposalId } = proposed.output as { proposalId: string };
+    await meanwhile?.(proposalId);
+    await approveAs(s.context.db, proposalId, s.context.ownerId);
+    const applied = await s.tool("proposal_apply", { proposalId });
+    return applied.ok ? (applied.output as { items: { id?: string; error?: string }[] }).items[0]! : applied.error;
+  };
+  const { id } = (await build("<p>One</p>")) as { id: string };
+  await call(router.pages.rename, { id, title: "Stock" }, { context: s.context });
+  await call(router.pages.setPinned, { id, pinned: false }, { context: s.context });
+  expect(await s.tool("pages_list", {})).toEqual({ ok: true, output: [{ id, title: "Stock", version: 1 }] });
+  expect(await s.tool("pages_get", { id })).toEqual({ ok: true, output: { id, title: "Stock", version: 1, code: "<p>One</p>", powers: {} } });
+
+  await build("<p>Two</p>", { pageId: id, version: 1 }, async (proposalId) =>
+    // The card names the page as it is now.
+    expect(await proposalView(s.context.db, s.context.ownerId, proposalId)).toMatchObject({ names: { [id]: { kind: "page", name: "Stock" } } }),
+  );
+  expect(await call(router.pages.get, { id }, { context: s.context })).toMatchObject({ title: "Stock", built: { version: 2, code: "<p>Two</p>" } });
+  expect(await call(router.pages.list, undefined, { context: s.context })).toEqual([expect.objectContaining({ id, title: "Stock", pinnedAt: null })]);
+
+  // Approved against version 2, when another change is in: that one isn't undone.
+  expect(JSON.stringify(await build("<p>Late</p>", { pageId: id, version: 2 }, () => build("<p>Three</p>", { pageId: id, version: 2 })))).toContain(
+    "The page changed since",
+  );
+  expect(await call(router.pages.get, { id }, { context: s.context })).toMatchObject({ built: { version: 3, code: "<p>Three</p>" } });
+
+  // Made from a version that isn't the page's any more: refused before anyone is asked.
+  expect(await build("<p>Stale</p>", { pageId: id, version: 2 })).toContain("The page changed since");
+
+  // Its latest versions are kept, and no more.
+  await s.context.db
+    .insert(pageVersions)
+    .values(Array.from({ length: KEPT_VERSIONS - 1 }, (_, i) => ({ pageId: id, version: i + 4, code: "", powers: {}, approvedBy: s.context.ownerId })));
+  await build("<p>Last</p>", { pageId: id, version: KEPT_VERSIONS + 2 });
+  const kept = await s.context.db.select({ version: pageVersions.version }).from(pageVersions).where(eq(pageVersions.pageId, id)).orderBy(pageVersions.version);
+  expect(kept.map((v) => v.version)).toEqual(Array.from({ length: KEPT_VERSIONS }, (_, i) => i + 4));
+
+  // A person's own page of widgets is no page an agent reads or changes; nor is one that is gone.
+  const own = await call(router.pages.create, { title: "Mine" }, { context: s.context });
+  for (const other of [own.id, "page_gone"]) {
+    expect(await build("<p>No</p>", { pageId: other, version: 1 })).toContain("no page an agent built");
+    expect(await s.tool("pages_get", { id: other })).toMatchObject({ ok: false });
+  }
+  const gone = () => call(router.pages.delete, { id }, { context: s.context });
+  expect(JSON.stringify(await build("<p>No</p>", { pageId: id, version: KEPT_VERSIONS + 3 }, gone))).toContain("The page was deleted since");
 });
 
 test("pages build › only whoever decides is given the code, and only while it waits", async () => {

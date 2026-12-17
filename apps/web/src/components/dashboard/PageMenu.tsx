@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { Ellipsis, Pencil, Pin, PinOff, Trash2 } from "lucide-react";
+import { Ellipsis, MessageSquareText, Pencil, Pin, PinOff, Trash2 } from "lucide-react";
 import { useRef, useState, type Ref } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
@@ -8,13 +8,14 @@ import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } fr
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { orpc } from "../../lib/api.ts";
 
-/** A page's "…" menu: Rename starts the title's inline edit, Delete asks first, then goes to the list of pages. */
+/** A page's "…" menu: Ask for a change (`onAsk`, of a built page) opens a conversation, Rename starts the title's inline edit, Delete asks first, then goes to the list of pages. */
 export function PageMenu({
   page,
   built,
   pinned,
   onPin,
   onRename,
+  onAsk,
   ref,
 }: {
   page: { id: string; title: string };
@@ -22,6 +23,7 @@ export function PageMenu({
   pinned: boolean;
   onPin: () => void;
   onRename: () => void;
+  onAsk: () => void;
   ref: Ref<HTMLButtonElement>;
 }) {
   const { t } = useTranslation(["dashboard", "common"]);
@@ -59,6 +61,11 @@ export function PageMenu({
           <DropdownMenuItem onSelect={onPin} className="text-[13px]">
             {pinned ? <PinOff aria-hidden /> : <Pin aria-hidden />} {t(pinned ? "page.unpin" : "page.pinToSidebar")}
           </DropdownMenuItem>
+          {built && (
+            <DropdownMenuItem onSelect={onAsk} className="text-[13px]">
+              <MessageSquareText aria-hidden /> {t("page.askChange")}
+            </DropdownMenuItem>
+          )}
           <DropdownMenuItem onSelect={() => (renaming.current = true)} className="text-[13px]">
             <Pencil aria-hidden /> {t("page.rename")}
           </DropdownMenuItem>

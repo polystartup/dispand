@@ -13,13 +13,16 @@
     "builtBy": "Créée par {{agent}} · Tout l’espace de travail",
     "builtByGone": "Créée par un agent · Tout l’espace de travail",
     "onlyYou": "Widgets · Vous seulement",
+    "ask": "Demander une page à un agent",
+    "askDraft": "Crée une page qui ",
     "new": "Nouvelle page",
+    "newWidgets": "Nouvelle page de widgets",
     "newTitle": "Titre de la nouvelle page",
     "create": "Créer",
     "createFailed": "Impossible de créer la page. Réessayez.",
     "failed": "Impossible de charger vos pages.",
     "emptyTitle": "Aucune page pour l’instant",
-    "emptyText": "Réunissez sur une page à vous les formulaires qui lancent vos workflows et les lignes de vos tables."
+    "emptyText": "Demandez à un agent un outil utile à votre équipe, comme un suivi des remboursements. Vous l’approuvez avant que quiconque puisse l’ouvrir."
   },
   "page": {
     "addWidget": "Ajouter un widget",
@@ -38,6 +41,10 @@
     "pinToSidebar": "Épingler",
     "unpin": "Désépingler",
     "pinFailed": "Impossible de modifier votre barre latérale. Réessayez.",
+    "askChange": "Demander une modification",
+    "changeDraft": "Modifie la page « {{title}} » ({{id}}) : ",
+    "newVersion": "Une nouvelle version est prête",
+    "reload": "Recharger",
     "rename": "Renommer",
     "delete": "Supprimer",
     "deleteTitle": "Supprimer « {{title}} » et ses widgets ?",

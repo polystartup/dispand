@@ -782,3 +782,39 @@ test("a new conversation with Stem, which opens its first chat, leaves what is t
   await user.click(screen.getByRole("button", { name: "New with Stem" }));
   expect(screen.getByLabelText<HTMLTextAreaElement>("Message").value).toBe("About the mail");
 });
+
+test("a conversation asked for from a page starts with its words, sent by their person only, once", async () => {
+  fake.agents.assistant.mockResolvedValue({ agentId: "agent_a", triggerId: "trigger_chat" });
+  fake.runs.list.mockResolvedValue([]);
+  fake.jobs.def.mockResolvedValue(chatGraph);
+  function Pages() {
+    const sessions = useChatSessions();
+    const [asked, setAsked] = useState(false);
+    if (asked) return <AssistantChat run="new" onOpen={() => {}} />;
+    return (
+      <button
+        onClick={() => {
+          sessions.newAssistantConversation(undefined, "Build a page that ");
+          setAsked(true);
+        }}
+      >
+        Ask
+      </button>
+    );
+  }
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <ChatSessionsProvider>
+        <Pages />
+      </ChatSessionsProvider>
+    </QueryClientProvider>,
+  );
+  const user = userEvent.setup();
+  await user.click(screen.getByRole("button", { name: "Ask" }));
+  const field = await screen.findByLabelText<HTMLTextAreaElement>("Message");
+  await waitFor(() => expect(field.value).toBe("Build a page that "));
+  expect(fake.jobs.start).not.toHaveBeenCalled();
+  await user.clear(field);
+  await user.click(screen.getByRole("button", { name: "New conversation" }));
+  expect(screen.getByLabelText<HTMLTextAreaElement>("Message").value).toBe("");
+});

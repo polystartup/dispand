@@ -41,6 +41,8 @@ const NO_RUN_CONTENT: Record<string, string[]> = {
     "triggers_list",
     "triggers_get",
     "workflows_list",
+    "pages_list",
+    "pages_get",
     "tools_list",
     "tools_get",
     "tools_catalog",
