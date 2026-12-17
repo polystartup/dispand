@@ -152,7 +152,7 @@ an agent. A runner's CLI keeps its machine user's own settings, which can allow 
 built-in tools a session has (a web fetch or search, say), never one that reaches outside it ([sessions.md](sessions.md)).
 
 **What Dispand does:** it holds those limits, read at each call; the question shows the person the call
-whole; an agent's text loads nothing in the browser, and an artifact runs only on a click; a poll
+whole; an agent's text loads nothing in the browser, and an artifact runs only for a reader who clicked Run on it; a poll
 reads no action its agent must ask for; memory written without `configure` stays out of a
 configuring Job's prompt until a member accepts it; a plugin's install and update show what they
 change. [agents.md](agents.md), [plugins.md](plugins.md), [sessions.md](sessions.md).

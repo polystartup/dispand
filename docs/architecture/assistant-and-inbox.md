@@ -196,8 +196,9 @@
   `artifacts.get` checks access to the parent Job before returning the code. Its Audit row and its `artifacts.show` span
   hold ids, the format and the size in bytes, never the code or the title.
   The chat shows the reference as a card (`components/chat/ArtifactPart.tsx`, the `artifact_show`
-  tool of the thread's toolkit, so history replays it without running a tool). Run, after a
-  warning, fetches the code and renders it with Generative Frame (`generative-frame/react`,
+  tool of the thread's toolkit, so history replays it without running a tool). Once scrolled into view, the card asks whether its reader lets this
+  artifact run (`artifacts.consent`, a row of `artifact_consents` per person and artifact). Run, after a
+  warning, gives that consent and Stop takes it back (`artifacts.setConsent`). With it, the card fetches the code and renders it with Generative Frame (`generative-frame/react`,
   opaque-origin `srcdoc` frame, no CDN, height up to 480 px); see [the security model](../security/browser.md). A running
   artifact has Expand: a dialog (so Esc, the focus trap and the focus's return to Expand are
   Radix's) with a new frame filling the window's height, the inline one unmounted, so the

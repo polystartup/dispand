@@ -319,6 +319,8 @@ test("every procedure called into a refused organization answers its refusal, bu
     "runs.share": { runId, version: 0 },
     "runs.unshare": { runId, version: 0 },
     "artifacts.get": { id: "art_refused" },
+    "artifacts.consent": { id: "art_refused" },
+    "artifacts.setConsent": { id: "art_refused", given: true },
     "workspace.people": scope,
     "workspace.invitations": scope,
     "workspace.invite": { ...scope, email: "grace@example.com", role: "member" },

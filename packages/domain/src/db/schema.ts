@@ -1174,6 +1174,23 @@ export const artifacts = pgTable(
 );
 
 /**
+ * Who let an artifact run by itself where they read it (`artifacts.setConsent`): each person for themselves, for that one
+ * artifact. A revision is another artifact, so it asks again.
+ */
+export const artifactConsents = pgTable(
+  "artifact_consents",
+  {
+    artifactId: text("artifact_id")
+      .notNull()
+      .references(() => artifacts.id, { onDelete: "cascade" }),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+  },
+  (t) => [primaryKey({ columns: [t.artifactId, t.userId] }), index("artifact_consents_user_idx").on(t.userId)],
+);
+
+/**
  * `pending` may change (edit, remove) or go (dispatch, or `steering` into the running turn); every
  * move out of it is a conditional update, so one of them wins. `steering` is a dispatched one whose
  * harness hasn't said yet whether it joined the turn (`steer-result`).

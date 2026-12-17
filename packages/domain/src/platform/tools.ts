@@ -1138,6 +1138,9 @@ export const NOT_TOOLS: string[] = [
   // The owner's memory pages; agents have their own memory tools, gated by their targets.
   // The chat reads an artifact's code; a Job shows one with `artifact_show`.
   "artifacts.get",
+  // A person's own say over what runs in their browser.
+  "artifacts.consent",
+  "artifacts.setConsent",
   "memories.list",
   "memories.mine",
   "memories.write",

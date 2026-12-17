@@ -9,7 +9,7 @@ import type { RunEvent } from "../engine/views.ts";
 import { callPlatformTool, toolsOf } from "../platform/call.ts";
 import { platformToolCaller } from "../platform/cloud.ts";
 import { router } from "../rpc/router.ts";
-import { runnerWithClis, asCli, ownerContext } from "../runners/test-support.ts";
+import { runnerWithClis, asCli, ownerContext, personContext } from "../runners/test-support.ts";
 import { captureTelemetry } from "../telemetry/testing.ts";
 import { stopTelemetry } from "../telemetry/index.ts";
 
@@ -89,6 +89,34 @@ test("artifact_show stores the code, publishes a reference to the open chat, and
   await context.db.execute(sql`insert into "user" (id, name, email) values ('user_other', 'Other', 'other@example.com')`);
   await context.db.update(runs).set({ ownerId: "user_other" }).where(eq(runs.id, job.runId));
   await expect(call(router.artifacts.get, { id: artifactId }, { context })).rejects.toMatchObject({ code: "NOT_FOUND" });
+});
+
+test("each person lets an artifact run for themselves, for that version alone, and takes it back", async () => {
+  const { context, job } = await cliJob();
+  const show = async (input: object) =>
+    ((await callPlatformTool(context, job, "artifact_show", input)) as { output: { artifactId: string } }).output.artifactId;
+  const id = await show({ title: "Chart", format: "html", code: "<p>1</p>" });
+  const consent = (artifact: string, as: typeof context = context) => call(router.artifacts.consent, { id: artifact }, { context: as });
+  const set = (given: boolean, as: typeof context = context) => call(router.artifacts.setConsent, { id, given }, { context: as });
+  expect(await consent(id)).toBe(false);
+  await set(true);
+  await set(true);
+  expect(await consent(id)).toBe(true);
+  // New code asks once again.
+  const revised = await show({ title: "Chart", format: "html", code: "<p>2</p>", replaces: id });
+  expect(await consent(revised)).toBe(false);
+  // A colleague neither asks nor answers before they may read it, then answers for themselves.
+  const pat = await personContext(context, "pat", "member");
+  await expect(consent(id, pat)).rejects.toMatchObject({ code: "NOT_FOUND" });
+  await expect(set(true, pat)).rejects.toMatchObject({ code: "NOT_FOUND" });
+  await context.db.update(runs).set({ sharedAt: new Date() }).where(eq(runs.id, job.runId));
+  expect(await consent(id, pat)).toBe(false);
+  await set(true, pat);
+  await set(false);
+  expect([await consent(id), await consent(id, pat)]).toEqual([false, true]);
+  // Never the agent, even in its own person's conversation.
+  await expect(set(true, { ...context, job } as typeof context)).rejects.toMatchObject({ code: "FORBIDDEN" });
+  expect(await consent(id)).toBe(false);
 });
 
 test("a revision names an earlier artifact of the same Job, never another Job's", async () => {

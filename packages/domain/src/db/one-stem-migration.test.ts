@@ -541,6 +541,7 @@ test("on upgrade one Stem stays, the organization owner's, and every person read
     {
       "agent_tool_decisions": 0,
       "agents": -4,
+      "artifact_consents": 0,
       "artifacts": -2,
       "audit": 34,
       "conversation_reads": 42,
