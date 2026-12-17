@@ -1,10 +1,11 @@
+import { permissionsOf } from "../agents/test-support.ts";
 import { toolPermissionTarget } from "../agents/tool-ask.ts";
 import { call } from "@orpc/server";
 import { eq } from "drizzle-orm";
 import { afterEach, expect, test } from "vitest";
 import type { ChatItem } from "../cloud/model-client.ts";
 import { fakeModel, say, use, type Script } from "../cloud/test-model.ts";
-import { agentTools, attachments, audit, plugins, questions, tools as toolsTable } from "../db/schema.ts";
+import { attachments, audit, plugins, questions, tools as toolsTable } from "../db/schema.ts";
 import { createEngine } from "../engine/cli-harness.ts";
 import { platformToolCaller } from "../platform/cloud.ts";
 import { router } from "../rpc/router.ts";
@@ -371,9 +372,9 @@ test("off refuses a pending cloud call and a late persistent answer cannot re-en
   expect(s.calls).toEqual([]);
   expect(lastTool(s.model.inputs[1]!.items)).toMatchObject({ isError: true });
   expect(s.model.inputs[1]!.tools.map((t) => t.name)).not.toContain("GitHub_list_repos");
-  const [row] = await s.context.db.select().from(agentTools).where(eq(agentTools.agentId, s.agent.id));
-  expect(row!.denied).toContain("list_repos");
-  expect(row!.unasked).not.toContain("list_repos");
+  const row = await permissionsOf(s.context.db, s.agent.id, s.tool.id);
+  expect(row.denied).toContain("list_repos");
+  expect(row.unasked).not.toContain("list_repos");
 });
 
 test.each(["allow", "deny"] as const)("a stored run %s controls repeat cloud calls and leaves another Job asking", async (decision) => {
@@ -393,7 +394,7 @@ test.each(["allow", "deny"] as const)("a stored run %s controls repeat cloud cal
   await s.until(runId, "succeeded");
   expect(s.calls).toHaveLength(decision === "allow" ? 2 : 0);
   expect(await s.context.db.select().from(questions).where(eq(questions.runId, runId))).toHaveLength(1);
-  expect((await s.context.db.select().from(agentTools).where(eq(agentTools.agentId, s.agent.id)))[0]).toMatchObject({ unasked: ["get_logo"], denied: [] });
+  expect(await permissionsOf(s.context.db, s.agent.id, s.tool.id)).toEqual({ unasked: ["get_logo"], denied: [] });
   const another = await s.start();
   expect((await s.pending(another)).payload).toMatchObject({ kind: "permission", toolName: "GitHub create_repository" });
   await s.engine.answer((await s.pending(another)).id, { kind: "permission", decision: "deny" });

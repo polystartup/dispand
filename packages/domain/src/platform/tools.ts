@@ -1027,7 +1027,6 @@ export const NOT_TOOLS: string[] = [
   "agents.ensureAssistant",
   // A person's direct chat with an agent: their own act, never a Job's (`notJob`).
   "agents.chat",
-  "agents.changed",
   "skills.create",
   "skills.update",
   "skills.delete",
@@ -1090,7 +1089,8 @@ export const NOT_TOOLS: string[] = [
   "runs.get",
   "runs.access",
   "runs.moved",
-  "runs.changed",
+  "runs.agentUpdated",
+  "runs.instructions",
   "runs.stream",
   "search.resources",
   "runs.list",
@@ -1154,6 +1154,9 @@ export const NOT_TOOLS: string[] = [
   // The owner's memory pages; agents have their own memory tools, gated by their targets.
   // The chat reads an artifact's code; a Job shows one with `artifact_show`.
   "artifacts.get",
+  // A person's own say over what runs in their browser.
+  "artifacts.consent",
+  "artifacts.setConsent",
   "memories.list",
   "memories.mine",
   "memories.write",

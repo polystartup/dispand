@@ -12,6 +12,7 @@ import {
 } from "../db/schema.ts";
 import { tableScope } from "../platform/rights.ts";
 import { router } from "../rpc/router.ts";
+import { permissionsOf } from "../agents/test-support.ts";
 import { ownerContext, runnerWithClis } from "../runners/test-support.ts";
 import type { SetupPick } from "./setup.ts";
 import { fixtureRepo, installReviewed, lawFirmMarket, removePlugin } from "./test-support.ts";
@@ -687,9 +688,9 @@ test("a setup run from the install gives every tool on Ask and adds no server th
     expect(result.setup?.outcomes.every((o) => o.outcome === "made")).toBe(true);
     expect((await ctx.db.select({ name: triggersTable.name }).from(triggersTable)).map((t) => t.name)).toEqual(["Matter changed"]);
     expect(await ctx.db.select().from(toolsTable).where(eq(toolsTable.pluginComponent, "case-law"))).toEqual([]);
-    const grants = await ctx.db.select({ unasked: agentToolsTable.unasked }).from(agentToolsTable).where(eq(agentToolsTable.toolId, "tool_gmail"));
-    expect(grants.length).toBeGreaterThan(0);
-    expect(grants.every((g) => g.unasked.length === 0)).toBe(true);
+    const holders = await ctx.db.select({ id: agentToolsTable.agentId }).from(agentToolsTable).where(eq(agentToolsTable.toolId, "tool_gmail"));
+    expect(holders.length).toBeGreaterThan(0);
+    for (const { id } of holders) expect((await permissionsOf(ctx.db, id, "tool_gmail")).unasked).toEqual([]);
   } finally {
     fx.remove();
     void server.close();

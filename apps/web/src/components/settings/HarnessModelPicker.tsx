@@ -1,8 +1,9 @@
 import { EFFORTS, type Effort } from "@dispand/domain/harnesses/model";
 import { useQuery } from "@tanstack/react-query";
 import { Aperture, Asterisk, Blocks, Check, ChevronDown, Cloud, Search, Terminal, X } from "lucide-react";
-import { useEffect, useRef, useState, type CSSProperties, type InputHTMLAttributes, type ReactNode } from "react";
+import { Fragment, useEffect, useRef, useState, type CSSProperties, type InputHTMLAttributes, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
+import { qualifiedName } from "@dispand/domain/plugins/names";
 import { Input } from "@/components/ui/input";
 import { orpc } from "../../lib/api.ts";
 import type { Harness } from "./HarnessSheet.tsx";
@@ -10,7 +11,18 @@ import type { Harness } from "./HarnessSheet.tsx";
 type Model = { id: string; label: string; efforts?: readonly Effort[] };
 type PickerAgent = { id: string; name: string; plugin?: { name: string } | null };
 export type AgentPickerOptions = { agents: readonly PickerAgent[]; selectedId: string; onSelect: (id: string) => void };
-type Column = "agents" | "harnesses" | "models" | "reasoning";
+export type Column = "agents" | "harnesses" | "models" | "reasoning";
+/** The picker one column at a time, for a phone: whoever renders it places the same lists. */
+export type OneColumn = {
+  /** A harness, model or effort was tapped, the ticked one included. */
+  onPick: () => void;
+  render: (picker: {
+    rows: { column: Column; value: string; list: ReactNode }[];
+    status: ReactNode;
+    query: (column: Column) => string;
+    search: (column: Column, query: string) => void;
+  }) => ReactNode;
+};
 type Filter = { column: Column; query: string } | null;
 const row = "flex min-h-9 w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-hover aria-pressed:bg-hover disabled:opacity-60";
 const match = (text: string, query: string) => text.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase());
@@ -135,7 +147,6 @@ function Choice({
 }
 
 function AgentChoices({ picker, query }: { picker: AgentPickerOptions; query: string }) {
-  const { t } = useTranslation("agents");
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
   const shown = picker.agents.filter((agent) => match(agent.plugin ? agent.plugin.name + "/" + agent.name : agent.name, query));
   const plugins = new Map<string | null, PickerAgent[]>();
@@ -184,13 +195,56 @@ function AgentChoices({ picker, query }: { picker: AgentPickerOptions; query: st
           </div>
         );
       })}
-      {!shown.length && (
-        <p role="status" className="p-2 text-sm text-muted">
-          {t("picker.empty")}
-        </p>
-      )}
+      {!shown.length && <Empty />}
     </>
   );
+}
+
+function Empty() {
+  const { t } = useTranslation("agents");
+  return (
+    <p role="status" className="p-2 text-sm text-muted">
+      {t("picker.empty")}
+    </p>
+  );
+}
+
+function HarnessOptions({ harnesses, picker, onTap }: { harnesses: readonly Harness[] | undefined; picker: HarnessChoices; onTap: (id: string) => void }) {
+  const { t } = useTranslation("harnesses");
+  return harnesses?.map((h) => (
+    <Choice
+      key={h.id}
+      selected={h.id === picker.selectedId}
+      disabled={picker.disabled}
+      label={h.name + " · " + t(`sheet.type.${h.type}.label`)}
+      onClick={() => onTap(h.id)}
+    >
+      <HarnessIcon harness={h} />
+      <span className="min-w-0 break-words">{h.name}</span>
+    </Choice>
+  ));
+}
+
+function ModelOptions({
+  models,
+  selected,
+  defaultModelId,
+  disabled,
+  onTap,
+}: {
+  models: readonly Model[];
+  selected: string;
+  defaultModelId?: string;
+  disabled?: boolean;
+  onTap: (id: string) => void;
+}) {
+  const { t } = useTranslation("agents");
+  return models.map((m) => (
+    <Choice key={m.id} selected={selected === m.id} disabled={disabled} onClick={() => onTap(m.id)}>
+      <span className="min-w-0 break-words">{m.label}</span>
+      {!m.id && defaultModelId && <span className="text-xs text-muted">{t("model.default")}</span>}
+    </Choice>
+  ));
 }
 
 type ModelProps = {
@@ -274,7 +328,9 @@ export function ModelEffortPicker({
   harnessPicker,
   status,
   columnTitles,
+  oneColumn,
 }: ModelProps & {
+  oneColumn?: OneColumn;
   agentPicker?: AgentPickerOptions;
   harnessPicker?: HarnessChoices;
   status?: ReactNode;
@@ -298,108 +354,163 @@ export function ModelEffortPicker({
   const effortLabel = (e: Effort | null) =>
     e ? t(`harnesses:cloud.${e}`) : inheritedEffort ? t("model.inheritedEffort", { effort: t(`harnesses:cloud.${inheritedEffort}`) }) : t("model.default");
   const efforts = ([null, ...levels] as const).filter((e) => match(effortLabel(e), query("reasoning")));
-  const columns = [agentPicker && "minmax(0,1.1fr)", harnessPicker && "minmax(0,1fr)", "minmax(0,1.65fr)", reasoning && "minmax(0,.95fr)"]
-    .filter(Boolean)
-    .join(" ");
-  const empty = (
-    <p role="status" className="p-2 text-sm text-muted">
-      {t("picker.empty")}
-    </p>
+  // A tap on a harness, model or effort, then on a phone back to the summary.
+  const pick = (change: () => void) => {
+    change();
+    oneColumn?.onPick();
+  };
+  const agentChoices = agentPicker && <AgentChoices picker={agentPicker} query={query("agents")} />;
+  const harnessChoices = harnessPicker && (
+    <>
+      <HarnessOptions
+        harnesses={harnesses}
+        picker={harnessPicker}
+        onTap={(id) =>
+          pick(() => {
+            if (id === harnessPicker.selectedId) return;
+            setCustom(null);
+            harnessPicker.onSelect(id);
+          })
+        }
+      />
+      {!harnesses?.length && filter?.column === "harnesses" && <Empty />}
+    </>
   );
-  const header = { filter, setFilter };
+  const modelChoices = (
+    <Fragment key="choices">
+      <ModelOptions
+        models={shown}
+        selected={model}
+        defaultModelId={defaultModelId}
+        disabled={disabled}
+        onTap={(id) =>
+          pick(() => {
+            setCustom(null);
+            selectModel(id);
+          })
+        }
+      />
+      {status}
+      {!shown.length && !status && <Empty />}
+      {agentPicker && custom === null && (
+        <button type="button" disabled={disabled} className={row + " text-muted"} onClick={() => setCustom(model)}>
+          {t("picker.custom")}
+        </button>
+      )}
+    </Fragment>
+  );
+  const effortChoices = (
+    <>
+      {efforts.map((e) => (
+        <Choice key={e ?? "default"} selected={e === effort} disabled={disabled} onClick={() => pick(() => onEffortChange(e))}>
+          {effortLabel(e)}
+        </Choice>
+      ))}
+      {!efforts.length && <Empty />}
+    </>
+  );
+  const customField = (!agentPicker || custom !== null) && (
+    <CustomModelField
+      key="custom"
+      label={modelInputLabel ?? t("model.model")}
+      placeholder={defaultModelLabel}
+      inputProps={modelInputProps}
+      value={custom ?? model}
+      disabled={disabled}
+      onChange={agentPicker ? setCustom : selectModel}
+      onApply={
+        agentPicker
+          ? () =>
+              pick(() => {
+                selectModel((custom ?? "").trim());
+                setCustom(null);
+              })
+          : undefined
+      }
+    />
+  );
+  if (oneColumn) {
+    const agent = agentPicker?.agents.find((a) => a.id === agentPicker.selectedId);
+    const rows = [
+      agentPicker && { column: "agents" as const, value: agent ? qualifiedName(agent.plugin?.name ?? null, agent.name) : "—", list: agentChoices },
+      !!harnessPicker?.harnesses.length && {
+        column: "harnesses" as const,
+        value: harnessPicker.harnesses.find((h) => h.id === harnessPicker.selectedId)?.name ?? t("model.pickHarness"),
+        list: harnessChoices,
+      },
+      { column: "models" as const, value: choices.find((m) => m.id === model)?.label ?? (model || "—"), list: [modelChoices, customField] },
+      reasoning && { column: "reasoning" as const, value: effortLabel(effort), list: effortChoices },
+    ].filter((r) => !!r);
+    return oneColumn.render({ rows, status, query, search: (column, query) => setFilter({ column, query }) });
+  }
+  return (
+    <PickerColumns
+      filter={filter}
+      setFilter={setFilter}
+      titles={columnTitles}
+      agents={agentChoices}
+      harnesses={harnessChoices}
+      models={modelChoices}
+      efforts={reasoning && effortChoices}
+      customField={customField}
+    />
+  );
+}
+
+/** The lists side by side, or stacked where there is no room: a popover or a form. */
+function PickerColumns({
+  titles,
+  agents,
+  harnesses,
+  models,
+  efforts,
+  customField,
+  ...header
+}: {
+  filter: Filter;
+  setFilter: (filter: Filter) => void;
+  titles?: Partial<Record<Column, string>>;
+  agents: ReactNode;
+  harnesses: ReactNode;
+  models: ReactNode;
+  efforts: ReactNode;
+  customField: ReactNode;
+}) {
+  const columns = [agents && "minmax(0,1.1fr)", harnesses && "minmax(0,1fr)", "minmax(0,1.65fr)", efforts && "minmax(0,.95fr)"].filter(Boolean).join(" ");
   return (
     <div className="@container min-w-0 overflow-hidden rounded-xl border border-line bg-surface">
       <div
         style={{ "--picker-columns": columns } as CSSProperties}
-        className={`grid ${reasoning ? "grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]" : "grid-cols-1"} @min-[32rem]:grid-cols-[var(--picker-columns)]`}
+        className={`grid ${efforts ? "grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]" : "grid-cols-1"} @min-[32rem]:grid-cols-[var(--picker-columns)]`}
       >
-        {agentPicker && (
+        {agents && (
           <PickerColumn
             {...header}
             column="agents"
             className="col-span-full border-b border-line @min-[32rem]:col-span-1 @min-[32rem]:border-b-0 @min-[32rem]:border-r"
           >
-            <AgentChoices picker={agentPicker} query={query("agents")} />
+            {agents}
           </PickerColumn>
         )}
-        {harnessPicker && (
+        {harnesses && (
           <PickerColumn
             {...header}
             column="harnesses"
             className="col-span-full border-b border-line @min-[32rem]:col-span-1 @min-[32rem]:border-b-0 @min-[32rem]:border-r"
           >
-            {harnesses?.map((h) => (
-              <Choice
-                key={h.id}
-                selected={h.id === harnessPicker.selectedId}
-                disabled={harnessPicker.disabled}
-                label={h.name + " · " + t(`harnesses:sheet.type.${h.type}.label`)}
-                onClick={() => {
-                  if (h.id !== harnessPicker.selectedId) {
-                    setCustom(null);
-                    harnessPicker.onSelect(h.id);
-                  }
-                }}
-              >
-                <HarnessIcon harness={h} />
-                <span className="min-w-0 break-words">{h.name}</span>
-              </Choice>
-            ))}
-            {!harnesses?.length && filter?.column === "harnesses" && empty}
+            {harnesses}
           </PickerColumn>
         )}
-        <PickerColumn {...header} column="models" title={columnTitles?.models}>
-          {shown.map((m) => (
-            <Choice
-              key={m.id}
-              selected={model === m.id}
-              disabled={disabled}
-              onClick={() => {
-                setCustom(null);
-                selectModel(m.id);
-              }}
-            >
-              <span className="min-w-0 break-words">{m.label}</span>
-              {!m.id && defaultModelId && <span className="text-xs text-muted">{t("model.default")}</span>}
-            </Choice>
-          ))}
-          {status}
-          {!shown.length && !status && empty}
-          {agentPicker && custom === null && (
-            <button type="button" disabled={disabled} className={row + " text-muted"} onClick={() => setCustom(model)}>
-              {t("picker.custom")}
-            </button>
-          )}
+        <PickerColumn {...header} column="models" title={titles?.models}>
+          {models}
         </PickerColumn>
-        {reasoning && (
-          <PickerColumn {...header} column="reasoning" title={columnTitles?.reasoning} className="border-l border-line">
-            {efforts.map((e) => (
-              <Choice key={e ?? "default"} selected={e === effort} disabled={disabled} onClick={() => onEffortChange(e)}>
-                {effortLabel(e)}
-              </Choice>
-            ))}
-            {!efforts.length && empty}
+        {efforts && (
+          <PickerColumn {...header} column="reasoning" title={titles?.reasoning} className="border-l border-line">
+            {efforts}
           </PickerColumn>
         )}
       </div>
-      {(!agentPicker || custom !== null) && (
-        <CustomModelField
-          label={modelInputLabel ?? t("model.model")}
-          placeholder={defaultModelLabel}
-          inputProps={modelInputProps}
-          value={custom ?? model}
-          disabled={disabled}
-          onChange={agentPicker ? setCustom : selectModel}
-          onApply={
-            agentPicker
-              ? () => {
-                  selectModel((custom ?? "").trim());
-                  setCustom(null);
-                }
-              : undefined
-          }
-        />
-      )}
+      {customField}
     </div>
   );
 }
@@ -412,7 +523,9 @@ export function HarnessModelPicker({
   onChange,
   onEffortChange,
   agentPicker,
+  oneColumn,
 }: {
+  oneColumn?: OneColumn;
   harnessId: string;
   model: string;
   effort: Effort | null;
@@ -450,6 +563,7 @@ export function HarnessModelPicker({
       defaultModelId={harness?.model}
       inheritedEffort={harness?.effort}
       agentPicker={agentPicker}
+      oneColumn={oneColumn}
       harnessPicker={{ disabled: disabledModelSelection, harnesses: harnesses.data ?? [], selectedId: harnessId, onSelect: (id) => onChange(id, "", null) }}
       status={
         status ? (

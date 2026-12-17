@@ -175,6 +175,7 @@ const BY_ID: [string, (id: string) => object][] = [
   ["runs.get", (runId) => ({ runId })],
   ["runs.stream", (runId) => ({ runId })],
   ["runs.access", (runId) => ({ runId })],
+  ["runs.instructions", (runId) => ({ runId })],
   ["spending.job", (runId) => ({ runId })],
 ];
 const JOB_BY_ID: [string, (id: string) => object][] = [

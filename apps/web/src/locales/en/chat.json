@@ -162,10 +162,13 @@
   "steerLate": "This message didn't go now: it was already sent, or the agent's turn just ended. If it is still queued, it goes after the turn.",
   "steerFailed": "Could not send the message now. It stays queued.",
   "artifactRun": "Run",
+  "artifactStop": "Stop",
+  "artifactNotSaved": "Your choice wasn't saved. It holds only until you leave this conversation.",
+  "artifactStopNotSaved": "It is stopped here, but that wasn't saved: it may run again at your next visit. Click Stop to try again.",
   "artifactShowCode": "Show code",
   "artifactHideCode": "Hide code",
   "artifactRunTitle": "Run this artifact?",
-  "artifactRunWarning": "Its code runs in a sandboxed frame, but once it runs it may send anything it holds outside Dispand, including data it doesn't show. Run it only if you trust what the agent wrote.",
+  "artifactRunWarning": "Its code runs in a sandboxed frame, but once it runs it may send anything it holds outside Dispand, including data it doesn't show. Run it only if you trust what the agent wrote. From then on, it runs by itself each time you see it, on all your devices, until you stop it.",
   "artifactLoadFailed": "Could not load this artifact.",
   "artifactFailed": "This artifact didn't render as expected. Its code may have an error.",
   "artifactLinkTitle": "Open this link?",
@@ -186,8 +189,7 @@
   "budgetPaused": {
     "kept": "Your message is kept.",
     "manager": "The reply comes {{reset}}, or as soon as a manager lets the budget spend more.",
-    "member": "The reply comes {{reset}}, or sooner if a manager lets the budget spend more.",
-    "memberPerson": "The reply comes {{reset}}, or sooner if {{person}} lets the budget spend more."
+    "member": "The reply comes {{reset}}, or sooner if a manager lets the budget spend more."
   },
   "estimate": {
     "estimated": "This conversation: about {{amount}}",
@@ -241,9 +243,5 @@
     "runnerLater": "{{agent}} now runs on {{runner}}. After a pause in this conversation, all of it goes there.",
     "address": "{{agent}}'s model is now at another address. From your next message, the whole conversation goes there."
   },
-  "agentChanged": "{{agent}}'s instructions, or what it can use, were changed since you last started a chat with it. It still has what you told it before.",
-  "agentChangedTools": "Skills or tools that {{agent}} uses in this conversation were changed since your last message. Its instructions here are the same.",
-  "agentChangedInstructions": "{{agent}}'s instructions, or what it can use, were changed since your last message.",
-  "agentChangedSee": "See its settings",
-  "notSentYet": "Your message isn't sent yet. Send it again to go on."
+  "agentUpdated": "This agent was updated since your last message."
 }

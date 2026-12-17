@@ -609,7 +609,8 @@
     "label": "Avis : {{title}}",
     "acknowledge": "Prendre en compte",
     "acknowledgeFailed": "Impossible de le prendre en compte. Réessayez.",
-    "acknowledgedByYou": "Pris en compte par vous",
+    "byYou": "par vous",
+    "by": "par {{name}}",
     "acknowledged": "Pris en compte",
     "changeBudget": "Modifier le budget",
     "openSpending": "Ouvrir Dépenses",
@@ -760,7 +761,6 @@
       }
     },
     "topTrigger": "Dépense le plus : {{name}} ({{amount}})",
-    "told": "L’avis a été envoyé à {{name}}.",
     "chose": {
       "waited": { "day": "{{name}} a choisi d’attendre jusqu’à minuit.", "month": "{{name}} a choisi d’attendre jusqu’au {{date}}." },
       "toppedUp": "{{name}} lui a laissé dépenser {{amount}} de plus."

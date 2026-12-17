@@ -1,3 +1,4 @@
+import { permissionsNow, permissionsOf } from "../agents/test-support.ts";
 import { call } from "@orpc/server";
 import { and, eq, sql } from "drizzle-orm";
 import { ensureAssistant } from "../agents/builtin.ts";
@@ -229,8 +230,7 @@ test.each([undefined, ["send_email"]])("agent setup shows and writes the approve
   await s.context.db.update(toolsTable).set({ catalogId: null, actions: [] }).where(eq(toolsTable.id, "tool_mail"));
   const made = (await s.tool("agents_create", input)) as { ok: boolean; output: { id: string } };
   expect(made.ok).toBe(true);
-  const [saved] = await s.context.db.select().from(agentTools).where(eq(agentTools.agentId, made.output.id));
-  expect(saved!.unasked).toEqual(shown.runs);
+  expect([...(await permissionsOf(s.context.db, made.output.id, "tool_mail")).unasked].sort()).toEqual([...shown.runs].sort());
 });
 
 test("permissions can name a tool an earlier item creates", async () => {
@@ -252,7 +252,8 @@ test("permissions can name a tool an earlier item creates", async () => {
   expect(await s.tool("proposal_apply", { proposalId: id })).toMatchObject({ ok: true });
   const [created] = await s.context.db.select().from(agents).where(eq(agents.name, "Clerk"));
   expect(created).toBeDefined();
-  expect((await s.context.db.select().from(agentTools).where(eq(agentTools.agentId, created!.id)))[0]!.unasked).toEqual(["firecrawl_scrape"]);
+  const [firecrawl] = await s.context.db.select({ id: agentTools.toolId }).from(agentTools).where(eq(agentTools.agentId, created!.id));
+  expect((await permissionsOf(s.context.db, created!.id, firecrawl!.id)).unasked).toEqual(["firecrawl_scrape"]);
 });
 
 test.each([
@@ -283,7 +284,7 @@ test.each([
     await retarget(s.context.db, current!, first.url, "streamable-http");
   }
   expect(await s.tool(toolName, input)).toMatchObject({ ok: false, error: expect.stringContaining("changed") });
-  expect((await s.context.db.select().from(agentTools).where(eq(agentTools.agentId, existing.id)))[0]!.unasked).toEqual([]);
+  expect((await permissionsNow(s.context, existing.id, tool.id)).unasked).toEqual([]);
 });
 
 test("agent updates show retained permissions and reject permissions for tools outside the chosen list", async () => {
@@ -323,7 +324,7 @@ test("agent updates show retained permissions and reject permissions for tools o
   ]);
   await s.settle(chain, "approved");
   expect(await s.tool("proposal_apply", { proposalId: chain })).toMatchObject({ ok: true });
-  expect((await s.context.db.select().from(agentTools).where(eq(agentTools.agentId, agent.id)))[0]!.unasked).toEqual(["read_email"]);
+  expect((await permissionsOf(s.context.db, agent.id, "tool_mail")).unasked).toEqual(["read_email"]);
   const invalid = { ...input, toolIds: [] };
   expect(await s.propose([{ tool: "agents_create", input: invalid }])).toMatchObject({ ok: false, error: expect.stringContaining("chosen tool") });
   await expect(call(router.agents.create, invalid, { context: s.context })).rejects.toMatchObject({ code: "BAD_REQUEST" });
@@ -680,7 +681,7 @@ test("deleting a table or a field, and changing what asks before use, run once o
   expect(results.map((r) => r.ok)).toEqual([true, true, true]);
   expect((await call(router.tables.get, { id: table.id }, { context })).fields.map((f) => f.name)).not.toContain("Phone");
   await expect(call(router.tables.get, { id: doomed.id }, { context })).rejects.toMatchObject({ code: "NOT_FOUND" });
-  expect((await context.db.select().from(agentTools))[0]!.unasked).toEqual(["send"]);
+  expect((await permissionsOf(context.db, s.agent.id, "tool_mail")).unasked).toEqual(["send"]);
   // Once each.
   expect(((await s.tool("agents_set_tool_permission", flag)) as { error: string }).error).toMatch(NEEDS);
 });
@@ -1716,8 +1717,8 @@ test.each(["run", "ask", "off"] as const)("an agent update after a %s permission
   await s.settle(id, "approved");
   expect(await s.tool("agents_set_tool_permission", flag)).toMatchObject({ ok: true });
   expect(await s.tool("agents_update", input)).toMatchObject({ ok: true });
-  const [saved] = await s.context.db.select().from(agentTools).where(eq(agentTools.agentId, s.agent.id));
-  expect(saved).toMatchObject({ unasked: permission === "run" ? ["send"] : [], denied: permission === "off" ? ["send"] : [] });
+  const saved = await permissionsOf(s.context.db, s.agent.id, "tool_mail");
+  expect(saved).toEqual({ unasked: permission === "run" ? ["send"] : [], denied: permission === "off" ? ["send"] : [] });
 });
 
 test("a frozen agent update cannot revive an action disabled after its review", async () => {
@@ -1738,7 +1739,7 @@ test("a frozen agent update cannot revive an action disabled after its review", 
   await s.settle(id, "approved");
   await call(router.agents.setToolPermission, { agentId: s.agent.id, toolId: "tool_mail", action: "send", permission: "off" }, { context: s.context });
   expect(await s.tool("agents_update", input)).toMatchObject({ ok: false, error: expect.stringContaining("disabled") });
-  expect((await s.context.db.select().from(agentTools).where(eq(agentTools.agentId, s.agent.id)))[0]).toMatchObject({ denied: ["send"], unasked: [] });
+  expect(await permissionsOf(s.context.db, s.agent.id, "tool_mail")).toEqual({ denied: ["send"], unasked: [] });
 });
 
 test("a permission proposal requires a literal action name", async () => {

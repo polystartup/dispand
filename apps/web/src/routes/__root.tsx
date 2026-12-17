@@ -79,9 +79,10 @@ function RootComponent() {
   }, []);
   const viewerId = Route.useRouteContext({ select: (context) => context.auth.user?.id });
   const workspaces = Route.useRouteContext({ select: (context) => context.auth.workspaces });
+  const lastWorkspaceId = Route.useRouteContext({ select: (context) => context.auth.lastWorkspaceId });
   const w = Route.useSearch({ select: (search) => search.w });
   return (
-    <WorkspaceScope viewerId={viewerId} workspaces={workspaces} w={w}>
+    <WorkspaceScope viewerId={viewerId} workspaces={workspaces} lastWorkspaceId={lastWorkspaceId} w={w}>
       <Outlet />
       <NewVersionNotice />
     </WorkspaceScope>
