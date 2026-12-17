@@ -303,7 +303,7 @@ test("a page whose table was deleted says so, and goes back to the version befor
   expect(await screen.findByText("Cette page utilise une table qui a été supprimée.")).toBeTruthy();
   const first = await vi.waitFor(() => document.querySelector("iframe") ?? Promise.reject(new Error("no frame yet")));
   await user.click(screen.getByRole("button", { name: "Demander une correction" }));
-  expect(newAssistantConversation).toHaveBeenLastCalledWith("agent_1", "Corrige la page « Refunds », elle contient une erreur : ");
+  expect(newAssistantConversation).toHaveBeenLastCalledWith("agent_1", "Corrige la page « Refunds » (page_1), elle contient une erreur : ");
 
   await user.click(screen.getByRole("button", { name: "Utiliser la version précédente" }));
   const confirm = within(await screen.findByRole("dialog", { name: /^Utiliser la version du 1 janv. 2026/ }));
