@@ -42,7 +42,8 @@ Status: Prototype
     colleagues will read, which of their private conversations and memory it may quote, when it read some, and which machines keep a copy. A chat on a dashboard is shared from there too. Colleagues read it live on the same chat page, its cards included, and answer, approve and stop nothing; only its person writes in it, and
     nobody is told. While it is shared, its agents read what the workspace reads and save to its memories. When its person leaves, it stops and stays readable.
   - **Shared conversations are found in the sidebar and in search**, under "Shared by others", with their agent and their person's name, which a search
-    finds too. Yours come first, under "Yours", and say when they are shared. A private one is in nobody else's list or search; only a manager learns
+    finds too. Yours come first, under "Yours", and say when they are shared. None of yours leaves the sidebar because of
+    how it was left (stopped, failed, paused, waiting): "Show More" reads on through them. A private one is in nobody else's list or search; only a manager learns
     that one waits, unnamed, when a budget or a limit per Job pauses it, and they can't open or stop it.
   - **What an agent learns in a private conversation goes to that person's private memory with it**, without asking: only
     their private conversations with that agent read it, and they alone see it, on the Memory page, from which they may
