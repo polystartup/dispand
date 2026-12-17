@@ -53,7 +53,12 @@ export function AddToPage({ form, name, disabled, size }: { form: Form; name: st
       )}
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button variant="outline" size={size} aria-label={t("addTo.label", { name })} disabled={disabled || pages.isPending || create.isPending || add.isPending || remove.isPending}>
+          <Button
+            variant="outline"
+            size={size}
+            aria-label={t("addTo.label", { name })}
+            disabled={disabled || pages.isPending || create.isPending || add.isPending || remove.isPending}
+          >
             {t("addTo.button")}
           </Button>
         </DropdownMenuTrigger>
