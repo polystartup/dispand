@@ -236,7 +236,7 @@
     "youCant": "Vous avez dit ne pas pouvoir le faire.",
     "theyCant": "Cette personne a dit ne pas pouvoir le faire.",
     "anotherWay": "L’agent cherche un autre moyen.",
-    "count": "{{done}} sur {{total}} faites",
+    "count": "Fait : {{done}} sur {{total}}",
     "finishedAt": "Terminé le {{at}}",
     "toolDone": "Connecté",
     "draftDone": "Mis en place",

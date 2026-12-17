@@ -3,7 +3,7 @@ import { call } from "@orpc/server";
 import { and, eq, isNotNull, sql } from "drizzle-orm";
 import { expect, onTestFinished, test, vi } from "vitest";
 import type { AuditAction } from "../audit/model.ts";
-import { audit, messages, runs, stepRuns } from "../db/schema.ts";
+import { audit, messages, runs, setupSteps, stepRuns } from "../db/schema.ts";
 import { Engine } from "../engine/engine.ts";
 import { FakeAdapter } from "../engine/test-support.ts";
 import { router } from "../rpc/router.ts";
@@ -88,6 +88,10 @@ test("an agent lists steps with no proposal: the conversation gets one card, and
   // An open step is taken back; a done one, or another conversation's, isn't, and then nothing is.
   await w.tick(sender!.id);
   expect(await w.tool("setup_steps", { remove: [vat!.id, sender!.id] })).toMatchObject({ ok: false, error: expect.stringContaining("Nothing was changed") });
+  const [mine] = await w.db.select().from(runs).where(eq(runs.id, w.runId));
+  await w.db.insert(runs).values({ ...mine!, id: "run_other", tokenHash: null });
+  await w.db.insert(setupSteps).values({ id: "sts_other", runId: "run_other", title: "Theirs", instructions: [], required: true });
+  expect(await w.tool("setup_steps", { remove: [vat!.id, "sts_other"] })).toMatchObject({ ok: false, error: expect.stringContaining("Nothing was changed") });
   expect((await w.ask([], [vat!.id])).map((s) => s.state)).toEqual(["done", "open"]);
   // The optional one holds nothing back.
   expect(await w.read()).toMatchObject({ ready: true });

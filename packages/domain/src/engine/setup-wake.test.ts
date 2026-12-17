@@ -158,6 +158,9 @@ test("a paused Job, a chat waiting on a Question, or a conversation with no setu
   expect(await w.engine.wakeChat(asked.runId, SIGNED_IN, w.ownerId)).toBe(false);
   expect(await asked.events()).toEqual([]);
   expect(await asked.owed()).not.toBeNull();
+  await w.db.update(stepRuns).set({ status: "running" }).where(eq(stepRuns.id, asked.stepId));
+  await w.engine.wakeAllOwed();
+  expect((await asked.events()).map((e) => e.result)).toEqual([DONE]);
 
   const bare = await w.conversation(false);
   expect(await w.engine.wakeChat(bare.runId, SIGNED_IN, w.ownerId)).toBe(false);

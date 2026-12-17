@@ -65,13 +65,14 @@ function mount(role: "owner" | "member", snapshot = run(), person?: string) {
   const view = (snap: RunSnapshot) => (
     <WorkspaceScope workspaces={[{ organizationId: "o", workspaceId: "w", name: "Acme", role }]} w="w">
       <QueryClientProvider client={client}>
-        <ChatThread run={snap} chatStepId="s_chat" canSend onSend={async () => {}} person={person} composer={<ChatInput aria-label="Message" />} />
+        <ChatThread run={snap} chatStepId="s_chat" canSend onSend={onSend} person={person} composer={<ChatInput aria-label="Message" />} />
       </QueryClientProvider>
     </WorkspaceScope>
   );
   const rendered = render(view(snapshot));
   return { user: userEvent.setup(), update: (snap: RunSnapshot) => rendered.rerender(view(snap)) };
 }
+const onSend = vi.fn(async () => {});
 const card = () => screen.getByRole("region", { name: "Setup" });
 
 test("SetupPart › shows the server's steps, and a sign-in leaves with the conversation it comes back to", async () => {
@@ -468,4 +469,5 @@ test("SetupPart › asking about a step adds to the draft and takes the person t
   await user.click(within(card()).getByRole("button", { name: /How to do this/ }));
   await user.click(within(card()).getAllByRole("button", { name: "Ask about this" })[0]!);
   expect(input.value).toContain("About “Sign in to Gmail”: ");
+  expect(onSend).not.toHaveBeenCalled();
 });

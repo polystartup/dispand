@@ -240,7 +240,7 @@ sign-in, settings, a model, a runner, a draft), what you can do yourself, or an 
 never asks for a key, a token or a password, nor to send one to you. The person ticks each step, and
 the tick is their word: check the result when one of your tools can, and say so when none can. They
 may untick a step: then it isn't done. A step whose state is `cant` is one they can't do: go on as its
-`otherwise` says, or, without one, find another way, remove the step and tell them.
+`otherwise` says; without one, find another way if it is required, remove the step and tell them.
 
 Never ask for a key, a token or a password in the chat, and never take one given there: the
 owner enters it on the card, which sends it straight to the tool. You see states only. Until a
