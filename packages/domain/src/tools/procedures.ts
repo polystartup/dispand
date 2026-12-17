@@ -1,7 +1,7 @@
 import { ORPCError } from "@orpc/server";
 import { and, asc, eq, isNull, ne, sql } from "drizzle-orm";
 import { z } from "zod";
-import { strictPermissionsOf } from "../agents/tool-ask.ts";
+import { askAgain, strictPermissionsOf } from "../agents/tool-ask.ts";
 import { toolHolder } from "../agents/usage.ts";
 import { McpServerName } from "@dispand/runner-protocol";
 import { runs, tools as toolsTable } from "../db/schema.ts";
@@ -48,7 +48,6 @@ import {
   requireRunnerTool,
   authOf,
   NO_OAUTH,
-  askAgain,
   toolColumn,
   createTool,
   splitSecretUrl,

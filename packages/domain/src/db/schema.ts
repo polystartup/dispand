@@ -793,6 +793,8 @@ export const runs = pgTable(
     // How many times the conversation was shared or stopped (`workspace/sharing.ts`), on its own row: what a request to do
     // either is about, and what `step_runs.share_version` is compared with.
     shareVersion: integer("share_version").notNull().default(0),
+    // What its agent was made of as its person last wrote there, as one hash (`engine/agent-print.ts`); null until they do.
+    agentPrint: text("agent_print"),
   },
   (t) => [
     index("runs_workflow_idx").on(t.workflowId, t.createdAt),
@@ -1957,6 +1959,8 @@ export const tools = pgTable(
     oauthStateHash: text("oauth_state_hash"),
     // The client id the owner entered (not a secret; its secret is sealed in `oauthSealed`).
     oauthClientId: text("oauth_client_id"),
+    // When someone last signed it in through OAuth: what its agents send goes to that account since.
+    signedInAt: timestamp("signed_in_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [

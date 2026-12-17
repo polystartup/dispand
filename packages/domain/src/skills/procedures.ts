@@ -5,17 +5,9 @@ import { and, asc, eq, inArray, notInArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Db } from "../db/client.ts";
 import { recordAgentUpdated } from "../agents/audit.ts";
+import { forgetDroppedTools } from "../agents/tool-ask.ts";
 import { agentUsingPackage } from "../agents/usage.ts";
-import {
-  agentSkillToolPermissions,
-  plugins,
-  skillFiles,
-  skillFileUpstream,
-  skillPackages,
-  skillPackageTools,
-  skills as skillsTable,
-  tools as toolsTable,
-} from "../db/schema.ts";
+import { plugins, skillFiles, skillFileUpstream, skillPackages, skillPackageTools, skills as skillsTable, tools as toolsTable } from "../db/schema.ts";
 import { type AuditEntry, calledBy, recordAudit } from "../audit/record.ts";
 import { refuseOwnDelete } from "../plugins/overrides.ts";
 import { newId } from "../ids.ts";
@@ -311,15 +303,7 @@ const update = memberProcedure.input(Fields.extend(PackageId.shape)).handler(asy
         .where(eq(skillPackages.id, packageId));
       const access = await setRequiredTools(tx, packageId, fields.requiredToolIds);
       // What agents remembered for a tool goes when the package stops requiring it: a conversation may still have the tool from another skill.
-      const forgotten = await tx
-        .delete(agentSkillToolPermissions)
-        .where(
-          and(
-            eq(agentSkillToolPermissions.skillPackageId, packageId),
-            ...(fields.requiredToolIds.length ? [notInArray(agentSkillToolPermissions.toolId, fields.requiredToolIds)] : []),
-          ),
-        )
-        .returning();
+      const forgotten = await forgetDroppedTools(tx, packageId, fields.requiredToolIds);
       for (const { agentId, toolId, unasked, denied } of forgotten) {
         if (unasked.length + denied.length === 0) continue;
         await recordAgentUpdated(tx, calledBy(context), agentId, { permissions: "changed", toolId });

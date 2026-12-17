@@ -59,6 +59,7 @@ export const ELEMENT_FIELDS = {
       "actions",
       "actionsError",
       "refreshedAt",
+      "signedInAt",
       "catalogId",
       "pluginId",
       "pluginComponent",

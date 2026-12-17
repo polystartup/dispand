@@ -1,6 +1,6 @@
 {
-  "id": "4dc2a2d1-35f2-40e1-bf11-fc64a77cbd17",
-  "prevId": "320a758b-42a2-4db3-917a-bc287ecbc664",
+  "id": "d7ea7077-26cd-42cf-9049-8cc9075e22f1",
+  "prevId": "67db3e20-bd59-4187-8803-b8eeca12bf18",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -6479,6 +6479,12 @@
           "primaryKey": false,
           "notNull": true,
           "default": 0
+        },
+        "agent_print": {
+          "name": "agent_print",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {
@@ -9128,6 +9134,12 @@
         "oauth_client_id": {
           "name": "oauth_client_id",
           "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "signed_in_at": {
+          "name": "signed_in_at",
+          "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
         },
