@@ -1205,6 +1205,27 @@ test("a generated artifact becomes a page once approved, and only its approved s
   await expect(page.getByRole("navigation").getByRole("link", { name: "Stock count", exact: true }).first()).toBeVisible();
   await works(page.frameLocator("iframe"));
   await page.screenshot({ path: testInfo.outputPath("page-built.png"), animations: "disabled" });
+
+  // It fills the screen below the bar and scrolls alone, the app behind it never; on a phone its menu is in the app's bar.
+  await expect(page).toHaveTitle("Stock count · Dispand");
+  await expect(page.getByRole("heading", { level: 1, name: "Stock count" })).toBeAttached();
+  for (const [width, height, left] of [
+    [1280, 800, 256],
+    [390, 844, 0],
+    [320, 568, 0],
+  ] as const) {
+    await page.setViewportSize({ width, height });
+    await expect
+      .poll(async () => {
+        const box = (await page.locator("iframe").boundingBox())!;
+        return [box.x, Math.floor(box.y / 10), box.width, box.y + box.height, await page.evaluate(() => document.documentElement.scrollHeight)];
+      })
+      .toEqual([left, 4, width - left, height, height]);
+  }
+  const menu = page.getByRole("button", { name: "Options for Stock count" });
+  expect((await menu.boundingBox())!.y).toBeLessThan(48);
+  await menu.click();
+  await expect(page.getByRole("menuitem", { name: "Versions" })).toBeVisible();
 });
 
 test("a Job shown twice in the chat shows one live state in both cards, follows it as it ends, and opens its page", async ({ page }, testInfo) => {

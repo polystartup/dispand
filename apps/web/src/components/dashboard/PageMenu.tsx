@@ -18,6 +18,7 @@ export function PageMenu({
   onRename,
   onAsk,
   onRestored,
+  className,
   ref,
 }: {
   page: { id: string; title: string };
@@ -27,6 +28,7 @@ export function PageMenu({
   onRename: () => void;
   onAsk: () => void;
   onRestored?: (version: number) => void;
+  className?: string;
   ref: RefObject<HTMLButtonElement | null>;
 }) {
   const { t } = useTranslation(["dashboard", "common"]);
@@ -52,7 +54,7 @@ export function PageMenu({
     <>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button ref={ref} variant="ghost" size="icon-sm" aria-label={t("page.options", { title: page.title })}>
+          <Button ref={ref} variant="ghost" size="icon-sm" className={className} aria-label={t("page.options", { title: page.title })}>
             <Ellipsis />
           </Button>
         </DropdownMenuTrigger>

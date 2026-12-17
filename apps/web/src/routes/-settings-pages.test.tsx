@@ -207,7 +207,7 @@ test("an open page keeps its version until its reader takes the new one", async 
     id: "page_1",
     ownerId: null,
     title: "Refunds",
-    built: { version, code: `<p>Version ${version}</p>`, by: "Support agent", tableGone: false },
+    built: { version, code: `<p>Version ${version}</p>`, tableGone: false },
     widgets: [],
   });
   fake.pages.get.mockResolvedValue(at(1));
@@ -292,7 +292,7 @@ test("a page whose table was deleted says so, and goes back to the version befor
     id: "page_1",
     ownerId: null,
     title: "Refunds",
-    built: { version, code: `<p>Version ${version}</p>`, by: "Builder", tableGone },
+    built: { version, code: `<p>Version ${version}</p>`, tableGone },
     widgets: [],
   });
   pages = [{ id: "page_1", title: "Refunds", built: true, builtBy: "Builder", builtById: "agent_1", pinnedAt: null }];
@@ -341,12 +341,12 @@ test("a built page runs as soon as it is opened, alone in its frame, with the ap
     id: "page_1",
     ownerId: null,
     title: "Refunds",
-    built: { version: 1, code: "<p>Refunds</p><script>go()</script>", by: "Support agent", tableGone: false },
+    built: { version: 1, code: "<p>Refunds</p><script>go()</script>", tableGone: false },
     widgets: [],
   });
   show("en", OnePage);
   expect((await screen.findByRole("heading", { level: 1 })).textContent).toBe("Refunds");
-  expect(screen.getByText("Built by Support agent. Don't enter passwords or secrets in it.")).toBeTruthy();
+  expect(document.title).toBe("Refunds · Dispand");
   expect(screen.queryByRole("button", { name: "Add widget" })).toBeNull();
   const frame = await vi.waitFor(() => document.querySelector("iframe") ?? Promise.reject(new Error("no frame yet")));
   expect(frame.getAttribute("sandbox")).toBe("allow-scripts");

@@ -45,7 +45,7 @@ test("levels › a page an agent built is the workspace's: every member opens, r
     id,
     ownerId: null,
     title: "Refund desk",
-    built: { version: 1, code: "<p>Refunds</p>", by: null, tableGone: false },
+    built: { version: 1, code: "<p>Refunds</p>", tableGone: false },
     widgets: [],
   });
   // It holds no widget, and another workspace never sees it.

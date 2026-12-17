@@ -54,8 +54,6 @@
     "delete": "Supprimer",
     "deleteTitle": "Supprimer « {{title}} » et ses widgets ?",
     "deleteText": "Les workflows et les tables qu’ils affichent restent.",
-    "builtBy": "Créée par {{agent}}. N’y saisissez ni mot de passe ni secret.",
-    "builtByGone": "Créée par un agent. N’y saisissez ni mot de passe ni secret.",
     "broken": "Cette page contient une erreur et peut ne pas fonctionner.",
     "deleteBuiltTitle": "Supprimer « {{title}} » pour tout le monde ?",
     "deleteBuiltText": "La page et ses versions sont supprimées. Les lignes de vos tables restent.",

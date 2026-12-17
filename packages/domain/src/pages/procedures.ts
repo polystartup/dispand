@@ -100,9 +100,8 @@ const get = memberProcedure.input(z.object({ id: z.string() })).handler(async ({
   const { id, ownerId, title } = await requirePage(context.db, context.actorId, context.access.workspaceId, input.id);
   if (ownerId === null) {
     const [built] = await context.db
-      .select({ version: pageVersions.version, code: pageVersions.code, powers: pageVersions.powers, by: agents.name })
+      .select({ version: pageVersions.version, code: pageVersions.code, powers: pageVersions.powers })
       .from(pageVersions)
-      .leftJoin(agents, eq(agents.id, pageVersions.agentId))
       .where(eq(pageVersions.pageId, id))
       .orderBy(desc(pageVersions.version))
       .limit(1);

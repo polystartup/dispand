@@ -8,10 +8,10 @@ import type { PageCall } from "../../lib/page-calls.ts";
 import { ArtifactFrame } from "../ArtifactFrame.tsx";
 import { PageVersions } from "./PageVersions.tsx";
 
-type Built = { version: number; code: string; by: string | null; tableGone: boolean };
+type Built = { version: number; code: string; tableGone: boolean };
 
 /**
- * A page an agent built, filling the screen: it runs as soon as it is opened, because a person approved this version of it.
+ * A page an agent built, filling the screen under the app's top bar, which holds its menu on a phone: it runs as soon as it is opened, because a person approved this version of it.
  * A newer one (`latest`) waits for its reader to reload: what they typed in this one would be lost. One they went back to
  * themselves is taken at once.
  */
@@ -58,14 +58,12 @@ export function BuiltPage({
     [id, version, queryClient],
   );
   return (
-    <div data-full-width className="flex h-[calc(100dvh-7rem)] min-h-96 flex-col gap-4">
-      <header ref={header} tabIndex={-1} className="outline-none">
+    <div data-fills-screen className="flex h-[calc(100dvh-3rem)] flex-col pb-[env(safe-area-inset-bottom)] md:h-dvh">
+      <header ref={header} tabIndex={-1} data-focus-inset className="outline-none md:border-b md:border-line md:px-4 md:py-0.5">
         {heading(restored)}
-        {/* The agent wrote the title and the page: the app's own words say so, outside its frame. */}
-        <p className="mt-1 text-[13px] text-muted">{built.by ? t("page.builtBy", { agent: built.by }) : t("page.builtByGone")}</p>
       </header>
       {latest.version !== version && (
-        <div role="status" className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-soft py-1 pr-1 pl-4 text-[14px]">
+        <div role="status" className="flex flex-wrap items-center justify-between gap-2 bg-soft py-1 pr-1 pl-4 text-[14px]">
           {t("page.newVersion")}
           <Button variant="ghost" onClick={() => take(latest)}>
             {t("page.reload")}
@@ -73,7 +71,7 @@ export function BuiltPage({
         </div>
       )}
       {latest.version === version && (failed || latest.tableGone) && (
-        <div className="flex flex-wrap items-center justify-between gap-x-4 rounded-xl bg-soft py-1 pr-1 pl-4 text-[14px]">
+        <div className="flex flex-wrap items-center justify-between gap-x-4 bg-soft py-1 pr-1 pl-4 text-[14px]">
           <p role="status" className="py-2">
             {t(latest.tableGone ? "page.tableGone" : "page.broken")}
           </p>
