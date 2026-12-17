@@ -28,6 +28,7 @@ import { assistantGuard } from "../agents/builtin.ts";
 import { addresseeOf } from "../engine/addressee.ts";
 import { assertSameWorkspace } from "../db/same-workspace.ts";
 import { newId } from "../ids.ts";
+import { declared, destroys, type PageShown, type Powers } from "../pages/powers.ts";
 import { english, isMessageKey, type Message, type MessageValues, say, sentence, type Text } from "../messages/index.ts";
 import { canonical } from "./approvals.ts";
 import { catalogEntry, defaultDisabled, defaultUnasked } from "../tools/catalog.ts";
@@ -991,7 +992,7 @@ export const CONSEQUENCES: Record<string, (input: Input, before: Input) => Conse
   memory_remove: () => ["loss"],
   skills_search: () => ["information"],
   // Every member can open it: what its code says is theirs to read.
-  pages_build: () => ["information"],
+  pages_build: (input) => ["information", ...(declared((input.powers as Powers | undefined) ?? {}).some(destroys) ? (["loss"] as const) : [])],
   spending_set_budget: () => ["costs"],
   spending_set_job_limit: () => ["costs"],
   spending_set_price: () => ["costs"],
@@ -1108,8 +1109,15 @@ function pointsAt(item: ProposalItem, before: Record<string, unknown> | undefine
   // An agent's consult entries name the agents it may consult.
   if (tool.startsWith("agents_") && Array.isArray(input.consults))
     points.push(["agent", input.consults.flatMap((entry: { agentId?: unknown } | null) => strings(entry?.agentId))]);
-  // The tables a page may work on, by power.
-  if (tool === "pages_build") points.push(["table", Object.values((input.powers as Record<string, unknown> | undefined) ?? {}).flatMap(strings)]);
+  // The tables a page may work on, by power, and the agents its changes start.
+  if (tool === "pages_build") {
+    const starts = (item.shown as PageShown | undefined)?.starts ?? [];
+    points.push([
+      "table",
+      [...Object.values((input.powers as Record<string, unknown> | undefined) ?? {}).flatMap(strings), ...starts.flatMap((s) => s.tableIds)],
+    ]);
+    points.push(["agent", starts.map((s) => s.agentId)]);
+  }
   // A primitive table's parent is a table too.
   if (tool === "tables_set_primitive") points.push(["table", strings(input.parent?.tableId)]);
   // What a used item created, named as it is now.

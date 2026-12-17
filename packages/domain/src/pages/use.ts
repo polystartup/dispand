@@ -1,8 +1,12 @@
 import { call, ORPCError } from "@orpc/server";
 import { and, desc, eq } from "drizzle-orm";
 import { z } from "zod";
+import type { AuditDetails } from "../audit/model.ts";
+import { calledBy, recordAuditAfter } from "../audit/record.ts";
+import { auditResource } from "../audit/resource.ts";
 import { pages, pageVersions } from "../db/schema.ts";
 import { message } from "../messages/index.ts";
+import type { PlatformTool } from "../platform/tools.ts";
 import { memberProcedure, validationKey } from "../rpc/context.ts";
 import { powerOf } from "./powers.ts";
 
@@ -10,6 +14,8 @@ import { powerOf } from "./powers.ts";
  * A call the code of a built page makes, as the person who has it open: only one that the version
  * they were given declares, on the tables it declares, and only while that version is the page's.
  * The procedure behind it then runs with that person's own rights, so a page never gives one.
+ * A call that changes something leaves one `page.used` Audit row, a refused or failed one included:
+ * who, on which page, and what it changed, by id.
  */
 export const use = memberProcedure
   .input(z.object({ id: z.string(), version: z.number().int(), call: z.string().max(64), input: z.record(z.string(), z.unknown()) }))
@@ -25,23 +31,58 @@ export const use = memberProcedure
       .orderBy(desc(pageVersions.version))
       .limit(1);
     if (!latest) throw new ORPCError("NOT_FOUND", message("pages.notFound"));
-    if (latest.version !== input.version) throw new ORPCError("CONFLICT", message("pages.newVersion"));
-    const notAllowed = () => new ORPCError("FORBIDDEN", message("pages.notAllowed"));
-    const power = powerOf(input.call);
-    const scope = power && latest.powers[power];
     const tool = PLATFORM_TOOLS.find((t) => t.name === input.call);
-    if (!scope || !tool) throw notAllowed();
-    const parsed = tool.input.safeParse(input.input);
-    if (!parsed.success) {
-      const { key, values } = validationKey(parsed.error.issues[0] as Parameters<typeof validationKey>[0]);
-      throw new ORPCError("BAD_REQUEST", message(key, values));
+    const record = async (result: "ok" | "refused" | "failed", changed: AuditDetails = {}) => {
+      if (!tool || !(tool.write || tool.grant)) return;
+      const details = { tool: tool.name, ...changed };
+      await recordAuditAfter(db, { ...calledBy(context), action: "page.used", resource: { type: "page", id: input.id }, result, details });
+    };
+    try {
+      if (latest.version !== input.version) throw new ORPCError("CONFLICT", message("pages.newVersion"));
+      const notAllowed = () => new ORPCError("FORBIDDEN", message("pages.notAllowed"));
+      const power = powerOf(input.call);
+      const given = power && latest.powers[power];
+      if (!given || !tool) throw notAllowed();
+      // Creating tables names none of them.
+      const scope = given === true ? [] : given;
+      const parsed = tool.input.safeParse(input.input);
+      if (!parsed.success) {
+        const { key, values } = validationKey(parsed.error.issues[0] as Parameters<typeof validationKey>[0]);
+        throw new ORPCError("BAD_REQUEST", message(key, values));
+      }
+      const touched = await tool.tables(db, access.workspaceId, parsed.data);
+      // A table that is gone and one the page doesn't declare: the same answer.
+      if (touched.some((id) => id === null || (scope !== "all" && !scope.includes(id)))) throw notAllowed();
+      const output: unknown = await call(procedureOf(router, tool.path) as never, parsed.data as never, {
+        context: context as never,
+        path: tool.path.split("."),
+      });
+      await record("ok", changedBy(tool, parsed.data, output, touched[0]));
+      if (tool.write || tool.grant) return answerOf(tool.name, parsed.data, output);
+      return tool.filter ? tool.filter(output, scope) : output;
+    } catch (err) {
+      await record(err instanceof ORPCError ? "refused" : "failed");
+      throw err;
     }
-    const touched = await tool.tables(db, access.workspaceId, parsed.data);
-    // A table that is gone and one the page doesn't declare: the same answer.
-    if (touched.some((id) => id === null || (scope !== "all" && !scope.includes(id)))) throw notAllowed();
-    const output: unknown = await call(procedureOf(router, tool.path) as never, parsed.data as never, {
-      context: context as never,
-      path: tool.path.split("."),
-    });
-    return tool.filter ? tool.filter(output, scope) : output;
   });
+
+/**
+ * What a change answers: the id of what it made, changed or deleted, and how many cells a new type converts and
+ * clears, as the rest may be data the page doesn't read. A table it made holds nothing else.
+ */
+function answerOf(name: string, input: unknown, output: unknown): unknown {
+  if (name === "tables_create") return output;
+  const { id, converted, cleared } = (output ?? {}) as { id?: string; converted?: number; cleared?: number };
+  return { id: id ?? (input as { id?: string }).id, converted, cleared };
+}
+
+/** What a call that went through changed, by id. Only then: what the page's code sends may be any text, and the Audit holds none. */
+function changedBy(tool: PlatformTool, input: unknown, output: unknown, tableId: string | null | undefined): AuditDetails {
+  const { type, id } = auditResource(tool, input, output);
+  const { ids } = input as { ids?: string[] };
+  return {
+    ...(tableId ? { tableId } : type === "table" && id ? { tableId: id } : {}),
+    ...(type === "row" && id ? { rowId: id } : {}),
+    ...(ids ? { items: ids.length } : {}),
+  };
+}

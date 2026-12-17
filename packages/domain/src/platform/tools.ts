@@ -14,7 +14,7 @@ import type { JobIdentity, PlatformApp, ToolResult } from "./call.ts";
 import { signalsWithin } from "../assistant/review.ts";
 import { AnswerInput, answerQuestion, getQuestion, GetInput, listQuestions, ListInput } from "../questions/inbox.ts";
 import { SHOW_DESCRIPTION, showArtifact, showDetails, ShowInput } from "../artifacts/show.ts";
-import { BUILD_DESCRIPTION, BuildInput, buildPageTool, pageRefusal } from "../pages/build.ts";
+import { BUILD_DESCRIPTION, BuildInput, buildPageTool, pageShown } from "../pages/build.ts";
 import { SHOW_DESCRIPTION as SHOW_JOB_DESCRIPTION, showJob, ShowInput as ShowJobInput } from "../jobs/show.ts";
 import { readMemory, ReadInput, refuseProposedWrite, RemoveInput, removeMemoryTool, tablesOf, WriteInput, writeMemoryTool } from "../memory/tools.ts";
 import type { Rights } from "./rights.ts";
@@ -890,7 +890,7 @@ export const PAGES_BUILD: PlatformTool = {
   tables: none,
   grant: true,
   creates: { kind: "page", id: idOf },
-  shown: pageRefusal,
+  shown: pageShown,
   run: (app, job, input, _rights, approved) => buildPageTool(app, job, input, approved?.by),
 };
 

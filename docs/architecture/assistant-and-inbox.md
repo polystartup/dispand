@@ -483,7 +483,8 @@
   runs in a frame (`BuiltPage`, `ArtifactFrame`). An agent with `configure` proposes one with `pages_build` (`pages/build.ts`), which
   names an HTML artifact of its own Job: the proposal's card gets that artifact's code for the person deciding, and once approved the page
   is a copy of it. What its code may do is declared with it (`powers`, kept on the version) and said on the card: each power is an entry of
-  `PAGE_POWERS` (`pages/powers.ts`), which names the platform tools it gives. The code calls them with `genframe.callTool`; an open page sends
+  `PAGE_POWERS` (`pages/powers.ts`), which names the platform tools it gives, whether it can lose data and which changes of rows it makes:
+  the card also names the agents whose triggers wait for those, read when it is proposed (`PageShown`). The code calls them with `genframe.callTool`; an open page sends
   each call to `pages.use` (`pages/use.ts`), at most 60 a minute (`lib/page-calls.ts`), and a frame nobody approved gets the examples its own
   code holds. Every member opens, renames and deletes it (at most 50 per workspace). A widget only shows a table of its page's
   workspace. Pages (`pages.create`, `rename`, `delete`; at most 50 per owner and workspace, titles 1-100 characters, duplicates allowed) are listed in Settings › Pages (`/settings/pages`) and shown at `/p/<id>` by the same `PageView`; deleting one deletes its widgets, versions and pins (cascade). The sidebar lists the ones each person pinned (`page_pins`, `pages.setPinned`), in the order they pinned them; a new page is pinned for who made it. A

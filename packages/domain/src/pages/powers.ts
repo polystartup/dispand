@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { MAX_AGENT_TABLES } from "../platform/bundles.ts";
+import type { ROW_OPERATIONS } from "../triggers/model.ts";
 
 // Pure: what a page an agent builds may do, for its approval, the server and the web app.
 
@@ -7,10 +8,18 @@ import { MAX_AGENT_TABLES } from "../platform/bundles.ts";
  * Every power a page may declare, with the calls it gives: each an existing platform tool
  * (`platform/tools.ts`), run as the person who has the page open. A power here needs its line on
  * the approval card, in each language (`questions:proposal.page.powers`): a test fails without it.
+ * In the card's order. `destroys`: it can lose data, so the card opens on it, in red. `fires`: the
+ * changes of rows it makes, which start the agents that wait for them.
  */
 export const PAGE_POWERS = {
+  deleteTables: { calls: ["tables_delete"], destroys: true },
+  deleteRows: { calls: ["rows_delete"], destroys: true, fires: ["deleted", "updated"] },
+  changeTables: { calls: ["tables_rename", "fields_create", "fields_update", "fields_reorder", "fields_retype", "fields_delete"], destroys: true },
+  createTables: { calls: ["tables_create"] },
+  addRows: { calls: ["rows_create"], fires: ["created"] },
+  changeRows: { calls: ["rows_update"], fires: ["updated"] },
   read: { calls: ["tables_list", "tables_get", "rows_list", "rows_get"] },
-} as const satisfies Record<string, { calls: readonly string[] }>;
+} as const satisfies Record<string, { calls: readonly string[]; destroys?: true; fires?: readonly (typeof ROW_OPERATIONS)[number][] }>;
 
 export type PagePower = keyof typeof PAGE_POWERS;
 
@@ -18,9 +27,24 @@ const Tables = z.union([z.literal("all"), z.array(z.string().min(1).max(64)).min
 
 /** What a version of a page may do, as a person approved it. A power left out is one it doesn't have. */
 export const Powers = z.strictObject({
+  deleteTables: Tables.optional().describe('The tables it can delete with all their rows, by id, or "all"'),
+  deleteRows: Tables.optional().describe('The tables whose rows it deletes, by id, or "all": name the tables that refer to them too, whose cells it clears'),
+  changeTables: Tables.optional().describe('The tables it renames and whose fields it adds, changes and deletes, by id, or "all"'),
+  createTables: z.literal(true).optional().describe('It creates tables. To work on those it made, its other powers must be on "all"'),
+  addRows: Tables.optional().describe('The tables it adds rows to, by id, or "all"'),
+  changeRows: Tables.optional().describe('The tables whose rows it changes, by id, or "all"'),
   read: Tables.optional().describe('The tables it reads, by id, or "all": every table of the workspace, those made later included'),
 } satisfies Record<PagePower, z.ZodType>);
 export type Powers = z.infer<typeof Powers>;
+
+/** The powers these declare, in the card's order. */
+export const declared = (powers: Powers): PagePower[] => (Object.keys(PAGE_POWERS) as PagePower[]).filter((power) => powers[power] !== undefined);
+
+/** Whether a power can lose data. */
+export const destroys = (power: PagePower): boolean => "destroys" in PAGE_POWERS[power];
+
+/** The agents a page starts without calling them, for its card: those waiting for a change of rows it can make, with the tables they watch. */
+export type PageShown = { starts: { agentId: string; tableIds: string[] }[] };
 
 /** The power that gives a call, if any does. */
 export const powerOf = (call: string): PagePower | undefined =>

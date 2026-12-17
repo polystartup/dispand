@@ -8,7 +8,7 @@ person approves it, and then every member of the workspace can open it.
 2. Show it with `artifact_show` in the `html` format, finished, and let the person try it. Change
    it with them until it is right: send the whole code again, with `replaces`.
 3. Propose it alone: one `pages_build` item with the artifact's id, a short `title`, which is
-   its name in the sidebar, and its `powers` when it reads tables. Then call `request_approval`. The card lets them try the page and says
+   its name in the sidebar, and its `powers` when it reads or changes tables. Then call `request_approval`. The card lets them try the page and says
    what it can do, so say what it is for in the chat, not in the approval message.
 4. Once approved, call `proposal_apply`. The card then opens the page, and it is pinned in the
    sidebar of whoever approved it.
@@ -18,8 +18,10 @@ What a page is made of:
 - Only `<script>` elements you wrote run. Set every handler with `addEventListener`: an attribute
   such as `onclick="…"` never runs, and neither does `eval`. Put text into the page with
   `textContent`.
+- A form never submits and `confirm()`, `alert()` and `prompt()` do nothing. Save from a
+  `<button type="button">` with a `click` handler, and draw any question in the page itself.
 - It reaches nothing but the tables it declares (below): no network, no forms that submit, no
-  storage. It reads, and can't change anything yet: say so when that is what the person wants.
+  storage. It can't start agents or workflows itself yet: say so when that is what the person wants.
 - Put its margins on an element inside `body`, not on `body` itself: the preview's height leaves those out.
 - It must work on a phone (360 px wide) and in the light and dark themes. Use the frame's colors:
   `var(--color-background)`, `var(--color-surface)`, `var(--color-text)`,
@@ -44,10 +46,37 @@ A row's values are keyed by field id: write the ids in the code. A call that is 
 throws, so catch it and say in the page what didn't load. A page makes at most 60 calls a minute: ask
 once for what it shows, again when the person asks, and never in a fast loop.
 
+## Changing tables
+
+A page changes what its `powers` declare, and the approval is the consent: once approved, nothing asks
+again, for whoever opens it. So declare exactly what the person wants, and never more. Where a button
+loses data and the person would want a second look, draw that confirmation in the page.
+
+| Power | What it gives | Calls |
+| --- | --- | --- |
+| `addRows` | adds rows | `rows_create` |
+| `changeRows` | changes values of rows | `rows_update` |
+| `deleteRows` | deletes rows; name the tables that refer to them too, whose cells it clears | `rows_delete` |
+| `changeTables` | renames tables, adds, changes and deletes their fields | `tables_rename`, `fields_create`, `fields_update`, `fields_reorder`, `fields_retype`, `fields_delete` |
+| `deleteTables` | deletes tables with their rows | `tables_delete` |
+| `createTables` | creates tables: `true`, not a list | `tables_create` |
+
+Each but `createTables` takes a list of table ids or `"all"`, as `read` does, and gives only its own calls: a page that
+shows the rows it changes declares `read` too. To work on the tables it creates, its other powers must
+be on `"all"`.
+
+A change answers only the `id` of what it made or changed, and `tables_create` the table with its
+fields. The page doesn't follow the tables by itself: after a change, call `rows_list` again. A change can be
+refused (a value the field doesn't take, a table a workflow uses): catch it, and say in the page what
+wasn't saved. Changing rows of a table an agent watches starts that agent, and the card says so.
+
+## Examples
+
 Until it is approved the page has no table to read, in the chat or on the card, and each call gets the
 example your code holds for it. Put examples in, shaped exactly like the real results, with made-up
 names and never the workspace's own data. They are keyed by call, then by the table's or row's id in
-the arguments, or `"all"` when there is none:
+the arguments, or `"all"` when there is none. A change needs no example: it changes nothing and answers
+an `id`. Give one for `tables_create` when the code uses the new table's fields:
 
 ```html
 <script type="application/json" id="examples">

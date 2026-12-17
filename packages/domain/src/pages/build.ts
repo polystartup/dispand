@@ -3,14 +3,15 @@ import { and, count, eq, inArray, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import { ID } from "@dispand/runner-protocol";
 import type { Db, Tx } from "../db/client.ts";
-import { artifacts, pagePins, pages, pageVersions, questions, stepRuns, tables } from "../db/schema.ts";
+import { agents, artifacts, fields, pagePins, pages, pageVersions, questions, stepRuns, tables, triggers } from "../db/schema.ts";
 import { questionView, runBound } from "../engine/views.ts";
 import { newId } from "../ids.ts";
 import { errorKind } from "../log.ts";
 import { message } from "../messages/index.ts";
 import type { JobIdentity, PlatformApp, ToolResult } from "../platform/call.ts";
 import { inSpan, tracer } from "../telemetry/index.ts";
-import { Powers } from "./powers.ts";
+import { JOB } from "../triggers/model.ts";
+import { declared, PAGE_POWERS, type PageShown, Powers } from "./powers.ts";
 import { MAX_PAGES, PageTitle } from "./procedures.ts";
 
 // `pages_build`: an agent proposes a page it showed in its conversation, and once a person
@@ -28,10 +29,13 @@ export const BuildInput = z.object({
 });
 
 export const BUILD_DESCRIPTION =
-  'Makes a page of an HTML artifact you showed in this conversation: every member of the workspace can open it, and it is pinned in the sidebar of the person who approves it. Show the finished page with artifact_show first, then propose it: the person can try it on the card. Its code reads tables with genframe.callTool, once you declare them in powers: read references/pages.md of the dispand-platform skill first. A page runs only its own <script> elements: set handlers with addEventListener, as attributes such as onclick="…" never run.';
+  'Makes a page of an HTML artifact you showed in this conversation: every member of the workspace can open it, and it is pinned in the sidebar of the person who approves it. Show the finished page with artifact_show first, then propose it: the person can try it on the card. Its code reads and changes tables with genframe.callTool, once you declare that in powers: read references/pages.md of the dispand-platform skill first. A page runs only its own <script> elements: set handlers with addEventListener, as attributes such as onclick="…" never run.';
 
 /** A handler written as an attribute: a page's policy never runs it, whoever wrote it. */
 const INLINE_HANDLER = /<[a-z][^<>]*\son[a-z]+\s*=/i;
+
+/** A handler of a form's `submit`: the frame's sandbox allows no forms, so the browser never fires it and says nothing. */
+const SUBMIT_HANDLER = /addEventListener\(\s*["'`]submit["'`]|\.onsubmit\s*=/;
 
 /** A page's markup without what its scripts hold: a handler written in a string there is text. */
 const markup = (code: string) =>
@@ -50,15 +54,17 @@ async function pageCode(db: Db | Tx, job: JobIdentity, artifactId: string): Prom
   if (made.format !== "html") return { refused: "A page is made of an html artifact, and this one is an svg" };
   if (INLINE_HANDLER.test(markup(made.code)))
     return { refused: 'A handler attribute such as onclick="…" never runs on a page: set it with addEventListener, show the page again and propose that one' };
+  if (SUBMIT_HANDLER.test(made.code))
+    return { refused: 'A form\'s submit never fires on a page: use <button type="button"> with a click handler, show the page again and propose that one' };
   return { code: made.code };
 }
 
-/** Why a page can't be proposed: a string, as `PlatformTool.shown` refuses. */
-export async function pageRefusal(app: PlatformApp, job: JobIdentity, input: unknown): Promise<string | undefined> {
+/** What the card says of a page beyond its powers (`PageShown`), or why it can't be proposed: a string, as `PlatformTool.shown` refuses. */
+export async function pageShown(app: PlatformApp, job: JobIdentity, input: unknown): Promise<PageShown | string | undefined> {
   const { artifactId, powers } = input as z.infer<typeof BuildInput>;
   const found = await pageCode(app.db, job, artifactId);
   if ("refused" in found) return found.refused;
-  const named = Object.values(powers).flatMap((on) => (on === "all" ? [] : on));
+  const named = Object.values(powers).flatMap((on) => (Array.isArray(on) ? on : []));
   const known = named.length
     ? await app.db
         .select({ id: tables.id })
@@ -66,7 +72,40 @@ export async function pageRefusal(app: PlatformApp, job: JobIdentity, input: unk
         .where(and(inArray(tables.id, named), eq(tables.workspaceId, job.workspaceId)))
     : [];
   const missing = named.find((id) => !known.some((table) => table.id === id));
-  return missing && `powers names ${missing}, which is no table of this workspace: make its tables first, and give the ids they have`;
+  if (missing) return `powers names ${missing}, which is no table of this workspace: make its tables first, and give the ids they have`;
+  const { deleteRows } = powers;
+  if (Array.isArray(deleteRows)) {
+    const referring = await app.db
+      .select({ id: tables.id })
+      .from(fields)
+      .innerJoin(tables, eq(tables.id, fields.tableId))
+      .where(and(inArray(fields.referencesTableId, deleteRows), eq(tables.workspaceId, job.workspaceId)));
+    // Which one isn't said: the agent may not work on that table.
+    if (referring.some((table) => !deleteRows.includes(table.id)))
+      return "Deleting these rows clears the cells of another table that name them: add to powers.deleteRows each table with a reference field to one of these (look at your other tables with tables_get, and ask the person when you find none)";
+  }
+  const starts = await startedBy(app.db, job.workspaceId, powers);
+  return starts.length ? { starts } : undefined;
+}
+
+/** The agents whose triggers, turned on now, wait for a change of rows these powers can make. */
+async function startedBy(db: Db, workspaceId: string, powers: Powers): Promise<PageShown["starts"]> {
+  const makes = (tableId: string, operations: string[]) =>
+    declared(powers).some((power) => {
+      const entry = PAGE_POWERS[power];
+      const on = powers[power];
+      return "fires" in entry && entry.fires.some((o) => operations.includes(o)) && (on === "all" || (Array.isArray(on) && on.includes(tableId)));
+    });
+  const waiting = await db
+    .select({ agentId: triggers.agentId, config: triggers.config })
+    .from(triggers)
+    .innerJoin(agents, eq(agents.id, triggers.agentId))
+    .where(and(eq(agents.workspaceId, workspaceId), eq(triggers.enabled, true), sql`${triggers.config}->>'kind' = 'primitive'`));
+  const starts = new Map<string, Set<string>>();
+  for (const { agentId, config } of waiting)
+    if (config.kind === "primitive" && config.tableId !== JOB && makes(config.tableId, config.operations))
+      starts.set(agentId, (starts.get(agentId) ?? new Set()).add(config.tableId));
+  return [...starts].map(([agentId, on]) => ({ agentId, tableIds: [...on] }));
 }
 
 export function buildPageTool(app: PlatformApp, job: JobIdentity, input: unknown, approvedBy: string | undefined): Promise<ToolResult> {

@@ -114,6 +114,55 @@ test("pages build › a page may do what its approved card said, on tables of it
   ]);
 });
 
+test("pages build › the card names the agents a page's changes start, as the server found them", async () => {
+  const s = await setup();
+  const artifactId = await s.show(CODE);
+  const table = async (name: string) => {
+    const { id } = await call(router.tables.create, { name }, { context: s.context });
+    await call(router.tables.setPrimitive, { id, primitive: true }, { context: s.context });
+    return id;
+  };
+  const [orders, clients] = [await table("Orders"), await table("Clients")];
+  const on = (tableId: string, operations: ("created" | "updated")[]) =>
+    call(
+      router.triggers.create,
+      { agentId: s.job.agentId, name: `${tableId} ${operations.join()}`, instructions: "Look at it.", config: { kind: "primitive", tableId, operations } },
+      { context: s.context },
+    );
+  await on(orders, ["created"]);
+  const off = await on(clients, ["updated"]);
+  await call(router.triggers.update, { id: off.id, enabled: false }, { context: s.context });
+  const shown = async (powers: object) => {
+    const proposed = await s.propose(artifactId, powers);
+    expect(proposed, JSON.stringify(proposed)).toMatchObject({ ok: true });
+    const view = await proposalView(s.context.db, s.context.ownerId, (proposed as { output: { proposalId: string } }).output.proposalId);
+    return { shown: view!.items[0]!.shown, names: view!.names, consequences: view!.consequences.map((c) => c.kind) };
+  };
+  const starts = [{ agentId: s.job.agentId, tableIds: [orders] }];
+  const named = { [s.job.agentId]: expect.objectContaining({ kind: "agent" }), [orders]: expect.objectContaining({ name: "Orders" }) };
+  expect(await shown({ addRows: [orders] })).toMatchObject({ shown: { starts }, names: named, consequences: ["information"] });
+  // Through "all" too, where the powers name no table. Turned off, a trigger starts nothing.
+  expect(await shown({ addRows: "all", changeRows: "all" })).toMatchObject({ shown: { starts }, names: named });
+  // A change its trigger doesn't wait for, another table, a read.
+  for (const powers of [{ changeRows: [orders] }, { addRows: [clients] }, { read: "all" }, { createTables: true }])
+    expect(await shown(powers)).toMatchObject({ shown: undefined });
+  expect((await shown({ deleteTables: "all" })).consequences).toEqual(["information", "loss"]);
+});
+
+test("pages build › deleting rows names the tables whose cells it clears", async () => {
+  const s = await setup();
+  const artifactId = await s.show(CODE);
+  const { id: clients } = await call(router.tables.create, { name: "Clients" }, { context: s.context });
+  const { id: orders } = await call(router.tables.create, { name: "Orders" }, { context: s.context });
+  await call(router.fields.create, { tableId: orders, name: "Client", type: "reference", referencesTableId: clients }, { context: s.context });
+  expect(await s.propose(artifactId, { deleteRows: [clients] })).toMatchObject({
+    ok: false,
+    error: expect.stringContaining("clears the cells of another table"),
+  });
+  expect(await s.propose(artifactId, { deleteRows: [clients, orders] })).toMatchObject({ ok: true });
+  expect(await s.propose(artifactId, { deleteRows: [orders] })).toMatchObject({ ok: true });
+});
+
 test("pages build › a page is proposed alone, so its card always shows what it may do", async () => {
   const s = await setup();
   const artifactId = await s.show(CODE);
@@ -139,6 +188,10 @@ test("pages build › refuses another Job's artifact, an image, and a handler th
   expect(await s.propose(await s.show(`<button class="a" onclick="go()">Go</button>`))).toMatchObject({
     ok: false,
     error: expect.stringContaining("addEventListener"),
+  });
+  expect(await s.propose(await s.show(`<form id="f"></form><script>f.addEventListener("submit", save)</script>`))).toMatchObject({
+    ok: false,
+    error: expect.stringContaining("submit never fires"),
   });
   // In a script's string it is text, which the page's policy never runs.
   expect(await s.propose(await s.show(`<p></p><script>document.body.innerHTML = '<img onerror="go()">'</script>`))).toMatchObject({ ok: true });

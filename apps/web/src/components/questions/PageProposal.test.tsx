@@ -4,7 +4,7 @@ import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { I18nextProvider } from "react-i18next";
 import { afterEach, expect, test, vi } from "vitest";
-import { PAGE_POWERS } from "@dispand/domain/pages/powers";
+import { destroys, PAGE_POWERS, type PagePower, Powers } from "@dispand/domain/pages/powers";
 import { createI18n } from "../../lib/i18n.ts";
 import { createQueryClient } from "../../lib/query-client.ts";
 import type { ProposalView } from "./ProposalItems.tsx";
@@ -31,7 +31,8 @@ afterEach(() => {
   vi.resetAllMocks();
 });
 
-const build = (code?: string, powers?: object) => ({
+const build = (code?: string, powers?: object, shown?: object) => ({
+  shown,
   tool: "pages_build",
   input: { artifactId: "art_1", title: "Stock by warehouse", ...(powers && { powers }) },
   refs: [],
@@ -85,9 +86,13 @@ test.each(["en", "fr"] as const)("every power has its own line on the card, in %
   const lines = Object.keys(PAGE_POWERS).map((power) => {
     const key = `questions:proposal.page.powers.${power}`;
     // No fallback to another language: a power without a line in this one is a power nobody is told of.
-    expect(i18n.getResource(language, "questions", `proposal.page.powers.${power}`), key).toEqual(expect.stringContaining("{{tables}}"));
-    show(<ProposalSummary proposal={proposal([build("<p>Stock</p>", { [power]: ["table_1", "table_2"] })])} />, language);
+    const words = i18n.getResource(language, "questions", `proposal.page.powers.${power}`) as string | undefined;
+    expect(words, key).toEqual(expect.any(String));
+    const onTables = Powers.safeParse({ [power]: ["table_1", "table_2"] }).success;
+    expect(words!.includes("{{tables}}"), key).toBe(onTables);
+    show(<ProposalSummary proposal={proposal([build("<p>Stock</p>", { [power]: onTables ? ["table_1", "table_2"] : true })])} />, language);
     const line = screen.getByRole("listitem").textContent;
+    expect(screen.queryByText(i18n.t("questions:proposal.page.destroys")) !== null, key).toBe(destroys(power as PagePower));
     cleanup();
     return line;
   });
@@ -106,6 +111,27 @@ test("a page that reads says which tables, by name, and that its preview uses ex
   cleanup();
   show(<ProposalSummary proposal={proposal([build("<p>Stock</p>", { read: ["table_1", "tbl_gone"] })])} />);
   expect(screen.getByText("Read Stock and Deleted table")).toBeTruthy();
+});
+
+test("a page that can lose data says so first, then the rest, whom it starts, and that nothing asks again", () => {
+  const powers = { read: "all", addRows: ["table_1"], createTables: true, deleteTables: "all", deleteRows: ["table_1"] };
+  const item = build("<p>Reset</p>", powers, { starts: [{ agentId: "agent_1", tableIds: ["table_1"] }] });
+  const view = proposal([item]);
+  show(<ProposalSummary proposal={{ ...view, names: { ...view.names, agent_1: { kind: "agent", name: "Buyer" } } }} />);
+  expect(screen.getByText("This page can destroy data").parentElement!.textContent).toBe(
+    "This page can destroy dataDelete every table in this workspace, tables made later included, with all their rowsDelete rows in StockThis can't be undone.",
+  );
+  expect(screen.getAllByRole("listitem").map((li) => li.textContent)).toEqual([
+    "Delete every table in this workspace, tables made later included, with all their rows",
+    "Delete rows in Stock",
+    "Create tables",
+    "Add rows to Stock",
+    "Start Buyer, when rows change in Stock. This can cost money",
+    "Read every table in this workspace, tables made later included",
+  ]);
+  expect(screen.getByText("It can also:")).toBeTruthy();
+  expect(screen.getByText("Anyone in this workspace can open this page and do all of this. It won't ask again.")).toBeTruthy();
+  expect(screen.queryByText("It can't change, delete or start anything.")).toBeNull();
 });
 
 test("a page that can't be shown says not to approve it, and a decided one isn't run again", () => {

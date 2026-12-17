@@ -99,7 +99,8 @@
     },
     "page": {
       "renamed": "Page renamed",
-      "deleted": "Page deleted"
+      "deleted": "Page deleted",
+      "used": "Change from a page"
     },
     "plugin": {
       "decided": "Plugin change decided",

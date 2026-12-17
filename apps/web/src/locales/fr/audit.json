@@ -99,7 +99,8 @@
     },
     "page": {
       "renamed": "Page renommée",
-      "deleted": "Page supprimée"
+      "deleted": "Page supprimée",
+      "used": "Modification depuis une page"
     },
     "plugin": {
       "decided": "Modification de plugin décidée",
