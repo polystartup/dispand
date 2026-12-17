@@ -74,6 +74,10 @@
   (a test recomputes it at each upgrade), and nothing else runs: no `onclick="…"` attribute, no `javascript:`
   link, no script made of text the page shows, no `eval`. The app's own line above the frame names the agent that
   built it and says not to enter secrets in it. Before the approval, its card shows its code as text and runs it on a click only, as an artifact.
+  Its frame holds no session: what its code asks goes to `pages.use`, which lets through only the calls its latest version
+  declares (`page_versions.powers`), on the tables it declares, each with the rights of the person who has it open, so a page gives nobody
+  a right. Its declared powers are lines of the card, and a test fails when a power has none. The card's preview and an artifact in the
+  chat never reach `pages.use`: they get the examples in their own code.
   **Accepted:** WebRTC stays open in Firefox and Safari, so there a page's approved code could itself send out what
   the page holds. Whoever approves a page approves its code.
 - **The frame's isolation holds in Chromium, Firefox and WebKit.** The end-to-end checks of the two

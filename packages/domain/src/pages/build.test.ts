@@ -30,8 +30,12 @@ async function setup() {
     expect(shown, JSON.stringify(shown)).toMatchObject({ ok: true });
     return (shown as { output: { artifactId: string } }).output.artifactId;
   };
-  const propose = (artifactId: string) =>
-    tool("propose", { outcome: "A stock page", difference: "Everyone sees it.", items: [{ tool: "pages_build", input: { artifactId, title: "Stock" } }] });
+  const propose = (artifactId: string, powers?: object) =>
+    tool("propose", {
+      outcome: "A stock page",
+      difference: "Everyone sees it.",
+      items: [{ tool: "pages_build", input: { artifactId, title: "Stock", ...(powers && { powers }) } }],
+    });
   return { context, job, start, tool, show, propose };
 }
 
@@ -87,6 +91,43 @@ test("pages build › only whoever decides is given the code, and only while it 
   expect(await seen(s.job)).not.toHaveProperty("code");
   await approveAs(s.context.db, proposalId, s.context.ownerId);
   expect(await seen(s.context.ownerId)).not.toHaveProperty("code");
+});
+
+test("pages build › a page may do what its approved card said, on tables of its workspace", async () => {
+  const s = await setup();
+  const artifactId = await s.show(CODE);
+  const { id: tableId } = await call(router.tables.create, { name: "Warehouses" }, { context: s.context });
+  expect(await s.propose(artifactId, { read: ["table_gone"] })).toMatchObject({ ok: false, error: expect.stringContaining("table_gone") });
+  expect(await s.propose(artifactId, { erase: "all" })).toMatchObject({ ok: false });
+  const powers = { read: [tableId] };
+  const { proposalId } = ((await s.propose(artifactId, powers)) as { output: { proposalId: string } }).output;
+  // The card reads the tables by name.
+  expect(await proposalView(s.context.db, s.context.ownerId, proposalId)).toMatchObject({
+    items: [{ input: { powers } }],
+    names: { [tableId]: { kind: "table", name: "Warehouses" } },
+  });
+  await approveAs(s.context.db, proposalId, s.context.ownerId);
+  const applied = (await s.tool("proposal_apply", { proposalId })) as { output: { items: { id: string }[] } };
+  const { id } = applied.output.items[0]!;
+  expect(await call(router.pages.use, { id, version: 1, call: "tables_list", input: {} }, { context: s.context })).toEqual([
+    expect.objectContaining({ id: tableId }),
+  ]);
+});
+
+test("pages build › a page is proposed alone, so its card always shows what it may do", async () => {
+  const s = await setup();
+  const artifactId = await s.show(CODE);
+  for (const tool of ["pages_build", "mcp__job__pages_build"])
+    expect(
+      await s.tool("propose", {
+        outcome: "A stock page and its table",
+        difference: "Everyone sees it.",
+        items: [
+          { tool: "tables_create", input: { name: "Warehouses" } },
+          { tool, input: { artifactId, title: "Stock", powers: { read: "all" } } },
+        ],
+      }),
+    ).toMatchObject({ ok: false, error: expect.stringContaining("a proposal of its own") });
 });
 
 test("pages build › refuses another Job's artifact, an image, and a handler that would never run", async () => {

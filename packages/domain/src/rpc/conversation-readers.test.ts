@@ -21,7 +21,18 @@ type Context = Awaited<ReturnType<typeof ownerContext>>;
 /** These read something, never of a run: by why. */
 const OTHERS: Record<string, string[]> = {
   "a thing of the workspace, named by its own id, that no run writes into": [
-    ...["agents.toolAsk", "agents.nativePlugins", "tables.get", "tools.get", "tools.pollable", "skills.get", "skills.readFile", "workflows.get", "pages.get"],
+    ...[
+      "agents.toolAsk",
+      "agents.nativePlugins",
+      "tables.get",
+      "tools.get",
+      "tools.pollable",
+      "skills.get",
+      "skills.readFile",
+      "workflows.get",
+      "pages.get",
+      "pages.use",
+    ],
     ...["plugins.list", "plugins.uninstallPreview", "plugins.updatePreview", "plugins.setupPreview", "plugins.conflicts", "plugins.tableChanges"],
     ...["plugins.nativePreview", "marketplaces.list", "tools.catalog", "runners.workspaceSkills", "runners.plugins", "runners.workspacePlugin"],
   ],

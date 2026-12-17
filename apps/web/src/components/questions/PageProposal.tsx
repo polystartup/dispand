@@ -3,7 +3,9 @@ import { Link } from "@tanstack/react-router";
 import { Code, Play } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
+import { PAGE_POWERS, type PagePower, type Powers } from "@dispand/domain/pages/powers";
 import { orpc } from "../../lib/api.ts";
+import { useFormat } from "../../lib/format.ts";
 import { ArtifactFrame } from "../ArtifactFrame.tsx";
 import { Button } from "../ui/button.tsx";
 import type { ProposalView } from "./ProposalItems.tsx";
@@ -18,25 +20,54 @@ export function pageOf(proposal: ProposalView): (Item & { title: string }) | nul
 }
 
 /** What approving a new page gives, in the app's own words, and the page itself: the agent's words say nothing here. */
-export function PageProposal({ page, asked }: { page: Item & { title: string }; asked: boolean }) {
+export function PageProposal({ page, names, asked }: { page: Item & { title: string }; names: ProposalView["names"]; asked: boolean }) {
   const { t } = useTranslation("questions");
   return (
     <>
       <p className="text-[17px] leading-snug font-semibold tracking-[-0.01em]">{t("proposal.page.title", { title: page.title })}</p>
-      <div className="flex flex-col gap-1 text-[14px]">
-        <p>{t("proposal.page.noPowers")}</p>
-        <p>{t("proposal.page.who")}</p>
-      </div>
-      {asked && <PagePreview code={page.code} />}
+      <PagePowers page={page} names={names} />
+      {asked && <PagePreview page={page} />}
     </>
   );
 }
+
+/** Everything the page may do once approved, one line for each power it declares, and who may use it. */
+export function PagePowers({ page, names }: { page: Item; names: ProposalView["names"] }) {
+  const { t } = useTranslation("questions");
+  const format = useFormat();
+  const given = powersOf(page);
+  const powers = (Object.keys(PAGE_POWERS) as PagePower[]).filter((power) => given[power] !== undefined);
+  // A table deleted since it was proposed has no name left, and its id would tell a person nothing.
+  const tables = (on: "all" | string[]) =>
+    on === "all" ? t("proposal.page.allTables") : format.list(on.map((id) => names[id]?.name ?? t("proposal.deleted.table")));
+  return (
+    <div className="flex flex-col gap-1 text-[14px]">
+      {powers.length === 0 ? (
+        <p>{t("proposal.page.noPowers")}</p>
+      ) : (
+        <>
+          <p>{t("proposal.page.can")}</p>
+          <ul className="list-disc pl-5">
+            {powers.map((power) => (
+              <li key={power}>{t(`proposal.page.powers.${power}`, { tables: tables(given[power]!) })}</li>
+            ))}
+          </ul>
+          <p>{t("proposal.page.onlyReads")}</p>
+        </>
+      )}
+      <p>{t("proposal.page.who")}</p>
+    </div>
+  );
+}
+
+const powersOf = (page: Item) => (page.input as { powers?: Powers } | null)?.powers ?? {};
 
 /**
  * The page as it will run once approved: same code, same policy. Nobody approved it yet, so it starts on a click, as any
  * artifact does (docs/security/browser.md), and its code can be read without running it.
  */
-export function PagePreview({ code }: { code: string | undefined }) {
+export function PagePreview({ page }: { page: Item }) {
+  const { code } = page;
   const { t } = useTranslation(["questions", "chat"]);
   const [running, setRunning] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -65,6 +96,7 @@ export function PagePreview({ code }: { code: string | undefined }) {
             {t("proposal.page.try")}
           </Button>
           <p className="text-[13px] text-muted">{t("proposal.page.tryWarning")}</p>
+          {Object.keys(powersOf(page)).length > 0 && <p className="text-[13px] text-muted">{t("proposal.page.examples")}</p>}
         </div>
       )}
       <Button type="button" size="sm" variant="ghost" className="self-start" aria-expanded={showCode} onClick={() => setShowCode(!showCode)}>

@@ -37,6 +37,7 @@ import type { PluginDefinitions, PrimitiveDefinition } from "../plugins/definiti
 import type { NotImported, PluginComponents } from "../plugins/read-plugin.ts";
 import type { ToolAction } from "../tools/mcp.ts";
 import { AUDIT_ACTIONS, AUDIT_RESOURCES, AUDIT_RESULTS, type AuditActor, type AuditDetails } from "../audit/model.ts";
+import type { Powers } from "../pages/powers.ts";
 import type { AgentSnapshot, PendingAction } from "./jsonb.ts";
 
 /** Their schemas are in `jsonb.ts`. */
@@ -1483,6 +1484,8 @@ export const pageVersions = pgTable(
       .references(() => pages.id, { onDelete: "cascade" }),
     version: integer("version").notNull(),
     code: text("code").notNull(),
+    /** What it may do (`pages/powers.ts`): the server allows its code nothing else. */
+    powers: jsonb("powers").$type<Powers>().notNull().default({}),
     /** The agent that built it, while it exists. */
     agentId: text("agent_id").references(() => agents.id, { onDelete: "set null" }),
     /** Who approved it, while they exist. */

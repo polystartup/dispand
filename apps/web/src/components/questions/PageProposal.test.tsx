@@ -4,6 +4,7 @@ import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { I18nextProvider } from "react-i18next";
 import { afterEach, expect, test, vi } from "vitest";
+import { PAGE_POWERS } from "@dispand/domain/pages/powers";
 import { createI18n } from "../../lib/i18n.ts";
 import { createQueryClient } from "../../lib/query-client.ts";
 import type { ProposalView } from "./ProposalItems.tsx";
@@ -30,15 +31,16 @@ afterEach(() => {
   vi.resetAllMocks();
 });
 
-const build = (code?: string) => ({
+const build = (code?: string, powers?: object) => ({
   tool: "pages_build",
-  input: { artifactId: "art_1", title: "Stock by warehouse" },
+  input: { artifactId: "art_1", title: "Stock by warehouse", ...(powers && { powers }) },
   refs: [],
   used: false,
   ...(code && { code }),
 });
+const names = { table_1: { kind: "table", name: "Stock" }, table_2: { kind: "table", name: "Warehouses" } };
 const proposal = (items: object[], status = "asked") =>
-  ({ id: "prop_1", status, outcome: "The agent's title", difference: "The agent's words", items, names: {}, consequences: [] }) as unknown as ProposalView;
+  ({ id: "prop_1", status, outcome: "The agent's title", difference: "The agent's words", items, names, consequences: [] }) as unknown as ProposalView;
 
 function show(ui: React.ReactNode, language: "en" | "fr" = "en") {
   render(
@@ -78,6 +80,34 @@ test("a new page's card says what it can do and who opens it in the app's words,
   expect(onAnswer).toHaveBeenCalledWith({ kind: "permission", decision: "allow" });
 });
 
+test.each(["en", "fr"] as const)("every power has its own line on the card, in %s", (language) => {
+  const i18n = createI18n(language);
+  const lines = Object.keys(PAGE_POWERS).map((power) => {
+    const key = `questions:proposal.page.powers.${power}`;
+    // No fallback to another language: a power without a line in this one is a power nobody is told of.
+    expect(i18n.getResource(language, "questions", `proposal.page.powers.${power}`), key).toEqual(expect.stringContaining("{{tables}}"));
+    show(<ProposalSummary proposal={proposal([build("<p>Stock</p>", { [power]: ["table_1", "table_2"] })])} />, language);
+    const line = screen.getByRole("listitem").textContent;
+    cleanup();
+    return line;
+  });
+  expect(new Set(lines).size).toBe(Object.keys(PAGE_POWERS).length);
+});
+
+test("a page that reads says which tables, by name, and that its preview uses examples", () => {
+  show(<ProposalSummary proposal={proposal([build("<p>Stock</p>", { read: ["table_1", "table_2"] })])} />);
+  expect(screen.getByText("Read Stock and Warehouses")).toBeTruthy();
+  expect(screen.getByText("It can't change, delete or start anything.")).toBeTruthy();
+  expect(screen.queryByText("It can't read, change, delete or start anything.")).toBeNull();
+  expect(screen.getByText("This preview uses examples. The page works on your tables once approved.")).toBeTruthy();
+  cleanup();
+  show(<ProposalSummary proposal={proposal([build("<p>Stock</p>", { read: "all" })])} />);
+  expect(screen.getByText("Read every table in this workspace, tables made later included")).toBeTruthy();
+  cleanup();
+  show(<ProposalSummary proposal={proposal([build("<p>Stock</p>", { read: ["table_1", "tbl_gone"] })])} />);
+  expect(screen.getByText("Read Stock and Deleted table")).toBeTruthy();
+});
+
 test("a page that can't be shown says not to approve it, and a decided one isn't run again", () => {
   show(<ProposalSummary proposal={proposal([build()])} />, "fr");
   expect(screen.getByRole("alert").textContent).toMatch(/^Cette page ne peut pas être affichée ici/);
@@ -88,10 +118,11 @@ test("a page that can't be shown says not to approve it, and a decided one isn't
 
 test("a page among other changes runs in its own item", async () => {
   const table = { tool: "tables_create", input: { name: "Stock" }, refs: [], used: false };
-  const user = show(<ProposalSummary proposal={proposal([table, build("<p>Stock</p>")])} />);
+  const user = show(<ProposalSummary proposal={proposal([table, build("<p>Stock</p>", { read: ["table_1"] })])} />);
   expect(screen.getByText("The agent's title")).toBeTruthy();
   await user.click(screen.getByRole("button", { name: "Review 2 changes" }));
   expect(screen.getByText("Make a page")).toBeTruthy();
+  expect(screen.getByText("Read Stock")).toBeTruthy();
   await user.click(screen.getByRole("button", { name: "Try the page" }));
   expect(screen.getByRole("button", { name: "<p>Stock</p>" })).toBeTruthy();
 });

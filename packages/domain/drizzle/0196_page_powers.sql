@@ -1,0 +1,1 @@
+ALTER TABLE "page_versions" ADD COLUMN "powers" jsonb DEFAULT '{}'::jsonb NOT NULL;
