@@ -7,8 +7,8 @@ import {
   agentNativePlugins,
   agents,
   agentSkills,
-  agentSkillToolPermissions,
   agentTables,
+  agentToolDecisions,
   agentTools,
   harnesses,
   plugins,
@@ -65,23 +65,18 @@ export function printOf(db: Db, agentId: string) {
       ...[skillPackages.id, skillPackages.description, skillPackages.fingerprint, skillPackages.community],
     ),
     each(
-      sql`${tools} left join ${agentTools} on ${agentTools.toolId} = ${tools.id} and ${agentTools.agentId} = ${agentId}
-        left join ${plugins} on ${plugins.id} = ${tools.pluginId} where ${tools.id} in (${ofIt})`,
+      sql`${tools} left join ${plugins} on ${plugins.id} = ${tools.pluginId} where ${tools.id} in (${ofIt})`,
       ...[tools.id, tools.url, tools.urlSealed, tools.transport, tools.headersSealed, tools.auth, tools.oauthClientId],
       ...[sql`extract(epoch from ${tools.signedInAt})`, tools.runnerId, tools.runnerTool, sorted(tools.disabled)],
       sql`(select jsonb_agg(jsonb_build_array(a -> 'name', ${schemas}) order by a ->> 'name') from jsonb_array_elements(${tools.actions}) as a)`,
       ...[plugins.digest, sql`case when ${strict} then ${plugins.sha} end`],
       // Strict permissions end its Runs as an action is turned off and on, and while its server can't be listed.
       sql`case when ${strict} then jsonb_build_array(${tools.permissionRevision}, ${tools.actionsError} is null) end`,
-      ...[sorted(agentTools.unasked), sorted(agentTools.denied), agentTools.strictTarget],
-    ),
-    // Kept with a skill, a choice holds for one revision of its tool.
-    each(
-      sql`${agentSkillToolPermissions} join ${tools} on ${tools.id} = ${agentSkillToolPermissions.toolId}
-        where ${agentSkillToolPermissions.agentId} = ${agentId}`,
-      tools.permissionRevision,
-      ...[agentSkillToolPermissions.skillPackageId, agentSkillToolPermissions.toolId, agentSkillToolPermissions.target],
-      ...[sorted(agentSkillToolPermissions.unasked), sorted(agentSkillToolPermissions.denied), agentSkillToolPermissions.strictTarget],
+      // An Ask is what an action nobody decided on does too.
+      each(
+        sql`${own(agentToolDecisions)} and ${agentToolDecisions.toolId} = ${tools.id} and ${agentToolDecisions.decision} <> 'ask'`,
+        ...[agentToolDecisions.action, agentToolDecisions.decision, agentToolDecisions.strictTarget],
+      ),
     ),
   ];
   return db

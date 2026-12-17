@@ -62,6 +62,8 @@ export const user = pgTable(
     image: text("image"),
     /** The page language the user chose ("en" or "fr"); null follows the browser's. */
     language: text("language"),
+    /** The workspace the person last worked in, opened at their next sign-in. Only ever looked up among those they can open, so one that is gone means nothing. */
+    lastWorkspaceId: text("last_workspace_id"),
     /** What the person does and knows, in their words; null until they write it. */
     description: text("description"),
     /** When the person was deleted: archived, they can't sign in and every check counts them as gone. */
@@ -1174,6 +1176,23 @@ export const artifacts = pgTable(
 );
 
 /**
+ * Who let an artifact run by itself where they read it (`artifacts.setConsent`): each person for themselves, for that one
+ * artifact. A revision is another artifact, so it asks again.
+ */
+export const artifactConsents = pgTable(
+  "artifact_consents",
+  {
+    artifactId: text("artifact_id")
+      .notNull()
+      .references(() => artifacts.id, { onDelete: "cascade" }),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+  },
+  (t) => [primaryKey({ columns: [t.artifactId, t.userId] }), index("artifact_consents_user_idx").on(t.userId)],
+);
+
+/**
  * `pending` may change (edit, remove) or go (dispatch, or `steering` into the running turn); every
  * move out of it is a conditional update, so one of them wins. `steering` is a dispatched one whose
  * harness hasn't said yet whether it joined the turn (`steer-result`).
@@ -1361,7 +1380,7 @@ export const questions = pgTable(
   {
     id: text("id").primaryKey(),
     ownerId: text("owner_id").references(() => user.id, { onDelete: "set null" }),
-    // Null for an item about spending, which hangs on its spending row instead (`runBound` reads the others).
+    // Null for a notice about spending, which hangs on its spending row instead (`runBound` reads the others) and is the workspace's, not an owner's.
     runId: text("run_id").references(() => runs.id, { onDelete: "cascade" }),
     spendingId: text("spending_id").references(() => spending.id, { onDelete: "cascade" }),
     // A checkpoint's Approval has no session (and, outside a chat, no step).
@@ -1402,7 +1421,8 @@ export const questions = pgTable(
     consultRunId: text("consult_run_id").references((): AnyPgColumn => runs.id, { onDelete: "set null" }),
     // A consult's addressee, the consulted agent, once it was allowed: what that agent's inbox lists (`questions/inbox.ts`).
     addresseeAgentId: text("addressee_agent_id").references((): AnyPgColumn => agents.id, { onDelete: "set null" }),
-    // Any other question's addressee, a person: the run's person in a chat, the routed person for an escalation (`engine/routing.ts`).
+    // Any other question's addressee, a person: the run's person in a chat, the routed person for an escalation (`engine/routing.ts`). A notice has none
+    // (whoever manages the workspace reads it, `isFor` in `spending/items.ts`), but a workflow run's limit per Job: its starter reads it too.
     addresseeId: text("addressee_id").references(() => user.id, { onDelete: "set null" }),
     // An escalation's hop (null for a question asked in a chat, and for every other kind).
     route: jsonb("route").$type<Route>(),
@@ -2247,15 +2267,42 @@ export const agentTools = pgTable(
     toolId: text("tool_id")
       .notNull()
       .references(() => tools.id),
-    // The tool's actions that run without asking the owner, for this agent; other enabled
-    // actions ask before use. Filled from the actions' read-only hints when a person adds the tool,
-    // then changed by a person only: taking an action off the asking ones is a grant.
+    // Until 0189, what the agent may do with it: now `agent_tool_decisions`. Read by nothing, and gone a release later.
     unasked: jsonb("unasked").$type<string[]>().notNull().default([]),
     denied: jsonb("denied").$type<string[]>().notNull().default([]),
-    // The strict target (`toolPermissionTarget` with versions) `unasked` was written for under strict permissions; null when written without.
     strictTarget: text("strict_target"),
   },
   (t) => [primaryKey({ columns: [t.agentId, t.toolId] }), index("agent_tools_tool_idx").on(t.toolId)],
+);
+
+const TOOL_DECISIONS = ["run", "ask", "off"] as const;
+
+/**
+ * What an agent may do with a tool's action, as a person decided it, whichever way the agent has the tool: one row per
+ * action, written only by `agents/tool-ask.ts`. No row: it asks. An Off or an Ask holds as long as the agent and the tool
+ * exist. A Run ends when the agent loses the tool, when the tool is pointed at another server, or when its server stops
+ * listing the action; under strict permissions, it holds only for what was reviewed (`strictTarget`).
+ */
+export const agentToolDecisions = pgTable(
+  "agent_tool_decisions",
+  {
+    agentId: text("agent_id")
+      .notNull()
+      .references(() => agents.id, { onDelete: "cascade" }),
+    toolId: text("tool_id")
+      .notNull()
+      .references(() => tools.id, { onDelete: "cascade" }),
+    action: text("action").notNull(),
+    decision: text("decision", { enum: TOOL_DECISIONS }).notNull(),
+    // Of a Run alone.
+    strictTarget: text("strict_target"),
+  },
+  (t) => [
+    primaryKey({ columns: [t.agentId, t.toolId, t.action] }),
+    index("agent_tool_decisions_tool_idx").on(t.toolId),
+    oneOf(t.decision, TOOL_DECISIONS),
+    check("agent_tool_decisions_strict_target_check", sql`${t.decision} = 'run' or ${t.strictTarget} is null`),
+  ],
 );
 
 /** The tables an agent's Jobs may work on while its `all_tables` is false: gone with the table or the agent. */
@@ -2272,11 +2319,7 @@ export const agentTables = pgTable(
   (t) => [primaryKey({ columns: [t.agentId, t.tableId] }), index("agent_tables_table_idx").on(t.tableId)],
 );
 
-/**
- * The same two lists as `agent_tools`, for a tool the agent gets only with a skill package
- * (`agents/tool-ask.ts`). A row holds while its package is the agent's and still requires the
- * tool, and only for the tool's `target` (`toolPermissionTarget`) it was written for.
- */
+/** Until 0189, what an agent may do with a tool its skills bring: now `agent_tool_decisions`. Read by nothing, and gone a release later. */
 export const agentSkillToolPermissions = pgTable(
   "agent_skill_tool_permissions",
   {

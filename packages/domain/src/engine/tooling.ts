@@ -135,10 +135,7 @@ async function permittedTooling(
     : [];
   // Two tools of one name (two plugins', say) by id: the session's slice and its tool names stay the same between reads.
   rows.sort((a, b) => a.name.localeCompare(b.name) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-  // A tool it didn't choose: what was remembered for it with the packages that give it, for its current target.
-  const packageIds = now.skills.filter((s) => !snapshot || snapshot.skills.some((k) => k.packageId === s.packageId)).map((s) => s.packageId);
-  const packages = packageIds.map((id) => ({ id }));
-  const saved = await savedPermissions(db, { workspaceId: run.workspaceId, agentId, toolRows: rows, packages, revision: snapshot?.revision });
+  const saved = await savedPermissions(db, { workspaceId: run.workspaceId, agentId, toolRows: rows, revision: snapshot?.revision });
   const permitted = rows.map((tool) => {
     const target = toolPermissionTarget(tool);
     const mine = saved.get(tool.id)!;

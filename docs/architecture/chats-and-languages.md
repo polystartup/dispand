@@ -36,8 +36,10 @@ the same thread with the composer disabled and its reason said (`ReadConversatio
 
 The sidebar and the search list the conversations their reader may open (`runs.conversations`, `workflows/conversations.ts`), in two groups: the
 reader's own, each saying whether it is shared, and those others shared, each with its person's name (`startedBy`, null once that person may no longer
-open the workspace: the page says "a former member"). The search reads titles, agents and those names. Without one, each group gives its top three: what waits for the reader's answer, their own
-failures, what is at work, then what ended last. Someone else's failure is theirs to see to, so it ranks as one more ended conversation.
+open the workspace: the page says "a former member"). The search reads titles, agents and those names. Without one, each group is ranked: what waits for the reader's answer, their own
+failures, what is at work, then the rest by latest activity. The reader's own are all in the list, whatever state they are left in (stopped before an answer, paused,
+queued, never sent...), ten at a time (`own`, "Show More"), up to 1,000. Those others shared show three, only while they ask, work or have ended unstopped.
+Someone else's failure is theirs to see to, so it ranks as one more ended conversation.
 
 An owner can continue a chat in the same run after it ended: a Job chat that finished, failed
 or was stopped, and a workflow run whose chat trigger is where it failed, stopped or finished,
@@ -85,7 +87,7 @@ before this was kept says nothing until its person writes there again.
 We chose that a message never waits for the line. The page sends the hash it said it for with the message (`updateSeen`), and the line
 goes. An update made since, or one the page had not said yet, shows after the message: the hash kept is always one read before the message
 went, so no update is missed. With strict permissions on, any save of the agent counts, as it ends what the agent ran without asking, and so do an action turned off and on and a listing that failed. So
-does the operator sealing stored credentials with another key.
+does the operator sealing stored credentials with another key, and an upgrade that changes what the hash holds.
 
 A continued chat's visible messages, attachments, and questions keep
 their IDs. A failed workflow's steps after the chat that never started wait for it again; steps

@@ -136,8 +136,10 @@ const LISTED: Record<string, string[]> = {
   // A question and its one run (`write`), after `QuestionFlow.answer`'s `lockAsker`, which took the agent of a
   // CLI rule first; a checkpoint's question, which it then refuses, first. Then that agent's and that run's rows.
   "agents/remember.ts": ["lock agents update", "lock agents update", "lock runs update", "update agents", "update runs", "update runs"],
+  // Tests only: one agent's permissions, set up alone.
+  "agents/test-support.ts": ["insert agentToolDecisions", "insert agentTools"],
   // A tool permission: its agent first (`lockAgents`), then its entries. An agent's save: rows of the agent it holds or made.
-  "agents/tool-ask.ts": ["insert agentSkillToolPermissions", "insert agentTools", "lockAgents"],
+  "agents/tool-ask.ts": ["insert agentToolDecisions", "insert agentTools", "lockAgents"],
   // Another table: an Audit row's batch.
   "audit/sweep.ts": ["delete ?"],
   // A conversation's hash of its agent: its run alone, in a statement of its own, once its message went.
@@ -277,8 +279,6 @@ const LISTED: Record<string, string[]> = {
   "skills/procedures.ts": ["lock ? update"],
   // Other tables: a budget's items and spending rows, and their Approvals, questions naming no agent.
   "spending/items.ts": ["insert questions", "lock ? update", "lock ? update", "lock ? update"],
-  // A Job's limit's Approval: a question naming no agent.
-  "spending/job-items.ts": ["insert questions"],
   // A trigger's deletion: its triggers, runs and fires through the helpers, then its delete and the
   // limits its runs keep.
   "spending/kept.ts": ["delete triggers", "lockFires", "lockRuns", "lockTriggers", "update runs"],

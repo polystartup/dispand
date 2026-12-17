@@ -19,7 +19,7 @@
   was met) with an `organization.refused` span event. It is checked at use, only once the caller
   is admitted there, so a non-member still gets NOT_FOUND and learns nothing:
   - requests: `member` (people and Jobs, so `manager` too), `orgOwner`, `inPlacedScope`
-    (`jobs.get`, `jobs.def`, `runs.get`, `runs.access`, `artifacts.get`), `asManager` (the
+    (`jobs.get`, `jobs.def`, `runs.get`, `runs.access`, `artifacts.get`, `artifacts.consent`, `artifacts.setConsent`), `asManager` (the
     workspace's people and invitations), `asMember` (`GET /files/<id>` and the OAuth callback,
     which answer 403 with the sentence) and the four invitation procedures a recipient calls
     (joining is a write into the organization);
@@ -127,6 +127,12 @@
       else the only one; a server function's request carries no workspace headers) and reads a
       refused organization as no first launch, so Home renders and its calls bring the full page,
       instead of the router's error.
+- **The workspace a sign-in opens** (`apps/web/src/lib/workspace.tsx`): the one the address names (`?w`), else the
+  one the person last worked in, else the first they can open. The last one is saved with their account
+  (`user.last_workspace_id`, through Better Auth's `updateUser`), so it follows them to any browser and device. A tab saves
+  its own when the person opens it, comes back to it or signs out from it, never when it loads in the background; the
+  tabs a sign-out sends to the sign-in page drop theirs. It gives no access: it is only looked up in `workspace.mine`, so one they lost,
+  or that is gone, is passed over.
 - **Place gate** (`engine/places.ts`): a process that embeds Dispand beside others on one
   database passes a `PlaceGate` to `buildApp` (`gate`), and the engine asks it before working on a
   step's place (the runner connection its session is on, its cloud session, its Tool step's call):

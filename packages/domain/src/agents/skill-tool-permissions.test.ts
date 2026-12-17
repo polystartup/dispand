@@ -1,7 +1,8 @@
+import { permissionsOf } from "./test-support.ts";
 import { call } from "@orpc/server";
 import { eq } from "drizzle-orm";
 import { afterEach, expect, test } from "vitest";
-import { agentSkillToolPermissions, plugins, questions, runs, tools } from "../db/schema.ts";
+import { plugins, questions, runs, tools } from "../db/schema.ts";
 import { runnerServerName, sessionTooling, toolingOf } from "../engine/tooling.ts";
 import { router } from "../rpc/router.ts";
 import { launchedStep, runnerWithClis, ownerContext, recordingDb } from "../runners/test-support.ts";
@@ -140,15 +141,15 @@ test("a remembered choice holds only for its agent and its tool, never a same-na
   expect(await s.nextJob("tool_mail", s.otherTrigger.id)).toBe("asks");
 });
 
-test("a save that keeps the package keeps the choice; dropping the package, or the tool from the package, drops it", async () => {
+test("a save that keeps the package keeps the choice; dropping the package, or the tool from the package, ends its Run, never its Off", async () => {
   const s = await setup();
-  const rows = async () => (await s.context.db.select().from(agentSkillToolPermissions).where(eq(agentSkillToolPermissions.agentId, s.agent.id))).length;
+  const runs = async (toolId: string) => (await permissionsOf(s.context.db, s.agent.id, toolId)).unasked;
   const base = { id: s.agent.id, name: "Clerk", harnessId: s.harness.id, systemPrompt: "Edited" };
   expect(await s.always("allow")).toBe(true);
   await call(router.agents.update, { ...base, skillPackageIds: [s.packageId] }, { context: s.context });
   expect(await s.nextJob()).toBe("unasked");
   await call(router.agents.update, { ...base, skillPackageIds: [] }, { context: s.context });
-  expect(await rows()).toBe(0);
+  expect(await runs("tool_mail")).toEqual([]);
   await call(router.agents.update, { ...base, skillPackageIds: [s.packageId] }, { context: s.context });
   expect(await s.nextJob()).toBe("asks");
 
@@ -159,9 +160,7 @@ test("a save that keeps the package keeps the choice; dropping the package, or t
     { packageId: s.packageId, name: "triage", description: "Triages mail.", instructions: "x", requiredToolIds: ["tool_mail_plugin"] },
     { context: s.context },
   );
-  expect((await s.context.db.select().from(agentSkillToolPermissions).where(eq(agentSkillToolPermissions.agentId, s.agent.id))).map((r) => r.toolId)).toEqual([
-    "tool_mail_plugin",
-  ]);
+  expect([await runs("tool_mail"), await runs("tool_mail_plugin")]).toEqual([[], [ACTION]]);
   await call(
     router.skills.update,
     { packageId: s.packageId, name: "triage", description: "Triages mail.", instructions: "x", requiredToolIds: ["tool_mail", "tool_mail_plugin"] },
@@ -170,22 +169,24 @@ test("a save that keeps the package keeps the choice; dropping the package, or t
   expect(await s.nextJob()).toBe("asks");
   expect(await s.nextJob("tool_mail_plugin")).toBe("unasked");
 
-  // Chosen for the agent too, its own permissions take over; dropped again, nothing earlier comes back.
+  // Chosen for the agent too, or no longer, its permissions stay: it has the tool all along.
   expect(await rememberAllowedAction(s.context.db, s.context.workspaceId, { agentId: s.agent.id, toolId: "tool_mail", action: ACTION })).not.toBeNull();
   await call(router.agents.update, { ...base, skillPackageIds: [s.packageId], toolIds: ["tool_mail"] }, { context: s.context });
+  expect(await s.nextJob()).toBe("unasked");
+  await call(router.agents.update, { ...base, skillPackageIds: [s.packageId], toolIds: [] }, { context: s.context });
+  expect(await s.nextJob()).toBe("unasked");
   await call(router.agents.setToolPermission, { agentId: s.agent.id, toolId: "tool_mail", action: ACTION, permission: "off" }, { context: s.context });
   expect(await s.nextJob()).toBe("refused");
-  await call(router.agents.update, { ...base, skillPackageIds: [s.packageId], toolIds: [] }, { context: s.context });
-  expect(await s.nextJob()).toBe("asks");
+  await call(router.agents.update, { ...base, skillPackageIds: [] }, { context: s.context });
+  await call(router.agents.update, { ...base, skillPackageIds: [s.packageId] }, { context: s.context });
+  expect(await s.nextJob()).toBe("refused");
 
-  // A remembered Off survives choosing the tool, even for an action its server calls read-only.
+  // An Off survives choosing the tool, even for an action its server calls read-only.
   await s.context.db
     .update(tools)
     .set({ actions: [{ name: ACTION, description: "", inputSchema: {}, readOnly: true }] })
     .where(eq(tools.id, "tool_mail"));
-  await call(router.agents.setToolPermission, { agentId: s.agent.id, toolId: "tool_mail", action: ACTION, permission: "off" }, { context: s.context });
-  expect(await s.nextJob()).toBe("refused");
-  // A proposal's frozen defaults name the action as Run: the carried-over Off still wins.
+  // A proposal's frozen defaults name the action as Run: the Off still wins.
   await call(
     router.agents.update,
     { ...base, skillPackageIds: [s.packageId], toolIds: ["tool_mail"], toolPermissions: [{ toolId: "tool_mail", unasked: [ACTION] }] },

@@ -3,7 +3,7 @@ import { recordAudit } from "../audit/record.ts";
 import type { Db, Tx } from "../db/client.ts";
 import { agents, agentSkills, agentTools, harnesses, pollItems, questions, runs, skillPackages, stepRuns, tools, triggers } from "../db/schema.ts";
 import { requiresTool } from "../agents/skills-and-tools.ts";
-import { moveToolPermissions } from "../agents/tool-ask.ts";
+import { askAgain } from "../agents/tool-ask.ts";
 import { ACTIVE_RUN } from "../engine/discovery.ts";
 import type { Engine } from "../engine/engine.ts";
 import { ACTIVE_STEP } from "../engine/step-lifecycle.ts";
@@ -70,7 +70,7 @@ export async function moveRunnerTools(context: Context, source: { id: string }, 
           .set({ runnerId: target.id, actions: [], refreshedAt: null, catalogId: null, permissionRevision: sql`${tools.permissionRevision} + 1` })
           .where(eq(tools.id, tool.id))
           .returning();
-        await moveToolPermissions(tx, tool, row!);
+        await askAgain(tx, tool.id);
         const reset = await tx
           .update(triggers)
           .set({ pollCursor: null, lastCheckedAt: null })

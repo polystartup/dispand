@@ -1,5 +1,5 @@
 import { ORPCError } from "@orpc/server";
-import { MAX_CLI_RULE_LENGTH } from "@dispand/runner-protocol";
+import { MAX_CLI_RULE_LENGTH, McpAction } from "@dispand/runner-protocol";
 import { and, asc, eq, inArray, notInArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Db } from "../db/client.ts";
@@ -84,7 +84,7 @@ export const AgentFields = z.object({
       z.object({
         toolId: z.string().max(64),
         unasked: z
-          .array(StorableText(1000).min(1))
+          .array(McpAction.shape.name.min(1))
           .max(2000)
           .transform((names) => [...new Set(names)]),
       }),
@@ -258,6 +258,7 @@ async function attach(
           disabled: toolsTable.disabled,
           pluginId: toolsTable.pluginId,
           actionsError: toolsTable.actionsError,
+          refreshedAt: toolsTable.refreshedAt,
         })
         .from(toolsTable)
         .where(and(inArray(toolsTable.id, toolIds), eq(toolsTable.workspaceId, workspaceId)))
@@ -281,7 +282,7 @@ async function attach(
   await tx.delete(agentSkills).where(eq(agentSkills.agentId, agentId));
   if (packageIds.length) await tx.insert(agentSkills).values(packageIds.map((packageId) => ({ agentId, packageId })));
   const chosen = toolIds.map((id) => found.find((t) => t.id === id)!);
-  await saveChosenTools(tx, { workspaceId, agentId, packageIds, chosen, permissions, targets });
+  await saveChosenTools(tx, { workspaceId, agentId, chosen, permissions, targets });
 }
 
 /**
@@ -422,21 +423,14 @@ const create = memberProcedure.input(AgentFields).handler(async ({ input, contex
 });
 
 /**
- * The agent's values and what each of its tools runs unasked or never, as they are: by its own choices, else by those
- * kept with its skills that bring the tool (`toolingOf`). Undefined once it is gone.
+ * The agent's values and what each of its tools runs unasked or never, as saved. Undefined once it is gone.
  */
 async function settingsOf(tx: Tx, agentId: string) {
   const [agent] = await agentsWithTables(tx).where(eq(agentsTable.id, agentId));
   if (!agent) return undefined;
   const stored = await storedPermissions(tx, agentId);
-  const permissions = (toolId: string) => {
-    const all = stored.filter((t) => t.toolId === toolId);
-    const mine = all.find((t) => t.packageId === null);
-    const rows = mine ? [mine] : all;
-    const [unasked, denied] = [rows.flatMap((t) => t.unasked), rows.flatMap((t) => t.denied)].map((names) => [...new Set(names)]);
-    // A choice kept with a skill may not hold any more (its tool changed since): the same one, made on the agent, is another.
-    return { unasked, denied, own: !!mine && mine.unasked.length + mine.denied.length > 0 };
-  };
+  // A Run with what it was given for: given again for a tool that changed, it is another.
+  const permissions = (toolId: string) => stored.filter((r) => r.toolId === toolId && r.decision !== "ask").map((r) => [r.action, r.decision, r.strictTarget]);
   return { ...(await agentValues(tx, agent)), permissions };
 }
 type Settings = NonNullable<Awaited<ReturnType<typeof settingsOf>>>;
@@ -462,10 +456,7 @@ async function changesOf(tx: Tx, before: Settings, after: Settings): Promise<Age
     .orderBy(asc(skillPackages.id));
   const toolsOf = (s: Settings) => new Set([...s.toolIds, ...packages.flatMap((p) => (s.skillPackageIds.includes(p.id) ? p.requiredToolIds : []))]);
   const had = toolsOf(before);
-  const changed = (id: string) => {
-    const [was, now] = [before.permissions(id), after.permissions(id)];
-    return (["unasked", "denied", "own"] as const).some((field) => !sameValue("agent", field, was[field], now[field]));
-  };
+  const changed = (id: string) => JSON.stringify(before.permissions(id)) !== JSON.stringify(after.permissions(id));
   const tools = [...toolsOf(after)].filter((id) => had.has(id) && changed(id));
   const [first, ...others] = tools.map((toolId) => ({ permissions: "changed" as const, toolId }));
   return [{ ...(instructions ? { instructions: "changed" as const } : {}), ...(access ? { access: "changed" as const } : {}), ...first }, ...others];
@@ -568,8 +559,7 @@ const get = memberProcedure.input(z.object({ id: z.string() })).handler(async ({
 
 /**
  * The actions of each tool the agent has (reached by URL or on a runner), with whether each is
- * Run, Ask or Off: a tool it chose as it chose it, one that only comes with its skills as
- * remembered for them, for the tool's current target (`savedPermissions`).
+ * Run, Ask or Off, whether it chose the tool or one of its skills brings it (`savedPermissions`).
  */
 const toolAsk = memberProcedure.input(z.object({ id: z.string() })).handler(async ({ input, context }) => {
   const agent = await find(context, input.id);
@@ -587,7 +577,7 @@ const toolAsk = memberProcedure.input(z.object({ id: z.string() })).handler(asyn
         .where(and(inArray(toolsTable.id, ids), eq(toolsTable.workspaceId, context.access.workspaceId), inArray(toolsTable.kind, ["http", "runner"])))
     : [];
   // Shown as sessions get them: under strict permissions, a stale Run asks.
-  const saved = await savedPermissions(context.db, { workspaceId: agent.workspaceId, agentId: agent.id, toolRows, packages });
+  const saved = await savedPermissions(context.db, { workspaceId: agent.workspaceId, agentId: agent.id, toolRows });
   const listed = toolRows.map((tool) => ({ tool, ...saved.get(tool.id)! })).sort((a, b) => a.tool.name.localeCompare(b.tool.name));
   return listed.map(({ tool, unasked, denied }) => ({
     toolId: tool.id,

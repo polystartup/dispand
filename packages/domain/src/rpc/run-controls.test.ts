@@ -40,7 +40,7 @@ type Reader = Context & { job?: { runId: string; ownerId: string; workspaceId: s
 /** An input naming a run, or something of one: a step, a question, a queued message, a turn, a proposal, an artifact or a file sent in it. */
 const OF_A_RUN = /"(runIds?|jobId|stepRunId|stepId|questionIds?|queuedId|turnId|proposalId|attachmentIds?|fileIds?|pollItemIds)":/;
 /** Those that take it as `id`. */
-const BY_ID = ["jobs.get", "artifacts.get"];
+const BY_ID = ["jobs.get", "artifacts.get", "artifacts.consent", "artifacts.setConsent"];
 
 /** Gives what it names to whoever reads the run. */
 const READS = [
@@ -49,11 +49,15 @@ const READS = [
   "runs.access",
   "runs.moved",
   "runs.agentUpdated",
+  "runs.instructions",
   "runs.conversations",
   "jobs.get",
   "jobs.def",
   "jobs.consults",
   "artifacts.get",
+  // The reader's own say over what runs in their browser, kept for them alone: it changes nothing of the run.
+  "artifacts.consent",
+  "artifacts.setConsent",
   "spending.job",
 ];
 /** The workspace's Audit, its managers' to read, narrowed to one Job. */
@@ -79,7 +83,7 @@ const STARTERS = [
   // The skills a conversation's message box offers.
   "assistantCommands",
 ];
-/** Answers an item of the Inbox: whoever it goes to. */
+/** Answers an item of the Inbox: whoever it goes to; a notice about spending, whoever manages the workspace. */
 const ADDRESSEES = [
   "questions.answer",
   "questions.consent",
@@ -181,7 +185,6 @@ async function conversation() {
   await db.insert(schema.spending).values({ id: "held", workspaceId, scope: "workspace" });
   await db.insert(questions).values({
     id: "notice",
-    ownerId: "ana",
     spendingId: "held",
     addresseeId: "ana",
     placement: "notifications",
@@ -276,6 +279,7 @@ test(
         ["runs.access", { runId }],
         ["runs.moved", { runId }],
         ["runs.agentUpdated", { runId }],
+        ["runs.instructions", { runId }],
         ["jobs.get", { id: runId }],
         ["jobs.def", { runId }],
         ["jobs.consults", { runId }],
@@ -346,13 +350,17 @@ test("run controls › only its person sends in a chat, changes its model or its
   for (const [path, input] of controls) {
     for (const as of [s.bo, s.mia, s.owner, s.zoe, s.job, s.elsewhere] as Reader[]) {
       const refusal = await answered(path, input, as);
-      expect(["NOT_FOUND", "FORBIDDEN"], `${path} as ${who(as)}: ${JSON.stringify(refusal)}`).toContain((refusal as { refused?: string }).refused);
+      // A manager reads the notice, and can do no more to her run from it.
+      const read = JSON.stringify(input).includes('"notice"') && [s.mia, s.owner].includes(as);
+      expect(read ? ["BAD_REQUEST", "CONFLICT"] : ["NOT_FOUND", "FORBIDDEN"], `${path} as ${who(as)}: ${JSON.stringify(refusal)}`).toContain(
+        (refusal as { refused?: string }).refused,
+      );
       if (as === s.owner) refusals.set(`${path} ${JSON.stringify(input)}`, refusal);
     }
   }
   expect(await state(s.owner.db)).toEqual(before);
   // The same calls pass that check for Ana: what stops one then is the state it finds, never whose run it is.
-  for (const [path, input] of controls.filter(([path]) => path !== "questions.consent"))
+  for (const [path, input] of controls.filter(([path, input]) => path !== "questions.consent" && !JSON.stringify(input).includes('"notice"')))
     expect(await answered(path, input, s.ana), path).not.toEqual(refusals.get(`${path} ${JSON.stringify(input)}`));
 });
 
@@ -451,7 +459,7 @@ test("run controls › everyone in the workspace reads a colleague's workflow ru
     ["runs.share", { runId, version: 0 }],
     ["runs.unshare", { runId, version: 0 }],
   ];
-  // Every control that names a run or its question; a notice's are its addressee's (`spending/job-items.test.ts`).
+  // Every control that names a run or its question; from a notice, a manager can't stop it either (`spending/job-items.test.ts`).
   // Its setup card is read like the rest of it, and changes nothing.
   expect(STARTERS.filter((path) => !controls.some(([c]) => c === path))).toEqual(["tools.setupReadiness"]);
   const before = await state(db);

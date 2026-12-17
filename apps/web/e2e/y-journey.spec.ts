@@ -37,7 +37,8 @@ test("a Job chat completes without asking the owner to confirm empty outputs", a
     local.emit(start.sessionId, { type: "outputs-accepted", values: {} });
     await expect.poll(async () => (await rpc<{ status: string }>(page, "jobs/get", { id: runId })).status).toBe("succeeded");
     await page.goto(`/settings/workflows/runs/${runId}`);
-    await page.getByText("Transcript (1)", { exact: true }).click();
+    // The transcript is open.
+    await expect(page.getByText("Transcript (1)", { exact: true })).toBeVisible();
     await expect(page.getByText("All done.", { exact: true })).toBeVisible();
     await expect(page.getByRole("button", { name: "Go ahead", exact: true })).toHaveCount(0);
     await expect(page.getByText(/End this chat/)).toHaveCount(0);
@@ -230,10 +231,12 @@ test("a chat widget on Home: inline question, confirmation, then the next step's
   // Names as the run's version had them.
   const brief = page.getByRole("region", { name: "Chat" });
   await expect(brief.getByText("succeeded")).toBeVisible();
+  await brief.getByText("Outputs", { exact: true }).click();
   await expect(brief.getByText('{ "idea": "x" }', { exact: true })).toBeVisible();
   const write = page.getByRole("region", { name: "Write it up" });
-  await write.getByText("Prompt").click();
+  await write.getByText("First message", { exact: true }).click();
   await expect(write.getByText("Write about x.")).toBeVisible();
+  await write.getByText("Outputs", { exact: true }).click();
   await expect(write.getByText('{ "result": "A post about x." }', { exact: true })).toBeVisible();
   await page.screenshot({ path: test.info().outputPath("workflow-run-light.png"), fullPage: true });
 

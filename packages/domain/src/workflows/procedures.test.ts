@@ -9,6 +9,7 @@ import {
   runs,
   scheduleFires,
   schedules,
+  stepRuns,
   tools,
   user,
   workflowVersions,
@@ -114,6 +115,26 @@ test("a workflow whose agent no longer exists can't start, by hand or on its sch
   const other = await call(router.agents.create, { name: "Other", harnessId: harness.id, systemPrompt: "" }, { context });
   await call(router.workflows.update, { id: wf.id, name: "Ship", def: withStep(wf.def, other.id) }, { context });
   await expect(start()).resolves.toMatchObject({ runId: expect.any(String) });
+});
+
+test("a step's instructions are told while its agent exists: a deleted one's go with it, as another person's own Stem did", async () => {
+  const { context, harness } = await setup();
+  const writer = await call(router.agents.create, { name: "Mine", harnessId: harness.id, systemPrompt: "Write as me." }, { context });
+  const wf = await call(router.workflows.create, { name: "Ship" }, { context });
+  await call(router.workflows.update, { id: wf.id, name: "Ship", def: withStep(wf.def, writer.id) }, { context });
+  const { runId } = await call(router.runs.start, { workflowId: wf.id }, { context });
+  const told = () => call(router.runs.instructions, { runId }, { context });
+  expect((await told()).map((s) => s.text)).toEqual(["Write as me."]);
+
+  // As the merge of the Stems left it: the run reads on, without them, and says there were some.
+  await context.db.delete(agents).where(eq(agents.id, writer.id));
+  expect((await told()).map((s) => s.text)).toEqual([null]);
+  expect(JSON.stringify(await call(router.runs.get, { runId }, { context }))).not.toContain("Write as me.");
+
+  // As retention leaves it: the session's step still says so, the trigger's says nothing.
+  await context.db.update(stepRuns).set({ start: null }).where(eq(stepRuns.runId, runId));
+  await context.db.update(runs).set({ contentRemovedAt: new Date() }).where(eq(runs.id, runId));
+  expect((await told()).map((s) => s.text)).toEqual([null]);
 });
 
 test("an agent used by a run still going cannot be deleted, even once the workflow dropped it", async () => {
