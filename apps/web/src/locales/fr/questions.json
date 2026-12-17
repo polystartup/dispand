@@ -551,7 +551,7 @@
         "addRows": "Ajouter des lignes à {{tables}}",
         "changeRows": "Modifier des lignes dans {{tables}}",
         "startAgents": "Lancer {{names}}. Cela peut entraîner des frais",
-        "startWorkflows": "Lancer le workflow {{names}}. Cela peut entraîner des frais",
+        "startWorkflows": "Lancer des workflows : {{names}}. Cela peut entraîner des frais",
         "read": "Lire {{tables}}"
       },
       "destroys": "Cette page peut détruire des données",

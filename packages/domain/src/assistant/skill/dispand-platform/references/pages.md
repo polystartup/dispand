@@ -76,7 +76,7 @@ wasn't saved. Changing rows of a table an agent watches starts that agent, and t
 `startWorkflows` ids of workflows (`workflows_list`), never one that opens a chat. They are always
 lists, as each start can cost money. The code calls `jobs_start` with `{ triggerId }` or `runs_start`
 with `{ workflowId }`, and nothing else. The answer is an `id`, not what the agent or the workflow
-makes of it, so say in the page that it started. The run is the person's who pressed, under the workspace's budgets.
+makes of it, so say in the page that it started. The run belongs to the person who pressed, under the workspace's budgets.
 
 A start carries no data. To have an agent work on something the person typed, add it as a row of a
 table that the agent watches.

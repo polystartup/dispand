@@ -551,7 +551,7 @@
         "addRows": "Add rows to {{tables}}",
         "changeRows": "Change rows in {{tables}}",
         "startAgents": "Start {{names}}. This can cost money",
-        "startWorkflows": "Start the workflow {{names}}. This can cost money",
+        "startWorkflows": "Start workflows: {{names}}. This can cost money",
         "read": "Read {{tables}}"
       },
       "destroys": "This page can destroy data",
