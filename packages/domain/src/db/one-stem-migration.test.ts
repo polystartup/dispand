@@ -549,6 +549,7 @@ test("on upgrade one Stem stays, the organization owner's, and every person read
       "message_parts": -6,
       "messages": -4,
       "page_pins": 2,
+      "page_versions": 0,
       "personal_grants": -1,
       "plugin_conflicts": -1,
       "polls": -5,

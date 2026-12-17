@@ -7,7 +7,7 @@ export function BuiltPage({ built, heading }: { built: { code: string; by: strin
   const { t } = useTranslation("dashboard");
   const [failed, setFailed] = useState(false);
   return (
-    <div className="flex min-h-96 flex-col gap-4 h-[calc(100dvh-7rem)]">
+    <div data-full-width className="flex h-[calc(100dvh-7rem)] min-h-96 flex-col gap-4">
       <header>
         {heading}
         {/* The agent wrote the title and the page: the app's own words say so, outside its frame. */}

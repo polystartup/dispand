@@ -1042,7 +1042,7 @@ export const NOT_TOOLS: string[] = [
   "files.hold",
   "rows.editFiles",
   "rows.stream",
-  // The owner's pages.
+  // The pages the person sees: their own, and the ones agents built for the workspace.
   "pages.list",
   "pages.get",
   "pages.create",
