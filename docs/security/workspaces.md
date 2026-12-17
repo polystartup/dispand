@@ -94,8 +94,10 @@
   at the upgrade is given it.
   **A notice about spending is read by who manages the workspace now.** Open or closed, it keeps a budget's amounts and the names of then,
   so each read, answer and push asks for that role again (`readsNotice`, `spending/items.ts`): whoever lost it since lists none, not even those
-  they closed. A workflow run's limit per Job is its starter's, whatever their role. What a notice says of a Job is read as the Job is (`hiddenSource`);
-  the Jobs of a schedule or another trigger, Stem's included, are in no conversation, so it tells a manager nothing that a member can't open.
+  they closed. A workflow run's limit per Job is its starter's, whatever their role. Of a Job in a conversation its reader can't open, an open
+  limit per Job's item gives only what letting it spend more takes: its id, its limit and since when it is paused, never its spend, start or agent
+  (`hiddenSource`); closed, only that a private conversation was concerned. The Jobs of a schedule or another trigger, Stem's included, are in no
+  conversation, so their item tells a manager nothing that a member can't open.
   **What a private conversation read of its person's others is kept**, since its answers may quote them: each tool of Dispand's that tells
   what a run says (`jobs_list`, `jobs_get`, `jobs_def`, `questions_list`, `questions_get`, `workspace_review`) records the other private
   conversation's id in the read's own transaction, so a read that can't be recorded fails (`conversation_reads`, `workspace/private-reads.ts`).

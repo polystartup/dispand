@@ -467,12 +467,14 @@ test("a consult is no person's Inbox item: no list, count, answer, approval or i
     ok: true,
     output: { id: q.id },
   });
-  // No server-side call takes it as an approval.
-  expect(
-    await takeApproval(context.db, { runId: asker.runId, ownerId: context.ownerId, workspaceId: context.workspaceId, agentId: s.asker.id }, "consult", {
-      agentId: s.expert.id,
-    }),
-  ).toBe(false);
+  // No server-side call takes it as an approval, even with the mark of a tool.
+  const subject = { kind: "tool" as const, agentId: s.asker.id, toolId: "tool_x", action: "consult", target: "" };
+  await context.db
+    .update(questions)
+    .set({ remember: { scopes: [], subject, mark: "m" } })
+    .where(eq(questions.id, q.id));
+  const job = { runId: asker.runId, ownerId: context.ownerId, workspaceId: context.workspaceId, agentId: s.asker.id };
+  expect(await takeApproval(context.db, job, "consult", { agentId: s.expert.id }, "m")).toBe(false);
   // Asked, answered or expired: no interaction event.
   await s.emit(await s.sessionOf(await s.consulted(q.id)), { type: "result", text: "Done." });
   await s.answered(asker.sessionId);

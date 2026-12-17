@@ -29,20 +29,13 @@ jobs:
       fail-fast: false
       matrix:
         shard: [1/2, 2/2]
-    services:
-      postgres:
-        # The image deploy/compose.yaml pins, initialized as there (Dependabot updates that file only).
-        image: postgres:18@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
-        env:
-          POSTGRES_USER: dispand
-          POSTGRES_PASSWORD: dispand # a throwaway server only this job reaches
-          POSTGRES_INITDB_ARGS: --locale-provider=builtin --locale=C.UTF-8
-        ports: ["5432:5432"]
-        options: --health-cmd "pg_isready -U dispand" --health-interval 2s --health-timeout 5s --health-retries 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
       - run: pnpm install --frozen-lockfile
+      - run: .github/pull-image.test.sh
+      # A throwaway server only this job reaches.
+      - run: .github/start-postgres.sh postgres dispand -p 5432:5432
       - run: pnpm --filter @dispand/domain test --shard="$SHARD"
         env:
           SHARD: ${{ matrix.shard }}
@@ -66,16 +59,6 @@ jobs:
     name: Packed packages
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    services:
-      postgres:
-        # The image of the tests above.
-        image: postgres:18@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
-        env:
-          POSTGRES_USER: dispand
-          POSTGRES_PASSWORD: dispand # a throwaway server only this job reaches
-          POSTGRES_INITDB_ARGS: --locale-provider=builtin --locale=C.UTF-8
-        ports: ["5432:5432"]
-        options: --health-cmd "pg_isready -U dispand" --health-interval 2s --health-timeout 5s --health-retries 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
@@ -84,6 +67,8 @@ jobs:
       - run: pnpm run build
         env:
           NODE_ENV: production
+      # A throwaway server only this job reaches.
+      - run: .github/start-postgres.sh postgres dispand -p 5432:5432
       - run: apps/web/package-check/check.sh
         env:
           DATABASE_URL: postgres://dispand:dispand@localhost:5432/dispand
