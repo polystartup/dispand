@@ -40,7 +40,8 @@ test("the Job page's Audit lists its rows: the action in words, the agent and it
   const section = await screen.findByRole("region", { name: "Audit" });
   expect(await within(section).findByText("Job started")).toBeTruthy();
   expect(fake.audit.list.mock.calls[0]![0]).toEqual({ jobId: "run_1" });
-  expect(within(section).getByRole("link", { name: "Open in Audit" }).getAttribute("href")).toBe("/audit?jobId=run_1");
+  // The rows are all here (with "Load more" for the next page): no second way to them.
+  expect(within(section).queryByRole("link", { name: "Open in Audit" })).toBeNull();
   const [started, failed] = within(section).getAllByRole("listitem");
   expect(within(started!).getByText(/Writer/)).toBeTruthy();
   expect(within(started!).getByRole("link", { name: "its Job" }).getAttribute("href")).toBe("/runs/run_1");

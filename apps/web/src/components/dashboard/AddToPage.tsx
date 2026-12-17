@@ -15,18 +15,21 @@ export function AddToPage({ form, name, disabled, size }: { form: Form; name: st
   const pages = useQuery({ ...orpc.pages.list.queryOptions(), select: (all) => all.filter((page) => !page.built) });
   const create = useMutation(orpc.pages.create.mutationOptions());
   const add = useMutation(orpc.widgets.create.mutationOptions());
+  const remove = useMutation(orpc.pages.delete.mutationOptions());
   const [on, setOn] = useState<{ id: string; title: string } | null>(null);
   const error = create.error ?? add.error;
 
   async function put(page?: { id: string; title: string }) {
     create.reset();
     add.reset();
+    let made: { id: string } | undefined;
     try {
-      const to = page ?? (await create.mutateAsync({ title: name }));
+      const to = page ?? (made = await create.mutateAsync({ title: name }));
       await add.mutateAsync({ ...form, pageId: to.id });
       setOn(to);
     } catch {
-      // Shown below, as `error`.
+      // Shown below, as `error`. The page made for this form goes too: it would stay empty, and the next try makes another.
+      if (made) await remove.mutateAsync({ id: made.id }).catch(() => {});
     }
   }
 
@@ -50,7 +53,7 @@ export function AddToPage({ form, name, disabled, size }: { form: Form; name: st
       )}
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button variant="outline" size={size} aria-label={t("addTo.label", { name })} disabled={disabled || create.isPending || add.isPending}>
+          <Button variant="outline" size={size} aria-label={t("addTo.label", { name })} disabled={disabled || pages.isPending || create.isPending || add.isPending || remove.isPending}>
             {t("addTo.button")}
           </Button>
         </DropdownMenuTrigger>

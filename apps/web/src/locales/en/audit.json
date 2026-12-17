@@ -295,6 +295,5 @@
     "profile": "Profile",
     "budget": "Budgets"
   },
-  "privateConversation": "a private conversation",
-  "openInAudit": "Open in Audit"
+  "privateConversation": "a private conversation"
 }

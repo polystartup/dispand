@@ -5,6 +5,7 @@ import { z } from "zod";
 import { AuditFilters, auditFilter } from "../components/audit/AuditFilters.tsx";
 import { AuditList } from "../components/audit/AuditList.tsx";
 import { PageHeader } from "../components/Placeholder.tsx";
+import { useWorkspaces } from "../lib/workspace.tsx";
 
 export const Route = createFileRoute("/_app/audit")({
   component: Audit,
@@ -21,16 +22,24 @@ export const Route = createFileRoute("/_app/audit")({
   }),
 });
 
-/** What the agents' work did and met, newest first. */
+/** What the agents' work did and met, newest first, for the workspace's managers: `audit.list` refuses anyone else. */
 function Audit() {
-  const { t } = useTranslation("audit");
+  const { t } = useTranslation(["audit", "settings"]);
   const search = Route.useSearch();
   const navigate = useNavigate({ from: Route.fullPath });
+  const role = useWorkspaces().current?.role;
+  const manages = role === "owner" || role === "manager";
   return (
     <>
       <PageHeader title={t("title")} subtitle={t("subtitle")} />
-      <AuditFilters value={search} onChange={(next) => void navigate({ search: next, replace: true })} />
-      <AuditList filter={auditFilter(search)} />
+      {manages ? (
+        <>
+          <AuditFilters value={search} onChange={(next) => void navigate({ search: next, replace: true })} />
+          <AuditList filter={auditFilter(search)} />
+        </>
+      ) : (
+        <p>{t("settings:system.managersOnly")}</p>
+      )}
     </>
   );
 }

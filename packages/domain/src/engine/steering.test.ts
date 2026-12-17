@@ -1,9 +1,10 @@
+import { givePermissions } from "../agents/test-support.ts";
 import { call } from "@orpc/server";
 import { and, eq, isNotNull } from "drizzle-orm";
 import { expect, onTestFinished, test, vi } from "vitest";
 import type { ModelTurn, TurnInput } from "../cloud/model-client.ts";
 import { STEERED_START_PROTOCOL } from "@dispand/runner-protocol";
-import { agents, agentSkills, agentTools, audit, modelPrices, proposals, questions, runners, runs, skillPackages, stepRuns, tools } from "../db/schema.ts";
+import { agents, agentSkills, audit, modelPrices, proposals, questions, runners, runs, skillPackages, stepRuns, tools } from "../db/schema.ts";
 import { offerForQuestion } from "../agents/remember.ts";
 import { exposedName } from "../platform/exposed.ts";
 import { sessionTooling, toolingOf } from "./tooling.ts";
@@ -157,7 +158,7 @@ test("steered › Stem consults an agent without configure, and its conversation
     transport: "streamable-http",
     actions: [{ name: "read", description: "", inputSchema: {} }],
   });
-  await s.context.db.insert(agentTools).values({ agentId: s.stem.agentId, toolId: "tool_mail", unasked: ["read"] });
+  await givePermissions(s.context.db, s.stem.agentId, "tool_mail", { unasked: ["read"] });
   const { runId } = await call(router.jobs.start, { triggerId: s.stem.triggerId }, { context: s.context });
   await s.engine.sendChat(runId, "Ask Expert which plan.");
   const run = await whenRun(s.engine, runId, async () => {

@@ -16,7 +16,7 @@ import {
   triggers as triggersTable,
 } from "../db/schema.ts";
 import { beforeRemoval } from "../agents/audit.ts";
-import { chatInstructions } from "../agents/chat-trigger.ts";
+import { endRunsLostIn } from "../agents/tool-ask.ts";
 import { calledBy } from "../audit/record.ts";
 import { pluginNativeKey } from "../skills/native.ts";
 import { message } from "../messages/index.ts";
@@ -85,10 +85,8 @@ function freeName(own: Set<string>, name: string, plugin: string): string {
 /** Deletes the chats, schedules and other triggers an update dropped from agents that stay, each with its Audit row. */
 async function dropTriggers(tx: Tx, context: PluginContext, ids: string[]) {
   const dropped = await tx.select().from(triggersTable).where(inArray(triggersTable.id, ids)).orderBy(asc(triggersTable.id));
-  const opened = new Map<string, string>();
-  for (const { agentId } of dropped) opened.set(agentId, await chatInstructions(tx, agentId));
   await deleteTriggers(tx, context.access.workspaceId, ids);
-  for (const t of dropped) await recordTrigger(tx, context, "trigger.deleted", t, { opened: opened.get(t.agentId)! });
+  for (const t of dropped) await recordTrigger(tx, context, "trigger.deleted", t);
 }
 
 /**
@@ -148,8 +146,7 @@ export async function removeElements(
     );
   for (const id of of("tool", false)) {
     await tx.delete(agentTools).where(eq(agentTools.toolId, id));
-    // The packages' rows that require it before its delete's cascades, as a package's save takes them before the
-    // permissions they held (`skills.update`).
+    // The packages' rows that require it before its delete's cascades, as a package's save takes them before the tool (`skills.update`).
     await tx.delete(skillPackageTools).where(eq(skillPackageTools.toolId, id));
     await tx.delete(toolsTable).where(eq(toolsTable.id, id));
   }
@@ -164,6 +161,8 @@ export async function removeElements(
     // The plugin's own server on a runner: nothing starts it any more.
     if (started && typeof started !== "string" && !("error" in started)) await recordToolUpdated(tx, context, id, { content: "changed" });
   }
+  // An agent that stays lost the tools its skills that went brought.
+  await endRunsLostIn(tx, workspaceId);
   // Every table to delete at once: they may name each other's rows, and no table that stays names theirs (`checkChoices`).
   const goneTables = gone("table");
   if (goneTables.length) {

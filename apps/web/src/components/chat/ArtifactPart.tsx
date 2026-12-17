@@ -1,8 +1,8 @@
 import type { ToolCallMessagePartComponent } from "@assistant-ui/react";
 import type { ArtifactRef } from "@dispand/domain/messages/record-result.ts";
-import { useQuery } from "@tanstack/react-query";
-import { Code, Maximize2, Minimize2, Play } from "lucide-react";
-import { useRef, useState } from "react";
+import { useIsMutating, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Code, Maximize2, Minimize2, Play, Square } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
@@ -10,23 +10,60 @@ import { orpc } from "../../lib/api.ts";
 import { useFormat } from "../../lib/format.ts";
 import { ArtifactFrame } from "../ArtifactFrame.tsx";
 
-// A generated artifact in the chat. Nothing of its code is rendered as HTML before the owner
-// clicks Run: a frame, even a script-less one, could still reach outside (docs/security/browser.md). After Run
-// it runs in an opaque-origin `srcdoc` frame (Generative Frame), under the frame's own policy and
+// A generated artifact in the chat. Nothing of its code is fetched or rendered as HTML before its reader has
+// clicked Run on it once: a frame, even a script-less one, could still reach outside (docs/security/browser.md). From then
+// on, until they click Stop, it runs by itself at each visit, once scrolled into view. It runs in an opaque-origin `srcdoc` frame (Generative Frame), under the frame's own policy and
 // the page's, which the frame inherits. Its bridge: no tools, prompts only into the draft, https
 // links only after the owner confirms them.
+
+/** Whether the element has been in view; a browser that can't say shows it at once. */
+function useSeen() {
+  const ref = useRef<HTMLElement>(null);
+  const [seen, setSeen] = useState(() => typeof IntersectionObserver === "undefined");
+  useEffect(() => {
+    if (seen || !ref.current) return;
+    const observer = new IntersectionObserver((entries) => {
+      // Once only: a frame unmounted on its way out would lose what its reader did in it.
+      if (entries.some((entry) => entry.isIntersecting)) setSeen(true);
+    });
+    observer.observe(ref.current);
+    return () => observer.disconnect();
+  }, [seen]);
+  return { ref, seen };
+}
 
 export const ArtifactPart: ToolCallMessagePartComponent<Record<string, never>, ArtifactRef> = ({ result }) => {
   const { t } = useTranslation(["chat", "common"]);
   const format = useFormat();
   const [confirming, setConfirming] = useState(false);
-  const [running, setRunning] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const expandButton = useRef<HTMLButtonElement>(null);
   const [showCode, setShowCode] = useState(false);
   const [failed, setFailed] = useState(false);
+  const { ref, seen } = useSeen();
+  const id = result?.artifactId ?? "";
+  const client = useQueryClient();
+  const asked = orpc.artifacts.consent.queryOptions({ input: { id } });
+  // One at a time, so the last choice is the one kept.
+  const scope = { id: `artifact-consent-${id}` };
+  const save = useMutation({ ...orpc.artifacts.setConsent.mutationOptions(), scope });
+  // A Stop from the last visit may still be on its way: asked before it is saved, the server would say Run.
+  const saving = useIsMutating({ predicate: (mutation) => mutation.options.scope?.id === scope.id }) > 0;
+  // Asked again at each visit, never from the last one's cache: it may have been stopped elsewhere since.
+  const consent = useQuery({ ...asked, enabled: !!result && seen && !saving, staleTime: Infinity, gcTime: 0 });
+  const running = seen && consent.data === true;
+  // The server still lets it run: the button stays Stop, to try again without running it.
+  const stopFailed = save.isError && !save.variables.given;
+  const stops = running || stopFailed;
+  // Here at once, whatever becomes of the save: what is stopped stops.
+  const choose = async (given: boolean) => {
+    setFailed(false);
+    await client.cancelQueries({ queryKey: asked.queryKey });
+    client.setQueryData(asked.queryKey, given);
+    save.mutate({ id, given });
+  };
   const artifact = useQuery({
-    ...orpc.artifacts.get.queryOptions({ input: { id: result?.artifactId ?? "" } }),
+    ...orpc.artifacts.get.queryOptions({ input: { id } }),
     enabled: !!result && (running || showCode),
     staleTime: Infinity,
   });
@@ -50,10 +87,15 @@ export const ArtifactPart: ToolCallMessagePartComponent<Record<string, never>, A
           {t("artifactFailed")}
         </p>
       )}
+      {save.isError && (
+        <p role="alert" className="text-danger">
+          {t(stopFailed ? "artifactStopNotSaved" : "artifactNotSaved")}
+        </p>
+      )}
     </>
   );
   return (
-    <section aria-label={result.title} className="flex min-w-0 flex-col gap-3 rounded-xl border border-line bg-surface p-3 text-[13px]">
+    <section ref={ref} aria-label={result.title} className="flex min-w-0 flex-col gap-3 rounded-xl border border-line bg-surface p-3 text-[13px]">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         <div className="min-w-0 flex-1">
           <p className="break-words text-[15px] font-medium">{result.title}</p>
@@ -61,10 +103,11 @@ export const ArtifactPart: ToolCallMessagePartComponent<Record<string, never>, A
             {result.format.toUpperCase()} · {format.size(result.size)}
           </p>
         </div>
-        {!running && (
-          <Button size="sm" onClick={() => setConfirming(true)}>
-            <Play aria-hidden />
-            {t("artifactRun")}
+        {/* One button for both, so it keeps the focus; none until its reader's choice is known (or can't be read). */}
+        {(consent.isSuccess || consent.isError) && (
+          <Button size="sm" variant={stops ? "outline" : "default"} onClick={() => (stops ? void choose(false) : setConfirming(true))}>
+            {stops ? <Square aria-hidden /> : <Play aria-hidden />}
+            {t(stops ? "artifactStop" : "artifactRun")}
           </Button>
         )}
         {running && (
@@ -117,11 +160,10 @@ export const ArtifactPart: ToolCallMessagePartComponent<Record<string, never>, A
             <Button variant="ghost" onClick={() => setConfirming(false)}>
               {t("common:actions.cancel")}
             </Button>
-            {/* Not remembered: a reload shows the card again, and Run asks again. */}
             <Button
               onClick={() => {
                 setConfirming(false);
-                setRunning(true);
+                void choose(true);
               }}
             >
               {t("artifactRun")}

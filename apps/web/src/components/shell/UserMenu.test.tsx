@@ -9,7 +9,7 @@ vi.mock("@tanstack/react-router", async (original) => ({
   useNavigate: () => vi.fn(),
   useRouter: () => ({ invalidate: vi.fn() }),
 }));
-vi.mock("../../lib/auth-call.ts", () => ({ signOut: vi.fn(async () => null), saveLanguage: vi.fn() }));
+vi.mock("../../lib/auth-call.ts", () => ({ signOut: vi.fn(async () => null), saveLanguage: vi.fn(), saveLastWorkspace: vi.fn(async () => null) }));
 vi.mock("../../lib/push.ts", () => ({ unsubscribeDevice: vi.fn(async () => undefined) }));
 vi.mock("./ProfileDialog.tsx", () => ({ ProfileDialog: () => null }));
 const { UserMenu } = await import("./UserMenu.tsx");
@@ -28,6 +28,31 @@ test("UserMenu › signing out forgets every cached answer, so the next person o
   await user.click(screen.getByRole("button", { name: /Account menu/ }));
   await user.click(await screen.findByRole("menuitem", { name: "Sign out" }));
   await vi.waitFor(() => expect(queryClient.getQueryCache().getAll()).toEqual([]));
+});
+
+test.each([
+  ["fails", () => Promise.reject(new Error("offline"))],
+  ["never answers", () => new Promise<null>(() => {})],
+])("UserMenu › signing out first saves the workspace the person leaves from, and signs out even when that %s", async (_, save) => {
+  const { saveLastWorkspace, signOut } = await import("../../lib/auth-call.ts");
+  const calls: string[] = [];
+  vi.mocked(saveLastWorkspace).mockImplementationOnce((id) => {
+    calls.push(`save ${id}`);
+    return save();
+  });
+  vi.mocked(signOut).mockImplementationOnce(async () => void calls.push("sign out"));
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <UserMenu
+        user={{ name: "Ada", email: "ada@example.com", language: null }}
+        workspace={{ organizationId: "org_b", workspaceId: "ws_b", name: "Beta", role: "member" }}
+      />
+    </QueryClientProvider>,
+  );
+  const user = userEvent.setup();
+  await user.click(screen.getByRole("button", { name: /Account menu/ }));
+  await user.click(await screen.findByRole("menuitem", { name: "Sign out" }));
+  await vi.waitFor(() => expect(calls).toEqual(["save ws_b", "sign out"]), { timeout: 4000 });
 });
 
 test("the language icon opens the choices from the keyboard and keeps a save error visible", async () => {
