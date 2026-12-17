@@ -135,7 +135,7 @@
   (`holds`); whatever takes the tool from the agent, points it at another server or takes the action from its listing makes it an Ask (`endLostRuns`, `askAgain`, `endUnlistedRuns`). What each rule protects against: [security/agents.md](../security/agents.md).
   Every read and write of these rows is in `agents/tool-ask.ts` (a test holds the rest of the code
   to it); `savedPermissions` there is what `toolingOf`, `agents.toolAsk` and proposals read, `unaskedByAgent` what polls do.
-  `agent_tools.unasked`, `denied` and `strict_target` and the table `agent_skill_tool_permissions`, where they were before, are read by nothing: they go in the next release. A Job's session start names those actions (`unasked`, their
+  A Job's session start names those actions (`unasked`, their
   exposed names, at most 500; protocol 7), and the runner lets `mcp__job_tools__<name>` run
   without a question for them (the Claude permission hook or Codex elicitation): the CLI
   prompts for the others. A scoped owner answer carries `remember` (protocol 20), after the

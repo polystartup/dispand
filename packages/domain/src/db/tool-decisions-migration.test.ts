@@ -7,7 +7,10 @@ import { migrateTo } from "./upgrade-fixture.ts";
 // What each agent could do with its tools' actions, saved as lists in two tables, becomes one decision per action (0188).
 // Where two lists meet, the stricter one stays: nothing that asked or was Off runs.
 
-test("each saved permission keeps what it was, and the stricter one where two meet", async () => {
+test.each([
+  ["the old lists dropped by a later upgrade", true],
+  ["both migrations in one upgrade", false],
+])("each saved permission keeps what it was, and the stricter one where two meet: %s", async (_, stop) => {
   const db = await openDb("pglite://memory");
   onTestFinished(() => closeDb(db));
   await migrateTo(db, "0186_one_stem_per_workspace");
@@ -57,11 +60,16 @@ test("each saved permission keeps what it was, and the stricter one where two me
   // Saved before the tool changed.
   await saved("moved", "s1", ["a"], ["b"], { ...rows.moved, permissionRevision: 0 });
 
-  await migrateDb(db);
-  const decided = (await db.execute(sql`select tool_id, action, decision, strict_target from agent_tool_decisions order by 1, 2`)) as unknown as {
-    rows: Record<string, unknown>[];
+  if (stop) await migrateTo(db, "0188_tool_decisions");
+  else await migrateDb(db);
+  const decided = async () => {
+    const { rows } = (await db.execute(sql`select tool_id, action, decision, strict_target from agent_tool_decisions order by 1, 2`)) as unknown as {
+      rows: Record<string, unknown>[];
+    };
+    return rows.map((r) => Object.values(r));
   };
-  expect(decided.rows.map((r) => Object.values(r))).toEqual([
+  const kept = await decided();
+  expect(kept).toEqual([
     ["chosen", "a", "run", "strict-chosen"],
     ["chosen", "b", "off", null],
     ["chosen", "c", "ask", null],
@@ -78,6 +86,7 @@ test("each saved permission keeps what it was, and the stricter one where two me
     ["two", "c", "off", null],
     ["unlisted", "draft", "run", null],
   ]);
+  if (!stop) return;
   // A version taken back finds its Offs, and no Run.
   const old = (await db.execute(
     sql`select unasked, denied from agent_tools union all select unasked, denied from agent_skill_tool_permissions`,
@@ -86,4 +95,29 @@ test("each saved permission keeps what it was, and the stricter one where two me
   };
   expect(old.rows.flatMap((r) => r.unasked)).toEqual([]);
   expect(old.rows.flatMap((r) => r.denied).sort()).toEqual(["b", "b", "b", "c"]);
+  // The old lists dropped (0189), each decision stays.
+  await migrateDb(db);
+  expect(await decided()).toEqual(kept);
+});
+
+test("0062 gives a runner's catalog tool its defaults where nothing was chosen, and changes no other", async () => {
+  const db = await openDb("pglite://memory");
+  onTestFinished(() => closeDb(db));
+  await migrateTo(db, "0061_plugin_definitions");
+  await db.execute(sql`insert into "user" (id, name, email) values ('u', 'Ada', 'ada@example.com')`);
+  await db.execute(sql`insert into harnesses (id, owner_id, name, type, kind) values ('h', 'u', 'API', 'cloud', 'anthropic')`);
+  await db.execute(sql`insert into agents (id, owner_id, name, harness_id, system_prompt) values ('agent', 'u', 'Clerk', 'h', '')`);
+  await db.execute(sql`insert into runners (id, owner_id, name, token_hash) values ('runner', 'u', 'Box', 'hash')`);
+  await db.execute(sql`insert into tools (id, owner_id, name, kind, url, transport, runner_id, runner_tool, catalog_id) values
+    ('empty', 'u', 'Mail', 'runner', null, null, 'runner', 'gmail', 'gmail-runner'),
+    ('kept', 'u', 'Mail 2', 'runner', null, null, 'runner', 'gmail', 'gmail-runner'),
+    ('http', 'u', 'Mail 3', 'http', 'https://mail.example/mcp', 'streamable-http', null, null, 'gmail-runner')`);
+  await db.execute(
+    sql`insert into agent_tools (agent_id, tool_id, unasked) values ('agent', 'empty', '[]'), ('agent', 'kept', '["read_email"]'), ('agent', 'http', '[]')`,
+  );
+  await migrateTo(db, "0062_fill_catalog_runner_unasked");
+  const { rows } = (await db.execute(sql`select tool_id, unasked from agent_tools`)) as unknown as { rows: { tool_id: string; unasked: string[] }[] };
+  const unasked = Object.fromEntries(rows.map((r) => [r.tool_id, r.unasked]));
+  expect(unasked).toEqual({ empty: expect.arrayContaining(["draft_email"]), kept: ["read_email"], http: [] });
+  expect(unasked.empty).not.toContain("send_email");
 });

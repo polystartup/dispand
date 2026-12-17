@@ -162,8 +162,7 @@ an agent update cannot use a frozen grant to restore an action that is currently
 
 Migration 0188 turned the saved lists into one decision per action (`agent_tool_decisions`). Where two lists of an agent met, the
 stricter choice stayed: no Ask or Off became a Run. The versions before and after it must not run side by side: what the earlier one saves after the copy
-isn't read. Going back to the earlier version is possible until the old lists are dropped, with the Offs of the day of the upgrade and no
-Run: every action asks there until someone lets it run again, and what was turned Off since must be turned Off again.
+isn't read. Migration 0189 drops the old lists: from there, going back to any earlier version takes a backup made before that upgrade.
 
 The permission write is `agents_set_tool_permission` with `permission: run | ask | off`, replacing
 the earlier `agents_set_tool_ask` boolean input. Pending proposals using the earlier tool name

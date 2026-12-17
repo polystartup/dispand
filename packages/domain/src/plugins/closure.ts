@@ -47,10 +47,6 @@ export const REFERENCES: Record<string, "part" | "history" | "content" | "needs"
   // What the agent may do with a tool's actions: its own, gone with it or with the tool, which `agent_tools` or its skills already tie.
   "agent_tool_decisions.agent_id": "part",
   "agent_tool_decisions.tool_id": "part",
-  // The same until 0188, read by nothing.
-  "agent_skill_tool_permissions.agent_id": "part",
-  "agent_skill_tool_permissions.skill_package_id": "part",
-  "agent_skill_tool_permissions.tool_id": "part",
   "agent_skills.agent_id": "part",
   "agent_skills.package_id": "needs",
   // An agent's tables: its own, gone with it, or with a table that leaves (`needs`).
