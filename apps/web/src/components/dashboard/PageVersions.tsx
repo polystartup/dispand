@@ -28,12 +28,13 @@ export function PageVersions({
 }) {
   const { t } = useTranslation(["dashboard", "common"]);
   const format = useFormat();
-  // Read once per opening: what was shown is what is chosen among, and the server refuses it once another version came in.
-  const read = useQuery({ ...orpc.pages.versions.queryOptions({ input: { id: page.id } }), gcTime: 0, staleTime: Infinity });
-  const [picked, setPicked] = useState<number | null>(null);
+  const read = useQuery({ ...orpc.pages.versions.queryOptions({ input: { id: page.id } }), gcTime: 0 });
+  // The choice stays as it was made while what that version may do is read again: the server refuses it once `latest` isn't.
+  const [picked, setPicked] = useState<{ version: number; latest: number } | null>(null);
   const versions = read.data?.versions ?? [];
-  const [latest] = versions;
-  const chosen = picked === null ? (previous ? versions[1] : undefined) : versions.find((v) => v.version === picked);
+  const [latest, before] = versions;
+  if (previous && !picked && latest && before) setPicked({ version: before.version, latest: latest.version });
+  const chosen = versions.find((v) => v.version === picked?.version);
   const restore = useMutation(
     orpc.pages.restore.mutationOptions({
       onSuccess: ({ version }) => {
@@ -62,7 +63,7 @@ export function PageVersions({
               <DialogClose asChild>
                 <Button variant="outline">{t("common:actions.cancel")}</Button>
               </DialogClose>
-              <Button disabled={restore.isPending} onClick={() => restore.mutate({ id: page.id, version: chosen.version, latest: latest!.version })}>
+              <Button disabled={restore.isPending} onClick={() => restore.mutate({ id: page.id, ...picked! })}>
                 {t("versions.use")}
               </Button>
             </div>
@@ -88,7 +89,11 @@ export function PageVersions({
                   {v === latest ? (
                     <span className="text-[13px] text-muted">{t("versions.inUse")}</span>
                   ) : (
-                    <Button variant="ghost" aria-label={t("versions.useOf", { date: format.dateTime(v.createdAt) })} onClick={() => setPicked(v.version)}>
+                    <Button
+                      variant="ghost"
+                      aria-label={t("versions.useOf", { date: format.dateTime(v.createdAt) })}
+                      onClick={() => setPicked({ version: v.version, latest: latest!.version })}
+                    >
                       {t("versions.use")}
                     </Button>
                   )}

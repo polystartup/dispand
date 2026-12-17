@@ -257,6 +257,15 @@ test("going back to a version says who approved it and what it may do, from the 
   expect(confirm.getByText(/Anyone in this workspace/)).toBeTruthy();
   expect(fake.pages.restore).not.toHaveBeenCalled();
 
+  // Back in the tab, what it may do is read again; the choice stays the one made when version 2 was in use.
+  const now = twoVersions();
+  fake.pages.versions.mockResolvedValue({
+    versions: [{ ...now.versions[0]!, version: 3 }, ...now.versions],
+    names: { table_1: { kind: "table" as const, name: "Invoices" } },
+  });
+  document.dispatchEvent(new Event("visibilitychange", { bubbles: true }));
+  expect(await confirm.findByText("Add rows to Invoices")).toBeTruthy();
+
   // Another version came in meanwhile: it says so, and stays open.
   fake.pages.restore.mockRejectedValueOnce(Object.assign(new Error("changed"), { code: "CONFLICT" }));
   await user.click(confirm.getByRole("button", { name: "Use this version" }));
