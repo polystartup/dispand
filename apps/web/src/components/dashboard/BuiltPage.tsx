@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useCallback, useState, type ReactNode } from "react";
+import { useCallback, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { api, orpc } from "../../lib/api.ts";
@@ -15,7 +15,15 @@ type Built = { version: number; code: string; by: string | null; tableGone: bool
  * A newer one (`latest`) waits for its reader to reload: what they typed in this one would be lost. One they went back to
  * themselves is taken at once.
  */
-export function BuiltPage({ page, latest, heading }: { page: { id: string; title: string }; latest: Built; heading: (onRestored: () => void) => ReactNode }) {
+export function BuiltPage({
+  page,
+  latest,
+  heading,
+}: {
+  page: { id: string; title: string };
+  latest: Built;
+  heading: (onRestored: (version: number) => void) => ReactNode;
+}) {
   const { id } = page;
   const { t } = useTranslation("dashboard");
   const queryClient = useQueryClient();
@@ -28,10 +36,14 @@ export function BuiltPage({ page, latest, heading }: { page: { id: string; title
     setFailed(false);
     setBuilt(next);
   };
-  const restored = () => {
+  // Only the version they chose: another that came in right after waits, as any does.
+  const restored = (made: number) => {
     const now = queryClient.getQueryData(orpc.pages.get.queryKey({ input: { id } }))?.built;
-    if (now) take(now);
+    if (now?.version === made) take(now);
   };
+  const header = useRef<HTMLElement>(null);
+  const back = useRef<HTMLButtonElement>(null);
+  const wentBack = useRef(false);
   const { version } = built;
   // The server allows only what this version was approved for, as the person who has it open.
   const ask = useCallback(
@@ -48,7 +60,7 @@ export function BuiltPage({ page, latest, heading }: { page: { id: string; title
   );
   return (
     <div data-full-width className="flex h-[calc(100dvh-7rem)] min-h-96 flex-col gap-4">
-      <header>
+      <header ref={header} tabIndex={-1} className="outline-none">
         {heading(restored)}
         {/* The agent wrote the title and the page: the app's own words say so, outside its frame. */}
         <p className="mt-1 text-[13px] text-muted">{built.by ? t("page.builtBy", { agent: built.by }) : t("page.builtByGone")}</p>
@@ -61,7 +73,7 @@ export function BuiltPage({ page, latest, heading }: { page: { id: string; title
           </Button>
         </div>
       )}
-      {(failed || latest.tableGone) && (
+      {latest.version === version && (failed || latest.tableGone) && (
         <div className="flex flex-wrap items-center justify-between gap-x-4 rounded-xl bg-soft py-1 pr-1 pl-4 text-[14px]">
           <p role="status" className="py-2">
             {t(latest.tableGone ? "page.tableGone" : "page.broken")}
@@ -71,14 +83,36 @@ export function BuiltPage({ page, latest, heading }: { page: { id: string; title
               {t("page.askFix")}
             </Button>
             {latest.version > 1 && (
-              <Button variant="ghost" onClick={() => setGoingBack(true)}>
+              <Button
+                ref={back}
+                variant="ghost"
+                onClick={() => {
+                  wentBack.current = false;
+                  setGoingBack(true);
+                }}
+              >
                 {t("page.usePrevious")}
               </Button>
             )}
           </div>
         </div>
       )}
-      {goingBack && <PageVersions page={page} previous onClose={() => setGoingBack(false)} onRestored={restored} />}
+      {goingBack && (
+        <PageVersions
+          page={page}
+          previous
+          onClose={() => setGoingBack(false)}
+          onRestored={(made) => {
+            wentBack.current = true;
+            restored(made);
+          }}
+          onCloseAutoFocus={(e) => {
+            e.preventDefault();
+            // Once it went back, the button that opened it goes away.
+            (wentBack.current ? header : back).current?.focus();
+          }}
+        />
+      )}
       <ArtifactFrame key={version} code={built.code} onFailed={() => setFailed(true)} onCall={ask} expanded approved />
     </div>
   );

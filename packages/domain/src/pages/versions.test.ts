@@ -47,7 +47,7 @@ test("pages versions › a member goes back to a version, told what it may do; i
   // Its code isn't sent: it runs once it is the page.
   expect(JSON.stringify(versions)).not.toContain("<p>");
 
-  await call(router.pages.restore, { id: s.id, version: 1, latest: 2 }, { context: s.pat });
+  expect(await call(router.pages.restore, { id: s.id, version: 1, latest: 2 }, { context: s.pat })).toEqual({ version: 3 });
   expect(await call(router.pages.get, { id: s.id }, { context: s.owner })).toMatchObject({ title: "Orders", built: { version: 3, code: "<p>One</p>" } });
   expect(await call(router.pages.use, { id: s.id, version: 3, call: "tables_list", input: {} }, { context: s.owner })).toHaveLength(1);
   const after = await call(router.pages.versions, { id: s.id }, { context: s.owner });

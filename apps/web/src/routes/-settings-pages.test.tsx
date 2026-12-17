@@ -261,10 +261,11 @@ test("going back to a version says who approved it and what it may do, from the 
   fake.pages.restore.mockRejectedValueOnce(Object.assign(new Error("changed"), { code: "CONFLICT" }));
   await user.click(confirm.getByRole("button", { name: "Use this version" }));
   expect((await confirm.findByRole("alert")).textContent).toContain("The page may have changed");
-  fake.pages.restore.mockResolvedValue(undefined);
+  fake.pages.restore.mockResolvedValue({ version: 3 });
   await user.click(confirm.getByRole("button", { name: "Use this version" }));
   expect(fake.pages.restore.mock.lastCall![0]).toEqual({ id: "page_1", version: 1, latest: 2 });
   await vi.waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  await vi.waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "Options for Refunds" })));
 });
 
 test("a page whose table was deleted says so, and goes back to the version before, which runs at once", async () => {
@@ -287,12 +288,29 @@ test("a page whose table was deleted says so, and goes back to the version befor
 
   await user.click(screen.getByRole("button", { name: "Utiliser la version précédente" }));
   const confirm = within(await screen.findByRole("dialog", { name: /^Utiliser la version du 1 janv. 2026/ }));
-  fake.pages.restore.mockImplementation(async () => void fake.pages.get.mockResolvedValue(at(3, false)));
+  fake.pages.restore.mockImplementation(async () => {
+    fake.pages.get.mockResolvedValue(at(3, false));
+    return { version: 3 };
+  });
   await user.click(confirm.getByRole("button", { name: "Utiliser cette version" }));
   expect(fake.pages.restore.mock.lastCall![0]).toEqual({ id: "page_1", version: 1, latest: 2 });
   await vi.waitFor(() => expect(document.querySelector("iframe")).not.toBe(first));
   expect(screen.queryByText("Une nouvelle version est prête")).toBeNull();
   expect(screen.queryByText("Cette page utilise une table qui a été supprimée.")).toBeNull();
+  await vi.waitFor(() => expect(document.activeElement).toBe(screen.getByRole("heading", { level: 1 }).closest("header")));
+
+  // Someone else's version came in right after the one they chose: it waits for them, as any does.
+  const shown = document.querySelector("iframe");
+  await user.click(screen.getByRole("button", { name: "Options de Refunds" }));
+  await user.click(await screen.findByRole("menuitem", { name: "Versions" }));
+  await user.click(await screen.findByRole("button", { name: /^Utiliser la version du 1 janv. 2026/ }));
+  fake.pages.restore.mockImplementation(async () => {
+    fake.pages.get.mockResolvedValue(at(5, false));
+    return { version: 4 };
+  });
+  await user.click(await screen.findByRole("button", { name: "Utiliser cette version" }));
+  expect(await screen.findByText("Une nouvelle version est prête")).toBeTruthy();
+  expect(document.querySelector("iframe")).toBe(shown);
 });
 
 test("a built page runs as soon as it is opened, alone in its frame, with the approved scripts only", async () => {

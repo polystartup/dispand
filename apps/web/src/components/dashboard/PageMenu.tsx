@@ -1,7 +1,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { Ellipsis, History, MessageSquareText, Pencil, Pin, PinOff, Trash2 } from "lucide-react";
-import { useRef, useState, type Ref } from "react";
+import { useRef, useState, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
@@ -26,8 +26,8 @@ export function PageMenu({
   onPin: () => void;
   onRename: () => void;
   onAsk: () => void;
-  onRestored?: () => void;
-  ref: Ref<HTMLButtonElement>;
+  onRestored?: (version: number) => void;
+  ref: RefObject<HTMLButtonElement | null>;
 }) {
   const { t } = useTranslation(["dashboard", "common"]);
   const [confirming, setConfirming] = useState(false);
@@ -43,6 +43,11 @@ export function PageMenu({
       },
     }),
   );
+  // The menu item that opened a dialog is gone once it closes: the menu's button gets the focus.
+  const backToButton = (e: Event) => {
+    e.preventDefault();
+    ref.current?.focus();
+  };
   return (
     <>
       <DropdownMenu>
@@ -83,9 +88,9 @@ export function PageMenu({
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
-      {versions && <PageVersions page={page} onClose={() => setVersions(false)} onRestored={onRestored} />}
+      {versions && <PageVersions page={page} onClose={() => setVersions(false)} onRestored={onRestored} onCloseAutoFocus={backToButton} />}
       <Dialog open={confirming} onOpenChange={setConfirming}>
-        <DialogContent>
+        <DialogContent onCloseAutoFocus={backToButton}>
           <DialogTitle>{t(built ? "page.deleteBuiltTitle" : "page.deleteTitle", { title: page.title })}</DialogTitle>
           <DialogDescription>{t(built ? "page.deleteBuiltText" : "page.deleteText")}</DialogDescription>
           {remove.error && (

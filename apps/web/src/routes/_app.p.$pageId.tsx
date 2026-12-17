@@ -34,7 +34,7 @@ function Page() {
 type LoadedPage = Awaited<ReturnType<typeof api.pages.get>>;
 
 function Loaded({ page }: { page: LoadedPage }) {
-  const heading = (onRestored?: () => void) => (
+  const heading = (onRestored?: (version: number) => void) => (
     <PageTitle
       page={page}
       built={page.built !== null}

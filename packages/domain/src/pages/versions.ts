@@ -97,7 +97,7 @@ export const versions = memberProcedure.input(z.object({ id: z.string() })).hand
 
 /**
  * Makes an earlier version of a built page the page again, for everyone: a copy of it becomes the next version, approved by
- * whoever chose it, who was told what it may do. `latest` is the version they saw in use: refused once there is another.
+ * whoever chose it, who was told what it may do; answers its number. `latest` is the version they saw in use: refused once there is another.
  */
 export const restore = memberProcedure.input(z.object({ id: z.string(), version: z.number().int(), latest: z.number().int() })).handler(({ input, context }) =>
   context.db.transaction(async (tx) => {
@@ -110,7 +110,9 @@ export const restore = memberProcedure.input(z.object({ id: z.string(), version:
       .from(pageVersions)
       .where(and(eq(pageVersions.pageId, id), eq(pageVersions.version, input.version)));
     if (!old) throw new ORPCError("NOT_FOUND", message("pages.notFound"));
-    await addVersion(tx, { ...old, pageId: id, version: page.version + 1, approvedBy: context.actorId });
+    const version = page.version + 1;
+    await addVersion(tx, { ...old, pageId: id, version, approvedBy: context.actorId });
     await recordAudit(tx, { ...calledBy(context), action: "page.restored", resource: { type: "page", id } });
+    return { version };
   }),
 );

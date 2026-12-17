@@ -22,7 +22,7 @@ export function PageTitle({
   built: boolean;
   pinButton?: boolean;
   inputClass?: string;
-  onRestored?: () => void;
+  onRestored?: (version: number) => void;
   children: (title: string) => ReactNode;
 }) {
   const { t } = useTranslation("dashboard");

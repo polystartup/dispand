@@ -17,24 +17,27 @@ export function PageVersions({
   previous,
   onClose,
   onRestored,
+  onCloseAutoFocus,
 }: {
   page: { id: string; title: string };
   previous?: boolean;
   onClose: () => void;
-  onRestored?: () => void;
+  /** With the version this made, once the page is read again. */
+  onRestored?: (version: number) => void;
+  onCloseAutoFocus: (event: Event) => void;
 }) {
   const { t } = useTranslation(["dashboard", "common"]);
   const format = useFormat();
-  // Not kept once closed: what is in use may change meanwhile.
-  const read = useQuery({ ...orpc.pages.versions.queryOptions({ input: { id: page.id } }), gcTime: 0 });
+  // Read once per opening: what was shown is what is chosen among, and the server refuses it once another version came in.
+  const read = useQuery({ ...orpc.pages.versions.queryOptions({ input: { id: page.id } }), gcTime: 0, staleTime: Infinity });
   const [picked, setPicked] = useState<number | null>(null);
   const versions = read.data?.versions ?? [];
   const [latest] = versions;
   const chosen = picked === null ? (previous ? versions[1] : undefined) : versions.find((v) => v.version === picked);
   const restore = useMutation(
     orpc.pages.restore.mutationOptions({
-      onSuccess: () => {
-        onRestored?.();
+      onSuccess: ({ version }) => {
+        onRestored?.(version);
         onClose();
       },
     }),
@@ -43,7 +46,7 @@ export function PageVersions({
   const tableGone = chosen && tableIdsOf((chosen.page.input as { powers: Powers }).powers).some((id) => !names[id]);
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent>
+      <DialogContent onCloseAutoFocus={onCloseAutoFocus}>
         {chosen ? (
           <>
             <DialogTitle>{t("versions.useTitle", { date: format.dateTime(chosen.createdAt) })}</DialogTitle>
