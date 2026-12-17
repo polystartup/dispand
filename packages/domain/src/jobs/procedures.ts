@@ -46,9 +46,13 @@ const start = memberProcedure
     if (!trigger) throw new ORPCError("NOT_FOUND", message("triggers.notFound"));
     if (trigger.config.kind !== "manual") throw new ORPCError("BAD_REQUEST", message("jobs.manualOnly"));
     if (!trigger.enabled) throw new ORPCError("BAD_REQUEST", message("jobs.disabled"));
+    // Asked again here: the trigger may have changed since the page was approved.
+    if (context.fromPage && trigger.config.placement === "chat") throw new ORPCError("FORBIDDEN", message("pages.notAllowed"));
     if (context.job && input.chatSelection) throw new ORPCError("FORBIDDEN", message("auth.ownerOnly"));
     if (context.job && input.skillId) throw new ORPCError("FORBIDDEN", message("workflows.ownerSkill"));
-    const runId = await context.engine.startJob(trigger.id, context.actorId, input.timezone, input.skillId, input.chatSelection).catch(engineError);
+    const runId = await context.engine
+      .startJob(trigger.id, context.actorId, input.timezone, input.skillId, input.chatSelection, context.fromPage)
+      .catch(engineError);
     if (trigger.config.placement !== "chat") return { runId };
     const [chat] = await context.db
       .select({ sessionId: stepRuns.sessionId })

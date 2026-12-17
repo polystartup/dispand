@@ -77,7 +77,9 @@
   Its frame holds no session: what its code asks goes to `pages.use`, which lets through only the calls its latest version
   declares (`page_versions.powers`), on the tables it declares, each with the rights of the person who has it open, so a page gives nobody
   a right. Its declared powers are lines of the card, and a test fails when a power has none. The approval is the consent: a page may
-  change and delete rows and tables as declared, for every member, and nothing asks again; the card opens on what can lose data.
+  change and delete rows and tables, and start agents and workflows, as declared, for every member, and nothing asks again; the card opens on what can lose data.
+  An agent started by a page works for the person who has it open but not as them: page code may run as the page opens, so the Job has no
+  manager's right and never spends their own subscription.
   A change answers an id (with the cells a new type converts and clears, and a table it made whole), as the rest may be data the page doesn't read, and each one it makes or
   is refused leaves a `page.used` Audit row with who made it. The card's preview and an artifact in the
   chat never reach `pages.use`: they get the examples in their own code.

@@ -89,7 +89,7 @@ test.each(["en", "fr"] as const)("every power has its own line on the card, in %
     const words = i18n.getResource(language, "questions", `proposal.page.powers.${power}`) as string | undefined;
     expect(words, key).toEqual(expect.any(String));
     const onTables = Powers.safeParse({ [power]: ["table_1", "table_2"] }).success;
-    expect(words!.includes("{{tables}}"), key).toBe(onTables);
+    expect(/\{\{(tables|names)\}\}/.test(words!), key).toBe(onTables);
     show(<ProposalSummary proposal={proposal([build("<p>Stock</p>", { [power]: onTables ? ["table_1", "table_2"] : true })])} />, language);
     const line = screen.getByRole("listitem").textContent;
     expect(screen.queryByText(i18n.t("questions:proposal.page.destroys")) !== null, key).toBe(destroys(power as PagePower));
@@ -132,6 +132,20 @@ test("a page that can lose data says so first, then the rest, whom it starts, an
   expect(screen.getByText("It can also:")).toBeTruthy();
   expect(screen.getByText("Anyone in this workspace can open this page and do all of this. It won't ask again.")).toBeTruthy();
   expect(screen.queryByText("It can't change, delete or start anything.")).toBeNull();
+});
+
+test("a page that starts an agent or a workflow says which, whose, and that it can cost money", () => {
+  const view = proposal([build("<p>Stock</p>", { startAgents: ["trigger_1"], startWorkflows: ["wf_1"] })]);
+  const started = {
+    trigger_1: { kind: "trigger", name: "Reorder", detail: { key: "agent.ofAgent", values: { agent: "Buyer" } } },
+    wf_1: { kind: "workflow", name: "Month end" },
+  };
+  show(<ProposalSummary proposal={{ ...view, names: started } as unknown as ProposalView} />);
+  expect(screen.getAllByRole("listitem").map((li) => li.textContent)).toEqual([
+    "Start Reorder of the agent Buyer. This can cost money",
+    "Start workflows: Month end. This can cost money",
+  ]);
+  expect(screen.getByText("Anyone in this workspace can open this page and do all of this. It won't ask again.")).toBeTruthy();
 });
 
 test("a page that can't be shown says not to approve it, and a decided one isn't run again", () => {

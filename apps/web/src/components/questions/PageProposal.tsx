@@ -6,6 +6,7 @@ import { useTranslation } from "react-i18next";
 import { declared, destroys, type PagePower, type PageShown, type Powers } from "@dispand/domain/pages/powers";
 import { orpc } from "../../lib/api.ts";
 import { useFormat } from "../../lib/format.ts";
+import { useText } from "../../lib/message.ts";
 import { ArtifactFrame } from "../ArtifactFrame.tsx";
 import { Button } from "../ui/button.tsx";
 import type { ProposalView } from "./ProposalItems.tsx";
@@ -35,6 +36,7 @@ export function PageProposal({ page, names, asked }: { page: Item & { title: str
 export function PagePowers({ page, names }: { page: Item; names: ProposalView["names"] }) {
   const { t } = useTranslation("questions");
   const format = useFormat();
+  const text = useText();
   const given = powersOf(page);
   const powers = declared(given);
   const starts = (page.shown as PageShown | undefined)?.starts ?? [];
@@ -43,7 +45,9 @@ export function PagePowers({ page, names }: { page: Item; names: ProposalView["n
   const line = (power: PagePower) => {
     const on = given[power]!;
     const tables = Array.isArray(on) ? format.list(on.map(nameOf)) : t("proposal.page.allTables");
-    return <li key={power}>{t(`proposal.page.powers.${power}`, { tables })}</li>;
+    // An agent's button, with whose it is; a workflow has its name alone.
+    const started = Array.isArray(on) ? format.list(on.map((id) => [nameOf(id), names[id]?.detail && text(names[id].detail)].filter(Boolean).join(" "))) : "";
+    return <li key={power}>{t(`proposal.page.powers.${power}`, { tables, names: started })}</li>;
   };
   const losing = powers.filter(destroys);
   const others = powers.filter((power) => !destroys(power));

@@ -80,6 +80,8 @@ export type InitialContext = {
    * CONFLICT otherwise. Server-owned; never built from request input.
    */
   expectField?: { field: string; value: unknown };
+  /** The built page whose code makes the call (`pages/use.ts`): what it starts isn't started by hand. Server-owned; never built from request input. */
+  fromPage?: string;
   headers: Headers;
   /** Headers the web server adds to the response (refreshed session cookies). */
   resHeaders: Headers;
@@ -326,7 +328,7 @@ export const member = os.$context<InitialContext>().middleware(async ({ context,
 
 /**
  * The person a Job acts for, read from how it started, whatever its agent: the one who started it
- * themselves (`startedByHand`); what a schedule, a poll, an event or a consult fired, for no one.
+ * themselves (`startedByHand`); what a schedule, a poll, an event, a consult or a page's code fired, for no one.
  */
 async function personBehind(db: Db, runId: string): Promise<string | null> {
   const [row] = await db.select({ cause: runs.cause, ownerId: runs.ownerId }).from(runs).where(eq(runs.id, runId));

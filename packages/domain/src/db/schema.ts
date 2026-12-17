@@ -499,6 +499,8 @@ export type JobCause = (
   | { kind: "consult"; questionId: string; jobId: string }
   /** The owner handed an update's conflicts to Stem. */
   | { kind: "stem"; pluginId: string }
+  /** The code of a built page, for the person who had it open: not a start by hand, as it may run when the page opens. */
+  | { kind: "page"; pageId: string }
 ) & { depth: number };
 
 export const ROOT_KINDS = ["user", "chat", "schedule", "event", "poll"] as const;

@@ -149,6 +149,38 @@ test("pages build › the card names the agents a page's changes start, as the s
   expect((await shown({ deleteTables: "all" })).consequences).toEqual(["information", "loss"]);
 });
 
+test("pages build › a page names the buttons and workflows it starts, none that opens a chat", async () => {
+  const s = await setup();
+  const artifactId = await s.show(CODE);
+  const trigger = (placement: "button" | "chat") =>
+    call(
+      router.triggers.create,
+      { agentId: s.job.agentId, name: "Reorder", instructions: "Reorder what is low.", config: { kind: "manual", placement } },
+      { context: s.context },
+    );
+  const button = await trigger("button");
+  const workflow = await call(router.workflows.create, { name: "Count" }, { context: s.context });
+  const powers = { startAgents: [button.id], startWorkflows: [workflow.id] };
+  const proposed = await s.propose(artifactId, powers);
+  expect(proposed, JSON.stringify(proposed)).toMatchObject({ ok: true });
+  expect(await proposalView(s.context.db, s.context.ownerId, (proposed as { output: { proposalId: string } }).output.proposalId)).toMatchObject({
+    names: {
+      [button.id]: { kind: "trigger", name: "Reorder", detail: { key: "agent.ofAgent" } },
+      [workflow.id]: { kind: "workflow", name: "Count" },
+    },
+    consequences: [{ kind: "information" }, { kind: "running" }],
+  });
+  const chat = await trigger("chat");
+  for (const [wrong, why] of [
+    [{ startAgents: [chat.id] }, "no button of an agent"],
+    [{ startAgents: ["trigger_gone"] }, "no button of an agent"],
+    [{ startWorkflows: ["wf_gone"] }, "no workflow a page can start"],
+  ] as const)
+    expect(await s.propose(artifactId, wrong)).toMatchObject({ ok: false, error: expect.stringContaining(why) });
+  // Each is named: what can cost money is never "all".
+  expect(await s.propose(artifactId, { startAgents: "all" })).toMatchObject({ ok: false });
+});
+
 test("pages build › deleting rows names the tables whose cells it clears", async () => {
   const s = await setup();
   const artifactId = await s.show(CODE);

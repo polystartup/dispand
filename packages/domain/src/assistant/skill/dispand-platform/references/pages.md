@@ -8,7 +8,7 @@ person approves it, and then every member of the workspace can open it.
 2. Show it with `artifact_show` in the `html` format, finished, and let the person try it. Change
    it with them until it is right: send the whole code again, with `replaces`.
 3. Propose it alone: one `pages_build` item with the artifact's id, a short `title`, which is
-   its name in the sidebar, and its `powers` when it reads or changes tables. Then call `request_approval`. The card lets them try the page and says
+   its name in the sidebar, and its `powers` when it works on tables or starts something. Then call `request_approval`. The card lets them try the page and says
    what it can do, so say what it is for in the chat, not in the approval message.
 4. Once approved, call `proposal_apply`. The card then opens the page, and it is pinned in the
    sidebar of whoever approved it.
@@ -21,7 +21,7 @@ What a page is made of:
 - A form never submits and `confirm()`, `alert()` and `prompt()` do nothing. Save from a
   `<button type="button">` with a `click` handler, and draw any question in the page itself.
 - It reaches nothing but the tables it declares (below): no network, no forms that submit, no
-  storage. It can't start agents or workflows itself yet: say so when that is what the person wants.
+  storage.
 - Put its margins on an element inside `body`, not on `body` itself: the preview's height leaves those out.
 - It must work on a phone (360 px wide) and in the light and dark themes. Use the frame's colors:
   `var(--color-background)`, `var(--color-surface)`, `var(--color-text)`,
@@ -69,6 +69,17 @@ A change answers only the `id` of what it made or changed, and `tables_create` t
 fields. The page doesn't follow the tables by itself: after a change, call `rows_list` again. A change can be
 refused (a value the field doesn't take, a table a workflow uses): catch it, and say in the page what
 wasn't saved. Changing rows of a table an agent watches starts that agent, and the card says so.
+
+## Starting agents and workflows
+
+`startAgents` takes ids of agents' buttons (`triggers_list`: kind `manual`, placement `button`), and
+`startWorkflows` ids of workflows (`workflows_list`), never one that opens a chat. They are always
+lists, as each start can cost money. The code calls `jobs_start` with `{ triggerId }` or `runs_start`
+with `{ workflowId }`, and nothing else. The answer is an `id`, not what the agent or the workflow
+makes of it, so say in the page that it started. The run belongs to the person who pressed, under the workspace's budgets.
+
+A start carries no data. To have an agent work on something the person typed, add it as a row of a
+table that the agent watches.
 
 ## Examples
 
