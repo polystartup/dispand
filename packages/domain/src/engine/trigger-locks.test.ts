@@ -141,6 +141,8 @@ const LISTED: Record<string, string[]> = {
   "agents/tool-ask.ts": ["insert agentSkillToolPermissions", "lockAgents"],
   // Another table: an Audit row's batch.
   "audit/sweep.ts": ["delete ?"],
+  // A conversation's hash of its agent: its run alone, in a statement of its own, once its message went.
+  "engine/agent-print.ts": ["update runs"],
   // A budget's change: the schedules it releases, by id through the helper, then their write in that statement.
   "engine/budget-holds.ts": ["lockTriggers", "update triggers"],
   // A chat message (`chatInput`): its run's own row (a new root, a skill's snapshot), after its `lockRun`.
@@ -297,9 +299,8 @@ const LISTED: Record<string, string[]> = {
   ],
   // Another table: a tool's row, held by its save.
   "tools/store.ts": ["lock ? no key update"],
-  // A trigger's creation, edit and deletion take its agent first (`holdAgent`). An edit: then its row, its
-  // waiting items through `lockFires`, then the row's write.
-  "triggers/procedures.ts": ["insert triggers", "lock triggers update", "lockAgents", "lockFires", "update pollItems", "update triggers"],
+  // A trigger's creation names its agent, holding nothing. A trigger's edit: its row first, then its waiting items through `lockFires`, then the row's write.
+  "triggers/procedures.ts": ["insert triggers", "lock triggers update", "lockFires", "update pollItems", "update triggers"],
   // A conversation shared or no longer: its own row, after its `lockRun`.
   "workflows/sharing.ts": ["update runs"],
 };

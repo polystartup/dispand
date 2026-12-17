@@ -142,7 +142,11 @@ describe.skipIf(!RUNTIME)(`two conversations on ${RUNTIME}`, () => {
       }
       // Both transcripts are on the runner's disk before either conversation looks for them.
       for (const key of Object.values(keys)) {
-        const { stdout } = await promisify(execFile)("grep", ["-rlF", `told-to-${key}`, join(root, "cli")]);
+        // The CLI may write its own a moment after it asks: `grep` fails until it finds it.
+        const { stdout } = await vi.waitFor(() => promisify(execFile)("grep", ["-rlF", `told-to-${key}`, join(root, "cli")]), {
+          timeout: 30_000,
+          interval: 200,
+        });
         const files = stdout.trim().split("\n");
         expect(
           files.every((file) => file.startsWith(`${join(root, "cli", key)}/`)),
