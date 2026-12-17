@@ -9,7 +9,7 @@ vi.mock("@tanstack/react-router", async (original) => ({
   useNavigate: () => vi.fn(),
   useRouter: () => ({ invalidate: vi.fn() }),
 }));
-vi.mock("../../lib/auth-call.ts", () => ({ signOut: vi.fn(async () => null), saveLanguage: vi.fn() }));
+vi.mock("../../lib/auth-call.ts", () => ({ signOut: vi.fn(async () => null), saveLanguage: vi.fn(), saveLastWorkspace: vi.fn(async () => null) }));
 vi.mock("../../lib/push.ts", () => ({ unsubscribeDevice: vi.fn(async () => undefined) }));
 vi.mock("./ProfileDialog.tsx", () => ({ ProfileDialog: () => null }));
 const { UserMenu } = await import("./UserMenu.tsx");
@@ -28,6 +28,28 @@ test("UserMenu › signing out forgets every cached answer, so the next person o
   await user.click(screen.getByRole("button", { name: /Account menu/ }));
   await user.click(await screen.findByRole("menuitem", { name: "Sign out" }));
   await vi.waitFor(() => expect(queryClient.getQueryCache().getAll()).toEqual([]));
+});
+
+test("UserMenu › signing out first saves the workspace the person leaves from, and signs out even when that fails", async () => {
+  const { saveLastWorkspace, signOut } = await import("../../lib/auth-call.ts");
+  vi.mocked(signOut).mockClear();
+  vi.mocked(saveLastWorkspace).mockImplementationOnce(async (id) => {
+    expect([id, vi.mocked(signOut).mock.calls.length]).toEqual(["ws_b", 0]);
+    throw new Error("offline");
+  });
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <UserMenu
+        user={{ name: "Ada", email: "ada@example.com", language: null }}
+        workspace={{ organizationId: "org_b", workspaceId: "ws_b", name: "Beta", role: "member" }}
+      />
+    </QueryClientProvider>,
+  );
+  const user = userEvent.setup();
+  await user.click(screen.getByRole("button", { name: /Account menu/ }));
+  await user.click(await screen.findByRole("menuitem", { name: "Sign out" }));
+  await vi.waitFor(() => expect(signOut).toHaveBeenCalledOnce());
+  expect(saveLastWorkspace).toHaveBeenCalledOnce();
 });
 
 test("the language icon opens the choices from the keyboard and keeps a save error visible", async () => {

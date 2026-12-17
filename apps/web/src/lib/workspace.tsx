@@ -58,8 +58,16 @@ export function WorkspaceScope({
   const currentId = current?.workspaceId;
   const several = workspaces.length > 1;
   useEffect(() => {
-    // With one workspace there is nothing to choose. A failed save only costs the next sign-in its shortcut.
-    if (currentId && several && currentId !== lastWorkspaceId) saveLastWorkspace(currentId).catch(() => {});
+    // With one workspace there is nothing to choose.
+    if (!currentId || !several) return;
+    // Only from the tab the person looks at, when they open it or come back to it: one that reloads behind it says
+    // nothing about where they work. A failed save only costs the next sign-in its shortcut.
+    const save = () => {
+      if (document.visibilityState === "visible") saveLastWorkspace(currentId).catch(() => {});
+    };
+    if (currentId !== lastWorkspaceId) save();
+    document.addEventListener("visibilitychange", save);
+    return () => document.removeEventListener("visibilitychange", save);
   }, [currentId, several, lastWorkspaceId]);
   if (!pinned) return null;
   return (

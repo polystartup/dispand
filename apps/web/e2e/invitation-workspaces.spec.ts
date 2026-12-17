@@ -90,6 +90,21 @@ test("the owner invites a new person to two workspaces with a role in each, and 
     await expect(financeMenu.getByRole("menuitem", { name: "Workspace Finance, switch workspace" })).toBeVisible();
     await expect(financeMenu.getByRole("menuitem", { name: "Audit", exact: true })).toBeVisible();
     await saved;
+
+    // Another tab, opened later in their first workspace, doesn't count: they sign out from Finance. It is sent to the sign-in page too, and opens Finance.
+    const later = await elsewhere.newPage();
+    const savedLater = later.waitForResponse(
+      (res) => res.url().endsWith("/api/auth/update-user") && res.ok() && res.request().postData()!.includes(engineering!.workspaceId),
+    );
+    await later.goto(`/help?w=${engineering!.workspaceId}`);
+    await savedLater;
+    await kim.keyboard.press("Escape");
+    await (await accountMenu(kim)).getByRole("menuitem", { name: "Sign out" }).click();
+    await expect(later).toHaveURL(/\/login$/);
+    await later.getByLabel("Email").fill(recipient.email);
+    await later.getByLabel("Password").fill(recipient.password);
+    await later.getByRole("button", { name: "Sign in" }).click();
+    await expect(later).toHaveURL((url) => url.searchParams.get("w") === finance.workspaceId);
   } finally {
     await elsewhere.close();
   }

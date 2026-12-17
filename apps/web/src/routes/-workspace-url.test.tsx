@@ -58,6 +58,26 @@ test("workspace URL › a link that names a workspace wins over the last one, an
   expect(vi.mocked(saveLastWorkspace).mock.calls).toEqual([["ws_a"], ["ws_a"]]);
 });
 
+test("workspace URL › a tab that loads behind another saves nothing until the person comes to it, and again each time they come back", async () => {
+  const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+  const show = (state: DocumentVisibilityState) => {
+    visibility.mockReturnValue(state);
+    document.dispatchEvent(new Event("visibilitychange"));
+  };
+  try {
+    await renderWorkspaceRouter(both, "/?w=ws_a", () => <p>Page</p>, "ws_b");
+    await screen.findByText("Page");
+    expect(saveLastWorkspace).not.toHaveBeenCalled();
+    show("visible");
+    expect(vi.mocked(saveLastWorkspace).mock.calls).toEqual([["ws_a"]]);
+    show("hidden");
+    show("visible");
+    expect(vi.mocked(saveLastWorkspace).mock.calls).toEqual([["ws_a"], ["ws_a"]]);
+  } finally {
+    visibility.mockRestore();
+  }
+});
+
 test("workspace URL › one workspace sends its headers and leaves the URL as it is", async () => {
   const router = await renderWorkspaceRouter([workspaceA], "/", () => <p>Page</p>);
   await screen.findByText("Page");
