@@ -25,7 +25,8 @@
   **Firefox and Safari ignore this header**: there, an artifact that runs can still send out what it holds. Checked on
   2026-12-16 in Chromium 159, Firefox 159 and WebKit 27.2; the end-to-end test "a running artifact's WebRTC
   reaches no server in Chromium" does it in each, and fails the day another browser applies the header.
-  In WebKit, a frame's `<link rel="preconnect">` also opens a connection to any host, whose name can carry what the frame holds.
+  A frame's `<link rel="preconnect">` also opens a connection to any host, whose name can carry what the frame holds: seen in WebKit, and
+  expected in desktop Chrome, as no policy covers it there (headless Chromium opens none at all, so our tests can't show it).
 - **A generated artifact's code requires access to its Job, and only `artifact_show` makes one.**
   The code lives in `artifacts` and leaves the server only through `artifacts.get`, which admits
   the reader in the Job's workspace and returns the code only when they may read that Job (`readableRun`).
@@ -88,7 +89,7 @@
   An agent with `configure` reads a page's code and powers (`pages_get`) whatever its tables, as every member can: the code holds a row's value only
   if its builder wrote it in, and the guide for agents keeps the workspace's data out of the examples a page holds.
   **Accepted:** WebRTC stays open in Firefox and Safari, so there a page's approved code could itself send out what
-  the page holds. Whoever approves a page approves its code.
+  the page holds. A `preconnect` (above) can do the same, in Chrome too. Whoever approves a page approves its code.
 - **The frame's isolation holds in Chromium, Firefox and WebKit.** The end-to-end checks of the two
   items above (`apps/web/e2e/assistant.spec.ts`: the probe artifact, the page policy alone, the foreign
   messages, Expand) run in each browser (`E2E_BROWSER=firefox` or `webkit`, one of Playwright's own
