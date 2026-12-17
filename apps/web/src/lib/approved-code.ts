@@ -1,3 +1,5 @@
+import { randomId } from "./random-id.ts";
+
 /** Generative Frame's own script, which starts the frame: the same text in every frame, whatever its options (`approved-code.test.ts` checks it at each upgrade). */
 export const FRAME_SCRIPT = "sha256-96x/9UAHMN9huVwDWQ7vDXxCtWxDovA74yZFbOAq8mM=";
 
@@ -9,7 +11,7 @@ export const FRAME_SCRIPT = "sha256-96x/9UAHMN9huVwDWQ7vDXxCtWxDovA74yZFbOAq8mM=
  * `onclick="…"` attribute run, the page's own included: its scripts add their listeners.
  */
 export function approvedOnly(code: string): { code: string; csp: string } {
-  const nonce = crypto.randomUUID();
+  const nonce = randomId();
   const page = new DOMParser().parseFromString(code, "text/html");
   for (const script of page.querySelectorAll("script")) {
     if (["src", "href", "xlink:href"].some((name) => script.hasAttribute(name))) script.removeAttribute("nonce");
