@@ -323,7 +323,7 @@ export class Engine {
       },
     );
     this.questions = new QuestionFlow(
-      { db, gate },
+      { db, gate, secrets },
       {
         publish: (out) => this.publish(out),
         settled: (out) => this.settled(out),
@@ -2036,6 +2036,7 @@ export class Engine {
       questionId: event.questionId,
       payload: event.payload,
       harness: step.harness?.kind,
+      secrets: this.secrets,
     });
     // A question to a person outside a chat is an escalation: it goes where its hops say
     // (`firstHop`), or nowhere (null) when its agent may not ask a person. In a chat, the

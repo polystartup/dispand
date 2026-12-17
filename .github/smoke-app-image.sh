@@ -34,11 +34,7 @@ docker network create "$net" >/dev/null
 # Starts an empty PostgreSQL, as compose does.
 postgres() {
   docker rm -fv "$net-pg" >/dev/null 2>&1 || true
-  docker run -d --name "$net-pg" --network "$net" --network-alias postgres \
-    -e POSTGRES_USER=dispand -e POSTGRES_PASSWORD=smoke -e POSTGRES_DB=dispand \
-    -e POSTGRES_INITDB_ARGS="--locale-provider=builtin --locale=C.UTF-8" \
-    postgres:18@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328 >/dev/null
-  for _ in $(seq 60); do docker exec "$net-pg" pg_isready -q -U dispand -d dispand && break; sleep 1; done
+  "$(dirname "$0")/start-postgres.sh" "$net-pg" smoke --network "$net" --network-alias postgres
 }
 
 # Starts $1 as compose does, waits for /api/health to answer 200, and checks the pages: setup until

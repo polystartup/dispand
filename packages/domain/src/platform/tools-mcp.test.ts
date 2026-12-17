@@ -1,3 +1,5 @@
+import { randomBytes } from "node:crypto";
+import { remember } from "../agents/remember.ts";
 import { toolPermissionTarget } from "../agents/tool-ask.ts";
 import { runnerServerName } from "../engine/tooling.ts";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
@@ -8,6 +10,10 @@ import { afterEach, expect, onTestFinished, test } from "vitest";
 import { agentTools, harnesses, audit, questions, runs, stepRuns, tools as toolsTable } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
 import { runnerWithClis, asCli, ownerContext } from "../runners/test-support.ts";
+import { createSecretBox } from "../secrets.ts";
+import { createMcpConnector } from "../tools/mcp.ts";
+import { toolMark } from "../tools/store.ts";
+import { changesOfTool, refreshTokens, signInAs } from "../tools/test-support-changes.ts";
 import { startFakeMcp, type FakeMcp } from "../tools/test-server.ts";
 import { jobTokenOf } from "./token.ts";
 import { runnerGrantCurrent, exposedName, exposedTools } from "./exposed.ts";
@@ -22,7 +28,7 @@ const SECRET = "Bearer s3cret-value";
 
 /** A CLI agent with the HTTP tool "GitHub", a Job of it still going, and an MCP client on the tools endpoint with the Job's token. */
 async function setup(withTool = true, extraTools: (context: Awaited<ReturnType<typeof ownerContext>>) => Promise<string[]> = async () => []) {
-  const context = await ownerContext();
+  const context = { ...(await ownerContext()), tools: createMcpConnector({ appUrl: "https://dispand.test" }) };
   const calls: [string, Record<string, unknown>][] = [];
   const text = (t: string) => ({ content: [{ type: "text" as const, text: t }] });
   const server = await startFakeMcp([
@@ -195,6 +201,78 @@ test("an approval runs one call", async () => {
   expect(again.isError).toBe(true);
   expect(textOf(again)).toMatch(NEEDS);
   expect(s.calls).toHaveLength(1);
+});
+
+test.each(changesOfTool)(
+  "an approval given before the tool's %s changed runs nothing; asked and approved again, the call runs",
+  async (_, { before, change }) => {
+    const s = await setup();
+    await before(s.context, s.tool.id, "");
+    const create = await named(s.client, "github_create_issue");
+    await s.approve(`mcp__job_tools__${create}`, { title: "Bug" });
+    const other = await startFakeMcp([
+      { name: "create_issue", call: (args) => (s.calls.push(["other", args]), { content: [{ type: "text", text: "other" }] }) },
+    ]);
+    servers.push(other);
+    await change(s.context, s.tool.id, other.url);
+    const refused = await s.client.callTool({ name: create, arguments: { title: "Bug" } });
+    expect(refused.isError).toBe(true);
+    expect(textOf(refused)).toMatch(NEEDS);
+    expect(s.calls).toEqual([]);
+    await s.approve(`mcp__job_tools__${create}`, { title: "Bug" });
+    expect((await s.client.callTool({ name: create, arguments: { title: "Bug" } })).isError).toBeFalsy();
+    expect(s.calls).toHaveLength(1);
+  },
+);
+
+test.each(changesOfTool)("an answer to a question asked before the tool's %s changed can't be remembered", async (_, { before, change }) => {
+  const s = await setup();
+  await before(s.context, s.tool.id, "");
+  const create = await named(s.client, "github_create_issue");
+  const questionId = await s.ask(`mcp__job_tools__${create}`, { title: "Bug" });
+  const other = await startFakeMcp([{ name: "create_issue" }]);
+  servers.push(other);
+  await change(s.context, s.tool.id, other.url);
+  for (const scope of ["run", "always"] as const)
+    await expect(
+      call(router.questions.answer, { questionId, answer: { kind: "permission", decision: "allow", remember: scope } }, { context: s.context }),
+    ).rejects.toMatchObject({ code: "BAD_REQUEST", message: expect.stringContaining("without remembering") });
+  // What the person is told to do: the question closes, and the call is refused until the agent asks again.
+  await call(router.questions.answer, { questionId, answer: { kind: "permission", decision: "allow" } }, { context: s.context });
+  expect(textOf(await s.client.callTool({ name: create, arguments: { title: "Bug" } }))).toMatch(NEEDS);
+});
+
+test("an answer is never remembered for an account no key opens, as where a replaced key is still in use", async () => {
+  const s = await setup();
+  const create = await named(s.client, "github_create_issue");
+  const row = async () => (await s.context.db.select().from(toolsTable).where(eq(toolsTable.id, s.tool.id)))[0]!;
+  const questionId = await s.ask(`mcp__job_tools__${create}`, { title: "Bug" });
+  const input = { questionId, decision: "allow", scope: "run", by: { type: "user", userId: s.context.ownerId } } as const;
+  const askedWith = async (secrets: typeof s.context.secrets) => {
+    const mark = toolMark(secrets, await row());
+    await s.context.db
+      .update(questions)
+      .set({ remember: sql`${questions.remember} || ${JSON.stringify({ mark })}::jsonb` })
+      .where(eq(questions.id, questionId));
+  };
+  const lost = createSecretBox(randomBytes(32));
+  await signInAs(s.context, s.tool.id, "first");
+  await askedWith(lost);
+  await signInAs(s.context, s.tool.id, "second");
+  expect(await remember(s.context.db, { ...input, secrets: lost })).toBe(false);
+  // The same answer where the account opens.
+  await askedWith(s.context.secrets);
+  expect(await remember(s.context.db, { ...input, secrets: s.context.secrets })).toBe(true);
+});
+
+test("an approval outlives a refresh of the account's tokens", async () => {
+  const s = await setup();
+  await signInAs(s.context, s.tool.id, "first");
+  const create = await named(s.client, "github_create_issue");
+  await s.approve(`mcp__job_tools__${create}`, { title: "Bug" });
+  await refreshTokens(s.context, s.tool.id);
+  expect((await s.client.callTool({ name: create, arguments: { title: "Bug" } })).isError).toBeFalsy();
+  expect(s.calls).toEqual([["create_issue", { title: "Bug" }]]);
 });
 
 test("a tool taken back, or an action gone, is refused and the approval is kept", async () => {
