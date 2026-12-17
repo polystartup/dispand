@@ -300,14 +300,7 @@ test("a chat's step, whose person writes its first message, has no empty section
 
 test("a step whose instructions are no longer told says so in one line", () => {
   seconds = 0;
-  render(
-    <RunSteps
-      state={snapshot([row("s0", "n_brief", 0)]) as unknown as RunSnapshot}
-      def={workflow()}
-      agentNames={new Map()}
-      systemPrompts={new Map([["s0", null]])}
-    />,
-  );
+  render(<RunSteps state={snapshot([row("s0", "n_brief", 0)])} def={workflow()} agentNames={new Map()} systemPrompts={new Map([["s0", null]])} />);
   expect(screen.getByText(/^System prompt: no longer kept/)).toBeTruthy();
 });
 
