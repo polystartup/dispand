@@ -1065,7 +1065,7 @@ test("a running artifact expands to most of the window, follows the theme, and c
 });
 
 // A page whose data holds what would run anywhere markup does: only the scripts a person approved may.
-const PAGE = `<h3>Stock count</h3><button id="add">Add one</button><p id="total">0</p><div id="cells"></div><p id="ran"></p>
+const PAGE = `<h3>Stock count</h3><button id="add">Add one</button><p id="total">0</p><div id="cells"></div><p id="ran"></p><p id="nonce"></p>
 <script>
   let total = 0;
   document.getElementById("add").addEventListener("click", () => { document.getElementById("total").textContent = String(++total); });
@@ -1076,11 +1076,22 @@ const PAGE = `<h3>Stock count</h3><button id="add">Add one</button><p id="total"
   late.textContent = ran + "'script '";
   document.body.append(late);
   try { new Function(ran + "'eval '")(); } catch {}
+  // An approved script reads its own nonce: what it gives it to runs when its text is here, and still loads nothing from another host.
+  const nonce = document.currentScript.nonce;
+  const given = (set) => document.body.append(Object.assign(document.createElement("script"), { nonce, ...set }));
+  given({ textContent: "document.getElementById('nonce').textContent = 'inline'" });
+  given({ src: "${PROBE}/nonce.js" });
 </script>`;
 
-test("a generated artifact becomes a page once approved, and only its approved scripts run in it", async ({ page }, testInfo) => {
+test("a generated artifact becomes a page once approved, and only its approved scripts run in it", async ({ page, context }, testInfo) => {
   await page.setViewportSize({ width: 1280, height: 1000 });
   await signIn(page);
+  // Answered, so that a script the page policy let through would run; the isolation test above shows such a request is seen here.
+  const reached: string[] = [];
+  await context.route(`${PROBE}/**`, (route) => {
+    reached.push(route.request().url());
+    return route.fulfill({ status: 200, contentType: "text/javascript", body: "document.getElementById('nonce').textContent = 'external';" });
+  });
   model!.script(
     use("artifact_show", { title: "Stock count", format: "html", code: PAGE }, "Here is the page."),
     (m) => ({
@@ -1113,6 +1124,8 @@ test("a generated artifact becomes a page once approved, and only its approved s
     await frame.locator("#js").click();
     await page.waitForTimeout(500);
     await expect(frame.locator("#ran")).toHaveText("");
+    await expect(frame.locator("#nonce")).toHaveText("inline");
+    expect(reached).toEqual([]);
   };
   await card.getByRole("button", { name: "Try the page", exact: true }).click();
   await works(card.frameLocator("iframe"));
