@@ -50,6 +50,8 @@ export function ArtifactFrame({
   const tokens = useThemeTokens(undefined, THEME_SOURCES);
   // Self-contained either way: no CDN, no connections, no nested frames, no eval.
   const run = useMemo(() => (approved ? approvedOnly(code) : { code, csp: { cdnOrigins: [] } }), [approved, code]);
+  // An approved page in use: its frame goes from edge to edge, under the app's bar.
+  const fills = expanded && approved;
   const [paused, setPaused] = useState(false);
   const tooMuch = t("pageTooMuch");
   const calls = useMemo(() => limitedCalls(onCall ?? exampleCalls(code), tooMuch, setPaused), [onCall, code, tooMuch]);
@@ -59,7 +61,7 @@ export function ArtifactFrame({
     csp: run.csp,
     // Inline the frame grows with its content up to 480 px, not counting a padding set on `body`. Expanded, the dialog
     // sizes it (below) through every window resize. So it scrolls whenever its content is taller, whatever the frame would decide.
-    css: "html { overflow-y: auto !important; }",
+    css: `html { overflow-y: auto !important; ${fills ? "overscroll-behavior: contain; " : ""}}`,
     ...(expanded ? {} : { maxHeight: 480 }),
     ...(prompt ? { onPrompt: (text: string) => prompt(text) } : {}),
     onCallTool: calls,
@@ -81,12 +83,15 @@ export function ArtifactFrame({
   return (
     <>
       {paused && (
-        <p role="status" className="text-[13px] text-muted">
+        <p role="status" className={cn("text-[13px] text-muted", fills && "px-4 py-2")}>
           {tooMuch}
         </p>
       )}
       {/* Expanded, the frame takes the dialog's height, over the one Generative Frame sets from the content. */}
-      <div ref={ref} className={cn("min-w-0 rounded-lg bg-surface", expanded && "min-h-0 flex-1 [&_[data-generative-frame]]:h-full [&_iframe]:h-full!")} />
+      <div
+        ref={ref}
+        className={cn("min-w-0 bg-surface", !fills && "rounded-lg", expanded && "min-h-0 flex-1 [&_[data-generative-frame]]:h-full [&_iframe]:h-full!")}
+      />
       <Dialog open={link !== null} onOpenChange={(open) => !open && setLink(null)}>
         <DialogContent>
           <DialogTitle>{t("artifactLinkTitle")}</DialogTitle>

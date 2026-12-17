@@ -54,8 +54,6 @@
     "delete": "Delete",
     "deleteTitle": "Delete “{{title}}” and its widgets?",
     "deleteText": "The workflows and tables they show stay.",
-    "builtBy": "Built by {{agent}}. Don't enter passwords or secrets in it.",
-    "builtByGone": "Built by an agent. Don't enter passwords or secrets in it.",
     "broken": "This page has an error and may not work.",
     "deleteBuiltTitle": "Delete “{{title}}” for everyone?",
     "deleteBuiltText": "The page and its versions are deleted. The rows in your tables stay.",

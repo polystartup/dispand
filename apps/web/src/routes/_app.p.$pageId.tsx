@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, Link } from "@tanstack/react-router";
+import { useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import { BuiltPage } from "../components/dashboard/BuiltPage.tsx";
 import { PageTitle } from "../components/dashboard/PageTitle.tsx";
@@ -34,15 +35,33 @@ function Page() {
 type LoadedPage = Awaited<ReturnType<typeof api.pages.get>>;
 
 function Loaded({ page }: { page: LoadedPage }) {
-  const heading = (onRestored?: (version: number) => void) => (
-    <PageTitle
-      page={page}
-      built={page.built !== null}
-      onRestored={onRestored}
-      inputClass="bg-transparent text-[28px] font-semibold leading-tight tracking-tight"
-    >
+  useEffect(() => {
+    document.title = `${page.title} · Dispand`;
+    return () => void (document.title = "Dispand");
+  }, [page.title]);
+  // On a phone the app's top bar holds a built page's menu, beside the search, and its title only while it is renamed.
+  if (page.built)
+    return (
+      <BuiltPage
+        page={page}
+        latest={page.built}
+        heading={(onRestored) => (
+          <PageTitle
+            page={page}
+            built
+            onRestored={onRestored}
+            inputClass="bg-surface text-[16px] font-semibold max-md:fixed max-md:inset-x-0 max-md:top-0 max-md:z-30 max-md:h-12 max-md:rounded-none max-md:px-4"
+            menuClass="max-md:fixed max-md:top-0.5 max-md:right-16 max-md:z-20"
+          >
+            {(title) => <h1 className="truncate text-[16px] font-semibold max-md:sr-only">{title}</h1>}
+          </PageTitle>
+        )}
+      />
+    );
+  const heading = (
+    <PageTitle page={page} built={false} inputClass="bg-transparent text-[28px] font-semibold leading-tight tracking-tight">
       {(title) => <h1 className="truncate text-[28px] font-semibold leading-tight tracking-tight">{title}</h1>}
     </PageTitle>
   );
-  return page.built ? <BuiltPage page={page} latest={page.built} heading={heading} /> : <PageView page={page} heading={heading()} />;
+  return <PageView page={page} heading={heading} />;
 }

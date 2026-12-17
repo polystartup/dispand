@@ -15,6 +15,7 @@ export function PageTitle({
   built,
   pinButton,
   inputClass,
+  menuClass,
   onRestored,
   children,
 }: {
@@ -22,6 +23,7 @@ export function PageTitle({
   built: boolean;
   pinButton?: boolean;
   inputClass?: string;
+  menuClass?: string;
   onRestored?: (version: number) => void;
   children: (title: string) => ReactNode;
 }) {
@@ -82,6 +84,7 @@ export function PageTitle({
         )}
         <PageMenu
           ref={menu}
+          className={menuClass}
           page={page}
           built={built}
           pinned={pinned}

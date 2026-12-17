@@ -42,6 +42,11 @@
   pointer-events: none;
 }
 
+/* A built page scrolls in its own frame: the app behind it stays still, with no bounce. */
+html:has([data-fills-screen]) {
+  overscroll-behavior: none;
+}
+
 /* Stem's mark (StemGreeting.tsx) stands on the same bar, which stays still: only the leaves move. */
 .stem-mark {
   width: 8.25rem;
