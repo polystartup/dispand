@@ -324,7 +324,7 @@ test("run controls › only its person sends in a chat, changes its model or its
   const controls: [string, object][] = [
     ["assistantCommands", { agentId: stem.agentId, runId: stemChat }],
     ["tools.setupReadiness", { runId }],
-    ["tools.tickSetupStep", { runId, stepId: "setup_step", done: true }],
+    ["tools.tickSetupStep", { runId, stepId: "setup_step", state: "done" }],
     ["tools.authorize", { id: "tool_none", runId }],
     ["tools.fillSettings", { id: "tool_none", settings: {}, runId }],
     ["plugins.setUp", { id: "plugin_none", pick: { agents: [], primitives: [], triggers: [] }, reviewed, runId }],
@@ -443,7 +443,7 @@ test("run controls › everyone in the workspace reads a colleague's workflow ru
   const runId = "flow";
   const controls: [string, object][] = [
     ["assistantCommands", { agentId: s.clerk.id, runId }],
-    ["tools.tickSetupStep", { runId, stepId: "flow_setup_step", done: true }],
+    ["tools.tickSetupStep", { runId, stepId: "flow_setup_step", state: "done" }],
     ["tools.authorize", { id: "tool_none", runId }],
     ["tools.fillSettings", { id: "tool_none", settings: {}, runId }],
     ["plugins.setUp", { id: "plugin_none", pick: { agents: [], primitives: [], triggers: [] }, reviewed: "a".repeat(64), runId }],

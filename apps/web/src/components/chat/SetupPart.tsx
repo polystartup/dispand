@@ -4,12 +4,13 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Check, ChevronDown, Square } from "lucide-react";
 import { Collapsible } from "radix-ui";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useContext, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { type api, orpc } from "../../lib/api.ts";
 import { useFormat } from "../../lib/format.ts";
 import { useWorkspaces } from "../../lib/workspace.tsx";
+import { DraftPrompt } from "../ArtifactFrame.tsx";
 import { AddRunner } from "../settings/AddRunner.tsx";
 import { CatalogSettings } from "../settings/CatalogSettings.tsx";
 import { CloudConnect } from "../settings/CloudConnect.tsx";
@@ -80,16 +81,17 @@ export const SetupPart: ToolCallMessagePartComponent<Record<string, never>, Setu
 function Steps({ data, runId, mine, onDone }: { data: Setup; runId: string; mine: boolean; onDone: () => void }) {
   const { t } = useTranslation("chat");
   const { dateTime } = useFormat();
-  const left = data.steps.length + data.asked.filter((s) => s.required && s.state === "open").length + data.waiting;
+  const left = data.steps.length + data.asked.filter(holdsBack).length + data.waiting;
   // What a person does: an item the agent must propose again isn't one, nor a Question, which has its own card.
   const ticked = data.asked.filter((s) => s.state === "done");
   const done = data.done.length + ticked.length;
-  const total = done + data.steps.filter((s) => !("tool" in s)).length + data.asked.length - ticked.length;
+  // Nor one they can't do, once the agent goes another way.
+  const total = done + data.steps.filter((s) => !("tool" in s)).length + data.asked.filter((s) => s.state !== "done" && !settled(s)).length;
   const complete = data.ready && total > 0 && done === total;
   // Folded when it was done already as the conversation opened, never under the person who just finished it.
   const [open, setOpen] = useState(!complete);
   if (!complete && !open) setOpen(true);
-  const times = [...data.done.map((s) => s.at), ...ticked.map((s) => s.changedAt)].map((at) => at?.getTime());
+  const times = [...data.done.map((s) => s.at), ...data.asked.filter((s) => s.state !== "open").map((s) => s.changedAt)].map((at) => at?.getTime());
   const finishedAt = complete && times.every((at) => at !== undefined) ? Math.max(...times) : null;
   const count = t("setup.count", { done, total });
   return (
@@ -131,12 +133,12 @@ function Steps({ data, runId, mine, onDone }: { data: Setup; runId: string; mine
             "tool" in step ? (
               <UnmadeStep key={`item-${i}`} step={step} mine={mine} />
             ) : "toolId" in step ? (
-              <DetectedStep key={`${step.kind}:${step.toolId}`} step={step}>
+              <DetectedStep key={`${step.kind}:${step.toolId}`} step={step} mine={mine}>
                 <ToolStep step={step} runId={mine ? runId : undefined} />
               </DetectedStep>
             ) : (
               // An agent's row keeps its key as its step changes (runner, then set-up), so an open flow stays open.
-              <DetectedStep key={`agent:${step.name}`} step={step} how={step.kind !== "harness" || step === firstModel(data)}>
+              <DetectedStep key={`agent:${step.name}`} step={step} mine={mine} how={step.kind !== "harness" || step === firstModel(data)}>
                 {/* One model unblocks every draft waiting for one: its key step shows once. */}
                 <AgentStep step={step} runId={mine ? runId : undefined} keyStep={step === firstModel(data)} onDone={onDone} />
               </DetectedStep>
@@ -152,13 +154,17 @@ function Steps({ data, runId, mine, onDone }: { data: Setup; runId: string; mine
   );
 }
 
+/** A step its person can't do, which the setup does without. */
+const settled = (s: Setup["asked"][number]) => s.state === "cant" && (!s.required || s.otherwise !== null);
+/** As the server counts what keeps the setup from running (`platform/readiness.ts`). */
+const holdsBack = (s: Setup["asked"][number]) => s.required && s.state !== "done" && !settled(s);
 const firstModel = (data: Setup) => data.steps.find((s) => s.kind === "harness");
 
 /**
  * A step Dispand checks itself: a dashed box nobody ticks, its action (`children`), and how to do it for who can.
  * `how`: false for a draft waiting for the model another row asks for.
  */
-function DetectedStep({ step, how = true, children }: { step: Exclude<Step, { tool: string }>; how?: boolean; children: ReactNode }) {
+function DetectedStep({ step, mine, how = true, children }: { step: Exclude<Step, { tool: string }>; mine: boolean; how?: boolean; children: ReactNode }) {
   const { t } = useTranslation("chat");
   const manages = useManages();
   const kind = step.kind === "runner" && !step.draft ? "runnerAway" : step.kind;
@@ -183,11 +189,25 @@ function DetectedStep({ step, how = true, children }: { step: Exclude<Step, { to
                   <li key={text}>{text}</li>
                 ))}
               </Instructions>
+              {mine && <AskAbout step={t(`setup.about.${kind}`, { name: step.name })} />}
             </Collapsible.Content>
           </Collapsible.Root>
         )}
       </div>
     </li>
+  );
+}
+
+/** Starts a question about `step` in the message box, for the person to finish and send. Nothing where they can't write. */
+function AskAbout({ step }: { step: string }) {
+  const { t } = useTranslation("chat");
+  const draft = useContext(DraftPrompt);
+  return (
+    draft && (
+      <Button type="button" variant="ghost" onClick={() => draft(t("setup.askDraft", { step }), true)}>
+        {t("setup.ask")}
+      </Button>
+    )
   );
 }
 
@@ -203,8 +223,15 @@ function AskedStep({ step, runId, mine }: { step: Setup["asked"][number]; runId:
   const { t } = useTranslation("chat");
   const tick = useMutation(orpc.tools.tickSetupStep.mutationOptions());
   // Pending until the setup is read again, so the box never flips back in between.
-  const done = tick.isPending ? tick.variables.done : step.state === "done";
-  const line = done ? t("setup.stepDone") : (step.note ?? (mine ? t("setup.tickWhenDone") : null));
+  const state = tick.isPending ? tick.variables.state : step.state;
+  const done = state === "done";
+  const cant = state === "cant";
+  // Not while one is saved. Nothing is disabled meanwhile: that would drop the keyboard's focus.
+  const set = (to: typeof state) => !tick.isPending && tick.mutate({ runId, stepId: step.id, state: to });
+  const says = [t(mine ? "setup.youCant" : "setup.theyCant"), step.otherwise ?? (step.required && t("setup.anotherWay"))];
+  const line = done ? t("setup.stepDone") : cant ? says.filter(Boolean).join(" ") : (step.note ?? (mine ? t("setup.tickWhenDone") : null));
+  // What the person may say about it is under its instructions.
+  const opens = step.instructions.length > 0 || (mine && !done);
   const words = (
     <span className="min-w-0 flex-1 break-words">
       <span className={`block text-[15px] ${done ? "text-muted" : "font-medium"}`}>{step.title}</span>
@@ -221,8 +248,7 @@ function AskedStep({ step, runId, mine }: { step: Setup["asked"][number]; runId:
                 type="checkbox"
                 aria-label={step.title}
                 checked={done}
-                // Not disabled while it is saved: that would drop the keyboard's focus.
-                onChange={(e) => !tick.isPending && tick.mutate({ runId, stepId: step.id, done: e.target.checked })}
+                onChange={(e) => set(e.target.checked ? "done" : "open")}
                 className="size-5 accent-[var(--accent)]"
               />
             </label>
@@ -232,7 +258,7 @@ function AskedStep({ step, runId, mine }: { step: Setup["asked"][number]; runId:
               {!done && <span className="sr-only">{t("setup.stepOpen")}</span>}
             </span>
           )}
-          {step.instructions.length > 0 ? (
+          {opens ? (
             <Collapsible.Trigger className="group flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded-lg px-2 py-1 text-left hover:bg-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent">
               {words}
               <ChevronDown size={16} aria-hidden className="shrink-0 text-muted motion-safe:transition-transform group-data-[state=open]:rotate-180" />
@@ -241,15 +267,25 @@ function AskedStep({ step, runId, mine }: { step: Setup["asked"][number]; runId:
             <div className="flex min-h-11 min-w-0 flex-1 items-center px-2 py-1">{words}</div>
           )}
         </div>
-        {step.instructions.length > 0 && (
+        {opens && (
           <Collapsible.Content className="pb-2 pl-3 pr-2 pt-1 sm:pl-10">
-            <Instructions>
-              {step.instructions.map((text, i) => (
-                <li key={i}>
-                  <AgentMarkdown text={text} />
-                </li>
-              ))}
-            </Instructions>
+            {step.instructions.length > 0 && (
+              <Instructions>
+                {step.instructions.map((text, i) => (
+                  <li key={i}>
+                    <AgentMarkdown text={text} />
+                  </li>
+                ))}
+              </Instructions>
+            )}
+            {mine && !done && (
+              <div className="-ml-3 flex flex-wrap sm:-ml-2">
+                <AskAbout step={step.title} />
+                <Button type="button" variant="ghost" onClick={() => set(cant ? "open" : "cant")}>
+                  {t(cant ? "setup.canAfterAll" : "setup.cant")}
+                </Button>
+              </div>
+            )}
           </Collapsible.Content>
         )}
       </Collapsible.Root>

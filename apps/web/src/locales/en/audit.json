@@ -61,6 +61,7 @@
     },
     "conversation": {
       "shared": "Conversation shared with the workspace",
+      "stepDeclined": "Setup step the person can’t do",
       "stepTicked": "Setup step ticked",
       "stepUnticked": "Setup step unticked",
       "unshared": "Conversation no longer shared"

@@ -4,7 +4,7 @@ import { z } from "zod";
 import { askAgain } from "../agents/tool-ask.ts";
 import { toolHolder } from "../agents/usage.ts";
 import { McpServerName } from "@dispand/runner-protocol";
-import { runs, tools as toolsTable } from "../db/schema.ts";
+import { runs, SETUP_STEP_STATES, tools as toolsTable } from "../db/schema.ts";
 import type { AuditDetails } from "../audit/model.ts";
 import { calledBy, recordAudit } from "../audit/record.ts";
 import { recordSignedIn } from "../audit/tool-call.ts";
@@ -548,12 +548,12 @@ const setupReadinessOf = memberProcedure
   });
 
 /**
- * Ticks or unticks a step the agent asked of the conversation's person (`platform/setup-steps.ts`): theirs alone, whoever
+ * Ticks or unticks a step the agent asked of the conversation's person (`platform/setup-steps.ts`), or says they can't do it: theirs alone, whoever
  * reads the conversation. It approves nothing: once no required step is left, the agent carries on.
  */
 const tickSetupStep = memberProcedure
   .use(notJob)
-  .input(z.object({ runId: z.string().max(100), stepId: z.string().max(100), done: z.boolean() }))
+  .input(z.object({ runId: z.string().max(100), stepId: z.string().max(100), state: z.enum(SETUP_STEP_STATES) }))
   .handler(async ({ input, context }) => {
     await ownRun(context, input.runId);
     if (!(await tickStep(context, calledBy(context), input))) throw runNotFound();

@@ -243,7 +243,10 @@
   title, line and instructions. They add the card as an applied item does, without any proposal; an
   open required one keeps `ready` false. The card shows their words as `AgentText` does. Their
   person ticks them with `tools.tickSetupStep` (their own run only, as `ownRun` says), audited as
-  `conversation.stepTicked` and `conversation.stepUnticked` with the step's id and whether it is required, never its words. The Job reads it with
+  `conversation.stepTicked` and `conversation.stepUnticked` with the step's id and whether it is
+  required, never its words, or say they can't do one (`cant`, `conversation.stepDeclined`): with the
+  agent's `otherwise` (what it does instead) it holds nothing back; without one it wakes the agent at
+  once, and holds `ready` back until the agent removes it. The Job reads it with
   `setup_readiness` (`configure`) and in `proposal_apply`'s output (`setup`); its person with
   `tools.setupReadiness`, their own run only. The card (`components/chat/SetupPart.tsx`) reads
   it live and puts each step's action in place: `ToolSignIn` with the run's id, so the callback

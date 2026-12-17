@@ -36,7 +36,7 @@ const counts = meter("engine");
  * wrote, saying it is Dispand's and not the person's.
  */
 export const WAKE_TEXT =
-  "[Dispand, not the person] A step of this conversation's setup was just completed: a tool signed in or its settings saved, a model or a runner connected, a drafted agent set up, or every step you asked the person to do ticked (their word that it is done: nothing checked it). Read setup_readiness, then carry on with what the setup still needs, or tell the person it is ready.";
+  "[Dispand, not the person] A step of this conversation's setup was just completed: a tool signed in or its settings saved, a model or a runner connected, a drafted agent set up, every step you asked the person to do ticked (their word that it is done: nothing checked it), or one they can't do. Read setup_readiness, then carry on with what the setup still needs, or tell the person it is ready.";
 
 /** What a run's chat calls on the engine and its parts, looked up when called. */
 type Host = {

@@ -53,7 +53,8 @@ async function world(placement: "chat" | "button" = "chat") {
     if (!made.ok) throw new Error(made.error);
     return (made.output as Readiness).asked;
   };
-  const tick = (stepId: string, done = true, as: typeof context = context) => call(router.tools.tickSetupStep, { runId, stepId, done }, { context: as });
+  const tick = (stepId: string, state: "open" | "done" | "cant" = "done", as: typeof context = context) =>
+    call(router.tools.tickSetupStep, { runId, stepId, state }, { context: as });
   const read = (as: typeof context = context) => call(router.tools.setupReadiness, { runId }, { context: as });
   const wakes = async () =>
     (
@@ -73,8 +74,8 @@ test("an agent lists steps with no proposal: the conversation gets one card, and
   const w = await world();
   const [sender, responder] = await w.ask([SENDER, RESPONDER]);
   expect([sender, responder]).toEqual([
-    { id: expect.any(String), ...SENDER, required: true, state: "open", changedAt: null },
-    { id: expect.any(String), title: RESPONDER.title, note: null, instructions: [], required: false, state: "open", changedAt: null },
+    { id: expect.any(String), ...SENDER, otherwise: null, required: true, state: "open", changedAt: null },
+    { id: expect.any(String), title: RESPONDER.title, note: null, instructions: [], otherwise: null, required: false, state: "open", changedAt: null },
   ]);
   const [vat] = (await w.ask([{ title: "Find your VAT number" }])).slice(2);
   expect(await w.read()).toMatchObject({ made: false, asked: [sender, responder, vat], ready: false });
@@ -125,9 +126,9 @@ test("a last step ticked while a turn runs wakes the agent at that turn's end; u
   expect(await w.wakes()).toBe(1);
 
   await w.starts("woken");
-  await w.tick(step!.id, false);
+  await w.tick(step!.id, "open");
   await w.tick(step!.id);
-  await w.tick(step!.id, false);
+  await w.tick(step!.id, "open");
   await w.ends("woken");
   expect(await w.wakes()).toBe(1);
   expect(await w.rows("conversation.stepUnticked")).toHaveLength(2);
@@ -136,6 +137,47 @@ test("a last step ticked while a turn runs wakes the agent at that turn's end; u
   await w.tick(step!.id);
   expect(await w.tool("setup_readiness", {})).toMatchObject({ ok: true, output: { ready: true, asked: [{ state: "done" }] } });
   await w.ends("reads");
+  expect(await w.wakes()).toBe(1);
+});
+
+test("a step its person can't do: with another way, it counts as settled; without one, the agent is woken to find it, and the setup waits", async () => {
+  const w = await world();
+  const OTHERWISE = "I'll reply from your own address instead.";
+  const [sender, vat] = await w.ask([{ ...SENDER, otherwise: OTHERWISE }, { title: "Find your VAT number" }, RESPONDER]);
+  // Another required step is left.
+  await w.tick(sender!.id, "cant");
+  expect(await w.wakes()).toBe(0);
+  expect(await w.read()).toMatchObject({ ready: false, asked: [{ state: "cant", otherwise: OTHERWISE }, { state: "open" }, { state: "open" }] });
+
+  await w.tick(vat!.id, "cant");
+  expect(await w.wakes()).toBe(1);
+  expect(await w.read()).toMatchObject({ ready: false });
+  // The agent does without it: what is left is settled.
+  await w.starts("woken");
+  expect((await w.ask([], [vat!.id])).map((s) => s.state)).toEqual(["cant", "open"]);
+  await w.ends("woken");
+  expect(await w.read()).toMatchObject({ ready: true });
+
+  // They can after all: to do again, then done, which lets the agent go on.
+  await w.tick(sender!.id, "open");
+  expect(await w.read()).toMatchObject({ ready: false });
+  await w.tick(sender!.id);
+  expect(await w.wakes()).toBe(2);
+  const declined = await w.rows("conversation.stepDeclined");
+  expect(declined.map((r) => r.details)).toEqual([
+    { setupStepId: sender!.id, elementKind: "required" },
+    { setupStepId: vat!.id, elementKind: "required" },
+  ]);
+});
+
+test("a step with no other way, said during a turn, still reaches the agent when another step is to do again", async () => {
+  const w = await world();
+  const [sender, vat] = await w.ask([SENDER, { title: "Find your VAT number" }]);
+  await w.tick(sender!.id);
+  await w.starts("busy");
+  await w.tick(vat!.id, "cant");
+  await w.tick(sender!.id, "open");
+  await w.ends("busy");
   expect(await w.wakes()).toBe(1);
 });
 
@@ -155,13 +197,13 @@ test("only the conversation's person ticks: who reads a shared one sees the step
   const [step] = await w.ask([SENDER]);
   const bo = { ...(await personContext(w.context, "bo", "manager")), engine: w.engine };
   await expect(w.read(bo)).rejects.toMatchObject({ code: "NOT_FOUND" });
-  await expect(w.tick(step!.id, true, bo)).rejects.toMatchObject({ code: "NOT_FOUND" });
+  await expect(w.tick(step!.id, "done", bo)).rejects.toMatchObject({ code: "NOT_FOUND" });
   await w.db.update(runs).set({ sharedAt: new Date() }).where(eq(runs.id, w.runId));
   expect(await w.read(bo)).toMatchObject({ asked: [step] });
-  await expect(w.tick(step!.id, true, bo)).rejects.toMatchObject({ code: "NOT_FOUND" });
+  await expect(w.tick(step!.id, "done", bo)).rejects.toMatchObject({ code: "NOT_FOUND" });
   await expect(w.tick("sts_none")).rejects.toMatchObject({ code: "NOT_FOUND" });
   // Nor does its agent tick for them.
-  expect(await w.tool("tools_tickSetupStep", { runId: w.runId, stepId: step!.id, done: true })).toEqual({ ok: false, error: "Unknown tool" });
+  expect(await w.tool("tools_tickSetupStep", { runId: w.runId, stepId: step!.id, state: "done" })).toEqual({ ok: false, error: "Unknown tool" });
   expect(await w.read()).toMatchObject({ asked: [step] });
 });
 

@@ -40,6 +40,7 @@ export const AUDIT_ACTIONS = [
   "conversation.unshared",
   "conversation.stepTicked",
   "conversation.stepUnticked",
+  "conversation.stepDeclined",
   "platform.call",
   "tool.call",
   "tool.moved",

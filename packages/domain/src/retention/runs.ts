@@ -166,7 +166,7 @@ export const RUN_ROWS = [
     ["id", "ownerId", "runId", "agentId", "plugin", "status", "questionId", "createdAt", "settledAt"],
   ),
   // What the agent asked its person to do goes; that it did, and whether it was done, stays.
-  rows(setupSteps, ["title", "note", "instructions"], ["id", "position", "runId", "required", "state", "createdAt", "changedAt"]),
+  rows(setupSteps, ["title", "note", "instructions", "otherwise"], ["id", "position", "runId", "required", "state", "createdAt", "changedAt"]),
 ] as const;
 
 /**
@@ -247,7 +247,7 @@ export async function removeRunContent(db: Db, runId: string, now: Date): Promis
       .where(and(eq(questions.runId, runId), ne(questions.status, "pending")));
     // Whatever its status: a run's end withdraws a proposal still asked (`withdrawProposal`), so none waits for an answer here.
     await tx.update(proposals).set({ outcome: null, difference: null, groups: null, items: itemsKept }).where(eq(proposals.runId, runId));
-    await tx.update(setupSteps).set({ title: "", note: null, instructions: [] }).where(eq(setupSteps.runId, runId));
+    await tx.update(setupSteps).set({ title: "", note: null, instructions: [], otherwise: null }).where(eq(setupSteps.runId, runId));
     await tx.delete(cloudSessions).where(inArray(cloudSessions.stepRunId, steps));
     // No start left to resume: a reopened chat starts a fresh session, told only what is left.
     await tx.update(stepRuns).set({ start: null, outputs: null, error: null }).where(eq(stepRuns.runId, runId));

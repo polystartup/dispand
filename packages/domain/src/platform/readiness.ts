@@ -54,7 +54,10 @@ export type SetupStep =
 export type DoneStep = { kind: "tool" | "draft"; id: string; name: string; at: Date | null };
 
 /** A step the agent asked of its person (`setup_steps`): the agent's words, and the person's own word on whether it is done. */
-export type AskedStep = Pick<typeof setupSteps.$inferSelect, "id" | "title" | "note" | "instructions" | "required" | "state" | "changedAt">;
+export type AskedStep = Pick<typeof setupSteps.$inferSelect, "id" | "title" | "note" | "instructions" | "otherwise" | "required" | "state" | "changedAt">;
+
+/** Whether an asked step still holds the setup back: a required one not done, unless its person can't and the agent said what it does instead. */
+export const holdsBack = (s: AskedStep): boolean => s.required && s.state !== "done" && !(s.state === "cant" && s.otherwise !== null);
 
 const askedSteps = (db: PlatformApp["db"], runId: string): Promise<AskedStep[]> =>
   db
@@ -63,6 +66,7 @@ const askedSteps = (db: PlatformApp["db"], runId: string): Promise<AskedStep[]> 
       title: setupSteps.title,
       note: setupSteps.note,
       instructions: setupSteps.instructions,
+      otherwise: setupSteps.otherwise,
       required: setupSteps.required,
       state: setupSteps.state,
       changedAt: setupSteps.changedAt,
@@ -82,7 +86,7 @@ export type Readiness = {
   steps: SetupStep[];
   /** The steps already done, which nobody has to do any more. */
   done: DoneStep[];
-  /** What the agent asked its person to do, in its order, done or not: an open required one is a step left too. */
+  /** What the agent asked its person to do, in its order, done or not: each that holds the setup back (`holdsBack`) is a step left too. */
   asked: AskedStep[];
   /** The conversation's Questions and Approvals still waiting: each is a step too. */
   waiting: number;
@@ -310,7 +314,7 @@ export function setupReadiness(app: ReadinessApp, workspaceId: string, runId: st
     ];
     for (const t of rows) if (!blocksSetup(t) && signInOf(t) === "connected") done.push({ kind: "tool", id: t.id, name: t.name, at: t.signedInAt });
     const any = made || asked.length > 0;
-    const toDo = asked.filter((s) => s.required && s.state === "open").length;
+    const toDo = asked.filter(holdsBack).length;
     const ready = any && steps.length === 0 && toDo === 0 && open.length === 0;
     span.setAttributes({ "dispand.setup.steps": steps.length + toDo, "dispand.setup.waiting": open.length });
     counts.counter("dispand.setup.readiness").add(1, { "dispand.result": !any ? "none" : ready ? "ready" : "steps" });
