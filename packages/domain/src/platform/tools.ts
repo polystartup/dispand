@@ -1087,6 +1087,8 @@ export const NOT_TOOLS: string[] = [
   "pages.rename",
   "pages.setPinned",
   "pages.delete",
+  "pages.versions",
+  "pages.restore",
   // What an approved page's code calls, as the person who has it open.
   "pages.use",
   "widgets.create",

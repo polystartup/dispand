@@ -1,14 +1,15 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { Ellipsis, MessageSquareText, Pencil, Pin, PinOff, Trash2 } from "lucide-react";
+import { Ellipsis, History, MessageSquareText, Pencil, Pin, PinOff, Trash2 } from "lucide-react";
 import { useRef, useState, type Ref } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { orpc } from "../../lib/api.ts";
+import { PageVersions } from "./PageVersions.tsx";
 
-/** A page's "…" menu: Ask for a change (`onAsk`, of a built page) opens a conversation, Rename starts the title's inline edit, Delete asks first, then goes to the list of pages. */
+/** A page's "…" menu: of a built page, Ask for a change (`onAsk`) opens a conversation and Versions goes back to an earlier one (`onRestored`); Rename starts the title's inline edit, Delete asks first, then goes to the list of pages. */
 export function PageMenu({
   page,
   built,
@@ -16,6 +17,7 @@ export function PageMenu({
   onPin,
   onRename,
   onAsk,
+  onRestored,
   ref,
 }: {
   page: { id: string; title: string };
@@ -24,10 +26,12 @@ export function PageMenu({
   onPin: () => void;
   onRename: () => void;
   onAsk: () => void;
+  onRestored?: () => void;
   ref: Ref<HTMLButtonElement>;
 }) {
   const { t } = useTranslation(["dashboard", "common"]);
   const [confirming, setConfirming] = useState(false);
+  const [versions, setVersions] = useState(false);
   const renaming = useRef(false);
   const queryClient = useQueryClient();
   const navigate = useNavigate();
@@ -66,6 +70,11 @@ export function PageMenu({
               <MessageSquareText aria-hidden /> {t("page.askChange")}
             </DropdownMenuItem>
           )}
+          {built && (
+            <DropdownMenuItem onSelect={() => setVersions(true)} className="text-[13px]">
+              <History aria-hidden /> {t("page.versions")}
+            </DropdownMenuItem>
+          )}
           <DropdownMenuItem onSelect={() => (renaming.current = true)} className="text-[13px]">
             <Pencil aria-hidden /> {t("page.rename")}
           </DropdownMenuItem>
@@ -74,6 +83,7 @@ export function PageMenu({
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
+      {versions && <PageVersions page={page} onClose={() => setVersions(false)} onRestored={onRestored} />}
       <Dialog open={confirming} onOpenChange={setConfirming}>
         <DialogContent>
           <DialogTitle>{t(built ? "page.deleteBuiltTitle" : "page.deleteTitle", { title: page.title })}</DialogTitle>

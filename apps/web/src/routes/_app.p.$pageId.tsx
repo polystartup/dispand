@@ -34,10 +34,15 @@ function Page() {
 type LoadedPage = Awaited<ReturnType<typeof api.pages.get>>;
 
 function Loaded({ page }: { page: LoadedPage }) {
-  const heading = (
-    <PageTitle page={page} built={page.built !== null} inputClass="bg-transparent text-[28px] font-semibold leading-tight tracking-tight">
+  const heading = (onRestored?: () => void) => (
+    <PageTitle
+      page={page}
+      built={page.built !== null}
+      onRestored={onRestored}
+      inputClass="bg-transparent text-[28px] font-semibold leading-tight tracking-tight"
+    >
       {(title) => <h1 className="truncate text-[28px] font-semibold leading-tight tracking-tight">{title}</h1>}
     </PageTitle>
   );
-  return page.built ? <BuiltPage id={page.id} latest={page.built} heading={heading} /> : <PageView page={page} heading={heading} />;
+  return page.built ? <BuiltPage page={page} latest={page.built} heading={heading} /> : <PageView page={page} heading={heading()} />;
 }

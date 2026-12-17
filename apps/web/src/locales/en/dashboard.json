@@ -45,6 +45,11 @@
     "changeDraft": "Change the page “{{title}}”: ",
     "newVersion": "A new version is ready",
     "reload": "Reload",
+    "versions": "Versions",
+    "tableGone": "This page uses a table that was deleted.",
+    "askFix": "Ask for a fix",
+    "fixDraft": "Fix the page “{{title}}”, it has an error: ",
+    "usePrevious": "Use the previous version",
     "rename": "Rename",
     "delete": "Delete",
     "deleteTitle": "Delete “{{title}}” and its widgets?",
@@ -57,6 +62,19 @@
     "deleteFailed": "Could not delete the page. Try again.",
     "deletePage": "Delete page",
     "layoutFailed": "Could not save the layout: the widgets are back where they were saved. Move them again to retry."
+  },
+  "versions": {
+    "title": "Versions of {{title}}",
+    "text": "Each one was approved by a person. The last 20 are kept.",
+    "approvedBy": "Approved by {{person}}",
+    "approvedByGone": "Approved by someone who was removed",
+    "inUse": "In use",
+    "use": "Use this version",
+    "useOf": "Use the version of {{date}}",
+    "failed": "Could not load the versions. Close this and try again.",
+    "useTitle": "Use the version of {{date}}?",
+    "useText": "It replaces the page for everyone. The rows in your tables stay as they are.",
+    "useFailed": "Could not use this version. The page may have changed: try again."
   },
   "addTo": {
     "button": "Add to a page",

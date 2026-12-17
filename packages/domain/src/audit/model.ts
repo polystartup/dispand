@@ -57,6 +57,7 @@ export const AUDIT_ACTIONS = [
   "page.renamed",
   "page.deleted",
   "page.used",
+  "page.restored",
   "plugin.decided",
   "plugin.nativeGranted",
   "plugin.nativeApproved",

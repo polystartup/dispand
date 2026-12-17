@@ -5,8 +5,8 @@ import { audit, pageVersions, proposals } from "../db/schema.ts";
 import { callPlatformTool, type JobIdentity } from "../platform/call.ts";
 import { proposalView } from "../platform/proposals.ts";
 import { router } from "../rpc/router.ts";
-import { KEPT_VERSIONS } from "./build.ts";
 import { approveAs, asCli, ownerContext, runnerWithClis, stemOf } from "../runners/test-support.ts";
+import { KEPT_VERSIONS } from "./versions.ts";
 
 // `pages_build`: an agent makes a page only of an artifact it showed, only once a person approved it, and the page is
 // exactly the code that person was shown.

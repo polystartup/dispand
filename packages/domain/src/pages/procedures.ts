@@ -23,6 +23,7 @@ import { StorableText } from "../text.ts";
 import { GridConfig, TableConfig } from "./config.ts";
 import { BREAKPOINTS, fits, GridPos, placeBelow } from "./layout.ts";
 import { use } from "./use.ts";
+import { missingTable, restore, versions } from "./versions.ts";
 
 const Title = z.string().trim().min(1).max(100);
 
@@ -94,18 +95,20 @@ const list = memberProcedure.handler(({ context }) =>
     .orderBy(asc(pagesTable.createdAt), asc(pagesTable.id)),
 );
 
-/** A page: its widgets, or the version of it that runs (`built`). */
+/** A page: its widgets, or the version of it that runs (`built`), with whether a table it names is gone (`tableGone`). */
 const get = memberProcedure.input(z.object({ id: z.string() })).handler(async ({ input, context }) => {
   const { id, ownerId, title } = await requirePage(context.db, context.actorId, context.access.workspaceId, input.id);
   if (ownerId === null) {
     const [built] = await context.db
-      .select({ version: pageVersions.version, code: pageVersions.code, by: agents.name })
+      .select({ version: pageVersions.version, code: pageVersions.code, powers: pageVersions.powers, by: agents.name })
       .from(pageVersions)
       .leftJoin(agents, eq(agents.id, pageVersions.agentId))
       .where(eq(pageVersions.pageId, id))
       .orderBy(desc(pageVersions.version))
       .limit(1);
-    return { id, ownerId, title, built: built!, widgets: [] };
+    const { powers, ...version } = built!;
+    const tableGone = (await missingTable(context.db, context.access.workspaceId, powers)) !== undefined;
+    return { id, ownerId, title, built: { ...version, tableGone }, widgets: [] };
   }
   const rows = await context.db.select().from(widgetsTable).where(eq(widgetsTable.pageId, id)).orderBy(asc(widgetsTable.createdAt), asc(widgetsTable.id));
   return { id, ownerId, title, built: null, widgets: rows.map(toWidget) };
@@ -157,7 +160,7 @@ const removePage = memberProcedure.input(z.object({ id: z.string() })).handler(a
   });
 });
 
-export const pages = { list, get, create: createPage, rename: renamePage, setPinned, delete: removePage, use };
+export const pages = { list, get, create: createPage, rename: renamePage, setPinned, delete: removePage, use, versions, restore };
 
 const createForm = z.object({ pageId: z.string(), type: z.literal("workflow-form"), workflowId: z.string(), title: Title.optional() });
 const createTriggerForm = z.object({ pageId: z.string(), type: z.literal("trigger-form"), triggerId: z.string(), title: Title.optional() });

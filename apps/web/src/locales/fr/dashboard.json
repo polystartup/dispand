@@ -45,6 +45,11 @@
     "changeDraft": "Modifie la page « {{title}} » : ",
     "newVersion": "Une nouvelle version est prête",
     "reload": "Recharger",
+    "versions": "Versions",
+    "tableGone": "Cette page utilise une table qui a été supprimée.",
+    "askFix": "Demander une correction",
+    "fixDraft": "Corrige la page « {{title}} », elle contient une erreur : ",
+    "usePrevious": "Utiliser la version précédente",
     "rename": "Renommer",
     "delete": "Supprimer",
     "deleteTitle": "Supprimer « {{title}} » et ses widgets ?",
@@ -57,6 +62,19 @@
     "deleteFailed": "Impossible de supprimer la page. Réessayez.",
     "deletePage": "Supprimer la page",
     "layoutFailed": "Impossible d’enregistrer la disposition : les widgets sont revenus là où ils étaient enregistrés. Déplacez-les de nouveau pour réessayer."
+  },
+  "versions": {
+    "title": "Versions de {{title}}",
+    "text": "Chacune a été approuvée par une personne. Les 20 dernières sont gardées.",
+    "approvedBy": "Approuvée par {{person}}",
+    "approvedByGone": "Approuvée par une personne qui a été retirée",
+    "inUse": "Utilisée",
+    "use": "Utiliser cette version",
+    "useOf": "Utiliser la version du {{date}}",
+    "failed": "Impossible de charger les versions. Fermez cette fenêtre et réessayez.",
+    "useTitle": "Utiliser la version du {{date}} ?",
+    "useText": "Elle remplace la page pour tout le monde. Les lignes de vos tables restent telles quelles.",
+    "useFailed": "Impossible d’utiliser cette version. La page a peut-être changé : réessayez."
   },
   "addTo": {
     "button": "Ajouter à une page",
