@@ -1,3 +1,4 @@
+import { ORPCError } from "@orpc/server";
 import { and, type Column, desc, eq, exists, gt, isNotNull, isNull, not, or, type SQL, sql } from "drizzle-orm";
 import type { AuditDetails } from "../audit/model.ts";
 import { type AuditEntry, recordAudit } from "../audit/record.ts";
@@ -181,7 +182,7 @@ export async function answererOf(
   return person ? { you: by.userId === readerId, name: person.name } : null;
 }
 
-/** What a second answer to a notice of this workspace is told: who gave the first, when it was a person still there. */
+/** The refusal of a second answer to a notice of this workspace: who gave the first, when it was a person still there. */
 export async function alreadyAnswered(db: Db | Tx, workspaceId: string, questionId: string, readerId: string) {
   const [row] = await db
     .select()
@@ -190,7 +191,8 @@ export async function alreadyAnswered(db: Db | Tx, workspaceId: string, question
     .where(eq(questions.id, questionId));
   const q = row?.questions as NoticeRow | undefined;
   const by = q && (await answererOf(db, workspaceId, q, readerId));
-  return by ? message("questions.answer.answeredBy", { name: by.name }) : message("questions.answer.notPending");
+  if (by) return new ORPCError("CONFLICT", message("questions.answer.answeredBy", { name: by.name }));
+  return new ORPCError("CONFLICT", message("questions.answer.notPending"));
 }
 
 /** A notice as the Inbox lists it: what it says (but whose work reopened it), who closed it (`by`) and when. `hidden`: what its reader isn't told (`hiddenSource`). */
