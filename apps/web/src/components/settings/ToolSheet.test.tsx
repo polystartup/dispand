@@ -224,6 +224,18 @@ test("a client id the server refuses can be corrected and tried again: what this
   expect(fake.tools.update.mock.calls[0]![0]).toMatchObject({ reviewed: "with-mine-again" });
 });
 
+test("a connected tool whose new client can't sign in is shown as not connected any more", async () => {
+  fake.tools.authorize.mockRejectedValueOnce(Object.assign(new Error("no"), { code: "BAD_REQUEST", data: { key: "tools.noSignIn", reviewed: "with-mine" } }));
+  sheet({ ...tool, oauthStatus: "connected" });
+  const user = userEvent.setup();
+  expect(screen.getByText("Connected.")).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: "Enter a client id" }));
+  await user.type(screen.getByLabelText("Client id"), "other");
+  await user.click(screen.getByRole("button", { name: "Re-authorize" }));
+  expect(await screen.findByText(/Not connected yet/)).toBeTruthy();
+  expect(screen.queryByText("Connected.")).toBeNull();
+});
+
 const withKey = {
   id: "firecrawl",
   kind: "http",
