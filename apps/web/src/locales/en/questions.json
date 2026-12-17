@@ -36,6 +36,7 @@
     "confirm": "Asked to confirm its values"
   },
   "answer": {
+    "replied": "Answered in the conversation, not approved",
     "checkpoint": {
       "allow": "Went on",
       "allow-always": "Went on, without asking again",
@@ -168,11 +169,7 @@
     "refusedCount_one": "{{count}} change was refused.",
     "refusedCount_other": "{{count}} changes were refused.",
     "contentRemoved": "Retention removed this change’s content.",
-    "requestChanges": "Request changes",
     "decline": "Decline",
-    "feedback": "What should change?",
-    "feedbackTooLong": "Keep feedback to {{max}} characters or fewer.",
-    "sendFeedback": "Send feedback",
     "intro": "The agent asks you to approve these changes. Approving lets it make exactly these, once each.",
     "says": "The agent says:",
     "notForYou": "This asks for a proposal to be approved. Only the person it was sent to can read and answer it.",
@@ -204,6 +201,8 @@
     },
     "itemRefMade": "{{what}}: <0/>",
     "notYours": "{{id}}: not one of yours",
+    "deleted": { "table": "Deleted table", "field": "Deleted field", "row": "Deleted row", "value": "Not available" },
+    "untitledRow": "Untitled row",
     "operations": {
       "created": "a row is created",
       "updated": "a row is changed",
@@ -450,8 +449,8 @@
       "harnesses_set_limit_one": "Let <0/> work on {{count}} session at once.",
       "harnesses_set_limit_other": "Let <0/> work on {{count}} sessions at once.",
       "rows_create": "Add a row to <0/>.",
-      "rows_update": "Change values of the row {{id}}.",
-      "rows_delete": "Delete the rows {{ids}}.",
+      "rows_update": "Change values of the row <0/>.",
+      "rows_delete": "Delete these rows.",
       "memory_remove": "Remove the memory entry {{path}}.",
       "memory_remove_table": "Remove the memory entry {{path}} of <0/>.",
       "pages_build": "Make the page {{title}}. Anyone in this workspace can open it."

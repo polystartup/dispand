@@ -1,8 +1,15 @@
 // @vitest-environment jsdom
 import { say } from "@dispand/domain/messages/index.ts";
 import { cleanup, render, screen, within } from "@testing-library/react";
-import { afterEach, expect, test } from "vitest";
+import type { ReactNode } from "react";
+import { afterEach, expect, test, vi } from "vitest";
 import { ProposalItems, type ProposalView } from "./ProposalItems.tsx";
+
+vi.mock("@tanstack/react-router", () => ({
+  Link: ({ children, to, params, search }: { children: ReactNode; to: string; params: { tableId: string }; search: { row: string } }) => (
+    <a href={`${to.replace("$tableId", params.tableId)}?row=${search.row}`}>{children}</a>
+  ),
+}));
 
 afterEach(cleanup);
 
@@ -565,6 +572,7 @@ const named: ProposalView["names"] = {
   t1: { kind: "table", name: "Clients" },
   t2: { kind: "table", name: "Orders" },
   f1: { kind: "field", name: "Phone" },
+  r1: { kind: "row", name: "Ada" },
   a1: { kind: "agent", name: "Builder" },
   tool1: { kind: "tool", name: "Mail" },
   trg1: { kind: "trigger", name: "Daily" },
@@ -574,13 +582,13 @@ const named: ProposalView["names"] = {
 };
 const sentences: [string, Record<string, unknown>, string[], string][] = [
   ["tables_create", { name: "Matters" }, [], "Create a table named Matters."],
-  ["tables_rename", { id: "t1", name: "People" }, ["id"], "Rename Clients t1 to People."],
-  ["tables_set_primitive", { id: "t1", primitive: true }, ["id"], "Make Clients t1 a primitive table."],
-  ["tables_set_primitive", { id: "t1", primitive: false }, ["id"], "Stop Clients t1 being a primitive table."],
-  ["tables_delete", { id: "t1" }, ["id"], "Delete the table Clients t1 and its rows."],
-  ["fields_update", { id: "f1", name: "Mobile" }, ["id"], "Change the field Phone f1."],
-  ["fields_reorder", { tableId: "t1", fieldIds: ["f1"] }, ["tableId", "fieldIds"], "Reorder the fields of Clients t1."],
-  ["fields_delete", { id: "f1" }, ["id"], "Delete the field Phone f1 and its values."],
+  ["tables_rename", { id: "t1", name: "People" }, ["id"], "Rename Clients to People."],
+  ["tables_set_primitive", { id: "t1", primitive: true }, ["id"], "Make Clients a primitive table."],
+  ["tables_set_primitive", { id: "t1", primitive: false }, ["id"], "Stop Clients being a primitive table."],
+  ["tables_delete", { id: "t1" }, ["id"], "Delete the table Clients and its rows."],
+  ["fields_update", { id: "f1", name: "Mobile" }, ["id"], "Change the field Phone."],
+  ["fields_reorder", { tableId: "t1", fieldIds: ["f1"] }, ["tableId", "fieldIds"], "Reorder the fields of Clients."],
+  ["fields_delete", { id: "f1" }, ["id"], "Delete the field Phone and its values."],
   ["agents_update", { id: "a1", name: "Builder 2" }, ["id"], "Change the agent Builder a1."],
   ["agents_delete", { id: "a1" }, ["id"], "Delete the agent Builder a1 and its triggers."],
   ["agents_create", { name: "Clerk" }, [], "Create an agent named Clerk."],
@@ -634,14 +642,14 @@ const sentences: [string, Record<string, unknown>, string[], string][] = [
     "Add the server api of Pack p1 as a tool that runs on a runner.",
   ],
   ["memory_add", { scope: "workspace", path: "rules.md" }, [], "Add the memory entry rules.md."],
-  ["memory_add", { scope: "data", tableId: "t1", path: "rules.md" }, ["tableId"], "Add the memory entry rules.md of Clients t1."],
+  ["memory_add", { scope: "data", tableId: "t1", path: "rules.md" }, ["tableId"], "Add the memory entry rules.md of Clients."],
   ["memory_update", { scope: "workspace", path: "rules.md" }, [], "Rewrite the memory entry rules.md."],
-  ["memory_update", { scope: "data", tableId: "t1", path: "rules.md" }, ["tableId"], "Rewrite the memory entry rules.md of Clients t1."],
+  ["memory_update", { scope: "data", tableId: "t1", path: "rules.md" }, ["tableId"], "Rewrite the memory entry rules.md of Clients."],
   ["memory_remove", { scope: "workspace", path: "rules.md" }, [], "Remove the memory entry rules.md."],
-  ["memory_remove", { scope: "data", tableId: "t1", path: "rules.md" }, ["tableId"], "Remove the memory entry rules.md of Clients t1."],
-  ["rows_create", { tableId: "t1", values: {} }, ["tableId"], "Add a row to Clients t1."],
-  ["rows_update", { id: "r1", values: {} }, [], "Change values of the row r1."],
-  ["rows_delete", { ids: ["r1"] }, [], "Delete the rows r1."],
+  ["memory_remove", { scope: "data", tableId: "t1", path: "rules.md" }, ["tableId"], "Remove the memory entry rules.md of Clients."],
+  ["rows_create", { tableId: "t1", values: {} }, ["tableId"], "Add a row to Clients."],
+  ["rows_update", { id: "r1", values: {} }, ["id"], "Change values of the row Ada."],
+  ["rows_delete", { ids: ["r1"] }, ["ids"], "Delete these rows."],
 ];
 
 test("every kind of item reads as one whole sentence, its references by name", () => {
@@ -684,8 +692,8 @@ test("a field's sentences carry its type in words", () => {
     />,
   );
   const [create, retype] = [...container.querySelectorAll("li")].map((li) => li.querySelectorAll(":scope > p")[1]?.textContent);
-  expect(create).toMatch(/^Add the field Owner, of type .+, to Clients t1, naming rows of Orders t2\.$/);
-  expect(retype).toMatch(/^Change the type of the field Phone f1 to .+; a value the new type can't hold is cleared\.$/);
+  expect(create).toMatch(/^Add the field Owner, of type .+, to Clients, naming rows of Orders\.$/);
+  expect(retype).toMatch(/^Change the type of the field Phone to .+; a value the new type can't hold is cleared\.$/);
 });
 
 test("an agent's instruction change marks only its changed lines, other changed fields read was and becomes", () => {
@@ -848,6 +856,57 @@ test("ProposalItems › before and after lines", () => {
   expect(rows[7]).not.toContain("binding");
   // The change's raw input is never shown as a row of its own.
   expect(rows[0]).not.toContain("agent_mail");
+});
+
+test("a row reads by the names of its table, its fields and what its values point at, never by their ids", () => {
+  const { container } = render(
+    <ProposalItems
+      proposal={{
+        id: "prop_rows",
+        status: "asked",
+        names: {
+          tbl_1: { kind: "table", name: "Clients" },
+          row_1: { kind: "row", name: "Ada", detail: say("data.field.ofTable", { table: "Clients" }), tableId: "tbl_1" },
+          row_2: { kind: "row", name: "", detail: say("data.field.ofTable", { table: "Clients" }), tableId: "tbl_1" },
+        },
+        items: [
+          {
+            tool: "rows_create",
+            used: false,
+            refs: ["tableId"],
+            input: { tableId: "tbl_1", values: { fld_1: "Grace", fld_2: "c_1", fld_3: "row_9", fld_4: "x", fld_5: true, fld_6: null } },
+            cells: [
+              { field: "Name", value: "Grace" },
+              { field: "Status", value: "c_1", text: "Open" },
+              { field: "Firm", value: "row_9", text: null },
+              { field: "Other firm", value: "row_8", text: "Acme", tableId: "tbl_2" },
+              { field: null, value: "x" },
+              { field: "Active", value: true },
+              { field: "Phone", value: null },
+            ],
+          },
+          {
+            tool: "rows_update",
+            used: false,
+            refs: ["id"],
+            input: { id: "row_1", values: { fld_1: 12345.6789 } },
+            cells: [{ field: "Age", value: 12345.6789 }],
+          },
+          { tool: "rows_delete", used: false, refs: ["ids"], input: { ids: ["row_1", "row_2", "row_3"] } },
+        ],
+      }}
+    />,
+  );
+  const [created, updated, deleted] = screen.getAllByRole("listitem").map((li) => li.textContent);
+  for (const part of ["Add a row to Clients", "NameGrace", "StatusOpen", "FirmNot available", "Deleted fieldx", "Activeyes", "PhoneEmpty"])
+    expect(created!.toLowerCase()).toContain(part.toLowerCase());
+  expect(updated).toContain("Change values of the row Ada (of the table Clients).");
+  expect(updated).toContain("Age12345.6789");
+  for (const part of ["Ada (of the table Clients)", "Untitled row (of the table Clients)", "Deleted row"]) expect(deleted).toContain(part);
+  expect(container.textContent).not.toMatch(/(fld|tbl|row|c)_\d/);
+  // Two rows may be called the same: each opens in its table.
+  expect(screen.getByRole("link", { name: "Untitled row" }).getAttribute("href")).toBe("/settings/data/tbl_1?row=row_2");
+  expect(screen.getByRole("link", { name: "Acme" }).getAttribute("href")).toBe("/settings/data/tbl_2?row=row_8");
 });
 
 test("a write whose values retention removed says so, and still names where it wrote", () => {

@@ -96,9 +96,10 @@ test.each(["fast", "opus"])("HarnessSheet › Codex saves the listed or typed CL
   fake.harnesses.models.mockResolvedValue([{ id: "fast", label: "Fast", efforts: ["low"] }]);
   fake.harnesses.update.mockResolvedValue(mine as never);
   const onSaved = vi.fn();
+  const onClose = vi.fn();
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-      <HarnessSheet harness={mine as never} runners={[runner]} onClose={() => {}} onSaved={onSaved} />
+      <HarnessSheet harness={mine as never} runners={[runner]} onClose={onClose} onSaved={onSaved} />
     </QueryClientProvider>,
   );
   const user = userEvent.setup();
@@ -106,16 +107,24 @@ test.each(["fast", "opus"])("HarnessSheet › Codex saves the listed or typed CL
   await user.type(screen.getByLabelText("Name"), "Reviewer");
   await user.click(screen.getByRole("combobox", { name: "CLI" }));
   await user.click(await screen.findByRole("option", { name: "Codex" }));
+  await user.click(screen.getByRole("button", { name: /^Default model/ }));
   await user.click(screen.getByRole("button", { name: "High" }));
   await user.click(await screen.findByRole("button", { name: "Fast" }));
   expect(screen.queryByRole("button", { name: "High" })).toBeNull();
   expect(screen.getByRole("button", { name: "Default" }).getAttribute("aria-pressed")).toBe("true");
   await user.click(screen.getByRole("button", { name: "Low" }));
   if (savedModel === "opus") {
-    const model = screen.getByLabelText("Default model (optional)");
+    await user.click(screen.getByRole("button", { name: "Custom model…" }));
+    const model = screen.getByLabelText("Model ID");
     await user.clear(model);
-    await user.type(model, " opus ");
+    // Enter applies the id and sends nothing.
+    await user.type(model, " opus {Enter}");
+    expect(fake.harnesses.update).not.toHaveBeenCalled();
   }
+  // Escape closes the popup alone, and the button says the choice, listed or not.
+  await user.keyboard("{Escape}");
+  expect(onClose).not.toHaveBeenCalled();
+  expect(screen.getByRole("button", { name: /^Default model/ }).textContent).toBe(`${savedModel === "fast" ? "Fast" : "opus"} · Low`);
   await user.click(screen.getByRole("button", { name: "Save" }));
   await vi.waitFor(() => expect(onSaved).toHaveBeenCalled());
   expect(fake.harnesses.update.mock.calls[0]?.[0]).toEqual({

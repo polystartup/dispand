@@ -224,7 +224,7 @@ test("a primitive needs the plugin's tables it names picked or made before", asy
   const clients = (await tableNamed(ctx, "Clients"))!;
   const preview = await call(router.plugins.setupPreview, { id: pluginId, pick: { primitives: ["Matters"] } }, { context: ctx });
   expect(preview.items[1]).toMatchObject({ input: { name: "Clients", referencesTableId: clients.id } });
-  expect(preview.names[clients.id]).toEqual({ kind: "table", name: "Clients" });
+  expect(preview.names[clients.id]).toEqual({ kind: "table", name: "Clients", detail: { text: "law-firm" } });
   remove();
 });
 

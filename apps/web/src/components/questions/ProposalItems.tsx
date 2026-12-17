@@ -1,4 +1,5 @@
 import type { Text } from "@dispand/domain";
+import { Link } from "@tanstack/react-router";
 import { Trans, useTranslation } from "react-i18next";
 import { useFormat } from "../../lib/format.ts";
 import { lineDiff } from "../../lib/line-diff.ts";
@@ -33,8 +34,10 @@ export type ProposalView = {
     /** Retention removed the row values or the memory entry it held: its input is only where it wrote. */ contentRemoved?: boolean;
     /** A page to build: the code being approved, for the person deciding. */ code?: string;
     /** An agent update's fields as they are now. */ before?: Record<string, unknown>;
+    /** A row's values by the names of their fields: `field` null for one deleted since, `text` what a choice, a row or a file is called (null once gone, or for a file the reader may not open). */
+    cells?: { field: string | null; value: unknown; text?: string | null; /** A row's table. */ tableId?: string }[];
   }[];
-  names: Record<string, { kind: string; name: string; detail?: Text }>;
+  names: Record<string, { kind: string; name: string; detail?: Text; /** A row's table. */ tableId?: string }>;
   /** The generated plugin ("Generated: <business name>") that records what the items create. */
   plugin?: string | null;
   /** The agent's words: the outcome of the request, and the difference approving makes (null on older proposals). */
@@ -121,10 +124,28 @@ export function Id({ value, items, names }: { value: unknown; items: Items; name
   return isItemRef(value) ? <ItemRef at={value.$item} items={items} names={names} /> : <Ref id={String(value)} names={names} />;
 }
 
+/** Data is read by name alone: a table, a field or a row by its id tells a person nothing. */
+const BY_NAME = new Set(["table", "field", "row"]);
+const DELETED = { tbl: "proposal.deleted.table", fld: "proposal.deleted.field", row: "proposal.deleted.row" } as const;
+
+/** A row by what it is called, opening it in its table: two rows may be called the same. */
+function RowName({ id, tableId, name }: { id: string; tableId?: string; name: string }) {
+  const { t } = useTranslation("questions");
+  const label = name || t("proposal.untitledRow");
+  if (!tableId) return label;
+  return (
+    <Link to="/settings/data/$tableId" params={{ tableId }} search={{ row: id }} target="_blank" className="underline underline-offset-2">
+      {label}
+    </Link>
+  );
+}
+
 function Ref({ id, names }: { id: string; names: ProposalView["names"] }) {
   const text = useText();
   const { t } = useTranslation("questions");
   const found = names[id];
+  const prefix = id.split("_")[0]!;
+  if (!found && Object.hasOwn(DELETED, prefix)) return <span className="text-faint">{t(DELETED[prefix as keyof typeof DELETED])}</span>;
   if (!found) {
     return (
       <span role="alert" className="font-medium text-danger">
@@ -134,8 +155,14 @@ function Ref({ id, names }: { id: string; names: ProposalView["names"] }) {
   }
   return (
     <span>
-      {found.name}
-      {found.detail ? ` (${text(found.detail)})` : ""} <span className="font-mono text-[12px] text-faint">{id}</span>
+      {found.kind === "row" ? <RowName id={id} tableId={found.tableId} name={found.name} /> : found.name}
+      {found.detail ? ` (${text(found.detail)})` : ""}
+      {!BY_NAME.has(found.kind) && (
+        <>
+          {" "}
+          <span className="font-mono text-[12px] text-faint">{id}</span>
+        </>
+      )}
     </span>
   );
 }
@@ -226,6 +253,35 @@ export function Sentence({ item, items, names, orTitle }: { item: Items[number];
         ))}
       />
     </p>
+  );
+}
+
+/** The values of a row, each under the name of its field. */
+function Cells({ cells, items, names }: { cells: NonNullable<Items[number]["cells"]>; items: Items; names: ProposalView["names"] }) {
+  const { t } = useTranslation("questions");
+  if (cells.length === 0) return <span className="text-faint">{t("proposal.none")}</span>;
+  return (
+    <dl className="grid grid-cols-[fit-content(40%)_minmax(0,1fr)] gap-x-3 gap-y-1.5 rounded-lg bg-hover p-2">
+      {cells.map(({ field, value, text, tableId }, i) => (
+        <div key={i} className="contents">
+          <dt className={field === null ? "text-faint" : "text-muted"}>{field ?? t("proposal.deleted.field")}</dt>
+          <dd className="min-w-0">
+            {value === null || (Array.isArray(value) && value.length === 0) ? (
+              <span className="text-faint">{t("proposal.empty")}</span>
+            ) : text === null ? (
+              <span className="text-faint">{t("proposal.deleted.value")}</span>
+            ) : tableId !== undefined && typeof value === "string" ? (
+              <RowName id={value} tableId={tableId} name={text ?? ""} />
+            ) : typeof value === "number" ? (
+              // Exactly as it will be saved.
+              String(value)
+            ) : (
+              <Value name="" value={text === undefined ? value : text || t("proposal.untitledRow")} items={items} names={names} isRef={false} address={false} />
+            )}
+          </dd>
+        </div>
+      ))}
+    </dl>
   );
 }
 
@@ -587,6 +643,8 @@ export function ProposalItems({ proposal, only, label }: { proposal: ProposalVie
                             <Targets value={value} />
                           ) : item.tool.startsWith("fields_") && name === "type" && typeof value === "string" ? (
                             <span>{fieldType(value as FieldType)}</span>
+                          ) : name === "values" && item.cells ? (
+                            <Cells cells={item.cells} items={proposal.items} names={proposal.names} />
                           ) : (
                             <Value
                               name={name}

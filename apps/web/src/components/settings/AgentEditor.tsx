@@ -5,13 +5,14 @@ import { revalidateLogic, useForm, useSelector } from "@tanstack/react-form";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { Lock, X } from "lucide-react";
-import { useState } from "react";
+import { useState, type ComponentProps } from "react";
 import type { i18n } from "i18next";
 import { Trans, useTranslation } from "react-i18next";
 import { z } from "zod";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { HarnessModelPicker } from "./HarnessModelPicker.tsx";
+import { PickerField } from "./PickerPopup.tsx";
 import { Textarea } from "@/components/ui/textarea";
 import type { api } from "../../lib/api.ts";
 import { orpc } from "../../lib/api.ts";
@@ -242,7 +243,7 @@ export function AgentEditor({
             </FormField>
           )}
         </form.Field>
-        <HarnessModelPicker
+        <ModelSetting
           harnessId={values.harnessId}
           model={values.model}
           effort={values.effort}
@@ -439,6 +440,21 @@ export function AgentEditor({
         </div>
       </form>
     </>
+  );
+}
+
+/** The agent's harness, model and effort: a button saying them, which opens the chat's lists. */
+function ModelSetting(picker: Omit<ComponentProps<typeof HarnessModelPicker>, "oneColumn" | "agentPicker" | "disabledModelSelection">) {
+  const { t } = useTranslation(["agents", "harnesses"]);
+  const harness = useQuery(orpc.harnesses.list.queryOptions()).data?.find((h) => h.id === picker.harnessId);
+  const effort = harness?.kind === "openai-compatible" ? null : picker.effort;
+  const value = harness
+    ? [harness.name, picker.model || harness.model || t("model.cliDefault"), effort && t(`harnesses:cloud.${effort}`)].filter(Boolean).join(" · ")
+    : t("model.pickHarness");
+  return (
+    <PickerField label={t("model.model")} value={value} className="w-[40rem]">
+      {(oneColumn) => <HarnessModelPicker {...picker} oneColumn={oneColumn} />}
+    </PickerField>
   );
 }
 

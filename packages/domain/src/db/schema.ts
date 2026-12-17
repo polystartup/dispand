@@ -1359,7 +1359,9 @@ export const proposals = pgTable(
  * under one enrollment, then given once by that subscriber (`Engine.consent`).
  */
 export type Consent = { state: "awaiting"; enrollmentId: string } | { state: "given"; enrollmentId: string; userId: string; at: string };
-export type AnsweredBy = { type: "user"; userId: string } | { type: "agent"; agentId: string; runId: string; name: string } | { type: "nobody" };
+/** `replied`: the person wrote in the conversation instead of deciding, which ends an approval as not given (`QuestionFlow.reply`). */
+export type AnsweredBy =
+  { type: "user"; userId: string; replied?: true } | { type: "agent"; agentId: string; runId: string; name: string } | { type: "nobody" };
 
 /**
  * How a question outside a chat reached its addressee (`engine/routing.ts`): its hop (0 the person
