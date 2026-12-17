@@ -114,6 +114,22 @@ test("pages build › a page may do what its approved card said, on tables of it
   ]);
 });
 
+test("pages build › a page is proposed alone, so its card always shows what it may do", async () => {
+  const s = await setup();
+  const artifactId = await s.show(CODE);
+  for (const tool of ["pages_build", "mcp__job__pages_build"])
+    expect(
+      await s.tool("propose", {
+        outcome: "A stock page and its table",
+        difference: "Everyone sees it.",
+        items: [
+          { tool: "tables_create", input: { name: "Warehouses" } },
+          { tool, input: { artifactId, title: "Stock", powers: { read: "all" } } },
+        ],
+      }),
+    ).toMatchObject({ ok: false, error: expect.stringContaining("a proposal of its own") });
+});
+
 test("pages build › refuses another Job's artifact, an image, and a handler that would never run", async () => {
   const s = await setup();
   expect(await s.propose("art_missing")).toMatchObject({ ok: false, error: expect.stringContaining("names no artifact of this Job") });
