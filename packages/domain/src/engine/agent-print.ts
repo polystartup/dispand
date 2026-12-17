@@ -108,8 +108,8 @@ export async function agentUpdated(db: Db, run: RunRow, def: WorkflowDef | null)
 }
 
 /**
- * Keeps the hash of the agent as its person knows it, once their message went: one read before it, so a change made meanwhile is
- * said after it. Not kept, the line is only said again. `first`: their first message, whose hash another tab's doesn't replace.
+ * Keeps the hash of the agent as its person knows it: one read before their message goes, so a change made meanwhile is said after
+ * it. Not kept, the line is only said again. `first`: with their first message, unless another sent at once kept its own.
  */
 export const keepPrint = (db: Db, runId: string, print: string, first: boolean): Promise<unknown> =>
   db
