@@ -2267,10 +2267,6 @@ export const agentTools = pgTable(
     toolId: text("tool_id")
       .notNull()
       .references(() => tools.id),
-    // Until 0189, what the agent may do with it: now `agent_tool_decisions`. Read by nothing, and gone a release later.
-    unasked: jsonb("unasked").$type<string[]>().notNull().default([]),
-    denied: jsonb("denied").$type<string[]>().notNull().default([]),
-    strictTarget: text("strict_target"),
   },
   (t) => [primaryKey({ columns: [t.agentId, t.toolId] }), index("agent_tools_tool_idx").on(t.toolId)],
 );
@@ -2317,31 +2313,6 @@ export const agentTables = pgTable(
       .references(() => tables.id, { onDelete: "cascade" }),
   },
   (t) => [primaryKey({ columns: [t.agentId, t.tableId] }), index("agent_tables_table_idx").on(t.tableId)],
-);
-
-/** Until 0189, what an agent may do with a tool its skills bring: now `agent_tool_decisions`. Read by nothing, and gone a release later. */
-export const agentSkillToolPermissions = pgTable(
-  "agent_skill_tool_permissions",
-  {
-    agentId: text("agent_id")
-      .notNull()
-      .references(() => agents.id, { onDelete: "cascade" }),
-    skillPackageId: text("skill_package_id")
-      .notNull()
-      .references(() => skillPackages.id, { onDelete: "cascade" }),
-    toolId: text("tool_id")
-      .notNull()
-      .references(() => tools.id, { onDelete: "cascade" }),
-    target: text("target").notNull(),
-    unasked: jsonb("unasked").$type<string[]>().notNull().default([]),
-    denied: jsonb("denied").$type<string[]>().notNull().default([]),
-    strictTarget: text("strict_target"),
-  },
-  (t) => [
-    primaryKey({ columns: [t.agentId, t.skillPackageId, t.toolId] }),
-    index("agent_skill_tool_permissions_package_idx").on(t.skillPackageId),
-    index("agent_skill_tool_permissions_tool_idx").on(t.toolId),
-  ],
 );
 
 /**

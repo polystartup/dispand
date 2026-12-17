@@ -1,5 +1,5 @@
 {
-  "id": "a968d1f2-6e57-4759-aa07-358bddc0d50e",
+  "id": "481e72a9-c90f-42fa-a255-79cd10f66991",
   "prevId": "50fac0c5-9e8e-477c-98e9-8f1d784acd47",
   "version": "7",
   "dialect": "postgresql",
@@ -339,143 +339,6 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.agent_skill_tool_permissions": {
-      "name": "agent_skill_tool_permissions",
-      "schema": "",
-      "columns": {
-        "agent_id": {
-          "name": "agent_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "skill_package_id": {
-          "name": "skill_package_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "tool_id": {
-          "name": "tool_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "target": {
-          "name": "target",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "unasked": {
-          "name": "unasked",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'[]'::jsonb"
-        },
-        "denied": {
-          "name": "denied",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'[]'::jsonb"
-        },
-        "strict_target": {
-          "name": "strict_target",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        }
-      },
-      "indexes": {
-        "agent_skill_tool_permissions_package_idx": {
-          "name": "agent_skill_tool_permissions_package_idx",
-          "columns": [
-            {
-              "expression": "skill_package_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "agent_skill_tool_permissions_tool_idx": {
-          "name": "agent_skill_tool_permissions_tool_idx",
-          "columns": [
-            {
-              "expression": "tool_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "agent_skill_tool_permissions_agent_id_agents_id_fk": {
-          "name": "agent_skill_tool_permissions_agent_id_agents_id_fk",
-          "tableFrom": "agent_skill_tool_permissions",
-          "tableTo": "agents",
-          "columnsFrom": [
-            "agent_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "agent_skill_tool_permissions_skill_package_id_skill_packages_id_fk": {
-          "name": "agent_skill_tool_permissions_skill_package_id_skill_packages_id_fk",
-          "tableFrom": "agent_skill_tool_permissions",
-          "tableTo": "skill_packages",
-          "columnsFrom": [
-            "skill_package_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "agent_skill_tool_permissions_tool_id_tools_id_fk": {
-          "name": "agent_skill_tool_permissions_tool_id_tools_id_fk",
-          "tableFrom": "agent_skill_tool_permissions",
-          "tableTo": "tools",
-          "columnsFrom": [
-            "tool_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "agent_skill_tool_permissions_agent_id_skill_package_id_tool_id_pk": {
-          "name": "agent_skill_tool_permissions_agent_id_skill_package_id_tool_id_pk",
-          "columns": [
-            "agent_id",
-            "skill_package_id",
-            "tool_id"
-          ]
-        }
-      },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
     "public.agent_skills": {
       "name": "agent_skills",
       "schema": "",
@@ -747,26 +610,6 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true
-        },
-        "unasked": {
-          "name": "unasked",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'[]'::jsonb"
-        },
-        "denied": {
-          "name": "denied",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'[]'::jsonb"
-        },
-        "strict_target": {
-          "name": "strict_target",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
         }
       },
       "indexes": {
@@ -3998,73 +3841,6 @@
           "value": "\"organizations\".\"content_retention_days\" between 1 and 3650"
         }
       },
-      "isRLSEnabled": false
-    },
-    "public.page_pins": {
-      "name": "page_pins",
-      "schema": "",
-      "columns": {
-        "page_id": {
-          "name": "page_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "user_id": {
-          "name": "user_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "page_pins_page_id_pages_id_fk": {
-          "name": "page_pins_page_id_pages_id_fk",
-          "tableFrom": "page_pins",
-          "tableTo": "pages",
-          "columnsFrom": [
-            "page_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "page_pins_user_id_user_id_fk": {
-          "name": "page_pins_user_id_user_id_fk",
-          "tableFrom": "page_pins",
-          "tableTo": "user",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "page_pins_page_id_user_id_pk": {
-          "name": "page_pins_page_id_user_id_pk",
-          "columns": [
-            "page_id",
-            "user_id"
-          ]
-        }
-      },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
       "isRLSEnabled": false
     },
     "public.pages": {

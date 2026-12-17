@@ -1349,8 +1349,15 @@
     {
       "idx": 192,
       "version": "7",
-      "when": 1797511514738,
-      "tag": "0192_page_pins",
+      "when": 1797512016254,
+      "tag": "0192_drop_old_tool_permissions",
+      "breakpoints": true
+    },
+    {
+      "idx": 193,
+      "version": "7",
+      "when": 1797514091037,
+      "tag": "0193_page_pins",
       "breakpoints": true
     }
   ]
