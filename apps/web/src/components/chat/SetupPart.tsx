@@ -4,10 +4,11 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Check, ChevronDown, Square } from "lucide-react";
 import { Collapsible } from "radix-ui";
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { type api, orpc } from "../../lib/api.ts";
+import { useFormat } from "../../lib/format.ts";
 import { useWorkspaces } from "../../lib/workspace.tsx";
 import { AddRunner } from "../settings/AddRunner.tsx";
 import { CatalogSettings } from "../settings/CatalogSettings.tsx";
@@ -23,8 +24,9 @@ import { useConversationPerson } from "./reader.ts";
 // server (`tools.setupReadiness`), so it says the same whatever the agent wrote. Each step has its
 // action in place: a model's key (the first-run page's), a runner (the in-app Add Runner flow, then
 // its CLI), a draft's setup, a sign-in that comes back to this conversation, or a tool's settings,
-// which go straight to the tool. What the agent asked its person to do elsewhere (`setup_steps`) is
-// listed too, for that person to tick. Showing it runs nothing.
+// which go straight to the tool. Those tick themselves (a dashed box). What the agent asked its person to
+// do elsewhere (`setup_steps`) is listed too, for that person to tick. What is done stays, ticked, and a
+// list done whole is folded once the conversation is opened again. Showing it runs nothing.
 
 type Setup = Awaited<ReturnType<typeof api.tools.setupReadiness>>;
 type Step = Setup["steps"][number];
@@ -43,7 +45,6 @@ export const SetupPart: ToolCallMessagePartComponent<Record<string, never>, Setu
   const { refetch } = setup;
   // What someone else clears here is cleared for everyone, but only its person's steps wake the conversation's agent.
   const mine = useConversationPerson() === undefined;
-  const wakes = mine ? runId : undefined;
   const seen = useRef(changed);
   useEffect(() => {
     if (seen.current === changed) return;
@@ -54,7 +55,6 @@ export const SetupPart: ToolCallMessagePartComponent<Record<string, never>, Setu
   const data = setup.data;
   // Its agent took back every step it had listed, and made nothing: there is no setup any more.
   if (data && !data.made && data.asked.length === 0 && data.steps.length === 0) return null;
-  const left = data ? data.steps.length + data.asked.filter((s) => s.required && s.state === "open").length + data.waiting : 0;
   return (
     <section aria-label={t("setup.label")} className="flex min-w-0 flex-col gap-3 rounded-xl border border-line bg-surface p-3 text-[13px]">
       {/* A later read that failed keeps the card as last read: a form in it keeps what was typed. */}
@@ -70,47 +70,130 @@ export const SetupPart: ToolCallMessagePartComponent<Record<string, never>, Setu
           {t("setup.loading")}
         </p>
       ) : (
-        <>
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-            <div className="min-w-0 flex-1">
-              <p className="break-words text-[15px] font-medium">{data.title ?? t("setup.untitled")}</p>
-              {/* Made with its first state, so only a change is announced. */}
-              <p role="status" className="text-muted">
-                {data.ready ? t(data.made ? "setup.ready" : "setup.allDone") : t("setup.steps", { count: left })}
-              </p>
-            </div>
-            <span className={`rounded-full bg-hover px-2 py-0.5 text-[12px] font-medium ${data.ready ? "text-success" : "text-muted"}`}>
-              {data.ready ? t("setup.badgeReady") : t("setup.badgeNotReady")}
-            </span>
-          </div>
-          {data.steps.map((step, i) =>
-            "tool" in step ? (
-              <UnmadeStep key={`item-${i}`} step={step} mine={mine} />
-            ) : (
-              // An agent's row keeps its key as its step changes (runner, then set-up), so an open flow stays open.
-              <div key={"toolId" in step ? `${step.kind}:${step.toolId}` : `agent:${step.name}`} className="border-t border-line pt-3">
-                {"toolId" in step ? (
-                  <ToolStep step={step} runId={wakes} />
-                ) : (
-                  // One model unblocks every draft waiting for one: its key step shows once.
-                  <AgentStep step={step} runId={wakes} keyStep={step === data.steps.find((s) => s.kind === "harness")} onDone={() => void refetch()} />
-                )}
-              </div>
-            ),
-          )}
-          {data.asked.length > 0 && (
-            <ul className="-mb-2 flex min-w-0 flex-col">
-              {data.asked.map((step) => (
-                <AskedStep key={step.id} step={step} runId={runId} mine={mine} />
-              ))}
-            </ul>
-          )}
-          {mine && data.waiting > 0 && <p className="text-muted">{t("setup.waiting", { count: data.waiting })}</p>}
-        </>
+        <Steps data={data} runId={runId} mine={mine} onDone={() => void refetch()} />
       )}
     </section>
   );
 };
+
+/** The setup's name, where it stands, and a row per step: what is done first, then what is left. */
+function Steps({ data, runId, mine, onDone }: { data: Setup; runId: string; mine: boolean; onDone: () => void }) {
+  const { t } = useTranslation("chat");
+  const { dateTime } = useFormat();
+  const left = data.steps.length + data.asked.filter((s) => s.required && s.state === "open").length + data.waiting;
+  // What a person does: an item the agent must propose again isn't one, nor a Question, which has its own card.
+  const ticked = data.asked.filter((s) => s.state === "done");
+  const done = data.done.length + ticked.length;
+  const total = done + data.steps.filter((s) => !("tool" in s)).length + data.asked.length - ticked.length;
+  const complete = data.ready && total > 0 && done === total;
+  // Folded when it was done already as the conversation opened, never under the person who just finished it.
+  const [open, setOpen] = useState(!complete);
+  if (!complete && !open) setOpen(true);
+  const times = [...data.done.map((s) => s.at), ...ticked.map((s) => s.changedAt)].map((at) => at?.getTime());
+  const finishedAt = complete && times.every((at) => at !== undefined) ? Math.max(...times) : null;
+  const count = t("setup.count", { done, total });
+  return (
+    <Collapsible.Root open={open} onOpenChange={setOpen}>
+      <div className="flex min-w-0 items-center gap-3">
+        <div className="min-w-0 flex-1">
+          <p className="break-words text-[15px] font-medium">{data.title ?? t("setup.untitled")}</p>
+          {/* Made with its first state, so only a change is announced. */}
+          <p role="status" className="text-muted">
+            {data.ready ? t(data.made ? "setup.ready" : "setup.allDone") : t("setup.steps", { count: left })}
+          </p>
+          {finishedAt !== null && <p className="text-muted">{t("setup.finishedAt", { at: dateTime(finishedAt) })}</p>}
+        </div>
+        {complete ? (
+          <Collapsible.Trigger className="group -mr-2 flex min-h-11 shrink-0 items-center gap-2 rounded-lg px-2 text-muted hover:bg-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent">
+            {count}
+            <ChevronDown size={16} aria-hidden className="motion-safe:transition-transform group-data-[state=open]:rotate-180" />
+          </Collapsible.Trigger>
+        ) : (
+          total > 0 && <span className="shrink-0 text-muted">{count}</span>
+        )}
+      </div>
+      <Collapsible.Content>
+        <ul className="-mb-2 mt-3 flex min-w-0 flex-col">
+          {data.done.map((step) => (
+            <li key={step.id} className="flex min-w-0 items-center gap-1 border-t border-line py-1">
+              <span className="-ml-3 grid size-11 shrink-0 place-items-center">
+                <span className="grid size-5 place-items-center rounded bg-accent text-accent-foreground">
+                  <Check size={14} strokeWidth={3} aria-hidden />
+                </span>
+              </span>
+              <p className="min-w-0 flex-1 break-words px-2 py-1 text-muted">
+                <span className="block text-[15px]">{step.name}</span>
+                {t(step.kind === "tool" ? "setup.toolDone" : "setup.draftDone")}
+              </p>
+            </li>
+          ))}
+          {data.steps.map((step, i) =>
+            "tool" in step ? (
+              <UnmadeStep key={`item-${i}`} step={step} mine={mine} />
+            ) : "toolId" in step ? (
+              <DetectedStep key={`${step.kind}:${step.toolId}`} step={step}>
+                <ToolStep step={step} runId={mine ? runId : undefined} />
+              </DetectedStep>
+            ) : (
+              // An agent's row keeps its key as its step changes (runner, then set-up), so an open flow stays open.
+              <DetectedStep key={`agent:${step.name}`} step={step} how={step.kind !== "harness" || step === firstModel(data)}>
+                {/* One model unblocks every draft waiting for one: its key step shows once. */}
+                <AgentStep step={step} runId={mine ? runId : undefined} keyStep={step === firstModel(data)} onDone={onDone} />
+              </DetectedStep>
+            ),
+          )}
+          {data.asked.map((step) => (
+            <AskedStep key={step.id} step={step} runId={runId} mine={mine} />
+          ))}
+        </ul>
+      </Collapsible.Content>
+      {mine && data.waiting > 0 && <p className="mt-3 text-muted">{t("setup.waiting", { count: data.waiting })}</p>}
+    </Collapsible.Root>
+  );
+}
+
+const firstModel = (data: Setup) => data.steps.find((s) => s.kind === "harness");
+
+/**
+ * A step Dispand checks itself: a dashed box nobody ticks, its action (`children`), and how to do it for who can.
+ * `how`: false for a draft waiting for the model another row asks for.
+ */
+function DetectedStep({ step, how = true, children }: { step: Exclude<Step, { tool: string }>; how?: boolean; children: ReactNode }) {
+  const { t } = useTranslation("chat");
+  const manages = useManages();
+  const kind = step.kind === "runner" && !step.draft ? "runnerAway" : step.kind;
+  return (
+    <li className="flex min-w-0 gap-1 border-t border-line py-3">
+      <span aria-hidden className="-ml-3 grid h-6 w-11 shrink-0 place-items-center">
+        <span className="size-5 rounded border-[1.5px] border-dashed border-muted" />
+      </span>
+      <div className="min-w-0 flex-1 px-2">
+        {children}
+        {how && (manages || step.kind === "tool-sign-in") && (
+          <Collapsible.Root className="-mb-2 mt-1">
+            <Collapsible.Trigger className="group -mx-2 flex min-h-11 items-center gap-2 rounded-lg px-2 text-left text-muted hover:bg-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent">
+              <span>
+                {t("setup.ticksItself")} <span className="text-foreground underline underline-offset-2">{t("setup.howTo")}</span>
+              </span>
+              <ChevronDown size={16} aria-hidden className="shrink-0 motion-safe:transition-transform group-data-[state=open]:rotate-180" />
+            </Collapsible.Trigger>
+            <Collapsible.Content className="pb-2 pt-1">
+              <Instructions>
+                {Object.values(t(`setup.how.${kind}`, { returnObjects: true, name: step.name })).map((text) => (
+                  <li key={text}>{text}</li>
+                ))}
+              </Instructions>
+            </Collapsible.Content>
+          </Collapsible.Root>
+        )}
+      </div>
+    </li>
+  );
+}
+
+const Instructions = ({ children }: { children: ReactNode }) => (
+  <ol className="flex max-w-[62ch] list-decimal flex-col gap-1.5 pl-5 text-[14px] leading-relaxed [overflow-wrap:anywhere] marker:text-muted">{children}</ol>
+);
 
 /**
  * A step the agent asked of the conversation's person: they tick it, and anyone else reads where it stands. The tick and
@@ -160,13 +243,13 @@ function AskedStep({ step, runId, mine }: { step: Setup["asked"][number]; runId:
         </div>
         {step.instructions.length > 0 && (
           <Collapsible.Content className="pb-2 pl-3 pr-2 pt-1 sm:pl-10">
-            <ol className="flex max-w-[62ch] list-decimal flex-col gap-1.5 pl-5 text-[14px] leading-relaxed [overflow-wrap:anywhere] marker:text-muted">
+            <Instructions>
               {step.instructions.map((text, i) => (
                 <li key={i}>
                   <AgentMarkdown text={text} />
                 </li>
               ))}
-            </ol>
+            </Instructions>
           </Collapsible.Content>
         )}
       </Collapsible.Root>
@@ -184,10 +267,10 @@ function UnmadeStep({ step, mine }: { step: Extract<Step, { tool: string }>; min
   const { t } = useTranslation(["chat", "questions"]);
   const what = t(`questions:proposal.titles.${step.tool}`, { defaultValue: step.tool });
   return (
-    <div className="border-t border-line pt-3">
+    <li className="border-t border-line py-3">
       <p className="break-words font-medium">{step.name ? t("setup.itemNamed", { what, name: step.name }) : what}</p>
       {mine && <p className="text-muted">{t(step.kind === "item-refused" ? "setup.itemRefused" : "setup.itemNotMade")}</p>}
-    </div>
+    </li>
   );
 }
 
@@ -259,7 +342,7 @@ function AgentStep({
   if (step.kind === "set-up")
     return (
       <div className="flex flex-wrap items-center gap-2">
-        <p className="min-w-0 flex-1">{text}</p>
+        <p className="min-w-0 flex-1 basis-56">{text}</p>
         <Button type="button" size="sm" variant="outline" onClick={() => setOpen(true)}>
           {t("setup.setUpAction")}
         </Button>
@@ -277,7 +360,7 @@ function AgentStep({
     );
   return (
     <div className="flex flex-wrap items-center gap-2">
-      <p className="min-w-0 flex-1">{text}</p>
+      <p className="min-w-0 flex-1 basis-56">{text}</p>
       {/* A made agent's own runner reconnects on its machine: a new one wouldn't move it. */}
       {step.draft && (
         <Button type="button" size="sm" variant="outline" onClick={() => setConnecting(true)}>
@@ -341,8 +424,17 @@ function ToolStep({ step, runId }: { step: Extract<Step, { toolId: string }>; ru
 
   const tool = read.data;
   if (!tool) return null;
+  // Signed in or set, and turned down since: a sign-in left half done, a key copied wrong or ended.
+  const refused = step.refused && t(step.kind === "tool-sign-in" ? "setup.signInRefused" : "setup.keyRefused", { tool: step.name });
+  // A catalog tool's form says it in place of the state it shows.
+  const inForm = step.kind !== "tool-sign-in" && manages && !!tool.catalogId;
   return (
     <>
+      {refused && !inForm && (
+        <p role="status" className="mb-2 text-danger">
+          {refused}
+        </p>
+      )}
       {step.kind === "tool-sign-in" ? (
         <ToolSignIn
           key={tool.reviewed}
@@ -353,15 +445,15 @@ function ToolStep({ step, runId }: { step: Extract<Step, { toolId: string }>; ru
           askClient={askClient}
           onConnect={(client) => void connect(client)}
         />
-      ) : manages && tool.catalogId ? (
+      ) : inForm ? (
         <>
-          <CatalogSettings tool={tool} title={t("setup.settings", { tool: step.name })} runId={runId} onSaved={() => {}} />
+          <CatalogSettings tool={tool} title={t("setup.settings", { tool: step.name })} refused={refused} runId={runId} onSaved={() => {}} />
           <p className="mt-2 text-muted">{t("setup.secret")}</p>
         </>
       ) : manages ? (
         // A server with no declared fields (a plugin's): its headers are entered on its page.
         <div className="flex flex-wrap items-center gap-2">
-          <p className="min-w-0 flex-1">{t("setup.settings", { tool: step.name })}</p>
+          <p className="min-w-0 flex-1 basis-56">{t("setup.settings", { tool: step.name })}</p>
           <Button asChild size="sm" variant="outline">
             <Link to="/settings/tools" search={{ tool: tool.id }}>
               {t("setup.openTool")}

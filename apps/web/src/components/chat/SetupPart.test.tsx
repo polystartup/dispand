@@ -75,13 +75,14 @@ function mount(role: "owner" | "member", snapshot = run(), person?: string) {
 const card = () => screen.getByRole("region", { name: "Setup" });
 
 test("SetupPart › shows the server's steps, and a sign-in leaves with the conversation it comes back to", async () => {
-  fake.tools.setupReadiness.mockResolvedValue({ made: true, title: "Software factory", steps, asked: [], waiting: 1, ready: false });
+  fake.tools.setupReadiness.mockResolvedValue({ made: true, title: "Software factory", steps, done: [], asked: [], waiting: 1, ready: false });
   fake.tools.authorize.mockResolvedValue({ url: "#signed-in" });
   const { user } = mount("owner");
   expect(await screen.findByText("Software factory")).toBeTruthy();
   // Every step and waiting Question counts.
   expect(within(card()).getByRole("status").textContent).toBe("3 steps before it can run");
-  expect(within(card()).getByText("Not ready")).toBeTruthy();
+  // A Question has its own card: only what is done here is in the count.
+  expect(within(card()).getByText("0 of 2 done")).toBeTruthy();
   expect(fake.tools.setupReadiness).toHaveBeenCalledWith({ runId: "run_1" }, expect.anything());
   expect(within(card()).getByText("1 Question waits for your answer in this conversation.")).toBeTruthy();
 
@@ -96,20 +97,19 @@ test("SetupPart › shows the server's steps, and a sign-in leaves with the conv
 });
 
 test("SetupPart › a later proposal's tool shows up without a reload, as the conversation goes on", async () => {
-  fake.tools.setupReadiness.mockResolvedValue({ made: true, title: "Software factory", steps: [], asked: [], waiting: 0, ready: true });
+  fake.tools.setupReadiness.mockResolvedValue({ made: true, title: "Software factory", steps: [], done: [], asked: [], waiting: 0, ready: true });
   const { update } = mount("owner");
   expect(await within(card()).findByText("Ready to run")).toBeTruthy();
-  expect(within(card()).getByText("Ready")).toBeTruthy();
   expect(within(card()).queryByRole("button")).toBeNull();
 
-  fake.tools.setupReadiness.mockResolvedValue({ made: true, title: "Software factory", steps: [step(gmail)], asked: [], waiting: 0, ready: false });
+  fake.tools.setupReadiness.mockResolvedValue({ made: true, title: "Software factory", steps: [step(gmail)], done: [], asked: [], waiting: 0, ready: false });
   update(run(message("m2", "tool", "proposal_apply", 3), message("m3", "assistant", "One step is left.", 4)));
   expect(await within(card()).findByRole("button", { name: "Sign in to Gmail" })).toBeTruthy();
   expect(within(card()).getByText("1 step before it can run")).toBeTruthy();
 });
 
 test("SetupPart › a member signs in and is told a manager finishes the settings; a manager opens a server with no declared fields on its page", async () => {
-  fake.tools.setupReadiness.mockResolvedValue({ made: true, title: null, steps: [...steps, step(relay)], asked: [], waiting: 0, ready: false });
+  fake.tools.setupReadiness.mockResolvedValue({ made: true, title: null, steps: [...steps, step(relay)], done: [], asked: [], waiting: 0, ready: false });
   mount("member");
   expect(await within(card()).findByText("GitHub needs its settings. A workspace manager finishes this.")).toBeTruthy();
   expect(within(card()).queryByLabelText("Personal access token")).toBeNull();
@@ -127,6 +127,7 @@ test("SetupPart › a drafted agent that needs a runner offers to connect one no
     made: true,
     title: "Software factory",
     steps: [{ kind: "runner", name: "Developer", draft: true }],
+    done: [],
     asked: [],
     waiting: 0,
     ready: false,
@@ -154,6 +155,7 @@ test("SetupPart › a draft waiting for a model shows the key step; a member rea
     made: true,
     title: null,
     steps: [{ kind: "harness", name: "Writer", draft: true }],
+    done: [],
     asked: [],
     waiting: 0,
     ready: false,
@@ -175,6 +177,7 @@ test("SetupPart › the runner flow stays open as the step turns to set-up, and 
     made: true,
     title: null,
     steps: [{ kind: "runner", name: "Developer", draft: true }],
+    done: [],
     asked: [],
     waiting: 0,
     ready: false,
@@ -189,6 +192,7 @@ test("SetupPart › the runner flow stays open as the step turns to set-up, and 
     made: true,
     title: null,
     steps: [{ kind: "set-up", name: "Developer", pluginId: "plugin_1" }],
+    done: [],
     asked: [],
     waiting: 0,
     ready: false,
@@ -214,6 +218,7 @@ test("SetupPart › a draft that can run now opens its plugin's Set up; a connec
       { kind: "harness", name: "Writer", draft: true },
       { kind: "harness", name: "Editor", draft: true },
     ],
+    done: [],
     asked: [],
     waiting: 0,
     ready: false,
@@ -241,14 +246,15 @@ test("SetupPart › an item a partly applied proposal didn't make is a step, wit
     { kind: "item-refused" as const, tool: "tables_create", name: "Issues" },
     { kind: "item-not-made" as const, tool: "fields_create", name: null },
   ];
-  fake.tools.setupReadiness.mockResolvedValue({ made: true, title: "Software factory", steps: unmade, asked: [], waiting: 0, ready: false });
+  fake.tools.setupReadiness.mockResolvedValue({ made: true, title: "Software factory", steps: unmade, done: [], asked: [], waiting: 0, ready: false });
   mount("owner");
   expect(await within(card()).findByText("Create a table: Issues")).toBeTruthy();
   expect(within(card()).getByText("Refused when it was made. Ask in this conversation to propose it again.")).toBeTruthy();
   expect(within(card()).getByText("Add a field to a table")).toBeTruthy();
   expect(within(card()).getByText("Not made yet. Ask in this conversation to go on.")).toBeTruthy();
   expect(within(card()).getByRole("status").textContent).toBe("2 steps before it can run");
-  expect(within(card()).getByText("Not ready")).toBeTruthy();
+  // The agent's to propose again, not a person's to do.
+  expect(within(card()).queryByText(/ of \d done/)).toBeNull();
 });
 
 test("SetupPart › a colleague of a shared conversation's person may clear a step, which wakes nobody's agent, and is told nothing waits for them", async () => {
@@ -256,6 +262,7 @@ test("SetupPart › a colleague of a shared conversation's person may clear a st
     made: true,
     title: "Software factory",
     ready: false,
+    done: [],
     asked: [],
     waiting: 2,
     steps: [step(gmail), { kind: "item-not-made", tool: "agents_create", name: "Clerk" }],
@@ -269,7 +276,7 @@ test("SetupPart › a colleague of a shared conversation's person may clear a st
 });
 
 test("SetupPart › settings saved on the card name its conversation, and the step done shows as Dispand's line, never as the owner's message", async () => {
-  fake.tools.setupReadiness.mockResolvedValue({ made: true, title: "Software factory", steps: [step(github)], asked: [], waiting: 0, ready: false });
+  fake.tools.setupReadiness.mockResolvedValue({ made: true, title: "Software factory", steps: [step(github)], done: [], asked: [], waiting: 0, ready: false });
   fake.tools.fillSettings.mockResolvedValue(github as never);
   const { user, update } = mount("owner");
   await user.type(await within(card()).findByLabelText("Personal access token"), "t");
@@ -287,7 +294,7 @@ test("SetupPart › settings saved on the card name its conversation, and the st
 });
 
 test("SetupPart › a model or a runner connected from the card shows as Dispand's line", async () => {
-  fake.tools.setupReadiness.mockResolvedValue({ made: true, title: null, steps: [], asked: [], waiting: 0, ready: true });
+  fake.tools.setupReadiness.mockResolvedValue({ made: true, title: null, steps: [], done: [], asked: [], waiting: 0, ready: true });
   const event = { kind: "event", event: "runner-connected", harnessId: "harness_1", name: "Codex" };
   mount("owner", run(message("e1", "user", "[Dispand, not the person] …", 3, event)));
   expect(await screen.findByText("Codex is connected on its runner")).toBeTruthy();
@@ -295,7 +302,7 @@ test("SetupPart › a model or a runner connected from the card shows as Dispand
 });
 
 test("SetupPart › a drafted agent set up from the card shows as Dispand's line", async () => {
-  fake.tools.setupReadiness.mockResolvedValue({ made: true, title: null, steps: [], asked: [], waiting: 0, ready: true });
+  fake.tools.setupReadiness.mockResolvedValue({ made: true, title: null, steps: [], done: [], asked: [], waiting: 0, ready: true });
   const event = { kind: "event", event: "agent-set-up", agentId: "agent_1", name: "Developer" };
   mount("owner", run(message("e1", "user", "[Dispand, not the person] …", 3, event)));
   expect(await screen.findByText("Developer is set up")).toBeTruthy();
@@ -308,16 +315,18 @@ const asked = (id: string, over: Record<string, unknown> = {}) => ({
   instructions: ["Open [the settings](https://mail.example/settings).", "Choose **Add**."],
   required: true,
   state: "open" as const,
+  changedAt: null,
   ...over,
 });
 
 test("SetupPart › the person opens an asked step's instructions without ticking it, then ticks it", async () => {
   const optional = asked("sts_2", { title: "Turn off the responder", note: "People get two replies.", instructions: [], required: false });
-  fake.tools.setupReadiness.mockResolvedValue({ made: false, title: null, steps: [], asked: [asked("sts_1"), optional], waiting: 0, ready: false });
+  fake.tools.setupReadiness.mockResolvedValue({ made: false, title: null, steps: [], done: [], asked: [asked("sts_1"), optional], waiting: 0, ready: false });
   fake.tools.tickSetupStep.mockResolvedValue(undefined as never);
   const { user } = mount("member");
   const box = await within(card()).findByRole<HTMLInputElement>("checkbox", { name: "Add a sender" });
-  // An optional step holds nothing back, so it isn't counted.
+  // An optional step holds nothing back, so it isn't among those left.
+  expect(within(card()).getByText("0 of 2 done")).toBeTruthy();
   expect(within(card()).getByText("1 step before it can run")).toBeTruthy();
   expect(within(card()).getByText("Optional. People get two replies.")).toBeTruthy();
 
@@ -334,6 +343,7 @@ test("SetupPart › the person opens an asked step's instructions without tickin
     made: false,
     title: null,
     steps: [],
+    done: [],
     asked: [asked("sts_1", { state: "done" }), optional],
     waiting: 0,
     ready: true,
@@ -346,16 +356,16 @@ test("SetupPart › the person opens an asked step's instructions without tickin
 });
 
 test("SetupPart › a list its agent took back whole leaves no card", async () => {
-  fake.tools.setupReadiness.mockResolvedValue({ made: false, title: null, steps: [], asked: [asked("sts_1")], waiting: 0, ready: false });
+  fake.tools.setupReadiness.mockResolvedValue({ made: false, title: null, steps: [], done: [], asked: [asked("sts_1")], waiting: 0, ready: false });
   const { update } = mount("owner");
   expect(await within(card()).findByText("Add a sender")).toBeTruthy();
-  fake.tools.setupReadiness.mockResolvedValue({ made: false, title: null, steps: [], asked: [], waiting: 0, ready: false });
+  fake.tools.setupReadiness.mockResolvedValue({ made: false, title: null, steps: [], done: [], asked: [], waiting: 0, ready: false });
   update(run(message("m2", "assistant", "No need for it any more.", 3)));
   await waitFor(() => expect(screen.queryByRole("region", { name: "Setup" })).toBeNull());
 });
 
 test("SetupPart › a tick that fails says so and leaves the box as it was", async () => {
-  fake.tools.setupReadiness.mockResolvedValue({ made: false, title: null, steps: [], asked: [asked("sts_1")], waiting: 0, ready: false });
+  fake.tools.setupReadiness.mockResolvedValue({ made: false, title: null, steps: [], done: [], asked: [asked("sts_1")], waiting: 0, ready: false });
   fake.tools.tickSetupStep.mockRejectedValue(new Error("offline"));
   const { user } = mount("owner");
   const box = await within(card()).findByRole<HTMLInputElement>("checkbox", { name: "Add a sender" });
@@ -366,11 +376,58 @@ test("SetupPart › a tick that fails says so and leaves the box as it was", asy
 
 test("SetupPart › a colleague reads the asked steps and their instructions, with nothing to tick", async () => {
   const done = asked("sts_2", { title: "Open an account", state: "done" });
-  fake.tools.setupReadiness.mockResolvedValue({ made: false, title: null, steps: [], asked: [asked("sts_1"), done], waiting: 0, ready: false });
+  fake.tools.setupReadiness.mockResolvedValue({ made: false, title: null, steps: [], done: [], asked: [asked("sts_1"), done], waiting: 0, ready: false });
   const { user } = mount("owner", run(), "Ada");
   await user.click(await within(card()).findByRole("button", { name: /Add a sender/ }));
   expect(within(card()).getByText("Add")).toBeTruthy();
   expect(within(card()).queryByRole("checkbox")).toBeNull();
   expect(within(card()).getByText("To do")).toBeTruthy();
   expect(within(card()).getByText("Done")).toBeTruthy();
+});
+
+test("SetupPart › a step Dispand checks has no box to tick, says how to do it to who can, and what the tool refused", async () => {
+  const refused = [
+    { ...step(github), refused: true as const },
+    { ...step(gmail), refused: true as const },
+  ];
+  fake.tools.setupReadiness.mockResolvedValue({ made: true, title: "Software factory", steps: refused, done: [], asked: [], waiting: 0, ready: false });
+  const { user } = mount("owner");
+  expect(await within(card()).findByText("GitHub refused this key. Copy it again and check nothing is missing.")).toBeTruthy();
+  expect(await within(card()).findByText("Gmail refused this sign-in. Sign in again.")).toBeTruthy();
+  expect(within(card()).queryByText(/^Connected/)).toBeNull();
+  expect(within(card()).queryByRole("checkbox")).toBeNull();
+  const [how] = within(card()).getAllByRole("button", { name: /How to do this/ });
+  await user.click(how!);
+  expect(within(card()).getByText("Create one, or copy the one you have, whole.")).toBeTruthy();
+  cleanup();
+
+  // A member signs in themselves, and a manager enters the key.
+  mount("member");
+  expect(await within(card()).findAllByRole("button", { name: /How to do this/ })).toHaveLength(1);
+});
+
+test("SetupPart › finished steps stay, ticked and counted; a list done whole is folded when the conversation opens again, not as it is finished", async () => {
+  const done = [{ kind: "tool" as const, id: "tool_gmail", name: "Gmail", at: at(1) }];
+  const one = { made: true, title: "Software factory", steps: [], done, waiting: 0 };
+  fake.tools.setupReadiness.mockResolvedValue({ ...one, asked: [asked("sts_1")], ready: false });
+  fake.tools.tickSetupStep.mockResolvedValue(undefined as never);
+  const { user } = mount("owner");
+  expect(await within(card()).findByText("1 of 2 done")).toBeTruthy();
+  expect(within(card()).getByText("Connected")).toBeTruthy();
+
+  fake.tools.setupReadiness.mockResolvedValue({ ...one, asked: [asked("sts_1", { state: "done", changedAt: at(2) })], ready: true });
+  const box = within(card()).getByRole("checkbox", { name: "Add a sender" });
+  await user.click(box);
+  const all = await within(card()).findByRole("button", { name: "2 of 2 done" });
+  expect(all.getAttribute("aria-expanded")).toBe("true");
+  expect(document.activeElement).toBe(box);
+  cleanup();
+
+  mount("owner");
+  const folded = await within(card()).findByRole("button", { name: "2 of 2 done" });
+  expect(folded.getAttribute("aria-expanded")).toBe("false");
+  expect(within(card()).getByText(/^Finished Jan 1, 2026/)).toBeTruthy();
+  expect(within(card()).queryByText("Gmail")).toBeNull();
+  await user.click(folded);
+  expect(within(card()).getByText("Gmail")).toBeTruthy();
 });

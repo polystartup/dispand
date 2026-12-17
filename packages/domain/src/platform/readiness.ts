@@ -41,16 +41,20 @@ const counts = meter("platform");
  * to or set; an agent (`name`) that needs a model (`harness`) or Claude Code or Codex on a
  * connected runner (`runner`), drafted (`draft`) or made; a draft whose harness exists, to set up
  * (`set-up`, in its plugin). An item of an applied proposal that wasn't made: refused, or not made
- * yet (still being made, or after the one that stopped the apply).
+ * yet (still being made, or after the one that stopped the apply). `refused`: the tool is signed in or set, and turned
+ * that sign-in or key down.
  */
 export type SetupStep =
-  | { kind: "tool-sign-in" | "tool-settings"; toolId: string; name: string }
+  | { kind: "tool-sign-in" | "tool-settings"; toolId: string; name: string; refused?: true }
   | { kind: "item-refused" | "item-not-made"; tool: string; name: string | null }
   | { kind: "harness" | "runner"; name: string; draft: boolean; pluginId?: string }
   | { kind: "set-up"; name: string; pluginId: string };
 
+/** A step Dispand sees done: a tool signed in or set, or a draft set up, and when (null when it isn't recorded). */
+export type DoneStep = { kind: "tool" | "draft"; id: string; name: string; at: Date | null };
+
 /** A step the agent asked of its person (`setup_steps`): the agent's words, and the person's own word on whether it is done. */
-export type AskedStep = Pick<typeof setupSteps.$inferSelect, "id" | "title" | "note" | "instructions" | "required" | "state">;
+export type AskedStep = Pick<typeof setupSteps.$inferSelect, "id" | "title" | "note" | "instructions" | "required" | "state" | "changedAt">;
 
 const askedSteps = (db: PlatformApp["db"], runId: string): Promise<AskedStep[]> =>
   db
@@ -61,6 +65,7 @@ const askedSteps = (db: PlatformApp["db"], runId: string): Promise<AskedStep[]> 
       instructions: setupSteps.instructions,
       required: setupSteps.required,
       state: setupSteps.state,
+      changedAt: setupSteps.changedAt,
     })
     .from(setupSteps)
     .where(eq(setupSteps.runId, runId))
@@ -75,6 +80,8 @@ export type Readiness = {
   /** The setup's name: the business name of its first applied proposal that creates an agent, table or trigger, else of its first. */
   title: string | null;
   steps: SetupStep[];
+  /** The steps already done, which nobody has to do any more. */
+  done: DoneStep[];
   /** What the agent asked its person to do, in its order, done or not: an open required one is a step left too. */
   asked: AskedStep[];
   /** The conversation's Questions and Approvals still waiting: each is a step too. */
@@ -95,15 +102,23 @@ function named(items: ProposalItem[], input: unknown, key: string): string | nul
 export const blocksSetup = (t: Parameters<typeof signInOf>[0] & { actionsError: string | null }): boolean =>
   signInOf(t) === "needed" || refusedListing(t.actionsError);
 
+const toolStep = (t: typeof tools.$inferSelect): SetupStep => ({
+  kind: t.auth === "oauth" ? "tool-sign-in" : "tool-settings",
+  toolId: t.id,
+  name: t.name,
+  ...(signInOf(t) === "connected" ? { refused: true as const } : {}),
+});
+
 /**
  * The drafts of `drafts` (`agents_draft` items) still waiting: a draft is set up while its plugin
- * records a live agent made for it, and that agent then counts as made (added to `agentIds`).
+ * records a live agent made for it, and that agent then counts as made (added to `agentIds`) and its draft as `done`.
  */
 async function draftsWaiting(
   db: ReadinessApp["db"],
   workspaceId: string,
   drafts: { plugin: string; name: unknown }[],
   agentIds: Set<string>,
+  done: DoneStep[],
 ): Promise<{ name: string; harness: "cli" | "cloud"; pluginId: string }[]> {
   if (drafts.length === 0) return [];
   // A draft is set up once its plugin records an agent made for it (by an approved proposal or a manager's setup): that agent counts as made.
@@ -120,15 +135,15 @@ async function draftsWaiting(
   // Set up while the agent its plugin records for it is there; deleted since, it is a draft again.
   const recorded = draftPlugins.flatMap((p) => Object.values(p.created.from ?? {}));
   const live = recorded.length
-    ? new Set(
+    ? new Map(
         (
           await db
-            .select({ id: agents.id })
+            .select({ id: agents.id, createdAt: agents.createdAt })
             .from(agents)
             .where(and(eq(agents.workspaceId, workspaceId), inArray(agents.id, recorded)))
-        ).map((a) => a.id),
+        ).map((a) => [a.id, a.createdAt] as const),
       )
-    : new Set<string>();
+    : new Map<string, Date>();
   const waitingDrafts: { name: string; harness: "cli" | "cloud"; pluginId: string }[] = [];
   for (const draft of drafts) {
     const plugin = draftPlugins.find((p) => p.name === generatedName(draft.plugin));
@@ -136,8 +151,11 @@ async function draftsWaiting(
     // Its plugin or definition removed by a manager: nothing waits for it.
     if (!plugin || !definition) continue;
     const setUp = plugin.created.from?.[`agent:${definition.name}`];
-    if (setUp && live.has(setUp)) agentIds.add(setUp);
-    else if (!waitingDrafts.some((d) => d.pluginId === plugin.id && d.name === definition.name))
+    const madeAt = setUp && live.get(setUp);
+    if (setUp && madeAt) {
+      agentIds.add(setUp);
+      if (!done.some((d) => d.id === setUp)) done.push({ kind: "draft", id: setUp, name: definition.name, at: madeAt });
+    } else if (!waitingDrafts.some((d) => d.pluginId === plugin.id && d.name === definition.name))
       // What it needs as the definition says now: a later draft of that name replaced it.
       waitingDrafts.push({ name: definition.name, harness: definition.harness ?? "cloud", pluginId: plugin.id });
   }
@@ -202,7 +220,8 @@ export function setupReadiness(app: ReadinessApp, workspaceId: string, runId: st
         }
       }
     }
-    const waitingDrafts = await draftsWaiting(db, workspaceId, drafts, agentIds);
+    const done: DoneStep[] = [];
+    const waitingDrafts = await draftsWaiting(db, workspaceId, drafts, agentIds, done);
     // The triggers it made or changed, while on: a poll's tool counts, and so do the tools of the agent each starts, whoever made that agent.
     const createdTriggers = triggerIds.size
       ? await db
@@ -287,14 +306,15 @@ export function setupReadiness(app: ReadinessApp, workspaceId: string, runId: st
             ? { kind: "harness", name: d.name, draft: true, pluginId: d.pluginId }
             : { kind: "set-up", name: d.name, pluginId: d.pluginId },
       ),
-      ...rows.filter(blocksSetup).map((t): SetupStep => ({ kind: t.auth === "oauth" ? "tool-sign-in" : "tool-settings", toolId: t.id, name: t.name })),
+      ...rows.filter(blocksSetup).map(toolStep),
     ];
+    for (const t of rows) if (!blocksSetup(t) && signInOf(t) === "connected") done.push({ kind: "tool", id: t.id, name: t.name, at: t.signedInAt });
     const any = made || asked.length > 0;
     const toDo = asked.filter((s) => s.required && s.state === "open").length;
     const ready = any && steps.length === 0 && toDo === 0 && open.length === 0;
     span.setAttributes({ "dispand.setup.steps": steps.length + toDo, "dispand.setup.waiting": open.length });
     counts.counter("dispand.setup.readiness").add(1, { "dispand.result": !any ? "none" : ready ? "ready" : "steps" });
-    return { made, title: title ?? first, steps, asked, waiting: open.length, ready };
+    return { made, title: title ?? first, steps, done, asked, waiting: open.length, ready };
   });
 }
 

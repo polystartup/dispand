@@ -217,7 +217,8 @@ needs its owner to sign in or enter its settings, and one per item of an applied
 wasn't made. One not made yet goes on with `proposal_apply` (it waits for an item still being
 made); one refused stays a step until a later proposal makes an item of the same kind: propose
 it again, and apply that. `proposal_apply` gives the same state as `setup`,
-and `setup_readiness` reads it again at any time: `ready`, the `steps` left, what you `asked` the
+and `setup_readiness` reads it again at any time: `ready`, the `steps` left (`refused` when the tool
+turned the sign-in or key down), those `done`, what you `asked` the
 person to do and where each stands, and the Questions still `waiting`.
 
 After a setup is applied, write a closing message to the owner, before anything else: what was

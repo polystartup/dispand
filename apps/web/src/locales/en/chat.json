@@ -210,8 +210,45 @@
     "optional": "Optional.",
     "tickWhenDone": "Tick it when it’s done.",
     "tickFailed": "Could not save your tick. Try again.",
-    "badgeReady": "Ready",
-    "badgeNotReady": "Not ready",
+    "count": "{{done}} of {{total}} done",
+    "finishedAt": "Finished {{at}}",
+    "toolDone": "Connected",
+    "draftDone": "Set up",
+    "ticksItself": "Ticks itself once it works.",
+    "howTo": "How to do this",
+    "keyRefused": "{{tool}} refused this key. Copy it again and check nothing is missing.",
+    "signInRefused": "{{tool}} refused this sign-in. Sign in again.",
+    "how": {
+      "tool-sign-in": {
+        "1": "Choose Sign in. {{name}}’s own page opens here.",
+        "2": "Pick the account to use, and allow what it asks for.",
+        "3": "You come back to this conversation. The agent never sees your password."
+      },
+      "tool-settings": {
+        "1": "Sign in to {{name}} and look for API keys or access tokens, often in your account or developer settings.",
+        "2": "Create one, or copy the one you have, whole.",
+        "3": "Enter it in the tool’s settings from here, never in the chat, and save."
+      },
+      "harness": {
+        "1": "Pick a provider here and sign in on its website.",
+        "2": "Create an API key there, and check that the account has credit.",
+        "3": "Paste the key here, never in the chat, then choose Connect."
+      },
+      "runner": {
+        "1": "Pick a machine that stays on, with Claude Code or Codex signed in on it.",
+        "2": "Choose Connect a runner and follow the steps for that machine.",
+        "3": "Once it is connected, pick Claude Code or Codex."
+      },
+      "runnerAway": {
+        "1": "Check that the machine is on and online. Settings › Runners says which one it is.",
+        "2": "Start its runner again, the way you started it the first time."
+      },
+      "set-up": {
+        "1": "Choose Set up.",
+        "2": "Pick what {{name}} runs on, and read what it may do.",
+        "3": "Save: {{name}} can then start work."
+      }
+    },
     "loading": "Reading what the setup needs…",
     "failed": "Could not read what the setup needs.",
     "retry": "Try again",

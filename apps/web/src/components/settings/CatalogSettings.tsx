@@ -18,11 +18,13 @@ export function CatalogSettings({
   tool,
   onSaved,
   title,
+  refused,
   runId,
 }: {
   tool: Tool;
   onSaved: (tool: Tool) => void;
   /** Its heading outside the tool's page (a setup card). */ title?: string;
+  /** Said in place of where it stands, once the tool turned its settings down. */ refused?: string;
   /** The conversation whose setup card saves them: its agent carries on once they're set. */ runId?: string;
 }) {
   const { t } = useTranslation("tools");
@@ -57,8 +59,10 @@ export function CatalogSettings({
       <h2 id={`${id}-title`} className="text-[15px] font-medium">
         {title ?? t("settings.title")}
       </h2>
-      <p role="status" className={`text-[13px] ${tool.signIn === "needed" ? "text-danger" : "text-muted"}`}>
-        {tool.signIn === "needed" ? t("settings.needed", { settings: list(entry.settings.map((s) => s.label)) }) : t("settings.connected")}
+      <p role="status" className={`text-[13px] ${refused || tool.signIn === "needed" ? "text-danger" : "text-muted"}`}>
+        {refused || tool.signIn === "needed"
+          ? refused || t("settings.needed", { settings: list(entry.settings.map((s) => s.label)) })
+          : t("settings.connected")}
       </p>
       <form
         className="space-y-3"

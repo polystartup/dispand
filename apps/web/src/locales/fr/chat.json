@@ -210,8 +210,45 @@
     "optional": "Facultatif.",
     "tickWhenDone": "Cochez-la une fois faite.",
     "tickFailed": "Impossible d’enregistrer. Réessayez.",
-    "badgeReady": "Prêt",
-    "badgeNotReady": "Pas prêt",
+    "count": "{{done}} sur {{total}} faites",
+    "finishedAt": "Terminé le {{at}}",
+    "toolDone": "Connecté",
+    "draftDone": "Mis en place",
+    "ticksItself": "Se coche dès que cela fonctionne.",
+    "howTo": "Comment faire",
+    "keyRefused": "{{tool}} a refusé cette clé. Copiez-la de nouveau et vérifiez qu’il n’y manque rien.",
+    "signInRefused": "{{tool}} a refusé cette connexion. Connectez-vous de nouveau.",
+    "how": {
+      "tool-sign-in": {
+        "1": "Choisissez Se connecter. La page de {{name}} s’ouvre ici.",
+        "2": "Choisissez le compte à utiliser et autorisez ce qui est demandé.",
+        "3": "Vous revenez à cette conversation. L’agent ne voit jamais votre mot de passe."
+      },
+      "tool-settings": {
+        "1": "Connectez-vous à {{name}} et cherchez les clés d’API ou les jetons d’accès, souvent dans les réglages du compte ou pour développeurs.",
+        "2": "Créez-en un, ou copiez celui que vous avez, en entier.",
+        "3": "Saisissez-le dans les réglages de l’outil à partir d’ici, jamais dans la conversation, puis enregistrez."
+      },
+      "harness": {
+        "1": "Choisissez un fournisseur ici et connectez-vous sur son site.",
+        "2": "Créez-y une clé d’API et vérifiez que le compte a du crédit.",
+        "3": "Collez la clé ici, jamais dans la conversation, puis choisissez Connecter."
+      },
+      "runner": {
+        "1": "Choisissez une machine qui reste allumée, où Claude Code ou Codex est connecté.",
+        "2": "Choisissez Connecter un runner et suivez les étapes pour cette machine.",
+        "3": "Une fois le runner connecté, choisissez Claude Code ou Codex."
+      },
+      "runnerAway": {
+        "1": "Vérifiez que la machine est allumée et en ligne. Réglages › Runners indique laquelle.",
+        "2": "Relancez son runner, comme vous l’aviez lancé la première fois."
+      },
+      "set-up": {
+        "1": "Choisissez Mettre en place.",
+        "2": "Choisissez sur quoi {{name}} fonctionne et lisez ce qu’il peut faire.",
+        "3": "Enregistrez : {{name}} peut alors commencer."
+      }
+    },
     "loading": "Lecture de ce qu’il reste à faire…",
     "failed": "Impossible de lire ce qu’il reste à faire.",
     "retry": "Réessayer",
