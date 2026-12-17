@@ -42,13 +42,14 @@ Status: Prototype
     colleagues will read, which of their private conversations and memory it may quote, when it read some, and which machines keep a copy. A chat on a dashboard is shared from there too. Colleagues read it live on the same chat page, its cards included, and answer, approve and stop nothing; only its person writes in it, and
     nobody is told. While it is shared, its agents read what the workspace reads and save to its memories. When its person leaves, it stops and stays readable.
   - **Shared conversations are found in the sidebar and in search**, under "Shared by others", with their agent and their person's name, which a search
-    finds too. Yours come first, under "Yours", and say when they are shared. A private one is in nobody else's list or search; only a manager learns
+    finds too. Yours come first, under "Yours", and say when they are shared. None of yours leaves the sidebar because of
+    how it was left (stopped, failed, paused, waiting): "Show More" reads on through them. A private one is in nobody else's list or search; only a manager learns
     that one waits, unnamed, when a budget or a limit per Job pauses it, and they can't open or stop it.
   - **What an agent learns in a private conversation goes to that person's private memory with it**, without asking: only
     their private conversations with that agent read it, and they alone see it, on the Memory page, from which they may
     move an entry to a memory the workspace reads. An agent that one asks saves nothing in any memory, but may write what it was told in a table.
   - **A run that isn't a conversation is the workspace's**: every member, and every agent that reads Jobs, can read what a schedule, a poll, an event,
-    a button or a dashboard's form started, a workflow's runs and past ones included: prompts, outputs, transcripts and questions. "Runs" lists everyone's
+    a button or a dashboard's form started, a workflow's runs and past ones included: its agents' instructions as they were then (while the agent exists), prompts, outputs, transcripts and questions. "Runs" lists everyone's
     and says who started each; "Your work" lists yours. Someone else's opens read-only: stopping it, answering its questions and
     going on with it stay with whoever could before.
   - A chat says when **its agent moved** to another runner or model address: the next
@@ -272,11 +273,14 @@ Status: Prototype
     sets another or removes it, counted at list prices (or a manager's) in the budget time zone
     (UTC until set). Once the month's spend reaches it, work **pauses**: a call is never sent past
     it, and nothing is stopped, failed or dropped by the limit. It goes on at the month's reset, or
-    at once when the budget is raised or removed. Steps on a person's own subscription cost
+    at once when the budget is raised or removed. What the Inbox tells of spending (80% of the month
+    used, a budget reached, Jobs at their limit per Job) is the workspace's: everyone who manages
+    it sees it, with a notification where they allowed them once work is held, and the first answer
+    settles it for all, with the name of who gave it; one about several Jobs stays open for the Jobs that answer left out. A workflow run at its limit per Job is also told to its starter, who alone can stop it. Steps on a person's own subscription cost
     nothing and never pause. Agents with `configure` read the limits and the spend, and may
     propose a change of them; it is made only once a person who manages the workspace approves
     it. A proposal's spending changes come first, each with its before and after.
-- **Audit** (sidebar, and a section of each Job's page): what the agents' work did and met,
+- **Audit** (sidebar, and a section of the page of a Job you started; only for the workspace's managers): what the agents' work did and met,
   newest first, 50 at a time. Today a Job's life: created (who or what made it), queued for its
   harness, started (on which harness and runner, or resumed), waiting for an answer, finished or
   failed (stopped by a person, at a declined checkpoint, by a consult taken back, or failed), and
@@ -325,6 +329,8 @@ An agent’s runner-tool action permissions appear with its other tool permissio
 Stem uses a compact chat header, a conversation-history drawer and a centered welcome composer that moves below the messages once the conversation starts. Its composer opens the harness/model picker. Full page expands the chat over the application navigation, and the restore button or Escape returns to the normal layout.
 
 Stem and dashboard chat widgets open a combined picker from the composer. It shows the agent, named harness, model and reasoning effort; a cloud or terminal icon identifies where the conversation runs. Clicking a column heading searches its options. Plugin agents are grouped under their plugin, and agent search matches qualified names.
+
+On a phone, the same button opens a bottom sheet, "Conversation settings": a row each for the agent, harness, model and reasoning, showing the current value and opening its full-width list (agents and models have a search field), and under them whether the model settings are the agent's or this conversation's.
 
 Choosing another agent opens that agent’s manual chat and its history. Any member may talk to any agent of the workspace, with nothing to set up first: an agent with no chat trigger that is on gets one, named "Chat", the first time someone opens its chat; a chat trigger of its own (with its own instructions, budget or limits) is still used first, and turning one off no longer stops a chat. A dashboard widget keeps its configured trigger or workflow. Model and effort selections apply to this conversation; a new conversation starts from its agent’s defaults. Agent settings use the harness, model and reasoning columns to save defaults. Cloud and CLI harness settings use the model and reasoning columns, with custom model IDs and CLI aliases available when a catalog cannot be loaded.
 

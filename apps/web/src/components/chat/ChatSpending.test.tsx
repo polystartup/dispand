@@ -33,6 +33,7 @@ const read = (over: Partial<Read> = {}): Read => ({
   paused: null,
   holds: [],
   held: [],
+  models: [],
   unpriced: false,
   timeZone: zone,
   ...over,
@@ -45,7 +46,7 @@ const atBudget = [
     cents: 1_000,
     resetsAt: new Date(2026, 10, 30),
     never: false,
-    told: null,
+    chosen: null,
     id: "agent_mail",
     waiting: NO_WORK,
   },
@@ -136,8 +137,8 @@ test("another step's hold isn't the chat's: its reply waits for another reason",
 });
 
 type Budget = Extract<Read["holds"][number], { period: string }>;
-/** Whom the budget's item went to, as its reader (`toldOf`) gives it. */
-const told = (answer: unknown) => ({ name: "Ana", answer, period: "day", end: new Date(2026, 10, 30).toISOString(), timeZone: zone }) as never;
+/** What a person answered the budget's item, as its reader (`chosenOf`) gives it. */
+const chosen = (answer: unknown) => ({ name: "Ana", answer, period: "day", end: new Date(2026, 10, 30).toISOString(), timeZone: zone }) as never;
 const held = (over: Partial<Budget> = {}, unpriced = false) => {
   const hold: Budget = {
     ...atBudget[0]!,
@@ -185,16 +186,14 @@ test("a top-up refused because the budget changed meanwhile says so, and reads t
   expect(await screen.findByLabelText("Top-up for this month")).toBeTruthy();
 });
 
-test("a member reads whom the item went to and what they chose, and gets no top-up", async () => {
+test("a member reads that a manager can let it spend more, then what one chose, and gets no top-up", async () => {
   workspace.role = "member";
-  fake.spending.job.mockResolvedValue(held({ told: told(null) }));
+  fake.spending.job.mockResolvedValue(held());
   mount(true);
-  expect((await screen.findByRole("status")).textContent).toContain(
-    "The reply comes at midnight, or sooner if Ana lets the budget spend more. Ana has been told.",
-  );
+  expect((await screen.findByRole("status")).textContent).toContain("The reply comes at midnight, or sooner if a manager lets the budget spend more.");
   expect(screen.queryByRole("button")).toBeNull();
   cleanup();
-  fake.spending.job.mockResolvedValue(held({ told: told({ kind: "notice", action: "waited" }) }));
+  fake.spending.job.mockResolvedValue(held({ chosen: chosen({ kind: "notice", action: "waited" }) }));
   mount(true);
   expect((await screen.findByRole("status")).textContent).toContain("Ana chose to wait until midnight.");
   workspace.role = "manager";

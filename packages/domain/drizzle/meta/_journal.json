@@ -1314,15 +1314,57 @@
     {
       "idx": 187,
       "version": "7",
-      "when": 1797455250643,
-      "tag": "0190_page_pins",
+      "when": 1797489210481,
+      "tag": "0187_agent_print",
       "breakpoints": true
     },
     {
       "idx": 188,
       "version": "7",
-      "when": 1797458547076,
-      "tag": "0191_no_home",
+      "when": 1797491375561,
+      "tag": "0188_workspace_notices",
+      "breakpoints": true
+    },
+    {
+      "idx": 189,
+      "version": "7",
+      "when": 1797496715523,
+      "tag": "0189_tool_decisions",
+      "breakpoints": true
+    },
+    {
+      "idx": 190,
+      "version": "7",
+      "when": 1797501633588,
+      "tag": "0190_artifact_consents",
+      "breakpoints": true
+    },
+    {
+      "idx": 191,
+      "version": "7",
+      "when": 1797501761965,
+      "tag": "0191_last_workspace",
+      "breakpoints": true
+    },
+    {
+      "idx": 192,
+      "version": "7",
+      "when": 1797512016254,
+      "tag": "0192_drop_old_tool_permissions",
+      "breakpoints": true
+    },
+    {
+      "idx": 193,
+      "version": "7",
+      "when": 1797514091037,
+      "tag": "0193_page_pins",
+      "breakpoints": true
+    },
+    {
+      "idx": 194,
+      "version": "7",
+      "when": 1797514584333,
+      "tag": "0194_no_home",
       "breakpoints": true
     }
   ]

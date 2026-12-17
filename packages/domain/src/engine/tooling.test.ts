@@ -1,10 +1,11 @@
+import { givePermissions } from "../agents/test-support.ts";
 import { toolPermissionTarget } from "../agents/tool-ask.ts";
 import { leftOut, runnerServers } from "./tooling.ts";
 import { call } from "@orpc/server";
 import { McpServerRef } from "@dispand/runner-protocol";
 import { eq } from "drizzle-orm";
 import { expect, test } from "vitest";
-import { agentTools, runs, tools, user } from "../db/schema.ts";
+import { runs, tools, user } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
 import { runnerWithClis, asCli, ownerContext, secondWorkspace } from "../runners/test-support.ts";
 import { serverName, toolingOf } from "./tooling.ts";
@@ -227,10 +228,7 @@ test("steered › a steered Job's tools ask before every action, whatever was sa
   const { context, agent } = await setup();
   const actions = [{ name: "read", description: "", inputSchema: {} }];
   await context.db.update(tools).set({ actions }).where(eq(tools.id, "tool_gh"));
-  await context.db
-    .update(agentTools)
-    .set({ unasked: ["read"] })
-    .where(eq(agentTools.toolId, "tool_gh"));
+  await givePermissions(context.db, agent.id, "tool_gh", { unasked: ["read"] });
   const run = { workspaceId: context.workspaceId, snapshot: null, remembered: { allow: [], deny: [] } };
   const gh = (t: Awaited<ReturnType<typeof toolingOf>>) => t.httpTools.find((h) => h.id === "tool_gh")!;
   expect(gh(await toolingOf(context.db, run, agent.id))).toMatchObject({ unasked: ["read"], chosen: true });

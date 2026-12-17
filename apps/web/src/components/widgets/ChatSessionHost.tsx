@@ -2,7 +2,6 @@ import type { ChatSelection } from "@dispand/domain/harnesses/model";
 import { localTimezone } from "../../lib/timezone.ts";
 import { AssistantChoice, AssistantSettings } from "../assistant/AssistantSettings.tsx";
 import { WhoWillRead } from "../assistant/Sharing.tsx";
-import { keyOf, pickedIn, useAgentChange } from "../chat/ChatMoved.tsx";
 import { ChatComposer } from "../chat/Composer.tsx";
 import { QueuedMessages } from "../chat/QueuedMessages.tsx";
 import { MessageNotSentError, type AppendMessage, type QuoteInfo } from "@assistant-ui/react";
@@ -15,7 +14,7 @@ import { useCallback, useLayoutEffect, useMemo, useState, useSyncExternalStore }
 import { useTranslation } from "react-i18next";
 import { api, orpc } from "../../lib/api.ts";
 import { canReopen, type RunSnapshot } from "../../lib/run-state.ts";
-import { refreshRun, useRunWatch } from "../../lib/run-watch.ts";
+import { refreshRun, untilRefused, useRunWatch } from "../../lib/run-watch.ts";
 import { useSeenFailure } from "../../lib/seen-failure.ts";
 import { useSharing } from "../../lib/sharing.ts";
 import { StoppedWork } from "../chat/StoppedWork.tsx";
@@ -34,7 +33,7 @@ const CLOSED = new Set(["engine.chatOver", "engine.chatRemoved"]);
  * been emptied while it was open, and then says so where its messages were.
  */
 function closedBy(err: unknown, runId: string | null | undefined): boolean {
-  const closed = CLOSED.has(keyOf(err) ?? "");
+  const closed = CLOSED.has((err as { data?: { key?: string } } | null)?.data?.key ?? "");
   // A failed read leaves the page as it was: the refusal is already shown.
   if (closed && runId) refreshRun(runId).catch(() => {});
   return closed;
@@ -163,11 +162,11 @@ function useWaitsFor(pending: { waitsFor?: string | null }[]): string | null | u
 /** Starts the conversation of a first message: a Job from the agent's chat trigger, or a workflow's run. */
 function startConversation(
   { triggerId, workflowId }: { triggerId?: string; workflowId?: string },
-  { skillId, chatSelection, changeSeen }: { skillId?: string; chatSelection?: ChatSelection; changeSeen: string | null },
+  { skillId, chatSelection }: { skillId?: string; chatSelection?: ChatSelection },
 ) {
   const selection = chatSelection ? { chatSelection } : {};
   return triggerId
-    ? api.jobs.start({ triggerId, timezone: localTimezone(), changeSeen, ...(skillId ? { skillId } : {}), ...selection })
+    ? api.jobs.start({ triggerId, timezone: localTimezone(), ...(skillId ? { skillId } : {}), ...selection })
     : api.runs.start({ workflowId: workflowId ?? "", ...selection });
 }
 
@@ -284,11 +283,12 @@ export function ChatSessionHost({ session }: { session: ChatSession }) {
     onPickAgent,
     !open || sending || stopping || deciding || !!waiting,
   );
-  const { change, held, seen, holds } = useAgentChange(
-    // Without a trigger, it is a workflow's: it reads no conversation the person had with the agent.
-    { runId, agentId: triggerId && pickerAgentId, triggerId, harnessId: draftSelection?.harnessId },
-    { enabled: active && open, messages: run?.messages.length ?? 0, status: chatStep?.status, picked: pickedIn(chatStep) },
-  );
+  const { data: agentUpdated } = useQuery({
+    ...orpc.runs.agentUpdated.queryOptions({ input: { runId: runId ?? "" } }),
+    enabled: active && open && !!runId,
+    retry: false,
+    refetchInterval: untilRefused,
+  });
   const canSend = !saving && active && (!runId || !!run) && open && !waiting && !deciding;
   const canStop =
     active && open && chatStep?.turnStatus === "running" && ["running", "waiting"].includes(chatStep.status) && chatStep.interruptible && !!chatStep.turnId;
@@ -315,11 +315,10 @@ export function ChatSessionHost({ session }: { session: ChatSession }) {
     const skillId = skillOf(message, text);
     setSending(true);
     setError(null);
-    const changeSeen = seen();
     let id = runId;
     try {
       if (!id) {
-        id = (await startConversation({ triggerId, workflowId }, { skillId, chatSelection: draftSelection, changeSeen })).runId;
+        id = (await startConversation({ triggerId, workflowId }, { skillId, chatSelection: draftSelection })).runId;
         if (!sessions.alive) throw new MessageNotSentError(t("sendFailed"));
         sessions.started(session, id);
         if (session.active) onRunStarted(id);
@@ -329,18 +328,17 @@ export function ChatSessionHost({ session }: { session: ChatSession }) {
       await api.runs.sendChat({
         runId: id,
         text: wordsOf(message, text),
-        // One just started too: a change since then that reaches it holds its first message, which goes to this same run once sent again.
-        changeSeen,
+        ...(agentUpdated ? { updateSeen: agentUpdated } : {}),
         ...(canReopen(run) ? { continueChat: true } : {}),
         ...(skillId ? { skillId } : {}),
         ...(attachmentIds.length ? { attachmentIds } : {}),
       });
       void queryClient.invalidateQueries({ queryKey: orpc.runs.list.key() });
       void queryClient.invalidateQueries({ queryKey: orpc.runs.conversations.key() });
+      void queryClient.invalidateQueries({ queryKey: orpc.runs.agentUpdated.key({ input: { runId: id } }) });
     } catch (err) {
       const reason = err instanceof Error ? err.message : t("sendFailed");
-      // Changed since the page last asked: its line appears, and says that the message waits.
-      if (!(await holds(err, id))) setError(closedBy(err, runId) ? { closed: true } : reason);
+      setError(closedBy(err, runId) ? { closed: true } : reason);
       // The library returns the submitted draft, including files and quote, without losing newer typing.
       throw new MessageNotSentError(reason);
     } finally {
@@ -403,8 +401,7 @@ export function ChatSessionHost({ session }: { session: ChatSession }) {
         onSend={send}
         onAttach={hold}
         welcome={welcome}
-        changed={open ? change : null}
-        held={held}
+        agentUpdated={open && !!agentUpdated}
         firstMeeting={firstMeeting}
         starterPrompts={!!assistantAgentId}
         whoWillRead={readOnly === undefined && (!runId || isPrivate) && <WhoWillRead harnessId={selection?.harnessId ?? harnessId} />}

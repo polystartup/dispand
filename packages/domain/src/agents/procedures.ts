@@ -1,5 +1,5 @@
 import { ORPCError } from "@orpc/server";
-import { MAX_CLI_RULE_LENGTH } from "@dispand/runner-protocol";
+import { MAX_CLI_RULE_LENGTH, McpAction } from "@dispand/runner-protocol";
 import { and, asc, eq, inArray, notInArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Db } from "../db/client.ts";
@@ -7,7 +7,6 @@ import {
   agentNativePlugins,
   agents as agentsTable,
   agentSkills,
-  agentSkillToolPermissions,
   agentTables,
   agentTools,
   harnesses,
@@ -16,7 +15,6 @@ import {
   skillPackages,
   tables as tablesTable,
   tools as toolsTable,
-  triggers,
 } from "../db/schema.ts";
 import { message } from "../messages/index.ts";
 import { MEMORY_TARGETS } from "../memory/model.ts";
@@ -29,19 +27,18 @@ import { managerProcedure, memberProcedure, notJob, type Admitted, type InitialC
 import { calledBy, recordAudit } from "../audit/record.ts";
 import { type AgentChanges, beforeRemoval, recordAgentUpdated } from "./audit.ts";
 import { lockAgents, lockTables } from "../engine/step-rows.ts";
-import { changedForNew } from "../engine/moved.ts";
 import { MAX_SESSION_NATIVE_PLUGINS } from "../engine/tooling.ts";
-import { enabledActions, defaultUnasked } from "../tools/catalog.ts";
+import { enabledActions } from "../tools/catalog.ts";
 import { StorableText } from "../workflows/model.ts";
 import { agentInUse } from "../workflows/procedures.ts";
 import { assistantGuard, ensureAssistant, findAssistant } from "./builtin.ts";
-import { ensureChat, firstChatTrigger } from "./chat-trigger.ts";
+import { ensureChat } from "./chat-trigger.ts";
 import { consultsOf, MAX_CONSULTS, pairProblem, ROUTING_MODES, setConsults, type ConsultEntry } from "./consults.ts";
 import { escalationsOf, MAX_ESCALATIONS, members, setEscalations } from "./escalations.ts";
 import { lockConsults } from "../engine/consults.ts";
 import { leftOut } from "../engine/tooling.ts";
 import { requiredToolIds, skillsAndTools } from "./skills-and-tools.ts";
-import { FROZEN_REVISION, heldUnasked, Permission, setPermission, strictTargets, toolPermissionTarget } from "./tool-ask.ts";
+import { Permission, saveChosenTools, savedPermissions, setPermission, storedPermissions, toolPermissionTarget } from "./tool-ask.ts";
 import { effectiveTools } from "./tools.ts";
 import { overriddenAfter, refuseOwnDelete, sameValue } from "../plugins/overrides.ts";
 import { agentValues } from "../plugins/update.ts";
@@ -87,7 +84,7 @@ export const AgentFields = z.object({
       z.object({
         toolId: z.string().max(64),
         unasked: z
-          .array(StorableText(1000).min(1))
+          .array(McpAction.shape.name.min(1))
           .max(2000)
           .transform((names) => [...new Set(names)]),
       }),
@@ -261,6 +258,7 @@ async function attach(
           disabled: toolsTable.disabled,
           pluginId: toolsTable.pluginId,
           actionsError: toolsTable.actionsError,
+          refreshedAt: toolsTable.refreshedAt,
         })
         .from(toolsTable)
         .where(and(inArray(toolsTable.id, toolIds), eq(toolsTable.workspaceId, workspaceId)))
@@ -282,47 +280,9 @@ async function attach(
     if (tool.runnerId !== harnessRunnerId) throw new ORPCError("BAD_REQUEST", message("agent.runnerElsewhere", { tool: tool.name }));
   }
   await tx.delete(agentSkills).where(eq(agentSkills.agentId, agentId));
-  // Retained tools keep both permissions lists; one added now starts with its catalog
-  // entry's, or the actions its server calls read-only. Only here are those read: later, they change nothing by themselves.
-  const kept = new Map((await tx.delete(agentTools).where(eq(agentTools.agentId, agentId)).returning()).map((t) => [t.toolId, t]));
   if (packageIds.length) await tx.insert(agentSkills).values(packageIds.map((packageId) => ({ agentId, packageId })));
-  // What was remembered for a package's tools goes with the package.
-  const mine = eq(agentSkillToolPermissions.agentId, agentId);
-  await tx.delete(agentSkillToolPermissions).where(packageIds.length ? and(mine, notInArray(agentSkillToolPermissions.skillPackageId, packageIds)) : mine);
-  // A tool the agent now chooses itself: its own row takes over (removing it later revives nothing), keeping a remembered Off.
-  const shadowed = toolIds.length
-    ? await tx
-        .delete(agentSkillToolPermissions)
-        .where(and(mine, inArray(agentSkillToolPermissions.toolId, toolIds)))
-        .returning()
-    : [];
-  // Under strict permissions, lists written now are bound to what the agent and its tools are now; kept ones keep theirs.
-  const strict = await strictTargets(tx, workspaceId, agentId, found, []);
-  // An approved proposal's list holds only for the tool it was frozen for.
-  const frozen = targets ? await strictTargets(tx, workspaceId, agentId, found, [], FROZEN_REVISION) : null;
-  if (toolIds.length) {
-    await tx.insert(agentTools).values(
-      toolIds.map((toolId) => {
-        const tool = found.find((t) => t.id === toolId)!;
-        const denied = kept.get(toolId)?.denied ?? [
-          ...new Set(shadowed.filter((r) => r.toolId === toolId && r.target === toolPermissionTarget(tool)).flatMap((r) => r.denied)),
-        ];
-        const current = frozen?.(tool);
-        const reviewed = !frozen || (current !== null && targets!.find((t) => t.toolId === toolId)?.strictTarget === current);
-        // Unverified: a tool it had keeps its list (asking under strict), one it gains asks for everything, never its fresh defaults.
-        const given = permissions.find((p) => p.toolId === toolId)?.unasked;
-        const requested = reviewed || !given ? given : kept.has(toolId) ? undefined : [];
-        if (requested?.some((action) => tool.disabled.includes(action))) throw new ORPCError("BAD_REQUEST", message("agent.actionDisabled"));
-        const latent = (kept.get(toolId)?.unasked ?? []).filter((action) => tool.disabled.includes(action));
-        // An Off carried over from the skill wins over defaults, a proposal's frozen ones included.
-        const unasked = (requested ? [...new Set([...requested, ...latent])] : (kept.get(toolId)?.unasked ?? defaultUnasked(tool))).filter(
-          (action) => kept.has(toolId) || !denied.includes(action),
-        );
-        if (unasked.some((action) => denied.includes(action))) throw new ORPCError("CONFLICT", message("agent.actionDenied"));
-        return { agentId, toolId, unasked, denied, strictTarget: requested || !kept.has(toolId) ? (strict?.(tool) ?? null) : kept.get(toolId)!.strictTarget };
-      }),
-    );
-  }
+  const chosen = toolIds.map((id) => found.find((t) => t.id === id)!);
+  await saveChosenTools(tx, { workspaceId, agentId, chosen, permissions, targets });
 }
 
 /**
@@ -463,22 +423,14 @@ const create = memberProcedure.input(AgentFields).handler(async ({ input, contex
 });
 
 /**
- * The agent's values and what each of its tools runs unasked or never, as they are: by its own choices, else by those
- * kept with its skills that bring the tool (`toolingOf`). Undefined once it is gone.
+ * The agent's values and what each of its tools runs unasked or never, as saved. Undefined once it is gone.
  */
 async function settingsOf(tx: Tx, agentId: string) {
   const [agent] = await agentsWithTables(tx).where(eq(agentsTable.id, agentId));
   if (!agent) return undefined;
-  const choices = (from: typeof agentTools | typeof agentSkillToolPermissions) =>
-    tx.select({ toolId: from.toolId, unasked: from.unasked, denied: from.denied }).from(from).where(eq(from.agentId, agentId));
-  const [own, brought] = [await choices(agentTools), await choices(agentSkillToolPermissions)];
-  const permissions = (toolId: string) => {
-    const mine = own.find((t) => t.toolId === toolId);
-    const rows = mine ? [mine] : brought.filter((t) => t.toolId === toolId);
-    const [unasked, denied] = [rows.flatMap((t) => t.unasked), rows.flatMap((t) => t.denied)].map((names) => [...new Set(names)]);
-    // A choice kept with a skill may not hold any more (its tool changed since): the same one, made on the agent, is another.
-    return { unasked, denied, own: !!mine && mine.unasked.length + mine.denied.length > 0 };
-  };
+  const stored = await storedPermissions(tx, agentId);
+  // A Run with what it was given for: given again for a tool that changed, it is another.
+  const permissions = (toolId: string) => stored.filter((r) => r.toolId === toolId && r.decision !== "ask").map((r) => [r.action, r.decision, r.strictTarget]);
   return { ...(await agentValues(tx, agent)), permissions };
 }
 type Settings = NonNullable<Awaited<ReturnType<typeof settingsOf>>>;
@@ -504,10 +456,7 @@ async function changesOf(tx: Tx, before: Settings, after: Settings): Promise<Age
     .orderBy(asc(skillPackages.id));
   const toolsOf = (s: Settings) => new Set([...s.toolIds, ...packages.flatMap((p) => (s.skillPackageIds.includes(p.id) ? p.requiredToolIds : []))]);
   const had = toolsOf(before);
-  const changed = (id: string) => {
-    const [was, now] = [before.permissions(id), after.permissions(id)];
-    return (["unasked", "denied", "own"] as const).some((field) => !sameValue("agent", field, was[field], now[field]));
-  };
+  const changed = (id: string) => JSON.stringify(before.permissions(id)) !== JSON.stringify(after.permissions(id));
   const tools = [...toolsOf(after)].filter((id) => had.has(id) && changed(id));
   const [first, ...others] = tools.map((toolId) => ({ permissions: "changed" as const, toolId }));
   return [{ ...(instructions ? { instructions: "changed" as const } : {}), ...(access ? { access: "changed" as const } : {}), ...first }, ...others];
@@ -610,63 +559,26 @@ const get = memberProcedure.input(z.object({ id: z.string() })).handler(async ({
 
 /**
  * The actions of each tool the agent has (reached by URL or on a runner), with whether each is
- * Run, Ask or Off: a tool it chose as it chose it, one that only comes with its skills as
- * remembered for them (`agent_skill_tool_permissions`, for the tool's current target).
+ * Run, Ask or Off, whether it chose the tool or one of its skills brings it (`savedPermissions`).
  */
 const toolAsk = memberProcedure.input(z.object({ id: z.string() })).handler(async ({ input, context }) => {
   const agent = await find(context, input.id);
-  const rows = await context.db
-    .select({ tool: toolsTable, unasked: agentTools.unasked, denied: agentTools.denied, strictTarget: agentTools.strictTarget })
-    .from(agentTools)
-    .innerJoin(toolsTable, eq(toolsTable.id, agentTools.toolId))
-    .where(and(eq(agentTools.agentId, agent.id), eq(toolsTable.workspaceId, context.access.workspaceId), inArray(toolsTable.kind, ["http", "runner"])));
+  const chosen = await context.db.select({ id: agentTools.toolId }).from(agentTools).where(eq(agentTools.agentId, agent.id));
   const packages = await context.db
     .select({ id: skillPackages.id, requiredToolIds })
     .from(agentSkills)
     .innerJoin(skillPackages, eq(skillPackages.id, agentSkills.packageId))
     .where(and(eq(agentSkills.agentId, agent.id), eq(skillPackages.workspaceId, context.access.workspaceId)));
-  const chosen = new Set(rows.map((r) => r.tool.id));
-  const skillOnlyIds = [...new Set(packages.flatMap((p) => p.requiredToolIds))].filter((id) => !chosen.has(id));
-  const skillOnly = skillOnlyIds.length
+  const ids = [...new Set([...chosen.map((t) => t.id), ...packages.flatMap((p) => p.requiredToolIds)])];
+  const toolRows = ids.length
     ? await context.db
         .select()
         .from(toolsTable)
-        .where(and(inArray(toolsTable.id, skillOnlyIds), eq(toolsTable.workspaceId, context.access.workspaceId), inArray(toolsTable.kind, ["http", "runner"])))
-    : [];
-  const remembered = skillOnly.length
-    ? await context.db
-        .select()
-        .from(agentSkillToolPermissions)
-        .where(
-          and(
-            eq(agentSkillToolPermissions.agentId, agent.id),
-            inArray(
-              agentSkillToolPermissions.toolId,
-              skillOnly.map((t) => t.id),
-            ),
-          ),
-        )
+        .where(and(inArray(toolsTable.id, ids), eq(toolsTable.workspaceId, context.access.workspaceId), inArray(toolsTable.kind, ["http", "runner"])))
     : [];
   // Shown as sessions get them: under strict permissions, a stale Run asks.
-  const strict = await strictTargets(
-    context.db,
-    agent.workspaceId,
-    agent.id,
-    [...rows.map((r) => r.tool), ...skillOnly],
-    packages.map((p) => p.id),
-  );
-  const listed = [
-    ...rows.map(({ tool, denied, ...row }) => ({ tool, unasked: heldUnasked(strict, row, tool), denied })),
-    ...skillOnly.map((tool) => {
-      const own = remembered.filter(
-        (r) =>
-          r.toolId === tool.id &&
-          r.target === toolPermissionTarget(tool) &&
-          packages.some((p) => p.id === r.skillPackageId && p.requiredToolIds.includes(tool.id)),
-      );
-      return { tool, unasked: own.flatMap((r) => heldUnasked(strict, r, tool, r.skillPackageId)), denied: own.flatMap((r) => r.denied) };
-    }),
-  ].sort((a, b) => a.tool.name.localeCompare(b.tool.name));
+  const saved = await savedPermissions(context.db, { workspaceId: agent.workspaceId, agentId: agent.id, toolRows });
+  const listed = toolRows.map((tool) => ({ tool, ...saved.get(tool.id)! })).sort((a, b) => a.tool.name.localeCompare(b.tool.name));
   return listed.map(({ tool, unasked, denied }) => ({
     toolId: tool.id,
     name: tool.name,
@@ -841,26 +753,6 @@ const chat = memberProcedure
     return { triggerId };
   });
 
-/**
- * Whether someone else changed the agent since the person last started a conversation with it (`changedForNew`), for the conversation they
- * are about to start on it: on the harness they picked if any, from the chat trigger it starts from (left out, the one the
- * agent opens on). Polled by a new conversation's page.
- */
-const changed = memberProcedure
-  .use(notJob)
-  .input(z.object({ agentId: z.string().max(64), harnessId: z.string().max(64).optional(), triggerId: z.string().max(64).optional() }))
-  .handler(async ({ input, context }) => {
-    const agent = await find(context, input.agentId);
-    const [trigger] = input.triggerId
-      ? await context.db
-          .select({ id: triggers.id })
-          .from(triggers)
-          .where(and(eq(triggers.id, input.triggerId), eq(triggers.agentId, agent.id)))
-      : await firstChatTrigger(context.db, agent.id);
-    if (input.triggerId && !trigger) throw new ORPCError("NOT_FOUND", message("triggers.notFound"));
-    return changedForNew(context.db, agent, context.actorId, { harnessId: input.harnessId, triggerId: trigger?.id });
-  });
-
 export const agents = {
   create,
   update,
@@ -877,5 +769,4 @@ export const agents = {
   assistant,
   ensureAssistant: ensure,
   chat,
-  changed,
 };
