@@ -825,6 +825,8 @@
       "keyNotOpened": "The harness's API key couldn't be opened.",
       "keyRefused": "The provider refused the key.",
       "rateLimited": "The provider is limiting requests for this key: try again later.",
+      "outOfCredit": "The provider's account for this key is out of credit or has reached its spend limit. Whoever manages that account can add credit or raise the limit.",
+      "providerFailed": "The provider answered with an error.",
       "providerError": "The provider answered with an error ({{status}}).",
       "providerErrorType": "The provider answered with an error ({{status}} {{type}}).",
       "unreachable": "Couldn't reach {{host}}.",

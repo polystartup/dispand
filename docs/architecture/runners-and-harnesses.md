@@ -279,9 +279,11 @@
   retried (only the last one is replayed on boot), and a provider answer holding U+0000, which
   JSONB can't store, ends the session with an internal error. Each model call loads the current harness and key, then applies the agent's model and effort overrides
   captured at session start. A provider error ends the step with a short reason
-  (`providerError`), never the provider's body. A transient one (408, 409, 429, a 5xx, a
-  connection lost or timed out, Anthropic's overload streamed after its 200, unless the
-  provider's `x-should-retry` says otherwise) first makes the call again (a message queued
+  (`providerError`), never the provider's body. One sent inside the stream, after a 200, reads as
+  the same one sent as the response, by its documented type or code (`failureOf`); only a connection
+  that failed or was cut says the host couldn't be reached. A transient one (408, 409, 429, a 5xx, a
+  connection lost or timed out, unless the provider's `x-should-retry` says otherwise; never an
+  account out of credit or at its spend limit) first makes the call again (a message queued
   meanwhile joins it, as at any model call), up to 5 times, after what the provider asks (`retry-after-ms`, `retry-after`, at most 5
   minutes) or else 5 s doubling (`retryDelay`, `cloud/clients.ts`; the SDKs' own retries are
   off, as each bounds its waits its own way). Not once the answer's text began to stream, and in

@@ -3,7 +3,8 @@ import OpenAI from "openai";
 import { expect, test } from "vitest";
 import { SecretError } from "../secrets.ts";
 import { stored } from "../messages/index.ts";
-import { contextTooLong, MAX_RETRY_WAIT_MS, MODEL_RETRIES, retryDelay } from "./clients.ts";
+import { contextTooLong, createModelClient, MAX_RETRY_WAIT_MS, MODEL_RETRIES, retryDelay } from "./clients.ts";
+import { collect, fixture } from "./fake-fetch.ts";
 import { providerError } from "./runner.ts";
 
 const failure = (status: number | undefined, headers: Record<string, string> = {}) =>
@@ -90,4 +91,63 @@ test("a provider's error is told by its status and known type, never its message
     stored("cloud.fail.providerError", { status: 400 }),
   );
   expect(providerError(Object.assign(new Error("x"), { status: 503 }), h)).toBe(stored("cloud.fail.providerError", { status: 503 }));
+});
+
+test("an error a provider sends inside its stream is told and retried as the same one sent as its response, never as an unreachable host", async () => {
+  /** What the turn of a provider that answers 200, then `sse`, throws. */
+  const thrown = (kind: "anthropic" | "openai" | "openai-compatible", sse: string) =>
+    createModelClient(
+      { kind, model: "m", systemPrompt: "", apiKey: "sk-test", baseUrl: "https://llm.example.test/v1" },
+      { fetch: async () => new Response(sse, { status: 200, headers: { "content-type": "text/event-stream" } }) },
+    )
+      .turn({ system: "", items: [{ role: "user", text: "Hi" }], tools: [], ...collect() })
+      .then(
+        () => expect.unreachable(),
+        (err: unknown) => err,
+      );
+  const anthropic = (type: string) => `event: error\ndata: ${JSON.stringify({ type: "error", error: { type, message: "secret words" } })}\n\n`;
+  const chat = (error: object) => `data: ${JSON.stringify({ error: { message: "secret words", ...error } })}\n\n`;
+  const failed = (error: object | null) =>
+    `event: response.failed\ndata: ${JSON.stringify({ type: "response.failed", sequence_number: 1, response: { id: "resp_1", status: "failed", output: [], error } })}\n\n`;
+  const outOfCredit = stored("cloud.fail.outOfCredit");
+  const rateLimited = stored("cloud.fail.rateLimited");
+  const keyRefused = stored("cloud.fail.keyRefused");
+  const cases: [Parameters<typeof thrown>[0], string, string, boolean][] = [
+    // As OpenAI sends it: an `error` event, then the response that failed.
+    ["openai", fixture("responses-spend-limit.sse"), outOfCredit, false],
+    ["openai", failed({ code: "insufficient_quota", message: "secret words" }), outOfCredit, false],
+    ["openai", failed({ code: "project_spend_limit_exceeded", message: "secret words" }), outOfCredit, false],
+    ["openai", failed({ code: "rate_limit_exceeded", message: "secret words" }), rateLimited, true],
+    ["openai", failed({ code: "server_error", message: "secret words" }), stored("cloud.fail.providerError", { status: 500 }), true],
+    ["openai", failed({ code: "context_length_exceeded", message: "secret words" }), stored("cloud.fail.contextTooLong"), false],
+    ["openai", failed({ code: "sk-echoed", message: "secret words" }), stored("cloud.fail.providerFailed"), false],
+    ["openai", failed(null), stored("cloud.fail.providerFailed"), false],
+    ["openai-compatible", chat({ type: "insufficient_quota", code: "insufficient_quota" }), outOfCredit, false],
+    // A gateway that streams the status as its code.
+    ["openai-compatible", chat({ code: 402 }), outOfCredit, false],
+    ["openai-compatible", chat({ code: 429 }), rateLimited, true],
+    ["openai-compatible", chat({ code: 502 }), stored("cloud.fail.providerError", { status: 502 }), true],
+    ["openai-compatible", chat({ code: "invalid_api_key" }), keyRefused, false],
+    ["openai-compatible", chat({ code: 500.123 }), stored("cloud.fail.providerFailed"), false],
+    ["openai-compatible", chat({}), stored("cloud.fail.providerFailed"), false],
+    ["anthropic", anthropic("billing_error"), outOfCredit, false],
+    ["anthropic", anthropic("rate_limit_error"), rateLimited, true],
+    ["anthropic", anthropic("authentication_error"), keyRefused, false],
+    ["anthropic", anthropic("overloaded_error"), stored("cloud.fail.providerErrorType", { status: 529, type: "overloaded_error" }), true],
+  ];
+  for (const [kind, sse, said, again] of cases) {
+    const err = await thrown(kind, sse);
+    expect(providerError(err, { kind }), sse).toBe(said);
+    expect(retryDelay(err, 0) !== undefined, sse).toBe(again);
+  }
+});
+
+test("an account out of credit isn't asked again, however the provider says so, and a connection that failed still is", () => {
+  const h = { kind: "openai" as const };
+  const quota = OpenAI.APIError.generate(429, { error: { type: "insufficient_quota", code: "insufficient_quota" } }, undefined, new Headers());
+  expect(retryDelay(quota, 0)).toBeUndefined();
+  expect(providerError(quota, h)).toBe(stored("cloud.fail.outOfCredit"));
+  const cut = new OpenAI.APIConnectionError({ message: "reset" });
+  expect(retryDelay(cut, 0)).toBeDefined();
+  expect(providerError(cut, h)).toBe(stored("cloud.fail.unreachable", { host: "api.openai.com" }));
 });

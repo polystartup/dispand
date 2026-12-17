@@ -825,6 +825,8 @@
       "keyNotOpened": "La clé d’API du harnais n’a pas pu être ouverte.",
       "keyRefused": "Le fournisseur a refusé la clé.",
       "rateLimited": "Le fournisseur limite les requêtes de cette clé : réessayez plus tard.",
+      "outOfCredit": "Le compte de cette clé chez le fournisseur n’a plus de crédit ou a atteint sa limite de dépenses. La personne qui gère ce compte peut ajouter du crédit ou relever la limite.",
+      "providerFailed": "Le fournisseur a répondu par une erreur.",
       "providerError": "Le fournisseur a répondu par une erreur ({{status}}).",
       "providerErrorType": "Le fournisseur a répondu par une erreur ({{status}} {{type}}).",
       "unreachable": "Impossible de joindre {{host}}.",

@@ -72,7 +72,8 @@ export function createResponsesClient(h: ClientHarness, deps: ClientDeps): Model
         } else if (event.type === "response.failed") {
           // Billed for what it counted before it failed.
           if (event.response.usage) onUsage?.(usageOf(event.response.usage));
-          throw new Error(`The model failed (${event.response.error?.code ?? "unknown"})`);
+          // As the SDK throws the `error` event that comes before it, when one does.
+          throw new OpenAI.APIError(undefined, event.response.error ?? undefined, "The model failed", undefined);
         }
       }
       signal.throwIfAborted();
