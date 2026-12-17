@@ -81,7 +81,7 @@ test("a client entered on an outdated page never replaces the one a colleague en
   expect(openState(context.secrets, page.id, row.oauthSealed).entered).toEqual({ client_id: "colleague" });
   const moved = await call(router.tools.update, { id: page.id, url: await fake() }, { context });
   await expect(enter("mine", page.reviewed)).rejects.toMatchObject(changed);
-  expect((await stored(context, page.id)).oauthSealed).toBeNull();
+  expect(openState(context.secrets, page.id, (await stored(context, page.id)).oauthSealed).entered).toBeUndefined();
   await expect(enter("mine", moved.reviewed)).rejects.not.toMatchObject(changed);
 });
 
