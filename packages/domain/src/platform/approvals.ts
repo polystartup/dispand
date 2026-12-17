@@ -35,9 +35,9 @@ export function canonicalHash(value: unknown): string {
  * run, still going, that asked permission for that tool with the same input (key order aside),
  * was answered with an allowance, and wasn't used yet. An "always allow" answer counts once,
  * like an allowance. False when there is none: the call was not approved, or not with these
- * arguments.
+ * arguments, or the tool changed since it was asked about (`mark`: `toolMark` of the tool that will be called).
  */
-export async function takeApproval(db: Db, job: JobIdentity, toolName: string, input: unknown): Promise<boolean> {
+export async function takeApproval(db: Db, job: JobIdentity, toolName: string, input: unknown, mark: string): Promise<boolean> {
   const candidates = await db
     .select({ id: questions.id, payload: questions.payload, answer: questions.answer })
     .from(questions)
@@ -54,6 +54,7 @@ export async function takeApproval(db: Db, job: JobIdentity, toolName: string, i
         isNull(questions.consumedAt),
         // Only this tool's approvals are read: a long Job has many others.
         sql`${questions.payload} ->> 'toolName' = ${toolName}`,
+        sql`${questions.remember} ->> 'mark' = ${mark}`,
       ),
     )
     .orderBy(desc(questions.answeredAt), desc(questions.id));
