@@ -1,3 +1,4 @@
+import { givePermissions } from "../agents/test-support.ts";
 import { remember } from "../agents/remember.ts";
 import { toolPermissionTarget } from "../agents/tool-ask.ts";
 import { runnerServerName } from "./tooling.ts";
@@ -17,7 +18,6 @@ import {
   attachments,
   audit,
   agents as agentsTable,
-  agentTools,
   agentConsults,
   chatQueue,
   harnesses as harnessesTable,
@@ -3156,10 +3156,7 @@ test("runner grants start on Jobs and narrowing reaches Job and workflow session
     .update(tools)
     .set({ actions: [action] })
     .where(eq(tools.id, "tool_fetch"));
-  await context.db
-    .update(agentTools)
-    .set({ unasked: [action.name] })
-    .where(and(eq(agentTools.agentId, agent.id), eq(agentTools.toolId, "tool_fetch")));
+  await givePermissions(context.db, agent.id, "tool_fetch", { unasked: [action.name] });
   const trigger = await call(
     router.triggers.create,
     { agentId: agent.id, name: "Go", instructions: "Work.", config: { kind: "manual", placement: "button" } },
@@ -3324,10 +3321,7 @@ test.each([[["send.email"]], [["send_email"]], [["send.email", "send_email"]]])(
       .update(tools)
       .set({ actions: ["send.email", "send_email"].map((name) => ({ name, description: "", inputSchema: {} })) })
       .where(eq(tools.id, "tool_fetch"));
-    await context.db
-      .update(agentTools)
-      .set({ unasked: names })
-      .where(and(eq(agentTools.agentId, agent.id), eq(agentTools.toolId, "tool_fetch")));
+    await givePermissions(context.db, agent.id, "tool_fetch", { unasked: names });
     const trigger = await call(
       router.triggers.create,
       { agentId: agent.id, name: "Go", instructions: "Work.", config: { kind: "manual", placement: "button" } },

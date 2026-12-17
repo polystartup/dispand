@@ -126,19 +126,18 @@
   (`mcp__job_tools__<name>`), canonically equal arguments and the tool as it was asked about
   (`toolMark`: its address, headers and OAuth sign-in, kept in `questions.remember`; a cloud session has it in the key
   its question and its approved call go by). What may be called is read again
-  at call time, before an approval is used. An action in the agent's `agent_tools.unasked`
-  for that tool needs no approval, there and in a cloud session (`ask: false` on its spec):
-  the list is filled from the actions' `readOnly` (the server's `readOnlyHint`, kept at
-  listing), or for a catalog tool from its entry's `unasked` alone (`defaultUnasked`), when `agents.create` or `agents.update` adds the tool, kept as it is for a tool
-  the agent already had, and changed by `agents.setToolPermission` only (`agents.toolAsk` reads it;
-  changing permissions is a proposal-only platform grant). For a tool the agent has only through
-  its skill packages, a future-run answer goes to `agent_skill_tool_permissions` (migration
-  0078; `writePermission` in `agents/tool-ask.ts`), read by `toolingOf` where the agent has no
-  `agent_tools` row, and only for the tool's current `toolPermissionTarget`. With the workspace's
-  strict permissions on (`workspace.setStrictPermissions`, migration 0081), each of those lists
-  holds only while its `strict_target` (the target with the tool's listed actions and schemas, its
-  plugin's commit, the package's `fingerprint` and the agent's `revision`) still matches
-  (`heldUnasked`, used by `toolingOf`, `writePermission` and `agents.toolAsk`). A Job's session start names those actions (`unasked`, their
+  at call time, before an approval is used. An action the agent has a Run for
+  (`agent_tool_decisions`: one row per agent, tool and action, `run`, `ask` or `off`; migration 0189) needs no approval, there and in a cloud session (`ask: false` on its spec):
+  the Runs start from the actions' `readOnly` (the server's `readOnlyHint`, kept at
+  listing), or for a catalog tool from its entry's `unasked` alone (`defaultUnasked`), when `agents.create` or `agents.update` adds the tool, only for actions
+  nobody decided yet, and are then changed by `agents.setToolPermission` or a future-run answer (`agents.toolAsk` reads them;
+  changing permissions is a proposal-only platform grant). A row is the agent's whichever way it has the tool, chosen or with its skill packages. With the workspace's
+  strict permissions on (`workspace.setStrictPermissions`, migration 0081), a Run holds only while its `strict_target` (the target with the tool's listed actions and schemas, its
+  plugin's commit, the `fingerprint` of each package that brings a tool the agent didn't choose, and the agent's `revision`) still matches
+  (`holds`); whatever takes the tool from the agent, points it at another server or takes the action from its listing makes it an Ask (`endLostRuns`, `askAgain`, `endUnlistedRuns`). What each rule protects against: [security/agents.md](../security/agents.md).
+  Every read and write of these rows is in `agents/tool-ask.ts` (a test holds the rest of the code
+  to it); `savedPermissions` there is what `toolingOf`, `agents.toolAsk` and proposals read, `unaskedByAgent` what polls do.
+  `agent_tools.unasked`, `denied` and `strict_target` and the table `agent_skill_tool_permissions`, where they were before, are read by nothing: they go in the next release. A Job's session start names those actions (`unasked`, their
   exposed names, at most 500; protocol 7), and the runner lets `mcp__job_tools__<name>` run
   without a question for them (the Claude permission hook or Codex elicitation): the CLI
   prompts for the others. A scoped owner answer carries `remember` (protocol 20), after the
@@ -314,9 +313,8 @@
 - **What polls may read** (`tools/pollable.ts`): `tools.pollable` (the owner's list, migration
   0042; null: the actions the server marks read-only) says which of a tool's actions a poll may
   call, and `isPollable` adds that no agent holding the tool must ask before using it (the
-  action is in every holder's `agent_tools.unasked`; an agent that has the tool only through a
-  skill's required tools asks before every action, unless a future-run answer was kept for it
-  in `agent_skill_tool_permissions`, which polls don't read). `tools.pollable` and `tools.setPollable`
+  action has a Run that holds for every agent that chose it; an agent that has the tool only through a
+  skill's required tools never lets a poll read, whatever it may run in a Job). `tools.pollable` and `tools.setPollable`
   (one action at a time, so an outdated page never undoes another's choice)
   are the owner's (never platform tools); the tool sheets show each action's state and why one
   isn't polled. Polls check `isPollable` when a trigger is made and at every dispatch.

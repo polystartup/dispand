@@ -63,17 +63,20 @@ function Inbox() {
     shown.scrollIntoView({ block: "center" });
     scrolled.current = item ?? null;
   }, [item, items.data, toldList.data]);
-  // After an action on a notice: what it did, said as a polite status, and focus on the next waiting
+  // After an action on a notice: what it did, said as a polite status (shown when another person had
+  // answered it `first`, as nothing the reader did says it), and focus on the next waiting
   // item's heading, or on Done's once none is left (there once the lists are read again).
-  const [said, setSaid] = useState("");
+  const [said, setSaid] = useState({ text: "", first: false });
   const focusTo = useRef<string | null>(null);
   const doneHeading = useRef<HTMLHeadingElement>(null);
-  const acted = (id: string) => (message: string) => {
-    const ids = waitingNow.map((e) => (e.q ?? e.n).id);
-    const at = ids.indexOf(id);
-    focusTo.current = ids[at + 1] ?? ids[at - 1] ?? "done";
-    setSaid(message);
-  };
+  const acted =
+    (id: string) =>
+    (text: string, first = false) => {
+      const ids = waitingNow.map((e) => (e.q ?? e.n).id);
+      const at = ids.indexOf(id);
+      focusTo.current = ids[at + 1] ?? ids[at - 1] ?? "done";
+      setSaid({ text, first });
+    };
   useEffect(() => {
     const to = focusTo.current;
     if (!to) return;
@@ -124,8 +127,8 @@ function Inbox() {
           </ul>
         </section>
       )}
-      <p role="status" className="sr-only">
-        {said}
+      <p role="status" className={said.first ? "mt-4 text-[14px] text-muted" : "sr-only"}>
+        {said.text}
       </p>
       {!actor && failures.error && !failures.data && (
         <p role="alert" className="mt-6 text-[14px] text-danger">

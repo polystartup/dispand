@@ -37,9 +37,8 @@ export function rememberedDecision(state: RememberedPermissions, subject: Subjec
 }
 
 /**
- * Under strict permissions, what a future-run answer about the tool is for: its strict target for
- * the agent, or for a tool the agent has only with skill packages, for each package that requires it
- * (their files included). Undefined without strict permissions; null when it can't be checked.
+ * Under strict permissions, what a future-run answer about the tool is for (`strictTargets`). Undefined without strict
+ * permissions; null when it can't be checked.
  */
 async function reviewedTarget(
   db: Db | Tx,
@@ -48,15 +47,7 @@ async function reviewedTarget(
   tool: typeof tools.$inferSelect,
   revision?: number,
 ): Promise<string | null | undefined> {
-  const [chosen] = await db
-    .select({ id: agentTools.toolId })
-    .from(agentTools)
-    .where(and(eq(agentTools.agentId, agentId), eq(agentTools.toolId, tool.id)));
-  const packageIds = chosen ? [] : (await packagesRequiring(db, workspaceId, agentId, tool.id)).map((p) => p.id).sort();
-  const strict = await strictTargets(db, workspaceId, agentId, [tool], packageIds, revision);
-  if (!strict) return undefined;
-  const targets = chosen ? [strict(tool)] : packageIds.map((id) => strict(tool, id));
-  return targets.length && targets.every((t) => t !== null) ? targets.join(",") : null;
+  return (await strictTargets(db, workspaceId, agentId, [tool], revision))?.(tool);
 }
 
 const traces = tracer("permissions");

@@ -1314,15 +1314,36 @@
     {
       "idx": 187,
       "version": "7",
-      "when": 1797456703269,
-      "tag": "0193_artifact_consents",
+      "when": 1797489210481,
+      "tag": "0187_agent_print",
       "breakpoints": true
     },
     {
       "idx": 188,
       "version": "7",
-      "when": 1797466319947,
-      "tag": "0194_last_workspace",
+      "when": 1797491375561,
+      "tag": "0188_workspace_notices",
+      "breakpoints": true
+    },
+    {
+      "idx": 189,
+      "version": "7",
+      "when": 1797496715523,
+      "tag": "0189_tool_decisions",
+      "breakpoints": true
+    },
+    {
+      "idx": 190,
+      "version": "7",
+      "when": 1797501633588,
+      "tag": "0190_artifact_consents",
+      "breakpoints": true
+    },
+    {
+      "idx": 191,
+      "version": "7",
+      "when": 1797501761965,
+      "tag": "0191_last_workspace",
       "breakpoints": true
     }
   ]

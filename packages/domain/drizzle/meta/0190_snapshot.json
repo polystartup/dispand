@@ -1,6 +1,6 @@
 {
-  "id": "9b63a0b0-cdf2-4e43-b78a-81c7a35f98d1",
-  "prevId": "0cfce923-9c6b-454f-9b69-e97630a01a8f",
+  "id": "086f5ed8-a0a6-49ba-bbea-2af6bc22f2a4",
+  "prevId": "ef4a1f8b-5fea-40a8-ab07-585a80cd526d",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -626,6 +626,110 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.agent_tool_decisions": {
+      "name": "agent_tool_decisions",
+      "schema": "",
+      "columns": {
+        "agent_id": {
+          "name": "agent_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "tool_id": {
+          "name": "tool_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "action": {
+          "name": "action",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "decision": {
+          "name": "decision",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "strict_target": {
+          "name": "strict_target",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "agent_tool_decisions_tool_idx": {
+          "name": "agent_tool_decisions_tool_idx",
+          "columns": [
+            {
+              "expression": "tool_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "agent_tool_decisions_agent_id_agents_id_fk": {
+          "name": "agent_tool_decisions_agent_id_agents_id_fk",
+          "tableFrom": "agent_tool_decisions",
+          "tableTo": "agents",
+          "columnsFrom": [
+            "agent_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "agent_tool_decisions_tool_id_tools_id_fk": {
+          "name": "agent_tool_decisions_tool_id_tools_id_fk",
+          "tableFrom": "agent_tool_decisions",
+          "tableTo": "tools",
+          "columnsFrom": [
+            "tool_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "agent_tool_decisions_agent_id_tool_id_action_pk": {
+          "name": "agent_tool_decisions_agent_id_tool_id_action_pk",
+          "columns": [
+            "agent_id",
+            "tool_id",
+            "action"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "agent_tool_decisions_decision_check": {
+          "name": "agent_tool_decisions_decision_check",
+          "value": "\"agent_tool_decisions\".\"decision\" in ('run', 'ask', 'off')"
+        },
+        "agent_tool_decisions_strict_target_check": {
+          "name": "agent_tool_decisions_strict_target_check",
+          "value": "\"agent_tool_decisions\".\"decision\" = 'run' or \"agent_tool_decisions\".\"strict_target\" is null"
+        }
+      },
       "isRLSEnabled": false
     },
     "public.agent_tools": {
@@ -6488,6 +6592,12 @@
           "primaryKey": false,
           "notNull": true,
           "default": 0
+        },
+        "agent_print": {
+          "name": "agent_print",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {
@@ -9140,6 +9250,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "signed_in_at": {
+          "name": "signed_in_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -9654,12 +9770,6 @@
         },
         "language": {
           "name": "language",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "last_workspace_id": {
-          "name": "last_workspace_id",
           "type": "text",
           "primaryKey": false,
           "notNull": false
