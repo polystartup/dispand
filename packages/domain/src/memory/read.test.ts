@@ -67,7 +67,7 @@ async function setup(
 }
 
 test("a Job's system prompt is its agent's followed by the memory it reads, read again at each start", async () => {
-  const { agent, ids, write, job } = await setup();
+  const { context, agent, ids, write, job } = await setup();
   await write({ scope: "workspace" }, "billing.md", "Invoices go out monthly.");
   await write({ scope: "agent", agentId: agent.id }, "habits.md", "Sort by date.");
   await write({ scope: "table", tableId: ids.clients }, "acme.md", "Acme pays late.");
@@ -96,6 +96,10 @@ test("a Job's system prompt is its agent's followed by the memory it reads, read
       "Acme pays late.",
     ].join("\n\n"),
   );
+  // The run's page shows the instructions alone: memory, which may be private, is only added to what is sent.
+  const shown = await call(router.runs.instructions, { runId: first.runId }, { context });
+  expect(shown.map((s) => s.text)).toEqual(["Be brief."]);
+
   // An entry written since reaches the next Job.
   await write({ scope: "agent", agentId: agent.id }, "habits.md", "Sort by client.");
   const second = await job();

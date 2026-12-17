@@ -44,7 +44,10 @@ export const REFERENCES: Record<string, "part" | "history" | "content" | "needs"
   "agent_escalations.agent_id": "part",
   "agent_native_plugins.agent_id": "part",
   "agent_consults.consulted_id": "needs",
-  // A permission remembered for a package's tool: the agent's, gone with any of the three, which `agent_skills` and `skill_package_tools` already tie.
+  // What the agent may do with a tool's actions: its own, gone with it or with the tool, which `agent_tools` or its skills already tie.
+  "agent_tool_decisions.agent_id": "part",
+  "agent_tool_decisions.tool_id": "part",
+  // The same until 0189, read by nothing.
   "agent_skill_tool_permissions.agent_id": "part",
   "agent_skill_tool_permissions.skill_package_id": "part",
   "agent_skill_tool_permissions.tool_id": "part",

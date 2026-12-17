@@ -3,14 +3,12 @@ import { JOB_SERVER_NAME, JOB_TOOLS_SERVER, type PluginServer } from "@dispand/r
 import { runnerTarget } from "../plugins/runner-servers.ts";
 import { and, asc, eq, inArray, isNotNull } from "drizzle-orm";
 import type { RememberedPermissions } from "../agents/remember.ts";
-import { heldUnasked, strictTargets, toolPermissionTarget } from "../agents/tool-ask.ts";
+import { savedPermissions, toolPermissionTarget } from "../agents/tool-ask.ts";
 import { skillsAndTools } from "../agents/skills-and-tools.ts";
 import type { Db, Tx } from "../db/client.ts";
 import {
   agentNativePlugins,
   agents,
-  agentSkillToolPermissions,
-  agentTools,
   organizationMembers,
   plugins,
   runs,
@@ -137,28 +135,10 @@ async function permittedTooling(
     : [];
   // Two tools of one name (two plugins', say) by id: the session's slice and its tool names stay the same between reads.
   rows.sort((a, b) => a.name.localeCompare(b.name) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-  const chosen = await db
-    .select({ toolId: agentTools.toolId, unasked: agentTools.unasked, denied: agentTools.denied, strictTarget: agentTools.strictTarget })
-    .from(agentTools)
-    .where(eq(agentTools.agentId, agentId));
-  // A tool it didn't choose: what was remembered for it with the packages that give it, for its current target.
-  const packageIds = now.skills.filter((s) => !snapshot || snapshot.skills.some((k) => k.packageId === s.packageId)).map((s) => s.packageId);
-  const withSkills = packageIds.length
-    ? await db
-        .select()
-        .from(agentSkillToolPermissions)
-        .where(and(eq(agentSkillToolPermissions.agentId, agentId), inArray(agentSkillToolPermissions.skillPackageId, packageIds)))
-    : [];
-  const strict = await strictTargets(db, run.workspaceId, agentId, rows, packageIds, snapshot?.revision);
+  const saved = await savedPermissions(db, { workspaceId: run.workspaceId, agentId, toolRows: rows, revision: snapshot?.revision });
   const permitted = rows.map((tool) => {
     const target = toolPermissionTarget(tool);
-    const fromSkills = withSkills.filter((r) => r.toolId === tool.id && r.target === target);
-    const own = chosen.find((c) => c.toolId === tool.id);
-    const mine = own
-      ? { unasked: heldUnasked(strict, own, tool), denied: own.denied }
-      : fromSkills.length
-        ? { unasked: fromSkills.flatMap((r) => heldUnasked(strict, r, tool, r.skillPackageId)), denied: fromSkills.flatMap((r) => r.denied) }
-        : undefined;
+    const mine = saved.get(tool.id)!;
     const matches = (s: RememberedPermissions["allow"][number]): s is Extract<RememberedPermissions["allow"][number], { kind: "tool" }> =>
       s.kind === "tool" && s.agentId === agentId && s.toolId === tool.id && s.target === target;
     const allowed = (run.remembered?.allow ?? [])
@@ -166,15 +146,15 @@ async function permittedTooling(
       .map((s) => s.action)
       .filter((name) => tool.actions.some((a) => a.name === name));
     const refused = (run.remembered?.deny ?? []).filter(matches).map((s) => s.action);
-    const denied = [...new Set([...tool.disabled, ...(mine?.denied ?? []), ...refused])];
+    const denied = [...new Set([...tool.disabled, ...mine.denied, ...refused])];
     const runUnasked = allowed.filter((name) => !denied.includes(name));
     return {
       ...tool,
       actions: tool.actions.filter((a) => !denied.includes(a.name)),
-      unasked: [...new Set([...(mine?.unasked ?? []), ...runUnasked])].filter((name) => !denied.includes(name)),
+      unasked: [...new Set([...mine.unasked, ...runUnasked])].filter((name) => !denied.includes(name)),
       denied,
       runUnasked,
-      chosen: chosen.some((c) => c.toolId === tool.id),
+      chosen: mine.chosen,
     };
   });
   const runnerTools: Tooling["runnerTools"] = [];

@@ -1,7 +1,8 @@
+import { givePermissions } from "../agents/test-support.ts";
 import { call } from "@orpc/server";
 import { and, eq, inArray } from "drizzle-orm";
 import { expect, onTestFinished, test } from "vitest";
-import { agents, agentTools, eventFires, events, pollItems, runs, spending, spendingLimits, stepRuns, tools, triggers } from "../db/schema.ts";
+import { agents, eventFires, events, pollItems, runs, spending, spendingLimits, stepRuns, tools, triggers } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
 import { harnessIn, ownerContext, runnerWithClis, secondWorkspace } from "../runners/test-support.ts";
 import { stored } from "../messages/index.ts";
@@ -66,7 +67,7 @@ test("poll items and table changes wait while a budget holds their trigger, say 
     url: "https://mcp.example.com",
     actions: [{ name: "list", description: "", readOnly: true }],
   } as never);
-  await s.db.insert(agentTools).values({ agentId: s.agent.id, toolId: "tool_x", unasked: ["list"] });
+  await givePermissions(s.db, s.agent.id, "tool_x", { unasked: ["list"] });
   await s.db
     .update(agents)
     .set({ bundles: ["data"], allTables: true })
