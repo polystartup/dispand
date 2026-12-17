@@ -999,9 +999,9 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
       const spec = specs.find((s) => s.key === key);
       const asks = spec?.ask !== false;
       // The model's names follow the session's tools as they are: a call approved for one tool
-      // whose name now means another (the first was taken back) is not that approval's to run.
+      // whose name now means another (the first was taken back, or changed) is not that approval's to run.
       if (approved && row.approvedKey && row.approvedKey !== key) {
-        await done(TEXTS.unknownTool(call.name), true, { approvedCall: null, approvedKey: null });
+        await done(TEXTS.changedTool(call.name), true, { approvedCall: null, approvedKey: null });
         return null;
       }
       if (asks && !approved) {
@@ -1086,7 +1086,7 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
     }
     // The answer is for the tool the question was about: if the name means another tool by now, nothing is allowed.
     const asked = row.pending?.key;
-    if (asked && asked !== key) return reply(TEXTS.unknownTool(call.name), true);
+    if (asked && asked !== key) return reply(key ? TEXTS.changedTool(call.name) : TEXTS.unknownTool(call.name), true);
     // Allowed: it runs next (the loop sees it approved). "Always" is kept where the tool's asking is
     // decided (its caller), never in the session: what asks is read there at every call.
     if (answer.decision === "allow-always" && key) await this.tools.allowAlways?.(id, key);

@@ -6,7 +6,6 @@ import { askAgain, endUnlistedRuns } from "../agents/tool-ask.ts";
 import { type Holder } from "../agents/usage.ts";
 import type { Db, Tx } from "../db/client.ts";
 import { posix } from "node:path";
-import { isDeepStrictEqual } from "node:util";
 import { PluginServer } from "@dispand/runner-protocol";
 import { pluginFiles, plugins, runners, tools as toolsTable } from "../db/schema.ts";
 import type { PluginComponents } from "../plugins/read-plugin.ts";
@@ -23,7 +22,7 @@ import { canonicalHash } from "../platform/approvals.ts";
 import { workspaceRefusal } from "../workspace/gate.ts";
 import { catalogEntry, signInOf } from "./catalog.ts";
 import { ToolError, type ToolAction, type ToolAuth, type ToolConnector, type ToolTarget, type ToolTransport } from "./mcp.ts";
-import { oauthStore } from "./oauth-store.ts";
+import { oauthStore, signInMark, UNOPENED } from "./oauth-store.ts";
 import type { Admitted, InitialContext } from "../rpc/context.ts";
 import { uniqueConstraint } from "../db/unique.ts";
 
@@ -300,16 +299,26 @@ export function connectionTarget(db: Db, secrets: SecretBox, row: Row): ToolTarg
 }
 
 /**
+ * Where a call of the tool goes and as whom, as one mark: its address, its headers and its OAuth sign-in, its tokens refreshed or
+ * not. An approval is kept with it, and holds only while it is the tool's.
+ */
+export const toolMark = (secrets: SecretBox, row: Row) =>
+  canonicalHash([row.url, row.urlSealed, row.transport, row.auth, row.headersSealed, signInMark(secrets, row.id, row.oauthSealed)]);
+
+/** Whether a tool read twice is still at the same address, with the same headers and the same sign-in: the same seal, when no key opens it. */
+export const sameTool = (secrets: SecretBox, a: Row, b: Row) =>
+  toolMark(secrets, a) === toolMark(secrets, b) && (a.oauthSealed === b.oauthSealed || signInMark(secrets, a.id, a.oauthSealed) !== UNOPENED);
+
+/**
  * Stores what a listing of `row` gave, or why it failed, while the tool still stands for what was asked (a runner's, at the
  * permission revision it was asked at too): an answer from a server it has left since, or to a question older than the last one
  * answered, never overwrites what was listed since, nor ends a Run given since. Dropped, the next refresh asks again. The Runs of
  * the actions the server no longer lists end with it, each agent's in its Audit: no one's doing but the server's.
  */
-async function storeListing(db: Db, row: Row, asked: Date, values: Partial<Row>): Promise<Row> {
+async function storeListing(db: Db, row: Row, asked: Date, values: Partial<Row>, same: (now: Row) => boolean): Promise<Row> {
   const updated = await db.transaction(async (tx) => {
     const [now] = await tx.select().from(toolsTable).where(eq(toolsTable.id, row.id)).for("update");
-    const same = now && (row.kind === "http" ? sameTool(now, row) : now.permissionRevision === row.permissionRevision);
-    if (!same || (now.refreshedAt && now.refreshedAt > asked)) return now;
+    if (!now || !same(now) || (now.refreshedAt && now.refreshedAt > asked)) return now;
     const [updated] = await tx.update(toolsTable).set(values).where(eq(toolsTable.id, row.id)).returning();
     if (!values.actions) return updated;
     const by = { workspaceId: now.workspaceId, ownerId: null, actor: { type: "scheduler" as const } };
@@ -320,9 +329,6 @@ async function storeListing(db: Db, row: Row, asked: Date, values: Partial<Row>)
   if (!updated) throw new ORPCError("NOT_FOUND", message("tools.notFound"));
   return updated;
 }
-
-/** Whether a tool read twice is at the same address, with the same headers. */
-const sameTool = (a: Row, b: Row) => (["url", "urlSealed", "transport", "auth", "headersSealed"] as const).every((c) => isDeepStrictEqual(a[c], b[c]));
 
 /**
  * Lists the tool's actions again and stores them, or the reason it failed (the last actions
@@ -337,7 +343,7 @@ export async function refreshActions(db: Db, secrets: SecretBox, connector: Tool
     if (!(error instanceof ToolError)) logError("tools.refresh failed", error, { ref: row.id });
     values = { actionsError: error instanceof ToolError ? error.stored : stored("tools.fail.listFailed") };
   }
-  return storeListing(db, row, asked, values);
+  return storeListing(db, row, asked, values, (now) => sameTool(secrets, now, row));
 }
 
 /**
@@ -360,7 +366,7 @@ export async function refreshRunnerActions(db: Db, hub: Pick<RunnerHub, "request
       values = { actionsError: stored(error.message === "timed out" ? "tools.fail.runnerTimeout" : "tools.fail.runnerOffline") };
     }
   }
-  return storeListing(db, row, asked, values);
+  return storeListing(db, row, asked, values, (now) => now.permissionRevision === row.permissionRevision);
 }
 
 /**

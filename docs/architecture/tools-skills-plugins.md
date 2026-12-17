@@ -50,19 +50,25 @@
   guard; redirects only within the request's origin, the SDK's rule). Plain columns say what the
   page shows without opening the seal: `oauth_status` (`authorize`, `connected`,
   `reauthorize`), `oauth_client_id` (`enteredClientId` in views), and `oauth_state_hash` (SHA-256 of the flow's `state`).
-  `tools.authorize` (any member; an entered client, which erases the stored tokens, a manager's only) starts a flow with fresh discovery and no
+  `tools.authorize` (any member; an entered client, which erases the stored tokens and puts the tool back to `authorize`, a manager's only) starts a flow with fresh discovery and no
   token and returns the authorization URL; `GET /oauth/callback` (`handleToolOAuthCallback`,
   the owner's session) finds the flow by its state's hash among the owner's tools, compares the
   state, uses it up (10 minutes at most), hands the parameters to the transport's `finishAuth`,
-  marks the tool `connected` and lists its actions on a fresh connection; a failure is stored
-  as `actionsError`. A listing or call (`connectionTarget`) of a tool not `connected` fails
+  marks the tool `connected` in the write that saves the tokens and lists its actions on a fresh connection; a failure is stored
+  as `actionsError`, and leaves the tokens the tool had. A listing or call (`connectionTarget`) of a tool not `connected` fails
   before any request; one whose refresh is refused (its tokens discarded, or none to refresh
   with) marks the tool `reauthorize` and fails with that reason, and never starts a flow; tokens
   another connection rotated meanwhile are kept. Tokens are redacted from what the server sends
   back, with the client secrets. Only over https (or loopback), like headers. The entered
   client is bound to the issuer it is first used with (another issuer refuses the flow). The
   store (`oauthStore`) is bound to the tool's URL and transport as the flow or call found them:
-  pointed elsewhere meanwhile, it reads and writes nothing, and the callback connects nothing. A
+  pointed elsewhere meanwhile, it reads and writes nothing, and the callback connects nothing. It
+  is bound to its sign-in the same way: the sealed state has the sign-in's id (`signIn`), another one
+  once a callback saves tokens or a client is entered or removed (`newSignIn`, which also drops a flow
+  not finished) or the tool starts over (`noSignIn`: pointed elsewhere, or back to OAuth). A refresh, a call or a flow that started with
+  another sign-in reads and writes nothing, and marks nothing `reauthorize`. A listing
+  saves neither its actions nor its failure once the tool is pointed elsewhere, given other headers or signed in otherwise, and a call is
+  refused when that happened since its caller read the tool (`sameTool`). A
   token endpoint's refusal (any status) is reduced to its error code (`bareTokenErrors`, after
   the connection's screen) before the SDK, which logs the description, reads it; an OAuth
   connection's requests are https only but to loopback (`httpsOnly`). Refreshes of one tool run

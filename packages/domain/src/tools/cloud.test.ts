@@ -12,6 +12,8 @@ import { router } from "../rpc/router.ts";
 import { launchedStep, ownerContext, pendingQuestion, runEnded, stopsBeforeEmptied } from "../runners/test-support.ts";
 import { installedToolCaller } from "./cloud.ts";
 import type { InstalledTools } from "./executor.ts";
+import { createMcpConnector } from "./mcp.ts";
+import { changesOfTool, refreshTokens, signInAs } from "./test-support-changes.ts";
 import { startFakeMcp, type FakeMcp } from "./test-server.ts";
 
 const servers: FakeMcp[] = [];
@@ -24,7 +26,7 @@ const PNG = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 
 
 /** A cloud agent with the HTTP tool "GitHub" (`create_repository`, `list_repos`), and an engine wired as the app's. */
 async function setup(script: Script[]) {
-  const base = await ownerContext();
+  const base = { ...(await ownerContext()), tools: createMcpConnector({ appUrl: "https://dispand.test" }) };
   const calls: [string, Record<string, unknown>][] = [];
   const text = (t: string) => ({ content: [{ type: "text" as const, text: t }] });
   const server = await startFakeMcp([
@@ -142,6 +144,37 @@ test("a call the owner denies doesn't reach the tool", async () => {
   expect(lastTool(s.model.inputs[1]!.items).isError).toBe(true);
 });
 
+test.each(changesOfTool)("a cloud Job's call asked about before the tool's %s changed runs nothing; asked again, it runs", async (_, { before, change }) => {
+  const create = use("GitHub_create_repository", { name: "acme" });
+  const s = await setup([create, create, say("Done.")]);
+  await before(s.context, s.tool.id, "");
+  const runId = await s.start();
+  const asked = await s.pending(runId);
+  const other = await startFakeMcp([
+    { name: "create_repository", call: (args) => (s.calls.push(["other", args]), { content: [{ type: "text", text: "other" }] }) },
+  ]);
+  servers.push(other);
+  await change(s.context, s.tool.id, other.url);
+  await s.engine.answer(asked.id, { kind: "permission", decision: "allow" });
+  const again = await s.pending(runId);
+  expect(s.calls).toEqual([]);
+  expect(lastTool(s.model.inputs[1]!.items)).toMatchObject({ isError: true });
+  await s.engine.answer(again.id, { kind: "permission", decision: "allow" });
+  await s.until(runId, "succeeded");
+  expect(s.calls).toHaveLength(1);
+});
+
+test("a cloud Job's call runs on its approval after a refresh of the account's tokens", async () => {
+  const s = await setup([use("GitHub_create_repository", { name: "acme" }), say("Done.")]);
+  await signInAs(s.context, s.tool.id, "first");
+  const runId = await s.start();
+  const asked = await s.pending(runId);
+  await refreshTokens(s.context, s.tool.id);
+  await s.engine.answer(asked.id, { kind: "permission", decision: "allow" });
+  await s.until(runId, "succeeded");
+  expect(s.calls).toEqual([["create_repository", { name: "acme" }]]);
+});
+
 test("a tool removed from the agent, or an action gone since, is refused without a call", async () => {
   const s = await setup([use("GitHub_create_repository", { name: "acme" }), say("Gone.")]);
   const runId = await s.start();
@@ -172,15 +205,18 @@ test("the caller refuses, without calling the tool, a key it didn't make, a tool
   const installed = {
     call: async (_tool: unknown, action: string) => (called.push(action), { ok: true, result: { text: "ran", isError: false } }),
   } as unknown as InstalledTools;
-  const caller = installedToolCaller(s.context.db, installed);
+  const caller = installedToolCaller(s.context.db, s.context.secrets, installed);
   const signal = new AbortController().signal;
-  const key = `tool:${s.tool.id}:list_repos`;
+  const { key } = (await caller.specs(sessionId)).find((t) => t.label === "GitHub list_repos")!;
   const gone = { text: "This tool is not available.", isError: true };
-  expect(await caller.call(sessionId, `platform:${s.tool.id}:list_repos`, {}, signal)).toEqual(gone);
-  expect(await caller.call(sessionId, "tool:tool_unknown:list_repos", {}, signal)).toEqual(gone);
-  expect(await caller.call(sessionId, `tool:${s.tool.id}:delete_repos`, {}, signal)).toEqual(gone);
+  expect(await caller.call(sessionId, key.replace("tool:", "platform:"), {}, signal)).toEqual(gone);
+  expect(await caller.call(sessionId, key.replace(s.tool.id, "tool_unknown"), {}, signal)).toEqual(gone);
+  expect(await caller.call(sessionId, key.replace("list_repos", "delete_repos"), {}, signal)).toEqual(gone);
   for (const args of [null, [], "acme", 3])
     expect(await caller.call(sessionId, key, args, signal)).toEqual({ text: "The arguments must be an object.", isError: true });
+  // A key made of the tool as it was before it changed.
+  const changed = await caller.call(sessionId, key.replace(/:[0-9a-f]{64}:/, ":0:"), {}, signal);
+  expect(changed).toEqual({ text: expect.stringContaining("changed"), isError: true });
   expect(called).toEqual([]);
   // The same key and an object goes through: the refusals above weren't about the session.
   expect(await caller.call(sessionId, key, {}, signal)).toEqual({ text: "ran", isError: false });
