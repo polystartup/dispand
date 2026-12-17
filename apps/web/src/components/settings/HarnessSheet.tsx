@@ -2,7 +2,7 @@ import { cliTooOld } from "@dispand/runner-protocol";
 import { useForm, useSelector } from "@tanstack/react-form";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import type { TFunction } from "i18next";
-import { useId, useState } from "react";
+import { useId, useState, type ComponentProps } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -13,6 +13,7 @@ import { orpc } from "../../lib/api.ts";
 import { refusal } from "../../lib/refusal.ts";
 import { AddRunner } from "./AddRunner.tsx";
 import { ModelEffortPicker } from "./HarnessModelPicker.tsx";
+import { PickerField } from "./PickerPopup.tsx";
 import { CloudHarnessForm } from "./CloudHarnessForm.tsx";
 import { type CloudKey, CloudKeyStep } from "./CloudKeyStep.tsx";
 import { cliLabels, FormField } from "./parts.tsx";
@@ -167,7 +168,6 @@ type CliProps = Omit<Props, "harness"> & {
 
 function CliHarnessForm({ harness, runners, runnerId: connected, runId, step, setStep, onClose, onSaved }: CliProps) {
   const { t } = useTranslation("harnesses");
-  const modelHintId = useId();
   // Read once, as the form mounts: a later read of the harness doesn't change what is being edited.
   const [defaultValues] = useState(() => ({
     name: harness?.name ?? "",
@@ -285,24 +285,18 @@ function CliHarnessForm({ harness, runners, runnerId: connected, runId, step, se
 
           <PermissionField kind={kind} runner={runner} permissionMode={permissionMode} onChange={(v) => form.setFieldValue("permissionMode", v)} />
 
-          <ModelEffortPicker
-            models={models.data ?? []}
+          <DefaultModel
+            models={models.data}
+            failed={models.isError}
             model={model}
             effort={effort}
-            showEffort
-            defaultModelLabel={t("sheet.cliDefault")}
-            modelInputLabel={t("sheet.defaultModel")}
-            modelInputProps={{ "aria-describedby": modelHintId }}
-            disabled={busy}
-            onModelChange={(next, nextEffort) => {
+            busy={busy}
+            onChange={(next, nextEffort) => {
               form.setFieldValue("model", next);
               form.setFieldValue("effort", nextEffort);
             }}
             onEffortChange={(next) => form.setFieldValue("effort", next)}
           />
-          <p id={modelHintId} className="text-xs text-muted">
-            {models.isError ? t("sheet.modelsFailed") : t("sheet.defaultModelHint")}
-          </p>
 
           {error && (
             <p role="alert" className="text-[13px] text-danger">
@@ -324,6 +318,57 @@ function CliHarnessForm({ harness, runners, runnerId: connected, runId, step, se
           </div>
         </form>
       )}
+    </>
+  );
+}
+
+/** A CLI harness's default model and effort: a button saying them, which opens the chat's lists. */
+function DefaultModel({
+  models,
+  failed,
+  model,
+  effort,
+  busy,
+  onChange,
+  onEffortChange,
+}: {
+  models: ComponentProps<typeof ModelEffortPicker>["models"] | undefined;
+  failed: boolean;
+  model: string;
+  effort: ComponentProps<typeof ModelEffortPicker>["effort"];
+  busy: boolean;
+  onChange: ComponentProps<typeof ModelEffortPicker>["onModelChange"];
+  onEffortChange: ComponentProps<typeof ModelEffortPicker>["onEffortChange"];
+}) {
+  const { t } = useTranslation("harnesses");
+  const hintId = useId();
+  const chosen = models?.find((m) => m.id === model)?.label ?? (model || t("sheet.cliDefault"));
+  return (
+    <>
+      <PickerField
+        label={t("sheet.defaultModel")}
+        value={[chosen, effort && t(`cloud.${effort}`)].filter(Boolean).join(" · ")}
+        className="w-[32rem]"
+        buttonProps={{ disabled: busy, "aria-describedby": hintId }}
+      >
+        {(oneColumn) => (
+          <ModelEffortPicker
+            oneColumn={oneColumn}
+            models={models ?? []}
+            model={model}
+            effort={effort}
+            showEffort
+            defaultModelLabel={t("sheet.cliDefault")}
+            modelInputLabel={t("cloud.model")}
+            disabled={busy}
+            onModelChange={onChange}
+            onEffortChange={onEffortChange}
+          />
+        )}
+      </PickerField>
+      <p id={hintId} className="text-xs text-muted">
+        {failed ? t("sheet.modelsFailed") : t("sheet.defaultModelHint")}
+      </p>
     </>
   );
 }
