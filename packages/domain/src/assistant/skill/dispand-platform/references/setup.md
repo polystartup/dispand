@@ -92,8 +92,8 @@ make directly. Don't ask for them one at a time:
 
 1. Finish reading first (`tables_get`, `agents_get`, `harnesses_limits`): reads stay free.
 2. List everything the request still needs in one proposal: tables and their fields, then rows,
-   then agents, triggers and memory. A row of a table the proposal creates is keyed by its
-   fields' names: `{ "tool": "rows_create", "input": { "tableId": { "$item": 0 }, "values": { "Name": "Acme", "Status": "open" } } }`.
+   then agents, triggers and memory. A row is keyed by its fields' names, also in a table the
+   proposal creates: `{ "tool": "rows_create", "input": { "tableId": { "$item": 0 }, "values": { "Name": "Acme", "Status": "open" } } }`.
 3. Ask once, and apply it once approved.
 
 Only what can't be in it waits for a proposal of its own: what is past its limits, a skill

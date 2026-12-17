@@ -499,9 +499,16 @@
   proposed. Only the addressee decides: one who answers because the Job's starter is gone or lost access reads what they approve,
   and one it moved away from no longer decides, even for a Job of their own. A proposal is for people, not a Job acting in their name: a Job reads
   (`jobs_get`) only those it made itself, to revise and apply them. Every id an item points at shows with a name (the
-  agent, the harness, tools, skills, tables, a field with its table) when it names something
-  of the workspace that reader may open, whoever made it; any other is flagged, and what it changes shows without its current value. What the server
-  read for an item as it was proposed (`ProposalItem.shown`, less what only its apply checks) shows the same to whoever reads it:
+  agent, the harness, tools, skills, tables, a field or a row with its table) when it names something
+  of the workspace that reader may open, whoever made it; any other is flagged, a table, a field or a row as deleted, and what it changes shows without its current value.
+  A row's values show under their fields' names, read from its own table (from the proposal's items for one it
+  creates), a choice or a row by its label, and a file by its name only to who may open it, and otherwise as not
+  available. Two rows may share a label: each links to itself in its table. An agent may name a field by its name
+  (`platform/field-names.ts`): it becomes the id once the table is known to be the Job's, so a refusal lists no field
+  of another table, and before the proposal is stored, so what is approved and made holds ids. Only a row of a table the same proposal
+  creates keeps names, its fields having no ids yet: when it is made, each name stands for the field that proposal made under it, and
+  no other (`byFieldId`).
+  What the server read for an item as it was proposed (`ProposalItem.shown`, less what only its apply checks) shows the same to whoever reads it:
   the agent or trigger a budget or a limit is for, by name; what a budget already reached has spent, over all it covers; how many Jobs
   a deletion stops or a limit per Job pauses, counted among those the Job's person may read. Which values of
   an input are ids is the server's own table per tool: any other value is shown as data. The

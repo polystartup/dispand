@@ -201,6 +201,8 @@
     },
     "itemRefMade": "{{what}}: <0/>",
     "notYours": "{{id}}: not one of yours",
+    "deleted": { "table": "Deleted table", "field": "Deleted field", "row": "Deleted row", "value": "Not available" },
+    "untitledRow": "Untitled row",
     "operations": {
       "created": "a row is created",
       "updated": "a row is changed",
@@ -446,8 +448,8 @@
       "harnesses_set_limit_one": "Let <0/> work on {{count}} session at once.",
       "harnesses_set_limit_other": "Let <0/> work on {{count}} sessions at once.",
       "rows_create": "Add a row to <0/>.",
-      "rows_update": "Change values of the row {{id}}.",
-      "rows_delete": "Delete the rows {{ids}}.",
+      "rows_update": "Change values of the row <0/>.",
+      "rows_delete": "Delete these rows.",
       "memory_remove": "Remove the memory entry {{path}}.",
       "memory_remove_table": "Remove the memory entry {{path}} of <0/>."
     },
