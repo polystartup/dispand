@@ -38,8 +38,8 @@ export function PagePowers({ page, names }: { page: Item; names: ProposalView["n
   const given = powersOf(page);
   const powers = declared(given);
   const starts = (page.shown as PageShown | undefined)?.starts ?? [];
-  // A table deleted since it was proposed has no name left: its id stands for it.
-  const nameOf = (id: string) => names[id]?.name ?? id;
+  // A table deleted since it was proposed has no name left, and its id would tell a person nothing.
+  const nameOf = (id: string) => names[id]?.name ?? (id.startsWith("tbl_") ? t("proposal.deleted.table") : id);
   const line = (power: PagePower) => {
     const on = given[power]!;
     const tables = Array.isArray(on) ? format.list(on.map(nameOf)) : t("proposal.page.allTables");
