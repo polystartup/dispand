@@ -3,11 +3,11 @@ import { and, eq } from "drizzle-orm";
 import { expect, onTestFinished, test, vi } from "vitest";
 import { reviewSignals } from "../assistant/review.ts";
 import { sweepAudit } from "../audit/sweep.ts";
-import { audit, modelPrices, organizations, questions, runs, stepRuns, workspaceMembers, workspaces } from "../db/schema.ts";
+import { audit, modelPrices, organizations, questions, runs, spending, stepRuns, workspaceMembers, workspaces } from "../db/schema.ts";
 import { PushSender, type Send } from "../push/sender.ts";
 import { router } from "../rpc/router.ts";
 import { jobIdentity, ownerContext, personContext, secondWorkspace } from "../runners/test-support.ts";
-import { budgetRecipient, openUpgradeNotices } from "./items.ts";
+import { budgetRecipient, type NoticePayload, openUpgradeNotices } from "./items.ts";
 import { recordCall } from "./ledger.ts";
 
 type Owner = Awaited<ReturnType<typeof ownerContext>>;
@@ -256,6 +256,75 @@ test("acknowledging a notice records the person as its actor; a Job can't, and n
       .where(and(eq(audit.action, "question.answered"), eq(audit.resourceId, notice!.id))),
   ).toEqual([{ actor: { type: "user", userId: context.ownerId }, details: { questionKind: "notice", decision: "acknowledged", answeredBy: "person" } }]);
   await expect(call(router.questions.acknowledge, { questionId: notice!.id }, { context })).rejects.toMatchObject({ code: "CONFLICT" });
+});
+
+test("a notice of any kind, closed or open, is read while its person manages the workspace: not once they lost the role, and again once it is back", async () => {
+  const owner = await ownerContext();
+  const pat = await personContext(owner, "pat", "manager");
+  const { sender, send } = await device(pat);
+  const { agent } = await spender(owner);
+  const period = { start: "2026-12-01T00:00:00.000Z", end: "2027-01-01T00:00:00.000Z", timeZone: "UTC" };
+  const spent = { estimatedMicros: 9_000_000, subscriptionMicros: 0 };
+  const reached = {
+    kind: "notice",
+    notice: "reached",
+    period: "month",
+    ...period,
+    reachedAt: period.start,
+    budgetCents: 900,
+    amounts: { limitCents: 900, reserveMicros: null, ...spent },
+  } as const;
+  const jobLimit = { kind: "notice", notice: "jobLimit", agentName: "Mail triage", openedAt: period.start } as const;
+  // Every kind a notice has: a new one fails to compile until it is here.
+  const every: { [K in NoticePayload["notice"]]: Extract<NoticePayload, { notice: K }>[] } = {
+    upgrade: [{ kind: "notice", notice: "upgrade", budgetCents: 5000, jobLimitCents: 500 }],
+    warned: [{ kind: "notice", notice: "warned", ...period, limitCents: 1000, ...spent }],
+    reached: [
+      { ...reached, scope: "workspace" },
+      { ...reached, scope: "agent", agentId: agent.id, name: "Mail triage" },
+      { ...reached, scope: "trigger", triggerId: "trg_gone", name: "Morning mail", agentName: "Mail triage" },
+    ],
+    jobLimit: [
+      { ...jobLimit, source: { kind: "trigger", triggerId: "trg_gone", name: "Morning mail" } },
+      { ...jobLimit, source: { kind: "job", runId: "run_1" } },
+    ],
+  };
+  await owner.db.insert(spending).values({ id: "month", workspaceId: owner.workspaceId, scope: "workspace" });
+  const of = { ownerId: "pat", addresseeId: "pat", spendingId: "month", placement: "notifications", kind: "notice" } as const;
+  const closed = {
+    ...of,
+    status: "answered",
+    answer: { kind: "notice", action: "acknowledged" },
+    answeredAt: new Date(),
+    answeredBy: { type: "user", userId: "pat" },
+  } as const;
+  const payloads = Object.values(every).flat();
+  await owner.db.insert(questions).values(payloads.map((payload, n) => ({ ...closed, id: `closed_${n}`, payload })));
+  // A workflow run's is its starter's, whatever their role.
+  const flow = { ...jobLimit, source: { kind: "workflowRun", runId: "run_flow" } } as const;
+  await owner.db.insert(runs).values({ id: "run_flow", workspaceId: owner.workspaceId, ownerId: "pat", version: 1, status: "succeeded" });
+  await owner.db.insert(questions).values({ ...closed, id: "flow", payload: flow });
+  const ids = async () => (await notices(pat)).map((n) => n.id).sort();
+  const all = [...payloads.map((_, n) => `closed_${n}`), "flow"].sort();
+  expect(await ids()).toEqual(all);
+
+  // An open one, of a budget in force, not moved on yet.
+  await call(router.spending.setBudget, { scope: "workspace", cents: 900 }, { context: owner });
+  await owner.db
+    .insert(questions)
+    .values({ ...of, id: "open", status: "pending", payload: { ...reached, scope: "workspace", end: "2999-01-01T00:00:00.000Z" } });
+  const role = (to: "manager" | "member") => owner.db.update(workspaceMembers).set({ role: to }).where(eq(workspaceMembers.userId, "pat"));
+  await role("member");
+  await sender.flush();
+  expect(send).not.toHaveBeenCalled();
+  for (const questionId of ["open", "closed_0"])
+    for (const answer of [router.questions.acknowledge, router.questions.mute])
+      await expect(call(answer, { questionId }, { context: pat })).rejects.toMatchObject({ code: "NOT_FOUND" });
+  expect(await ids()).toEqual(["flow"]);
+  expect((await notices(owner)).map((n) => n.id)).toEqual(["open"]);
+  // Nothing was removed: read at use.
+  await role("manager");
+  expect(await ids()).toEqual(all);
 });
 
 test("the weekly review doesn't count a notice among the Questions open more than three days", async () => {

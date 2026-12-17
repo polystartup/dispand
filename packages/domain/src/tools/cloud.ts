@@ -1,5 +1,5 @@
 import { TOOL_TEXTS } from "@dispand/runner-protocol";
-import { storedSentence } from "../messages/index.ts";
+import { stored, storedSentence } from "../messages/index.ts";
 import { inArray } from "drizzle-orm";
 import { recordToolCall } from "../audit/tool-call.ts";
 import type { ToolCaller } from "../cloud/runner.ts";
@@ -10,14 +10,17 @@ import { plugins } from "../db/schema.ts";
 import { logError } from "../log.ts";
 import { sessionTooling } from "../engine/tooling.ts";
 import { qualifiedName } from "../plugins/names.ts";
+import type { SecretBox } from "../secrets.ts";
 import type { InstalledTools } from "./executor.ts";
+import { toolMark } from "./store.ts";
 import { workspaceRefusal } from "../workspace/gate.ts";
 
 const PREFIX = "tool:";
-const toolKey = (toolId: string, action: string) => `${PREFIX}${toolId}:${action}`;
-const ofKey = (key: string) => {
-  const [toolId, ...rest] = key.slice(PREFIX.length).split(":");
-  return { toolId: toolId!, action: rest.join(":") };
+/** The tool as it is (`toolMark`) and the action: a call asked about under it is never made of the tool once it is another. */
+const toolKey = (toolId: string, mark: string, action: string) => `${PREFIX}${toolId}:${mark}:${action}`;
+export const ofToolKey = (key: string) => {
+  const [toolId, mark, ...rest] = key.slice(PREFIX.length).split(":");
+  return { toolId, mark, action: rest.join(":") };
 };
 const GONE = { text: "This tool is not available.", isError: true };
 
@@ -30,7 +33,7 @@ const GONE = { text: "This tool is not available.", isError: true };
  * session gets the files a call returns as the Job's attachments (`keepJobFiles`); a workflow
  * run's session, as placeholders only.
  */
-export function installedToolCaller(db: Db, installed: InstalledTools, files?: FileStore): ToolCaller {
+export function installedToolCaller(db: Db, secrets: SecretBox, installed: InstalledTools, files?: FileStore): ToolCaller {
   return {
     async specs(sessionId) {
       const { httpTools } = await sessionTooling(db, sessionId);
@@ -41,26 +44,30 @@ export function installedToolCaller(db: Db, installed: InstalledTools, files?: F
           ? (await db.select({ id: plugins.id, name: plugins.name }).from(plugins).where(inArray(plugins.id, pluginIds))).map((p) => [p.id, p.name])
           : [],
       );
-      return httpTools.flatMap((tool) =>
-        tool.actions.map((action) => ({
-          key: toolKey(tool.id, action.name),
+      return httpTools.flatMap((tool) => {
+        const mark = toolMark(secrets, tool);
+        return tool.actions.map((action) => ({
+          key: toolKey(tool.id, mark, action.name),
           label: `${qualifiedName((tool.pluginId && pluginNames.get(tool.pluginId)) || null, tool.name)} ${action.name}`,
           spec: { name: "", description: action.description, inputSchema: action.inputSchema },
           ...(tool.unasked.includes(action.name) ? { ask: false as const } : {}),
           ...(tool.chosen ? { always: true as const } : {}),
-        })),
-      );
+        }));
+      });
     },
     async call(sessionId, key, args, signal) {
       if (!key.startsWith(PREFIX)) return GONE;
-      const { toolId, action: actionName } = ofKey(key);
+      const { toolId, mark, action: actionName } = ofToolKey(key);
       const { httpTools, jobId, jobOwnerId, filesOwnerId, agentId } = await sessionTooling(db, sessionId);
       const tool = httpTools.find((t) => t.id === toolId);
       if (!tool?.actions.some((a) => a.name === actionName)) return GONE;
       const refused = await workspaceRefusal(db, tool.workspaceId, "job_call");
       if (refused) return { text: refused.message, isError: true };
       if (typeof args !== "object" || args === null || Array.isArray(args)) return { text: "The arguments must be an object.", isError: true };
-      const called = await installed.call(tool, actionName, args as Record<string, unknown>, signal);
+      const called =
+        mark === toolMark(secrets, tool)
+          ? await installed.call(tool, actionName, args as Record<string, unknown>, signal)
+          : { ok: false as const, error: stored("tools.changed") };
       // A Job's call leaves its Audit row; a workflow run's session writes none.
       if (jobId) await recordToolCall(db, { ownerId: jobOwnerId ?? null, runId: jobId, agentId }, tool, actionName, called);
       if (!called.ok) return { text: storedSentence(called.error), isError: true };

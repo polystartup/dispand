@@ -7,10 +7,13 @@
   schema, never the tool's headers or full address (a failed call may name the tool's host). The CLI asks the owner before each call of an action that asks, like
   for any MCP tool, and that question and its answer are recorded on the server. For such an action the endpoint
   runs a call only when it finds, in its own records, an approval of that Job for that tool and
-  those arguments (key order aside), answered with an allowance and not used yet, and uses it
+  those arguments (key order aside), answered with an allowance and not used yet, given while the tool had
+  the address, the headers and the OAuth sign-in it has now (a refresh of its tokens aside), and uses it
   up: it never takes the runner's word that the owner said yes, an approval allows one call,
   and a remembered answer (run-only or future-run, [agents.md](agents.md)) is no approval of later calls either: it
-  changes what asks, and a remembered Allow uses up the approval it was given on. The name a tool is asked and called under
+  changes what asks, and a remembered Allow uses up the approval it was given on. A standing permission (an
+  action the agent may run without asking, set on its page or by a remembered Allow) ends when the tool is pointed at another
+  address, and stays when only its key or its account changes there. The name a tool is asked and called under
   is derived from the tool's id and the action's name alone, so an approval can't move to
   another tool or action; a tool's schema is passed on as data and never compiled. That name
   is words cut short and a mark, so the question the owner answers also carries, from the
@@ -21,6 +24,13 @@
   the action and how it ended, and for a poll its status and how many new items it recorded;
   never the arguments, the result, an item or its id, and a failure to write the row never
   changes what the call returns.
+- **A page open since before someone else's save neither drops nor misdirects a tool's credentials.**
+  A save that touches a tool's address or sign-in goes with the tool's `reviewed` token as the page opened
+  on it, and is refused when that token changed since (`unchangedSince`, on the row locked by the
+  transaction that writes), so a secret never goes to a server it wasn't typed for. An OAuth client or a
+  catalog entry's key goes with the token last read instead, so one typed before that token changed is
+  cleared in the page. This guards against mistakes, not against a manager: the token is optional, and
+  neither a new secret for the same client id nor signing in again with it changes the token.
 - **An OAuth tool's tokens, client secret and code verifier never leave the server.** They are
   sealed per tool, keyed by authorization server, and go only where the MCP SDK's flow sends
   them: the access token to the tool's URL, the rest to its authorization server's token
@@ -37,8 +47,9 @@
   removes its client id and secret, since that erases the tokens the whole workspace uses
   (`tools.authorize` with `client`). An entered client id and secret are bound to the authorization
   server they were first used with: another one the server names later never gets them. A flow
-  or refresh still under way when the tool is pointed elsewhere saves nothing and connects
-  nothing. Only
+  or refresh still under way when the tool is pointed elsewhere, or when its sign-in ends or
+  another one is made, reads, saves and connects nothing (each sign-in has its id, sealed with
+  it and compared at each read and write). Only
   the session of the person who started a flow finishes it, with the `state` it sealed, once and within
   10 minutes. A flow started from a setup card keeps, sealed with it, the id of the caller's own
   conversation (`tools.authorize` checks the run is theirs); the callback builds the app path it

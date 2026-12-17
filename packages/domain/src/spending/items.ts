@@ -1,4 +1,4 @@
-import { and, desc, eq, exists, gt, isNotNull, isNull, not, type SQL, sql } from "drizzle-orm";
+import { and, type Column, desc, eq, exists, gt, isNotNull, isNull, not, or, type SQL, sql } from "drizzle-orm";
 import type { AuditDetails } from "../audit/model.ts";
 import { type AuditEntry, recordAudit } from "../audit/record.ts";
 import type { Db, Tx } from "../db/client.ts";
@@ -22,7 +22,7 @@ import type { StoredQuestion } from "../engine/views.ts";
 import { newId } from "../ids.ts";
 import { emitLog, meter, untraced } from "../telemetry/index.ts";
 import { readableRun } from "../workspace/access.ts";
-import { authorize, manages } from "../workspace/authorize.ts";
+import { authorize, isManager, manages } from "../workspace/authorize.ts";
 import { workspaceMonth } from "./holds.ts";
 import { agentLimitsOf, type Budget, limitsOf, triggerLimitsOf } from "./limits.ts";
 import { lockedZone, periodOf } from "./periods.ts";
@@ -125,6 +125,15 @@ export type NoticeAnswer =
 /** A notice as stored: no run, and a notice's payload and answer. */
 export type NoticeRow = Omit<StoredQuestion, "payload" | "answer"> & { kind: "notice"; payload: NoticePayload; answer: NoticeAnswer | null };
 export const isNotice = (q: StoredQuestion): q is NoticeRow => q.kind === "notice";
+
+/**
+ * Whether `userId` may read a notice of the workspace, open or closed, asked each time one is read or pushed: while they
+ * manage it, the role every notice reaches a person by. What it keeps of a budget or a Job is so read by nobody who lost
+ * that role since. A workflow run's limit-per-Job item is its starter's, whatever their role. For any notice of any kind:
+ * a condition on `questions`, beside the one on whom it is addressed to.
+ */
+export const readsNotice = (db: Db | Tx, userId: string | Column, workspaceId: string | Column) =>
+  or(isManager(db, userId, workspaceId), sql`${questions.payload}->'source'->>'kind' = 'workflowRun'`);
 
 /** Why a limit per Job's item says nothing of its Job: it is in a conversation its reader can't read, or was deleted since (`hiddenSource`). */
 export type HiddenSource = "conversation" | "gone";

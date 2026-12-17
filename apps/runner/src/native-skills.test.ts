@@ -44,7 +44,7 @@ test("only packages staged in the session bind their commands, with the key Disp
   const commands = [
     { name: "tidy:tidy", description: "Staged" },
     { name: "user:tidy", description: "Local user scope" },
-    { name: "tidy:tidy~0123456789ab", description: "Ambiguous" },
+    { name: "tidy:sort~0123456789ab", description: "Ambiguous" },
     { name: "tidy:other", description: "Verified", sourceKey: "native" },
   ];
   expect(stagedSources(commands, staged)).toEqual([
@@ -53,6 +53,12 @@ test("only packages staged in the session bind their commands, with the key Disp
     commands[2],
     commands[3],
   ]);
+  // A local skill that keeps the name it shares with a staged one isn't taken for it.
+  const local = [
+    { name: "user:tidy", description: "Local user scope" },
+    { name: "user:tidy~0123456789ab", description: "Staged" },
+  ];
+  expect(stagedSources(local, [{ ...staged[0]!, name: "user" }])).toEqual(local);
   // A package a native installation replaced at the start was never staged: a same-named command stays unbound.
   expect(stagedSources(commands, [])).toEqual(commands);
 });

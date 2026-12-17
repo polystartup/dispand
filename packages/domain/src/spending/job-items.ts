@@ -282,7 +282,8 @@ export async function answerable(db: Db | Tx, workspaceId: string, q: Parameters
  * What the item's addressee is told instead of its Job. `conversation`: it is in a conversation they can't read, so only
  * that a private one is concerned. `gone`: the Job was deleted since (its record's time over, or with its person), and whether
  * its conversation was private with it, so neither that nor its agent is said. Null: the Job itself. Read at use: sharing the
- * conversation opens it.
+ * conversation opens it. A trigger's Jobs, a schedule's of Stem included, are in no conversation (`conversationOf`), so every
+ * member reads them.
  */
 export async function hiddenSource(db: Db | Tx, q: { payload: unknown; addresseeId: string | null }): Promise<HiddenSource | null> {
   const { source } = q.payload as JobLimitPayload;
