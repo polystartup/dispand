@@ -32,7 +32,9 @@ jobs:
     services:
       postgres:
         # The image deploy/compose.yaml pins, initialized as there (Dependabot updates that file only).
-        image: postgres:18@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
+        # Through Google's mirror of Docker Hub, as everything CI pulls from there: Docker Hub
+        # limits and at times refuses GitHub's shared runners.
+        image: mirror.gcr.io/library/postgres:18@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
         env:
           POSTGRES_USER: dispand
           POSTGRES_PASSWORD: dispand # a throwaway server only this job reaches
@@ -69,7 +71,7 @@ jobs:
     services:
       postgres:
         # The image of the tests above.
-        image: postgres:18@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
+        image: mirror.gcr.io/library/postgres:18@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
         env:
           POSTGRES_USER: dispand
           POSTGRES_PASSWORD: dispand # a throwaway server only this job reaches
