@@ -31,7 +31,7 @@ export const searchResources = memberProcedure
           pages: await db
             .select({ id: pages.id, name: pages.title })
             .from(pages)
-            .where(and(eq(pages.workspaceId, workspaceId), eq(pages.ownerId, actorId), matches(pages.title)))
+            .where(and(eq(pages.workspaceId, workspaceId), or(eq(pages.ownerId, actorId), isNull(pages.ownerId)), matches(pages.title)))
             .orderBy(asc(pages.title), asc(pages.id))
             .limit(LIMIT),
           agents: await db

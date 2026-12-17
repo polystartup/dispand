@@ -12,7 +12,7 @@ type Form = { type: "workflow-form"; workflowId: string } | { type: "trigger-for
 /** Puts the form that starts a workflow or a trigger on one of the person's pages, or on a new one named after it, then links that page. */
 export function AddToPage({ form, name, disabled, size }: { form: Form; name: string; disabled?: boolean; size?: "sm" }) {
   const { t } = useTranslation("dashboard");
-  const pages = useQuery(orpc.pages.list.queryOptions());
+  const pages = useQuery({ ...orpc.pages.list.queryOptions(), select: (all) => all.filter((page) => !page.built) });
   const create = useMutation(orpc.pages.create.mutationOptions());
   const add = useMutation(orpc.widgets.create.mutationOptions());
   const [on, setOn] = useState<{ id: string; title: string } | null>(null);

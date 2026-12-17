@@ -1,6 +1,7 @@
 import { call } from "@orpc/server";
 import { expect, test } from "vitest";
-import { runnerWithClis, ownerContext, personContext } from "../runners/test-support.ts";
+import { runnerWithClis, ownerContext, personContext, secondWorkspace } from "../runners/test-support.ts";
+import { buildPage } from "../pages/procedures.ts";
 import { callPlatformTool } from "../platform/call.ts";
 import { router } from "./router.ts";
 
@@ -19,6 +20,43 @@ test("levels › each member has their own pages, and puts on them what the work
   const [name] = (await call(router.tables.get, { id: table.id }, { context: pat })).fields;
   await call(router.widgets.create, { pageId: page.id, type: "table", tableId: table.id, config: { fieldIds: [name!.id] } }, { context: pat });
   expect((await call(router.pages.get, { id: page.id }, { context: pat })).widgets).toHaveLength(2);
+});
+
+test("levels › a page an agent built is the workspace's: every member opens, renames and deletes it, and pins it for themselves", async () => {
+  const owner = await ownerContext();
+  const { runnerId } = await runnerWithClis(owner);
+  const harness = await call(router.harnesses.create, { name: "Claude", runnerId, kind: "claude-code", permissionMode: "default" }, { context: owner });
+  const agent = await call(router.agents.create, { name: "Builder", harnessId: harness.id, systemPrompt: "" }, { context: owner });
+  const pat = await personContext(owner, "pat", "member");
+  const { id } = await owner.db.transaction((tx) =>
+    buildPage(tx, { workspaceId: owner.workspaceId, title: "Refunds", code: "<p>Refunds</p>", agentId: agent.id, approvedBy: owner.ownerId }),
+  );
+  const listed = async (context: typeof owner) => (await call(router.pages.list, undefined, { context })).find((p) => p.id === id);
+  // Pinned for who approved it, and nobody else.
+  expect(await listed(owner)).toEqual({ id, title: "Refunds", built: true, builtBy: "Builder", pinnedAt: expect.any(Date) });
+  expect(await listed(pat)).toMatchObject({ pinnedAt: null });
+  await call(router.pages.setPinned, { id, pinned: true }, { context: pat });
+  expect((await listed(pat))!.pinnedAt).not.toBeNull();
+  expect((await call(router.search.resources, { query: "refu" }, { context: pat })).pages).toEqual([{ id, name: "Refunds" }]);
+  await call(router.pages.rename, { id, title: "Refund desk" }, { context: pat });
+  // It outlives the agent that built it.
+  await call(router.agents.delete, { id: agent.id }, { context: owner });
+  expect(await call(router.pages.get, { id }, { context: pat })).toEqual({
+    id,
+    ownerId: null,
+    title: "Refund desk",
+    built: { version: 1, code: "<p>Refunds</p>", by: null },
+    widgets: [],
+  });
+  // It holds no widget, and another workspace never sees it.
+  const table = await call(router.tables.create, { name: "Clients" }, { context: owner });
+  const [name] = (await call(router.tables.get, { id: table.id }, { context: owner })).fields;
+  const widget = { pageId: id, type: "table" as const, tableId: table.id, config: { fieldIds: [name!.id] } };
+  await expect(call(router.widgets.create, widget, { context: owner })).rejects.toMatchObject({ code: "NOT_FOUND" });
+  const { a: here, b: elsewhere } = await secondWorkspace(owner);
+  await expect(call(router.pages.get, { id }, { context: elsewhere })).rejects.toMatchObject({ code: "NOT_FOUND" });
+  await call(router.pages.delete, { id }, { context: pat });
+  expect(await listed(here)).toBeUndefined();
 });
 
 test("levels › a member writes the workspace's memory and another member reads it", async () => {

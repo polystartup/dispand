@@ -318,7 +318,8 @@ Status: Prototype
     uploaded by hand). Agents never read or write tables themselves: data reaches an agent only
     as values a workflow wires into its prompt.
   - **Limits** (owner decisions, cheap to change): 20 files of 10 MiB per cell, 200 fields per
-    table, a page of at most 500 rows, 20 filters and 3 sorts per query, 50 pages.
+    table, a page of at most 500 rows, 20 filters and 3 sorts per query, 50 widget pages per
+    person and 50 built ones per workspace.
 
 An agent’s runner-tool action permissions appear with its other tool permissions. Approved reads and drafts run without repeated questions; actions that require approval still ask. Taking a permission back also restricts sessions already running.
 

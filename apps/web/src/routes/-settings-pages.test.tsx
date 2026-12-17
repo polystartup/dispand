@@ -26,8 +26,8 @@ type Page = Awaited<ReturnType<typeof fake.pages.list>>[number];
 let pages: Page[];
 beforeEach(() => {
   pages = [
-    { id: "page_1", title: "Support", pinnedAt: new Date() },
-    { id: "page_2", title: "Orders", pinnedAt: null },
+    { id: "page_1", title: "Support", built: false, builtBy: null, pinnedAt: new Date() },
+    { id: "page_2", title: "Orders", built: false, builtBy: null, pinnedAt: null },
   ];
   fake.pages.list.mockImplementation(async () => pages);
 });
@@ -50,7 +50,7 @@ function show(language: "en" | "fr" = "en", route: unknown = Route) {
 
 test("lists the person's pages, and pins one", async () => {
   const user = show();
-  expect((await screen.findByRole("link", { name: "Support" })).getAttribute("href")).toBe("/p/page_1");
+  expect((await screen.findByRole("link", { name: /^Support/ })).getAttribute("href")).toBe("/p/page_1");
   expect(screen.getByRole("button", { name: "Pin Support to your sidebar" }).getAttribute("aria-pressed")).toBe("true");
   const pin = screen.getByRole("button", { name: "Pin Orders to your sidebar" });
   expect(pin.getAttribute("aria-pressed")).toBe("false");
@@ -128,7 +128,7 @@ test("deleting asks first, in French too", async () => {
 });
 
 test("a page shows its title, renamed in place from its menu; one that is gone says so", async () => {
-  fake.pages.get.mockResolvedValue({ id: "page_1", ownerId: "user_1", title: "Support", widgets: [] });
+  fake.pages.get.mockResolvedValue({ id: "page_1", ownerId: "user_1", title: "Support", built: null, widgets: [] });
   const user = show("en", OnePage);
   expect((await screen.findByRole("heading", { level: 1 })).textContent).toBe("Support");
   expect(screen.getByText("Nothing here yet")).toBeTruthy();
@@ -147,4 +147,34 @@ test("a page shows its title, renamed in place from its menu; one that is gone s
   fake.pages.get.mockRejectedValue(Object.assign(new Error("gone"), { code: "NOT_FOUND" }));
   show("en", OnePage);
   expect((await screen.findByRole("alert")).textContent).toBe("This page doesn't exist");
+});
+
+test("a page an agent built says who built it and who can open it, and is deleted for everyone", async () => {
+  pages = [
+    { id: "page_1", title: "Refunds", built: true, builtBy: "Support agent", pinnedAt: null },
+    { id: "page_2", title: "Stock", built: true, builtBy: null, pinnedAt: null },
+  ];
+  const user = show();
+  expect(await screen.findByText("Built by Support agent · Everyone in this workspace")).toBeTruthy();
+  expect(screen.getByText("Built by an agent · Everyone in this workspace")).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: "Options for Refunds" }));
+  await user.click(await screen.findByRole("menuitem", { name: "Delete" }));
+  expect((await screen.findByRole("dialog", { name: "Delete “Refunds” for everyone?" })).textContent).toContain("The rows in your tables stay.");
+});
+
+test("a built page runs as soon as it is opened, alone in its frame, with the approved scripts only", async () => {
+  fake.pages.get.mockResolvedValue({
+    id: "page_1",
+    ownerId: null,
+    title: "Refunds",
+    built: { version: 1, code: "<p>Refunds</p><script>go()</script>", by: "Support agent" },
+    widgets: [],
+  });
+  show("en", OnePage);
+  expect((await screen.findByRole("heading", { level: 1 })).textContent).toBe("Refunds");
+  expect(screen.getByText("Built by Support agent. Don't enter passwords or secrets in it.")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Add widget" })).toBeNull();
+  const frame = await vi.waitFor(() => document.querySelector("iframe") ?? Promise.reject(new Error("no frame yet")));
+  expect(frame.getAttribute("sandbox")).toBe("allow-scripts");
+  expect(frame.srcdoc).toMatch(/script-src 'nonce-[^']+' 'sha256-[^']+';/);
 });

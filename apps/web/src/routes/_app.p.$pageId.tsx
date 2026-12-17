@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
+import { BuiltPage } from "../components/dashboard/BuiltPage.tsx";
 import { PageTitle } from "../components/dashboard/PageTitle.tsx";
 import { PageView } from "../components/dashboard/PageView.tsx";
 import { api, orpc } from "../lib/api.ts";
@@ -32,15 +33,10 @@ function Page() {
 type LoadedPage = Awaited<ReturnType<typeof api.pages.get>>;
 
 function Loaded({ page }: { page: LoadedPage }) {
-  const heading = (title: string) => <h1 className="truncate text-[28px] font-semibold leading-tight tracking-tight">{title}</h1>;
-  return (
-    <PageView
-      page={page}
-      heading={
-        <PageTitle page={page} inputClass="bg-transparent text-[28px] font-semibold leading-tight tracking-tight">
-          {heading}
-        </PageTitle>
-      }
-    />
+  const heading = (
+    <PageTitle page={page} built={page.built !== null} inputClass="bg-transparent text-[28px] font-semibold leading-tight tracking-tight">
+      {(title) => <h1 className="truncate text-[28px] font-semibold leading-tight tracking-tight">{title}</h1>}
+    </PageTitle>
   );
+  return page.built ? <BuiltPage built={page.built} heading={heading} /> : <PageView page={page} heading={heading} />;
 }

@@ -9,7 +9,10 @@
   },
   "pages": {
     "title": "Pages",
-    "subtitle": "Your widget pages. Only you see them, and the ones you pin are in your sidebar.",
+    "subtitle": "Tools your agents built for this workspace, and your own widget pages.",
+    "builtBy": "Built by {{agent}} · Everyone in this workspace",
+    "builtByGone": "Built by an agent · Everyone in this workspace",
+    "onlyYou": "Widgets · Only you",
     "new": "New page",
     "newTitle": "New page title",
     "create": "Create",
@@ -39,6 +42,11 @@
     "delete": "Delete",
     "deleteTitle": "Delete “{{title}}” and its widgets?",
     "deleteText": "The workflows and tables they show stay.",
+    "builtBy": "Built by {{agent}}. Don't enter passwords or secrets in it.",
+    "builtByGone": "Built by an agent. Don't enter passwords or secrets in it.",
+    "broken": "This page has an error and may not work.",
+    "deleteBuiltTitle": "Delete “{{title}}” for everyone?",
+    "deleteBuiltText": "The page and its versions are deleted. The rows in your tables stay.",
     "deleteFailed": "Could not delete the page. Try again.",
     "deletePage": "Delete page",
     "layoutFailed": "Could not save the layout: the widgets are back where they were saved. Move them again to retry."

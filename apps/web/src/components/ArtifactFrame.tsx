@@ -1,0 +1,98 @@
+import { useThemeTokens, useWidget } from "generative-frame/react";
+import { createContext, useContext, useEffect, useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import { cn } from "@/lib/utils";
+import { approvedOnly } from "../lib/approved-code.ts";
+
+// Where the frame's theme tokens come from in the app's own (`styles/tokens.css`): the frame follows the light and dark theme, and each change is sent to it.
+const THEME_SOURCES: Parameters<typeof useThemeTokens>[1] = {
+  "--color-background": "--bg",
+  "--color-surface": "--surface",
+  "--color-surface-muted": "--surface-hover",
+  "--color-text": "--fg",
+  "--color-text-muted": "--muted",
+  "--color-text-subtle": "--faint",
+  "--color-border": "--line",
+  "--color-border-strong": "--input",
+  "--color-accent": "--accent",
+  "--color-accent-text": "--accent-fg",
+  "--color-danger": "--danger",
+  "--font-sans": "--font",
+};
+
+/** Puts an artifact's prompt in the composer's draft, which the owner still sends; absent where there is no composer. */
+export const DraftPrompt = createContext<((text: string) => void) | undefined>(undefined);
+
+/**
+ * An agent's code, running alone in its frame: in the chat as soon as its reader clicks Run, or as
+ * an approved page (`approved`), where only the scripts a person approved run.
+ */
+export function ArtifactFrame({
+  code,
+  onFailed,
+  expanded = false,
+  approved = false,
+}: {
+  code: string;
+  onFailed: () => void;
+  expanded?: boolean;
+  approved?: boolean;
+}) {
+  const { t } = useTranslation(["chat", "common"]);
+  const prompt = useContext(DraftPrompt);
+  const [link, setLink] = useState<string | null>(null);
+  const tokens = useThemeTokens(undefined, THEME_SOURCES);
+  // Self-contained either way: no CDN, no connections, no nested frames, no eval.
+  const run = useMemo(() => (approved ? approvedOnly(code) : { code, csp: { cdnOrigins: [] } }), [approved, code]);
+  const { ref, widget } = useWidget({
+    opaqueOrigin: true,
+    tokens,
+    csp: run.csp,
+    // Inline the frame grows with its content up to 480 px. Expanded, the dialog sizes it (below) through every
+    // window resize, so the frame scrolls whenever its content is taller, whatever the frame would decide.
+    ...(expanded ? { css: "html { overflow-y: auto !important; }" } : { maxHeight: 480 }),
+    ...(prompt ? { onPrompt: prompt } : {}),
+    onOpenLink: (url) => {
+      // The address the owner reads stays the one Open opens: a later request waits for the dialog to close.
+      if (new URL(url).protocol === "https:") setLink((shown) => shown ?? url);
+    },
+    onError: ({ kind }) => {
+      // What a page shows can hold markup its policy blocks (a cell with an image's address): the page itself works.
+      if (!approved || (kind !== "csp" && kind !== "resource")) onFailed();
+    },
+  });
+  useEffect(() => {
+    // A frame runs its code once: a second effect run on the same frame must not write it again.
+    if (!widget || widget.ended) return;
+    widget.write(run.code);
+    widget.end().then((end) => end.blank && onFailed(), onFailed);
+  }, [widget, run, onFailed]);
+  return (
+    <>
+      {/* Expanded, the frame takes the dialog's height, over the one Generative Frame sets from the content. */}
+      <div ref={ref} className={cn("min-w-0 rounded-lg bg-surface", expanded && "min-h-0 flex-1 [&_[data-generative-frame]]:h-full [&_iframe]:h-full!")} />
+      <Dialog open={link !== null} onOpenChange={(open) => !open && setLink(null)}>
+        <DialogContent>
+          <DialogTitle>{t("artifactLinkTitle")}</DialogTitle>
+          <DialogDescription>{t(approved ? "pageLinkText" : "artifactLinkText")}</DialogDescription>
+          <p className="break-all font-mono text-[13px]">{link}</p>
+          <div className="flex justify-end gap-2">
+            <Button variant="ghost" onClick={() => setLink(null)}>
+              {t("common:actions.cancel")}
+            </Button>
+            <Button
+              onClick={() => {
+                window.open(link!, "_blank", "noopener,noreferrer");
+                setLink(null);
+              }}
+            >
+              {t("artifactOpen")}
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+    </>
+  );
+}

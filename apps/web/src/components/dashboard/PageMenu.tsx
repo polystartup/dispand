@@ -11,12 +11,14 @@ import { orpc } from "../../lib/api.ts";
 /** A page's "…" menu: Rename starts the title's inline edit, Delete asks first, then goes to the list of pages. */
 export function PageMenu({
   page,
+  built,
   pinned,
   onPin,
   onRename,
   ref,
 }: {
   page: { id: string; title: string };
+  built: boolean;
   pinned: boolean;
   onPin: () => void;
   onRename: () => void;
@@ -67,8 +69,8 @@ export function PageMenu({
       </DropdownMenu>
       <Dialog open={confirming} onOpenChange={setConfirming}>
         <DialogContent>
-          <DialogTitle>{t("page.deleteTitle", { title: page.title })}</DialogTitle>
-          <DialogDescription>{t("page.deleteText")}</DialogDescription>
+          <DialogTitle>{t(built ? "page.deleteBuiltTitle" : "page.deleteTitle", { title: page.title })}</DialogTitle>
+          <DialogDescription>{t(built ? "page.deleteBuiltText" : "page.deleteText")}</DialogDescription>
           {remove.error && (
             <p role="alert" className="text-[13px] text-danger">
               {t("page.deleteFailed")}

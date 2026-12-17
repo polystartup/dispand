@@ -33,14 +33,13 @@ function Pages() {
         <List>
           {pages.map((page) => (
             <li key={page.id} className="rounded-lg pr-2">
-              <PageTitle page={page} pinButton inputClass="min-h-14.5 bg-surface px-5 text-[15px] ring-1 ring-line">
+              <PageTitle page={page} built={page.built} pinButton inputClass="min-h-14.5 bg-surface px-5 text-[15px] ring-1 ring-line">
                 {(title) => (
-                  <Link
-                    to="/p/$pageId"
-                    params={{ pageId: page.id }}
-                    className="min-w-0 flex-1 truncate px-5 py-4 text-[15px] font-medium transition hover:bg-hover"
-                  >
-                    {title}
+                  <Link to="/p/$pageId" params={{ pageId: page.id }} className="min-w-0 flex-1 px-5 py-3 transition hover:bg-hover">
+                    <span className="block truncate text-[15px] font-medium">{title}</span>
+                    <span className="block text-[13px] text-muted">
+                      {page.built ? (page.builtBy ? t("pages.builtBy", { agent: page.builtBy }) : t("pages.builtByGone")) : t("pages.onlyYou")}
+                    </span>
                   </Link>
                 )}
               </PageTitle>

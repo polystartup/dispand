@@ -62,7 +62,7 @@ they were removed gets nothing more, and an organization's refusal tells them no
 an OAuth tool's entered client id and secret included (changing or removing them ends the tool's
 connection for everyone);
 registering, renaming, revoking or updating runners; plugins, marketplaces and native plugin grants;
-the workspace's settings, its Audit and its memberships; another person's pages and
+the workspace's settings, its Audit and its memberships; another person's widget pages and
 Inbox; any stored secret's value; other workspaces.
 A Job held at a budget tells whoever may read the Job whom the budget's Inbox item went to and
 whether they chose to wait (`spending.job`): so a member knows whom to ask. That is the item's
@@ -92,7 +92,7 @@ all of its members. [workspaces.md](workspaces.md), [agents.md](agents.md),
   manager. Never another person's private conversation, which it can't read, nor their workflow run, which it reads;
   a Job of a conversation they shared, it can.
 
-**Out of reach:** another person's conversations, private memory, pages and Inbox through the app (but see the harness
+**Out of reach:** another person's conversations, private memory, widget pages and Inbox through the app (but see the harness
 above); a stored secret's value; the organization's files limit and data retention.
 
 **What Dispand does:** a manager is trusted with the workspace. A tool pointed at another origin
