@@ -36,6 +36,7 @@
     "confirm": "A demandé de confirmer ses valeurs"
   },
   "answer": {
+    "replied": "Réponse dans la conversation, sans approbation",
     "checkpoint": {
       "allow": "Poursuivi",
       "allow-always": "Poursuivi, sans redemander",
@@ -168,11 +169,7 @@
     "refusedCount_one": "{{count}} modification a été refusée.",
     "refusedCount_other": "{{count}} modifications ont été refusées.",
     "contentRemoved": "La conservation des données a effacé le contenu de cette modification.",
-    "requestChanges": "Demander des modifications",
     "decline": "Refuser",
-    "feedback": "Que faut-il modifier ?",
-    "feedbackTooLong": "Limitez votre commentaire à {{max}} caractères.",
-    "sendFeedback": "Envoyer le commentaire",
     "intro": "L’agent vous demande d’approuver ces changements. Approuver lui permet de faire exactement ceux-là, une fois chacun.",
     "says": "L’agent dit :",
     "notForYou": "Une proposition est à approuver. Seule la personne à qui la demande a été envoyée peut la lire et y répondre.",
@@ -204,6 +201,8 @@
     },
     "itemRefMade": "{{what}} : <0/>",
     "notYours": "{{id}} : ne vous appartient pas",
+    "deleted": { "table": "Table supprimée", "field": "Champ supprimé", "row": "Ligne supprimée", "value": "Indisponible" },
+    "untitledRow": "Ligne sans titre",
     "operations": {
       "created": "une ligne est créée",
       "updated": "une ligne est modifiée",
@@ -449,8 +448,8 @@
       "harnesses_set_limit_one": "Laisser <0/> travailler sur {{count}} session à la fois.",
       "harnesses_set_limit_other": "Laisser <0/> travailler sur {{count}} sessions à la fois.",
       "rows_create": "Ajouter une ligne à <0/>.",
-      "rows_update": "Modifier des valeurs de la ligne {{id}}.",
-      "rows_delete": "Supprimer les lignes {{ids}}.",
+      "rows_update": "Modifier des valeurs de la ligne <0/>.",
+      "rows_delete": "Supprimer ces lignes.",
       "memory_remove": "Retirer l’entrée de mémoire {{path}}.",
       "memory_remove_table": "Retirer l’entrée de mémoire {{path}} de <0/>."
     },

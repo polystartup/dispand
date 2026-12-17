@@ -189,8 +189,9 @@ Status: Prototype
     group, with what it configures. Groups only help reading: approving covers every change
     shown. Several proposals for one request stack under it, with how many await a decision.
     Nothing else an agent says approves anything. In a chat, each proposal shows its scope and has its own
-    decision controls. You can approve it, decline it, or request changes with feedback for
-    the agent. Requesting changes declines that version. When revisiting an answered proposal
+    decision controls. You can approve it, decline it, or just reply: your message is the answer to every
+    approval waiting above it, approves none of them, and the agent goes on from it and can propose
+    again. When revisiting an answered proposal
     in chat or the Inbox, expand the change count to read its recorded scope. Refused
     changes are also counted beside the decision.
   - In a chat, the agent's words are shown formatted (headings, lists, code, emphasis). An
@@ -332,7 +333,7 @@ Stem and dashboard chat widgets open a combined picker from the composer. It sho
 
 On a phone, the same button opens a bottom sheet, "Conversation settings": a row each for the agent, harness, model and reasoning, showing the current value and opening its full-width list (agents and models have a search field), and under them whether the model settings are the agent's or this conversation's.
 
-Choosing another agent opens that agent’s manual chat and its history. Any member may talk to any agent of the workspace, with nothing to set up first: an agent with no chat trigger that is on gets one, named "Chat", the first time someone opens its chat; a chat trigger of its own (with its own instructions, budget or limits) is still used first, and turning one off no longer stops a chat. A dashboard widget keeps its configured trigger or workflow. Model and effort selections apply to this conversation; a new conversation starts from its agent’s defaults. Agent settings use the harness, model and reasoning columns to save defaults. Cloud and CLI harness settings use the model and reasoning columns, with custom model IDs and CLI aliases available when a catalog cannot be loaded.
+Choosing another agent opens that agent’s manual chat and its history. Any member may talk to any agent of the workspace, with nothing to set up first: an agent with no chat trigger that is on gets one, named "Chat", the first time someone opens its chat; a chat trigger of its own (with its own instructions, budget or limits) is still used first, and turning one off no longer stops a chat. A dashboard widget keeps its configured trigger or workflow. Model and effort selections apply to this conversation; a new conversation starts from its agent’s defaults. Agent settings and cloud and CLI harness settings show the saved default as a button that opens the same lists as the chat (a popover, or a bottom sheet on a phone), with custom model IDs and CLI aliases under "Custom model…", when a catalog cannot be loaded too.
 
 A new cloud harness starts from its API key and provider (a key starting `sk-ant` picks Anthropic until the person picks a provider; OpenAI compatible asks for its base URL). A new Anthropic or OpenAI harness goes to the provider's own API: only a harness saved earlier with another base URL shows and keeps it. Next checks the key with the provider and opens the form preset with the provider's default model and a name such as "Anthropic (API)", numbered when the workspace already has it; when the check fails, the form says why and the fields are filled by hand.
 
@@ -351,8 +352,11 @@ Chat uses assistant-ui's standard composer lifecycle: sending opens a fresh draf
 if delivery fails, the submitted text, files and quote return ahead of anything typed since.
 Select message text and choose “Quote in reply” to include it with the next message. The
 quote can be removed before sending. Stem's starter prompts fill an editable draft and
-never send automatically. While a proposal awaits a decision, you can prepare a message. It stays in the
-composer with its files and quote until you choose to send it after the decision.
+never send automatically. While approvals wait (a proposal's, an agent's request in its own words or a tool's), a message
+sent with its files and quote answers them without approving any, and joins the agent's turn, or waits in the
+queue for its end when it calls a skill or a Question arrived just before. One
+that appeared after you last saw the conversation is not answered, and one answered elsewhere keeps
+that answer. While a Question, a checkpoint or values to confirm wait too, the message field waits for them.
 
 An interactive chat completes after 30 minutes idle once its messages have been handled and
 its questions and approvals have been answered. A workflow chat stays open if outputs or downstream

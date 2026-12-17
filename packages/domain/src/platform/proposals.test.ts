@@ -9,6 +9,7 @@ import { expect, onTestFinished, test, vi } from "vitest";
 import {
   agents,
   agentTools,
+  attachments,
   audit,
   marketplaces,
   fields as fieldsTable,
@@ -1177,13 +1178,192 @@ test("a table, its rows by their fields' names, and an agent are made by one pro
   expect((await call(router.rows.list, { tableId: table.id }, { context: s.context })).rows).toMatchObject([
     { values: { [name!.id]: "Acme", [phone!.id]: "555" } },
   ]);
-  // A name the table won't have is refused before anyone is asked, and a table that exists is written by field id only.
+  // A name the table won't have is refused before anyone is asked; a table that exists is written by name too.
   const unknown = await s.propose([
     { tool: "tables_create", input: { name: "Clients" } },
     { tool: "rows_create", input: { tableId: { $item: 0 }, values: { Phone: "555" } } },
   ]);
-  expect(unknown).toMatchObject({ ok: false, error: expect.stringContaining('(Name), and "Phone" isn\'t one') });
-  expect(await s.tool("rows_create", { tableId: table.id, values: { Name: "Borel" } })).toMatchObject({ ok: false });
+  expect(unknown).toMatchObject({ ok: false, error: expect.stringContaining("has no field “Phone”. Its fields: Name") });
+  expect(await s.tool("rows_create", { tableId: table.id, values: { Name: "Borel" } })).toMatchObject({
+    ok: true,
+    output: { values: { [name!.id]: "Borel" } },
+  });
+});
+
+test("a row proposed by its fields' names is approved, matched and made by their ids, and the person reads the names as they are now", async () => {
+  const s = await setup(["configure", "data"]);
+  const as = { context: s.context };
+  const firms = await call(router.tables.create, { name: "Firms" }, as);
+  const firmName = (await call(router.tables.get, { id: firms.id }, as)).fields[0]!.id;
+  const acme = await call(router.rows.create, { tableId: firms.id, values: { [firmName]: "Acme" } }, as);
+  const table = await call(router.tables.create, { name: "Clients" }, as);
+  const name = (await call(router.tables.get, { id: table.id }, as)).fields[0]!.id;
+  const add = async (field: object) =>
+    (await call(router.fields.create, { tableId: table.id, ...field } as never, as)) as { id: string; choices: { id: string }[] };
+  const status = await add({ name: "Status", type: "single-select", choices: [{ id: "c_open", label: "Open" }] });
+  const firm = await add({ name: "Firm", type: "reference", referencesTableId: firms.id });
+  const old = await add({ name: "Old", type: "text" });
+  const row = await call(router.rows.create, { tableId: table.id, values: { [name]: "Ada" } }, as);
+  const open = status.choices[0]!.id;
+  const id = s.idOf(
+    await s.propose([
+      { tool: "rows_create", input: { tableId: table.id, values: { Name: "Grace", status: open, Firm: acme.id, Old: "x" } } },
+      { tool: "rows_update", input: { id: row.id, values: { Name: "Ada L." } } },
+    ]),
+  );
+  const inputs = [
+    { tableId: table.id, values: { [name]: "Grace", [status.id]: open, [firm.id]: acme.id, [old.id]: "x" } },
+    { id: row.id, values: { [name]: "Ada L." } },
+  ];
+  const [stored] = await s.context.db.select().from(proposals).where(eq(proposals.id, id));
+  expect(stored!.items.map((i) => i.input)).toEqual(inputs);
+  // Another field takes the name between the proposal and the answer: the value still goes where the person approved it.
+  await call(router.fields.update, { id: name, name: "Full name" }, as);
+  await call(router.fields.delete, { id: old.id }, as);
+  const view = (await proposalView(s.context.db, s.context.ownerId, id))!;
+  expect(view.items[0]!.cells).toEqual([
+    { field: "Full name", value: "Grace" },
+    { field: "Status", value: open, text: "Open" },
+    { field: "Firm", value: acme.id, text: "Acme", tableId: firms.id },
+    { field: null, value: "x" },
+  ]);
+  expect(view.items[1]!.cells).toEqual([{ field: "Full name", value: "Ada L." }]);
+  expect(view.names).toMatchObject({
+    [table.id]: { name: "Clients" },
+    [row.id]: { kind: "row", name: "Ada", detail: say("data.field.ofTable", { table: "Clients" }) },
+  });
+  // The Job reads its own items by their ids, and no name of a row its tables may leave out.
+  const own = (await proposalView(s.context.db, s.job, id))!;
+  expect(own.items.every((i) => !("cells" in i))).toBe(true);
+  expect(own.names[row.id]).toBeUndefined();
+  // Someone who reads neither the Approval nor the run reads none of it.
+  expect(await proposalView(s.context.db, "stranger", id)).toBeNull();
+  // Approved, the second is made by a direct call that names its field: the same item, used once.
+  await s.settle(id, "approved");
+  expect(await s.tool("rows_update", { id: row.id, values: { "full name": "Ada L." } })).toMatchObject({ ok: true });
+  expect((await proposalView(s.context.db, s.context.ownerId, id))!.items.map((i) => i.used)).toEqual([false, true]);
+});
+
+test("a field's name tells nothing of a table out of the Job's reach, called directly or proposed", async () => {
+  const s = await setup(["configure", "data"]);
+  const as = { context: s.context };
+  const mine = await call(router.tables.create, { name: "Mine" }, as);
+  const other = await call(router.tables.create, { name: "Payroll" }, as);
+  const row = await call(router.rows.create, { tableId: other.id, values: {} }, as);
+  await call(router.agents.update, { ...s.base, id: s.agent.id, dataTables: [mine.id] }, as);
+  const config = { kind: "primitive", tableId: other.id, operations: ["updated"], fields: ["Bogus"] };
+  const calls: [string, object][] = [
+    ["rows_create", { tableId: other.id, values: { Bogus: "x" } }],
+    ["rows_update", { id: row.id, values: { Bogus: "x" } }],
+    ["fields_reorder", { tableId: other.id, fieldIds: ["Bogus"] }],
+    ["triggers_create", { agentId: s.agent.id, name: "Changed", instructions: "Look.", config }],
+    ["triggers_update", { id: s.trigger.id, config }],
+  ];
+  for (const [tool, input] of calls) {
+    expect(await s.tool(tool, input), tool).toEqual({ ok: false, error: "Not found" });
+    expect(await s.propose([{ tool, input }]), tool).toEqual({ ok: false, error: `Item 1 (${tool}): Not found` });
+  }
+  expect(await s.tool("rows_list", { tableId: other.id, query: { sort: [{ fieldId: "Bogus", dir: "asc" }] } })).toEqual({ ok: false, error: "Not found" });
+});
+
+test("a proposed row shows its values as its own table will hold them, and no file its reader may not open", async () => {
+  const s = await setup(["configure", "data"]);
+  const as = { context: s.context };
+  const table = await call(router.tables.create, { name: "Clients" }, as);
+  const add = (field: object) => call(router.fields.create, { tableId: table.id, ...field } as never, as);
+  await add({ name: "Papers", type: "attachment" });
+  const status = await add({ name: "Status", type: "single-select", choices: [{ id: "c_yes", label: "Yes" }] });
+  const file = { ownerId: s.context.ownerId, workspaceId: s.context.workspaceId, mime: "text/plain", size: 1, image: false };
+  await s.context.db.insert(attachments).values([
+    { ...file, id: "att_private", name: "private.txt" },
+    { ...file, id: "att_own", name: "own.txt", jobId: s.job.runId },
+  ]);
+  const id = s.idOf(
+    await s.propose([
+      { tool: "tables_create", input: { name: "Orders" } },
+      { tool: "fields_create", input: { tableId: { $item: 0 }, name: "State", type: "single-select", choices: [{ id: "c_yes", label: "Paid" }] } },
+      // Called as another table's field's id: still this table's text.
+      { tool: "fields_create", input: { tableId: { $item: 0 }, name: status.id, type: "text" } },
+      { tool: "rows_create", input: { tableId: { $item: 0 }, values: { Name: "One", State: "c_yes", [status.id]: "c_yes" } } },
+      { tool: "rows_create", input: { tableId: table.id, values: { Name: "Ada", Papers: ["att_private"] } } },
+      { tool: "rows_create", input: { tableId: table.id, values: { Name: "Bo", Papers: ["att_own"] } } },
+    ]),
+  );
+  const view = (await proposalView(s.context.db, s.context.ownerId, id))!;
+  expect(view.items.slice(3).map((i) => i.cells)).toEqual([
+    [
+      { field: "Name", value: "One" },
+      { field: "State", value: "c_yes", text: "Paid" },
+      { field: status.id, value: "c_yes" },
+    ],
+    [
+      { field: "Name", value: "Ada" },
+      { field: "Papers", value: ["att_private"], text: null },
+    ],
+    [
+      { field: "Name", value: "Bo" },
+      { field: "Papers", value: ["att_own"], text: "own.txt" },
+    ],
+  ]);
+});
+
+test("a proposed row shows the choice it will hold once the items before it changed the choices", async () => {
+  const s = await setup(["configure", "data"]);
+  const as = { context: s.context };
+  const table = await call(router.tables.create, { name: "Requests" }, as);
+  const choices = [
+    { id: "c_1", label: "Approved" },
+    { id: "c_2", label: "Rejected" },
+  ];
+  const swapped = [
+    { id: "c_2", label: "Approved" },
+    { id: "c_1", label: "Rejected" },
+  ];
+  const state = await call(router.fields.create, { tableId: table.id, name: "State", type: "single-select", choices }, as);
+  const row = { tool: "rows_create", input: { tableId: table.id, values: { State: "c_1" } } };
+  const id = s.idOf(await s.propose([row, { tool: "fields_update", input: { id: state.id, choices: swapped } }, row]));
+  const { items } = (await proposalView(s.context.db, s.context.ownerId, id))!;
+  expect(items.flatMap((i) => i.cells?.map((c) => c.text) ?? [])).toEqual(["Approved", "Rejected"]);
+});
+
+test("a direct call by names makes the approved row of a table the proposal made", async () => {
+  const s = await setup(["configure", "data"]);
+  const items = [
+    { tool: "tables_create", input: { name: "Suppliers" } },
+    { tool: "fields_create", input: { tableId: { $item: 0 }, name: "Phone", type: "text" } },
+    { tool: "rows_create", input: { tableId: { $item: 0 }, values: { Name: "Acme", phone: "555" } } },
+  ];
+  const id = s.idOf(await s.propose(items));
+  await s.settle(id, "approved");
+  // Before its fields exist, the person reads the names they will have.
+  const before = (await proposalView(s.context.db, s.context.ownerId, id))!;
+  expect(before.items[2]!.cells).toEqual([
+    { field: "Name", value: "Acme" },
+    { field: "Phone", value: "555" },
+  ]);
+  const tableId = ((await s.tool("tables_create", items[0]!.input)) as { output: { id: string } }).output.id;
+  await s.tool("fields_create", { ...items[1]!.input, tableId });
+  expect(await s.tool("rows_create", { tableId, values: { name: "Acme", Phone: "555" } })).toMatchObject({ ok: true });
+  expect((await proposalView(s.context.db, s.context.ownerId, id))!.items.map((i) => i.used)).toEqual([true, true, true]);
+});
+
+test("a trigger names the fields it watches, those its proposal adds included; a row can't fill a field its proposal adds to a table that exists", async () => {
+  const s = await setup(["configure", "data"]);
+  const table = await call(router.tables.create, { name: "Clients" }, { context: s.context });
+  const name = (await call(router.tables.get, { id: table.id }, { context: s.context })).fields[0]!.id;
+  const phone = { tool: "fields_create", input: { tableId: table.id, name: "Phone", type: "text" } };
+  const watch = (fields: string[]) => ({
+    tool: "triggers_create",
+    input: { agentId: s.agent.id, name: "Changed", instructions: "Look.", config: { kind: "primitive", tableId: table.id, operations: ["updated"], fields } },
+  });
+  const id = s.idOf(await s.propose([phone, watch(["name", "Phone"])]));
+  const [stored] = await s.context.db.select().from(proposals).where(eq(proposals.id, id));
+  expect((stored!.items[1]!.input as { config: { fields: unknown } }).config.fields).toEqual([name, { $item: 0 }]);
+  expect(await s.propose([watch(["Phone"])])).toMatchObject({ ok: false, error: expect.stringContaining("“Clients” has no field “Phone”. Its fields: Name") });
+  expect(await s.propose([phone, { tool: "rows_create", input: { tableId: table.id, values: { Phone: "555" } } }])).toMatchObject({
+    ok: false,
+    error: expect.stringContaining("propose the row once the field is made"),
+  });
 });
 
 test("a proposed row's value goes only to the field the proposal made, never to another that took its name", async () => {

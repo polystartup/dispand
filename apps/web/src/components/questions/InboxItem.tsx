@@ -39,7 +39,8 @@ function useInboxText() {
     return t("asked.confirm");
   };
   /** The answer in the owner's words. */
-  const answerLine = (answer: Answer, payload?: QuestionPayload, rootId?: string | null): string => {
+  const answerLine = (answer: Answer, payload?: QuestionPayload, rootId?: string | null, replied?: boolean): string => {
+    if (replied) return t("answer.replied");
     if (rootId && answer.kind === "permission") return t(`answer.checkpoint.${answer.decision}`);
     // An approval asked in words is approved or denied; a tool call is allowed or denied.
     if (payload && askedInWords(payload) && answer.kind === "permission" && answer.decision !== "deny") return t("answer.approved");
@@ -176,7 +177,7 @@ export function InboxItem({
           <p className="whitespace-pre-wrap break-words text-muted">{item.update ? updateAsked : askedText(item.payload, item.about, item.rootId)}</p>
           {item.status === "answered" && item.answer ? (
             <>
-              <p className="font-medium">{item.update ? t("update.answered") : answerLine(item.answer, item.payload, item.rootId)}</p>
+              <p className="font-medium">{item.update ? t("update.answered") : answerLine(item.answer, item.payload, item.rootId, item.replied)}</p>
               <p className="text-[13px] text-faint">
                 {item.answeredBy?.type === "agent" ? (
                   <>

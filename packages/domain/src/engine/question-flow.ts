@@ -1,5 +1,5 @@
 import { type Answer, storable, TEXT } from "@dispand/runner-protocol";
-import { and, eq } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull } from "drizzle-orm";
 import { remember } from "../agents/remember.ts";
 import type { AuditActor } from "../audit/model.ts";
 import { recordAudit } from "../audit/record.ts";
@@ -15,7 +15,7 @@ import { answerWithoutWords } from "../retention/words.ts";
 import type { SecretBox } from "../secrets.ts";
 import { meter } from "../telemetry/index.ts";
 import { addresseeOf } from "./addressee.ts";
-import { answerText } from "./answers.ts";
+import { answerText, REPLIED } from "./answers.ts";
 import type { Checkpoints } from "./checkpoints.ts";
 import { lapsedEscalation } from "./discovery.ts";
 import { EngineError } from "./errors.ts";
@@ -278,6 +278,46 @@ export class QuestionFlow {
     if (root?.goOn) await this.host.goOn(root.goOn);
   }
 
+  /**
+   * The person wrote in the conversation while these Approvals of its chat step waited (`ids`, those its page
+   * showed): each of theirs still pending ends as not approved, in `tx` (its run locked), and their message, which
+   * goes to the agent as any other, is the answer. Never an approval. One answered meanwhile is left as it was
+   * answered. Returns those it ended, for `replied` once `tx` commits.
+   */
+  async reply(tx: Tx, stepId: string, ids: string[], userId: string, out: Out[]): Promise<QuestionRow[]> {
+    if (!ids.length) return [];
+    const waiting = await tx
+      .select({ id: questions.id })
+      .from(questions)
+      .where(
+        and(
+          inArray(questions.id, ids),
+          eq(questions.stepRunId, stepId),
+          eq(questions.addresseeId, userId),
+          eq(questions.status, "pending"),
+          eq(questions.kind, "approval"),
+          // A checkpoint's decides whether its root's work goes on, which no message says.
+          isNull(questions.rootId),
+        ),
+      )
+      .orderBy(asc(questions.createdAt), asc(questions.id));
+    const ended: QuestionRow[] = [];
+    const answer: Answer = { kind: "permission", decision: "deny", message: REPLIED };
+    for (const { id } of waiting) {
+      const recorded = await this.recordAnswer(tx, id, answer, { type: "user", userId, replied: true });
+      if (!recorded) continue;
+      await this.grantFromAnswer(tx, recorded.q, answer);
+      await this.toSession(tx, recorded.q, out);
+      ended.push(recorded.q);
+    }
+    return ended;
+  }
+
+  /** Once the message that ended these (`reply`) committed: their metrics. */
+  async replied(ended: QuestionRow[]): Promise<void> {
+    for (const q of ended) await this.answered(q);
+  }
+
   /** What `answer` refuses before its transaction; the question as it was read, if any. */
   private async answerable(questionId: string, answer: Answer, by?: AnsweredBy) {
     // Any answer may have to go as words (its session lost and resumed): those must fit a message.
@@ -342,7 +382,7 @@ export class QuestionFlow {
       by?.type === "agent"
         ? { type: "job", runId: by.runId }
         : by?.type === "user"
-          ? by
+          ? { type: "user", userId: by.userId }
           : q.ownerId
             ? { type: "user", userId: q.ownerId }
             : { type: "job", runId: q.runId };

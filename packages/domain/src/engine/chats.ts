@@ -25,7 +25,7 @@ import { refusedOf, take, type Refused } from "./slots.ts";
 import { markSteered, runnerTakesSteering } from "./steering.ts";
 import { ACTIVE_STEP, followHarness, movedRunner, OPEN_STEP, owesAnswer, reopen, replaceSession } from "./step-lifecycle.ts";
 import { defOf, lockRun, personOf, pushStep, release, rootGoingLocked } from "./step-rows.ts";
-import { continuationNode, messageView, type Out, queuedView, type StepRow, stepView } from "./views.ts";
+import { continuationNode, messageView, type Out, queuedView, type QuestionRow, type StepRow, stepView } from "./views.ts";
 
 const traces = tracer("engine");
 const counts = meter("engine");
@@ -50,7 +50,12 @@ type Host = {
   endSessions(sessions: StepRow[]): void;
   expire(tx: Tx, where: SQL, out: Out[], stop: "stopped"): Promise<void>;
   syncWaiting(tx: Tx, stepId: string, runId: string, out: Out[]): Promise<void>;
+  reply(tx: Tx, stepId: string, ids: string[], userId: string, out: Out[]): Promise<QuestionRow[]>;
+  replied(ended: QuestionRow[]): Promise<void>;
 };
+
+/** A person's message to a chat, with the Approvals it answers. */
+export type ChatMessage = { text: string; skillId?: string; attachmentIds: string[]; continueChat: boolean; answers?: string[] };
 
 /** What the engine shares with its chats: its database, its harness adapter, its `SecretBox`, and its `keep`. */
 type Shared = {
@@ -403,10 +408,12 @@ export class Chats {
   /**
    * The owner's next chat message to the run's chat session. While the chat is busy (a turn under
    * way or about to start, or messages queued before it) it is queued instead (`chat_queue`), and
-   * sent once the chat is idle (`drainQueue`); returns its id then.
+   * sent once the chat is idle (`drainQueue`); returns its id then. `answers`: the Approvals waiting
+   * above it, which it ends as not approved (`QuestionFlow.reply`): it then joins the turn they held,
+   * as a message sent now does (`steer`).
    */
-  async sendChat(runId: string, text: string, skillId?: string, attachmentIds: string[] = [], continueChat = false): Promise<{ queuedId?: string }> {
-    return this.chatInput(runId, { text, skillId, attachmentIds, continueChat });
+  async sendChat(runId: string, input: ChatMessage): Promise<{ queuedId?: string }> {
+    return this.chatInput(runId, input);
   }
 
   /**
@@ -430,6 +437,28 @@ export class Chats {
     });
   }
 
+  /**
+   * In `tx`, the chat locked: ends the Approvals the message answers, then keeps it (`queuedId`) while the chat is
+   * busy, or sends it into the turn those Approvals held.
+   */
+  private async answerFirst(
+    tx: Tx,
+    chat: StepRow,
+    input: ChatMessage,
+    now: { waits: boolean; going: boolean; shareVersion: number | undefined },
+    out: Out[],
+  ): Promise<{ ended: QuestionRow[]; chat: StepRow; queuedId?: string }> {
+    const ended = input.answers?.length ? await this.host.reply(tx, chat.id, input.answers, await senderOf(tx, chat.runId), out) : [];
+    // The answers took the step back to work.
+    const [after] = ended.length ? await tx.select().from(stepRuns).where(eq(stepRuns.id, chat.id)) : [chat];
+    if (!now.waits && !(await this.chatBusy(tx, after!, true))) return { ended, chat: after! };
+    const item = await this.enqueue(tx, chat.runId, chat.id, input, out);
+    // Not while another question still holds the turn: then the message waits for the turn's end.
+    if (ended.length && now.going && !item.skillId && this.takesNow(after!, now.shareVersion) && !(await this.asks(tx, chat.id)))
+      await this.steer(tx, after!, item, out);
+    return { ended, chat: after!, queuedId: item.id };
+  }
+
   /** Keeps a message until its chat can take it: after the turn under way, or once its session owes no answer. */
   private async enqueue(tx: Tx, runId: string, chatStepId: string, input: { text: string; skillId?: string; attachmentIds: string[] }, out: Out[]) {
     const sender = await senderOf(tx, runId);
@@ -448,7 +477,7 @@ export class Chats {
       .returning();
     out.push({ type: "queued", queued: queuedView(item!) });
     spanEvent("engine.queue", { "dispand.queue.action": "enqueue", "dispand.step.id": chatStepId });
-    return item!.id;
+    return item!;
   }
 
   /** The chat about to start a new session: on the harness and model chosen since (`setChatSelection`), or as it was, its conversation being shared, or no longer. */
@@ -478,7 +507,7 @@ export class Chats {
    */
   private async chatInput(
     runId: string,
-    input: { text: string; skillId?: string; attachmentIds: string[]; continueChat: boolean } | { queuedId: string } | { wake: SetupEvent; actorId: string },
+    input: ChatMessage | { queuedId: string } | { wake: SetupEvent; actorId: string },
   ): Promise<{ queuedId?: string; sent?: boolean; skipped?: "busy" | "gone" }> {
     const steps = await this.db.select().from(stepRuns).where(eq(stepRuns.runId, runId));
     const wake = "wake" in input ? input : null;
@@ -488,6 +517,7 @@ export class Chats {
       (wake ? undefined : await this.unstartedChat(runId, steps, "continueChat" in input && input.continueChat));
     if (!candidate) throw new EngineError("CLOSED", message("engine.chatOver"));
     const out: Out[] = [];
+    let ended: QuestionRow[] = [];
     const result = await this.db.transaction(async (tx) => {
       // Lock the root before the chat step, as checkpoint answers do. Completion and this
       // message serialize on the step: a message racing completion either sends or reopens.
@@ -538,9 +568,9 @@ export class Chats {
         files = item.files ?? [];
       } else {
         ({ text, skillId } = input);
-        if (waits || (await this.chatBusy(tx, chat, true))) {
-          return { queuedId: await this.enqueue(tx, runId, chat.id, { text, skillId, attachmentIds: input.attachmentIds }, out) };
-        }
+        const answered = await this.answerFirst(tx, chat, input, { waits, going, shareVersion: locked?.shareVersion }, out);
+        ({ ended, chat } = answered);
+        if (answered.queuedId) return { queuedId: answered.queuedId };
       }
       if (chat.idleSince) await tx.update(stepRuns).set({ idleSince: null }).where(eq(stepRuns.id, chat.id));
       const previous = chat;
@@ -608,6 +638,10 @@ export class Chats {
       return { row: row!, working: got === "working", chat };
     });
     this.host.publish(out);
+    if (ended.length) {
+      await this.host.replied(ended);
+      this.host.ask(candidate.id);
+    }
     if ("skipped" in result) return { skipped: result.skipped };
     if ("queuedId" in result) return result;
     const { working, chat } = result;
@@ -721,42 +755,62 @@ export class Chats {
         .where(and(eq(chatQueue.id, queuedId), eq(chatQueue.runId, runId), eq(chatQueue.state, "pending")))
         .for("update");
       if (!item || !chat || item.stepRunId !== chat.id) throw new EngineError("NOT_PENDING", message("engine.queuedGone"));
-      // Only into a turn under way that the harness can take it in; a skill may replace the session, so it waits.
-      const live =
-        going &&
-        OPEN_STEP.includes(chat.status) &&
-        chat.turnStatus === "running" &&
-        chat.turnId &&
-        !chat.resumeAfterSession &&
-        chat.interruptAfterPosition === null &&
-        // Shared, or no longer, since its session began: the message goes after the turn, to a new one (`chatInput`).
-        chat.shareVersion === run?.shareVersion;
-      if (!live || !chat.harness || item.skillId) throw new EngineError("CLOSED", message("engine.steerUnavailable"));
-      const [steered] = await tx
-        .update(chatQueue)
-        .set({ state: "steering", text: "", files: null, steerTurn: chat.turnId, updatedAt: new Date() })
-        .where(eq(chatQueue.id, item.id))
-        .returning();
-      out.push({ type: "queued", queued: queuedView(steered!) });
-      const [row] = await tx
-        .insert(messages)
-        .values({
-          id: item.id,
-          ownerId: await personOf(tx, runId),
-          runId,
-          stepRunId: chat.id,
-          role: "user",
-          text: item.text,
-          ...(item.files?.length ? { files: item.files } : {}),
-        })
-        .returning();
-      out.push({ type: "message", message: messageView(row!) });
-      if (chat.workerStartedFor) await tx.update(stepRuns).set({ workerStartedFor: null }).where(eq(stepRuns.id, chat.id));
-      spanEvent("engine.queue", { "dispand.queue.action": "steer", "dispand.step.id": chat.id });
+      // A skill may replace the session, so it waits.
+      if (!going || !this.takesNow(chat, run?.shareVersion) || item.skillId) throw new EngineError("CLOSED", message("engine.steerUnavailable"));
+      await this.steer(tx, chat, item, out);
       return chat;
     });
     this.host.publish(out);
     this.host.ask(chat.id);
+  }
+
+  /** Whether a turn of the chat is under way that its harness can take a message in. */
+  private takesNow(chat: StepRow, shareVersion: number | undefined): boolean {
+    return (
+      OPEN_STEP.includes(chat.status) &&
+      chat.turnStatus === "running" &&
+      !!chat.turnId &&
+      !chat.resumeAfterSession &&
+      chat.interruptAfterPosition === null &&
+      // Shared, or no longer, since its session began: the message goes after the turn, to a new one (`chatInput`).
+      chat.shareVersion === shareVersion &&
+      !!chat.harness
+    );
+  }
+
+  /** Whether the chat still waits for an answer. */
+  private async asks(tx: Tx, stepId: string): Promise<boolean> {
+    const [row] = await tx
+      .select({ id: questions.id })
+      .from(questions)
+      .where(and(eq(questions.stepRunId, stepId), eq(questions.status, "pending")))
+      .limit(1);
+    return !!row;
+  }
+
+  /** In `tx`, the chat and the pending item locked: the item is the conversation's now, sent into the turn under way once `tx` commits. */
+  private async steer(tx: Tx, chat: StepRow, item: typeof chatQueue.$inferSelect, out: Out[]): Promise<void> {
+    const [steered] = await tx
+      .update(chatQueue)
+      .set({ state: "steering", text: "", files: null, steerTurn: chat.turnId, updatedAt: new Date() })
+      .where(eq(chatQueue.id, item.id))
+      .returning();
+    out.push({ type: "queued", queued: queuedView(steered!) });
+    const [row] = await tx
+      .insert(messages)
+      .values({
+        id: item.id,
+        ownerId: await personOf(tx, chat.runId),
+        runId: chat.runId,
+        stepRunId: chat.id,
+        role: "user",
+        text: item.text,
+        ...(item.files?.length ? { files: item.files } : {}),
+      })
+      .returning();
+    out.push({ type: "message", message: messageView(row!) });
+    if (chat.workerStartedFor) await tx.update(stepRuns).set({ workerStartedFor: null }).where(eq(stepRuns.id, chat.id));
+    spanEvent("engine.queue", { "dispand.queue.action": "steer", "dispand.step.id": chat.id });
   }
 
   /** Changes a queued message's words, only while it is pending: once dispatched, it is the conversation's. */
