@@ -8,7 +8,7 @@ import { jobAgentNameSql } from "../jobs/agent-name.ts";
 import { errorKind, logError } from "../log.ts";
 import { type Language, rendered } from "../messages/index.ts";
 import type { SecretBox } from "../secrets.ts";
-import { hiddenSource, isFor } from "../spending/items.ts";
+import { hiddenSource, isFor, mayBeFor } from "../spending/items.ts";
 import { inSpan, meter, recordError, tracer } from "../telemetry/index.ts";
 import { authorize } from "../workspace/authorize.ts";
 import { subscriptionKeysAad, vapidKeys } from "./keys.ts";
@@ -70,8 +70,8 @@ type Options = {
 };
 
 /**
- * What may wait: a pending Inbox item (never a consult) that a device made before it was asked, of a person it is for
- * (`isFor`), hasn't got. Read across workspaces under SYSTEM, so by ids and kinds only.
+ * What may wait: a pending Inbox item (never a consult) that a device made before it was asked, of a person it may be for
+ * (`mayBeFor`), hasn't got. Read across workspaces under SYSTEM, so by ids and kinds only.
  */
 const unsent = and(eq(questions.status, "pending"), ne(questions.kind, "consult"), isNull(pushDeliveries.questionId));
 /** What waits, read in a workspace's scope: of the notices, only a reached budget's item and a limit-per-Job item are pushed. */
@@ -82,7 +82,8 @@ const ofItem = eq(workspaces.id, sql`coalesce(${runs.workspaceId}, ${spending.wo
  * The devices an item goes to, read on every flush: its addressee's; for a notice, each of those who manage its workspace now.
  * `shortcut: each notice waiting is compared with every device; join the workspace's members first once there are thousands of both.`
  */
-const reaching = (db: Db) => and(isFor(db, pushSubscriptions.ownerId, spending.workspaceId), gt(questions.createdAt, pushSubscriptions.createdAt));
+const reaching = (db: Db, theirs = isFor) =>
+  and(theirs(db, pushSubscriptions.ownerId, spending.workspaceId), gt(questions.createdAt, pushSubscriptions.createdAt));
 const reached = and(eq(pushDeliveries.questionId, questions.id), eq(pushDeliveries.subscriptionId, pushSubscriptions.id));
 
 /** Each workspace's recipients with an item waiting (`waitingItems`), as scopes, read under SYSTEM. */
@@ -94,7 +95,7 @@ export function pushTargets(db: Db): Promise<Scope[]> {
       .leftJoin(runs, eq(runs.id, questions.runId))
       .leftJoin(spending, eq(spending.id, questions.spendingId))
       .innerJoin(workspaces, ofItem)
-      .innerJoin(pushSubscriptions, reaching(db))
+      .innerJoin(pushSubscriptions, reaching(db, mayBeFor))
       .leftJoin(pushDeliveries, reached)
       .where(unsent),
   );

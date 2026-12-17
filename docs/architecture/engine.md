@@ -564,7 +564,8 @@ UPDATE`, records nothing when the trigger was turned off or changed meanwhile, e
   even if another budget, spent since, would be named first at the next sweep or tick.
   Every notice about spending is the workspace's (`spending/items.ts`): it has no addressee, and whoever
   manages the workspace as it is read lists it, counts it and may answer it (`isFor`), and is pushed it when its work is held. The first
-  answer, under the item's lock, closes it for all; a second is told who gave it.
+  answer, under the item's lock, closes it for all; a second is told who gave it. One of several Jobs at their limit per Job
+  waits for the Jobs no answer named, and closes with the last of them.
   A reached budget opens one Inbox item. Its period's reach is
   claimed on its spending row; a top-up or a raise closes the item in its own write and lets the
   period be told reached again, so a reach after it opens a new item, pushed once. A person's own

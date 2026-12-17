@@ -92,9 +92,9 @@
   and the limit per Job's item. A Job that a private chat started before this rule, or that a Job its reader can't open fired, still holds that id:
   a read leaves it out of its trigger, its steps' values and its prompt, not out of what its agent wrote in a message, and a chat's one still to start
   at the upgrade is given it.
-  **A notice about spending is the workspace's: whoever manages it now reads it.** It is addressed to nobody. Open or closed, it keeps a budget's amounts and the names of then,
+  **A notice about spending is the workspace's: whoever manages it now reads it.** It is addressed to nobody, and an addressee an older version left on it gives nothing. Open or closed, it keeps a budget's amounts and the names of then,
   so each read, answer and push asks for that role again (`isFor`, `spending/items.ts`): whoever lost it since lists none, not even those
-  they closed. The first answer closes it for everyone. A workflow run's limit per Job is also its starter's, whatever their role: they alone stop the run, and a manager may raise its agent's limit.
+  they closed. The first answer closes it for everyone, but for the Jobs at their limit per Job it left out, which wait for another. A workflow run's limit per Job is also its starter's, whatever their role: they alone stop the run, and a manager may raise its agent's limit.
   What a notice says of a conversation is decided for each reader as they read it, so the same one tells a person of their own chat, and the others only that a private conversation paused. Of a Job in a conversation its reader can't open, an open
   limit per Job's item gives only what letting it spend more takes: its id, its limit and since when it is paused, never its spend, start or agent
   (`hiddenSource`); closed, only that a private conversation was concerned. The Jobs of a schedule or another trigger, Stem's included, are in no

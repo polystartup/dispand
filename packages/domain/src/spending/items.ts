@@ -1,5 +1,5 @@
 import { ORPCError } from "@orpc/server";
-import { and, type Column, desc, eq, exists, gt, isNotNull, isNull, not, or, type SQL, sql } from "drizzle-orm";
+import { and, type Column, desc, eq, exists, gt, isNotNull, isNull, ne, not, or, type SQL, sql } from "drizzle-orm";
 import type { AuditDetails } from "../audit/model.ts";
 import { type AuditEntry, recordAudit } from "../audit/record.ts";
 import type { Db, Tx } from "../db/client.ts";
@@ -99,7 +99,7 @@ export type ReachedPayload = {
   /**
    * Opened again after its item closed, because a person's own chat or button Job paused at it
    * since (`kind`, `since`): once per person and period, kept by `for`. Neither it nor the run is shown: each reader is
-   * told of the run what they may read of it (`hiddenSource`). One from before 0192 names no run, and says nothing of it.
+   * told of the run what they may read of it (`hiddenSource`). One from before 0187 names no run, and says nothing of it.
    */
   reopened?: { kind: "chat" | "job"; since: string; for: string; runId?: string };
 };
@@ -129,11 +129,18 @@ export const isNotice = (q: StoredQuestion): q is NoticeRow => q.kind === "notic
 
 /**
  * Whether an Inbox item is `userId`'s, asked each time one is listed, counted, answered or pushed: the person a question is
- * addressed to; for a notice about the workspace's spending, which has no addressee, whoever manages the workspace then. A
- * workflow run's limit-per-Job item is addressed to its starter too, who alone may stop it, whatever their role. A condition on
- * `questions`, naming ids, kinds and roles only, so a listing may read it under SYSTEM.
+ * addressed to; for a notice about the workspace's spending, whoever manages the workspace then, whatever addressee an older
+ * version left on it. A workflow run's limit-per-Job item is its addressee's too, its starter's, who alone may stop it, whatever
+ * their role. It reads what a notice is about, so in its workspace's scope only: `mayBeFor` is for a listing under SYSTEM.
  */
 export const isFor = (db: Db | Tx, userId: string | Column, workspaceId: string | Column) =>
+  or(
+    and(eq(questions.addresseeId, userId), or(ne(questions.kind, "notice"), sql`${questions.payload}->'source'->>'kind' = 'workflowRun'`)),
+    and(eq(questions.kind, "notice"), isManager(db, userId, workspaceId)),
+  );
+
+/** Every item `isFor` gives `userId`, and any other they are the addressee of: ids, kinds and roles only, so a listing may read it under SYSTEM. */
+export const mayBeFor = (db: Db | Tx, userId: string | Column, workspaceId: string | Column) =>
   or(eq(questions.addresseeId, userId), and(eq(questions.kind, "notice"), isManager(db, userId, workspaceId)));
 
 /** Why a notice says nothing of the run it names: it is in a conversation its reader can't read, or was deleted since. */
@@ -182,13 +189,13 @@ export async function answererOf(
   return person ? { you: by.userId === readerId, name: person.name } : null;
 }
 
-/** The refusal of a second answer to a notice of this workspace: who gave the first, when it was a person still there. */
+/** The refusal of a second answer to a notice of this workspace: who gave the first, when it was a person still there and the notice is still `readerId`'s. */
 export async function alreadyAnswered(db: Db | Tx, workspaceId: string, questionId: string, readerId: string) {
   const [row] = await db
     .select()
     .from(questions)
     .innerJoin(spending, and(eq(spending.id, questions.spendingId), eq(spending.workspaceId, workspaceId)))
-    .where(eq(questions.id, questionId));
+    .where(and(eq(questions.id, questionId), isFor(db, readerId, workspaceId)));
   const q = row?.questions as NoticeRow | undefined;
   const by = q && (await answererOf(db, workspaceId, q, readerId));
   if (by) return new ORPCError("CONFLICT", message("questions.answer.answeredBy", { name: by.name }));

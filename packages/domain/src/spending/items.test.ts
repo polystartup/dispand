@@ -306,7 +306,8 @@ test("a notice of any kind, closed or open, is read by whoever manages the works
     ],
   };
   await owner.db.insert(spending).values({ id: "month", workspaceId: owner.workspaceId, scope: "workspace" });
-  const of = { spendingId: "month", placement: "notifications", kind: "notice" } as const;
+  // Addressed to Pat, as a version before 0187 wrote them: run again for a while, it leaves some after the migration.
+  const of = { spendingId: "month", placement: "notifications", kind: "notice", addresseeId: "pat" } as const;
   const closed = {
     ...of,
     status: "answered",
@@ -319,7 +320,7 @@ test("a notice of any kind, closed or open, is read by whoever manages the works
   // A workflow run's is its starter's too, whatever their role.
   const flow = { ...jobLimit, source: { kind: "workflowRun", runId: "run_flow" } } as const;
   await owner.db.insert(runs).values({ id: "run_flow", workspaceId: owner.workspaceId, ownerId: "pat", version: 1, status: "succeeded" });
-  await owner.db.insert(questions).values({ ...closed, addresseeId: "pat", id: "flow", payload: flow });
+  await owner.db.insert(questions).values({ ...closed, id: "flow", payload: flow });
   const ids = async () => (await notices(pat)).map((n) => n.id).sort();
   const all = [...payloads.map((_, n) => `closed_${n}`), "flow"].sort();
   expect(await ids()).toEqual(all);

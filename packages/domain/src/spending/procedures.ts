@@ -389,9 +389,12 @@ const topUp = managerProcedure
       if (done === "changed") throw new ORPCError("CONFLICT", message("inbox.budget.changed"));
       return context.engine.budgetChanged(tx, at.workspaceId, "top-up");
     });
-    await release();
-    // Its item closed with it: the streams count again.
-    context.engine.questionChanged(at.workspaceId);
+    // Its item closed with it: the streams count again, even when what follows fails.
+    try {
+      await release();
+    } finally {
+      context.engine.questionChanged(at.workspaceId);
+    }
     // Whether any of what it held still waits, another limit holding it (counted, never named).
     const [waits] = held.length
       ? await context.db

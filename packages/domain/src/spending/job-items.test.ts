@@ -11,6 +11,7 @@ import { router } from "../rpc/router.ts";
 import { jobStepOf, ownerContext, personContext, stemOf } from "../runners/test-support.ts";
 import { readableRun } from "../workspace/access.ts";
 import { defaultWorkflowDef } from "../workflows/model.ts";
+import { alreadyAnswered } from "./items.ts";
 import { reconcileHeldJobLimits, reconcileJobLimits } from "./job-items.ts";
 
 type Owner = Awaited<ReturnType<typeof ownerContext>>;
@@ -314,6 +315,27 @@ test("job limit item › every manager may answer it, a former one can't, and a 
   expect(both.find((a) => a.status === "rejected")!.reason).toMatchObject(answered);
   await expect(call(router.questions.stopJobLimit, of, { context: owner })).rejects.toMatchObject(answered);
   await expect(call(router.questions.letGoOn, { ...of, cents: 1000 }, { context: owner })).rejects.toMatchObject(answered);
+});
+
+test("job limit item › the bells are told of an answer even when the work that follows it fails, and who lost the role isn't told who answered", async () => {
+  const owner = await ownerContext();
+  const pat = await personContext(owner, "pat", "manager");
+  const { job } = await clerk(owner);
+  await call(router.spending.setJobLimit, { scope: "workspace", cents: 500 }, { context: owner });
+  await job("run_1", 5);
+  await reconcileJobLimits(owner.db, owner.workspaceId);
+  const [item] = await items(owner);
+  vi.spyOn(owner.engine, "budgetChanged").mockResolvedValue(() => Promise.reject(new Error("release failed")));
+  const told = vi.spyOn(owner.engine, "questionChanged");
+  await expect(call(router.questions.letGoOn, { questionId: item!.id, runIds: ["run_1"], cents: 1000 }, { context: owner })).rejects.toThrow("release failed");
+  expect((await items(owner))[0]).toMatchObject({ status: "answered" });
+  expect(told).toHaveBeenCalledWith(owner.workspaceId);
+
+  const refused = async () => (await alreadyAnswered(owner.db, owner.workspaceId, item!.id, "pat")).message;
+  expect(await refused()).toBe("Already answered by Ada.");
+  await owner.db.update(workspaceMembers).set({ role: "member" }).where(eq(workspaceMembers.userId, "pat"));
+  expect(await refused()).not.toContain("Ada");
+  expect(await items(pat)).toEqual([]);
 });
 
 test("job limit item › its push goes once to each device of those who manage the workspace now, in their language, and to a workflow run's starter", async () => {

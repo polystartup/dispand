@@ -551,8 +551,12 @@ const letGoOn = managerProcedure
       await closeAnswered(tx, workspaceId, input.questionId, { kind: "notice", action: "let-go-on", cents: input.cents }, context.actorId);
       return context.engine.budgetChanged(tx, workspaceId, "raise");
     });
-    await release();
-    context.engine.questionChanged(workspaceId);
+    // The answer is committed: the bells count again even when what follows it fails.
+    try {
+      await release();
+    } finally {
+      context.engine.questionChanged(workspaceId);
+    }
     return { jobs: ids.length };
   });
 
@@ -587,8 +591,11 @@ const stopJobLimit = memberProcedure
     });
     context.engine.settled(out);
     // The Jobs they consulted stopped with them: those off their own item too.
-    await reconcileJobLimits(context.db, workspaceId);
-    context.engine.questionChanged(workspaceId);
+    try {
+      await reconcileJobLimits(context.db, workspaceId);
+    } finally {
+      context.engine.questionChanged(workspaceId);
+    }
     return { jobs: stopped.length };
   });
 
