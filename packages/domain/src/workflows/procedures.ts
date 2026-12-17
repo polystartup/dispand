@@ -463,6 +463,8 @@ const start = memberProcedure.input(z.object({ workflowId: z.string(), chatSelec
   const [issue] = await runIssues(context.db, workflow.workspaceId, def);
   if (issue) throw new ORPCError("BAD_REQUEST", message(issue.message.key, issue.message.values));
   if (context.job && input.chatSelection) throw new ORPCError("FORBIDDEN", message("auth.ownerOnly"));
+  // Asked again here: the workflow may have changed since the page was approved.
+  if (context.fromPage && def.trigger.field.type === "chat") throw new ORPCError("FORBIDDEN", message("pages.notAllowed"));
   const runId = await context.engine.startRun(workflow.id, context.actorId, input.chatSelection).catch(engineError);
   if (def.trigger.field.type !== "chat") return { runId };
   const [chat] = await context.db

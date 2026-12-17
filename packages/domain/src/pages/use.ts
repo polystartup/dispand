@@ -21,7 +21,7 @@ const starting = (name: string, path: string, key: string): Call => ({
   write: true,
 });
 
-/** What a page starts, as the app's own buttons do: no tool of an agent's, which starts no Job but by asking another agent. */
+/** What a page starts, with the procedures of the app's own buttons: no tool of an agent's, which starts no Job but by asking another agent. */
 export const START_CALLS: Call[] = [starting("jobs_start", "jobs.start", "triggerId"), starting("runs_start", "runs.start", "workflowId")];
 
 /**
@@ -69,7 +69,7 @@ export const use = memberProcedure
       // A table that is gone and one the page doesn't declare: the same answer.
       if (touched.some((id) => id === null || (scope !== "all" && !scope.includes(id)))) throw notAllowed();
       const output: unknown = await call(procedureOf(router, tool.path) as never, parsed.data as never, {
-        context: context as never,
+        context: { ...context, fromPage: input.id } as never,
         path: tool.path.split("."),
       });
       if (START_CALLS.includes(tool)) {

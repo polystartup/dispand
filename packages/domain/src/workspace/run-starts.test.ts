@@ -15,7 +15,7 @@ import type { WorkflowDef } from "../workflows/model.ts";
 // reader through every procedure and tool that gives a run. One in no conversation is the workspace's; one of a
 // conversation, its person's.
 
-const CAUSES: Record<JobCause["kind"], true> = { user: true, schedule: true, event: true, poll: true, consult: true, stem: true };
+const CAUSES: Record<JobCause["kind"], true> = { user: true, schedule: true, event: true, poll: true, consult: true, stem: true, page: true };
 const FIRINGS: Record<RunTrigger["type"], true> = { manual: true, schedule: true, event: true, poll: true, consult: true, stem: true };
 
 const SECRET = "Should the merger with the other firm go ahead?";
@@ -118,6 +118,7 @@ async function starts(s: Made) {
   // The workspace's.
   const button = add("workspace", "a button, or Run now", await s.press(ana, clerk.button));
   add("workspace", "a Job consulted from that one", await s.consult(button));
+  add("workspace", "a page she has open", await s.fire("ana", clerk.id, clerk.button, { kind: "page", pageId: "page", depth: 0 }, { type: "manual" }));
   const schedule = await clerk.trigger(ana, s.daily);
   add("workspace", "an agent's schedule", await s.scheduled(ana, clerk.id, schedule));
   const changes = await clerk.trigger(ana, { kind: "primitive", tableId: "job", operations: ["finished"] });

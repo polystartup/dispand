@@ -74,13 +74,13 @@ async function placeOf(tx: Tx, runId: string): Promise<Place> {
 /**
  * Whether a person started this Job themselves: by hand, from a chat, or by handing a plugin
  * update's conflicts to Stem. Only then does it act for them. A Job records a person in other cases
- * too (its schedule's or its poll's creator, a consult's): it has none of their rights.
+ * too (its schedule's or its poll's creator, a consult's, who had the page open that started it): it has none of their rights.
  */
 export const startedByHand = (cause: JobCause | null): boolean => cause?.kind === "user" || cause?.kind === "stem";
 
 /**
  * Who a run is for, asked first outside a chat: a run in a conversation (a chat, what it consulted) is its
- * conversation's person's; any other, the person who started it themselves, if one did.
+ * conversation's person's; any other, the person who started it themselves or had open the page that did, if one did.
  */
 function starterOf(run: {
   conversationId: string | null;
@@ -91,7 +91,7 @@ function starterOf(run: {
   trigger: { type: string };
 }): string | null {
   if (run.conversationId) return run.conversationPerson;
-  return (run.agentId ? startedByHand(run.cause) : run.trigger.type === "manual") ? run.person : null;
+  return (run.agentId ? startedByHand(run.cause) || run.cause?.kind === "page" : run.trigger.type === "manual") ? run.person : null;
 }
 
 /** The organization's owner: whom an item goes to when nobody nearer may answer it. */
