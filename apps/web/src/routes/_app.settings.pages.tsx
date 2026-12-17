@@ -1,11 +1,13 @@
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
+import { Button } from "@/components/ui/button";
 import { NewPage } from "../components/dashboard/NewPage.tsx";
 import { PageTitle } from "../components/dashboard/PageTitle.tsx";
 import { Empty, List } from "../components/settings/parts.tsx";
 import { PageHeader } from "../components/Placeholder.tsx";
 import { orpc } from "../lib/api.ts";
+import { useAskForPage } from "../lib/ask-agent.ts";
 
 export const Route = createFileRoute("/_app/settings/pages")({ component: Pages });
 
@@ -13,11 +15,18 @@ function Pages() {
   const { t } = useTranslation("dashboard");
   const list = useQuery(orpc.pages.list.queryOptions());
   const pages = list.data;
+  const ask = useAskForPage();
+  const start = (
+    <div className="flex flex-wrap gap-2">
+      <Button onClick={() => ask(t("pages.askDraft"))}>{t("pages.ask")}</Button>
+      <NewPage />
+    </div>
+  );
   return (
     <>
       <div className="flex flex-wrap items-start justify-between gap-x-4">
         <PageHeader title={t("pages.title")} subtitle={t("pages.subtitle")} />
-        {pages && pages.length > 0 && <NewPage className="mb-8" />}
+        {pages && pages.length > 0 && <div className="mb-8">{start}</div>}
       </div>
       {list.error && (
         <p role="alert" className="text-[14px] text-danger">
@@ -26,7 +35,7 @@ function Pages() {
       )}
       {pages?.length === 0 && (
         <Empty title={t("pages.emptyTitle")} text={t("pages.emptyText")}>
-          <NewPage />
+          {start}
         </Empty>
       )}
       {pages && pages.length > 0 && (

@@ -71,14 +71,23 @@ export const MAX_PAGES = 50;
 
 export const PageTitle = StorableText(100).trim().min(1);
 
-/** The name of the agent that built a page's latest version, while it exists. */
-const builtBy = sql<string | null>`(select ${agents.name} from ${pageVersions} left join ${agents} on ${agents.id} = ${pageVersions.agentId}
+/** The agent that built a page's latest version, while it exists: its name, or its id. */
+const builder = (column: typeof agents.name | typeof agents.id) => sql<
+  string | null
+>`(select ${column} from ${pageVersions} left join ${agents} on ${agents.id} = ${pageVersions.agentId}
   where ${pageVersions.pageId} = ${pagesTable.id} order by ${pageVersions.version} desc limit 1)`;
 
 /** The pages a person sees, in the order they were made, each with whether an agent built it and when they pinned it to their sidebar (null: not pinned). */
 const list = memberProcedure.handler(({ context }) =>
   context.db
-    .select({ id: pagesTable.id, title: pagesTable.title, built: sql<boolean>`${pagesTable.ownerId} is null`, builtBy, pinnedAt: pagePins.createdAt })
+    .select({
+      id: pagesTable.id,
+      title: pagesTable.title,
+      built: sql<boolean>`${pagesTable.ownerId} is null`,
+      builtBy: builder(agents.name),
+      builtById: builder(agents.id),
+      pinnedAt: pagePins.createdAt,
+    })
     .from(pagesTable)
     .leftJoin(pagePins, and(eq(pagePins.pageId, pagesTable.id), eq(pagePins.userId, context.actorId)))
     .where(visible(context.actorId, context.access.workspaceId))

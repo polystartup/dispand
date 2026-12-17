@@ -541,6 +541,7 @@
     "groupCount_other": "{{count}} modifications",
     "page": {
       "title": "Nouvelle page : {{title}}",
+      "changeTitle": "Nouvelle version de la page {{title}}",
       "noPowers": "Elle ne peut rien lire, modifier, supprimer ni lancer.",
       "can": "Cette page peut :",
       "powers": {

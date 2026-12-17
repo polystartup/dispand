@@ -11,7 +11,7 @@ test("pages: new page from the settings, pinned, rename, a widget on it, unpin, 
   const nav = page.getByRole("navigation", { name: "Main" });
 
   await openWorkspacePage(page, "Pages");
-  await page.getByRole("button", { name: "New page" }).click();
+  await page.getByRole("button", { name: "New widget page" }).click();
   await page.getByLabel("New page title").fill("Projects");
   await page.getByLabel("New page title").press("Enter");
   await expect(page).toHaveURL(/\/p\/page_/);

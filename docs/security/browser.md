@@ -59,7 +59,7 @@
   link, no script made of text the page shows, no `eval`. The app's own line above the frame names the agent that
   built it and says not to enter secrets in it. Before the approval, its card shows its code as text and runs it on a click only, as an artifact.
   Its frame holds no session: what its code asks goes to `pages.use`, which lets through only the calls its latest version
-  declares (`page_versions.powers`), on the tables it declares, each with the rights of the person who has it open, so a page gives nobody
+  declares (`page_versions.powers`; a change of the code or of the powers is a new version, approved again), on the tables it declares, each with the rights of the person who has it open, so a page gives nobody
   a right. Its declared powers are lines of the card, and a test fails when a power has none. The approval is the consent: a page may
   change and delete rows and tables, and start agents and workflows, as declared, for every member, and nothing asks again; the card opens on what can lose data.
   A change answers an id alone, as the rest may be data the page doesn't read, and each one it makes or

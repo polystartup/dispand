@@ -6,6 +6,7 @@ import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { orpc } from "../../lib/api.ts";
+import { useAskForPage } from "../../lib/ask-agent.ts";
 import { PageMenu } from "./PageMenu.tsx";
 
 /** A page's title as `children` shows it, and its "…" menu: Rename edits the title in place. `pinButton` also shows its pin, where there is room. */
@@ -28,7 +29,9 @@ export function PageTitle({
   const pages = useQuery(orpc.pages.list.queryOptions());
   const rename = useMutation(orpc.pages.rename.mutationOptions());
   const pin = useMutation(orpc.pages.setPinned.mutationOptions());
-  const pinned = pin.isPending ? pin.variables.pinned : pages.data?.find((p) => p.id === page.id)?.pinnedAt != null;
+  const listed = pages.data?.find((p) => p.id === page.id);
+  const pinned = pin.isPending ? pin.variables.pinned : listed?.pinnedAt != null;
+  const ask = useAskForPage();
   // One at a time: a second click before the first settles could reach the server before it.
   const setPinned = () => !pin.isPending && pin.mutate({ id: page.id, pinned: !pinned });
   const shown = rename.isPending ? rename.variables.title : page.title;
@@ -75,7 +78,15 @@ export function PageTitle({
             <Pin aria-hidden className={cn(pinned && "fill-current")} /> {t("page.pin")}
           </Button>
         )}
-        <PageMenu ref={menu} page={page} built={built} pinned={pinned} onPin={setPinned} onRename={() => setTitle(shown)} />
+        <PageMenu
+          ref={menu}
+          page={page}
+          built={built}
+          pinned={pinned}
+          onPin={setPinned}
+          onRename={() => setTitle(shown)}
+          onAsk={() => ask(t("page.changeDraft", { title: shown }), listed?.builtById)}
+        />
       </div>
       {(rename.isError || pin.isError) && (
         <p role="alert" className="text-[14px] text-danger">

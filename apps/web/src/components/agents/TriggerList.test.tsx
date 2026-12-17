@@ -31,8 +31,8 @@ const ask = triggerRow({ id: "trigger_2", name: "Ask the clerk", kind: "manual",
 
 function mount() {
   fake.pages.list.mockResolvedValue([
-    { id: "page_1", title: "Support", built: false, builtBy: null, pinnedAt: null },
-    { id: "page_9", title: "Refunds", built: true, builtBy: "Clerk", pinnedAt: null },
+    { id: "page_1", title: "Support", built: false, builtBy: null, builtById: null, pinnedAt: null },
+    { id: "page_9", title: "Refunds", built: true, builtBy: "Clerk", builtById: "agent_1", pinnedAt: null },
   ]);
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>

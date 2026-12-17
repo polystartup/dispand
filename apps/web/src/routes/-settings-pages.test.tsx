@@ -7,6 +7,9 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import "../test/jsdom-shims.ts";
 import { createI18n } from "../lib/i18n.ts";
 import { createQueryClient } from "../lib/query-client.ts";
+import { ChatSessionsContext } from "../lib/chat-sessions-context.ts";
+import type { ChatSessions } from "../lib/chat-sessions.tsx";
+import { agentRow } from "../test/fixtures.ts";
 
 const navigate = vi.hoisted(() => vi.fn());
 vi.mock("../lib/api.ts", async () => (await import("../test/fake-api.ts")).apiModule());
@@ -24,24 +27,31 @@ const { Route: OnePage } = await import("./_app.p.$pageId.tsx");
 
 type Page = Awaited<ReturnType<typeof fake.pages.list>>[number];
 let pages: Page[];
+const newAssistantConversation = vi.fn<ChatSessions["newAssistantConversation"]>();
 beforeEach(() => {
   pages = [
-    { id: "page_1", title: "Support", built: false, builtBy: null, pinnedAt: new Date() },
-    { id: "page_2", title: "Orders", built: false, builtBy: null, pinnedAt: null },
+    { id: "page_1", title: "Support", built: false, builtBy: null, builtById: null, pinnedAt: new Date() },
+    { id: "page_2", title: "Orders", built: false, builtBy: null, builtById: null, pinnedAt: null },
   ];
   fake.pages.list.mockImplementation(async () => pages);
+  fake.agents.assistant.mockResolvedValue({ agentId: "agent_stem", triggerId: "trigger_chat" });
+  fake.agents.list.mockResolvedValue([agentRow({ id: "agent_stem", name: "Stem", bundles: ["configure"] })]);
 });
 afterEach(() => {
   cleanup();
   vi.resetAllMocks();
 });
 
+let client: ReturnType<typeof createQueryClient>;
 function show(language: "en" | "fr" = "en", route: unknown = Route) {
   const Page = (route as unknown as { options: { component: () => React.JSX.Element } }).options.component;
+  client = createQueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <I18nextProvider i18n={createI18n(language)}>
-      <QueryClientProvider client={createQueryClient({ defaultOptions: { queries: { retry: false } } })}>
-        <Page />
+      <QueryClientProvider client={client}>
+        <ChatSessionsContext.Provider value={{ newAssistantConversation } as unknown as ChatSessions}>
+          <Page />
+        </ChatSessionsContext.Provider>
       </QueryClientProvider>
     </I18nextProvider>,
   );
@@ -96,9 +106,9 @@ test("with no page, says what a page is for and makes the first one; Cancel goes
   pages = [];
   const user = show();
   expect(await screen.findByText("No pages yet")).toBeTruthy();
-  await user.click(screen.getByRole("button", { name: "New page" }));
+  await user.click(screen.getByRole("button", { name: "New widget page" }));
   await user.click(screen.getByRole("button", { name: "Cancel" }));
-  expect(document.activeElement).toBe(screen.getByRole("button", { name: "New page" }));
+  expect(document.activeElement).toBe(screen.getByRole("button", { name: "New widget page" }));
 
   await user.keyboard("{Enter}");
   // A failure says so and keeps what was typed.
@@ -151,8 +161,8 @@ test("a page shows its title, renamed in place from its menu; one that is gone s
 
 test("a page an agent built says who built it and who can open it, and is deleted for everyone", async () => {
   pages = [
-    { id: "page_1", title: "Refunds", built: true, builtBy: "Support agent", pinnedAt: null },
-    { id: "page_2", title: "Stock", built: true, builtBy: null, pinnedAt: null },
+    { id: "page_1", title: "Refunds", built: true, builtBy: "Support agent", builtById: "agent_1", pinnedAt: null },
+    { id: "page_2", title: "Stock", built: true, builtBy: null, builtById: null, pinnedAt: null },
   ];
   const user = show();
   expect(await screen.findByText("Built by Support agent · Everyone in this workspace")).toBeTruthy();
@@ -160,6 +170,52 @@ test("a page an agent built says who built it and who can open it, and is delete
   await user.click(screen.getByRole("button", { name: "Options for Refunds" }));
   await user.click(await screen.findByRole("menuitem", { name: "Delete" }));
   expect((await screen.findByRole("dialog", { name: "Delete “Refunds” for everyone?" })).textContent).toContain("The rows in your tables stay.");
+});
+
+test("a page is asked of Stem, and a change of one, of the agent that built it while it can make pages", async () => {
+  pages = [{ id: "page_1", title: "Refunds", built: true, builtBy: "Builder", builtById: "agent_1", pinnedAt: null }];
+  fake.agents.list.mockResolvedValue([agentRow({ id: "agent_stem", bundles: ["configure"] }), agentRow({ id: "agent_1", bundles: ["configure"] })]);
+  const user = show();
+  const change = async () => {
+    await user.click(await screen.findByRole("button", { name: "Options for Refunds" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Ask for a change" }));
+  };
+  await change();
+  expect(newAssistantConversation).toHaveBeenLastCalledWith("agent_1", "Change the page “Refunds”: ");
+  expect(navigate).toHaveBeenLastCalledWith({ to: "/assistant", search: { run: "new", agent: "agent_1" } });
+  await user.click(screen.getByRole("button", { name: "Ask an agent for a page" }));
+  expect(newAssistantConversation).toHaveBeenLastCalledWith(undefined, "Build a page that ");
+  expect(navigate).toHaveBeenLastCalledWith({ to: "/assistant", search: { run: "new" } });
+  cleanup();
+
+  fake.agents.list.mockResolvedValue([agentRow({ id: "agent_1", bundles: [] })]);
+  show();
+  await change();
+  expect(newAssistantConversation).toHaveBeenLastCalledWith(undefined, "Change the page “Refunds”: ");
+});
+
+test("an open page keeps its version until its reader takes the new one", async () => {
+  const at = (version: number) => ({
+    id: "page_1",
+    ownerId: null,
+    title: "Refunds",
+    built: { version, code: `<p>Version ${version}</p>`, by: "Support agent" },
+    widgets: [],
+  });
+  fake.pages.get.mockResolvedValue(at(1));
+  const user = show("en", OnePage);
+  // A frame runs one version's code: the same frame is the same version.
+  const frame = () => document.querySelector("iframe");
+  const first = await vi.waitFor(() => frame() ?? Promise.reject(new Error("no frame yet")));
+  expect(screen.queryByText("A new version is ready")).toBeNull();
+  fake.pages.get.mockResolvedValue(at(2));
+  // Read again as when the window gets the focus back.
+  await client.invalidateQueries();
+  expect(await screen.findByText("A new version is ready")).toBeTruthy();
+  expect(frame()).toBe(first);
+  await user.click(screen.getByRole("button", { name: "Reload" }));
+  await vi.waitFor(() => expect(frame()).not.toBe(first));
+  expect(screen.queryByText("A new version is ready")).toBeNull();
 });
 
 test("a built page runs as soon as it is opened, alone in its frame, with the approved scripts only", async () => {

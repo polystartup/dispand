@@ -101,6 +101,8 @@ export const TOOL_READERS: Record<string, (s: Ids) => unknown[]> = {
       w === "workspace" ? { scope: w } : (w as object),
     ),
   setup_readiness: () => [{}],
+  pages_list: () => [{}],
+  pages_get: () => [{ id: "page_missing" }],
 };
 /** What each reader gives `as`, by its call: what it answers (a stream's first event), or nothing when it refuses. */
 export async function readBy(s: Asked, as: Context) {

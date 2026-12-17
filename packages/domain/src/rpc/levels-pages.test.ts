@@ -33,7 +33,7 @@ test("levels › a page an agent built is the workspace's: every member opens, r
   );
   const listed = async (context: typeof owner) => (await call(router.pages.list, undefined, { context })).find((p) => p.id === id);
   // Pinned for who approved it, and nobody else.
-  expect(await listed(owner)).toEqual({ id, title: "Refunds", built: true, builtBy: "Builder", pinnedAt: expect.any(Date) });
+  expect(await listed(owner)).toEqual({ id, title: "Refunds", built: true, builtBy: "Builder", builtById: agent.id, pinnedAt: expect.any(Date) });
   expect(await listed(pat)).toMatchObject({ pinnedAt: null });
   await call(router.pages.setPinned, { id, pinned: true }, { context: pat });
   expect((await listed(pat))!.pinnedAt).not.toBeNull();
