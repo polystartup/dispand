@@ -552,7 +552,7 @@
         "addRows": "Ajouter des lignes à {{tables}}",
         "changeRows": "Modifier des lignes dans {{tables}}",
         "startAgents": "Lancer {{names}}. Cela peut entraîner des frais",
-        "startWorkflows": "Lancer le workflow {{names}}. Cela peut entraîner des frais",
+        "startWorkflows": "Lancer des workflows : {{names}}. Cela peut entraîner des frais",
         "read": "Lire {{tables}}"
       },
       "destroys": "Cette page peut détruire des données",
@@ -569,7 +569,7 @@
       "tryWarning": "L’agent a écrit son code, qui peut envoyer hors de Dispand tout ce qu’il contient.",
       "unread": "Cette page ne peut pas être affichée ici. Refusez, et demandez qu’elle soit proposée à nouveau.",
       "broken": "Cette page contient une erreur et peut ne pas fonctionner.",
-      "ready": "{{title}} est prête",
+      "ready": "La page « {{title}} » est prête",
       "pinned": "Épinglée dans votre barre latérale.",
       "open": "Ouvrir la page"
     }
@@ -646,7 +646,8 @@
     "label": "Avis : {{title}}",
     "acknowledge": "Prendre en compte",
     "acknowledgeFailed": "Impossible de le prendre en compte. Réessayez.",
-    "acknowledgedByYou": "Pris en compte par vous",
+    "byYou": "par vous",
+    "by": "par {{name}}",
     "acknowledged": "Pris en compte",
     "changeBudget": "Modifier le budget",
     "openSpending": "Ouvrir Dépenses",
@@ -797,7 +798,6 @@
       }
     },
     "topTrigger": "Dépense le plus : {{name}} ({{amount}})",
-    "told": "L’avis a été envoyé à {{name}}.",
     "chose": {
       "waited": { "day": "{{name}} a choisi d’attendre jusqu’à minuit.", "month": "{{name}} a choisi d’attendre jusqu’au {{date}}." },
       "toppedUp": "{{name}} lui a laissé dépenser {{amount}} de plus."

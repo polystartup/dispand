@@ -9,6 +9,8 @@ export const FRAME_SCRIPT = "sha256-96x/9UAHMN9huVwDWQ7vDXxCtWxDovA74yZFbOAq8mM=
  * address (`src`), whose text nobody approved. Text the page shows
  * later (a cell holding markup, a `javascript:` link) has no nonce and stays text. Neither does an
  * `onclick="…"` attribute run, the page's own included: its scripts add their listeners.
+ * An approved script can read its nonce and give it on: text it wrote then runs, and a script of another host
+ * still isn't requested, as the frame inherits the page's policy too (`assistant.spec.ts`, in three browsers).
  */
 export function approvedOnly(code: string): { code: string; csp: string } {
   const nonce = randomId();

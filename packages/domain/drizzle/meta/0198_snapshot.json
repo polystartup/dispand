@@ -1,6 +1,6 @@
 {
-  "id": "26d77601-1612-488e-93d7-d1474dd78bcb",
-  "prevId": "ccae8b9c-4570-46d8-ba32-07db22d20ab1",
+  "id": "5a02d2b0-4864-4a3d-8d06-110912aa35c8",
+  "prevId": "e6826b6d-7500-4eb5-a9f8-e90dcfec0a83",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -339,143 +339,6 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.agent_skill_tool_permissions": {
-      "name": "agent_skill_tool_permissions",
-      "schema": "",
-      "columns": {
-        "agent_id": {
-          "name": "agent_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "skill_package_id": {
-          "name": "skill_package_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "tool_id": {
-          "name": "tool_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "target": {
-          "name": "target",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "unasked": {
-          "name": "unasked",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'[]'::jsonb"
-        },
-        "denied": {
-          "name": "denied",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'[]'::jsonb"
-        },
-        "strict_target": {
-          "name": "strict_target",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        }
-      },
-      "indexes": {
-        "agent_skill_tool_permissions_package_idx": {
-          "name": "agent_skill_tool_permissions_package_idx",
-          "columns": [
-            {
-              "expression": "skill_package_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "agent_skill_tool_permissions_tool_idx": {
-          "name": "agent_skill_tool_permissions_tool_idx",
-          "columns": [
-            {
-              "expression": "tool_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "agent_skill_tool_permissions_agent_id_agents_id_fk": {
-          "name": "agent_skill_tool_permissions_agent_id_agents_id_fk",
-          "tableFrom": "agent_skill_tool_permissions",
-          "tableTo": "agents",
-          "columnsFrom": [
-            "agent_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "agent_skill_tool_permissions_skill_package_id_skill_packages_id_fk": {
-          "name": "agent_skill_tool_permissions_skill_package_id_skill_packages_id_fk",
-          "tableFrom": "agent_skill_tool_permissions",
-          "tableTo": "skill_packages",
-          "columnsFrom": [
-            "skill_package_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "agent_skill_tool_permissions_tool_id_tools_id_fk": {
-          "name": "agent_skill_tool_permissions_tool_id_tools_id_fk",
-          "tableFrom": "agent_skill_tool_permissions",
-          "tableTo": "tools",
-          "columnsFrom": [
-            "tool_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "agent_skill_tool_permissions_agent_id_skill_package_id_tool_id_pk": {
-          "name": "agent_skill_tool_permissions_agent_id_skill_package_id_tool_id_pk",
-          "columns": [
-            "agent_id",
-            "skill_package_id",
-            "tool_id"
-          ]
-        }
-      },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
     "public.agent_skills": {
       "name": "agent_skills",
       "schema": "",
@@ -628,6 +491,110 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
+    "public.agent_tool_decisions": {
+      "name": "agent_tool_decisions",
+      "schema": "",
+      "columns": {
+        "agent_id": {
+          "name": "agent_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "tool_id": {
+          "name": "tool_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "action": {
+          "name": "action",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "decision": {
+          "name": "decision",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "strict_target": {
+          "name": "strict_target",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "agent_tool_decisions_tool_idx": {
+          "name": "agent_tool_decisions_tool_idx",
+          "columns": [
+            {
+              "expression": "tool_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "agent_tool_decisions_agent_id_agents_id_fk": {
+          "name": "agent_tool_decisions_agent_id_agents_id_fk",
+          "tableFrom": "agent_tool_decisions",
+          "tableTo": "agents",
+          "columnsFrom": [
+            "agent_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "agent_tool_decisions_tool_id_tools_id_fk": {
+          "name": "agent_tool_decisions_tool_id_tools_id_fk",
+          "tableFrom": "agent_tool_decisions",
+          "tableTo": "tools",
+          "columnsFrom": [
+            "tool_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "agent_tool_decisions_agent_id_tool_id_action_pk": {
+          "name": "agent_tool_decisions_agent_id_tool_id_action_pk",
+          "columns": [
+            "agent_id",
+            "tool_id",
+            "action"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "agent_tool_decisions_decision_check": {
+          "name": "agent_tool_decisions_decision_check",
+          "value": "\"agent_tool_decisions\".\"decision\" in ('run', 'ask', 'off')"
+        },
+        "agent_tool_decisions_strict_target_check": {
+          "name": "agent_tool_decisions_strict_target_check",
+          "value": "\"agent_tool_decisions\".\"decision\" = 'run' or \"agent_tool_decisions\".\"strict_target\" is null"
+        }
+      },
+      "isRLSEnabled": false
+    },
     "public.agent_tools": {
       "name": "agent_tools",
       "schema": "",
@@ -643,26 +610,6 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true
-        },
-        "unasked": {
-          "name": "unasked",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'[]'::jsonb"
-        },
-        "denied": {
-          "name": "denied",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'[]'::jsonb"
-        },
-        "strict_target": {
-          "name": "strict_target",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
         }
       },
       "indexes": {
@@ -971,6 +918,82 @@
           "value": "\"agents\".\"effort\" in ('low', 'medium', 'high')"
         }
       },
+      "isRLSEnabled": false
+    },
+    "public.artifact_consents": {
+      "name": "artifact_consents",
+      "schema": "",
+      "columns": {
+        "artifact_id": {
+          "name": "artifact_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {
+        "artifact_consents_user_idx": {
+          "name": "artifact_consents_user_idx",
+          "columns": [
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "artifact_consents_artifact_id_artifacts_id_fk": {
+          "name": "artifact_consents_artifact_id_artifacts_id_fk",
+          "tableFrom": "artifact_consents",
+          "tableTo": "artifacts",
+          "columnsFrom": [
+            "artifact_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "artifact_consents_user_id_user_id_fk": {
+          "name": "artifact_consents_user_id_user_id_fk",
+          "tableFrom": "artifact_consents",
+          "tableTo": "user",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "artifact_consents_artifact_id_user_id_pk": {
+          "name": "artifact_consents_artifact_id_user_id_pk",
+          "columns": [
+            "artifact_id",
+            "user_id"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
       "isRLSEnabled": false
     },
     "public.artifacts": {
@@ -6566,6 +6589,12 @@
           "primaryKey": false,
           "notNull": true,
           "default": 0
+        },
+        "agent_print": {
+          "name": "agent_print",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {
@@ -9218,6 +9247,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "signed_in_at": {
+          "name": "signed_in_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -9732,6 +9767,12 @@
         },
         "language": {
           "name": "language",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "last_workspace_id": {
+          "name": "last_workspace_id",
           "type": "text",
           "primaryKey": false,
           "notNull": false

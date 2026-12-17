@@ -56,6 +56,8 @@ export const RUN_ROWS = [
       "conversationId",
       "sharedAt",
       "shareVersion",
+      // What the agent was made of when its person last wrote here: a hash of its configuration.
+      "agentPrint",
     ],
   ),
   rows(

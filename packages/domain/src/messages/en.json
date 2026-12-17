@@ -18,7 +18,6 @@
       "name": "Stem"
     },
     "effortUnavailable": "This harness does not support a reasoning effort setting.",
-    "changedUnseen": "This agent was changed since your last message. Your message isn't sent yet: send it again to go on.",
     "tablesFull": "This agent already works on {{max}} tables, the most it may have: ask the owner to take one away before you create another.",
     "notFound": "This agent doesn't exist.",
     "harnessNotFound": "This harness doesn't exist.",
@@ -341,6 +340,7 @@
       "chooseScope": "Choose a remember scope for this tool permission.",
       "cannotRemember": "This can't be remembered: the tool or its permission has changed since. Choose Allow or Deny without remembering it; the agent can then ask again.",
       "notPending": "This question is no longer waiting for an answer.",
+      "answeredBy": "Already answered by {{name}}.",
       "itemByItem": "Answer this Approval item by item, in the Inbox."
     }
   },

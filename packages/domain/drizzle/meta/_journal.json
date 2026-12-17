@@ -1314,42 +1314,84 @@
     {
       "idx": 187,
       "version": "7",
-      "when": 1797455250643,
-      "tag": "0190_page_pins",
+      "when": 1797489210481,
+      "tag": "0187_agent_print",
       "breakpoints": true
     },
     {
       "idx": 188,
       "version": "7",
-      "when": 1797458547076,
-      "tag": "0191_no_home",
+      "when": 1797491375561,
+      "tag": "0188_workspace_notices",
       "breakpoints": true
     },
     {
       "idx": 189,
       "version": "7",
-      "when": 1797467463648,
-      "tag": "0195_page_versions",
+      "when": 1797496715523,
+      "tag": "0189_tool_decisions",
       "breakpoints": true
     },
     {
       "idx": 190,
       "version": "7",
-      "when": 1797468611291,
-      "tag": "0196_page_powers",
+      "when": 1797501633588,
+      "tag": "0190_artifact_consents",
       "breakpoints": true
     },
     {
       "idx": 191,
       "version": "7",
-      "when": 1797469614562,
-      "tag": "0197_page_used",
+      "when": 1797501761965,
+      "tag": "0191_last_workspace",
       "breakpoints": true
     },
     {
       "idx": 192,
       "version": "7",
-      "when": 1797473045485,
+      "when": 1797512016254,
+      "tag": "0192_drop_old_tool_permissions",
+      "breakpoints": true
+    },
+    {
+      "idx": 193,
+      "version": "7",
+      "when": 1797514091037,
+      "tag": "0193_page_pins",
+      "breakpoints": true
+    },
+    {
+      "idx": 194,
+      "version": "7",
+      "when": 1797514584333,
+      "tag": "0194_no_home",
+      "breakpoints": true
+    },
+    {
+      "idx": 195,
+      "version": "7",
+      "when": 1797515197046,
+      "tag": "0195_page_versions",
+      "breakpoints": true
+    },
+    {
+      "idx": 196,
+      "version": "7",
+      "when": 1797515527089,
+      "tag": "0196_page_powers",
+      "breakpoints": true
+    },
+    {
+      "idx": 197,
+      "version": "7",
+      "when": 1797515532956,
+      "tag": "0197_page_used",
+      "breakpoints": true
+    },
+    {
+      "idx": 198,
+      "version": "7",
+      "when": 1797515634973,
       "tag": "0198_page_restored",
       "breakpoints": true
     }

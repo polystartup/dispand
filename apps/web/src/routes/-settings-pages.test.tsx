@@ -175,23 +175,31 @@ test("a page an agent built says who built it and who can open it, and is delete
 test("a page is asked of Stem, and a change of one, of the agent that built it while it can make pages", async () => {
   pages = [{ id: "page_1", title: "Refunds", built: true, builtBy: "Builder", builtById: "agent_1", pinnedAt: null }];
   fake.agents.list.mockResolvedValue([agentRow({ id: "agent_stem", bundles: ["configure"] }), agentRow({ id: "agent_1", bundles: ["configure"] })]);
+  const list = await fake.agents.list();
+  let read!: (agents: typeof list) => void;
+  fake.agents.list.mockReturnValue(new Promise((resolve) => (read = resolve)));
   const user = show();
   const change = async () => {
     await user.click(await screen.findByRole("button", { name: "Options for Refunds" }));
     await user.click(await screen.findByRole("menuitem", { name: "Ask for a change" }));
   };
   await change();
-  expect(newAssistantConversation).toHaveBeenLastCalledWith("agent_1", "Change the page “Refunds”: ");
+  // Before the agents are read nobody knows which one can change it: the click waits for them.
+  expect(newAssistantConversation).not.toHaveBeenCalled();
+  read(list);
+  await vi.waitFor(() => expect(newAssistantConversation).toHaveBeenCalled());
+  expect(newAssistantConversation).toHaveBeenLastCalledWith("agent_1", "Change the page “Refunds” (page_1): ");
   expect(navigate).toHaveBeenLastCalledWith({ to: "/assistant", search: { run: "new", agent: "agent_1" } });
   await user.click(screen.getByRole("button", { name: "Ask an agent for a page" }));
-  expect(newAssistantConversation).toHaveBeenLastCalledWith(undefined, "Build a page that ");
+  await vi.waitFor(() => expect(newAssistantConversation).toHaveBeenLastCalledWith(undefined, "Build a page that "));
   expect(navigate).toHaveBeenLastCalledWith({ to: "/assistant", search: { run: "new" } });
   cleanup();
 
   fake.agents.list.mockResolvedValue([agentRow({ id: "agent_1", bundles: [] })]);
   show();
   await change();
-  expect(newAssistantConversation).toHaveBeenLastCalledWith(undefined, "Change the page “Refunds”: ");
+  await vi.waitFor(() => expect(newAssistantConversation).toHaveBeenCalledTimes(3));
+  expect(newAssistantConversation).toHaveBeenLastCalledWith(undefined, "Change the page “Refunds” (page_1): ");
 });
 
 test("an open page keeps its version until its reader takes the new one", async () => {

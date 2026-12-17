@@ -50,7 +50,7 @@ const OTHERS: Record<string, string[]> = {
 const CHANGES = new Set(
   [
     "create update delete add remove set rename restore revert accept move write start stop share unshare install uninstall sync refresh sendChat",
-    "setChatSelection steerQueued editQueued removeQueued interruptChat acknowledge answer consent mute letGoOn stopJobLimit subscribe unsubscribe",
+    "setChatSelection steerQueued editQueued removeQueued interruptChat acknowledge answer setConsent mute letGoOn stopJobLimit subscribe unsubscribe",
     "revoke refreshClis installUpdate startEnrollment endSubscription setPinned setLimit setToolPermission setNativePlugins removeCliRule ensureAssistant draft",
     "setFile removeFile setUp resetOverride addServer resolveConflict applyTableChange approveNative setScheduleEnabled saveLayout setPrimitive reorder",
     "retype editFiles upload hold authorize installFromCatalog addFromCatalog fillSettings setPollable setActionEnabled invite acceptInvitation",
@@ -72,7 +72,7 @@ const TOOL_CHANGES = [
 ];
 
 test("conversation readers › every procedure and tool is listed: called below, or with why it shows nothing of a conversation", () => {
-  const rest = procedurePaths(router).filter((path) => !CHANGES.has(path.split(".").at(-1)!));
+  const rest = procedurePaths(router).filter((path) => !CHANGES.has(path.split(".").at(-1)!) && path !== "questions.consent");
   expect(rest.sort()).toEqual([...Object.keys(READERS), ...Object.values(OTHERS).flat()].sort());
   const own = ALL_TOOLS.filter((t) => !PLATFORM_TOOLS.includes(t) && !t.spending && !t.steers).map((t) => t.name);
   expect(own.sort()).toEqual([...Object.keys(TOOL_READERS), ...TOOL_CHANGES].sort());

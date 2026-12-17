@@ -1,7 +1,8 @@
+import { permissionsOf } from "../agents/test-support.ts";
 import { call } from "@orpc/server";
-import { and, asc, eq } from "drizzle-orm";
+import { asc, eq } from "drizzle-orm";
 import { expect, onTestFinished, test } from "vitest";
-import { agentTools, audit, pollItems, runners, runs, tools, triggers } from "../db/schema.ts";
+import { audit, pollItems, runners, runs, tools, triggers } from "../db/schema.ts";
 import { Engine } from "../engine/engine.ts";
 import { FakeAdapter } from "../engine/test-support.ts";
 import { Scheduler } from "../engine/scheduler.ts";
@@ -43,13 +44,7 @@ async function world(hub: Pick<RunnerHub, "call"> = { call: async () => Promise.
       .where(eq(pollItems.triggerId, triggerId))
       .orderBy(asc(pollItems.firstSeen), asc(pollItems.itemId));
   const jobsOf = (triggerId: string) => context.db.select().from(runs).where(eq(runs.triggerId, triggerId));
-  const unasked = async (agentId: string, toolId: string) =>
-    (
-      await context.db
-        .select({ unasked: agentTools.unasked })
-        .from(agentTools)
-        .where(and(eq(agentTools.agentId, agentId), eq(agentTools.toolId, toolId)))
-    )[0]!.unasked;
+  const unasked = async (agentId: string, toolId: string) => (await permissionsOf(context.db, agentId, toolId)).unasked;
   /** A poll trigger of `agentId` with the tool's catalog preset, as the trigger sheet fills it, made an hour before the clock's start (its first `{{lastPoll}}`). */
   const presetTrigger = async (agentId: string, toolId: string, catalogId: string) => {
     const trigger = await call(

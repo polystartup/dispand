@@ -90,11 +90,12 @@
   wrote a memory entry, whose question it is and who answered it, a schedule's fires) gives the id only to who can open that run
   (`readableIds`), and a consulted agent isn't told which Job asks. Two places keep it, for managers: the Audit, whose rows link only the Jobs their reader can open,
   and the limit per Job's item. A Job that a private chat started before this rule, or that a Job its reader can't open fired, still holds that id:
-  a read leaves it out of its trigger, its steps' values and its prompt, not out of what its agent wrote in a message, and a chat's one still to start
+  a read leaves it out of its trigger, its steps' values, prompt and instructions, not out of what its agent wrote in a message, and a chat's one still to start
   at the upgrade is given it.
-  **A notice about spending is read by who manages the workspace now.** Open or closed, it keeps a budget's amounts and the names of then,
-  so each read, answer and push asks for that role again (`readsNotice`, `spending/items.ts`): whoever lost it since lists none, not even those
-  they closed. A workflow run's limit per Job is its starter's, whatever their role. Of a Job in a conversation its reader can't open, an open
+  **A notice about spending is the workspace's: whoever manages it now reads it.** It is addressed to nobody, and an addressee an older version left on it gives nothing. Open or closed, it keeps a budget's amounts and the names of then,
+  so each read, answer and push asks for that role again (`isFor`, `spending/items.ts`): whoever lost it since lists none, not even those
+  they closed. The first answer closes it for everyone, but for the Jobs at their limit per Job it left out, which wait for another. A workflow run's limit per Job is also its starter's, whatever their role: they alone stop the run, and a manager may raise its agent's limit.
+  What a notice says of a conversation is decided for each reader as they read it, so the same one tells a person of their own chat, and the others only that a private conversation paused. Of a Job in a conversation its reader can't open, an open
   limit per Job's item gives only what letting it spend more takes: its id, its limit and since when it is paused, never its spend, start or agent
   (`hiddenSource`); closed, only that a private conversation was concerned. The Jobs of a schedule or another trigger, Stem's included, are in no
   conversation, so their item tells a manager nothing that a member can't open.
@@ -124,13 +125,10 @@
   agent is granted. So a manager who points its harness at another address, or moves it to another runner, gets the whole
   conversation sent there. A chat with a workflow takes its agent's instructions again at each new session. Nothing prevents
   it: the Audit records who changed the agent, its harness, a skill or a tool (`agent.updated`, `harness.updated`, `workspace.harnessMoved`,
-  `skill.updated`, `tool.updated`, `tool.moved`, `tool.signedIn`, `trigger.updated`), and the conversation says that its agent's runner or model address changed (`runs.moved`), and that someone
-  else changed what reaches it of its agent, the account a tool is signed in to included (`runs.changed`, or `agents.changed` before a new one's first message;
-  [which change reaches which](../architecture/chats-and-languages.md)). Those lines are notices, not locks: an open chat reads them every few
-  seconds and asks for no agreement, so a turn under way or a queued message goes on without them, and a message sent before the next reading of
-  a move goes to the new place. One sent over a change of the agent that its page hadn't shown is held back, before anything is written, and
-  goes once its person sends it again; one sent at the moment the change is being saved can still go. The line doesn't name who made the change (managers read the Audit).
-  What it leaves out is listed there too.
+  `skill.updated`, `tool.updated`, `tool.moved`, `tool.signedIn`, `trigger.updated`), and the conversation says that its agent's runner or model address changed (`runs.moved`), and that
+  the agent was updated since their last message (`runs.agentUpdated`; [what counts](../architecture/chats-and-languages.md)). Those lines are
+  notices, not locks: an open chat reads them every few seconds and asks for no agreement, so a turn under way, a queued message or one sent
+  before the next reading goes on without them: we chose not to hold a message for an update its page hadn't said, which is said after it. The line doesn't say who updated it, or what (managers read the Audit).
   A conversation's questions go to its person alone, even when "May ask people" is on and for what a consulted
   agent asks: there is no next hop (neither the agent's creator nor the organization's owner), so a question
   asked outside a chat that its person doesn't answer within 72 hours, or can no longer answer, ends unanswered
@@ -165,7 +163,9 @@
   person's private memory with the one that stays, whose own starts empty; a past call keeps its amount and loses its trigger; the
   commands a person always allowed in their chats go, and so does what a Stem's poll found. What stays a Stem's own settings
   becomes the workspace's to read: the kept one's instructions, and the name and instructions of every trigger, the ones that moved to it turned off.
-  A deleted person's unshared conversations with it go with them, as with any agent.
+  A deleted person's unshared conversations with it go with them, as with any agent. A run's page tells a step's
+  instructions only while its agent exists, so a workflow run that used a Stem that went tells nobody its
+  person's (`workflows/procedures.test.ts`).
   (`db/one-stem-migration.test.ts` compares what each person reads before and after.)
   Stem consults and is consulted as any agent with `configure`: the check runs when a consult opens and again when its answer
   is delivered. Only its starting mode differs, every agent (we decided Stem answers for the whole workspace). Its question becomes the input of the consulted agent's Job. Asked in a conversation, that Job belongs to it and only its
@@ -173,7 +173,7 @@
 - **Spending is the workspace's to read, and names no conversation.** Every member reads the month's spend by agent, trigger,
   harness and model, every budget, limit per Job and model price, Stem's like any other's. Where an agent's conversations are few, its total
   tells what they cost: we accept that, since spend isn't among what a conversation keeps private. Whoever manages a budget
-  learns when it is reached: its Inbox item (to its last setter while they manage, else the organization's owner) and the Audit
+  learns when it is reached: its Inbox item (read by all who manage the workspace) and the Audit
   tell them that period's spend, and the Audit which Job paused and whose, never what it says; they can let it spend more
   without reading it. What a reached budget holds (`spending.waits`) names to a reader only the runs they may see; another
   person's private conversations are only counted, as "other", and to a manager alone, which in a quiet workspace can tell that such work

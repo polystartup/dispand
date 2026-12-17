@@ -5,7 +5,7 @@ import { CLOUD_KINDS, type CloudKind } from "../harnesses/model.ts";
 import { pausedFor, type StepRow } from "../engine/views.ts";
 import { byOf } from "./audit.ts";
 import { heldBy } from "./holds.ts";
-import { toldOf } from "./items.ts";
+import { chosenOf } from "./items.ts";
 import { limitsOf } from "./limits.ts";
 import { priceOf } from "./prices.ts";
 import { jobLimitOf } from "./reservations.ts";
@@ -33,8 +33,8 @@ export type JobHold =
       cents: number;
       resetsAt: Date;
       never: boolean;
-      /** Whom its Inbox item went to, and what they chose (`toldOf`). */
-      told: Awaited<ReturnType<typeof toldOf>>;
+      /** Who answered its Inbox item, and what they chose (`chosenOf`). */
+      chosen: Awaited<ReturnType<typeof chosenOf>>;
       /** The agent's or trigger's id, for a top-up; and what the budget holds, as counts of the work the reader may read. */
       id: string | null;
       waiting: Waiting;
@@ -98,7 +98,18 @@ export async function runMarks(db: Db | Tx, runIds: string[]) {
  */
 export async function jobSpending(db: Db | Tx, workspaceId: string, runId: string, reader: Reader, now = new Date()) {
   const [run] = await db
-    .select({ source: runs.source, finishedAt: runs.finishedAt, rootState: roots.state })
+    .select({
+      source: runs.source,
+      finishedAt: runs.finishedAt,
+      rootState: roots.state,
+      // The models that answered, as each call was recorded, a personal subscription's too: by step, first used first.
+      // Read with the run: a statement of its own would be one more round trip.
+      models: sql<{ stepRunId: string | null; model: string }[] | null>`(
+        select json_agg(json_build_object('stepRunId', "step", 'model', "name") order by "first", "name")
+        from (select ${spendingCalls.stepRunId} as "step", ${spendingCalls.model} as "name", min(${spendingCalls.at}) as "first"
+          from ${spendingCalls} where ${spendingCalls.workspaceId} = ${runs.workspaceId} and ${spendingCalls.runId} = ${runs.id}
+          group by ${spendingCalls.stepRunId}, ${spendingCalls.model}) "used")`,
+    })
     .from(runs)
     .leftJoin(roots, eq(roots.id, runs.rootId))
     .where(and(eq(runs.id, runId), eq(runs.workspaceId, workspaceId), reader.readable));
@@ -148,7 +159,6 @@ export async function jobSpending(db: Db | Tx, workspaceId: string, runId: strin
     if (!counted.has(key)) counted.set(key, waitingCounts(db, workspaceId, by, reader.readable));
     return counted.get(key)!;
   };
-  const told = (by: Parameters<typeof toldOf>[2]) => toldOf(db, workspaceId, by, now);
   for (const s of steps) {
     const paused = pausedFor(s);
     if (paused !== "budget" && paused !== "jobLimit") continue;
@@ -166,7 +176,7 @@ export async function jobSpending(db: Db | Tx, workspaceId: string, runId: strin
           cents: b.budget.cents,
           resetsAt: b.state.end,
           never: exceeds(b, by.need),
-          told: await told(byOf(b)),
+          chosen: await chosenOf(db, workspaceId, byOf(b), now),
           id: b.scope === "agent" ? b.agentId : b.scope === "trigger" ? b.triggerId : null,
           waiting: await waiting(byOf(b)),
         });
@@ -181,6 +191,7 @@ export async function jobSpending(db: Db | Tx, workspaceId: string, runId: strin
     spend: bySteps.map(spendOf).reduce(add, NONE),
     limitCents: limits?.jobLimitCents ?? null,
     steps: bySteps.map((s) => ({ stepRunId: s.stepRunId, spend: spendOf(s), sizeEstimated: s.sizeEstimated })),
+    models: run.models ?? [],
     subscription,
     // At its root's checkpoint, or a step paused as its page tells it, as `runMarks` tells the lists.
     paused: !run.finishedAt && run.rootState === "paused" ? ("checkpoint" as const) : all.some((s) => pausedFor(s)) ? ("step" as const) : null,

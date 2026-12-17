@@ -1,4 +1,4 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
@@ -30,7 +30,6 @@ export function BuiltPage({
   const [failed, setFailed] = useState(false);
   const [built, setBuilt] = useState(latest);
   const [goingBack, setGoingBack] = useState(false);
-  const pages = useQuery(orpc.pages.list.queryOptions());
   const askAgent = useAskForPage();
   const take = (next: Built) => {
     setFailed(false);
@@ -79,7 +78,7 @@ export function BuiltPage({
             {t(latest.tableGone ? "page.tableGone" : "page.broken")}
           </p>
           <div className="flex flex-wrap max-sm:-ml-3">
-            <Button variant="ghost" onClick={() => askAgent(t("page.fixDraft", { title: page.title }), pages.data?.find((p) => p.id === id)?.builtById)}>
+            <Button variant="ghost" onClick={() => void askAgent(t("page.fixDraft", { title: page.title, id }), id)}>
               {t("page.askFix")}
             </Button>
             {latest.version > 1 && (

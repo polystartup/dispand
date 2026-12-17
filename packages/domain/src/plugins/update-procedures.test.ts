@@ -7,6 +7,7 @@ import { stopTelemetry } from "../telemetry/index.ts";
 import { captureTelemetry } from "../telemetry/testing.ts";
 import * as schema from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
+import { permissionsOf } from "../agents/test-support.ts";
 import { ownerContext } from "../runners/test-support.ts";
 import { startFakeMcp } from "../tools/test-server.ts";
 import { moveNative } from "./native.ts";
@@ -125,8 +126,7 @@ test("what an agent gains is listed as widening, what it only loses is silent, a
     expect(upkeep.dataTables).toContain(research!.id);
     expect(upkeep.tools.map((t) => t.toolId)).toEqual([caseLaw!.id]);
     // The screen showed the tool gained, not which of its actions would run unasked: none does, though its server calls one read-only.
-    const asks = await ctx.db.select().from(schema.agentTools).where(eq(schema.agentTools.toolId, caseLaw!.id));
-    expect(asks.find((a) => a.agentId === upkeep.id)!.unasked).toEqual([]);
+    expect((await permissionsOf(ctx.db, upkeep.id, caseLaw!.id)).unasked).toEqual([]);
     expect((await agent("Drafting")).dataTables).not.toContain(research!.id);
     const [trigger] = await ctx.db.select().from(schema.triggers).where(eq(schema.triggers.pluginComponent, "Matter changed"));
     expect(trigger).toMatchObject({ config: { operations: ["updated", "created"] }, overridden: [] });

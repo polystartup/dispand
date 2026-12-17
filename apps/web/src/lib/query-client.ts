@@ -102,6 +102,8 @@ const makesStale: Partial<Record<OrpcPath, OrpcPath[]>> = {
   // Read again by What waits once the write answers, without holding its confirmation on the reads (`WhatWaits.tsx`).
   "spending.stopJobs": [],
   "spending.dropItems": [],
+  // The card holds the choice already (`ArtifactPart.tsx`), and the code never changes.
+  "artifacts.setConsent": [],
   // Read again by its dialog, whatever the answer, without holding it open on the reads (`MoveEntry.tsx`).
   "memories.move": [],
 };

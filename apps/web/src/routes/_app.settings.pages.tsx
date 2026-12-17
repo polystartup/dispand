@@ -18,7 +18,7 @@ function Pages() {
   const ask = useAskForPage();
   const start = (
     <div className="flex flex-wrap gap-2">
-      <Button onClick={() => ask(t("pages.askDraft"))}>{t("pages.ask")}</Button>
+      <Button onClick={() => void ask(t("pages.askDraft"))}>{t("pages.ask")}</Button>
       <NewPage />
     </div>
   );

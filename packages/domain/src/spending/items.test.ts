@@ -3,11 +3,11 @@ import { and, eq } from "drizzle-orm";
 import { expect, onTestFinished, test, vi } from "vitest";
 import { reviewSignals } from "../assistant/review.ts";
 import { sweepAudit } from "../audit/sweep.ts";
-import { audit, modelPrices, organizations, questions, runs, spending, stepRuns, workspaceMembers, workspaces } from "../db/schema.ts";
+import { audit, modelPrices, organizations, questions, runs, spending, stepRuns, user, workspaceMembers, workspaces } from "../db/schema.ts";
 import { PushSender, type Send } from "../push/sender.ts";
 import { router } from "../rpc/router.ts";
 import { jobIdentity, ownerContext, personContext, secondWorkspace } from "../runners/test-support.ts";
-import { budgetRecipient, type NoticePayload, openUpgradeNotices } from "./items.ts";
+import { type NoticePayload, openUpgradeNotices } from "./items.ts";
 import { recordCall } from "./ledger.ts";
 
 type Owner = Awaited<ReturnType<typeof ownerContext>>;
@@ -166,23 +166,39 @@ test("an upgrade is told only within its organization's Audit retention, so a sw
   expect(await openUpgradeNotices(context.db, later)).toBe(0);
 });
 
-test("both notices go to whoever last set the budget while they manage, else the organization's owner", async () => {
+test("a notice is the workspace's: each of those who manage it reads, counts and may answer it, no member does, and the first answer settles it for all", async () => {
   const owner = await ownerContext();
+  const pat = await personContext(owner, "pat", "manager");
+  const mia = await personContext(owner, "mia", "member");
   const now = new Date();
   await upgrade(owner, now);
-  // Nobody set it: the upgrade notice goes to the owner.
   await openUpgradeNotices(owner.db, now);
-  expect(await owner.db.select({ to: questions.addresseeId }).from(questions)).toEqual([{ to: owner.ownerId }]);
+  const [notice] = await notices(owner);
+  expect((await notices(pat)).map((n) => n.id)).toEqual([notice!.id]);
+  expect(await notices(mia)).toEqual([]);
 
-  const pat = await personContext(owner, "pat", "manager");
-  await call(router.spending.setBudget, { scope: "workspace", cents: 1000 }, { context: pat });
-  const { spend } = await spender(owner);
-  await spend(9);
-  expect((await notices(pat)).map((n) => n.notice.notice)).toEqual(["warned"]);
-
-  // No longer a manager: the owner.
-  await owner.db.update(workspaceMembers).set({ role: "member" }).where(eq(workspaceMembers.userId, "pat"));
-  expect(await owner.db.transaction((tx) => budgetRecipient(tx, owner.workspaceId))).toBe(owner.ownerId);
+  // The owner's bell, open meanwhile, clears as Pat answers.
+  const abort = new AbortController();
+  const bell = await call(router.questions.stream, undefined, { context: owner, signal: abort.signal });
+  onTestFinished(() => abort.abort());
+  expect((await bell.next()).value).toEqual({ count: 1 });
+  expect(await call(router.questions.count, undefined, { context: mia })).toEqual({ count: 0 });
+  const acknowledge = (context: Owner) => call(router.questions.acknowledge, { questionId: notice!.id }, { context });
+  // Both at once: one answer, and one Audit row.
+  const answers = await Promise.allSettled([acknowledge(pat), acknowledge(owner)]);
+  expect(answers.filter((a) => a.status === "fulfilled")).toHaveLength(1);
+  const first = answers[0].status === "fulfilled" ? pat : owner;
+  const second = first === pat ? owner : pat;
+  expect((await bell.next()).value).toEqual({ count: 0 });
+  const [{ name }] = (await owner.db.select({ name: user.name }).from(user).where(eq(user.id, first.ownerId))) as [{ name: string }];
+  await expect(acknowledge(second)).rejects.toMatchObject({
+    code: "CONFLICT",
+    message: `Already answered by ${name}.`,
+    data: { key: "questions.answer.answeredBy", values: { name } },
+  });
+  expect((await notices(first))[0]).toMatchObject({ status: "answered", answeredBy: { you: true, name } });
+  expect((await notices(second))[0]).toMatchObject({ status: "answered", answeredBy: { you: false, name } });
+  expect(await owner.db.select({ id: audit.id }).from(audit).where(eq(audit.action, "question.answered"))).toHaveLength(1);
 });
 
 test("80% opens one notice a month, with no push, and writes budget.warned; an agent's budget opens none", async () => {
@@ -246,7 +262,7 @@ test("acknowledging a notice records the person as its actor; a Job can't, and n
   expect((await notices(context))[0]).toMatchObject({
     status: "answered",
     answer: { kind: "notice", action: "acknowledged" },
-    answeredBy: { type: "user", userId: context.ownerId },
+    answeredBy: { you: true, name: expect.any(String) },
   });
   expect(await call(router.questions.count, undefined, { context })).toEqual({ count: 0 });
   expect(
@@ -258,7 +274,7 @@ test("acknowledging a notice records the person as its actor; a Job can't, and n
   await expect(call(router.questions.acknowledge, { questionId: notice!.id }, { context })).rejects.toMatchObject({ code: "CONFLICT" });
 });
 
-test("a notice of any kind, closed or open, is read while its person manages the workspace: not once they lost the role, and again once it is back", async () => {
+test("a notice of any kind, closed or open, is read by whoever manages the workspace: not once they lost the role, and again once it is back", async () => {
   const owner = await ownerContext();
   const pat = await personContext(owner, "pat", "manager");
   const { sender, send } = await device(pat);
@@ -290,7 +306,8 @@ test("a notice of any kind, closed or open, is read while its person manages the
     ],
   };
   await owner.db.insert(spending).values({ id: "month", workspaceId: owner.workspaceId, scope: "workspace" });
-  const of = { ownerId: "pat", addresseeId: "pat", spendingId: "month", placement: "notifications", kind: "notice" } as const;
+  // Addressed to Pat, as a version before 0188 wrote them: run again for a while, it leaves some after the migration.
+  const of = { spendingId: "month", placement: "notifications", kind: "notice", addresseeId: "pat" } as const;
   const closed = {
     ...of,
     status: "answered",
@@ -300,7 +317,7 @@ test("a notice of any kind, closed or open, is read while its person manages the
   } as const;
   const payloads = Object.values(every).flat();
   await owner.db.insert(questions).values(payloads.map((payload, n) => ({ ...closed, id: `closed_${n}`, payload })));
-  // A workflow run's is its starter's, whatever their role.
+  // A workflow run's is its starter's too, whatever their role.
   const flow = { ...jobLimit, source: { kind: "workflowRun", runId: "run_flow" } } as const;
   await owner.db.insert(runs).values({ id: "run_flow", workspaceId: owner.workspaceId, ownerId: "pat", version: 1, status: "succeeded" });
   await owner.db.insert(questions).values({ ...closed, id: "flow", payload: flow });
@@ -308,7 +325,7 @@ test("a notice of any kind, closed or open, is read while its person manages the
   const all = [...payloads.map((_, n) => `closed_${n}`), "flow"].sort();
   expect(await ids()).toEqual(all);
 
-  // An open one, of a budget in force, not moved on yet.
+  // An open one, of a budget in force.
   await call(router.spending.setBudget, { scope: "workspace", cents: 900 }, { context: owner });
   await owner.db
     .insert(questions)
@@ -321,10 +338,10 @@ test("a notice of any kind, closed or open, is read while its person manages the
     for (const answer of [router.questions.acknowledge, router.questions.mute])
       await expect(call(answer, { questionId }, { context: pat })).rejects.toMatchObject({ code: "NOT_FOUND" });
   expect(await ids()).toEqual(["flow"]);
-  expect((await notices(owner)).map((n) => n.id)).toEqual(["open"]);
+  expect((await notices(owner)).map((n) => n.id).sort()).toEqual([...all, "open"].sort());
   // Nothing was removed: read at use.
   await role("manager");
-  expect(await ids()).toEqual(all);
+  expect(await ids()).toEqual([...all, "open"].sort());
 });
 
 test("the weekly review doesn't count a notice among the Questions open more than three days", async () => {

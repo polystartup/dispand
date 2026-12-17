@@ -86,7 +86,11 @@ async function finishFlow(
   const done: { connected?: typeof row } = {};
   // What its agents send goes to this person's account from the moment its tokens are saved: it is connected, and told, in that write.
   const store = oauthStore(app.db, app.secrets, row, async (tx) => {
-    [done.connected] = await tx.update(toolsTable).set({ oauthStatus: "connected", actionsError: null }).where(eq(toolsTable.id, row.id)).returning();
+    [done.connected] = await tx
+      .update(toolsTable)
+      .set({ oauthStatus: "connected", signedInAt: new Date(), actionsError: null })
+      .where(eq(toolsTable.id, row.id))
+      .returning();
     await recordSignedIn(tx, { workspaceId: row.workspaceId, ownerId, actor: { type: "user", userId: ownerId } }, row.id);
   });
   const fail = async (reason: string) => {

@@ -21,7 +21,8 @@ export function useSessionChange(): boolean {
         await navigate({ to: "/login", reloadDocument: true, replace: true });
         return;
       }
-      await navigate({ to: "/login" });
+      // Without this tab's workspace: signing in from here opens the one they signed out from, too.
+      await navigate({ to: "/login", search: { w: undefined } });
       queryClient.clear();
       forgetHandover();
     };

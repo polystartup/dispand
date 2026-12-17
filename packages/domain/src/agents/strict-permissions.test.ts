@@ -272,16 +272,14 @@ test("with strict permissions, an Always answer holds only for the tool and conf
   const s = await setup();
   await s.strict(true);
   const { tool, base, ask } = await asking(s, s.echo.id, "echo");
-  const current = (await strictTargets(s.context.db, s.context.workspaceId, s.agent.id, [tool], []))!(tool)!;
+  const current = (await strictTargets(s.context.db, s.context.workspaceId, s.agent.id, [tool]))!(tool)!;
   // Offered before strict permissions were on: no strict target, nothing remembered.
   expect(await ask("q_1", base)).toBe(false);
   await s.edits.newAction();
   // Offered for the listing before the new action.
   expect(await ask("q_2", { ...base, strictTarget: current })).toBe(false);
   const [listed] = await s.context.db.select().from(tools).where(eq(tools.id, s.echo.id));
-  expect(await ask("q_3", { ...base, strictTarget: (await strictTargets(s.context.db, s.context.workspaceId, s.agent.id, [listed!], []))!(listed!)! })).toBe(
-    true,
-  );
+  expect(await ask("q_3", { ...base, strictTarget: (await strictTargets(s.context.db, s.context.workspaceId, s.agent.id, [listed!]))!(listed!)! })).toBe(true);
   expect((await s.nextJob()).echo).toEqual(["echo"]);
 });
 
@@ -289,7 +287,7 @@ test("with strict permissions, an Always answer for a skill's tool holds only fo
   const s = await setup();
   await s.strict(true);
   const { tool, base, ask } = await asking(s, s.notes.id, "note");
-  const target = async () => (await strictTargets(s.context.db, s.context.workspaceId, s.agent.id, [tool], [s.packageId]))!(tool, s.packageId)!;
+  const target = async () => (await strictTargets(s.context.db, s.context.workspaceId, s.agent.id, [tool]))!(tool)!;
   const before = await target();
   await s.edits.skillFile();
   expect(await ask("q_1", { ...base, strictTarget: before })).toBe(false);
@@ -297,7 +295,7 @@ test("with strict permissions, an Always answer for a skill's tool holds only fo
   expect((await s.nextJob()).notes).toEqual(["note"]);
 });
 
-test("with strict permissions, changing one action never gives a skill back the others its edited files lost", async () => {
+test("with strict permissions, a Run on a tool two skills bring ends with either's files, and changing one action never gives another back", async () => {
   const s = await setup();
   const { context } = s;
   const gets = async () => (await s.nextJob()).notes;
@@ -315,21 +313,22 @@ test("with strict permissions, changing one action never gives a skill back the 
   await set("note", "run");
   expect(await gets()).toEqual(["note"]);
 
-  // The first one's files change: only the other's grant holds, when a choice is made for another action.
+  // Either one's files change: nobody reviewed "note" with them, and a choice for another action doesn't.
   await s.edits.skillFile();
+  expect(await gets()).toEqual([]);
   await set("erase", "run");
-  expect((await gets()).sort()).toEqual(["erase", "note"]);
-  // Now the other's change too: nobody reviewed "note" with either as it is.
-  await call(router.skills.update, { packageId: other, ...filing, instructions: "File it all." }, { context });
   expect(await gets()).toEqual(["erase"]);
-  // Off reaches both, and so does undoing it.
+  await call(router.skills.update, { packageId: other, ...filing, instructions: "File it all." }, { context });
+  expect(await gets()).toEqual([]);
+  await set("erase", "run");
+  expect(await gets()).toEqual(["erase"]);
   await set("erase", "off");
   expect(await gets()).toEqual([]);
   await set("erase", "run");
   expect(await gets()).toEqual(["erase"]);
 });
 
-test("an Off set with one skill holds with another that brings the tool later, once that one's own list is written", async () => {
+test("an Off set with one skill holds with another that brings the tool later, and so does a Run", async () => {
   const s = await setup();
   const { context } = s;
   const set = (action: string, permission: "run" | "off") =>
@@ -339,10 +338,10 @@ test("an Off set with one skill holds with another that brings the tool later, o
     .set({ actions: sql`${tools.actions} || '[{"name":"erase"}]'::jsonb` })
     .where(eq(tools.id, s.notes.id));
   await set("erase", "off");
+  await set("note", "run");
   const filing = { name: "filing", description: "Files notes.", instructions: "File it.", requiredToolIds: [s.notes.id] };
   const { packageId: other } = await call(router.skills.create, filing, { context });
   await call(router.agents.update, { id: s.agent.id, ...s.fields, skillPackageIds: [s.packageId, other] }, { context });
-  await set("note", "run");
   // Only the later one brings it now.
   const first = { packageId: s.packageId, name: "notes", description: "Takes notes.", instructions: "Write it down.", requiredToolIds: [] };
   await call(router.skills.update, first, { context });
@@ -353,7 +352,7 @@ test("an Off set with one skill holds with another that brings the tool later, o
   ]);
 });
 
-test("a Run narrows the sessions already running too, as it may drop the tool's older grants", async () => {
+test("a Run narrows the sessions already running too", async () => {
   const s = await setup();
   const narrow = vi.spyOn(s.context.engine, "narrowSessions");
   await call(router.agents.setToolPermission, { agentId: s.agent.id, toolId: s.echo.id, action: "echo", permission: "run" }, { context: s.context });
