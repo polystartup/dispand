@@ -1111,6 +1111,13 @@ function configPointsAt(config: { kind?: unknown; tableId?: unknown; fields?: un
  */
 export type ProposalCell = { field: string | null; value: Cell; text?: string | null; /** A reference's table, where its row opens. */ tableId?: string };
 
+/** The choices a field will have once the items before a row are made, when one of them still to be made replaces them: the same id may mean another by then. */
+const choicesAt = (prior: ProposalItem[], field: string | ItemRef) =>
+  prior
+    .filter((i) => i.tool === "fields_update" && i.usedAt === undefined)
+    .map((i) => i.input as { id: unknown; choices?: { id: string; label: string }[] })
+    .findLast((input) => input.choices && canonical(input.id) === canonical(field))?.choices;
+
 /**
  * The values of the rows the items write, by the names of their fields (`ProposalCell`). Read in the workspace alone, as
  * any table is by its members; a file only of a table or of `runId`.
@@ -1137,11 +1144,13 @@ async function cellsOf(db: Db, workspaceId: string, items: ProposalItem[], runId
       const added = isRef(tableId)
         ? fieldsAdded(items.slice(0, n), tableId).map((i) => {
             const input = i.input as { name: string; type: Field["type"]; choices?: Field["choices"] };
-            return { ...input, ...found.find((f) => f.id === i.createdId), name: input.name };
+            const field = { ...input, ...found.find((f) => f.id === i.createdId), name: input.name };
+            return { ...field, choices: choicesAt(items.slice(0, n), { $item: items.indexOf(i) }) ?? field.choices };
           })
         : null;
       const fieldOf = (key: string): Field | undefined => {
-        if (!added) return found.find((f) => f.id === key);
+        const now = found.find((f) => f.id === key);
+        if (!added) return now && { ...now, choices: choicesAt(items.slice(0, n), key) ?? now.choices };
         const field = added.find((f) => f.name === key);
         // Any other is the Name every table starts with.
         return { name: key, type: field?.type ?? "text", choices: field?.choices ?? [] };

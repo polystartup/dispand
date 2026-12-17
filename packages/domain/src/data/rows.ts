@@ -365,14 +365,13 @@ export async function referencesOf(
 export async function rowLabels(db: Db | Tx, workspaceId: string, ids: string[]): Promise<Record<string, ReferenceLabel & { table: string }>> {
   if (ids.length === 0) return {};
   // That one cell, never the whole row: hundreds of rows may each hold long texts.
-  const cell = sql`${rowsTable.values} -> ${fieldsTable.id}`;
   const named = await db
     .select({
       id: rowsTable.id,
       tableId: rowsTable.tableId,
       table: tablesTable.name,
       first: fieldsTable,
-      value: sql<Cell>`case jsonb_typeof(${cell}) when 'string' then to_jsonb(left(${rowsTable.values} ->> ${fieldsTable.id}, ${CELL_LIMITS.text}::int)) else ${cell} end`,
+      value: sql<Cell>`${rowsTable.values} -> ${fieldsTable.id}`,
     })
     .from(rowsTable)
     .innerJoin(tablesTable, eq(tablesTable.id, rowsTable.tableId))
