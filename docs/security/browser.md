@@ -68,7 +68,7 @@
   is refused leaves a `page.used` Audit row with who made it. The card's preview and an artifact in the
   chat never reach `pages.use`: they get the examples in their own code.
   An agent with `configure` reads a page's code and powers (`pages_get`) whatever its tables, as every member can: the code holds a row's value only
-  if its builder wrote it in, and the guide for agents says never to.
+  if its builder wrote it in, and the guide for agents keeps the workspace's data out of the examples a page holds.
   **Accepted:** WebRTC stays open in Firefox and Safari, so there a page's approved code could itself send out what
   the page holds. Whoever approves a page approves its code.
 - **The frame's isolation holds in Chromium, Firefox and WebKit.** The end-to-end checks of the two

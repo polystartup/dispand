@@ -42,7 +42,7 @@
     "unpin": "Désépingler",
     "pinFailed": "Impossible de modifier votre barre latérale. Réessayez.",
     "askChange": "Demander une modification",
-    "changeDraft": "Modifie la page « {{title}} » : ",
+    "changeDraft": "Modifie la page « {{title}} » ({{id}}) : ",
     "newVersion": "Une nouvelle version est prête",
     "reload": "Recharger",
     "rename": "Renommer",

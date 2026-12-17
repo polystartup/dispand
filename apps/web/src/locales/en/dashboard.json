@@ -42,7 +42,7 @@
     "unpin": "Unpin",
     "pinFailed": "Could not change your sidebar. Try again.",
     "askChange": "Ask for a change",
-    "changeDraft": "Change the page “{{title}}”: ",
+    "changeDraft": "Change the page “{{title}}” ({{id}}): ",
     "newVersion": "A new version is ready",
     "reload": "Reload",
     "rename": "Rename",

@@ -85,7 +85,7 @@ export function PageTitle({
           pinned={pinned}
           onPin={setPinned}
           onRename={() => setTitle(shown)}
-          onAsk={() => ask(t("page.changeDraft", { title: shown }), listed?.builtById)}
+          onAsk={() => void ask(t("page.changeDraft", { title: shown, id: page.id }), page.id)}
         />
       </div>
       {(rename.isError || pin.isError) && (
