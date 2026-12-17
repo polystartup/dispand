@@ -662,9 +662,7 @@ test("a message sent while a proposal waits is the answer to it, attachment incl
   await screen.findByText("notes.txt");
   await user.type(box, "Only two, please{Enter}");
   await waitFor(() =>
-    expect(fake.runs.sendChat.mock.calls).toEqual([
-      [{ runId: "run_1", text: "Only two, please", attachmentIds: ["file_notes"], answers: ["q1"] }],
-    ]),
+    expect(fake.runs.sendChat.mock.calls).toEqual([[{ runId: "run_1", text: "Only two, please", attachmentIds: ["file_notes"], answers: ["q1"] }]]),
   );
   await user.click(box);
   await user.keyboard("{Meta>}{Enter}{/Meta}{Control>}{Enter}{/Control}");
