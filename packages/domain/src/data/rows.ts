@@ -346,7 +346,7 @@ export type ReferenceLabel = { label: string; tableId: string };
 export async function referencesOf(
   db: Db | Tx,
   workspaceId: string,
-  fields: FieldSchema[],
+  fields: Pick<FieldSchema, "id" | "type">[],
   page: { values: Record<string, Cell> }[],
 ): Promise<Record<string, ReferenceLabel>> {
   const ids = [
@@ -357,25 +357,30 @@ export async function referencesOf(
         .filter((v): v is string => typeof v === "string"),
     ),
   ];
+  const labels = await rowLabels(db, workspaceId, ids, CELL_LIMITS["long-text"]);
+  return Object.fromEntries(Object.entries(labels).map(([id, { label, tableId }]) => [id, { label, tableId }]));
+}
+
+/** What each of these rows of the workspace is called: its first field, as text, of at most `longest` characters, with its table and that table's name. */
+export async function rowLabels(db: Db | Tx, workspaceId: string, ids: string[], longest: number): Promise<Record<string, ReferenceLabel & { table: string }>> {
   if (ids.length === 0) return {};
+  // That one cell, never the whole row: hundreds of rows may each hold long texts.
+  const cell = sql`${rowsTable.values} -> ${fieldsTable.id}`;
   const named = await db
-    .select({ id: rowsTable.id, tableId: rowsTable.tableId, values: rowsTable.values })
+    .select({
+      id: rowsTable.id,
+      tableId: rowsTable.tableId,
+      table: tablesTable.name,
+      first: fieldsTable,
+      value: sql<Cell>`case jsonb_typeof(${cell}) when 'string' then to_jsonb(left(${rowsTable.values} ->> ${fieldsTable.id}, ${longest}::int)) else ${cell} end`,
+    })
     .from(rowsTable)
-    .where(and(inArray(rowsTable.id, ids), inTables(db, workspaceId)));
-  const tableIds = [...new Set(named.map((r) => r.tableId))];
-  const firsts = tableIds.length
-    ? await db
-        .select()
-        .from(fieldsTable)
-        .where(and(inArray(fieldsTable.tableId, tableIds), eq(fieldsTable.position, 0)))
-    : [];
-  const labels: Record<string, ReferenceLabel> = {};
-  for (const r of named) {
-    const first = firsts.find((f) => f.tableId === r.tableId);
-    const value = first ? r.values[first.id] : null;
-    labels[r.id] = { label: first && value !== null && value !== undefined ? cellText(schemaOf(first), value) : "", tableId: r.tableId };
-  }
-  return labels;
+    .innerJoin(tablesTable, eq(tablesTable.id, rowsTable.tableId))
+    .leftJoin(fieldsTable, and(eq(fieldsTable.tableId, rowsTable.tableId), eq(fieldsTable.position, 0)))
+    .where(and(inArray(rowsTable.id, ids), eq(tablesTable.workspaceId, workspaceId)));
+  return Object.fromEntries(
+    named.map((r) => [r.id, { label: r.first && r.value !== null ? cellText(schemaOf(r.first), r.value) : "", tableId: r.tableId, table: r.table }]),
+  );
 }
 
 const AnyCell = z.union([
@@ -385,7 +390,7 @@ const AnyCell = z.union([
   z.array(z.string().max(200)).max(CELL_LIMITS.attachments),
   z.null(),
 ]);
-// Keys: field ids, or field names in a proposal that creates the table (`byFieldId`), so as long as a name may be.
+// Keys: field ids here. An agent may give names (`platform/field-names.ts`), so as long as a name may be.
 const Values = z.record(z.string().max(100), AnyCell).refine((v) => Object.keys(v).length <= MAX_FIELDS, `At most ${MAX_FIELDS} values`);
 
 const list = memberProcedure

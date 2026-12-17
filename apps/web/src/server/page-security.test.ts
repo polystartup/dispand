@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { PAGE_CSP, withPageSecurity } from "./page-security.ts";
+import { CONNECTION_ALLOWLIST, PAGE_CSP, withPageSecurity } from "./page-security.ts";
 
 const page = (headers: Record<string, string> = {}) => new Response("<html></html>", { headers: { "content-type": "text/html; charset=utf-8", ...headers } });
 
@@ -27,6 +27,7 @@ test("a page keeps what it loads and where it sends to its own origin", () => {
   }
   // Nothing in it names another host.
   expect(csp).not.toMatch(/https?:|\*/);
+  expect(res.headers.get("connection-allowlist")).toBe(CONNECTION_ALLOWLIST);
   expect(res.headers.get("x-content-type-options")).toBe("nosniff");
   expect(res.headers.get("referrer-policy")).toBe("same-origin");
 });
