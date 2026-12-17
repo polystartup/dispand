@@ -275,7 +275,6 @@ const chat = {
   agentName: "Clerk",
   agentId: "clerk",
   triggerId: "mail",
-  isStem: false,
   activityAt: new Date(0),
   shared: true,
   startedBy: "Ana",

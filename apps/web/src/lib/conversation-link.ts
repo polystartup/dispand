@@ -12,9 +12,9 @@ export function sharedLink(runId: string, workspaceId: string | undefined) {
 }
 
 /** The chat page, for every conversation: with the agent and the chat it goes on with, for one the reader may continue. */
-export function conversationTarget(row: Pick<Conversation, "id" | "triggerId" | "agentId" | "canContinue" | "isStem">) {
+export function conversationTarget(row: Pick<Conversation, "id" | "triggerId" | "agentId" | "canContinue">) {
   const search: { run: string; agent?: string; trigger?: string } = { run: row.id };
-  if (row.canContinue && !row.isStem && row.agentId && row.triggerId) Object.assign(search, { trigger: row.triggerId, agent: row.agentId });
+  if (row.canContinue && row.agentId && row.triggerId) Object.assign(search, { trigger: row.triggerId, agent: row.agentId });
   return { to: "/assistant", search } as const;
 }
 

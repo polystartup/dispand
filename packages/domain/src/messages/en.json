@@ -339,7 +339,7 @@
       "notForGood": "This permission can't be allowed for good.",
       "tooLong": "The answer is too long (at most about {{max}} characters).",
       "chooseScope": "Choose a remember scope for this tool permission.",
-      "cannotRemember": "This permission changed or cannot be remembered: refresh and answer again.",
+      "cannotRemember": "This can't be remembered: the tool or its permission has changed since. Choose Allow or Deny without remembering it; the agent can then ask again.",
       "notPending": "This question is no longer waiting for an answer.",
       "answeredBy": "Already answered by {{name}}.",
       "itemByItem": "Answer this Approval item by item, in the Inbox."

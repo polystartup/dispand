@@ -4,6 +4,8 @@ import { afterEach, expect, test, vi } from "vitest";
 import type { ProposalView } from "./ProposalItems.tsx";
 import { ProposalSummary } from "./ProposalSummary.tsx";
 
+/** The reader's, which a schedule's words leave out. */
+const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
 const workspace = vi.hoisted(() => ({ role: "owner" }));
 vi.mock("../../lib/workspace.tsx", () => ({
   useWorkspaces: () => ({ workspaces: [], current: { organizationId: "o", workspaceId: "w", name: "W", role: workspace.role } }),
@@ -38,7 +40,7 @@ const routing: ProposalView = {
     },
     {
       tool: "triggers_create",
-      input: { agentId: { $item: 0 }, name: "Monday", config: { kind: "schedule", cron: "0 9 * * 1", timezone: "Europe/Paris" } },
+      input: { agentId: { $item: 0 }, name: "Monday", config: { kind: "schedule", cron: "0 9 * * 1", timezone: zone } },
       refs: ["agentId"],
       used: false,
     },
@@ -95,8 +97,8 @@ test("a single change shows its before and after directly", () => {
         items: [
           {
             tool: "triggers_update",
-            input: { id: "trigger_1", config: { kind: "schedule", cron: "0 10 * * 1", timezone: "Europe/Paris" } },
-            before: { config: { kind: "schedule", cron: "0 9 * * 1", timezone: "Europe/Paris" } },
+            input: { id: "trigger_1", config: { kind: "schedule", cron: "0 10 * * 1", timezone: zone } },
+            before: { config: { kind: "schedule", cron: "0 9 * * 1", timezone: zone } },
             refs: ["id"],
             used: false,
           },
@@ -130,7 +132,7 @@ test("a poll shows what each call sends, and a trigger turned on when it starts 
           {
             tool: "triggers_update",
             input: { id: "trigger_1", enabled: true },
-            before: { enabled: false, config: { kind: "schedule", cron: "0 9 * * 1", timezone: "Europe/Paris" } },
+            before: { enabled: false, config: { kind: "schedule", cron: "0 9 * * 1", timezone: zone } },
             refs: ["id"],
             used: false,
           },

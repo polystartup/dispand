@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { useChatSelection } from "../../lib/chat-sessions.tsx";
 import { useTranslation } from "react-i18next";
 import { orpc } from "../../lib/api.ts";
-import { localTimezone } from "../agents/TriggerSheet.tsx";
+import { localTimezone } from "../../lib/timezone.ts";
 import { WidgetReaders } from "../assistant/Sharing.tsx";
 import { ChatPanel } from "./ChatPanel.tsx";
 import { WidgetHeader } from "./WidgetHeader.tsx";

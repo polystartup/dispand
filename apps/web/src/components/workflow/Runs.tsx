@@ -13,7 +13,7 @@ import { qualifiedName } from "@dispand/domain/plugins/names";
 
 type Run = Awaited<ReturnType<typeof api.runs.list>>[number];
 
-/** What started a run: "Manual", "Consulted by another agent", or "Scheduled for 5 Nov, 09:00" (Paris time). */
+/** What started a run: "Manual", "Consulted by another agent", or "Scheduled for 5 Nov, 09:00" (the reader's time). */
 export function useTriggerText(): (trigger: Run["trigger"]) => string {
   const { t } = useTranslation("runs");
   const format = useFormat();
@@ -22,7 +22,6 @@ export function useTriggerText(): (trigger: Run["trigger"]) => string {
     if (trigger.type !== "schedule") return t("trigger.manual");
     return t("trigger.schedule", {
       when: format.dateTime(trigger.scheduledFor, {
-        timeZone: "Europe/Paris",
         day: "numeric",
         month: "short",
         hour: "2-digit",

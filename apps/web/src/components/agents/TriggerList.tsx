@@ -7,7 +7,8 @@ import { Button } from "@/components/ui/button";
 import { api, orpc } from "../../lib/api.ts";
 import { Empty, List } from "../settings/parts.tsx";
 import { useAt } from "../workflow/panels/ScheduleTriggerPanel.tsx";
-import { localTimezone, TriggerSheet } from "./TriggerSheet.tsx";
+import { localTimezone } from "../../lib/timezone.ts";
+import { TriggerSheet } from "./TriggerSheet.tsx";
 import { useStored } from "@/lib/message";
 
 export type Trigger = Awaited<ReturnType<typeof api.triggers.list>>[number];

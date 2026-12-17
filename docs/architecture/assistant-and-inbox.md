@@ -75,7 +75,7 @@
   send a person there while the workspace has no Stem, from its route's `beforeLoad` (`getFirstLaunch`):
   the redirect waits for neither Home's page nor its queries.
 - **The enhancement review:** `ensureAssistant` also gives Stem an ordinary schedule trigger
-  (`REVIEW`), Mondays at 09:00, one at a time, made **off**. Nothing marks it: it is turned on,
+  (`REVIEW`), Mondays at 09:00 in the workspace's budget time zone of that moment (one made earlier keeps its own), one at a time, made **off**. Nothing marks it: it is turned on,
   edited and deleted from the agent's triggers, and an agent with `configure` can be given another.
   Its Job calls `workspace_review` (`workspace.review`, a `configure` read), whose hours are in the
   workspace's budget time zone (UTC until one is set) and which runs
@@ -123,7 +123,9 @@
   only if `takeApproval` (`platform/approvals.ts`) finds and uses up an approval: a question of
   the Job's run, still going, of kind `approval`, answered with an allowance, not yet consumed
   (`questions.consumed_at`), for the tool name the CLI asked about
-  (`mcp__job_tools__<name>`) and canonically equal arguments. What may be called is read again
+  (`mcp__job_tools__<name>`), canonically equal arguments and the tool as it was asked about
+  (`toolMark`: its address, headers and OAuth sign-in, kept in `questions.remember`; a cloud session has it in the key
+  its question and its approved call go by). What may be called is read again
   at call time, before an approval is used. An action in the agent's `agent_tools.unasked`
   for that tool needs no approval, there and in a cloud session (`ask: false` on its spec):
   the list is filled from the actions' `readOnly` (the server's `readOnlyHint`, kept at

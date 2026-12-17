@@ -1,11 +1,12 @@
 import { say } from "@dispand/domain/messages/index.ts";
 import type { ScheduleField } from "@dispand/domain/workflows/model";
-import { cronProblem, DEFAULT_TIMEZONE, fromCron, knownTimezone, nextFires, toCron, type SchedulePreset } from "@dispand/domain/workflows/schedule";
+import { cronProblem, fromCron, knownTimezone, nextFires, toCron, type SchedulePreset } from "@dispand/domain/workflows/schedule";
 import { useId, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Input } from "@/components/ui/input";
 import { useStored, useText } from "@/lib/message";
 import { useFormat } from "../../../lib/format.ts";
+import { localTimezone } from "../../../lib/timezone.ts";
 import { cn } from "@/lib/utils";
 import { FormField } from "../../settings/parts.tsx";
 import { selectClass } from "../../data/NewFieldPopover.tsx";
@@ -31,7 +32,7 @@ export function useAt() {
     format.dateTime(date, { timeZone: timezone, weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
 }
 
-/** The schedule in words: "Every weekday at 09:00"; the timezone named when it isn't Paris. */
+/** The schedule in words: "Every weekday at 09:00"; the timezone named when it isn't the browser's. */
 export function useDescribeSchedule() {
   const { t } = useTranslation("workflows");
   return (cron: string, timezone: string): string => {
@@ -46,7 +47,7 @@ export function useDescribeSchedule() {
           : p.kind === "monthly"
             ? t("describeSchedule.monthly", { day: p.day, time: p.time })
             : t(`describeSchedule.${p.kind}`, { time: p.time });
-    return timezone === DEFAULT_TIMEZONE ? text : t("describeSchedule.zone", { text, timezone });
+    return timezone === localTimezone() ? text : t("describeSchedule.zone", { text, timezone });
   };
 }
 

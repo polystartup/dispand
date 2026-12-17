@@ -339,7 +339,7 @@
       "notForGood": "Cette autorisation ne peut pas être accordée définitivement.",
       "tooLong": "La réponse est trop longue (environ {{max}} caractères au plus).",
       "chooseScope": "Choisissez pour quelle portée retenir cette autorisation d’outil.",
-      "cannotRemember": "Cette autorisation a changé ou ne peut pas être retenue : actualisez et répondez à nouveau.",
+      "cannotRemember": "Cette décision ne peut pas être retenue : l’outil ou son autorisation a changé depuis. Choisissez Autoriser ou Refuser sans la retenir ; l’agent pourra alors demander à nouveau.",
       "notPending": "Cette question n’attend plus de réponse.",
       "answeredBy": "{{name}} a déjà répondu.",
       "itemByItem": "Répondez à cette approbation élément par élément, dans la boîte de réception."

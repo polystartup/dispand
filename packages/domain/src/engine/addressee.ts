@@ -17,7 +17,6 @@ export async function addresseeOf(db: Db | Tx, runId: string, { checkpoint = fal
       person: conversation.ownerId,
       ownerId: runs.ownerId,
       creator: agents.ownerId,
-      builtIn: agents.builtIn,
       workspaceId: runs.workspaceId,
       organizationId: workspaces.organizationId,
     })
@@ -30,8 +29,6 @@ export async function addresseeOf(db: Db | Tx, runId: string, { checkpoint = fal
   // A conversation is its person's alone: its questions never go to anyone else. Its person deleted, it goes with them
   // (`dispand_person_deleted()`), unless it was shared.
   if (run.person && !checkpoint) return run.person;
-  // What a person's Stem asks is theirs alone, in a conversation or not.
-  if (run.builtIn === "assistant" && run.ownerId && !checkpoint) return run.ownerId;
   // The run's person while they may still open its workspace (an archived or removed one counts as gone).
   if (run.ownerId && (await authorize(db, run.ownerId, run.organizationId, run.workspaceId))) return run.ownerId;
   if (run.creator && (await authorize(db, run.creator, run.organizationId, run.workspaceId))) return run.creator;

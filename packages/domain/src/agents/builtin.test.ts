@@ -221,7 +221,8 @@ test("Stem's review is an ordinary schedule, made off, Mondays at 09:00, one at 
     kind: "schedule",
     enabled: false,
     concurrency: "one-at-a-time",
-    config: { kind: "schedule", cron: "0 9 * * 1" },
+    // Read in the workspace's budget time zone, UTC until someone sets it.
+    config: { kind: "schedule", cron: "0 9 * * 1", timezone: "UTC" },
   });
   expect(review.instructions).toContain("workspace_review");
   expect(review).not.toHaveProperty("nextFireAt");
@@ -243,6 +244,18 @@ test("Stem's review is an ordinary schedule, made off, Mondays at 09:00, one at 
   await call(router.triggers.delete, { id: reviewId }, { context });
   await ensureAssistant(context.db, context.ownerId, harness.id, context.workspaceId);
   expect(await schedules()).toEqual([]);
+});
+
+test("Stem's review is made in the workspace's budget time zone", async () => {
+  const { context, harness, agentId } = await withAssistant();
+  await context.db.delete(agents).where(eq(agents.id, agentId));
+  await call(router.spending.setTimeZone, { timeZone: "Asia/Tokyo" }, { context });
+  const again = await ensureAssistant(context.db, context.ownerId, harness.id, context.workspaceId);
+  const made = await context.db
+    .select({ config: triggers.config })
+    .from(triggers)
+    .where(and(eq(triggers.agentId, again.agentId), eq(triggers.kind, "schedule")));
+  expect(made).toEqual([{ config: { kind: "schedule", cron: "0 9 * * 1", timezone: "Asia/Tokyo" } }]);
 });
 
 test("Stem learns into the workspace's memory: made so, given so once by the migration, and the owner can untick it", async () => {

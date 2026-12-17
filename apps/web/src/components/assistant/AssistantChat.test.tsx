@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import "../../test/jsdom-shims.ts";
-import { ChatSessionsProvider } from "../../lib/chat-sessions.tsx";
+import { ChatSessionsProvider, useChatSessions } from "../../lib/chat-sessions.tsx";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -23,12 +23,12 @@ vi.mock("@tanstack/react-router", () => ({
 const { AssistantChat } = await import("./AssistantChat.tsx");
 const { createI18n } = await import("../../lib/i18n.ts");
 const { I18nextProvider } = await import("react-i18next");
-const { localTimezone } = await import("../agents/TriggerSheet.tsx");
+const { localTimezone } = await import("../../lib/timezone.ts");
 const { WorkspaceScope } = await import("../../lib/workspace.tsx");
 const { ORPCError } = await import("@orpc/client");
 
 beforeEach(() => {
-  fake.agents.list.mockResolvedValue([agentRow({ id: "agent_a", name: "Stem", builtIn: "assistant", harnessId: "h1" })]);
+  fake.agents.list.mockResolvedValue([agentRow({ id: "agent_a", name: "Stem", harnessId: "h1" })]);
   fake.harnesses.list.mockResolvedValue([cloudHarness({ id: "h1", name: "Cloud", model: "gpt" })]);
   fake.harnesses.models.mockResolvedValue([]);
 });
@@ -160,15 +160,17 @@ test("Stem's chat starts a Job of its chat trigger with the first message", asyn
 test("choosing an agent switches the conversation, defaults and start trigger together", async () => {
   fake.agents.assistant.mockResolvedValue({ agentId: "agent_a", triggerId: "trigger_chat" });
   fake.agents.list.mockResolvedValue([
-    agentRow({ id: "agent_a", name: "Stem", builtIn: "assistant", harnessId: "h1" }),
+    agentRow({ id: "agent_a", name: "Stem", harnessId: "h1" }),
     agentRow({ id: "clerk", name: "Clerk", model: "clerk-model", harnessId: "h1" }),
   ]);
-  fake.triggers.list.mockResolvedValue([
+  const clerks = [
     triggerRow({ id: "off", enabled: false, config: { kind: "manual", placement: "chat" } }),
     triggerRow({ id: "button", config: { kind: "manual", placement: "button" } }),
     triggerRow({ id: "cases", name: "Cases", config: { kind: "manual", placement: "chat" } }),
     triggerRow({ id: "bills", name: "Bills", config: { kind: "manual", placement: "chat" } }),
-  ]);
+  ];
+  const stems = [triggerRow({ id: "trigger_chat", name: "Chat", config: { kind: "manual", placement: "chat" } })];
+  fake.triggers.list.mockImplementation(async ({ agentId }) => (agentId === "clerk" ? clerks : stems));
   fake.runs.list.mockResolvedValue([]);
   fake.jobs.start.mockResolvedValue({ runId: "clerk-run" });
   fake.jobs.def.mockResolvedValue(chatDef("bills", "clerk"));
@@ -198,7 +200,7 @@ test("choosing an agent switches the conversation, defaults and start trigger to
 test("an agent without a chat trigger is talked to straight away, in the chat the server opens for it", async () => {
   fake.agents.assistant.mockResolvedValue({ agentId: "agent_a", triggerId: "trigger_chat" });
   fake.agents.list.mockResolvedValue([
-    agentRow({ id: "agent_a", name: "Stem", builtIn: "assistant", harnessId: "h1" }),
+    agentRow({ id: "agent_a", name: "Stem", harnessId: "h1" }),
     agentRow({ id: "writer", name: "Spec Writer", harnessId: "h1" }),
   ]);
   const made = triggerRow({ id: "made", name: "Chat", config: { kind: "manual", placement: "chat" } });
@@ -243,7 +245,7 @@ test("Stem's chat that can't be made says so once, without asking again", async 
 test("an agent's chat that can't be made says so under the agent's name, its plugin's first", async () => {
   fake.agents.assistant.mockResolvedValue({ agentId: "agent_a", triggerId: "trigger_chat" });
   fake.agents.list.mockResolvedValue([
-    agentRow({ id: "agent_a", name: "Stem", builtIn: "assistant", harnessId: "h1" }),
+    agentRow({ id: "agent_a", name: "Stem", harnessId: "h1" }),
     agentRow({ id: "writer", name: "Writer", harnessId: "h1", plugin: { id: "plugin_1", name: "specs" } }),
   ]);
   fake.triggers.list.mockResolvedValue([]);
@@ -275,7 +277,6 @@ const listed = (id: string, over: object = {}) => ({
   agentName: "Clerk",
   agentId: "clerk",
   triggerId: "mail",
-  isStem: false,
   activityAt: at,
   shared: true,
   startedBy: "Ada",
@@ -286,7 +287,7 @@ const listed = (id: string, over: object = {}) => ({
 test("a colleague opens a shared conversation on the chat page: everything in it, its person's name, and a closed message field that says why", async () => {
   fake.agents.assistant.mockResolvedValue({ agentId: "agent_a", triggerId: null });
   fake.agents.list.mockResolvedValue([
-    agentRow({ id: "agent_a", name: "Stem", builtIn: "assistant", harnessId: "h1" }),
+    agentRow({ id: "agent_a", name: "Stem", harnessId: "h1" }),
     agentRow({ id: "clerk", name: "Clerk", model: "clerk-model", harnessId: "h1" }),
   ]);
   fake.runs.list.mockResolvedValue([job("run_mine", "Mine", at)]);
@@ -754,4 +755,30 @@ test("returning to Stem restores its selected conversation while explicit URLs s
   expect(screen.queryByText("New reply")).toBeNull();
   await user.click(screen.getByRole("button", { name: "New conversation" }));
   await waitFor(() => expect(screen.getByLabelText<HTMLTextAreaElement>("Message").value).toBe(""));
+});
+
+test("a new conversation with Stem, which opens its first chat, leaves what is typed in another of its chats", async () => {
+  fake.agents.assistant.mockResolvedValue({ agentId: "agent_a", triggerId: "trigger_chat" });
+  fake.triggers.list.mockResolvedValue([
+    triggerRow({ id: "trigger_chat", name: "Chat", config: { kind: "manual", placement: "chat" } }),
+    triggerRow({ id: "mail", name: "Mail", config: { kind: "manual", placement: "chat" } }),
+  ]);
+  fake.runs.list.mockResolvedValue([]);
+  fake.jobs.def.mockResolvedValue(chatGraph);
+  function Sidebar() {
+    const sessions = useChatSessions();
+    return <button onClick={() => sessions.newAssistantConversation()}>New with Stem</button>;
+  }
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <ChatSessionsProvider>
+        <Sidebar />
+        <AssistantChat agent="agent_a" trigger="mail" run="new" onOpen={() => {}} />
+      </ChatSessionsProvider>
+    </QueryClientProvider>,
+  );
+  const user = userEvent.setup();
+  await user.type(await screen.findByLabelText("Message"), "About the mail");
+  await user.click(screen.getByRole("button", { name: "New with Stem" }));
+  expect(screen.getByLabelText<HTMLTextAreaElement>("Message").value).toBe("About the mail");
 });

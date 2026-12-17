@@ -256,7 +256,9 @@ test("switching the trigger to Schedule saves it and shows the next run", async 
   const saved = (
     (await res.json()) as { json: { def: { trigger: { type: string; field: { cron: string; timezone: string } } }; schedule: { enabled: boolean } } }
   ).json;
-  expect(saved.def.trigger).toMatchObject({ type: "schedule", field: { cron: "30 8 * * 1", timezone: "Europe/Paris" } });
+  // Nobody set the budgets' time zone, or it was set to the browser's (`spending.spec.ts`).
+  const timezone = await page.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone);
+  expect(saved.def.trigger).toMatchObject({ type: "schedule", field: { cron: "30 8 * * 1", timezone } });
   expect(saved.schedule.enabled).toBe(false);
 });
 

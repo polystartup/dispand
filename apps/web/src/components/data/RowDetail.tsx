@@ -20,7 +20,7 @@ export function RowDetail({ tableId, rowId, fields, onClose }: { tableId: string
   const { t } = useTranslation(["data", "common"]);
   const format = useFormat();
   const typeLabel = useFieldTypeLabel();
-  const time = (date: Date) => format.dateTime(date, { dateStyle: "medium", timeStyle: "short", timeZone: "Europe/Paris" });
+  const time = (date: Date) => format.dateTime(date, { dateStyle: "medium", timeStyle: "short" });
   const queryClient = useQueryClient();
   const [error, setError] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);

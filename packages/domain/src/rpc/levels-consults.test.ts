@@ -7,7 +7,7 @@ import { consultProblem } from "../engine/consults.ts";
 import { runnerWithClis, ownerContext } from "../runners/test-support.ts";
 import { router } from "./router.ts";
 
-test("levels › no Job consults Stem", async () => {
+test("levels › a Job of an agent with `configure` consults Stem as any other, and no longer once its agent may not", async () => {
   const owner = await ownerContext();
   const { runnerId } = await runnerWithClis(owner);
   const harness = await call(router.harnesses.create, { name: "Claude", runnerId, kind: "claude-code", permissionMode: "default" }, { context: owner });
@@ -23,13 +23,14 @@ test("levels › no Job consults Stem", async () => {
     { context: owner },
   );
   const { runId } = await call(router.jobs.start, { triggerId: trigger.id }, { context: owner });
-  // Auto never lists Stem; a Job made before that may: the engine still refuses at the call.
   const [run] = await owner.db.select({ snapshot: runs.snapshot }).from(runs).where(eq(runs.id, runId));
-  const consults = [{ agentId: stem.agentId }];
-  await owner.db
-    .update(runs)
-    .set({ snapshot: { ...run!.snapshot!, consults } })
-    .where(eq(runs.id, runId));
+  expect(run!.snapshot!.consults).toEqual([expect.objectContaining({ agentId: stem.agentId })]);
+  expect(await consultProblem(owner.db, runId, stem.agentId)).toBeNull();
+  await call(
+    router.agents.update,
+    { id: agent.id, name: "Builder", harnessId: harness.id, systemPrompt: "", bundles: ["data"], consultMode: "auto" },
+    { context: owner },
+  );
   expect(await consultProblem(owner.db, runId, stem.agentId)).not.toBeNull();
 });
 
@@ -52,13 +53,15 @@ test("levels › an agent with `configure`, Stem or another, consults agents on 
   );
   const stem = await call(router.agents.ensureAssistant, { harnessId: harness.id }, { context: owner });
   expect((await consultRights(owner.db, stem.agentId)).map((a) => a.name)).toEqual(["Builder", "Clerk"]);
-  expect((await consultRights(owner.db, builder.id)).map((a) => a.name)).toEqual(["Clerk"]);
+  expect((await consultRights(owner.db, builder.id)).map((a) => a.name)).toEqual(["Clerk", "Stem"]);
   expect((await consultRights(owner.db, data.id)).map((a) => a.name)).toEqual([]);
   // Picked one by one, the same rule.
   for (const [asker, consulted, allowed] of [
     [stem.agentId, data.id, true],
     [builder.id, data.id, true],
+    [builder.id, stem.agentId, true],
     [data.id, builder.id, false],
+    [data.id, stem.agentId, false],
   ] as const) {
     expect((await pairProblem(owner.db, owner.workspaceId, asker, consulted)) === null).toBe(allowed);
     const problem = await owner.db.transaction((tx) => setConsults(tx, owner.workspaceId, asker, [{ agentId: consulted }]));

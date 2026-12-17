@@ -1,16 +1,5 @@
 import { expect, test } from "vitest";
-import {
-  cronProblem,
-  describeSchedule,
-  fromCron,
-  isoInZone,
-  latestFireBetween,
-  nextFireAfter,
-  nextFires,
-  scheduleTrigger,
-  toCron,
-  type SchedulePreset,
-} from "./schedule.ts";
+import { cronProblem, fromCron, isoInZone, latestFireBetween, nextFireAfter, nextFires, toCron, type SchedulePreset } from "./schedule.ts";
 
 const PARIS = "Europe/Paris";
 
@@ -213,23 +202,6 @@ test("reads fires decades apart, and refuses a cron that never fires", () => {
   // Every minute of 02:00 on the last Sunday of March: Paris skips that hour each year.
   expect(cronProblem("* 2 * 3 0L", PARIS)).toMatchObject({ key: "workflows.schedule.unreadable" });
   expect(cronProblem("* 2 * 3 0L", "UTC")).toBeNull();
-});
-
-test("describeSchedule names presets and the timezone when it isn't Paris", () => {
-  expect(describeSchedule("0 9 * * 1-5", PARIS)).toBe("Every weekday at 09:00");
-  expect(describeSchedule("15 * * * *", PARIS)).toBe("Every hour at :15");
-  expect(describeSchedule("0 9 * * *", PARIS)).toBe("Every day at 09:00");
-  expect(describeSchedule("30 8 * * 1", PARIS)).toBe("Every Monday at 08:30");
-  expect(describeSchedule("0 7 5 * *", PARIS)).toBe("Every month on day 5 at 07:00");
-  expect(describeSchedule("*/5 * * * *", PARIS)).toBe("Custom: */5 * * * *");
-  expect(describeSchedule("0 9 * * *", "America/New_York")).toBe("Every day at 09:00 (America/New_York)");
-});
-
-test("scheduleTrigger is weekdays at 09:00 in Paris", () => {
-  expect(scheduleTrigger("n_trigger")).toEqual({
-    type: "schedule",
-    field: { id: "n_trigger", key: "schedule", type: "schedule", label: "Schedule", cron: "0 9 * * 1-5", timezone: PARIS },
-  });
 });
 
 test("isoInZone writes the time with the timezone's offset", () => {

@@ -50,7 +50,7 @@ test("an archived person is gone for routing: their run's questions and those wa
   expect(await db.select({ addresseeId: questions.addresseeId }).from(questions).where(eq(questions.id, "q_bo"))).toEqual([{ addresseeId: context.ownerId }]);
 });
 
-test("an archived person's Assistant chat stays theirs: its questions go to no one else", async () => {
+test("what a Job of Stem's asks outside a conversation moves on as any agent's once its person is archived", async () => {
   const context = await ownerContext();
   const { db, organizationId, workspaceId } = context;
   const harness = await call(
@@ -62,21 +62,21 @@ test("an archived person's Assistant chat stays theirs: its questions go to no o
   await db.insert(organizationMembers).values({ organizationId, userId: "user_bo", role: "member" });
   await db.insert(workspaceMembers).values({ workspaceId, userId: "user_bo", role: "member" });
   const { agentId } = await ensureAssistant(db, "user_bo", harness.id, workspaceId);
-  await db.insert(runs).values({ id: "bos-chat", workspaceId, ownerId: "user_bo", agentId, source: "agent", version: 0, status: "running" });
+  await db.insert(runs).values({ id: "bos-job", workspaceId, ownerId: "user_bo", agentId, source: "agent", version: 0, status: "running" });
   await db.insert(questions).values({
-    id: "q_chat",
+    id: "q_job",
     ownerId: "user_bo",
     addresseeId: "user_bo",
-    runId: "bos-chat",
-    placement: "chat",
+    runId: "bos-job",
+    placement: "notifications",
     kind: "question",
     payload: { kind: "choice", questions: [] } as never,
     status: "pending",
   });
   await db.update(user).set({ archivedAt: new Date() }).where(eq(user.id, "user_bo"));
-  expect(await addresseeOf(db, "bos-chat")).toBe("user_bo");
-  expect(await context.engine.sweepEscalations(new Date())).toBe(0);
-  expect(await db.select({ addresseeId: questions.addresseeId }).from(questions).where(eq(questions.id, "q_chat"))).toEqual([{ addresseeId: "user_bo" }]);
+  expect(await addresseeOf(db, "bos-job")).toBe(context.ownerId);
+  expect(await context.engine.sweepEscalations(new Date())).toBe(1);
+  expect(await db.select({ addresseeId: questions.addresseeId }).from(questions).where(eq(questions.id, "q_job"))).toEqual([{ addresseeId: context.ownerId }]);
 });
 
 test("an archived person's conversation with any agent stays theirs; its checkpoint's Approval moves on", async () => {
