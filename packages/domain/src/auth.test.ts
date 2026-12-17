@@ -252,7 +252,10 @@ test("the workspace a person last worked in is saved with their account, read at
   };
   const headers = await signIn();
   const own = await call(router.workspace.mine, undefined, { context: { ...context, headers } });
-  await context.auth.api.updateUser({ headers, body: { lastWorkspaceId: "ws_of_someone_else" } });
+  const saved = await context.auth.api.updateUser({ headers, body: { lastWorkspaceId: "ws_of_someone_else" }, returnHeaders: true });
+  // A save answered late, after another sign-in, must not bring this session's cookie back.
+  expect(saved.response.status).toBe(true);
+  expect(saved.headers?.getSetCookie() ?? []).toEqual([]);
   for (const lastWorkspaceId of ["w".repeat(101), "ws\0"])
     await expect(context.auth.api.updateUser({ headers, body: { lastWorkspaceId } })).rejects.toMatchObject({ statusCode: 400 });
   const later = await signIn();

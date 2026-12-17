@@ -1,5 +1,6 @@
 import { betterAuth, type BetterAuthRateLimitStorage } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
+import { createAuthMiddleware } from "better-auth/api";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
 import type { Db, Tx } from "./db/client.ts";
@@ -52,7 +53,14 @@ export function createAuth(db: Db, opts: AuthOptions) {
         },
       },
     },
-    rateLimit: { enabled: opts.rateLimit, ...(opts.rateLimitStorage ? { customStorage: opts.rateLimitStorage } : {}) },
+    hooks: {
+      // Better Auth sends the session's cookie again with each profile save. Arriving late, after a new sign-in, it would
+      // bring the ended session's back and sign the person out. The app caches nothing in it: it isn't sent.
+      after: createAuthMiddleware(async (ctx) => {
+        if (ctx.path === "/update-user") ctx.context.responseHeaders?.delete("set-cookie");
+      }),
+    },
+    rateLimit: { enabled: opts.rateLimit,...(opts.rateLimitStorage ? { customStorage: opts.rateLimitStorage } : {}) },
     trustedOrigins: [opts.baseURL],
     advanced: {
       useSecureCookies: opts.baseURL.startsWith("https://"),
