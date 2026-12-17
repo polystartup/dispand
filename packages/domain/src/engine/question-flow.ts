@@ -12,6 +12,7 @@ import { message } from "../messages/index.ts";
 import { settleProposal } from "../platform/proposals.ts";
 import { PLUGIN_UPDATE } from "../plugins/resolve.ts";
 import { answerWithoutWords } from "../retention/words.ts";
+import type { SecretBox } from "../secrets.ts";
 import { meter } from "../telemetry/index.ts";
 import { addresseeOf } from "./addressee.ts";
 import { answerText, REPLIED } from "./answers.ts";
@@ -46,6 +47,7 @@ type Host = {
 type Shared = {
   db: Db;
   gate: PlaceGate | undefined;
+  secrets: SecretBox | undefined;
 };
 
 /**
@@ -57,13 +59,15 @@ export class QuestionFlow {
   private readonly db: Db;
   /** Asked before work on a step's place (`PlaceGate`); without one, nothing is asked. */
   private readonly gate: PlaceGate | undefined;
+  private readonly secrets: SecretBox | undefined;
 
   constructor(
-    { db, gate }: Shared,
+    { db, gate, secrets }: Shared,
     private readonly host: Host,
   ) {
     this.db = db;
     this.gate = gate;
+    this.secrets = secrets;
   }
 
   /**
@@ -353,7 +357,11 @@ export class QuestionFlow {
     )
       throw new EngineError("INVALID", message("questions.answer.chooseScope"));
     if (answer.kind === "permission" && answer.remember) {
-      if (answer.decision === "allow-always" || !by || !(await remember(tx, { questionId, decision: answer.decision, scope: answer.remember, by })))
+      if (
+        answer.decision === "allow-always" ||
+        !by ||
+        !(await remember(tx, { questionId, decision: answer.decision, scope: answer.remember, by, secrets: this.secrets }))
+      )
         throw new EngineError("INVALID", message("questions.answer.cannotRemember"));
     }
     const [answered] = await tx
