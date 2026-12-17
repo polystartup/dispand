@@ -501,12 +501,13 @@ const sendChat = memberProcedure
     if (context.job && input.skillId) throw new ORPCError("FORBIDDEN", message("workflows.ownerSkill"));
     // Files held for the owner (`files.hold`) go only with the owner's own message.
     if (context.job && input.attachmentIds?.length) throw new ORPCError("FORBIDDEN", message("data.file.agentOnly"));
-    // Their first message here: the agent is as they find it.
-    const print = input.updateSeen ?? (run.agentPrint === null ? await agentPrint(context.db, run, await definitionOf(context.db, run)) : null);
+    // Their first message here: the agent is as they find it. Kept before it goes, so that two sent at once both have it.
+    const found = run.agentPrint === null && !context.job ? await agentPrint(context.db, run, await definitionOf(context.db, run)) : null;
+    if (found) await keepPrint(context.db, run.id, found, true);
     const sent = await context.engine
       .sendChat(input.runId, input.text, input.skillId, input.attachmentIds ?? [], !context.job && input.continueChat)
       .catch(engineError);
-    if (print && !context.job) await keepPrint(context.db, run.id, print, !input.updateSeen);
+    if (input.updateSeen && !context.job) await keepPrint(context.db, run.id, input.updateSeen, false);
     return sent;
   });
 

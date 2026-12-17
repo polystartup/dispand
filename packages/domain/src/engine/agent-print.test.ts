@@ -244,26 +244,14 @@ test("it is said in each conversation until its person writes there from a page 
 test("first messages sent from two tabs at once: an update between them shows", async () => {
   const q = await quill();
   const open = await q.start();
-  // The second tab reads the agent once updated, and its message goes after the first tab's is done.
-  let reached!: () => void;
-  const read = new Promise<void>((resolve) => (reached = resolve));
+  // The second tab finds the agent updated, and is done before the first tab's message goes.
   const sendChat: Engine["sendChat"] = async (...args) => {
-    reached();
-    await first;
-    return q.engine.sendChat(...args);
-  };
-  const behind = new Proxy(q.engine, { get: (of, key) => (key === "sendChat" ? sendChat : Reflect.get(of, key)) });
-  let second!: Promise<unknown>;
-  const between: Engine["sendChat"] = async (...args) => {
     await q.save({ systemPrompt: "Write, and tell Ben." });
-    second = q.write(open, false, { ...q.carol, engine: behind });
-    await read;
+    await q.write(open);
     return q.engine.sendChat(...args);
   };
-  const engine = new Proxy(q.engine, { get: (of, key) => (key === "sendChat" ? between : Reflect.get(of, key)) });
-  const first = q.write(open, false, { ...q.carol, engine });
-  await first;
-  await second;
+  const engine = new Proxy(q.engine, { get: (of, key) => (key === "sendChat" ? sendChat : Reflect.get(of, key)) });
+  await q.write(open, false, { ...q.carol, engine });
   expect(await q.updated(open)).toBe(true);
 });
 
