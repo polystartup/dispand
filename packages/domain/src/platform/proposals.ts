@@ -1111,12 +1111,15 @@ function configPointsAt(config: { kind?: unknown; tableId?: unknown; fields?: un
  */
 export type ProposalCell = { field: string | null; value: Cell; text?: string | null; /** A reference's table, where its row opens. */ tableId?: string };
 
+/** A proposal may name a thousand rows, each called by a long text: enough of it to know the row, which links to itself whole. */
+const MAX_ROW_LABEL = 500;
+
 /** The choices a field will have once the items before a row are made, when one of them still to be made replaces them: the same id may mean another by then. */
-const choicesAt = (prior: ProposalItem[], field: string | ItemRef) =>
+const choicesAt = (prior: ProposalItem[], fieldId: string) =>
   prior
     .filter((i) => i.tool === "fields_update" && i.usedAt === undefined)
     .map((i) => i.input as { id: unknown; choices?: { id: string; label: string }[] })
-    .findLast((input) => input.choices && canonical(input.id) === canonical(field))?.choices;
+    .findLast((input) => input.choices && input.id === fieldId)?.choices;
 
 /**
  * The values of the rows the items write, by the names of their fields (`ProposalCell`). Read in the workspace alone, as
@@ -1144,8 +1147,7 @@ async function cellsOf(db: Db, workspaceId: string, items: ProposalItem[], runId
       const added = isRef(tableId)
         ? fieldsAdded(items.slice(0, n), tableId).map((i) => {
             const input = i.input as { name: string; type: Field["type"]; choices?: Field["choices"] };
-            const field = { ...input, ...found.find((f) => f.id === i.createdId), name: input.name };
-            return { ...field, choices: choicesAt(items.slice(0, n), { $item: items.indexOf(i) }) ?? field.choices };
+            return { ...input, ...found.find((f) => f.id === i.createdId), name: input.name };
           })
         : null;
       const fieldOf = (key: string): Field | undefined => {
@@ -1159,7 +1161,7 @@ async function cellsOf(db: Db, workspaceId: string, items: ProposalItem[], runId
     }),
   );
   const idsIn = (type: Field["type"]) => [...cells.values()].flatMap((row) => row.flatMap(({ field, value }) => (field?.type === type ? strings(value) : [])));
-  const rows = await rowLabels(db, workspaceId, [...new Set(idsIn("reference"))]);
+  const rows = await rowLabels(db, workspaceId, [...new Set(idsIn("reference"))], MAX_ROW_LABEL);
   const files = await attachmentsById(db, workspaceId, idsIn("attachment"), runId);
   const cell = ({ field, value }: { field: Field | undefined; value: Cell }): ProposalCell => {
     if (!field) return { field: null, value };
@@ -1278,7 +1280,7 @@ export async function itemsView(db: Db, workspaceId: string, items: ProposalItem
   if (person)
     await found(
       "row",
-      async (w) => Object.entries(await rowLabels(db, workspaceId, w)).map(([id, r]) => ({ id, ...r })),
+      async (w) => Object.entries(await rowLabels(db, workspaceId, w, MAX_ROW_LABEL)).map(([id, r]) => ({ id, ...r })),
       (r) => ({ name: r.label, detail: say("data.field.ofTable", { table: r.table }), tableId: r.tableId }),
     );
   await found(

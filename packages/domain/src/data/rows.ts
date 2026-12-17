@@ -357,21 +357,22 @@ export async function referencesOf(
         .filter((v): v is string => typeof v === "string"),
     ),
   ];
-  const labels = await rowLabels(db, workspaceId, ids);
+  const labels = await rowLabels(db, workspaceId, ids, CELL_LIMITS["long-text"]);
   return Object.fromEntries(Object.entries(labels).map(([id, { label, tableId }]) => [id, { label, tableId }]));
 }
 
-/** What each of these rows of the workspace is called: its first field, as text, with its table and that table's name. */
-export async function rowLabels(db: Db | Tx, workspaceId: string, ids: string[]): Promise<Record<string, ReferenceLabel & { table: string }>> {
+/** What each of these rows of the workspace is called: its first field, as text, of at most `longest` characters, with its table and that table's name. */
+export async function rowLabels(db: Db | Tx, workspaceId: string, ids: string[], longest: number): Promise<Record<string, ReferenceLabel & { table: string }>> {
   if (ids.length === 0) return {};
   // That one cell, never the whole row: hundreds of rows may each hold long texts.
+  const cell = sql`${rowsTable.values} -> ${fieldsTable.id}`;
   const named = await db
     .select({
       id: rowsTable.id,
       tableId: rowsTable.tableId,
       table: tablesTable.name,
       first: fieldsTable,
-      value: sql<Cell>`${rowsTable.values} -> ${fieldsTable.id}`,
+      value: sql<Cell>`case jsonb_typeof(${cell}) when 'string' then to_jsonb(left(${rowsTable.values} ->> ${fieldsTable.id}, ${longest}::int)) else ${cell} end`,
     })
     .from(rowsTable)
     .innerJoin(tablesTable, eq(tablesTable.id, rowsTable.tableId))
