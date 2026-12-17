@@ -86,6 +86,7 @@ test("workspace settings follow account preferences and a single picker restores
     "Agents",
     "Data",
     "Workflows",
+    "Pages",
     "Audit",
     "Plugins",
     "Harnesses",

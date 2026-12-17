@@ -468,7 +468,7 @@ async function seeded() {
   );
   // Each has a page; Ada and Mia kept their Stem's chat on it.
   for (const id of ["ada", "mia"]) {
-    await put(db, "pages", { ...ws, id: `page_${id}`, owner_id: id, kind: "home", title: "Home" });
+    await put(db, "pages", { ...ws, id: `page_${id}`, owner_id: id, kind: "page", title: "Mine" });
     await put(db, "widgets", {
       id: `widget_${id}`,
       owner_id: id,
@@ -534,7 +534,7 @@ test("on upgrade one Stem stays, the organization owner's, and every person read
   expect((await db.select().from(agents).where(eq(agents.builtIn, "assistant"))).map((a) => [a.id, a.ownerId, a.name, a.cliRules])).toEqual([
     ["stem_olga", "olga", "Stem", []],
   ]);
-  // Nothing went but the other Stems, what a deleted person's Stem left to no one, and what a stopped run holds no more.
+  // Nothing went but the other Stems, what a deleted person's Stem left to no one, and what a stopped run holds no more; each page is pinned for its person.
   const has = await counts(db);
   const changed = Object.fromEntries(Object.entries(has).flatMap(([t, n]) => (n === had[t] ? [] : [[t, n - (had[t] ?? 0)]])));
   expect(changed).toMatchInlineSnapshot(`
@@ -550,6 +550,7 @@ test("on upgrade one Stem stays, the organization owner's, and every person read
       "memory_revisions": -6,
       "message_parts": -6,
       "messages": -4,
+      "page_pins": 2,
       "personal_grants": -1,
       "plugin_conflicts": -1,
       "polls": -5,

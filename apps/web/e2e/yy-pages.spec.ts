@@ -1,8 +1,8 @@
 import { expect, test } from "@playwright/test";
-import { openApp } from "./session.ts";
+import { openApp, openWorkspacePage } from "./session.ts";
 import { rpc, stem } from "./fixtures.ts";
 
-test("pages: new page from the sidebar, rename, a widget on it, delete", async ({ page }) => {
+test("pages: new page from the settings, pinned, rename, a widget on it, unpin, delete", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await stem(page);
   await openApp(page);
@@ -11,18 +11,19 @@ test("pages: new page from the sidebar, rename, a widget on it, delete", async (
 
   // Home is fixed: no page menu.
   await expect(page.getByRole("button", { name: "Add widget" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Page options" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /^Options for/ })).toHaveCount(0);
 
-  await nav.getByRole("button", { name: "Add page" }).click();
-  await nav.getByLabel("New page title").fill("Projects");
-  await nav.getByLabel("New page title").press("Enter");
+  await openWorkspacePage(page, "Pages");
+  await page.getByRole("button", { name: "New page" }).click();
+  await page.getByLabel("New page title").fill("Projects");
+  await page.getByLabel("New page title").press("Enter");
   await expect(page).toHaveURL(/\/p\/page_/);
   await expect(page.getByRole("heading", { name: "Projects" })).toBeVisible();
   await expect(page.getByText("Nothing here yet")).toBeVisible();
   await expect(nav.getByRole("link", { name: "Projects" })).toHaveAttribute("aria-current", "page");
 
   // Renamed from its menu: the sidebar follows.
-  await page.getByRole("button", { name: "Page options" }).click();
+  await page.getByRole("button", { name: "Options for Projects" }).click();
   await page.getByRole("menuitem", { name: "Rename" }).click();
   await page.getByLabel("Page title").fill("Portfolio");
   await page.getByLabel("Page title").press("Enter");
@@ -64,14 +65,30 @@ test("pages: new page from the sidebar, rename, a widget on it, delete", async (
   await page.emulateMedia({ colorScheme: "light" });
   await page.setViewportSize({ width: 1280, height: 900 });
 
-  // Deleted: back Home, gone from the sidebar, its link a dead end.
+  // Unpinned: out of the sidebar, still in the settings, where it is renamed and pinned again.
   const url = page.url();
-  await page.getByRole("button", { name: "Page options" }).click();
-  await page.getByRole("menuitem", { name: "Delete" }).click();
-  await expect(page.getByRole("dialog")).toContainText("Delete “Portfolio” and its widgets?");
-  await page.getByRole("button", { name: "Delete page" }).click();
-  await expect(page).toHaveURL(/\/$/);
+  await page.getByRole("button", { name: "Options for Portfolio" }).click();
+  await page.getByRole("menuitem", { name: "Unpin" }).click();
   await expect(nav.getByRole("link", { name: "Portfolio" })).toHaveCount(0);
+  await openWorkspacePage(page, "Pages");
+  const list = page.getByRole("main");
+  await list.getByRole("button", { name: "Options for Portfolio" }).click();
+  await page.getByRole("menuitem", { name: "Rename" }).click();
+  await list.getByLabel("Page title").fill("Showcase");
+  await list.getByLabel("Page title").press("Enter");
+  await expect(list.getByRole("button", { name: "Options for Showcase" })).toBeFocused();
+  await list.getByRole("button", { name: "Pin Showcase to your sidebar" }).click();
+  await expect(nav.getByRole("link", { name: "Showcase" })).toBeVisible();
+  await list.getByRole("link", { name: "Showcase" }).click();
+  await expect(page).toHaveURL(url);
+
+  // Deleted: back to the list, gone from the sidebar, its link a dead end.
+  await page.getByRole("button", { name: "Options for Showcase" }).click();
+  await page.getByRole("menuitem", { name: "Delete" }).click();
+  await expect(page.getByRole("dialog")).toContainText("Delete “Showcase” and its widgets?");
+  await page.getByRole("button", { name: "Delete page" }).click();
+  await expect(page).toHaveURL(/\/settings\/pages$/);
+  await expect(nav.getByRole("link", { name: "Showcase" })).toHaveCount(0);
   await page.goto(url);
   await expect(page.getByText("This page doesn't exist")).toBeVisible();
   await page.getByRole("link", { name: "Go Home" }).click();

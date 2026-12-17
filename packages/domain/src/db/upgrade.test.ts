@@ -272,7 +272,7 @@ test("pages go to the only workspace, with their widgets; none with several work
     await db.execute(sql`insert into organizations (id) values ('org')`);
     for (let i = 0; i < workspaces; i++) await db.execute(sql`insert into workspaces (id, organization_id) values (${`ws_${i}`}, 'org')`);
     await db.execute(sql`insert into "user" (id, name, email) values ('u_a', 'A', 'a@example.com')`);
-    await db.execute(sql`insert into pages (id, owner_id, kind, title) values ('page_a', 'u_a', 'home', 'Home')`);
+    await db.execute(sql`insert into pages (id, owner_id, kind, title) values ('page_a', 'u_a', 'page', 'Mine')`);
     await db.execute(sql`insert into tables (id, owner_id, workspace_id, name) values ('tbl_a', 'u_a', 'ws_0', 'Clients')`);
     await db.execute(sql`insert into fields (id, owner_id, table_id, name, type, position) values ('fld_a', 'u_a', 'tbl_a', 'Name', 'text', 0)`);
     await db.execute(

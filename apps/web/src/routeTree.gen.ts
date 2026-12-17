@@ -29,6 +29,7 @@ import { Route as RunnerPairRouteImport } from './routes/runner/pair'
 import { Route as RunnerUpdateRouteImport } from './routes/runner/update'
 import { Route as AppPPageIdRouteImport } from './routes/_app.p.$pageId'
 import { Route as AppSettingsMemoryRouteImport } from './routes/_app.settings.memory'
+import { Route as AppSettingsPagesRouteImport } from './routes/_app.settings.pages'
 import { Route as AppSettingsPeopleRouteImport } from './routes/_app.settings.people'
 import { Route as AppSettingsSkillsRouteImport } from './routes/_app.settings.skills'
 import { Route as AppSettingsSpendingRouteImport } from './routes/_app.settings.spending'
@@ -154,6 +155,11 @@ const AppPPageIdRoute = AppPPageIdRouteImport.update({
 const AppSettingsMemoryRoute = AppSettingsMemoryRouteImport.update({
   id: '/settings/memory',
   path: '/settings/memory',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppSettingsPagesRoute = AppSettingsPagesRouteImport.update({
+  id: '/settings/pages',
+  path: '/settings/pages',
   getParentRoute: () => AppRoute,
 } as any)
 const AppSettingsPeopleRoute = AppSettingsPeopleRouteImport.update({
@@ -320,6 +326,7 @@ export interface FileRoutesByFullPath {
   '/runner/update': typeof RunnerUpdateRoute
   '/p/$pageId': typeof AppPPageIdRoute
   '/settings/memory': typeof AppSettingsMemoryRoute
+  '/settings/pages': typeof AppSettingsPagesRoute
   '/settings/people': typeof AppSettingsPeopleRoute
   '/settings/skills': typeof AppSettingsSkillsRoute
   '/settings/spending': typeof AppSettingsSpendingRoute
@@ -368,6 +375,7 @@ export interface FileRoutesByTo {
   '/': typeof AppIndexRoute
   '/p/$pageId': typeof AppPPageIdRoute
   '/settings/memory': typeof AppSettingsMemoryRoute
+  '/settings/pages': typeof AppSettingsPagesRoute
   '/settings/people': typeof AppSettingsPeopleRoute
   '/settings/skills': typeof AppSettingsSkillsRoute
   '/settings/spending': typeof AppSettingsSpendingRoute
@@ -418,6 +426,7 @@ export interface FileRoutesById {
   '/_app/': typeof AppIndexRoute
   '/_app/p/$pageId': typeof AppPPageIdRoute
   '/_app/settings/memory': typeof AppSettingsMemoryRoute
+  '/_app/settings/pages': typeof AppSettingsPagesRoute
   '/_app/settings/people': typeof AppSettingsPeopleRoute
   '/_app/settings/skills': typeof AppSettingsSkillsRoute
   '/_app/settings/spending': typeof AppSettingsSpendingRoute
@@ -468,6 +477,7 @@ export interface FileRouteTypes {
     | '/runner/update'
     | '/p/$pageId'
     | '/settings/memory'
+    | '/settings/pages'
     | '/settings/people'
     | '/settings/skills'
     | '/settings/spending'
@@ -516,6 +526,7 @@ export interface FileRouteTypes {
     | '/'
     | '/p/$pageId'
     | '/settings/memory'
+    | '/settings/pages'
     | '/settings/people'
     | '/settings/skills'
     | '/settings/spending'
@@ -565,6 +576,7 @@ export interface FileRouteTypes {
     | '/_app/'
     | '/_app/p/$pageId'
     | '/_app/settings/memory'
+    | '/_app/settings/pages'
     | '/_app/settings/people'
     | '/_app/settings/skills'
     | '/_app/settings/spending'
@@ -756,6 +768,13 @@ declare module '@tanstack/react-router' {
       path: '/settings/memory'
       fullPath: '/settings/memory'
       preLoaderRoute: typeof AppSettingsMemoryRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/settings/pages': {
+      id: '/_app/settings/pages'
+      path: '/settings/pages'
+      fullPath: '/settings/pages'
+      preLoaderRoute: typeof AppSettingsPagesRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/settings/people': {
@@ -960,6 +979,7 @@ interface AppRouteChildren {
   AppIndexRoute: typeof AppIndexRoute
   AppPPageIdRoute: typeof AppPPageIdRoute
   AppSettingsMemoryRoute: typeof AppSettingsMemoryRoute
+  AppSettingsPagesRoute: typeof AppSettingsPagesRoute
   AppSettingsPeopleRoute: typeof AppSettingsPeopleRoute
   AppSettingsSkillsRoute: typeof AppSettingsSkillsRoute
   AppSettingsSpendingRoute: typeof AppSettingsSpendingRoute
@@ -991,6 +1011,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppIndexRoute: AppIndexRoute,
   AppPPageIdRoute: AppPPageIdRoute,
   AppSettingsMemoryRoute: AppSettingsMemoryRoute,
+  AppSettingsPagesRoute: AppSettingsPagesRoute,
   AppSettingsPeopleRoute: AppSettingsPeopleRoute,
   AppSettingsSkillsRoute: AppSettingsSkillsRoute,
   AppSettingsSpendingRoute: AppSettingsSpendingRoute,

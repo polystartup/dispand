@@ -13,6 +13,8 @@ test("levels › each member has their own pages, and puts on them what the work
   const home = await call(router.pages.home, undefined, { context: pat });
   expect((await call(router.pages.list, undefined, { context: pat })).map((p) => p.id)).not.toContain(mine.id);
   await expect(call(router.pages.get, { id: mine.id }, { context: pat })).rejects.toMatchObject({ code: "NOT_FOUND" });
+  await expect(call(router.pages.setPinned, { id: mine.id, pinned: false }, { context: pat })).rejects.toMatchObject({ code: "NOT_FOUND" });
+  expect((await call(router.pages.list, undefined, { context: owner })).find((p) => p.id === mine.id)!.pinnedAt).not.toBeNull();
   await call(router.widgets.create, { pageId: home.id, type: "workflow-form", workflowId: workflow.id }, { context: pat });
   const [name] = (await call(router.tables.get, { id: table.id }, { context: pat })).fields;
   await call(router.widgets.create, { pageId: home.id, type: "table", tableId: table.id, config: { fieldIds: [name!.id] } }, { context: pat });

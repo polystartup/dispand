@@ -316,8 +316,8 @@ Status: Prototype
     delete), sort and filter, a row detail and image upload. A retype shows how many cells
     would be cleared before anything changes. Data steps in a workflow create, update and find
     rows, and what they take from upstream is added to the agents' expected outputs. Grid and
-    Table widgets show a table's rows on any page and update live; pages can be added, renamed
-    and deleted (Home stays fixed).
+    Table widgets show a table's rows on any page and update live; pages are made, renamed, pinned
+    to the sidebar and deleted in Settings › Pages (Home stays fixed).
   - **What it leaves out:** charts, import and export, formulas and rollups, relations between
     tables, saved views, and files from workflows (a Data step can't set a file field; files are
     uploaded by hand). Agents never read or write tables themselves: data reaches an agent only

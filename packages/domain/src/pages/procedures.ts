@@ -5,6 +5,7 @@ import type { Db } from "../db/client.ts";
 import {
   agents,
   fields as fieldsTable,
+  pagePins,
   pages as pagesTable,
   tables as tablesTable,
   triggers,
@@ -81,13 +82,14 @@ const home = memberProcedure.handler(async ({ context }) =>
   pageWithWidgets(context.db, await ensureHome(context.db, context.actorId, context.access.workspaceId)),
 );
 
-/** Home first, then the owner's pages in the order they were made. */
+/** Home first, then the owner's pages in the order they were made, each with when they pinned it to their sidebar (null: not pinned). */
 const list = memberProcedure.handler(async ({ context }) => {
   const workspaceId = context.access.workspaceId;
   await ensureHome(context.db, context.actorId, workspaceId);
   return context.db
-    .select({ id: pagesTable.id, kind: pagesTable.kind, title: pagesTable.title })
+    .select({ id: pagesTable.id, kind: pagesTable.kind, title: pagesTable.title, pinnedAt: pagePins.createdAt })
     .from(pagesTable)
+    .leftJoin(pagePins, and(eq(pagePins.pageId, pagesTable.id), eq(pagePins.userId, context.actorId)))
     .where(and(eq(pagesTable.ownerId, context.actorId), eq(pagesTable.workspaceId, workspaceId)))
     .orderBy(sql`${pagesTable.kind} <> 'home'`, asc(pagesTable.createdAt), asc(pagesTable.id));
 });
@@ -96,6 +98,7 @@ const get = memberProcedure.input(z.object({ id: z.string() })).handler(async ({
   return pageWithWidgets(context.db, await requirePage(context.db, context.actorId, context.access.workspaceId, input.id));
 });
 
+/** A new page is pinned: it is made to be used. */
 const createPage = memberProcedure.input(z.object({ title: PageTitle })).handler(async ({ input, context }) => {
   const workspaceId = context.access.workspaceId;
   // One create at a time per owner and workspace, so two can't both take the last place.
@@ -110,6 +113,7 @@ const createPage = memberProcedure.input(z.object({ title: PageTitle })).handler
       .insert(pagesTable)
       .values({ id: newId("page"), ownerId: context.actorId, workspaceId, kind: "page", title: input.title })
       .returning({ id: pagesTable.id, kind: pagesTable.kind, title: pagesTable.title });
+    await tx.insert(pagePins).values({ pageId: page!.id, userId: context.actorId });
     return page!;
   });
 });
@@ -120,14 +124,22 @@ const renamePage = memberProcedure.input(z.object({ id: z.string(), title: PageT
   await context.db.update(pagesTable).set({ title: input.title }).where(eq(pagesTable.id, page.id));
 });
 
-/** Deletes a page and, by cascade, its widgets; Home is fixed. */
+/** Puts a page in the caller's own sidebar, or takes it out; pinning one again keeps its place. */
+const setPinned = memberProcedure.input(z.object({ id: z.string(), pinned: z.boolean() })).handler(async ({ input, context }) => {
+  const page = await requirePage(context.db, context.actorId, context.access.workspaceId, input.id);
+  const pin = { pageId: page.id, userId: context.actorId };
+  if (input.pinned) await context.db.insert(pagePins).values(pin).onConflictDoNothing();
+  else await context.db.delete(pagePins).where(and(eq(pagePins.pageId, pin.pageId), eq(pagePins.userId, pin.userId)));
+});
+
+/** Deletes a page and, by cascade, its widgets and pins; Home is fixed. */
 const removePage = memberProcedure.input(z.object({ id: z.string() })).handler(async ({ input, context }) => {
   const page = await requirePage(context.db, context.actorId, context.access.workspaceId, input.id);
   if (page.kind === "home") throw new ORPCError("FORBIDDEN", message("pages.homeDelete"));
   await context.db.delete(pagesTable).where(and(eq(pagesTable.id, page.id), eq(pagesTable.ownerId, context.actorId)));
 });
 
-export const pages = { home, list, get, create: createPage, rename: renamePage, delete: removePage };
+export const pages = { home, list, get, create: createPage, rename: renamePage, setPinned, delete: removePage };
 
 const createForm = z.object({ pageId: z.string(), type: z.literal("workflow-form"), workflowId: z.string(), title: Title.optional() });
 const createTriggerForm = z.object({ pageId: z.string(), type: z.literal("trigger-form"), triggerId: z.string(), title: Title.optional() });

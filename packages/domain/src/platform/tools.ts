@@ -1063,6 +1063,7 @@ export const NOT_TOOLS: string[] = [
   "pages.get",
   "pages.create",
   "pages.rename",
+  "pages.setPinned",
   "pages.delete",
   "widgets.create",
   "widgets.update",

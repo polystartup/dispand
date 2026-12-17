@@ -1,8 +1,7 @@
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { PageMenu } from "../components/dashboard/PageMenu.tsx";
+import { PageTitle } from "../components/dashboard/PageTitle.tsx";
 import { EmptyPage, PageView } from "../components/dashboard/PageView.tsx";
 import { api, orpc } from "../lib/api.ts";
 
@@ -34,48 +33,20 @@ type LoadedPage = Awaited<ReturnType<typeof api.pages.get>>;
 
 function Loaded({ page }: { page: LoadedPage }) {
   const { t } = useTranslation("dashboard");
-  const [title, setTitle] = useState<string | null>(null);
-  const rename = useMutation(
-    orpc.pages.rename.mutationOptions({
-      onSettled: () => setTitle(null),
-    }),
-  );
-  function save() {
-    const next = title?.trim() ?? "";
-    if (next === "" || next === page.title) return setTitle(null);
-    rename.mutate({ id: page.id, title: next });
-  }
-
-  const heading =
-    title === null ? (
-      <div className="flex items-center gap-1">
-        <h1 className="truncate text-[28px] font-semibold leading-tight tracking-tight">{rename.isPending ? rename.variables.title : page.title}</h1>
-        {page.kind === "page" && <PageMenu page={page} onRename={() => setTitle(page.title)} />}
-      </div>
-    ) : (
-      <input
-        aria-label={t("page.titleLabel")}
-        // eslint-disable-next-line jsx-a11y/no-autofocus -- focus moves into the editor the person asked for
-        autoFocus
-        value={title}
-        maxLength={100}
-        onChange={(e) => setTitle(e.target.value)}
-        onBlur={save}
-        onKeyDown={(e) => {
-          if (e.key === "Enter") e.currentTarget.blur();
-          if (e.key === "Escape") setTitle(null);
-        }}
-        className="min-h-11 w-full rounded-lg bg-transparent text-[28px] font-semibold leading-tight tracking-tight"
-      />
-    );
+  const heading = (title: string) => <h1 className="truncate text-[28px] font-semibold leading-tight tracking-tight">{title}</h1>;
   return (
-    <>
-      {rename.isError && (
-        <p role="alert" className="mb-4 text-[14px] text-danger">
-          {t("page.renameFailed")}
-        </p>
-      )}
-      <PageView page={page} heading={heading} empty={<EmptyPage text={t("page.emptyText")} />} />
-    </>
+    <PageView
+      page={page}
+      heading={
+        page.kind === "page" ? (
+          <PageTitle page={page} inputClass="bg-transparent text-[28px] font-semibold leading-tight tracking-tight">
+            {heading}
+          </PageTitle>
+        ) : (
+          heading(page.title)
+        )
+      }
+      empty={<EmptyPage text={t("page.emptyText")} />}
+    />
   );
 }

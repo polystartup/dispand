@@ -61,6 +61,7 @@ const PERSONAL = [
   // Their private memory with each agent (`person_id`); what they wrote in the shared ones stays (`owner_id`).
   "memories",
   "pages",
+  "page_pins",
   "widgets",
   "subscription_challenges",
   "subscription_enrollments",

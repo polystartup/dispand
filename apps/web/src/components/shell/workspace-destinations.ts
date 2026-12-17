@@ -16,6 +16,7 @@ export const workspaceDestinations = [
   { to: "/settings/agents", label: "nav.agents", aliases: [] },
   { to: "/settings/data", label: "nav.data", aliases: dataResourceTabs },
   { to: "/settings/workflows", label: "nav.workflows", aliases: [{ to: "/settings/workflows", label: "nav.triggers" }] },
+  { to: "/settings/pages", label: "nav.pages", aliases: [] },
   { to: "/audit", label: "nav.audit", managerOnly: true, aliases: [] },
   { to: "/settings/plugins", label: "nav.plugins", aliases: pluginResourceTabs },
   { to: "/settings/harnesses", label: "nav.harnesses", aliases: [{ to: "/settings/harnesses/runners", label: "nav.runners" }] },

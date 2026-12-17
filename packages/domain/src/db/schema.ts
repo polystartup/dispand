@@ -1487,6 +1487,21 @@ export const pages = pgTable(
   ],
 );
 
+/** The pages each person keeps in their sidebar, in the order they pinned them. */
+export const pagePins = pgTable(
+  "page_pins",
+  {
+    pageId: text("page_id")
+      .notNull()
+      .references(() => pages.id, { onDelete: "cascade" }),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.pageId, t.userId] })],
+);
+
 const WIDGET_TYPES = ["workflow-form", "trigger-form", "grid", "table"] as const;
 export const widgets = pgTable(
   "widgets",

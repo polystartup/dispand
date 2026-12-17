@@ -1,23 +1,36 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { Ellipsis, Pencil, Trash2 } from "lucide-react";
-import { useState } from "react";
+import { Ellipsis, Pencil, Pin, PinOff, Trash2 } from "lucide-react";
+import { useRef, useState, type Ref } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { orpc } from "../../lib/api.ts";
 
-/** A page's "…" menu (never on Home): Rename starts the title's inline edit, Delete asks first, then goes Home. */
-export function PageMenu({ page, onRename }: { page: { id: string; title: string }; onRename: () => void }) {
+/** A page's "…" menu (never on Home): Rename starts the title's inline edit, Delete asks first, then goes to the list of pages. */
+export function PageMenu({
+  page,
+  pinned,
+  onPin,
+  onRename,
+  ref,
+}: {
+  page: { id: string; title: string };
+  pinned: boolean;
+  onPin: () => void;
+  onRename: () => void;
+  ref: Ref<HTMLButtonElement>;
+}) {
   const { t } = useTranslation(["dashboard", "common"]);
   const [confirming, setConfirming] = useState(false);
+  const renaming = useRef(false);
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const remove = useMutation(
     orpc.pages.delete.mutationOptions({
       onSuccess: async () => {
-        await navigate({ to: "/" });
+        await navigate({ to: "/settings/pages" });
         queryClient.removeQueries({ queryKey: orpc.pages.get.queryKey({ input: { id: page.id } }) });
       },
     }),
@@ -26,12 +39,25 @@ export function PageMenu({ page, onRename }: { page: { id: string; title: string
     <>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button variant="ghost" size="icon-sm" aria-label={t("page.options")}>
+          <Button ref={ref} variant="ghost" size="icon-sm" aria-label={t("page.options", { title: page.title })}>
             <Ellipsis />
           </Button>
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="start" className="w-40 rounded-xl border-0 p-2 shadow-pop">
-          <DropdownMenuItem onSelect={onRename} className="text-[13px]">
+        <DropdownMenuContent
+          align="end"
+          className="w-48 rounded-xl border-0 p-2 shadow-pop"
+          onCloseAutoFocus={(e) => {
+            // Only now: the open menu keeps the focus, and the title's input needs it.
+            if (!renaming.current) return;
+            renaming.current = false;
+            e.preventDefault();
+            onRename();
+          }}
+        >
+          <DropdownMenuItem onSelect={onPin} className="text-[13px]">
+            {pinned ? <PinOff aria-hidden /> : <Pin aria-hidden />} {t(pinned ? "page.unpin" : "page.pinToSidebar")}
+          </DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => (renaming.current = true)} className="text-[13px]">
             <Pencil aria-hidden /> {t("page.rename")}
           </DropdownMenuItem>
           <DropdownMenuItem onSelect={() => setConfirming(true)} className="text-[13px] text-danger focus:text-danger">

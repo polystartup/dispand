@@ -21,15 +21,10 @@
     "data": "Données",
     "memory": "Mémoire",
     "workflows": "Workflows",
+    "pages": "Pages",
     "help": "Aide",
     "people": "Personnes",
     "system": "Système"
-  },
-  "newPage": {
-    "button": "Ajouter une page",
-    "titleLabel": "Titre de la nouvelle page",
-    "placeholder": "Titre de la page",
-    "failed": "Impossible de créer la page."
   },
   "inbox": {
     "label": "Boîte de réception",
