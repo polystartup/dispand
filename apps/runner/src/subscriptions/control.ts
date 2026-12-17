@@ -52,7 +52,7 @@ export async function serveControl(path: string, handle: (ask: Ask) => Promise<A
 export function askControl(path: string, ask: Ask): Promise<Answer> {
   return new Promise((resolve, reject) => {
     let reply = "";
-    const socket = createConnection(path);
+    const socket = createConnection(path); // NOSONAR: a unix socket file, no network address
     socket
       .setEncoding("utf8")
       .on("data", (data: string) => (reply += data))

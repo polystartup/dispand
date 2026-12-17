@@ -65,7 +65,7 @@ type LinkData = { fromName: string; toName: string; branch?: Branch; inLoop: boo
 const icons = { button: MousePointerClick, chat: MessageCircle, schedule: Clock, agent: Bot, condition: GitBranch, data: Database };
 /** Where a condition's Then and Else leave its card. */
 const BRANCHES = ["then", "else"] as const;
-const branchAt: Record<Branch, string> = { then: "25%", else: "75%" };
+const branchAt: Record<Branch, string> = { then: "25%", else: "75%" }; // NOSONAR: `then` is a word, not a function
 const handle = "!size-2.5 !border-0 !bg-faint";
 
 function Card({ data }: NodeProps<Node<CardData>>) {

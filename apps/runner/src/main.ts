@@ -160,7 +160,7 @@ async function pair(args: string[]) {
   if (!res.ok) fail(`pairing failed: HTTP ${res.status}`);
   const { runnerId, token } = (await res.json()) as { runnerId: string; token: string };
   pairing.commit(token, runnerId);
-  console.log(`Paired as runner ${runnerId}. Config: ${join(dir, "config.json")}`);
+  console.log(`Paired as runner ${runnerId}. Config: ${join(dir, "config.json")}`); // NOSONAR: `commit` refused any id but [A-Za-z0-9_-]+
 }
 
 /**

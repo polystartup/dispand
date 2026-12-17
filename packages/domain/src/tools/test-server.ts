@@ -167,7 +167,7 @@ export async function startFakeMcp(actions: FakeAction[], transport: "streamable
     }
     const token = authorization?.match(/^Bearer (.+)$/)?.[1];
     if (token && oauth.accepts(token)) return true;
-    res.writeHead(401, { "www-authenticate": `Bearer resource_metadata="http://127.0.0.1:${port}${metadataPath}"` }).end();
+    res.writeHead(401, { "www-authenticate": `Bearer resource_metadata="http://127.0.0.1:${port}${metadataPath}"` }).end(); // NOSONAR: where to sign in, no token
     return false;
   }
   return {

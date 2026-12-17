@@ -47,7 +47,7 @@ const gitEnv = {
 /** A local Git repository for tests: `commit` adds files and returns the new commit's sha. */
 export function fixtureRepo(files: Record<string, FixtureFile>) {
   const dir = mkdtempSync(join(tmpdir(), "dispand-fixture-"));
-  const git = (...args: string[]) => execFileSync("git", args, { cwd: dir, env: gitEnv, encoding: "utf8" }).trim();
+  const git = (...args: string[]) => execFileSync("git", args, { cwd: dir, env: gitEnv, encoding: "utf8" }).trim(); // NOSONAR: a test runs the developer's own git
   git("init", "-q", "-b", "main");
   const commit = (more: Record<string, FixtureFile>, removed: string[] = []) => {
     writeTree(dir, more);

@@ -594,9 +594,9 @@ export async function toolVerdict(ctx: PermissionContext, name: string, input: R
   // Read after the wait: a narrowing that came meanwhile counts.
   const policy = tools.check({ name, input });
   if (typeof policy === "object") return { decision: "deny", reason: policy.deny };
-  if (name === SUBMIT_OUTPUTS || name === REQUEST_APPROVAL_TOOL || (name === ASK_TOOL && asks)) return { decision: "cli", then: "allow" };
+  if (name === SUBMIT_OUTPUTS || name === REQUEST_APPROVAL_TOOL || (name === ASK_TOOL && asks)) return { decision: "cli", then: "allow" }; // NOSONAR: `then` is a word, not a function
   if (isRelayed(name)) return { decision: "allow" };
-  if (isMcpTool(name)) return policy === "ask" ? { decision: "ask", reason: MCP_ASK, question: "mcp" } : { decision: "cli", then: "mcp" };
+  if (isMcpTool(name)) return policy === "ask" ? { decision: "ask", reason: MCP_ASK, question: "mcp" } : { decision: "cli", then: "mcp" }; // NOSONAR: `then` is a word, not a function
   if (!name.startsWith("mcp__") && !KNOWN_TOOLS.has(name)) return { decision: "deny", reason: OUTSIDE_TOOL };
   if (SUBAGENT_TOOLS.has(name) && input.isolation !== undefined && input.isolation !== "worktree") return { decision: "deny", reason: OUTSIDE_AGENT };
   const edit = boundary.editDecision(name, input, current);
@@ -611,13 +611,13 @@ export async function toolVerdict(ctx: PermissionContext, name: string, input: R
   const rule = native.decision(nativeCall(name, input));
   if (rule === "deny") return { decision: "deny", reason: NATIVE_DENIAL };
   if (unsure) return { decision: "ask", reason: READ_ASK, question: "unsure" };
-  if (name === "AskUserQuestion") return { decision: "cli", then: "choices" };
+  if (name === "AskUserQuestion") return { decision: "cli", then: "choices" }; // NOSONAR: `then` is a word, not a function
   if (rule === "allow") return { decision: "allow" };
   // A steered session's edits ask whatever else would allow them (a managed policy the user settings don't hold).
   if (start.steered && edit === "allow") return { decision: "ask", reason: STEERED_EDIT_ASK, question: "tool" };
   const bypass = start.permissionMode === "bypassPermissions";
   if (SHELL_TOOLS.has(name) && !bypass) return { decision: "ask", reason: SHELL_ASK, question: "tool" };
-  return { decision: "cli", then: bypass ? "allow" : "tool" };
+  return { decision: "cli", then: bypass ? "allow" : "tool" }; // NOSONAR: `then` is a word, not a function
 }
 
 /** The CLI's question about a tool call it would ask about: `toolVerdict`'s, with the owner asked where it says so. */
