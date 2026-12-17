@@ -44,7 +44,8 @@
   view. It covers nothing else. A revision is another artifact with its own id, so new code asks once; a
   colleague who reads a shared conversation is asked for themselves, and nobody's choice runs anything for
   someone else; a Job can't give it (`notJob`). Stop removes the frame at once and takes the consent back, on every device
-  from its next visit. Giving it, like reading the code, takes access to the artifact's Job at that moment.
+  from its next visit. A Stop that can't be saved says so, and the button stays Stop to try again: until one is saved, the
+  artifact may run at the next visit. Giving it, like reading the code, takes access to the artifact's Job at that moment.
   **Accepted:** code a person let run once runs again later with no new warning, and may then send outside what it holds, which
   is only its own code and what that person types in it: the frame gets no data of the app's. The code runs in a `sandbox="allow-scripts"` `srcdoc` frame (Generative Frame, `opaqueOrigin`, pinned
   to an exact version): an opaque origin, with no cookies, storage or access to the page. It

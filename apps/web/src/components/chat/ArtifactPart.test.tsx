@@ -111,3 +111,50 @@ test("Stop clicked while Run is still being saved is saved after it", async () =
   await vi.waitFor(() => expect(fake.artifacts.setConsent).toHaveBeenCalledTimes(2));
   expect(fake.artifacts.setConsent.mock.calls[1]![0]).toEqual({ id: "art", given: false });
 });
+
+test("a Stop that isn't saved says so, and can be tried again without running the artifact", async () => {
+  fake.artifacts.consent.mockResolvedValue(true);
+  fake.artifacts.setConsent.mockRejectedValueOnce(new Error("offline"));
+  show();
+  scrollTo();
+  await vi.waitFor(() => expect(write).toHaveBeenCalledOnce());
+  fireEvent.click(screen.getByRole("button", { name: "Stop" }));
+  expect((await screen.findByRole("alert")).textContent).toContain("may run again");
+  expect(screen.queryByRole("button", { name: "Expand" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Stop" }));
+  await screen.findByRole("button", { name: "Run" });
+  await vi.waitFor(() => expect(fake.artifacts.setConsent).toHaveBeenCalledTimes(2));
+  expect(fake.artifacts.setConsent.mock.calls[1]![0]).toEqual({ id: "art", given: false });
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(write).toHaveBeenCalledOnce();
+});
+
+test("coming back while Stop is still being saved waits for it before asking the server", async () => {
+  const client = createQueryClient({ defaultOptions: { queries: { retry: false } } });
+  let given = true;
+  fake.artifacts.consent.mockImplementation(async () => given);
+  let stopSaved = () => {};
+  fake.artifacts.setConsent.mockImplementationOnce(
+    () =>
+      new Promise<undefined>((resolve) => {
+        stopSaved = () => {
+          given = false;
+          resolve(undefined);
+        };
+      }),
+  );
+  show(client);
+  scrollTo();
+  await vi.waitFor(() => expect(write).toHaveBeenCalledOnce());
+  fireEvent.click(screen.getByRole("button", { name: "Stop" }));
+  await vi.waitFor(() => expect(fake.artifacts.setConsent).toHaveBeenCalledOnce());
+  cleanup();
+  await new Promise((done) => setTimeout(done));
+  show(client);
+  scrollTo();
+  await act(() => new Promise((done) => setTimeout(done, 20)));
+  expect(fake.artifacts.consent).toHaveBeenCalledOnce();
+  stopSaved();
+  await screen.findByRole("button", { name: "Run" });
+  expect(write).toHaveBeenCalledOnce();
+});
