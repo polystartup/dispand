@@ -61,7 +61,7 @@ loses data and the person would want a second look, draw that confirmation in th
 | `deleteTables` | deletes tables with their rows | `tables_delete` |
 | `createTables` | creates tables: `true`, not a list | `tables_create` |
 
-Each takes a list of table ids or `"all"`, as `read` does, and gives only its own calls: a page that
+Each but `createTables` takes a list of table ids or `"all"`, as `read` does, and gives only its own calls: a page that
 shows the rows it changes declares `read` too. To work on the tables it creates, its other powers must
 be on `"all"`.
 
