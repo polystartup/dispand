@@ -30,13 +30,17 @@ test("UserMenu › signing out forgets every cached answer, so the next person o
   await vi.waitFor(() => expect(queryClient.getQueryCache().getAll()).toEqual([]));
 });
 
-test("UserMenu › signing out first saves the workspace the person leaves from, and signs out even when that fails", async () => {
+test.each([
+  ["fails", () => Promise.reject(new Error("offline"))],
+  ["never answers", () => new Promise<null>(() => {})],
+])("UserMenu › signing out first saves the workspace the person leaves from, and signs out even when that %s", async (_, save) => {
   const { saveLastWorkspace, signOut } = await import("../../lib/auth-call.ts");
-  vi.mocked(signOut).mockClear();
-  vi.mocked(saveLastWorkspace).mockImplementationOnce(async (id) => {
-    expect([id, vi.mocked(signOut).mock.calls.length]).toEqual(["ws_b", 0]);
-    throw new Error("offline");
+  const calls: string[] = [];
+  vi.mocked(saveLastWorkspace).mockImplementationOnce((id) => {
+    calls.push(`save ${id}`);
+    return save();
   });
+  vi.mocked(signOut).mockImplementationOnce(async () => void calls.push("sign out"));
   render(
     <QueryClientProvider client={new QueryClient()}>
       <UserMenu
@@ -48,8 +52,7 @@ test("UserMenu › signing out first saves the workspace the person leaves from,
   const user = userEvent.setup();
   await user.click(screen.getByRole("button", { name: /Account menu/ }));
   await user.click(await screen.findByRole("menuitem", { name: "Sign out" }));
-  await vi.waitFor(() => expect(signOut).toHaveBeenCalledOnce());
-  expect(saveLastWorkspace).toHaveBeenCalledOnce();
+  await vi.waitFor(() => expect(calls).toEqual(["save ws_b", "sign out"]), { timeout: 4000 });
 });
 
 test("the language icon opens the choices from the keyboard and keeps a save error visible", async () => {
