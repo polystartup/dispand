@@ -50,9 +50,10 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   [`page-security.test.ts`](apps/web/src/server/page-security.test.ts): "a page keeps what it loads and where it sends to its own origin".
 - **An agent's text is shown formatted, and loads nothing.**
   [`AgentText.test.tsx`](apps/web/src/components/chat/AgentText.test.tsx): "it loads nothing from elsewhere: only the app's own files as images, and no raw HTML".
-- **An artifact runs only when its viewer clicks Run, alone in an opaque frame.**
+- **An artifact runs only for a reader who clicked Run on it, alone in an opaque frame**, at that visit and the next ones, until they click Stop.
   [`assistant.spec.ts`](apps/web/e2e/assistant.spec.ts) (end to end): "a generated artifact shows as a card, runs only after Run, in a frame that reaches nothing" and
   "a running artifact's WebRTC reaches no server in Chromium, the only browser that applies the page's connection list".
+  [`show.test.ts`](packages/domain/src/artifacts/show.test.ts): "each person lets an artifact run for themselves, for that version alone, and takes it back".
 - **File downloads never run in the app's origin**: only a sniffed raster image is shown inline.
   [`files.test.ts`](apps/web/src/server/files.test.ts): "an SVG or HTML named .png is served as a download, never inline".
 - **First-run setup creates the initial owner** only with the setup code, and only once.
@@ -94,9 +95,12 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   "conversation readers › a colleague's read under way when its person stops sharing gives nothing written after, wherever it was";
   [`sharing.test.ts`](packages/domain/src/workflows/sharing.test.ts) (who may, a late request, the open pages that close);
   [`shared-chat.test.ts`](packages/domain/src/engine/shared-chat.test.ts) (its sessions and their memory).
-- **A notice about spending, open or closed, is read by who manages the workspace now.** The role is asked at each read, answer and push
-  (`readsNotice`, `spending/items.ts`), so whoever lost it reads none any more; a workflow run's limit per Job stays its starter's.
-  [`items.test.ts`](packages/domain/src/spending/items.test.ts): "a notice of any kind, closed or open, is read while its person manages the workspace: not once they lost the role, and again once it is back";
+- **A notice about spending, open or closed, is the workspace's: whoever manages it now reads it, and no one else.** It is addressed to nobody; the role is
+  asked at each read, answer and push (`isFor`, `spending/items.ts`), so whoever lost it reads none any more. A workflow run's limit per Job is its starter's too, who alone stops the run.
+  [`items.test.ts`](packages/domain/src/spending/items.test.ts): "a notice is the workspace's: each of those who manage it reads, counts and may answer it, no member does, and the first answer settles it for all",
+  "a notice of any kind, closed or open, is read by whoever manages the workspace: not once they lost the role, and again once it is back";
+  [`budget-item.test.ts`](packages/domain/src/spending/budget-item.test.ts): "an item opened again for a manager's own private chat says so to them, and to the others only that a private conversation paused, as each may read it now";
+  [`job-items.test.ts`](packages/domain/src/spending/job-items.test.ts): "job limit item › its push goes once to each device of those who manage the workspace now, in their language, and to a workflow run's starter";
   [`job-items.test.ts`](packages/domain/src/spending/job-items.test.ts): "job limit item › a colleague's scheduled Job of Stem tells its manager only what every member reads on the Job",
   "job limit item › a Job a private conversation consulted says to a manager only that one paused: they let it spend more, and only its person stops it, shared or not".
 - **Reading a run gives no control of it.** What answers, stops, continues or acknowledges a run says itself who may, whoever reads it: a colleague's

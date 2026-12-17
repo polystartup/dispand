@@ -8,10 +8,11 @@ import { setWorkspace, workspaceHeaders } from "../../lib/api.ts";
 import { renderWorkspaceRouter, workspaceA, workspaceB } from "../../test/workspace-router.tsx";
 import { hasWorkspacePicker, WorkspacePickerDialog, WorkspaceSwitcherSlot } from "./WorkspaceSwitcher.tsx";
 
+vi.mock("../../lib/auth-call.ts", () => ({ saveLastWorkspace: async () => null }));
+
 afterEach(() => {
   cleanup();
   setWorkspace(null);
-  localStorage.clear();
 });
 
 test("WorkspaceSwitcher › one workspace shows no switcher", async () => {

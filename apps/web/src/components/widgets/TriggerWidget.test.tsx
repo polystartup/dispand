@@ -62,8 +62,8 @@ test("TriggerWidget with a chat placement starts the Job with the first message"
   fake.runs.stream.mockImplementation(idle);
   const user = mount();
   await user.type(await screen.findByLabelText("Message"), "Anything urgent?{Enter}");
-  await waitFor(() => expect(fake.runs.sendChat.mock.calls[0]![0]).toEqual({ runId: "run_1", text: "Anything urgent?", changeSeen: null }));
-  expect(fake.jobs.start.mock.calls[0]![0]).toEqual({ triggerId: "trigger_1", timezone: localTimezone(), changeSeen: null });
+  await waitFor(() => expect(fake.runs.sendChat.mock.calls[0]![0]).toEqual({ runId: "run_1", text: "Anything urgent?" }));
+  expect(fake.jobs.start.mock.calls[0]![0]).toEqual({ triggerId: "trigger_1", timezone: localTimezone() });
   expect(fake.runs.start).not.toHaveBeenCalled();
 });
 
@@ -82,7 +82,7 @@ test("a chat trigger's composer takes files: one attached before the first messa
   expect(fake.files.hold.mock.calls[0]![0].file.name).toBe("invoice.pdf");
   expect(fake.jobs.start).not.toHaveBeenCalled();
   await user.type(screen.getByLabelText("Message"), "Pay this{Enter}");
-  await waitFor(() => expect(fake.runs.sendChat.mock.calls[0]![0]).toEqual({ runId: "run_1", text: "Pay this", changeSeen: null, attachmentIds: ["att_1"] }));
+  await waitFor(() => expect(fake.runs.sendChat.mock.calls[0]![0]).toEqual({ runId: "run_1", text: "Pay this", attachmentIds: ["att_1"] }));
   await waitFor(() => expect(within(screen.getByLabelText("Message").closest("form")!).queryByText("invoice.pdf")).toBeNull());
 });
 
@@ -201,7 +201,7 @@ test("two widgets for the same trigger keep separate new conversations across na
   expect(within(screen.getByRole("region", { name: "Second mail" })).getByLabelText<HTMLTextAreaElement>("Message").value).toBe("Second draft");
   await user.type(restored.getByLabelText("Message"), "{Enter}");
   await waitFor(() => expect(fake.jobs.start).toHaveBeenCalledTimes(1));
-  await waitFor(() => expect(fake.runs.sendChat.mock.calls[0]?.[0]).toEqual({ runId: "new_run", text: "First draft", changeSeen: null }));
+  await waitFor(() => expect(fake.runs.sendChat.mock.calls[0]?.[0]).toEqual({ runId: "new_run", text: "First draft" }));
 });
 
 test("a button trigger follows the latest Job after navigation and releases selection when it becomes a chat", async () => {
@@ -232,5 +232,5 @@ test("a button trigger follows the latest Job after navigation and releases sele
   fake.jobs.start.mockResolvedValue({ runId: "run_c" });
   fake.runs.sendChat.mockResolvedValue({});
   await user.type(await screen.findByLabelText("Message"), "A fresh conversation{Enter}");
-  await waitFor(() => expect(fake.runs.sendChat.mock.calls[0]?.[0]).toEqual({ runId: "run_c", text: "A fresh conversation", changeSeen: null }));
+  await waitFor(() => expect(fake.runs.sendChat.mock.calls[0]?.[0]).toEqual({ runId: "run_c", text: "A fresh conversation" }));
 });

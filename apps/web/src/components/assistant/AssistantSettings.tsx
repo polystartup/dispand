@@ -1,13 +1,18 @@
 import type { ChatSelection } from "@dispand/domain/harnesses/model";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronDown, Cloud, Terminal } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Sheet, SheetTrigger } from "@/components/ui/sheet";
 import { orpc } from "../../lib/api.ts";
 import { qualifiedName } from "@dispand/domain/plugins/names";
-import { HarnessModelPicker } from "../settings/HarnessModelPicker.tsx";
+import { type Column, HarnessModelPicker } from "../settings/HarnessModelPicker.tsx";
+import { PhoneSettings, PhoneSheetContent, usePhone } from "./PhoneSettings.tsx";
+
+/** The agent picked on a phone: its chat is another component, whose button takes the focus back. */
+let pickedOnPhone: string | undefined;
 
 /** The agent a chat is with, and the harness, model and effort its replies use: the chat's own choice, or the agent's. */
 function useChoice(agentId: string | undefined, selection: ChatSelection | undefined, known?: string) {
@@ -63,56 +68,110 @@ export function AssistantSettings({
 }) {
   const { t } = useTranslation(["assistant", "messages", "common"]);
   const [open, setOpen] = useState(false);
+  const phone = usePhone();
+  const [column, setColumn] = useState<Column | null>(null);
+  const openedRef = useRef<Column>(null);
+  const button = useRef<HTMLButtonElement>(null);
   const { agents, agent, harness, harnessId, name, model, effort, resolvedEffort, label } = useChoice(agentId, selection);
   const isDefault =
     !selection ||
     (harnessId === agent?.harnessId &&
       (model ?? harness?.model) === (agent.model ?? harness?.model) &&
       resolvedEffort === (agent.effort ?? harness?.effort ?? null));
+  const scope = agent ? t(isDefault ? "agentDefault" : "thisConversation") : null;
+  function toggle(next: boolean) {
+    setOpen(next);
+    if (next) return;
+    setColumn(null);
+    openedRef.current = null;
+  }
+  useEffect(() => {
+    if (pickedOnPhone !== agentId) return;
+    pickedOnPhone = undefined;
+    button.current?.focus();
+  }, [agentId]);
+  const agentsAlert = agents.isError && (
+    <p role="alert" className="p-3 text-sm text-danger">
+      {t("agentsFailed")}
+    </p>
+  );
+  const errorAlert = error && (
+    <p role="alert" className="px-3 py-2 text-sm text-danger">
+      {error}
+    </p>
+  );
+  const picker = (
+    <HarnessModelPicker
+      agentPicker={{
+        agents: agents.data ?? [],
+        selectedId: agentId,
+        onSelect: (id) => {
+          if (phone) toggle(false);
+          if (id === agentId) return;
+          if (phone) pickedOnPhone = id;
+          onPickAgent(id);
+        },
+      }}
+      harnessId={harnessId}
+      model={model ?? ""}
+      effort={effort ?? null}
+      disabledModelSelection={!agent || disabled || saving}
+      onChange={(id, next, nextEffort) => onChange({ harnessId: id, model: next.trim() || null, effort: nextEffort })}
+      onEffortChange={(level) => onChange({ harnessId, model: model ?? null, effort: level })}
+      oneColumn={
+        phone
+          ? {
+              onPick: () => setColumn(null),
+              render: (parts) => (
+                <PhoneSettings
+                  {...parts}
+                  column={column}
+                  onColumn={setColumn}
+                  openedRef={openedRef}
+                  scope={scope}
+                  alerts={
+                    <>
+                      {agentsAlert}
+                      {errorAlert}
+                    </>
+                  }
+                />
+              ),
+            }
+          : undefined
+      }
+    />
+  );
+  const Root = phone ? Sheet : Popover;
+  const Trigger = phone ? SheetTrigger : PopoverTrigger;
   return (
-    <Popover open={open} onOpenChange={setOpen}>
+    <Root open={open} onOpenChange={toggle}>
       <div className="flex flex-wrap items-center gap-x-1">
-        <PopoverTrigger asChild>
-          <Button type="button" variant="ghost" className="max-w-full gap-1.5 px-2 text-muted">
+        <Trigger asChild>
+          <Button ref={button} type="button" variant="ghost" className="max-w-full gap-1.5 px-2 text-muted">
             {label}
             <span className="sr-only">{t("settings", { assistant: name })}</span>
             <ChevronDown aria-hidden className="size-3 shrink-0" />
           </Button>
-        </PopoverTrigger>
-        {agent && <span className="text-xs text-muted">{t(isDefault ? "agentDefault" : "thisConversation")}</span>}
+        </Trigger>
+        {scope && <span className="text-xs text-muted">{scope}</span>}
       </div>
-      <PopoverContent
-        side="top"
-        collisionPadding={8}
-        aria-label={t("conversationPicker")}
-        className="max-h-[var(--radix-popover-content-available-height)] w-[48rem] overflow-auto rounded-xl border border-line p-0"
-      >
-        {agents.isError && (
-          <p role="alert" className="p-3 text-sm text-danger">
-            {t("agentsFailed")}
-          </p>
-        )}
-        <HarnessModelPicker
-          agentPicker={{
-            agents: agents.data ?? [],
-            selectedId: agentId,
-            onSelect: (id) => {
-              if (id !== agentId) onPickAgent(id);
-            },
-          }}
-          harnessId={harnessId}
-          model={model ?? ""}
-          effort={effort ?? null}
-          disabledModelSelection={!agent || disabled || saving}
-          onChange={(id, next, nextEffort) => onChange({ harnessId: id, model: next.trim() || null, effort: nextEffort })}
-          onEffortChange={(level) => onChange({ harnessId, model: model ?? null, effort: level })}
-        />
-        {error && (
-          <p role="alert" className="px-3 py-2 text-sm text-danger">
-            {error}
-          </p>
-        )}
-      </PopoverContent>
-    </Popover>
+      {phone ? (
+        <PhoneSheetContent column={column} onBack={() => setColumn(null)}>
+          {picker}
+        </PhoneSheetContent>
+      ) : (
+        <PopoverContent
+          side="top"
+          collisionPadding={8}
+          aria-label={t("conversationPicker")}
+          className="max-h-[var(--radix-popover-content-available-height)] w-[48rem] overflow-auto rounded-xl border border-line p-0"
+        >
+          {agentsAlert}
+          {picker}
+          {errorAlert}
+        </PopoverContent>
+      )}
+    </Root>
   );
 }

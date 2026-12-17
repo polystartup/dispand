@@ -949,21 +949,33 @@ test("a generated artifact shows as a card, runs only after Run, in a frame that
   await expect.poll(() => reached).toEqual([`${PROBE}/control`, `${PROBE}/control.js`]);
   await control.close();
 
-  // From history: the card again, nothing run, no tool call; Run renders the stored code.
+  // From history: it runs by itself, as its reader said once, with no tool call.
   const runId = new URL(page.url()).searchParams.get("run")!;
   const shown = async () =>
     (await rpc<{ rows: { details: { tool?: string } }[] }>(page, "audit/list", { jobId: runId, action: "platform.call" })).rows.filter(
       (entry) => entry.details.tool === "artifact_show",
     );
   expect(await shown()).toHaveLength(1);
+  const saved = (given: boolean) =>
+    page.waitForResponse((res) => res.url().endsWith("/api/rpc/artifacts/setConsent") && res.ok() && res.request().postData()!.includes(`"given":${given}`));
   await page.reload();
-  await expect(card).toBeVisible();
-  await expect(page.locator("iframe")).toHaveCount(0);
-  await card.getByRole("button", { name: "Run", exact: true }).click();
-  await page.getByRole("dialog", { name: "Run this artifact?" }).getByRole("button", { name: "Run", exact: true }).click();
   await expect(frame.locator("#chart rect")).toHaveCount(5);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
   expect(model!.requests).toHaveLength(before + 2);
   expect(await shown()).toHaveLength(1);
+  // Stop removes it at once, and it stays stopped: the card again, none of its code read, and Run asks again.
+  const stopped = saved(false);
+  await card.getByRole("button", { name: "Stop", exact: true }).click();
+  await expect(page.locator("iframe")).toHaveCount(0);
+  await expect(card.getByRole("button", { name: "Run", exact: true })).toBeFocused();
+  await stopped;
+  const readBefore = codeReads;
+  await page.reload();
+  await expect(card.getByRole("button", { name: "Run", exact: true })).toBeVisible();
+  await expect(page.locator("iframe")).toHaveCount(0);
+  expect(codeReads).toBe(readBefore);
+  await card.getByRole("button", { name: "Run", exact: true }).click();
+  await expect(page.getByRole("dialog", { name: "Run this artifact?" })).toBeVisible();
 });
 
 test("a running artifact's WebRTC reaches no server in Chromium, the only browser that applies the page's connection list", async ({ page }) => {

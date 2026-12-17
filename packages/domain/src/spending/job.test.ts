@@ -92,6 +92,23 @@ test("a Job's spend by step, with its size estimate, and whose personal subscrip
   expect((await call(router.spending.job, { runId: "run_job" }, { context: manager })).subscription).toEqual({ yours: false, name: null });
 });
 
+test("a Job names the models that answered each step, first used first, a personal subscription's too", async () => {
+  const owner = await ownerContext();
+  const harnessId = await writer(owner);
+  await job(owner, "run_models", harnessId, [{}, { placement: { kind: "personal", enrollmentId: "e", actorId: owner.ownerId } }]);
+  const at = (second: number) => new Date(Date.UTC(2026, 10, 7, 9, 0, second));
+  const made = (id: string, step: number, model: string, second: number, over = {}) =>
+    call$(owner, { id, runId: "run_models", stepRunId: `run_models_${step}`, costMicros: 0, model, at: at(second), ...over });
+  await owner.db
+    .insert(spendingCalls)
+    .values([made("m_1", 1, "z-large", 1), made("m_2", 1, "a-small", 2), made("m_3", 1, "z-large", 3), made("m_4", 2, "own", 4, { personal: true })]);
+  expect((await call(router.spending.job, { runId: "run_models" }, { context: owner })).models).toEqual([
+    { stepRunId: "run_models_1", model: "z-large" },
+    { stepRunId: "run_models_1", model: "a-small" },
+    { stepRunId: "run_models_2", model: "own" },
+  ]);
+});
+
 test("a paused Job names each limit holding it once, with its reset; its limit per Job, without one", async () => {
   const owner = await ownerContext();
   const harnessId = await writer(owner);
@@ -116,7 +133,7 @@ test("a paused Job names each limit holding it once, with its reset; its limit p
       cents: 5_000,
       resetsAt: month.end,
       never: false,
-      told: null,
+      chosen: null,
       id: null,
       // Its steps' marks name no budget: the workspace's holds them.
       waiting: { jobs: 1, chats: 0, consults: 0, workflowRuns: 0, pollItems: 0, tableChanges: 0 },
@@ -128,31 +145,29 @@ test("a paused Job names each limit holding it once, with its reset; its limit p
       cents: 1,
       resetsAt: day.end,
       never: false,
-      told: null,
+      chosen: null,
       id: "agent_writer",
       waiting: { jobs: 0, chats: 0, consults: 0, workflowRuns: 0, pollItems: 0, tableChanges: 0 },
     },
   ]);
-  // Writer's day reached its Inbox item, to the owner: told, then waiting.
+  // Writer's day has its Inbox item: nothing while it waits, then what its answerer chose.
   const [owner$] = await owner.db.select({ name: user.name }).from(user).where(eq(user.id, owner.ownerId));
   await owner.db.insert(questions).values({
     id: "q_reached",
-    ownerId: owner.ownerId,
-    addresseeId: owner.ownerId,
     spendingId: "spend_day",
     placement: "notifications",
     kind: "notice",
     payload: { kind: "notice", notice: "reached", period: "day", end: day.end.toISOString(), timeZone: "UTC" } as never,
     status: "pending",
   });
-  const told = async () => (await call(router.spending.job, { runId: "run_held" }, { context: owner })).holds.map((h) => ("told" in h ? h.told : null));
+  const chosen = async () => (await call(router.spending.job, { runId: "run_held" }, { context: owner })).holds.map((h) => ("chosen" in h ? h.chosen : null));
   const item = { name: owner$!.name, period: "day", end: day.end.toISOString(), timeZone: "UTC" };
-  expect(await told()).toEqual([null, { ...item, answer: null }]);
+  expect(await chosen()).toEqual([null, null]);
   await owner.db
     .update(questions)
     .set({ status: "answered", answer: { kind: "notice", action: "waited" } as never, answeredBy: { type: "user", userId: owner.ownerId } })
     .where(eq(questions.id, "q_reached"));
-  expect(await told()).toEqual([null, { ...item, answer: { kind: "notice", action: "waited" } }]);
+  expect(await chosen()).toEqual([null, { ...item, answer: { kind: "notice", action: "waited" } }]);
   // A next call bigger than Writer's whole day: no reset lets it go.
   // Its two steps' next calls differ: Writer's day is told once, as never fitting.
   await job(owner, "run_never", harnessId, [{ pendingAction: atBudget }, { pendingAction: { ...atBudget, need: 20_000 } }]);

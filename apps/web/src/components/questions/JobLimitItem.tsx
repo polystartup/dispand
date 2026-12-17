@@ -6,11 +6,12 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { orpc } from "../../lib/api.ts";
 import { useFormat } from "../../lib/format.ts";
+import { answeredByAnother, answeredFirst, type OnDone } from "../../lib/refusal.ts";
 import { amountText, MAX_CENTS, MoneyInput, parseCents } from "../spending/MoneyInput.tsx";
 import type { NoticeEntry } from "./NoticeItem.tsx";
 
 type JobLimit = Extract<NoticeEntry["notice"], { notice: "jobLimit" }>;
-type Job = NonNullable<NoticeEntry["jobLimit"]>["jobs"][number];
+type Jobs = NonNullable<NoticeEntry["jobLimit"]>;
 
 /** Each control full width on a phone, stacked, and at least 44 px tall there. */
 const control = "min-h-11 w-full sm:min-h-0 sm:w-auto";
@@ -20,10 +21,10 @@ const control = "min-h-11 w-full sm:min-h-0 sm:w-auto";
  * limit, those that joined since the person opened it marked as new; "Let them go on, up to [$10]
  * each" for these Jobs only, and "Stop these 3 Jobs" once confirmed. Each answer names the Jobs
  * shown, and acts on no other. A workflow run's limit holds all its agent steps, so its item is only
- * stopped here; a Job another person's conversation consulted is only let go on (`mayStop`), and not shown
- * when that conversation is private.
+ * stopped here (`mayLetGoOn`), by its starter alone; a Job another person's conversation consulted is only let go on
+ * (`mayStop`), and not shown when that conversation is private.
  */
-export function JobLimitItem({ questionId, notice, jobs, onDone }: { questionId: string; notice: JobLimit; jobs: Job[]; onDone?: (said: string) => void }) {
+export function JobLimitItem({ questionId, notice, jobs, mayLetGoOn, onDone }: Jobs & { questionId: string; notice: JobLimit; onDone?: OnDone }) {
   const { t, i18n } = useTranslation("questions");
   const format = useFormat();
   const id = useId();
@@ -44,6 +45,7 @@ export function JobLimitItem({ questionId, notice, jobs, onDone }: { questionId:
   const letGoOn = useMutation(
     orpc.questions.letGoOn.mutationOptions({
       onSuccess: (done, input) => onDone?.(t("jobLimit.said.letGoOn", { count: done.jobs, amount: format.money.limit(input.cents) })),
+      onError: answeredByAnother(onDone),
     }),
   );
   const stop = useMutation(
@@ -52,6 +54,7 @@ export function JobLimitItem({ questionId, notice, jobs, onDone }: { questionId:
         setStopping(null);
         onDone?.(t("jobLimit.said.stopped", { count: done.jobs }));
       },
+      onError: answeredByAnother(onDone),
     }),
   );
   if (count === 0) return null;
@@ -64,7 +67,7 @@ export function JobLimitItem({ questionId, notice, jobs, onDone }: { questionId:
         <ul aria-label={t("jobLimit.jobs")} className="flex flex-col">
           {jobs.map((j) => (
             <li key={j.runId} className="flex flex-wrap items-center gap-x-2 text-[13px]">
-              {/* No link: its addressee decides on it from here. */}
+              {/* No link: its reader decides on it from here. */}
               <span className="inline-flex min-h-11 items-center sm:min-h-0">{t("jobLimit.job", { time: format.dateTimeSeconds(j.startedAt!) })}</span>
               <span className="text-muted">{t("jobLimit.spent", { amount: format.money.spend(j.spentMicros!), limit: format.money.limit(j.limitCents) })}</span>
               {!first.has(j.runId) && <span className="rounded-full bg-hover px-2 py-0.5 text-[12px] font-medium">{t("jobLimit.new")}</span>}
@@ -72,9 +75,8 @@ export function JobLimitItem({ questionId, notice, jobs, onDone }: { questionId:
           ))}
         </ul>
       )}
-      {source.kind === "workflowRun" ? (
-        <p className="text-[13px]">{t("jobLimit.workflowRun")}</p>
-      ) : (
+      {source.kind === "workflowRun" && <p className="text-[13px]">{t("jobLimit.workflowRun")}</p>}
+      {mayLetGoOn && (
         <form
           className="flex flex-col gap-2 sm:flex-row sm:items-end"
           onSubmit={(e) => {
@@ -100,13 +102,13 @@ export function JobLimitItem({ questionId, notice, jobs, onDone }: { questionId:
           </Button>
         </form>
       )}
-      {source.kind !== "workflowRun" && (
+      {mayLetGoOn && (
         <p id={`${id}-only`} className="text-[13px] text-muted">
           {t("jobLimit.only", { count })}
           {source.kind === "trigger" && ` ${t("jobLimit.newKeep", { trigger: source.name ?? "" })}`}
         </p>
       )}
-      {source.kind !== "workflowRun" && !valid && (
+      {mayLetGoOn && !valid && (
         <p id={`${id}-invalid`} className="text-[13px] text-danger">
           {t("jobLimit.invalid", { limit, max: format.money.limit(MAX_CENTS) })}
         </p>
@@ -130,7 +132,7 @@ export function JobLimitItem({ questionId, notice, jobs, onDone }: { questionId:
               <DialogDescription>{t("jobLimit.confirm.text", { count: frozen })}</DialogDescription>
               {stop.isError && (
                 <p role="alert" className="text-[13px] text-danger">
-                  {t("jobLimit.failed")}
+                  {answeredFirst(stop.error) ?? t("jobLimit.failed")}
                 </p>
               )}
               <div className="flex flex-col gap-2 sm:flex-row sm:justify-end">
@@ -163,7 +165,7 @@ export function JobLimitItem({ questionId, notice, jobs, onDone }: { questionId:
       </div>
       {letGoOn.isError && (
         <p role="alert" className="text-[13px] text-danger">
-          {t("jobLimit.failed")}
+          {answeredFirst(letGoOn.error) ?? t("jobLimit.failed")}
         </p>
       )}
     </>

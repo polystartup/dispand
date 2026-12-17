@@ -1,9 +1,10 @@
+import { permissionsOf } from "./test-support.ts";
 import { runnerServerName } from "../engine/tooling.ts";
 import { call } from "@orpc/server";
 import { and, eq } from "drizzle-orm";
 import { JOB_STEP } from "../engine/job-def.ts";
 import { expect, onTestFinished, test } from "vitest";
-import { agentTools, audit, questions, runs, stepRuns, tools } from "../db/schema.ts";
+import { audit, questions, runs, stepRuns, tools } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
 import { runnerWithClis, ownerContext } from "../runners/test-support.ts";
 import { captureTelemetry } from "../telemetry/testing.ts";
@@ -54,13 +55,7 @@ async function setup() {
     remember: { scopes: ["run", "always"], subject },
   });
   const state = async () => (await context.db.select().from(runs).where(eq(runs.id, runId)))[0]!.remembered;
-  const saved = async () =>
-    (
-      await context.db
-        .select()
-        .from(agentTools)
-        .where(and(eq(agentTools.agentId, agent.id), eq(agentTools.toolId, tool!.id)))
-    )[0]!;
+  const saved = () => permissionsOf(context.db, agent.id, tool!.id);
   return { context, agent, trigger, runId, subject, by, state, saved, step: step! };
 }
 

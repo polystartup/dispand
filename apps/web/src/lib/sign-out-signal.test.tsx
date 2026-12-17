@@ -33,7 +33,7 @@ test("a sign-out announced by another tab leaves for the sign-in page and forget
   expect(view.getByText("Sam")).toBeTruthy();
   announceSessionChange("signed-out");
   await vi.waitFor(() => expect(queryClient.getQueryCache().getAll()).toEqual([]));
-  expect(navigate).toHaveBeenCalledWith({ to: "/login" });
+  expect(navigate).toHaveBeenCalledWith({ to: "/login", search: { w: undefined } });
   expect(await view.findByText("no handover")).toBeTruthy();
 });
 
