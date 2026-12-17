@@ -21,11 +21,19 @@ export const PAGE_CSP = [
   "frame-ancestors 'none'",
 ].join("; ");
 
+/**
+ * The origins a page, and an artifact's frame in it, may connect to, whatever the way. Any web address may be
+ * opened (the links people follow, a sign-in elsewhere): `PAGE_CSP` decides what is loaded. What this closes is
+ * WebRTC, which no CSP covers and which isn't a web address. Chromium alone applies it (docs/security/browser.md).
+ */
+export const CONNECTION_ALLOWLIST = '(response-origin "https://*:*/*" "http://*:*/*"); redirects=allow';
+
 /** Adds the page policy to an HTML response that has none of its own (a served file keeps its sandbox). */
 export function withPageSecurity(response: Response): Response {
   if (!response.headers.get("content-type")?.startsWith("text/html") || response.headers.has("content-security-policy")) return response;
   const headers = new Headers(response.headers);
   headers.set("content-security-policy", PAGE_CSP);
+  headers.set("connection-allowlist", CONNECTION_ALLOWLIST);
   headers.set("x-content-type-options", "nosniff");
   headers.set("referrer-policy", "same-origin");
   return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
