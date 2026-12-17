@@ -1,20 +1,18 @@
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { ORPCError } from "@orpc/server";
+import { and, eq, getTableColumns, inArray, notExists, notInArray, type SQL, sql } from "drizzle-orm";
 import { lockAgents } from "../engine/step-rows.ts";
 import { z } from "zod";
 import { createHash } from "node:crypto";
 import type { Db, Tx } from "../db/client.ts";
-import {
-  agents,
-  agentSkills,
-  agentSkillToolPermissions,
-  agentTools,
-  plugins,
-  skillPackages,
-  skillPackageTools,
-  tools,
-  workspaceSettings,
-} from "../db/schema.ts";
+import { agents, agentSkills, agentToolDecisions, agentTools, plugins, skillPackages, skillPackageTools, tools, workspaceSettings } from "../db/schema.ts";
+import { message } from "../messages/index.ts";
+import { defaultUnasked } from "../tools/catalog.ts";
 import type { ToolAction } from "../tools/mcp.ts";
+
+// What each agent may do with its tools' actions (Run, Ask or Off), as saved (`agent_tool_decisions`): every read and write
+// of it goes through here (`tool-ask-only.test.ts`). Other files read `agent_tools` only for which tools an agent chose.
+
+type ToolRow = typeof tools.$inferSelect;
 
 type TargetOf = {
   kind: string;
@@ -58,19 +56,51 @@ export async function strictPermissionsOf(db: Db | Tx, workspaceId: string): Pro
 /** The revision a proposal's frozen lists are bound to: the agent changes with their approval, the tool must not. */
 export const FROZEN_REVISION = -1;
 
-/** A tool's strict target for one agent (and the skill package a choice came with), or null when its last listing failed. */
-export type StrictTargets = (tool: TargetOf & { pluginId: string | null; actionsError: string | null }, packageId?: string) => string | null;
+/** How an agent has a tool: chosen for it, or with the skill packages of its own that bring it, each with its files' fingerprint. */
+type Held = { chosen: boolean; files: (string | null)[] };
+
+/** How the agent has each of these tools; nothing for one it hasn't, such as one a skill picked for one message brings. */
+async function heldTools(db: Db | Tx, agentId: string, toolIds: string[]): Promise<Map<string, Held>> {
+  const held = new Map<string, Held>();
+  if (!toolIds.length) return held;
+  const chosen = await db
+    .select({ id: agentTools.toolId })
+    .from(agentTools)
+    .where(and(eq(agentTools.agentId, agentId), inArray(agentTools.toolId, toolIds)));
+  const brought = await db
+    .select({ id: skillPackageTools.toolId, files: skillPackages.fingerprint })
+    .from(agentSkills)
+    .innerJoin(agents, eq(agents.id, agentSkills.agentId))
+    .innerJoin(skillPackages, and(eq(skillPackages.id, agentSkills.packageId), eq(skillPackages.workspaceId, agents.workspaceId)))
+    .innerJoin(skillPackageTools, eq(skillPackageTools.packageId, skillPackages.id))
+    .where(and(eq(agentSkills.agentId, agentId), inArray(skillPackageTools.toolId, toolIds)));
+  for (const { id } of chosen) held.set(id, { chosen: true, files: [] });
+  for (const { id, files } of brought) {
+    const had = held.get(id) ?? { chosen: false, files: [] };
+    held.set(id, { ...had, files: [...had.files, files] });
+  }
+  return held;
+}
+
+/** What a tool's skills were reviewed as: their files, each package's. One the agent chose isn't tied to any. */
+function filesOf(held: Held | undefined): string | null {
+  if (!held || held.chosen) return null;
+  if (held.files.length === 1) return held.files[0]!;
+  return JSON.stringify(held.files.map((f) => f ?? "").sort((a, b) => a.localeCompare(b)));
+}
+
+/** A tool's strict target for one agent, or null when its last listing failed. */
+export type StrictTargets = (tool: TargetOf & { id: string; pluginId: string | null; actionsError: string | null }) => string | null;
 
 /**
- * Under strict permissions, what the agent's choices are bound to; null without strict permissions.
+ * Under strict permissions, what the agent's Runs are bound to; null without strict permissions.
  * `revision`: the agent configuration a Job runs (its snapshot's), when not the current one.
  */
 export async function strictTargets(
   db: Db | Tx,
   workspaceId: string,
   agentId: string,
-  toolRows: { pluginId: string | null }[],
-  packageIds: string[],
+  toolRows: { id: string; pluginId: string | null }[],
   revision?: number,
 ): Promise<StrictTargets | null> {
   if (!(await strictPermissionsOf(db, workspaceId))) return null;
@@ -92,69 +122,110 @@ export async function strictTargets(
         ).map((p) => [p.id, p.sha])
       : [],
   );
-  const fingerprints = new Map(
-    packageIds.length
-      ? (
-          await db
-            .select({ id: skillPackages.id, fingerprint: skillPackages.fingerprint })
-            .from(skillPackages)
-            .where(and(inArray(skillPackages.id, packageIds), eq(skillPackages.workspaceId, workspaceId)))
-        ).map((p) => [p.id, p.fingerprint])
-      : [],
+  const held = await heldTools(
+    db,
+    agentId,
+    toolRows.map((t) => t.id),
   );
-  return (tool, packageId) =>
+  return (tool) =>
     tool.actionsError !== null || !agent
       ? null
       : toolPermissionTarget(tool, {
           agentRevision: agent.revision,
           pluginCommit: (tool.pluginId && commits.get(tool.pluginId)) ?? null,
-          skillFingerprint: (packageId && fingerprints.get(packageId)) ?? null,
+          skillFingerprint: filesOf(held.get(tool.id)),
         });
 }
 
+/** A decision as saved, with its tool's revision in that same read: a tool moved since its own row was read is another one. */
+const DECISION = { ...getTableColumns(agentToolDecisions), toolRevision: tools.permissionRevision };
+type Decision = typeof agentToolDecisions.$inferSelect & { toolRevision: number };
+
 /**
- * The one rule for a stored choice's grants: without strict permissions they hold; with them,
- * only for the strict target they were written for. A stale choice asks again; its Off stays.
+ * The one rule for a saved Run: it holds for the tool as it was read with it and, with strict permissions, for what was reviewed
+ * when it was given. One that doesn't asks; an Off and an Ask are bound to nothing.
  */
-export function heldUnasked(
-  strict: StrictTargets | null,
-  row: { unasked: string[]; strictTarget: string | null },
-  tool: Parameters<StrictTargets>[0],
-  packageId?: string,
-): string[] {
-  if (!strict) return row.unasked;
-  const current = strict(tool, packageId);
-  return current !== null && current === row.strictTarget ? row.unasked : [];
+const holds = (strict: StrictTargets | null, row: Decision, tool: Parameters<StrictTargets>[0]) => {
+  if (row.decision !== "run" || row.toolRevision !== tool.permissionRevision) return false;
+  if (!strict) return true;
+  const current = strict(tool);
+  return current !== null && current === row.strictTarget;
+};
+
+/** The agent's decisions as saved, whether its Runs still hold or not: for each of its tools, action by action. */
+export function storedPermissions(db: Db | Tx, agentId: string): Promise<Decision[]> {
+  return db
+    .select(DECISION)
+    .from(agentToolDecisions)
+    .innerJoin(tools, eq(tools.id, agentToolDecisions.toolId))
+    .where(eq(agentToolDecisions.agentId, agentId))
+    .orderBy(agentToolDecisions.toolId, agentToolDecisions.action);
+}
+
+/**
+ * What the agent may do now with each of `toolRows`: the actions it runs unasked, those that are Off, and those that ask
+ * because someone decided so, or let them run before; one in none of the three asks as nobody decided. An Off holds
+ * however the agent comes by the tool; a Run, only for one that is its own. `revision`: as in `strictTargets`.
+ */
+export async function savedPermissions(
+  db: Db | Tx,
+  of: { workspaceId: string; agentId: string; toolRows: ToolRow[]; revision?: number },
+): Promise<Map<string, { chosen: boolean; unasked: string[]; denied: string[]; asks: string[] }>> {
+  const { workspaceId, agentId, toolRows, revision } = of;
+  const stored = await storedPermissions(db, agentId);
+  const held = await heldTools(
+    db,
+    agentId,
+    toolRows.map((t) => t.id),
+  );
+  const strict = await strictTargets(db, workspaceId, agentId, toolRows, revision);
+  return new Map(
+    toolRows.map((tool) => {
+      const rows = stored.filter((r) => r.toolId === tool.id);
+      const names = (which: (row: Decision) => boolean) => rows.filter(which).map((r) => r.action);
+      const runs = (row: Decision) => held.has(tool.id) && holds(strict, row, tool);
+      return [
+        tool.id,
+        {
+          chosen: held.get(tool.id)?.chosen ?? false,
+          unasked: names(runs),
+          denied: names((r) => r.decision === "off"),
+          asks: names((r) => r.decision !== "off" && !runs(r)),
+        },
+      ];
+    }),
+  );
+}
+
+/**
+ * What each agent that chose the tool itself may run unasked now, by agent. Their decisions are read in one statement: a poll
+ * needs all of them at the same moment. One that has the tool only with a skill isn't here, whatever it may run: no poll
+ * reads for it.
+ */
+export async function unaskedByAgent(db: Db | Tx, workspaceId: string, tool: ToolRow): Promise<Map<string, string[]>> {
+  const rows = await db
+    .select({ agentId: agentTools.agentId, saved: agentToolDecisions, toolRevision: tools.permissionRevision })
+    .from(agentTools)
+    .innerJoin(tools, eq(tools.id, agentTools.toolId))
+    .leftJoin(agentToolDecisions, and(eq(agentToolDecisions.agentId, agentTools.agentId), eq(agentToolDecisions.toolId, agentTools.toolId)))
+    .where(eq(agentTools.toolId, tool.id));
+  const unasked = new Map<string, string[]>();
+  for (const agentId of new Set(rows.map((r) => r.agentId))) {
+    const strict = await strictTargets(db, workspaceId, agentId, [tool]);
+    unasked.set(
+      agentId,
+      rows.flatMap((r) => (r.agentId === agentId && r.saved && holds(strict, { ...r.saved, toolRevision: r.toolRevision }, tool) ? [r.saved.action] : [])),
+    );
+  }
+  return unasked;
 }
 
 export const Permission = z.enum(["run", "ask", "off"]);
 export type Permission = z.infer<typeof Permission>;
 type Change = { agentId: string; toolId: string; action: string; permission: Permission };
 
-type Lists = { actions: { name: string }[]; unasked: string[]; denied: string[]; disabled: string[] };
-
 /** A permission written: whether it wasn't so already. */
 type Written = { changed: boolean };
-
-const sameNames = (a: string[], b: string[]) => a.every((name) => b.includes(name)) && b.every((name) => a.includes(name));
-
-/**
- * Whether the lists written are others than the stored ones, or than what of these still held (`held`): a grant strict permissions had
- * stopped honouring may still run a conversation begun before, so one that goes is a change, and so is one that holds again.
- */
-const differs = (row: Pick<Lists, "unasked" | "denied"> | undefined, held: string[], to: Pick<Lists, "unasked" | "denied">) =>
-  [row?.unasked ?? [], held].some((names) => !sameNames(names, to.unasked)) || !sameNames(row?.denied ?? [], to.denied);
-
-/** The two lists after `to`, or null when it may not be written. */
-function changed(row: Lists | undefined, to: Change, remembering: boolean): { unasked: string[]; denied: string[] } | null {
-  if (!row?.actions.some((a) => a.name === to.action) || row.disabled.includes(to.action) || (remembering && row.denied.includes(to.action))) return null;
-  // Forget stale positive grants, but keep Off until it is explicitly changed.
-  const names = [...new Set([...row.actions.map((a) => a.name), ...row.unasked.filter((name) => row.disabled.includes(name))])];
-  const unasked = names.filter((name) => (name === to.action ? to.permission === "run" : row.unasked.includes(name)));
-  const denied = row.denied.filter((name) => name !== to.action);
-  if (to.permission === "off") denied.push(to.action);
-  return { unasked, denied };
-}
 
 /** The agent's skill packages that require the tool: what gives it a tool it didn't choose. */
 export function packagesRequiring(db: Db | Tx, workspaceId: string, agentId: string, toolId: string) {
@@ -167,97 +238,61 @@ export function packagesRequiring(db: Db | Tx, workspaceId: string, agentId: str
     .where(and(eq(agentSkills.agentId, agentId), eq(agents.workspaceId, workspaceId), eq(skillPackages.workspaceId, workspaceId)));
 }
 
-/** Owner changes may enable an action; remembering a pending approval must not re-enable it. */
+/**
+ * Owner changes may turn an action that is Off on again; remembering a pending approval must not. The tool's other actions stay as they are.
+ */
 async function writePermission(db: Db | Tx, workspaceId: string, to: Change, remembering: boolean): Promise<Written | null> {
   return db.transaction(async (tx) => {
     // Its agent first (`lockAgents`), before its entries, packages and tools, as an agent's save and deletion take them.
     await lockAgents(tx, and(eq(agents.id, to.agentId), eq(agents.workspaceId, workspaceId)), "share");
-    const [found] = await tx
-      .select({ tool: tools, workspaceId: agents.workspaceId, unasked: agentTools.unasked, denied: agentTools.denied, strictTarget: agentTools.strictTarget })
+    const [chosen] = await tx
+      .select({ id: agentTools.toolId })
       .from(agentTools)
       .innerJoin(agents, eq(agents.id, agentTools.agentId))
-      .innerJoin(tools, eq(tools.id, agentTools.toolId))
-      .where(
-        and(
-          eq(agentTools.agentId, to.agentId),
-          eq(agentTools.toolId, to.toolId),
-          eq(agents.workspaceId, workspaceId),
-          eq(tools.workspaceId, workspaceId),
-          inArray(tools.kind, ["http", "runner"]),
-        ),
-      )
+      .where(and(eq(agentTools.agentId, to.agentId), eq(agentTools.toolId, to.toolId), eq(agents.workspaceId, workspaceId)))
       .for("update", { of: agentTools });
-    if (!found) return writeSkillPermission(tx, workspaceId, to, remembering);
-    const { tool } = found;
-    const strict = await strictTargets(tx, workspaceId, to.agentId, [tool], []);
-    // A stale choice's grants don't ride along with this one.
-    const unasked = heldUnasked(strict, found, tool);
-    const held = { actions: tool.actions, disabled: tool.disabled, denied: found.denied, unasked };
-    const lists = changed(held, to, remembering);
-    if (!lists) return null;
-    await tx
-      .update(agentTools)
-      .set({ ...lists, strictTarget: strict?.(tool) ?? null })
-      .where(and(eq(agentTools.agentId, to.agentId), eq(agentTools.toolId, to.toolId)));
-    return { changed: differs(found, held.unasked, lists) };
+    // Locked too when only skills bring it: a setup save dropping the package, or a package save dropping the tool, waits.
+    const brought = chosen
+      ? []
+      : await packagesRequiring(tx, workspaceId, to.agentId, to.toolId).for("update", { of: [agentSkills, skillPackages, skillPackageTools] });
+    if (!chosen && !brought.length) return null;
+    // Held: a listing that drops the action ends its Run after this, never before (`endUnlistedRuns`).
+    const [tool] = await tx
+      .select()
+      .from(tools)
+      .where(and(eq(tools.id, to.toolId), eq(tools.workspaceId, workspaceId), inArray(tools.kind, ["http", "runner"])))
+      .for("share");
+    if (!tool?.actions.some((a) => a.name === to.action) || tool.disabled.includes(to.action)) return null;
+    const { agentId, toolId, action, permission: decision } = to;
+    const [was] = await tx
+      .select(DECISION)
+      .from(agentToolDecisions)
+      .innerJoin(tools, eq(tools.id, agentToolDecisions.toolId))
+      .where(and(eq(agentToolDecisions.agentId, agentId), eq(agentToolDecisions.toolId, toolId), eq(agentToolDecisions.action, action)));
+    if (remembering && was?.decision === "off") return null;
+    const strict = await strictTargets(tx, workspaceId, agentId, [tool]);
+    await decide(tx, [{ agentId, toolId, action, ...(decision === "run" ? runOn(tool, strict) : { decision }) }]);
+    // A Run that had stopped holding may still run in a conversation begun before: one that goes is a change, and so is one that holds again.
+    return { changed: (was?.decision ?? "ask") !== decision || (decision === "run" && !holds(strict, was!, tool)) };
   });
 }
 
-/**
- * A tool the agent gets only with skill packages: one row per such package, bound to the tool's
- * current target. A row written for another target holds nothing: the tool asks again.
- */
-async function writeSkillPermission(tx: Tx, workspaceId: string, to: Change, remembering: boolean): Promise<Written | null> {
-  // Locked like `agent_tools` above: a setup save dropping the package, or a package save dropping the tool, waits.
-  const packages = await packagesRequiring(tx, workspaceId, to.agentId, to.toolId).for("update", { of: [agentSkills, skillPackages, skillPackageTools] });
-  if (!packages.length) return null;
-  const [tool] = await tx
-    .select()
-    .from(tools)
-    .where(and(eq(tools.id, to.toolId), eq(tools.workspaceId, workspaceId), inArray(tools.kind, ["http", "runner"])));
-  if (!tool) return null;
-  const target = toolPermissionTarget(tool);
-  const ids = packages.map((p) => p.id);
-  const strict = await strictTargets(tx, workspaceId, to.agentId, [tool], ids);
-  const saved = (
-    await tx
-      .select()
-      .from(agentSkillToolPermissions)
-      .where(
-        and(
-          eq(agentSkillToolPermissions.agentId, to.agentId),
-          eq(agentSkillToolPermissions.toolId, to.toolId),
-          inArray(agentSkillToolPermissions.skillPackageId, ids),
-        ),
-      )
-  ).filter((r) => r.target === target);
-  const listsOf = (rows: typeof saved) => ({
-    actions: tool.actions,
-    disabled: tool.disabled,
-    unasked: [...new Set(rows.flatMap((r) => heldUnasked(strict, r, tool, r.skillPackageId)))],
-    denied: [...new Set(rows.flatMap((r) => r.denied))],
-  });
-  const held = listsOf(saved);
-  if (!changed(held, to, remembering)) return null;
-  // Each package's row is bound to its own skill fingerprint under strict permissions, so it keeps its own grants that still hold
-  // and no other's: one its edited files lost would come back reviewed by nobody. An Off goes to each: it holds whichever skill brings the tool.
-  const written = ids.flatMap((id) => {
-    const lists = changed({ ...listsOf(saved.filter((r) => r.skillPackageId === id)), denied: held.denied }, to, remembering);
-    return lists ? [{ agentId: to.agentId, skillPackageId: id, toolId: to.toolId, target, ...lists, strictTarget: strict?.(tool, id) ?? null }] : [];
-  });
-  await tx
-    .insert(agentSkillToolPermissions)
-    .values(written)
-    .onConflictDoUpdate({
-      target: [agentSkillToolPermissions.agentId, agentSkillToolPermissions.skillPackageId, agentSkillToolPermissions.toolId],
-      set: { target, unasked: sql`excluded.unasked`, denied: sql`excluded.denied`, strictTarget: sql`excluded.strict_target` },
+/** A Run of the tool as it is now: what it is checked against at each use (`holds`). */
+const runOn = (tool: Parameters<StrictTargets>[0], strict: StrictTargets | null) => ({
+  decision: "run" as const,
+  strictTarget: strict?.(tool) ?? null,
+});
+
+/** Saves decisions, over any already there; `undecided`: only where there is none. */
+async function decide(tx: Tx, rows: (typeof agentToolDecisions.$inferInsert)[], { undecided = false } = {}) {
+  if (!rows.length) return;
+  const insert = tx.insert(agentToolDecisions).values(rows);
+  if (undecided) await insert.onConflictDoNothing();
+  else
+    await insert.onConflictDoUpdate({
+      target: [agentToolDecisions.agentId, agentToolDecisions.toolId, agentToolDecisions.action],
+      set: { decision: sql`excluded.decision`, strictTarget: sql`excluded.strict_target` },
     });
-  // Package by package: a conversation may have started with one of them alone.
-  const isNew = ({ skillPackageId, ...lists }: (typeof written)[number]) => {
-    const row = saved.find((r) => r.skillPackageId === skillPackageId);
-    return differs(row, row ? heldUnasked(strict, row, tool, skillPackageId) : [], lists);
-  };
-  return { changed: written.some(isNew) };
 }
 
 /** Sets the permission; null when it may not be written. */
@@ -268,4 +303,145 @@ export function setPermission(db: Db | Tx, workspaceId: string, to: Change): Pro
 /** The late Always answer is checked under the same row lock as the owner's Off change. */
 export function rememberAllowedAction(db: Db | Tx, workspaceId: string, to: Omit<Change, "permission">): Promise<Written | null> {
   return writePermission(db, workspaceId, { ...to, permission: "run" }, true);
+}
+
+/** A tool an agent's save gives it, its row held (shared). */
+type SavedTool = Pick<
+  ToolRow,
+  | "id"
+  | "actions"
+  | "catalogId"
+  | "kind"
+  | "url"
+  | "urlSealed"
+  | "transport"
+  | "runnerId"
+  | "runnerTool"
+  | "permissionRevision"
+  | "disabled"
+  | "pluginId"
+  | "actionsError"
+  | "refreshedAt"
+>;
+
+/**
+ * An agent's save, once its skill packages are the ones it has now: the tools it chose become `chosen`. What it may do with one
+ * it already had stays, but for a list in `permissions`: the Runs asked for, every other action of that tool then asking.
+ * One added now starts with its defaults, where nobody decided yet. `targets`: the tools an approved proposal was frozen for.
+ */
+export async function saveChosenTools(
+  tx: Tx,
+  save: {
+    workspaceId: string;
+    agentId: string;
+    chosen: SavedTool[];
+    permissions: { toolId: string; unasked: string[] }[];
+    targets?: { toolId: string; target: string; strictTarget?: string }[];
+  },
+): Promise<void> {
+  const { workspaceId, agentId, chosen, permissions, targets } = save;
+  const ids = chosen.map((t) => t.id);
+  const mine = eq(agentTools.agentId, agentId);
+  await tx.delete(agentTools).where(ids.length ? and(mine, notInArray(agentTools.toolId, ids)) : mine);
+  const added = ids.length
+    ? (
+        await tx
+          .insert(agentTools)
+          .values(ids.map((toolId) => ({ agentId, toolId })))
+          .onConflictDoNothing()
+          .returning({ id: agentTools.toolId })
+      ).map((t) => t.id)
+    : [];
+  // Once the new ones are in: a tool it had with a skill, and chose itself in the same save, was never lost.
+  await endLostRuns(tx, eq(agentToolDecisions.agentId, agentId));
+  if (!chosen.length) return;
+  // Under strict permissions, Runs written now are bound to what the agent and its tools are now; the others keep what they were given for.
+  const strict = await strictTargets(tx, workspaceId, agentId, chosen);
+  // An approved proposal's list holds only for the tool it was frozen for.
+  const frozen = targets ? await strictTargets(tx, workspaceId, agentId, chosen, FROZEN_REVISION) : null;
+  const stored = await storedPermissions(tx, agentId);
+  for (const tool of chosen) {
+    const isNew = added.includes(tool.id);
+    const decided = stored.filter((r) => r.toolId === tool.id);
+    const off = decided.filter((r) => r.decision === "off").map((r) => r.action);
+    const run = (action: string) => ({ agentId, toolId: tool.id, action, ...runOn(tool, strict) });
+    const current = frozen?.(tool);
+    const reviewed = !frozen || (current !== null && targets!.find((t) => t.toolId === tool.id)?.strictTarget === current);
+    // Unverified: a tool it had keeps its Runs (asking under strict), one it gains asks for everything, never its fresh defaults.
+    const given = permissions.find((p) => p.toolId === tool.id)?.unasked;
+    // One its server no longer lists asks if it comes back, as `endUnlistedRuns` has it; a tool not listed yet takes the names it is given.
+    const listed = (action: string) => !tool.refreshedAt || tool.disabled.includes(action) || tool.actions.some((a) => a.name === action);
+    const unverified = isNew ? [] : undefined;
+    const requested = reviewed || !given ? given?.filter(listed) : unverified;
+    if (!requested) {
+      // Only here are the catalog's choice and the server's read-only hints read: later, they change nothing by themselves.
+      if (isNew) await decide(tx, defaultUnasked(tool).map(run), { undecided: true });
+      continue;
+    }
+    if (requested.some((action) => tool.disabled.includes(action))) throw new ORPCError("BAD_REQUEST", message("agent.actionDisabled"));
+    // What a list names never gets past an Off: refused for a tool the agent had, left Off for one it gains.
+    if (!isNew && requested.some((action) => off.includes(action))) throw new ORPCError("CONFLICT", message("agent.actionDenied"));
+    // An action turned off for everyone isn't in the list, and its Run waits.
+    const asks = [...tool.actions.map((a) => a.name), ...decided.filter((r) => r.decision === "run").map((r) => r.action)].filter(
+      (action) => ![...requested, ...off, ...tool.disabled].includes(action),
+    );
+    await decide(tx, [
+      ...[...new Set(requested)].filter((action) => !off.includes(action)).map(run),
+      ...[...new Set(asks)].map((action) => ({ agentId, toolId: tool.id, action, decision: "ask" as const })),
+    ]);
+  }
+}
+
+/**
+ * Ends the Runs `of` picks, those of them `ended` still says once this holds them all: each becomes an Ask, so that what it was
+ * given for, back again, asks, and no default makes it run. Two changes that each take one of the ways an agent has a tool wait
+ * for each other here, in the rows' own order: the second sees neither is left.
+ */
+async function endRuns(tx: Tx, of: SQL, ended?: SQL) {
+  const { agentId, toolId, action, decision } = agentToolDecisions;
+  const runs = and(of, eq(decision, "run"));
+  await tx.select({ action }).from(agentToolDecisions).where(runs).orderBy(agentId, toolId, action).for("update");
+  const rows = await tx.update(agentToolDecisions).set({ decision: "ask", strictTarget: null }).where(and(runs, ended)).returning({ agentId, toolId });
+  return [...new Map(rows.map((r) => [`${r.agentId} ${r.toolId}`, r])).values()];
+}
+
+/**
+ * Ends the Runs of each agent `of` picks on a tool it has in no way any more, neither chosen nor with one of its skills, and
+ * returns whose and of what. Called by whatever takes one, after it did.
+ */
+export function endLostRuns(tx: Tx, of: SQL) {
+  const { agentId, toolId } = agentToolDecisions;
+  const chosen = tx
+    .select({ id: agentTools.toolId })
+    .from(agentTools)
+    .where(and(eq(agentTools.agentId, agentId), eq(agentTools.toolId, toolId)));
+  const brought = tx
+    .select({ id: agentSkills.packageId })
+    .from(agentSkills)
+    .innerJoin(skillPackageTools, eq(skillPackageTools.packageId, agentSkills.packageId))
+    .where(and(eq(agentSkills.agentId, agentId), eq(skillPackageTools.toolId, toolId)));
+  return endRuns(tx, of, and(notExists(chosen), notExists(brought)));
+}
+
+/** `endLostRuns` for the agents that have the skill package, once it stopped requiring some tools. */
+export const endRunsLostWith = (tx: Tx, packageId: string) =>
+  endLostRuns(tx, inArray(agentToolDecisions.agentId, tx.select({ id: agentSkills.agentId }).from(agentSkills).where(eq(agentSkills.packageId, packageId))));
+
+/** `endLostRuns` for every agent of the workspace, once a plugin's skills or tools went. */
+export const endRunsLostIn = (tx: Tx, workspaceId: string) =>
+  endLostRuns(tx, inArray(agentToolDecisions.agentId, tx.select({ id: agents.id }).from(agents).where(eq(agents.workspaceId, workspaceId))));
+
+/** The tool now stands for another server: its Runs were given for the one before, so every action asks again, whatever it is called there. */
+export async function askAgain(db: Db | Tx, toolId: string) {
+  await db.transaction((tx) => endRuns(tx, eq(agentToolDecisions.toolId, toolId)));
+}
+
+/**
+ * The tool's server listed its actions again: the Runs of those it no longer lists end, and the agents they were of are returned.
+ * One turned off for everyone isn't concerned: its Run waits. In the listing's own transaction, which holds the tool.
+ */
+export async function endUnlistedRuns(tx: Tx, tool: Pick<ToolRow, "id" | "actions" | "disabled">): Promise<string[]> {
+  const kept = [...tool.actions.map((a) => a.name), ...tool.disabled];
+  const of = and(eq(agentToolDecisions.toolId, tool.id), kept.length ? notInArray(agentToolDecisions.action, kept) : undefined)!;
+  return (await endRuns(tx, of)).map((r) => r.agentId);
 }

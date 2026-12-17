@@ -71,7 +71,7 @@ loses data and the person would want a second look, draw that confirmation in th
 | `deleteTables` | deletes tables with their rows | `tables_delete` |
 | `createTables` | creates tables: `true`, not a list | `tables_create` |
 
-Each takes a list of table ids or `"all"`, as `read` does, and gives only its own calls: a page that
+Each but `createTables` takes a list of table ids or `"all"`, as `read` does, and gives only its own calls: a page that
 shows the rows it changes declares `read` too. To work on the tables it creates, its other powers must
 be on `"all"`.
 
@@ -86,7 +86,7 @@ wasn't saved. Changing rows of a table an agent watches starts that agent, and t
 `startWorkflows` ids of workflows (`workflows_list`), never one that opens a chat. They are always
 lists, as each start can cost money. The code calls `jobs_start` with `{ triggerId }` or `runs_start`
 with `{ workflowId }`, and nothing else. The answer is an `id`, not what the agent or the workflow
-makes of it, so say in the page that it started. The run is the person's who pressed, under the workspace's budgets.
+makes of it, so say in the page that it started. The run belongs to the person who pressed, under the workspace's budgets.
 
 A start carries no data. To have an agent work on something the person typed, add it as a row of a
 table that the agent watches.
@@ -102,7 +102,7 @@ an `id`. Give one for `tables_create` when the code uses the new table's fields:
 ```html
 <script type="application/json" id="examples">
   {
-    "rows_list": { "<tableId>": { "rows": [{ "id": "row_1", "values": { "<fieldId>": "Blue chair" } }], "total": 1, "attachments": {}, "references": {} } }
+    "rows_list": { "<tableId>": { "rows": [{ "id": "row_1", "tableId": "<tableId>", "values": { "<fieldId>": "Blue chair" }, "createdAt": "2026-01-05T09:00:00Z", "updatedAt": "2026-01-05T09:00:00Z" }], "total": 1, "attachments": {}, "references": {} } }
   }
 </script>
 ```

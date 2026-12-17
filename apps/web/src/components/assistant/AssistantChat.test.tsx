@@ -149,8 +149,8 @@ test("Stem's chat starts a Job of its chat trigger with the first message", asyn
   await user.type(await screen.findByLabelText("Message"), "Which agents touch Matters?{Enter}");
   // The empty thread opens the day-one conversation.
   expect(screen.getByText("Describe your business or use case and how you'd like to automate it.")).toBeTruthy();
-  await waitFor(() => expect(fake.runs.sendChat.mock.calls[0]![0]).toEqual({ runId: "run_1", text: "Which agents touch Matters?", changeSeen: null }));
-  expect(fake.jobs.start.mock.calls[0]![0]).toEqual({ triggerId: "trigger_chat", timezone: localTimezone(), changeSeen: null });
+  await waitFor(() => expect(fake.runs.sendChat.mock.calls[0]![0]).toEqual({ runId: "run_1", text: "Which agents touch Matters?" }));
+  expect(fake.jobs.start.mock.calls[0]![0]).toEqual({ triggerId: "trigger_chat", timezone: localTimezone() });
   // Only Stem's chat Jobs are followed.
   expect(fake.runs.list.mock.calls[0]![0]).toEqual({ triggerId: "trigger_chat", kind: "chat", mine: true });
   // The URL takes the conversation it started.
@@ -191,7 +191,7 @@ test("choosing an agent switches the conversation, defaults and start trigger to
   const input = screen.getByLabelText<HTMLTextAreaElement>("Message");
   expect(input.value).toBe("");
   await user.type(input, "Where is my bill?{Enter}");
-  await waitFor(() => expect(fake.jobs.start.mock.calls[0]?.[0]).toEqual({ triggerId: "bills", timezone: localTimezone(), changeSeen: null }));
+  await waitFor(() => expect(fake.jobs.start.mock.calls[0]?.[0]).toEqual({ triggerId: "bills", timezone: localTimezone() }));
   await user.click(await screen.findByRole("button", { name: /Clerk settings/ }));
   await user.click(await screen.findByRole("button", { name: "Stem" }));
   await waitFor(() => expect(screen.getByLabelText<HTMLTextAreaElement>("Message").value).toBe("Stem draft"));
@@ -220,7 +220,7 @@ test("an agent without a chat trigger is talked to straight away, in the chat th
   expect(await screen.findByText("Private")).toBeTruthy();
   expect(fake.agents.chat.mock.calls.map((c) => c[0])).toEqual([{ agentId: "writer" }]);
   await user.type(screen.getByLabelText("Message"), "Draft the spec{Enter}");
-  await waitFor(() => expect(fake.jobs.start.mock.calls[0]?.[0]).toEqual({ triggerId: "made", timezone: localTimezone(), changeSeen: null }));
+  await waitFor(() => expect(fake.jobs.start.mock.calls[0]?.[0]).toEqual({ triggerId: "made", timezone: localTimezone() }));
 });
 
 test("Stem without a chat gets one when its page opens, never the first run", async () => {
@@ -322,7 +322,7 @@ test("a colleague opens a shared conversation on the chat page: everything in it
   expect(screen.getByText(/Clerk · clerk-model/)).toBeTruthy();
   expect(screen.queryByRole("button", { name: /Clerk settings|Stop|Choose who can read/ })).toBeNull();
   // Nothing of it is the reader's to ask for, or to say they saw.
-  expect(fake.runs.changed).not.toHaveBeenCalled();
+  expect(fake.runs.agentUpdated).not.toHaveBeenCalled();
   expect(fake.runs.moved).not.toHaveBeenCalled();
   // A new one is theirs, with the same agent.
   await user.click(screen.getByRole("button", { name: "New conversation" }));
@@ -432,9 +432,7 @@ test("Stem's composer takes files: an image pasted before the first message goes
   fireEvent.paste(input, { clipboardData: { files: [new File(["png"], "screen.png", { type: "image/png" })], getData: () => "" } });
   expect(await screen.findByText("screen.png")).toBeTruthy();
   await user.type(input, "What's wrong here?{Enter}");
-  await waitFor(() =>
-    expect(fake.runs.sendChat.mock.calls[0]![0]).toEqual({ runId: "run_1", text: "What's wrong here?", changeSeen: null, attachmentIds: ["att_9"] }),
-  );
+  await waitFor(() => expect(fake.runs.sendChat.mock.calls[0]![0]).toEqual({ runId: "run_1", text: "What's wrong here?", attachmentIds: ["att_9"] }));
 });
 
 test("applying a choice to an existing chat persists only on that run; a new conversation uses the agent defaults", async () => {

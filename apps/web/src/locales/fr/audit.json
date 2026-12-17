@@ -100,7 +100,7 @@
     "page": {
       "renamed": "Page renommée",
       "deleted": "Page supprimée",
-      "used": "Modification faite depuis une page"
+      "used": "Modification depuis une page"
     },
     "plugin": {
       "decided": "Modification de plugin décidée",
@@ -296,6 +296,5 @@
     "profile": "Profil",
     "budget": "Budgets"
   },
-  "privateConversation": "une conversation privée",
-  "openInAudit": "Ouvrir dans l’audit"
+  "privateConversation": "une conversation privée"
 }

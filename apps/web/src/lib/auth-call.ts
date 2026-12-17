@@ -52,3 +52,6 @@ export const signOut = async () => {
 
 /** Saves the user's page language; null follows the browser's. */
 export const saveLanguage = (language: Language | null) => authCall(() => authClient.updateUser({ language }));
+
+/** Saves the workspace the user works in, opened at their next sign-in on any device. */
+export const saveLastWorkspace = (lastWorkspaceId: string) => authCall(() => authClient.updateUser({ lastWorkspaceId }));

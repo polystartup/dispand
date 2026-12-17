@@ -151,7 +151,7 @@ test("a page that starts an agent or a workflow says which, whose, and that it c
   show(<ProposalSummary proposal={{ ...view, names: started } as unknown as ProposalView} />);
   expect(screen.getAllByRole("listitem").map((li) => li.textContent)).toEqual([
     "Start Reorder of the agent Buyer. This can cost money",
-    "Start the workflow Month end. This can cost money",
+    "Start workflows: Month end. This can cost money",
   ]);
   expect(screen.getByText("Anyone in this workspace can open this page and do all of this. It won't ask again.")).toBeTruthy();
 });

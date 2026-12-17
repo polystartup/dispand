@@ -5,7 +5,6 @@ import { z } from "zod";
 import type { Db, Tx } from "../db/client.ts";
 import { agents, type JobCause, messages, questions, runs, stepRuns, triggers } from "../db/schema.ts";
 import { messageRow } from "../engine/message-parts.ts";
-import { changedForNew, holdUnseen } from "../engine/moved.ts";
 import { isRunBound, messageView, questionView } from "../engine/views.ts";
 import { memberProcedure, signedInProcedure, type Admitted, type InitialContext } from "../rpc/context.ts";
 import { knownTimezone } from "../workflows/schedule.ts";
@@ -31,8 +30,6 @@ const start = memberProcedure
       chatSelection: ChatSelection.optional(),
       timezone: z.string().refine(knownTimezone, "workflows.schedule.unknownTimezone").optional(),
       skillId: z.string().max(64).optional(),
-      /** A chat's: the mark of the agent's change its page showed (`agents.changed`), null for none: left out, nothing is held back. */
-      changeSeen: z.string().max(64).nullable().optional(),
     }),
   )
   .handler(async ({ input, context }) => {
@@ -53,11 +50,6 @@ const start = memberProcedure
     if (context.fromPage && trigger.config.placement === "chat") throw new ORPCError("FORBIDDEN", message("pages.notAllowed"));
     if (context.job && input.chatSelection) throw new ORPCError("FORBIDDEN", message("auth.ownerOnly"));
     if (context.job && input.skillId) throw new ORPCError("FORBIDDEN", message("workflows.ownerSkill"));
-    if (input.changeSeen !== undefined && trigger.config.placement === "chat")
-      holdUnseen(
-        await changedForNew(context.db, trigger.agent, context.actorId, { harnessId: input.chatSelection?.harnessId, triggerId: trigger.id }),
-        input.changeSeen,
-      );
     const runId = await context.engine
       .startJob(trigger.id, context.actorId, input.timezone, input.skillId, input.chatSelection, context.fromPage)
       .catch(engineError);
