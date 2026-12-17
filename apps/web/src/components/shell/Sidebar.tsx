@@ -1,7 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { FileText, Search, SquarePen } from "lucide-react";
-import { useId } from "react";
 import { useTranslation } from "react-i18next";
 import { orpc } from "../../lib/api.ts";
 import { NEW_CONVERSATION, useChatSessions } from "../../lib/chat-sessions-context.ts";
@@ -29,7 +28,6 @@ export function Sidebar({
   const pinned = pages.data?.flatMap((p) => (p.pinnedAt ? [{ ...p, pinnedAt: p.pinnedAt }] : [])).sort((a, b) => a.pinnedAt.getTime() - b.pinnedAt.getTime());
   const sessions = useChatSessions();
   const navigate = useNavigate();
-  const pagesHeading = useId(); // the phone's drawer holds a second sidebar
   return (
     <div className="flex h-full flex-col px-3 pb-3 pt-4">
       <div className="spectrum-header relative mb-2 flex items-center justify-between px-3 pb-3">
@@ -60,19 +58,12 @@ export function Sidebar({
           {t("assistant:newConversation")}
         </button>
         <InboxRow onNavigate={onNavigate} />
-        {pinned && pinned.length > 0 && (
-          <section aria-labelledby={pagesHeading} className="mt-4 border-t border-line pt-4">
-            <h2 id={pagesHeading} className="px-3 pb-1 text-[13px] font-semibold text-fg">
-              {t("nav.pages")}
-            </h2>
-            {pinned.map((p) => (
-              <Link key={p.id} to="/p/$pageId" params={{ pageId: p.id }} className={row} activeProps={active} onClick={onNavigate}>
-                <FileText size={17} className="shrink-0 text-accent" aria-hidden />
-                <span className="truncate">{p.title}</span>
-              </Link>
-            ))}
-          </section>
-        )}
+        {pinned?.map((p) => (
+          <Link key={p.id} to="/p/$pageId" params={{ pageId: p.id }} className={`${row} mt-1`} activeProps={active} onClick={onNavigate}>
+            <FileText size={17} className="shrink-0 text-accent" aria-hidden />
+            <span className="truncate">{p.title}</span>
+          </Link>
+        ))}
         <SidebarConversations onNavigate={onNavigate} />
       </nav>
       <div className="border-t border-line pt-2">
