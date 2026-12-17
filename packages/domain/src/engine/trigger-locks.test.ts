@@ -277,8 +277,6 @@ const LISTED: Record<string, string[]> = {
   "skills/procedures.ts": ["lock ? update"],
   // Other tables: a budget's items and spending rows, and their Approvals, questions naming no agent.
   "spending/items.ts": ["insert questions", "lock ? update", "lock ? update", "lock ? update"],
-  // A Job's limit's Approval: a question naming no agent.
-  "spending/job-items.ts": ["insert questions"],
   // A trigger's deletion: its triggers, runs and fires through the helpers, then its delete and the
   // limits its runs keep.
   "spending/kept.ts": ["delete triggers", "lockFires", "lockRuns", "lockTriggers", "update runs"],

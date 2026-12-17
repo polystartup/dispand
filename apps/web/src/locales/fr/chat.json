@@ -183,8 +183,7 @@
   "budgetPaused": {
     "kept": "Votre message est gardé.",
     "manager": "La réponse arrive {{reset}}, ou dès qu’un responsable laisse le budget dépenser davantage.",
-    "member": "La réponse arrive {{reset}}, ou plus tôt si un responsable laisse le budget dépenser davantage.",
-    "memberPerson": "La réponse arrive {{reset}}, ou plus tôt si {{person}} laisse le budget dépenser davantage."
+    "member": "La réponse arrive {{reset}}, ou plus tôt si un responsable laisse le budget dépenser davantage."
   },
   "estimate": {
     "estimated": "Cette conversation : environ {{amount}}",
