@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Code, Play } from "lucide-react";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { orpc } from "../../lib/api.ts";
 import { ArtifactFrame } from "../ArtifactFrame.tsx";
@@ -77,13 +77,13 @@ export function PagePreview({ code }: { code: string | undefined }) {
   );
 }
 
-/** A page made of an approved proposal, as it is now; nothing once it is deleted. */
-export function PageReady({ id }: { id: string }) {
+/** A page made of an approved proposal, as it is now; `children` once it is deleted. */
+export function PageReady({ id, children }: { id: string; children?: ReactNode }) {
   const { t } = useTranslation("questions");
   // Read again as the page is made: the sidebar shows this list.
   const pages = useQuery({ ...orpc.pages.list.queryOptions(), refetchOnMount: "always" });
   const page = pages.data?.find((p) => p.id === id);
-  if (!page) return null;
+  if (!page) return pages.data && children;
   return (
     <div className="flex flex-col items-start gap-1">
       <p className="text-[15px] font-semibold">{t("proposal.page.ready", { title: page.title })}</p>

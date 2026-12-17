@@ -96,7 +96,7 @@ test("a page among other changes runs in its own item", async () => {
   expect(screen.getByRole("button", { name: "<p>Stock</p>" })).toBeTruthy();
 });
 
-test("a page that was made is opened from its card, under its name now, and not once it is deleted", async () => {
+test("a page that was made is opened from its card, under its name now, and says what was decided once it is deleted", async () => {
   const page = { id: "page_1", title: "Stock", built: true, builtBy: "Stem", pinnedAt: new Date() };
   fake.pages.list.mockResolvedValue([page]);
   show(<PageReady id="page_1" />);
@@ -104,7 +104,7 @@ test("a page that was made is opened from its card, under its name now, and not 
   expect(screen.getByText("Stock is ready")).toBeTruthy();
   expect(screen.getByText("Pinned to your sidebar.")).toBeTruthy();
   cleanup();
-  show(<PageReady id="page_gone" />);
-  await vi.waitFor(() => expect(fake.pages.list).toHaveBeenCalledTimes(2));
+  show(<PageReady id="page_gone">Approved</PageReady>);
+  expect(await screen.findByText("Approved")).toBeTruthy();
   expect(screen.queryByRole("link")).toBeNull();
 });

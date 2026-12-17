@@ -297,6 +297,13 @@ function ProposalCard({ question, children, ref }: { question: Question; childre
   const questions = useContext(Questions);
   const stack = useContext(Stacks).get(question.id);
   const awaiting = stack?.filter((id) => questions.get(id)?.status === "pending").length ?? 0;
+  const decided = (
+    <>
+      {question.proposal!.outcome && <p className="text-[15px] font-semibold">{question.proposal!.outcome}</p>}
+      <p className="text-[15px] first-letter:uppercase">{answeredText}</p>
+      <RecordedProposalScope proposal={question.proposal!} defaultOpen={wasPending} />
+    </>
+  );
   return (
     <>
       {stack && stack.length > 1 && (
@@ -311,17 +318,7 @@ function ProposalCard({ question, children, ref }: { question: Question; childre
         aria-label={t("proposal")}
         className="mr-6 flex min-w-0 flex-col gap-3 [overflow-wrap:anywhere] rounded-2xl border border-line bg-surface p-4"
       >
-        {page?.createdId ? (
-          <PageReady id={page.createdId} />
-        ) : answered ? (
-          <>
-            {question.proposal!.outcome && <p className="text-[15px] font-semibold">{question.proposal!.outcome}</p>}
-            <p className="text-[15px] first-letter:uppercase">{answeredText}</p>
-            <RecordedProposalScope proposal={question.proposal!} defaultOpen={wasPending} />
-          </>
-        ) : (
-          <ProposalSummary proposal={question.proposal!} />
-        )}
+        {page?.createdId ? <PageReady id={page.createdId}>{decided}</PageReady> : answered ? decided : <ProposalSummary proposal={question.proposal!} />}
         {asked !== null && (
           <>
             <p className="text-[13px] text-muted">{t("questions:proposal.says")}</p>
