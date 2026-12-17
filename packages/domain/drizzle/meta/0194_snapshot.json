@@ -1,6 +1,6 @@
 {
-  "id": "320a758b-42a2-4db3-917a-bc287ecbc664",
-  "prevId": "2efe42a4-e005-4ea1-bc1c-d6e3d3f58fed",
+  "id": "9b63a0b0-cdf2-4e43-b78a-81c7a35f98d1",
+  "prevId": "0cfce923-9c6b-454f-9b69-e97630a01a8f",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -971,6 +971,82 @@
           "value": "\"agents\".\"effort\" in ('low', 'medium', 'high')"
         }
       },
+      "isRLSEnabled": false
+    },
+    "public.artifact_consents": {
+      "name": "artifact_consents",
+      "schema": "",
+      "columns": {
+        "artifact_id": {
+          "name": "artifact_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {
+        "artifact_consents_user_idx": {
+          "name": "artifact_consents_user_idx",
+          "columns": [
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "artifact_consents_artifact_id_artifacts_id_fk": {
+          "name": "artifact_consents_artifact_id_artifacts_id_fk",
+          "tableFrom": "artifact_consents",
+          "tableTo": "artifacts",
+          "columnsFrom": [
+            "artifact_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "artifact_consents_user_id_user_id_fk": {
+          "name": "artifact_consents_user_id_user_id_fk",
+          "tableFrom": "artifact_consents",
+          "tableTo": "user",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "artifact_consents_artifact_id_user_id_pk": {
+          "name": "artifact_consents_artifact_id_user_id_pk",
+          "columns": [
+            "artifact_id",
+            "user_id"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
       "isRLSEnabled": false
     },
     "public.artifacts": {
@@ -9578,6 +9654,12 @@
         },
         "language": {
           "name": "language",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "last_workspace_id": {
+          "name": "last_workspace_id",
           "type": "text",
           "primaryKey": false,
           "notNull": false

@@ -60,7 +60,7 @@ export function createAuth(db: Db, opts: AuthOptions) {
         if (ctx.path === "/update-user") ctx.context.responseHeaders?.delete("set-cookie");
       }),
     },
-    rateLimit: { enabled: opts.rateLimit,...(opts.rateLimitStorage ? { customStorage: opts.rateLimitStorage } : {}) },
+    rateLimit: { enabled: opts.rateLimit, ...(opts.rateLimitStorage ? { customStorage: opts.rateLimitStorage } : {}) },
     trustedOrigins: [opts.baseURL],
     advanced: {
       useSecureCookies: opts.baseURL.startsWith("https://"),
