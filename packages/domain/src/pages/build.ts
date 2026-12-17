@@ -3,20 +3,7 @@ import { and, count, eq, inArray, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import { ID } from "@dispand/runner-protocol";
 import type { Db, Tx } from "../db/client.ts";
-import {
-  agents,
-  artifacts,
-  fields,
-  pagePins,
-  pages,
-  pageVersions,
-  questions,
-  stepRuns,
-  tables,
-  triggers,
-  workflows,
-  workflowVersions,
-} from "../db/schema.ts";
+import { agents, artifacts, fields, pagePins, pages, pageVersions, questions, stepRuns, tables, triggers, workflows, workflowVersions } from "../db/schema.ts";
 import { questionView, runBound } from "../engine/views.ts";
 import { newId } from "../ids.ts";
 import { errorKind } from "../log.ts";
@@ -92,12 +79,13 @@ export async function pageShown(app: PlatformApp, job: JobIdentity, input: unkno
   const { deleteRows } = powers;
   if (Array.isArray(deleteRows)) {
     const referring = await app.db
-      .select({ id: tables.id, name: tables.name })
+      .select({ id: tables.id })
       .from(fields)
       .innerJoin(tables, eq(tables.id, fields.tableId))
       .where(and(inArray(fields.referencesTableId, deleteRows), eq(tables.workspaceId, job.workspaceId)));
-    const left = referring.find((table) => !deleteRows.includes(table.id));
-    if (left) return `Deleting these rows clears the cells of ${left.name} (${left.id}) that name them: add it to powers.deleteRows`;
+    // Which one isn't said: the agent may not work on that table.
+    if (referring.some((table) => !deleteRows.includes(table.id)))
+      return "Deleting these rows clears the cells of another table that name them: add to powers.deleteRows each table with a reference field to one of these (tables_get shows them)";
   }
   const starts = await startedBy(app.db, job.workspaceId, powers);
   return starts.length ? { starts } : undefined;

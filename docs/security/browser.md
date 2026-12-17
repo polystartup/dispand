@@ -62,7 +62,8 @@
   declares (`page_versions.powers`), on the tables it declares, each with the rights of the person who has it open, so a page gives nobody
   a right. Its declared powers are lines of the card, and a test fails when a power has none. The approval is the consent: a page may
   change and delete rows and tables, and start agents and workflows, as declared, for every member, and nothing asks again; the card opens on what can lose data.
-  Each change it makes or is refused leaves a `page.used` Audit row with who made it. The card's preview and an artifact in the
+  A change answers an id alone, as the rest may be data the page doesn't read, and each one it makes or
+  is refused leaves a `page.used` Audit row with who made it. The card's preview and an artifact in the
   chat never reach `pages.use`: they get the examples in their own code.
   **Accepted:** WebRTC stays open in Firefox and Safari, so there a page's approved code could itself send out what
   the page holds. Whoever approves a page approves its code.

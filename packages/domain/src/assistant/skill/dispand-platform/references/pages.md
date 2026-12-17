@@ -8,7 +8,7 @@ person approves it, and then every member of the workspace can open it.
 2. Show it with `artifact_show` in the `html` format, finished, and let the person try it. Change
    it with them until it is right: send the whole code again, with `replaces`.
 3. Propose it alone: one `pages_build` item with the artifact's id, a short `title`, which is
-   its name in the sidebar, and its `powers` when it reads or changes tables. Then call `request_approval`. The card lets them try the page and says
+   its name in the sidebar, and its `powers` when it works on tables or starts something. Then call `request_approval`. The card lets them try the page and says
    what it can do, so say what it is for in the chat, not in the approval message.
 4. Once approved, call `proposal_apply`. The card then opens the page, and it is pinned in the
    sidebar of whoever approved it.
@@ -65,7 +65,8 @@ Each takes a list of table ids or `"all"`, as `read` does, and gives only its ow
 shows the rows it changes declares `read` too. To work on the tables it creates, its other powers must
 be on `"all"`.
 
-The page doesn't follow the tables by itself: after a change, call `rows_list` again. A change can be
+A change answers only the `id` of what it made or changed, and `tables_create` the table with its
+fields. The page doesn't follow the tables by itself: after a change, call `rows_list` again. A change can be
 refused (a value the field doesn't take, a table a workflow uses): catch it, and say in the page what
 wasn't saved. Changing rows of a table an agent watches starts that agent, and the card says so.
 
@@ -74,8 +75,8 @@ wasn't saved. Changing rows of a table an agent watches starts that agent, and t
 `startAgents` takes ids of agents' buttons (`triggers_list`: kind `manual`, placement `button`), and
 `startWorkflows` ids of workflows (`workflows_list`), never one that opens a chat. They are always
 lists, as each start can cost money. The code calls `jobs_start` with `{ triggerId }` or `runs_start`
-with `{ workflowId }`, and nothing else: it gets no answer but that it started, so say in the page that
-it did. The run is the person's who pressed, under the workspace's budgets.
+with `{ workflowId }`, and nothing else. The answer is an `id`, not what the agent or the workflow
+makes of it, so say in the page that it started. The run is the person's who pressed, under the workspace's budgets.
 
 A start carries no data. To have an agent work on something the person typed, add it as a row of a
 table that the agent watches.
@@ -86,7 +87,7 @@ Until it is approved the page has no table to read, in the chat or on the card, 
 example your code holds for it. Put examples in, shaped exactly like the real results, with made-up
 names and never the workspace's own data. They are keyed by call, then by the table's or row's id in
 the arguments, or `"all"` when there is none. A change needs no example: it changes nothing and answers
-its own arguments with an `id`:
+an `id`. Give one for `tables_create` when the code uses the new table's fields:
 
 ```html
 <script type="application/json" id="examples">

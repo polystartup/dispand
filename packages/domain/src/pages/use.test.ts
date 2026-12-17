@@ -104,7 +104,9 @@ test("a page changes what it declares and nothing else, for a member, with who a
   const id = await s.page({ addRows: on, changeRows: on, deleteRows: on, changeTables: on, deleteTables: on });
   const pat = await personContext(s.owner, "pat", "member");
   const added = (await s.use(id, "rows_create", { tableId: s.stock.id, values: { [s.stock.nameField]: "Stock 2" } }, pat)) as { id: string };
-  await s.use(id, "rows_update", { id: added.id, values: { [s.stock.nameField]: "Stock 3" } }, pat);
+  // It reads nothing: a change answers an id, not the row as it is now.
+  expect(added).toEqual({ id: expect.any(String) });
+  expect(await s.use(id, "rows_update", { id: added.id, values: { [s.stock.nameField]: "Stock 3" } }, pat)).toEqual({ id: added.id });
   await s.use(id, "rows_delete", { ids: [s.stock.rowId] }, pat);
   expect((await call(router.rows.list, { tableId: s.stock.id }, { context: s.owner })).rows).toMatchObject([
     { id: added.id, values: { [s.stock.nameField]: "Stock 3" } },
@@ -174,9 +176,12 @@ test("a page starts the agents and workflows it declares, as the person who pres
   const workflow = await call(router.workflows.create, { name: "Count" }, { context: s.owner });
   const id = await s.page({ startAgents: [reorder], startWorkflows: [workflow.id] });
   const pat = await personContext(s.owner, "pat", "member");
-  const job = (await s.use(id, "jobs_start", { triggerId: reorder }, pat)) as { runId: string };
-  const run = (await s.use(id, "runs_start", { workflowId: workflow.id }, pat)) as { runId: string };
-  const started = await s.owner.db.select({ id: runs.id, ownerId: runs.ownerId }).from(runs).where(inArray(runs.id, [job.runId, run.runId]));
+  const job = (await s.use(id, "jobs_start", { triggerId: reorder }, pat)) as { id: string };
+  const run = (await s.use(id, "runs_start", { workflowId: workflow.id }, pat)) as { id: string };
+  const started = await s.owner.db
+    .select({ id: runs.id, ownerId: runs.ownerId })
+    .from(runs)
+    .where(inArray(runs.id, [job.id, run.id]));
   expect(started.map((r) => r.ownerId)).toEqual([pat.ownerId, pat.ownerId]);
   const refused = { code: "FORBIDDEN", data: { key: "pages.notAllowed" } };
   await expect(s.use(id, "jobs_start", { triggerId: other }, pat)).rejects.toMatchObject(refused);
@@ -190,8 +195,8 @@ test("a page starts the agents and workflows it declares, as the person who pres
     .where(and(eq(audit.action, "page.used"), eq(audit.resourceId, id)))
     .orderBy(audit.at, audit.id);
   expect(rows.slice(0, 2)).toEqual([
-    { result: "ok", jobId: job.runId, details: { tool: "jobs_start" } },
-    { result: "ok", jobId: run.runId, details: { tool: "runs_start" } },
+    { result: "ok", jobId: job.id, details: { tool: "jobs_start" } },
+    { result: "ok", jobId: run.id, details: { tool: "runs_start" } },
   ]);
   expect(rows.slice(2).map((r) => [r.result, r.jobId])).toEqual([
     ["refused", null],
