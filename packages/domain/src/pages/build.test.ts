@@ -99,4 +99,6 @@ test("pages build › refuses another Job's artifact, an image, and a handler th
     ok: false,
     error: expect.stringContaining("addEventListener"),
   });
+  // In a script's string it is text, which the page's policy never runs.
+  expect(await s.propose(await s.show(`<p></p><script>document.body.innerHTML = '<img onerror="go()">'</script>`))).toMatchObject({ ok: true });
 });

@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { Play } from "lucide-react";
+import { Code, Play } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { orpc } from "../../lib/api.ts";
@@ -34,36 +34,45 @@ export function PageProposal({ page, asked }: { page: Item & { title: string }; 
 
 /**
  * The page as it will run once approved: same code, same policy. Nobody approved it yet, so it starts on a click, as any
- * artifact does (docs/security/browser.md).
+ * artifact does (docs/security/browser.md), and its code can be read without running it.
  */
 export function PagePreview({ code }: { code: string | undefined }) {
-  const { t } = useTranslation("questions");
+  const { t } = useTranslation(["questions", "chat"]);
   const [running, setRunning] = useState(false);
   const [failed, setFailed] = useState(false);
+  const [showCode, setShowCode] = useState(false);
   if (code === undefined)
     return (
       <p role="alert" className="text-[13px] text-danger">
         {t("proposal.page.unread")}
       </p>
     );
-  if (!running)
-    return (
-      <div className="flex flex-col items-start gap-2 rounded-lg bg-soft p-3">
-        <Button type="button" variant="outline" onClick={() => setRunning(true)}>
-          <Play aria-hidden />
-          {t("proposal.page.try")}
-        </Button>
-        <p className="text-[13px] text-muted">{t("proposal.page.tryWarning")}</p>
-      </div>
-    );
   return (
-    <div role="group" aria-label={t("proposal.page.preview")} className="min-w-0 rounded-lg border border-line p-1">
-      <ArtifactFrame code={code} onFailed={() => setFailed(true)} approved />
-      {failed && (
-        <p role="status" className="p-2 text-[13px] text-danger">
-          {t("proposal.page.broken")}
-        </p>
+    <div className="flex min-w-0 flex-col gap-2">
+      {running ? (
+        <div role="group" aria-label={t("proposal.page.preview")} className="min-w-0 rounded-lg border border-line p-1">
+          <ArtifactFrame code={code} onFailed={() => setFailed(true)} approved />
+          {failed && (
+            <p role="status" className="p-2 text-[13px] text-danger">
+              {t("proposal.page.broken")}
+            </p>
+          )}
+        </div>
+      ) : (
+        <div className="flex flex-col items-start gap-2 rounded-lg bg-soft p-3">
+          <Button type="button" variant="outline" onClick={() => setRunning(true)}>
+            <Play aria-hidden />
+            {t("proposal.page.try")}
+          </Button>
+          <p className="text-[13px] text-muted">{t("proposal.page.tryWarning")}</p>
+        </div>
       )}
+      <Button type="button" size="sm" variant="ghost" className="self-start" aria-expanded={showCode} onClick={() => setShowCode(!showCode)}>
+        <Code aria-hidden />
+        {t(showCode ? "chat:artifactHideCode" : "chat:artifactShowCode")}
+      </Button>
+      {/* Literal text: React writes it as a text node, so the markup creates no element. */}
+      {showCode && <pre className="max-h-80 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-soft p-3 font-mono text-[12px]">{code}</pre>}
     </div>
   );
 }

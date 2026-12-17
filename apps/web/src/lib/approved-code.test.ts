@@ -20,6 +20,12 @@ test("a nonce in the agent's own code is replaced, not trusted", () => {
   expect(code).not.toContain("known");
 });
 
+test("a script loaded from an address gets no nonce: nobody approved what it holds", () => {
+  const { code } = approvedOnly('<script nonce="known" src="/a.js"></script><svg><script href="/b.js"></script><script xlink:href="/c.js"></script></svg>');
+  expect(code.match(/<script/g)).toHaveLength(3);
+  expect(code).not.toContain("nonce");
+});
+
 test("the frame's own script is the one its policy names, whatever the options", async () => {
   for (const options of [{}, { animate: false, css: "p { color: red }" }]) {
     const container = document.body.appendChild(document.createElement("div"));

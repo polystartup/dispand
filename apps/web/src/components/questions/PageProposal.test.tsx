@@ -65,6 +65,10 @@ test("a new page's card says what it can do and who opens it in the app's words,
   expect(screen.queryByText(/trust me/)).toBeNull();
   // Nobody approved it yet: nothing of it runs before a click.
   expect(screen.queryByText("<p>Stock</p>")).toBeNull();
+  // Its code is read as text, still without running it.
+  await user.click(screen.getByRole("button", { name: "Show code" }));
+  expect(screen.getByText("<p>Stock</p>").tagName).toBe("PRE");
+  await user.click(screen.getByRole("button", { name: "Hide code" }));
   await user.click(screen.getByRole("button", { name: "Try the page" }));
   const frame = screen.getByRole("button", { name: "<p>Stock</p>" });
   expect(frame.dataset.approved).toBe("true");

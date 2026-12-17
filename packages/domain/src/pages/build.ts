@@ -29,6 +29,13 @@ export const BUILD_DESCRIPTION =
 /** A handler written as an attribute: a page's policy never runs it, whoever wrote it. */
 const INLINE_HANDLER = /<[a-z][^<>]*\son[a-z]+\s*=/i;
 
+/** A page's markup without what its scripts hold: a handler written in a string there is text. */
+const markup = (code: string) =>
+  code
+    .split(/<script/i)
+    .map((part, i) => (i === 0 ? part : part.slice(part.toLowerCase().indexOf("</script"))))
+    .join("");
+
 /** The code of the artifact a page is made of, or why it can't be one. */
 async function pageCode(db: Db | Tx, job: JobIdentity, artifactId: string): Promise<{ code: string } | { refused: string }> {
   const [made] = await db
@@ -37,7 +44,7 @@ async function pageCode(db: Db | Tx, job: JobIdentity, artifactId: string): Prom
     .where(and(eq(artifacts.id, artifactId), eq(artifacts.runId, job.runId)));
   if (!made) return { refused: "artifactId names no artifact of this Job: show the page with artifact_show first" };
   if (made.format !== "html") return { refused: "A page is made of an html artifact, and this one is an svg" };
-  if (INLINE_HANDLER.test(made.code))
+  if (INLINE_HANDLER.test(markup(made.code)))
     return { refused: 'A handler attribute such as onclick="…" never runs on a page: set it with addEventListener, show the page again and propose that one' };
   return { code: made.code };
 }
