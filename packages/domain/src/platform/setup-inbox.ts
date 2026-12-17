@@ -4,7 +4,7 @@ import { agents, messages, runs, setupSteps } from "../db/schema.ts";
 import { lockRun } from "../engine/step-rows.ts";
 import { errorKind } from "../log.ts";
 import { inSpan, meter, tracer } from "../telemetry/index.ts";
-import { readableRun } from "../workspace/access.ts";
+import { readableIds, readableRun } from "../workspace/access.ts";
 import type { Access } from "../workspace/authorize.ts";
 import type { PlatformApp } from "./call.ts";
 import { type Readiness, readinessOf } from "./readiness.ts";
@@ -56,7 +56,13 @@ export function setupsWaiting(
       cards.map((c) => c.runId),
     );
     const manages = role === "owner" || role === "manager";
-    const waiting = cards.map((c) => ({ ...c, setup: setups.get(c.runId)! })).filter((c) => nextStep(c.setup, manages));
+    const left = cards.map((c) => ({ ...c, setup: setups.get(c.runId)! })).filter((c) => nextStep(c.setup, manages));
+    // Several statements: asked again after the last one, as `stillReadable` does for one run.
+    const readable = await readableIds(
+      { db: app.db, ownerId },
+      left.map((c) => c.runId),
+    );
+    const waiting = left.filter((c) => readable.has(c.runId));
     span.setAttribute("dispand.setup.waiting", waiting.length);
     return waiting;
   });

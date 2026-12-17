@@ -310,7 +310,7 @@ test("the bell counts again by itself as a setup changes, for its person alone",
   const changed = vi.spyOn(w.engine, "questionChanged");
   const stop = new AbortController();
   onTestFinished(() => stop.abort());
-  const counts = (await call(router.questions.stream, undefined, { context: w.context, signal: stop.signal }))[Symbol.asyncIterator]();
+  const counts = await call(router.questions.stream, undefined, { context: w.context, signal: stop.signal });
   const next = async () => (await counts.next()).value;
   expect(await next()).toEqual({ count: 0 });
   const [step] = await w.ask([SENDER]);

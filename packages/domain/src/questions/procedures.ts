@@ -378,13 +378,17 @@ const stream = memberProcedure.handler(async function* ({ context, signal }) {
     wake?.();
   };
   signal?.addEventListener("abort", stop);
-  // Before every count, the person's role there, read again: removed, the stream ends.
+  // Before every count, the person's role there, read again: removed, the stream ends; changed, it says which setups count.
+  let { access } = context;
   const admit = async () => {
-    if (!context.job && !(await authorize(context.db, context.actorId, organizationId, workspaceId)))
-      throw new ORPCError("FORBIDDEN", message("workspace.membershipNotFound"));
+    if (!context.job) {
+      const role = await authorize(context.db, context.actorId, organizationId, workspaceId);
+      if (!role) throw new ORPCError("FORBIDDEN", message("workspace.membershipNotFound"));
+      access = { ...access, role };
+    }
     return { organizationId, workspaceId };
   };
-  const currentCount = () => inStreamScope({ ...context, ownerId: context.actorId }, admit, () => pendingCount(context));
+  const currentCount = () => inStreamScope({ ...context, ownerId: context.actorId }, admit, () => pendingCount({ ...context, access }));
   try {
     yield await currentCount();
     const readmit = () => inStreamScope({ ...context, ownerId: context.actorId }, admit, async () => {});

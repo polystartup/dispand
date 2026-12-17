@@ -14,6 +14,7 @@ import { notificationPermission } from "../components/shell/NotificationsBell.ts
 import { orpc } from "../lib/api.ts";
 import { loadPart } from "../lib/chunk-reload.ts";
 import { currentSubscription, pushSupported, subscribeDevice } from "../lib/push.ts";
+import { useWaitingSetups } from "../lib/waiting-setups.ts";
 
 // Its rows are the setup card's, which bring the chat stack: loaded once an entry needs them.
 const SetupItem = lazy(() => loadPart(() => import("../components/questions/SetupItem.tsx").then((m) => ({ default: m.SetupItem }))));
@@ -49,7 +50,7 @@ function Inbox() {
   const failed = actor ? [] : (failures.data ?? []);
   const toldList = useQuery({ ...orpc.questions.notices.queryOptions({ input: { status: "all" } }), enabled: !actor });
   const told = actor ? [] : (toldList.data ?? []);
-  const setupList = useQuery({ ...orpc.questions.setups.queryOptions(), enabled: !actor });
+  const setupList = useWaitingSetups(!actor);
   const setups = actor ? [] : (setupList.data ?? []);
   // With the questions, newest first: what waits by when it came, what is done by when it was.
   const newest = (a: { at: Date }, b: { at: Date }) => new Date(b.at).getTime() - new Date(a.at).getTime();

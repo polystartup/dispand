@@ -1,8 +1,8 @@
 import { call } from "@orpc/server";
 import { and, asc, eq, isNotNull, sql } from "drizzle-orm";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, expect, onTestFinished, test, vi } from "vitest";
 import type { Db } from "../db/client.ts";
-import { agents, agentTools, audit, messages, plugins, proposals, runs, stepRuns, tools } from "../db/schema.ts";
+import { agents, agentTools, audit, messages, plugins, proposals, runs, stepRuns, tools, workspaceMembers } from "../db/schema.ts";
 import type { SetupEvent } from "../messages/record-result.ts";
 import { stored } from "../messages/index.ts";
 import { router } from "../rpc/router.ts";
@@ -627,6 +627,16 @@ test("what Dispand checks itself puts the setup in the Inbox as the card says, a
   expect(await inInbox(bob, runId, { manages: false })).toBe(true);
   await w.context.db.update(tools).set({ oauthStatus: "connected" }).where(eq(tools.id, gmail!));
   expect(await inInbox(bob, runId, { manages: false })).toBe(false);
+  // A bell open since before their role changed counts by the one they have now.
+  const stop = new AbortController();
+  onTestFinished(() => stop.abort());
+  const counts = await call(router.questions.stream, undefined, { context: bob, signal: stop.signal });
+  expect((await counts.next()).value).toEqual({ count: 0 });
+  const role = (to: "manager" | "member") => w.context.db.update(workspaceMembers).set({ role: to }).where(eq(workspaceMembers.userId, bob.ownerId));
+  await role("manager");
+  bob.engine.attentionChanged(w.context.workspaceId, bob.ownerId);
+  expect((await counts.next()).value).toEqual({ count: 1 });
+  await role("member");
   await w.context.db.update(runs).set({ ownerId: w.context.ownerId }).where(eq(runs.id, runId));
   expect(await inInbox(w.context, runId)).toBe(true);
   await w.context.db
