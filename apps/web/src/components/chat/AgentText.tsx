@@ -117,7 +117,7 @@ const markdown =
   "[&_h1]:mt-1 [&_h1]:text-[17px] [&_h1]:font-semibold [&_h2]:mt-1 [&_h2]:text-[16px] [&_h2]:font-semibold [&_:is(h3,h4,h5,h6)]:mt-1 [&_:is(h3,h4,h5,h6)]:font-semibold [&_hr]:my-3 [&_hr]:border-line " +
   "[&_code]:rounded [&_code]:bg-surface [&_code]:px-1 [&_code]:font-mono [&_code]:text-[13px] [&_pre]:mb-3 [&_pre]:mt-0 [&_pre]:overflow-x-auto [&_pre]:rounded-b-lg [&_pre]:border [&_pre]:border-t-0 [&_pre]:border-line [&_pre]:bg-surface [&_pre]:p-2 " +
   "[&_blockquote]:border-l-2 [&_blockquote]:border-line [&_blockquote]:pl-3 [&_blockquote]:text-muted " +
-  "[&_.contains-task-list]:list-none [&_.contains-task-list]:pl-1 [&_.task-list-item_input]:mr-1.5 [&_.task-list-item_input]:align-middle " +
+  "[&_.task-list-item]:list-none [&_.task-list-item_input]:mr-1.5 [&_.task-list-item_input]:-ml-5 [&_.task-list-item_input]:align-middle " +
   "[&_:is(th,td)]:min-w-24 [&_:is(th,td)]:px-3 [&_:is(th,td)]:py-2 [&_:is(th,td)]:text-left [&_:is(th,td)]:align-top [&_th]:bg-soft [&_th]:font-semibold [&_tbody_tr]:border-t [&_tbody_tr]:border-line";
 const prose = `min-w-0 w-full max-w-[65ch] [overflow-wrap:anywhere] text-[15px] leading-relaxed text-fg ${markdown}`;
 
