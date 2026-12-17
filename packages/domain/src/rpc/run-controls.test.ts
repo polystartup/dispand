@@ -77,6 +77,7 @@ const STARTERS = [
   // The setup of a conversation, and the sign-ins and settings that wake it once done.
   "tools.setupReadiness",
   "tools.tickSetupStep",
+  "tools.postponeSetup",
   "tools.authorize",
   "tools.fillSettings",
   "harnesses.create",
@@ -325,6 +326,7 @@ test("run controls › only its person sends in a chat, changes its model or its
     ["assistantCommands", { agentId: stem.agentId, runId: stemChat }],
     ["tools.setupReadiness", { runId }],
     ["tools.tickSetupStep", { runId, stepId: "setup_step", state: "done" }],
+    ["tools.postponeSetup", { runId }],
     ["tools.authorize", { id: "tool_none", runId }],
     ["tools.fillSettings", { id: "tool_none", settings: {}, runId }],
     ["plugins.setUp", { id: "plugin_none", pick: { agents: [], primitives: [], triggers: [] }, reviewed, runId }],
@@ -444,6 +446,7 @@ test("run controls › everyone in the workspace reads a colleague's workflow ru
   const controls: [string, object][] = [
     ["assistantCommands", { agentId: s.clerk.id, runId }],
     ["tools.tickSetupStep", { runId, stepId: "flow_setup_step", state: "done" }],
+    ["tools.postponeSetup", { runId }],
     ["tools.authorize", { id: "tool_none", runId }],
     ["tools.fillSettings", { id: "tool_none", settings: {}, runId }],
     ["plugins.setUp", { id: "plugin_none", pick: { agents: [], primitives: [], triggers: [] }, reviewed: "a".repeat(64), runId }],
