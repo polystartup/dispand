@@ -67,7 +67,7 @@
     "title": "Versions de {{title}}",
     "text": "Chacune a été approuvée par une personne. Les 20 dernières sont gardées.",
     "approvedBy": "Approuvée par {{person}}",
-    "approvedByGone": "Approuvée par une personne qui a été retirée",
+    "approvedByGone": "Approuvée par une personne qui n’est plus dans l’espace de travail",
     "inUse": "Utilisée",
     "use": "Utiliser cette version",
     "useOf": "Utiliser la version du {{date}}",
