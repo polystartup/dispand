@@ -31,7 +31,7 @@ import { newId } from "../ids.ts";
 import { english, isMessageKey, type Message, type MessageValues, say, sentence, type Text } from "../messages/index.ts";
 import { canonical } from "./approvals.ts";
 import { catalogEntry, defaultDisabled, defaultUnasked } from "../tools/catalog.ts";
-import { FROZEN_REVISION, heldUnasked, strictTargets, toolPermissionTarget } from "../agents/tool-ask.ts";
+import { FROZEN_REVISION, savedPermissions, strictTargets, toolPermissionTarget } from "../agents/tool-ask.ts";
 import type { TableScope } from "./bundles.ts";
 import { tableScope } from "./rights.ts";
 import { splitSecretUrl } from "../tools/store.ts";
@@ -251,20 +251,14 @@ export async function snapshotToolPermissions(db: Db, workspaceId: string, prior
   if (item.tool === "agents_update") {
     if (typeof input.id === "string") {
       const rows = await db
-        .select({ tool: toolsTable, unasked: agentTools.unasked, denied: agentTools.denied, strictTarget: agentTools.strictTarget })
+        .select({ tool: toolsTable })
         .from(agentTools)
         .innerJoin(agents, eq(agents.id, agentTools.agentId))
         .innerJoin(toolsTable, eq(toolsTable.id, agentTools.toolId))
         .where(and(eq(agents.id, input.id), eq(agents.workspaceId, workspaceId)));
       // Only the grants that still hold: a frozen list is written as a fresh choice on approval.
-      const strict = await strictTargets(
-        db,
-        workspaceId,
-        input.id,
-        rows.map((r) => r.tool),
-        [],
-      );
-      kept = new Map(rows.map((p) => [key(p.tool.id), { unasked: heldUnasked(strict, p, p.tool), denied: p.denied }]));
+      const saved = await savedPermissions(db, { workspaceId, agentId: input.id, toolRows: rows.map((r) => r.tool) });
+      kept = new Map([...saved].map(([id, p]) => [key(id), p]));
     }
     for (const [index, previous] of prior.entries()) {
       const fields = previous.input as { id?: Ref; agentId?: Ref; toolId?: Ref; action?: string; permission?: string };

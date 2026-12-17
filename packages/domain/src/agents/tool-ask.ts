@@ -1,4 +1,5 @@
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { ORPCError } from "@orpc/server";
+import { and, eq, inArray, notInArray, sql } from "drizzle-orm";
 import { lockAgents } from "../engine/step-rows.ts";
 import { z } from "zod";
 import { createHash } from "node:crypto";
@@ -14,7 +15,14 @@ import {
   tools,
   workspaceSettings,
 } from "../db/schema.ts";
+import { message } from "../messages/index.ts";
+import { defaultUnasked } from "../tools/catalog.ts";
 import type { ToolAction } from "../tools/mcp.ts";
+
+// What each agent may do with its tools' actions (Run, Ask or Off), as saved: every read and write of it goes through
+// here (`tool-ask-only.test.ts`). Other files read `agent_tools` only for which tools an agent chose.
+
+type ToolRow = typeof tools.$inferSelect;
 
 type TargetOf = {
   kind: string;
@@ -116,7 +124,7 @@ export async function strictTargets(
  * The one rule for a stored choice's grants: without strict permissions they hold; with them,
  * only for the strict target they were written for. A stale choice asks again; its Off stays.
  */
-export function heldUnasked(
+function heldUnasked(
   strict: StrictTargets | null,
   row: { unasked: string[]; strictTarget: string | null },
   tool: Parameters<StrictTargets>[0],
@@ -125,6 +133,75 @@ export function heldUnasked(
   if (!strict) return row.unasked;
   const current = strict(tool, packageId);
   return current !== null && current === row.strictTarget ? row.unasked : [];
+}
+
+/**
+ * The agent's choices as stored, whether they still hold or not: its own for a tool it chose (`packageId` null), and
+ * those kept for each skill package that brings a tool.
+ */
+export async function storedPermissions(db: Db | Tx, agentId: string) {
+  const own = await db
+    .select({ toolId: agentTools.toolId, unasked: agentTools.unasked, denied: agentTools.denied, strictTarget: agentTools.strictTarget })
+    .from(agentTools)
+    .where(eq(agentTools.agentId, agentId));
+  const brought = await db
+    .select({
+      toolId: agentSkillToolPermissions.toolId,
+      unasked: agentSkillToolPermissions.unasked,
+      denied: agentSkillToolPermissions.denied,
+      strictTarget: agentSkillToolPermissions.strictTarget,
+      packageId: agentSkillToolPermissions.skillPackageId,
+      target: agentSkillToolPermissions.target,
+    })
+    .from(agentSkillToolPermissions)
+    .where(eq(agentSkillToolPermissions.agentId, agentId));
+  return [...own.map((r) => ({ ...r, packageId: null, target: null })), ...brought];
+}
+
+/**
+ * What holds now of the agent's choices for each of `toolRows`: its own for a tool it chose, else those kept with
+ * `packages` for the tool's current target (with `requiredToolIds`, only of a package that still requires it).
+ * `revision`: as in `strictTargets`.
+ */
+export async function savedPermissions(
+  db: Db | Tx,
+  of: { workspaceId: string; agentId: string; toolRows: ToolRow[]; packages?: { id: string; requiredToolIds?: string[] }[]; revision?: number },
+): Promise<Map<string, { chosen: boolean; unasked: string[]; denied: string[] }>> {
+  const { workspaceId, agentId, toolRows, packages = [], revision } = of;
+  const stored = await storedPermissions(db, agentId);
+  const ids = packages.map((p) => p.id);
+  const strict = await strictTargets(db, workspaceId, agentId, toolRows, ids, revision);
+  return new Map(
+    toolRows.map((tool) => {
+      const mine = stored.filter((r) => r.toolId === tool.id);
+      const own = mine.filter((r) => r.packageId === null);
+      const target = toolPermissionTarget(tool);
+      const brings = (id: string | null) => packages.some((p) => p.id === id && (p.requiredToolIds?.includes(tool.id) ?? true));
+      const rows = own.length ? own : mine.filter((r) => r.target === target && brings(r.packageId));
+      return [
+        tool.id,
+        {
+          chosen: own.length > 0,
+          unasked: rows.flatMap((r) => heldUnasked(strict, r, tool, r.packageId ?? undefined)),
+          denied: rows.flatMap((r) => r.denied),
+        },
+      ];
+    }),
+  );
+}
+
+/**
+ * What each agent that chose the tool itself may run unasked now, by agent. Their choices are read in one statement: a poll
+ * needs all of them at the same moment.
+ */
+export async function unaskedByAgent(db: Db | Tx, workspaceId: string, tool: ToolRow): Promise<Map<string, string[]>> {
+  const rows = await db
+    .select({ agentId: agentTools.agentId, unasked: agentTools.unasked, strictTarget: agentTools.strictTarget })
+    .from(agentTools)
+    .where(eq(agentTools.toolId, tool.id));
+  const held = new Map<string, string[]>();
+  for (const row of rows) held.set(row.agentId, heldUnasked(await strictTargets(db, workspaceId, row.agentId, [tool], []), row, tool));
+  return held;
 }
 
 export const Permission = z.enum(["run", "ask", "off"]);
@@ -268,4 +345,117 @@ export function setPermission(db: Db | Tx, workspaceId: string, to: Change): Pro
 /** The late Always answer is checked under the same row lock as the owner's Off change. */
 export function rememberAllowedAction(db: Db | Tx, workspaceId: string, to: Omit<Change, "permission">): Promise<Written | null> {
   return writePermission(db, workspaceId, { ...to, permission: "run" }, true);
+}
+
+/** A tool an agent's save gives it, its row held (shared). */
+type SavedTool = Pick<
+  ToolRow,
+  | "id"
+  | "actions"
+  | "catalogId"
+  | "kind"
+  | "url"
+  | "urlSealed"
+  | "transport"
+  | "runnerId"
+  | "runnerTool"
+  | "permissionRevision"
+  | "disabled"
+  | "pluginId"
+  | "actionsError"
+>;
+
+/**
+ * An agent's save: replaces the tools it chose by `chosen`, with what it may do with each, and drops what was kept for the
+ * skill packages it no longer has (`packageIds`: those it has now). `permissions`: the Runs asked for; `targets`: the
+ * tools an approved proposal was frozen for.
+ */
+export async function saveChosenTools(
+  tx: Tx,
+  save: {
+    workspaceId: string;
+    agentId: string;
+    packageIds: string[];
+    chosen: SavedTool[];
+    permissions: { toolId: string; unasked: string[] }[];
+    targets?: { toolId: string; target: string; strictTarget?: string }[];
+  },
+): Promise<void> {
+  const { workspaceId, agentId, packageIds, chosen, permissions, targets } = save;
+  // Retained tools keep both permissions lists; one added now starts with its catalog
+  // entry's, or the actions its server calls read-only. Only here are those read: later, they change nothing by themselves.
+  const kept = new Map((await tx.delete(agentTools).where(eq(agentTools.agentId, agentId)).returning()).map((t) => [t.toolId, t]));
+  // What was remembered for a package's tools goes with the package.
+  const mine = eq(agentSkillToolPermissions.agentId, agentId);
+  await tx.delete(agentSkillToolPermissions).where(packageIds.length ? and(mine, notInArray(agentSkillToolPermissions.skillPackageId, packageIds)) : mine);
+  if (!chosen.length) return;
+  // A tool the agent now chooses itself: its own row takes over (removing it later revives nothing), keeping a remembered Off.
+  const shadowed = await tx
+    .delete(agentSkillToolPermissions)
+    .where(
+      and(
+        mine,
+        inArray(
+          agentSkillToolPermissions.toolId,
+          chosen.map((t) => t.id),
+        ),
+      ),
+    )
+    .returning();
+  // Under strict permissions, lists written now are bound to what the agent and its tools are now; kept ones keep theirs.
+  const strict = await strictTargets(tx, workspaceId, agentId, chosen, []);
+  // An approved proposal's list holds only for the tool it was frozen for.
+  const frozen = targets ? await strictTargets(tx, workspaceId, agentId, chosen, [], FROZEN_REVISION) : null;
+  await tx.insert(agentTools).values(
+    chosen.map((tool) => {
+      const toolId = tool.id;
+      const denied = kept.get(toolId)?.denied ?? [
+        ...new Set(shadowed.filter((r) => r.toolId === toolId && r.target === toolPermissionTarget(tool)).flatMap((r) => r.denied)),
+      ];
+      const current = frozen?.(tool);
+      const reviewed = !frozen || (current !== null && targets!.find((t) => t.toolId === toolId)?.strictTarget === current);
+      // Unverified: a tool it had keeps its list (asking under strict), one it gains asks for everything, never its fresh defaults.
+      const given = permissions.find((p) => p.toolId === toolId)?.unasked;
+      const requested = reviewed || !given ? given : kept.has(toolId) ? undefined : [];
+      if (requested?.some((action) => tool.disabled.includes(action))) throw new ORPCError("BAD_REQUEST", message("agent.actionDisabled"));
+      const latent = (kept.get(toolId)?.unasked ?? []).filter((action) => tool.disabled.includes(action));
+      // An Off carried over from the skill wins over defaults, a proposal's frozen ones included.
+      const unasked = (requested ? [...new Set([...requested, ...latent])] : (kept.get(toolId)?.unasked ?? defaultUnasked(tool))).filter(
+        (action) => kept.has(toolId) || !denied.includes(action),
+      );
+      if (unasked.some((action) => denied.includes(action))) throw new ORPCError("CONFLICT", message("agent.actionDenied"));
+      return { agentId, toolId, unasked, denied, strictTarget: requested || !kept.has(toolId) ? (strict?.(tool) ?? null) : kept.get(toolId)!.strictTarget };
+    }),
+  );
+}
+
+/** A skill package requires only `requiredToolIds` now: drops what agents had saved for its other tools, and returns it. */
+export function forgetDroppedTools(tx: Tx, packageId: string, requiredToolIds: string[]) {
+  return tx
+    .delete(agentSkillToolPermissions)
+    .where(
+      and(
+        eq(agentSkillToolPermissions.skillPackageId, packageId),
+        ...(requiredToolIds.length ? [notInArray(agentSkillToolPermissions.toolId, requiredToolIds)] : []),
+      ),
+    )
+    .returning();
+}
+
+/**
+ * The tool now stands for another server: the actions its agents let run unasked were the old
+ * server's, so every action asks again, whatever it is called there.
+ */
+export async function askAgain(db: Db | Tx, toolId: string) {
+  await db.update(agentTools).set({ unasked: [] }).where(eq(agentTools.toolId, toolId));
+}
+
+/** The tool moved to another runner (`from`, `to`: its row before and after): every action asks again, and each Off stays. */
+export async function moveToolPermissions(tx: Tx, from: ToolRow, to: ToolRow) {
+  await askAgain(tx, from.id);
+  // A skill's choices are bound to the tool's target: its Off choices go with it to the new one, its Run grants don't.
+  await tx
+    .update(agentSkillToolPermissions)
+    .set({ target: toolPermissionTarget(to), unasked: [] })
+    .where(and(eq(agentSkillToolPermissions.toolId, from.id), eq(agentSkillToolPermissions.target, toolPermissionTarget(from))));
 }
