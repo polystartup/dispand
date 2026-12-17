@@ -487,7 +487,12 @@
   The agent asks with `request_approval`, naming the proposal's id. The server attaches a
   draft of that same run to the question with one conditional update (so a proposal has one
   question and one answer), and the answer to that question from its addressee, given through
-  `questions.answer` as a signed-in person, approves it; a denial declines it for good. The
+  `questions.answer` as a signed-in person, approves it; a denial declines it for good. A
+  message the addressee sends in the conversation denies too, and never approves: with the ids of the Approvals its
+  page held (`answers` of `runs.sendChat`, refused from a Job), it ends those of its chat still waiting on them, in the transaction that
+  keeps the message (`QuestionFlow.reply`); a checkpoint's is left. Accepted: that includes an Approval scrolled
+  out of sight, since a denial makes nothing and the agent can ask again; and a reply that can't join the turn (it
+  calls a skill, or a question waits) is queued, where its person may still remove it, the Approvals staying denied. The
   Inbox and the chat read the items from the server's row and show each whole, to the question's
   addressee, whoever it is when the proposal is read (`proposalView` joins the question, and nothing
   stores the right), and to anyone who reads the run that made it (`readableRun`): a colleague reads what a shared conversation
@@ -510,7 +515,7 @@
   answerable where its items aren't shown: a run's view carries them (`runs.get`, `runs.stream`), and the chat shows them whole. Each card's controls
   answer only its own Question. Only Approve grants the listed scope. Requesting changes
   declines that proposal with the supplied feedback. To anyone else the chat
-  says that only the person it was sent to can read and answer it. A conversation draft cannot answer an Approval. A request
+  says that only the person it was sent to can read and answer it. No message approves an Approval. A request
   naming a proposal that isn't attached (another run's, one already asked, none) is words only,
   and says so. A `proposal` argument that isn't an id is refused as a bad call by the runner
   and by cloud sessions, so it never becomes a request in words in its place.

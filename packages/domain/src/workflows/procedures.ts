@@ -490,6 +490,8 @@ const sendChat = memberProcedure
       continueChat: z.boolean().optional(),
       skillId: z.string().max(64).optional(),
       attachmentIds: z.array(z.string().max(64)).max(MAX_RESULT_FILES).optional(),
+      /** The Approvals waiting in the conversation as the person wrote: the message answers them, and approves none. */
+      answers: z.array(z.string().max(64)).max(100).optional(),
       /** The agent's hash its page had when it said that it was updated (`runs.agentUpdated`): said once, it goes. One made since is said after the message. */
       updateSeen: z
         .string()
@@ -500,13 +502,20 @@ const sendChat = memberProcedure
   .handler(async ({ input, context }) => {
     const run = await requireOwnedRun(asReader(context), input.runId);
     if (context.job && input.skillId) throw new ORPCError("FORBIDDEN", message("workflows.ownerSkill"));
+    if (context.job && input.answers?.length) throw new ORPCError("FORBIDDEN", message("auth.ownerOnly"));
     // Files held for the owner (`files.hold`) go only with the owner's own message.
     if (context.job && input.attachmentIds?.length) throw new ORPCError("FORBIDDEN", message("data.file.agentOnly"));
     // Their first message here: the agent is as they find it. Kept before it goes, so that two sent at once both have it.
     const found = run.agentPrint === null && !context.job ? await agentPrint(context.db, run, await definitionOf(context.db, run)) : null;
     if (found) await keepPrint(context.db, run.id, found, true);
     const sent = await context.engine
-      .sendChat(input.runId, input.text, input.skillId, input.attachmentIds ?? [], !context.job && input.continueChat)
+      .replyChat(input.runId, {
+        text: input.text,
+        skillId: input.skillId,
+        attachmentIds: input.attachmentIds ?? [],
+        continueChat: !context.job && !!input.continueChat,
+        answers: input.answers,
+      })
       .catch(engineError);
     if (input.updateSeen && !context.job) await keepPrint(context.db, run.id, input.updateSeen, false);
     return sent;

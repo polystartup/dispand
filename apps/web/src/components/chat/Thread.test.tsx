@@ -1,5 +1,4 @@
 // @vitest-environment jsdom
-import { SHORT } from "@dispand/runner-protocol";
 import { QueryClient, QueryClientProvider, QueryObserver } from "@tanstack/react-query";
 import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -164,7 +163,7 @@ test("a proposal sent to someone else is not answered in the chat, which says so
   expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
 });
 
-test("a proposal shows every item whole and edits revision feedback beneath its own actions", async () => {
+test("a proposal shows every item whole, with Approve and Decline and no form of its own", async () => {
   const payload = { kind: "permission", toolName: "request_approval", input: { message: "May I add a clerk?", proposal: "prop_1" }, canAlwaysAllow: false };
   const instructions = Array.from({ length: 400 }, (_, i) => `Rule ${i + 1}: file every letter of a client under its matter.`).join("\n");
   const proposal = {
@@ -180,36 +179,18 @@ test("a proposal shows every item whole and edits revision feedback beneath its 
   expect(card.textContent).toContain(instructions);
   // Nothing in the card clips it: the thread scrolls.
   for (const el of [card, ...card.querySelectorAll("*")]) expect(el.className).not.toMatch(/max-h-|line-clamp|truncate|overflow-hidden/);
-  const request = within(card).getByRole("button", { name: "Request changes" });
-  await user.click(request);
-  const field = within(card).getByRole("textbox", { name: "What should change?" });
-  expect(document.activeElement).toBe(field);
-  const reveal = vi.spyOn(request, "scrollIntoView");
-  await user.keyboard("{Escape}");
-  expect(document.activeElement).toBe(request);
-  expect(reveal).toHaveBeenCalledExactlyOnceWith({ block: "nearest" });
-  expect(fake.questions.answer).not.toHaveBeenCalled();
-  await user.click(request);
-  const send = within(card).getByRole("button", { name: "Send feedback" });
-  expect(send).toHaveProperty("disabled", true);
-  const editor = within(card).getByRole("textbox", { name: "What should change?" });
-  await user.paste("x".repeat(SHORT + 1));
-  expect(editor).toHaveProperty("value", "x".repeat(SHORT + 1));
-  expect(send).toHaveProperty("disabled", true);
-  expect(within(card).getByRole("alert").textContent).toContain("4,000");
-  await user.clear(editor);
-  await user.type(editor, "  Use client files only.  ");
-  fake.questions.answer.mockRejectedValueOnce(new Error("Offline")).mockResolvedValue(undefined);
-  await user.click(send);
+  // Changes are asked for by writing in the conversation.
+  expect(
+    within(card)
+      .getAllByRole("button")
+      .map((b) => b.textContent)
+      .filter((name) => name === "Approve" || name === "Decline" || name === "Request changes"),
+  ).toEqual(["Approve", "Decline"]);
+  expect(within(card).queryByRole("textbox")).toBeNull();
+  fake.questions.answer.mockRejectedValueOnce(new Error("Offline"));
+  await user.click(within(card).getByRole("button", { name: "Decline" }));
   expect((await within(card).findByRole("alert")).textContent).toBe("Offline");
   expect(document.activeElement).toBe(card);
-  expect(editor).toHaveProperty("value", "  Use client files only.  ");
-  await user.click(send);
-  await waitFor(() => expect(send).toHaveProperty("disabled", true));
-  expect(fake.questions.answer.mock.calls[1]![0]).toMatchObject({
-    questionId: "q1",
-    answer: { kind: "permission", decision: "deny", message: "Use client files only." },
-  });
   expect(screen.queryByRole("link", { name: /Inbox/ })).toBeNull();
 });
 
@@ -248,6 +229,14 @@ test("two proposals waiting at once: each card answers its own, with every item 
   expect(within(first).getByText("Clerk")).toBeTruthy();
   expect(within(first).queryByRole("button")).toBeNull();
   expect(fake.questions.answer.mock.calls[1]![0]).toMatchObject({ questionId: "q1", answer: { kind: "permission", decision: "deny" } });
+});
+
+test("an approval answered by a message says so, and repeats none of it", () => {
+  const payload = { kind: "permission", toolName: "Bash", input: { command: "ls" }, canAlwaysAllow: false };
+  const answered = { payload, status: "answered", answer: { kind: "permission", decision: "deny" }, replied: true };
+  mount(run([], [question("q1", 1, answered), question("q2", 2, { ...answered, answeredBy: { name: "Ada" } })]));
+  expect(screen.getByText("You replied instead of approving")).toBeTruthy();
+  expect(screen.getByText("Ada replied instead of approving")).toBeTruthy();
 });
 
 test("a proposal answered says approved, or declined with the owner's words", () => {
