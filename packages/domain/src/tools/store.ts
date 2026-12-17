@@ -1,12 +1,12 @@
 import { ORPCError } from "@orpc/server";
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
-import { strictPermissionsOf } from "../agents/tool-ask.ts";
+import { askAgain, strictPermissionsOf } from "../agents/tool-ask.ts";
 import { type Holder } from "../agents/usage.ts";
 import type { Db, Tx } from "../db/client.ts";
 import { posix } from "node:path";
 import { PluginServer } from "@dispand/runner-protocol";
-import { agentTools, pluginFiles, plugins, runners, tools as toolsTable } from "../db/schema.ts";
+import { pluginFiles, plugins, runners, tools as toolsTable } from "../db/schema.ts";
 import type { PluginComponents } from "../plugins/read-plugin.ts";
 import { runnerTarget } from "../plugins/runner-servers.ts";
 import { isLoopback } from "../harnesses/model.ts";
@@ -476,14 +476,6 @@ export async function insertTool(db: Db | Tx, secrets: SecretBox, ownerId: strin
     .returning()
     .catch((e: unknown) => nameTaken(e, input.name));
   return row!;
-}
-
-/**
- * The tool now stands for another server: the actions its agents let run unasked were the old
- * server's, so every action asks again, whatever it is called there.
- */
-export async function askAgain(db: Db | Tx, toolId: string) {
-  await db.update(agentTools).set({ unasked: [] }).where(eq(agentTools.toolId, toolId));
 }
 
 /** The column of a tool's field a plugin sets. */
