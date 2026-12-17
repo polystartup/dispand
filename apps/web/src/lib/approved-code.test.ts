@@ -8,7 +8,7 @@ test("only the approved scripts get the nonce the frame's policy asks for, a new
   const page = '<style>p { color: red }</style><p onclick="go()">Refunds</p><script>go()</script><svg><script>draw()</script></svg>';
   const { code, csp } = approvedOnly(page);
   const nonce = /'nonce-([^']+)'/.exec(csp)![1]!;
-  expect([...code.matchAll(/<script[^>]*>/g)].map(String)).toEqual([`<script nonce="${nonce}">`, `<script nonce="${nonce}">`]);
+  expect([...code.matchAll(/<script[^>]*>/gi)].map(String)).toEqual([`<script nonce="${nonce}">`, `<script nonce="${nonce}">`]);
   // Nothing else lets a script run: no inline ones, no eval, no host.
   expect(/script-src ([^;]+)/.exec(csp)![1]).toBe(`'nonce-${nonce}' '${FRAME_SCRIPT}'`);
   expect(csp).toContain("default-src 'none'");
@@ -22,7 +22,7 @@ test("a nonce in the agent's own code is replaced, not trusted", () => {
 
 test("a script loaded from an address gets no nonce: nobody approved what it holds", () => {
   const { code } = approvedOnly('<script nonce="known" src="/a.js"></script><svg><script href="/b.js"></script><script xlink:href="/c.js"></script></svg>');
-  expect(code.match(/<script/g)).toHaveLength(3);
+  expect(code.match(/<script/gi)).toHaveLength(3);
   expect(code).not.toContain("nonce");
 });
 
