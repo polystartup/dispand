@@ -185,7 +185,8 @@ function RunPage() {
         zone={spending.data?.timeZone}
         manages={manages}
       />
-      {canManage && run.source === "agent" && <JobAudit jobId={run.id} live={!run.finishedAt} />}
+      {/* `canManage` is the run's starter, whatever their role: the Audit is the workspace's managers' (`audit.list`). */}
+      {manages && canManage && run.source === "agent" && <JobAudit jobId={run.id} live={!run.finishedAt} />}
     </>
   );
 }
