@@ -108,8 +108,8 @@ export function BuiltPage({
           }}
           onCloseAutoFocus={(e) => {
             e.preventDefault();
-            // Once it went back, the button that opened it goes away.
-            (wentBack.current ? header : back).current?.focus();
+            // The button that opened it goes away once the page went back, or when another version came in.
+            ((!wentBack.current && back.current) || header.current)?.focus();
           }}
         />
       )}
