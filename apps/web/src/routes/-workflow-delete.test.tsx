@@ -20,12 +20,8 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-test("Back after deleting a workflow doesn't reopen it from the cache", async () => {
-  const user = userEvent.setup();
-  const def = { trigger: { type: "manual" as const, field: { id: "start", key: "start", type: "button" as const, label: "Run" } }, steps: [], edges: [] };
-  fake.workflows.get.mockResolvedValue({ id: "wf_1", name: "Invoices", version: 1, def, updatedAt: new Date(), archived: false, schedule: null, fires: [] });
-  fake.workflows.delete.mockResolvedValue(undefined);
-
+/** The editor, with the list beside it. */
+function show() {
   const root = createRootRoute();
   // The tree as the app generates it: the editor reads its id from under `/_app`.
   const app = createRoute({ getParentRoute: () => root, id: "_app" });
@@ -40,6 +36,41 @@ test("Back after deleting a workflow doesn't reopen it from the cache", async ()
       <RouterProvider router={router as never} />
     </QueryClientProvider>,
   );
+  return router;
+}
+
+test("a saved edit offers to add the workflow's form to a page, which a schedule has none of", async () => {
+  const user = userEvent.setup();
+  const manual = { type: "manual" as const, field: { id: "start", key: "start", type: "button" as const, label: "Run" } };
+  const schedule = { type: "schedule" as const, field: { id: "start", key: "start", label: "Every day", cron: "0 9 * * *", timezone: "UTC" } };
+  for (const trigger of [manual, schedule]) {
+    const workflow = {
+      id: "wf_1",
+      name: "Invoices",
+      version: 1,
+      def: { trigger, steps: [], edges: [] },
+      updatedAt: new Date(),
+      archived: false,
+      schedule: null,
+      fires: [],
+    };
+    fake.workflows.get.mockResolvedValue(workflow as never);
+    fake.workflows.update.mockImplementation(async ({ name }) => ({ ...workflow, name, version: 2 }) as never);
+    show();
+    await user.type(await screen.findByRole("textbox", { name: "Workflow name" }), " 2");
+    expect(await screen.findByText("Workflow saved.", {}, { timeout: 5000 })).toBeTruthy();
+    expect(screen.queryAllByRole("button", { name: "Add Invoices 2 to a page" })).toHaveLength(trigger === manual ? 1 : 0);
+    cleanup();
+  }
+});
+
+test("Back after deleting a workflow doesn't reopen it from the cache", async () => {
+  const user = userEvent.setup();
+  const def = { trigger: { type: "manual" as const, field: { id: "start", key: "start", type: "button" as const, label: "Run" } }, steps: [], edges: [] };
+  fake.workflows.get.mockResolvedValue({ id: "wf_1", name: "Invoices", version: 1, def, updatedAt: new Date(), archived: false, schedule: null, fires: [] });
+  fake.workflows.delete.mockResolvedValue(undefined);
+
+  const router = show();
 
   await user.click(await screen.findByRole("button", { name: "Workflow menu" }));
   await user.click(await screen.findByRole("menuitem", { name: "Delete workflow" }));

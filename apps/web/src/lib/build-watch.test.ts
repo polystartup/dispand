@@ -63,8 +63,8 @@ test("text typed in the page keeps it from reloading and shows the notice", () =
   expect(shown).toHaveBeenCalledTimes(1);
 });
 
-test("empty fields and checkboxes don't count as typed text", () => {
-  document.body.innerHTML = '<textarea></textarea><input type="checkbox" checked><input value="  ">';
+test("empty fields, checkboxes and the composer's hidden measuring field don't count as typed text", () => {
+  document.body.innerHTML = '<textarea></textarea><input type="checkbox" checked><input value="  "><textarea tabindex="-1" aria-hidden="true">x</textarea>';
   watch.seen("b");
   watch.atSafeMoment();
   expect(reload).toHaveBeenCalledTimes(1);

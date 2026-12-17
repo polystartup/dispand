@@ -131,6 +131,10 @@ test("a page shows its title, renamed in place from its menu; one that is gone s
   fake.pages.get.mockResolvedValue({ id: "page_1", ownerId: "user_1", title: "Support", widgets: [] });
   const user = show("en", OnePage);
   expect((await screen.findByRole("heading", { level: 1 })).textContent).toBe("Support");
+  expect(screen.getByText("Nothing here yet")).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: "Add widget" }));
+  expect(await screen.findByRole("dialog", { name: "Add widget" })).toBeTruthy();
+  await user.keyboard("{Escape}");
   fake.pages.rename.mockRejectedValue(new Error("offline"));
   await user.click(screen.getByRole("button", { name: "Options for Support" }));
   await user.click(await screen.findByRole("menuitem", { name: "Rename" }));
