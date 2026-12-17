@@ -36,10 +36,11 @@ export function PrivateLine() {
 }
 
 /**
- * Who can read a conversation, under its title: plain text, or for its person the one control to share it or to stop.
+ * Who can read a conversation, by its title: plain text, or for its person the one control to share it or to stop.
  * `runId` may be a Job it consulted, which says the same and changes nothing. `agent`: the one it is with, by name.
+ * `beside`: it shares its title's row, so on a phone it says only "Shared".
  */
-export function WhoReads({ runId, agent }: { runId: string; agent: string }) {
+export function WhoReads({ runId, agent, beside }: { runId: string; agent: string; beside?: boolean }) {
   const { t } = useTranslation("assistant");
   const sharing = useSharing(runId);
   const run = useRun(runId);
@@ -48,7 +49,7 @@ export function WhoReads({ runId, agent }: { runId: string; agent: string }) {
   if (!conversation && !lost) return sharing.known ? null : <p className={`${line} min-h-11 sm:min-h-8`} />;
   // Once emptied, there is nothing left to share, but one shared before can still be stopped.
   if (lost || (conversation?.mine && conversation.id === runId && (conversation.shared || !run?.run.contentRemovedAt)))
-    return <ShareDialog runId={runId} agent={agent} sharing={sharing} />;
+    return <ShareDialog runId={runId} agent={agent} sharing={sharing} beside={beside} />;
   if (!conversation?.shared) return <PrivateLine />;
   const text = conversation.mine ? t("sharedChat") : conversation.person ? t("sharedBy", { name: conversation.person }) : t("sharedByFormer");
   return (
@@ -70,7 +71,7 @@ export function WidgetReaders({ runId, agentId }: { runId: string; agentId: stri
   );
 }
 
-function ShareDialog({ runId, agent, sharing }: { runId: string; agent: string; sharing: ReturnType<typeof useSharing> }) {
+function ShareDialog({ runId, agent, sharing, beside }: { runId: string; agent: string; sharing: ReturnType<typeof useSharing>; beside?: boolean }) {
   const { t } = useTranslation("assistant");
   const title = useRef<HTMLHeadingElement>(null);
   const conversation = sharing.lost ? null : sharing.conversation;
@@ -80,11 +81,20 @@ function ShareDialog({ runId, agent, sharing }: { runId: string; agent: string; 
       <DialogTrigger asChild>
         <Button
           variant="ghost"
-          className="-ml-2 min-w-0 max-w-full justify-start gap-1.5 self-start px-2 py-0 text-[13px] font-normal text-muted sm:min-h-8"
+          className={`${beside ? "" : "-ml-2"} min-w-0 max-w-full justify-start gap-1.5 self-start px-2 py-0 text-[13px] font-normal text-muted sm:min-h-8`}
           aria-label={conversation ? t(shared ? "sharedChatAction" : "privateChatAction") : undefined}
         >
           {conversation ? (
-            <State shared={shared}>{t(shared ? "sharedChat" : "privateChat")}</State>
+            <State shared={shared}>
+              {shared && beside ? (
+                <>
+                  <span className="md:hidden">{t("sharedShort")}</span>
+                  <span className="max-md:hidden">{t("sharedChat")}</span>
+                </>
+              ) : (
+                t(shared ? "sharedChat" : "privateChat")
+              )}
+            </State>
           ) : (
             <span className="truncate">{t("share.stateUnknown")}</span>
           )}

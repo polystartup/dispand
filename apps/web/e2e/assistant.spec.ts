@@ -571,13 +571,21 @@ test("the chat picker selects its conversation's harness and model; chat fills d
     expect(runId).toMatch(/^run_/);
 
     for (const expanded of [false, true]) {
-      if (expanded) await page.getByRole("button", { name: "Full page", exact: true }).click();
+      if (expanded) {
+        // The last width was a phone's, which has no "Full page".
+        await page.setViewportSize({ width: 1440, height: 900 });
+        await page.getByRole("button", { name: "Full page", exact: true }).click();
+      }
       for (const viewport of [
         { width: 1440, height: 900 },
         { width: 390, height: 844 },
       ]) {
         await page.setViewportSize(viewport);
         await expect(chat.getByLabel("Message", { exact: true })).toBeInViewport();
+        if (!expanded) await expect(page.getByRole("button", { name: "Full page", exact: true })).toBeVisible({ visible: viewport.width > 390 });
+        // Beside the title, who reads it is said whole.
+        const readers = page.getByRole("button", { name: /^Private\. / }).locator("span");
+        expect(await readers.evaluate((word) => word.scrollWidth <= word.clientWidth)).toBe(true);
         const bounds = (await chat.boundingBox())!;
         expect(bounds.x + bounds.width).toBeGreaterThan(viewport.width - 30);
         expect(bounds.y + bounds.height).toBeGreaterThan(viewport.height - 30);

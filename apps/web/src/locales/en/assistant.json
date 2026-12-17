@@ -10,6 +10,7 @@
   "done": "Done",
   "privateChat": "Private",
   "sharedChat": "Shared with the workspace",
+  "sharedShort": "Shared",
   "sharedBy": "Shared by {{name}}",
   "sharedByFormer": "Shared by a former member",
   "privateChatAction": "Private. Choose who can read this conversation",

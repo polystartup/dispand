@@ -10,6 +10,7 @@
   "done": "Terminé",
   "privateChat": "Privée",
   "sharedChat": "Partagée avec l’espace de travail",
+  "sharedShort": "Partagée",
   "sharedBy": "Partagée par {{name}}",
   "sharedByFormer": "Partagée par un ancien membre",
   "privateChatAction": "Privée. Choisir qui peut lire cette conversation",
