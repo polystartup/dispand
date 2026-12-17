@@ -112,7 +112,9 @@ test("a page changes what it declares and nothing else, for a member, with who a
     { id: added.id, values: { [s.stock.nameField]: "Stock 3" } },
   ]);
   const { id: fieldId } = (await s.use(id, "fields_create", { tableId: s.stock.id, name: "Count", type: "number" }, pat)) as { id: string };
-  await s.use(id, "fields_delete", { id: fieldId }, pat);
+  const retype = { id: fieldId, type: "text", dryRun: true };
+  expect(await s.use(id, "fields_retype", retype, pat)).toEqual({ id: fieldId, converted: 0, cleared: 0 });
+  expect(await s.use(id, "fields_delete", { id: fieldId }, pat)).toEqual({ id: fieldId });
   const refused = { code: "FORBIDDEN", data: { key: "pages.notAllowed" } };
   for (const [name, input] of [
     ["rows_create", { tableId: s.salaries.id, values: { [s.salaries.nameField]: "Secret words" } }],
@@ -142,6 +144,7 @@ test("a page changes what it declares and nothing else, for a member, with who a
     { tool: "rows_update", tableId, rowId: added.id },
     { tool: "rows_delete", tableId, items: 1 },
     { tool: "fields_create", tableId },
+    { tool: "fields_retype", tableId },
     { tool: "fields_delete", tableId },
     { tool: "tables_delete", tableId },
   ]);

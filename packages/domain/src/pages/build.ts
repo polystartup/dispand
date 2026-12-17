@@ -85,7 +85,7 @@ export async function pageShown(app: PlatformApp, job: JobIdentity, input: unkno
       .where(and(inArray(fields.referencesTableId, deleteRows), eq(tables.workspaceId, job.workspaceId)));
     // Which one isn't said: the agent may not work on that table.
     if (referring.some((table) => !deleteRows.includes(table.id)))
-      return "Deleting these rows clears the cells of another table that name them: add to powers.deleteRows each table with a reference field to one of these (tables_get shows them)";
+      return "Deleting these rows clears the cells of another table that name them: add to powers.deleteRows each table with a reference field to one of these (look at your other tables with tables_get, and ask the person when you find none)";
   }
   const starts = await startedBy(app.db, job.workspaceId, powers);
   return starts.length ? { starts } : undefined;

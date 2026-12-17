@@ -35,7 +35,7 @@ export function exampleCalls(code: string) {
     const example = examples[call.name]?.[key];
     const power = powerOf(call.name);
     if (!power) throw new Error(`A page has no call named ${call.name}`);
-    if (example === undefined && power !== "read") return { id: id ?? "example" };
+    if (example === undefined && power !== "read") return call.name === "rows_delete" ? {} : { id: id ?? "example" };
     if (example === undefined) throw new Error(`The examples hold no ${call.name} for ${key}`);
     return example;
   };
