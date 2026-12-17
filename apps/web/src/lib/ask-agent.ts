@@ -11,9 +11,9 @@ export function useAskForPage() {
   return async (draft: string, pageId?: string) => {
     // Waited for: a click before they are read would go to Stem. It also does when one can't be read.
     const [stem, agents, pages] = await Promise.all([
-      queryClient.ensureQueryData(orpc.agents.assistant.queryOptions()),
-      queryClient.ensureQueryData(orpc.agents.list.queryOptions()),
-      queryClient.ensureQueryData(orpc.pages.list.queryOptions()),
+      queryClient.query(orpc.agents.assistant.queryOptions()),
+      queryClient.query(orpc.agents.list.queryOptions()),
+      queryClient.query(orpc.pages.list.queryOptions()),
     ]).catch(() => []);
     const builtById = pages?.find((p) => p.id === pageId)?.builtById;
     const builder = agents?.find((a) => a.id === builtById && a.id !== stem?.agentId && a.bundles.includes("configure"));
