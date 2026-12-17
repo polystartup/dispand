@@ -36,7 +36,7 @@ import type { WorkflowDef } from "../workflows/model.ts";
 import { writeMemory } from "../memory/store.ts";
 import { TEXTS } from "./builtins.ts";
 import { createModelClient, MAX_RETRY_WAIT_MS, MODEL_RETRIES } from "./clients.ts";
-import { fixture } from "./fake-fetch.ts";
+import { fakeFetch, fixture } from "./fake-fetch.ts";
 import { OMITTED_TEXT, type ChatItem } from "./model-client.ts";
 import { fakeModel, say, use, type Script } from "./test-model.ts";
 import { CloudRunner, textStream, type ToolCaller } from "./runner.ts";
@@ -1144,6 +1144,14 @@ test("a model call the provider asks to wait too long for fails the step at once
   const refused = await until(engine, await engine.startRun(workflow.id), "failed");
   expect(refused.error).toBe(stored("cloud.fail.providerError", { status: 503 }));
   expect(later.calls).toEqual([503]);
+});
+
+test("a spend limit the provider says inside its stream fails the step at once, saying who can raise it", async () => {
+  const { fetch, sent } = fakeFetch("responses-spend-limit.sse");
+  const { engine, workflow } = await setup(buttonStep, { client: (h) => createModelClient({ ...h, kind: "openai" }, { fetch }) });
+  const run = await until(engine, await engine.startRun(workflow.id), "failed");
+  expect(run.error).toBe(stored("cloud.fail.outOfCredit"));
+  expect(sent).toHaveLength(1);
 });
 
 /** The refusal an OpenAI(-compatible) provider answers a call past the model's context window with. */
