@@ -42,13 +42,14 @@ Status: Prototype
     colleagues will read, which of their private conversations and memory it may quote, when it read some, and which machines keep a copy. A chat on a dashboard is shared from there too. Colleagues read it live on the same chat page, its cards included, and answer, approve and stop nothing; only its person writes in it, and
     nobody is told. While it is shared, its agents read what the workspace reads and save to its memories. When its person leaves, it stops and stays readable.
   - **Shared conversations are found in the sidebar and in search**, under "Shared by others", with their agent and their person's name, which a search
-    finds too. Yours come first, under "Yours", and say when they are shared. A private one is in nobody else's list or search; only a manager learns
+    finds too. Yours come first, under "Yours", and say when they are shared. None of yours leaves the sidebar because of
+    how it was left (stopped, failed, paused, waiting): "Show More" reads on through them. A private one is in nobody else's list or search; only a manager learns
     that one waits, unnamed, when a budget or a limit per Job pauses it, and they can't open or stop it.
   - **What an agent learns in a private conversation goes to that person's private memory with it**, without asking: only
     their private conversations with that agent read it, and they alone see it, on the Memory page, from which they may
     move an entry to a memory the workspace reads. An agent that one asks saves nothing in any memory, but may write what it was told in a table.
   - **A run that isn't a conversation is the workspace's**: every member, and every agent that reads Jobs, can read what a schedule, a poll, an event,
-    a button or a dashboard's form started, a workflow's runs and past ones included: prompts, outputs, transcripts and questions. "Runs" lists everyone's
+    a button or a dashboard's form started, a workflow's runs and past ones included: its agents' instructions as they were then (while the agent exists), prompts, outputs, transcripts and questions. "Runs" lists everyone's
     and says who started each; "Your work" lists yours. Someone else's opens read-only: stopping it, answering its questions and
     going on with it stay with whoever could before.
   - A chat says when **its agent moved** to another runner or model address: the next

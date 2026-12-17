@@ -268,6 +268,65 @@ test("a cloud step shows its model tokens; a step without any doesn't", () => {
   expect(within(other!).queryByText(/Model tokens/)).toBeNull();
 });
 
+test("a step shows its transcript open, then its system prompt, its first message and its outputs, closed", () => {
+  seconds = 0;
+  const messages = [{ id: "m1", runId: "run_1", stepRunId: "s0", role: "assistant", text: "Done", createdAt: new Date(2026, 10, 7) }];
+  const steps = [row("s0", "n_brief", 0, { prompt: "Sort the mail.", outputs: { summary: "A" } })];
+  const { container } = render(
+    <RunSteps
+      state={{ ...snapshot(steps), messages } as unknown as RunSnapshot}
+      def={workflow()}
+      agentNames={new Map()}
+      systemPrompts={new Map([["s0", "Answer briefly."]])}
+    />,
+  );
+  const folds = [...container.querySelectorAll("details")].map((d) => [d.querySelector("summary")!.textContent, d.open]);
+  expect(folds).toEqual([
+    ["Transcript (1)", true],
+    ["System prompt", false],
+    ["First message", false],
+    ["Outputs", false],
+  ]);
+  expect(screen.getByText("Answer briefly.")).toBeTruthy();
+});
+
+test("a chat's step, whose person writes its first message, has no empty section", () => {
+  seconds = 0;
+  show([row("s0", "n_brief", 0, { prompt: "" })]);
+  expect(screen.queryByText("First message")).toBeNull();
+  // Nor instructions when none are told.
+  expect(screen.queryByText("System prompt")).toBeNull();
+});
+
+test("a step whose instructions are no longer told says so in one line", () => {
+  seconds = 0;
+  render(<RunSteps state={snapshot([row("s0", "n_brief", 0)])} def={workflow()} agentNames={new Map()} systemPrompts={new Map([["s0", null]])} />);
+  expect(screen.getByText(/^System prompt: no longer kept/)).toBeTruthy();
+});
+
+test("a step names each model that answered it, between its cost and its tokens", () => {
+  seconds = 0;
+  const usage = { input: 10, output: 2, cacheRead: 0, cacheWrite: 0 };
+  render(
+    <RunSteps
+      state={snapshot([row("s0", "n_brief", 0, { usage }), row("s1", "n_wrap", 0)])}
+      def={workflow()}
+      agentNames={new Map()}
+      spend={new Map([["s0", { stepRunId: "s0", spend: { estimatedMicros: 190_000, subscriptionMicros: 0 }, sizeEstimated: false }]])}
+      models={[
+        { stepRunId: "s0", model: "model-large" },
+        { stepRunId: "s0", model: "model-small" },
+        { stepRunId: "s1", model: "model-large" },
+      ]}
+    />,
+  );
+  const [first, second] = screen.getAllByRole("region", { name: /./ });
+  const models = within(first!).getByText("Models: model-large, model-small");
+  expect(models.previousElementSibling?.textContent).toContain("Estimated cost: $0.19");
+  expect(models.nextElementSibling?.textContent).toContain("Model tokens: 10 in");
+  expect(within(second!).getByText("Model: model-large")).toBeTruthy();
+});
+
 test("a step's question waiting for its subscriber shows the consent prompt, open", () => {
   seconds = 0;
   const waiting = {

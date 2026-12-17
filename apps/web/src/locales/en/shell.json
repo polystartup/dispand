@@ -90,6 +90,7 @@
     "agentAndPerson": "{{agent}} · {{name}}",
     "workspace": "Shared by others",
     "viewAll": "View All",
+    "showMore": "Show More",
     "empty": "No conversations to show.",
     "untitled": "Untitled conversation",
     "unknownAgent": "Agent unavailable",

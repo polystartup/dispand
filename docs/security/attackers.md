@@ -41,7 +41,7 @@ they were removed gets nothing more, and an organization's refusal tells them no
   too (the Audit says who, `agent.updated` and `skill.updated`, and those conversations say that it was updated, after their person's next message when their page hadn't read it yet; a new one says nothing): its instructions, tools, tables, bundles, who it
   consults and asks, which tool actions run without asking and its saved command rules; every skill package, trigger and
   workflow, to change and start;
-- every run that is in no conversation, whoever started it, past ones included: an agent's Job (a button's, a schedule's, an event's, a poll's) and a workflow run: its prompts, outputs, transcripts and questions. Reading it gives them no control: its page stops it, changes it or
+- every run that is in no conversation, whoever started it, past ones included: an agent's Job (a button's, a schedule's, an event's, a poll's) and a workflow run: its agents' instructions as they were then (while the agent exists), prompts, outputs, transcripts and questions. Reading it gives them no control: its page stops it, changes it or
   goes on with it for its starter alone, and a question goes to its addressee. Another person's conversations, a workflow's chat included, with any agent, and what those consulted are out of
   reach;
 - every tool's credentials in use, never to read: a workflow's Tool step calls an action with no
@@ -152,7 +152,7 @@ an agent. A runner's CLI keeps its machine user's own settings, which can allow 
 built-in tools a session has (a web fetch or search, say), never one that reaches outside it ([sessions.md](sessions.md)).
 
 **What Dispand does:** it holds those limits, read at each call; the question shows the person the call
-whole; an agent's text loads nothing in the browser, and an artifact runs only on a click; a poll
+whole; an agent's text loads nothing in the browser, and an artifact runs only for a reader who clicked Run on it; a poll
 reads no action its agent must ask for; memory written without `configure` stays out of a
 configuring Job's prompt until a member accepts it; a plugin's install and update show what they
 change. [agents.md](agents.md), [plugins.md](plugins.md), [sessions.md](sessions.md).

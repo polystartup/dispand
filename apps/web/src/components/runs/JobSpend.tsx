@@ -131,8 +131,8 @@ export function Unpriced({ manages }: { manages: boolean }) {
 /**
  * The Job's header lines about spend: one "Paused: …" line per limit holding it and when it goes on
  * (a manager's or a member's wording; none once a call needs more than a whole budget, which its line
- * says), then its cost by kind against its limit per Job, and "Included in your subscription" (or its
- * subscriber's). Subscription use is explained once, here, for the whole page.
+ * says), then its cost by kind against its limit per Job, the models that answered, and "Included in your
+ * subscription" (or its subscriber's). Subscription use is explained once, here, for the whole page.
  */
 export function JobSpend({ spending, manages, holdsOnSteps = false }: { spending: JobSpending; manages: boolean; holdsOnSteps?: boolean }) {
   const { t } = useTranslation(["runs", "spending"]);
@@ -144,6 +144,7 @@ export function JobSpend({ spending, manages, holdsOnSteps = false }: { spending
     limit: limitCents === null ? "" : format.money.limit(limitCents),
   };
   const spent = spend.estimatedMicros + spend.subscriptionMicros > 0;
+  const models = [...new Set(spending.models.map((m) => m.model))];
   return (
     <>
       {/* A workflow run tells them on each paused step instead. */}
@@ -168,6 +169,7 @@ export function JobSpend({ spending, manages, holdsOnSteps = false }: { spending
           {spend.subscriptionMicros > 0 && <p className="mt-1 text-[12px] text-faint">{t("spending:subscriptionUse")}</p>}
         </div>
       )}
+      {models.length > 0 && <p className="mt-2 break-words text-[14px]">{t("model", { count: models.length, models: models.join(", ") })}</p>}
     </>
   );
 }

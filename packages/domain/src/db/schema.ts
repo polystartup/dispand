@@ -62,6 +62,8 @@ export const user = pgTable(
     image: text("image"),
     /** The page language the user chose ("en" or "fr"); null follows the browser's. */
     language: text("language"),
+    /** The workspace the person last worked in, opened at their next sign-in. Only ever looked up among those they can open, so one that is gone means nothing. */
+    lastWorkspaceId: text("last_workspace_id"),
     /** What the person does and knows, in their words; null until they write it. */
     description: text("description"),
     /** When the person was deleted: archived, they can't sign in and every check counts them as gone. */
@@ -1171,6 +1173,23 @@ export const artifacts = pgTable(
     index("artifacts_message_idx").on(t.messageId),
     oneOf(t.format, ARTIFACT_FORMATS),
   ],
+);
+
+/**
+ * Who let an artifact run by itself where they read it (`artifacts.setConsent`): each person for themselves, for that one
+ * artifact. A revision is another artifact, so it asks again.
+ */
+export const artifactConsents = pgTable(
+  "artifact_consents",
+  {
+    artifactId: text("artifact_id")
+      .notNull()
+      .references(() => artifacts.id, { onDelete: "cascade" }),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+  },
+  (t) => [primaryKey({ columns: [t.artifactId, t.userId] }), index("artifact_consents_user_idx").on(t.userId)],
 );
 
 /**

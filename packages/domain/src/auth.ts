@@ -1,9 +1,11 @@
 import { betterAuth, type BetterAuthRateLimitStorage } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
+import { createAuthMiddleware } from "better-auth/api";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
 import type { Db, Tx } from "./db/client.ts";
 import * as schema from "./db/schema.ts";
+import { StorableText } from "./text.ts";
 
 export type AuthOptions = {
   /** Public URL of the app. */
@@ -32,7 +34,13 @@ export function createAuth(db: Db, opts: AuthOptions) {
     database: drizzleAdapter(db, { provider: "pg", schema }),
     // The page language the user chose; null (unset) follows the browser's. Better Auth doesn't
     // check an enum's values on its own: the validator does.
-    user: { additionalFields: { language: { type: ["en", "fr"], required: false, input: true, validator: { input: z.enum(["en", "fr"]).nullable() } } } },
+    user: {
+      additionalFields: {
+        language: { type: ["en", "fr"], required: false, input: true, validator: { input: z.enum(["en", "fr"]).nullable() } },
+        // The person's own note of where they were: it opens nothing, `workspace.mine` says what they can open.
+        lastWorkspaceId: { type: "string", required: false, input: true, validator: { input: StorableText(100).nullable() } },
+      },
+    },
     emailAndPassword: { enabled: true, disableSignUp: true, ...(opts.testPasswords && { password: opts.testPasswords }) },
     // A deleted (archived) person signs in no more: no session is made for them.
     databaseHooks: {
@@ -44,6 +52,13 @@ export function createAuth(db: Db, opts: AuthOptions) {
           },
         },
       },
+    },
+    hooks: {
+      // Better Auth sends the session's cookie again with each profile save. Arriving late, after a new sign-in, it would
+      // bring the ended session's back and sign the person out. The app caches nothing in it: it isn't sent.
+      after: createAuthMiddleware(async (ctx) => {
+        if (ctx.path === "/update-user") ctx.context.responseHeaders?.delete("set-cookie");
+      }),
     },
     rateLimit: { enabled: opts.rateLimit, ...(opts.rateLimitStorage ? { customStorage: opts.rateLimitStorage } : {}) },
     trustedOrigins: [opts.baseURL],

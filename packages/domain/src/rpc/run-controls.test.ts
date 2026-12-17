@@ -40,7 +40,7 @@ type Reader = Context & { job?: { runId: string; ownerId: string; workspaceId: s
 /** An input naming a run, or something of one: a step, a question, a queued message, a turn, a proposal, an artifact or a file sent in it. */
 const OF_A_RUN = /"(runIds?|jobId|stepRunId|stepId|questionIds?|queuedId|turnId|proposalId|attachmentIds?|fileIds?|pollItemIds)":/;
 /** Those that take it as `id`. */
-const BY_ID = ["jobs.get", "artifacts.get"];
+const BY_ID = ["jobs.get", "artifacts.get", "artifacts.consent", "artifacts.setConsent"];
 
 /** Gives what it names to whoever reads the run. */
 const READS = [
@@ -49,11 +49,15 @@ const READS = [
   "runs.access",
   "runs.moved",
   "runs.agentUpdated",
+  "runs.instructions",
   "runs.conversations",
   "jobs.get",
   "jobs.def",
   "jobs.consults",
   "artifacts.get",
+  // The reader's own say over what runs in their browser, kept for them alone: it changes nothing of the run.
+  "artifacts.consent",
+  "artifacts.setConsent",
   "spending.job",
 ];
 /** The workspace's Audit, its managers' to read, narrowed to one Job. */
@@ -275,6 +279,7 @@ test(
         ["runs.access", { runId }],
         ["runs.moved", { runId }],
         ["runs.agentUpdated", { runId }],
+        ["runs.instructions", { runId }],
         ["jobs.get", { id: runId }],
         ["jobs.def", { runId }],
         ["jobs.consults", { runId }],

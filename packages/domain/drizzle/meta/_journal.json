@@ -1335,8 +1335,22 @@
     {
       "idx": 190,
       "version": "7",
-      "when": 1797496938138,
-      "tag": "0190_drop_old_tool_permissions",
+      "when": 1797501633588,
+      "tag": "0190_artifact_consents",
+      "breakpoints": true
+    },
+    {
+      "idx": 191,
+      "version": "7",
+      "when": 1797501761965,
+      "tag": "0191_last_workspace",
+      "breakpoints": true
+    },
+    {
+      "idx": 192,
+      "version": "7",
+      "when": 1797512016254,
+      "tag": "0192_drop_old_tool_permissions",
       "breakpoints": true
     }
   ]

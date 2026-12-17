@@ -95,7 +95,7 @@ test.each([
   };
   expect(old.rows.flatMap((r) => r.unasked)).toEqual([]);
   expect(old.rows.flatMap((r) => r.denied).sort()).toEqual(["b", "b", "b", "c"]);
-  // The old lists dropped (0190), each decision stays.
+  // The old lists dropped (0192), each decision stays.
   await migrateDb(db);
   expect(await decided()).toEqual(kept);
 });
