@@ -123,7 +123,9 @@
   only if `takeApproval` (`platform/approvals.ts`) finds and uses up an approval: a question of
   the Job's run, still going, of kind `approval`, answered with an allowance, not yet consumed
   (`questions.consumed_at`), for the tool name the CLI asked about
-  (`mcp__job_tools__<name>`) and canonically equal arguments. What may be called is read again
+  (`mcp__job_tools__<name>`), canonically equal arguments and the tool as it was asked about
+  (`toolMark`: its address, headers and OAuth sign-in, kept in `questions.remember`; a cloud session has it in the key
+  its question and its approved call go by). What may be called is read again
   at call time, before an approval is used. An action the agent has a Run for
   (`agent_tool_decisions`: one row per agent, tool and action, `run`, `ask` or `off`; migration 0188) needs no approval, there and in a cloud session (`ask: false` on its spec):
   the Runs start from the actions' `readOnly` (the server's `readOnlyHint`, kept at
