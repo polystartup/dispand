@@ -230,6 +230,7 @@ const LISTED: Record<string, string[]> = {
     "lock runs no key update",
     "lock runs no key update",
     "lock triggers (mode)",
+    "update runs",
   ],
   // An eval's fixture: an agent's consults.
   "evals/behaviour.eval.ts": ["insert agentConsults"],

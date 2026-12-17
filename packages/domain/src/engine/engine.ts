@@ -861,6 +861,16 @@ export class Engine {
     return this.chats.wakeChat(runId, event, actorId);
   }
 
+  /** Wakes the run's chat if it owes its agent a turn for a setup step done meanwhile (`Chats.wakeOwed`). */
+  wakeOwed(runId: string): Promise<void> {
+    return this.chats.wakeOwed(runId);
+  }
+
+  /** `wakeOwed` for every chat that could take that turn now (`Chats.wakeAllOwed`). */
+  wakeAllOwed(): Promise<void> {
+    return this.chats.wakeAllOwed();
+  }
+
   /** Sends a pending queued message now, into the turn running (`Chats.steerQueued`). */
   steerQueued(runId: string, queuedId: string): Promise<void> {
     return this.chats.steerQueued(runId, queuedId);
@@ -1218,10 +1228,13 @@ export class Engine {
     // The chat may be idle now (a replay too, if the process stopped before): its next queued message goes.
     if (SETTLING.has(event.type)) {
       const [step] = await this.db
-        .select({ id: stepRuns.id })
+        .select({ id: stepRuns.id, runId: stepRuns.runId, setupWakeAt: runs.setupWakeAt })
         .from(stepRuns)
+        .innerJoin(runs, eq(runs.id, stepRuns.runId))
         .where(and(eq(stepRuns.sessionId, sessionId), sessionSource(this.db, from.runnerId)));
       if (step) await this.chats.drainQueue(step.id);
+      // Its person's own message goes first. A setup step done during the turn is told now.
+      if (step?.setupWakeAt) await this.chats.wakeOwed(step.runId);
     }
   }
 

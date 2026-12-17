@@ -70,7 +70,7 @@ async function world() {
 
 test("readiness lists the tools a setup needs signed in or set, and the engine adds one card to the conversation, whatever the agent writes", async () => {
   const w = await world();
-  expect(await w.tool("setup_readiness", {})).toEqual({ ok: true, output: { made: false, title: null, steps: [], waiting: 0, ready: false } });
+  expect(await w.tool("setup_readiness", {})).toEqual({ ok: true, output: { made: false, title: null, steps: [], asked: [], waiting: 0, ready: false } });
 
   const applied = await w.apply([
     { tool: "tools_add_from_catalog", input: { catalogId: "github" } },
@@ -85,6 +85,7 @@ test("readiness lists the tools a setup needs signed in or set, and the engine a
       { kind: "tool-settings", toolId: github, name: "GitHub" },
       { kind: "tool-sign-in", toolId: gmail, name: "Gmail" },
     ],
+    asked: [],
     waiting: 0,
     ready: false,
   };
@@ -159,6 +160,7 @@ test("an item an apply left unmade is a step, until a later proposal makes it", 
       { kind: "item-not-made", tool: "fields_create", name: "Due" },
       { kind: "item-not-made", tool: "fields_create", name: "Size" },
     ],
+    asked: [],
     waiting: 0,
     ready: false,
   };
@@ -231,7 +233,7 @@ test("a colleague who reads the conversation reads its whole setup, what Stem st
   const signIn = { kind: "tool-sign-in", toolId: gmail.id, name: "Gmail" };
   expect(await read(w.context)).toEqual([signIn]);
   expect(await read(other)).toEqual([signIn]);
-  expect(await w.tool("setup_readiness", {})).toMatchObject({ ok: true, output: { steps: [signIn], waiting: 0, ready: false } });
+  expect(await w.tool("setup_readiness", {})).toMatchObject({ ok: true, output: { steps: [signIn], asked: [], waiting: 0, ready: false } });
 });
 
 test("a sign-in started from the setup card comes back to the conversation, and the card then shows the tool connected", async () => {
@@ -335,6 +337,7 @@ test("an agent that needs a runner is drafted, not dropped: it waits on the card
         { kind: "runner", name: "Developer", draft: true, pluginId: expect.any(String) },
         { kind: "harness", name: "Writer", draft: true, pluginId: expect.any(String) },
       ],
+      asked: [],
       waiting: 0,
       ready: false,
     },

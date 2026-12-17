@@ -1,3 +1,4 @@
+import { TextMessagePartProvider } from "@assistant-ui/react";
 import { MarkdownTextPrimitive, type CodeHeaderProps } from "@assistant-ui/react-markdown";
 import { useRouter } from "@tanstack/react-router";
 import { type ComponentProps, type ReactNode, useState } from "react";
@@ -99,12 +100,24 @@ const components: ComponentProps<typeof MarkdownTextPrimitive>["components"] = {
     ),
 };
 
-const prose =
-  "min-w-0 w-full max-w-[65ch] [overflow-wrap:anywhere] text-[15px] leading-relaxed text-fg " +
+// What Markdown needs to show as such, whatever the words' own size and color.
+const markdown =
   "[&_p]:whitespace-pre-wrap [&_p+p]:mt-2 [&_ul]:my-1 [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:my-1 [&_ol]:list-decimal [&_ol]:pl-5 " +
   "[&_h1]:mt-1 [&_h1]:text-[17px] [&_h1]:font-semibold [&_h2]:mt-1 [&_h2]:text-[16px] [&_h2]:font-semibold [&_h3]:mt-1 [&_h3]:font-semibold " +
   "[&_code]:rounded [&_code]:bg-surface [&_code]:px-1 [&_code]:font-mono [&_code]:text-[13px] [&_pre]:mb-3 [&_pre]:mt-0 [&_pre]:overflow-x-auto [&_pre]:rounded-b-lg [&_pre]:border [&_pre]:border-t-0 [&_pre]:border-line [&_pre]:bg-surface [&_pre]:p-2 " +
   "[&_blockquote]:border-l-2 [&_blockquote]:border-line [&_blockquote]:pl-3 [&_blockquote]:text-muted";
+const prose = `min-w-0 w-full max-w-[65ch] [overflow-wrap:anywhere] text-[15px] leading-relaxed text-fg ${markdown}`;
+
+/** An agent's words held outside its messages (a setup step's instruction), under the same rules. */
+export function AgentMarkdown({ text }: { text: string }) {
+  return (
+    <TextMessagePartProvider text={text}>
+      <div className={markdown}>
+        <MarkdownTextPrimitive smooth={false} skipHtml urlTransform={urlTransform} components={components} />
+      </div>
+    </TextMessagePartProvider>
+  );
+}
 
 /** An agent's words in the conversation. */
 export function AgentText() {

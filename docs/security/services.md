@@ -59,7 +59,9 @@
   the conversation the card names, the caller's own (a runner connecting later wakes only the
   conversations of the person who saved a CLI on it), with a fixed sentence and the event's kind and
   tool, harness or agent on a row with no sender (`Engine.wakeChat`), never posted as the person's words, and only
-  while that Job's root goes on. A tool whose refresh is refused is marked "re-authorize": its calls fail before
+  while that Job's root goes on (until then the turn is owed, not given). What the agent asks its person to do
+  elsewhere (`setup_steps`) is text of the agent's, shown under the rules of its messages; the person's tick
+  (`tools.tickSetupStep`, their own conversation only) approves nothing and grants nothing. A tool whose refresh is refused is marked "re-authorize": its calls fail before
   any request until someone in the workspace signs in again; a call never starts a flow. The client metadata
   document (`/oauth/metadata`) is public on purpose: it holds the app's name and callback only.
 - **A Web Push carries the item's kind, the name of its agent or workflow when there is one, a count and the newest item's id, nothing else.** What

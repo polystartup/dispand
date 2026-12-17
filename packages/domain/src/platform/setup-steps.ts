@@ -1,0 +1,134 @@
+import { and, count, eq, inArray, isNotNull, ne } from "drizzle-orm";
+import { z } from "zod";
+import { recordAudit, type calledBy } from "../audit/record.ts";
+import { setupSteps, stepRuns } from "../db/schema.ts";
+import { lockRun, oweSetupWake } from "../engine/step-rows.ts";
+import { newId } from "../ids.ts";
+import { errorKind, logError } from "../log.ts";
+import { inSpan, meter, tracer } from "../telemetry/index.ts";
+import type { JobIdentity, PlatformApp, ToolResult } from "./call.ts";
+import { addSetupCard, type Readiness, setupReadiness } from "./readiness.ts";
+
+// What a conversation's agent needs its person to do themselves, outside Dispand (turn a setting on in
+// another service): the agent lists it (`setup_steps`), the setup card shows it, the person ticks it. It
+// grants nothing, so it needs no proposal, and a tick is the person's word: nothing checks it.
+
+const traces = tracer("platform");
+const counts = meter("platform");
+
+/** Steps one conversation may hold, done or not. */
+const MAX_STEPS = 20;
+
+export const AskStepsInput = z.object({
+  add: z
+    .array(
+      z.object({
+        title: z.string().trim().min(1).max(120).describe("What to do, as an action: Add sales@acme.com as a sender"),
+        note: z.string().trim().min(1).max(200).optional().describe("One short line under the title: why it matters, or what happens without it"),
+        instructions: z
+          .array(z.string().trim().min(1).max(500))
+          .max(10)
+          .default([])
+          .describe("How to do it, one action per entry, in order; Markdown links work. Shown numbered, so don't number them"),
+        required: z.boolean().default(true).describe("false when the setup works without it"),
+      }),
+    )
+    .max(MAX_STEPS)
+    .default([]),
+  remove: z.array(z.string().min(1).max(100)).max(MAX_STEPS).default([]).describe("Ids of open steps no longer needed"),
+});
+type AskSteps = z.infer<typeof AskStepsInput>;
+
+export const SETUP_STEPS_DESCRIPTION =
+  "Lists on the chat's setup card what only the person can do, outside Dispand, before the setup works: each step with a title, a short line and instructions they can open. List them all in one call, before or after a proposal. Only what Dispand can't see: a tool's sign-in or settings, a model, a runner and a draft are on the card by themselves. Never ask for a key, a token or a password in a step, nor to send one in the chat. The person ticks each step: that is their word, you can't check it. Once the last required step is done, you are woken to carry on; an optional one (required false) holds nothing back. To change an open step, remove it and add it again. Answers the steps with their ids and what the setup still needs.";
+
+/** Its Audit row's details: how many steps it added, never their words. */
+export const askStepsDetails = (input: unknown) => ({ items: (input as AskSteps).add.length });
+
+/** The setup as its agent reads it: what was done until now is told, so no turn is owed for it any more. */
+export function readSetup(app: PlatformApp, job: JobIdentity): Promise<Readiness> {
+  return app.db.transaction(async (tx) => {
+    // Before the read: a step done after it owes a turn again. A read that fails leaves the turn owed.
+    await oweSetupWake(tx, job.runId, null);
+    return setupReadiness({ db: tx, hub: app.hub }, job.workspaceId, job.runId);
+  });
+}
+
+/** `setup_steps`: adds steps to the conversation's list, and takes back open ones. */
+export function askSteps(app: PlatformApp, job: JobIdentity, input: AskSteps): Promise<ToolResult> {
+  return inSpan(traces, "platform.setup_steps", { "dispand.job.id": job.runId }, errorKind, async (span): Promise<ToolResult> => {
+    const remove = [...new Set(input.remove)];
+    if (!input.add.length && !remove.length) return { ok: false, error: "Give steps to add, or ids of open steps to remove" };
+    const refused = await app.db.transaction(async (tx) => {
+      await lockRun(tx, job.runId);
+      const [step] = await tx
+        .select({ start: stepRuns.start })
+        .from(stepRuns)
+        .where(and(eq(stepRuns.runId, job.runId), isNotNull(stepRuns.sessionId)))
+        .limit(1);
+      if (!step?.start?.interactive) return "Only a conversation lists steps for its person: this Job has no chat";
+      const open = and(eq(setupSteps.runId, job.runId), eq(setupSteps.state, "open"), inArray(setupSteps.id, remove));
+      const [found] = remove.length ? await tx.select({ n: count() }).from(setupSteps).where(open) : [{ n: 0 }];
+      if (found!.n !== remove.length) return "Not found: remove names a step that is done or isn't one of this conversation's. Nothing was changed";
+      const [held] = await tx.select({ n: count() }).from(setupSteps).where(eq(setupSteps.runId, job.runId));
+      if (held!.n - remove.length + input.add.length > MAX_STEPS) return `A conversation holds at most ${MAX_STEPS} steps. Nothing was changed`;
+      if (remove.length) await tx.delete(setupSteps).where(open);
+      if (input.add.length) await tx.insert(setupSteps).values(input.add.map((s) => ({ ...s, id: newId("sts"), runId: job.runId, note: s.note ?? null })));
+      return null;
+    });
+    if (refused) return { ok: false, error: refused };
+    span.setAttribute("dispand.setup.steps", input.add.length);
+    counts.counter("dispand.setup.steps").add(input.add.length);
+    await addSetupCard(app, job);
+    return { ok: true, output: await readSetup(app, job) };
+  });
+}
+
+/**
+ * Ticks (`done`) or unticks a step of `runId` for its person, `caller`. With the last required step done, the agent is owed
+ * a turn in the same transaction (`oweSetupWake`), given now or once its chat can take it (`Engine.wakeOwed`): a tick made
+ * while a turn runs isn't lost. Unticked before that turn, it is owed no more. False when the step isn't there.
+ */
+export async function tickStep(
+  app: Pick<PlatformApp, "db" | "hub" | "engine">,
+  caller: ReturnType<typeof calledBy>,
+  { runId, stepId, done }: { runId: string; stepId: string; done: boolean },
+): Promise<boolean> {
+  return inSpan(traces, "platform.setup_tick", { "dispand.job.id": runId }, errorKind, async () => {
+    const state = done ? "done" : "open";
+    const ticked = await app.db.transaction(async (tx) => {
+      // Two last steps ticked at once: the second sees the first done.
+      await lockRun(tx, runId);
+      const mine = and(eq(setupSteps.id, stepId), eq(setupSteps.runId, runId));
+      const [changed] = await tx
+        .update(setupSteps)
+        .set({ state, changedAt: new Date() })
+        .where(and(mine, ne(setupSteps.state, state)))
+        .returning({ required: setupSteps.required });
+      // Ticked already, from another window.
+      if (!changed) return (await tx.select({ id: setupSteps.id }).from(setupSteps).where(mine)).length ? { changed: false, wakes: false } : null;
+      await recordAudit(tx, {
+        ...caller,
+        jobId: runId,
+        action: done ? "conversation.stepTicked" : "conversation.stepUnticked",
+        resource: { type: "job", id: runId },
+        details: { setupStepId: stepId, elementKind: changed.required ? "required" : "optional" },
+      });
+      if (!changed.required) return { changed: true, wakes: false };
+      const wakes = done && !leftToPerson(await setupReadiness({ db: tx, hub: app.hub }, caller.workspaceId, runId));
+      if (wakes || !done) await oweSetupWake(tx, runId, wakes ? new Date() : null);
+      return { changed: true, wakes };
+    });
+    if (!ticked) return false;
+    if (ticked.changed) counts.counter("dispand.setup.ticks").add(1, { "dispand.result": state });
+    // A wake that fails never fails the tick: the turn stays owed.
+    if (ticked.wakes)
+      await app.engine
+        .wakeChat(runId, { kind: "event", event: "steps-changed" }, caller.ownerId)
+        .catch((error: unknown) => logError("setup wake failed", error, { ref: runId }));
+    return true;
+  });
+}
+
+/** Whether a required step is still the person's to do. An item of a proposal that wasn't made is the agent's to propose again. */
+const leftToPerson = ({ steps, asked }: Readiness) => steps.some((s) => !("tool" in s)) || asked.some((s) => s.required && s.state === "open");

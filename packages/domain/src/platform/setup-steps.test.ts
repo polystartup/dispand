@@ -1,0 +1,172 @@
+import type { HarnessEvent } from "@dispand/runner-protocol";
+import { call } from "@orpc/server";
+import { and, eq, isNotNull, sql } from "drizzle-orm";
+import { expect, onTestFinished, test, vi } from "vitest";
+import type { AuditAction } from "../audit/model.ts";
+import { audit, messages, runs, stepRuns } from "../db/schema.ts";
+import { Engine } from "../engine/engine.ts";
+import { FakeAdapter } from "../engine/test-support.ts";
+import { router } from "../rpc/router.ts";
+import { ownerContext, personContext, runnerWithClis } from "../runners/test-support.ts";
+import { callPlatformTool, type JobIdentity } from "./call.ts";
+import type { Readiness } from "./readiness.ts";
+
+/** The owner's conversation with an agent that configures, its first turn over. `placement: "button"` makes it a Job with no chat. */
+async function world(placement: "chat" | "button" = "chat") {
+  const base = await ownerContext();
+  const { db, ownerId, workspaceId } = base;
+  const { runnerId } = await runnerWithClis(base, "Runner");
+  const harness = await call(router.harnesses.create, { name: "Claude", runnerId, kind: "claude-code", permissionMode: "default" }, { context: base });
+  const agent = await call(router.agents.create, { name: "Builder", harnessId: harness.id, systemPrompt: "", bundles: ["configure"] }, { context: base });
+  const trigger = await call(
+    router.triggers.create,
+    { agentId: agent.id, name: "Go", instructions: "Help.", config: { kind: "manual", placement } },
+    { context: base },
+  );
+  const engine = new Engine(db, new FakeAdapter(), undefined, undefined, undefined, base.secrets);
+  onTestFinished(() => engine.stop());
+  const context = { ...base, engine };
+  const runId = await engine.startJob(trigger.id, ownerId);
+  const step = async () =>
+    (
+      await db
+        .select()
+        .from(stepRuns)
+        .where(and(eq(stepRuns.runId, runId), isNotNull(stepRuns.sessionId)))
+    )[0]!;
+  await vi.waitFor(async () => expect((await step()).startDeliveredAt).toBeTruthy());
+  const { sessionId } = await step();
+  let seq = 0;
+  const emit = (event: HarnessEvent) => engine.onHarnessEvent(sessionId!, event, { runnerId, seq: ++seq });
+  const starts = (turnId: string) => emit({ type: "turn-start", turnId, interruptible: true });
+  const ends = async (turnId: string) => {
+    await emit({ type: "text", delta: "Done." });
+    await emit({ type: "turn-end", turnId });
+  };
+  await emit({ type: "cli-session", cliSessionId: "history" });
+  await starts("first");
+  await ends("first");
+  const job: JobIdentity = { runId, ownerId, workspaceId, agentId: agent.id };
+  const tool = (name: string, input: unknown) => callPlatformTool(context, job, name, input);
+  const ask = async (add: object[], remove: string[] = []) => {
+    const made = await tool("setup_steps", { add, remove });
+    if (!made.ok) throw new Error(made.error);
+    return (made.output as Readiness).asked;
+  };
+  const tick = (stepId: string, done = true, as: typeof context = context) => call(router.tools.tickSetupStep, { runId, stepId, done }, { context: as });
+  const read = (as: typeof context = context) => call(router.tools.setupReadiness, { runId }, { context: as });
+  const wakes = async () =>
+    (
+      await db
+        .select({ result: messages.result })
+        .from(messages)
+        .where(and(eq(messages.runId, runId), sql`${messages.result}->>'kind' = 'event'`))
+    ).length;
+  const rows = (action: AuditAction) => db.select().from(audit).where(eq(audit.action, action));
+  return { context, db, engine, job, runId, tool, ask, tick, read, wakes, rows, starts, ends };
+}
+
+const SENDER = { title: "Add a sender", note: "So replies come from it", instructions: ["Open the settings.", "Add the address."] };
+const RESPONDER = { title: "Turn off the responder", required: false };
+
+test("an agent lists steps with no proposal: the conversation gets one card, and a required open one holds ready back", async () => {
+  const w = await world();
+  const [sender, responder] = await w.ask([SENDER, RESPONDER]);
+  expect([sender, responder]).toEqual([
+    { id: expect.any(String), ...SENDER, required: true, state: "open" },
+    { id: expect.any(String), title: RESPONDER.title, note: null, instructions: [], required: false, state: "open" },
+  ]);
+  const [vat] = (await w.ask([{ title: "Find your VAT number" }])).slice(2);
+  expect(await w.read()).toMatchObject({ made: false, asked: [sender, responder, vat], ready: false });
+  const cards = await w.db
+    .select()
+    .from(messages)
+    .where(and(eq(messages.runId, w.runId), sql`${messages.result}->>'kind' = 'setup'`));
+  expect(cards).toHaveLength(1);
+
+  // An open step is taken back; a done one, or another conversation's, isn't, and then nothing is.
+  await w.tick(sender!.id);
+  expect(await w.tool("setup_steps", { remove: [vat!.id, sender!.id] })).toMatchObject({ ok: false, error: expect.stringContaining("Nothing was changed") });
+  expect((await w.ask([], [vat!.id])).map((s) => s.state)).toEqual(["done", "open"]);
+  // The optional one holds nothing back.
+  expect(await w.read()).toMatchObject({ ready: true });
+  expect(await w.tool("setup_steps", {})).toMatchObject({ ok: false });
+  expect(await w.tool("setup_steps", { add: Array.from({ length: 19 }, () => RESPONDER) })).toMatchObject({ ok: false });
+
+  // Counts and ids only.
+  const recorded = [...(await w.rows("platform.call")), ...(await w.rows("conversation.stepTicked"))];
+  expect(recorded.map((r) => r.details)).toContainEqual({ tool: "setup_steps", items: 2 });
+  expect(recorded.at(-1)).toMatchObject({ jobId: w.runId, resourceType: "job", details: { setupStepId: sender!.id, elementKind: "required" } });
+  expect(JSON.stringify(recorded)).not.toContain("sender");
+});
+
+test("only the last required step wakes the agent, whatever is ticked twice or optional", async () => {
+  const w = await world();
+  const [first, second, optional] = await w.ask([SENDER, { title: "Find your VAT number" }, RESPONDER]);
+  await w.tick(first!.id);
+  expect(await w.wakes()).toBe(0);
+  await w.tick(second!.id);
+  expect(await w.wakes()).toBe(1);
+  await w.tick(second!.id);
+  await w.starts("woken");
+  await w.ends("woken");
+  await w.tick(optional!.id);
+  expect(await w.wakes()).toBe(1);
+  expect(await w.rows("conversation.stepTicked")).toHaveLength(3);
+});
+
+test("a last step ticked while a turn runs wakes the agent at that turn's end; unticked before it, or read by the agent, it doesn't", async () => {
+  const w = await world();
+  const [step] = await w.ask([SENDER]);
+  await w.starts("busy");
+  await w.tick(step!.id);
+  expect(await w.wakes()).toBe(0);
+  await w.ends("busy");
+  expect(await w.wakes()).toBe(1);
+
+  await w.starts("woken");
+  await w.tick(step!.id, false);
+  await w.tick(step!.id);
+  await w.tick(step!.id, false);
+  await w.ends("woken");
+  expect(await w.wakes()).toBe(1);
+  expect(await w.rows("conversation.stepUnticked")).toHaveLength(2);
+
+  await w.starts("reads");
+  await w.tick(step!.id);
+  expect(await w.tool("setup_readiness", {})).toMatchObject({ ok: true, output: { ready: true, asked: [{ state: "done" }] } });
+  await w.ends("reads");
+  expect(await w.wakes()).toBe(1);
+});
+
+test("a tick whose wake never ran (the process stopped) is told at the scheduler's next pass", async () => {
+  const w = await world();
+  const [step] = await w.ask([SENDER]);
+  const wake = vi.spyOn(w.engine, "wakeChat").mockRejectedValueOnce(new Error("stopped"));
+  await w.tick(step!.id);
+  wake.mockRestore();
+  expect(await w.wakes()).toBe(0);
+  await w.engine.wakeAllOwed();
+  expect(await w.wakes()).toBe(1);
+});
+
+test("only the conversation's person ticks: who reads a shared one sees the steps, and anyone else neither", async () => {
+  const w = await world();
+  const [step] = await w.ask([SENDER]);
+  const bo = { ...(await personContext(w.context, "bo", "manager")), engine: w.engine };
+  await expect(w.read(bo)).rejects.toMatchObject({ code: "NOT_FOUND" });
+  await expect(w.tick(step!.id, true, bo)).rejects.toMatchObject({ code: "NOT_FOUND" });
+  await w.db.update(runs).set({ sharedAt: new Date() }).where(eq(runs.id, w.runId));
+  expect(await w.read(bo)).toMatchObject({ asked: [step] });
+  await expect(w.tick(step!.id, true, bo)).rejects.toMatchObject({ code: "NOT_FOUND" });
+  await expect(w.tick("sts_none")).rejects.toMatchObject({ code: "NOT_FOUND" });
+  // Nor does its agent tick for them.
+  expect(await w.tool("tools_tickSetupStep", { runId: w.runId, stepId: step!.id, done: true })).toEqual({ ok: false, error: "Unknown tool" });
+  expect(await w.read()).toMatchObject({ asked: [step] });
+});
+
+test("a Job with no chat lists no steps: no one would see them", async () => {
+  const w = await world("button");
+  expect(await w.tool("setup_steps", { add: [SENDER] })).toMatchObject({ ok: false });
+  expect((await w.read()).asked).toEqual([]);
+});

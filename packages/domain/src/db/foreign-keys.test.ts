@@ -67,6 +67,7 @@ const LISTED: Record<string, [Kind, string]> = {
   "questions.run_id → runs": ["child", "the run's questions"],
   "questions.spending_id → spending": ["child", "a run-less item's spending row"],
   "questions.step_run_id → step_runs": ["written", "the run's own step"],
+  "setup_steps.run_id → runs": ["child", "the conversation's steps"],
   "rows.table_id → tables": ["child", "the table's rows"],
   "runner_pairings.runner_id → runners": ["child", "the runner's pairing"],
   "subscription_challenges.runner_id → runners": ["checked", "startEnrollment: a runner of the caller's workspace"],

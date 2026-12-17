@@ -242,7 +242,9 @@
   reads the mark at use, and nothing copies it. Dispand's own calls (`callPlatformTool`): a
   steered Job calls without an approved proposal item only the reads and asking tools of
   `platform/steered.ts`; every other call, a row, table, field or memory write among them, needs
-  that item, and `questions_answer` and `plugin_decide` are refused. A Job with `propose` lists the
+  that item, and `questions_answer` and `plugin_decide` are refused. One of those asking tools writes
+  rows, `setup_steps`: only the conversation's own list of what its person is asked to do, shown as
+  the agent's words, which grants nothing and which only that person ticks. A Job with `propose` lists the
   change in a proposal, and is told to list every change left in one (`STEERED_NEEDS_PROPOSAL`, the
   platform skill): words, not a check, and several proposals stay allowed. A Job without it (an agent without `configure` carrying a community skill)
   gets the exact call it made stored as a one-item proposal (`proposeCall`, Dispand's words on its

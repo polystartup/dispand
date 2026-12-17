@@ -800,8 +800,15 @@ export const runs = pgTable(
     shareVersion: integer("share_version").notNull().default(0),
     // What its agent was made of as its person last wrote there, as one hash (`engine/agent-print.ts`); null until they do.
     agentPrint: text("agent_print"),
+    // Since when its agent owes a turn to a setup step that was done (`Chats.wakeChat`): written with the step, gone once
+    // the wake is or its agent read the setup itself. A step done while a turn runs is told at that turn's end.
+    setupWakeAt: timestamp("setup_wake_at", { withTimezone: true }),
   },
   (t) => [
+    // The few conversations whose agent owes that turn: what the scheduler looks through.
+    index("runs_setup_wake_idx")
+      .on(t.setupWakeAt)
+      .where(sql`${t.setupWakeAt} is not null`),
     index("runs_workflow_idx").on(t.workflowId, t.createdAt),
     index("runs_conversation_idx").on(t.conversationId),
     // The shared conversations, few among the runs.
@@ -1351,6 +1358,32 @@ export const proposals = pgTable(
     settledAt: timestamp("settled_at", { withTimezone: true }),
   },
   (t) => [index("proposals_run_idx").on(t.runId), oneOf(t.status, PROPOSAL_STATUSES)],
+);
+
+export const SETUP_STEP_STATES = ["open", "done"] as const;
+/**
+ * What a conversation's agent asked its person to do themselves (`platform/setup-steps.ts`), shown on the setup card: the
+ * agent's words, and the person's own word on whether it is done. They grant nothing.
+ */
+export const setupSteps = pgTable(
+  "setup_steps",
+  {
+    id: text("id").primaryKey(),
+    position: integer("position").generatedAlwaysAsIdentity(),
+    runId: text("run_id")
+      .notNull()
+      .references(() => runs.id, { onDelete: "cascade" }),
+    title: text("title").notNull(),
+    note: text("note"),
+    instructions: jsonb("instructions").$type<string[]>().notNull(),
+    // A required one holds the setup's `ready` back.
+    required: boolean("required").notNull(),
+    state: text("state", { enum: SETUP_STEP_STATES }).notNull().default("open"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    // When its person last ticked or unticked it.
+    changedAt: timestamp("changed_at", { withTimezone: true }),
+  },
+  (t) => [index("setup_steps_run_idx").on(t.runId, t.position), oneOf(t.state, SETUP_STEP_STATES)],
 );
 
 /**

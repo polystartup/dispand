@@ -61,6 +61,8 @@
     },
     "conversation": {
       "shared": "Conversation partagée avec l’espace de travail",
+      "stepTicked": "Étape de mise en place cochée",
+      "stepUnticked": "Étape de mise en place décochée",
       "unshared": "Conversation plus partagée"
     },
     "platform": {
@@ -187,6 +189,7 @@
     "rowId": "Ligne",
     "eventId": "Événement",
     "memoryId": "Mémoire",
+    "setupStepId": "Étape de mise en place",
     "grantId": "Autorisation",
     "enrollmentId": "Inscription de l’abonnement",
     "elementId": "Élément du plugin",

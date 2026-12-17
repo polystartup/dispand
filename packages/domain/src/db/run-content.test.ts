@@ -15,7 +15,7 @@ import { parse } from "../test-support-source.ts";
 const ROOT = join(import.meta.dirname, "..", "..", "..", "..");
 const DIRS = ["packages/domain/src", "apps/web/src"];
 
-const TABLES = ["messages", "messageParts", "artifacts", "chatQueue", "stepRuns", "questions", "proposals", "cloudSessions", "attachments"];
+const TABLES = ["messages", "messageParts", "artifacts", "chatQueue", "stepRuns", "questions", "proposals", "cloudSessions", "attachments", "setupSteps"];
 const COLUMNS = ["def", "snapshot", "trigger", "cause", "error", "remembered"];
 
 /** What runs a run or removes it, and answers no reader: reads by the run, step or session it works on. */
@@ -52,6 +52,7 @@ const LISTED: [string, string][] = [
   ["packages/domain/src/platform/rights.ts", OWN_JOB],
   ["packages/domain/src/platform/token.ts", OWN_JOB],
   ["packages/domain/src/platform/tools.ts", RULE],
+  ["packages/domain/src/platform/setup-steps.ts", "its own Job's, or the steps its caller was found to be the person of (`ownRun`)"],
   ["packages/domain/src/plugins/resolve.ts", OWN_JOB],
   ["packages/domain/src/push/sender.ts", PERSON],
   ["packages/domain/src/questions/consent.ts", PERSON],

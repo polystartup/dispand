@@ -2,7 +2,7 @@ import { and, count, eq, inArray, isNull, ne, sql, type Table } from "drizzle-or
 import { recordAudit } from "../audit/record.ts";
 import { STOPPED } from "../engine/errors.ts";
 import type { Db, Tx } from "../db/client.ts";
-import { artifacts, chatQueue, cloudSessions, messageParts, messages, proposals, questions, runs, stepRuns } from "../db/schema.ts";
+import { artifacts, chatQueue, cloudSessions, messageParts, messages, proposals, questions, runs, setupSteps, stepRuns } from "../db/schema.ts";
 import { pastContentPeriod, runPast } from "./period.ts";
 import { CONTENT_ITEM_KEPT, CONTENT_ITEMS } from "./words.ts";
 
@@ -58,6 +58,7 @@ export const RUN_ROWS = [
       "shareVersion",
       // What the agent was made of when its person last wrote here: a hash of its configuration.
       "agentPrint",
+      "setupWakeAt",
     ],
   ),
   rows(
@@ -164,6 +165,8 @@ export const RUN_ROWS = [
     ["outcome", "difference", "groups", "items"],
     ["id", "ownerId", "runId", "agentId", "plugin", "status", "questionId", "createdAt", "settledAt"],
   ),
+  // What the agent asked its person to do goes; that it did, and whether it was done, stays.
+  rows(setupSteps, ["title", "note", "instructions"], ["id", "position", "runId", "required", "state", "createdAt", "changedAt"]),
 ] as const;
 
 /**
@@ -244,6 +247,7 @@ export async function removeRunContent(db: Db, runId: string, now: Date): Promis
       .where(and(eq(questions.runId, runId), ne(questions.status, "pending")));
     // Whatever its status: a run's end withdraws a proposal still asked (`withdrawProposal`), so none waits for an answer here.
     await tx.update(proposals).set({ outcome: null, difference: null, groups: null, items: itemsKept }).where(eq(proposals.runId, runId));
+    await tx.update(setupSteps).set({ title: "", note: null, instructions: [] }).where(eq(setupSteps.runId, runId));
     await tx.delete(cloudSessions).where(inArray(cloudSessions.stepRunId, steps));
     // No start left to resume: a reopened chat starts a fresh session, told only what is left.
     await tx.update(stepRuns).set({ start: null, outputs: null, error: null }).where(eq(stepRuns.runId, runId));

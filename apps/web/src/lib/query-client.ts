@@ -37,6 +37,8 @@ const makesStale: Partial<Record<OrpcPath, OrpcPath[]>> = {
   "tools.update": ["tools", "agents"],
   "tools.delete": ["tools", "agents"],
   "tools.setActionEnabled": ["tools", "agents"],
+  // A tick changes the conversation's setup card, no tool.
+  "tools.tickSetupStep": ["tools.setupReadiness"],
   // A schema change: the table reads its fields, and rows hold the cells it changed.
   "fields.create": ["fields", "tables", "rows"],
   "fields.update": ["fields", "tables", "rows"],
@@ -120,6 +122,8 @@ const staleOnFailure: Partial<Record<OrpcPath, OrpcPath[]>> = {
   // Maybe another version came in since the dialog opened: choosing again is then among those there are now.
   "pages.restore": ["pages.versions", "pages.get"],
   "tools.fillSettings": ["tools.list", "tools.get"],
+  // A step its agent took back meanwhile.
+  "tools.tickSetupStep": ["tools.setupReadiness"],
   "plugins.resetOverride": ["tools.list"],
   "workspace.revokeInvitation": ["workspace.invitations"],
   // A write of a set that went out in part, or that found a budget already changed.

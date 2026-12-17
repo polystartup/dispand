@@ -10,6 +10,7 @@ import {
   questions,
   runners,
   runs,
+  setupSteps,
   skillPackageTools,
   stepRuns,
   tools,
@@ -48,6 +49,23 @@ export type SetupStep =
   | { kind: "harness" | "runner"; name: string; draft: boolean; pluginId?: string }
   | { kind: "set-up"; name: string; pluginId: string };
 
+/** A step the agent asked of its person (`setup_steps`): the agent's words, and the person's own word on whether it is done. */
+export type AskedStep = Pick<typeof setupSteps.$inferSelect, "id" | "title" | "note" | "instructions" | "required" | "state">;
+
+const askedSteps = (db: PlatformApp["db"], runId: string): Promise<AskedStep[]> =>
+  db
+    .select({
+      id: setupSteps.id,
+      title: setupSteps.title,
+      note: setupSteps.note,
+      instructions: setupSteps.instructions,
+      required: setupSteps.required,
+      state: setupSteps.state,
+    })
+    .from(setupSteps)
+    .where(eq(setupSteps.runId, runId))
+    .orderBy(asc(setupSteps.position));
+
 /** Where Readiness reads what runs now: the rows, and which runners are connected. */
 type ReadinessApp = Pick<PlatformApp, "db"> & { hub: Pick<PlatformApp["hub"], "isOnline"> };
 
@@ -57,6 +75,8 @@ export type Readiness = {
   /** The setup's name: the business name of its first applied proposal that creates an agent, table or trigger, else of its first. */
   title: string | null;
   steps: SetupStep[];
+  /** What the agent asked its person to do, in its order, done or not: an open required one is a step left too. */
+  asked: AskedStep[];
   /** The conversation's Questions and Approvals still waiting: each is a step too. */
   waiting: number;
   ready: boolean;
@@ -210,7 +230,7 @@ export function setupReadiness(app: ReadinessApp, workspaceId: string, runId: st
         ])
       : [];
     for (const h of held.flat()) toolIds.add(h.toolId);
-    const [rows, open, models, madeAgents] = await Promise.all([
+    const [rows, open, models, madeAgents, asked] = await Promise.all([
       toolIds.size
         ? db
             .select()
@@ -234,6 +254,7 @@ export function setupReadiness(app: ReadinessApp, workspaceId: string, runId: st
             .where(and(eq(agents.workspaceId, workspaceId), inArray(agents.id, [...agentIds])))
             .orderBy(asc(agents.name), asc(agents.id))
         : [],
+      askedSteps(db, runId),
     ]);
     // A harness runs now when it is a cloud provider's, or a CLI whose runner is connected (as `harnesses_limits` says).
     const runsNow = (h: (typeof models)[number]) => h.type === "cloud" || (h.runnerId !== null && h.revokedAt === null && app.hub.isOnline(h.runnerId));
@@ -268,17 +289,19 @@ export function setupReadiness(app: ReadinessApp, workspaceId: string, runId: st
       ),
       ...rows.filter(blocksSetup).map((t): SetupStep => ({ kind: t.auth === "oauth" ? "tool-sign-in" : "tool-settings", toolId: t.id, name: t.name })),
     ];
-    const ready = made && steps.length === 0 && open.length === 0;
-    span.setAttributes({ "dispand.setup.steps": steps.length, "dispand.setup.waiting": open.length });
-    counts.counter("dispand.setup.readiness").add(1, { "dispand.result": !made ? "none" : ready ? "ready" : "steps" });
-    return { made, title: title ?? first, steps, waiting: open.length, ready };
+    const any = made || asked.length > 0;
+    const toDo = asked.filter((s) => s.required && s.state === "open").length;
+    const ready = any && steps.length === 0 && toDo === 0 && open.length === 0;
+    span.setAttributes({ "dispand.setup.steps": steps.length + toDo, "dispand.setup.waiting": open.length });
+    counts.counter("dispand.setup.readiness").add(1, { "dispand.result": !any ? "none" : ready ? "ready" : "steps" });
+    return { made, title: title ?? first, steps, asked, waiting: open.length, ready };
   });
 }
 
 /**
- * Adds the conversation's setup card, once: when an item of an applied proposal is made, whatever
- * the agent writes after it. The card holds the run's id only; a later proposal changes what it
- * reads, not the card.
+ * Adds the conversation's setup card, once: when an item of an applied proposal is made, or the agent asks its person
+ * to do something (`setup_steps`), whatever it writes after it. The card holds the run's id only; a later proposal
+ * changes what it reads, not the card.
  */
 export async function addSetupCard(app: PlatformApp, job: JobIdentity): Promise<void> {
   const made = await app.db.transaction(async (tx) => {

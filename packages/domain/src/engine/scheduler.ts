@@ -347,6 +347,8 @@ export class Scheduler {
   private async tickWork(): Promise<{ started: string[]; walks: Promise<string[]> }> {
     const now = this.now();
     await this.engine.settleIdleChats();
+    // What a setup step owes its agent, once nothing holds its chat any more (a pause, a budget, a restart).
+    await this.engine.wakeAllOwed().catch((err: unknown) => logError("engine.wakeAllOwed failed", err));
     // First what someone who left leaves going: their conversations end with their questions, before the sweep below
     // would settle or move one; then a checkpoint whose Approval went with its person is asked again.
     await eachScope(this.db, leftScopes, () => this.engine.endLeft()).catch((err: unknown) => logError("engine.endLeft failed", err));
