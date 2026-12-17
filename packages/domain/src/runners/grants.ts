@@ -42,7 +42,7 @@ type RunFacts = { source: string; cause: { kind: string } | null; trigger: { typ
 
 /**
  * The person whose own attended action this run is: a Job they started by hand. A schedule, a
- * trigger, an event, a poll, a consult, a workflow run (its owner is the workflow's creator) and a
+ * trigger, an event, a poll, a consult, a page's code, a workflow run (its owner is the workflow's creator) and a
  * Job with no person act for no one here, so they never run on a subscription.
  */
 export function attendedActor(run: RunFacts): string | null {

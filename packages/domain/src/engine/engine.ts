@@ -152,10 +152,10 @@ async function conversationOf(tx: Tx, runId: string, def: WorkflowDef, cause: Jo
   return { id: def.trigger.field.type === "chat" ? runId : null, shareVersion: 0 };
 }
 
-/** Who made a Job, for its `job.created` row: the person who started it, the asking Job of a consult, else its agent, fired unattended. */
+/** Who made a Job, for its `job.created` row: the person who started it, from a page too, the asking Job of a consult, else its agent, fired unattended. */
 function creatorOf(ownerId: string | null, agentId: string, cause: JobCause): AuditActor {
   if (cause.kind === "consult") return { type: "job", runId: cause.jobId };
-  if (startedByHand(cause) && ownerId) return { type: "user", userId: ownerId };
+  if ((startedByHand(cause) || cause.kind === "page") && ownerId) return { type: "user", userId: ownerId };
   return { type: "agent", agentId };
 }
 
@@ -511,8 +511,8 @@ export class Engine {
     return runId;
   }
 
-  /** Starts a Job of the owner's trigger (a manual start) and returns its id. */
-  async startJob(triggerId: string, ownerId: string, timezone?: string, skillId?: string, chatSelection?: ChatSelection): Promise<string> {
+  /** Starts a Job of the owner's trigger (a manual start, or the code of the page `fromPage`) and returns its id. */
+  async startJob(triggerId: string, ownerId: string, timezone?: string, skillId?: string, chatSelection?: ChatSelection, fromPage?: string): Promise<string> {
     const runId = await this.db.transaction(async (tx) => {
       const [trigger] = await tx
         .select({ agentId: triggers.agentId })
@@ -524,7 +524,7 @@ export class Engine {
         ownerId,
         agentId: trigger.agentId,
         triggerId,
-        cause: { kind: "user", depth: 0 },
+        cause: fromPage ? { kind: "page", pageId: fromPage, depth: 0 } : { kind: "user", depth: 0 },
         ...(chatSelection ? { chatSelection } : {}),
         firing: { type: "manual", ...(timezone ? { timezone } : {}) },
       });
@@ -592,7 +592,11 @@ export class Engine {
     // A consult's and a Stem Job's firing is no trigger: the consult's root is the asking Job's; a Stem Job's, the owner's hand-off.
     if (firing.type === "consult" ? triggerId || !given : firing.type === "stem" ? !!triggerId : !trigger || !trigger.enabled)
       throw new EngineError("NOT_FOUND", message("triggers.notFound"));
-    const root = given ?? (await lockJobRoot(await newRoot(tx, ownerId, agent.workspaceId, cause.kind === "stem" ? "user" : (cause.kind as RootKind), runId)));
+    const root =
+      given ??
+      (await lockJobRoot(
+        await newRoot(tx, ownerId, agent.workspaceId, cause.kind === "stem" || cause.kind === "page" ? "user" : (cause.kind as RootKind), runId),
+      ));
     const rootId = root.id;
     // A Stem Job decides the fields handed to it and nothing else: no skill, tool, bundle, memory or consult, and one tool of Dispand's.
     const stem = firing.type === "stem";

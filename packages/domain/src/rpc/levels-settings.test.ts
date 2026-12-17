@@ -75,6 +75,7 @@ const ACTS_FOR_ITS_PERSON: Record<JobCause["kind"], [JobCause, boolean]> = {
   poll: [{ kind: "poll", triggerId: "trigger_x", itemId: "1", depth: 0 }, false],
   event: [{ kind: "event", eventId: "evt_x", depth: 1 }, false],
   consult: [{ kind: "consult", questionId: "q_x", jobId: "run_x", depth: 1 }, false],
+  page: [{ kind: "page", pageId: "page_x", depth: 0 }, false],
 };
 
 test.each(["Stem", "Auditor"])(

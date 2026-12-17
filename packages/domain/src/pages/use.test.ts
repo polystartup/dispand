@@ -1,7 +1,7 @@
 import { call, ORPCError } from "@orpc/server";
 import { and, eq, inArray } from "drizzle-orm";
 import { expect, test } from "vitest";
-import { audit, runs } from "../db/schema.ts";
+import { audit, runs, triggers } from "../db/schema.ts";
 import { PLATFORM_TOOLS } from "../platform/tools.ts";
 import { router } from "../rpc/router.ts";
 import { ownerContext, personContext, runnerWithClis, secondWorkspace } from "../runners/test-support.ts";
@@ -165,7 +165,7 @@ test("a page approved to create and delete every table does, and works on the ta
   await expect(s.use(id, "tables_delete", { id: s.stock.id })).rejects.toBeInstanceOf(ORPCError);
 });
 
-test("a page starts the agents and workflows it declares, as the person who pressed, and no other", async () => {
+test("a page starts the agents and workflows it declares, for the person who has it open but never as started by hand, and no other", async () => {
   const s = await setup();
   const button = async (name: string) =>
     (
@@ -182,10 +182,11 @@ test("a page starts the agents and workflows it declares, as the person who pres
   const job = (await s.use(id, "jobs_start", { triggerId: reorder }, pat)) as { id: string };
   const run = (await s.use(id, "runs_start", { workflowId: workflow.id }, pat)) as { id: string };
   const started = await s.owner.db
-    .select({ id: runs.id, ownerId: runs.ownerId })
+    .select({ id: runs.id, ownerId: runs.ownerId, cause: runs.cause })
     .from(runs)
     .where(inArray(runs.id, [job.id, run.id]));
   expect(started.map((r) => r.ownerId)).toEqual([pat.ownerId, pat.ownerId]);
+  expect(started.find((r) => r.id === job.id)?.cause).toEqual({ kind: "page", pageId: id, depth: 0 });
   const refused = { code: "FORBIDDEN", data: { key: "pages.notAllowed" } };
   await expect(s.use(id, "jobs_start", { triggerId: other }, pat)).rejects.toMatchObject(refused);
   await expect(s.use(id, "runs_start", { workflowId: "wf_other" }, pat)).rejects.toMatchObject(refused);
@@ -206,4 +207,17 @@ test("a page starts the agents and workflows it declares, as the person who pres
     ["refused", null],
     ["refused", null],
   ]);
+  // Made to open a chat since the approval: a page has no place for one.
+  await s.owner.db
+    .update(triggers)
+    .set({ config: { kind: "manual", placement: "chat" } })
+    .where(eq(triggers.id, reorder));
+  const chat = { id: "n_chat", key: "chat", type: "chat" as const, label: "Talk", agentId: s.agent.id, prompt: "" };
+  await call(
+    router.workflows.update,
+    { id: workflow.id, name: "Count", def: { trigger: { type: "manual", field: chat }, steps: [], edges: [] } },
+    { context: s.owner },
+  );
+  await expect(s.use(id, "jobs_start", { triggerId: reorder }, pat)).rejects.toMatchObject(refused);
+  await expect(s.use(id, "runs_start", { workflowId: workflow.id }, pat)).rejects.toMatchObject(refused);
 });
