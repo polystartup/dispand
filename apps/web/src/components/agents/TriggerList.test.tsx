@@ -70,7 +70,7 @@ test("TriggerList adds a manual trigger to a page of the person's, or to a new o
   expect(screen.getAllByRole("button", { name: /to a page$/ })).toEqual([add]);
   await user.click(add);
   // A page an agent built holds no widget.
-  expect((await screen.findAllByRole("menuitem")).map((item) => item.textContent!.trim())).toEqual(["Support", "New page"]);
+  expect((await screen.findAllByRole("menuitem")).map((item) => item.textContent.trim())).toEqual(["Support", "New page"]);
   await user.click(screen.getByRole("menuitem", { name: "Support" }));
   expect(fake.widgets.create.mock.calls[0]![0]).toEqual({ pageId: "page_1", type: "trigger-form", triggerId: "trigger_2" });
   await vi.waitFor(() => expect(document.querySelector("[aria-live]")!.textContent).toBe("Added to Support"));
