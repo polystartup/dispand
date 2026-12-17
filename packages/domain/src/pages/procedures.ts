@@ -1,7 +1,7 @@
 import { ORPCError } from "@orpc/server";
 import { and, asc, count, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import { z } from "zod";
-import type { Db, Tx } from "../db/client.ts";
+import type { Db } from "../db/client.ts";
 import {
   agents,
   fields as fieldsTable,
