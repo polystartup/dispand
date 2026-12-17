@@ -93,9 +93,12 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   "conversation readers › a colleague's read under way when its person stops sharing gives nothing written after, wherever it was";
   [`sharing.test.ts`](packages/domain/src/workflows/sharing.test.ts) (who may, a late request, the open pages that close);
   [`shared-chat.test.ts`](packages/domain/src/engine/shared-chat.test.ts) (its sessions and their memory).
-- **A notice about spending, open or closed, is read by who manages the workspace now.** The role is asked at each read, answer and push
-  (`readsNotice`, `spending/items.ts`), so whoever lost it reads none any more; a workflow run's limit per Job stays its starter's.
-  [`items.test.ts`](packages/domain/src/spending/items.test.ts): "a notice of any kind, closed or open, is read while its person manages the workspace: not once they lost the role, and again once it is back";
+- **A notice about spending, open or closed, is the workspace's: whoever manages it now reads it, and no one else.** It is addressed to nobody; the role is
+  asked at each read, answer and push (`isFor`, `spending/items.ts`), so whoever lost it reads none any more. A workflow run's limit per Job is its starter's too, who alone stops the run.
+  [`items.test.ts`](packages/domain/src/spending/items.test.ts): "a notice is the workspace's: each of those who manage it reads, counts and may answer it, no member does, and the first answer settles it for all",
+  "a notice of any kind, closed or open, is read by whoever manages the workspace: not once they lost the role, and again once it is back";
+  [`budget-item.test.ts`](packages/domain/src/spending/budget-item.test.ts): "an item opened again for a manager's own private chat says so to them, and to the others only that a private conversation paused, as each may read it now";
+  [`job-items.test.ts`](packages/domain/src/spending/job-items.test.ts): "job limit item › its push goes once to each device of those who manage the workspace now, in their language, and to a workflow run's starter";
   [`job-items.test.ts`](packages/domain/src/spending/job-items.test.ts): "job limit item › a colleague's scheduled Job of Stem tells its manager only what every member reads on the Job",
   "job limit item › a Job a private conversation consulted says to a manager only that one paused: they let it spend more, and only its person stops it, shared or not".
 - **Reading a run gives no control of it.** What answers, stops, continues or acknowledges a run says itself who may, whoever reads it: a colleague's

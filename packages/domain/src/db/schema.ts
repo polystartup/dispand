@@ -1361,7 +1361,7 @@ export const questions = pgTable(
   {
     id: text("id").primaryKey(),
     ownerId: text("owner_id").references(() => user.id, { onDelete: "set null" }),
-    // Null for an item about spending, which hangs on its spending row instead (`runBound` reads the others).
+    // Null for a notice about spending, which hangs on its spending row instead (`runBound` reads the others) and is the workspace's, not an owner's.
     runId: text("run_id").references(() => runs.id, { onDelete: "cascade" }),
     spendingId: text("spending_id").references(() => spending.id, { onDelete: "cascade" }),
     // A checkpoint's Approval has no session (and, outside a chat, no step).
@@ -1402,7 +1402,8 @@ export const questions = pgTable(
     consultRunId: text("consult_run_id").references((): AnyPgColumn => runs.id, { onDelete: "set null" }),
     // A consult's addressee, the consulted agent, once it was allowed: what that agent's inbox lists (`questions/inbox.ts`).
     addresseeAgentId: text("addressee_agent_id").references((): AnyPgColumn => agents.id, { onDelete: "set null" }),
-    // Any other question's addressee, a person: the run's person in a chat, the routed person for an escalation (`engine/routing.ts`).
+    // Any other question's addressee, a person: the run's person in a chat, the routed person for an escalation (`engine/routing.ts`). A notice has none
+    // (whoever manages the workspace reads it, `isFor` in `spending/items.ts`), but a workflow run's limit per Job: its starter reads it too.
     addresseeId: text("addressee_id").references(() => user.id, { onDelete: "set null" }),
     // An escalation's hop (null for a question asked in a chat, and for every other kind).
     route: jsonb("route").$type<Route>(),

@@ -127,7 +127,7 @@
   (`toolMark`: its address, headers and OAuth sign-in, kept in `questions.remember`; a cloud session has it in the key
   its question and its approved call go by). What may be called is read again
   at call time, before an approval is used. An action the agent has a Run for
-  (`agent_tool_decisions`: one row per agent, tool and action, `run`, `ask` or `off`; migration 0188) needs no approval, there and in a cloud session (`ask: false` on its spec):
+  (`agent_tool_decisions`: one row per agent, tool and action, `run`, `ask` or `off`; migration 0189) needs no approval, there and in a cloud session (`ask: false` on its spec):
   the Runs start from the actions' `readOnly` (the server's `readOnlyHint`, kept at
   listing), or for a catalog tool from its entry's `unasked` alone (`defaultUnasked`), when `agents.create` or `agents.update` adds the tool, only for actions
   nobody decided yet, and are then changed by `agents.setToolPermission` or a future-run answer (`agents.toolAsk` reads them;

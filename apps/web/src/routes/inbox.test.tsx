@@ -206,7 +206,7 @@ test("a notice waits with what you are asked, newest first, and moves to Done on
     answer: answered ? { kind: "notice", action: "acknowledged" } : null,
     createdAt: new Date("2026-11-17T09:00:00Z"),
     answeredAt: answered ? new Date("2026-11-17T10:00:00Z") : null,
-    answeredBy: answered ? { type: "user", userId: "u" } : null,
+    answeredBy: answered ? { you: true, name: "Ada" } : null,
   });
   fake.questions.list.mockResolvedValue([approval("pending", [table])]);
   fake.agents.list.mockResolvedValue([]);
@@ -225,7 +225,7 @@ test("a notice waits with what you are asked, newest first, and moves to Done on
   expect(within(waiting).getAllByRole("article")[0]).toBe(notice);
   await userEvent.click(within(notice).getByRole("button", { name: "Acknowledge" }));
   const done = await screen.findByRole("region", { name: "Done" });
-  expect(await within(done).findByText(/^Acknowledged by you · /)).toBeTruthy();
+  expect(await within(done).findByText(/^Acknowledged · by you · /)).toBeTruthy();
 });
 
 test("after an action on a notice, its result is a polite status and focus moves to the next waiting item's heading, then to Done", async () => {
@@ -252,7 +252,7 @@ test("after an action on a notice, its result is a polite status and focus moves
     answer: answered ? { kind: "notice", action: "topped-up", cents: 1000 } : null,
     createdAt: new Date(at),
     answeredAt: answered ? new Date("2026-12-04T15:00:00Z") : null,
-    answeredBy: answered ? { type: "user", userId: "u" } : null,
+    answeredBy: answered ? { you: true, name: "Ada" } : null,
   });
   const mail = (answered: boolean) => item("q_mail", "Mail triage", answered, "2026-12-04T14:00:00Z");
   const invoices = (answered: boolean) => item("q_invoices", "Invoice clerk", answered, "2026-12-04T13:00:00Z");
@@ -284,4 +284,37 @@ test("after an action on a notice, its result is a polite status and focus moves
   expect(await screen.findByText("Its work waits until midnight.")).toBeTruthy();
   const done = await screen.findByRole("heading", { name: "Done" });
   await vi.waitFor(() => expect(document.activeElement).toBe(done));
+});
+
+test("a notice another manager answered first says by whom, in sight, as it moves to Done", async () => {
+  type Notice = import("../test/fake-api.ts").Outputs["questions"]["notices"][number];
+  const upgrade = (answered: boolean): Notice => ({
+    id: "q_notice",
+    kind: "notice",
+    status: answered ? "answered" : "pending",
+    notice: { kind: "notice", notice: "upgrade", budgetCents: 5000, jobLimitCents: 500 },
+    answer: answered ? { kind: "notice", action: "acknowledged" } : null,
+    createdAt: new Date("2026-11-17T09:00:00Z"),
+    answeredAt: answered ? new Date("2026-11-17T10:00:00Z") : null,
+    answeredBy: answered ? { you: false, name: "Ana" } : null,
+  });
+  fake.questions.list.mockResolvedValue([]);
+  fake.agents.list.mockResolvedValue([]);
+  fake.runs.failures.mockResolvedValue([]);
+  fake.questions.notices.mockResolvedValueOnce([upgrade(false)]).mockResolvedValue([upgrade(true)]);
+  fake.questions.acknowledge.mockRejectedValue(
+    Object.assign(new Error("Already answered by Ana."), { code: "CONFLICT", data: { key: "questions.answer.answeredBy", values: { name: "Ana" } } }),
+  );
+  const Page = (Route as unknown as { options: { component: () => React.JSX.Element } }).options.component;
+  render(
+    <QueryClientProvider client={createQueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <Page />
+    </QueryClientProvider>,
+  );
+  await userEvent.click(await screen.findByRole("button", { name: "Acknowledge" }));
+  const done = await screen.findByRole("region", { name: "Done" });
+  expect(await within(done).findByText(/^Acknowledged · by Ana · /)).toBeTruthy();
+  const said = screen.getByRole("status");
+  expect(said.textContent).toBe("Already answered by Ana.");
+  expect(said.className).not.toContain("sr-only");
 });

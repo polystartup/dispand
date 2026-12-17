@@ -4,7 +4,7 @@ import { toolPermissionTarget } from "../agents/tool-ask.ts";
 import { closeDb, migrateDb, openDb } from "./client.ts";
 import { migrateTo } from "./upgrade-fixture.ts";
 
-// What each agent could do with its tools' actions, saved as lists in two tables, becomes one decision per action (0188).
+// What each agent could do with its tools' actions, saved as lists in two tables, becomes one decision per action (0189).
 // Where two lists meet, the stricter one stays: nothing that asked or was Off runs.
 
 test.each([
@@ -60,7 +60,7 @@ test.each([
   // Saved before the tool changed.
   await saved("moved", "s1", ["a"], ["b"], { ...rows.moved, permissionRevision: 0 });
 
-  if (stop) await migrateTo(db, "0188_tool_decisions");
+  if (stop) await migrateTo(db, "0189_tool_decisions");
   else await migrateDb(db);
   const decided = async () => {
     const { rows } = (await db.execute(sql`select tool_id, action, decision, strict_target from agent_tool_decisions order by 1, 2`)) as unknown as {
@@ -95,7 +95,7 @@ test.each([
   };
   expect(old.rows.flatMap((r) => r.unasked)).toEqual([]);
   expect(old.rows.flatMap((r) => r.denied).sort()).toEqual(["b", "b", "b", "c"]);
-  // The old lists dropped (0189), each decision stays.
+  // The old lists dropped (0190), each decision stays.
   await migrateDb(db);
   expect(await decided()).toEqual(kept);
 });

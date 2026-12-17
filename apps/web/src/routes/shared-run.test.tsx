@@ -12,7 +12,9 @@ vi.mock("@tanstack/react-router", async (original) => ({
     <a href={to.replace(/\$(\w+)/g, (_, name: string) => params![name]!) + (search ? "?" + new URLSearchParams(search).toString() : "")}>{children}</a>
   ),
   createFileRoute: () => (options: unknown) => ({ options, useParams: () => ({ runId: "job" }) }),
+  useNavigate: () => vi.fn(),
 }));
+const { WorkspaceScope } = await import("../lib/workspace.tsx");
 const { Route } = await import("./_app.settings.workflows.runs.$runId.tsx");
 const { agentRow, workflowView } = await import("../test/fixtures.ts");
 type Outputs = import("../test/fake-api.ts").Outputs;
@@ -324,4 +326,30 @@ test("a colleague's link to a private chat opens no transcript: the run is not f
   );
   expect((await screen.findByRole("alert")).textContent).toBe("Could not load this run.");
   expect(screen.queryByRole("heading")).toBeNull();
+});
+
+test.each([
+  ["member", 0],
+  ["manager", 1],
+] as const)("a %s's own Job's page asks for its Audit %i times, and shows it only then", async (role, times) => {
+  fake.audit.list.mockReset();
+  if (role === "manager") fake.audit.list.mockResolvedValue({ rows: [], next: null });
+  else fake.audit.list.mockRejectedValue(new ORPCError("FORBIDDEN"));
+  fake.runs.access.mockResolvedValue({ ...hers, workspaceId: "w", canManage: true });
+  fake.runs.conversations.mockResolvedValue([]);
+  streamJob();
+  fake.spending.job.mockRejectedValue(new Error("Not found"));
+  fake.jobs.def.mockResolvedValue({ trigger: { type: "manual", field: { id: "f", key: "mail", type: "button", label: "New mail" } }, steps: [], edges: [] });
+  const Page = Route.options.component as () => React.JSX.Element;
+  render(
+    <WorkspaceScope workspaces={[{ workspaceId: "w", organizationId: "o", name: "Engineering", role }]} w="w">
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <Page />
+      </QueryClientProvider>
+    </WorkspaceScope>,
+  );
+  expect(await screen.findByRole("heading", { name: "New mail" })).toBeTruthy();
+  expect(fake.audit.list).toHaveBeenCalledTimes(times);
+  expect(screen.queryAllByRole("region", { name: "Audit" })).toHaveLength(times);
+  expect(screen.queryByRole("alert")).toBeNull();
 });
