@@ -38,5 +38,5 @@ function Loaded({ page }: { page: LoadedPage }) {
       {(title) => <h1 className="truncate text-[28px] font-semibold leading-tight tracking-tight">{title}</h1>}
     </PageTitle>
   );
-  return page.built ? <BuiltPage built={page.built} heading={heading} /> : <PageView page={page} heading={heading} />;
+  return page.built ? <BuiltPage id={page.id} built={page.built} heading={heading} /> : <PageView page={page} heading={heading} />;
 }

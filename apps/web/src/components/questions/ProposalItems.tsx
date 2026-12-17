@@ -4,7 +4,7 @@ import { useFormat } from "../../lib/format.ts";
 import { lineDiff } from "../../lib/line-diff.ts";
 import { useText } from "../../lib/message.ts";
 import { LineDiff } from "./LineDiff.tsx";
-import { PagePreview } from "./PageProposal.tsx";
+import { PagePowers, PagePreview } from "./PageProposal.tsx";
 import { PluginInstallItem } from "./PluginInstallItem.tsx";
 import { useFieldTypeLabel } from "../data/field-types.ts";
 import { useDescribeSchedule } from "../workflow/panels/ScheduleTriggerPanel.tsx";
@@ -529,11 +529,10 @@ export function ProposalItems({ proposal, only, label }: { proposal: ProposalVie
               {SPENDING.has(item.tool) ? null : item.tool === "plugins_install" ? (
                 <PluginInstallItem input={item.input as never} shown={item.shown as never} />
               ) : item.tool === "pages_build" ? (
-                proposal.status === "asked" && (
-                  <div className="mt-2">
-                    <PagePreview code={item.code} />
-                  </div>
-                )
+                <div className="mt-2 flex flex-col gap-2">
+                  <PagePowers page={item} names={proposal.names} />
+                  {proposal.status === "asked" && <PagePreview page={item} />}
+                </div>
               ) : (
                 <dl className="mt-2 grid grid-cols-[fit-content(40%)_minmax(0,1fr)] gap-x-3 gap-y-1.5 text-[13px]">
                   {Object.entries((item.input ?? {}) as Record<string, unknown>)

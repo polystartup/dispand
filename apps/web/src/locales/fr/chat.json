@@ -168,6 +168,7 @@
   "artifactLinkTitle": "Ouvrir ce lien ?",
   "artifactLinkText": "L’artefact demande à ouvrir cette adresse dans un nouvel onglet :",
   "pageLinkText": "Cette page demande à ouvrir cette adresse dans un nouvel onglet :",
+  "pageTooMuch": "Cette page fait trop de demandes. Elle pourra reprendre dans une minute.",
   "artifactExpand": "Agrandir",
   "artifactGenerated": "Généré par l’agent. N’y saisissez ni mot de passe ni secret.",
   "artifactCollapse": "Réduire",

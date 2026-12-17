@@ -29,7 +29,7 @@ test("levels › a page an agent built is the workspace's: every member opens, r
   const agent = await call(router.agents.create, { name: "Builder", harnessId: harness.id, systemPrompt: "" }, { context: owner });
   const pat = await personContext(owner, "pat", "member");
   const { id } = await owner.db.transaction((tx) =>
-    buildPage(tx, { workspaceId: owner.workspaceId, title: "Refunds", code: "<p>Refunds</p>", agentId: agent.id, approvedBy: owner.ownerId }),
+    buildPage(tx, { workspaceId: owner.workspaceId, title: "Refunds", code: "<p>Refunds</p>", powers: {}, agentId: agent.id, approvedBy: owner.ownerId }),
   );
   const listed = async (context: typeof owner) => (await call(router.pages.list, undefined, { context })).find((p) => p.id === id);
   // Pinned for who approved it, and nobody else.

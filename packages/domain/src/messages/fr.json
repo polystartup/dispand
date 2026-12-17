@@ -732,6 +732,8 @@
   },
   "pages": {
     "notFound": "Cette page n’existe pas.",
+    "newVersion": "Cette page a changé. Rechargez-la pour continuer.",
+    "notAllowed": "Cette page n’a pas été approuvée pour faire cela.",
     "widgetNotFound": "Ce widget n’existe pas.",
     "tooMany": "{{max}} pages au maximum.",
     "fieldTwice": "Un champ est choisi deux fois.",

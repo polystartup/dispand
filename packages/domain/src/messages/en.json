@@ -732,6 +732,8 @@
   },
   "pages": {
     "notFound": "This page doesn't exist.",
+    "newVersion": "This page changed. Reload it to go on.",
+    "notAllowed": "This page wasn't approved to do that.",
     "widgetNotFound": "This widget doesn't exist.",
     "tooMany": "At most {{max}} pages.",
     "fieldTwice": "A field is chosen twice.",

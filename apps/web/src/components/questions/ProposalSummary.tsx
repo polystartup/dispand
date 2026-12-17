@@ -40,7 +40,7 @@ export function ProposalSummary({ proposal }: { proposal: ProposalView }) {
   const single = proposal.items.length === 1;
   const role = useWorkspaces().current?.role;
   const page = pageOf(proposal);
-  if (page) return <PageProposal page={page} asked={proposal.status === "asked"} />;
+  if (page) return <PageProposal page={page} names={proposal.names} asked={proposal.status === "asked"} />;
   // Waiting for someone who doesn't manage the workspace (they lost the role since it was proposed): their yes wouldn't make it.
   const notMine = proposal.status === "asked" && role === "member" && proposal.items.some(forManagers);
   return (

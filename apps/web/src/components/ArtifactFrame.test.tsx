@@ -2,8 +2,14 @@
 import { act, cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, test, vi } from "vitest";
+import { CALLS_A_MINUTE } from "../lib/page-calls.ts";
 
-type Options = { csp: { cdnOrigins?: string[] }; onOpenLink: (url: string) => void; onError: (e: { kind: string }) => void };
+type Options = {
+  csp: { cdnOrigins?: string[] };
+  onOpenLink: (url: string) => void;
+  onError: (e: { kind: string }) => void;
+  onCallTool: (call: { name: string; arguments?: object }) => Promise<unknown>;
+};
 const frame = vi.hoisted(() => ({ options: undefined as unknown, written: [] as string[] }));
 vi.mock("generative-frame/react", () => {
   const widget = { ended: false, write: (code: string) => frame.written.push(code), end: () => Promise.resolve({ blank: false }) };
@@ -33,6 +39,22 @@ test("an approved page runs only its own scripts, and what its policy blocks in 
   expect(failed).not.toHaveBeenCalled();
   options().onError({ kind: "script" });
   expect(failed).toHaveBeenCalledTimes(1);
+});
+
+test("only a page in use is given the workspace's data: any other frame gets its own examples, approved policy or not", async () => {
+  const code = '<p>Hi</p><script type="application/json" id="examples">{"tables_list":{"all":["example"]}}</script>';
+  for (const approved of [false, true]) {
+    render(<ArtifactFrame code={code} onFailed={() => {}} approved={approved} />);
+    expect(await options().onCallTool({ name: "tables_list" })).toEqual(["example"]);
+    cleanup();
+  }
+  const ask = vi.fn(async () => ["live"]);
+  render(<ArtifactFrame code={code} onFailed={() => {}} approved onCall={ask} />);
+  expect(await options().onCallTool({ name: "tables_list" })).toEqual(["live"]);
+  for (let n = 1; n < CALLS_A_MINUTE; n++) await options().onCallTool({ name: "tables_list" });
+  await act(() => expect(options().onCallTool({ name: "tables_list" })).rejects.toThrow(/asking for too much/));
+  expect(screen.getByRole("status").textContent).toMatch(/asking for too much/);
+  expect(ask).toHaveBeenCalledTimes(CALLS_A_MINUTE);
 });
 
 test("a link opens only once the person agrees to the address they read, and only over https", async () => {

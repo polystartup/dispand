@@ -1,15 +1,16 @@
 import { ORPCError } from "@orpc/server";
-import { and, count, eq, isNull, sql } from "drizzle-orm";
+import { and, count, eq, inArray, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import { ID } from "@dispand/runner-protocol";
 import type { Db, Tx } from "../db/client.ts";
-import { artifacts, pagePins, pages, pageVersions, questions, stepRuns } from "../db/schema.ts";
+import { artifacts, pagePins, pages, pageVersions, questions, stepRuns, tables } from "../db/schema.ts";
 import { questionView, runBound } from "../engine/views.ts";
 import { newId } from "../ids.ts";
 import { errorKind } from "../log.ts";
 import { message } from "../messages/index.ts";
 import type { JobIdentity, PlatformApp, ToolResult } from "../platform/call.ts";
 import { inSpan, tracer } from "../telemetry/index.ts";
+import { Powers } from "./powers.ts";
 import { MAX_PAGES, PageTitle } from "./procedures.ts";
 
 // `pages_build`: an agent proposes a page it showed in its conversation, and once a person
@@ -21,10 +22,13 @@ const traces = tracer("pages");
 export const BuildInput = z.object({
   artifactId: z.string().min(1).max(ID).describe("The artifact artifact_show gave you in this conversation, in the html format: its code is the page"),
   title: PageTitle.describe("The page's name in the sidebar"),
+  powers: Powers.default({}).describe(
+    "What its code may do, each on the tables it needs and no more: the card says so to the person, and every other call is refused",
+  ),
 });
 
 export const BUILD_DESCRIPTION =
-  'Makes a page of an HTML artifact you showed in this conversation: every member of the workspace can open it, and it is pinned in the sidebar of the person who approves it. Show the finished page with artifact_show first, then propose it: the person can try it on the card. A page runs only its own <script> elements: set handlers with addEventListener, as attributes such as onclick="…" never run.';
+  'Makes a page of an HTML artifact you showed in this conversation: every member of the workspace can open it, and it is pinned in the sidebar of the person who approves it. Show the finished page with artifact_show first, then propose it: the person can try it on the card. Its code reads tables with genframe.callTool, once you declare them in powers: read references/pages.md of the dispand-platform skill first. A page runs only its own <script> elements: set handlers with addEventListener, as attributes such as onclick="…" never run.';
 
 /** A handler written as an attribute: a page's policy never runs it, whoever wrote it. */
 const INLINE_HANDLER = /<[a-z][^<>]*\son[a-z]+\s*=/i;
@@ -51,18 +55,28 @@ async function pageCode(db: Db | Tx, job: JobIdentity, artifactId: string): Prom
 
 /** Why a page can't be proposed: a string, as `PlatformTool.shown` refuses. */
 export async function pageRefusal(app: PlatformApp, job: JobIdentity, input: unknown): Promise<string | undefined> {
-  const found = await pageCode(app.db, job, (input as z.infer<typeof BuildInput>).artifactId);
-  return "refused" in found ? found.refused : undefined;
+  const { artifactId, powers } = input as z.infer<typeof BuildInput>;
+  const found = await pageCode(app.db, job, artifactId);
+  if ("refused" in found) return found.refused;
+  const named = Object.values(powers).flatMap((on) => (on === "all" ? [] : on));
+  const known = named.length
+    ? await app.db
+        .select({ id: tables.id })
+        .from(tables)
+        .where(and(inArray(tables.id, named), eq(tables.workspaceId, job.workspaceId)))
+    : [];
+  const missing = named.find((id) => !known.some((table) => table.id === id));
+  return missing && `powers names ${missing}, which is no table of this workspace: make its tables first, and give the ids they have`;
 }
 
 export function buildPageTool(app: PlatformApp, job: JobIdentity, input: unknown, approvedBy: string | undefined): Promise<ToolResult> {
-  const { artifactId, title } = input as z.infer<typeof BuildInput>;
+  const { artifactId, title, powers } = input as z.infer<typeof BuildInput>;
   return inSpan(traces, "pages.build", { "dispand.job.id": job.runId }, errorKind, () =>
     app.db.transaction(async (tx): Promise<ToolResult> => {
       const found = await pageCode(tx, job, artifactId);
       if ("refused" in found) return { ok: false, error: found.refused };
       if (!approvedBy) return { ok: false, error: "Nobody approved this page: propose it again" };
-      return { ok: true, output: await buildPage(tx, { workspaceId: job.workspaceId, title, code: found.code, agentId: job.agentId, approvedBy }) };
+      return { ok: true, output: await buildPage(tx, { workspaceId: job.workspaceId, title, code: found.code, powers, agentId: job.agentId, approvedBy }) };
     }),
   );
 }
@@ -78,8 +92,8 @@ export async function tellPageMade(app: PlatformApp, proposalId: string): Promis
 }
 
 /** Makes a page of what a person approved, in the workspace's pages and their own sidebar. */
-export async function buildPage(tx: Tx, page: { workspaceId: string; title: string; code: string; agentId: string; approvedBy: string }) {
-  const { workspaceId, title, code, agentId, approvedBy } = page;
+export async function buildPage(tx: Tx, page: { workspaceId: string; title: string; code: string; powers: Powers; agentId: string; approvedBy: string }) {
+  const { workspaceId, title, code, powers, agentId, approvedBy } = page;
   await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`dispand:pages:${workspaceId}`}))`);
   const [n] = await tx
     .select({ n: count() })
@@ -88,7 +102,7 @@ export async function buildPage(tx: Tx, page: { workspaceId: string; title: stri
   if (n!.n >= MAX_PAGES) throw new ORPCError("BAD_REQUEST", message("pages.tooMany", { max: MAX_PAGES }));
   const id = newId("page");
   await tx.insert(pages).values({ id, workspaceId, title });
-  await tx.insert(pageVersions).values({ pageId: id, version: 1, code, agentId, approvedBy });
+  await tx.insert(pageVersions).values({ pageId: id, version: 1, code, powers, agentId, approvedBy });
   await tx.insert(pagePins).values({ pageId: id, userId: approvedBy });
   return { id, title };
 }

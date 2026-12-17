@@ -22,6 +22,7 @@ import { memberProcedure } from "../rpc/context.ts";
 import { StorableText } from "../text.ts";
 import { GridConfig, TableConfig } from "./config.ts";
 import { BREAKPOINTS, fits, GridPos, placeBelow } from "./layout.ts";
+import { use } from "./use.ts";
 
 const Title = z.string().trim().min(1).max(100);
 
@@ -147,7 +148,7 @@ const removePage = memberProcedure.input(z.object({ id: z.string() })).handler(a
   });
 });
 
-export const pages = { list, get, create: createPage, rename: renamePage, setPinned, delete: removePage };
+export const pages = { list, get, create: createPage, rename: renamePage, setPinned, delete: removePage, use };
 
 const createForm = z.object({ pageId: z.string(), type: z.literal("workflow-form"), workflowId: z.string(), title: Title.optional() });
 const createTriggerForm = z.object({ pageId: z.string(), type: z.literal("trigger-form"), triggerId: z.string(), title: Title.optional() });

@@ -542,6 +542,13 @@
     "page": {
       "title": "New page: {{title}}",
       "noPowers": "It can't read, change, delete or start anything.",
+      "can": "This page can:",
+      "powers": {
+        "read": "Read {{tables}}"
+      },
+      "allTables": "every table in this workspace, tables made later included",
+      "onlyReads": "It can't change, delete or start anything.",
+      "examples": "This preview uses examples. The page works on your tables once approved.",
       "who": "Anyone in this workspace can open this page.",
       "preview": "Preview of the page",
       "try": "Try the page",

@@ -542,6 +542,13 @@
     "page": {
       "title": "Nouvelle page : {{title}}",
       "noPowers": "Elle ne peut rien lire, modifier, supprimer ni lancer.",
+      "can": "Cette page peut :",
+      "powers": {
+        "read": "Lire {{tables}}"
+      },
+      "allTables": "toutes les tables de cet espace de travail, y compris celles créées plus tard",
+      "onlyReads": "Elle ne peut rien modifier, supprimer ni lancer.",
+      "examples": "Cet aperçu utilise des exemples. La page agira sur vos tables une fois approuvée.",
       "who": "Toute personne de cet espace de travail peut ouvrir cette page.",
       "preview": "Aperçu de la page",
       "try": "Essayer la page",

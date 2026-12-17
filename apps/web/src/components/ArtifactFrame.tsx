@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
 import { approvedOnly } from "../lib/approved-code.ts";
+import { exampleCalls, limitedCalls, type PageCall } from "../lib/page-calls.ts";
 
 // Where the frame's theme tokens come from in the app's own (`styles/tokens.css`): the frame follows the light and dark theme, and each change is sent to it.
 const THEME_SOURCES: Parameters<typeof useThemeTokens>[1] = {
@@ -27,18 +28,21 @@ export const DraftPrompt = createContext<((text: string) => void) | undefined>(u
 
 /**
  * An agent's code, running alone in its frame: in the chat as soon as its reader clicks Run, or as
- * an approved page (`approved`), where only the scripts a person approved run.
+ * an approved page (`approved`), where only the scripts a person approved run. Its calls go to `onCall`, which
+ * only a page in use has (it must keep its identity); anywhere else they get the examples in the code itself.
  */
 export function ArtifactFrame({
   code,
   onFailed,
   expanded = false,
   approved = false,
+  onCall,
 }: {
   code: string;
   onFailed: () => void;
   expanded?: boolean;
   approved?: boolean;
+  onCall?: (call: PageCall) => Promise<unknown>;
 }) {
   const { t } = useTranslation(["chat", "common"]);
   const prompt = useContext(DraftPrompt);
@@ -46,6 +50,9 @@ export function ArtifactFrame({
   const tokens = useThemeTokens(undefined, THEME_SOURCES);
   // Self-contained either way: no CDN, no connections, no nested frames, no eval.
   const run = useMemo(() => (approved ? approvedOnly(code) : { code, csp: { cdnOrigins: [] } }), [approved, code]);
+  const [paused, setPaused] = useState(false);
+  const tooMuch = t("pageTooMuch");
+  const calls = useMemo(() => limitedCalls(onCall ?? exampleCalls(code), tooMuch, setPaused), [onCall, code, tooMuch]);
   const { ref, widget } = useWidget({
     opaqueOrigin: true,
     tokens,
@@ -55,6 +62,7 @@ export function ArtifactFrame({
     css: "html { overflow-y: auto !important; }",
     ...(expanded ? {} : { maxHeight: 480 }),
     ...(prompt ? { onPrompt: prompt } : {}),
+    onCallTool: calls,
     onOpenLink: (url) => {
       // The address the owner reads stays the one Open opens: a later request waits for the dialog to close.
       if (new URL(url).protocol === "https:") setLink((shown) => shown ?? url);
@@ -72,6 +80,11 @@ export function ArtifactFrame({
   }, [widget, run, onFailed]);
   return (
     <>
+      {paused && (
+        <p role="status" className="text-[13px] text-muted">
+          {tooMuch}
+        </p>
+      )}
       {/* Expanded, the frame takes the dialog's height, over the one Generative Frame sets from the content. */}
       <div ref={ref} className={cn("min-w-0 rounded-lg bg-surface", expanded && "min-h-0 flex-1 [&_[data-generative-frame]]:h-full [&_iframe]:h-full!")} />
       <Dialog open={link !== null} onOpenChange={(open) => !open && setLink(null)}>

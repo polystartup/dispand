@@ -1059,6 +1059,8 @@ function pointsAt(item: ProposalItem, before: Record<string, unknown> | undefine
   // An agent's consult entries name the agents it may consult.
   if (tool.startsWith("agents_") && Array.isArray(input.consults))
     points.push(["agent", input.consults.flatMap((entry: { agentId?: unknown } | null) => strings(entry?.agentId))]);
+  // The tables a page may work on, by power.
+  if (tool === "pages_build") points.push(["table", Object.values((input.powers as Record<string, unknown> | undefined) ?? {}).flatMap(strings)]);
   // A primitive table's parent is a table too.
   if (tool === "tables_set_primitive") points.push(["table", strings(input.parent?.tableId)]);
   // What a used item created, named as it is now.
