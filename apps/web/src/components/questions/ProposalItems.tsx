@@ -4,6 +4,7 @@ import { useFormat } from "../../lib/format.ts";
 import { lineDiff } from "../../lib/line-diff.ts";
 import { useText } from "../../lib/message.ts";
 import { LineDiff } from "./LineDiff.tsx";
+import { PagePreview } from "./PageProposal.tsx";
 import { PluginInstallItem } from "./PluginInstallItem.tsx";
 import { useFieldTypeLabel } from "../data/field-types.ts";
 import { useDescribeSchedule } from "../workflow/panels/ScheduleTriggerPanel.tsx";
@@ -30,6 +31,7 @@ export type ProposalView = {
     tools?: { toolId: string | { $item: number }; runs: string[] }[];
     shown?: unknown;
     /** Retention removed the row values or the memory entry it held: its input is only where it wrote. */ contentRemoved?: boolean;
+    /** A page to build: the code being approved, for the person deciding. */ code?: string;
     /** An agent update's fields as they are now. */ before?: Record<string, unknown>;
   }[];
   names: Record<string, { kind: string; name: string; detail?: Text }>;
@@ -526,6 +528,12 @@ export function ProposalItems({ proposal, only, label }: { proposal: ProposalVie
               {IRREVERSIBLE.has(item.tool) && <p className="mt-1 text-[13px] font-medium text-danger">{t("proposal.undone")}</p>}
               {SPENDING.has(item.tool) ? null : item.tool === "plugins_install" ? (
                 <PluginInstallItem input={item.input as never} shown={item.shown as never} />
+              ) : item.tool === "pages_build" ? (
+                proposal.status === "asked" && (
+                  <div className="mt-2">
+                    <PagePreview code={item.code} />
+                  </div>
+                )
               ) : (
                 <dl className="mt-2 grid grid-cols-[fit-content(40%)_minmax(0,1fr)] gap-x-3 gap-y-1.5 text-[13px]">
                   {Object.entries((item.input ?? {}) as Record<string, unknown>)

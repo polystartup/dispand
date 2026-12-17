@@ -57,7 +57,9 @@
   each of its scripts carries a nonce made for that frame, the frame library's own is allowed by its hash
   (a test recomputes it at each upgrade), and nothing else runs: no `onclick="…"` attribute, no `javascript:`
   link, no script made of text the page shows, no `eval`. The app's own line above the frame names the agent that
-  built it and says not to enter secrets in it.
+  built it and says not to enter secrets in it. Before the approval, its card runs it on a click only, as an artifact.
+  **Accepted:** WebRTC stays open in Firefox and Safari, so there a page's approved code could itself send out what
+  the page holds. Whoever approves a page approves its code.
 - **The frame's isolation holds in Chromium, Firefox and WebKit.** The end-to-end checks of the two
   items above (`apps/web/e2e/assistant.spec.ts`: the probe artifact, the page policy alone, the foreign
   messages, Expand) run in each browser (`E2E_BROWSER=firefox` or `webkit`, one of Playwright's own

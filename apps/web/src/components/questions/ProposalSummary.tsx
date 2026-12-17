@@ -6,6 +6,7 @@ import { useFormat } from "../../lib/format.ts";
 import { useWorkspaces } from "../../lib/workspace.tsx";
 import { Button } from "../ui/button.tsx";
 import { useDescribeSchedule } from "../workflow/panels/ScheduleTriggerPanel.tsx";
+import { pageOf, PageProposal } from "./PageProposal.tsx";
 import { PluginInstallItem } from "./PluginInstallItem.tsx";
 import {
   ChangeConfig,
@@ -38,6 +39,8 @@ export function ProposalSummary({ proposal }: { proposal: ProposalView }) {
   const { t } = useTranslation("questions");
   const single = proposal.items.length === 1;
   const role = useWorkspaces().current?.role;
+  const page = pageOf(proposal);
+  if (page) return <PageProposal page={page} asked={proposal.status === "asked"} />;
   // Waiting for someone who doesn't manage the workspace (they lost the role since it was proposed): their yes wouldn't make it.
   const notMine = proposal.status === "asked" && role === "member" && proposal.items.some(forManagers);
   return (

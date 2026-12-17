@@ -1,0 +1,106 @@
+// @vitest-environment jsdom
+import { QueryClientProvider } from "@tanstack/react-query";
+import { cleanup, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { I18nextProvider } from "react-i18next";
+import { afterEach, expect, test, vi } from "vitest";
+import { createI18n } from "../../lib/i18n.ts";
+import { createQueryClient } from "../../lib/query-client.ts";
+import type { ProposalView } from "./ProposalItems.tsx";
+
+vi.mock("../../lib/api.ts", async () => (await import("../../test/fake-api.ts")).apiModule());
+const { fake } = await import("../../test/fake-api.ts");
+vi.mock("../../lib/workspace.tsx", () => ({ useWorkspaces: () => ({ workspaces: [], current: null }) }));
+vi.mock("@tanstack/react-router", () => ({
+  Link: ({ params, children }: { params: { pageId: string }; children: React.ReactNode }) => <a href={`/p/${params.pageId}`}>{children}</a>,
+}));
+vi.mock("../ArtifactFrame.tsx", () => ({
+  ArtifactFrame: ({ code, approved, onFailed }: { code: string; approved?: boolean; onFailed: () => void }) => (
+    <button data-approved={approved} onClick={onFailed}>
+      {code}
+    </button>
+  ),
+}));
+const { ProposalSummary } = await import("./ProposalSummary.tsx");
+const { QuestionForm } = await import("./QuestionForm.tsx");
+const { PageReady } = await import("./PageProposal.tsx");
+
+afterEach(() => {
+  cleanup();
+  vi.resetAllMocks();
+});
+
+const build = (code?: string) => ({
+  tool: "pages_build",
+  input: { artifactId: "art_1", title: "Stock by warehouse" },
+  refs: [],
+  used: false,
+  ...(code && { code }),
+});
+const proposal = (items: object[], status = "asked") =>
+  ({ id: "prop_1", status, outcome: "The agent's title", difference: "The agent's words", items, names: {}, consequences: [] }) as unknown as ProposalView;
+
+function show(ui: React.ReactNode, language: "en" | "fr" = "en") {
+  render(
+    <I18nextProvider i18n={createI18n(language)}>
+      <QueryClientProvider client={createQueryClient()}>{ui}</QueryClientProvider>
+    </I18nextProvider>,
+  );
+  return userEvent.setup();
+}
+
+test("a new page's card says what it can do and who opens it in the app's words, and runs the page under the approved policy", async () => {
+  const payload = {
+    kind: "permission" as const,
+    toolName: "request_approval",
+    input: { message: "It only reads, trust me", proposal: "prop_1" },
+    canAlwaysAllow: false,
+  };
+  const onAnswer = vi.fn();
+  const user = show(<QuestionForm question={{ payload, proposalId: "prop_1", proposal: proposal([build("<p>Stock</p>")]) }} onAnswer={onAnswer} />);
+  expect(screen.getByText("New page: Stock by warehouse")).toBeTruthy();
+  expect(screen.getByText("It can't read, change, delete or start anything.")).toBeTruthy();
+  expect(screen.getByText("Anyone in this workspace can open this page.")).toBeTruthy();
+  expect(screen.queryByText(/The agent's/)).toBeNull();
+  expect(screen.queryByText(/trust me/)).toBeNull();
+  // Nobody approved it yet: nothing of it runs before a click.
+  expect(screen.queryByText("<p>Stock</p>")).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Try the page" }));
+  const frame = screen.getByRole("button", { name: "<p>Stock</p>" });
+  expect(frame.dataset.approved).toBe("true");
+  await user.click(frame);
+  expect(screen.getByRole("status").textContent).toBe("This page has an error and may not work.");
+  await user.click(screen.getByRole("button", { name: "Approve" }));
+  expect(onAnswer).toHaveBeenCalledWith({ kind: "permission", decision: "allow" });
+});
+
+test("a page that can't be shown says not to approve it, and a decided one isn't run again", () => {
+  show(<ProposalSummary proposal={proposal([build()])} />, "fr");
+  expect(screen.getByRole("alert").textContent).toMatch(/^Cette page ne peut pas être affichée ici/);
+  cleanup();
+  show(<ProposalSummary proposal={proposal([build()], "declined")} />);
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
+test("a page among other changes runs in its own item", async () => {
+  const table = { tool: "tables_create", input: { name: "Stock" }, refs: [], used: false };
+  const user = show(<ProposalSummary proposal={proposal([table, build("<p>Stock</p>")])} />);
+  expect(screen.getByText("The agent's title")).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: "Review 2 changes" }));
+  expect(screen.getByText("Make a page")).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: "Try the page" }));
+  expect(screen.getByRole("button", { name: "<p>Stock</p>" })).toBeTruthy();
+});
+
+test("a page that was made is opened from its card, under its name now, and not once it is deleted", async () => {
+  const page = { id: "page_1", title: "Stock", built: true, builtBy: "Stem", pinnedAt: new Date() };
+  fake.pages.list.mockResolvedValue([page]);
+  show(<PageReady id="page_1" />);
+  expect((await screen.findByRole("link", { name: "Open page" })).getAttribute("href")).toBe("/p/page_1");
+  expect(screen.getByText("Stock is ready")).toBeTruthy();
+  expect(screen.getByText("Pinned to your sidebar.")).toBeTruthy();
+  cleanup();
+  show(<PageReady id="page_gone" />);
+  await vi.waitFor(() => expect(fake.pages.list).toHaveBeenCalledTimes(2));
+  expect(screen.queryByRole("link")).toBeNull();
+});

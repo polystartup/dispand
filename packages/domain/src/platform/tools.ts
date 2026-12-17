@@ -14,6 +14,7 @@ import type { JobIdentity, PlatformApp, ToolResult } from "./call.ts";
 import { signalsWithin } from "../assistant/review.ts";
 import { AnswerInput, answerQuestion, getQuestion, GetInput, listQuestions, ListInput } from "../questions/inbox.ts";
 import { SHOW_DESCRIPTION, showArtifact, showDetails, ShowInput } from "../artifacts/show.ts";
+import { BUILD_DESCRIPTION, BuildInput, buildPageTool, pageRefusal } from "../pages/build.ts";
 import { SHOW_DESCRIPTION as SHOW_JOB_DESCRIPTION, showJob, ShowInput as ShowJobInput } from "../jobs/show.ts";
 import { readMemory, ReadInput, refuseProposedWrite, RemoveInput, removeMemoryTool, tablesOf, WriteInput, writeMemoryTool } from "../memory/tools.ts";
 import type { Rights } from "./rights.ts";
@@ -861,6 +862,20 @@ export const ARTIFACT_SHOW: PlatformTool = {
   tables: none,
   details: showDetails,
   run: (app, job, input) => showArtifact(app, job, input as never),
+};
+
+/** An agent that configures the workspace makes pages (`pages/build.ts`), each approved by a person. */
+export const PAGES_BUILD: PlatformTool = {
+  path: "",
+  name: "pages_build",
+  bundle: "configure",
+  description: `${BUILD_DESCRIPTION} ${NEEDS_PROPOSAL}`,
+  input: BuildInput,
+  tables: none,
+  grant: true,
+  creates: { kind: "page", id: idOf },
+  shown: pageRefusal,
+  run: (app, job, input, _rights, approved) => buildPageTool(app, job, input, approved?.by),
 };
 
 /** A Job shows another Job in its chat (`jobs/show.ts`), with the bundle that lists and reads Jobs. */

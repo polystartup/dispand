@@ -1,0 +1,102 @@
+import { call } from "@orpc/server";
+import { and, eq } from "drizzle-orm";
+import { expect, test } from "vitest";
+import { audit, proposals } from "../db/schema.ts";
+import { callPlatformTool, type JobIdentity } from "../platform/call.ts";
+import { proposalView } from "../platform/proposals.ts";
+import { router } from "../rpc/router.ts";
+import { approveAs, asCli, ownerContext, runnerWithClis, stemOf } from "../runners/test-support.ts";
+
+// `pages_build`: an agent makes a page only of an artifact it showed, only once a person approved it, and the page is
+// exactly the code that person was shown.
+
+const CODE = `<button id="go">Count</button><script>document.getElementById("go").addEventListener("click", () => {});</script>`;
+
+async function setup() {
+  const context = await ownerContext();
+  const { runnerId } = await runnerWithClis(context);
+  const harness = asCli(await call(router.harnesses.create, { name: "Claude", runnerId, kind: "claude-code", permissionMode: "default" }, { context }));
+  const stem = await stemOf(context, harness.id);
+  const start = async (): Promise<JobIdentity> => ({
+    runId: (await call(router.jobs.start, { triggerId: stem.triggerId }, { context })).runId,
+    ownerId: context.ownerId,
+    workspaceId: context.workspaceId,
+    agentId: stem.agentId,
+  });
+  const job = await start();
+  const tool = (name: string, input: unknown, by = job) => callPlatformTool(context, by, name, input);
+  const show = async (code: string, format = "html", by = job) => {
+    const shown = await tool("artifact_show", { title: "Stock", format, code }, by);
+    expect(shown, JSON.stringify(shown)).toMatchObject({ ok: true });
+    return (shown as { output: { artifactId: string } }).output.artifactId;
+  };
+  const propose = (artifactId: string) =>
+    tool("propose", { outcome: "A stock page", difference: "Everyone sees it.", items: [{ tool: "pages_build", input: { artifactId, title: "Stock" } }] });
+  return { context, job, start, tool, show, propose };
+}
+
+test("pages build › a page is made of the artifact its person approved, for the whole workspace, and is pinned for them", async () => {
+  const s = await setup();
+  const artifactId = await s.show(CODE);
+  const input = { artifactId, title: "Stock" };
+  expect(await s.tool("pages_build", input)).toMatchObject({ ok: false, error: expect.stringContaining("approval") });
+  const proposed = await s.propose(artifactId);
+  expect(proposed, JSON.stringify(proposed)).toMatchObject({ ok: true });
+  const { proposalId } = (proposed as { output: { proposalId: string } }).output;
+  await approveAs(s.context.db, proposalId, s.context.ownerId);
+  const told: unknown[] = [];
+  const unsubscribe = s.context.engine.events.subscribe(s.job.runId, (event) => told.push(event));
+  const applied = await s.tool("proposal_apply", { proposalId });
+  unsubscribe();
+  // The open chat reads its card again, which then opens the page.
+  expect(told).toContainEqual({ type: "question", question: expect.objectContaining({ proposalId }) });
+  expect(applied).toMatchObject({ ok: true, output: { items: [{ tool: "pages_build", outcome: "made", id: expect.stringMatching(/^page_/) }] } });
+  const id = (applied as { output: { items: { id: string }[] } }).output.items[0]!.id;
+  expect(await call(router.pages.get, { id }, { context: s.context })).toMatchObject({ title: "Stock", built: { version: 1, code: CODE } });
+  expect((await call(router.pages.list, undefined, { context: s.context })).find((p) => p.id === id)).toMatchObject({
+    built: true,
+    pinnedAt: expect.any(Date),
+  });
+  // The card in the chat opens it from the item.
+  expect((await proposalView(s.context.db, s.context.ownerId, proposalId))!.items[0]).toMatchObject({ used: true, createdId: id });
+  // Once: the same call again takes a new approval.
+  expect(await s.tool("pages_build", input)).toMatchObject({ ok: false });
+
+  await call(router.pages.rename, { id, title: "Stock by warehouse" }, { context: s.context });
+  await call(router.pages.delete, { id }, { context: s.context });
+  const rows = await s.context.db
+    .select({ action: audit.action, actor: audit.actor, details: audit.details })
+    .from(audit)
+    .where(and(eq(audit.resourceType, "page"), eq(audit.resourceId, id)))
+    .orderBy(audit.at, audit.id);
+  const person = { type: "user", userId: s.context.ownerId };
+  expect(rows).toEqual([
+    { action: "platform.call", actor: { type: "job", runId: s.job.runId }, details: { tool: "pages_build", proposalId, item: 0 } },
+    { action: "page.renamed", actor: person, details: {} },
+    { action: "page.deleted", actor: person, details: {} },
+  ]);
+});
+
+test("pages build › only whoever decides is given the code, and only while it waits", async () => {
+  const s = await setup();
+  const { proposalId } = ((await s.propose(await s.show(CODE))) as { output: { proposalId: string } }).output;
+  const seen = async (reader: string | JobIdentity) => (await proposalView(s.context.db, reader, proposalId))!.items[0]!;
+  await s.context.db.update(proposals).set({ status: "asked" }).where(eq(proposals.id, proposalId));
+  expect(await seen(s.context.ownerId)).toMatchObject({ code: CODE });
+  // The agent wrote it: its own reads don't carry it again.
+  expect(await seen(s.job)).not.toHaveProperty("code");
+  await approveAs(s.context.db, proposalId, s.context.ownerId);
+  expect(await seen(s.context.ownerId)).not.toHaveProperty("code");
+});
+
+test("pages build › refuses another Job's artifact, an image, and a handler that would never run", async () => {
+  const s = await setup();
+  expect(await s.propose("art_missing")).toMatchObject({ ok: false, error: expect.stringContaining("names no artifact of this Job") });
+  const other = await s.start();
+  expect(await s.propose(await s.show(CODE, "html", other))).toMatchObject({ ok: false, error: expect.stringContaining("names no artifact of this Job") });
+  expect(await s.propose(await s.show("<svg></svg>", "svg"))).toMatchObject({ ok: false, error: expect.stringContaining("html artifact") });
+  expect(await s.propose(await s.show(`<button class="a" onclick="go()">Go</button>`))).toMatchObject({
+    ok: false,
+    error: expect.stringContaining("addEventListener"),
+  });
+});

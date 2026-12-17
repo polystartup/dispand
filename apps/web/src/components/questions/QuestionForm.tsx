@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { useFormat } from "../../lib/format.ts";
+import { pageOf } from "./PageProposal.tsx";
 import type { ProposalView } from "./ProposalItems.tsx";
 import { ProposalSummary } from "./ProposalSummary.tsx";
 
@@ -267,6 +268,8 @@ function Permission({
       </div>
     );
   }
+  // A page's card says it all in the app's words.
+  const page = proposal && pageOf(proposal);
   // The agent named a proposal, but none is attached to this request (not its own, already asked, or no such one).
   const unattached = asked !== null && !proposalId && (payload.input as { proposal?: unknown } | null)?.proposal !== undefined;
   return (
@@ -274,7 +277,7 @@ function Permission({
       {proposal && (
         <>
           <ProposalSummary proposal={proposal} />
-          <p className="text-[13px] text-muted">{t("proposal.says")}</p>
+          {!page && <p className="text-[13px] text-muted">{t("proposal.says")}</p>}
         </>
       )}
       {unattached && (
@@ -282,7 +285,7 @@ function Permission({
           {t("proposal.unattached")}
         </p>
       )}
-      {asked !== null ? (
+      {page ? null : asked !== null ? (
         <p className="whitespace-pre-wrap break-words text-[15px]">{asked}</p>
       ) : (
         <>

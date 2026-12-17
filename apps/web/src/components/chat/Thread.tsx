@@ -44,6 +44,7 @@ import {
 import type { RunSnapshot } from "../../lib/run-state.ts";
 import { RecordedProposalScope } from "../questions/RecordedProposalScope.tsx";
 import { ProposalSummary } from "../questions/ProposalSummary.tsx";
+import { pageOf, PageReady } from "../questions/PageProposal.tsx";
 import { ConsentPrompt } from "../questions/ConsentPrompt.tsx";
 import { approvalWords, QuestionForm } from "../questions/QuestionForm.tsx";
 import { Button } from "../ui/button.tsx";
@@ -284,7 +285,9 @@ const QuestionPart: ToolCallMessagePartComponent<{ questionId: string }> = ({ ar
 /** A proposal's Approval in the chat: every item whole, and the agent's words. Never cut: the thread scrolls. */
 function ProposalCard({ question, children, ref }: { question: Question; children: ReactNode; ref: Ref<HTMLElement> }) {
   const { t } = useTranslation(["chat", "questions"]);
-  const asked = approvalWords(question.payload);
+  const page = pageOf(question.proposal!);
+  // A page's card says it all in the app's words.
+  const asked = page ? null : approvalWords(question.payload);
   const answeredText = useAnsweredText(question);
   const answered = question.status === "answered";
   // Keep the scope the reader was already inspecting when a live decision arrives.
@@ -305,7 +308,9 @@ function ProposalCard({ question, children, ref }: { question: Question; childre
         aria-label={t("proposal")}
         className="mr-6 flex min-w-0 flex-col gap-3 [overflow-wrap:anywhere] rounded-2xl border border-line bg-surface p-4"
       >
-        {answered ? (
+        {page?.createdId ? (
+          <PageReady id={page.createdId} />
+        ) : answered ? (
           <>
             {question.proposal!.outcome && <p className="text-[15px] font-semibold">{question.proposal!.outcome}</p>}
             <p className="text-[15px] first-letter:uppercase">{answeredText}</p>

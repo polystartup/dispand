@@ -1064,6 +1064,70 @@ test("a running artifact expands to most of the window, follows the theme, and c
   await expect(expand).toBeFocused();
 });
 
+// A page whose data holds what would run anywhere markup does: only the scripts a person approved may.
+const PAGE = `<h3>Stock count</h3><button id="add">Add one</button><p id="total">0</p><div id="cells"></div><p id="ran"></p>
+<script>
+  let total = 0;
+  document.getElementById("add").addEventListener("click", () => { document.getElementById("total").textContent = String(++total); });
+  const ran = "document.getElementById('ran').textContent += ";
+  document.getElementById("cells").innerHTML =
+    '<img alt="" src="x" onerror="' + ran + "'handler '" + '"><a id="js" href="javascript:void(' + ran + "'link '" + ')">Link</a>';
+  const late = document.createElement("script");
+  late.textContent = ran + "'script '";
+  document.body.append(late);
+  try { new Function(ran + "'eval '")(); } catch {}
+</script>`;
+
+test("a generated artifact becomes a page once approved, and only its approved scripts run in it", async ({ page }, testInfo) => {
+  await page.setViewportSize({ width: 1280, height: 1000 });
+  await signIn(page);
+  model!.script(
+    use("artifact_show", { title: "Stock count", format: "html", code: PAGE }, "Here is the page."),
+    (m) => ({
+      call: {
+        name: "propose",
+        args: {
+          outcome: "A page to count stock",
+          difference: "Everyone can open it.",
+          items: [{ tool: "pages_build", input: { artifactId: lastResult<{ artifactId: string }>(m).artifactId, title: "Stock count" } }],
+        },
+      },
+    }),
+    ask("Shall I make this page?"),
+    (m) => ({ call: { name: "proposal_apply", args: { proposalId: proposalOf(m) } } }),
+    () => ({ text: "The page is made." }),
+  );
+  await page.goto("/assistant?run=new");
+  const chat = page.getByRole("region", { name: "Stem", exact: true });
+  await chat.getByLabel("Message", { exact: true }).fill("Make me a page to count stock.");
+  await chat.getByRole("button", { name: "Send", exact: true }).click();
+
+  // The card says what the page can do, and runs nothing of it before a click.
+  const card = chat.getByRole("region", { name: "Proposal" }).last();
+  await expect(card.getByText("New page: Stock count")).toBeVisible();
+  await expect(card).toContainText("It can't read, change, delete or start anything.");
+  await expect(page.locator("iframe")).toHaveCount(0);
+  const works = async (frame: ReturnType<typeof page.frameLocator>) => {
+    await frame.locator("#add").click();
+    await expect(frame.locator("#total")).toHaveText("1");
+    await frame.locator("#js").click();
+    await page.waitForTimeout(500);
+    await expect(frame.locator("#ran")).toHaveText("");
+  };
+  await card.getByRole("button", { name: "Try the page", exact: true }).click();
+  await works(card.frameLocator("iframe"));
+  await page.screenshot({ path: testInfo.outputPath("page-proposal.png"), animations: "disabled" });
+  await card.getByRole("button", { name: "Approve", exact: true }).click();
+
+  // Approved: it is in the sidebar, and runs as soon as it is opened.
+  await expect(chat.getByText("Stock count is ready")).toBeVisible();
+  await chat.getByRole("link", { name: "Open page", exact: true }).click();
+  await expect(page).toHaveURL(/\/p\/page_/);
+  await expect(page.getByRole("navigation").getByRole("link", { name: "Stock count", exact: true }).first()).toBeVisible();
+  await works(page.frameLocator("iframe"));
+  await page.screenshot({ path: testInfo.outputPath("page-built.png"), animations: "disabled" });
+});
+
 test("a Job shown twice in the chat shows one live state in both cards, follows it as it ends, and opens its page", async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 1280, height: 1000 });
   await page.emulateMedia({ colorScheme: "light" });

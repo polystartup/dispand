@@ -1,0 +1,89 @@
+import { useQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
+import { Play } from "lucide-react";
+import { useState } from "react";
+import { useTranslation } from "react-i18next";
+import { orpc } from "../../lib/api.ts";
+import { ArtifactFrame } from "../ArtifactFrame.tsx";
+import { Button } from "../ui/button.tsx";
+import type { ProposalView } from "./ProposalItems.tsx";
+
+type Item = ProposalView["items"][number];
+
+/** The one page a proposal makes, when that is all it does: it has a card of its own. Null for any other, and once retention removed its title. */
+export function pageOf(proposal: ProposalView): (Item & { title: string }) | null {
+  const [item] = proposal.items;
+  const title = (item?.input as { title?: unknown } | null)?.title;
+  return proposal.items.length === 1 && item?.tool === "pages_build" && typeof title === "string" ? { ...item, title } : null;
+}
+
+/** What approving a new page gives, in the app's own words, and the page itself: the agent's words say nothing here. */
+export function PageProposal({ page, asked }: { page: Item & { title: string }; asked: boolean }) {
+  const { t } = useTranslation("questions");
+  return (
+    <>
+      <p className="text-[17px] leading-snug font-semibold tracking-[-0.01em]">{t("proposal.page.title", { title: page.title })}</p>
+      <div className="flex flex-col gap-1 text-[14px]">
+        <p>{t("proposal.page.noPowers")}</p>
+        <p>{t("proposal.page.who")}</p>
+      </div>
+      {asked && <PagePreview code={page.code} />}
+    </>
+  );
+}
+
+/**
+ * The page as it will run once approved: same code, same policy. Nobody approved it yet, so it starts on a click, as any
+ * artifact does (docs/security/browser.md).
+ */
+export function PagePreview({ code }: { code: string | undefined }) {
+  const { t } = useTranslation("questions");
+  const [running, setRunning] = useState(false);
+  const [failed, setFailed] = useState(false);
+  if (code === undefined)
+    return (
+      <p role="alert" className="text-[13px] text-danger">
+        {t("proposal.page.unread")}
+      </p>
+    );
+  if (!running)
+    return (
+      <div className="flex flex-col items-start gap-2 rounded-lg bg-soft p-3">
+        <Button type="button" variant="outline" onClick={() => setRunning(true)}>
+          <Play aria-hidden />
+          {t("proposal.page.try")}
+        </Button>
+        <p className="text-[13px] text-muted">{t("proposal.page.tryWarning")}</p>
+      </div>
+    );
+  return (
+    <div role="group" aria-label={t("proposal.page.preview")} className="min-w-0 rounded-lg border border-line p-1">
+      <ArtifactFrame code={code} onFailed={() => setFailed(true)} approved />
+      {failed && (
+        <p role="status" className="p-2 text-[13px] text-danger">
+          {t("proposal.page.broken")}
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** A page made of an approved proposal, as it is now; nothing once it is deleted. */
+export function PageReady({ id }: { id: string }) {
+  const { t } = useTranslation("questions");
+  // Read again as the page is made: the sidebar shows this list.
+  const pages = useQuery({ ...orpc.pages.list.queryOptions(), refetchOnMount: "always" });
+  const page = pages.data?.find((p) => p.id === id);
+  if (!page) return null;
+  return (
+    <div className="flex flex-col items-start gap-1">
+      <p className="text-[15px] font-semibold">{t("proposal.page.ready", { title: page.title })}</p>
+      {page.pinnedAt && <p className="text-[13px] text-muted">{t("proposal.page.pinned")}</p>}
+      <Button asChild className="mt-2">
+        <Link to="/p/$pageId" params={{ pageId: id }}>
+          {t("proposal.page.open")}
+        </Link>
+      </Button>
+    </div>
+  );
+}

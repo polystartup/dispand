@@ -86,6 +86,7 @@ const NO_RUN_CONTENT: Record<string, string[]> = {
     "memory_add",
     "memory_update",
     "memory_remove",
+    "pages_build",
   ],
 };
 

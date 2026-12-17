@@ -479,7 +479,9 @@
   has the Stop button (`components/runs/StopRun.tsx`), behind a confirmation.
 - **Pages and widgets:** a page is of one workspace: its owner's, holding widgets, or the workspace's (no owner), built by an
   agent: `pages.get` answers the code of its latest version (`page_versions`: one row per approval, with the agent and who approved it), which the page
-  runs in a frame (`BuiltPage`, `ArtifactFrame`), and every member opens, renames and deletes it (at most 50 per workspace). A widget only shows a table of its page's
+  runs in a frame (`BuiltPage`, `ArtifactFrame`). An agent with `configure` proposes one with `pages_build` (`pages/build.ts`), which
+  names an HTML artifact of its own Job: the proposal's card gets that artifact's code for the person deciding, and once approved the page
+  is a copy of it. Every member opens, renames and deletes it (at most 50 per workspace). A widget only shows a table of its page's
   workspace. Pages (`pages.create`, `rename`, `delete`; at most 50 per owner and workspace, titles 1-100 characters, duplicates allowed) are listed in Settings › Pages (`/settings/pages`) and shown at `/p/<id>` by the same `PageView`; deleting one deletes its widgets, versions and pins (cascade). The sidebar lists the ones each person pinned (`page_pins`, `pages.setPinned`), in the order they pinned them; a new page is pinned for who made it. A
   widget is a workflow form (`type: "workflow-form"`) with a layout per breakpoint (`lg`, `md`,
   `sm`: grid and columns in `packages/domain/src/pages/layout.ts`, shared with the web

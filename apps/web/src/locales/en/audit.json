@@ -97,6 +97,10 @@
       "updated": "Trigger changed",
       "deleted": "Trigger deleted"
     },
+    "page": {
+      "renamed": "Page renamed",
+      "deleted": "Page deleted"
+    },
     "plugin": {
       "decided": "Plugin change decided",
       "nativeGranted": "Native plugins granted to an agent",
@@ -162,6 +166,7 @@
     "marketplace": "Marketplace",
     "memory": "Memory",
     "artifact": "Artifact",
+    "page": "Page",
     "workspace": "Workspace",
     "user": "Person",
     "budget": "Budget"
@@ -284,6 +289,7 @@
     "harness": "Harnesses",
     "skill": "Skills",
     "trigger": "Triggers",
+    "page": "Pages",
     "plugin": "Plugin changes",
     "workspace": "Workspace access",
     "profile": "Profile",

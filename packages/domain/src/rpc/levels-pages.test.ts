@@ -1,7 +1,7 @@
 import { call } from "@orpc/server";
 import { expect, test } from "vitest";
 import { runnerWithClis, ownerContext, personContext, secondWorkspace } from "../runners/test-support.ts";
-import { buildPage } from "../pages/procedures.ts";
+import { buildPage } from "../pages/build.ts";
 import { callPlatformTool } from "../platform/call.ts";
 import { router } from "./router.ts";
 

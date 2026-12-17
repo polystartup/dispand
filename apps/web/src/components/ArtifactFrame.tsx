@@ -50,9 +50,10 @@ export function ArtifactFrame({
     opaqueOrigin: true,
     tokens,
     csp: run.csp,
-    // Inline the frame grows with its content up to 480 px. Expanded, the dialog sizes it (below) through every
-    // window resize, so the frame scrolls whenever its content is taller, whatever the frame would decide.
-    ...(expanded ? { css: "html { overflow-y: auto !important; }" } : { maxHeight: 480 }),
+    // Inline the frame grows with its content up to 480 px, not counting a padding set on `body`. Expanded, the dialog
+    // sizes it (below) through every window resize. So it scrolls whenever its content is taller, whatever the frame would decide.
+    css: "html { overflow-y: auto !important; }",
+    ...(expanded ? {} : { maxHeight: 480 }),
     ...(prompt ? { onPrompt: prompt } : {}),
     onOpenLink: (url) => {
       // The address the owner reads stays the one Open opens: a later request waits for the dialog to close.

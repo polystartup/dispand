@@ -14,6 +14,7 @@ import {
   workflows,
   workflowVersions,
 } from "../db/schema.ts";
+import { calledBy, recordAudit } from "../audit/record.ts";
 import { queryProblem } from "../data/query.ts";
 import { message, type MessageKey, type MessageValues } from "../messages/index.ts";
 import { newId } from "../ids.ts";
@@ -67,7 +68,7 @@ async function requireWidget(db: Db, ownerId: string, workspaceId: string, id: s
 /** The most pages an owner makes, and the most built ones a workspace has. */
 export const MAX_PAGES = 50;
 
-const PageTitle = StorableText(100).trim().min(1);
+export const PageTitle = StorableText(100).trim().min(1);
 
 /** The name of the agent that built a page's latest version, while it exists. */
 const builtBy = sql<string | null>`(select ${agents.name} from ${pageVersions} left join ${agents} on ${agents.id} = ${pageVersions.agentId}
@@ -100,22 +101,6 @@ const get = memberProcedure.input(z.object({ id: z.string() })).handler(async ({
   return { id, ownerId, title, built: null, widgets: rows.map(toWidget) };
 });
 
-/** Makes a page of what a person approved, in the workspace's pages and their own sidebar. The caller checked their rights and reads `code` from the artifact they saw. */
-export async function buildPage(tx: Tx, page: { workspaceId: string; title: string; code: string; agentId: string; approvedBy: string }) {
-  const { workspaceId, title, code, agentId, approvedBy } = page;
-  await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`dispand:pages:${workspaceId}`}))`);
-  const [n] = await tx
-    .select({ n: count() })
-    .from(pagesTable)
-    .where(and(isNull(pagesTable.ownerId), eq(pagesTable.workspaceId, workspaceId)));
-  if (n!.n >= MAX_PAGES) throw new ORPCError("BAD_REQUEST", message("pages.tooMany", { max: MAX_PAGES }));
-  const id = newId("page");
-  await tx.insert(pagesTable).values({ id, workspaceId, title });
-  await tx.insert(pageVersions).values({ pageId: id, version: 1, code, agentId, approvedBy });
-  await tx.insert(pagePins).values({ pageId: id, userId: approvedBy });
-  return { id, title };
-}
-
 /** A new page is pinned: it is made to be used. */
 const createPage = memberProcedure.input(z.object({ title: PageTitle })).handler(async ({ input, context }) => {
   const workspaceId = context.access.workspaceId;
@@ -138,7 +123,11 @@ const createPage = memberProcedure.input(z.object({ title: PageTitle })).handler
 
 const renamePage = memberProcedure.input(z.object({ id: z.string(), title: PageTitle })).handler(async ({ input, context }) => {
   const page = await requirePage(context.db, context.actorId, context.access.workspaceId, input.id);
-  await context.db.update(pagesTable).set({ title: input.title }).where(eq(pagesTable.id, page.id));
+  await context.db.transaction(async (tx) => {
+    await tx.update(pagesTable).set({ title: input.title }).where(eq(pagesTable.id, page.id));
+    // The workspace's page: the Audit says who. A person's own is theirs alone.
+    if (page.ownerId === null) await recordAudit(tx, { ...calledBy(context), action: "page.renamed", resource: { type: "page", id: page.id } });
+  });
 });
 
 /** Puts a page in the caller's own sidebar, or takes it out; pinning one again keeps its place. */
@@ -152,7 +141,10 @@ const setPinned = memberProcedure.input(z.object({ id: z.string(), pinned: z.boo
 /** Deletes a page and, by cascade, its widgets, versions and pins. */
 const removePage = memberProcedure.input(z.object({ id: z.string() })).handler(async ({ input, context }) => {
   const page = await requirePage(context.db, context.actorId, context.access.workspaceId, input.id);
-  await context.db.delete(pagesTable).where(eq(pagesTable.id, page.id));
+  await context.db.transaction(async (tx) => {
+    await tx.delete(pagesTable).where(eq(pagesTable.id, page.id));
+    if (page.ownerId === null) await recordAudit(tx, { ...calledBy(context), action: "page.deleted", resource: { type: "page", id: page.id } });
+  });
 });
 
 export const pages = { list, get, create: createPage, rename: renamePage, setPinned, delete: removePage };
