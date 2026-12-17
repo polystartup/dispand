@@ -231,8 +231,11 @@ const ALLOWED: [string, string, string, number, Kind][] = [
   ],
   // The run's person, read when a message (decision: assistant and tool messages keep it), a root or an audit row needs it; steps keep no copy.
   ["engine/step-rows.ts", "personOf", "return run?.ownerId ?? null;", 1, "identity"],
-  // A run that failed by itself wakes its own person's streams (`jobs/failures.ts`), never looks up their rows.
-  ["engine/engine.ts", "Engine.publish", "if (row?.ownerId) this.attentionChanged(row.workspaceId, row.ownerId);", 1, "identity"],
+  // A run that failed by itself, or whose setup has a step done, wakes its own person's streams (`jobs/failures.ts`), never looks up their rows.
+  ["engine/engine.ts", "Engine.tellPerson", "if (row?.ownerId) this.attentionChanged(row.workspaceId, row.ownerId);", 1, "identity"],
+  // So does a change of their conversation's setup (`platform/setup-inbox.ts`).
+  ["platform/call.ts", "setupCard", "app.engine.attentionChanged(job.workspaceId, job.ownerId);", 1, "identity"],
+  ["platform/setup-steps.ts", "askSteps", "app.engine.attentionChanged(job.workspaceId, job.ownerId);", 1, "identity"],
   ["engine/step-lifecycle.ts", "reopen", 'const failedFor = run.status === "failed" ? run.ownerId : null;', 1, "identity"],
   // Whether the caller is the run's person, who may acknowledge its failure, and the Audit row that names it.
   [

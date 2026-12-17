@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 import { QueryClientProvider } from "@tanstack/react-query";
 import { createQueryClient } from "../lib/query-client.ts";
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 vi.mock("../lib/api.ts", async () => (await import("../test/fake-api.ts")).apiModule());
 const { fake } = await import("../test/fake-api.ts");
@@ -15,12 +15,15 @@ const { search, navigate } = vi.hoisted(() => {
 });
 vi.mock("@tanstack/react-router", () => ({
   createFileRoute: () => (options: { component: () => unknown }) => ({ options, useSearch: () => search, useNavigate: () => navigate }),
+  useNavigate: () => navigate,
   Link: ({ children }: { children: unknown }) => <a href="/">{children as string}</a>,
   // `lib/workspace.tsx`'s search middleware is made as it loads.
   retainSearchParams: () => () => ({}),
 }));
+const { WorkspaceScope } = await import("../lib/workspace.tsx");
 const { Route } = await import("./_app.inbox.tsx");
 
+beforeEach(() => void fake.questions.setups.mockResolvedValue([]));
 afterEach(() => {
   cleanup();
   vi.resetAllMocks();
@@ -317,4 +320,91 @@ test("a notice another manager answered first says by whom, in sight, as it move
   const said = screen.getByRole("status");
   expect(said.textContent).toBe("Already answered by Ana.");
   expect(said.className).not.toContain("sr-only");
+});
+
+type Entry = import("../test/fake-api.ts").Outputs["questions"]["setups"][number];
+const step = (id: string, title: string, more = {}): Entry["setup"]["asked"][number] => ({
+  id,
+  title,
+  note: null,
+  instructions: [],
+  required: true,
+  state: "open",
+  otherwise: null,
+  changedAt: null,
+  ...more,
+});
+const setupOf = (runId: string, title: string, asked: Entry["setup"]["asked"]): Entry => ({
+  runId,
+  agent: { id: "agent_stem", name: "Stem" },
+  at: new Date("2026-11-16T10:00:00Z"),
+  setup: { made: true, title, steps: [], done: [], asked, waiting: 0, ready: false },
+});
+/** The Inbox with these setups waiting, and nothing else but `questions`. */
+function inboxWith(setups: Entry[], questions: Question[] = []) {
+  fake.agents.list.mockResolvedValue([]);
+  fake.questions.list.mockResolvedValue(questions);
+  fake.questions.notices.mockResolvedValue([]);
+  fake.runs.failures.mockResolvedValue([]);
+  fake.questions.setups.mockResolvedValue(setups);
+  const Page = (Route as unknown as { options: { component: () => React.JSX.Element } }).options.component;
+  render(
+    <WorkspaceScope workspaces={[{ organizationId: "o", workspaceId: "w", name: "Acme", role: "owner" }]} w="w">
+      <QueryClientProvider client={createQueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <Page />
+      </QueryClientProvider>
+    </WorkspaceScope>,
+  );
+  return userEvent.setup();
+}
+
+test("a setup with a step left is one item: its next step done in place, its whole list, and gone with the last one", async () => {
+  const done = step("a1", "Add a sender", { state: "done" });
+  const steps = [done, step("a2", "Turn on forwarding"), step("a3", "Verify the domain")];
+  const user = inboxWith([setupOf("run_1", "Team inbox", steps), setupOf("run_2", "Newsletter", [step("b1", "Pick a date")])]);
+  const item = within(await screen.findByRole("article", { name: "Setup: Team inbox" }));
+  expect(item.getByText("1 of 3 done")).toBeTruthy();
+  expect(item.getByText("Next: Turn on forwarding")).toBeTruthy();
+  expect(item.getByRole("link", { name: "Open the conversation" })).toBeTruthy();
+  expect(item.queryByRole("checkbox")).toBeNull();
+  await user.click(item.getByRole("button", { name: "Show all steps" }));
+  expect(item.getAllByRole("checkbox")).toHaveLength(3);
+
+  // The last two: the entry stays for the first, and goes with the second, the keyboard on to the next item.
+  fake.tools.tickSetupStep.mockImplementationOnce(async () => {
+    fake.questions.setups.mockResolvedValue([
+      setupOf("run_1", "Team inbox", [done, { ...steps[1]!, state: "done" }, steps[2]!]),
+      setupOf("run_2", "Newsletter", [step("b1", "Pick a date")]),
+    ]);
+  });
+  await user.click(item.getByRole("button", { name: "Mark as done" }));
+  expect(await item.findByText("Next: Verify the domain")).toBeTruthy();
+  expect(fake.tools.tickSetupStep).toHaveBeenLastCalledWith({ runId: "run_1", stepId: "a2", state: "done" }, expect.anything());
+  fake.tools.tickSetupStep.mockImplementationOnce(async () => {
+    fake.questions.setups.mockResolvedValue([setupOf("run_2", "Newsletter", [step("b1", "Pick a date")])]);
+  });
+  await user.click(item.getByRole("button", { name: "Mark as done" }));
+  await waitFor(() => expect(screen.queryByRole("article", { name: "Setup: Team inbox" })).toBeNull());
+  expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Newsletter" }));
+  expect(screen.getByText("Nothing is left for you to do in this setup.")).toBeTruthy();
+});
+
+test("Not now takes a setup out of the Inbox, or says it couldn't", async () => {
+  const user = inboxWith([setupOf("run_1", "Team inbox", [step("a1", "Turn on forwarding")])]);
+  const item = within(await screen.findByRole("article", { name: "Setup: Team inbox" }));
+  fake.tools.postponeSetup.mockRejectedValueOnce(new Error("offline"));
+  await user.click(item.getByRole("button", { name: "Not now" }));
+  expect((await item.findByRole("alert")).textContent).toBe("Could not take it out of the Inbox. Try again.");
+  fake.tools.postponeSetup.mockImplementationOnce(async () => void fake.questions.setups.mockResolvedValue([]));
+  await user.click(item.getByRole("button", { name: "Not now" }));
+  expect(await screen.findByText("Nothing waits for you")).toBeTruthy();
+  expect(screen.getByText("Taken out of the Inbox.")).toBeTruthy();
+  expect(fake.tools.postponeSetup).toHaveBeenLastCalledWith({ runId: "run_1" }, expect.anything());
+});
+
+test("an agent's inbox shows none of the reader's setups", async () => {
+  search.actor = "agent_expert";
+  inboxWith([setupOf("run_1", "Team inbox", [step("a1", "Turn on forwarding")])]);
+  expect(await screen.findByText("Nothing waits for this agent")).toBeTruthy();
+  expect(fake.questions.setups).not.toHaveBeenCalled();
 });

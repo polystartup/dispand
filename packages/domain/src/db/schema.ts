@@ -803,6 +803,8 @@ export const runs = pgTable(
     // Since when its agent owes a turn to a setup step that was done (`Chats.wakeChat`): written with the step, gone once
     // the wake is or its agent read the setup itself. A step done while a turn runs is told at that turn's end.
     setupWakeAt: timestamp("setup_wake_at", { withTimezone: true }),
+    // When its person took its setup out of their Inbox ("Not now"); gone once its agent asks for something new (`platform/setup-inbox.ts`).
+    setupPostponedAt: timestamp("setup_postponed_at", { withTimezone: true }),
   },
   (t) => [
     // The few conversations whose agent owes that turn: what the scheduler looks through.

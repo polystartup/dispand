@@ -628,6 +628,19 @@
     "ended": "Réponse donnée. Le Job s’est terminé avant que le titulaire de l’abonnement continue avec cette réponse.",
     "answeredByOther": "Réponse d’une autre personne"
   },
+  "setup": {
+    "tag": "Configuration",
+    "entry": "Configuration : {{title}}",
+    "open": "Ouvrir la conversation",
+    "showAll": "Voir toutes les étapes",
+    "hide": "Masquer les étapes",
+    "notNow": "Pas maintenant",
+    "notNowHint": "La liste reste dans la conversation.",
+    "notNowFailed": "Impossible de la retirer de la boîte de réception. Réessayez.",
+    "postponed": "Retirée de la boîte de réception.",
+    "finished": "Il ne vous reste rien à faire dans cette configuration.",
+    "loadFailed": "Impossible de charger vos configurations."
+  },
   "failure": {
     "section": "En échec",
     "tag": "Échec",

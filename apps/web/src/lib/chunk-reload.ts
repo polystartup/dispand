@@ -31,6 +31,18 @@ export function reloadOncePerMinute(): boolean {
 }
 
 /**
+ * Loads a part of the page no route brings (`React.lazy`). The router reloads the page for a route's file a deploy
+ * removed, not for this one: it does, and stays loading meanwhile.
+ */
+export const loadPart = <M>(importer: () => Promise<M>): Promise<M> =>
+  importer()
+    .catch(failUnlessLeaving)
+    .catch((error: unknown) => {
+      if (reloadOncePerMinute()) return new Promise<never>(() => {});
+      throw error;
+    });
+
+/**
  * A tab that stays open across a deploy asks for files the new build no longer has. The router
  * reloads the page when a route's script is gone, but not when its stylesheet is, which Vite loads
  * first and reports as `vite:preloadError`: the page reloads then too (`reloadOncePerMinute`).

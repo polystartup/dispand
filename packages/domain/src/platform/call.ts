@@ -30,6 +30,7 @@ import {
 } from "./proposals.ts";
 import type { TableScope } from "./bundles.ts";
 import { addSetupCard } from "./readiness.ts";
+import { setupAsksAgain } from "./setup-inbox.ts";
 import { readSetup } from "./setup-steps.ts";
 import { rightsOf, type JobIdentity } from "./rights.ts";
 import { workspaceRefusal } from "../workspace/gate.ts";
@@ -313,13 +314,17 @@ async function steer(app: PlatformApp, job: JobIdentity, tool: PlatformTool): Pr
 
 /**
  * The conversation's setup card, once an item that makes or changes what runs (a table, an agent,
- * a tool, a trigger) is made: a spending or memory item sets nothing up. Bookkeeping only, like
- * the generated plugin: a failure never turns the write that was made into a refusal.
+ * a tool, a trigger) is made: a spending or memory item sets nothing up. What it needs of its person is new to them, so
+ * the setup is in their Inbox again. Bookkeeping only, like the generated plugin: a failure never turns the write that
+ * was made into a refusal.
  */
 async function setupCard(app: PlatformApp, job: JobIdentity, tool: PlatformTool): Promise<void> {
   // A search sets nothing up, and a page works as soon as it is made.
   if ((!tool.creates && !tool.grant) || tool.spending || tool === SKILLS_SEARCH || tool === PAGES_BUILD) return;
-  await addSetupCard(app, job).catch((e: unknown) => logError("setup card not added", e, { ref: job.runId }));
+  await addSetupCard(app, job)
+    .then(() => setupAsksAgain(app.db, job.runId))
+    .catch((e: unknown) => logError("setup card not added", e, { ref: job.runId }));
+  app.engine.attentionChanged(job.workspaceId, job.ownerId);
 }
 
 const CUT_OFF = "The search was cut off before its results came back: its words may have reached the directory. Searching again takes a new approval";

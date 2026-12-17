@@ -1062,6 +1062,9 @@ export const NOT_TOOLS: string[] = [
   "tools.setupReadiness",
   // A step its agent asked of them, ticked by the conversation's person alone.
   "tools.tickSetupStep",
+  // Their setups in their Inbox, and "Not now" on one: a person's, never a Job's.
+  "tools.postponeSetup",
+  "questions.setups",
   "tools.installFromCatalog",
   "tools.fillSettings",
   // What polls may read: the owner's choice, never an agent's.

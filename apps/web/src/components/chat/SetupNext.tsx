@@ -1,0 +1,55 @@
+import type { NextStep } from "@dispand/domain/platform/setup-next";
+import { useMutation } from "@tanstack/react-query";
+import { useId, useRef, useState } from "react";
+import { flushSync } from "react-dom";
+import { useTranslation } from "react-i18next";
+import { Button } from "@/components/ui/button";
+import { orpc } from "../../lib/api.ts";
+import { errorMessage } from "../settings/ToolSheet.tsx";
+import { progress, rowOf, type Setup, useSignIn, wordsOf } from "./SetupPart.tsx";
+
+/**
+ * The next step of conversation `runId`'s setup, for the bar above its message box and its entry in the Inbox: its words,
+ * its action (`button`), and whether the whole list is `open` (inside `root`), where an action that needs more than a click goes on.
+ */
+export function useNextStep(data: Setup, runId: string, next: NextStep) {
+  const { t } = useTranslation("chat");
+  const [open, setOpen] = useState(false);
+  const root = useRef<HTMLElement>(null);
+  const titleId = useId();
+  const tick = useMutation(orpc.tools.tickSetupStep.mutationOptions());
+  const signIn = useSignIn("detected" in next && next.detected.kind === "tool-sign-in" ? next.detected.toolId : undefined, runId);
+
+  async function act() {
+    if ("asked" in next) {
+      if (!tick.isPending) tick.mutate({ runId, stepId: next.asked.id, state: "done" });
+      return;
+    }
+    // What its sign-in asks for besides (a client id) is entered in its row.
+    if (next.detected.kind === "tool-sign-in" && (signIn.busy || (await signIn.signIn()) === undefined)) return;
+    flushSync(() => setOpen(true));
+    const row = rowOf(next.detected);
+    const shown = [...(root.current?.querySelectorAll<HTMLElement>("[data-row]") ?? [])].find((li) => li.dataset.row === row);
+    shown?.focus({ preventScroll: true });
+    shown?.scrollIntoView({ block: "start" });
+  }
+
+  const step = "asked" in next ? next.asked.title : t(`setup.about.${wordsOf(next.detected)}`, { name: next.detected.name });
+  // Only this step's own: the one before may have been done from the list since.
+  const refused = "asked" in next && tick.isError && tick.variables.stepId === next.asked.id;
+  return {
+    root,
+    open,
+    setOpen,
+    titleId,
+    words: t("setup.next", { step }),
+    count: t("setup.count", progress(data)),
+    error: refused ? errorMessage(tick.error, t("setup.tickFailed")) : signIn.error,
+    button: (
+      // Only a first click counts: the second of a double click would do the step after it.
+      <Button type="button" size="sm" variant="outline" aria-describedby={titleId} onClick={(e) => e.detail < 2 && void act()}>
+        {t(`setup.do.${"asked" in next ? "asked" : wordsOf(next.detected)}`)}
+      </Button>
+    ),
+  };
+}

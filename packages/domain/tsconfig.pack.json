@@ -12,6 +12,7 @@
     "./src/runners/upgrade.ts",
     "./src/agents/tools.ts",
     "./src/platform/bundles.ts",
+    "./src/platform/setup-next.ts",
     "./src/memory/model.ts",
     "./src/data/*.ts",
     "./src/workflows/*.ts",

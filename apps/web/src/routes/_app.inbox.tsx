@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { z } from "zod";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
@@ -12,7 +12,12 @@ import { Empty } from "../components/settings/parts.tsx";
 import { PageHeader } from "../components/Placeholder.tsx";
 import { notificationPermission } from "../components/shell/NotificationsBell.tsx";
 import { orpc } from "../lib/api.ts";
+import { loadPart } from "../lib/chunk-reload.ts";
 import { currentSubscription, pushSupported, subscribeDevice } from "../lib/push.ts";
+import { useWaitingSetups } from "../lib/waiting-setups.ts";
+
+// Its rows are the setup card's, which bring the chat stack: loaded once an entry needs them.
+const SetupItem = lazy(() => loadPart(() => import("../components/questions/SetupItem.tsx").then((m) => ({ default: m.SetupItem }))));
 
 // `item`: the one a push was about (`public/sw.js`), scrolled to once the list shows. `actor`: the agent whose inbox is shown, none for yours.
 export const Route = createFileRoute("/_app/inbox")({
@@ -20,9 +25,15 @@ export const Route = createFileRoute("/_app/inbox")({
   validateSearch: z.object({ item: z.string().optional(), actor: z.string().optional() }),
 });
 
+const NotLoaded = ({ children }: { children: string }) => (
+  <p role="alert" className="text-[14px] text-danger">
+    {children}
+  </p>
+);
+
 /**
- * What needs you: every Question and Approval that waits, answerable in place, and your runs that
- * failed by themselves until you acknowledge them; then what is done. Or an agent's inbox, read-only.
+ * What needs you: every Question and Approval that waits, answerable in place, your conversations' setups with a step
+ * for you, and your runs that failed by themselves until you acknowledge them; then what is done. Or an agent's inbox, read-only.
  */
 function Inbox() {
   const { t } = useTranslation("questions");
@@ -39,11 +50,22 @@ function Inbox() {
   const failed = actor ? [] : (failures.data ?? []);
   const toldList = useQuery({ ...orpc.questions.notices.queryOptions({ input: { status: "all" } }), enabled: !actor });
   const told = actor ? [] : (toldList.data ?? []);
+  const setupList = useWaitingSetups(!actor);
+  const setups = actor ? [] : (setupList.data ?? []);
   // With the questions, newest first: what waits by when it came, what is done by when it was.
   const newest = (a: { at: Date }, b: { at: Date }) => new Date(b.at).getTime() - new Date(a.at).getTime();
   const waitingNow = [
-    ...open.map((q) => ({ at: q.createdAt, q, n: undefined })),
-    ...told.filter((n) => n.status === "pending").map((n) => ({ at: n.createdAt, q: undefined, n })),
+    ...open.map((q) => ({ id: q.id, at: q.createdAt, show: () => <InboxItem item={q} {...noticesOf(q.id)} /> })),
+    ...told.filter((n) => n.status === "pending").map((n) => ({ id: n.id, at: n.createdAt, show: () => <NoticeItem notice={n} onDone={acted(n.id)} /> })),
+    ...setups.map((s) => ({
+      id: s.runId,
+      at: s.at,
+      show: () => (
+        <Suspense fallback={null}>
+          <SetupItem entry={s} onChanged={() => void setupList.refetch()} onGone={acted(s.runId)} />
+        </Suspense>
+      ),
+    })),
   ].sort(newest);
   const doneNow = [
     ...done.map((q) => ({ at: q.answeredAt ?? q.createdAt, q, n: undefined })),
@@ -63,7 +85,7 @@ function Inbox() {
     shown.scrollIntoView({ block: "center" });
     scrolled.current = item ?? null;
   }, [item, items.data, toldList.data]);
-  // After an action on a notice: what it did, said as a polite status (shown when another person had
+  // After an action on a notice or a setup: what it did, said as a polite status (shown when another person had
   // answered it `first`, as nothing the reader did says it), and focus on the next waiting
   // item's heading, or on Done's once none is left (there once the lists are read again).
   const [said, setSaid] = useState({ text: "", first: false });
@@ -72,7 +94,7 @@ function Inbox() {
   const acted =
     (id: string) =>
     (text: string, first = false) => {
-      const ids = waitingNow.map((e) => (e.q ?? e.n).id);
+      const ids = waitingNow.map((e) => e.id);
       const at = ids.indexOf(id);
       focusTo.current = ids[at + 1] ?? ids[at - 1] ?? "done";
       setSaid({ text, first });
@@ -101,27 +123,23 @@ function Inbox() {
           ))}
         </select>
       </label>
-      {items.error && !items.data && (
-        <p role="alert" className="text-[14px] text-danger">
-          {t("inbox.failed")}
-        </p>
-      )}
-      {items.data && waitingNow.length === 0 && failed.length === 0 && (actor || (failures.data && toldList.data)) && (
+      {items.error && !items.data && <NotLoaded>{t("inbox.failed")}</NotLoaded>}
+      {items.data && waitingNow.length === 0 && failed.length === 0 && (actor || (failures.data && toldList.data && setupList.data)) && (
         <Empty title={t(actor ? "inbox.agentEmptyTitle" : "inbox.emptyTitle")} text={t(actor ? "inbox.agentEmptyText" : "inbox.emptyText")}>
           <span />
         </Empty>
       )}
-      {!actor && toldList.error && !toldList.data && (
-        <p role="alert" className="text-[14px] text-danger">
-          {t("notice.loadFailed")}
-        </p>
-      )}
+      {!actor && toldList.error && !toldList.data && <NotLoaded>{t("notice.loadFailed")}</NotLoaded>}
+      {!actor && setupList.error && !setupList.data && <NotLoaded>{t("setup.loadFailed")}</NotLoaded>}
       {waitingNow.length > 0 && (
-        <section aria-label={t("inbox.waiting")}>
+        <section aria-labelledby="inbox-waiting">
+          <h2 id="inbox-waiting" className="sr-only">
+            {t("inbox.waiting")}
+          </h2>
           <ul className="flex flex-col gap-4">
             {waitingNow.map((e) => (
-              <li key={(e.q ?? e.n).id} id={`item-${(e.q ?? e.n).id}`}>
-                {e.q ? <InboxItem item={e.q} {...noticesOf(e.q.id)} /> : <NoticeItem notice={e.n} onDone={acted(e.n.id)} />}
+              <li key={e.id} id={`item-${e.id}`}>
+                {e.show()}
               </li>
             ))}
           </ul>

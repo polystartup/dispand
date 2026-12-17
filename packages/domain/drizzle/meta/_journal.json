@@ -1408,6 +1408,13 @@
       "when": 1797527402103,
       "tag": "0200_setup_step_cant",
       "breakpoints": true
+    },
+    {
+      "idx": 201,
+      "version": "7",
+      "when": 1797538640815,
+      "tag": "0201_setup_postponed",
+      "breakpoints": true
     }
   ]
 }

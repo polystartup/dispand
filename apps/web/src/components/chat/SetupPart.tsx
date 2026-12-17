@@ -9,6 +9,7 @@ import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { type api, orpc } from "../../lib/api.ts";
 import { useFormat } from "../../lib/format.ts";
+import { rereadAfter } from "../../lib/waiting-setups.ts";
 import { useWorkspaces } from "../../lib/workspace.tsx";
 import { DraftPrompt } from "../ArtifactFrame.tsx";
 import { AddRunner } from "../settings/AddRunner.tsx";
@@ -41,11 +42,11 @@ export const SetupPart: ToolCallMessagePartComponent<Record<string, never>, Setu
   const runId = result?.runId ?? "";
   // A row added or a turn ended: a later proposal may have changed what the setup needs, so it is read again.
   const changed = useAuiState((s) => `${s.thread.messages.length}:${s.thread.isRunning}`);
-  // While an agent waits for a model or a runner, read again now and then: either may connect outside this card.
+  // Either may connect outside this card.
   const setup = useQuery({
     ...setupOf(runId),
     enabled: !!result,
-    refetchInterval: (q) => (q.state.data?.steps.some((s) => ["harness", "runner", "set-up"].includes(s.kind)) ? 10_000 : false),
+    refetchInterval: (q) => rereadAfter(q.state.data ? [q.state.data] : []),
   });
   const { refetch } = setup;
   // What someone else clears here is cleared for everyone, but only its person's steps wake the conversation's agent.

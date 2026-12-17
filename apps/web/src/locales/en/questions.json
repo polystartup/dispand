@@ -628,6 +628,19 @@
     "ended": "Answered. The Job ended before the subscriber continued with this answer.",
     "answeredByOther": "Answered by someone else"
   },
+  "setup": {
+    "tag": "Setup",
+    "entry": "Setup: {{title}}",
+    "open": "Open the conversation",
+    "showAll": "Show all steps",
+    "hide": "Hide the steps",
+    "notNow": "Not now",
+    "notNowHint": "The list stays in the conversation.",
+    "notNowFailed": "Could not take it out of the Inbox. Try again.",
+    "postponed": "Taken out of the Inbox.",
+    "finished": "Nothing is left for you to do in this setup.",
+    "loadFailed": "Could not load your setups."
+  },
   "failure": {
     "section": "Failed",
     "tag": "Failed",

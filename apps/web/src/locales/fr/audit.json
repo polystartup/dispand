@@ -60,6 +60,7 @@
       "ended": "Consultation terminée"
     },
     "conversation": {
+      "setupPostponed": "Mise en place retirée de la boîte de réception",
       "shared": "Conversation partagée avec l’espace de travail",
       "stepDeclined": "Étape de mise en place que la personne ne peut pas faire",
       "stepTicked": "Étape de mise en place cochée",

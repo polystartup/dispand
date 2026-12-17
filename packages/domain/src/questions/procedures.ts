@@ -12,6 +12,7 @@ import { awaitsConsentOf, isRunBound, questionView } from "../engine/views.ts";
 import { jobAgentNameSql } from "../jobs/agent-name.ts";
 import { consultsAbove } from "../jobs/consults.ts";
 import { proposalView } from "../platform/proposals.ts";
+import { setupsWaiting } from "../platform/setup-inbox.ts";
 import { acknowledgeNotice, alreadyAnswered, answererOf, closeRelieved, hiddenSource, isFor, isNotice, muteNotice, noticeView } from "../spending/items.ts";
 import { itemReads } from "../spending/item-reads.ts";
 import { activeRun } from "../engine/discovery.ts";
@@ -25,7 +26,7 @@ import { approvalView, PLUGIN_UPDATE } from "../plugins/resolve.ts";
 import { message } from "../messages/index.ts";
 import { inStreamScope, untilRefused, managerProcedure, memberProcedure, notJob } from "../rpc/context.ts";
 import { readableIds, readableRun, type RunReader } from "../workspace/access.ts";
-import { authorize, hasRole } from "../workspace/authorize.ts";
+import { type Access, authorize, hasRole } from "../workspace/authorize.ts";
 import { awaitingPersonalConsent } from "./consent.ts";
 import { nodesOf, type WorkflowDef } from "../workflows/model.ts";
 
@@ -52,7 +53,8 @@ const awaitingConsentOf = (db: Db, userId: string, workspaceId: string) => and(a
 type ListingContext = {
   db: Db;
   actorId: string;
-  access: { workspaceId: string };
+  access: Pick<Access, "workspaceId" | "role">;
+  hub: Parameters<typeof setupsWaiting>[0]["hub"];
   engine: { checkEscalation: (id: string, actor: { type: "user"; userId: string }) => Promise<string | null>; questionChanged: (workspaceId: string) => void };
 };
 
@@ -99,9 +101,10 @@ const waiting = (db: Db, userId: string, workspaceId: string) => and(inbox(db, u
 const waitingFor = (db: Db, userId: string, workspaceId: string) => or(waiting(db, userId, workspaceId), awaitingConsentOf(db, userId, workspaceId));
 
 /**
- * How many items need the person: after the Inbox's own check at use, what waits for them, and the
- * items their failures make (`jobs/failures.ts`, one per source), each read with the predicate and
- * the grouping its list reads, so the bell never counts an item the Inbox wouldn't show.
+ * How many items need the person: after the Inbox's own check at use, what waits for them, the
+ * items their failures make (`jobs/failures.ts`, one per source), and their setups (`platform/setup-inbox.ts`, one per
+ * conversation), each read with the predicate and the grouping its list reads, so the bell never counts an item the
+ * Inbox wouldn't show.
  */
 async function pendingCount(context: Parameters<typeof checkListed>[0] & Pick<RunReader, "job">) {
   await checkListed(context);
@@ -111,7 +114,8 @@ async function pendingCount(context: Parameters<typeof checkListed>[0] & Pick<Ru
     .leftJoin(stepRuns, eq(stepRuns.id, questionsTable.stepRunId))
     .where(waitingFor(context.db, context.actorId, context.access.workspaceId));
   const failed = await failureItemsOf({ db: context.db, job: context.job, ownerId: context.actorId }, context.access.workspaceId);
-  return { count: row!.n + failed };
+  const setups = await setupsWaiting(context, context.actorId, context.access);
+  return { count: row!.n + failed + setups.length };
 }
 
 /**
@@ -351,6 +355,9 @@ const notices = memberProcedure.input(z.object({ status: z.enum(["pending", "all
   return out;
 });
 
+/** The caller's setups that wait for them, one per conversation: no Question, so none is listed as one or sent as a push. */
+const setups = memberProcedure.use(notJob).handler(({ context }) => setupsWaiting(context, context.actorId, context.access));
+
 const countPending = memberProcedure.handler(({ context }) => pendingCount(context));
 
 /** The pending count as it is, then again after every change while the client listens. */
@@ -371,13 +378,17 @@ const stream = memberProcedure.handler(async function* ({ context, signal }) {
     wake?.();
   };
   signal?.addEventListener("abort", stop);
-  // Before every count, the person's role there, read again: removed, the stream ends.
+  // Before every count, the person's role there, read again: removed, the stream ends; changed, it says which setups count.
+  let { access } = context;
   const admit = async () => {
-    if (!context.job && !(await authorize(context.db, context.actorId, organizationId, workspaceId)))
-      throw new ORPCError("FORBIDDEN", message("workspace.membershipNotFound"));
+    if (!context.job) {
+      const role = await authorize(context.db, context.actorId, organizationId, workspaceId);
+      if (!role) throw new ORPCError("FORBIDDEN", message("workspace.membershipNotFound"));
+      access = { ...access, role };
+    }
     return { organizationId, workspaceId };
   };
-  const currentCount = () => inStreamScope({ ...context, ownerId: context.actorId }, admit, () => pendingCount(context));
+  const currentCount = () => inStreamScope({ ...context, ownerId: context.actorId }, admit, () => pendingCount({ ...context, access }));
   try {
     yield await currentCount();
     const readmit = () => inStreamScope({ ...context, ownerId: context.actorId }, admit, async () => {});
@@ -599,4 +610,4 @@ const stopJobLimit = memberProcedure
     return { jobs: stopped.length };
   });
 
-export const questions = { list, notices, count: countPending, stream, answer, consent, acknowledge, mute, letGoOn, stopJobLimit };
+export const questions = { list, notices, setups, count: countPending, stream, answer, consent, acknowledge, mute, letGoOn, stopJobLimit };

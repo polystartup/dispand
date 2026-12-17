@@ -1,8 +1,8 @@
 import { call } from "@orpc/server";
 import { and, asc, eq, isNotNull, sql } from "drizzle-orm";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, expect, onTestFinished, test, vi } from "vitest";
 import type { Db } from "../db/client.ts";
-import { agents, agentTools, audit, messages, plugins, proposals, stepRuns, tools } from "../db/schema.ts";
+import { agents, agentTools, audit, messages, plugins, proposals, runs, stepRuns, tools, workspaceMembers } from "../db/schema.ts";
 import type { SetupEvent } from "../messages/record-result.ts";
 import { stored } from "../messages/index.ts";
 import { router } from "../rpc/router.ts";
@@ -13,6 +13,7 @@ import { startFakeAuthServer } from "../tools/test-auth-server.ts";
 import { startFakeMcp } from "../tools/test-server.ts";
 import { callPlatformTool, type JobIdentity } from "./call.ts";
 import { wakeSetupsOnRunner } from "./readiness.ts";
+import { inInbox } from "./setup-test-support.ts";
 
 const APP = "https://dispand.test";
 const closers: (() => Promise<void>)[] = [];
@@ -608,4 +609,53 @@ test("a refusal is replaced by another proposal's item made after it, however la
   ]);
   await goOn(2);
   expect(await w.tool("setup_readiness", {})).toMatchObject({ ok: true, output: { steps: [{ kind: "item-refused", tool: "tables_create", name: "Issues" }] } });
+});
+
+test("what Dispand checks itself puts the setup in the Inbox as the card says, and only what its person may do", async () => {
+  const w = await world();
+  const { runId } = w.job;
+  const applied = await w.apply([
+    { tool: "tools_add_from_catalog", input: { catalogId: "github" } },
+    { tool: "tools_add_from_catalog", input: { catalogId: "gmail" } },
+    { tool: "agents_create", input: { name: "Planner", harnessId: w.harness.id, systemPrompt: "Plan.", toolIds: [{ $item: 0 }, { $item: 1 }] } },
+  ]);
+  const [github, gmail] = applied.items.map((i) => i.id!);
+  expect(await inInbox(w.context, runId)).toBe(true);
+  // A member signs in, and leaves the settings to a manager.
+  const bob = await personContext(w.context, "user_bob", "member");
+  await w.context.db.update(runs).set({ ownerId: bob.ownerId }).where(eq(runs.id, runId));
+  expect(await inInbox(bob, runId, { manages: false })).toBe(true);
+  await w.context.db.update(tools).set({ oauthStatus: "connected" }).where(eq(tools.id, gmail!));
+  expect(await inInbox(bob, runId, { manages: false })).toBe(false);
+  // A bell open since before their role changed counts by the one they have now.
+  const stop = new AbortController();
+  onTestFinished(() => stop.abort());
+  const counts = await call(router.questions.stream, undefined, { context: bob, signal: stop.signal });
+  expect((await counts.next()).value).toEqual({ count: 0 });
+  const role = (to: "manager" | "member") => w.context.db.update(workspaceMembers).set({ role: to }).where(eq(workspaceMembers.userId, bob.ownerId));
+  await role("manager");
+  bob.engine.attentionChanged(w.context.workspaceId, bob.ownerId);
+  expect((await counts.next()).value).toEqual({ count: 1 });
+  await role("member");
+  await w.context.db.update(runs).set({ ownerId: w.context.ownerId }).where(eq(runs.id, runId));
+  expect(await inInbox(w.context, runId)).toBe(true);
+  await w.context.db
+    .update(tools)
+    .set({ headersSealed: { authorization: "sealed" }, auth: "headers" })
+    .where(eq(tools.id, github!));
+  expect(await inInbox(w.context, runId)).toBe(false);
+  // Its agent's runner goes away and comes back.
+  w.link.online = false;
+  expect(await inInbox(w.context, runId)).toBe(true);
+  w.link.online = true;
+  expect(await inInbox(w.context, runId)).toBe(false);
+  // Its sign-in refused since.
+  await w.context.db.update(tools).set({ oauthStatus: "authorize" }).where(eq(tools.id, gmail!));
+  expect(await inInbox(w.context, runId)).toBe(true);
+
+  // Not now, then more of it approved: what it needs is new to them.
+  await call(router.tools.postponeSetup, { runId }, { context: w.context });
+  expect(await inInbox(w.context, runId, { postponed: true })).toBe(false);
+  await w.apply([{ tool: "tables_create", input: { name: "Issues" } }]);
+  expect(await inInbox(w.context, runId)).toBe(true);
 });
