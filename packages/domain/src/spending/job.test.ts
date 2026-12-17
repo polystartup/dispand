@@ -92,6 +92,23 @@ test("a Job's spend by step, with its size estimate, and whose personal subscrip
   expect((await call(router.spending.job, { runId: "run_job" }, { context: manager })).subscription).toEqual({ yours: false, name: null });
 });
 
+test("a Job names the models that answered each step, first used first, a personal subscription's too", async () => {
+  const owner = await ownerContext();
+  const harnessId = await writer(owner);
+  await job(owner, "run_models", harnessId, [{}, { placement: { kind: "personal", enrollmentId: "e", actorId: owner.ownerId } }]);
+  const at = (second: number) => new Date(Date.UTC(2026, 10, 7, 9, 0, second));
+  const made = (id: string, step: number, model: string, second: number, over = {}) =>
+    call$(owner, { id, runId: "run_models", stepRunId: `run_models_${step}`, costMicros: 0, model, at: at(second), ...over });
+  await owner.db
+    .insert(spendingCalls)
+    .values([made("m_1", 1, "z-large", 1), made("m_2", 1, "a-small", 2), made("m_3", 1, "z-large", 3), made("m_4", 2, "own", 4, { personal: true })]);
+  expect((await call(router.spending.job, { runId: "run_models" }, { context: owner })).models).toEqual([
+    { stepRunId: "run_models_1", model: "z-large" },
+    { stepRunId: "run_models_1", model: "a-small" },
+    { stepRunId: "run_models_2", model: "own" },
+  ]);
+});
+
 test("a paused Job names each limit holding it once, with its reset; its limit per Job, without one", async () => {
   const owner = await ownerContext();
   const harnessId = await writer(owner);

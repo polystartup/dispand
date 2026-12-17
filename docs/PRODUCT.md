@@ -48,7 +48,7 @@ Status: Prototype
     their private conversations with that agent read it, and they alone see it, on the Memory page, from which they may
     move an entry to a memory the workspace reads. An agent that one asks saves nothing in any memory, but may write what it was told in a table.
   - **A run that isn't a conversation is the workspace's**: every member, and every agent that reads Jobs, can read what a schedule, a poll, an event,
-    a button or a dashboard's form started, a workflow's runs and past ones included: prompts, outputs, transcripts and questions. "Runs" lists everyone's
+    a button or a dashboard's form started, a workflow's runs and past ones included: its agents' instructions as they were then (while the agent exists), prompts, outputs, transcripts and questions. "Runs" lists everyone's
     and says who started each; "Your work" lists yours. Someone else's opens read-only: stopping it, answering its questions and
     going on with it stay with whoever could before.
   - A chat says when **its agent moved** to another runner or model address: the next

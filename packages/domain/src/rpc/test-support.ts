@@ -36,6 +36,7 @@ export const READERS: Record<string, (s: Ids) => unknown[]> = {
   "runs.access": eachRun,
   "runs.moved": eachRun,
   "runs.agentUpdated": eachRun,
+  "runs.instructions": eachRun,
   "runs.list": (s) => [{}, ...eachAgent(s), ...s.triggers.map((triggerId) => ({ triggerId }))],
   "runs.conversations": (s) => [{}, ...eachRun(s), ...eachWord(s), { query: "Clerk" }, ...STATES.map((state) => ({ states: [state] }))],
   "runs.failures": once,

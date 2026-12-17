@@ -33,6 +33,7 @@ const read = (over: Partial<Read> = {}): Read => ({
   paused: null,
   holds: [],
   held: [],
+  models: [],
   unpriced: false,
   timeZone: zone,
   ...over,

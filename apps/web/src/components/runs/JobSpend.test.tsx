@@ -28,6 +28,7 @@ const read = (over: Partial<JobSpending> = {}): JobSpending => ({
   paused: null,
   holds: [],
   held: [],
+  models: [],
   unpriced: false,
   timeZone: zone,
   ...over,
@@ -48,6 +49,18 @@ test("the header's cost by kind against its limit per Job", () => {
   // A chat has no limit per Job.
   rerender(<JobSpend spending={read({ limitCents: null })} manages />);
   expect(text()).toBe("Estimated cost: $0.19");
+});
+
+test("the header names each model that answered once, after the cost, even when nothing was spent", () => {
+  const models = [
+    { stepRunId: "s0", model: "model-large" },
+    { stepRunId: "s1", model: "model-large" },
+    { stepRunId: "s1", model: "model-small" },
+  ];
+  const { rerender } = render(<JobSpend spending={read({ models })} manages />);
+  expect(text()).toBe("Estimated cost: $0.19 of a $5 limitModels: model-large, model-small");
+  rerender(<JobSpend spending={read({ models: models.slice(0, 1), limitCents: null, spend: { estimatedMicros: 0, subscriptionMicros: 0 } })} manages />);
+  expect(text()).toBe("Model: model-large");
 });
 
 test("a step on a personal subscription is included in the reader's, or in its subscriber's", () => {

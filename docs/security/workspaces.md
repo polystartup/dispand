@@ -90,7 +90,7 @@
   wrote a memory entry, whose question it is and who answered it, a schedule's fires) gives the id only to who can open that run
   (`readableIds`), and a consulted agent isn't told which Job asks. Two places keep it, for managers: the Audit, whose rows link only the Jobs their reader can open,
   and the limit per Job's item. A Job that a private chat started before this rule, or that a Job its reader can't open fired, still holds that id:
-  a read leaves it out of its trigger, its steps' values and its prompt, not out of what its agent wrote in a message, and a chat's one still to start
+  a read leaves it out of its trigger, its steps' values, prompt and instructions, not out of what its agent wrote in a message, and a chat's one still to start
   at the upgrade is given it.
   **A notice about spending is the workspace's: whoever manages it now reads it.** It is addressed to nobody, and an addressee an older version left on it gives nothing. Open or closed, it keeps a budget's amounts and the names of then,
   so each read, answer and push asks for that role again (`isFor`, `spending/items.ts`): whoever lost it since lists none, not even those
@@ -163,7 +163,9 @@
   person's private memory with the one that stays, whose own starts empty; a past call keeps its amount and loses its trigger; the
   commands a person always allowed in their chats go, and so does what a Stem's poll found. What stays a Stem's own settings
   becomes the workspace's to read: the kept one's instructions, and the name and instructions of every trigger, the ones that moved to it turned off.
-  A deleted person's unshared conversations with it go with them, as with any agent.
+  A deleted person's unshared conversations with it go with them, as with any agent. A run's page tells a step's
+  instructions only while its agent exists, so a workflow run that used a Stem that went tells nobody its
+  person's (`workflows/procedures.test.ts`).
   (`db/one-stem-migration.test.ts` compares what each person reads before and after.)
   Stem consults and is consulted as any agent with `configure`: the check runs when a consult opens and again when its answer
   is delivered. Only its starting mode differs, every agent (we decided Stem answers for the whole workspace). Its question becomes the input of the consulted agent's Job. Asked in a conversation, that Job belongs to it and only its
