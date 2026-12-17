@@ -100,7 +100,8 @@
     "page": {
       "renamed": "Page renamed",
       "deleted": "Page deleted",
-      "used": "Change from a page"
+      "used": "Change from a page",
+      "restored": "Page put back to an earlier version"
     },
     "plugin": {
       "decided": "Plugin change decided",

@@ -25,7 +25,8 @@
   **Firefox and Safari ignore this header**: there, an artifact that runs can still send out what it holds. Checked on
   2026-12-16 in Chromium 159, Firefox 159 and WebKit 27.2; the end-to-end test "a running artifact's WebRTC
   reaches no server in Chromium" does it in each, and fails the day another browser applies the header.
-  In WebKit, a frame's `<link rel="preconnect">` also opens a connection to any host, whose name can carry what the frame holds.
+  A frame's `<link rel="preconnect">` also opens a connection to any host, whose name can carry what the frame holds: seen in WebKit, and
+  expected in desktop Chrome, as no policy covers it there (headless Chromium opens none at all, so our tests can't show it).
 - **A generated artifact's code requires access to its Job, and only `artifact_show` makes one.**
   The code lives in `artifacts` and leaves the server only through `artifacts.get`, which admits
   the reader in the Job's workspace and returns the code only when they may read that Job (`readableRun`).
@@ -78,6 +79,8 @@
   declares (`page_versions.powers`; a change of the code or of the powers is a new version, approved again), on the tables it declares, each with the rights of the person who has it open, so a page gives nobody
   a right. Its declared powers are lines of the card, and a test fails when a power has none. The approval is the consent: a page may
   change and delete rows and tables, and start agents and workflows, as declared, for every member, and nothing asks again; the card opens on what can lose data.
+  Going back to an earlier version is an approval too: the person is told what that one may do, in the same lines, before it is the page again.
+  **Accepted:** the agents its changes start are those of the moment the page was proposed or that dialog read; a trigger made, changed or enabled later starts its agent without a new approval, as it does for any other change of these rows.
   An agent started by a page works for the person who has it open but not as them: page code may run as the page opens, so the Job has no
   manager's right and never spends their own subscription.
   A change answers an id (with the cells a new type converts and clears, and a table it made whole), as the rest may be data the page doesn't read, and each one it makes or
@@ -86,7 +89,7 @@
   An agent with `configure` reads a page's code and powers (`pages_get`) whatever its tables, as every member can: the code holds a row's value only
   if its builder wrote it in, and the guide for agents keeps the workspace's data out of the examples a page holds.
   **Accepted:** WebRTC stays open in Firefox and Safari, so there a page's approved code could itself send out what
-  the page holds. Whoever approves a page approves its code.
+  the page holds. A `preconnect` (above) can do the same, in Chrome too. Whoever approves a page approves its code.
 - **The frame's isolation holds in Chromium, Firefox and WebKit.** The end-to-end checks of the two
   items above (`apps/web/e2e/assistant.spec.ts`: the probe artifact, the page policy alone, the foreign
   messages, Expand) run in each browser (`E2E_BROWSER=firefox` or `webkit`, one of Playwright's own

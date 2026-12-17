@@ -62,6 +62,8 @@ const makesStale: Partial<Record<OrpcPath, OrpcPath[]>> = {
   // open, so only the lists, and what went with it, are read again.
   "skills.delete": ["skills.list"],
   "pages.delete": ["pages.list"],
+  // Its dialog closes: the versions are read again when it next opens.
+  "pages.restore": ["pages.list", "pages.get"],
   "tables.delete": ["tables.list"],
   "workflows.delete": ["workflows.list", "pages"],
   // What went with the acknowledged failure: its run's access, the failures and the Inbox's count, and its Audit row (which a
@@ -115,6 +117,8 @@ const staleOnFailure: Partial<Record<OrpcPath, OrpcPath[]>> = {
   // A tool someone else changed since its page opened: opened again, it is the one saved now.
   "tools.update": ["tools.list"],
   "tools.authorize": ["tools.list", "tools.get"],
+  // Maybe another version came in since the dialog opened: choosing again is then among those there are now.
+  "pages.restore": ["pages.versions", "pages.get"],
   "tools.fillSettings": ["tools.list", "tools.get"],
   "plugins.resetOverride": ["tools.list"],
   "workspace.revokeInvitation": ["workspace.invitations"],

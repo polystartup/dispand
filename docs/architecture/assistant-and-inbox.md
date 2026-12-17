@@ -483,7 +483,9 @@
   runs in a frame (`BuiltPage`, `ArtifactFrame`). An agent with `configure` proposes one with `pages_build` (`pages/build.ts`), which
   names an HTML artifact of its own Job: the proposal's card gets that artifact's code for the person deciding, and once approved the page
   is a copy of it. With `changes` (a page and the version the agent read) it is that page's next version, proposed and approved the same way (`pages_list` and `pages_get` give an agent the one it has):
-  refused if the page changed since it was read, and the last 20 versions are kept. An open page keeps its version until its reader reloads,
+  refused if the page changed since it was read, and the last 20 versions are kept (`pages/versions.ts`). Any member goes back to one from its Versions, without running the page
+  (`pages.versions`, `pages.restore`): a dialog says what that version may do, and a copy of it becomes the next one, approved by them, unless another came in meanwhile. A page that fails,
+  or names a table that is gone (`tableGone`), offers a conversation about it and, when it has an earlier version, that. An open page keeps its version until its reader reloads,
   but its calls are refused once there is a newer one. What its code may do is declared with it (`powers`, kept on the version) and said on the card: each power is an entry of
   `PAGE_POWERS` (`pages/powers.ts`), which names the platform tools it gives, whether it can lose data and which changes of rows it makes:
   the card also names the agents whose triggers wait for those, read when it is proposed (`PageShown`). An agent's button and a

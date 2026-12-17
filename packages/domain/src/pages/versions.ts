@@ -1,0 +1,118 @@
+import { ORPCError } from "@orpc/server";
+import { and, desc, eq, inArray, isNull, lte, sql } from "drizzle-orm";
+import { z } from "zod";
+import { calledBy, recordAudit } from "../audit/record.ts";
+import type { Db, Tx } from "../db/client.ts";
+import { agents, pages, pageVersions, tables, triggers, user } from "../db/schema.ts";
+import { message } from "../messages/index.ts";
+import { itemsView } from "../platform/proposals.ts";
+import { memberProcedure } from "../rpc/context.ts";
+import { JOB } from "../triggers/model.ts";
+import { declared, PAGE_POWERS, type PageShown, type Powers, tableIdsOf } from "./powers.ts";
+
+// The versions of a page agents built: one per approval. The latest is the page, for everyone.
+
+/** The versions of a page that are kept, its latest included. */
+export const KEPT_VERSIONS = 20;
+
+/** Holds a built page until the end of the transaction, so one version is added at a time: its title and its latest version, or nothing once it is gone. */
+export async function holdPage(tx: Tx, workspaceId: string, id: string): Promise<{ title: string; version: number } | undefined> {
+  const [row] = await tx
+    .select({ title: pages.title })
+    .from(pages)
+    .where(and(eq(pages.id, id), isNull(pages.ownerId), eq(pages.workspaceId, workspaceId)))
+    .for("update");
+  if (!row) return undefined;
+  const [now] = await tx
+    .select({ version: pageVersions.version })
+    .from(pageVersions)
+    .where(eq(pageVersions.pageId, id))
+    .orderBy(desc(pageVersions.version))
+    .limit(1);
+  return { title: row.title, version: now!.version };
+}
+
+/** Adds a page's next version, which becomes the page, and drops the oldest past those kept. */
+export async function addVersion(tx: Tx, next: typeof pageVersions.$inferInsert) {
+  await tx.insert(pageVersions).values(next);
+  await tx.delete(pageVersions).where(and(eq(pageVersions.pageId, next.pageId), lte(pageVersions.version, next.version - KEPT_VERSIONS)));
+}
+
+/** The first table these powers name that the workspace doesn't have, if any. */
+export async function missingTable(db: Db, workspaceId: string, powers: Powers): Promise<string | undefined> {
+  const named = tableIdsOf(powers);
+  if (named.length === 0) return undefined;
+  const known = await db
+    .select({ id: tables.id })
+    .from(tables)
+    .where(and(inArray(tables.id, named), eq(tables.workspaceId, workspaceId)));
+  return named.find((id) => !known.some((table) => table.id === id));
+}
+
+/** The agents whose triggers, turned on now, wait for a change of rows that powers can make: what each of `given` starts. */
+export async function startedBy(db: Db, workspaceId: string, given: Powers[]): Promise<PageShown["starts"][]> {
+  const waiting = await db
+    .select({ agentId: triggers.agentId, config: triggers.config })
+    .from(triggers)
+    .innerJoin(agents, eq(agents.id, triggers.agentId))
+    .where(and(eq(agents.workspaceId, workspaceId), eq(triggers.enabled, true), sql`${triggers.config}->>'kind' = 'primitive'`));
+  return given.map((powers) => {
+    const makes = (tableId: string, operations: string[]) =>
+      declared(powers).some((power) => {
+        const entry = PAGE_POWERS[power];
+        const on = powers[power];
+        return "fires" in entry && entry.fires.some((o) => operations.includes(o)) && (on === "all" || (Array.isArray(on) && on.includes(tableId)));
+      });
+    const starts = new Map<string, Set<string>>();
+    for (const { agentId, config } of waiting)
+      if (config.kind === "primitive" && config.tableId !== JOB && makes(config.tableId, config.operations))
+        starts.set(agentId, (starts.get(agentId) ?? new Set()).add(config.tableId));
+    return [...starts].map(([agentId, on]) => ({ agentId, tableIds: [...on] }));
+  });
+}
+
+/** A built page's kept versions, the latest first: who approved each and what it may do, as its card would say it today. */
+export const versions = memberProcedure.input(z.object({ id: z.string() })).handler(async ({ input, context }) => {
+  const { db, access } = context;
+  const rows = await db
+    .select({ version: pageVersions.version, createdAt: pageVersions.createdAt, powers: pageVersions.powers, approvedBy: user.name })
+    .from(pageVersions)
+    .innerJoin(pages, eq(pages.id, pageVersions.pageId))
+    .leftJoin(user, eq(user.id, pageVersions.approvedBy))
+    .where(and(eq(pages.id, input.id), isNull(pages.ownerId), eq(pages.workspaceId, access.workspaceId)))
+    .orderBy(desc(pageVersions.version));
+  if (rows.length === 0) throw new ORPCError("NOT_FOUND", message("pages.notFound"));
+  const starts = await startedBy(
+    db,
+    access.workspaceId,
+    rows.map((row) => row.powers),
+  );
+  const { items, names } = await itemsView(
+    db,
+    access.workspaceId,
+    rows.map(({ powers }, i) => ({ tool: "pages_build", input: { powers }, shown: { starts: starts[i]! } satisfies PageShown })),
+  );
+  return { versions: rows.map(({ version, createdAt, approvedBy }, i) => ({ version, createdAt, approvedBy, page: items[i]! })), names };
+});
+
+/**
+ * Makes an earlier version of a built page the page again, for everyone: a copy of it becomes the next version, approved by
+ * whoever chose it, who was told what it may do; answers its number. `latest` is the version they saw in use: refused once there is another.
+ */
+export const restore = memberProcedure.input(z.object({ id: z.string(), version: z.number().int(), latest: z.number().int() })).handler(({ input, context }) =>
+  context.db.transaction(async (tx) => {
+    const { id } = input;
+    const page = await holdPage(tx, context.access.workspaceId, id);
+    if (!page) throw new ORPCError("NOT_FOUND", message("pages.notFound"));
+    if (page.version !== input.latest) throw new ORPCError("CONFLICT", message("pages.newVersion"));
+    const [old] = await tx
+      .select({ code: pageVersions.code, powers: pageVersions.powers, agentId: pageVersions.agentId })
+      .from(pageVersions)
+      .where(and(eq(pageVersions.pageId, id), eq(pageVersions.version, input.version)));
+    if (!old) throw new ORPCError("NOT_FOUND", message("pages.notFound"));
+    const version = page.version + 1;
+    await addVersion(tx, { ...old, pageId: id, version, approvedBy: context.actorId });
+    await recordAudit(tx, { ...calledBy(context), action: "page.restored", resource: { type: "page", id } });
+    return { version };
+  }),
+);

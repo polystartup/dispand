@@ -239,8 +239,10 @@ const LISTED: Record<string, string[]> = {
   "jobs/failures.ts": ["lockRuns", "update runs"],
   // A memory of an agent, after its scope's own lock only.
   "memory/store.ts": ["insert memories"],
-  // A page naming the agent that built it, after the lock on its workspace's pages only; its next version, after the page's own row only.
-  "pages/build.ts": ["insert pageVersions", "insert pageVersions"],
+  // A page naming the agent that built it, after the lock on its workspace's pages only.
+  "pages/build.ts": ["insert pageVersions"],
+  // Its next version, naming that agent too, after the page's own row only (`holdPage`).
+  "pages/versions.ts": ["insert pageVersions"],
   // The Job's own run, alone in its transaction, so a conversation gets one setup card (`addSetupCard`).
   "platform/readiness.ts": ["lock runs update"],
   // One agent, then its run, when a Job makes a table (`joinCreatedTable`); then their rows.

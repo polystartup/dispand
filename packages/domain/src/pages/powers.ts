@@ -46,6 +46,10 @@ export type Powers = z.infer<typeof Powers>;
 /** The powers these declare, in the card's order. */
 export const declared = (powers: Powers): PagePower[] => (Object.keys(PAGE_POWERS) as PagePower[]).filter((power) => powers[power] !== undefined);
 
+/** The tables these powers name, by id. */
+export const tableIdsOf = ({ startAgents: _agents, startWorkflows: _workflows, ...onTables }: Powers): string[] =>
+  Object.values(onTables).flatMap((on) => (Array.isArray(on) ? on : []));
+
 /** Whether a power can lose data. */
 export const destroys = (power: PagePower): boolean => "destroys" in PAGE_POWERS[power];
 

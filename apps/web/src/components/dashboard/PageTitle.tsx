@@ -15,12 +15,14 @@ export function PageTitle({
   built,
   pinButton,
   inputClass,
+  onRestored,
   children,
 }: {
   page: { id: string; title: string };
   built: boolean;
   pinButton?: boolean;
   inputClass?: string;
+  onRestored?: (version: number) => void;
   children: (title: string) => ReactNode;
 }) {
   const { t } = useTranslation("dashboard");
@@ -86,6 +88,7 @@ export function PageTitle({
           onPin={setPinned}
           onRename={() => setTitle(shown)}
           onAsk={() => void ask(t("page.changeDraft", { title: shown, id: page.id }), page.id)}
+          onRestored={onRestored}
         />
       </div>
       {(rename.isError || pin.isError) && (

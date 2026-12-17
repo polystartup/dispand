@@ -32,6 +32,7 @@ const OTHERS: Record<string, string[]> = {
       "workflows.get",
       "pages.get",
       "pages.use",
+      "pages.versions",
     ],
     ...["plugins.list", "plugins.uninstallPreview", "plugins.updatePreview", "plugins.setupPreview", "plugins.conflicts", "plugins.tableChanges"],
     ...["plugins.nativePreview", "marketplaces.list", "tools.catalog", "runners.workspaceSkills", "runners.plugins", "runners.workspacePlugin"],

@@ -45,11 +45,12 @@ async function withAssistant() {
 test("the build's files are a valid package of one skill, and name only tools Dispand has", () => {
   expect(Object.keys(build)).toContain(`${PLATFORM_SKILL}/SKILL.md`);
   expect(Object.keys(build).every((path) => path.startsWith(`${PLATFORM_SKILL}/`))).toBe(true);
-  // A tool the skill names in code (`rows_list`) is one an agent can be given, or a call the code of its pages can make.
-  const names = new Set([...ALL_TOOLS, ...START_CALLS].map((t) => t.name).concat([ASK_USER, REQUEST_APPROVAL, READ_SKILL, SUBMIT_OUTPUTS]));
-  const named = Object.values(build).flatMap((md) => [...md.matchAll(/`([a-z]+(?:_[a-z]+)+|propose)`/g)].map((m) => m[1]!));
+  // A tool the skill names in code (`rows_list`) is one an agent can be given; a page's own calls are named only where its code is taught.
+  const names = new Set(ALL_TOOLS.map((t) => t.name).concat([ASK_USER, REQUEST_APPROVAL, READ_SKILL, SUBMIT_OUTPUTS]));
+  const pageCalls = START_CALLS.map((c) => c.name);
+  const named = Object.entries(build).flatMap(([path, md]) => [...md.matchAll(/`([a-z]+(?:_[a-z]+)+|propose)`/g)].map((m) => ({ path, name: m[1]! })));
   expect(named.length).toBeGreaterThan(10);
-  expect(named.filter((n) => !names.has(n))).toEqual([]);
+  expect(named.filter(({ path, name }) => !names.has(name) && !(path.endsWith("/references/pages.md") && pageCalls.includes(name)))).toEqual([]);
 });
 
 test("the skill names the built-in agent by its shown name, never as the Assistant", () => {

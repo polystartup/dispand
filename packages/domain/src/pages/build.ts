@@ -1,5 +1,5 @@
 import { ORPCError } from "@orpc/server";
-import { and, count, desc, eq, inArray, isNull, lte, sql } from "drizzle-orm";
+import { and, count, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import { ID } from "@dispand/runner-protocol";
 import type { Db, Tx } from "../db/client.ts";
@@ -10,9 +10,9 @@ import { errorKind } from "../log.ts";
 import { message } from "../messages/index.ts";
 import type { JobIdentity, PlatformApp, ToolResult } from "../platform/call.ts";
 import { inSpan, tracer } from "../telemetry/index.ts";
-import { JOB } from "../triggers/model.ts";
-import { declared, PAGE_POWERS, type PageShown, Powers } from "./powers.ts";
+import { type PageShown, Powers } from "./powers.ts";
 import { MAX_PAGES, PageTitle } from "./procedures.ts";
+import { addVersion, holdPage, missingTable, startedBy } from "./versions.ts";
 
 // `pages_build`: an agent proposes a page it showed in its conversation, and once a person
 // approves it, its code is the workspace's page. The approval is the consent: what they approved
@@ -34,9 +34,6 @@ export const BuildInput = z.object({
 
 export const BUILD_DESCRIPTION =
   'Makes a page of an HTML artifact you showed in this conversation, or the next version of one (changes): every member of the workspace can open it, and it is pinned in the sidebar of the person who approves it. Show the finished page with artifact_show first, then propose it: the person can try it on the card. Its code reads and changes tables, and starts agents and workflows, with genframe.callTool, once you declare that in powers: read references/pages.md of the dispand-platform skill first. A page runs only its own <script> elements: set handlers with addEventListener, as attributes such as onclick="…" never run.';
-
-/** The versions of a page that are kept, its latest included. */
-export const KEPT_VERSIONS = 20;
 
 export const ReadPageInput = z.strictObject({ id: z.string().max(ID).describe("The page's id, from pages_list") });
 
@@ -113,17 +110,9 @@ export async function pageShown(app: PlatformApp, job: JobIdentity, input: unkno
     if (!now) return NO_PAGE;
     if (now.version !== changes.version) return CHANGED_SINCE;
   }
-  const { startAgents = [], startWorkflows = [], ...onTables } = powers;
-  const named = Object.values(onTables).flatMap((on) => (Array.isArray(on) ? on : []));
-  const known = named.length
-    ? await app.db
-        .select({ id: tables.id })
-        .from(tables)
-        .where(and(inArray(tables.id, named), eq(tables.workspaceId, job.workspaceId)))
-    : [];
-  const missing = named.find((id) => !known.some((table) => table.id === id));
+  const missing = await missingTable(app.db, job.workspaceId, powers);
   if (missing) return `powers names ${missing}, which is no table of this workspace: make its tables first, and give the ids they have`;
-  const unstartable = await notStartable(app.db, job.workspaceId, startAgents, startWorkflows);
+  const unstartable = await notStartable(app.db, job.workspaceId, powers.startAgents ?? [], powers.startWorkflows ?? []);
   if (unstartable) return unstartable;
   const { deleteRows } = powers;
   if (Array.isArray(deleteRows)) {
@@ -136,8 +125,8 @@ export async function pageShown(app: PlatformApp, job: JobIdentity, input: unkno
     if (referring.some((table) => !deleteRows.includes(table.id)))
       return "Deleting these rows clears the cells of another table that name them: add to powers.deleteRows each table with a reference field to one of these (look at your other tables with tables_get, and ask the person when you find none)";
   }
-  const starts = await startedBy(app.db, job.workspaceId, powers);
-  return starts.length ? { starts } : undefined;
+  const [starts] = await startedBy(app.db, job.workspaceId, [powers]);
+  return starts!.length ? { starts: starts! } : undefined;
 }
 
 /** Why a page can't start one of these: it isn't there, or it opens a chat, which a page has no place for. */
@@ -160,26 +149,6 @@ async function notStartable(db: Db, workspaceId: string, triggerIds: string[], w
     : [];
   const workflow = workflowIds.find((id) => !found.some((w) => w.id === id && w.def.trigger.field.type !== "chat"));
   return workflow && `powers.startWorkflows names ${workflow}, which is no workflow a page can start: give ids of workflows_list, and none that opens a chat`;
-}
-
-/** The agents whose triggers, turned on now, wait for a change of rows these powers can make. */
-async function startedBy(db: Db, workspaceId: string, powers: Powers): Promise<PageShown["starts"]> {
-  const makes = (tableId: string, operations: string[]) =>
-    declared(powers).some((power) => {
-      const entry = PAGE_POWERS[power];
-      const on = powers[power];
-      return "fires" in entry && entry.fires.some((o) => operations.includes(o)) && (on === "all" || (Array.isArray(on) && on.includes(tableId)));
-    });
-  const waiting = await db
-    .select({ agentId: triggers.agentId, config: triggers.config })
-    .from(triggers)
-    .innerJoin(agents, eq(agents.id, triggers.agentId))
-    .where(and(eq(agents.workspaceId, workspaceId), eq(triggers.enabled, true), sql`${triggers.config}->>'kind' = 'primitive'`));
-  const starts = new Map<string, Set<string>>();
-  for (const { agentId, config } of waiting)
-    if (config.kind === "primitive" && config.tableId !== JOB && makes(config.tableId, config.operations))
-      starts.set(agentId, (starts.get(agentId) ?? new Set()).add(config.tableId));
-  return [...starts].map(([agentId, on]) => ({ agentId, tableIds: [...on] }));
 }
 
 export function buildPageTool(app: PlatformApp, job: JobIdentity, input: unknown, approvedBy: string | undefined): Promise<ToolResult> {
@@ -227,23 +196,10 @@ async function changePage(
   tx: Tx,
   page: { pageId: string; version: number; workspaceId: string; code: string; powers: Powers; agentId: string; approvedBy: string },
 ): Promise<ToolResult> {
-  const { pageId: id, workspaceId, code, powers, agentId, approvedBy } = page;
-  // One change at a time: the page's row is held until this one is in.
-  const [row] = await tx
-    .select({ title: pages.title })
-    .from(pages)
-    .where(and(eq(pages.id, id), isNull(pages.ownerId), eq(pages.workspaceId, workspaceId)))
-    .for("update");
-  if (!row) return { ok: false, error: "The page was deleted since: propose it as a new one if the person still wants it" };
-  const [now] = await tx
-    .select({ version: pageVersions.version })
-    .from(pageVersions)
-    .where(eq(pageVersions.pageId, id))
-    .orderBy(desc(pageVersions.version))
-    .limit(1);
-  if (now!.version !== page.version) return { ok: false, error: CHANGED_SINCE };
-  const version = page.version + 1;
-  await tx.insert(pageVersions).values({ pageId: id, version, code, powers, agentId, approvedBy });
-  await tx.delete(pageVersions).where(and(eq(pageVersions.pageId, id), lte(pageVersions.version, version - KEPT_VERSIONS)));
-  return { ok: true, output: { id, title: row.title } };
+  const { pageId, workspaceId, code, powers, agentId, approvedBy } = page;
+  const now = await holdPage(tx, workspaceId, pageId);
+  if (!now) return { ok: false, error: "The page was deleted since: propose it as a new one if the person still wants it" };
+  if (now.version !== page.version) return { ok: false, error: CHANGED_SINCE };
+  await addVersion(tx, { pageId, version: now.version + 1, code, powers, agentId, approvedBy });
+  return { ok: true, output: { id: pageId, title: now.title } };
 }
