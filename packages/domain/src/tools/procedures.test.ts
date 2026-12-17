@@ -2,7 +2,7 @@ import { call } from "@orpc/server";
 import { asc, eq } from "drizzle-orm";
 import { afterEach, expect, test } from "vitest";
 import type { Db } from "../db/client.ts";
-import { agentTools, audit, organizations, runners, tools, user, workspaces } from "../db/schema.ts";
+import { agentToolDecisions, agentTools, audit, organizations, runners, tools, user, workspaces } from "../db/schema.ts";
 import { forced } from "../db/test-support.ts";
 import { router } from "../rpc/router.ts";
 import { runnerWithClis, ownerContext, personContext } from "../runners/test-support.ts";
@@ -488,8 +488,9 @@ test.each(["run", "ask", "off"] as const)(
     ]);
     await context.db.insert(organizations).values({ id: "org_other" });
     await context.db.insert(workspaces).values({ id: "ws_other", organizationId: "org_other" });
-    // Taken off the agent first: an agent names only its workspace's tools.
+    // Taken off the agent first: an agent names only its workspace's tools, and a moved tool leaves no permission behind.
     await context.db.delete(agentTools).where(eq(agentTools.toolId, tool.id));
+    await context.db.delete(agentToolDecisions).where(eq(agentToolDecisions.toolId, tool.id));
     await context.db.update(tools).set({ workspaceId: "ws_other" }).where(eq(tools.id, tool.id));
     await expect(call(router.tools.setActionEnabled, { toolId: tool.id, action: "echo", enabled: false }, { context })).rejects.toMatchObject({
       code: "NOT_FOUND",
