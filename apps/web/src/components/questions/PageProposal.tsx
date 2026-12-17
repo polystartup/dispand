@@ -1,9 +1,9 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { Code, Play } from "lucide-react";
+import { Code, Play, TriangleAlert } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { PAGE_POWERS, type PagePower, type Powers } from "@dispand/domain/pages/powers";
+import { declared, destroys, type PagePower, type PageShown, type Powers } from "@dispand/domain/pages/powers";
 import { orpc } from "../../lib/api.ts";
 import { useFormat } from "../../lib/format.ts";
 import { ArtifactFrame } from "../ArtifactFrame.tsx";
@@ -31,30 +31,49 @@ export function PageProposal({ page, names, asked }: { page: Item & { title: str
   );
 }
 
-/** Everything the page may do once approved, one line for each power it declares, and who may use it. */
+/** Everything the page may do once approved, what can lose data first, one line for each power it declares, and who may use it. */
 export function PagePowers({ page, names }: { page: Item; names: ProposalView["names"] }) {
   const { t } = useTranslation("questions");
   const format = useFormat();
   const given = powersOf(page);
-  const powers = (Object.keys(PAGE_POWERS) as PagePower[]).filter((power) => given[power] !== undefined);
+  const powers = declared(given);
+  const starts = (page.shown as PageShown | undefined)?.starts ?? [];
   // A table deleted since it was proposed has no name left: its id stands for it.
-  const tables = (on: "all" | string[]) => (on === "all" ? t("proposal.page.allTables") : format.list(on.map((id) => names[id]?.name ?? id)));
+  const nameOf = (id: string) => names[id]?.name ?? id;
+  const line = (power: PagePower) => {
+    const on = given[power]!;
+    const tables = Array.isArray(on) ? format.list(on.map(nameOf)) : t("proposal.page.allTables");
+    return <li key={power}>{t(`proposal.page.powers.${power}`, { tables })}</li>;
+  };
+  const losing = powers.filter(destroys);
+  const others = powers.filter((power) => !destroys(power));
+  const onlyReads = powers.every((power) => power === "read");
   return (
-    <div className="flex flex-col gap-1 text-[14px]">
-      {powers.length === 0 ? (
-        <p>{t("proposal.page.noPowers")}</p>
-      ) : (
-        <>
-          <p>{t("proposal.page.can")}</p>
-          <ul className="list-disc pl-5">
-            {powers.map((power) => (
-              <li key={power}>{t(`proposal.page.powers.${power}`, { tables: tables(given[power]!) })}</li>
-            ))}
-          </ul>
-          <p>{t("proposal.page.onlyReads")}</p>
-        </>
+    <div className="flex flex-col gap-2 text-[14px] [overflow-wrap:anywhere]">
+      {losing.length > 0 && (
+        <div className="flex gap-2 rounded-xl bg-danger/8 px-3 py-2.5">
+          <TriangleAlert aria-hidden className="mt-0.5 size-4 shrink-0 text-danger" />
+          <div className="flex min-w-0 flex-col gap-1">
+            <p className="font-semibold text-danger">{t("proposal.page.destroys")}</p>
+            <ul className="list-disc pl-5">{losing.map(line)}</ul>
+            <p>{t("proposal.page.undone")}</p>
+          </div>
+        </div>
       )}
-      <p>{t("proposal.page.who")}</p>
+      {others.length + starts.length > 0 && (
+        <div className="flex flex-col gap-1">
+          <p>{t(losing.length > 0 ? "proposal.page.also" : "proposal.page.can")}</p>
+          <ul className="list-disc pl-5">
+            {others.filter((power) => power !== "read").map(line)}
+            {starts.map(({ agentId, tableIds }) => (
+              <li key={agentId}>{t("proposal.page.starts", { agent: nameOf(agentId), tables: format.list(tableIds.map(nameOf)) })}</li>
+            ))}
+            {others.filter((power) => power === "read").map(line)}
+          </ul>
+        </div>
+      )}
+      {onlyReads && <p>{t(powers.length > 0 ? "proposal.page.onlyReads" : "proposal.page.noPowers")}</p>}
+      <p>{t(onlyReads ? "proposal.page.who" : "proposal.page.whoDoes")}</p>
     </div>
   );
 }

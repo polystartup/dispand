@@ -56,6 +56,7 @@ export const AUDIT_ACTIONS = [
   "trigger.deleted",
   "page.renamed",
   "page.deleted",
+  "page.used",
   "plugin.decided",
   "plugin.nativeGranted",
   "plugin.nativeApproved",

@@ -1,5 +1,7 @@
-import { call } from "@orpc/server";
+import { call, ORPCError } from "@orpc/server";
+import { eq } from "drizzle-orm";
 import { expect, test } from "vitest";
+import { audit } from "../db/schema.ts";
 import { PLATFORM_TOOLS } from "../platform/tools.ts";
 import { router } from "../rpc/router.ts";
 import { ownerContext, personContext, runnerWithClis, secondWorkspace } from "../runners/test-support.ts";
@@ -30,13 +32,14 @@ async function setup() {
   return { owner, stock: await table("Stock"), salaries: await table("Salaries"), page, use };
 }
 
-test("every power's calls are reads of the platform that any member makes", () => {
-  for (const { calls } of Object.values(PAGE_POWERS))
-    for (const name of calls) {
-      const tool = PLATFORM_TOOLS.find((t) => t.name === name);
-      expect(tool, name).toMatchObject({ path: expect.stringMatching(/^\w+\.\w+$/) });
-      expect([tool!.grant, tool!.write], name).toEqual([undefined, undefined]);
-    }
+test("every power's calls are the platform's, each given by one power, and only the read power's change nothing", () => {
+  const calls = Object.entries(PAGE_POWERS).flatMap(([power, entry]) => entry.calls.map((name) => [power, name] as const));
+  expect(new Set(calls.map(([, name]) => name)).size).toBe(calls.length);
+  for (const [power, name] of calls) {
+    const tool = PLATFORM_TOOLS.find((t) => t.name === name);
+    expect(tool, name).toMatchObject({ path: expect.stringMatching(/^\w+\.\w+$/) });
+    expect(Boolean(tool!.grant || tool!.write), name).toBe(power !== "read");
+  }
 });
 
 test("a page reads the tables it declares for any member, and answers nothing of another", async () => {
@@ -92,4 +95,66 @@ test("only the page's latest version makes calls, only a built page, and only in
   await expect(s.use(widgets.id, "tables_list")).rejects.toMatchObject({ code: "NOT_FOUND" });
   const { b: elsewhere } = await secondWorkspace(s.owner);
   await expect(s.use(id, "tables_list", {}, elsewhere)).rejects.toMatchObject({ code: "NOT_FOUND" });
+});
+
+test("a page changes what it declares and nothing else, for a member, with who and what in the Audit", async () => {
+  const s = await setup();
+  const on = [s.stock.id];
+  const id = await s.page({ addRows: on, changeRows: on, deleteRows: on, changeTables: on, deleteTables: on });
+  const pat = await personContext(s.owner, "pat", "member");
+  const added = (await s.use(id, "rows_create", { tableId: s.stock.id, values: { [s.stock.nameField]: "Stock 2" } }, pat)) as { id: string };
+  await s.use(id, "rows_update", { id: added.id, values: { [s.stock.nameField]: "Stock 3" } }, pat);
+  await s.use(id, "rows_delete", { ids: [s.stock.rowId] }, pat);
+  expect((await call(router.rows.list, { tableId: s.stock.id }, { context: s.owner })).rows).toMatchObject([
+    { id: added.id, values: { [s.stock.nameField]: "Stock 3" } },
+  ]);
+  const { id: fieldId } = (await s.use(id, "fields_create", { tableId: s.stock.id, name: "Count", type: "number" }, pat)) as { id: string };
+  await s.use(id, "fields_delete", { id: fieldId }, pat);
+  const refused = { code: "FORBIDDEN", data: { key: "pages.notAllowed" } };
+  for (const [name, input] of [
+    ["rows_create", { tableId: s.salaries.id, values: { [s.salaries.nameField]: "Secret words" } }],
+    ["rows_update", { id: s.salaries.rowId, values: {} }],
+    ["rows_delete", { ids: [s.salaries.rowId] }],
+    ["rows_delete", { ids: [added.id, s.salaries.rowId] }],
+    ["tables_delete", { id: s.salaries.id }],
+    ["tables_create", { name: "More" }],
+    // A reference names a second table, which it doesn't declare.
+    ["fields_create", { tableId: s.stock.id, name: "Paid", type: "reference", referencesTableId: s.salaries.id }],
+    // Declared nowhere: no power reads here.
+    ["rows_list", { tableId: s.stock.id }],
+  ] as const)
+    await expect(s.use(id, name, input, pat), name).rejects.toMatchObject(refused);
+  await s.use(id, "tables_delete", { id: s.stock.id }, pat);
+  expect((await call(router.tables.list, undefined, { context: s.owner })).map((t) => t.id)).toEqual([s.salaries.id]);
+
+  const rows = await s.owner.db
+    .select({ actor: audit.actor, resourceType: audit.resourceType, resourceId: audit.resourceId, result: audit.result, details: audit.details })
+    .from(audit)
+    .where(eq(audit.action, "page.used"))
+    .orderBy(audit.at, audit.id);
+  expect(rows.every((r) => r.resourceType === "page" && r.resourceId === id && (r.actor as { userId?: string }).userId === pat.ownerId)).toBe(true);
+  const tableId = s.stock.id;
+  expect(rows.filter((r) => r.result === "ok").map((r) => r.details)).toEqual([
+    { tool: "rows_create", tableId, rowId: added.id },
+    { tool: "rows_update", tableId, rowId: added.id },
+    { tool: "rows_delete", tableId, items: 1 },
+    { tool: "fields_create", tableId },
+    { tool: "fields_delete", tableId },
+    { tool: "tables_delete", tableId },
+  ]);
+  // A refused call names its tool alone: what the page sent may be any text. A read leaves no row.
+  expect(rows.filter((r) => r.result === "refused").map((r) => r.details)).toEqual(
+    ["rows_create", "rows_update", "rows_delete", "rows_delete", "tables_delete", "tables_create", "fields_create"].map((tool) => ({ tool })),
+  );
+});
+
+test("a page approved to create and delete every table does, and works on the tables it made", async () => {
+  const s = await setup();
+  const id = await s.page({ createTables: true, addRows: "all", deleteTables: "all" });
+  const made = (await s.use(id, "tables_create", { name: "Orders" })) as { id: string; fields: { id: string }[] };
+  await s.use(id, "rows_create", { tableId: made.id, values: { [made.fields[0]!.id]: "First" } });
+  for (const tableId of [made.id, s.stock.id, s.salaries.id]) await s.use(id, "tables_delete", { id: tableId });
+  expect(await call(router.tables.list, undefined, { context: s.owner })).toEqual([]);
+  // One that is gone: nothing left to delete.
+  await expect(s.use(id, "tables_delete", { id: s.stock.id })).rejects.toBeInstanceOf(ORPCError);
 });

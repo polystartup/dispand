@@ -26,5 +26,9 @@ test("before its approval a page gets the examples its code holds, and says whic
   expect(await ask({ name: "rows_list", arguments: { tableId: "table_1", limit: 5 } })).toEqual(rows);
   expect(await ask({ name: "tables_list" })).toEqual([]);
   await expect(ask({ name: "rows_list", arguments: { tableId: "table_2" } })).rejects.toThrow("The examples hold no rows_list for table_2");
+  // A change needs no example: it answers what it was given, and changes nothing.
+  const change = { tableId: "table_1", values: { field_1: "Blue chair" } };
+  expect(await ask({ name: "rows_create", arguments: change })).toEqual({ id: "example", ...change });
+  expect(await ask({ name: "rows_delete", arguments: { ids: ["row_1"] } })).toEqual({ id: "example", ids: ["row_1"] });
   await expect(exampleCalls("<p>Stock</p>")({ name: "tables_list" })).rejects.toThrow("The examples hold no tables_list for all");
 });
