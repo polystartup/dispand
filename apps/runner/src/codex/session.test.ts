@@ -1475,15 +1475,19 @@ test("a session stopped for a notification it can't handle stops even when its e
   await mkdir(cwd);
   const codex = await fakeCodex(made, { FAKE_CODEX_TURNS: JSON.stringify([[{ notify: "turn/completed", params: { threadId: "$THREAD" } }]]) });
   // The error event's write fails, as on a full disk: nothing may escape to the app-server's stdout listener.
+  const unwritten: string[] = [];
   const session = startCodexSession(
     base,
     cwd,
     (e) => {
-      if (e.type === "error") throw new Error("ENOSPC");
+      if (e.type !== "error") return;
+      unwritten.push(e.message);
+      throw new Error("ENOSPC");
     },
     { codexPath: codex.path, env: codex.env, secrets: [] },
   );
   await session.done;
+  expect(unwritten).toEqual([expect.stringContaining("turn/completed")]);
 });
 
 const tokens = (input: number, cached: number, output: number) => ({
