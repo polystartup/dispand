@@ -10,6 +10,20 @@ import type { PlatformTool } from "../platform/tools.ts";
 import { memberProcedure, validationKey } from "../rpc/context.ts";
 import { powerOf } from "./powers.ts";
 
+type Call = Pick<PlatformTool, "name" | "path" | "input" | "tables" | "filter" | "write" | "grant">;
+
+/** A call that starts what `key` names, with nothing else a person may choose in the app (a model, a skill). `tables`: what its power must name. */
+const starting = (name: string, path: string, key: string): Call => ({
+  name,
+  path,
+  input: z.strictObject({ [key]: z.string().max(64) }),
+  tables: async (_db, _workspaceId, input) => [(input as Record<string, string>)[key]!],
+  write: true,
+});
+
+/** What a page starts, as the app's own buttons do: no tool of an agent's, which starts no Job but by asking another agent. */
+export const START_CALLS: Call[] = [starting("jobs_start", "jobs.start", "triggerId"), starting("runs_start", "runs.start", "workflowId")];
+
 /**
  * A call the code of a built page makes, as the person who has it open: only one that the version
  * they were given declares, on the tables it declares, and only while that version is the page's.
@@ -31,11 +45,12 @@ export const use = memberProcedure
       .orderBy(desc(pageVersions.version))
       .limit(1);
     if (!latest) throw new ORPCError("NOT_FOUND", message("pages.notFound"));
-    const tool = PLATFORM_TOOLS.find((t) => t.name === input.call);
-    const record = async (result: "ok" | "refused" | "failed", changed: AuditDetails = {}) => {
+    const tool: Call | undefined = [...START_CALLS, ...PLATFORM_TOOLS].find((t) => t.name === input.call);
+    // `jobId`: the Job or the run it started.
+    const record = async (result: "ok" | "refused" | "failed", changed: AuditDetails = {}, jobId: string | null = null) => {
       if (!tool || !(tool.write || tool.grant)) return;
       const details = { tool: tool.name, ...changed };
-      await recordAuditAfter(db, { ...calledBy(context), action: "page.used", resource: { type: "page", id: input.id }, result, details });
+      await recordAuditAfter(db, { ...calledBy(context), jobId, action: "page.used", resource: { type: "page", id: input.id }, result, details });
     };
     try {
       if (latest.version !== input.version) throw new ORPCError("CONFLICT", message("pages.newVersion"));
@@ -57,7 +72,8 @@ export const use = memberProcedure
         context: context as never,
         path: tool.path.split("."),
       });
-      await record("ok", changedBy(tool, parsed.data, output, touched[0]));
+      if (START_CALLS.includes(tool)) await record("ok", {}, (output as { runId: string }).runId);
+      else await record("ok", changedBy(tool as PlatformTool, parsed.data, output, touched[0]));
       return tool.filter ? tool.filter(output, scope) : output;
     } catch (err) {
       await record(err instanceof ORPCError ? "refused" : "failed");

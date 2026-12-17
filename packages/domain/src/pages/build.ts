@@ -3,7 +3,20 @@ import { and, count, eq, inArray, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import { ID } from "@dispand/runner-protocol";
 import type { Db, Tx } from "../db/client.ts";
-import { agents, artifacts, fields, pagePins, pages, pageVersions, questions, stepRuns, tables, triggers } from "../db/schema.ts";
+import {
+  agents,
+  artifacts,
+  fields,
+  pagePins,
+  pages,
+  pageVersions,
+  questions,
+  stepRuns,
+  tables,
+  triggers,
+  workflows,
+  workflowVersions,
+} from "../db/schema.ts";
 import { questionView, runBound } from "../engine/views.ts";
 import { newId } from "../ids.ts";
 import { errorKind } from "../log.ts";
@@ -29,7 +42,7 @@ export const BuildInput = z.object({
 });
 
 export const BUILD_DESCRIPTION =
-  'Makes a page of an HTML artifact you showed in this conversation: every member of the workspace can open it, and it is pinned in the sidebar of the person who approves it. Show the finished page with artifact_show first, then propose it: the person can try it on the card. Its code reads and changes tables with genframe.callTool, once you declare that in powers: read references/pages.md of the dispand-platform skill first. A page runs only its own <script> elements: set handlers with addEventListener, as attributes such as onclick="…" never run.';
+  'Makes a page of an HTML artifact you showed in this conversation: every member of the workspace can open it, and it is pinned in the sidebar of the person who approves it. Show the finished page with artifact_show first, then propose it: the person can try it on the card. Its code reads and changes tables, and starts agents and workflows, with genframe.callTool, once you declare that in powers: read references/pages.md of the dispand-platform skill first. A page runs only its own <script> elements: set handlers with addEventListener, as attributes such as onclick="…" never run.';
 
 /** A handler written as an attribute: a page's policy never runs it, whoever wrote it. */
 const INLINE_HANDLER = /<[a-z][^<>]*\son[a-z]+\s*=/i;
@@ -64,7 +77,8 @@ export async function pageShown(app: PlatformApp, job: JobIdentity, input: unkno
   const { artifactId, powers } = input as z.infer<typeof BuildInput>;
   const found = await pageCode(app.db, job, artifactId);
   if ("refused" in found) return found.refused;
-  const named = Object.values(powers).flatMap((on) => (Array.isArray(on) ? on : []));
+  const { startAgents = [], startWorkflows = [], ...onTables } = powers;
+  const named = Object.values(onTables).flatMap((on) => (Array.isArray(on) ? on : []));
   const known = named.length
     ? await app.db
         .select({ id: tables.id })
@@ -73,6 +87,8 @@ export async function pageShown(app: PlatformApp, job: JobIdentity, input: unkno
     : [];
   const missing = named.find((id) => !known.some((table) => table.id === id));
   if (missing) return `powers names ${missing}, which is no table of this workspace: make its tables first, and give the ids they have`;
+  const unstartable = await notStartable(app.db, job.workspaceId, startAgents, startWorkflows);
+  if (unstartable) return unstartable;
   const { deleteRows } = powers;
   if (Array.isArray(deleteRows)) {
     const referring = await app.db
@@ -85,6 +101,28 @@ export async function pageShown(app: PlatformApp, job: JobIdentity, input: unkno
   }
   const starts = await startedBy(app.db, job.workspaceId, powers);
   return starts.length ? { starts } : undefined;
+}
+
+/** Why a page can't start one of these: it isn't there, or it opens a chat, which a page has no place for. */
+async function notStartable(db: Db, workspaceId: string, triggerIds: string[], workflowIds: string[]): Promise<string | undefined> {
+  const buttons = triggerIds.length
+    ? await db
+        .select({ id: triggers.id })
+        .from(triggers)
+        .innerJoin(agents, eq(agents.id, triggers.agentId))
+        .where(and(inArray(triggers.id, triggerIds), eq(agents.workspaceId, workspaceId), sql`${triggers.config}->>'placement' = 'button'`))
+    : [];
+  const trigger = triggerIds.find((id) => !buttons.some((b) => b.id === id));
+  if (trigger) return `powers.startAgents names ${trigger}, which is no button of an agent: give ids of triggers of kind manual, with placement button`;
+  const found = workflowIds.length
+    ? await db
+        .select({ id: workflows.id, def: workflowVersions.def })
+        .from(workflows)
+        .innerJoin(workflowVersions, and(eq(workflowVersions.workflowId, workflows.id), eq(workflowVersions.version, workflows.currentVersion)))
+        .where(and(inArray(workflows.id, workflowIds), eq(workflows.workspaceId, workspaceId), isNull(workflows.archivedAt)))
+    : [];
+  const workflow = workflowIds.find((id) => !found.some((w) => w.id === id && w.def.trigger.field.type !== "chat"));
+  return workflow && `powers.startWorkflows names ${workflow}, which is no workflow a page can start: give ids of workflows_list, and none that opens a chat`;
 }
 
 /** The agents whose triggers, turned on now, wait for a change of rows these powers can make. */

@@ -21,6 +21,7 @@ import {
   tools as toolsTable,
   triggers,
   user,
+  workflows,
   workspaceMembers,
   type PluginCreated,
   type ProposalItem,
@@ -770,7 +771,7 @@ export const harnessDetail = (kind: string, runner: string | null, mode: string 
       : { text: kind };
 
 export type ProposalName = {
-  kind: "agent" | "harness" | "tool" | "skill" | "table" | "field" | "trigger" | "catalog" | "plugin" | "page";
+  kind: "agent" | "harness" | "tool" | "skill" | "table" | "field" | "trigger" | "workflow" | "catalog" | "plugin" | "page";
   name: string;
   detail?: Text;
 };
@@ -946,7 +947,11 @@ export const CONSEQUENCES: Record<string, (input: Input, before: Input) => Conse
   memory_remove: () => ["loss"],
   skills_search: () => ["information"],
   // Every member can open it: what its code says is theirs to read.
-  pages_build: (input) => ["information", ...(declared((input.powers as Powers | undefined) ?? {}).some(destroys) ? (["loss"] as const) : [])],
+  pages_build: (input) => {
+    const powers = (input.powers as Powers | undefined) ?? {};
+    const running = powers.startAgents || powers.startWorkflows;
+    return ["information", ...(running ? (["running"] as const) : []), ...(declared(powers).some(destroys) ? (["loss"] as const) : [])];
+  },
   spending_set_budget: () => ["costs"],
   spending_set_job_limit: () => ["costs"],
   spending_set_price: () => ["costs"],
@@ -1066,11 +1071,10 @@ function pointsAt(item: ProposalItem, before: Record<string, unknown> | undefine
   // The tables a page may work on, by power, and the agents its changes start.
   if (tool === "pages_build") {
     const starts = (item.shown as PageShown | undefined)?.starts ?? [];
-    points.push([
-      "table",
-      [...Object.values((input.powers as Record<string, unknown> | undefined) ?? {}).flatMap(strings), ...starts.flatMap((s) => s.tableIds)],
-    ]);
+    const { startAgents, startWorkflows, ...onTables } = (input.powers as Powers | undefined) ?? {};
+    points.push(["table", [...Object.values(onTables).flatMap(strings), ...starts.flatMap((s) => s.tableIds)]]);
     points.push(["agent", starts.map((s) => s.agentId)]);
+    points.push(["trigger", startAgents ?? []], ["workflow", startWorkflows ?? []]);
   }
   // A primitive table's parent is a table too.
   if (tool === "tables_set_primitive") points.push(["table", strings(input.parent?.tableId)]);
@@ -1207,6 +1211,15 @@ export async function itemsView(db: Db, workspaceId: string, items: ProposalItem
         .innerJoin(agents, eq(agents.id, triggers.agentId))
         .where(and(inArray(triggers.id, w), eq(agents.workspaceId, workspaceId))),
     (r) => ({ name: r.name, detail: say("agent.ofAgent", { agent: r.agent }) }),
+  );
+  await found(
+    "workflow",
+    (w) =>
+      db
+        .select({ id: workflows.id, name: workflows.name })
+        .from(workflows)
+        .where(and(inArray(workflows.id, w), eq(workflows.workspaceId, workspaceId))),
+    (r) => ({ name: r.name }),
   );
   return {
     items: items.map((item) => itemView(item, beforeOf(item))),

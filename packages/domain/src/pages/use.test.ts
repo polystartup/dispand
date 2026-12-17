@@ -1,12 +1,13 @@
 import { call, ORPCError } from "@orpc/server";
-import { eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { expect, test } from "vitest";
-import { audit } from "../db/schema.ts";
+import { audit, runs } from "../db/schema.ts";
 import { PLATFORM_TOOLS } from "../platform/tools.ts";
 import { router } from "../rpc/router.ts";
 import { ownerContext, personContext, runnerWithClis, secondWorkspace } from "../runners/test-support.ts";
 import { buildPage } from "./build.ts";
 import { PAGE_POWERS, type Powers } from "./powers.ts";
+import { START_CALLS } from "./use.ts";
 
 // `pages.use`: a page's code makes only the calls its approved version declares, on the tables it
 // declares, with the rights of the person who has it open.
@@ -29,14 +30,14 @@ async function setup() {
     ).id;
   const use = (id: string, name: string, input: Record<string, unknown> = {}, context = owner, version = 1) =>
     call(router.pages.use, { id, version, call: name, input }, { context });
-  return { owner, stock: await table("Stock"), salaries: await table("Salaries"), page, use };
+  return { owner, agent, stock: await table("Stock"), salaries: await table("Salaries"), page, use };
 }
 
 test("every power's calls are the platform's, each given by one power, and only the read power's change nothing", () => {
   const calls = Object.entries(PAGE_POWERS).flatMap(([power, entry]) => entry.calls.map((name) => [power, name] as const));
   expect(new Set(calls.map(([, name]) => name)).size).toBe(calls.length);
   for (const [power, name] of calls) {
-    const tool = PLATFORM_TOOLS.find((t) => t.name === name);
+    const tool = [...START_CALLS, ...PLATFORM_TOOLS].find((t) => t.name === name);
     expect(tool, name).toMatchObject({ path: expect.stringMatching(/^\w+\.\w+$/) });
     expect(Boolean(tool!.grant || tool!.write), name).toBe(power !== "read");
   }
@@ -157,4 +158,44 @@ test("a page approved to create and delete every table does, and works on the ta
   expect(await call(router.tables.list, undefined, { context: s.owner })).toEqual([]);
   // One that is gone: nothing left to delete.
   await expect(s.use(id, "tables_delete", { id: s.stock.id })).rejects.toBeInstanceOf(ORPCError);
+});
+
+test("a page starts the agents and workflows it declares, as the person who pressed, and no other", async () => {
+  const s = await setup();
+  const button = async (name: string) =>
+    (
+      await call(
+        router.triggers.create,
+        { agentId: s.agent.id, name, instructions: "Reorder what is low.", config: { kind: "manual", placement: "button" } },
+        { context: s.owner },
+      )
+    ).id;
+  const [reorder, other] = [await button("Reorder"), await button("Other")];
+  const workflow = await call(router.workflows.create, { name: "Count" }, { context: s.owner });
+  const id = await s.page({ startAgents: [reorder], startWorkflows: [workflow.id] });
+  const pat = await personContext(s.owner, "pat", "member");
+  const job = (await s.use(id, "jobs_start", { triggerId: reorder }, pat)) as { runId: string };
+  const run = (await s.use(id, "runs_start", { workflowId: workflow.id }, pat)) as { runId: string };
+  const started = await s.owner.db.select({ id: runs.id, ownerId: runs.ownerId }).from(runs).where(inArray(runs.id, [job.runId, run.runId]));
+  expect(started.map((r) => r.ownerId)).toEqual([pat.ownerId, pat.ownerId]);
+  const refused = { code: "FORBIDDEN", data: { key: "pages.notAllowed" } };
+  await expect(s.use(id, "jobs_start", { triggerId: other }, pat)).rejects.toMatchObject(refused);
+  await expect(s.use(id, "runs_start", { workflowId: "wf_other" }, pat)).rejects.toMatchObject(refused);
+  await expect(s.use(await s.page({ read: "all" }), "jobs_start", { triggerId: reorder }, pat)).rejects.toMatchObject(refused);
+  // Nothing a person chooses in the app goes with it.
+  await expect(s.use(id, "jobs_start", { triggerId: reorder, skillId: "skill_1" }, pat)).rejects.toMatchObject({ code: "BAD_REQUEST" });
+  const rows = await s.owner.db
+    .select({ result: audit.result, jobId: audit.jobId, details: audit.details })
+    .from(audit)
+    .where(and(eq(audit.action, "page.used"), eq(audit.resourceId, id)))
+    .orderBy(audit.at, audit.id);
+  expect(rows.slice(0, 2)).toEqual([
+    { result: "ok", jobId: job.runId, details: { tool: "jobs_start" } },
+    { result: "ok", jobId: run.runId, details: { tool: "runs_start" } },
+  ]);
+  expect(rows.slice(2).map((r) => [r.result, r.jobId])).toEqual([
+    ["refused", null],
+    ["refused", null],
+    ["refused", null],
+  ]);
 });

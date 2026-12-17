@@ -6,7 +6,7 @@ import type { ROW_OPERATIONS } from "../triggers/model.ts";
 
 /**
  * Every power a page may declare, with the calls it gives: each an existing platform tool
- * (`platform/tools.ts`), run as the person who has the page open. A power here needs its line on
+ * (`platform/tools.ts`) or one of `START_CALLS` (`pages/use.ts`), run as the person who has the page open. A power here needs its line on
  * the approval card, in each language (`questions:proposal.page.powers`): a test fails without it.
  * In the card's order. `destroys`: it can lose data, so the card opens on it, in red. `fires`: the
  * changes of rows it makes, which start the agents that wait for them.
@@ -18,12 +18,15 @@ export const PAGE_POWERS = {
   createTables: { calls: ["tables_create"] },
   addRows: { calls: ["rows_create"], fires: ["created"] },
   changeRows: { calls: ["rows_update"], fires: ["updated"] },
+  startAgents: { calls: ["jobs_start"] },
+  startWorkflows: { calls: ["runs_start"] },
   read: { calls: ["tables_list", "tables_get", "rows_list", "rows_get"] },
 } as const satisfies Record<string, { calls: readonly string[]; destroys?: true; fires?: readonly (typeof ROW_OPERATIONS)[number][] }>;
 
 export type PagePower = keyof typeof PAGE_POWERS;
 
-const Tables = z.union([z.literal("all"), z.array(z.string().min(1).max(64)).min(1).max(MAX_AGENT_TABLES)]);
+const Ids = z.array(z.string().min(1).max(64)).min(1).max(MAX_AGENT_TABLES);
+const Tables = z.union([z.literal("all"), Ids]);
 
 /** What a version of a page may do, as a person approved it. A power left out is one it doesn't have. */
 export const Powers = z.strictObject({
@@ -33,6 +36,9 @@ export const Powers = z.strictObject({
   createTables: z.literal(true).optional().describe('It creates tables. To work on those it made, its other powers must be on "all"'),
   addRows: Tables.optional().describe('The tables it adds rows to, by id, or "all"'),
   changeRows: Tables.optional().describe('The tables whose rows it changes, by id, or "all"'),
+  // Never "all": what can cost money is named, one by one.
+  startAgents: Ids.optional().describe("The agents' buttons it presses: ids of manual triggers placed as a button"),
+  startWorkflows: Ids.optional().describe("The workflows it starts, by id"),
   read: Tables.optional().describe('The tables it reads, by id, or "all": every table of the workspace, those made later included'),
 } satisfies Record<PagePower, z.ZodType>);
 export type Powers = z.infer<typeof Powers>;
