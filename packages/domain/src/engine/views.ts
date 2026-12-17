@@ -159,7 +159,10 @@ export function queuedView(q: QueuedRow) {
  */
 export function questionView(q: QuestionRow, step?: Pick<StepRow, "status" | "pendingAction" | "working" | "queuedAt"> | null) {
   // `rootId`: a checkpoint's Approval (`roots.ts`), told apart by it and never by its tool name.
-  const { id, runId, stepRunId, placement, payload, status, answer, createdAt, about, proposalId, rootId } = q;
+  const { id, runId, stepRunId, placement, payload, status, createdAt, about, proposalId, rootId } = q;
+  // Answered by a message of the conversation: the words kept with it are Dispand's, for the agent alone.
+  const replied = q.answeredBy?.type === "user" && q.answeredBy.replied && q.answer?.kind === "permission";
+  const answer: QuestionRow["answer"] = replied ? { kind: "permission", decision: "deny" } : q.answer;
   // A session's answer only: one with no session (a plugin update's) is never delivered, and nothing waits to recover.
   const recovery = status === "answered" && q.sessionId !== null && !q.deliveredAt && !!step && pausedFor(step) !== undefined;
   return {
@@ -174,6 +177,7 @@ export function questionView(q: QuestionRow, step?: Pick<StepRow, "status" | "pe
     about,
     proposalId,
     rootId,
+    ...(replied ? { replied } : {}),
     ...(recovery ? { recovery } : {}),
     ...(q.consent ? { consent: q.consent.state === "awaiting" && step && !going(step) ? ("ended" as const) : q.consent.state } : {}),
     // Who may answer it now (null: no person, as a consult).

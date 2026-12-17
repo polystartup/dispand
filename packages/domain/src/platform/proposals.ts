@@ -32,7 +32,11 @@ import { english, isMessageKey, type Message, type MessageValues, say, sentence,
 import { canonical } from "./approvals.ts";
 import { catalogEntry, defaultDisabled, defaultUnasked } from "../tools/catalog.ts";
 import { FROZEN_REVISION, savedPermissions, strictTargets, toolPermissionTarget } from "../agents/tool-ask.ts";
+import { attachmentsById } from "../data/files.ts";
+import type { Cell } from "../data/fields.ts";
+import { rowLabels } from "../data/rows.ts";
 import type { TableScope } from "./bundles.ts";
+import { NEW_TABLE, toFieldIds, withFieldIds } from "./field-names.ts";
 import { tableScope } from "./rights.ts";
 import { splitSecretUrl } from "../tools/store.ts";
 import { readableRun } from "../workspace/access.ts";
@@ -171,6 +175,10 @@ export function parseWithRefs(schema: z.ZodType, input: unknown): { data: unknow
   return { data: kept };
 }
 
+/** The `prior` items that add a field to this table. */
+const fieldsAdded = (prior: ProposalItem[], tableId: unknown) =>
+  prior.filter((i) => i.tool === "fields_create" && canonical((i.input as { tableId: unknown }).tableId) === canonical(tableId));
+
 /**
  * For a row of a table one of the `prior` items creates, the fields the table has by then: each name with its id, once
  * made. They have no id when proposed, so the row's values are keyed by their names. Null for any other item.
@@ -178,18 +186,39 @@ export function parseWithRefs(schema: z.ZodType, input: unknown): { data: unknow
 function newTableFields(prior: ProposalItem[], item: ProposalItem): Map<string, string | undefined> | null {
   const { tableId } = item.input as { tableId?: unknown };
   if (item.tool !== "rows_create" || !isRef(tableId)) return null;
-  const added = prior.filter((i) => i.tool === "fields_create" && canonical((i.input as { tableId: unknown }).tableId) === canonical(tableId));
+  const added = fieldsAdded(prior, tableId);
   // Every table starts with Name (`tables.create`).
   return new Map([...added.map((i) => [(i.input as { name: string }).name, i.createdId] as const), ["Name", prior[tableId.$item]?.nameFieldId]]);
 }
 
-/** Why a row of a table the proposal creates can't be added as listed, or null: each value goes under the name of a field the table will have by then. */
-function rowRefusal(prior: ProposalItem[], item: ProposalItem): string | null {
-  const named = newTableFields(prior, item);
-  const unknown = named && Object.keys((item.input as { values?: object }).values ?? {}).find((key) => !named.has(key));
-  return unknown == null
-    ? null
-    : `a row of a table this proposal creates is keyed by the names of its fields (${[...named!.keys()].join(", ")}), and "${unknown}" isn't one: list its fields_create before the row`;
+/**
+ * An item's input with the fields it names by their ids (`withFieldIds`). In a row of a table the proposal creates, whose
+ * fields have no id yet, each stands under the name it will have by then; elsewhere a field the proposal adds is named by
+ * a reference to its item (`place`).
+ */
+async function itemFieldIds(db: Db, workspaceId: string, prior: ProposalItem[], given: { item: ProposalItem; data: unknown }, place: (n: number) => string) {
+  const { item, data } = given;
+  const made = newTableFields(prior, item);
+  if (made) {
+    const named = toFieldIds(
+      data,
+      [...made.keys()].map((name) => ({ id: name, name })),
+      NEW_TABLE,
+    );
+    return "error" in named ? { error: `${named.error}. List its fields_create before the row` } : named;
+  }
+  const { tableId, config } = item.input as { tableId?: unknown; config?: { tableId?: unknown } };
+  const table = canonical(config?.tableId ?? tableId);
+  const adds = prior.flatMap((p, n) => {
+    const field = p.input as { tableId: unknown; name: string };
+    return p.tool === "fields_create" && canonical(field.tableId) === table ? [{ id: place(n), name: field.name }] : [];
+  });
+  // A row's value goes under an id, where no reference can stand.
+  const isRow = item.tool.startsWith("rows_");
+  const byId = await withFieldIds(db, workspaceId, item.tool, data, isRow ? [] : adds);
+  return "error" in byId && isRow && prior.some((p) => p.tool === "fields_create")
+    ? { error: `${byId.error}. A row of a table that exists can't fill a field this proposal adds: propose the row once the field is made` }
+    : byId;
 }
 
 /**
@@ -407,6 +436,11 @@ export async function createProposal(
     if (nobody) return { error: `${at}: ${nobody}` };
     // Each reference names an earlier item that creates something.
     const placeholders = new Map<string, number>();
+    const place = (n: number) => {
+      const placeholder = `${nonce}${String(n)}`;
+      placeholders.set(placeholder, n);
+      return placeholder;
+    };
     // Set in mapRefs' callback, which TypeScript can't follow: typed so it isn't narrowed to null.
     let wrong = null as string | null;
     const substituted = mapRefs(item.input, (ref) => {
@@ -415,9 +449,7 @@ export async function createProposal(
       if (Object.keys(ref as object).length !== 1 || !Number.isInteger(n)) wrong ??= `a reference is { "$item": n } alone, n an earlier item's index (from 0)`;
       else if (!named) wrong ??= `{ "$item": ${String(n)} } must name an earlier item: this one is { "$item": ${i} }, the first is { "$item": 0 }`;
       else if (!tools.find((t) => t.name === named.tool)?.creates) wrong ??= `{ "$item": ${String(n)} } names ${named.tool}, which creates nothing to name`;
-      const placeholder = `${nonce}${String(n)}`;
-      placeholders.set(placeholder, n as number);
-      return placeholder;
+      return place(n as number);
     });
     if (wrong) return { error: `${at}: ${wrong}` };
     const given = tool.input.safeParse(substituted);
@@ -429,11 +461,17 @@ export async function createProposal(
     // Refused now, with the reason, not after a person approved it.
     const refused = await guardedItem(db, job.workspaceId, tool.name, given.data);
     if (refused) return { error: `${at}: ${sentence(refused)}` };
-    const kept = restoreRefs(given.data, placeholders);
+    const byId = await itemFieldIds(
+      db,
+      job.workspaceId,
+      items,
+      { item: { tool: tool.name, input: restoreRefs(given.data, placeholders) }, data: given.data },
+      place,
+    );
+    if ("error" in byId) return { error: `${at}: ${byId.error}` };
+    const kept = restoreRefs(byId.input, placeholders);
     // A reference stands only where its text was kept whole: an id, not inside another text.
     if (!everyString(kept, (s) => !s.includes(nonce))) return { error: `${at}: a reference stands only where an id goes` };
-    const unfitRow = rowRefusal(items, { tool: tool.name, input: kept });
-    if (unfitRow) return { error: `${at}: ${unfitRow}` };
     const prepared = await snapshotToolPermissions(db, run!.workspaceId, items, { tool: tool.name, input: kept });
     if (typeof prepared === "string") return { error: `${at}: ${prepared}` };
     const shown = tool.shown ? await tool.shown(app, job, kept) : undefined;
@@ -526,8 +564,8 @@ export type ItemAt = {
 
 /**
  * Uses up one approved write of the Job: an item of one of its approved proposals (or the one
- * `at` names), for that tool, with the same input (key order aside, references read as what
- * their items created), not used yet. One row lock per proposal, so of two calls that match the
+ * `at` names), for that tool, with the same input (key order aside, references and the names of
+ * fields the proposal made read as what their items created), not used yet. One row lock per proposal, so of two calls that match the
  * same item one takes it. Used, the item stays used whatever its call does next.
  */
 export async function takeItem(db: Db, job: JobIdentity, tool: string, input: unknown, at?: ItemAt): Promise<ItemAt | null> {
@@ -547,6 +585,16 @@ export async function takeItem(db: Db, job: JobIdentity, tool: string, input: un
       .orderBy(asc(proposals.createdAt), asc(proposals.id))
       .for("update");
     for (const proposal of approved) {
+      const same = (item: ProposalItem, i: number) => {
+        const given = resolveRefs(proposal.items, item.input);
+        if (canonical(given) === wanted) return true;
+        // Called with the ids of the fields it names: a call's names are read as ids before it gets here.
+        const named = newTableFields(proposal.items.slice(0, i), item);
+        const { values } = (given ?? {}) as { values?: Record<string, unknown> };
+        if (!named || !values) return false;
+        const byId = Object.fromEntries(Object.entries(values).map(([name, value]) => [named.get(name) ?? name, value]));
+        return canonical({ ...(given as object), values: byId }) === wanted;
+      };
       const index = proposal.items.findIndex(
         (item, i) =>
           (at === undefined || i === at.index) &&
@@ -556,7 +604,7 @@ export async function takeItem(db: Db, job: JobIdentity, tool: string, input: un
           (!(tool === "agents_create" || tool === "agents_update") ||
             !(item.input as { toolIds?: unknown[] })?.toolIds?.length ||
             item.toolPermissions !== undefined) &&
-          canonical(resolveRefs(proposal.items, item.input)) === wanted,
+          same(item, i),
       );
       if (index < 0) continue;
       // Pending until its call ends (`recordOutcome`): an apply doesn't go past it meanwhile.
@@ -762,9 +810,10 @@ export const harnessDetail = (kind: string, runner: string | null, mode: string 
       : { text: kind };
 
 export type ProposalName = {
-  kind: "agent" | "harness" | "tool" | "skill" | "table" | "field" | "trigger" | "catalog" | "plugin" | "page";
-  name: string;
+  kind: "agent" | "harness" | "tool" | "skill" | "table" | "field" | "row" | "trigger" | "catalog" | "plugin" | "page";
+  /** A row's is its first field, as text: empty when that is. */ name: string;
   detail?: Text;
+  /** A row's table, where the person opens it: two rows may be called the same. */ tableId?: string;
 };
 
 /**
@@ -795,6 +844,8 @@ const REFS: Record<string, Record<string, ProposalName["kind"]>> = {
   memory_update: { tableId: "table" },
   memory_remove: { tableId: "table" },
   rows_create: { tableId: "table" },
+  rows_update: { id: "row" },
+  rows_delete: { ids: "row" },
 };
 
 /** The fields of an agent an update shows before and after. */
@@ -844,14 +895,16 @@ export async function proposalView(db: Db, reader: string | Pick<JobIdentity, "r
   const reads =
     typeof reader === "string" ? or(eq(questions.addresseeId, readerId), readableRun({ db, ownerId: readerId })) : eq(proposals.runId, reader.runId);
   const [found] = await db
-    .select({ row: proposals, workspaceId: runs.workspaceId })
+    .select({ row: proposals, workspaceId: runs.workspaceId, ownerId: runs.ownerId })
     .from(proposals)
     .innerJoin(runs, eq(runs.id, proposals.runId))
     .leftJoin(questions, eq(questions.id, proposals.questionId))
     .where(and(eq(proposals.id, proposalId), reads));
   if (!found) return null;
-  const { row, workspaceId } = found;
-  const view = await itemsView(db, workspaceId, row.items);
+  const { row, workspaceId, ownerId } = found;
+  // A file its tools returned is the Job's owner's alone to open until a table has it (`openAttachment`).
+  const person = typeof reader !== "string" ? null : ownerId === readerId ? { runId: row.runId } : {};
+  const view = await itemsView(db, workspaceId, row.items, person);
   // The pages it makes, for the person deciding alone: the very code they approve, not the agent's word for it.
   const pageOf = (item: { tool: string; input: unknown }) =>
     item.tool === "pages_build" ? strings((item.input as { artifactId?: unknown } | null)?.artifactId) : [];
@@ -1077,8 +1130,80 @@ function configPointsAt(config: { kind?: unknown; tableId?: unknown; fields?: un
   ];
 }
 
-/** An item as `itemsView` returns it, `before` being what it changes as it is now. */
-function itemView(item: ProposalItem, before: Record<string, unknown> | undefined) {
+/**
+ * A value of a proposed row as a person reads it. `field`: the name of its field now, or the name it will have when the
+ * proposal creates it; null once deleted. `text`: what a choice, a reference or a file is called; null when it is gone, or
+ * is a file its reader may not open.
+ */
+export type ProposalCell = { field: string | null; value: Cell; text?: string | null; /** A reference's table, where its row opens. */ tableId?: string };
+
+/** A proposal may name a thousand rows, each called by a long text: enough of it to know the row, which links to itself whole. */
+const MAX_ROW_LABEL = 500;
+
+/** The choices a field will have once the items before a row are made, when one of them still to be made replaces them: the same id may mean another by then. */
+const choicesAt = (prior: ProposalItem[], fieldId: string) =>
+  prior
+    .filter((i) => i.tool === "fields_update" && i.usedAt === undefined)
+    .map((i) => i.input as { id: unknown; choices?: { id: string; label: string }[] })
+    .findLast((input) => input.choices && input.id === fieldId)?.choices;
+
+/**
+ * The values of the rows the items write, by the names of their fields (`ProposalCell`). Read in the workspace alone, as
+ * any table is by its members; a file only of a table or of `runId`.
+ */
+async function cellsOf(db: Db, workspaceId: string, items: ProposalItem[], runId: string | null) {
+  const valuesOf = (item: ProposalItem) =>
+    item.tool === "rows_create" || item.tool === "rows_update" ? (item.input as { values?: Record<string, Cell> } | null)?.values : undefined;
+  // The fields the items made too, as they are now.
+  const ids = [...new Set(items.flatMap((item) => (item.tool === "fields_create" ? strings(item.createdId) : Object.keys(valuesOf(item) ?? {}))))];
+  const found = ids.length
+    ? await db
+        .select({ id: fields.id, name: fields.name, type: fields.type, choices: fields.choices })
+        .from(fields)
+        .innerJoin(tables, eq(tables.id, fields.tableId))
+        .where(and(inArray(fields.id, ids), eq(tables.workspaceId, workspaceId)))
+    : [];
+  type Field = Omit<(typeof found)[number], "id">;
+  const cells = new Map(
+    items.flatMap((item, n) => {
+      const values = valuesOf(item);
+      if (!values) return [];
+      // A row of a table the proposal creates is keyed by the names its fields will have, as its items define them: never read as ids.
+      const { tableId } = item.input as { tableId?: unknown };
+      const added = isRef(tableId)
+        ? fieldsAdded(items.slice(0, n), tableId).map((i) => {
+            const input = i.input as { name: string; type: Field["type"]; choices?: Field["choices"] };
+            return { ...input, ...found.find((f) => f.id === i.createdId), name: input.name };
+          })
+        : null;
+      const fieldOf = (key: string): Field | undefined => {
+        const now = found.find((f) => f.id === key);
+        if (!added) return now && { ...now, choices: choicesAt(items.slice(0, n), key) ?? now.choices };
+        const field = added.find((f) => f.name === key);
+        // Any other is the Name every table starts with.
+        return { name: key, type: field?.type ?? "text", choices: field?.choices ?? [] };
+      };
+      return [[item, Object.entries(values).map(([key, value]) => ({ field: fieldOf(key), value }))] as const];
+    }),
+  );
+  const idsIn = (type: Field["type"]) => [...cells.values()].flatMap((row) => row.flatMap(({ field, value }) => (field?.type === type ? strings(value) : [])));
+  const rows = await rowLabels(db, workspaceId, [...new Set(idsIn("reference"))], MAX_ROW_LABEL);
+  const files = await attachmentsById(db, workspaceId, idsIn("attachment"), runId);
+  const cell = ({ field, value }: { field: Field | undefined; value: Cell }): ProposalCell => {
+    if (!field) return { field: null, value };
+    const named = { field: field.name, value };
+    if (field.type === "attachment" && Array.isArray(value))
+      return { ...named, text: value.every((id) => files[id]) ? value.map((id) => files[id]!.name).join(", ") : null };
+    if (typeof value !== "string") return named;
+    if (field.type === "single-select") return { ...named, text: field.choices.find((c) => c.id === value)?.label ?? null };
+    if (field.type === "reference") return { ...named, text: rows[value]?.label ?? null, ...(rows[value] ? { tableId: rows[value].tableId } : {}) };
+    return named;
+  };
+  return (item: ProposalItem): ProposalCell[] | undefined => cells.get(item)?.map(cell);
+}
+
+/** An item as `itemsView` returns it, `before` being what it changes as it is now, `cells` the values of its row. */
+function itemView(item: ProposalItem, before: Record<string, unknown> | undefined, cells: ProposalCell[] | undefined) {
   const { tool, input, usedAt, createdId, failed, toolPermissions, shown } = item;
   return {
     tool,
@@ -1093,15 +1218,18 @@ function itemView(item: ProposalItem, before: Record<string, unknown> | undefine
     ...(shown !== undefined ? { shown: seenOf(tool, shown) } : {}),
     ...(item.contentRemoved ? { contentRemoved: true } : {}),
     ...(before ? { before } : {}),
+    ...(cells ? { cells } : {}),
   };
 }
 
 /**
  * Items as a person deciding on them reads them, as in a proposal (`proposalView`): a plugin's setup shows its own so. Only
- * what the reader may open is named, whoever made it.
+ * what the reader may open is named, whoever made it. `person`: the run whose files they may open, if any; null for a Job,
+ * which reads its own items by their ids, and is told nothing of rows its tables may leave out.
  */
-export async function itemsView(db: Db, workspaceId: string, items: ProposalItem[]) {
+export async function itemsView(db: Db, workspaceId: string, items: ProposalItem[], person: { runId?: string } | null = {}) {
   const beforeOf = await beforesOf(db, workspaceId, items);
+  const cells = person ? await cellsOf(db, workspaceId, items, person.runId ?? null) : () => undefined;
   const wanted = new Map<ProposalName["kind"], Set<string>>();
   for (const [kind, ids] of items.flatMap((item) => pointsAt(item, beforeOf(item)))) wanted.set(kind, new Set([...(wanted.get(kind) ?? []), ...ids]));
   const names: Record<string, ProposalName> = {};
@@ -1168,11 +1296,19 @@ export async function itemsView(db: Db, workspaceId: string, items: ProposalItem
     "table",
     (w) =>
       db
-        .select({ id: tables.id, name: tables.name })
+        .select({ id: tables.id, name: tables.name, plugin: plugins.name })
         .from(tables)
+        .leftJoin(plugins, eq(plugins.id, tables.pluginId))
         .where(and(inArray(tables.id, w), eq(tables.workspaceId, workspaceId))),
-    (r) => ({ name: r.name }),
+    // Two tables share a name only when they are of different plugins.
+    (r) => ({ name: r.name, ...(r.plugin ? { detail: { text: r.plugin } } : {}) }),
   );
+  if (person)
+    await found(
+      "row",
+      async (w) => Object.entries(await rowLabels(db, workspaceId, w, MAX_ROW_LABEL)).map(([id, r]) => ({ id, ...r })),
+      (r) => ({ name: r.label, detail: say("data.field.ofTable", { table: r.table }), tableId: r.tableId }),
+    );
   await found(
     "field",
     (w) =>
@@ -1194,7 +1330,7 @@ export async function itemsView(db: Db, workspaceId: string, items: ProposalItem
     (r) => ({ name: r.name, detail: say("agent.ofAgent", { agent: r.agent }) }),
   );
   return {
-    items: items.map((item) => itemView(item, beforeOf(item))),
+    items: items.map((item) => itemView(item, beforeOf(item), cells(item))),
     names,
     // What approving does, read from the items and, where they leave it, from what they change as it is now.
     consequences: consequencesOf(items, beforeOf, await thirdPartyItems(db, items, workspaceId)),

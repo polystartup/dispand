@@ -35,6 +35,14 @@ function form(harness?: Parameters<typeof CloudHarnessForm>[0]["harness"], langu
   return { onSaved, user: userEvent.setup() };
 }
 
+/** The picker's "Custom model…": typed, applied, and the popup closed. */
+async function typeModel(user: ReturnType<typeof userEvent.setup>, id: string) {
+  await user.click(screen.getByRole("button", { name: /^Default model/ }));
+  await user.click(screen.getByRole("button", { name: "Custom model…" }));
+  await user.type(screen.getByLabelText("Model ID"), `${id}{Enter}`);
+  await user.keyboard("{Escape}");
+}
+
 test("a refused field says why on the field, and nothing is sent", async () => {
   const { user } = form();
   await user.click(screen.getByRole("button", { name: "Create harness" }));
@@ -178,7 +186,7 @@ test("CloudHarnessForm › an OpenAI-compatible harness asks for its model's pri
   await user.click(screen.getByLabelText("Provider"));
   await user.click(await screen.findByRole("option", { name: "OpenAI-compatible" }));
   await user.type(screen.getByLabelText("Base URL"), "http://localhost:8080/v1");
-  await user.type(screen.getByLabelText("Model ID"), "qwen");
+  await typeModel(user, "qwen");
   const choice = screen.getByRole("radiogroup", { name: "Prices of qwen, per million tokens" });
   // Its own prices: each a dollar amount per million tokens.
   await user.click(within(choice).getByRole("radio", { name: "Its own prices" }));
@@ -295,7 +303,7 @@ test("CloudHarnessForm › a price refused once the harness and its budget are w
   await user.click(screen.getByLabelText("Provider"));
   await user.click(await screen.findByRole("option", { name: "OpenAI-compatible" }));
   await user.type(screen.getByLabelText("Base URL"), "http://localhost:8080/v1");
-  await user.type(screen.getByLabelText("Model ID"), "qwen");
+  await typeModel(user, "qwen");
   await user.click(screen.getByRole("radio", { name: "This endpoint doesn’t charge" }));
   const save = screen.getByRole<HTMLButtonElement>("button", { name: "Create harness" });
   await user.click(save);
@@ -434,7 +442,11 @@ test("HarnessSheet › Next presets the name, numbered past the workspace's, and
   expect(fake.harnesses.detect).toHaveBeenCalledWith({ kind: "anthropic", apiKey: "sk-ant-api03-secret" }, expect.anything());
   const name = await screen.findByLabelText<HTMLInputElement>("Name");
   expect(name.value).toBe("Anthropic (API) 3");
+  const picker = screen.getByRole("button", { name: /^Default model/ });
+  expect(picker.textContent).toBe("Claude Opus 5.5");
+  await user.click(picker);
   expect(screen.getByRole("button", { name: "Claude Opus 5.5" }).getAttribute("aria-pressed")).toBe("true");
+  await user.keyboard("{Escape}");
   // The key step's list is the form's: the provider isn't asked twice.
   expect(fake.harnesses.models).not.toHaveBeenCalled();
   const order = [
@@ -442,8 +454,7 @@ test("HarnessSheet › Next presets the name, numbered past the workspace's, and
     screen.getByText("Icon"),
     screen.getByLabelText("Provider"),
     screen.getByLabelText("API key"),
-    screen.getByRole("region", { name: "Default model" }),
-    screen.getByRole("region", { name: "Default effort" }),
+    picker,
     screen.getByLabelText("System prompt"),
     screen.getByLabelText("Max tokens (optional)"),
     await screen.findByRole("textbox", { name: "Monthly budget for this workspace" }),
@@ -488,5 +499,7 @@ test("HarnessSheet › back on the key's provider, the form has the detected mod
     await user.click(await screen.findByLabelText("Provider"));
     await user.click(await screen.findByRole("option", { name }));
   }
-  expect((await screen.findByRole("button", { name: "Claude Sonnet 5.5" })).getAttribute("aria-pressed")).toBe("true");
+  await vi.waitFor(() => expect(screen.getByRole("button", { name: /^Default model/ }).textContent).toBe("Claude Sonnet 5.5"));
+  await user.click(screen.getByRole("button", { name: /^Default model/ }));
+  expect(screen.getByRole("button", { name: "Claude Sonnet 5.5" }).getAttribute("aria-pressed")).toBe("true");
 });

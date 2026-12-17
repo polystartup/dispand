@@ -25,7 +25,7 @@ import { createEngine } from "../engine/cli-harness.ts";
 import { CliHarnessAdapter } from "../engine/cli-harness.ts";
 import { Engine } from "../engine/engine.ts";
 import { RoutingAdapter } from "../engine/routing-adapter.ts";
-import { answerText, RESUME_PROMPT } from "../engine/answers.ts";
+import { answerText, REPLIED, RESUME_PROMPT } from "../engine/answers.ts";
 import { STOPPED } from "../engine/errors.ts";
 import { CLOUD_SOURCE } from "../engine/harness.ts";
 import type { PlaceGate } from "../engine/places.ts";
@@ -1319,6 +1319,27 @@ test("request_approval denied gives the model the owner's words, and asks again 
   expect(second.payload).toMatchObject({ input: { message: "Archive it instead?" } });
   await engine.answer(second.id, { kind: "permission", decision: "allow" });
   await until(engine, runId, "succeeded");
+});
+
+test("a message answers the approval the chat waits on: nothing is approved, and the agent reads it once, at its next call", async () => {
+  const model = fakeModel(use("request_approval", { message: "Add three clerks?" }), say("Two, then."));
+  const { context, engine, workflow } = await setup(chat, { client: model.client });
+  const runId = await engine.startRun(workflow.id);
+  const q = await pendingQuestion(engine, runId);
+  await call(router.runs.sendChat, { runId, text: "Two are enough", answers: [q.id] }, { context: { ...context, engine } });
+  const next = await whenRun(engine, runId, async () => model.inputs[1]);
+  expect(next.items.slice(-2)).toMatchObject([
+    { role: "tool", result: `Denied: ${REPLIED}`, isError: true },
+    { role: "user", text: "Two are enough" },
+  ]);
+  await stepWhen(engine, runId, "n_chat", (s) => !s.working && s.turnStatus === "idle");
+  expect(model.inputs).toHaveLength(2);
+  const run = await call(router.runs.get, { runId }, { context });
+  expect(run.messages.filter((m) => m.text === "Two are enough")).toHaveLength(1);
+  // Told as an answer given by writing, without the words kept for the agent.
+  expect(run.questions[0]).toMatchObject({ status: "answered", replied: true, answer: { kind: "permission", decision: "deny" } });
+  expect(JSON.stringify(run.questions)).not.toContain(REPLIED.slice(0, 30));
+  expect(run.queue).toEqual([]);
 });
 
 test("request_approval without words, or with too many, is refused without a question", async () => {

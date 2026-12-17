@@ -42,8 +42,8 @@ what it said.
 ## Data
 
 The workspace's business data is in its **tables**: typed fields (text, long text, number, checkbox,
-date, URL, files, single select, and reference to a row of another table) and rows. Row values
-are keyed by field id (`tables_get` gives the ids).
+date, URL, files, single select, and reference to a row of another table) and rows. In your calls, name
+a field by its name (`tables_get` lists them); rows come back keyed by field id.
 
 A table can be made **primitive** (`tables_set_primitive`): every row created, updated or
 deleted then becomes an **event**, which can start agents' Jobs through a primitive trigger. A

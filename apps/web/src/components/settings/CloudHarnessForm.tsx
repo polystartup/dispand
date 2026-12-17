@@ -13,6 +13,7 @@ import { BudgetAsk, HarnessPrice, useSpendingAsks } from "./HarnessPrice.tsx";
 import { CLOUD_PROVIDERS, type CloudKey } from "./CloudKeyStep.tsx";
 import type { Harness } from "./HarnessSheet.tsx";
 import { HarnessIcon, ModelEffortPicker } from "./HarnessModelPicker.tsx";
+import { PickerField } from "./PickerPopup.tsx";
 import { FormField } from "./parts.tsx";
 
 type CloudHarness = Extract<Harness, { type: "cloud" }>;
@@ -340,28 +341,38 @@ function ModelField({
     staleTime: 60_000,
   });
   const hint = models.isError ? t("cloud.modelsFailed") : input ? undefined : t("cloud.enterKey");
+  const chosen = models.data?.find((m) => m.id === value)?.label ?? (value || t("cloud.chooseModel"));
   return (
     <div className="space-y-1">
-      <ModelEffortPicker
-        models={models.data ?? []}
-        model={value}
-        effort={effort}
-        showEffort={showEffort}
-        modelInputLabel={t("cloud.model")}
-        columnTitles={{ models: t("cloud.defaultModel"), reasoning: t("cloud.defaultEffort") }}
-        disabled={disabled}
-        modelInputProps={{
-          maxLength: 200,
-          "aria-required": true,
+      <PickerField
+        label={t("cloud.defaultModel")}
+        value={showEffort && effort ? `${chosen} · ${t(`cloud.${effort}`)}` : chosen}
+        className="w-[32rem]"
+        buttonProps={{
+          disabled,
           "aria-invalid": !!error,
           "aria-describedby": [error && id + "-error", hint && id + "-hint"].filter(Boolean).join(" ") || undefined,
         }}
-        onModelChange={(model, nextEffort) => {
-          onChange(model);
-          onEffortChange(nextEffort);
-        }}
-        onEffortChange={onEffortChange}
-      />
+      >
+        {(oneColumn) => (
+          <ModelEffortPicker
+            oneColumn={oneColumn}
+            models={models.data ?? []}
+            model={value}
+            effort={effort}
+            showEffort={showEffort}
+            modelInputLabel={t("cloud.model")}
+            modelMaxLength={200}
+            columnTitles={{ models: t("cloud.defaultModel"), reasoning: t("cloud.defaultEffort") }}
+            disabled={disabled}
+            onModelChange={(model, nextEffort) => {
+              onChange(model);
+              onEffortChange(nextEffort);
+            }}
+            onEffortChange={onEffortChange}
+          />
+        )}
+      </PickerField>
       {error && (
         <p id={id + "-error"} role="alert" className="text-[13px] text-danger">
           {error}

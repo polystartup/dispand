@@ -16,14 +16,14 @@ import {
   type TextMessagePartComponent,
   type ToolCallMessagePartComponent,
 } from "@assistant-ui/react";
-import { SHORT, type Answer } from "@dispand/runner-protocol";
+import type { Answer } from "@dispand/runner-protocol";
 import type { RecordResult } from "@dispand/domain/messages/record-result.ts";
 import { useIsMutating, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { ArrowDown, Check, ChevronDown, Copy, MessageSquare, Quote, Users, X } from "lucide-react";
 import { Collapsible } from "radix-ui";
 import { useTranslation } from "react-i18next";
-import { createContext, type ComponentProps, type ReactNode, type Ref, useCallback, useContext, useId, useMemo, useRef, useState } from "react";
+import { createContext, type ComponentProps, type ReactNode, type Ref, useCallback, useContext, useMemo, useRef, useState } from "react";
 import { orpc } from "../../lib/api.ts";
 import { useFormat } from "../../lib/format.ts";
 import {
@@ -48,7 +48,6 @@ import { pageOf, PageReady } from "../questions/PageProposal.tsx";
 import { ConsentPrompt } from "../questions/ConsentPrompt.tsx";
 import { approvalWords, QuestionForm } from "../questions/QuestionForm.tsx";
 import { Button } from "../ui/button.tsx";
-import { Textarea } from "../ui/textarea.tsx";
 import { AgentText } from "./AgentText.tsx";
 import { ChatLine, ChatMoved, pickedIn } from "./ChatMoved.tsx";
 import { ChatSpending } from "./ChatSpending.tsx";
@@ -191,6 +190,8 @@ function useAnsweredText(q: Question | undefined): string {
   const a = q?.answer;
   if (!a) return t("answered");
   if (a.kind === "consult") return a.outcome === "answered" ? t("consultAnswered") : t("consultNone");
+  // Their message follows in the thread.
+  if (q.replied) return name === null ? t("replied") : t("their.replied", { name });
   if (name !== null) {
     if (a.kind === "choice") return t("their.answered", { name, answers: format.list(Object.values(a.answers).flat()) });
     if (a.kind === "confirm-outputs") return t(a.confirmed ? "their.goAhead" : "their.notYet", { name });
@@ -276,6 +277,7 @@ const QuestionPart: ToolCallMessagePartComponent<{ questionId: string }> = ({ ar
           busy={answer.isPending}
           error={answer.error && !conflict ? answer.error.message : null}
           onAnswer={theirs ? undefined : onAnswer}
+          inChat
         />
       )}
     </div>
@@ -300,6 +302,7 @@ function ProposalCard({ question, children, ref }: { question: Question; childre
       {stack && stack.length > 1 && (
         <p className="mr-6 px-1 text-[13px] text-muted">
           {t("proposalStack", { count: stack.length })} · {t("awaiting", { count: awaiting })}
+          {awaiting > 1 && question.waitsFor === undefined && <> · {t("replyAnswersAll")}</>}
         </p>
       )}
       <section
@@ -331,85 +334,18 @@ function ProposalCard({ question, children, ref }: { question: Question; childre
   );
 }
 
+/** A change is asked for by writing in the conversation, which approves nothing (`ChatComposer`). */
 function ProposalDecisions({ busy, onAnswer }: { busy: boolean; onAnswer: (value: Answer) => void }) {
-  const { t } = useTranslation(["questions", "common"]);
-  const [feedback, setFeedback] = useState<string | null>(null);
-  const trigger = useRef<HTMLButtonElement>(null);
-  const editorId = useId();
-  const format = useFormat();
-  const message = feedback?.trim() ?? "";
-  const tooLong = message.length > SHORT;
-  function cancel() {
-    setFeedback(null);
-    trigger.current?.focus({ preventScroll: true });
-    // Back into view if the person scrolled away from it, moving no further than that takes.
-    trigger.current?.scrollIntoView({ block: "nearest" });
-  }
+  const { t } = useTranslation("questions");
   return (
-    <>
-      <div className="flex flex-wrap gap-2">
-        <Button disabled={busy || feedback !== null} onClick={() => onAnswer({ kind: "permission", decision: "allow" })}>
-          {t("approve")}
-        </Button>
-        <Button
-          ref={trigger}
-          variant="outline"
-          disabled={busy}
-          aria-expanded={feedback !== null}
-          aria-controls={feedback !== null ? editorId : undefined}
-          onClick={() => (feedback === null ? setFeedback("") : cancel())}
-        >
-          {t("proposal.requestChanges")}
-        </Button>
-        <Button variant="ghost" disabled={busy || feedback !== null} onClick={() => onAnswer({ kind: "permission", decision: "deny" })}>
-          {t("proposal.decline")}
-        </Button>
-      </div>
-      {feedback !== null && (
-        // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- Escape from any of the form's controls cancels it
-        <form
-          id={editorId}
-          className="space-y-2 rounded-lg bg-soft p-3"
-          onKeyDown={(e) => {
-            if (e.key === "Escape" && !e.nativeEvent.isComposing && !busy) {
-              e.preventDefault();
-              cancel();
-            }
-          }}
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (!busy && message && !tooLong) onAnswer({ kind: "permission", decision: "deny", message });
-          }}
-        >
-          <label className="block space-y-2">
-            <span>{t("proposal.feedback")}</span>
-            <Textarea
-              // eslint-disable-next-line jsx-a11y/no-autofocus -- focus moves into the editor the person asked for
-              autoFocus
-              disabled={busy}
-              aria-invalid={tooLong || undefined}
-              aria-describedby={tooLong ? `${editorId}-limit` : undefined}
-              value={feedback}
-              onChange={(e) => setFeedback(e.target.value)}
-            />
-          </label>
-          {tooLong && (
-            <p id={`${editorId}-limit`} role="alert" className="text-sm text-danger">
-              {t("proposal.feedbackTooLong", { max: format.number(SHORT) })}
-            </p>
-          )}
-          <div className="flex flex-wrap gap-2">
-            <Button type="submit" disabled={busy || !message || tooLong}>
-              {t("proposal.sendFeedback")}
-            </Button>
-            {/* On the editor's `soft` panel, a ghost button's own `soft` hover would not show. */}
-            <Button type="button" variant="ghost" className="hover:bg-surface" disabled={busy} onClick={cancel}>
-              {t("common:actions.cancel")}
-            </Button>
-          </div>
-        </form>
-      )}
-    </>
+    <div className="flex flex-wrap gap-2">
+      <Button disabled={busy} onClick={() => onAnswer({ kind: "permission", decision: "allow" })}>
+        {t("approve")}
+      </Button>
+      <Button variant="ghost" disabled={busy} onClick={() => onAnswer({ kind: "permission", decision: "deny" })}>
+        {t("proposal.decline")}
+      </Button>
+    </div>
   );
 }
 

@@ -335,7 +335,7 @@ const ALLOWED: [string, string, string, number, Kind][] = [
   [
     "engine/question-flow.ts",
     "QuestionFlow.recordAnswer",
-    'const actor: Exclude<EventActor, { type: "step" }> = by?.type === "agent" ? { type: "job", runId: by.runId } : by?.type === "user" ? by : q.ownerId ? { type: "user", userId: q.ownerId } : { type: "job", runId: q.runId };',
+    'const actor: Exclude<EventActor, { type: "step" }> = by?.type === "agent" ? { type: "job", runId: by.runId } : by?.type === "user" ? { type: "user", userId: by.userId } : q.ownerId ? { type: "user", userId: q.ownerId } : { type: "job", runId: q.runId };',
     1,
     "identity",
   ],

@@ -11,7 +11,7 @@ import { inJobTrace, meter, recordError, spanEvent, tracer, withJob } from "../t
 import { answerText } from "./answers.ts";
 import { takeBackAnswer } from "./consulting.ts";
 import { deliveryProblem, failed } from "./consults.ts";
-import type { HarnessAdapter } from "./harness.ts";
+import { type HarnessAdapter, steering } from "./harness.ts";
 import { admitted, type PlaceGate, type PlaceWork } from "./places.ts";
 import { rootGoing } from "./roots.ts";
 import { owesSteeredStart } from "./steering.ts";
@@ -175,7 +175,8 @@ export class Delivery {
    * go now, decided as things are then. Only once its runner's catch-up has decided the session (it may be
    * lost), on a slot, once its start is written; for each kind owed, once its gate admits it (refused, it
    * writes nothing, not even a hold). Then in its runner's order: the rows its adapter numbered first, in their
-   * numbers' order (a runner takes them so, and refuses a gap), then the others, answers first. Each goes in the
+   * numbers' order (a runner takes them so, and refuses a gap), then the others, answers first but for a message that
+   * joins the turn beside its tools. Each goes in the
    * session's write turn (`inTurn`), where every start of it is decided and written, before it or after it (a
    * resume may carry it): once its root goes on and its organization may be used (`going`), read again and written.
    */
@@ -190,15 +191,18 @@ export class Delivery {
     const owed = await undeliveredMessages(this.db, stepId);
     if (!answers.length && !owed.length) return;
     const place = { id: stepId, sessionId };
+    // A message joining the turn goes before the answers where it cuts no tool: the turn they let go on has it at its next call.
+    const beside =
+      answers.length && owed.length && step.harness && !steering(step.harness).interruptsTools ? await this.steeringNow(stepId) : new Set<string>();
     const rows = [
-      ...(answers.length && (!this.gate || (await this.admits("answer", place))) ? answers.map((q) => ({ n: q.input, q })) : []),
-      ...(owed.length && (!this.gate || (await this.admits("message", place))) ? owed.map((m) => ({ n: m.input, m })) : []),
+      ...(answers.length && (!this.gate || (await this.admits("answer", place))) ? answers.map((q) => ({ n: q.input, first: false, q })) : []),
+      ...(owed.length && (!this.gate || (await this.admits("message", place))) ? owed.map((m) => ({ n: m.input, first: beside.has(m.id), m })) : []),
     ];
     const order = (n: number | null) => n ?? Number.MAX_SAFE_INTEGER;
     // A row that failed (a database error) is logged, the rest tried, then the pass fails with it: a caller waiting for
     // the pass (`deliver`) learns the work isn't done, and calls again.
     let failed: { error: unknown } | undefined;
-    for (const row of rows.sort((a, b) => order(a.n) - order(b.n))) {
+    for (const row of rows.sort((a, b) => order(a.n) - order(b.n) || Number(b.first) - Number(a.first))) {
       // A numbered row not written stops the pass: the runner takes them in order. An unnumbered one's next goes on.
       // Each goes only while its root goes on: a refusal that comes while one is written holds the rest.
       const goOn = await this.inTurn(
@@ -214,6 +218,15 @@ export class Delivery {
       if (!goOn) break;
     }
     if (failed) throw failed.error;
+  }
+
+  /** The step's messages on their way into its running turn (`Chats.steer`). */
+  private async steeringNow(stepId: string): Promise<Set<string>> {
+    const rows = await this.db
+      .select({ id: chatQueue.id })
+      .from(chatQueue)
+      .where(and(eq(chatQueue.stepRunId, stepId), eq(chatQueue.state, "steering")));
+    return new Set(rows.map((r) => r.id));
   }
 
   /**
