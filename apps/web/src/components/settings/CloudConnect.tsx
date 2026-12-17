@@ -8,6 +8,7 @@ import { useWorkspaces } from "../../lib/workspace.tsx";
 import { cloudInput, NO_EFFORT } from "./cloud-harness-input.ts";
 import { type CloudKey, CloudKeyStep } from "./CloudKeyStep.tsx";
 import { ModelEffortPicker } from "./HarnessModelPicker.tsx";
+import { PickerField } from "./PickerPopup.tsx";
 
 /** What a refused key step says, in the page's words: the provider's refusal, or a key that looks like another provider's. */
 function keyError(t: TFunction<["assistant", "harnesses"]>, key: CloudKey): string {
@@ -89,16 +90,26 @@ export function CloudConnect({
   return (
     <CloudKeyStep inline={inline} onNext={connect} submitLabel={t("connect")} error={error}>
       {listed && (
-        <ModelEffortPicker
-          models={listed.models}
-          model={model}
-          effort={null}
-          showEffort={false}
-          modelInputLabel={t("harnesses:cloud.model")}
-          columnTitles={{ models: t("harnesses:cloud.defaultModel") }}
-          onModelChange={setModel}
-          onEffortChange={() => undefined}
-        />
+        <PickerField
+          label={t("harnesses:cloud.defaultModel")}
+          value={listed.models.find((m) => m.id === model)?.label ?? (model || t("harnesses:cloud.chooseModel"))}
+          className="w-80"
+        >
+          {(oneColumn) => (
+            <ModelEffortPicker
+              oneColumn={oneColumn}
+              models={listed.models}
+              model={model}
+              effort={null}
+              showEffort={false}
+              modelInputLabel={t("harnesses:cloud.model")}
+              modelMaxLength={200}
+              columnTitles={{ models: t("harnesses:cloud.defaultModel") }}
+              onModelChange={setModel}
+              onEffortChange={() => undefined}
+            />
+          )}
+        </PickerField>
       )}
     </CloudKeyStep>
   );

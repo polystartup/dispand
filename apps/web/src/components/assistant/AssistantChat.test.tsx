@@ -611,7 +611,9 @@ test("first run: a key no default model is found for shows the Model field befor
   const { user } = mount(undefined, "owner");
   await user.type(await screen.findByLabelText("API key"), "sk-ant-api03-secret");
   await user.click(screen.getByRole("button", { name: "Connect" }));
-  await user.click(await screen.findByRole("button", { name: "GPT X" }));
+  await user.click(await screen.findByRole("button", { name: /^Default model/ }));
+  await user.click(screen.getByRole("button", { name: "GPT X" }));
+  await user.keyboard("{Escape}");
   expect(fake.harnesses.create).not.toHaveBeenCalled();
   await user.click(screen.getByRole("button", { name: "Connect" }));
   await waitFor(() => expect(fake.agents.ensureAssistant).toHaveBeenCalledWith({ harnessId: "harness_new" }, expect.anything()));

@@ -93,9 +93,10 @@ test("a runner pairs, a harness goes online and an agent is created", async ({ p
   await expect(sheet.getByRole("button", { name: "Create harness" })).toBeDisabled();
   await sheet.getByLabel("CLI", { exact: true }).click();
   await page.getByRole("option", { name: "Claude Code" }).click();
-  await sheet.getByRole("button", { name: "Medium", exact: true }).click();
-  await sheet.getByRole("button", { name: "Medium", exact: true }).scrollIntoViewIfNeeded();
-  await sheet.screenshot({ path: test.info().outputPath("harness-settings-picker.png"), animations: "disabled" });
+  await sheet.getByRole("button", { name: /^Default model/ }).click();
+  await page.getByRole("button", { name: "Medium", exact: true }).click();
+  await page.screenshot({ path: test.info().outputPath("harness-settings-picker.png"), animations: "disabled" });
+  await page.keyboard.press("Escape");
   await sheet.getByRole("button", { name: "Create harness" }).click();
 
   const row = page.getByRole("button", { name: /Claude on Workstation/ });
@@ -107,7 +108,7 @@ test("a runner pairs, a harness goes online and an agent is created", async ({ p
   await hydrated(page);
   // Not "Writer": that is the agent `writer()` makes, and a spec picking it must find one.
   await page.getByLabel("Name").fill("Note taker");
-  await expect(page.getByRole("button", { name: /^Claude on Workstation ·/ })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("button", { name: /^Model Claude on Workstation ·/ })).toBeVisible();
   await page.getByLabel("System prompt").fill("You take short, clear notes.");
   await page.getByRole("button", { name: "Create agent" }).click();
   // A new agent goes back to the list, which offers the next step.
@@ -223,7 +224,9 @@ test("a cloud harness lists its provider's models, and its key is never shown ag
     // Next asks the server for its catalog, with the key not saved yet.
     await sheet.getByRole("button", { name: "Next" }).click();
     await sheet.getByLabel("Name").fill("Local LLM");
-    await sheet.getByRole("button", { name: "local-model", exact: true }).click();
+    await sheet.getByRole("button", { name: /^Default model/ }).click();
+    await page.getByRole("button", { name: "local-model", exact: true }).click();
+    await page.keyboard.press("Escape");
     await sheet.getByRole("button", { name: "Create harness" }).click();
 
     const row = page.getByRole("button", { name: /Local LLM/ });
@@ -247,7 +250,7 @@ test("a Codex harness shows its runner's Codex version and sign-in, and only Cod
   const sheet = page.getByRole("dialog");
   await sheet.getByRole("button", { name: /^CLI/ }).click();
   await sheet.getByLabel("Name").fill("Codex on Workstation");
-  await sheet.getByLabel("CLI").click();
+  await sheet.getByLabel("CLI", { exact: true }).click();
   await page.getByRole("option", { name: "Codex" }).click();
   await sheet.getByLabel("Runner").click();
   await page.getByRole("option", { name: "Add a runner…" }).click();

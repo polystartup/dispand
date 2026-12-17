@@ -16,6 +16,8 @@ export function usePhone() {
       return () => query.removeEventListener("change", changed);
     },
     () => window.matchMedia(PHONE).matches,
+    // The server has no screen: it renders the wide layout, and a phone switches after hydration.
+    () => false,
   );
 }
 
@@ -61,9 +63,10 @@ export function PhoneSheetContent({
   );
 }
 
-/** The summary of the chat's settings, or the full-width picker of one of them. */
+/** The summary of the settings, or the full-width list of one of them: a single one opens straight on its list. */
 export function PhoneSettings({
   rows,
+  title,
   status,
   query,
   search,
@@ -73,6 +76,8 @@ export function PhoneSettings({
   scope,
   alerts,
 }: Parameters<OneColumn["render"]>[0] & {
+  /** The summary's heading. */
+  title: string;
   column: Column | null;
   onColumn: (column: Column | null) => void;
   /** The row last opened, which takes the focus back. */
@@ -84,7 +89,7 @@ export function PhoneSettings({
   const { t } = useTranslation(["assistant", "agents"]);
   const back = useRef<HTMLButtonElement>(null);
   const buttons = useRef(new Map<Column, HTMLButtonElement>());
-  const current = rows.find((r) => r.column === column);
+  const current = rows.length === 1 ? rows[0] : rows.find((r) => r.column === column);
   const searched = current?.column === "agents" || current?.column === "models" ? current.column : null;
   useEffect(() => {
     if (column) {
@@ -95,13 +100,13 @@ export function PhoneSettings({
   return (
     <>
       <div className="flex min-h-14 shrink-0 items-center gap-1 border-b border-line px-2">
-        {current && (
+        {current && rows.length > 1 && (
           <Button ref={back} type="button" variant="ghost" className="gap-1 px-2" onClick={() => onColumn(null)}>
             <ChevronLeft aria-hidden />
             {t("back")}
           </Button>
         )}
-        <SheetTitle className="min-w-0 flex-1 truncate px-2 text-base">{current ? t(`rows.${current.column}`) : t("conversationPicker")}</SheetTitle>
+        <SheetTitle className="min-w-0 flex-1 truncate px-2 text-base">{current && rows.length > 1 ? t(`rows.${current.column}`) : title}</SheetTitle>
         <SheetClose asChild>
           <Button type="button" variant="ghost" className="text-accent">
             {t("done")}

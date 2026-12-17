@@ -18,6 +18,10 @@ import type { MessageFile } from "../db/schema.ts";
 import { oneLine } from "../text.ts";
 import type { MessageRow, QuestionRow } from "./views.ts";
 
+/** What the agent is told of an approval its person answered by writing in the conversation (`QuestionFlow.reply`): their message goes to it as itself. */
+export const REPLIED =
+  "They wrote a message in the conversation instead of approving: nothing was approved. Their message is their answer and comes as a message of its own, maybe not the next one: if you don't have it yet, end your turn and it will. Once you have read it, go on from it, and ask again for whatever still needs an approval.";
+
 /** Sent as the first message of a session resumed after its runner lost it. */
 export const RESUME_PROMPT = "Dispand reconnected after an interruption. Continue where you left off.";
 

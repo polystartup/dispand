@@ -29,9 +29,10 @@ const NO_VALUE: ReadonlySet<FilterOp> = new Set(["empty", "not-empty", "checked"
 /** Whether the op compares with a value (`empty`, `checked`... don't). */
 export const takesValue = (op: FilterOp) => !NO_VALUE.has(op);
 
-export const Filter = z.object({ fieldId: z.string().max(64), op: z.enum(FILTER_OP_NAMES), value: StorableText(10_000).optional() });
+// `fieldId`: an agent may give a name (`platform/field-names.ts`), so as long as a name may be.
+export const Filter = z.object({ fieldId: z.string().max(100), op: z.enum(FILTER_OP_NAMES), value: StorableText(10_000).optional() });
 export type Filter = z.infer<typeof Filter>;
-export const Sort = z.object({ fieldId: z.string().max(64), dir: z.enum(["asc", "desc"]) });
+export const Sort = z.object({ fieldId: z.string().max(100), dir: z.enum(["asc", "desc"]) });
 export type Sort = z.infer<typeof Sort>;
 export const RowQuery = z.object({ filters: z.array(Filter).max(20).default([]), sort: z.array(Sort).max(3).default([]) });
 export type RowQuery = z.infer<typeof RowQuery>;

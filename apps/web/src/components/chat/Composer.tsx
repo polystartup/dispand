@@ -22,7 +22,8 @@ type Props = {
   locked?: string | null;
   /** The workspace reads what is sent here. */
   shared?: boolean;
-  waiting?: "question" | "proposal";
+  /** What waits above: a question, answered there alone, or approvals (how many), which a message answers too, approving none. */
+  waiting?: "question" | { approvals: number };
   /** Set when none of what waits is the reader's to answer: whom it waits for, or null when no name can be given. */
   waitsFor?: string | null;
   busy: boolean;
@@ -42,7 +43,7 @@ function WaitingHint({ open, waiting, waitsFor }: Pick<Props, "open" | "waiting"
   if (waitsFor === null) return t("waitsForOther");
   // Closed, what still waits is a checkpoint's Approval, which can outlive its run: its answer decides the root's work.
   if (!open) return t("answerAboveOver");
-  return t(waiting === "proposal" ? "draftWhileWaiting" : "answerAbove");
+  return typeof waiting === "object" ? t("replyAnswers", { count: waiting.approvals }) : t("answerAbove");
 }
 
 export function ChatComposer({
