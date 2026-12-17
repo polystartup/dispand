@@ -266,7 +266,7 @@ function Conversation({
     <Frame
       title={title}
       label={t("chat", { assistant: assistantName })}
-      line={runId ? <WhoReads key={runId} runId={runId} agent={assistantName} /> : <PrivateLine />}
+      line={runId ? <WhoReads key={runId} runId={runId} agent={assistantName} beside /> : <PrivateLine />}
       picker={triggerPicker}
       onNew={() => open(NEW_CONVERSATION)}
     >
@@ -287,6 +287,10 @@ function Conversation({
     </Frame>
   );
 }
+
+/** The page's header: one row, its title in line with the messages' text. */
+const bar = "relative flex min-h-13 shrink-0 items-center gap-1 pr-3 pl-4 sm:gap-2 md:min-h-14";
+const barTitle = "truncate text-[15px] font-semibold md:text-base";
 
 /** A conversation's page: its title, who reads it, a new one, and the whole page for it. */
 function Frame({
@@ -316,20 +320,20 @@ function Frame({
   }, [expanded]);
   return (
     <div className={expanded ? "fixed inset-0 z-40 flex h-dvh flex-col bg-surface" : "flex min-h-0 flex-1 flex-col bg-surface"}>
-      <header className={`relative flex min-h-16 shrink-0 items-center gap-1 px-3 sm:gap-2 ${expanded ? "spectrum-header" : "border-b border-line"}`}>
-        <div className="flex min-w-0 flex-1 flex-col justify-center">
-          <h1 className="truncate text-sm font-semibold min-[521px]:text-base" title={title}>
-            {title}
-          </h1>
-          {line}
-          {picker}
-        </div>
+      <header className={`${bar} max-md:flex-wrap ${expanded ? "spectrum-header" : "border-b border-line"}`}>
+        <h1 className={`min-w-0 flex-1 ${barTitle}`} title={title}>
+          {title}
+        </h1>
+        {picker && <div className="flex min-w-0 max-md:order-last max-md:basis-full max-md:pb-2">{picker}</div>}
+        <div className="flex max-w-1/2 shrink-0">{line}</div>
         <Button variant="ghost" size="icon" aria-label={t("newConversation")} onClick={onNew}>
           <MessageSquarePlus aria-hidden />
         </Button>
         <Button
           variant="ghost"
           size="icon"
+          // A phone has no sidebar to cover; a page expanded before it got this narrow can still be restored.
+          className={expanded ? undefined : "max-md:hidden"}
           aria-label={expanded ? t("exitFullPage") : t("fullPage")}
           aria-pressed={expanded}
           onClick={() => setExpanded(!expanded)}
@@ -352,7 +356,7 @@ function ReadConversation({ row, onNew }: { row: Row; onNew: () => void }) {
   const { t } = useTranslation(["assistant", "shell"]);
   const name = row.agentName ?? t("shell:history.unknownAgent");
   return (
-    <Frame title={row.title ?? t("newChat")} label={t("chat", { assistant: name })} line={<WhoReads runId={row.id} agent={name} />} onNew={onNew}>
+    <Frame title={row.title ?? t("newChat")} label={t("chat", { assistant: name })} line={<WhoReads runId={row.id} agent={name} beside />} onNew={onNew}>
       <ChatPanel surfaceKey={`conversation:${row.id}`} runId={row.id} onRunStarted={nothingStarts} pickerAgentId={row.agentId ?? undefined} readOnly={name} />
     </Frame>
   );
@@ -372,8 +376,8 @@ function Unavailable({ run, onNew }: { run: string; onNew: () => void }) {
   }, [client, run]);
   return (
     <div className="flex min-h-0 flex-1 flex-col bg-surface">
-      <header className="flex min-h-16 shrink-0 items-center border-b border-line px-3">
-        <h1 className="text-sm font-semibold min-[521px]:text-base">{t("unavailableTitle")}</h1>
+      <header className={`${bar} border-b border-line`}>
+        <h1 className={barTitle}>{t("unavailableTitle")}</h1>
       </header>
       <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-4 overflow-y-auto px-4 py-6 text-center">
         <p ref={sentence} tabIndex={-1} className="max-w-md text-[15px] outline-none">
@@ -391,11 +395,9 @@ function Unavailable({ run, onNew }: { run: string; onNew: () => void }) {
 function FirstMeeting({ title, actions, greeting, children }: { title: string; actions?: ReactNode; greeting?: ReactNode; children?: ReactNode }) {
   return (
     <div className="flex min-h-0 flex-1 flex-col bg-surface">
-      <header className="flex min-h-16 shrink-0 items-center justify-between gap-3 border-b border-line px-3">
-        <div>
-          <h1 className="text-sm font-semibold min-[521px]:text-base">{title}</h1>
-          <PrivateLine />
-        </div>
+      <header className={`${bar} border-b border-line`}>
+        <h1 className={`mr-auto shrink-0 ${barTitle}`}>{title}</h1>
+        <PrivateLine />
         {actions}
       </header>
       <div className="flex min-h-0 flex-1 flex-col items-center justify-center-safe overflow-y-auto px-4 py-6">
