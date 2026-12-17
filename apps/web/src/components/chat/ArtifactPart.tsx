@@ -1,6 +1,6 @@
 import type { ToolCallMessagePartComponent } from "@assistant-ui/react";
 import type { ArtifactRef } from "@dispand/domain/messages/record-result.ts";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useIsMutating, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useThemeTokens, useWidget } from "generative-frame/react";
 import { Code, Maximize2, Minimize2, Play, Square } from "lucide-react";
 import { createContext, useContext, useEffect, useRef, useState } from "react";
@@ -64,11 +64,17 @@ export const ArtifactPart: ToolCallMessagePartComponent<Record<string, never>, A
   const id = result?.artifactId ?? "";
   const client = useQueryClient();
   const asked = orpc.artifacts.consent.queryOptions({ input: { id } });
-  // Asked again at each visit, never from the last one's cache: it may have been stopped elsewhere since.
-  const consent = useQuery({ ...asked, enabled: !!result && seen, staleTime: Infinity, gcTime: 0 });
-  const running = seen && consent.data === true;
   // One at a time, so the last choice is the one kept.
-  const save = useMutation({ ...orpc.artifacts.setConsent.mutationOptions(), scope: { id: `artifact-consent-${id}` } });
+  const scope = { id: `artifact-consent-${id}` };
+  const save = useMutation({ ...orpc.artifacts.setConsent.mutationOptions(), scope });
+  // A Stop from the last visit may still be on its way: asked before it is saved, the server would say Run.
+  const saving = useIsMutating({ predicate: (mutation) => mutation.options.scope?.id === scope.id }) > 0;
+  // Asked again at each visit, never from the last one's cache: it may have been stopped elsewhere since.
+  const consent = useQuery({ ...asked, enabled: !!result && seen && !saving, staleTime: Infinity, gcTime: 0 });
+  const running = seen && consent.data === true;
+  // The server still lets it run: the button stays Stop, to try again without running it.
+  const stopFailed = save.isError && !save.variables.given;
+  const stops = running || stopFailed;
   // Here at once, whatever becomes of the save: what is stopped stops.
   const choose = async (given: boolean) => {
     setFailed(false);
@@ -103,7 +109,7 @@ export const ArtifactPart: ToolCallMessagePartComponent<Record<string, never>, A
       )}
       {save.isError && (
         <p role="alert" className="text-danger">
-          {t("artifactNotSaved")}
+          {t(stopFailed ? "artifactStopNotSaved" : "artifactNotSaved")}
         </p>
       )}
     </>
@@ -119,9 +125,9 @@ export const ArtifactPart: ToolCallMessagePartComponent<Record<string, never>, A
         </div>
         {/* One button for both, so it keeps the focus; none until its reader's choice is known (or can't be read). */}
         {(consent.isSuccess || consent.isError) && (
-          <Button size="sm" variant={running ? "outline" : "default"} onClick={() => (running ? void choose(false) : setConfirming(true))}>
-            {running ? <Square aria-hidden /> : <Play aria-hidden />}
-            {t(running ? "artifactStop" : "artifactRun")}
+          <Button size="sm" variant={stops ? "outline" : "default"} onClick={() => (stops ? void choose(false) : setConfirming(true))}>
+            {stops ? <Square aria-hidden /> : <Play aria-hidden />}
+            {t(stops ? "artifactStop" : "artifactRun")}
           </Button>
         )}
         {running && (
