@@ -103,6 +103,9 @@ test("a page that reads says which tables, by name, and that its preview uses ex
   cleanup();
   show(<ProposalSummary proposal={proposal([build("<p>Stock</p>", { read: "all" })])} />);
   expect(screen.getByText("Read every table in this workspace, tables made later included")).toBeTruthy();
+  cleanup();
+  show(<ProposalSummary proposal={proposal([build("<p>Stock</p>", { read: ["table_1", "tbl_gone"] })])} />);
+  expect(screen.getByText("Read Stock and Deleted table")).toBeTruthy();
 });
 
 test("a page that can't be shown says not to approve it, and a decided one isn't run again", () => {
