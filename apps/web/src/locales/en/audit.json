@@ -60,6 +60,7 @@
       "ended": "Consult ended"
     },
     "conversation": {
+      "setupPostponed": "Setup taken out of the Inbox",
       "shared": "Conversation shared with the workspace",
       "stepDeclined": "Setup step the person can’t do",
       "stepTicked": "Setup step ticked",

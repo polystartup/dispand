@@ -59,9 +59,10 @@ export type AskedStep = Pick<typeof setupSteps.$inferSelect, "id" | "title" | "n
 /** Whether an asked step still holds the setup back: a required one not done, unless its person can't and the agent said what it does instead. */
 export const holdsBack = (s: AskedStep): boolean => s.required && s.state !== "done" && !(s.state === "cant" && s.otherwise !== null);
 
-const askedSteps = (db: PlatformApp["db"], runId: string): Promise<AskedStep[]> =>
+const askedSteps = (db: PlatformApp["db"], runIds: string[]): Promise<(AskedStep & { runId: string })[]> =>
   db
     .select({
+      runId: setupSteps.runId,
       id: setupSteps.id,
       title: setupSteps.title,
       note: setupSteps.note,
@@ -72,7 +73,7 @@ const askedSteps = (db: PlatformApp["db"], runId: string): Promise<AskedStep[]> 
       changedAt: setupSteps.changedAt,
     })
     .from(setupSteps)
-    .where(eq(setupSteps.runId, runId))
+    .where(inArray(setupSteps.runId, runIds))
     .orderBy(asc(setupSteps.position));
 
 /** Where Readiness reads what runs now: the rows, and which runners are connected. */
@@ -113,20 +114,12 @@ const toolStep = (t: typeof tools.$inferSelect): SetupStep => ({
   ...(signInOf(t) === "connected" ? { refused: true as const } : {}),
 });
 
-/**
- * The drafts of `drafts` (`agents_draft` items) still waiting: a draft is set up while its plugin
- * records a live agent made for it, and that agent then counts as made (added to `agentIds`) and its draft as `done`.
- */
-async function draftsWaiting(
-  db: ReadinessApp["db"],
-  workspaceId: string,
-  drafts: { plugin: string; name: unknown }[],
-  agentIds: Set<string>,
-  done: DoneStep[],
-): Promise<{ name: string; harness: "cli" | "cloud"; pluginId: string }[]> {
-  if (drafts.length === 0) return [];
-  // A draft is set up once its plugin records an agent made for it (by an approved proposal or a manager's setup): that agent counts as made.
-  const draftPlugins = await db
+type Draft = { plugin: string; name: unknown };
+
+/** The generated plugins that hold `drafts`, and when each agent their setups recorded, if still there, was made. */
+async function draftPluginsOf(db: ReadinessApp["db"], workspaceId: string, drafts: Draft[]) {
+  if (drafts.length === 0) return { plugins: [], live: new Map<string, Date>() };
+  const rows = await db
     .select({ id: plugins.id, name: plugins.name, created: plugins.created, definitions: plugins.definitions })
     .from(plugins)
     .where(
@@ -137,25 +130,30 @@ async function draftsWaiting(
       ),
     );
   // Set up while the agent its plugin records for it is there; deleted since, it is a draft again.
-  const recorded = draftPlugins.flatMap((p) => Object.values(p.created.from ?? {}));
+  const recorded = rows.flatMap((p) => Object.values(p.created.from ?? {}));
   const live = recorded.length
-    ? new Map(
-        (
-          await db
-            .select({ id: agents.id, createdAt: agents.createdAt })
-            .from(agents)
-            .where(and(eq(agents.workspaceId, workspaceId), inArray(agents.id, recorded)))
-        ).map((a) => [a.id, a.createdAt] as const),
-      )
-    : new Map<string, Date>();
+    ? await db
+        .select({ id: agents.id, createdAt: agents.createdAt })
+        .from(agents)
+        .where(and(eq(agents.workspaceId, workspaceId), inArray(agents.id, recorded)))
+    : [];
+  return { plugins: rows, live: new Map(live.map((a) => [a.id, a.createdAt] as const)) };
+}
+
+/**
+ * The drafts of `drafts` (`agents_draft` items) still waiting: a draft is set up while its plugin
+ * records a live agent made for it (by an approved proposal or a manager's setup), and that agent then counts as made
+ * (added to `agentIds`) and its draft as `done`.
+ */
+function draftsWaiting(drafts: Draft[], held: Awaited<ReturnType<typeof draftPluginsOf>>, agentIds: Set<string>, done: DoneStep[]) {
   const waitingDrafts: { name: string; harness: "cli" | "cloud"; pluginId: string }[] = [];
   for (const draft of drafts) {
-    const plugin = draftPlugins.find((p) => p.name === generatedName(draft.plugin));
+    const plugin = held.plugins.find((p) => p.name === generatedName(draft.plugin));
     const definition = plugin?.definitions.agents.find((d) => typeof draft.name === "string" && d.name.toLowerCase() === draft.name.toLowerCase());
     // Its plugin or definition removed by a manager: nothing waits for it.
     if (!plugin || !definition) continue;
     const setUp = plugin.created.from?.[`agent:${definition.name}`];
-    const madeAt = setUp && live.get(setUp);
+    const madeAt = setUp && held.live.get(setUp);
     if (setUp && madeAt) {
       agentIds.add(setUp);
       if (!done.some((d) => d.id === setUp)) done.push({ kind: "draft", id: setUp, name: definition.name, at: madeAt });
@@ -166,160 +164,184 @@ async function draftsWaiting(
   return waitingDrafts;
 }
 
-/** What `runId`'s applied proposals made or changed, and what of it can't run yet. */
-export function setupReadiness(app: ReadinessApp, workspaceId: string, runId: string): Promise<Readiness> {
-  const { db } = app;
-  return inSpan(traces, "platform.setup_readiness", { "dispand.job.id": runId }, errorKind, async (span) => {
-    const applied = await db
-      .select({ items: proposals.items, plugin: proposals.plugin })
-      .from(proposals)
-      .where(and(eq(proposals.runId, runId), eq(proposals.status, "approved")))
-      .orderBy(asc(proposals.createdAt), asc(proposals.id));
-    const agentIds = new Set<string>();
-    const toolIds = new Set<string>();
-    const triggerIds = new Set<string>();
-    const drafts: { plugin: string; name: unknown }[] = [];
-    let title: string | null = null;
-    let first: string | null = null;
-    let made = false;
-    // Unmade items, as of their proposal's last apply (`since`), and made items, as of their own.
-    const unmade: { tool: string; name: string | null; refused: boolean; since: string; proposal: number }[] = [];
-    const madeItems: { tool: string; usedAt: string; proposal: number }[] = [];
-    for (const [index, proposal] of applied.entries()) {
-      // A skill search sets nothing up, and is a proposal of its own (`createProposal`): such a proposal is skipped.
-      const items = proposal.items.filter((item) => item.tool !== "skills_search");
-      // Applied: one item at least taken, by proposal_apply or a direct call.
-      const since = items.reduce((last, item) => (item.usedAt && item.usedAt > last ? item.usedAt : last), "");
-      if (!since) continue;
-      // Made: taken and ended without a refusal (an item still being made is `pending`).
-      const done = items.filter((item) => item.usedAt !== undefined && !item.failed && !item.pending);
-      for (const item of items)
-        if (done.includes(item)) madeItems.push({ tool: item.tool, usedAt: item.usedAt!, proposal: index });
-        // A refusal stands as of its own apply; a later item of the proposal applied after it doesn't move it.
-        else
-          unmade.push({
-            tool: item.tool,
-            name: id((item.input as { name?: unknown } | null)?.name),
-            refused: item.failed === true,
-            since: (item.failed && item.usedAt) || since,
-            proposal: index,
-          });
-      if (done.length === 0) continue;
-      made = true;
-      first ??= proposal.plugin;
-      if (title === null && done.some((item) => item.tool === "agents_draft" || ["agent", "table", "trigger"].includes(CREATES[item.tool] ?? "")))
-        title = proposal.plugin;
-      for (const item of done) {
-        const kind = CREATES[item.tool];
-        if (item.tool === "agents_draft") drafts.push(item.input as (typeof drafts)[number]);
-        if (kind === "agent" && item.createdId) agentIds.add(item.createdId);
-        else if (kind === "tool" && item.createdId) toolIds.add(item.createdId);
-        else if (kind === "trigger" && item.createdId) triggerIds.add(item.createdId);
-        else if (item.tool === "triggers_update") {
-          const trigger = named(proposal.items, item.input, "id");
-          if (trigger) triggerIds.add(trigger);
-        } else if (item.tool === "agents_update" || item.tool === "agents_set_tool_permission") {
-          const agent = named(proposal.items, item.input, "id") ?? named(proposal.items, item.input, "agentId");
-          if (agent) agentIds.add(agent);
-        }
+/** What the items of a conversation's applied proposals, oldest first, made or changed, and which weren't made. */
+function appliedItems(applied: Pick<typeof proposals.$inferSelect, "items" | "plugin">[]) {
+  const agentIds = new Set<string>();
+  const toolIds = new Set<string>();
+  const triggerIds = new Set<string>();
+  const drafts: { plugin: string; name: unknown }[] = [];
+  let title: string | null = null;
+  let first: string | null = null;
+  let made = false;
+  // Unmade items, as of their proposal's last apply (`since`), and made items, as of their own.
+  const unmade: { tool: string; name: string | null; refused: boolean; since: string; proposal: number }[] = [];
+  const madeItems: { tool: string; usedAt: string; proposal: number }[] = [];
+  for (const [index, proposal] of applied.entries()) {
+    // A skill search sets nothing up, and is a proposal of its own (`createProposal`): such a proposal is skipped.
+    const items = proposal.items.filter((item) => item.tool !== "skills_search");
+    // Applied: one item at least taken, by proposal_apply or a direct call.
+    const since = items.reduce((last, item) => (item.usedAt && item.usedAt > last ? item.usedAt : last), "");
+    if (!since) continue;
+    // Made: taken and ended without a refusal (an item still being made is `pending`).
+    const done = items.filter((item) => item.usedAt !== undefined && !item.failed && !item.pending);
+    for (const item of items)
+      if (done.includes(item)) madeItems.push({ tool: item.tool, usedAt: item.usedAt!, proposal: index });
+      // A refusal stands as of its own apply; a later item of the proposal applied after it doesn't move it.
+      else
+        unmade.push({
+          tool: item.tool,
+          name: id((item.input as { name?: unknown } | null)?.name),
+          refused: item.failed === true,
+          since: (item.failed && item.usedAt) || since,
+          proposal: index,
+        });
+    if (done.length === 0) continue;
+    made = true;
+    first ??= proposal.plugin;
+    if (title === null && done.some((item) => item.tool === "agents_draft" || ["agent", "table", "trigger"].includes(CREATES[item.tool] ?? "")))
+      title = proposal.plugin;
+    for (const item of done) {
+      const kind = CREATES[item.tool];
+      if (item.tool === "agents_draft") drafts.push(item.input as (typeof drafts)[number]);
+      if (kind === "agent" && item.createdId) agentIds.add(item.createdId);
+      else if (kind === "tool" && item.createdId) toolIds.add(item.createdId);
+      else if (kind === "trigger" && item.createdId) triggerIds.add(item.createdId);
+      else if (item.tool === "triggers_update") {
+        const trigger = named(proposal.items, item.input, "id");
+        if (trigger) triggerIds.add(trigger);
+      } else if (item.tool === "agents_update" || item.tool === "agents_set_tool_permission") {
+        const agent = named(proposal.items, item.input, "id") ?? named(proposal.items, item.input, "agentId");
+        if (agent) agentIds.add(agent);
       }
     }
-    const done: DoneStep[] = [];
-    const waitingDrafts = await draftsWaiting(db, workspaceId, drafts, agentIds, done);
-    // The triggers it made or changed, while on: a poll's tool counts, and so do the tools of the agent each starts, whoever made that agent.
-    const createdTriggers = triggerIds.size
-      ? await db
-          .select({ agentId: triggers.agentId, config: triggers.config })
-          .from(triggers)
-          .where(and(inArray(triggers.id, [...triggerIds]), eq(triggers.enabled, true)))
-      : [];
-    for (const t of createdTriggers) {
-      agentIds.add(t.agentId);
-      const toolId = id((t.config as { toolId?: unknown } | null)?.toolId);
-      if (toolId) toolIds.add(toolId);
-    }
-    // Its agents' tools: chosen, and those their skill packages bring.
-    const held = agentIds.size
-      ? await Promise.all([
-          db
-            .select({ toolId: agentTools.toolId })
-            .from(agentTools)
-            .where(inArray(agentTools.agentId, [...agentIds])),
-          db
-            .select({ toolId: skillPackageTools.toolId })
-            .from(agentSkills)
-            .innerJoin(skillPackageTools, eq(skillPackageTools.packageId, agentSkills.packageId))
-            .where(inArray(agentSkills.agentId, [...agentIds])),
-        ])
-      : [];
-    for (const h of held.flat()) toolIds.add(h.toolId);
-    const [rows, open, models, madeAgents, asked] = await Promise.all([
-      toolIds.size
-        ? db
-            .select()
-            .from(tools)
-            .where(and(eq(tools.workspaceId, workspaceId), inArray(tools.id, [...toolIds])))
-            .orderBy(asc(tools.name), asc(tools.id))
-        : [],
-      db
-        .select({ id: questions.id })
-        .from(questions)
-        .where(and(eq(questions.runId, runId), eq(questions.status, "pending"), inArray(questions.kind, ["question", "approval"]))),
-      db
-        .select({ id: harnesses.id, type: harnesses.type, runnerId: harnesses.runnerId, revokedAt: runners.revokedAt })
-        .from(harnesses)
-        .leftJoin(runners, eq(runners.id, harnesses.runnerId))
-        .where(eq(harnesses.workspaceId, workspaceId)),
-      agentIds.size
-        ? db
-            .select({ name: agents.name, harnessId: agents.harnessId })
-            .from(agents)
-            .where(and(eq(agents.workspaceId, workspaceId), inArray(agents.id, [...agentIds])))
-            .orderBy(asc(agents.name), asc(agents.id))
-        : [],
-      askedSteps(db, runId),
-    ]);
-    // A harness runs now when it is a cloud provider's, or a CLI whose runner is connected (as `harnesses_limits` says).
-    const runsNow = (h: (typeof models)[number]) => h.type === "cloud" || (h.runnerId !== null && h.revokedAt === null && app.hub.isOnline(h.runnerId));
-    const cliRuns = models.some((h) => h.type === "cli" && runsNow(h));
-    const anyRuns = models.some(runsNow);
-    // An item another proposal made after an apply left one of its kind unmade replaces that one, and one only: how the agent is told to go on after a refusal.
-    // Matched in time order, each to the earliest replacement after it, so none is used up on a later one; the steps keep the proposals' order.
-    const replacing = madeItems.toSorted((a, b) => a.usedAt.localeCompare(b.usedAt));
-    const replaced = new Set(
-      unmade
-        .toSorted((a, b) => a.since.localeCompare(b.since))
-        .filter((u) => {
-          const by = replacing.findIndex((m) => m.tool === u.tool && m.proposal !== u.proposal && m.usedAt > u.since);
-          if (by >= 0) replacing.splice(by, 1);
-          return by >= 0;
-        }),
-    );
-    const left = unmade.filter((u) => !replaced.has(u));
-    const steps: SetupStep[] = [
-      ...left.map((u): SetupStep => ({ kind: u.refused ? "item-refused" : "item-not-made", tool: u.tool, name: u.name })),
-      // An agent made on a harness that can't run now: its CLI's runner isn't connected.
-      ...madeAgents.flatMap((a): SetupStep[] => {
-        const harness = models.find((h) => h.id === a.harnessId);
-        return harness && !runsNow(harness) ? [{ kind: "runner", name: a.name, draft: false }] : [];
-      }),
-      ...waitingDrafts.map((d): SetupStep =>
-        d.harness === "cli" && !cliRuns
-          ? { kind: "runner", name: d.name, draft: true, pluginId: d.pluginId }
-          : d.harness === "cloud" && !anyRuns
-            ? { kind: "harness", name: d.name, draft: true, pluginId: d.pluginId }
-            : { kind: "set-up", name: d.name, pluginId: d.pluginId },
-      ),
-      ...rows.filter(blocksSetup).map(toolStep),
-    ];
-    for (const t of rows) if (!blocksSetup(t) && signInOf(t) === "connected") done.push({ kind: "tool", id: t.id, name: t.name, at: t.signedInAt });
-    const any = made || asked.length > 0;
-    const toDo = asked.filter(holdsBack).length;
-    const ready = any && steps.length === 0 && toDo === 0 && open.length === 0;
-    span.setAttributes({ "dispand.setup.steps": steps.length + toDo, "dispand.setup.waiting": open.length });
-    counts.counter("dispand.setup.readiness").add(1, { "dispand.result": !any ? "none" : ready ? "ready" : "steps" });
-    return { made, title: title ?? first, steps, done, asked, waiting: open.length, ready };
+  }
+  return { agentIds, toolIds, triggerIds, drafts, title: title ?? first, made, unmade, madeItems };
+}
+
+/** What `runId`'s applied proposals made or changed, and what of it can't run yet. */
+export function setupReadiness(app: ReadinessApp, workspaceId: string, runId: string): Promise<Readiness> {
+  return inSpan(traces, "platform.setup_readiness", { "dispand.job.id": runId }, errorKind, async (span) => {
+    const read = (await readinessOf(app, workspaceId, [runId])).get(runId)!;
+    span.setAttributes({ "dispand.setup.steps": read.steps.length + read.asked.filter(holdsBack).length, "dispand.setup.waiting": read.waiting });
+    counts.counter("dispand.setup.readiness").add(1, { "dispand.result": !read.made && !read.asked.length ? "none" : read.ready ? "ready" : "steps" });
+    return read;
   });
+}
+
+/** `setupReadiness` of each of these conversations of the workspace, in as many reads as for one. */
+export async function readinessOf({ db, hub }: ReadinessApp, workspaceId: string, runIds: string[]): Promise<Map<string, Readiness>> {
+  if (runIds.length === 0) return new Map();
+  const applied = await db
+    .select({ runId: proposals.runId, items: proposals.items, plugin: proposals.plugin })
+    .from(proposals)
+    .where(and(inArray(proposals.runId, runIds), eq(proposals.status, "approved")))
+    .orderBy(asc(proposals.createdAt), asc(proposals.id));
+  const setups = runIds.map((runId) => ({ runId, done: [] as DoneStep[], ...appliedItems(applied.filter((p) => p.runId === runId)) }));
+  const drafted = await draftPluginsOf(
+    db,
+    workspaceId,
+    setups.flatMap((s) => s.drafts),
+  );
+  const waitingDrafts = new Map(setups.map((s) => [s.runId, draftsWaiting(s.drafts, drafted, s.agentIds, s.done)]));
+  // The triggers it made or changed, while on: a poll's tool counts, and so do the tools of the agent each starts, whoever made that agent.
+  const triggerIds = setups.flatMap((s) => [...s.triggerIds]);
+  const createdTriggers = triggerIds.length
+    ? await db
+        .select({ id: triggers.id, agentId: triggers.agentId, config: triggers.config })
+        .from(triggers)
+        .where(and(inArray(triggers.id, triggerIds), eq(triggers.enabled, true)))
+    : [];
+  for (const s of setups)
+    for (const t of createdTriggers.filter((t) => s.triggerIds.has(t.id))) {
+      s.agentIds.add(t.agentId);
+      const toolId = id((t.config as { toolId?: unknown } | null)?.toolId);
+      if (toolId) s.toolIds.add(toolId);
+    }
+  // Its agents' tools: chosen, and those their skill packages bring.
+  const agentIds = [...new Set(setups.flatMap((s) => [...s.agentIds]))];
+  const held = agentIds.length
+    ? await Promise.all([
+        db.select({ agentId: agentTools.agentId, toolId: agentTools.toolId }).from(agentTools).where(inArray(agentTools.agentId, agentIds)),
+        db
+          .select({ agentId: agentSkills.agentId, toolId: skillPackageTools.toolId })
+          .from(agentSkills)
+          .innerJoin(skillPackageTools, eq(skillPackageTools.packageId, agentSkills.packageId))
+          .where(inArray(agentSkills.agentId, agentIds)),
+      ])
+    : [];
+  for (const s of setups) for (const h of held.flat()) if (s.agentIds.has(h.agentId)) s.toolIds.add(h.toolId);
+  const toolIds = [...new Set(setups.flatMap((s) => [...s.toolIds]))];
+  const [toolRows, open, models, madeAgents, askedRows] = await Promise.all([
+    toolIds.length
+      ? db
+          .select()
+          .from(tools)
+          .where(and(eq(tools.workspaceId, workspaceId), inArray(tools.id, toolIds)))
+          .orderBy(asc(tools.name), asc(tools.id))
+      : [],
+    db
+      .select({ runId: questions.runId })
+      .from(questions)
+      .where(and(inArray(questions.runId, runIds), eq(questions.status, "pending"), inArray(questions.kind, ["question", "approval"]))),
+    db
+      .select({ id: harnesses.id, type: harnesses.type, runnerId: harnesses.runnerId, revokedAt: runners.revokedAt })
+      .from(harnesses)
+      .leftJoin(runners, eq(runners.id, harnesses.runnerId))
+      .where(eq(harnesses.workspaceId, workspaceId)),
+    agentIds.length
+      ? db
+          .select({ id: agents.id, name: agents.name, harnessId: agents.harnessId })
+          .from(agents)
+          .where(and(eq(agents.workspaceId, workspaceId), inArray(agents.id, agentIds)))
+          .orderBy(asc(agents.name), asc(agents.id))
+      : [],
+    askedSteps(db, runIds),
+  ]);
+  // A harness runs now when it is a cloud provider's, or a CLI whose runner is connected (as `harnesses_limits` says).
+  const runsNow = (h: (typeof models)[number]) => h.type === "cloud" || (h.runnerId !== null && h.revokedAt === null && hub.isOnline(h.runnerId));
+  const cliRuns = models.some((h) => h.type === "cli" && runsNow(h));
+  const anyRuns = models.some(runsNow);
+  return new Map(
+    setups.map(({ runId, made, title, unmade, madeItems, done, ...s }) => {
+      // An item another proposal made after an apply left one of its kind unmade replaces that one, and one only: how the agent is told to go on after a refusal.
+      // Matched in time order, each to the earliest replacement after it, so none is used up on a later one; the steps keep the proposals' order.
+      const replacing = madeItems.toSorted((a, b) => a.usedAt.localeCompare(b.usedAt));
+      const replaced = new Set(
+        unmade
+          .toSorted((a, b) => a.since.localeCompare(b.since))
+          .filter((u) => {
+            const by = replacing.findIndex((m) => m.tool === u.tool && m.proposal !== u.proposal && m.usedAt > u.since);
+            if (by >= 0) replacing.splice(by, 1);
+            return by >= 0;
+          }),
+      );
+      const left = unmade.filter((u) => !replaced.has(u));
+      const rows = toolRows.filter((t) => s.toolIds.has(t.id));
+      const steps: SetupStep[] = [
+        ...left.map((u): SetupStep => ({ kind: u.refused ? "item-refused" : "item-not-made", tool: u.tool, name: u.name })),
+        // An agent made on a harness that can't run now: its CLI's runner isn't connected.
+        ...madeAgents.flatMap((a): SetupStep[] => {
+          const harness = s.agentIds.has(a.id) && models.find((h) => h.id === a.harnessId);
+          return harness && !runsNow(harness) ? [{ kind: "runner", name: a.name, draft: false }] : [];
+        }),
+        ...waitingDrafts
+          .get(runId)!
+          .map((d): SetupStep =>
+            d.harness === "cli" && !cliRuns
+              ? { kind: "runner", name: d.name, draft: true, pluginId: d.pluginId }
+              : d.harness === "cloud" && !anyRuns
+                ? { kind: "harness", name: d.name, draft: true, pluginId: d.pluginId }
+                : { kind: "set-up", name: d.name, pluginId: d.pluginId },
+          ),
+        ...rows.filter(blocksSetup).map(toolStep),
+      ];
+      for (const t of rows) if (!blocksSetup(t) && signInOf(t) === "connected") done.push({ kind: "tool", id: t.id, name: t.name, at: t.signedInAt });
+      const asked = askedRows.filter((a) => a.runId === runId).map(({ runId: _run, ...a }) => a);
+      const waiting = open.filter((q) => q.runId === runId).length;
+      const ready = (made || asked.length > 0) && steps.length === 0 && !asked.some(holdsBack) && waiting === 0;
+      return [runId, { made, title, steps, done, asked, waiting, ready }];
+    }),
+  );
 }
 
 /**

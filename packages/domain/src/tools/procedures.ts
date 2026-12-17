@@ -14,6 +14,7 @@ import { logError } from "../log.ts";
 import { message, type MessageKey, SayError } from "../messages/index.ts";
 import { managerProcedure, memberProcedure, notJob } from "../rpc/context.ts";
 import { blocksSetup, setupReadiness } from "../platform/readiness.ts";
+import { postponeSetup } from "../platform/setup-inbox.ts";
 import { tickStep } from "../platform/setup-steps.ts";
 import { readableRun, runNotFound, stillReadable } from "../workspace/access.ts";
 import { CATALOG, catalogEntry, declaredActions, defaultDisabled, fillHeaders, MissingSetting, runnerSnippet, searchCatalog } from "./catalog.ts";
@@ -559,6 +560,15 @@ const tickSetupStep = memberProcedure
     if (!(await tickStep(context, calledBy(context), input))) throw runNotFound();
   });
 
+/** "Not now" on a conversation's setup in its person's Inbox (`platform/setup-inbox.ts`): theirs alone, and the conversation stays as it is. */
+const postponeSetupOf = memberProcedure
+  .use(notJob)
+  .input(z.object({ runId: z.string().max(100) }))
+  .handler(async ({ input, context }) => {
+    await ownRun(context, input.runId);
+    await postponeSetup(context, calledBy(context), input.runId);
+  });
+
 const refresh = memberProcedure.input(z.object({ id: z.string() })).handler(async ({ input, context }) => {
   const row = await refreshAny(context, await find(context.db, context.access.workspaceId, input.id));
   // A new listing ends the grants of what it no longer lists and, under strict permissions, a failed one ends them all: running sessions lose them too.
@@ -661,6 +671,7 @@ export const tools = {
   authorize,
   setupReadiness: setupReadinessOf,
   tickSetupStep,
+  postponeSetup: postponeSetupOf,
   catalog,
   installFromCatalog,
   addFromCatalog,

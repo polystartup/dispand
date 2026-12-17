@@ -59,6 +59,7 @@ export const RUN_ROWS = [
       // What the agent was made of when its person last wrote here: a hash of its configuration.
       "agentPrint",
       "setupWakeAt",
+      "setupPostponedAt",
     ],
   ),
   rows(

@@ -180,6 +180,10 @@ Status: Prototype
     a line above the message box, once the card has scrolled away too: what it is, how many are
     done and its action. The line opens on the whole list, and goes once nothing required is left
     for them.
+    Under the same rule, the conversation is in their Inbox ("Waiting for you") and counts as one in
+    the bell: the setup, its agent, the next step and its action, and the whole list. It goes by
+    itself once nothing required is left for them. "Not now" takes it out of the Inbox only, until
+    the agent asks for a new step or the person approves more of the setup. No notification is sent.
     A plugin's table definitions are set up from its row (Settings, Plugins, Installed, Set up):
     the owner ticks them, reads the same changes a proposal would list, and makes them. A setup
     that stops keeps what it made, and the next one goes on from there: it reuses the tables and

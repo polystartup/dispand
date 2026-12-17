@@ -255,7 +255,8 @@
   for a button, scheduled or other Job), and `CatalogSettings` for a manager, with app-written instructions that open.
   What is done stays, ticked, under a count of the person's steps; a list done whole is folded when the
   conversation is opened again. `components/chat/SetupBar.tsx` shows its person the next required
-  step above the composer, from the same read and with the same rows. The platform skill's done
+  step above the composer, from the same read and with the same rows. Which step is next, if any, is
+  one pure function (`nextStep`, `platform/setup-next.ts`) that the bar, the Inbox and the bell use. The platform skill's done
   rule (`references/setup.md`) tells the agent to call a setup ready only when it is.
   A step done from the card wakes the conversation's agent with no message from its person
   (`Engine.wakeChat`, `engine/chats.ts`): the sign-in's callback (`finishFlow`) and
@@ -410,7 +411,17 @@
   (`consultsAbove`), by which a chat's consult line finds it. The page is `/inbox`
   (`routes/_app.inbox.tsx`, `components/questions/InboxItem.tsx`): "Waiting for you", where
   each item is answered in place, then "Done"; `/notifications` redirects there, and the bell
-  counts what waits. The count (`questions.count`, and `questions.stream` after every change)
+  counts what waits. A person's own conversations whose setup has a required step for them are there
+  too, one entry each (`questions.setups`, `platform/setup-inbox.ts`, `components/questions/SetupItem.tsx`):
+  worked out at read time from the card's own readiness (`readinessOf`, one batch of reads however many
+  conversations) and `nextStep`, never stored, so the entry goes by itself and is never "Done". "Not now"
+  (`tools.postponeSetup`, the person's own run only) sets `runs.setup_postponed_at`, with a
+  `conversation.setupPostponed` Audit row, and changes nothing in the conversation. It is cleared under
+  the run's lock when the agent asks for a new required step (one `setup_steps` call that adds more
+  of them than the open ones it removes, so a step reworded in one call isn't new, while one put in the
+  place of a step the person can't do is) and when an item of a later approved proposal is made. A
+  step asked, ticked or done on the card, an item made and "Not now" tell only that person's bell
+  to count again (`attentionChanged`): no push goes. The count (`questions.count`, and `questions.stream` after every change)
   reads what "Waiting for you" lists, with the same predicate and after the same check at use of
   the caller's escalations, so it counts each waiting item once and never one the Inbox would
   not show. The Inbox and the bell also hold the person's failures (`jobs/failures.ts`): their own

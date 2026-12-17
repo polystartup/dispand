@@ -109,6 +109,7 @@ export const METRICS = {
   // Steps an agent asked its person to do (`platform/setup-steps.ts`), and each one the person ticked (done), unticked (open) or said they can't do (cant).
   "dispand.setup.steps": [],
   "dispand.setup.ticks": ["dispand.result"],
+  "dispand.setup.postponed": [],
   // A setup's step done waking its conversation (`engine/chats.ts`, `wakeChat`): woken, or skipped (busy, held, not its card's).
   "dispand.setup.wakes": ["dispand.result"],
   "dispand.memory.reads": ["dispand.memory.scope", "dispand.result"],

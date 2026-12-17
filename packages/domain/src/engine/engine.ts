@@ -858,6 +858,8 @@ export class Engine {
 
   /** Wakes the run's chat once a step of its setup is done, with no message from its person (`Chats.wakeChat`); true when it woke. */
   wakeChat(runId: string, event: SetupEvent, actorId: string): Promise<boolean> {
+    // Done whether it wakes or not: their Inbox counts their setups.
+    this.keep(this.tellPerson(runId));
     return this.chats.wakeChat(runId, event, actorId);
   }
 
@@ -1113,7 +1115,7 @@ export class Engine {
 
   /**
    * Tells `userId`'s streams of `workspaceId`, and theirs only, that what needs them changed with no
-   * question changing (a run of theirs failed, or its failure was acknowledged): another member
+   * question changing (a run of theirs failed, or its failure was acknowledged, or a setup of theirs changed): another member
    * learns nothing of it, and no push goes (`jobs/failures.ts`).
    */
   attentionChanged(workspaceId: string, userId: string): void {
@@ -2488,6 +2490,15 @@ export class Engine {
     }
   }
 
+  /** `attentionChanged` for the person of the run `runId`. */
+  private tellPerson(runId: string): Promise<void> {
+    return inRunScope(this.db, runId, () => this.db.select({ workspaceId: runs.workspaceId, ownerId: runs.ownerId }).from(runs).where(eq(runs.id, runId)))
+      .then(([row]) => {
+        if (row?.ownerId) this.attentionChanged(row.workspaceId, row.ownerId);
+      })
+      .catch((err: unknown) => logError("attention change lost", err, { ref: runId }));
+  }
+
   private publish(out: Out[]) {
     // An ended step streams no more: its copy of the text goes.
     for (const e of out) if (e.type === "step" && !OPEN_STEP.includes(e.step.status)) this.streamed.delete(e.step.id);
@@ -2516,15 +2527,7 @@ export class Engine {
     // A run that failed by itself needs its person: their streams, read in the run's own scope.
     for (const e of out)
       if (e.type === "run" && e.run.status === "failed" && !stoppedByHand(e.run)) {
-        const runId = e.run.id;
-        const woken = inRunScope(this.db, runId, () =>
-          this.db.select({ workspaceId: runs.workspaceId, ownerId: runs.ownerId }).from(runs).where(eq(runs.id, runId)),
-        )
-          .then(([row]) => {
-            if (row?.ownerId) this.attentionChanged(row.workspaceId, row.ownerId);
-          })
-          .catch((err: unknown) => logError("attention change lost", err, { ref: runId }));
-        this.keep(woken);
+        this.keep(this.tellPerson(e.run.id));
       }
     // Each question's workspace, read by its run under SYSTEM: the caller may be another workspace's Job or the scheduler.
     const runIds = [...new Set(out.flatMap((e) => (e.type === "question" ? [e.question.runId] : [])))];
