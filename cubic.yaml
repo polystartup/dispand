@@ -1,0 +1,47 @@
+# yaml-language-server: $schema=https://cubic.dev/schema/cubic-repository-config.schema.json
+version: 1
+reviews:
+  # Ready pull requests and their later pushes; on a draft, comment "@cubic-dev-ai review this pull request".
+  enabled: true
+  incremental_commits: true
+  check_drafts: false
+  sensitivity: medium
+  resolve_threads_when_addressed: true
+  auto_approve_behavior: disabled
+  auto_approve: disabled
+  ultrareview: manual
+  auto_ultrareview: disabled
+  custom_instructions: >-
+    Follow the review guidelines in AGENTS.md and the security model in SECURITY.md.
+    Give particular weight to concrete changes to authorization, runner execution
+    limits, secret handling, audit coverage, and budget enforcement. For migrations,
+    assess whether they can run on existing data under the prototype policy in AGENTS.md.
+  ignore:
+    head_branches:
+      - release-please--**
+    files:
+      - apps/runner/src/codex/protocol/**
+      - apps/web/src/routeTree.gen.ts
+      - packages/domain/drizzle/meta/*_snapshot.json
+      - pnpm-lock.yaml
+  custom_rules:
+    - name: Security model documentation
+      description: >-
+        Flag a change that alters a trust boundary or security invariant when neither
+        SECURITY.md nor docs/security/ documents the new behavior. Identify the changed
+        boundary and the documentation that needs updating. Do not flag a change that
+        preserves the documented model.
+    - name: Runner security model
+      description: Flag a change that breaks the runner's documented security model.
+      file_paths:
+        - docs/security/runner.md
+      include:
+        - apps/runner/**
+        - packages/runner-protocol/**
+pr_descriptions:
+  generate: false
+  cubic_review_link: false
+issues:
+  fix_with_cubic_buttons: false
+  pr_comment_fixes: false
+  auto_fix: "off"
