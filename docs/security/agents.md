@@ -524,8 +524,8 @@
   which is no tool, can change it; it is unavailable to Jobs and setup proposals. Disabled actions are
   refused by current tool calls and workflow steps; polls skip them with a reason. Disabling
   narrows live runner sessions, including tools inherited through skills, and so does enabling:
-  its new permission revision makes Run grants written for the old one ask (skill and
-  run-remembered grants, and every one under strict permissions).
+  its new permission revision makes allows remembered for the run ask and, under strict permissions, every
+  Run of that tool. Without them, the agents' other Runs stay: the tool's address is the same.
   Re-enabling restores saved per-agent Run/Ask/Off settings; a running native session only
   narrows, so it needs a new session to regain an action.
   **The invariant: a live runner session never runs an action its member's current settings
@@ -563,13 +563,13 @@
   Legacy Always is refused for MCP tool questions. Undelivered positive answers are checked
   again before they may populate a runner's local cache.
 - **Which actions of a tool run without asking is a person's choice, per agent, and only a
-  person changes it.** Each agent keeps, for each tool it chose, the actions that run unasked
-  (`agent_tools.unasked`) and those that are off (`agent_tools.denied`). An Off action is
+  person changes it.** A choice is one row per agent, tool and action (`agent_tool_decisions`): Run, Ask or Off; an
+  action with no row asks. An Off action is
   excluded from cloud specs and the Job tools endpoint, and refused at call time; every other
   enabled action asks as above. Both callers read current permissions at each call (an action put back asks from its next
-  call on, in Jobs already running). The list starts with the actions the tool's server calls
-  read-only (`readOnlyHint`) when a person adds the tool to the agent, or, for a tool installed
-  from the catalog, with the actions its entry names that the server lists then (runner entries retain their declared names before discovery; `defaultUnasked`
+  call on, in Jobs already running). When a person adds the tool to the agent, the actions nobody decided yet start as the
+  tool's server calls them: those it marks read-only (`readOnlyHint`) run, or, for a tool installed
+  from the catalog, the actions its entry names that the server lists then (runner entries retain their declared names before discovery; `defaultUnasked`
   in `tools/catalog.ts`: Dispand's own choice, shipped with the code; an action the entry doesn't
   name asks, whatever the server's hint, so a catalog server can't make an action run unasked by
   calling it read-only; a tool pointed at another
@@ -577,47 +577,47 @@
   server's claim and is read only then: a server that later calls another action read-only
   gains nothing, an action that appears later asks, and a tool that only comes with a skill
   asks for everything until a future-run answer, or the owner's Run/Ask/Off change for that
-  agent (`agents.setToolPermission`, or an approved proposal item), changes it. That answer is kept in
-  `agent_skill_tool_permissions`, one row per agent, skill package requiring the tool and tool
-  id, with the tool's `toolPermissionTarget` it was written for: a row applies only to that
-  agent, to that tool id (a same-named tool of a plugin or of the owner is another tool), while
-  a package that gives the agent the tool is the agent's and still requires it (each answer is
-  written for every such package at once, so it holds while any of them stays), and only while the tool's target is
-  unchanged (another address, transport or runner tool, an availability change: by an edit, a
-  reset to a plugin's value or a plugin update, the tool asks again). Removing the package from
-  the agent, or the tool from the package, deletes its rows, and so does choosing the tool for
-  the agent (its `agent_tools` row takes over, starting with a remembered Off, and removing it
-  later revives nothing); an agent
-  save that keeps the package keeps them. The write locks the package, its `agent_skills` row and the
-  package's `skill_package_tools` row for the tool. A tool pointed at another address or transport asks for everything
-  again on every agent for enabled actions: the unasked list named the old server's actions.
-  That reset holds in both modes of the workspace's strict permissions (`workspace_settings.strict_permissions`,
+  agent (`agents.setToolPermission`, or an approved proposal item), changes it. A choice is the agent's for that tool
+  id (a same-named tool of a plugin or of the owner is another tool), however the agent has the tool: chosen, with one of its
+  skill packages, or both. Five rules say how long it holds:
+  - **An Off is tied to nothing.** It stays when the tool's address, its skill or its listing changes, when the agent loses the tool, and
+    when it gets it back; it holds too for a tool that a skill picked for one message brings.
+  - **Under strict permissions, a Run carries what was reviewed, checked at each use** (`holds` in `agents/tool-ask.ts`, the one rule for
+    every reader): the strict target below.
+  - **A Run ends when what it was given for goes.** When the agent has the tool in no way any more (its own save, a package edited, a plugin
+    uninstalled), when the tool stands for another server (another address, transport or runner tool, or a move to another runner:
+    `askAgain`), or when its server stops listing the action, it becomes an Ask in that same transaction: given back, or pointed back, the action asks, and
+    no default makes it run. A listing that ends some writes an `agent.updated` Audit row for each agent (`reason`: `unlisted`), and one asked at an address the tool has
+    left, or before the last one stored, changes nothing. While the agent keeps the tool in some way, it keeps its Runs. An action turned off for everyone
+    isn't concerned: its Run waits for it to be turned on.
+  - **An Ask someone set is kept**, like any choice: the tool taken away and added again doesn't make it run.
+  - **A list of Runs never gets past an Off.** A proposal that names an action which is Off is refused as it is made, and one turned Off since stays Off when
+    it is applied. Only a change of that very action does: a person's on the agent's page, or an `agents.setToolPermission` item they approved.
+
+  Changing one action never touches the agent's others. The write holds the agent, then what gives it the tool (its `agent_tools` row, or its
+  `agent_skills` row with the package and the package's `skill_package_tools` row), then the tool: whatever takes one of them ends the Run after it, never before.
+  Whatever ends Runs holds them first, in one order (`endRuns`): of two changes that each take one of the ways an agent has a tool, the second sees that none is left.
+  These rules hold in both modes of the workspace's strict permissions (`workspace_settings.strict_permissions`,
   off until a manager turns it on in Settings; no tool or proposal sets it; each switch is an
-  Audit row, `workspace.strictPermissionsSwitched`, written with it, which a manager's `configure` Job reads as they do). Off, a remembered
-  choice (`agent_tools.unasked`, an `agent_skill_tool_permissions` row) is bound to the tool id and
-  its target only, as above. On, it is also bound to a strict target, written beside its lists and compared
-  only while strict is on, one rule for every reader (`heldUnasked`, `toolPermissionTarget` with versions
-  in `agents/tool-ask.ts`): the tool's target plus its listed actions' names and input and output
-  schemas, its plugin's commit, the skill package's files (`skill_packages.fingerprint`, for a choice
-  that came with a skill) and the agent's `revision` (raised by every `agents.update`). A choice whose
+  Audit row, `workspace.strictPermissionsSwitched`, written with it, which a manager's `configure` Job reads as they do).
+  On, a Run is also bound to a strict target, written beside it and compared
+  only while strict is on (`strictTargets`, `toolPermissionTarget` with versions): the tool's target plus its listed actions' names and input and output
+  schemas, its plugin's commit, for a tool the agent has only with skills the files of every package that brings it
+  (`skill_packages.fingerprint`) and the agent's `revision` (raised by every `agents.update`). A Run whose
   strict target differs, was written while strict was off, or can't be checked (the tool's last
-  listing failed) asks again; its Off stays (a stale Off asking would widen). An explicit change
-  under strict drops the stale grants of that tool rather than carrying them over, skill by skill: a
-  grant that still holds with one skill never goes to another that brings the tool too, while an Off goes
-  to each of them. Turning strict on
+  listing failed) asks again. Turning strict on
   makes choices remembered while it was off ask; turning it off keeps every choice. A Job is held to
   the agent revision it was made from (its snapshot's), so a grant given after an edit doesn't reach
   a Job still running the earlier configuration. Polls read only grants that still hold
-  (`tools/pollable.ts`). Turning strict on, and refreshing a tool's listing while it is on, narrows
+  (`tools/pollable.ts`). Turning strict on, and refreshing a tool's listing, narrows
   running sessions, as skill edits and plugin updates already do. A future-run answer under strict
-  carries the strict target it was offered for (for a tool that comes with skills, each requiring
-  package's, its files included) and is refused when it is no longer current. An agent update
-  proposal freezes only the grants that still hold, each with the tool's strict target then (the
+  carries the strict target it was offered for and is refused when it is no longer current. An agent update
+  proposal freezes only the grants that still hold, on tools the agent chose itself, each with the tool's strict target then (the
   agent's own revision left out, since the approval itself changes it); on approval a list is
-  written only while that target is still current, otherwise a tool the agent had keeps its stale list (so it asks), and a tool it gains asks for
+  written only while that target is still current, otherwise a tool the agent had keeps its stale Runs (so they ask), and a tool it gains asks for
   everything rather than taking its current defaults. A run's own
   remembered decisions (`runs.remembered`) end with the run and carry no version. Tools reached by URL and runner tools
-  have this list; runner tools use it in Job sessions only. The list changes in three ways, each a person's: a member on the
+  have these choices; runner tools use them in Job sessions only. They change in three ways, each a person's: a member on the
   agent's page; an item of a proposal a person approved (the write is a grant: an agent
   can list it, never make it on its own); and a person's future-run Allow to an approval of
   that action in a Job's cloud or CLI session (`agents/remember.ts`, offered as above). The older "always allow" is
@@ -625,10 +625,9 @@
   `questions.answer` and again by the engine (`questions.answer.chooseScope`). So no agent removes its own questions. Accepted: an unasked action that reaches outside (a search,
   a fetch) can carry in its arguments what the Job read; the owner keeps such actions asking
   on agents that read confidential tables. An unasked action also runs for a session in
-  `bypassPermissions` mode. Run/Ask/Off changes keep the two lists disjoint under a row lock;
-  a late future-run Allow cannot re-enable an Off action. Off names remain saved if discovery
-  temporarily omits them, even when another permission changes. Unrelated agent updates preserve both
-  lists, and an explicit unasked list that would restore an Off action is refused. Enabling an
+  `bypassPermissions` mode. An action has one choice at most (the row's key), and
+  a late future-run Allow cannot re-enable an Off action. Unrelated agent updates preserve every
+  choice, and an explicit list of Runs that would restore an Off action is refused. Enabling an
   action selects Ask; changing it to Run is a separate grant. Runner denials are sent to live
   Job and workflow sessions (a step of an ended run whose turn goes on included), including after
   reconnect; re-enabling applies in a new CLI session because a running one only narrows its

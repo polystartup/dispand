@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { type api, orpc } from "../../lib/api.ts";
 import { useFormat } from "../../lib/format.ts";
+import { answeredByAnother, answeredFirst, type OnDone } from "../../lib/refusal.ts";
 import { amountText, MAX_CENTS, MoneyInput, parseCents } from "../spending/MoneyInput.tsx";
 import { useAmount, useResetDate } from "../spending/ThisMonth.tsx";
 import { SeeWhatWaits, waitsSubject } from "../spending/WhatWaits.tsx";
@@ -97,19 +98,18 @@ function useHeld() {
 }
 
 /**
- * What a member reads of a reached budget's item (`toldOf` in the domain's `spending/items.ts`):
- * "Ana has been told.", then what she chose: "Ana chose to wait until midnight.", "Ana let it spend $10 more."
+ * What a member reads of a reached budget's answered item (`chosenOf` in the domain's `spending/items.ts`):
+ * "Ana chose to wait until midnight.", "Ana let it spend $10 more."
  */
-export function useTold() {
+export function useChosen() {
   const { t } = useTranslation("questions");
   const format = useFormat();
   const resetOf = useReset();
-  return (told: { name: string; answer: Answer | null; period: Reached["period"]; end: string; timeZone: string }) => {
-    const { name, answer } = told;
-    // Muted: they chose to wait, and not to be told again this month.
-    if (answer?.action === "waited" || answer?.action === "muted") return t(`budget.chose.waited.${told.period}`, { name, date: resetOf(told).date });
-    if (answer?.action === "topped-up") return t("budget.chose.toppedUp", { name, amount: format.money.limit(answer.cents) });
-    return t("budget.told", { name });
+  return (chosen: { name: string; answer: Answer; period: Reached["period"]; end: string; timeZone: string }) => {
+    const { name, answer } = chosen;
+    if (answer.action === "topped-up") return t("budget.chose.toppedUp", { name, amount: format.money.limit(answer.cents) });
+    // Waited, or muted: they chose to wait, and not to be told again this month.
+    return t(`budget.chose.waited.${chosen.period}`, { name, date: resetOf(chosen).date });
   };
 }
 
@@ -154,7 +154,6 @@ function useNoticeWords() {
   const heldOf = useHeld();
   const othersOf = useOthers();
   const jobLimitOf = useJobLimitWords();
-  const acknowledged = (notice: NoticeEntry) => t(notice.answeredBy?.type === "user" ? "notice.acknowledgedByYou" : "notice.acknowledged");
   return (entry: NoticeEntry) => {
     const notice = entry.notice;
     // Once closed, it says what happened, and nothing of what waits now.
@@ -181,7 +180,7 @@ function useNoticeWords() {
           others: [] as string[],
           still: null,
           failed: t("notice.acknowledgeFailed"),
-          done: acknowledged(entry),
+          done: t("notice.acknowledged"),
         };
       }
       case "reached": {
@@ -274,7 +273,7 @@ function useNoticeWords() {
           others: [] as string[],
           still: null,
           failed: t("notice.acknowledgeFailed"),
-          done: acknowledged(entry),
+          done: t("notice.acknowledged"),
         };
       }
     }
@@ -295,7 +294,7 @@ function TopUp({
   notice: Reached & { amounts: NonNullable<Reached["amounts"]> };
   /** What still holds its work once it is topped up, said before it is, and in what it announces. */
   still: string | null;
-  onDone?: (said: string) => void;
+  onDone?: OnDone;
 }) {
   const { t, i18n } = useTranslation("questions");
   const { t: ts } = useTranslation("spending");
@@ -318,6 +317,7 @@ function TopUp({
               : t(`budget.done.toppedUpWaits.${notice.period}`, { amount }),
         );
       },
+      onError: answeredByAnother(onDone),
     }),
   );
   const subject =
@@ -365,7 +365,7 @@ function TopUp({
         {topUp.isError && (
           <p role="alert" className="text-[13px] text-danger">
             {/* Answered meanwhile, or its budget changed: what it shows now is read again (`onSettled`). */}
-            {(topUp.error as { code?: string }).code === "CONFLICT" ? t("budget.topUpChanged") : t("budget.topUpFailed")}
+            {answeredFirst(topUp.error) ?? ((topUp.error as { code?: string }).code === "CONFLICT" ? t("budget.topUpChanged") : t("budget.topUpFailed"))}
           </p>
         )}
       </form>
@@ -375,20 +375,22 @@ function TopUp({
 
 /**
  * A notice of the Inbox: what it tells, a link to where its budget lives, and its actions while it
- * waits; then how it was closed and when. `onDone` hears what an action did, for the Inbox to say.
+ * waits, the first answer settling it for everyone who manages the workspace; then how it was closed, by whom and when. `onDone` hears what an action did, for the Inbox to say.
  */
-export function NoticeItem({ notice, onDone }: { notice: NoticeEntry; onDone?: (said: string) => void }) {
+export function NoticeItem({ notice, onDone }: { notice: NoticeEntry; onDone?: OnDone }) {
   const { t } = useTranslation("questions");
   const format = useFormat();
   const words = useNoticeWords()(notice);
   const acknowledge = useMutation(
     orpc.questions.acknowledge.mutationOptions({
       onSuccess: () => onDone?.(words.acted),
+      onError: answeredByAnother(onDone),
     }),
   );
   const mute = useMutation(
     orpc.questions.mute.mutationOptions({
       onSuccess: () => onDone?.(t("budget.muted")),
+      onError: answeredByAnother(onDone),
     }),
   );
   const open = notice.status === "pending";
@@ -430,7 +432,7 @@ export function NoticeItem({ notice, onDone }: { notice: NoticeEntry; onDone?: (
       {open ? (
         <div className="mt-4 flex flex-col gap-3">
           {topUp && <TopUp questionId={notice.id} notice={topUp} still={words.still} onDone={onDone} />}
-          {n.notice === "jobLimit" && notice.jobLimit && <JobLimitItem questionId={notice.id} notice={n} jobs={notice.jobLimit.jobs} onDone={onDone} />}
+          {n.notice === "jobLimit" && notice.jobLimit && <JobLimitItem questionId={notice.id} notice={n} {...notice.jobLimit} onDone={onDone} />}
           <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
             {words.act && (
               <Button variant="outline" className={control} disabled={acknowledge.isPending} onClick={() => acknowledge.mutate({ questionId: notice.id })}>
@@ -453,12 +455,13 @@ export function NoticeItem({ notice, onDone }: { notice: NoticeEntry; onDone?: (
       ) : (
         <p className="mt-3 text-[13px] text-faint">
           {words.done}
+          {notice.answeredBy && ` · ${notice.answeredBy.you ? t("notice.byYou") : t("notice.by", { name: notice.answeredBy.name })}`}
           {notice.answeredAt ? ` · ${format.dateTimeSeconds(notice.answeredAt)}` : ""}
         </p>
       )}
       {(acknowledge.isError || mute.isError) && (
         <p role="alert" className="mt-2 text-[13px] text-danger">
-          {words.failed}
+          {answeredFirst(acknowledge.error ?? mute.error) ?? words.failed}
         </p>
       )}
     </article>

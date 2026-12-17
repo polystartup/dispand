@@ -607,7 +607,8 @@
     "label": "Notice: {{title}}",
     "acknowledge": "Acknowledge",
     "acknowledgeFailed": "Couldn't acknowledge it. Try again.",
-    "acknowledgedByYou": "Acknowledged by you",
+    "byYou": "by you",
+    "by": "by {{name}}",
     "acknowledged": "Acknowledged",
     "changeBudget": "Change the budget",
     "openSpending": "Open Spending",
@@ -752,7 +753,6 @@
       }
     },
     "topTrigger": "Spending most: {{name}} ({{amount}})",
-    "told": "{{name}} has been told.",
     "chose": {
       "waited": { "day": "{{name}} chose to wait until midnight.", "month": "{{name}} chose to wait until {{date}}." },
       "toppedUp": "{{name}} let it spend {{amount}} more."

@@ -114,7 +114,7 @@ test("an update that changes a file changes the digest; uninstalling keeps the t
     await addOnRunner(fx, pluginId);
     const [tool] = await fx.ctx.db.select().from(tools).where(eq(tools.pluginId, pluginId));
     const before = (await call(router.tools.get, { id: tool!.id }, { context: fx.ctx })).pluginServer!.digest;
-    // What its agents' conversations are told of (`engine/moved.ts`).
+    // What the Audit says of it.
     const recorded = () =>
       fx.ctx.db.select({ id: audit.resourceId, details: audit.details, by: audit.ownerId }).from(audit).where(eq(audit.action, "tool.updated"));
     fx.plugin.commit({ "server.mjs": `${SERVER}// one more line\n` });

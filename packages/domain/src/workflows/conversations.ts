@@ -17,11 +17,14 @@ import { hasRole } from "../workspace/authorize.ts";
 
 /** How much of the first user message names a conversation in history and search. */
 export const TITLE_LENGTH = 80;
-const states = ["approval", "question", "failed", "working", "completed", "paused", "queued", "stopped", "waiting", "idle"] as const;
+/** What a conversation may be doing, or be left in, as its lists say it. */
+export const STATES = ["approval", "question", "failed", "working", "completed", "paused", "queued", "stopped", "waiting", "idle"] as const;
+/** How many of their own conversations a person's list gives at most. */
+const OWN_MAX = 1000;
 type Conversation = {
   id: string;
   scope: "personal" | "workspace";
-  state: (typeof states)[number];
+  state: (typeof STATES)[number];
   title: string | null;
   agentName: string | null;
   agentId: string | null;
@@ -43,15 +46,17 @@ const asking = (db: Db, personId: string) =>
 
 /**
  * A person's own conversations in the selected workspace, and those others share with it, by whose they are. Filter and
- * rank before applying each audience's limit.
+ * rank before applying each audience's limit. Without a search, every one of the person's own is in the list, whatever
+ * state it is left in: `own` of them at a time, as the sidebar shows more.
  */
 export const conversations = memberProcedure
   .use(notJob)
   .input(
     z.object({
       query: StorableText(120).trim().min(1).optional(),
-      states: z.array(z.enum(states)).max(states.length).optional(),
+      states: z.array(z.enum(STATES)).max(STATES.length).optional(),
       runId: z.string().min(1).optional(),
+      own: z.number().int().min(1).max(OWN_MAX).default(10),
     }),
   )
   .handler(async ({ context, input }) => {
@@ -69,8 +74,8 @@ export const conversations = memberProcedure
     const selected = input.states?.length ? inArray(sql`state`, input.states) : undefined;
     const filter = or(searchText, selected);
     // Without a search, only open runs, those with a decision waiting for the reader (a stopped chat keeps its
-    // checkpoint's) and each audience's latest ended ones (the reader's own failures first, as they rank) can reach its
-    // top three: summarizing every readable run would grow with the history.
+    // checkpoint's) and each audience's latest ended ones (the reader's own failures first, as they rank) can reach the
+    // top of its list: summarizing every readable run would grow with the history.
     // `workspace`: someone else's conversation, read once they share it.
     const workspaceScope = sql`(${runs.ownerId} is distinct from ${actorId})`;
     const latestEnded = (inWorkspace: boolean) =>
@@ -82,13 +87,17 @@ export const conversations = memberProcedure
           and(
             visibleChat,
             inArray(runs.status, ["succeeded", "failed"]),
-            // A stopped one never ranks (below): it takes no place of one that does.
-            sql`${runs.error} is distinct from ${STOPPED}`,
-            inWorkspace ? workspaceScope : sql`not ${workspaceScope}`,
+            // Someone else's stopped one never ranks (below): it takes no place of one that does.
+            inWorkspace ? and(workspaceScope, sql`${runs.error} is distinct from ${STOPPED}`) : sql`not ${workspaceScope}`,
           ),
         )
-        .orderBy(...(inWorkspace ? [] : [sql`(${runs.status} = 'failed') desc`]), sql`coalesce(${runs.finishedAt}, ${runs.createdAt}) desc`)
-        .limit(100);
+        .orderBy(
+          ...(inWorkspace ? [] : [sql`(${runs.status} = 'failed' and ${runs.error} is distinct from ${STOPPED}) desc`]),
+          sql`coalesce(${runs.finishedAt}, ${runs.createdAt}) desc`,
+        )
+        // shortcut: cut by the end, while the list orders by the latest activity, which may follow it (a late answer); a
+        // hundred more than shown cover that. Past it, such a one shows further down: keep each run's latest activity then.
+        .limit(inWorkspace ? 100 : input.own + 100);
     // One run asked by id (a conversation outside the lists) skips the shortlist and the ranking cut.
     const shortlist =
       filter || input.runId
@@ -185,16 +194,17 @@ export const conversations = memberProcedure
         ) steps
         where ${and(visibleChat, shortlist, input.runId ? eq(runs.id, input.runId) : undefined)}
       ), prioritized as (
-        -- Someone else's failure is theirs to see to: to this reader, one more ended conversation.
+        -- Someone else's failure is theirs to see to: to this reader, one more ended conversation. Only someone else's leaves
+        -- the list for its state (6).
         select summary.*, case when state = 'approval' then 1 when state = 'question' then 2 when state = 'failed' and scope = 'personal' then 3
-          when state = 'working' then 4 when state in ('completed', 'failed') then 5 else 6 end as priority from summary
+          when state = 'working' then 4 when state in ('completed', 'failed') or scope = 'personal' then 5 else 6 end as priority from summary
       ), ranked as (
         select prioritized.*, row_number() over (partition by scope order by
           ${filter ? sql`` : sql`priority,`} "activityAt" desc, id desc) as position
         from prioritized where ${input.runId ? sql`true` : (filter ?? sql`priority < 6`)}
       )
       select id, scope, state, title, "agentName", "agentId", "triggerId", shared, "startedBy", "canContinue", "activityAt"
-      from ranked where position <= ${input.runId || filter ? 10 : 3} order by scope, position
+      from ranked where position <= ${input.runId || filter ? sql`10` : sql`case when scope = 'personal' then ${input.own}::int else 3 end`} order by scope, position
     `);
       },
       { isolationLevel: "repeatable read", accessMode: "read only" },

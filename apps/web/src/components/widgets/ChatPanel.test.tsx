@@ -346,8 +346,8 @@ test("a first message that fails after the run started is kept and goes to that 
   await waitFor(() => expect(fake.runs.sendChat).toHaveBeenCalledTimes(2));
   expect(fake.runs.start).toHaveBeenCalledTimes(1);
   expect(fake.runs.sendChat.mock.calls.map((c) => c[0])).toEqual([
-    { runId: "run_1", text: "Hello", changeSeen: null },
-    { runId: "run_1", text: "Hello", changeSeen: null },
+    { runId: "run_1", text: "Hello" },
+    { runId: "run_1", text: "Hello" },
   ]);
   await waitFor(() => expect(screen.getByLabelText<HTMLTextAreaElement>("Message").value).toBe(""));
 });
@@ -368,7 +368,7 @@ test("a refused first start leaves one actionable error and the draft can be res
   expect(screen.queryByText("Different localized wording")).toBeNull();
   expect(input.value).toBe("Hello");
   await user.type(input, " again{Enter}");
-  await waitFor(() => expect(fake.runs.sendChat).toHaveBeenLastCalledWith({ runId: "run_1", text: "Hello again", changeSeen: null, continueChat: true }));
+  await waitFor(() => expect(fake.runs.sendChat).toHaveBeenLastCalledWith({ runId: "run_1", text: "Hello again", continueChat: true }));
   expect(fake.runs.start).toHaveBeenCalledTimes(1);
 });
 
@@ -421,7 +421,7 @@ test("Enter sends while the agent works; Shift+Enter adds a line, and a new conv
   expect(box.value).toBe("First\nSecond");
   expect(fake.runs.sendChat).not.toHaveBeenCalled();
   await user.keyboard("{Enter}");
-  await waitFor(() => expect(fake.runs.sendChat).toHaveBeenCalledWith({ runId: "run_1", text: "First\nSecond", changeSeen: null }));
+  await waitFor(() => expect(fake.runs.sendChat).toHaveBeenCalledWith({ runId: "run_1", text: "First\nSecond" }));
   await waitFor(() => expect(box.value).toBe(""));
   await user.type(box, "Unsent");
   await user.click(screen.getByRole("button", { name: "New conversation" }));
@@ -542,7 +542,7 @@ test("a message sent during a turn goes to the server's queue; a failed one give
   const user = mount("run_1");
   const box = await screen.findByLabelText<HTMLTextAreaElement>("Message");
   await user.type(box, "While you work{Enter}");
-  await waitFor(() => expect(fake.runs.sendChat).toHaveBeenCalledWith({ runId: "run_1", text: "While you work", changeSeen: null }));
+  await waitFor(() => expect(fake.runs.sendChat).toHaveBeenCalledWith({ runId: "run_1", text: "While you work" }));
   await waitFor(() => expect(box.value).toBe(""));
   await user.type(box, "Lost{Enter}");
   await waitFor(() => expect(fake.runs.sendChat).toHaveBeenCalledTimes(2));
@@ -663,7 +663,7 @@ test("a message sent while a proposal waits is the answer to it, attachment incl
   await user.type(box, "Only two, please{Enter}");
   await waitFor(() =>
     expect(fake.runs.sendChat.mock.calls).toEqual([
-      [{ runId: "run_1", text: "Only two, please", changeSeen: null, attachmentIds: ["file_notes"], answers: ["q1"] }],
+      [{ runId: "run_1", text: "Only two, please", attachmentIds: ["file_notes"], answers: ["q1"] }],
     ]),
   );
   await user.click(box);
@@ -678,7 +678,7 @@ test("with two proposals waiting, one message answers both, and the composer say
   expect(await screen.findByText(/one reply answers all 2 requests above/)).toBeTruthy();
   expect(await screen.findAllByRole("button", { name: "Approve" })).toHaveLength(2);
   await user.type(screen.getByLabelText("Message"), "Neither{Enter}");
-  await waitFor(() => expect(fake.runs.sendChat).toHaveBeenCalledWith({ runId: "run_1", text: "Neither", changeSeen: null, answers: ["q1", "q2"] }));
+  await waitFor(() => expect(fake.runs.sendChat).toHaveBeenCalledWith({ runId: "run_1", text: "Neither", answers: ["q1", "q2"] }));
   expect(fake.questions.answer).not.toHaveBeenCalled();
 });
 
@@ -701,7 +701,7 @@ test.each(["succeeded", "failed"] as const)("a %s Job chat sends to the same con
   await waitFor(() => expect((input as HTMLTextAreaElement).disabled).toBe(false));
   await user.type(input, "One more thing.");
   await user.click(screen.getByRole("button", { name: /^Send$/ }));
-  await waitFor(() => expect(fake.runs.sendChat).toHaveBeenCalledWith({ runId: "run_1", text: "One more thing.", changeSeen: null, continueChat: true }));
+  await waitFor(() => expect(fake.runs.sendChat).toHaveBeenCalledWith({ runId: "run_1", text: "One more thing.", continueChat: true }));
   expect(fake.jobs.start).not.toHaveBeenCalled();
 });
 
@@ -725,7 +725,7 @@ test("an agent that can't change the workspace has no slash picker, and what is 
   const user = mountAgentChat(["data"]);
   await waitFor(() => expect(fake.agents.list).toHaveBeenCalled());
   await user.type(screen.getByLabelText("Message"), "/tidy{Enter}");
-  await waitFor(() => expect(fake.runs.sendChat).toHaveBeenCalledWith({ runId: "run_1", text: "/tidy", changeSeen: null }));
+  await waitFor(() => expect(fake.runs.sendChat).toHaveBeenCalledWith({ runId: "run_1", text: "/tidy" }));
   expect(fake.assistantCommands).not.toHaveBeenCalled();
   expect(screen.queryByRole("listbox")).toBeNull();
 });
@@ -755,9 +755,7 @@ test("The slash picker selects without sending and passes a Dispand skill on sub
   expect((box as HTMLTextAreaElement).value).toBe("/office:tidy ");
   expect(fake.runs.sendChat).not.toHaveBeenCalled();
   await user.type(box, "these rows{Enter}");
-  await waitFor(() =>
-    expect(fake.runs.sendChat).toHaveBeenCalledWith({ runId: "run_1", text: "/office:tidy these rows", changeSeen: null, skillId: "skill_tidy" }),
-  );
+  await waitFor(() => expect(fake.runs.sendChat).toHaveBeenCalledWith({ runId: "run_1", text: "/office:tidy these rows", skillId: "skill_tidy" }));
 });
 
 test("The slash picker supports arrows, Tab, mouse, Escape and discovery fallback", async () => {
@@ -852,9 +850,7 @@ test("starter suggestions fill the controlled draft without sending and remain e
   await user.type(box, " Every Monday.");
   fake.runs.sendChat.mockResolvedValue({});
   await user.click(screen.getByRole("button", { name: "Send" }));
-  await waitFor(() =>
-    expect(fake.runs.sendChat).toHaveBeenCalledWith({ runId: "run_1", text: "Help me set up an agent for a recurring task. Every Monday.", changeSeen: null }),
-  );
+  await waitFor(() => expect(fake.runs.sendChat).toHaveBeenCalledWith({ runId: "run_1", text: "Help me set up an agent for a recurring task. Every Monday." }));
   await waitFor(() => expect(box.value).toBe(""));
 });
 
@@ -896,7 +892,6 @@ test("a reply to a waiting proposal carries its quote", async () => {
     expect(fake.runs.sendChat).toHaveBeenCalledWith({
       runId: "run_1",
       text: "Explain this\n\n> First line\n> Second line",
-      changeSeen: null,
       answers: ["q1"],
     }),
   );
@@ -937,9 +932,7 @@ test("stock attachment submission sends held ids and restores them after failure
   expect(screen.getByRole("button", { name: "Remove this file" })).toBeTruthy();
   await user.click(screen.getByRole("button", { name: "Send" }));
   await waitFor(() => expect(fake.runs.sendChat).toHaveBeenCalledTimes(2));
-  expect(fake.runs.sendChat.mock.calls.map(([input]) => input)).toEqual(
-    Array(2).fill({ runId: "run_1", text: "Read this", changeSeen: null, attachmentIds: ["att_1"] }),
-  );
+  expect(fake.runs.sendChat.mock.calls.map(([input]) => input)).toEqual(Array(2).fill({ runId: "run_1", text: "Read this", attachmentIds: ["att_1"] }));
 });
 
 test("a conversation created here gets a fresh draft when starting another", async () => {
@@ -961,7 +954,7 @@ test("quoting keeps a native slash command at the beginning of the submitted pro
   await user.type(screen.getByLabelText("Message"), "/review");
   fake.runs.sendChat.mockResolvedValue({});
   await user.click(screen.getByRole("button", { name: "Send" }));
-  await waitFor(() => expect(fake.runs.sendChat).toHaveBeenCalledWith({ runId: "run_1", text: "/review\n\n> First line\n> Second line", changeSeen: null }));
+  await waitFor(() => expect(fake.runs.sendChat).toHaveBeenCalledWith({ runId: "run_1", text: "/review\n\n> First line\n> Second line" }));
 });
 
 test("dropping a file uses the composer attachment adapter", async () => {
@@ -974,9 +967,7 @@ test("dropping a file uses the composer attachment adapter", async () => {
   await screen.findByText("dropped.txt");
   await user.type(screen.getByLabelText("Message"), "Read the file");
   await user.click(screen.getByRole("button", { name: "Send" }));
-  await waitFor(() =>
-    expect(fake.runs.sendChat).toHaveBeenCalledWith({ runId: "run_1", text: "Read the file", changeSeen: null, attachmentIds: ["att_drop"] }),
-  );
+  await waitFor(() => expect(fake.runs.sendChat).toHaveBeenCalledWith({ runId: "run_1", text: "Read the file", attachmentIds: ["att_drop"] }));
 });
 
 test("dropping files cannot attach to a proposal answer", async () => {
@@ -1042,149 +1033,43 @@ test("same-name commands retain their source identity and manual edits do not re
   await user.click(await screen.findByRole("option", { name: /Dispand tidy/ }));
   expect(fake.runs.sendChat).not.toHaveBeenCalled();
   await user.type(box, "first{Enter}");
-  await waitFor(() => expect(fake.runs.sendChat).toHaveBeenLastCalledWith({ runId: "run_1", text: "/tidy first", changeSeen: null, skillId: "skill_tidy" }));
+  await waitFor(() => expect(fake.runs.sendChat).toHaveBeenLastCalledWith({ runId: "run_1", text: "/tidy first", skillId: "skill_tidy" }));
   await waitFor(() => expect(box.value).toBe(""));
   await user.type(box, "/ti");
   await user.click(await screen.findByRole("option", { name: /Native tidy/ }));
   await user.type(box, "second{Enter}");
-  await waitFor(() => expect(fake.runs.sendChat).toHaveBeenLastCalledWith({ runId: "run_1", text: "/tidy second", changeSeen: null }));
+  await waitFor(() => expect(fake.runs.sendChat).toHaveBeenLastCalledWith({ runId: "run_1", text: "/tidy second" }));
   await waitFor(() => expect(box.value).toBe(""));
   await user.type(box, "/ti");
   await user.click(await screen.findByRole("option", { name: /Dispand tidy/ }));
   await user.clear(box);
   await user.type(box, "Different prompt{Enter}");
-  await waitFor(() => expect(fake.runs.sendChat).toHaveBeenLastCalledWith({ runId: "run_1", text: "Different prompt", changeSeen: null }));
+  await waitFor(() => expect(fake.runs.sendChat).toHaveBeenLastCalledWith({ runId: "run_1", text: "Different prompt" }));
 });
 
-const changedAgent = (mark: string, reaches: "new" | "tools" = "tools") => ({ agent: { id: "agent_quill", name: "Quill" }, reaches, mark });
-const heldBack = () => Object.assign(new Error("Held."), { code: "CONFLICT", data: { key: "agent.changedUnseen" } });
-
-test("a message held back over a change its page hadn't shown stays in the field, under the line; sent again, it goes with what is shown", async () => {
+test("an agent updated since the last message is said under it, until a message goes from the page that says it", async () => {
   fake.runs.stream.mockImplementation(streamOf({ ...snapshot(), messages: [said] }));
-  fake.runs.changed.mockResolvedValue(null);
-  fake.runs.sendChat
-    .mockImplementationOnce(async () => {
-      // Changed just before she pressed Send.
-      fake.runs.changed.mockResolvedValue(changedAgent("first"));
-      throw heldBack();
-    })
-    .mockResolvedValueOnce({});
-  const user = mount("run_1");
-  const box = await screen.findByLabelText<HTMLTextAreaElement>("Message");
-  await waitFor(() => expect(box.disabled).toBe(false));
-  await user.type(box, "Our margins are thin.{Enter}");
-  const line = await screen.findByRole("alert");
-  expect(line.textContent).toContain("Skills or tools that Quill uses in this conversation were changed since your last message.");
-  expect(line.textContent).toContain("Your message isn't sent yet.");
-  await waitFor(() => expect(box.value).toBe("Our margins are thin."));
-  expect(document.activeElement).toBe(box);
-  fake.runs.changed.mockResolvedValue(null);
-  await user.type(box, "{Enter}");
-  await waitFor(() => expect(fake.runs.sendChat).toHaveBeenCalledTimes(2));
-  expect(fake.runs.sendChat.mock.calls.map(([input]) => input.changeSeen)).toEqual([null, "first"]);
-  await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
-});
-
-test("a message held back while an earlier read of the changes is still on its way reads them anew", async () => {
-  fake.runs.stream.mockImplementation(streamOf(snapshot()));
-  fake.runs.changed.mockReturnValue(new Promise(() => {}));
+  fake.runs.agentUpdated.mockResolvedValue(null);
+  // Updated just before they pressed Send: the page hadn't said it, so it does after.
   fake.runs.sendChat.mockImplementationOnce(async () => {
-    fake.runs.changed.mockResolvedValue(changedAgent("first"));
-    throw heldBack();
+    fake.runs.agentUpdated.mockResolvedValue("print_2");
+    return {};
   });
   const user = mount("run_1");
   const box = await screen.findByLabelText<HTMLTextAreaElement>("Message");
   await waitFor(() => expect(box.disabled).toBe(false));
   await user.type(box, "Our margins are thin.{Enter}");
-  expect((await screen.findByRole("alert")).textContent).toContain("Your message isn't sent yet.");
-});
-
-test("a first message held back while an earlier read of the changes is still on its way reads them anew", async () => {
-  fake.agents.changed.mockReturnValue(new Promise(() => {}));
-  fake.jobs.start.mockImplementationOnce(async () => {
-    fake.agents.changed.mockResolvedValue(changedAgent("first", "new"));
-    throw heldBack();
+  expect((await screen.findByText("This agent was updated since your last message.")).getAttribute("role")).toBe("status");
+  fake.runs.sendChat.mockImplementationOnce(async () => {
+    fake.runs.agentUpdated.mockResolvedValue(null);
+    return {};
   });
-  render(
-    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-      <ChatSessionsProvider>
-        <ChatPanel surfaceKey="test" runId={null} triggerId="trigger_1" pickerAgentId="agent_quill" onRunStarted={() => {}} />
-      </ChatSessionsProvider>
-    </QueryClientProvider>,
-  );
-  await userEvent.setup().type(await screen.findByLabelText("Message"), "Our margins are thin.{Enter}");
-  expect((await screen.findByRole("alert")).textContent).toContain("Your message isn't sent yet.");
+  await user.type(box, "And this.{Enter}");
+  await waitFor(() => expect(screen.queryByText("This agent was updated since your last message.")).toBeNull());
+  expect(fake.runs.sendChat.mock.calls.map(([input]) => input.updateSeen)).toEqual([undefined, "print_2"]);
 });
 
-test("a message held back over a change since undone says why, and nothing more", async () => {
-  fake.runs.stream.mockImplementation(streamOf(snapshot()));
-  fake.runs.changed.mockResolvedValue(null);
-  fake.runs.sendChat.mockRejectedValueOnce(heldBack());
-  const user = mount("run_1");
-  const box = await screen.findByLabelText<HTMLTextAreaElement>("Message");
-  await waitFor(() => expect(box.disabled).toBe(false));
-  await user.type(box, "Our margins are thin.{Enter}");
-  expect((await screen.findByRole("alert")).textContent).toBe("Held.");
-});
-
-test("a new conversation says before its first message that the agent was changed, and starts with the mark it shows", async () => {
-  fake.agents.changed.mockResolvedValue(changedAgent("first", "new"));
-  fake.runs.changed.mockResolvedValue(null);
-  fake.runs.stream.mockImplementation(streamOf(snapshot()));
-  fake.runs.sendChat.mockResolvedValue({});
-  fake.jobs.start.mockResolvedValue({ runId: "run_1" });
-  render(
-    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-      <ChatSessionsProvider>
-        <ChatPanel surfaceKey="test" runId={null} triggerId="trigger_1" pickerAgentId="agent_quill" onRunStarted={() => {}} />
-      </ChatSessionsProvider>
-    </QueryClientProvider>,
-  );
-  const user = userEvent.setup();
-  expect((await screen.findByText(/It still has what you told it before/)).getAttribute("role")).toBeNull();
-  expect(fake.agents.changed).toHaveBeenCalledWith({ agentId: "agent_quill", triggerId: "trigger_1" }, expect.anything());
-  await user.type(screen.getByLabelText("Message"), "Our margins are thin.{Enter}");
-  await waitFor(() => expect(fake.runs.sendChat).toHaveBeenCalledTimes(1));
-  // From the same chat as it asked about: from another, the server would hold it back over a change the page can't show.
-  expect(fake.jobs.start).toHaveBeenCalledWith(expect.objectContaining({ triggerId: "trigger_1", changeSeen: "first" }));
-  // Both check it: a change may land between the two.
-  expect(fake.runs.sendChat.mock.calls[0]![0].changeSeen).toBe("first");
-});
-
-test("a first message held back over a change made once its conversation started stays in the field, and goes to that conversation", async () => {
-  fake.agents.changed.mockResolvedValue(null);
-  fake.runs.changed.mockResolvedValue(changedAgent("second", "new"));
-  fake.runs.stream.mockImplementation(streamOf(snapshot()));
-  fake.jobs.def.mockResolvedValue(chatDef());
-  fake.jobs.start.mockResolvedValue({ runId: "run_1" });
-  // What reaches this conversation may say nothing to a new one, such as a skill picked for it alone.
-  fake.runs.sendChat.mockRejectedValueOnce(heldBack()).mockResolvedValueOnce({});
-  function Started() {
-    const [runId, setRunId] = useState<string | null>(null);
-    return <ChatPanel surfaceKey="test" runId={runId} triggerId="trigger_1" pickerAgentId="agent_quill" onRunStarted={setRunId} />;
-  }
-  render(
-    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-      <ChatSessionsProvider>
-        <Started />
-      </ChatSessionsProvider>
-    </QueryClientProvider>,
-  );
-  const user = userEvent.setup();
-  await user.type(screen.getByLabelText("Message"), "Our margins are thin.{Enter}");
-  expect((await screen.findByRole("alert")).textContent).toContain("Your message isn't sent yet.");
-  const box = screen.getByLabelText<HTMLTextAreaElement>("Message");
-  await waitFor(() => expect(box.value).toBe("Our margins are thin."));
-  await user.type(box, "{Enter}");
-  await waitFor(() => expect(fake.runs.sendChat).toHaveBeenCalledTimes(2));
-  expect(fake.runs.sendChat.mock.calls.map(([input]) => [input.runId, input.changeSeen])).toEqual([
-    ["run_1", null],
-    ["run_1", "second"],
-  ]);
-  expect(fake.jobs.start).toHaveBeenCalledTimes(1);
-});
-
-test("another harness picked for the chat asks again at once where it goes and what changed there", async () => {
+test("another harness picked for the chat asks again at once where it goes", async () => {
   const on = (harnessId: string) => {
     const snap = { ...snapshot(), messages: [said] };
     snap.steps[0]!.chatSelection = { harnessId, model: null, effort: null };
@@ -1200,19 +1085,16 @@ test("another harness picked for the chat asks again at once where it goes and w
       await new Promise((resolve) => signal!.addEventListener("abort", resolve, { once: true }));
     })(),
   );
-  fake.runs.changed.mockResolvedValue(null);
   fake.runs.moved.mockResolvedValue({ agent: "Quill", to: "address" });
   mount("run_1");
   expect(await screen.findByText(/^Quill's model is now at another address/)).toBeTruthy();
-  fake.runs.changed.mockResolvedValue(changedAgent("there"));
   fake.runs.moved.mockResolvedValue(null);
   pick();
   // Well before the next poll.
-  expect(await screen.findByText(/^Skills or tools that Quill uses in this conversation were changed/)).toBeTruthy();
   await waitFor(() => expect(screen.queryByText(/^Quill's model is now at another address/)).toBeNull());
 });
 
-test("another harness picked for the chat takes the lines of the one before away at once, before the new ones are read", async () => {
+test("another harness picked for the chat takes the line of the one before away at once, before the new one is read", async () => {
   const on = (harnessId: string) => {
     const snap = { ...snapshot(), messages: [said] };
     snap.steps[0]!.chatSelection = { harnessId, model: null, effort: null };
@@ -1228,27 +1110,10 @@ test("another harness picked for the chat takes the lines of the one before away
       await new Promise((resolve) => signal!.addEventListener("abort", resolve, { once: true }));
     })(),
   );
-  fake.runs.changed.mockResolvedValue(changedAgent("here"));
   fake.runs.moved.mockResolvedValue({ agent: "Quill", to: "address" });
   mount("run_1");
   expect(await screen.findByText(/^Quill's model is now at another address/)).toBeTruthy();
-  expect(await screen.findByText(/^Skills or tools that Quill uses in this conversation were changed/)).toBeTruthy();
-  fake.runs.changed.mockReturnValue(new Promise(() => {}));
   fake.runs.moved.mockReturnValue(new Promise(() => {}));
   pick();
   await waitFor(() => expect(screen.queryByText(/^Quill's model is now at another address/)).toBeNull());
-  expect(screen.queryByText(/^Skills or tools that Quill uses in this conversation were changed/)).toBeNull();
-});
-
-test("a workflow's chat not started yet says nothing of its agent: it reads no conversation the person had with it", async () => {
-  fake.agents.changed.mockClear().mockResolvedValue(changedAgent("first", "new"));
-  render(
-    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-      <ChatSessionsProvider>
-        <ChatPanel surfaceKey="test" workflowId="wf_1" runId={null} pickerAgentId="agent_quill" onRunStarted={() => {}} />
-      </ChatSessionsProvider>
-    </QueryClientProvider>,
-  );
-  await screen.findByLabelText("Message");
-  expect(fake.agents.changed).not.toHaveBeenCalled();
 });

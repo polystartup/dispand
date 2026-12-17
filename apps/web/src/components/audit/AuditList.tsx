@@ -184,12 +184,7 @@ export function JobAudit({ jobId, live }: { jobId: string; live: boolean }) {
   const { t } = useTranslation("audit");
   return (
     <section aria-label={t("title")} className="mt-8">
-      <div className="mb-3 flex items-baseline justify-between">
-        <h2 className="text-[13px] font-medium uppercase tracking-wide text-muted">{t("title")}</h2>
-        <Link to="/audit" search={{ jobId }} className="text-[13px] text-accent underline underline-offset-2">
-          {t("openInAudit")}
-        </Link>
-      </div>
+      <h2 className="mb-3 text-[13px] font-medium uppercase tracking-wide text-muted">{t("title")}</h2>
       <AuditList filter={{ jobId }} live={live} />
     </section>
   );
