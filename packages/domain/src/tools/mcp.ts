@@ -393,6 +393,7 @@ export function createMcpConnector(opts: { fetch?: typeof fetch; appUrl?: string
       if (refused) throw new ToolError(refused.key, { host, ...refused.values });
       throw reason(error, host, false);
     } finally {
+      oauth.release();
       await transport.close().catch(() => undefined);
     }
   }
