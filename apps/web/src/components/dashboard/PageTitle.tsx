@@ -87,7 +87,7 @@ export function PageTitle({
           pinned={pinned}
           onPin={setPinned}
           onRename={() => setTitle(shown)}
-          onAsk={() => void ask(t("page.changeDraft", { title: shown, id: page.id }), page.id)}
+          onAsk={() => void ask(t("page.changeDraft", { title: shown }), page.id)}
           onRestored={onRestored}
         />
       </div>

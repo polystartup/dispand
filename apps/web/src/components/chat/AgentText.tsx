@@ -4,6 +4,7 @@ import { useRouter } from "@tanstack/react-router";
 import { type ComponentProps, type ReactNode, useState } from "react";
 import { Check, Copy } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import remarkGfm from "remark-gfm";
 
 // Text an agent wrote, shown formatted. Whatever it holds, the browser is not made to fetch
 // anything from elsewhere: an image shows only when it is one of the app's own files, a link is a
@@ -93,19 +94,31 @@ const components: ComponentProps<typeof MarkdownTextPrimitive>["components"] = {
       <AppLink href={href}>{children}</AppLink>
     ) : typeof href === "string" && LINK.test(href) ? (
       <button type="button" title={href} className="text-left text-accent underline" onClick={() => window.open(href, "_blank", "noopener,noreferrer")}>
-        {children} <span className="text-[12px] text-faint no-underline">({href})</span>
+        {children}
+        {/* A bare address already says where it goes. */}
+        {children !== href && `mailto:${children as string}` !== href && <span className="text-[12px] text-faint no-underline"> ({href})</span>}
       </button>
     ) : (
       <span>{children}</span>
     ),
+  // A wide table scrolls in its own box: the conversation never scrolls sideways.
+  table: ({ children }) => (
+    <div className="my-2 max-w-full overflow-x-auto rounded-lg border border-line">
+      <table className="w-full text-[14px] leading-snug wrap-normal">{children}</table>
+    </div>
+  ),
 };
+/** Tables, task lists, strikethrough and bare addresses: models write them, and Markdown alone has none. */
+const remarkPlugins = [remarkGfm];
 
 // What Markdown needs to show as such, whatever the words' own size and color.
 const markdown =
   "[&_p]:whitespace-pre-wrap [&_p+p]:mt-2 [&_ul]:my-1 [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:my-1 [&_ol]:list-decimal [&_ol]:pl-5 " +
-  "[&_h1]:mt-1 [&_h1]:text-[17px] [&_h1]:font-semibold [&_h2]:mt-1 [&_h2]:text-[16px] [&_h2]:font-semibold [&_h3]:mt-1 [&_h3]:font-semibold " +
+  "[&_h1]:mt-1 [&_h1]:text-[17px] [&_h1]:font-semibold [&_h2]:mt-1 [&_h2]:text-[16px] [&_h2]:font-semibold [&_:is(h3,h4,h5,h6)]:mt-1 [&_:is(h3,h4,h5,h6)]:font-semibold [&_hr]:my-3 [&_hr]:border-line " +
   "[&_code]:rounded [&_code]:bg-surface [&_code]:px-1 [&_code]:font-mono [&_code]:text-[13px] [&_pre]:mb-3 [&_pre]:mt-0 [&_pre]:overflow-x-auto [&_pre]:rounded-b-lg [&_pre]:border [&_pre]:border-t-0 [&_pre]:border-line [&_pre]:bg-surface [&_pre]:p-2 " +
-  "[&_blockquote]:border-l-2 [&_blockquote]:border-line [&_blockquote]:pl-3 [&_blockquote]:text-muted";
+  "[&_blockquote]:border-l-2 [&_blockquote]:border-line [&_blockquote]:pl-3 [&_blockquote]:text-muted " +
+  "[&_.contains-task-list]:list-none [&_.contains-task-list]:pl-1 [&_.task-list-item_input]:mr-1.5 [&_.task-list-item_input]:align-middle " +
+  "[&_:is(th,td)]:min-w-24 [&_:is(th,td)]:px-3 [&_:is(th,td)]:py-2 [&_:is(th,td)]:text-left [&_:is(th,td)]:align-top [&_th]:bg-soft [&_th]:font-semibold [&_tbody_tr]:border-t [&_tbody_tr]:border-line";
 const prose = `min-w-0 w-full max-w-[65ch] [overflow-wrap:anywhere] text-[15px] leading-relaxed text-fg ${markdown}`;
 
 /** An agent's words held outside its messages (a setup step's instruction), under the same rules. */
@@ -113,7 +126,7 @@ export function AgentMarkdown({ text }: { text: string }) {
   return (
     <TextMessagePartProvider text={text}>
       <div className={markdown}>
-        <MarkdownTextPrimitive smooth={false} skipHtml urlTransform={urlTransform} components={components} />
+        <MarkdownTextPrimitive smooth={false} skipHtml remarkPlugins={remarkPlugins} urlTransform={urlTransform} components={components} />
       </div>
     </TextMessagePartProvider>
   );
@@ -124,7 +137,7 @@ export function AgentText() {
   return (
     <div className="flex min-w-0 justify-start">
       <div data-aui-quote-selectable className={prose}>
-        <MarkdownTextPrimitive smooth={false} skipHtml urlTransform={urlTransform} components={components} />
+        <MarkdownTextPrimitive smooth={false} skipHtml remarkPlugins={remarkPlugins} urlTransform={urlTransform} components={components} />
       </div>
     </div>
   );

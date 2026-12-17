@@ -407,7 +407,7 @@ UPDATE`, records nothing when the trigger was turned off or changed meanwhile, e
   then names them, from the members every member lists (`agents.people`), or says it waits for someone else. An answered one says who
   answered (`answeredBy`), and a consult the Job it made (`consultRunId`).
   The composer keeps the conversation draft separate from that decision. The agent's text goes through `components/chat/AgentText.tsx` (the library's markdown
-  primitive with a `urlTransform`, `img` and `a` overrides and `skipHtml`). Nothing else
+  primitive with `remark-gfm` for tables and the like, a `urlTransform`, `img` and `a` overrides and `skipHtml`). Nothing else
   imports the library. The thread uses message copy actions and a jump-to-latest control;
   code fences have language headers and copy buttons. The panel uses the library's growing
   input but owns its controlled draft and send form: failed sends retain the draft, typing

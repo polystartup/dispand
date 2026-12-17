@@ -31,7 +31,7 @@ What a page is made of:
 
 ## Changing a page
 
-Find it with `pages_list` and read its code and powers with `pages_get`: someone else may have changed it
+Find it by its name with `pages_list` (when two pages have that name, ask which) and read its code and powers with `pages_get`: someone else may have changed it
 since you built it. Make the change in that code, keep what the person didn't ask to change, show the whole
 new code with `artifact_show`, then propose `pages_build` with
 `changes: { pageId, version }`, the version being the one you read. Give all its

@@ -44,6 +44,50 @@ test("an agent's text is formatted: emphasis, headings, lists, code", async () =
   expect(container.querySelector("pre")?.textContent).toContain("const a = 1;");
 });
 
+test("what models write beyond plain Markdown shows as such: tables, task lists, strikethrough, nested lists, rules", async () => {
+  const text = [
+    "- **Colours:** each has one.\n\n| Stage | Colour |\n|---|---|\n| Idea | slate |\n| Shipped | ~~red~~ green |",
+    "The list:\n| A | B |\n|---|---|\n| 1 | 2 |",
+    "- [x] done\n- [ ] to do",
+    "1. one\n   - inner\n2. two",
+    "> quoted",
+    "---",
+    "#### Small heading",
+  ].join("\n\n");
+  const { container } = render(<Chat text={text} />);
+  expect(await screen.findByRole("columnheader", { name: "Stage" })).toBeTruthy();
+  expect([...container.querySelectorAll("table")].map((table) => [...table.rows].map((row) => [...row.cells].map((cell) => cell.textContent)))).toEqual([
+    [
+      ["Stage", "Colour"],
+      ["Idea", "slate"],
+      ["Shipped", "red green"],
+    ],
+    [
+      ["A", "B"],
+      ["1", "2"],
+    ],
+  ]);
+  expect(container.querySelector("del")?.textContent).toBe("red");
+  expect([...container.querySelectorAll<HTMLInputElement>("input")].map((box) => [box.checked, box.disabled])).toEqual([
+    [true, true],
+    [false, true],
+  ]);
+  expect(container.querySelector("ol ul li")?.textContent).toBe("inner");
+  expect(container.querySelector("blockquote")?.textContent?.trim()).toBe("quoted");
+  expect(container.querySelector("hr")).toBeTruthy();
+  expect(container.querySelector("h4")?.textContent).toBe("Small heading");
+  expect(container.textContent).not.toMatch(/\||~~|\[x\]|####/);
+});
+
+test("a bare address is a link like another, said once, and opens only on a click", async () => {
+  const open = vi.spyOn(window, "open").mockImplementation(() => null);
+  const { container } = render(<Chat text={"See https://example.org/docs or write to help@example.org, not javascript:alert(1)."} />);
+  expect((await screen.findAllByRole("button")).map((button) => button.textContent)).toEqual(["https://example.org/docs", "help@example.org"]);
+  expect(container.querySelectorAll("a").length).toBe(0);
+  await userEvent.setup().click(screen.getByRole("button", { name: "https://example.org/docs" }));
+  expect(open).toHaveBeenCalledWith("https://example.org/docs", "_blank", "noopener,noreferrer");
+});
+
 test("it loads nothing from elsewhere: only the app's own files as images, and no raw HTML", async () => {
   const text = [
     "Start.",

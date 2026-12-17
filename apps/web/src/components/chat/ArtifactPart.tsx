@@ -97,29 +97,32 @@ export const ArtifactPart: ToolCallMessagePartComponent<Record<string, never>, A
   return (
     <section ref={ref} aria-label={result.title} className="flex min-w-0 flex-col gap-3 rounded-xl border border-line bg-surface p-3 text-[13px]">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-        <div className="min-w-0 flex-1">
+        {/* As wide as its words: the buttons go below them together when one line doesn't hold both. */}
+        <div className="min-w-0 grow">
           <p className="break-words text-[15px] font-medium">{result.title}</p>
           <p className="text-muted">
             {result.format.toUpperCase()} · {format.size(result.size)}
           </p>
         </div>
-        {/* One button for both, so it keeps the focus; none until its reader's choice is known (or can't be read). */}
-        {(consent.isSuccess || consent.isError) && (
-          <Button size="sm" variant={stops ? "outline" : "default"} onClick={() => (stops ? void choose(false) : setConfirming(true))}>
-            {stops ? <Square aria-hidden /> : <Play aria-hidden />}
-            {t(stops ? "artifactStop" : "artifactRun")}
+        <div className="flex flex-wrap gap-2">
+          {/* One button for both, so it keeps the focus; none until its reader's choice is known (or can't be read). */}
+          {(consent.isSuccess || consent.isError) && (
+            <Button size="sm" variant={stops ? "outline" : "default"} onClick={() => (stops ? void choose(false) : setConfirming(true))}>
+              {stops ? <Square aria-hidden /> : <Play aria-hidden />}
+              {t(stops ? "artifactStop" : "artifactRun")}
+            </Button>
+          )}
+          {running && (
+            <Button ref={expandButton} size="sm" variant="outline" onClick={() => expand(true)}>
+              <Maximize2 aria-hidden />
+              {t("artifactExpand")}
+            </Button>
+          )}
+          <Button size="sm" variant="outline" aria-expanded={showCode} onClick={() => setShowCode(!showCode)}>
+            <Code aria-hidden />
+            {t(showCode ? "artifactHideCode" : "artifactShowCode")}
           </Button>
-        )}
-        {running && (
-          <Button ref={expandButton} size="sm" variant="outline" onClick={() => expand(true)}>
-            <Maximize2 aria-hidden />
-            {t("artifactExpand")}
-          </Button>
-        )}
-        <Button size="sm" variant="outline" aria-expanded={showCode} onClick={() => setShowCode(!showCode)}>
-          <Code aria-hidden />
-          {t(showCode ? "artifactHideCode" : "artifactShowCode")}
-        </Button>
+        </div>
       </div>
       {/* One frame at a time: expanding mounts a new one in the dialog, so the artifact's scripts start over. */}
       {running && !expanded && code !== undefined && <ArtifactFrame code={code} onFailed={() => setFailed(true)} />}

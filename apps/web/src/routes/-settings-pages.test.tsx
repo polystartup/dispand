@@ -188,7 +188,7 @@ test("a page is asked of Stem, and a change of one, of the agent that built it w
   expect(newAssistantConversation).not.toHaveBeenCalled();
   read(list);
   await vi.waitFor(() => expect(newAssistantConversation).toHaveBeenCalled());
-  expect(newAssistantConversation).toHaveBeenLastCalledWith("agent_1", "Change the page “Refunds” (page_1): ");
+  expect(newAssistantConversation).toHaveBeenLastCalledWith("agent_1", "Change the page “Refunds”: ");
   expect(navigate).toHaveBeenLastCalledWith({ to: "/assistant", search: { run: "new", agent: "agent_1" } });
   await user.click(screen.getByRole("button", { name: "Ask an agent for a page" }));
   await vi.waitFor(() => expect(newAssistantConversation).toHaveBeenLastCalledWith(undefined, "Build a page that "));
@@ -199,7 +199,7 @@ test("a page is asked of Stem, and a change of one, of the agent that built it w
   show();
   await change();
   await vi.waitFor(() => expect(newAssistantConversation).toHaveBeenCalledTimes(3));
-  expect(newAssistantConversation).toHaveBeenLastCalledWith(undefined, "Change the page “Refunds” (page_1): ");
+  expect(newAssistantConversation).toHaveBeenLastCalledWith(undefined, "Change the page “Refunds”: ");
 });
 
 test("an open page keeps its version until its reader takes the new one", async () => {
@@ -303,7 +303,7 @@ test("a page whose table was deleted says so, and goes back to the version befor
   expect(await screen.findByText("Cette page utilise une table qui a été supprimée.")).toBeTruthy();
   const first = await vi.waitFor(() => document.querySelector("iframe") ?? Promise.reject(new Error("no frame yet")));
   await user.click(screen.getByRole("button", { name: "Demander une correction" }));
-  expect(newAssistantConversation).toHaveBeenLastCalledWith("agent_1", "Corrige la page « Refunds » (page_1), elle contient une erreur : ");
+  expect(newAssistantConversation).toHaveBeenLastCalledWith("agent_1", "Corrige la page « Refunds », elle contient une erreur : ");
 
   await user.click(screen.getByRole("button", { name: "Utiliser la version précédente" }));
   const confirm = within(await screen.findByRole("dialog", { name: /^Utiliser la version du 1 janv. 2026/ }));
