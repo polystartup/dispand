@@ -9,6 +9,7 @@ import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { AddToPage } from "../components/dashboard/AddToPage.tsx";
 import { BannerSlot } from "../components/settings/parts.tsx";
 import { Canvas } from "../components/workflow/Canvas.tsx";
 import { WorkflowTabs } from "../components/workflow/Runs.tsx";
@@ -59,14 +60,7 @@ function Editor({ workflow }: { workflow: Workflow }) {
   // Once an edit is saved, "Workflow saved" stays through the next autosaves instead of blinking.
   const [savedOnce, setSavedOnce] = useState(false);
   if (edited && state === "saved" && !savedOnce) setSavedOnce(true);
-  const home = useQuery(orpc.pages.home.queryOptions());
   const navigate = useNavigate();
-  const onHome = home.data?.widgets.some((w) => w.type === "workflow-form" && w.workflowId === workflow.id) ?? false;
-  const addToHome = useMutation(
-    orpc.widgets.create.mutationOptions({
-      onSuccess: () => navigate({ to: "/" }),
-    }),
-  );
   const [getKey] = useState(() => orpc.workflows.get.queryKey({ input: { id: workflow.id } }));
   // The schedule's state and fires come with the saved workflow; pausing refreshes them.
   const pause = useMutation(orpc.workflows.setScheduleEnabled.mutationOptions());
@@ -152,35 +146,16 @@ function Editor({ workflow }: { workflow: Workflow }) {
       </Link>
       {/* Not role="status" banners: the save state below is the page's one status. */}
       <BannerSlot>
-        {onHome && !edited && (
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-surface px-5 py-4 shadow-card">
-            <p className="text-[15px] font-medium">{t("editor.onHome")}</p>
-            <Button asChild variant="outline">
-              <Link to="/">{t("editor.openHome")}</Link>
-            </Button>
-          </div>
-        )}
-        {home.data && !onHome && savedOnce && state !== "error" && issues.length === 0 && (
+        {savedOnce && state !== "error" && issues.length === 0 && (
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-surface px-5 py-4 shadow-card">
             <p className="text-[15px] font-medium">{t("editor.saved")}</p>
-            <Button
-              // The widget copies the saved workflow: wait for the edits to land.
-              disabled={addToHome.isPending || state !== "saved"}
-              onClick={() => {
-                if (addToHome.isPending || state !== "saved") return;
-                addToHome.mutate({ pageId: home.data.id, type: "workflow-form", workflowId: workflow.id });
-              }}
-            >
-              {t("editor.addHome")}
-            </Button>
+            {/* The widget copies the saved workflow: wait for the edits to land. */}
+            {def.trigger.type === "manual" && (
+              <AddToPage form={{ type: "workflow-form", workflowId: workflow.id }} name={name.trim()} disabled={state !== "saved"} />
+            )}
           </div>
         )}
       </BannerSlot>
-      {addToHome.isError && (
-        <p role="alert" className="mb-4 text-[14px] text-danger">
-          {t("editor.addFailed")}
-        </p>
-      )}
       <header className="mb-6 flex flex-wrap items-center justify-between gap-3">
         <input
           aria-label={t("editor.name")}

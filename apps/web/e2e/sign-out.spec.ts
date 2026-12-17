@@ -11,12 +11,12 @@ test("signing out in one tab sends the person's other tabs to the sign-in page",
     await first.getByLabel("Email").fill("ada@example.com");
     await first.getByLabel("Password").fill("correct horse battery");
     await first.getByRole("button", { name: "Sign in" }).click();
-    await expect(first).toHaveURL(/\/(assistant)?$/);
+    await expect(first).toHaveURL(/\/assistant\?run=new$/);
     await hydrated(first);
     const second = await context.newPage();
     await second.goto("/");
     await hydrated(second);
-    await expect(second).toHaveURL(/\/(assistant)?$/);
+    await expect(second).toHaveURL(/\/assistant\?run=new$/);
 
     await first.getByRole("button", { name: "Account menu" }).click();
     await first.getByRole("menuitem", { name: "Sign out" }).click();

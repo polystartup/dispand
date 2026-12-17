@@ -734,8 +734,6 @@
     "notFound": "Cette page n’existe pas.",
     "widgetNotFound": "Ce widget n’existe pas.",
     "tooMany": "{{max}} pages au maximum.",
-    "homeRename": "Accueil ne peut pas être renommé.",
-    "homeDelete": "Accueil ne peut pas être supprimé.",
     "fieldTwice": "Un champ est choisi deux fois.",
     "fieldNotInTable": "Un champ choisi n’est pas un champ de cette table.",
     "coverFiles": "La couverture doit être un champ de fichiers de cette table.",

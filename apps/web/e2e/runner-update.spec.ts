@@ -24,7 +24,7 @@ test("an incompatible runner can update from Settings using its separate authent
     await page.getByLabel("Password").fill("correct horse battery");
     await page.getByRole("button", { name: "Sign in" }).click();
   }
-  await expect(page).toHaveURL(/\/(assistant)?$/);
+  await expect(page).toHaveURL(/\/assistant\?run=new$/);
   // Add Runner offers the container runner only: a bare install pairs with a code from the API, as install.sh would.
   const { pairingCode: code } = await rpc<{ pairingCode: string }>(page, "runners/create", { name: "Update test machine" });
   const paired = await request.post("/runner/pair", { data: { code } });

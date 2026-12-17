@@ -28,22 +28,20 @@ afterEach(() => {
 });
 
 test.each([
-  { language: "en", home: "Home", inbox: "Inbox", fresh: "New conversation", search: "Search workspace" },
+  { language: "en", inbox: "Inbox", fresh: "New conversation", search: "Search workspace" },
   {
     language: "fr",
-    home: "Accueil",
     inbox: "Boîte de réception",
     fresh: "Nouvelle conversation",
     search: "Rechercher dans l’espace de travail",
   },
 ] as const)(
   "the $language sidebar puts the pinned pages after Inbox, in the order they were pinned, and opens search",
-  async ({ language, home, inbox, fresh, search }) => {
+  async ({ language, inbox, fresh, search }) => {
     fake.pages.list.mockResolvedValue([
-      { id: "page_home", title: "Home", kind: "home", pinnedAt: null },
-      { id: "page_1", title: "Support", kind: "page", pinnedAt: new Date("2026-12-02") },
-      { id: "page_2", title: "Drafts", kind: "page", pinnedAt: null },
-      { id: "page_3", title: "Orders", kind: "page", pinnedAt: new Date("2026-12-01") },
+      { id: "page_1", title: "Support", pinnedAt: new Date("2026-12-02") },
+      { id: "page_2", title: "Drafts", pinnedAt: null },
+      { id: "page_3", title: "Orders", pinnedAt: new Date("2026-12-01") },
     ]);
     fake.questions.count.mockResolvedValue({ count: 2 });
     const sessions = new ChatSessions();
@@ -63,14 +61,8 @@ test.each([
     );
     const nav = within(screen.getByRole("navigation"));
     await nav.findByRole("link", { name: "Support" });
-    expect([...screen.getByRole("navigation").querySelectorAll("button,a")].map((el) => el.textContent)).toEqual([
-      fresh,
-      home,
-      inbox + "2",
-      "Orders",
-      "Support",
-    ]);
-    expect(nav.getByRole("region", { name: "Pages" })).toBeTruthy();
+    expect([...screen.getByRole("navigation").querySelectorAll("button,a")].map((el) => el.textContent)).toEqual([fresh, inbox + "2", "Orders", "Support"]);
+    expect(nav.queryByRole("heading", { name: "Pages" })).toBeNull();
     await user.click(screen.getByRole("button", { name: search }));
     expect(onSearch).toHaveBeenCalledOnce();
     await user.click(nav.getByRole("button", { name: fresh }));

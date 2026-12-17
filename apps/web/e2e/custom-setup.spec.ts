@@ -12,7 +12,7 @@ const expect = baseExpect.configure({ timeout: 20_000 });
 let runner: FakeRunner | undefined;
 test.afterAll(() => runner?.close());
 
-test("first launch: setup, Stem's page adds a harness and Stem starts on it, then Home is Home", async ({ page }) => {
+test("first launch: setup, Stem's page adds a harness and Stem starts on it, then the app opens on a conversation with it", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto("/");
   await expect(page).toHaveURL(/\/setup$/);
@@ -24,7 +24,7 @@ test("first launch: setup, Stem's page adds a harness and Stem starts on it, the
   await page.getByRole("button", { name: "Create account" }).click();
 
   // The first page is Stem's: no harness yet, so it says what Stem is and asks for a model.
-  await expect(page).toHaveURL(/\/assistant$/);
+  await expect(page).toHaveURL(/\/assistant\?run=new$/);
   await expect(page.getByText("One API key and we can start chatting.")).toBeVisible();
   await expect(page.getByRole("button", { name: /guided tour/ })).toHaveCount(0);
   await page.screenshot({ path: test.info().outputPath("first-launch.png"), animations: "disabled" });
@@ -46,7 +46,7 @@ test("first launch: setup, Stem's page adds a harness and Stem starts on it, the
   await expect(sheet).toHaveCount(0);
 
   // Stem is made on the new harness at once: no second choice.
-  await expect(page).toHaveURL(/\/assistant$/);
+  await expect(page).toHaveURL(/\/assistant\?run=new$/);
   await expect(page.getByText("Describe your business or use case and how you'd like to automate it.")).toBeVisible();
   await page.screenshot({ path: test.info().outputPath("assistant-welcome.png"), animations: "disabled" });
   const [harness] = await rpc<{ id: string }[]>(page, "harnesses/list");
@@ -62,12 +62,12 @@ test("first launch: setup, Stem's page adds a harness and Stem starts on it, the
   await openWorkspacePage(page, "Skills");
   await expect(page.getByText("dispand-platform")).toBeVisible();
 
-  // Stem made, Home is Home again.
-  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Home" }).click();
-  await expect(page).toHaveURL(/\/$/);
-  await expect(page.getByRole("heading", { name: "Welcome, Ada" })).toBeVisible();
+  // The app opens on a new conversation with it.
+  await page.goto("/");
+  await expect(page).toHaveURL(/\/assistant\?run=new$/);
+  await expect(page.getByText("Describe your business or use case and how you'd like to automate it.")).toBeVisible();
 
-  // The rest of a custom setup: an agent, a manual workflow, a widget on Home.
+  // The rest of a custom setup: an agent, a manual workflow, a widget on a page.
   await page.goto(`/settings/agents/new?harness=${harnessId}`);
   await hydrated(page);
   await page.getByLabel("Name").fill("Writer");
@@ -82,9 +82,11 @@ test("first launch: setup, Stem's page adds a harness and Stem starts on it, the
   await page.getByLabel("Workflow name").fill("xyz");
   await expect(page.getByRole("status").filter({ hasText: "Saved" })).toBeVisible();
 
-  // CTA: add it to Home, where the owner renames the widget.
-  await page.getByRole("button", { name: "Add it to Home" }).click();
-  await expect(page).toHaveURL(/\/$/);
+  // CTA: add it to a new page, where the owner renames the widget.
+  await page.getByRole("button", { name: "Add xyz to a page" }).click();
+  await page.getByRole("menuitem", { name: "New page" }).click();
+  await page.getByRole("main").getByRole("link", { name: "xyz", exact: true }).click();
+  await expect(page).toHaveURL(/\/p\/page_/);
   await expect(page.getByRole("region", { name: "xyz" })).toBeVisible();
   await page.getByRole("button", { name: "Edit" }).click();
   await page.getByLabel("Widget title").fill("Start xyz now");

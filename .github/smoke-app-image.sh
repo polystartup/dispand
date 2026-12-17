@@ -144,9 +144,9 @@ seed() {
 }
 
 # Whether every key of the old read is still in the new one with its value (a view may gain fields).
-# A disabled schedule's next fire means nothing, and a run's steps come in no set order.
+# A disabled schedule's next fire means nothing, a run's steps come in no set order, and a page lost its kind with Home.
 kept='
-  def norm: del(.nextFireAt) | if .steps then .steps |= sort_by(.id) else . end;
+  def norm: del(.nextFireAt) | if .steps then .steps |= sort_by(.id) else . end | if .widgets then del(.kind) else . end;
   def kept($new):
     if type == "object" then ($new | type) == "object" and all(to_entries[]; .key as $k | ($new | has($k)) and (.value | kept($new[$k])))
     elif type == "array" then . as $a | ($new | type) == "array" and length == ($new | length) and all(range(length); . as $i | $a[$i] | kept($new[$i]))

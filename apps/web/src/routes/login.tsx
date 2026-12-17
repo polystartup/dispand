@@ -5,7 +5,7 @@ import { AuthCard } from "../components/auth/AuthCard.tsx";
 import { SignInForm } from "../components/auth/SignInForm.tsx";
 import { returnPath } from "../lib/return-path.ts";
 
-/** The page sign-in came from (`?redirect`, set by the app's guard) when it is one of this app's, else Home: `href` wins over `to`. */
+/** The page sign-in came from (`?redirect`, set by the app's guard) when it is one of this app's, else a new conversation: `href` wins over `to`. */
 const back = (from: string | undefined) => ({ to: "/" as const, href: returnPath(from) });
 
 export const Route = createFileRoute("/login")({

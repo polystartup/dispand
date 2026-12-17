@@ -107,7 +107,6 @@ function useSearchResults({ workspace, person }: SearchContext, normalized: stri
   function staticHit(group: Group, label: string, select: () => void) {
     if (matches(label)) groups[group].push({ key: `nav-${group}-${label}`, label, select });
   }
-  staticHit("pages", t("shell:nav.home"), () => void navigate({ to: "/" }));
   staticHit("pages", t("shell:inbox.label"), () => void navigate({ to: "/inbox" }));
   staticHit("settings", t("shell:nav.help"), () => void navigate({ to: "/help" }));
   for (const destination of visibleWorkspaceDestinations(manages)) {

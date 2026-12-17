@@ -22,7 +22,7 @@ export const Route = createFileRoute("/_app")({
   beforeLoad: ({ context, location }) => {
     const { needsSetup, user } = context.auth;
     if (needsSetup) throw redirect({ to: "/setup" });
-    // Sign-in comes back to this page's path and search; Home is where it lands anyway.
+    // Sign-in comes back to this page's path and search; `/` is where it lands anyway.
     if (!user) throw redirect({ to: "/login", search: location.pathname === "/" ? {} : { redirect: location.pathname + location.searchStr } });
     return { user };
   },

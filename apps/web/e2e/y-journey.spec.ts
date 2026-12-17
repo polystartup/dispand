@@ -48,7 +48,7 @@ test("a Job chat completes without asking the owner to confirm empty outputs", a
   }
 });
 
-test("a chat widget on Home: inline question, confirmation, then the next step's result", async ({ page }) => {
+test("a chat widget on a page: inline question, confirmation, then the next step's result", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 1000 });
   await openApp(page);
   const created = await rpc<{ runnerId: string; pairingCode: string }>(page, "runners/create", { name: "Journey box" });
@@ -73,7 +73,8 @@ test("a chat widget on Home: inline question, confirmation, then the next step's
   });
 
   // Add the widget from the sheet; its title defaults to the workflow name and can be renamed.
-  await page.goto("/");
+  const own = await rpc<{ id: string }>(page, "pages/create", { title: "Ideas" });
+  await page.goto(`/p/${own.id}`);
   await page.getByRole("button", { name: "Add widget" }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Workflow: Plan an idea" }).click();
   const widget = page.getByRole("region", { name: "Plan an idea" });
@@ -161,7 +162,7 @@ test("a chat widget on Home: inline question, confirmation, then the next step's
   await page.screenshot({ path: test.info().outputPath("home-chat-dark.png"), animations: "disabled" });
   await page.emulateMedia({ colorScheme: "light" });
 
-  // Opening Home again shows the conversation, with the question still waiting inline.
+  // Opening the page again shows the conversation, with the question still waiting inline.
   await page.reload();
   await expect(chat.getByRole("heading", { name: "A starting point" })).toBeVisible();
   await chat.getByRole("radio", { name: /Makers/ }).click();

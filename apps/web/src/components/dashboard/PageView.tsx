@@ -6,11 +6,8 @@ import type { Widget } from "../widgets/WorkflowFormWidget.tsx";
 import { AddWidgetSheet } from "./AddWidgetSheet.tsx";
 import { Dashboard } from "./Dashboard.tsx";
 
-/**
- * A page: its header (title and what the page adds, then Add widget and Edit), and its widgets,
- * or `empty` when it has none. Home and every other page share it.
- */
-export function PageView({ page, heading, empty }: { page: { id: string; widgets: Widget[] }; heading: ReactNode; empty: ReactNode }) {
+/** A page: its header (its title, then Add widget and Edit), and its widgets, or what to do when it has none. */
+export function PageView({ page, heading }: { page: { id: string; widgets: Widget[] }; heading: ReactNode }) {
   const { t } = useTranslation("dashboard");
   const [editing, setEditing] = useState(false);
   const [adding, setAdding] = useState(false);
@@ -31,19 +28,15 @@ export function PageView({ page, heading, empty }: { page: { id: string; widgets
           )}
         </div>
       </header>
-      {widgets.length === 0 ? empty : <Dashboard pageId={page.id} widgets={widgets} editing={editing} />}
+      {widgets.length === 0 ? (
+        <div className="grid place-items-center rounded-2xl bg-surface px-6 py-16 text-center shadow-card">
+          <p className="text-[17px] font-medium">{t("page.emptyTitle")}</p>
+          <p className="mt-1 max-w-sm text-[14px] text-muted">{t("page.emptyText")}</p>
+        </div>
+      ) : (
+        <Dashboard pageId={page.id} widgets={widgets} editing={editing} />
+      )}
       {adding && <AddWidgetSheet pageId={page.id} onClose={() => setAdding(false)} />}
     </>
-  );
-}
-
-/** "Nothing here yet", for a page without widgets. */
-export function EmptyPage({ text }: { text: string }) {
-  const { t } = useTranslation("dashboard");
-  return (
-    <div className="grid place-items-center rounded-2xl bg-surface px-6 py-16 text-center shadow-card">
-      <p className="text-[17px] font-medium">{t("page.emptyTitle")}</p>
-      <p className="mt-1 max-w-sm text-[14px] text-muted">{text}</p>
-    </div>
   );
 }

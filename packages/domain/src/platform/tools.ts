@@ -1058,7 +1058,6 @@ export const NOT_TOOLS: string[] = [
   "rows.editFiles",
   "rows.stream",
   // The owner's pages.
-  "pages.home",
   "pages.list",
   "pages.get",
   "pages.create",

@@ -111,6 +111,7 @@ let made:
   | Promise<{
       agentId: string;
       tableId: string;
+      pageId: string;
       workflowId: string;
       name: string;
       harnessName: string;
@@ -182,15 +183,27 @@ function seed(page: Page) {
         edges: [],
       },
     });
-    const home = await rpc<{ id: string }>(page, "pages/home");
-    await rpc(page, "widgets/create", { pageId: home.id, type: "workflow-form", workflowId: workflow.id });
-    return { agentId: agent.id, tableId: table.id, workflowId: workflow.id, name, harnessName, skillName, runnerName, toolName, stemId, teammate };
+    const own = await rpc<{ id: string }>(page, "pages/create", { title: "Scanned" });
+    await rpc(page, "widgets/create", { pageId: own.id, type: "workflow-form", workflowId: workflow.id });
+    return {
+      agentId: agent.id,
+      tableId: table.id,
+      pageId: own.id,
+      workflowId: workflow.id,
+      name,
+      harnessName,
+      skillName,
+      runnerName,
+      toolName,
+      stemId,
+      teammate,
+    };
   })();
   return made;
 }
 
 const ROUTES = [
-  "/",
+  "/p/$pageId",
   "/assistant?run=new",
   "/inbox",
   "/work",
@@ -213,7 +226,7 @@ const ROUTES = [
   "/settings/plugins/installed",
   "/settings/system",
 ];
-const ALSO_IN_DARK = ["/", "/assistant?run=new", "/audit", "/settings/agents", "/settings/data", "/settings/spending"];
+const ALSO_IN_DARK = ["/p/$pageId", "/assistant?run=new", "/audit", "/settings/agents", "/settings/data", "/settings/spending"];
 
 for (const scheme of ["light", "dark"] as const) {
   test.describe(scheme, () => {
@@ -224,11 +237,15 @@ for (const scheme of ["light", "dark"] as const) {
 
     for (const route of scheme === "light" ? ROUTES : ALSO_IN_DARK) {
       test(`${route} has no accessibility violation`, async ({ page }) => {
-        const { name } = await seed(page);
-        // Home shows the chat widget; a new conversation of Stem (not the latest saved one, which other specs may have left) its welcome.
+        const { name, pageId } = await seed(page);
+        // The page shows the chat widget; a new conversation of Stem (not the latest saved one, which other specs may have left) its welcome.
         const ready =
-          route === "/" ? page.getByRole("region", { name }) : route.endsWith("run=new") ? page.getByText(/Describe your business or use case/) : undefined;
-        await accessible(page, route, ready ? { ready } : {});
+          route === "/p/$pageId"
+            ? page.getByRole("region", { name })
+            : route.endsWith("run=new")
+              ? page.getByText(/Describe your business or use case/)
+              : undefined;
+        await accessible(page, route.replace("$pageId", pageId), ready ? { ready } : {});
       });
     }
 
@@ -271,8 +288,8 @@ for (const scheme of ["light", "dark"] as const) {
         },
       },
       {
-        name: "the Add widget sheet of Home",
-        route: () => "/",
+        name: "the Add widget sheet of a page",
+        route: ({ pageId }) => `/p/${pageId}`,
         open: async (page, { name }) => {
           await page.getByRole("button", { name: "Add widget" }).click();
           await expect(dialog(page).getByRole("button", { name: `Workflow: ${name}` })).toBeVisible();

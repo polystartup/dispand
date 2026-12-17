@@ -1463,29 +1463,18 @@ export const questions = pgTable(
   ],
 );
 
-const PAGE_KINDS = ["home", "page"] as const;
-// Dashboards: a person's home page in a workspace (one per person and workspace, fixed) and its widgets.
-export const pages = pgTable(
-  "pages",
-  {
-    id: text("id").primaryKey(),
-    ownerId: text("owner_id")
-      .notNull()
-      .references(() => user.id, { onDelete: "cascade" }),
-    workspaceId: text("workspace_id")
-      .notNull()
-      .references(() => workspaces.id, { onDelete: "cascade" }),
-    kind: text("kind", { enum: PAGE_KINDS }).notNull(),
-    title: text("title").notNull(),
-    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-  },
-  (t) => [
-    uniqueIndex("pages_one_home_idx")
-      .on(t.workspaceId, t.ownerId)
-      .where(sql`${t.kind} = 'home'`),
-    oneOf(t.kind, PAGE_KINDS),
-  ],
-);
+// Dashboards: a person's pages in a workspace and their widgets.
+export const pages = pgTable("pages", {
+  id: text("id").primaryKey(),
+  ownerId: text("owner_id")
+    .notNull()
+    .references(() => user.id, { onDelete: "cascade" }),
+  workspaceId: text("workspace_id")
+    .notNull()
+    .references(() => workspaces.id, { onDelete: "cascade" }),
+  title: text("title").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
 
 /** The pages each person keeps in their sidebar, in the order they pinned them. */
 export const pagePins = pgTable(

@@ -51,8 +51,8 @@ async function signIn(page: Page) {
   await page.getByLabel("Email").fill("ada@example.com");
   await page.getByLabel("Password").fill("correct horse battery");
   await page.getByRole("button", { name: "Sign in" }).click();
-  await expect(page).toHaveURL(/\/$/);
-  // Home itself, not only its address: WebKit lets its load interrupt the next navigation.
+  await expect(page).toHaveURL(/\/assistant\?run=new$/);
+  // The page itself, not only its address: WebKit lets its load interrupt the next navigation.
   await expect(page.getByRole("main").getByRole("heading").first()).toBeVisible();
 }
 
@@ -109,7 +109,7 @@ test("the lawyer: a fresh install's Stem sets up the whole workspace from one de
   await page.getByLabel("Email").fill("ada@example.com");
   await page.getByLabel("Password").fill("correct horse battery");
   await page.getByRole("button", { name: "Create account" }).click();
-  await expect(page).toHaveURL(/\/assistant$/);
+  await expect(page).toHaveURL(/\/assistant\?run=new$/);
   await hydrated(page);
   await expect(page.getByText("One API key and we can start chatting.")).toBeVisible();
   await page.getByLabel("Provider").click();

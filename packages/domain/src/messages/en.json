@@ -734,8 +734,6 @@
     "notFound": "This page doesn't exist.",
     "widgetNotFound": "This widget doesn't exist.",
     "tooMany": "At most {{max}} pages.",
-    "homeRename": "Home can't be renamed.",
-    "homeDelete": "Home can't be deleted.",
     "fieldTwice": "A field is chosen twice.",
     "fieldNotInTable": "A chosen field isn't a field of this table.",
     "coverFiles": "The cover must be a files field of this table.",

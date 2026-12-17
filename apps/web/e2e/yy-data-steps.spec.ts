@@ -110,10 +110,10 @@ test("data steps: fields wired to the chat, rewired between agents, and a run wr
   await page.emulateMedia({ colorScheme: "light" });
   await page.setViewportSize({ width: 1280, height: 1000 });
 
-  // Run it from Home: the chat's four values and the update make one row.
-  const home = await rpc<{ id: string }>(page, "pages/home");
-  await rpc(page, "widgets/create", { pageId: home.id, type: "workflow-form", workflowId: workflow.id });
-  await page.goto("/");
+  // Run it from a page: the chat's four values and the update make one row.
+  const desk = await rpc<{ id: string }>(page, "pages/create", { title: "Desk" });
+  await rpc(page, "widgets/create", { pageId: desk.id, type: "workflow-form", workflowId: workflow.id });
+  await page.goto(`/p/${desk.id}`);
   const chat = page.getByRole("region", { name: "Create a project" });
   await chat.getByRole("textbox", { name: "Message", exact: true }).fill("A new project");
   await chat.getByRole("button", { name: "Send" }).click();

@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 import { PageTitle } from "../components/dashboard/PageTitle.tsx";
-import { EmptyPage, PageView } from "../components/dashboard/PageView.tsx";
+import { PageView } from "../components/dashboard/PageView.tsx";
 import { api, orpc } from "../lib/api.ts";
 
 export const Route = createFileRoute("/_app/p/$pageId")({ component: Page });
@@ -18,8 +18,8 @@ function Page() {
         <p role="alert" className="text-[17px] font-medium">
           {gone ? t("page.gone") : t("page.failed")}
         </p>
-        <Link to="/" className="mt-2 inline-flex min-h-11 items-center text-[14px] text-accent hover:underline">
-          {t("page.goHome")}
+        <Link to="/settings/pages" className="mt-2 inline-flex min-h-11 items-center text-[14px] text-accent hover:underline">
+          {t("page.seeAll")}
         </Link>
       </div>
     );
@@ -32,21 +32,15 @@ function Page() {
 type LoadedPage = Awaited<ReturnType<typeof api.pages.get>>;
 
 function Loaded({ page }: { page: LoadedPage }) {
-  const { t } = useTranslation("dashboard");
   const heading = (title: string) => <h1 className="truncate text-[28px] font-semibold leading-tight tracking-tight">{title}</h1>;
   return (
     <PageView
       page={page}
       heading={
-        page.kind === "page" ? (
-          <PageTitle page={page} inputClass="bg-transparent text-[28px] font-semibold leading-tight tracking-tight">
-            {heading}
-          </PageTitle>
-        ) : (
-          heading(page.title)
-        )
+        <PageTitle page={page} inputClass="bg-transparent text-[28px] font-semibold leading-tight tracking-tight">
+          {heading}
+        </PageTitle>
       }
-      empty={<EmptyPage text={t("page.emptyText")} />}
     />
   );
 }

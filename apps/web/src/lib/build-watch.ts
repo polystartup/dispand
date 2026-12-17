@@ -1,8 +1,11 @@
 const KEY = "dispand-build-reloads";
 /** How many reloaded-for ids a tab remembers: a deploy changes the id once, so only a rollout flapping between servers needs more than one. */
 const KEPT = 5;
-/** Text fields a person types in; not the checkboxes, buttons and the like, whose value is never typed. */
-const TYPED = "textarea, input:not([type]), input[type=text], input[type=search], input[type=email], input[type=url], input[type=tel]";
+/**
+ * Text fields a person types in; not the checkboxes, buttons and the like, whose value is never typed,
+ * nor the hidden field the chat's composer measures its height with, which holds an "x" for the tab's life.
+ */
+const TYPED = "textarea:not([tabindex='-1']), input:not([type]), input[type=text], input[type=search], input[type=email], input[type=url], input[type=tel]";
 
 const hasUnsentText = () => [...document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>(TYPED)].some((field) => field.value.trim());
 

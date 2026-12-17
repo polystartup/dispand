@@ -221,8 +221,8 @@ Status: Prototype
     every change it makes waits for its person's approval, it consults no one more, it is told to ask
     for all the changes left in one proposal (so is any agent that may configure the workspace), and
     on Claude Code or Codex it goes on in a new session that asks before every command and file edit.
-  - Until the workspace has a Stem, Home
-    opens Stem's page, a fresh install's first page. It looks like the chat about to
+  - The app opens on a new conversation with Stem. Until the workspace has a Stem,
+    that page is a fresh install's first page. It looks like the chat about to
     start, short of the one thing it needs. While the workspace has no harness, a person who manages it
     pastes an API key in place (the key step of a new cloud harness). Connect checks the key and
     saves the harness with the values the form would start from: the provider's default model,
@@ -317,7 +317,7 @@ Status: Prototype
     would be cleared before anything changes. Data steps in a workflow create, update and find
     rows, and what they take from upstream is added to the agents' expected outputs. Grid and
     Table widgets show a table's rows on any page and update live; pages are made, renamed, pinned
-    to the sidebar and deleted in Settings › Pages (Home stays fixed).
+    to the sidebar and deleted in Settings › Pages.
   - **What it leaves out:** charts, import and export, formulas and rollups, relations between
     tables, saved views, and files from workflows (a Data step can't set a file field; files are
     uploaded by hand). Agents never read or write tables themselves: data reaches an agent only

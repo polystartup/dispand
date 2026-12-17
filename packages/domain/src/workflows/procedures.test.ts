@@ -66,8 +66,8 @@ test("a deleted workflow no longer lists, opens or runs, loses its schedule and 
   const wf = await call(router.workflows.create, { name: "Ship" }, { context });
   const def = withStep(wf.def, agent.id);
   await call(router.workflows.update, { id: wf.id, name: "Ship", def }, { context });
-  const home = await call(router.pages.home, undefined, { context });
-  await call(router.widgets.create, { pageId: home.id, type: "workflow-form", workflowId: wf.id }, { context });
+  const page = await call(router.pages.create, { title: "Mine" }, { context });
+  await call(router.widgets.create, { pageId: page.id, type: "workflow-form", workflowId: wf.id }, { context });
   const { runId } = await call(router.runs.start, { workflowId: wf.id }, { context });
 
   // Not while one of its runs is going.
@@ -83,7 +83,7 @@ test("a deleted workflow no longer lists, opens or runs, loses its schedule and 
   await expect(call(router.runs.start, { workflowId: wf.id }, { context })).rejects.toMatchObject({ code: "NOT_FOUND" });
   await expect(call(router.workflows.delete, { id: wf.id }, { context })).rejects.toMatchObject({ code: "NOT_FOUND" });
   expect(await context.db.select().from(schedules).where(eq(schedules.workflowId, wf.id))).toEqual([]);
-  expect((await call(router.pages.home, undefined, { context })).widgets.filter((w) => w.type === "workflow-form")).toEqual([]);
+  expect((await call(router.pages.get, { id: page.id }, { context })).widgets.filter((w) => w.type === "workflow-form")).toEqual([]);
 
   // Its run reads on: the version it started on, and its name in the list of runs.
   const { run } = await call(router.runs.get, { runId }, { context });

@@ -35,7 +35,7 @@ export async function writer(page: Page) {
   return agent;
 }
 
-/** Stem, started on that harness (Writer's by default) when it isn't yet: Home is Home from then on, and its platform skill is there. */
+/** Stem, started on that harness (Writer's by default) when it isn't yet: the app opens on its chat from then on, and its platform skill is there. */
 export async function stem(page: Page, harnessId?: string) {
   await rpc(page, "agents/ensureAssistant", { harnessId: harnessId ?? (await writer(page)).harnessId });
 }

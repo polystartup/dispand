@@ -4,8 +4,8 @@
   owner. Sign-up is disabled: the first-run screen calls `auth.setup`, which creates the owner
   only while no user exists. Route guards (`getAuthState` server function) send fresh installs
   to `/setup` and signed-out visitors to `/login`, with the page's path and search in
-  `?redirect` (none for Home): sign-in goes back there, only to a path of the app
-  (`lib/return-path.ts`), else Home. A shell's sign-in finishes its own navigation, so follows
+  `?redirect` (none for `/`): sign-in goes back there, only to a path of the app
+  (`lib/return-path.ts`), else to `/`, which opens a new conversation. A shell's sign-in finishes its own navigation, so follows
   `?redirect` itself.
 - **Organization gate** (`workspace/gate.ts`): an install may refuse an organization for a
   while. The hook is `Tenancy.refusal(organizationId)`, given with the tenancy to
@@ -123,10 +123,6 @@
       unmounts with its streams, polls and queries, so nothing keeps calling into the organization.
     - **Asking again:** "Try again" forgets the refusal once and the shell's calls ask anew; a switch
       to another workspace, and a reload, forget it too. Nothing re-asks on its own.
-    - **Home's guard:** `firstLaunch` (`server/auth-state.ts`) asks in the tab's workspace (`?w`,
-      else the only one; a server function's request carries no workspace headers) and reads a
-      refused organization as no first launch, so Home renders and its calls bring the full page,
-      instead of the router's error.
 - **The workspace a sign-in opens** (`apps/web/src/lib/workspace.tsx`): the one the address names (`?w`), else the
   one the person last worked in, else the first they can open. The last one is saved with their account
   (`user.last_workspace_id`, through Better Auth's `updateUser`), so it follows them to any browser and device. A tab saves

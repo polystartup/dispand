@@ -12,7 +12,7 @@ export const Route = createFileRoute("/_app/settings/pages")({ component: Pages 
 function Pages() {
   const { t } = useTranslation("dashboard");
   const list = useQuery(orpc.pages.list.queryOptions());
-  const pages = list.data?.filter((p) => p.kind === "page");
+  const pages = list.data;
   return (
     <>
       <div className="flex flex-wrap items-start justify-between gap-x-4">

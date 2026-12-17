@@ -26,9 +26,8 @@ type Page = Awaited<ReturnType<typeof fake.pages.list>>[number];
 let pages: Page[];
 beforeEach(() => {
   pages = [
-    { id: "home", kind: "home", title: "Home", pinnedAt: null },
-    { id: "page_1", kind: "page", title: "Support", pinnedAt: new Date() },
-    { id: "page_2", kind: "page", title: "Orders", pinnedAt: null },
+    { id: "page_1", title: "Support", pinnedAt: new Date() },
+    { id: "page_2", title: "Orders", pinnedAt: null },
   ];
   fake.pages.list.mockImplementation(async () => pages);
 });
@@ -49,10 +48,9 @@ function show(language: "en" | "fr" = "en", route: unknown = Route) {
   return userEvent.setup();
 }
 
-test("lists the person's pages, Home aside, and pins one", async () => {
+test("lists the person's pages, and pins one", async () => {
   const user = show();
   expect((await screen.findByRole("link", { name: "Support" })).getAttribute("href")).toBe("/p/page_1");
-  expect(screen.queryByRole("link", { name: "Home" })).toBeNull();
   expect(screen.getByRole("button", { name: "Pin Support to your sidebar" }).getAttribute("aria-pressed")).toBe("true");
   const pin = screen.getByRole("button", { name: "Pin Orders to your sidebar" });
   expect(pin.getAttribute("aria-pressed")).toBe("false");
@@ -95,7 +93,7 @@ test("the menu unpins and renames; Escape keeps the title; the focus goes back t
 });
 
 test("with no page, says what a page is for and makes the first one; Cancel goes back to the button", async () => {
-  pages = pages.slice(0, 1);
+  pages = [];
   const user = show();
   expect(await screen.findByText("No pages yet")).toBeTruthy();
   await user.click(screen.getByRole("button", { name: "New page" }));
@@ -112,7 +110,7 @@ test("with no page, says what a page is for and makes the first one; Cancel goes
   await user.clear(title);
 
   fake.pages.create.mockReset();
-  fake.pages.create.mockResolvedValue({ id: "page_9", kind: "page", title: "Projects" });
+  fake.pages.create.mockResolvedValue({ id: "page_9", title: "Projects" });
   await user.keyboard(" Projects {Enter}");
   expect(fake.pages.create.mock.calls[0]![0]).toEqual({ title: "Projects" });
   await vi.waitFor(() => expect(navigate).toHaveBeenCalledWith({ to: "/p/$pageId", params: { pageId: "page_9" } }));
@@ -130,9 +128,13 @@ test("deleting asks first, in French too", async () => {
 });
 
 test("a page shows its title, renamed in place from its menu; one that is gone says so", async () => {
-  fake.pages.get.mockResolvedValue({ id: "page_1", ownerId: "user_1", kind: "page", title: "Support", widgets: [] });
+  fake.pages.get.mockResolvedValue({ id: "page_1", ownerId: "user_1", title: "Support", widgets: [] });
   const user = show("en", OnePage);
   expect((await screen.findByRole("heading", { level: 1 })).textContent).toBe("Support");
+  expect(screen.getByText("Nothing here yet")).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: "Add widget" }));
+  expect(await screen.findByRole("dialog", { name: "Add widget" })).toBeTruthy();
+  await user.keyboard("{Escape}");
   fake.pages.rename.mockRejectedValue(new Error("offline"));
   await user.click(screen.getByRole("button", { name: "Options for Support" }));
   await user.click(await screen.findByRole("menuitem", { name: "Rename" }));
