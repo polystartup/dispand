@@ -7,11 +7,11 @@ export const workspaceA: Workspace = { organizationId: "org_a", workspaceId: "ws
 export const workspaceB: Workspace = { organizationId: "org_b", workspaceId: "ws_b", name: "Beta", role: "member" };
 
 /** The app's root (its `?w` search and workspace scope) over `/` and `/help`, each rendering `Page`. */
-export async function renderWorkspaceRouter(workspaces: Workspace[], url: string, Page: RouteComponent) {
+export async function renderWorkspaceRouter(workspaces: Workspace[], url: string, Page: RouteComponent, lastWorkspaceId?: string) {
   const root = createRootRoute({
     ...workspaceSearch,
     component: () => (
-      <WorkspaceScope workspaces={workspaces} w={root.useSearch({ select: (search) => search.w })}>
+      <WorkspaceScope workspaces={workspaces} lastWorkspaceId={lastWorkspaceId} w={root.useSearch({ select: (search) => search.w })}>
         <Outlet />
       </WorkspaceScope>
     ),

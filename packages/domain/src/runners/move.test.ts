@@ -1,9 +1,10 @@
+import { givePermissions, permissionsNow } from "../agents/test-support.ts";
 import { call } from "@orpc/server";
 import { and, eq, isNotNull } from "drizzle-orm";
 import { expect, onTestFinished, test, vi } from "vitest";
 import {
   agents,
-  agentSkillToolPermissions,
+  agentSkills,
   agentTools,
   audit,
   harnesses,
@@ -18,7 +19,6 @@ import {
   tools,
   triggers,
 } from "../db/schema.ts";
-import { toolPermissionTarget } from "../agents/tool-ask.ts";
 import { Engine } from "../engine/engine.ts";
 import type { CliHarness } from "../engine/harness.ts";
 import { FakeAdapter } from "../engine/test-support.ts";
@@ -356,10 +356,7 @@ async function withTool(s: Awaited<ReturnType<typeof setup>>) {
   });
   const agent = await call(router.agents.create, { name: "Clerk", harnessId: s.harness.id, systemPrompt: "", toolIds: ["tool_mail"] }, { context: s.context });
   // A Run grant and an Off choice the source's server earned.
-  await s.context.db
-    .update(agentTools)
-    .set({ unasked: ["list-mail"], denied: ["delete"] })
-    .where(eq(agentTools.toolId, "tool_mail"));
+  await givePermissions(s.context.db, agent.id, "tool_mail", { unasked: ["list-mail"], denied: ["delete"] });
   await s.context.db
     .update(tools)
     .set({ pollable: ["list-mail"] })
@@ -397,7 +394,8 @@ test("runners.move › a moved tool's actions are discovered again, its Run gran
   const [tool] = await s.context.db.select().from(tools).where(eq(tools.id, "tool_mail"));
   // Discovered again on the target (offline here: none yet), under a new permission revision.
   expect(tool).toMatchObject({ runnerId: s.target, actions: [], permissionRevision: 1 });
-  expect((await s.context.db.select({ unasked: agentTools.unasked, denied: agentTools.denied }).from(agentTools))[0]).toEqual({
+  const [holder] = await s.context.db.select().from(agentTools);
+  expect(await permissionsNow(s.context, holder!.agentId, "tool_mail")).toEqual({
     unasked: [],
     denied: ["delete"],
   });
@@ -503,28 +501,12 @@ test("runners.move › a tool a skill package gives keeps its Off choices on the
   await s.context.db.update(triggers).set({ pollCursor: null }).where(eq(triggers.id, trigger.id));
   await s.context.db.insert(skillPackages).values({ id: "pkg_mail", workspaceId: s.context.workspaceId, name: "Mail desk", description: "Mail." });
   await s.context.db.insert(skillPackageTools).values({ packageId: "pkg_mail", toolId: "tool_mail" });
-  const [before] = await s.context.db.select().from(tools).where(eq(tools.id, "tool_mail"));
-  await s.context.db.insert(agentSkillToolPermissions).values({
-    agentId: agent.id,
-    skillPackageId: "pkg_mail",
-    toolId: "tool_mail",
-    target: toolPermissionTarget(before!),
-    unasked: ["list-mail"],
-    denied: ["delete"],
-  });
+  await s.context.db.insert(agentSkills).values({ agentId: agent.id, packageId: "pkg_mail" });
+  await s.context.db.delete(agentTools).where(eq(agentTools.agentId, agent.id));
+  await givePermissions(s.context.db, agent.id, "tool_mail", { unasked: ["list-mail"], denied: ["delete"], chosen: false });
+  expect(await permissionsNow(s.context, agent.id, "tool_mail")).toEqual({ unasked: ["list-mail"], denied: ["delete"] });
   await moveTo(s);
-  const [after] = await s.context.db.select().from(tools).where(eq(tools.id, "tool_mail"));
-  expect(
-    (
-      await s.context.db
-        .select({ target: agentSkillToolPermissions.target, unasked: agentSkillToolPermissions.unasked, denied: agentSkillToolPermissions.denied })
-        .from(agentSkillToolPermissions)
-    )[0],
-  ).toEqual({
-    target: toolPermissionTarget(after!),
-    unasked: [],
-    denied: ["delete"],
-  });
+  expect(await permissionsNow(s.context, agent.id, "tool_mail")).toEqual({ unasked: [], denied: ["delete"] });
 });
 
 test("runners.move › a tool whose poll walk can't finish moves only when a manager accepts abandoning the walk and its deferred items", async () => {

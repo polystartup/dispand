@@ -7,7 +7,7 @@ import { migrateTo } from "./upgrade-fixture.ts";
 test("every Home goes with its widgets, in every workspace; the pages people made stay, with theirs", async () => {
   const db = await openDb("pglite://memory");
   onTestFinished(() => closeDb(db));
-  await migrateTo(db, "0190_page_pins");
+  await migrateTo(db, "0193_page_pins");
   await db.execute(sql`alter table workspaces disable trigger workspaces_limit`);
   await db.execute(sql`insert into "user" (id, name, email) values ('ana', 'Ana', 'ana@example.com')`);
   await db.execute(sql`insert into organizations (id) values ('org')`);

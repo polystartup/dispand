@@ -1,7 +1,8 @@
+import { permissionsOf } from "../agents/test-support.ts";
 import { call } from "@orpc/server";
 import { desc, eq } from "drizzle-orm";
 import { expect, onTestFinished, test } from "vitest";
-import { agentTools, pollItems, polls, proposals, tools as toolsTable, triggers } from "../db/schema.ts";
+import { pollItems, polls, proposals, tools as toolsTable, triggers } from "../db/schema.ts";
 import { Engine } from "../engine/engine.ts";
 import { NEEDS_SIGN_IN_POLL, Scheduler } from "../engine/scheduler.ts";
 import { FakeAdapter } from "../engine/test-support.ts";
@@ -131,8 +132,7 @@ test("one approved proposal adds a catalog tool, sets a flag and makes a poll be
   expect(tool.actions.map((a) => a.name)).toEqual(["list_mail", "read_mail", "send_mail"]);
   expect(mcp.requests).toHaveLength(0);
   // The entry's default, then the approved flag: list runs unasked, read and send ask.
-  const [chosen] = await w.context.db.select({ unasked: agentTools.unasked }).from(agentTools).where(eq(agentTools.agentId, agentId));
-  expect(chosen!.unasked).toEqual(["list_mail"]);
+  expect((await permissionsOf(w.context.db, agentId, toolId)).unasked).toEqual(["list_mail"]);
   const triggerRow = (await w.context.db.select().from(triggers).where(eq(triggers.id, triggerId)))[0]!;
   expect(triggerRow).toMatchObject({ kind: "poll", agentId });
 

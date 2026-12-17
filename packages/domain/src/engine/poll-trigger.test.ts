@@ -753,6 +753,8 @@ test("a result the server cut short at its own cap (`hasMore`) is polled again o
     { id: s.clerk.id, name: "Clerk", harnessId: s.harness.id, systemPrompt: "", toolIds: ["tool_runner_mail", s.tool.id] },
     { context: s.context },
   );
+  // Taken away by `onRunner` and given back, its tool asks until a person lets it run again.
+  await call(router.agents.setToolPermission, { agentId: s.clerk.id, toolId: s.tool.id, action: "list_paged", permission: "run" }, { context: s.context });
   const http = await s.watch({ action: "list_paged", arguments: { top: 10 } });
   s.paging.hasMore = true;
   await scheduler.tick();

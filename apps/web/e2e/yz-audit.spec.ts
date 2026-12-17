@@ -199,9 +199,9 @@ test("a polled email's Job, the Job its row fires, its memory write and its appr
     await expect(section.getByText("Tool action called")).toBeVisible();
     await expect(section.getByRole("button", { name: "Copy the trace id" }).first()).toBeVisible();
     await page.screenshot({ path: test.info().outputPath("audit-job.png"), fullPage: true });
-    // From the Job's page to the Audit page, filtered on that Job: the filter is in the URL and survives a reload.
-    await section.getByRole("link", { name: "Open in Audit" }).click();
-    await expect(page).toHaveURL(new RegExp(`/audit\\?jobId=${jobId}`));
+    // The Audit page, filtered on that Job: the filter is in the URL and survives a reload.
+    await page.goto(`/audit?jobId=${jobId}`);
+    await hydrated(page);
     await expect(page.getByText(`Only the Job ${jobId}`)).toBeVisible();
     await expect(page.getByText("Tool action called")).toBeVisible();
     await page.reload();

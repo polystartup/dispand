@@ -1,5 +1,13 @@
 {
   "conversationPicker": "Réglages de la conversation",
+  "rows": {
+    "agents": "Agent",
+    "harnesses": "Harnais",
+    "models": "Modèle",
+    "reasoning": "Raisonnement"
+  },
+  "back": "Retour",
+  "done": "Terminé",
   "privateChat": "Privée",
   "sharedChat": "Partagée avec l’espace de travail",
   "sharedBy": "Partagée par {{name}}",
