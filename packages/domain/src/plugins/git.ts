@@ -179,7 +179,7 @@ export async function fetchGit(url: string, opts: FetchGitOptions = {}): Promise
     new Promise((resolve, reject) => {
       // Its own process group: a limit kills git and every helper it started (remote-https,
       // index-pack), which could otherwise keep downloading and hold the pipes open.
-      const child = spawn("git", [...config, ...args], { cwd, env, stdio: ["ignore", "pipe", "pipe"], detached: true });
+      const child = spawn("git", [...config, ...args], { cwd, env, stdio: ["ignore", "pipe", "pipe"], detached: true }); // NOSONAR: the operator's own PATH
       const stdout: Buffer[] = [];
       let stdoutBytes = 0;
       let stderr = "";
