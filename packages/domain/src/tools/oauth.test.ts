@@ -11,6 +11,7 @@ import { createMcpConnector, httpsOnly } from "./mcp.ts";
 import { finishToolAuthorization, handleToolOAuthCallback } from "./oauth.ts";
 import { refreshTurns } from "./oauth-provider.ts";
 import { openState, sealState } from "./oauth-store.ts";
+import { sameTool } from "./store.ts";
 import { startFakeAuthServer, startRecorder, type FakeAuthServer } from "./test-auth-server.ts";
 import { startFakeMcp, type FakeAction } from "./test-server.ts";
 import { stored as keyed } from "../messages/index.ts";
@@ -792,6 +793,10 @@ test("a tool whose sign-in no key opens any more says that its listing failed", 
   const lost = { ...t.ctx, secrets: createSecretBox(randomBytes(32)) };
   expect(await call(router.tools.refresh, { id: t.id }, { context: lost })).toBeTruthy();
   expect((await row(t.ctx, t.id)).actionsError).toBe(keyed("tools.fail.listFailed"));
+  // Two accounts it can't open aren't taken for the same one.
+  const read = await row(t.ctx, t.id);
+  await connect(t.ctx, t.id, GIVEN);
+  expect(sameTool(lost.secrets, read, await row(t.ctx, t.id))).toBe(false);
 });
 
 test("a call that waited for a refresh while its tool was signed out leaves it signed out, not to re-authorize", async () => {

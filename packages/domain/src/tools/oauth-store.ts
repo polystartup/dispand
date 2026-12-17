@@ -3,7 +3,7 @@ import { ORPCError } from "@orpc/server";
 import { and, eq, isNull } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
 import { tools as toolsTable } from "../db/schema.ts";
-import { secretAad, type SecretBox } from "../secrets.ts";
+import { secretAad, type SecretBox, SecretError } from "../secrets.ts";
 import { meter, recordError, tracer } from "../telemetry/index.ts";
 import { ToolError } from "./errors.ts";
 import type { OAuthState, OAuthStore } from "./oauth-provider.ts";
@@ -29,9 +29,18 @@ export function openState(secrets: SecretBox, toolId: string, sealed: string | n
   return sealed === null ? emptyState() : (JSON.parse(secrets.open(sealed, oauthAad(toolId))) as OAuthState);
 }
 
-/** Whether two sealed states of a tool hold the same sign-in, its tokens refreshed or not. The same seal does, even one that no key opens any more. */
-export const sameSignIn = (secrets: SecretBox, toolId: string, a: string | null, b: string | null) =>
-  a === b || signInIn(openState(secrets, toolId, a)) === signInIn(openState(secrets, toolId, b));
+/** A sign-in no key opens: nothing is sent with it, and one can't be told from another. */
+export const UNOPENED = "unopened";
+
+/** Which sign-in a tool's sealed state holds, its tokens refreshed or not. */
+export function signInMark(secrets: SecretBox, toolId: string, sealed: string | null): string | null {
+  try {
+    return signInIn(openState(secrets, toolId, sealed));
+  } catch (error) {
+    if (error instanceof SecretError) return UNOPENED;
+    throw error;
+  }
+}
 
 /** The sealed state and the plain columns that follow from it. */
 export function sealState(secrets: SecretBox, toolId: string, state: OAuthState) {
