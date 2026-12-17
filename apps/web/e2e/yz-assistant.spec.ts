@@ -169,6 +169,7 @@ test("a proposal in Stem's chat: approved or revised on its card while the messa
   expect((await runner!.waitFor("session.answer", WAIT_MS)).answer).toEqual({ kind: "permission", decision: "allow" });
   await expect(chat.getByText("You approved it")).toBeVisible();
   await expect(chat.getByRole("button", { name: "Approve" })).toHaveCount(0);
+  await expect(box).toHaveValue("Which cases would this affect?");
 
   const second = await ask(5, 2);
   await box.fill("Approve it, but three at most");

@@ -353,7 +353,8 @@ if delivery fails, the submitted text, files and quote return ahead of anything 
 Select message text and choose “Quote in reply” to include it with the next message. The
 quote can be removed before sending. Stem's starter prompts fill an editable draft and
 never send automatically. While approvals wait (a proposal's, an agent's request in its own words or a tool's), a message
-sent with its files and quote answers them without approving any, and joins the agent's turn. One
+sent with its files and quote answers them without approving any, and joins the agent's turn, or waits in the
+queue for its end when it calls a skill or a Question arrived just before. One
 that appeared after you last saw the conversation is not answered, and one answered elsewhere keeps
 that answer. While a Question, a checkpoint or values to confirm wait too, the message field waits for them.
 
