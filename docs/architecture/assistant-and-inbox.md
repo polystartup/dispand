@@ -231,10 +231,12 @@
   and poll triggers, and gives `steps` (`runner` for an agent whose CLI's runner isn't connected,
   `harness` for a cloud draft while no harness runs now, both marked `draft` or not; `set-up` for
   a draft whose harness exists; `tool-sign-in` for an OAuth tool not connected, `tool-settings`
-  for a catalog tool without its settings, by `signInOf`; `item-refused` and `item-not-made` for
+  for a catalog tool without its settings, by `signInOf`, either `refused` when the server answered
+  its sign-in or key with 401 or 403; `item-refused` and `item-not-made` for
   each item of an applied proposal that wasn't made, until an item of the same tool is made after
   it, each made item replacing one, as the agent is told to propose what is left again), the
-  Questions still `waiting`, `ready` and a `title` (the business name of its first proposal that
+  steps already `done` (a tool signed in or set, a draft set up, read from the same rows, never
+  stored), the Questions still `waiting`, `ready` and a `title` (the business name of its first proposal that
   creates an agent, table or trigger). States only: ids, names and kinds, but for `asked`: the
   steps the agent asked of its person (`setup_steps`, `platform/setup-steps.ts`; free, `configure`,
   a conversation only, at most 20), rows of the table of that name tied to the run, with the agent's
@@ -246,7 +248,9 @@
   `tools.setupReadiness`, their own run only. The card (`components/chat/SetupPart.tsx`) reads
   it live and puts each step's action in place: `ToolSignIn` with the run's id, so the callback
   comes back to the conversation (`/assistant` for a Job of an enabled chat trigger, the Job's page
-  for a button, scheduled or other Job), and `CatalogSettings` for a manager. The platform skill's done
+  for a button, scheduled or other Job), and `CatalogSettings` for a manager, with app-written instructions that open.
+  What is done stays, ticked, under a count of the person's steps; a list done whole is folded when the
+  conversation is opened again. The platform skill's done
   rule (`references/setup.md`) tells the agent to call a setup ready only when it is.
   A step done from the card wakes the conversation's agent with no message from its person
   (`Engine.wakeChat`, `engine/chats.ts`): the sign-in's callback (`finishFlow`) and

@@ -70,7 +70,10 @@ async function world() {
 
 test("readiness lists the tools a setup needs signed in or set, and the engine adds one card to the conversation, whatever the agent writes", async () => {
   const w = await world();
-  expect(await w.tool("setup_readiness", {})).toEqual({ ok: true, output: { made: false, title: null, steps: [], asked: [], waiting: 0, ready: false } });
+  expect(await w.tool("setup_readiness", {})).toEqual({
+    ok: true,
+    output: { made: false, title: null, steps: [], done: [], asked: [], waiting: 0, ready: false },
+  });
 
   const applied = await w.apply([
     { tool: "tools_add_from_catalog", input: { catalogId: "github" } },
@@ -85,6 +88,7 @@ test("readiness lists the tools a setup needs signed in or set, and the engine a
       { kind: "tool-settings", toolId: github, name: "GitHub" },
       { kind: "tool-sign-in", toolId: gmail, name: "Gmail" },
     ],
+    done: [],
     asked: [],
     waiting: 0,
     ready: false,
@@ -108,12 +112,18 @@ test("readiness lists the tools a setup needs signed in or set, and the engine a
   expect(await w.cards()).toHaveLength(1);
 
   // Signed in and set (as their procedures leave them): ready.
-  await w.context.db.update(tools).set({ oauthStatus: "connected" }).where(eq(tools.id, gmail!));
+  const signedInAt = new Date("2026-01-02T03:04:05Z");
+  await w.context.db.update(tools).set({ oauthStatus: "connected", signedInAt }).where(eq(tools.id, gmail!));
   await w.context.db
     .update(tools)
     .set({ headersSealed: { authorization: "sealed" }, auth: "headers" })
     .where(eq(tools.id, github!));
-  expect(await w.tool("setup_readiness", {})).toEqual({ ok: true, output: { ...needed, steps: [], ready: true } });
+  // Both stay on the card, done; when a key was saved isn't recorded.
+  const done = [
+    { kind: "tool", id: github, name: "GitHub", at: null },
+    { kind: "tool", id: gmail, name: "Gmail", at: signedInAt },
+  ];
+  expect(await w.tool("setup_readiness", {})).toEqual({ ok: true, output: { ...needed, steps: [], done, ready: true } });
 
   // A listing that timed out isn't a step; a key the tool refused (401) is: set, but it can't run.
   await w.context.db
@@ -125,7 +135,10 @@ test("readiness lists the tools a setup needs signed in or set, and the engine a
     .update(tools)
     .set({ actionsError: stored("tools.fail.refusedHeaders", { status: 401 }) })
     .where(eq(tools.id, github!));
-  expect(await w.tool("setup_readiness", {})).toMatchObject({ ok: true, output: { steps: [needed.steps[0]], ready: false } });
+  expect(await w.tool("setup_readiness", {})).toMatchObject({
+    ok: true,
+    output: { steps: [{ ...needed.steps[0], refused: true }], done: [done[1]], ready: false },
+  });
 });
 
 test("a trigger the setup makes for an agent it didn't make counts that agent's tools", async () => {
@@ -160,6 +173,7 @@ test("an item an apply left unmade is a step, until a later proposal makes it", 
       { kind: "item-not-made", tool: "fields_create", name: "Due" },
       { kind: "item-not-made", tool: "fields_create", name: "Size" },
     ],
+    done: [],
     asked: [],
     waiting: 0,
     ready: false,
@@ -337,6 +351,7 @@ test("an agent that needs a runner is drafted, not dropped: it waits on the card
         { kind: "runner", name: "Developer", draft: true, pluginId: expect.any(String) },
         { kind: "harness", name: "Writer", draft: true, pluginId: expect.any(String) },
       ],
+      done: [],
       asked: [],
       waiting: 0,
       ready: false,
@@ -375,7 +390,14 @@ test("an agent that needs a runner is drafted, not dropped: it waits on the card
     { tool: "agents_create", input: { name: "Developer", harnessId: w.harness.id, systemPrompt: "Check out, build and test." } },
     { tool: "agents_create", input: { name: "Writer", harnessId: w.harness.id, systemPrompt: "Write." } },
   ]);
-  expect(made.setup).toMatchObject({ steps: [], ready: true });
+  expect(made.setup).toMatchObject({
+    steps: [],
+    done: [
+      { kind: "draft", name: "Developer", at: expect.any(Date) },
+      { kind: "draft", name: "Writer", at: expect.any(Date) },
+    ],
+    ready: true,
+  });
   const listed = await call(router.plugins.list, {}, { context: w.context });
   expect(listed.find((p) => p.id === plugin!.id)?.definitions.agents.map((d) => d.setUp)).toEqual([true, true]);
 

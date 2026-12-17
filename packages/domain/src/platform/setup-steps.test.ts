@@ -73,8 +73,8 @@ test("an agent lists steps with no proposal: the conversation gets one card, and
   const w = await world();
   const [sender, responder] = await w.ask([SENDER, RESPONDER]);
   expect([sender, responder]).toEqual([
-    { id: expect.any(String), ...SENDER, required: true, state: "open" },
-    { id: expect.any(String), title: RESPONDER.title, note: null, instructions: [], required: false, state: "open" },
+    { id: expect.any(String), ...SENDER, required: true, state: "open", changedAt: null },
+    { id: expect.any(String), title: RESPONDER.title, note: null, instructions: [], required: false, state: "open", changedAt: null },
   ]);
   const [vat] = (await w.ask([{ title: "Find your VAT number" }])).slice(2);
   expect(await w.read()).toMatchObject({ made: false, asked: [sender, responder, vat], ready: false });

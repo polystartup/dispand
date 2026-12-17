@@ -158,7 +158,9 @@ Status: Prototype
     proposals made that can't run yet (an agent that needs a model or a runner, a drafted agent
     to set up, a tool to sign in to, a tool's key), each with its action in place. A sign-in
     comes back to the conversation, a key goes straight to the tool, and the agent says the
-    setup is ready only once the card does.
+    setup is ready only once the card does. These steps tick themselves, and say how to do them and
+    when the tool refused a key. Finished steps stay on the card, ticked and counted ("2 of 5 done");
+    a list done whole is folded when the conversation is opened again.
     An agent a setup needs that can't run yet, such as one that must build and test code while
     no runner is connected (a cloud model has no shell), is proposed as a draft: it is kept in
     the setup's generated plugin, runs nothing and starts no Job. The card offers to connect a
