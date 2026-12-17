@@ -61,7 +61,7 @@ loses data and the person would want a second look, draw that confirmation in th
 | `deleteTables` | deletes tables with their rows | `tables_delete` |
 | `createTables` | creates tables: `true`, not a list | `tables_create` |
 
-Each takes a list of table ids or `"all"`, as `read` does, and gives only its own calls: a page that
+Each but `createTables` takes a list of table ids or `"all"`, as `read` does, and gives only its own calls: a page that
 shows the rows it changes declares `read` too. To work on the tables it creates, its other powers must
 be on `"all"`.
 
@@ -92,7 +92,7 @@ an `id`. Give one for `tables_create` when the code uses the new table's fields:
 ```html
 <script type="application/json" id="examples">
   {
-    "rows_list": { "<tableId>": { "rows": [{ "id": "row_1", "values": { "<fieldId>": "Blue chair" } }], "total": 1, "attachments": {}, "references": {} } }
+    "rows_list": { "<tableId>": { "rows": [{ "id": "row_1", "tableId": "<tableId>", "values": { "<fieldId>": "Blue chair" }, "createdAt": "2026-01-05T09:00:00Z", "updatedAt": "2026-01-05T09:00:00Z" }], "total": 1, "attachments": {}, "references": {} } }
   }
 </script>
 ```

@@ -3,6 +3,7 @@ import { retainSearchParams, useNavigate } from "@tanstack/react-router";
 import { createContext, type ReactNode, useContext, useEffect, useState } from "react";
 import { z } from "zod";
 import { setWorkspace } from "./api.ts";
+import { saveLastWorkspace } from "./auth-call.ts";
 import { createQueryClient } from "./query-client.ts";
 
 /** A workspace the person can open, as `workspace.mine` lists it. */
@@ -14,26 +15,7 @@ export const workspaceSearch = {
   search: { middlewares: [retainSearchParams<{ w?: string }>(["w"])] },
 };
 
-const KEY = "dispand-workspace";
-
-/** The workspace this browser last worked in; none where storage is unavailable. */
-export function remembered(): string | null {
-  try {
-    return localStorage.getItem(KEY);
-  } catch {
-    return null;
-  }
-}
-
-function remember(workspaceId: string) {
-  try {
-    localStorage.setItem(KEY, workspaceId);
-  } catch {
-    // Private mode or blocked storage: the next tab without `?w` opens the first workspace.
-  }
-}
-
-/** The tab's workspace: `?w`, then the only entry, then the remembered preference, then the first. */
+/** The tab's workspace: `?w`, then the only entry, then the one the person last worked in, then the first. */
 export function resolveWorkspace(w: string | undefined, workspaces: Workspace[], preferred: string | null): Workspace | undefined {
   const named = (id: string | null | undefined) => workspaces.find((x) => x.workspaceId === id);
   return named(w) ?? (workspaces.length === 1 ? workspaces[0] : undefined) ?? named(preferred) ?? workspaces[0];
@@ -46,18 +28,20 @@ export const useWorkspaces = () => useContext(Current);
 
 /**
  * Renders the page in the tab's workspace. With several workspaces the tab is pinned in `?w` first
- * (the remembered choice lives in the browser, so the server renders nothing until then), and
- * another tab's switch never moves this one. Each person and workspace gets its own query cache,
+ * (a client navigation, so the server renders nothing until then), and another tab's switch never
+ * moves this one. The workspace they work in is saved with their account, for their next sign-in. Each person and workspace gets its own query cache,
  * including when navigation discovers a different session in the same workspace.
  */
 export function WorkspaceScope({
   viewerId,
   workspaces,
+  lastWorkspaceId = null,
   w,
   children,
 }: {
   viewerId?: string;
   workspaces: Workspace[];
+  lastWorkspaceId?: string | null;
   w: string | undefined;
   children: ReactNode;
 }) {
@@ -68,13 +52,23 @@ export function WorkspaceScope({
   setWorkspace(current ?? null);
   useEffect(() => {
     if (pinned) return;
-    const to = resolveWorkspace(w, workspaces, remembered())!.workspaceId;
+    const to = resolveWorkspace(w, workspaces, lastWorkspaceId)!.workspaceId;
     void navigate({ to: ".", search: (prev) => ({ ...prev, w: to }), replace: true });
-  }, [pinned, w, workspaces, navigate]);
+  }, [pinned, w, workspaces, lastWorkspaceId, navigate]);
   const currentId = current?.workspaceId;
+  const several = workspaces.length > 1;
   useEffect(() => {
-    if (currentId) remember(currentId);
-  }, [currentId]);
+    // With one workspace there is nothing to choose.
+    if (!currentId || !several) return;
+    // Only from the tab the person looks at, when they open it or come back to it: one that reloads behind it says
+    // nothing about where they work. A failed save only costs the next sign-in its shortcut.
+    const save = () => {
+      if (document.visibilityState === "visible") saveLastWorkspace(currentId).catch(() => {});
+    };
+    if (currentId !== lastWorkspaceId) save();
+    document.addEventListener("visibilitychange", save);
+    return () => document.removeEventListener("visibilitychange", save);
+  }, [currentId, several, lastWorkspaceId]);
   if (!pinned) return null;
   return (
     <Current.Provider value={{ workspaces, current }}>

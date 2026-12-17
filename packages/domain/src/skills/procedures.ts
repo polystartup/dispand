@@ -5,17 +5,9 @@ import { and, asc, eq, inArray, notInArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Db } from "../db/client.ts";
 import { recordAgentUpdated } from "../agents/audit.ts";
+import { endRunsLostWith } from "../agents/tool-ask.ts";
 import { agentUsingPackage } from "../agents/usage.ts";
-import {
-  agentSkillToolPermissions,
-  plugins,
-  skillFiles,
-  skillFileUpstream,
-  skillPackages,
-  skillPackageTools,
-  skills as skillsTable,
-  tools as toolsTable,
-} from "../db/schema.ts";
+import { plugins, skillFiles, skillFileUpstream, skillPackages, skillPackageTools, skills as skillsTable, tools as toolsTable } from "../db/schema.ts";
 import { type AuditEntry, calledBy, recordAudit } from "../audit/record.ts";
 import { refuseOwnDelete } from "../plugins/overrides.ts";
 import { newId } from "../ids.ts";
@@ -310,20 +302,8 @@ const update = memberProcedure.input(Fields.extend(PackageId.shape)).handler(asy
         .set({ name: fields.name, description: fields.description, updatedAt: sql`now()` })
         .where(eq(skillPackages.id, packageId));
       const access = await setRequiredTools(tx, packageId, fields.requiredToolIds);
-      // What agents remembered for a tool goes when the package stops requiring it: a conversation may still have the tool from another skill.
-      const forgotten = await tx
-        .delete(agentSkillToolPermissions)
-        .where(
-          and(
-            eq(agentSkillToolPermissions.skillPackageId, packageId),
-            ...(fields.requiredToolIds.length ? [notInArray(agentSkillToolPermissions.toolId, fields.requiredToolIds)] : []),
-          ),
-        )
-        .returning();
-      for (const { agentId, toolId, unasked, denied } of forgotten) {
-        if (unasked.length + denied.length === 0) continue;
+      for (const { agentId, toolId } of await endRunsLostWith(tx, packageId))
         await recordAgentUpdated(tx, calledBy(context), agentId, { permissions: "changed", toolId });
-      }
       await store(tx, { ...calledBy(context), access }, packageId, files, skills);
     })
     .catch(nameTaken(fields.name));
@@ -346,8 +326,7 @@ const remove = memberProcedure.input(PackageId).handler(async ({ input, context 
 type PackageRow = typeof skillPackages.$inferSelect;
 
 /**
- * The package's required tools become `ids`, each once: those it drops go, the others stay or come. Before the
- * permissions remembered for a dropped one, as a plugin's removal takes them (`removeElements`). Whether any went or came.
+ * The package's required tools become `ids`, each once: those it drops go, the others stay or come. Whether any went or came.
  */
 async function setRequiredTools(tx: Tx, packageId: string, ids: string[]): Promise<boolean> {
   const wanted = [...new Set(ids)];

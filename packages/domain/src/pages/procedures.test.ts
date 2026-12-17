@@ -4,6 +4,7 @@ import { expect, test } from "vitest";
 import {
   agents as agentsTable,
   fields as fieldsTable,
+  pagePins,
   pages,
   tables,
   triggers as triggersTable,
@@ -150,6 +151,8 @@ test("pages: a new page is pinned, and pinning again after taking it out puts it
   await call(router.pages.setPinned, { id: first.id, pinned: false }, { context });
   expect(await pins()).toEqual(["Second"]);
   expect((await call(router.pages.list, undefined, { context })).find((p) => p.id === first.id)).toMatchObject({ title: "First", pinnedAt: null });
+  // Pins made in one millisecond would have no order.
+  await context.db.update(pagePins).set({ createdAt: new Date(0) });
   await call(router.pages.setPinned, { id: first.id, pinned: true }, { context });
   expect(await pins()).toEqual(["Second", "First"]);
 });

@@ -112,6 +112,26 @@ test("shows each audience with its permitted targets and status next to the agen
   expect(navigate).toHaveBeenCalledOnce();
 });
 
+test("shows ten of the reader's own, then ten more each time they ask, and says in words the state each was left in", async () => {
+  const all = Array.from({ length: 12 }, (_, i) => ({
+    ...row,
+    id: `chat${i}`,
+    title: `Chat number ${i}`,
+    state: i ? ("idle" as const) : ("stopped" as const),
+  }));
+  fake.runs.conversations.mockImplementation(async ({ own }) => all.slice(0, own));
+  show();
+  expect(within(await screen.findByRole("link", { name: /Chat number 0/ })).getByText("Stopped").className).not.toContain("sr-only");
+  expect(screen.getAllByRole("link", { name: /Chat number/ })).toHaveLength(10);
+  fireEvent.click(screen.getByRole("button", { name: "Show More" }));
+  // Still there while the rest is read, and the first of them takes its focus.
+  expect(screen.getByRole("button", { name: "Show More" })).toBeTruthy();
+  await screen.findByRole("link", { name: /Chat number 11/ });
+  expect(document.activeElement).toBe(screen.getByRole("link", { name: /Chat number 10/ }));
+  expect(screen.getAllByRole("link", { name: /Chat number/ })).toHaveLength(12);
+  expect(screen.queryByRole("button", { name: "Show More" })).toBeNull();
+});
+
 test("clears the feed on refusal, offers a retry and says once that there is nothing when access returns empty", async () => {
   fake.runs.conversations.mockResolvedValueOnce([row]).mockRejectedValueOnce(new Error("refused")).mockResolvedValue([]);
   const { client } = show();

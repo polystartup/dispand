@@ -12,7 +12,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { signOut } from "../../lib/auth-call.ts";
+import { saveLastWorkspace, signOut } from "../../lib/auth-call.ts";
 import { forgetHandover } from "../../lib/handover-notice.ts";
 import { unsubscribeDevice } from "../../lib/push.ts";
 import type { Language } from "../../lib/i18n.ts";
@@ -175,6 +175,12 @@ export function UserMenu({
               try {
                 // While still signed in: the server forgets this browser's push subscription.
                 await unsubscribeDevice();
+                // The next sign-in opens the workspace they leave from, whatever another window saved since. Signing out
+                // waits two seconds for it at most: it matters more.
+                if (workspace) {
+                  const late = new Promise((resolve) => setTimeout(resolve, 2000));
+                  await Promise.race([saveLastWorkspace(workspace.workspaceId).catch(() => {}), late]);
+                }
                 await signOut();
               } catch {
                 setError(true);

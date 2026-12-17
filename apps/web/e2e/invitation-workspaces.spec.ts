@@ -79,6 +79,9 @@ test("the owner invites a new person to two workspaces with a role in each, and 
     const picker = kim.getByRole("dialog", { name: "Switch workspace" });
     await expect(picker.getByRole("button", { name: "Engineering" })).toHaveAttribute("aria-current", "true");
     expect((await new AxeBuilder({ page: kim }).include('[role="dialog"]').withTags(WCAG).analyze()).violations).toEqual([]);
+    const saved = kim.waitForResponse(
+      (res) => res.url().endsWith("/api/auth/update-user") && res.ok() && res.request().postData()!.includes(finance.workspaceId),
+    );
     await picker.getByRole("button", { name: "Finance" }).click();
     await expect(kim).toHaveURL((url) => url.searchParams.get("w") === finance.workspaceId && url.pathname === "/assistant");
     // The newly created workspace opens on the first-launch assistant.
@@ -86,8 +89,38 @@ test("the owner invites a new person to two workspaces with a role in each, and 
     const financeMenu = await accountMenu(kim);
     await expect(financeMenu.getByRole("menuitem", { name: "Workspace Finance, switch workspace" })).toBeVisible();
     await expect(financeMenu.getByRole("menuitem", { name: "Audit", exact: true })).toBeVisible();
+    await saved;
+
+    // Another tab, opened later in their first workspace, doesn't count: they sign out from Finance. It is sent to the sign-in page too, and opens Finance.
+    const later = await elsewhere.newPage();
+    const savedLater = later.waitForResponse(
+      (res) => res.url().endsWith("/api/auth/update-user") && res.ok() && res.request().postData()!.includes(engineering!.workspaceId),
+    );
+    await later.goto(`/help?w=${engineering!.workspaceId}`);
+    await savedLater;
+    await kim.keyboard.press("Escape");
+    await (await accountMenu(kim)).getByRole("menuitem", { name: "Sign out" }).click();
+    await expect(later).toHaveURL(/\/login$/);
+    await later.getByLabel("Email").fill(recipient.email);
+    await later.getByLabel("Password").fill(recipient.password);
+    await later.getByRole("button", { name: "Sign in" }).click();
+    await expect(later).toHaveURL((url) => url.searchParams.get("w") === finance.workspaceId);
   } finally {
     await elsewhere.close();
+  }
+
+  // Kim's next sign-in, in a browser that has never seen them, opens the workspace they last worked in, not their first.
+  const another = await browser.newContext({ baseURL: BASE, storageState: { cookies: [], origins: [] } });
+  try {
+    const kim = await another.newPage();
+    await kim.goto("/");
+    await hydrated(kim);
+    await kim.getByLabel("Email").fill(recipient.email);
+    await kim.getByLabel("Password").fill(recipient.password);
+    await kim.getByRole("button", { name: "Sign in" }).click();
+    await expect(kim).toHaveURL((url) => url.searchParams.get("w") === finance.workspaceId);
+  } finally {
+    await another.close();
   }
 
   const directory = await page.request.post("/api/rpc/organization/directory", { headers: asOwner, data: {} });

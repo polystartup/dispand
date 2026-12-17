@@ -38,6 +38,7 @@ const ALSO = new Set([
   "runners.last_seq", // the last event the hub handled, a count
   "spending_reservations.connection", // a connection's id
   "organization_members.role", // a kind
+  "workspace_members.role", // a kind
   "user.archived_by", // a person's id
   "organizations.person_retention_days", // a period, which schedules the purge
   "organizations.content_retention_days", // a period, which schedules the content sweep
