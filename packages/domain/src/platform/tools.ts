@@ -875,7 +875,7 @@ export const PAGES_BUILD: PlatformTool = {
   grant: true,
   creates: { kind: "page", id: idOf },
   shown: pageShown,
-  run: (app, job, input, _rights, approved) => buildPageTool(app, job, input, approved),
+  run: (app, job, input, _rights, approved) => buildPageTool(app, job, input, approved?.by),
 };
 
 /** What an agent reads to change a page: the workspace's, which every member opens. */
@@ -894,7 +894,7 @@ export const PAGES_READS: PlatformTool[] = [
     name: "pages_get",
     bundle: "configure",
     description:
-      "Gives a page an agent built: its code and what it may do (powers). To change it, show the whole new code with artifact_show, then propose pages_build with this page's id as pageId.",
+      "Gives a page an agent built: its code and what it may do (powers). To change it, show the whole new code with artifact_show, then propose pages_build with changes: this page's id and version.",
     input: ReadPageInput,
     tables: none,
     run: (app, job, input) => readPageTool(app, job, input),

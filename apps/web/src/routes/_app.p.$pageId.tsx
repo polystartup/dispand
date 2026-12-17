@@ -11,7 +11,8 @@ export const Route = createFileRoute("/_app/p/$pageId")({ component: Page });
 function Page() {
   const { t } = useTranslation("dashboard");
   const { pageId } = Route.useParams();
-  const page = useQuery({ ...orpc.pages.get.queryOptions({ input: { id: pageId } }), refetchOnMount: "always" });
+  // Not kept once left: a built page runs at its latest version, never the one read on an earlier visit, nor once it is deleted.
+  const page = useQuery({ ...orpc.pages.get.queryOptions({ input: { id: pageId } }), gcTime: 0 });
   if (page.error && !page.data) {
     const gone = (page.error as { code?: string }).code === "NOT_FOUND";
     return (
@@ -25,8 +26,7 @@ function Page() {
       </div>
     );
   }
-  // A built page runs at its latest version: not the one read on an earlier visit.
-  if (!page.data || (page.data.built && !page.isFetchedAfterMount)) return null;
+  if (!page.data) return null;
   // A new key per page: an edit in progress doesn't follow to the next page.
   return <Loaded key={page.data.id} page={page.data} />;
 }

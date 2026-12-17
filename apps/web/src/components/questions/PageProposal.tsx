@@ -24,11 +24,11 @@ export function pageOf(proposal: ProposalView): (Item & { title: string }) | nul
 export function PageProposal({ page, names, asked }: { page: Item & { title: string }; names: ProposalView["names"]; asked: boolean }) {
   const { t } = useTranslation("questions");
   // The next version of a page: named as it is now, whatever the agent calls it.
-  const { pageId } = page.input as { pageId?: string };
+  const { changes } = page.input as { changes?: { pageId: string } };
   return (
     <>
       <p className="text-[17px] leading-snug font-semibold tracking-[-0.01em]">
-        {pageId === undefined ? t("proposal.page.title", { title: page.title }) : t("proposal.page.changeTitle", { title: names[pageId]?.name ?? page.title })}
+        {changes ? t("proposal.page.changeTitle", { title: names[changes.pageId]?.name ?? page.title }) : t("proposal.page.title", { title: page.title })}
       </p>
       <PagePowers page={page} names={names} />
       {asked && <PagePreview page={page} />}

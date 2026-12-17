@@ -1060,7 +1060,12 @@ async function beforesOf(db: Db, workspaceId: string, items: ProposalItem[]) {
 function pointsAt(item: ProposalItem, before: Record<string, unknown> | undefined): [ProposalName["kind"], string[]][] {
   const { tool } = item;
   type Config = { kind?: unknown; tableId?: unknown; fields?: unknown; toolId?: unknown } | undefined;
-  const input = (item.input ?? {}) as Record<string, unknown> & { consults?: unknown; parent?: { tableId?: unknown } | null; config?: Config };
+  const input = (item.input ?? {}) as Record<string, unknown> & {
+    consults?: unknown;
+    parent?: { tableId?: unknown } | null;
+    changes?: { pageId?: unknown };
+    config?: Config;
+  };
   const points: [ProposalName["kind"], string[]][] = [
     ["harness", strings(before?.harnessId)],
     ["table", strings(before?.dataTables)],
@@ -1075,7 +1080,7 @@ function pointsAt(item: ProposalItem, before: Record<string, unknown> | undefine
     const { startAgents, startWorkflows, ...onTables } = (input.powers as Powers | undefined) ?? {};
     points.push(["table", [...Object.values(onTables).flatMap(strings), ...starts.flatMap((s) => s.tableIds)]]);
     points.push(["agent", starts.map((s) => s.agentId)]);
-    points.push(["trigger", startAgents ?? []], ["workflow", startWorkflows ?? []], ["page", strings(input.pageId)]);
+    points.push(["trigger", startAgents ?? []], ["workflow", startWorkflows ?? []], ["page", strings(input.changes?.pageId)]);
   }
   // A primitive table's parent is a table too.
   if (tool === "tables_set_primitive") points.push(["table", strings(input.parent?.tableId)]);

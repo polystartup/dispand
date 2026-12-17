@@ -49,11 +49,8 @@ export const declared = (powers: Powers): PagePower[] => (Object.keys(PAGE_POWER
 /** Whether a power can lose data. */
 export const destroys = (power: PagePower): boolean => "destroys" in PAGE_POWERS[power];
 
-/**
- * What a page's card says beyond its powers, as the server found it. `starts`: the agents it starts without calling them,
- * which wait for a change of rows it can make, with the tables they watch. `from`: the version it replaces, when it changes a page.
- */
-export type PageShown = { starts: { agentId: string; tableIds: string[] }[]; from?: number };
+/** The agents a page starts without calling them, for its card: those waiting for a change of rows it can make, with the tables they watch. */
+export type PageShown = { starts: { agentId: string; tableIds: string[] }[] };
 
 /** The power that gives a call, if any does. */
 export const powerOf = (call: string): PagePower | undefined =>

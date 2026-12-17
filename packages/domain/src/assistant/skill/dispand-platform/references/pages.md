@@ -33,7 +33,8 @@ What a page is made of:
 
 Find it with `pages_list` and read its code and powers with `pages_get`: someone else may have changed it
 since you built it. Make the change in that code, keep what the person didn't ask to change, show the whole
-new code with `artifact_show`, then propose `pages_build` with the page's id as `pageId`. Give all its
+new code with `artifact_show`, then propose `pages_build` with
+`changes: { pageId, version }`, the version being the one you read. Give all its
 `powers` again: a version has those it declares and no other. Once approved it replaces the page for
 everyone, under the name and the pins it has. If the page changed while the proposal waited, applying it is
 refused: read the page again and propose again.

@@ -133,7 +133,7 @@ test("a page that can lose data says so first, then the rest, whom it starts, an
 
 test("a change names the page as it is now, whatever the agent calls it", () => {
   const item = build("<p>Stock</p>");
-  const view = proposal([{ ...item, input: { ...item.input, pageId: "page_1" } }]);
+  const view = proposal([{ ...item, input: { ...item.input, changes: { pageId: "page_1", version: 1 } } }]);
   show(<ProposalSummary proposal={{ ...view, names: { ...view.names, page_1: { kind: "page", name: "Stock desk" } } }} />);
   expect(screen.getByText("New version of the page Stock desk")).toBeTruthy();
   expect(screen.queryByText(/Stock by warehouse/)).toBeNull();
