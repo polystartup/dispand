@@ -87,7 +87,7 @@ test.each(["en", "fr"] as const)("every power has its own line on the card, in %
     // No fallback to another language: a power without a line in this one is a power nobody is told of.
     expect(i18n.getResource(language, "questions", `proposal.page.powers.${power}`), key).toEqual(expect.stringContaining("{{tables}}"));
     show(<ProposalSummary proposal={proposal([build("<p>Stock</p>", { [power]: ["table_1", "table_2"] })])} />, language);
-    const line = screen.getByRole("listitem").textContent!;
+    const line = screen.getByRole("listitem").textContent;
     cleanup();
     return line;
   });

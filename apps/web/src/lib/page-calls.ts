@@ -27,8 +27,8 @@ export function exampleCalls(code: string) {
   const text = new DOMParser().parseFromString(code, "text/html").getElementById("examples")?.textContent;
   return async (call: PageCall): Promise<unknown> => {
     const examples = JSON.parse(text ?? "{}") as Record<string, Record<string, unknown> | undefined>;
-    const { tableId, id } = call.arguments ?? {};
-    const key = String(tableId ?? id ?? "all");
+    const { tableId, id } = (call.arguments ?? {}) as { tableId?: string; id?: string };
+    const key = tableId ?? id ?? "all";
     const example = examples[call.name]?.[key];
     if (example === undefined) throw new Error(`The examples hold no ${call.name} for ${key}`);
     return example;
