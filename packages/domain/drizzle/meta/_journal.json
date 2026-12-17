@@ -1314,8 +1314,15 @@
     {
       "idx": 187,
       "version": "7",
-      "when": 1797490342331,
-      "tag": "0187_workspace_notices",
+      "when": 1797489210481,
+      "tag": "0187_agent_print",
+      "breakpoints": true
+    },
+    {
+      "idx": 188,
+      "version": "7",
+      "when": 1797491375561,
+      "tag": "0188_workspace_notices",
       "breakpoints": true
     }
   ]

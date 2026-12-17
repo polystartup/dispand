@@ -306,7 +306,7 @@ test("a notice of any kind, closed or open, is read by whoever manages the works
     ],
   };
   await owner.db.insert(spending).values({ id: "month", workspaceId: owner.workspaceId, scope: "workspace" });
-  // Addressed to Pat, as a version before 0187 wrote them: run again for a while, it leaves some after the migration.
+  // Addressed to Pat, as a version before 0188 wrote them: run again for a while, it leaves some after the migration.
   const of = { spendingId: "month", placement: "notifications", kind: "notice", addresseeId: "pat" } as const;
   const closed = {
     ...of,

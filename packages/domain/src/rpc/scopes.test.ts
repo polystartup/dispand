@@ -116,7 +116,6 @@ test("a procedure refuses a Job only through notJob, and these are the procedure
     .sort();
   // A person's own acts: their workspaces, invitations, profile and subscriptions, what they send a chat, who reads it, the chat they open on an agent, whether it was changed since they wrote to it, a conversation's setup card, and the owner's say over plugins and native CLI rules.
   expect(refusing).toEqual([
-    "agents.changed",
     "agents.chat",
     "agents.cliRules",
     "agents.removeCliRule",

@@ -99,7 +99,7 @@ export type ReachedPayload = {
   /**
    * Opened again after its item closed, because a person's own chat or button Job paused at it
    * since (`kind`, `since`): once per person and period, kept by `for`. Neither it nor the run is shown: each reader is
-   * told of the run what they may read of it (`hiddenSource`). One from before 0187 names no run, and says nothing of it.
+   * told of the run what they may read of it (`hiddenSource`). One from before 0188 names no run, and says nothing of it.
    */
   reopened?: { kind: "chat" | "job"; since: string; for: string; runId?: string };
 };

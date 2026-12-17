@@ -236,9 +236,5 @@
     "runnerLater": "{{agent}} now runs on {{runner}}. After a pause in this conversation, all of it goes there.",
     "address": "{{agent}}'s model is now at another address. From your next message, the whole conversation goes there."
   },
-  "agentChanged": "{{agent}}'s instructions, or what it can use, were changed since you last started a chat with it. It still has what you told it before.",
-  "agentChangedTools": "Skills or tools that {{agent}} uses in this conversation were changed since your last message. Its instructions here are the same.",
-  "agentChangedInstructions": "{{agent}}'s instructions, or what it can use, were changed since your last message.",
-  "agentChangedSee": "See its settings",
-  "notSentYet": "Your message isn't sent yet. Send it again to go on."
+  "agentUpdated": "This agent was updated since your last message."
 }
