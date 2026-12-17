@@ -29,8 +29,12 @@ import { useConversationPerson } from "./reader.ts";
 // do elsewhere (`setup_steps`) is listed too, for that person to tick. What is done stays, ticked, and a
 // list done whole is folded once the conversation is opened again. Showing it runs nothing.
 
-type Setup = Awaited<ReturnType<typeof api.tools.setupReadiness>>;
+export type Setup = Awaited<ReturnType<typeof api.tools.setupReadiness>>;
 type Step = Setup["steps"][number];
+export type Detected = Exclude<Step, { tool: string }>;
+
+/** The setup of conversation `runId`, read by its card and by the bar above the message box. */
+export const setupOf = (runId: string) => orpc.tools.setupReadiness.queryOptions({ input: { runId } });
 
 export const SetupPart: ToolCallMessagePartComponent<Record<string, never>, SetupRef> = ({ result }) => {
   const { t } = useTranslation("chat");
@@ -39,7 +43,7 @@ export const SetupPart: ToolCallMessagePartComponent<Record<string, never>, Setu
   const changed = useAuiState((s) => `${s.thread.messages.length}:${s.thread.isRunning}`);
   // While an agent waits for a model or a runner, read again now and then: either may connect outside this card.
   const setup = useQuery({
-    ...orpc.tools.setupReadiness.queryOptions({ input: { runId } }),
+    ...setupOf(runId),
     enabled: !!result,
     refetchInterval: (q) => (q.state.data?.steps.some((s) => ["harness", "runner", "set-up"].includes(s.kind)) ? 10_000 : false),
   });
@@ -82,11 +86,7 @@ function Steps({ data, runId, mine, onDone }: { data: Setup; runId: string; mine
   const { t } = useTranslation("chat");
   const { dateTime } = useFormat();
   const left = data.steps.length + data.asked.filter(holdsBack).length + data.waiting;
-  // What a person does: an item the agent must propose again isn't one, nor a Question, which has its own card.
-  const ticked = data.asked.filter((s) => s.state === "done");
-  const done = data.done.length + ticked.length;
-  // Nor one they can't do, once the agent goes another way.
-  const total = done + data.steps.filter((s) => !("tool" in s)).length + data.asked.filter((s) => s.state !== "done" && !settled(s)).length;
+  const { done, total } = progress(data);
   const complete = data.ready && total > 0 && done === total;
   // Folded when it was done already as the conversation opened, never under the person who just finished it.
   const [open, setOpen] = useState(!complete);
@@ -115,44 +115,68 @@ function Steps({ data, runId, mine, onDone }: { data: Setup; runId: string; mine
         )}
       </div>
       <Collapsible.Content>
-        <ul className="-mb-2 mt-3 flex min-w-0 flex-col">
-          {data.done.map((step) => (
-            <li key={step.id} className="flex min-w-0 items-center gap-1 border-t border-line py-1">
-              <span className="-ml-3 grid size-11 shrink-0 place-items-center">
-                <span className="grid size-5 place-items-center rounded bg-accent text-accent-foreground">
-                  <Check size={14} strokeWidth={3} aria-hidden />
-                </span>
-              </span>
-              <p className="min-w-0 flex-1 break-words px-2 py-1 text-muted">
-                <span className="block text-[15px]">{step.name}</span>
-                {t(step.kind === "tool" ? "setup.toolDone" : "setup.draftDone")}
-              </p>
-            </li>
-          ))}
-          {data.steps.map((step, i) =>
-            "tool" in step ? (
-              <UnmadeStep key={`item-${i}`} step={step} mine={mine} />
-            ) : "toolId" in step ? (
-              <DetectedStep key={`${step.kind}:${step.toolId}`} step={step} mine={mine}>
-                <ToolStep step={step} runId={mine ? runId : undefined} />
-              </DetectedStep>
-            ) : (
-              // An agent's row keeps its key as its step changes (runner, then set-up), so an open flow stays open.
-              <DetectedStep key={`agent:${step.name}`} step={step} mine={mine} how={step.kind !== "harness" || step === firstModel(data)}>
-                {/* One model unblocks every draft waiting for one: its key step shows once. */}
-                <AgentStep step={step} runId={mine ? runId : undefined} keyStep={step === firstModel(data)} onDone={onDone} />
-              </DetectedStep>
-            ),
-          )}
-          {data.asked.map((step) => (
-            <AskedStep key={step.id} step={step} runId={runId} mine={mine} />
-          ))}
-        </ul>
+        <div className="-mb-2 mt-3">
+          <StepList data={data} runId={runId} mine={mine} onDone={onDone} />
+        </div>
       </Collapsible.Content>
       {mine && data.waiting > 0 && <p className="mt-3 text-muted">{t("setup.waiting", { count: data.waiting })}</p>}
     </Collapsible.Root>
   );
 }
+
+/** A row per step: what is done first, then what is left, each with its action. */
+export function StepList({ data, runId, mine, onDone }: { data: Setup; runId: string; mine: boolean; onDone: () => void }) {
+  const { t } = useTranslation("chat");
+  return (
+    <ul className="flex min-w-0 flex-col">
+      {data.done.map((step) => (
+        <li key={step.id} className="flex min-w-0 items-center gap-1 border-t border-line py-1">
+          <span className="-ml-3 grid size-11 shrink-0 place-items-center">
+            <span className="grid size-5 place-items-center rounded bg-accent text-accent-foreground">
+              <Check size={14} strokeWidth={3} aria-hidden />
+            </span>
+          </span>
+          <p className="min-w-0 flex-1 break-words px-2 py-1 text-muted">
+            <span className="block text-[15px]">{step.name}</span>
+            {t(step.kind === "tool" ? "setup.toolDone" : "setup.draftDone")}
+          </p>
+        </li>
+      ))}
+      {data.steps.map((step, i) =>
+        "tool" in step ? (
+          <UnmadeStep key={`item-${i}`} step={step} mine={mine} />
+        ) : "toolId" in step ? (
+          <DetectedStep key={rowOf(step)} step={step} mine={mine}>
+            <ToolStep step={step} runId={mine ? runId : undefined} />
+          </DetectedStep>
+        ) : (
+          // An agent's row keeps its key as its step changes (runner, then set-up), so an open flow stays open.
+          <DetectedStep key={rowOf(step)} step={step} mine={mine} how={step.kind !== "harness" || step === firstModel(data)}>
+            {/* One model unblocks every draft waiting for one: its key step shows once. */}
+            <AgentStep step={step} runId={mine ? runId : undefined} keyStep={step === firstModel(data)} onDone={onDone} />
+          </DetectedStep>
+        ),
+      )}
+      {data.asked.map((step) => (
+        <AskedStep key={step.id} step={step} runId={runId} mine={mine} />
+      ))}
+    </ul>
+  );
+}
+
+/** How many of the steps a person does are done. */
+export function progress(data: Setup): { done: number; total: number } {
+  const done = data.done.length + data.asked.filter((s) => s.state === "done").length;
+  // Not an item the agent must propose again, nor a Question, which has its own card, nor a step they can't do, once the
+  // agent goes another way.
+  const total = done + data.steps.filter((s) => !("tool" in s)).length + data.asked.filter((s) => s.state !== "done" && !settled(s)).length;
+  return { done, total };
+}
+
+/** A detected step's row, whichever list shows it. */
+export const rowOf = (step: Detected) => ("toolId" in step ? `${step.kind}:${step.toolId}` : `agent:${step.name}`);
+/** A detected step's words: `setup.about`, `setup.how` and `setup.do`. A made agent's runner that is away is started again, not connected. */
+export const wordsOf = (step: Detected) => (step.kind === "runner" && !step.draft ? "runnerAway" : step.kind);
 
 /** A step its person can't do, which the setup does without. */
 const settled = (s: Setup["asked"][number]) => s.state === "cant" && (!s.required || s.otherwise !== null);
@@ -164,12 +188,16 @@ const firstModel = (data: Setup) => data.steps.find((s) => s.kind === "harness")
  * A step Dispand checks itself: a dashed box nobody ticks, its action (`children`), and how to do it for who can.
  * `how`: false for a draft waiting for the model another row asks for.
  */
-function DetectedStep({ step, mine, how = true, children }: { step: Exclude<Step, { tool: string }>; mine: boolean; how?: boolean; children: ReactNode }) {
+function DetectedStep({ step, mine, how = true, children }: { step: Detected; mine: boolean; how?: boolean; children: ReactNode }) {
   const { t } = useTranslation("chat");
   const manages = useManages();
-  const kind = step.kind === "runner" && !step.draft ? "runnerAway" : step.kind;
+  const kind = wordsOf(step);
   return (
-    <li className="flex min-w-0 gap-1 border-t border-line py-3">
+    <li
+      data-row={rowOf(step)}
+      tabIndex={-1}
+      className="flex min-w-0 gap-1 border-t border-line py-3 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent"
+    >
       <span aria-hidden className="-ml-3 grid h-6 w-11 shrink-0 place-items-center">
         <span className="size-5 rounded border-[1.5px] border-dashed border-muted" />
       </span>
@@ -311,7 +339,7 @@ function UnmadeStep({ step, mine }: { step: Extract<Step, { tool: string }>; min
 }
 
 /** Whether the person manages the workspace: only a manager connects a model or a runner, or sets a tool or a draft up. */
-function useManages() {
+export function useManages() {
   const { current } = useWorkspaces();
   return current?.role === "owner" || current?.role === "manager";
 }
@@ -432,30 +460,38 @@ function DraftSetup({ pluginId, runId, onClose }: { pluginId: string; runId: str
   return plugin ? <PluginSetupSheet plugin={plugin} runId={runId} onClose={onClose} /> : null;
 }
 
-/** A tool's step and its action: a sign-in for any member, settings for a manager (the line saying so for anyone else). */
-function ToolStep({ step, runId }: { step: Extract<Step, { toolId: string }>; runId: string | undefined }) {
-  const { t } = useTranslation(["chat", "tools"]);
-  const read = useQuery(orpc.tools.get.queryOptions({ input: { id: step.toolId } }));
-  const manages = useManages();
+/** Starts the sign-in of tool `id`: the page leaves for the server's, which comes back to conversation `runId`. */
+export function useSignIn(id: string | undefined, runId: string | undefined) {
+  const { t } = useTranslation("tools");
   const authorize = useMutation(orpc.tools.authorize.mutationOptions());
-  const [askClient, setAskClient] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  /** The page leaves for the server's sign-in, which comes back to this conversation. */
-  async function connect(client?: { clientId: string; clientSecret?: string } | null) {
-    setError(null);
+  const [failed, setFailed] = useState<{ id: string; error: string } | null>(null);
+  /** The key of what stopped it, or undefined as the page leaves. */
+  async function signIn(client?: { client: { clientId: string; clientSecret?: string } | null; reviewed?: string | undefined }): Promise<string | undefined> {
+    if (!id) return;
+    setFailed(null);
     try {
-      const { url } = await authorize.mutateAsync({
-        id: step.toolId,
-        ...(runId ? { runId } : {}),
-        ...(client !== undefined ? { client, reviewed: read.data?.reviewed } : {}),
-      });
+      const { url } = await authorize.mutateAsync({ id, ...(runId ? { runId } : {}), ...client });
       window.location.assign(url);
     } catch (e) {
-      setError(errorMessage(e, t("tools:sheet.connectFailed")));
-      // A server that wants a client id its owner was given: its fields open, for a manager only.
-      if (manages && ["tools.fail.needsClient", "tools.fail.otherAuthServer"].includes((e as { data?: { key?: string } }).data?.key ?? "")) setAskClient(true);
+      setFailed({ id, error: errorMessage(e, t("sheet.connectFailed")) });
+      return (e as { data?: { key?: string } }).data?.key ?? "";
     }
+  }
+  return { signIn, error: failed?.id === id ? failed?.error : undefined, busy: authorize.isPending };
+}
+
+/** A tool's step and its action: a sign-in for any member, settings for a manager (the line saying so for anyone else). */
+function ToolStep({ step, runId }: { step: Extract<Step, { toolId: string }>; runId: string | undefined }) {
+  const { t } = useTranslation("chat");
+  const read = useQuery(orpc.tools.get.queryOptions({ input: { id: step.toolId } }));
+  const manages = useManages();
+  const { signIn, error, busy } = useSignIn(step.toolId, runId);
+  const [askClient, setAskClient] = useState(false);
+
+  async function connect(client?: { clientId: string; clientSecret?: string } | null) {
+    const failed = await signIn(client === undefined ? undefined : { client, reviewed: read.data?.reviewed });
+    // A server that wants a client id its owner was given: its fields open, for a manager only.
+    if (manages && ["tools.fail.needsClient", "tools.fail.otherAuthServer"].includes(failed ?? "")) setAskClient(true);
   }
 
   const tool = read.data;
@@ -477,7 +513,7 @@ function ToolStep({ step, runId }: { step: Extract<Step, { toolId: string }>; ru
           name={step.name}
           status={tool.oauthStatus ?? "authorize"}
           clientId={tool.enteredClientId}
-          busy={authorize.isPending}
+          busy={busy}
           askClient={askClient}
           onConnect={(client) => void connect(client)}
         />

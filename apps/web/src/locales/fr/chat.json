@@ -214,12 +214,23 @@
     "askDraft": "À propos de « {{step}} » : ",
     "about": {
       "tool-sign-in": "Se connecter à {{name}}",
-      "tool-settings": "Les réglages de {{name}}",
-      "harness": "Un modèle d’IA pour {{name}}",
-      "runner": "Un runner pour {{name}}",
-      "runnerAway": "Le runner de {{name}}",
-      "set-up": "La mise en place de {{name}}"
+      "tool-settings": "Saisir les réglages de {{name}}",
+      "harness": "Connecter un modèle d’IA pour {{name}}",
+      "runner": "Connecter un runner pour {{name}}",
+      "runnerAway": "Démarrer le runner de {{name}}",
+      "set-up": "Configurer {{name}}"
     },
+    "do": {
+      "tool-sign-in": "Se connecter",
+      "tool-settings": "Saisir les réglages",
+      "harness": "Connecter",
+      "runner": "Connecter",
+      "runnerAway": "Voir comment",
+      "set-up": "Configurer",
+      "asked": "Marquer comme fait"
+    },
+    "bar": "Prochaine étape",
+    "next": "À faire : {{step}}",
     "cant": "Je ne peux pas le faire",
     "canAfterAll": "Finalement, je peux le faire",
     "youCant": "Vous avez dit ne pas pouvoir le faire.",

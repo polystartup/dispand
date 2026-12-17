@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { AssistantInput } from "../assistant/AssistantInput.tsx";
 import { ComposerAttachment } from "./Attachment.tsx";
+import { SetupBar } from "./SetupBar.tsx";
 import { ChatInput, ComposerQuote } from "./Thread.tsx";
 
 type Props = {
@@ -113,6 +114,7 @@ export function ChatComposer({
         </p>
       )}
       {queued}
+      {runId && open && !waiting && <SetupBar runId={runId} />}
       <ComposerPrimitive.AttachmentDropzone asChild disabled={!open || waiting === "question" || busy}>
         <ComposerPrimitive.Root
           className={`mx-auto flex w-full max-w-3xl flex-wrap items-end rounded-2xl border border-line bg-surface focus-within:border-accent has-[textarea:focus-visible]:ring-1 has-[textarea:focus-visible]:ring-accent data-[dragging=true]:border-accent data-[dragging=true]:bg-hover ${tools ? "gap-2 p-3" : "gap-1 p-2"}`}
