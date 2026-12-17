@@ -324,7 +324,7 @@ function Frame({
         <h1 className={`min-w-0 flex-1 ${barTitle}`} title={title}>
           {title}
         </h1>
-        {picker && <div className="flex min-w-0 max-md:order-last max-md:basis-full max-md:pb-2">{picker}</div>}
+        {picker && <div className="flex min-w-0 max-md:order-last max-md:basis-full max-md:pb-2 md:max-w-1/4">{picker}</div>}
         <div className="flex max-w-1/2 shrink-0">{line}</div>
         <Button variant="ghost" size="icon" aria-label={t("newConversation")} onClick={onNew}>
           <MessageSquarePlus aria-hidden />
