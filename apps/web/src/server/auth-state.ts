@@ -19,7 +19,8 @@ export async function authState() {
     path: ["auth", "status"],
   });
   const acceptLanguage = headers.get("accept-language");
-  if (needsSetup) return { needsSetup, enrollsAccounts, user: null, workspaces: [], language: resolveLanguage(null, acceptLanguage), build: BUILD_ID };
+  if (needsSetup)
+    return { needsSetup, enrollsAccounts, user: null, workspaces: [], lastWorkspaceId: null, language: resolveLanguage(null, acceptLanguage), build: BUILD_ID };
   const { headers: fresh, response: session } = await auth.api.getSession({ headers, returnHeaders: true });
   // A refreshed session cookie has to reach the browser.
   const cookies = fresh.getSetCookie();
@@ -34,6 +35,7 @@ export async function authState() {
     enrollsAccounts,
     user: session ? { id: session.user.id, name: session.user.name, email: session.user.email, language } : null,
     workspaces,
+    lastWorkspaceId: session?.user.lastWorkspaceId ?? null,
     language: resolveLanguage(language, acceptLanguage),
     build: BUILD_ID,
   };

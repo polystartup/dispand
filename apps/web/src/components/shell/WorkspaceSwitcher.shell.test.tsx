@@ -18,10 +18,11 @@ vi.mock("../../lib/api.ts", async (original) => ({
 const { create } = (await import("../../test/fake-api.ts")).fake.workspace;
 const { hasWorkspacePicker, WorkspacePickerDialog, workspaceSwitcherSlot, WorkspaceSwitcherSlot } = await import("./WorkspaceSwitcher.tsx");
 
+vi.mock("../../lib/auth-call.ts", () => ({ saveLastWorkspace: async () => null }));
+
 afterEach(() => {
   cleanup();
   setWorkspace(null);
-  localStorage.clear();
   create.mockReset();
   failing.workspaceSwitcher = false;
 });

@@ -1,9 +1,10 @@
+import { permissionsOf } from "./test-support.ts";
 import { call } from "@orpc/server";
 import { expect, test } from "vitest";
-import { readFileSync } from "node:fs";
-import { and, eq, sql } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { agents as agentsTable, agentTools, tables as tablesTable, tools, user, organizations, workspaces } from "../db/schema.ts";
 import { PLATFORM_TOOLS } from "../platform/tools.ts";
+import { refreshActions } from "../tools/store.ts";
 import { router } from "../rpc/router.ts";
 import { forced } from "../db/test-support.ts";
 import { runnerWithClis, asCli, harnessIn, ownerContext, recordingDb } from "../runners/test-support.ts";
@@ -323,17 +324,11 @@ test("a tool added to an agent starts with its read-only actions unasked, and on
     .set({ actions: [action("search", true), action("send")] })
     .where(eq(tools.id, "tool_gh"));
   const agent = await call(router.agents.create, { name: "Reviewer", harnessId: harness.id, systemPrompt: "", toolIds: ["tool_gh"] }, { context });
-  const unasked = async (toolId: string) =>
-    (
-      await context.db
-        .select({ unasked: agentTools.unasked })
-        .from(agentTools)
-        .where(and(eq(agentTools.agentId, agent.id), eq(agentTools.toolId, toolId)))
-    )[0]?.unasked;
+  const unasked = async (toolId: string) => (await permissionsOf(context.db, agent.id, toolId)).unasked;
   expect(await unasked("tool_gh")).toEqual(["search"]);
 
   // The owner's list is kept when the agent is saved again, and a tool added then starts on its own.
-  await context.db.update(agentTools).set({ unasked: [] }).where(eq(agentTools.agentId, agent.id));
+  await call(router.agents.setToolPermission, { agentId: agent.id, toolId: "tool_gh", action: "search", permission: "ask" }, { context });
   const { id, name, harnessId, systemPrompt } = agent;
   await call(router.agents.update, { id, name, harnessId, systemPrompt, toolIds: ["tool_gh", "tool_fc"] }, { context });
   expect(await unasked("tool_gh")).toEqual([]);
@@ -404,18 +399,12 @@ test("the owner takes an action off the asking ones and puts it back; nothing el
   ).rejects.toMatchObject({ code: "NOT_FOUND" });
   await expect(call(router.agents.toolAsk, { id: "agent_eve" }, { context })).rejects.toMatchObject({ code: "NOT_FOUND" });
 
-  // An action the tool no longer lists grants nothing, and leaves the list at the next change.
-  await context.db
-    .update(tools)
-    .set({ actions: [action("search", true)] })
-    .where(eq(tools.id, "tool_gh"));
+  // An action the tool no longer lists grants nothing, and its Run ends with the listing.
+  const [tool] = await context.db.select().from(tools).where(eq(tools.id, "tool_gh"));
+  await refreshActions(context.db, context.secrets, { ...context.tools, listActions: async () => [action("search", true)] }, tool!);
   expect(await asks()).toEqual([{ name: "search", description: "Does search", readOnly: true, permission: "ask" }]);
   await call(router.agents.setToolPermission, { agentId: agent.id, toolId: "tool_gh", action: "search", permission: "run" }, { context });
-  const [row] = await context.db
-    .select({ unasked: agentTools.unasked })
-    .from(agentTools)
-    .where(and(eq(agentTools.agentId, agent.id), eq(agentTools.toolId, "tool_gh")));
-  expect(row!.unasked).toEqual(["search"]);
+  expect((await permissionsOf(context.db, agent.id, "tool_gh")).unasked).toEqual(["search"]);
 });
 
 test("a Job changes the asking flags only on a proposal a person approved: the write is marked as a grant", () => {
@@ -423,41 +412,26 @@ test("a Job changes the asking flags only on a proposal a person approved: the w
   expect(PLATFORM_TOOLS.find((t) => t.path === "agents.toolAsk")?.grant).toBeUndefined();
 });
 
-test("runner catalog defaults survive late discovery and the approved backfill preserves other grants", async () => {
+test("a runner's catalog tool keeps its defaults when its server lists its actions later", async () => {
   const { context, harness } = await setup();
-  const entries = [
-    { id: "mail_empty", name: "Mail empty", kind: "runner" as const, catalogId: "gmail-runner", runnerId: harness.runnerId, runnerTool: "gmail" },
-    { id: "mail_kept", name: "Mail kept", kind: "runner" as const, catalogId: "gmail-runner", runnerId: harness.runnerId, runnerTool: "gmail" },
-    {
-      id: "mail_http",
-      name: "Mail HTTP",
-      kind: "http" as const,
-      catalogId: "gmail-runner",
-      url: "https://example.com/mcp",
-      transport: "streamable-http" as const,
-    },
-  ];
-  await context.db.insert(tools).values(entries.map((t) => ({ ...t, ownerId: context.ownerId, workspaceId: context.workspaceId })));
-  const agent = await call(router.agents.create, { name: "Drafter", harnessId: harness.id, systemPrompt: "", toolIds: entries.map((t) => t.id) }, { context });
-  const grants = async () => context.db.select().from(agentTools).where(eq(agentTools.agentId, agent.id));
-  expect((await grants()).find((t) => t.toolId === "mail_empty")!.unasked).toContain("draft_email");
-  await context.db.update(agentTools).set({ unasked: [] }).where(eq(agentTools.agentId, agent.id));
-  await context.db
-    .update(agentTools)
-    .set({ unasked: ["read_email"] })
-    .where(and(eq(agentTools.agentId, agent.id), eq(agentTools.toolId, "mail_kept")));
-  await context.db.execute(sql.raw(readFileSync(new URL("../../drizzle/0062_fill_catalog_runner_unasked.sql", import.meta.url), "utf8")));
-  const rows = await grants();
-  expect(rows.find((t) => t.toolId === "mail_empty")!.unasked).toContain("draft_email");
-  expect(rows.find((t) => t.toolId === "mail_empty")!.unasked).not.toContain("send_email");
-  expect(rows.find((t) => t.toolId === "mail_kept")!.unasked).toEqual(["read_email"]);
-  expect(rows.find((t) => t.toolId === "mail_http")!.unasked).toEqual([]);
+  await context.db.insert(tools).values({
+    id: "mail",
+    ownerId: context.ownerId,
+    workspaceId: context.workspaceId,
+    name: "Mail",
+    kind: "runner",
+    catalogId: "gmail-runner",
+    runnerId: harness.runnerId,
+    runnerTool: "gmail",
+  });
+  const agent = await call(router.agents.create, { name: "Drafter", harnessId: harness.id, systemPrompt: "", toolIds: ["mail"] }, { context });
+  expect((await permissionsOf(context.db, agent.id, "mail")).unasked).toContain("draft_email");
   await context.db
     .update(tools)
     .set({ actions: ["draft_email", "send_email"].map((name) => ({ name, description: "", inputSchema: { type: "object" } })) })
-    .where(eq(tools.id, "mail_empty"));
+    .where(eq(tools.id, "mail"));
   const listed = await call(router.agents.toolAsk, { id: agent.id }, { context });
-  expect(listed.find((t) => t.toolId === "mail_empty")!.actions.map((a) => a.permission)).toEqual(["run", "ask"]);
+  expect(listed.find((t) => t.toolId === "mail")!.actions.map((a) => a.permission)).toEqual(["run", "ask"]);
 });
 
 test("an action can be off, ask, or run; re-enabling an off read-only action asks", async () => {
@@ -494,7 +468,7 @@ test("unrelated agent updates preserve off actions and cannot restore them throu
   const agent = await call(router.agents.create, { ...fields, toolPermissions: [{ toolId: "tool_gh", unasked: ["read"] }] }, { context });
   await call(router.agents.setToolPermission, { agentId: agent.id, toolId: "tool_gh", action: "send", permission: "off" }, { context });
   await call(router.agents.update, { ...fields, id: agent.id, name: "Renamed", systemPrompt: "Updated" }, { context });
-  const saved = async () => (await context.db.select().from(agentTools).where(eq(agentTools.agentId, agent.id)))[0]!;
+  const saved = () => permissionsOf(context.db, agent.id, "tool_gh");
   expect(await saved()).toMatchObject({ unasked: ["read"], denied: ["send"] });
   await expect(
     call(router.agents.update, { ...fields, id: agent.id, toolPermissions: [{ toolId: "tool_gh", unasked: ["send"] }] }, { context }),

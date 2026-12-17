@@ -1,7 +1,8 @@
+import { permissionsOf } from "../agents/test-support.ts";
 import { call } from "@orpc/server";
 import { eq } from "drizzle-orm";
 import { expect, test } from "vitest";
-import { agentTools, tools } from "../db/schema.ts";
+import { tools } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
 import { runnerWithClis, ownerContext } from "../runners/test-support.ts";
 import { CATALOG, catalogEntry, defaultDisabled, defaultUnasked, searchCatalog } from "./catalog.ts";
@@ -103,9 +104,8 @@ test("a catalog tool given to an agent asks for every action its entry doesn't d
   const { runnerId } = await runnerWithClis(context);
   const harness = await call(router.harnesses.create, { name: "Claude", runnerId, kind: "claude-code", permissionMode: "default" }, { context });
   const agent = await call(router.agents.create, { name: "Reviewer", harnessId: harness.id, systemPrompt: "", toolIds: [result.tool.id] }, { context });
-  const [chosen] = await context.db.select({ unasked: agentTools.unasked }).from(agentTools).where(eq(agentTools.agentId, agent.id));
   // `get_me` is declared read-only, `issue_write` declared asking: both keep the entry's setting. `list_gists` isn't declared: it asks.
-  expect(chosen!.unasked).toEqual(["get_me"]);
+  expect((await permissionsOf(context.db, agent.id, result.tool.id)).unasked).toEqual(["get_me"]);
 });
 
 test("catalog disabled defaults combine entry and action declarations and exclude Run grants", async () => {

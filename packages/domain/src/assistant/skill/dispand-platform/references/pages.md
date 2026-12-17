@@ -81,7 +81,7 @@ an `id`. Give one for `tables_create` when the code uses the new table's fields:
 ```html
 <script type="application/json" id="examples">
   {
-    "rows_list": { "<tableId>": { "rows": [{ "id": "row_1", "values": { "<fieldId>": "Blue chair" } }], "total": 1, "attachments": {}, "references": {} } }
+    "rows_list": { "<tableId>": { "rows": [{ "id": "row_1", "tableId": "<tableId>", "values": { "<fieldId>": "Blue chair" }, "createdAt": "2026-01-05T09:00:00Z", "updatedAt": "2026-01-05T09:00:00Z" }], "total": 1, "attachments": {}, "references": {} } }
   }
 </script>
 ```

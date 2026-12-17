@@ -18,7 +18,6 @@
       "name": "Stem"
     },
     "effortUnavailable": "Ce harnais ne permet pas de régler l’effort de raisonnement.",
-    "changedUnseen": "Cet agent a changé depuis votre dernier message. Votre message n'est pas encore envoyé : envoyez-le à nouveau pour continuer.",
     "tablesFull": "Cet agent travaille déjà sur {{max}} tables, le maximum : demandez au propriétaire d'en retirer une avant d'en créer une autre.",
     "notFound": "Cet agent n’existe pas.",
     "harnessNotFound": "Ce harnais n’existe pas.",
@@ -341,6 +340,7 @@
       "chooseScope": "Choisissez pour quelle portée retenir cette autorisation d’outil.",
       "cannotRemember": "Cette décision ne peut pas être retenue : l’outil ou son autorisation a changé depuis. Choisissez Autoriser ou Refuser sans la retenir ; l’agent pourra alors demander à nouveau.",
       "notPending": "Cette question n’attend plus de réponse.",
+      "answeredBy": "{{name}} a déjà répondu.",
       "itemByItem": "Répondez à cette approbation élément par élément, dans la boîte de réception."
     }
   },

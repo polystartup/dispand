@@ -9,19 +9,22 @@ import { workspaceA, workspaceB } from "../test/workspace-router.tsx";
 vi.mock("../lib/api.ts", async () => (await import("../test/fake-api.ts")).apiModule());
 const { fake } = await import("../test/fake-api.ts");
 // Who is signed in, as the root's guard reads it on each navigation; the sign-in below signs Ada in.
-const auth = vi.hoisted(() => ({ current: { needsSetup: false, user: null as { email: string } | null, workspaces: [] as Workspace[] } }));
+const auth = vi.hoisted(() => ({
+  current: { needsSetup: false, user: null as { email: string } | null, workspaces: [] as Workspace[], lastWorkspaceId: null as string | null },
+}));
 vi.mock("../lib/auth-call.ts", () => ({
   signIn: vi.fn(async () => {
     auth.current = { ...auth.current, user: { email: "ada@example.com" } };
   }),
   authErrorMessage: () => "",
+  saveLastWorkspace: async () => null,
 }));
 const { Route: Plugins } = await import("./_app.settings.plugins.index.tsx");
 const { Route: App } = await import("./_app.tsx");
 const { Route: Login } = await import("./login.tsx");
 
 beforeEach(() => {
-  auth.current = { needsSetup: false, user: { email: "ada@example.com" }, workspaces: [workspaceA] };
+  auth.current = { needsSetup: false, user: { email: "ada@example.com" }, workspaces: [workspaceA], lastWorkspaceId: null };
   fake.plugins.discover.mockResolvedValue([]);
   fake.marketplaces.list.mockResolvedValue([]);
   fake.marketplaces.add.mockReset().mockResolvedValue({
@@ -35,10 +38,7 @@ beforeEach(() => {
     syncError: null,
   });
 });
-afterEach(() => {
-  cleanup();
-  localStorage.clear();
-});
+afterEach(cleanup);
 
 /** The app's tree as it is generated, around the real guard, sign-in and Discover, opened at `url`. */
 async function open(url: string, workspaces: Workspace[] = [workspaceA]) {
@@ -47,7 +47,11 @@ async function open(url: string, workspaces: Workspace[] = [workspaceA]) {
     ...workspaceSearch,
     beforeLoad: () => ({ auth: { ...auth.current } }),
     component: () => (
-      <WorkspaceScope workspaces={root.useRouteContext({ select: (c) => c.auth.workspaces })} w={root.useSearch({ select: (s) => s.w })}>
+      <WorkspaceScope
+        workspaces={root.useRouteContext({ select: (c) => c.auth.workspaces })}
+        lastWorkspaceId={root.useRouteContext({ select: (c) => c.auth.lastWorkspaceId })}
+        w={root.useSearch({ select: (s) => s.w })}
+      >
         <Outlet />
       </WorkspaceScope>
     ),
@@ -126,9 +130,9 @@ test("a link's source is only ever the field's text, and one the field couldn't 
 });
 
 test("someone in two workspaces picks where the source goes, and a member sees why they can't add it", async () => {
-  localStorage.setItem("dispand-workspace", "ws_b");
+  auth.current.lastWorkspaceId = "ws_b";
   const router = await open("/settings/plugins?add=acme/skill-x", [workspaceA, workspaceB]);
-  // Pinned to the remembered workspace, the source kept; there Ada is a member.
+  // Pinned to the workspace they last worked in, the source kept; there Ada is a member.
   expect(await screen.findByText(/Only a manager of this workspace can add a source/)).toBeTruthy();
   expect(router.state.location.search).toEqual({ add: "acme/skill-x", w: "ws_b" });
   const where = screen.getByRole<HTMLSelectElement>("combobox", { name: "Add to" });
