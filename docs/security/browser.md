@@ -73,7 +73,7 @@
   workspace, and runs in the same frame as an artifact with a stricter policy (`apps/web/src/lib/approved-code.ts`):
   each of its scripts carries a nonce made for that frame (one loaded from an address gets none), the frame library's own is allowed by its hash
   (a test recomputes it at each upgrade), and nothing else runs: no `onclick="…"` attribute, no `javascript:`
-  link, no script made of text the page shows, no `eval`. The approval is the safeguard: the open
+  link, no script made of text the page shows, no `eval`. The approval is the safeguard, for every reader: the open
   page has no line around it saying who built it or what not to type in it. Before the approval, its card shows its code as text and runs it on a click only, as an artifact.
   Its frame holds no session: what its code asks goes to `pages.use`, which lets through only the calls its latest version
   declares (`page_versions.powers`; a change of the code or of the powers is a new version, approved again), on the tables it declares, each with the rights of the person who has it open, so a page gives nobody
