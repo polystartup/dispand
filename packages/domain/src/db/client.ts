@@ -118,7 +118,7 @@ async function driverFor(client: string | Pool): Promise<Db> {
     return drizzle(new PGlite(location === "memory" ? undefined : location), { schema });
   }
   const { drizzle, NodePgSession } = await import("drizzle-orm/node-postgres");
-  const db = typeof client === "string" ? drizzle(client, { schema }) : drizzle(client, { schema });
+  const db = drizzle(client, { schema });
   keepUp(db.$client);
   uncompiled(db.$client);
   releaseFailedBegin(db, NodePgSession);
