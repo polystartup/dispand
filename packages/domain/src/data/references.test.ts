@@ -3,6 +3,7 @@ import { expect, test } from "vitest";
 import { rows as rowsTable, tables as tablesTable, user, organizations, workspaces } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
 import { ownerContext } from "../runners/test-support.ts";
+import { rowLabels } from "./rows.ts";
 
 /** Clients, and Matters with a reference to a client; one client and one matter that points at it. */
 async function setup() {
@@ -29,6 +30,17 @@ test("a reference field names its table; its cell holds the id of one of that ta
   }
   // Empty is allowed.
   expect((await call(router.rows.update, { id: s.matter.id, values: { [s.client.id]: null } }, { context: s.context })).values[s.client.id]).toBeNull();
+});
+
+test("a reference's label is the row's whole first field, cut only for who asks so", async () => {
+  const s = await setup();
+  const first = { tableId: s.clients.id, name: "Story", type: "long-text" as const };
+  const story = await call(router.fields.create, first, { context: s.context });
+  await call(router.fields.reorder, { tableId: s.clients.id, fieldIds: [story.id, s.clientName.id] }, { context: s.context });
+  const text = "a".repeat(20_000);
+  await call(router.rows.update, { id: s.ada.id, values: { [story.id]: text } }, { context: s.context });
+  expect((await call(router.rows.get, { id: s.matter.id }, { context: s.context })).references[s.ada.id]!.label).toBe(text);
+  expect((await rowLabels(s.context.db, s.context.workspaceId, [s.ada.id], 500))[s.ada.id]!.label).toBe("a".repeat(500));
 });
 
 test("a reference field can't point at another workspace's table, or at nothing", async () => {

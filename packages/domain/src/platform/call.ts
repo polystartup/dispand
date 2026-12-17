@@ -11,6 +11,7 @@ import { sentence } from "../messages/index.ts";
 import { inputRefusal, type InitialContext } from "../rpc/context.ts";
 import { router } from "../rpc/router.ts";
 import { emitLog, meter, recordError, tracer } from "../telemetry/index.ts";
+import { withFieldIds } from "./field-names.ts";
 import {
   approvedItems,
   approverOf,
@@ -198,6 +199,12 @@ async function attempt(app: PlatformApp, job: JobIdentity, tool: PlatformTool, i
     seen.tableId = await resolvedTable(app.db, job.workspaceId, touched, scope);
     // Outside the Job's tables, or naming nothing: the same answer, so a Job learns nothing about what it can't reach.
     if (touched.some((id) => id === null || (scope !== "all" && !scope.includes(id)))) return refuse("not-found", NOT_FOUND);
+    // A field it names by name becomes its id, before anything compares, stores or runs the call. An item's are ids already.
+    if (!at) {
+      const byId = await withFieldIds(app.db, job.workspaceId, tool.name, parsed.data);
+      if ("error" in byId) return refuse("invalid", byId.error);
+      parsed.data = byId.input;
+    }
     if (tool === PROPOSE) {
       const made = await createProposal(app, job, { tools: ALL_TOOLS.filter((t) => allowed(t, rights)), scope }, parsed.data);
       if ("error" in made) return refuse("invalid", made.error);

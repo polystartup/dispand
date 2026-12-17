@@ -18,6 +18,14 @@
   button that shows its destination and opens it in a new window on a click, and only for
   `http(s)` and `mailto` (a path of the app's own, with no host and no `..`, navigates in the app instead); raw HTML in the text is not rendered. The owner's own words stay
   plain text. The page policy above stands behind it.
+- **In Chromium, a page connects to web addresses only: an artifact's frame can't use WebRTC.** Every page
+  carries `Connection-Allowlist: (response-origin "https://*:*/*" "http://*:*/*"); redirects=allow`, which a
+  `srcdoc` frame, and any frame in it, inherits. It names every web address, so links and sign-ins elsewhere
+  still open: the page policy above decides what is loaded. A STUN or TURN server isn't one, over UDP or TCP.
+  **Firefox and Safari ignore this header**: there, an artifact that runs can still send out what it holds. Checked on
+  2026-12-16 in Chromium 159, Firefox 159 and WebKit 27.2; the end-to-end test "a running artifact's WebRTC
+  reaches no server in Chromium" does it in each, and fails the day another browser applies the header.
+  In WebKit, a frame's `<link rel="preconnect">` also opens a connection to any host, whose name can carry what the frame holds.
 - **A generated artifact's code requires access to its Job, and only `artifact_show` makes one.**
   The code lives in `artifacts` and leaves the server only through `artifacts.get`, which admits
   the reader in the Job's workspace and returns the code only when they may read that Job (`readableRun`).
@@ -97,8 +105,8 @@
 
   One difference, which holds nothing: reading `document.cookie` from the frame throws a `SecurityError`
   in Chromium and Firefox, and answers with an empty string in WebKit (the test sets a cookie the page reads and checks the frame gets
-  nothing). CI runs these checks in all three browsers. Not covered by any browser's policy, and not tested:
-  WebRTC, which is why an artifact runs only once its reader has clicked Run on it.
+  nothing). CI runs these checks in all three browsers. Not covered in
+  Firefox and WebKit: WebRTC (above), which is why an artifact runs only once its reader has clicked Run on it.
 - **First-run setup creates the initial owner.** Sign-up is disabled; `auth.setup` (public) creates the
   owner only while no user exists, and only with the one-time code from the server's settings
   (`DISPAND_SETUP_CODE`, random: `deploy/README.md`), so the first-run window can't be claimed from the network.

@@ -201,10 +201,11 @@ test("Stop while an approval waits never answers or approves it", async () => {
   await waitFor(() => expect(approve.disabled).toBe(false));
   expect(screen.queryByRole("button", { name: "Interrupt and send" })).toBeNull();
   const box = screen.getByLabelText<HTMLTextAreaElement>("Message");
-  await user.type(box, "Pending follow-up{Enter}");
-  expect(box.value.trim()).toBe("Pending follow-up");
-  expect(screen.getByRole<HTMLButtonElement>("button", { name: "Send" }).disabled).toBe(true);
+  await user.type(box, "Pending follow-up");
   expect(fake.runs.sendChat).not.toHaveBeenCalled();
+  // What they send next is their reply to it: nothing is approved by it.
+  await user.keyboard("{Enter}");
+  await waitFor(() => expect(fake.runs.sendChat).toHaveBeenCalledWith(expect.objectContaining({ text: "Pending follow-up", answers: ["q1"] })));
   expect(fake.questions.answer).not.toHaveBeenCalled();
 });
 
@@ -649,20 +650,8 @@ test("a consult is waited for as someone else's answer, until its agent asks the
   expect(screen.queryByText("Waiting for an answer from someone else.")).toBeNull();
 });
 
-test("a pending proposal holds the draft across Enter and approval shortcuts until the decision arrives", async () => {
-  const question = proposalQuestion();
-  let decide!: () => void;
-  const answered = new Promise<void>((resolve) => {
-    decide = resolve;
-  });
-  fake.runs.stream.mockImplementation(async (_input, { signal }: { signal?: AbortSignal } = {}) =>
-    (async function* () {
-      yield { type: "snapshot", ...snapshot([question]) };
-      await answered;
-      yield { type: "snapshot", ...snapshot([{ ...question, status: "answered", answer: { kind: "permission", decision: "allow" } }]) };
-      await new Promise((resolve) => signal!.addEventListener("abort", resolve));
-    })(),
-  );
+test("a message sent while a proposal waits is the answer to it, attachment included, and no key approves", async () => {
+  fake.runs.stream.mockImplementation(streamOf(snapshot([proposalQuestion()])));
   fake.runs.sendChat.mockResolvedValue({});
   const user = mount("run_1");
   await screen.findByRole("button", { name: "Approve" });
@@ -671,28 +660,24 @@ test("a pending proposal holds the draft across Enter and approval shortcuts unt
   await user.click(screen.getByRole("button", { name: "Attach a file" }));
   await user.upload(document.body.querySelector<HTMLInputElement>("input[type=file]")!, new File(["notes"], "notes.txt"));
   await screen.findByText("notes.txt");
+  await user.type(box, "Only two, please{Enter}");
+  await waitFor(() =>
+    expect(fake.runs.sendChat.mock.calls).toEqual([[{ runId: "run_1", text: "Only two, please", attachmentIds: ["file_notes"], answers: ["q1"] }]]),
+  );
   await user.click(box);
-  await user.keyboard("{Meta>}{Enter}{/Meta}");
-  await user.type(box, "Which records will change?{Enter}");
-  await user.keyboard("{Control>}{Enter}{/Control}");
-  expect(screen.getByRole<HTMLButtonElement>("button", { name: "Send" }).disabled).toBe(true);
-  expect(fake.questions.answer).not.toHaveBeenCalled();
-  expect(fake.runs.sendChat).not.toHaveBeenCalled();
-  expect(box.value.trim()).toBe("Which records will change?");
-  decide();
-  const send = screen.getByRole<HTMLButtonElement>("button", { name: "Send" });
-  await waitFor(() => expect(send.disabled).toBe(false));
-  await user.click(send);
-  await waitFor(() => expect(fake.runs.sendChat).toHaveBeenCalledWith({ runId: "run_1", text: "Which records will change?", attachmentIds: ["file_notes"] }));
+  await user.keyboard("{Meta>}{Enter}{/Meta}{Control>}{Enter}{/Control}");
   expect(fake.questions.answer).not.toHaveBeenCalled();
 });
 
-test("with two proposals waiting, the composer answers neither: each is answered on its card", async () => {
+test("with two proposals waiting, one message answers both, and the composer says so", async () => {
   fake.runs.stream.mockImplementation(streamOf(snapshot([proposalQuestion(), { ...proposalQuestion(), id: "q2", proposalId: "prop_2" }])));
-  mount("run_1");
-  expect(await screen.findByText(/You can draft a message here/)).toBeTruthy();
+  fake.runs.sendChat.mockResolvedValue({});
+  const user = mount("run_1");
+  expect(await screen.findByText(/one reply answers all 2 requests above/)).toBeTruthy();
   expect(await screen.findAllByRole("button", { name: "Approve" })).toHaveLength(2);
-  expect(screen.getByRole<HTMLButtonElement>("button", { name: "Send" }).disabled).toBe(true);
+  await user.type(screen.getByLabelText("Message"), "Neither{Enter}");
+  await waitFor(() => expect(fake.runs.sendChat).toHaveBeenCalledWith({ runId: "run_1", text: "Neither", answers: ["q1", "q2"] }));
+  expect(fake.questions.answer).not.toHaveBeenCalled();
 });
 
 test.each(["succeeded", "failed"] as const)("a %s Job chat sends to the same conversation", async (status) => {
@@ -893,16 +878,23 @@ test("a quote can be dismissed without changing the draft", async () => {
   expect(screen.getByLabelText<HTMLTextAreaElement>("Message").value).toBe("Keep this");
 });
 
-test("a waiting proposal leaves quotes in the ordinary draft and cannot be answered with one", async () => {
+test("a reply to a waiting proposal carries its quote", async () => {
+  fake.runs.sendChat.mockResolvedValue({});
   const user = mountComposer([proposalQuestion()]);
   await screen.findByRole("button", { name: "Approve" });
   expect(screen.queryByRole("button", { name: "Set up an agent" })).toBeNull();
   await user.click(screen.getByRole("button", { name: "Select quote" }));
   expect(await screen.findByLabelText("Quoted text")).toBeTruthy();
   await user.type(screen.getByLabelText("Message"), "Explain this{Enter}");
+  await waitFor(() =>
+    expect(fake.runs.sendChat).toHaveBeenCalledWith({
+      runId: "run_1",
+      text: "Explain this\n\n> First line\n> Second line",
+      answers: ["q1"],
+    }),
+  );
   expect(fake.questions.answer).not.toHaveBeenCalled();
-  expect(fake.runs.sendChat).not.toHaveBeenCalled();
-  expect(screen.getByLabelText("Quoted text")).toBeTruthy();
+  await waitFor(() => expect(screen.queryByLabelText("Quoted text")).toBeNull());
 });
 
 test("a failed stock-composer send restores the message ahead of newer typing", async () => {
