@@ -76,6 +76,7 @@ const STARTERS = [
   "runs.unshare",
   // The setup of a conversation, and the sign-ins and settings that wake it once done.
   "tools.setupReadiness",
+  "tools.tickSetupStep",
   "tools.authorize",
   "tools.fillSettings",
   "harnesses.create",
@@ -182,6 +183,7 @@ async function conversation() {
     status: "pending",
     payload: { kind: "permission", toolName: "Bash", input: {}, canAlwaysAllow: false },
   });
+  await db.insert(schema.setupSteps).values({ id: "setup_step", runId, title: "Add a sender", instructions: [], required: true });
   await db.insert(schema.spending).values({ id: "held", workspaceId, scope: "workspace" });
   await db.insert(questions).values({
     id: "notice",
@@ -257,7 +259,7 @@ async function answered(path: string, input: object, as: Reader) {
 
 /** Every row a control could change, to compare before and after a refused one. */
 async function state(db: Context["db"]) {
-  const tables = [schema.runs, stepRuns, chatQueue, questions, messages, proposals, attachments, schema.audit] as const;
+  const tables = [schema.runs, stepRuns, chatQueue, questions, messages, proposals, attachments, schema.setupSteps, schema.audit] as const;
   return Promise.all(tables.map(async (t) => (await db.select().from(t as typeof runs)).map((r) => JSON.stringify(r)).sort()));
 }
 
@@ -322,6 +324,7 @@ test("run controls › only its person sends in a chat, changes its model or its
   const controls: [string, object][] = [
     ["assistantCommands", { agentId: stem.agentId, runId: stemChat }],
     ["tools.setupReadiness", { runId }],
+    ["tools.tickSetupStep", { runId, stepId: "setup_step", done: true }],
     ["tools.authorize", { id: "tool_none", runId }],
     ["tools.fillSettings", { id: "tool_none", settings: {}, runId }],
     ["plugins.setUp", { id: "plugin_none", pick: { agents: [], primitives: [], triggers: [] }, reviewed, runId }],
@@ -427,6 +430,7 @@ test("run controls › everyone in the workspace reads a colleague's workflow ru
   const of = { ownerId: "ana", runId: "flow", stepRunId: "flow_step" };
   await db.insert(stepRuns).values({ id: "flow_step", runId: "flow", nodeId: "n", status: "running", harnessId: s.harness.id, pendingAction: held });
   await db.insert(chatQueue).values({ ...of, id: "flow_queued", text: "An unsent draft" });
+  await db.insert(schema.setupSteps).values({ id: "flow_setup_step", runId: "flow", title: "Add a sender", instructions: [], required: true });
   await db.insert(questions).values({
     ...of,
     id: "flow_q",
@@ -439,6 +443,7 @@ test("run controls › everyone in the workspace reads a colleague's workflow ru
   const runId = "flow";
   const controls: [string, object][] = [
     ["assistantCommands", { agentId: s.clerk.id, runId }],
+    ["tools.tickSetupStep", { runId, stepId: "flow_setup_step", done: true }],
     ["tools.authorize", { id: "tool_none", runId }],
     ["tools.fillSettings", { id: "tool_none", settings: {}, runId }],
     ["plugins.setUp", { id: "plugin_none", pick: { agents: [], primitives: [], triggers: [] }, reviewed: "a".repeat(64), runId }],

@@ -45,7 +45,9 @@ export type SetupEvent =
   /** A model (a cloud harness) or Claude Code or Codex on a connected runner (a CLI harness) added from the card: the harness's id and name. */
   | { kind: "event"; event: "model-connected" | "runner-connected"; harnessId: string; name: string }
   /** A drafted agent a manager set up from the card (`plugins.setUp`): the agent's id and name. */
-  | { kind: "event"; event: "agent-set-up"; agentId: string; name: string };
+  | { kind: "event"; event: "agent-set-up"; agentId: string; name: string }
+  /** Every step its agent asked of the person ticked, or a step done while its agent was busy (`Engine.wakeOwed`): which one isn't kept. */
+  | { kind: "event"; event: "steps-changed"; name?: never };
 
 /** What a message may show: a record card, an artifact, a Job, a setup, or a setup's event. */
 export type ToolMessageResult = RecordToolResult | ArtifactRef | JobRef | SetupRef | SetupEvent;

@@ -16,6 +16,7 @@ import {
   proposals,
   questions,
   runs,
+  setupSteps,
   stepRuns,
   workspaces,
 } from "../db/schema.ts";
@@ -188,6 +189,16 @@ async function pastRun(
     { ...proposal, id: `${id}_prop_asked`, items: [{ tool: "memory_remove", input: { scope: "agent", path: "bob.md" } }], status: "asked" },
     { ...proposal, id: `${id}_prop_rows`, items: [{ tool: "rows_delete", input: { ids: ["row_1"] } }], status: "approved" },
   ]);
+  await db.insert(setupSteps).values({
+    id: `${id}_sts`,
+    runId: id,
+    title: "Tell Bob's bank",
+    note: "He earns 3,000",
+    instructions: ["Open bob.md"],
+    required: true,
+    state: "done",
+    changedAt: finishedAt,
+  });
   await db.insert(cloudSessions).values({
     id: `${id}_ses`,
     stepRunId: `${id}_step`,
@@ -208,6 +219,7 @@ async function rowsOf(db: Db, id: string) {
     artifacts: await db.select().from(artifacts).where(eq(artifacts.runId, id)),
     questions: await db.select().from(questions).where(eq(questions.runId, id)).orderBy(questions.id),
     proposals: await db.select().from(proposals).where(eq(proposals.runId, id)).orderBy(proposals.id),
+    setup_steps: await db.select().from(setupSteps).where(eq(setupSteps.runId, id)),
   } as Record<string, Record<string, unknown>[]>;
 }
 

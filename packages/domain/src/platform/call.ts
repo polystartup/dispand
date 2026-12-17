@@ -29,7 +29,8 @@ import {
   type ItemAt,
 } from "./proposals.ts";
 import type { TableScope } from "./bundles.ts";
-import { addSetupCard, setupReadiness } from "./readiness.ts";
+import { addSetupCard } from "./readiness.ts";
+import { readSetup } from "./setup-steps.ts";
 import { rightsOf, type JobIdentity } from "./rights.ts";
 import { workspaceRefusal } from "../workspace/gate.ts";
 import { SPENDING_PROPOSALS } from "./spending-proposals.ts";
@@ -52,6 +53,7 @@ import {
   type PlatformTool,
   PLUGIN_DECIDE,
   SETUP_READINESS,
+  SETUP_STEPS,
   SKILLS_SEARCH,
 } from "./tools.ts";
 
@@ -77,6 +79,7 @@ export const ALL_TOOLS = [
   ...PAGES_READS,
   JOBS_SHOW,
   SETUP_READINESS,
+  SETUP_STEPS,
   SKILLS_SEARCH,
   ...SPENDING_PROPOSALS,
 ];
@@ -410,7 +413,7 @@ function applyProposal(app: PlatformApp, job: JobIdentity, proposalId: string): 
               ? `Every other item is made, but item${refusedBefore.length > 1 ? "s" : ""} ${refusedBefore.join(", ")} ${refusedBefore.length > 1 ? "were" : "was"} refused before and can't be made again: tell the owner, and propose again what is left.`
               : "Every item is made.",
           // What the conversation's setup still needs, as the card in the chat shows it: the done rule reads it.
-          setup: await setupReadiness(app, job.workspaceId, job.runId).catch((e: unknown) => {
+          setup: await readSetup(app, job).catch((e: unknown) => {
             logError("setup readiness not read", e, { ref: job.runId });
             return null;
           }),

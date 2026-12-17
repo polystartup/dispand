@@ -2,6 +2,8 @@ import { useAuiState, type ToolCallMessagePartComponent } from "@assistant-ui/re
 import type { SetupRef } from "@dispand/domain/messages/record-result.ts";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
+import { Check, ChevronDown, Square } from "lucide-react";
+import { Collapsible } from "radix-ui";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
@@ -14,15 +16,18 @@ import { HarnessSheet } from "../settings/HarnessSheet.tsx";
 import { PluginSetupSheet } from "../settings/PluginSetupSheet.tsx";
 import { ToolSignIn } from "../settings/ToolSignIn.tsx";
 import { errorMessage } from "../settings/ToolSheet.tsx";
+import { AgentMarkdown } from "./AgentText.tsx";
 import { useConversationPerson } from "./reader.ts";
 
 // A conversation's setup card: what its applied proposals made that can't run yet, read from the
 // server (`tools.setupReadiness`), so it says the same whatever the agent wrote. Each step has its
 // action in place: a model's key (the first-run page's), a runner (the in-app Add Runner flow, then
 // its CLI), a draft's setup, a sign-in that comes back to this conversation, or a tool's settings,
-// which go straight to the tool. Showing it runs nothing.
+// which go straight to the tool. What the agent asked its person to do elsewhere (`setup_steps`) is
+// listed too, for that person to tick. Showing it runs nothing.
 
-type Step = Awaited<ReturnType<typeof api.tools.setupReadiness>>["steps"][number];
+type Setup = Awaited<ReturnType<typeof api.tools.setupReadiness>>;
+type Step = Setup["steps"][number];
 
 export const SetupPart: ToolCallMessagePartComponent<Record<string, never>, SetupRef> = ({ result }) => {
   const { t } = useTranslation("chat");
@@ -47,7 +52,9 @@ export const SetupPart: ToolCallMessagePartComponent<Record<string, never>, Setu
   }, [changed, refetch]);
   if (!result) return null;
   const data = setup.data;
-  const left = data ? data.steps.length + data.waiting : 0;
+  // Its agent took back every step it had listed, and made nothing: there is no setup any more.
+  if (data && !data.made && data.asked.length === 0 && data.steps.length === 0) return null;
+  const left = data ? data.steps.length + data.asked.filter((s) => s.required && s.state === "open").length + data.waiting : 0;
   return (
     <section aria-label={t("setup.label")} className="flex min-w-0 flex-col gap-3 rounded-xl border border-line bg-surface p-3 text-[13px]">
       {/* A later read that failed keeps the card as last read: a form in it keeps what was typed. */}
@@ -69,7 +76,7 @@ export const SetupPart: ToolCallMessagePartComponent<Record<string, never>, Setu
               <p className="break-words text-[15px] font-medium">{data.title ?? t("setup.untitled")}</p>
               {/* Made with its first state, so only a change is announced. */}
               <p role="status" className="text-muted">
-                {data.ready ? t("setup.ready") : t("setup.steps", { count: left })}
+                {data.ready ? t(data.made ? "setup.ready" : "setup.allDone") : t("setup.steps", { count: left })}
               </p>
             </div>
             <span className={`rounded-full bg-hover px-2 py-0.5 text-[12px] font-medium ${data.ready ? "text-success" : "text-muted"}`}>
@@ -91,12 +98,86 @@ export const SetupPart: ToolCallMessagePartComponent<Record<string, never>, Setu
               </div>
             ),
           )}
+          {data.asked.length > 0 && (
+            <ul className="-mb-2 flex min-w-0 flex-col">
+              {data.asked.map((step) => (
+                <AskedStep key={step.id} step={step} runId={runId} mine={mine} />
+              ))}
+            </ul>
+          )}
           {mine && data.waiting > 0 && <p className="text-muted">{t("setup.waiting", { count: data.waiting })}</p>}
         </>
       )}
     </section>
   );
 };
+
+/**
+ * A step the agent asked of the conversation's person: they tick it, and anyone else reads where it stands. The tick and
+ * the instructions are two controls, so opening one never ticks the other.
+ */
+function AskedStep({ step, runId, mine }: { step: Setup["asked"][number]; runId: string; mine: boolean }) {
+  const { t } = useTranslation("chat");
+  const tick = useMutation(orpc.tools.tickSetupStep.mutationOptions());
+  // Pending until the setup is read again, so the box never flips back in between.
+  const done = tick.isPending ? tick.variables.done : step.state === "done";
+  const line = done ? t("setup.stepDone") : (step.note ?? (mine ? t("setup.tickWhenDone") : null));
+  const words = (
+    <span className="min-w-0 flex-1 break-words">
+      <span className={`block text-[15px] ${done ? "text-muted" : "font-medium"}`}>{step.title}</span>
+      {(line || !step.required) && <span className="block text-muted">{[!step.required && t("setup.optional"), line].filter(Boolean).join(" ")}</span>}
+    </span>
+  );
+  return (
+    <li className="min-w-0 border-t border-line py-1">
+      <Collapsible.Root>
+        <div className="flex min-w-0 items-center gap-1">
+          {mine ? (
+            <label className="-ml-3 grid size-11 shrink-0 cursor-pointer place-items-center">
+              <input
+                type="checkbox"
+                aria-label={step.title}
+                checked={done}
+                // Not disabled while it is saved: that would drop the keyboard's focus.
+                onChange={(e) => !tick.isPending && tick.mutate({ runId, stepId: step.id, done: e.target.checked })}
+                className="size-5 accent-[var(--accent)]"
+              />
+            </label>
+          ) : (
+            <span className="-ml-3 grid size-11 shrink-0 place-items-center text-muted">
+              {done ? <Check size={18} aria-hidden /> : <Square size={18} aria-hidden />}
+              {!done && <span className="sr-only">{t("setup.stepOpen")}</span>}
+            </span>
+          )}
+          {step.instructions.length > 0 ? (
+            <Collapsible.Trigger className="group flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded-lg px-2 py-1 text-left hover:bg-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent">
+              {words}
+              <ChevronDown size={16} aria-hidden className="shrink-0 text-muted motion-safe:transition-transform group-data-[state=open]:rotate-180" />
+            </Collapsible.Trigger>
+          ) : (
+            <div className="flex min-h-11 min-w-0 flex-1 items-center px-2 py-1">{words}</div>
+          )}
+        </div>
+        {step.instructions.length > 0 && (
+          <Collapsible.Content className="pb-2 pl-3 pr-2 pt-1 sm:pl-10">
+            <ol className="flex max-w-[62ch] list-decimal flex-col gap-1.5 pl-5 text-[14px] leading-relaxed [overflow-wrap:anywhere] marker:text-muted">
+              {step.instructions.map((text, i) => (
+                <li key={i}>
+                  <AgentMarkdown text={text} />
+                </li>
+              ))}
+            </ol>
+          </Collapsible.Content>
+        )}
+      </Collapsible.Root>
+      {tick.isError && (
+        <p role="alert" className="pb-2 text-danger">
+          {errorMessage(tick.error, t("setup.tickFailed"))}
+        </p>
+      )}
+    </li>
+  );
+}
 
 /** An item of an applied proposal that wasn't made: the agent proposes it again, so the step says what and why. */
 function UnmadeStep({ step, mine }: { step: Extract<Step, { tool: string }>; mine: boolean }) {

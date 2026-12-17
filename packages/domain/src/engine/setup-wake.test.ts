@@ -2,10 +2,10 @@ import type { HarnessEvent } from "@dispand/runner-protocol";
 import { call } from "@orpc/server";
 import { and, eq, isNotNull, sql } from "drizzle-orm";
 import { expect, onTestFinished, test, vi } from "vitest";
-import { audit, messages, roots, runs, stepRuns } from "../db/schema.ts";
+import { audit, messages, roots, runs, stepRuns, workspaceMembers } from "../db/schema.ts";
 import type { SetupEvent } from "../messages/record-result.ts";
 import { router } from "../rpc/router.ts";
-import { ownerContext, runnerWithClis } from "../runners/test-support.ts";
+import { ownerContext, personContext, runnerWithClis } from "../runners/test-support.ts";
 import { resumePrompt } from "./answers.ts";
 import { WAKE_TEXT } from "./chats.ts";
 import { Engine } from "./engine.ts";
@@ -13,6 +13,7 @@ import { FakeAdapter } from "./test-support.ts";
 import type { MessageRow } from "./views.ts";
 
 const SIGNED_IN: SetupEvent = { kind: "event", event: "signed-in", toolId: "tool_github", name: "GitHub" };
+const DONE: SetupEvent = { kind: "event", event: "steps-changed" };
 
 /** The owner's chat Jobs on one engine, each started, its first turn over and, with `card`, its setup card added. */
 async function world() {
@@ -62,7 +63,9 @@ async function world() {
         .from(messages)
         .where(and(eq(messages.runId, runId), sql`${messages.result}->>'kind' = 'event'`));
     const sent = () => fake.sent.filter(([s]) => s === sessionId);
-    return { runId, stepId, sessionId: sessionId!, emit, answer, events, sent, step };
+    /** Since when the conversation owes its agent a turn for a step done. */
+    const owed = async () => (await db.select({ at: runs.setupWakeAt }).from(runs).where(eq(runs.id, runId)))[0]!.at;
+    return { runId, stepId, sessionId: sessionId!, emit, answer, events, sent, step, owed };
   }
   return { context, db, ownerId, engine, fake, conversation };
 }
@@ -105,30 +108,35 @@ test("a setup step done wakes its conversation once, with an input of Dispand's 
   expect(setUp!.details).toEqual({ agentId: "agent_dev", operation: "agent-set-up" });
 });
 
-test("a step done while the wake is unanswered or a turn runs doesn't wake again; once the agent answered, the next one does", async () => {
+test("a step done while the wake is unanswered or a turn runs wakes once more at that turn's end; once the agent answered, the next one does", async () => {
   const w = await world();
   const c = await w.conversation();
   expect(await w.engine.wakeChat(c.runId, SIGNED_IN, w.ownerId)).toBe(true);
   // Not answered yet.
   expect(await w.engine.wakeChat(c.runId, { ...SIGNED_IN, event: "settings-saved" }, w.ownerId)).toBe(false);
-  // Its turn under way.
+  // Its turn under way: one more turn, at its end, whatever was done meanwhile.
   await c.emit({ type: "turn-start", turnId: "woken", interruptible: true });
   expect(await w.engine.wakeChat(c.runId, { ...SIGNED_IN, event: "settings-saved" }, w.ownerId)).toBe(false);
   await c.emit({ type: "text", delta: "Signed in; one key left." });
-  await c.emit({ type: "turn-end", turnId: "woken" });
   expect(await c.events()).toHaveLength(1);
+  await c.emit({ type: "turn-end", turnId: "woken" });
+  expect((await c.events()).map((e) => e.result)).toEqual([SIGNED_IN, DONE]);
+  expect(await c.owed()).toBeNull();
+  await c.answer("told");
+  expect(await c.events()).toHaveLength(2);
 
   expect(await w.engine.wakeChat(c.runId, { ...SIGNED_IN, event: "settings-saved" }, w.ownerId)).toBe(true);
   await vi.waitFor(() =>
     expect(c.sent()).toEqual([
       [c.sessionId, WAKE_TEXT],
       [c.sessionId, WAKE_TEXT],
+      [c.sessionId, WAKE_TEXT],
     ]),
   );
-  expect((await c.events()).map((e) => e.result)).toEqual([SIGNED_IN, { ...SIGNED_IN, event: "settings-saved" }]);
+  expect((await c.events()).map((e) => e.result)).toEqual([SIGNED_IN, DONE, { ...SIGNED_IN, event: "settings-saved" }]);
 });
 
-test("a paused Job, a chat waiting on a Question, or a conversation with no setup card, isn't woken: nothing is written, not even a hold", async () => {
+test("a paused Job, a chat waiting on a Question, or a conversation with no setup card, isn't woken: no message, not even a hold, and the first two once they can be", async () => {
   const w = await world();
   const c = await w.conversation();
   const [run] = await w.db.select({ rootId: runs.rootId }).from(runs).where(eq(runs.id, c.runId));
@@ -136,20 +144,81 @@ test("a paused Job, a chat waiting on a Question, or a conversation with no setu
   expect(await w.engine.wakeChat(c.runId, SIGNED_IN, w.ownerId)).toBe(false);
   expect(await c.events()).toEqual([]);
   expect((await c.step()).pendingAction).toBeNull();
-  // Going again: the next step done wakes it.
+  await w.engine.wakeAllOwed();
+  expect(await c.events()).toEqual([]);
+  // Going again: the scheduler's next tick wakes it, once.
   await w.db.update(roots).set({ state: "going" }).where(eq(roots.id, run!.rootId!));
-  expect(await w.engine.wakeChat(c.runId, SIGNED_IN, w.ownerId)).toBe(true);
+  await w.engine.wakeAllOwed();
+  await w.engine.wakeAllOwed();
+  expect((await c.events()).map((e) => e.result)).toEqual([DONE]);
 
   // Waiting on a Question or an Approval: the person answers it first.
   const asked = await w.conversation();
   await w.db.update(stepRuns).set({ status: "waiting" }).where(eq(stepRuns.id, asked.stepId));
   expect(await w.engine.wakeChat(asked.runId, SIGNED_IN, w.ownerId)).toBe(false);
   expect(await asked.events()).toEqual([]);
+  expect(await asked.owed()).not.toBeNull();
 
   const bare = await w.conversation(false);
   expect(await w.engine.wakeChat(bare.runId, SIGNED_IN, w.ownerId)).toBe(false);
   expect(await bare.events()).toEqual([]);
   expect(bare.sent()).toEqual([]);
+  expect(await bare.owed()).toBeNull();
+});
+
+test("a turn owed to someone who left the workspace since is never given", async () => {
+  const w = await world();
+  const c = await w.conversation();
+  await personContext(w.context, "bo", "member");
+  await w.db.update(runs).set({ ownerId: "bo", setupWakeAt: new Date() }).where(eq(runs.id, c.runId));
+  await w.db.delete(workspaceMembers).where(eq(workspaceMembers.userId, "bo"));
+  await w.engine.wakeAllOwed();
+  expect(await c.events()).toEqual([]);
+  expect(await c.owed()).toBeNull();
+  expect(await w.engine.wakeChat(c.runId, SIGNED_IN, "bo")).toBe(false);
+  expect(await c.events()).toEqual([]);
+});
+
+test("a model its person chose waits for their message: a setup step never applies it, and its turn stays owed", async () => {
+  const w = await world();
+  const c = await w.conversation();
+  const { harnessId } = await c.step();
+  const choose = (pending: boolean) =>
+    w.db
+      .update(stepRuns)
+      .set({ chatSelection: { harnessId: harnessId!, model: "opus", effort: null, ...(pending ? { pending } : {}) } })
+      .where(eq(stepRuns.id, c.stepId));
+  await choose(true);
+  // A runner connecting isn't their doing: nothing is owed for it.
+  expect(await w.engine.wakeChat(c.runId, { kind: "event", event: "runner-connected", harnessId: harnessId!, name: "Claude" }, w.ownerId)).toBe(false);
+  expect(await c.owed()).toBeNull();
+  expect(await w.engine.wakeChat(c.runId, SIGNED_IN, w.ownerId)).toBe(false);
+  await w.engine.wakeAllOwed();
+  expect(await c.events()).toEqual([]);
+  await choose(false);
+  await w.engine.wakeAllOwed();
+  expect((await c.events()).map((e) => e.result)).toEqual([DONE]);
+});
+
+test("a chat completed after a quiet while is taken up again by a setup step, as by its person's message", async () => {
+  const w = await world();
+  const c = await w.conversation();
+  await w.db
+    .update(stepRuns)
+    .set({ idleSince: new Date(Date.now() - 31 * 60_000) })
+    .where(eq(stepRuns.id, c.stepId));
+  await w.engine.settleIdleChats();
+  expect((await c.step()).status).toBe("succeeded");
+  // Not while what it started waits for a person.
+  const [run] = await w.db.select({ rootId: runs.rootId }).from(runs).where(eq(runs.id, c.runId));
+  await w.db.update(roots).set({ state: "paused" }).where(eq(roots.id, run!.rootId!));
+  expect(await w.engine.wakeChat(c.runId, SIGNED_IN, w.ownerId)).toBe(false);
+  expect((await c.step()).status).toBe("succeeded");
+  expect(await c.owed()).not.toBeNull();
+  await w.db.update(roots).set({ state: "going" }).where(eq(roots.id, run!.rootId!));
+  expect(await w.engine.wakeChat(c.runId, SIGNED_IN, w.ownerId)).toBe(true);
+  expect((await c.step()).status).toBe("running");
+  expect((await c.events()).map((e) => e.result)).toEqual([SIGNED_IN]);
 });
 
 test("a wake carried into a resumed session keeps its own words, never as the owner's", () => {

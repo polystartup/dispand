@@ -38,6 +38,7 @@ test("a process that runs the scheduler is unready once no tick completed for 5 
     sweepEscalations: async () => {},
     redrain: async () => {},
     announceCheckpoints: async () => {},
+    wakeAllOwed: async () => {},
     continueRun: async () => {},
   };
   const scheduler = new Scheduler(db, engine as unknown as Engine, { now: () => now });

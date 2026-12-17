@@ -61,6 +61,8 @@
     },
     "conversation": {
       "shared": "Conversation shared with the workspace",
+      "stepTicked": "Setup step ticked",
+      "stepUnticked": "Setup step unticked",
       "unshared": "Conversation no longer shared"
     },
     "platform": {
@@ -187,6 +189,7 @@
     "rowId": "Row",
     "eventId": "Event",
     "memoryId": "Memory",
+    "setupStepId": "Setup step",
     "grantId": "Grant",
     "enrollmentId": "Subscription enrollment",
     "elementId": "Plugin element",

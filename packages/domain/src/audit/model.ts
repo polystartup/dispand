@@ -38,6 +38,8 @@ export const AUDIT_ACTIONS = [
   "consult.ended",
   "conversation.shared",
   "conversation.unshared",
+  "conversation.stepTicked",
+  "conversation.stepUnticked",
   "platform.call",
   "tool.call",
   "tool.moved",
@@ -183,6 +185,8 @@ export const AuditDetails = z
     /** A personal action's grant and the enrollment it spends (`runners/grants.ts`). */
     grantId: id,
     enrollmentId: id,
+    /** A step its agent asked of a conversation's person (`setup_steps`). */
+    setupStepId: id,
     /** A plugin's agent, tool or trigger a decision is about. */
     elementId: id,
     agentName: name,

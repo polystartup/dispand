@@ -67,6 +67,8 @@ test("the skill says a setup is done only once it can run, and keeps credentials
   expect(setup).toContain("call `setup_readiness` first");
   // A step done on the card wakes the chat with Dispand's message (`WAKE_TEXT`), never the owner's: it stays open for it.
   expect(setup).toContain("[Dispand, not the person]");
+  expect(setup).toMatch(/A step\s+never asks for a key, a token or a password/);
+  expect(setup).toMatch(/the tick is their word/);
   expect(setup).toMatch(/While a step is left, keep the chat open/);
 });
 

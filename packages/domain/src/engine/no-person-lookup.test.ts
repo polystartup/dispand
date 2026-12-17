@@ -310,6 +310,14 @@ const ALLOWED: [string, string, string, number, Kind][] = [
     1,
     "identity",
   ],
+  // A turn owed for a setup step: the run's person did it, so is the wake's actor.
+  [
+    "engine/chats.ts",
+    "Chats.wakeOwed",
+    'if (run?.ownerId) await this.wakeChat(runId, { kind: "event", event: "steps-changed" }, run.ownerId).catch((err: unknown) => logError("setup wake failed", err, { ref: runId }), );',
+    1,
+    "identity",
+  ],
   // The conversations a runner's connection wakes: those of the person who saved a CLI on it, who is the wake's actor.
   [
     "platform/readiness.ts",

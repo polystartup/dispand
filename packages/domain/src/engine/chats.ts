@@ -1,6 +1,6 @@
 import type { ChatSelection } from "../harnesses/model.ts";
 import { checkChatSelection } from "./chat-selection.ts";
-import { and, asc, desc, eq, inArray, isNull, lte, or, type SQL, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNotNull, isNull, lte, or, type SQL, sql } from "drizzle-orm";
 import { invokedSnapshot } from "../assistant/invoke.ts";
 import { recordAudit } from "../audit/record.ts";
 import { takeChatFiles } from "../data/files.ts";
@@ -15,6 +15,7 @@ import { stepGrant } from "../runners/grants.ts";
 import type { SecretBox } from "../secrets.ts";
 import { budgetHolds, type Hold } from "../spending/holds.ts";
 import type { SetupEvent } from "../messages/record-result.ts";
+import { hasRole } from "../workspace/authorize.ts";
 import { inJobTrace, inSpan, markSpan, meter, spanEvent, tracer } from "../telemetry/index.ts";
 import { ACTIVE_RUN, idleChat } from "./discovery.ts";
 import { EngineError } from "./errors.ts";
@@ -24,7 +25,7 @@ import { newRoot, rootGoing } from "./roots.ts";
 import { refusedOf, take, type Refused } from "./slots.ts";
 import { markSteered, runnerTakesSteering } from "./steering.ts";
 import { ACTIVE_STEP, followHarness, movedRunner, OPEN_STEP, owesAnswer, reopen, replaceSession } from "./step-lifecycle.ts";
-import { defOf, lockRun, personOf, pushStep, release, rootGoingLocked } from "./step-rows.ts";
+import { defOf, lockRun, oweSetupWake, personOf, pushStep, release, rootGoingLocked } from "./step-rows.ts";
 import { continuationNode, messageView, type Out, queuedView, type QuestionRow, type StepRow, stepView } from "./views.ts";
 
 const traces = tracer("engine");
@@ -35,7 +36,7 @@ const counts = meter("engine");
  * wrote, saying it is Dispand's and not the person's.
  */
 export const WAKE_TEXT =
-  "[Dispand, not the person] A step of this conversation's setup was just completed: a tool signed in or its settings saved, a model or a runner connected, or a drafted agent set up. Read setup_readiness, then carry on with what the setup still needs, or tell the person it is ready.";
+  "[Dispand, not the person] A step of this conversation's setup was just completed: a tool signed in or its settings saved, a model or a runner connected, a drafted agent set up, or every step you asked the person to do ticked (their word that it is done: nothing checked it). Read setup_readiness, then carry on with what the setup still needs, or tell the person it is ready.";
 
 /** What a run's chat calls on the engine and its parts, looked up when called. */
 type Host = {
@@ -119,24 +120,25 @@ async function recordWake(tx: Tx, runId: string, stepId: string, wake: { wake: S
   spanEvent("engine.chat.woken", { "dispand.run.id": runId, "dispand.step.id": stepId });
 }
 
-/**
- * Whether a setup step may wake the chat `stepId`: the conversation has a setup card, and its newest input
- * isn't a wake its agent hasn't answered yet, so two steps done at once give one turn.
- */
-async function wakeable(tx: Tx, stepId: string): Promise<boolean> {
+/** Whether the chat `stepId` shows a setup card: only such a conversation is woken by a setup step. */
+async function hasSetupCard(tx: Tx, stepId: string): Promise<boolean> {
   const [card] = await tx
     .select({ id: messages.id })
     .from(messages)
     .where(and(eq(messages.stepRunId, stepId), eq(messages.role, "tool"), sql`${messages.result}->>'kind' = 'setup'`))
     .limit(1);
-  if (!card) return false;
+  return !!card;
+}
+
+/** Whether the newest input of the chat `stepId` is a wake its agent hasn't answered yet: two steps done at once don't give two turns at once. */
+async function wakeUnanswered(tx: Tx, stepId: string): Promise<boolean> {
   const [last] = await tx
     .select({ role: messages.role, result: messages.result })
     .from(messages)
     .where(and(eq(messages.stepRunId, stepId), inArray(messages.role, ["user", "assistant"])))
     .orderBy(desc(messages.position))
     .limit(1);
-  return !(last?.role === "user" && last.result && "kind" in last.result && last.result.kind === "event");
+  return last?.role === "user" && !!last.result && "kind" in last.result && last.result.kind === "event";
 }
 
 /** Who a chat message is from: the run's person, until a message names its sender. A run with none takes no message yet. */
@@ -420,21 +422,54 @@ export class Chats {
    * Wakes the run's chat without a message from its person, once a step of its setup is done (a tool
    * signed in, its settings saved): an input row of Dispand's (`SetupEvent`, no sender) gives its agent
    * a turn, as a message would, under the same locks, root and slot. Only a conversation with a setup
-   * card, whose chat is open and quiet (no turn under way, nothing queued or unanswered, its last input
-   * not a wake still unanswered) and whose root goes on (not paused, not over budget) wakes; otherwise
-   * nothing is written, not even a hold. True when it woke.
+   * card wakes, once its chat is quiet (no turn under way, nothing queued or unanswered, its last input not a wake
+   * still unanswered) and its root goes on (not paused, not over budget); until then the turn is owed (`oweSetupWake`)
+   * and `wakeOwed` gives it. A chat completed after a quiet while is taken up again, as by a message. True when it woke.
    */
   wakeChat(runId: string, event: SetupEvent, actorId: string): Promise<boolean> {
     return inSpan(traces, "engine.chat.wake", { "dispand.run.id": runId }, errorKind, async (span) => {
-      const result = await this.chatInput(runId, { wake: event, actorId }).catch((err: unknown) => {
-        if (err instanceof EngineError) return { skipped: "gone" as const };
-        throw err;
+      const result = await this.chatInput(runId, { wake: event, actorId }).catch(async (err: unknown) => {
+        if (!(err instanceof EngineError)) throw err;
+        // Over for good, its runner gone or its content removed: nothing can take that turn.
+        await oweSetupWake(this.db, runId, null);
+        return { skipped: "gone" as const };
       });
       const woken = !("skipped" in result) || result.skipped === undefined;
       span.setAttribute("dispand.result", woken ? "woken" : "skipped");
       counts.counter("dispand.setup.wakes").add(1, { "dispand.result": woken ? "woken" : "skipped" });
       return woken;
     });
+  }
+
+  /** Gives the run's chat the turn a setup step done meanwhile owes it (`oweSetupWake`), if it can take it now; otherwise it stays owed. */
+  async wakeOwed(runId: string): Promise<void> {
+    const [run] = await this.db
+      .select({ ownerId: runs.ownerId })
+      .from(runs)
+      .where(and(eq(runs.id, runId), isNotNull(runs.setupWakeAt)));
+    if (run?.ownerId)
+      await this.wakeChat(runId, { kind: "event", event: "steps-changed" }, run.ownerId).catch((err: unknown) =>
+        logError("setup wake failed", err, { ref: runId }),
+      );
+  }
+
+  /** `wakeOwed` for every chat between turns that owes one: what held it (a pause, a budget, a Question, a restart) may be over. */
+  async wakeAllOwed(): Promise<void> {
+    const owed = await inScope(SYSTEM, () =>
+      this.db
+        .selectDistinct({ id: runs.id })
+        .from(runs)
+        .innerJoin(stepRuns, eq(stepRuns.runId, runs.id))
+        .where(
+          and(
+            isNotNull(runs.setupWakeAt),
+            inArray(runs.status, ["running", "succeeded"]),
+            isNotNull(stepRuns.sessionId),
+            or(eq(stepRuns.status, "succeeded"), and(eq(stepRuns.status, "running"), isNotNull(stepRuns.idleSince))),
+          ),
+        ),
+    );
+    for (const { id } of owed) await inRunScope(this.db, id, () => this.wakeOwed(id));
   }
 
   /**
@@ -499,6 +534,37 @@ export class Chats {
     return configured!;
   }
 
+  /** Whether the chat takes this wake now, its turn no longer owed; otherwise why not, and while it is only busy the turn stays owed. */
+  private async takeWake(
+    tx: Tx,
+    chat: StepRow,
+    input: { wake: SetupEvent; actorId: string },
+    on: { going: boolean; waits: boolean; owed: boolean },
+  ): Promise<"busy" | "gone" | null> {
+    // Read by its agent, or unticked, since it was found owed.
+    if (input.wake.event === "steps-changed" && !on.owed) return "gone";
+    // Its person left the workspace since: no turn under their name.
+    const [theirs] = await tx
+      .select({ id: runs.id })
+      .from(runs)
+      .where(and(eq(runs.id, chat.runId), hasRole(tx, input.actorId, runs.workspaceId)));
+    if (!theirs) throw new EngineError("CLOSED", message("engine.chatOver"));
+    // Under the chat step's lock, so of two wakes at once the second finds the first's row unanswered.
+    // Running, never waiting: a Question or an Approval still open is the person's to answer first. Or completed
+    // (`settleIdleChats`): a step can take them longer than a chat stays open.
+    const ready = on.going && (chat.status === "succeeded" || (chat.status === "running" && !on.waits));
+    const card = await hasSetupCard(tx, chat.id);
+    // A model just chosen is applied by its person's next message, never by a wake: it may spend their own subscription.
+    const chosen = !!chat.chatSelection?.pending;
+    if (!card || !ready || chosen || (await this.chatBusy(tx, chat, true)) || (await wakeUnanswered(tx, chat.id))) {
+      // Nor owed for a runner connecting, which isn't the person's doing: it would run on that subscription after their message.
+      if (card && !(chosen && input.wake.event === "runner-connected")) await oweSetupWake(tx, chat.runId, new Date());
+      return "busy";
+    }
+    await oweSetupWake(tx, chat.runId, null);
+    return null;
+  }
+
   /**
    * Sends one message to the run's chat: the owner's (`text`), or a queued one (`queuedId`), which
    * goes only while it is still pending and the chat is idle: its claim and its message are one
@@ -533,17 +599,8 @@ export class Chats {
       const waits = renewed && OPEN_STEP.includes(chat.status) && (await owesAnswer(tx, chat));
       let text: string, skillId: string | undefined, files: MessageFile[] | undefined, id: string | undefined;
       if ("wake" in input) {
-        // Under the chat step's lock, so of two wakes at once the second finds the first's row unanswered.
-        // Running, never waiting: a Question or an Approval still open is the person's to answer first.
-        if (
-          waits ||
-          !going ||
-          chat.status !== "running" ||
-          chat.chatSelection?.pending ||
-          (await this.chatBusy(tx, chat, true)) ||
-          !(await wakeable(tx, chat.id))
-        )
-          return { skipped: "busy" as const };
+        const skipped = await this.takeWake(tx, chat, input, { going, waits, owed: !!locked?.setupWakeAt });
+        if (skipped) return { skipped };
         text = WAKE_TEXT;
         files = [];
       } else if ("queuedId" in input) {

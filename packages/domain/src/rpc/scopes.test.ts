@@ -156,6 +156,7 @@ test("a procedure refuses a Job only through notJob, and these are the procedure
     "spending.stopJobs",
     "spending.topUp",
     "tools.setupReadiness",
+    "tools.tickSetupStep",
     "workspace.acceptInvitation",
     "workspace.contacts",
     "workspace.invitation",

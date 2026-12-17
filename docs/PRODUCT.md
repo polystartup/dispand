@@ -165,6 +165,13 @@ Status: Prototype
     runner (or a model) now, and the plugin's row lists the draft with Set up once one exists.
     Once a step is done on the card, the agent carries on by itself: the conversation shows
     "GitHub is signed in" as Dispand's line, never as the person's words.
+    The same card lists what the agent asks the person to do outside Dispand (turn a setting on in
+    another service), with or without a proposal: each step has a title and may have a
+    short line and instructions that open. The person of the conversation ticks them; others who read it see them
+    without the box. A tick is the person's word that it is done: it approves nothing, and the agent
+    is told nobody checked it. The agent carries on once the last required step is done, whatever
+    it was doing meanwhile; an optional step holds nothing back. The agent is told never to
+    ask for a key or a password in a step.
     A plugin's table definitions are set up from its row (Settings, Plugins, Installed, Set up):
     the owner ticks them, reads the same changes a proposal would list, and makes them. A setup
     that stops keeps what it made, and the next one goes on from there: it reuses the tables and

@@ -53,7 +53,7 @@ const CHANGES = new Set(
     "setChatSelection steerQueued editQueued removeQueued interruptChat acknowledge answer setConsent mute letGoOn stopJobLimit subscribe unsubscribe",
     "revoke refreshClis installUpdate startEnrollment endSubscription setPinned setLimit setToolPermission setNativePlugins removeCliRule ensureAssistant draft",
     "setFile removeFile setUp resetOverride addServer resolveConflict applyTableChange approveNative setScheduleEnabled saveLayout setPrimitive reorder",
-    "retype editFiles upload hold authorize installFromCatalog addFromCatalog fillSettings setPollable setActionEnabled invite acceptInvitation",
+    "retype editFiles upload hold authorize installFromCatalog addFromCatalog fillSettings tickSetupStep setPollable setActionEnabled invite acceptInvitation",
     "registerInvitation revokeInvitation removePerson setCheckpoint setFilesLimit setStrictPermissions assign unassign removeMember archiveMember",
     "restoreMember transferOwnership setRetention stopJobs dropItems setBudget setJobLimit setTimeZone setPrice topUp",
   ].flatMap((line) => line.split(" ")),
@@ -68,6 +68,7 @@ const TOOL_CHANGES = [
   "memory_remove",
   "artifact_show",
   "pages_build",
+  "setup_steps",
   "plugin_decide",
 ];
 

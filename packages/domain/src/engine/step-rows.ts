@@ -147,6 +147,17 @@ export async function lockRun(tx: Tx, runId: string, { skipLocked = false } = {}
   return run;
 }
 
+/**
+ * The conversation's agent owes a turn to a setup step that was done (`since`), or no longer. Kept on the run, so that no
+ * moment loses it: `Chats.wakeChat`, the turn's end and the scheduler each find it (`Chats.wakeOwed`).
+ */
+export async function oweSetupWake(db: Db | Tx, runId: string, since: Date | null): Promise<void> {
+  await db
+    .update(runs)
+    .set({ setupWakeAt: since })
+    .where(and(eq(runs.id, runId), since ? isNull(runs.setupWakeAt) : isNotNull(runs.setupWakeAt)));
+}
+
 /** Throws unless `tx` locked the run first (`lockRun`): a path that would lock its rows in another order. */
 export function expectRunLocked(tx: Tx, runId: string): void {
   if (!lockedRuns.get(tx)?.has(runId)) throw new Error(`run ${runId} changed without its lock (lockRun)`);

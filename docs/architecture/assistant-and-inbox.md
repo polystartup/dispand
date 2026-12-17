@@ -235,7 +235,13 @@
   each item of an applied proposal that wasn't made, until an item of the same tool is made after
   it, each made item replacing one, as the agent is told to propose what is left again), the
   Questions still `waiting`, `ready` and a `title` (the business name of its first proposal that
-  creates an agent, table or trigger). States only: ids, names and kinds. The Job reads it with
+  creates an agent, table or trigger). States only: ids, names and kinds, but for `asked`: the
+  steps the agent asked of its person (`setup_steps`, `platform/setup-steps.ts`; free, `configure`,
+  a conversation only, at most 20), rows of the table of that name tied to the run, with the agent's
+  title, line and instructions. They add the card as an applied item does, without any proposal; an
+  open required one keeps `ready` false. The card shows their words as `AgentText` does. Their
+  person ticks them with `tools.tickSetupStep` (their own run only, as `ownRun` says), audited as
+  `conversation.stepTicked` and `conversation.stepUnticked` with the step's id and whether it is required, never its words. The Job reads it with
   `setup_readiness` (`configure`) and in `proposal_apply`'s output (`setup`); its person with
   `tools.setupReadiness`, their own run only. The card (`components/chat/SetupPart.tsx`) reads
   it live and puts each step's action in place: `ToolSignIn` with the run's id, so the callback
@@ -260,13 +266,17 @@
   with no sender (`owner_id` null) and `result` `{ kind: "event", event, toolId | harnessId | agentId, name }`. The
   session reads a fixed sentence (`WAKE_TEXT`) that names no tool and says it isn't the person's;
   the thread shows the event as Dispand's line (`EventPart`), and a fresh session's retell
-  (`earlierConversation`) leaves it out. It wakes only a chat whose session started and is open,
-  with a setup card, its root going on (a paused or over-budget Job writes nothing, not even a
-  hold), no turn under way, nothing queued, no new model choice pending, and whose newest input
-  isn't a wake still unanswered, read under the chat step's lock: two steps done at once give
-  one turn, and a step done while a turn runs is dropped (the agent reads readiness in that
-  turn or the person's next message). An ended chat isn't woken: the skill keeps it open while
-  a step is left. Each wake writes `job.woken` (the tool's, harness's or agent's id and the event's kind) and counts
+  (`earlierConversation`) leaves it out. A tick wakes it too (`steps-changed`), but only the one that
+  leaves no required step to the person. It wakes only a chat with a setup card whose session
+  started, open or completed after a quiet while (then taken up again, as by a message), its root
+  going on (a paused or over-budget Job writes nothing, not even a hold), no turn under way, nothing
+  queued, no new model choice pending (the person's next message applies it), and whose newest input isn't a wake still unanswered, read under the chat step's lock: two
+  steps done at once give one turn. Otherwise the turn is owed: `runs.setup_wake_at` is set, in the
+  tick's own transaction for a tick, so no moment loses the last one. It is given as one `steps-changed`
+  wake when the turn under way ends (after its person's queued messages) or at a scheduler tick, once
+  nothing holds the chat any more (a pause, a budget, a Question, a restart). It is cleared by the
+  wake it gives, by the agent reading the setup itself, by a required step unticked before that, and
+  when the chat can take no turn any more or its person may no longer open the workspace. Each wake writes `job.woken` (the tool's, harness's or agent's id and the event's kind) and counts
   in `dispand.setup.wakes`.
   Drafts (`plugins/drafts.ts`): `agents_draft` (`agents.draft`, a grant, a Job's call only, under
   the manager gate as any configuration write) keeps an agent definition (the plugin file format,
