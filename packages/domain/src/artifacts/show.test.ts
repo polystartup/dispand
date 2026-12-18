@@ -126,6 +126,11 @@ test("a revision names an earlier artifact of the same Job, never another Job's"
   };
   const second = await callPlatformTool(context, job, "artifact_show", { title: "Chart", format: "html", code: "<p>2</p>", replaces: first.output.artifactId });
   expect(second.ok).toBe(true);
+  // The chat's card says which one it replaces, so it can show the latest only.
+  const shown = await context.db.select({ result: messages.result }).from(messages).where(eq(messages.runId, job.runId));
+  expect(shown.map((m) => m.result)).toContainEqual(
+    expect.objectContaining({ artifactId: (second as { output: { artifactId: string } }).output.artifactId, replaces: first.output.artifactId }),
+  );
   // Another Job of the same owner can't name it.
   const { runId } = await call(
     router.jobs.start,

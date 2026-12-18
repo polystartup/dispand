@@ -190,11 +190,11 @@
   `artifact_show` (`artifacts/show.ts`, `ARTIFACT_SHOW` in `platform/tools.ts`) is every Job's,
   in the same way: it stores generated HTML or SVG in `artifacts` (cascading with the run) and,
   in one transaction, a tool message whose `result` is a reference
-  (`{ kind: "artifact", artifactId, title, format, size }`), published to the open chat through
+  (`{ kind: "artifact", artifactId, title, format, size, replaces? }`), published to the open chat through
   `engine.settled`, for cloud and CLI Jobs alike. Snapshots and events carry the reference only;
   `artifacts.get` checks access to the parent Job before returning the code. Its Audit row and its `artifacts.show` span
   hold ids, the format and the size in bytes, never the code or the title.
-  The chat shows the reference as a card (`components/chat/ArtifactPart.tsx`, the `artifact_show`
+  The chat shows the reference as a card, but never one that a later card names in `replaces` (only the latest version of an artifact shows) (`components/chat/ArtifactPart.tsx`, the `artifact_show`
   tool of the thread's toolkit, so history replays it without running a tool). Once scrolled into view, the card asks whether its reader lets this
   artifact run (`artifacts.consent`, a row of `artifact_consents` per person and artifact). Run, after a
   warning, gives that consent and Stop takes it back (`artifacts.setConsent`). With it, the card fetches the code and renders it with Generative Frame (`generative-frame/react`,

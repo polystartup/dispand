@@ -56,7 +56,14 @@ export function showArtifact(app: PlatformApp, job: JobIdentity, input: Show): P
             .where(and(eq(stepRuns.runId, job.runId), isNotNull(stepRuns.sessionId)))
             .limit(1);
           const artifactId = newId("art");
-          const result: ArtifactRef = { kind: "artifact", artifactId, title: input.title, format, size: bytes };
+          const result: ArtifactRef = {
+            kind: "artifact",
+            artifactId,
+            title: input.title,
+            format,
+            size: bytes,
+            ...(input.replaces ? { replaces: input.replaces } : {}),
+          };
           const [message] = await tx
             .insert(messages)
             .values({ id: newId("msg"), ownerId: job.ownerId, runId: job.runId, stepRunId: step!.id, role: "tool", text: "artifact_show", result })
