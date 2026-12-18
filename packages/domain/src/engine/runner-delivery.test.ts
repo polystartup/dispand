@@ -504,12 +504,14 @@ test("an answer a send read before a resume of its running session goes once, as
   await within(() => s.machine.took.length > mark, 300);
   expect(s.machine.took.slice(mark)).toEqual([]);
   checking.go();
-  await delivering;
   // The send went on as it had decided, as an answer; its receipt comes before the resume reads what it carries.
   await resuming.reached;
   await waitFor(async () => expect((await s.question(id)).deliveredAt).not.toBeNull());
   resuming.go();
   await handing;
+  // Only now: the send the gate held is the first to read the answer, which may be another one than this. This
+  // one then asks for the session's write turn behind the resume, and ends once the resume is through.
+  await delivering;
   await waitFor(() => expect(s.machine.took.slice(mark).map((m) => m.type)).toEqual(["session.answer", "session.start"]));
   await s.context.engine.idle();
   // Nothing follows the resume's start: given time to arrive, no words of it do.
