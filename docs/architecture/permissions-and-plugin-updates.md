@@ -26,7 +26,8 @@ by keeping its rows in `plugin_conflicts` with the Job's `runId`. The write hold
 `context.expectField` (server-owned) under its row lock, or in its write for a tool, and a save
 that got there first refuses it and reopens the conflict. A tool an agent gains by a decision starts with every action on Ask. Each
 decision is an Audit row (`plugin.decided`: the element, the field's name and the decision's
-kind, never a value). An update reopens the pending conflicts of the fields whose plugin value
+kind, never a value), written in the transaction that changes the conflict, so a decision
+whose row fails leaves it as it was; a field's write keeps its own row in its own transaction. An update reopens the pending conflicts of the fields whose plugin value
 it changes (`reopenChanged`), and an element that leaves the plugin drops its conflicts
 (`forgetConflicts`). Writes go through the element's own update (`plugins/write-field.ts`, which
 `resetOverride` uses too). On the update's screen, a skill's file (a wording change or a
