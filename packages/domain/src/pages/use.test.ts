@@ -355,13 +355,13 @@ test("a page's change whose Audit row can't be written isn't made, whichever cal
     .orderBy(audit.at, audit.id);
   expect(failed.map((r) => r.details)).toEqual(Object.keys(calls).map((tool) => ({ tool })));
   // Once its row can be written, the change is made with it.
-  expect(await s.use(id, "rows_update", calls.rows_update!)).toEqual({ id: s.stock.rowId });
+  expect(await s.use(id, "rows_update", calls.rows_update)).toEqual({ id: s.stock.rowId });
   expect((await call(router.rows.get, { id: s.stock.rowId }, { context: s.owner })).values[s.stock.nameField]).toBe("Stock 3");
   // A start that fails once its run committed keeps its one row, which names the run: no second row says it failed.
   const continuing = vi.spyOn(s.owner.engine, "continueRun").mockRejectedValueOnce(new Error("run not continued"));
   onTestFinished(() => continuing.mockRestore());
   const seen = (await db.select({ id: audit.id }).from(audit).where(eq(audit.action, "page.used"))).length;
-  await expect(s.use(id, "runs_start", calls.runs_start!)).rejects.toThrow("run not continued");
+  await expect(s.use(id, "runs_start", calls.runs_start)).rejects.toThrow("run not continued");
   const latest = (
     await db.select({ result: audit.result, jobId: audit.jobId }).from(audit).where(eq(audit.action, "page.used")).orderBy(audit.at, audit.id)
   ).slice(seen);
