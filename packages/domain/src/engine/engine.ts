@@ -1895,7 +1895,7 @@ export class Engine {
             role: "tool",
             text: "rows_get",
             toolCall: { toolCallId, turnId, args },
-            args: toolArgs(args),
+            args: cutToolArgs(toolArgs(args)),
           })
           .returning();
         out.push({ type: "message", message: messageView(row!) });

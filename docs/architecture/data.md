@@ -266,7 +266,9 @@
 - **A call's row and a turn's end:** a tool message keeps what its call was given (`messages.args`,
   migration 0202): a runner's (protocol 48) or a cloud model's arguments, an ordered list of
   `{name, value}` (jsonb would reorder an object's keys), at most 30 of them and 10,000 characters
-  each, a value cut there marked `cut`. They are the conversation's content: every reader of the
+  each, a value cut there marked `cut`, the one saying what the call does (its command, path or
+  query) first. A cloud call's come in the order its session stored them (PostgreSQL's, as its
+  history is jsonb), and JSON values are indented only while short. They are the conversation's content: every reader of the
   conversation gets them with the message, retention removes them with its words, and they never
   reach telemetry, Audit, a push or a log. When a turn ends, the step's latest message but the
   person's takes `ended_at`, when Dispand heard of the end (a backlog replayed after a lost

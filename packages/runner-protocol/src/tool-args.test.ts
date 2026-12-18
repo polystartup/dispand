@@ -19,6 +19,16 @@ test("a call's input becomes its arguments in order, the field saying what it do
   expect(toolArgs(null)).toEqual([]);
 });
 
+test("only so much of a call's input is ever written out: its first fields, deep or long values unindented", () => {
+  const fields = Object.fromEntries(Array.from({ length: MAX_TOOL_ARGS + 5 }, (_, i) => [`a${i}`, i]));
+  expect(toolArgs(fields).map((a) => a.name)).toEqual(Array.from({ length: MAX_TOOL_ARGS }, (_, i) => `a${i}`));
+  // Indented, a value nested this deep would be several hundred times its size.
+  let deep: unknown = [1];
+  for (let i = 0; i < 1500; i++) deep = [deep];
+  const [value] = toolArgs({ deep });
+  expect(value!.value).toBe(JSON.stringify(deep));
+});
+
 test("arguments are cut to the protocol's bounds, a cut value marked, and made storable", () => {
   const many = Array.from({ length: MAX_TOOL_ARGS + 5 }, (_, i) => ({ name: `a${i}`, value: "v" }));
   expect(cutToolArgs(many)).toHaveLength(MAX_TOOL_ARGS);
