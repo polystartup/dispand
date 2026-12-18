@@ -278,6 +278,7 @@ test("signing out saves the workspace the person leaves from, after whatever ano
   await context.auth.api.updateUser({ headers: other, body: { lastWorkspaceId: "ws_other" } });
   // A header that can't be stored is ignored: the session still ends.
   await context.auth.api.signOut({ headers: new Headers({ cookie: leaving, "x-last-workspace": "w".repeat(101) }) });
+  expect(await context.auth.api.getSession({ headers: new Headers({ cookie: leaving }) })).toBeNull();
   expect((await context.auth.api.getSession({ headers: other }))?.user.lastWorkspaceId).toBe("ws_other");
   const again = await signIn();
   await context.auth.api.signOut({ headers: new Headers({ cookie: again, "x-last-workspace": "ws_left" }) });

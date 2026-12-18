@@ -59,7 +59,7 @@ export function createAuth(db: Db, opts: AuthOptions) {
     },
     hooks: {
       // Signing out saves the workspace the person leaves from in the same request that ends the session, so a save from
-      // another tab or device is all but certain to be written before it: the next sign-in opens that workspace. A failed save doesn't stop the sign-out.
+      // another tab or device is written before it, bar one already in flight: the next sign-in opens that workspace. A failed save doesn't stop the sign-out.
       before: createAuthMiddleware(async (ctx) => {
         const named = ctx.path === "/sign-out" ? LastWorkspace.safeParse(ctx.headers?.get(LAST_WORKSPACE_HEADER)) : undefined;
         if (!named?.success) return;
