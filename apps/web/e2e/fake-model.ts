@@ -10,7 +10,8 @@ export type ChatMessage = {
 };
 
 /** One model turn: text, then at most one tool call. */
-export type Turn = { text?: string; call?: { name: string; args: unknown } };
+/** `hold`: the turn's words are sent, and its end waits for it. */
+export type Turn = { text?: string; call?: { name: string; args: unknown }; hold?: Promise<unknown> };
 
 /** Answers one request, from what it holds (the results of the turns before). */
 export type Step = (messages: ChatMessage[]) => Turn | Promise<Turn>;
@@ -71,6 +72,7 @@ export async function startFakeModel(model: string): Promise<FakeModel> {
           const call = { index: 0, id: `call_${n}`, type: "function", function: { name: turn.call.name, arguments: JSON.stringify(turn.call.args) } };
           res.write(chunk({ tool_calls: [call] }, null));
         }
+        await turn.hold;
         res.write(chunk({}, turn.call ? "tool_calls" : "stop"));
         res.end("data: [DONE]\n\n");
       })();
