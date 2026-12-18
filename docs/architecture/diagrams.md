@@ -169,5 +169,6 @@ sequenceDiagram
 ```
 
 The upgrade is refused with 401 for an unknown or revoked token, 426 for a runner older than the
-oldest protocol the server takes (`OLDEST_PROTOCOL_VERSION`), 400 for any other protocol version outside that range, and 503 while the server takes no connection for that
-runner.
+oldest protocol the server takes (`OLDEST_PROTOCOL_VERSION`), 400 for a missing or malformed
+protocol header or a version above its own (`PROTOCOL_VERSION`), and 503 while the server takes no
+connection for that runner.

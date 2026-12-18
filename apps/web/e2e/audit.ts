@@ -12,6 +12,7 @@ export const AUDIT_SENTINELS = {
   fileName: "sentinel-file-name-48",
   conversationTitle: "sentinel-conversation-title-49",
   privateMemory: "sentinel-private-memory-50",
+  callArgument: "sentinel-call-argument-51",
 };
 
 export type AuditRow = {

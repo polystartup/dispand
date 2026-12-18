@@ -450,9 +450,30 @@ const AgentMessage = () => (
         }
       }}
     </MessagePrimitive.GroupedParts>
-    <MessageActions />
+    <div className="flex items-center gap-1">
+      <MessageActions />
+      <TurnEnded />
+    </div>
   </MessagePrimitive.Root>
 );
+
+/** Beside Copy, under the message a turn ended on: when it ended (its time today, its date before), the full date and time on hover. */
+function TurnEnded() {
+  const { t } = useTranslation("chat");
+  const format = useFormat();
+  const ended = useAuiState((s) => s.message.metadata.custom?.endedAt as number | undefined);
+  // The day the page read it on: a turn that ended yesterday says its date.
+  const [day] = useState(() => new Date().toDateString());
+  if (ended === undefined) return null;
+  const today = new Date(ended).toDateString() === day;
+  return (
+    <time dateTime={new Date(ended).toISOString()} title={format.dateTimeSeconds(ended)} className="mt-1 text-[12px] text-faint">
+      {today
+        ? t("workEnded", { time: format.time(ended) })
+        : t("workEndedOn", { date: format.dateTime(ended, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }) })}
+    </time>
+  );
+}
 
 type Props = {
   runtime?: AssistantRuntime;
