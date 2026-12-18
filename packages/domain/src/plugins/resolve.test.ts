@@ -4,7 +4,7 @@ import { expect, test } from "vitest";
 import * as schema from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
 import { permissionsOf } from "../agents/test-support.ts";
-import { ownerContext } from "../runners/test-support.ts";
+import { failingAudit, ownerContext } from "../runners/test-support.ts";
 import { captureTelemetry } from "../telemetry/testing.ts";
 import { answerConflict, closeStemJob, decide, reopenChanged } from "./resolve.ts";
 import { lawFirmMarket } from "./test-support.ts";
@@ -105,6 +105,30 @@ test("a decision on a field the owner changed since, or whose plugin value chang
     expect(await decide(s.ctx, s.actor, id, { kind: "reset" })).toBe("reopened");
     expect((await s.drafting()).systemPrompt).toBe("Mine, edited");
   } finally {
+    s.remove();
+  }
+});
+
+test("a decision whose Audit row can't be written leaves its conflict as it was", async () => {
+  const s = await setUp();
+  const failing = failingAudit(s.ctx.db, "plugin.decided");
+  try {
+    // An Approval asked: the conflict stays Stem's.
+    await s.set({ selfLearning: ["data"], overridden: ["selfLearning"], upstream: { ...(await s.drafting()).upstream, selfLearning: ["agent"] } });
+    const rights = await s.conflict("selfLearning", ["data"], ["agent"]);
+    await expect(decide(s.ctx, s.actor, rights, { kind: "merge", value: ["data", "agent"] })).rejects.toThrow("plugin.decided not written");
+    expect(await s.status(rights)).toBe("stem");
+    // Reopened, as the owner changed the field since: still Stem's.
+    const prompt = await s.conflict("systemPrompt", "Mine", "Next");
+    await s.set({ systemPrompt: "Mine, edited" });
+    await expect(decide(s.ctx, s.actor, prompt, { kind: "reset" })).rejects.toThrow("plugin.decided not written");
+    expect(await s.status(prompt)).toBe("stem");
+    failing.mockRestore();
+    expect(await decide(s.ctx, s.actor, prompt, { kind: "reset" })).toBe("reopened");
+    const rows = await s.ctx.db.select().from(schema.audit).where(eq(schema.audit.action, "plugin.decided"));
+    expect(rows.map((r) => r.details)).toEqual([expect.objectContaining({ field: "systemPrompt", decision: "reopened" })]);
+  } finally {
+    failing.mockRestore();
     s.remove();
   }
 });

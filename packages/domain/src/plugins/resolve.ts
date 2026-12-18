@@ -126,10 +126,11 @@ const savedBy = (context: Context, actor: AuditActor, c: Conflict) => ({
   jobId: c.runId,
 });
 
-async function audit(context: Context, actor: AuditActor, c: Conflict, decision: string, jobId: string | null) {
+/** The decision's `plugin.decided` row, in `tx`: the transaction that changes its conflict. */
+async function audit(tx: Tx, context: Context, actor: AuditActor, c: Conflict, decision: string, jobId: string | null) {
   // Ids, the field's name and the decision's kind: never a value.
-  const [plugin] = await context.db.select({ workspaceId: pluginsTable.workspaceId }).from(pluginsTable).where(eq(pluginsTable.id, c.pluginId));
-  await recordAudit(context.db, {
+  const [plugin] = await tx.select({ workspaceId: pluginsTable.workspaceId }).from(pluginsTable).where(eq(pluginsTable.id, c.pluginId));
+  await recordAudit(tx, {
     workspaceId: plugin!.workspaceId,
     ownerId: context.actorId,
     actor,
@@ -176,8 +177,10 @@ async function apply(context: Context, c: Conflict, value: unknown, mine?: unkno
 
 /** A decision whose field changed before it could be written: the conflict is the owner's again. */
 async function reopen(context: Context, actor: AuditActor, c: Conflict): Promise<"reopened"> {
-  await context.db.update(pluginConflicts).set({ status: "open", merged: null }).where(eq(pluginConflicts.id, c.id));
-  await audit(context, actor, c, "reopened", c.runId);
+  await context.db.transaction(async (tx) => {
+    await tx.update(pluginConflicts).set({ status: "open", merged: null }).where(eq(pluginConflicts.id, c.id));
+    await audit(tx, context, actor, c, "reopened", c.runId);
+  });
   return "reopened";
 }
 
@@ -218,23 +221,35 @@ export async function decide(
   }
   // Each write holds only while Stem still has it: a Job stopped meanwhile gave it back (`closeStemJob`), and its Approval was asked without it.
   const held = and(eq(pluginConflicts.id, c.id), eq(pluginConflicts.status, "stem"));
+  // The conflict's change and its row, together; `gone` when Stem no longer holds it.
+  const settle = (change: (tx: Tx) => Promise<unknown[]>, decided: string) =>
+    context.db.transaction(async (tx) => {
+      if (!(await change(tx)).length) return false;
+      await audit(tx, context, actor, c, decided, c.runId);
+      return true;
+    });
   if (state === "stale") {
-    if (!(await context.db.update(pluginConflicts).set({ status: "open", merged: null }).where(held).returning({ id: pluginConflicts.id })).length)
-      return "gone";
-    await audit(context, actor, c, "reopened", c.runId);
-    return "reopened";
+    const reopened = await settle(
+      (tx) => tx.update(pluginConflicts).set({ status: "open", merged: null }).where(held).returning({ id: pluginConflicts.id }),
+      "reopened",
+    );
+    return reopened ? "reopened" : "gone";
   }
   const value = decision.kind === "reset" ? state.plugin : decision.value;
   if (!within(c.kind, c.field, value, c.mine, c.next)) {
-    if (!(await context.db.update(pluginConflicts).set({ status: "approval", merged: value }).where(held).returning({ id: pluginConflicts.id })).length)
-      return "gone";
-    await audit(context, actor, c, "approval", c.runId);
-    return "approval";
+    const asked = await settle(
+      (tx) => tx.update(pluginConflicts).set({ status: "approval", merged: value }).where(held).returning({ id: pluginConflicts.id }),
+      "approval",
+    );
+    return asked ? "approval" : "gone";
   }
   // The check above read the field; the write holds only if it still has the owner's value, so a save landing in between wins.
+  // The field's write leaves its own row, in its own transaction (`agent.updated`, `trigger.updated`, `tool.updated`).
   if (!(await apply(context, c, value, c.mine))) return reopen(context, actor, c);
-  await context.db.delete(pluginConflicts).where(eq(pluginConflicts.id, c.id));
-  await audit(context, actor, c, decision.kind, c.runId);
+  await context.db.transaction(async (tx) => {
+    await tx.delete(pluginConflicts).where(eq(pluginConflicts.id, c.id));
+    await audit(tx, context, actor, c, decision.kind, c.runId);
+  });
   return "applied";
 }
 
@@ -284,15 +299,13 @@ async function answerOne(
   if (c.kind === "table") return answerTable(context, actor, c, approved, report);
   if (c.kind === "skill_file") return answerFile(context, actor, c, approved);
   const state = await fresh(context.db, c);
-  if (state === "stale") {
-    await context.db.update(pluginConflicts).set({ status: "open", merged: null }).where(eq(pluginConflicts.id, c.id));
-    await audit(context, actor, c, "reopened", c.runId);
-    return "reopened";
-  }
+  if (state === "stale") return reopen(context, actor, c);
   if (approved && state !== "gone" && !(await apply(context, c, c.merged, c.mine))) return reopen(context, actor, c);
-  await context.db.delete(pluginConflicts).where(eq(pluginConflicts.id, c.id));
+  await context.db.transaction(async (tx) => {
+    await tx.delete(pluginConflicts).where(eq(pluginConflicts.id, c.id));
+    if (state !== "gone") await audit(tx, context, actor, c, approved ? "approved" : "declined", c.runId);
+  });
   if (state === "gone") return "gone";
-  await audit(context, actor, c, approved ? "approved" : "declined", c.runId);
   return approved ? "applied" : "kept";
 }
 
@@ -313,19 +326,20 @@ export async function ownerChoice(context: Context, actor: AuditActor, conflictI
     );
   if (!c) return;
   if (c.kind === "skill_file") {
-    const now = await context.db.transaction(async (tx) => {
+    await context.db.transaction(async (tx) => {
       const now = await fileNow(tx, c, true);
       if (now && choice === "plugin") await putFile(tx, savedBy(context, actor, c), c.elementId, pathOf(c), now.upstream);
       await tx.delete(pluginConflicts).where(eq(pluginConflicts.id, c.id));
-      return now;
+      if (now) await audit(tx, context, actor, c, choice, c.runId);
     });
-    if (now) await audit(context, actor, c, choice, c.runId);
     return;
   }
   const now = await fieldNow(context.db, c);
   if (now && choice === "plugin") await apply(context, c, now.plugin);
-  await context.db.delete(pluginConflicts).where(eq(pluginConflicts.id, c.id));
-  if (now) await audit(context, actor, c, choice, c.runId);
+  await context.db.transaction(async (tx) => {
+    await tx.delete(pluginConflicts).where(eq(pluginConflicts.id, c.id));
+    if (now) await audit(tx, context, actor, c, choice, c.runId);
+  });
 }
 
 /** An update that changes the plugin's value of these fields: their pending conflicts are the owner's again. */
@@ -615,11 +629,11 @@ async function decideTable(context: Context, actor: AuditActor, c: Conflict, dec
       .where(and(eq(tablesTable.id, c.elementId), sql`${tablesTable.definition} = ${JSON.stringify(c.old)}::jsonb`));
     // The Approval's answer reads the table against the definition it keeps from now on.
     if (waiting.length) await tx.update(pluginConflicts).set({ old: definition }).where(eq(pluginConflicts.id, c.id));
+    await audit(tx, context, actor, c, waiting.length ? "approval" : decision.kind, c.runId);
     return waiting;
   });
   if (!waiting) return "gone";
   for (const e of events) context.dataEvents.publish(e);
-  await audit(context, actor, c, waiting.length ? "approval" : decision.kind, c.runId);
   return waiting.length ? "approval" : "applied";
 }
 
@@ -707,6 +721,7 @@ async function answerTable(
         .update(tablesTable)
         .set({ definition: definitionAfter(plan, again) })
         .where(eq(tablesTable.id, plan.tableId));
+      await audit(tx, context, actor, c, approved ? "approved" : "declined", c.runId);
       return { applied, refused, stale };
     });
   } catch (err) {
@@ -721,7 +736,6 @@ async function answerTable(
   for (const a of done.applied) publish(context.dataEvents, a.tableId, a.rowIds);
   report?.refused.push(...done.refused);
   report?.stale.push(...done.stale);
-  await audit(context, actor, c, approved ? "approved" : "declined", c.runId);
   return approved ? "applied" : "kept";
 }
 
@@ -796,27 +810,10 @@ async function decideFile(context: Context, actor: AuditActor, c: Conflict, deci
   const held = and(eq(pluginConflicts.id, c.id), eq(pluginConflicts.status, "stem"));
   let outcome: DecisionOutcome;
   try {
-    outcome = await context.db.transaction(async (tx): Promise<DecisionOutcome> => {
-      const now = await fileNow(tx, c, true);
-      if (!now) {
-        await tx.delete(pluginConflicts).where(held);
-        return "gone";
-      }
-      if (!fileStands(c, now))
-        return (await tx.update(pluginConflicts).set({ status: "open", merged: null }).where(held).returning({ id: pluginConflicts.id })).length
-          ? "reopened"
-          : "gone";
-      const value = decision.kind === "reset" ? now.plugin : merged;
-      if (!within(c.kind, c.field, value, c.mine, c.next)) {
-        // Checked now, so Stem hears of a text the package wouldn't take, not the owner on yes.
-        await checkFile(tx, context.access.workspaceId, c.elementId, pathOf(c), Buffer.from(value as string));
-        return (await tx.update(pluginConflicts).set({ status: "approval", merged: value }).where(held).returning({ id: pluginConflicts.id })).length
-          ? "approval"
-          : "gone";
-      }
-      if (!(await tx.delete(pluginConflicts).where(held).returning({ id: pluginConflicts.id })).length) return "gone";
-      await putFile(tx, savedBy(context, actor, c), c.elementId, pathOf(c), decision.kind === "reset" ? now.upstream : Buffer.from(value as string));
-      return "applied";
+    outcome = await context.db.transaction(async (tx) => {
+      const decided = await decideFileIn(tx);
+      if (decided !== "gone") await audit(tx, context, actor, c, decided === "applied" ? decision.kind : decided, c.runId);
+      return decided;
     });
   } catch (err) {
     // Called by Stem's tool as well as by procedures: a package the file doesn't fit refuses it here.
@@ -826,10 +823,32 @@ async function decideFile(context: Context, actor: AuditActor, c: Conflict, deci
     return "refused";
   }
   if (outcome === "gone") return outcome;
-  await audit(context, actor, c, outcome === "applied" ? decision.kind : outcome, c.runId);
   // The skill's text reached sessions: they get the file as it is now.
   if (outcome === "applied") await context.engine.narrowWorkspaceSessions(context.access.workspaceId, context.db);
   return outcome;
+
+  async function decideFileIn(tx: Tx): Promise<DecisionOutcome> {
+    const now = await fileNow(tx, c, true);
+    if (!now) {
+      await tx.delete(pluginConflicts).where(held);
+      return "gone";
+    }
+    if (!fileStands(c, now))
+      return (await tx.update(pluginConflicts).set({ status: "open", merged: null }).where(held).returning({ id: pluginConflicts.id })).length
+        ? "reopened"
+        : "gone";
+    const value = decision.kind === "reset" ? now.plugin : merged;
+    if (!within(c.kind, c.field, value, c.mine, c.next)) {
+      // Checked now, so Stem hears of a text the package wouldn't take, not the owner on yes.
+      await checkFile(tx, context.access.workspaceId, c.elementId, pathOf(c), Buffer.from(value as string));
+      return (await tx.update(pluginConflicts).set({ status: "approval", merged: value }).where(held).returning({ id: pluginConflicts.id })).length
+        ? "approval"
+        : "gone";
+    }
+    if (!(await tx.delete(pluginConflicts).where(held).returning({ id: pluginConflicts.id })).length) return "gone";
+    await putFile(tx, savedBy(context, actor, c), c.elementId, pathOf(c), decision.kind === "reset" ? now.upstream : Buffer.from(value as string));
+    return "applied";
+  }
 }
 
 /**
@@ -853,11 +872,13 @@ async function answerFile(context: Context, actor: AuditActor, c: Conflict, appr
       ? await tx.delete(pluginConflicts).where(asAnswered).returning({ id: pluginConflicts.id })
       : await tx.update(pluginConflicts).set({ status: "open", merged: null }).where(asAnswered).returning({ id: pluginConflicts.id });
     if (!claimed.length) throw new ORPCError("CONFLICT", message("plugins.override.conflictChanged"));
-    if (!fileStands(c, now)) return "reopened" as const;
+    if (!fileStands(c, now)) {
+      await audit(tx, context, actor, c, "reopened", c.runId);
+      return "reopened" as const;
+    }
     if (approved) await putFile(tx, savedBy(context, actor, c), c.elementId, pathOf(c), Buffer.from(c.merged as string));
+    await audit(tx, context, actor, c, approved ? "approved" : "declined", c.runId);
     return approved ? ("applied" as const) : ("kept" as const);
   });
-  if (outcome === "gone") return outcome;
-  await audit(context, actor, c, outcome === "reopened" ? "reopened" : approved ? "approved" : "declined", c.runId);
   return outcome;
 }
