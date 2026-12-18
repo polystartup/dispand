@@ -595,9 +595,7 @@ export class Sessions {
     } else if (!atLeast(claudeVersion, MIN_CLAUDE)) {
       return emit({ type: "error", message: `Claude Code ≥ ${MIN_CLAUDE} required (found ${claudeVersion ?? "none"}): update claude on this machine` });
     }
-    if (start.permissionMode === "bypassPermissions" && !this.config.allowBypass) {
-      return emit({ type: "error", message: new BypassRefused().message });
-    }
+    if (start.permissionMode === "bypassPermissions" && !this.config.allowBypass) return emit({ type: "error", message: new BypassRefused().message });
     const sandbox = this.options.sandbox;
     // A personal action: only in a gVisor worker whose one model route is its grant's relay, on an enrollment this runner holds.
     let personal:
@@ -716,6 +714,7 @@ export class Sessions {
       if (!this.stoppedStarts.has(start)) emit({ type: "error", message: this.stopMessage });
     };
     try {
+      if (this.shuttingDown || stopped()) return await halt(); // Stopped while it waited (queued, or for its run's last worker): nothing is fetched.
       // Fetched, checked against this machine's record and written before the run folder exists, the start registered meanwhile.
       for (const ref of start.restricted ? [] : start.mcpServers) {
         if (ref.type !== "plugin") continue;

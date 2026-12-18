@@ -279,17 +279,25 @@ test("a revoked runner stops every CLI, those after one whose end can't be recor
   expect(events).toContainEqual(["ses_2", { type: "error", message: RUNNER_REVOKED }]);
 });
 
-test("a start queued behind its session's earlier work when the runner is revoked never launches", async () => {
+test("a start queued behind its session's earlier work when the runner is revoked sets nothing up and never launches", async () => {
   const { sessions, events, calls } = await hangingSessions();
+  const stateDir = await realpath(await mkdtemp(join(tmpdir(), "skills-state-")));
+  made.push(stateDir);
+  const fetched = vi.fn(async () => []);
+  (sessions as unknown as { options: SessionsOptions }).options.skills = { server: "https://dispand.test", token: "t0ken", stateDir, fetch: fetched };
   // Earlier work of the same session (an attachment still fetched, say) holds its queue.
   let go!: () => void;
   (sessions as unknown as { queues: Map<string, Promise<void>> }).queues.set("ses_1", new Promise<void>((resolve) => (go = resolve)));
-  const started = sessions.handle({ type: "session.start", start: start("ses_1", "run_a") });
+  const started = sessions.handle({ type: "session.start", start: { ...start("ses_1", "run_a"), skills: [{ packageId: "pkg_1", name: "hello-check" }] } });
   sessions.disconnected(true);
   go();
   await started;
   expect(events).toEqual([["ses_1", { type: "error", message: RUNNER_REVOKED }]]);
   expect(calls).toHaveLength(0);
+  // Its skills aren't asked for with the revoked runner's token, and its run folder isn't made.
+  expect(fetched).not.toHaveBeenCalled();
+  const root = (sessions as unknown as { config: { roots: string[] } }).config.roots[0]!;
+  expect(existsSync(join(root, "runs", "run_a"))).toBe(false);
 });
 
 test("a revoked runner ends every live session and stops its CLI instead of keeping it for a reconnect; a lost connection keeps it", async () => {
