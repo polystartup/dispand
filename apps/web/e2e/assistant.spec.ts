@@ -250,6 +250,14 @@ test("the lawyer: a fresh install's Stem sets up the whole workspace from one de
   const applied = lastResult<Applied>(model.requests[3]!);
   expect(applied.items.map((i) => i.outcome)).toEqual(Array(items.length).fill("made"));
   expect(applied.next).toBe("Every item is made.");
+  // The answer shows while its turn still runs; as the turn ends its work line folds into "Worked for…"
+  // and the answer moves, so a click then can press on the link and release on that line (#1099).
+  await expect(
+    chat
+      .getByRole("listitem")
+      .filter({ has: page.getByRole("button", { name: "Gmail", exact: true }) })
+      .getByRole("button", { name: /^Worked for/ }),
+  ).toBeVisible();
   await link.click();
   await expect(page).toHaveURL(/\/settings\/tools\?tool=tool_/);
   await expect(page.getByRole("dialog").getByText("Not connected yet: sign in to the server to list its actions.")).toBeVisible();
