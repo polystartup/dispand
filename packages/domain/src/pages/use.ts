@@ -59,6 +59,8 @@ export const use = memberProcedure
       result,
       details: { tool: tool!.name, ...changed },
     });
+    // Its ok row is written: a failure after it (a start's first steps, once its run committed) gets no second row.
+    let written = false;
     try {
       if (latest.version !== input.version) throw new ORPCError("CONFLICT", message("pages.newVersion"));
       const notAllowed = () => new ORPCError("FORBIDDEN", message("pages.notAllowed"));
@@ -77,8 +79,10 @@ export const use = memberProcedure
       if (touched.some((id) => id === null || (scope !== "all" && !scope.includes(id)))) throw notAllowed();
       const starts = START_CALLS.includes(tool);
       // `id`: what the change made or changed, a start's run.
-      const pageUsed = (tx: Tx, id?: string) =>
-        recordAudit(tx, starts ? entry("ok", {}, id ?? null) : entry("ok", changedBy(tool as PlatformTool, parsed.data, id, touched[0])));
+      const pageUsed = async (tx: Tx, id?: string) => {
+        await recordAudit(tx, starts ? entry("ok", {}, id ?? null) : entry("ok", changedBy(tool as PlatformTool, parsed.data, id, touched[0])));
+        written = true;
+      };
       const output: unknown = await call(procedureOf(router, tool.path) as never, parsed.data as never, {
         // Its tables go along: what the call writes beyond them (a delete's cleared references) is checked as it writes.
         context: { ...context, fromPage: input.id, pageTables: scope, ...(changes ? { pageUsed } : {}) } as never,
@@ -88,7 +92,7 @@ export const use = memberProcedure
       if (changes) return answerOf(tool.name, parsed.data, output);
       return tool.filter ? tool.filter(output, scope) : output;
     } catch (err) {
-      if (changes) await recordAuditAfter(db, entry(err instanceof ORPCError ? "refused" : "failed"));
+      if (changes && !written) await recordAuditAfter(db, entry(err instanceof ORPCError ? "refused" : "failed"));
       throw err;
     }
   });

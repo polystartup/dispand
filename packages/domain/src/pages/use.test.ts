@@ -1,6 +1,7 @@
 import { call, ORPCError } from "@orpc/server";
 import { and, eq, inArray, not } from "drizzle-orm";
 import { expect, onTestFinished, test, vi } from "vitest";
+import type { Db } from "../db/client.ts";
 import { audit, events, fields, rows as rowsTable, runs, tables, triggers } from "../db/schema.ts";
 import { PLATFORM_TOOLS } from "../platform/tools.ts";
 import { router } from "../rpc/router.ts";
@@ -12,16 +13,26 @@ import { START_CALLS } from "./use.ts";
 // `pages.use`: a page's code makes only the calls its approved version declares, on the tables it
 // declares, with the rights of the person who has it open.
 
-// While on, writing a `page.used` row in a transaction fails, as a lost connection would make it.
-const pageUsedFails = vi.hoisted(() => ({ on: false }));
-vi.mock("../audit/record.ts", async (importOriginal) => {
-  const real = await importOriginal<typeof import("../audit/record.ts")>();
-  return {
-    ...real,
-    recordAudit: (...[tx, entry]: Parameters<typeof real.recordAudit>) =>
-      pageUsedFails.on && entry.action === "page.used" ? Promise.reject(new Error("page.used not written")) : real.recordAudit(tx, entry),
-  };
-});
+/** Until restored, writing a `page.used` row in a transaction fails, as a statement on a lost connection would. */
+function failingPageUsed(db: Db) {
+  const transaction = db.transaction.bind(db);
+  return vi.spyOn(db, "transaction").mockImplementation((work, config) =>
+    transaction((tx) => {
+      const insert = tx.insert.bind(tx);
+      tx.insert = ((table: Parameters<typeof insert>[0]) => {
+        const into = insert(table);
+        if (table !== audit) return into;
+        return {
+          values: (row: { action?: string }) => {
+            if (row.action === "page.used") throw new Error("page.used not written");
+            return into.values(row as never);
+          },
+        };
+      }) as typeof tx.insert;
+      return work(tx);
+    }, config),
+  );
+}
 
 async function setup() {
   const owner = await ownerContext();
@@ -328,16 +339,14 @@ test("a page's change whose Audit row can't be written isn't made, whichever cal
       .orderBy(audit.id),
   });
   const before = await state();
-  pageUsedFails.on = true;
-  onTestFinished(() => {
-    pageUsedFails.on = false;
-  });
+  const failing = failingPageUsed(db);
+  onTestFinished(() => failing.mockRestore());
   for (const [name, input] of Object.entries(calls)) {
     // Its row's write is what failed: the call got that far.
     await expect(s.use(id, name, input), name).rejects.toThrow("page.used not written");
     expect(await state(), name).toEqual(before);
   }
-  pageUsedFails.on = false;
+  failing.mockRestore();
   // Each failed call has its row, written after it.
   const failed = await db
     .select({ details: audit.details })
@@ -348,4 +357,14 @@ test("a page's change whose Audit row can't be written isn't made, whichever cal
   // Once its row can be written, the change is made with it.
   expect(await s.use(id, "rows_update", calls.rows_update!)).toEqual({ id: s.stock.rowId });
   expect((await call(router.rows.get, { id: s.stock.rowId }, { context: s.owner })).values[s.stock.nameField]).toBe("Stock 3");
+  // A start that fails once its run committed keeps its one row, which names the run: no second row says it failed.
+  const continuing = vi.spyOn(s.owner.engine, "continueRun").mockRejectedValueOnce(new Error("run not continued"));
+  onTestFinished(() => continuing.mockRestore());
+  const seen = (await db.select({ id: audit.id }).from(audit).where(eq(audit.action, "page.used"))).length;
+  await expect(s.use(id, "runs_start", calls.runs_start!)).rejects.toThrow("run not continued");
+  const latest = (
+    await db.select({ result: audit.result, jobId: audit.jobId }).from(audit).where(eq(audit.action, "page.used")).orderBy(audit.at, audit.id)
+  ).slice(seen);
+  expect(latest).toEqual([{ result: "ok", jobId: expect.stringMatching(/^run_/) }]);
+  expect(await db.select({ id: runs.id }).from(runs).where(eq(runs.id, latest[0]!.jobId!))).toHaveLength(1);
 });
