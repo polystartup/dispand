@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -213,4 +214,25 @@ test("a revocation while a grant's start waits for its run's previous worker can
   await started;
   expect(errors(events)).toEqual([RUNNER_REVOKED]);
   expect(launched).not.toHaveBeenCalled();
+});
+
+test("a start revoked while it waits for its run's previous worker sets nothing up: no fetch, no run folder, no worker", async () => {
+  const made = vi.fn(async () => undefined);
+  const { sessions, events, launched } = await setup({ worker: made });
+  const fetched = vi.fn(async () => []);
+  const options = (sessions as unknown as { options: SessionsOptions }).options;
+  options.skills = { ...options.skills!, fetch: fetched };
+  let gone!: () => void;
+  (sessions as unknown as { grantRuns: Map<string, Promise<unknown>> }).grantRuns.set("r1", new Promise<void>((r) => (gone = r)));
+  const started = sessions.handle({ type: "session.start", start: { ...start(GRANT), skills: [{ packageId: "pkg_1", name: "hello-check" }] } });
+  await vi.waitFor(() => expect((sessions as unknown as { starting: Map<string, unknown> }).starting.has("s1")).toBe(true));
+  sessions.disconnected(true);
+  gone();
+  await started;
+  expect(errors(events)).toEqual([RUNNER_REVOKED]);
+  expect(fetched).not.toHaveBeenCalled();
+  expect(made).not.toHaveBeenCalled();
+  expect(launched).not.toHaveBeenCalled();
+  const root = (sessions as unknown as { config: { roots: string[] } }).config.roots[0]!;
+  expect(existsSync(join(root, "runs", "r1"))).toBe(false);
 });
