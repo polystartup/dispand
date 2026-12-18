@@ -1,9 +1,9 @@
 import { call } from "@orpc/server";
-import { eq } from "drizzle-orm";
+import { and, eq, not } from "drizzle-orm";
 import { expect, onTestFinished, test, vi } from "vitest";
-import { account, audit, organizationMembers, agents, agentTables, runs, tables, user, organizations, workspaces } from "../db/schema.ts";
+import { account, audit, events, fields, organizationMembers, agents, agentTables, rows, runs, tables, user, organizations, workspaces } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
-import { recordingDb, runnerWithClis, asCli, ownerContext } from "../runners/test-support.ts";
+import { approveAs, failingAudit, recordingDb, runnerWithClis, asCli, ownerContext } from "../runners/test-support.ts";
 import { type Bundle, MAX_AGENT_TABLES, type TableScope } from "./bundles.ts";
 import { callPlatformTool, toolsOf, type JobIdentity } from "./call.ts";
 import { PLATFORM_TOOLS } from "./tools.ts";
@@ -453,4 +453,71 @@ test("a table's deletion locks and writes no agent: the agents' rows that list i
   // Read, for the Audit rows of those that lose it: without a lock.
   expect(statements.filter((q) => /"agents"/.test(q) && !/^select (?!.* for )/s.test(q))).toEqual([]);
   expect(await savedTables(context, agent.id)).not.toContain(t2.id);
+});
+
+test("a Job's change of a table, a field or a row whose Audit row can't be written isn't made", async () => {
+  const { context, t1, t2, r1, name, tool } = await setup(["data", "configure"], () => "all");
+  const phone = await call(router.fields.create, { tableId: t1.id, name: "Phone", type: "text" }, { context });
+  const calls: Record<string, Record<string, unknown>> = {
+    tables_create: { name: "Invoices" },
+    tables_rename: { id: t1.id, name: "People" },
+    tables_set_primitive: { id: t1.id, primitive: true },
+    tables_delete: { id: t2.id },
+    fields_create: { tableId: t1.id, name: "Amount", type: "number" },
+    fields_update: { id: name.id, name: "Full name" },
+    fields_reorder: { tableId: t1.id, fieldIds: [phone.id, name.id] },
+    fields_retype: { id: phone.id, type: "number", dryRun: false },
+    fields_delete: { id: phone.id },
+    rows_create: { tableId: t1.id, values: { [name.id]: "Grace" } },
+    rows_update: { id: r1.id, values: { [name.id]: "Ada L." } },
+    rows_delete: { ids: [r1.id] },
+  };
+  // Every tool of a Job's that changes a table, a field or a row.
+  const changing = PLATFORM_TOOLS.filter((t) => /^(tables|fields|rows)\./.test(t.path) && (t.write || t.grant)).map((t) => t.name);
+  expect(Object.keys(calls).sort()).toEqual(changing.sort());
+  // Those that take a person's approval have it, each as it is called.
+  const approval = ["tables_delete", "fields_retype", "fields_delete"];
+  const proposed = await tool("propose", {
+    outcome: "Tidy the tables",
+    difference: "They hold only what is used.",
+    items: approval.map((name) => ({ tool: name, input: calls[name] })),
+  });
+  const proposalId = (proposed as { output: { proposalId: string } }).output.proposalId;
+  await approveAs(context.db, proposalId, context.ownerId);
+  const { db } = context;
+  // What a change could leave, the rows of the Audit written after a failed call aside.
+  const state = async () => ({
+    tables: await db.select().from(tables).orderBy(tables.id),
+    fields: await db.select().from(fields).orderBy(fields.id),
+    rows: await db.select().from(rows).orderBy(rows.id),
+    events: await db.select({ id: events.id }).from(events).orderBy(events.id),
+    audit: await db
+      .select({ id: audit.id })
+      .from(audit)
+      .where(not(and(eq(audit.action, "platform.call"), eq(audit.result, "failed"))!))
+      .orderBy(audit.id),
+  });
+  const before = await state();
+  const failing = failingAudit(db, "platform.call");
+  onTestFinished(() => failing.mockRestore());
+  for (const [name, input] of Object.entries(calls)) {
+    expect(await tool(name, input), name).toEqual({ ok: false, error: "The tool failed" });
+    expect(await state(), name).toEqual(before);
+  }
+  failing.mockRestore();
+  // Each has its row, written after it: it failed.
+  const failed = await db
+    .select({ details: audit.details })
+    .from(audit)
+    .where(and(eq(audit.action, "platform.call"), eq(audit.result, "failed")))
+    .orderBy(audit.at, audit.id);
+  expect(failed.map((r) => (r.details as { tool: string }).tool)).toEqual(Object.keys(calls));
+  // Once its row can be written, the change is made with it, once.
+  const made = await tool("tables_rename", calls.tables_rename);
+  expect(made).toMatchObject({ ok: true, output: { name: "People" } });
+  const renamed = await db
+    .select({ result: audit.result, resourceId: audit.resourceId })
+    .from(audit)
+    .where(and(eq(audit.action, "platform.call"), eq(audit.resourceId, t1.id)));
+  expect(renamed).toEqual([{ result: "ok", resourceId: t1.id }]);
 });

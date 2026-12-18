@@ -1,10 +1,10 @@
 import { call, ORPCError } from "@orpc/server";
 import { and, eq } from "drizzle-orm";
 import { AuditId } from "../audit/model.ts";
-import { recordAuditAfter, type AuditEntry } from "../audit/record.ts";
+import { recordAudit, recordAuditAfter, type AuditEntry } from "../audit/record.ts";
 import { auditResource } from "../audit/resource.ts";
 import type { TableView } from "../data/tables.ts";
-import type { Db } from "../db/client.ts";
+import type { Db, Tx } from "../db/client.ts";
 import { tables } from "../db/schema.ts";
 import { logError } from "../log.ts";
 import { sentence } from "../messages/index.ts";
@@ -112,6 +112,8 @@ type Seen = {
   asked?: string;
   output?: unknown;
   details?: ReturnType<NonNullable<PlatformTool["details"]>>;
+  /** Its row is written, with the change its procedure made (`auditCall`). */
+  written?: true;
 };
 
 /**
@@ -120,7 +122,9 @@ type Seen = {
  * runs in process as the Job's owner. `at`: the item of an approved proposal this call makes
  * (`proposal_apply`), and no other. A refusal or a failure comes back as words for the agent,
  * never as internals. Every call, a read or a refused one included, leaves one `platform.call`
- * Audit row, written after it: a failure to write it never changes what the call returns.
+ * Audit row. A procedure that changes a table, a field or a row writes it in the transaction that
+ * makes the change (`auditCall`), so the change isn't made without it; any other call's is written
+ * after it, and a failure to write that one never changes what the call returns.
  */
 export async function callPlatformTool(app: PlatformApp, job: JobIdentity, name: string, input: unknown, at?: ItemAt): Promise<ToolResult> {
   const tool = ALL_TOOLS.find((t) => t.name === name);
@@ -132,7 +136,7 @@ export async function callPlatformTool(app: PlatformApp, job: JobIdentity, name:
     }
     return await attempt(app, job, tool, input, at, seen);
   } finally {
-    await recordAuditAfter(app.db, auditEntry(job, tool, input, seen));
+    if (!seen.written) await recordAuditAfter(app.db, auditEntry(job, tool, input, seen));
   }
 }
 
@@ -263,10 +267,16 @@ async function attempt(app: PlatformApp, job: JobIdentity, tool: PlatformTool, i
     let approvedInput: unknown = parsed.data;
     if (taken?.toolPermissions) approvedInput = { ...(parsed.data as object), toolPermissions: taken.toolPermissions };
     else if (taken?.named) approvedInput = await byFieldId(app.db, parsed.data as { tableId: string }, taken.named);
+    // `id`: what the change made or changed, as its output would name it.
+    const auditCall = async (tx: Tx, id?: string) => {
+      await recordAudit(tx, auditEntry(job, tool, input, { ...seen, output: id === undefined ? undefined : { id } }));
+      seen.written = true;
+    };
     const output: unknown = await call(procedureOf(router, tool.path) as never, approvedInput as never, {
       context: {
         ...app,
         job,
+        auditCall,
         approvedBy: taken ? await approverOf(app.db, taken.proposalId) : undefined,
         approvedToolTargets: taken?.toolPermissions?.map((p) => ({
           toolId: p.toolId,

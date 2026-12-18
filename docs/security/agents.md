@@ -45,10 +45,11 @@
   going is stopped first, and a Job whose agent is gone has no agent to authorize it, so its token
   is refused and it never runs again; it is read under the same rules as any other Job.
   Every call, a read or a refusal included, leaves one Audit row (`platform.call`) written by
-  `callPlatformTool` after the call: the tool's name, the reason code of a refusal, and only ids
+  `callPlatformTool`: the tool's name, the reason code of a refusal, and only ids
   the server resolved (a table of the owner's within the Job's, what the call created or
-  returned); never the call's input or output, and a failure to write it never changes the
-  call's result. A Job with `configure` whose person manages the workspace reads the Audit (`audit_list`) without the rows naming a table
+  returned); never the call's input or output. A change of a table, a field or a row writes it in
+  the transaction that makes the change (`auditCall`): if that write fails, the change isn't made.
+  Any other call's is written after it, and a failure to write that one never changes the call's result. A Job with `configure` whose person manages the workspace reads the Audit (`audit_list`) without the rows naming a table
   outside the Job's, nor those of a run it can't read or that is gone (`readableRun`: another conversation's, such as a
   colleague's private chat, erased or not; a Job a manager starts would otherwise repeat them in a transcript every
   member reads): all left out in the query, so a page and its cursor say nothing of them. The

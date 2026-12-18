@@ -189,8 +189,9 @@ const create = memberProcedure.input(z.object({ name: Name })).handler(async ({ 
       await tx.insert(fieldsTable).values({ id: newId("fld"), ownerId: context.actorId, tableId: table!.id, name: "Name", type: "text", position: 0 });
       // Made by a Job: the table joins its rights in the same transaction, or isn't made.
       if (context.job) await joinCreatedTable(tx, context.job, table!.id);
-      await context.auditCall?.(tx, table!.id);
-      return tableView(tx, table!);
+      const view = await tableView(tx, table!);
+      await context.auditCall?.(tx, view.id);
+      return view;
     })
     .catch(nameTaken("data.table.nameTaken", input.name));
   publish(context.dataEvents, table.id);
@@ -234,8 +235,9 @@ const rename = memberProcedure.input(z.object({ id: z.string(), name: Name })).h
         .set({ name: input.name, updatedAt: sql`now()` })
         .where(eq(tablesTable.id, input.id))
         .returning();
-      await context.auditCall?.(tx);
-      return tableView(tx, table!);
+      const view = await tableView(tx, table!);
+      await context.auditCall?.(tx, view.id);
+      return view;
     })
     .catch(nameTaken("data.table.nameTaken", input.name));
   publish(context.dataEvents, table.id);
@@ -351,7 +353,9 @@ const setPrimitive = memberProcedure
         .set({ primitive: input.primitive, parentFieldId, parentRequired: input.parent?.required ?? false, updatedAt: sql`now()` })
         .where(eq(tablesTable.id, table.id))
         .returning();
-      return tableView(tx, updated!);
+      const view = await tableView(tx, updated!);
+      await context.auditCall?.(tx, view.id);
+      return view;
     });
     publish(context.dataEvents, view.id);
     return view;
@@ -398,7 +402,7 @@ const createField = memberProcedure.input(FieldInput).handler(async ({ input, co
         })
         .returning();
       await touch(tx, input.tableId);
-      await context.auditCall?.(tx);
+      await context.auditCall?.(tx, field!.id);
       return field!;
     })
     .catch(nameTaken("data.field.nameTaken", input.name));
@@ -444,7 +448,7 @@ const updateField = memberProcedure
       .transaction(async (tx) => {
         const field = await lockField(tx, context.access.workspaceId, input.id);
         const updated = await updateFieldIn(tx, field, input, !!context.job);
-        await context.auditCall?.(tx);
+        await context.auditCall?.(tx, field.id);
         return updated;
       })
       .catch(nameTaken("data.field.nameTaken", input.name ?? ""));
@@ -467,8 +471,9 @@ const reorder = memberProcedure
         await tx.update(fieldsTable).set({ position }).where(eq(fieldsTable.id, id));
       }
       await touch(tx, table.id);
-      await context.auditCall?.(tx);
-      return tableView(tx, table);
+      const view = await tableView(tx, table);
+      await context.auditCall?.(tx, view.id);
+      return view;
     });
     publish(context.dataEvents, view.id);
     return view;
