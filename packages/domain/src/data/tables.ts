@@ -189,7 +189,7 @@ const create = memberProcedure.input(z.object({ name: Name })).handler(async ({ 
       await tx.insert(fieldsTable).values({ id: newId("fld"), ownerId: context.actorId, tableId: table!.id, name: "Name", type: "text", position: 0 });
       // Made by a Job: the table joins its rights in the same transaction, or isn't made.
       if (context.job) await joinCreatedTable(tx, context.job, table!.id);
-      await context.pageUsed?.(tx, table!.id);
+      await context.auditCall?.(tx, table!.id);
       return tableView(tx, table!);
     })
     .catch(nameTaken("data.table.nameTaken", input.name));
@@ -234,7 +234,7 @@ const rename = memberProcedure.input(z.object({ id: z.string(), name: Name })).h
         .set({ name: input.name, updatedAt: sql`now()` })
         .where(eq(tablesTable.id, input.id))
         .returning();
-      await context.pageUsed?.(tx);
+      await context.auditCall?.(tx);
       return tableView(tx, table!);
     })
     .catch(nameTaken("data.table.nameTaken", input.name));
@@ -268,7 +268,7 @@ const remove = memberProcedure.input(z.object({ id: z.string() })).handler(async
     await tx.delete(agentTables).where(eq(agentTables.tableId, input.id));
     await tx.delete(tablesTable).where(eq(tablesTable.id, input.id));
     await recordLoss(calledBy(context));
-    await context.pageUsed?.(tx);
+    await context.auditCall?.(tx);
   });
   publish(context.dataEvents, input.id);
 });
@@ -398,7 +398,7 @@ const createField = memberProcedure.input(FieldInput).handler(async ({ input, co
         })
         .returning();
       await touch(tx, input.tableId);
-      await context.pageUsed?.(tx);
+      await context.auditCall?.(tx);
       return field!;
     })
     .catch(nameTaken("data.field.nameTaken", input.name));
@@ -444,7 +444,7 @@ const updateField = memberProcedure
       .transaction(async (tx) => {
         const field = await lockField(tx, context.access.workspaceId, input.id);
         const updated = await updateFieldIn(tx, field, input, !!context.job);
-        await context.pageUsed?.(tx);
+        await context.auditCall?.(tx);
         return updated;
       })
       .catch(nameTaken("data.field.nameTaken", input.name ?? ""));
@@ -467,7 +467,7 @@ const reorder = memberProcedure
         await tx.update(fieldsTable).set({ position }).where(eq(fieldsTable.id, id));
       }
       await touch(tx, table.id);
-      await context.pageUsed?.(tx);
+      await context.auditCall?.(tx);
       return tableView(tx, table);
     });
     publish(context.dataEvents, view.id);
@@ -491,7 +491,7 @@ const retype = memberProcedure.input(z.object({ id: z.string(), type: z.enum(FIE
   if (input.type === "reference") throw new ORPCError("BAD_REQUEST", message("data.field.retypeToReference"));
   const result = await context.db.transaction(async (tx) => {
     const retyped = await retypeIn(tx, await lockField(tx, context.access.workspaceId, input.id), input.type, input.dryRun);
-    await context.pageUsed?.(tx);
+    await context.auditCall?.(tx);
     return retyped;
   });
   if (!input.dryRun) publish(context.dataEvents, result.field.tableId, result.rowIds);
@@ -542,7 +542,7 @@ async function refuseIfParent(tx: Tx, field: FieldRow) {
 const removeField = memberProcedure.input(z.object({ id: z.string() })).handler(async ({ input, context }) => {
   const tableId = await context.db.transaction(async (tx) => {
     const removed = await removeFieldIn(tx, await lockField(tx, context.access.workspaceId, input.id));
-    await context.pageUsed?.(tx);
+    await context.auditCall?.(tx);
     return removed;
   });
   publish(context.dataEvents, tableId);

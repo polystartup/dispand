@@ -51,7 +51,7 @@ const start = memberProcedure
     if (context.job && input.chatSelection) throw new ORPCError("FORBIDDEN", message("auth.ownerOnly"));
     if (context.job && input.skillId) throw new ORPCError("FORBIDDEN", message("workflows.ownerSkill"));
     const runId = await context.engine
-      .startJob(trigger.id, context.actorId, input.timezone, input.skillId, input.chatSelection, context.fromPage, context.pageUsed)
+      .startJob(trigger.id, context.actorId, input.timezone, input.skillId, input.chatSelection, context.fromPage, context.auditCall)
       .catch(engineError);
     if (trigger.config.placement !== "chat") return { runId };
     const [chat] = await context.db

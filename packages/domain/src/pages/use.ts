@@ -31,7 +31,7 @@ export const START_CALLS: Call[] = [starting("jobs_start", "jobs.start", "trigge
  * The procedure behind it then runs with that person's own rights, so a page never gives one.
  * A call that changes something leaves one `page.used` Audit row, a refused or failed one included:
  * who, on which page, and what it changed, by id. The procedure writes it in the transaction that makes
- * the change (`pageUsed`), so a change never stands without it; a refused or failed call changed
+ * the change (`auditCall`), so a change never stands without it; a refused or failed call changed
  * nothing, and its row is written after it.
  */
 export const use = memberProcedure
@@ -79,13 +79,13 @@ export const use = memberProcedure
       if (touched.some((id) => id === null || (scope !== "all" && !scope.includes(id)))) throw notAllowed();
       const starts = START_CALLS.includes(tool);
       // `id`: what the change made or changed, a start's run.
-      const pageUsed = async (tx: Tx, id?: string) => {
+      const auditCall = async (tx: Tx, id?: string) => {
         await recordAudit(tx, starts ? entry("ok", {}, id ?? null) : entry("ok", changedBy(tool as PlatformTool, parsed.data, id, touched[0])));
         written = true;
       };
       const output: unknown = await call(procedureOf(router, tool.path) as never, parsed.data as never, {
         // Its tables go along: what the call writes beyond them (a delete's cleared references) is checked as it writes.
-        context: { ...context, fromPage: input.id, pageTables: scope, ...(changes ? { pageUsed } : {}) } as never,
+        context: { ...context, fromPage: input.id, pageTables: scope, ...(changes ? { auditCall } : {}) } as never,
         path: tool.path.split("."),
       });
       if (starts) return { id: (output as { runId: string }).runId };

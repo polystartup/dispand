@@ -459,7 +459,7 @@ const create = memberProcedure.input(z.object({ tableId: z.string(), values: Val
         values: input.values ?? {},
         actor: actorOf({ ownerId: context.actorId, job: context.job }),
       });
-      if ("row" in result) await context.pageUsed?.(tx, result.row.id);
+      if ("row" in result) await context.auditCall?.(tx, result.row.id);
       return result;
     }),
   );
@@ -481,7 +481,7 @@ const update = memberProcedure.input(z.object({ id: z.string(), values: Values }
         values: input.values,
         actor: actorOf({ ownerId: context.actorId, job: context.job }),
       });
-      if ("row" in result) await context.pageUsed?.(tx, result.row.id);
+      if ("row" in result) await context.auditCall?.(tx, result.row.id);
       return result;
     }),
   );
@@ -636,7 +636,7 @@ const remove = memberProcedure.input(z.object({ ids: z.array(z.string()).min(1).
       deleted.map((r) => r.id),
       { actor, tables: await tablesOfCaller(tx, context), outside },
     );
-    await context.pageUsed?.(tx);
+    await context.auditCall?.(tx);
     return { deleted, cleared };
   });
   if (deleted.length > 0) context.dataEvents.publish({ type: "rows", tableId: tableId!, rowIds: deleted.map((r) => r.id) });
