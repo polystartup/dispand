@@ -233,6 +233,11 @@ export class Chats {
         .set({ chatSelection: { ...choice, pending: true } })
         .where(eq(stepRuns.id, step.id))
         .returning();
+      // Moved off the harness it runs on, its credential is chosen again and may be their own subscription: a turn owed
+      // before, maybe to a runner connecting, isn't given there. Their message, which applies the choice, is its next
+      // turn. One owed while a choice already moved it is theirs (`takeWake`), and stays.
+      const runsOn = step.harness?.id;
+      if (choice.harnessId !== runsOn && (!step.chatSelection?.pending || step.chatSelection.harnessId === runsOn)) await oweSetupWake(tx, run.id, null);
       if (run.snapshot) {
         const { model: _model, effort: _effort, ...snapshot } = run.snapshot;
         await tx
@@ -424,7 +429,8 @@ export class Chats {
    * a turn, as a message would, under the same locks, root and slot. Only a conversation with a setup
    * card wakes, once its chat is quiet (no turn under way, nothing queued or unanswered, its last input not a wake
    * still unanswered) and its root goes on (not paused, not over budget); until then the turn is owed (`oweSetupWake`)
-   * and `wakeOwed` gives it. A chat completed after a quiet while is taken up again, as by a message. True when it woke.
+   * and `wakeOwed` gives it, unless its person moves the chat to another harness meanwhile (`setChatSelection`). A chat
+   * completed after a quiet while is taken up again, as by a message. True when it woke.
    */
   wakeChat(runId: string, event: SetupEvent, actorId: string): Promise<boolean> {
     return inSpan(traces, "engine.chat.wake", { "dispand.run.id": runId }, errorKind, async (span) => {
