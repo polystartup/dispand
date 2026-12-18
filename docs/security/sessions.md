@@ -326,7 +326,8 @@
   in `apps/runner/src/sessions.ts`); the CLI itself still runs with them. A permission question showing one is never
   sent: masked, it would have its approver approve a call other than the one that runs, so the runner refuses the call
   itself and tells the agent why. Only those literal values count: an encoded copy, or a secret the machine's owner
-  configured (a runner tool's env, the CLIs' own logins), shows as the agent wrote it.
+  configured (a runner tool's env, the CLIs' own logins), shows as the agent wrote it. The agent's own words (its replies,
+  the questions it asks) are never masked: they are the conversation as it wrote it.
   In `apps/runner/src/codex/session.ts`, `ITEM_TOOLS` lists every type of item Codex reports, with the name its step
   takes or that it has none (its reasoning), `itemArgs` what each one shows, and `SUBAGENT_CALLS` every call to a
   subagent. Codex reports nothing when a subagent's start is refused or its subagents are listed: those
