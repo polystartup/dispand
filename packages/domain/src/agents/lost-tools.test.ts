@@ -4,7 +4,7 @@ import { call } from "@orpc/server";
 import { eq, sql } from "drizzle-orm";
 import ts from "typescript";
 import { expect, onTestFinished, test, vi } from "vitest";
-import { audit, plugins, skillPackages, tools, workspaceSettings } from "../db/schema.ts";
+import { audit, plugins, type ProposalItem, skillPackages, tools, workspaceSettings } from "../db/schema.ts";
 import { snapshotToolPermissions } from "../platform/proposals.ts";
 import { removePlugin } from "../plugins/test-support.ts";
 import { router } from "../rpc/router.ts";
@@ -162,6 +162,36 @@ test("an action its server stops listing loses its Run, in open sessions too, wi
   await s.save({ toolIds: [s.tool.id], toolPermissions: [{ toolId: s.tool.id, unasked: ["note"] }] });
   s.actions.push(note!);
   await refresh();
+  expect(await s.now()).toEqual(ENDED);
+});
+
+test("an action its server drops and lists again while a proposal waits asks: the proposal, approved, is refused", async () => {
+  const s = await setup();
+  const { db, workspaceId } = s.context;
+  await s.save({ skillPackageIds: [s.packageId], toolIds: [s.tool.id] });
+  const input = { id: s.agent.id, name: "Clerk", harnessId: s.agent.harnessId, systemPrompt: "", skillPackageIds: [s.packageId], toolIds: [s.tool.id] };
+  const freeze = async () => (await snapshotToolPermissions(db, workspaceId, [], { tool: "agents_update", input })) as ProposalItem;
+  // As `callPlatformTool` makes an approved item: its frozen list, and the tools it was frozen for.
+  const apply = async (item: ProposalItem) => {
+    const permissions = item.toolPermissions as { toolId: string; unasked: string[]; target: string }[];
+    const context = { ...s.context, approvedToolTargets: permissions.map(({ toolId, target }) => ({ toolId, target })) };
+    return call(router.agents.update, { ...input, toolPermissions: permissions }, { context });
+  };
+  const refresh = () => call(router.tools.refresh, { id: s.tool.id }, { context: s.context });
+  // A listing that drops nothing changes nothing of a frozen list.
+  const same = await freeze();
+  expect(same.toolPermissions).toMatchObject([{ toolId: s.tool.id, unasked: ["note"] }]);
+  await refresh();
+  await apply(same);
+  expect(await s.now()).toEqual(KEPT);
+  // Dropped and listed again while it waits: the action asks, and the list frozen before can't make it run.
+  const waiting = await freeze();
+  const [note] = s.actions.splice(0, 1);
+  await refresh();
+  s.actions.unshift(note!);
+  await refresh();
+  expect(await s.saved()).toEqual(ENDED);
+  await expect(apply(waiting)).rejects.toMatchObject({ code: "CONFLICT" });
   expect(await s.now()).toEqual(ENDED);
 });
 

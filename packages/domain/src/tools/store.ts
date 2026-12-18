@@ -319,7 +319,10 @@ async function storeListing(db: Db, row: Row, asked: Date, values: Partial<Row>,
   const updated = await db.transaction(async (tx) => {
     const [now] = await tx.select().from(toolsTable).where(eq(toolsTable.id, row.id)).for("update");
     if (!now || !same(now) || (now.refreshedAt && now.refreshedAt > asked)) return now;
-    const [updated] = await tx.update(toolsTable).set(values).where(eq(toolsTable.id, row.id)).returning();
+    // An action it drops is another one if it comes back: a list reviewed before, approved after, is refused (`attach`).
+    const dropped = values.actions && now.actions.some((a) => !now.disabled.includes(a.name) && !values.actions!.some((b) => b.name === a.name));
+    const listing = dropped ? { ...values, permissionRevision: sql`${toolsTable.permissionRevision} + 1` } : values;
+    const [updated] = await tx.update(toolsTable).set(listing).where(eq(toolsTable.id, row.id)).returning();
     if (!values.actions) return updated;
     const by = { workspaceId: now.workspaceId, ownerId: null, actor: { type: "scheduler" as const } };
     for (const agentId of await endUnlistedRuns(tx, updated!)) await recordAgentUpdated(tx, by, agentId, { toolId: row.id, reason: "unlisted" });

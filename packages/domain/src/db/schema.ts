@@ -2002,7 +2002,7 @@ export const tools = pgTable(
     // null `runnerTool`, its plugin's stdio server `pluginComponent`, which the runner starts
     // only as its own record allows (`plugins/servers.ts`).
     kind: text("kind", { enum: TOOL_KINDS }).notNull(),
-    // Retargeting invalidates reviewed grants, even when the tool is later pointed back.
+    // Retargeting, or a listing that drops an action, invalidates reviewed grants, even when the tool is later pointed back or the action listed again.
     permissionRevision: integer("permission_revision").notNull().default(0),
     // With `urlSealed`, the URL's template (with its `${VAR}` placeholders), shown in place of it. Null for a runner tool.
     url: text("url"),

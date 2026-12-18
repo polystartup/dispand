@@ -117,7 +117,8 @@
   will read it (`shown`: GitHub's `owner/repo` made whole, a skill site's index URL; nothing is
   fetched before the approval, and an address that isn't https, or holds credentials, is refused when proposed).
   The snapshot binds the grant to the tool's target and permission revision; retargeting
-  increments the revision atomically, including when pointed back later. Agent writes check
+  increments the revision atomically, including when pointed back later, and so does a listing
+  that drops an action, including when the server lists it again later. Agent writes check
   the binding while holding a shared lock on the tool, so retargeting cannot restore an old grant.
   An item
   may name what an earlier item of the same proposal creates (`{ "$item": n }`, where an id
@@ -597,7 +598,8 @@
     uninstalled), when the tool stands for another server (another address, transport or runner tool, or a move to another runner:
     `askAgain`), or when its server stops listing the action, it becomes an Ask in that same transaction: given back, or pointed back, the action asks, and
     no default makes it run. A listing that ends some writes an `agent.updated` Audit row for each agent (`reason`: `unlisted`), and one asked at an address the tool has
-    left, or before the last one stored, changes nothing. While the agent keeps the tool in some way, it keeps its Runs. An action turned off for everyone
+    left, or before the last one stored, changes nothing. A listing that drops an action also changes the tool's permission revision: a list a
+    proposal froze before it is refused when approved, even once the action is listed again, and under strict permissions every Run of the tool asks. While the agent keeps the tool in some way, it keeps its Runs. An action turned off for everyone
     isn't concerned: its Run waits for it to be turned on.
   - **An Ask someone set is kept**, like any choice: the tool taken away and added again doesn't make it run.
   - **A list of Runs never gets past an Off.** A proposal that names an action which is Off is refused as it is made, and one turned Off since stays Off when
