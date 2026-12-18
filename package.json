@@ -8,7 +8,7 @@
   "scripts": {
     "dev": "pnpm --filter @dispand/web dev",
     "format": "prettier --write .",
-    "lint": "prettier --check . && oxlint --deny-warnings && depcruise apps packages && knip",
+    "lint": "prettier --check . && oxlint --deny-warnings && depcruise apps packages && knip && node scripts/check-user-docs.ts",
     "lint:types": "oxlint --type-aware --deny-warnings",
     "typecheck": "pnpm -r typecheck",
     "test": "pnpm -r test",
@@ -28,6 +28,7 @@
     "oxlint": "1.96.0",
     "oxlint-tsgolint": "7.0.2009",
     "prettier": "^3.10.2",
-    "typescript": "^6.0.3"
+    "typescript": "^6.0.3",
+    "yaml": "^2.9.1"
   }
 }
