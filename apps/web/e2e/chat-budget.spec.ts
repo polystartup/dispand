@@ -61,7 +61,8 @@ test("a chat paused at its agent's budget says why, and a manager's top-up on a 
     await input.fill("One more thing.");
     await chat.getByRole("button", { name: "Send", exact: true }).click();
     const notice = chat.getByRole("status").filter({ hasText: "Your message is kept." });
-    await expect(notice).toContainText("Paused: Budgeted reached its daily budget");
+    await expect(notice).toContainText("Paused: Budgeted's daily budget");
+    await expect(notice).toContainText("has too little left for the next call.");
     await expect(notice).toContainText("The reply comes at midnight");
     const field = chat.getByRole("textbox", { name: "Top-up for today" });
     await expect(field).toBeVisible();

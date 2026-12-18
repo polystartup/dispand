@@ -205,6 +205,12 @@ test("a Job held by a budget not spent yet says only its next call doesn't fit",
   const short = { kind: "deliver", paused: "budget", need: 20_000 };
   await job(owner, "run_short", harnessId, [{ pendingAction: short }]);
   expect((await call(router.spending.job, { runId: "run_short" }, { context: owner })).holds).toMatchObject([{ scope: "agent", never: false, short: true }]);
+  // Told once for two steps; a step whose call needs more than the whole day makes it `never`, not `short`.
+  await job(owner, "run_both", harnessId, [{ pendingAction: short }, { pendingAction: short }]);
+  expect((await call(router.spending.job, { runId: "run_both" }, { context: owner })).holds).toMatchObject([{ never: false, short: true }]);
+  await job(owner, "run_mixed", harnessId, [{ pendingAction: short }, { pendingAction: { ...short, need: 2_000_000 } }]);
+  expect((await call(router.spending.job, { runId: "run_mixed" }, { context: owner })).holds[0]).toMatchObject({ never: true });
+  expect((await call(router.spending.job, { runId: "run_mixed" }, { context: owner })).holds[0]).not.toHaveProperty("short");
   // Once the day is spent, it is reached again.
   await owner.db.update(spending).set({ settledMicros: 1_000_000 });
   expect((await call(router.spending.job, { runId: "run_short" }, { context: owner })).holds[0]).not.toHaveProperty("short");
