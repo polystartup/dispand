@@ -8,15 +8,35 @@ import { createI18n } from "../../lib/i18n.ts";
 import { ChatSessions } from "../../lib/chat-sessions.tsx";
 import { ChatSessionsContext } from "../../lib/chat-sessions-context.ts";
 
-const navigate = vi.hoisted(() => vi.fn());
 vi.mock("../../lib/api.ts", async () => (await import("../../test/fake-api.ts")).apiModule());
 const { fake } = await import("../../test/fake-api.ts");
 vi.mock("@tanstack/react-router", () => ({
-  Link: ({ to, params, children }: { to: string; params?: { pageId: string }; children: React.ReactNode }) => (
-    <a href={params ? to.replace("$pageId", params.pageId) : to}>{children}</a>
+  Link: ({
+    to,
+    params,
+    search,
+    onClick,
+    children,
+  }: {
+    to: string;
+    params?: { pageId: string };
+    search?: { run: string };
+    onClick?: () => void;
+    children: React.ReactNode;
+  }) => (
+    <a
+      href={(params ? to.replace("$pageId", params.pageId) : to) + (search ? `?run=${search.run}` : "")}
+      onClick={(event) => {
+        // jsdom doesn't navigate.
+        event.preventDefault();
+        onClick?.();
+      }}
+    >
+      {children}
+    </a>
   ),
   retainSearchParams: () => () => ({}),
-  useNavigate: () => navigate,
+  useNavigate: () => vi.fn(),
 }));
 vi.mock("./UserMenu.tsx", () => ({ UserMenu: () => null }));
 vi.mock("./SidebarConversations.tsx", () => ({ SidebarConversations: () => <section aria-label="Conversations" /> }));
@@ -65,9 +85,11 @@ test.each([
     expect(nav.queryByRole("heading", { name: "Pages" })).toBeNull();
     await user.click(screen.getByRole("button", { name: search }));
     expect(onSearch).toHaveBeenCalledOnce();
-    await user.click(nav.getByRole("button", { name: fresh }));
+    // A link: a click before the page is hydrated still goes there.
+    const start = nav.getByRole("link", { name: fresh });
+    expect(start.getAttribute("href")).toBe("/assistant?run=new");
+    await user.click(start);
     expect(onNavigate).toHaveBeenCalledOnce();
-    expect(navigate).toHaveBeenCalledWith({ to: "/assistant", search: { run: "new" } });
     expect(sessions.get("assistant:stem", { runId: null, onRunStarted: () => {} })).not.toBe(original);
     expect(sessions.get("assistant:other", { runId: null, onRunStarted: () => {} })).toBe(other);
   },

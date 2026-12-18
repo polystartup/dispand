@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { Link, useNavigate } from "@tanstack/react-router";
+import { Link } from "@tanstack/react-router";
 import { FileText, Search, SquarePen } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { orpc } from "../../lib/api.ts";
@@ -27,7 +27,6 @@ export function Sidebar({
   const pages = useQuery(orpc.pages.list.queryOptions());
   const pinned = pages.data?.flatMap((p) => (p.pinnedAt ? [{ ...p, pinnedAt: p.pinnedAt }] : [])).sort((a, b) => a.pinnedAt.getTime() - b.pinnedAt.getTime());
   const sessions = useChatSessions();
-  const navigate = useNavigate();
   return (
     <div className="flex h-full flex-col px-3 pb-3 pt-4">
       <div className="spectrum-header relative mb-2 flex items-center justify-between px-3 pb-3">
@@ -45,18 +44,19 @@ export function Sidebar({
         </button>
       </div>
       <nav aria-label={t("main")} className="-m-1.5 min-h-0 flex-1 overflow-y-auto p-1.5">
-        <button
-          type="button"
+        {/* A link, not a button: a click before the page is hydrated still goes there. */}
+        <Link
+          to="/assistant"
+          search={{ run: NEW_CONVERSATION }}
           className={`${row} mb-1 font-medium`}
           onClick={() => {
             sessions.newAssistantConversation();
             onNavigate();
-            void navigate({ to: "/assistant", search: { run: NEW_CONVERSATION } });
           }}
         >
           <SquarePen size={17} className="text-accent" aria-hidden />
           {t("assistant:newConversation")}
-        </button>
+        </Link>
         <InboxRow onNavigate={onNavigate} />
         {pinned?.map((p) => (
           <Link key={p.id} to="/p/$pageId" params={{ pageId: p.id }} className={`${row} mt-1`} activeProps={active} onClick={onNavigate}>
