@@ -226,10 +226,10 @@ export class DiscoverFailed extends Error {
 }
 
 /**
- * `value` with each of `secrets` (the server's `env` values, 4 characters or more) replaced by
- * "••••" in every string and key: the server has them, and may echo them in what it lists.
+ * `value` with each of `secrets` (the server's `env` values, 4 characters or more; a session's tokens, `sessions.ts`)
+ * replaced by "••••" in every string and key: the server has them, and may echo them in what it lists.
  */
-function redact<T>(value: T, secrets: string[]): T {
+export function redact<T>(value: T, secrets: string[]): T {
   if (secrets.length === 0) return value;
   const clean = (v: unknown): unknown => {
     if (typeof v === "string") return secrets.reduce((text, secret) => text.replaceAll(secret, "••••"), v);

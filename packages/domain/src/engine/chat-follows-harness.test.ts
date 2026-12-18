@@ -1,4 +1,4 @@
-import { type HarnessEvent, PROTOCOL_VERSION, SESSION_NOT_RUNNING, STEERED_START_PROTOCOL } from "@dispand/runner-protocol";
+import { type HarnessEvent, OLDEST_PROTOCOL_VERSION, PROTOCOL_VERSION, SESSION_NOT_RUNNING, STEERED_START_PROTOCOL } from "@dispand/runner-protocol";
 import { call } from "@orpc/server";
 import { and, eq, isNotNull } from "drizzle-orm";
 import { expect, onTestFinished, test, vi } from "vitest";
@@ -183,7 +183,7 @@ test.each([
   await c.move(c.newRunner);
   await c.context.db
     .update(runners)
-    .set({ revokedAt: new Date(), protocolVersion: PROTOCOL_VERSION - 1 })
+    .set({ revokedAt: new Date(), protocolVersion: OLDEST_PROTOCOL_VERSION - 1 })
     .where(eq(runners.id, c.oldRunner));
   await c.engine.sendChat(c.runId, "Third", undefined, [], continueChat);
   await freshOnNewRunner(c, "Third");

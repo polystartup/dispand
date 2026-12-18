@@ -1,4 +1,4 @@
-import { PluginOperation, PROTOCOL_VERSION } from "@dispand/runner-protocol";
+import { PluginOperation, PROTOCOL_VERSION, servedProtocol } from "@dispand/runner-protocol";
 import { ORPCError } from "@orpc/server";
 import { and, asc, eq, isNull } from "drizzle-orm";
 import { z } from "zod";
@@ -38,12 +38,12 @@ const create = managerProcedure.input(z.object({ name: Name })).handler(async ({
 
 /**
  * A runner's kind, from its stored row: the container runner reports `sandboxed` at each hello. A
- * runner without it is the bare install only if its last hello was at this protocol (older ones
- * never reported it); any other (never connected, or older) is of unknown kind, never taken as bare.
+ * runner without it is the bare install only if its last hello was at a protocol the hub takes (older
+ * ones never reported it); any other (never connected, or older) is of unknown kind, never taken as bare.
  */
 export function runnerKind(row: { clis: { sandboxed?: boolean }; protocolVersion: number | null }): "container" | "bare" | "unknown" {
   if (row.clis.sandboxed) return "container";
-  return row.protocolVersion === PROTOCOL_VERSION ? "bare" : "unknown";
+  return row.protocolVersion !== null && servedProtocol(row.protocolVersion) ? "bare" : "unknown";
 }
 
 /**
@@ -75,7 +75,7 @@ export async function workspaceRunners(context: { db: Db; hub: RunnerHub; auth: 
       const r = { ...row, kind: runnerKind({ clis: row.clis, protocolVersion }), runnerUpdate: await context.hub.updates.status(row.id) };
       const runner = context.hub.isOnline(r.id)
         ? { ...r, status: "online" as const }
-        : protocolVersion !== null && protocolVersion !== PROTOCOL_VERSION
+        : protocolVersion !== null && !servedProtocol(protocolVersion)
           ? {
               ...r,
               status: "outdated" as const,

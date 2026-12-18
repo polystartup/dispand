@@ -27,6 +27,7 @@ import {
   REQUEST_APPROVAL_ARGUMENTS,
   REQUEST_APPROVAL_DESCRIPTION,
   TOOL_TEXTS,
+  toolArgs,
   type UsageLogin,
 } from "@dispand/runner-protocol";
 import { ambiguousServer, ambiguousServerError, reservedTaken, reservedTakenError } from "./mcp.ts";
@@ -908,7 +909,8 @@ function claudeMessages(ctx: {
       for (const block of msg.message.content) {
         if (block.type !== "tool_use") continue;
         toolNames.set(block.id, block.name);
-        emit({ type: "tool", name: block.name, status: "started" });
+        const args = toolArgs(block.input);
+        emit({ type: "tool", name: block.name, status: "started", ...(args.length ? { args } : {}) });
       }
     } else if (msg.type === "user" && Array.isArray(msg.message.content)) {
       for (const block of msg.message.content) {

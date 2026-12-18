@@ -268,6 +268,15 @@ const runnerMessages: RunnerToServer[] = [
       { type: "text", delta: "Next", newMessage: true },
       { type: "tool", name: "Bash", status: "started" },
       {
+        type: "tool",
+        name: "Bash",
+        status: "started",
+        args: [
+          { name: "command", value: "pnpm test" },
+          { name: "content", value: "x", cut: true },
+        ],
+      },
+      {
         type: "question",
         questionId: "q1",
         payload: {

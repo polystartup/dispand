@@ -174,25 +174,85 @@ test("a scoped Codex denial stops the session instead of pretending later automa
   expect(s.events).toContainEqual({ type: "error", message: CODEX_DENIAL_UNSUPPORTED });
 });
 
-test("a Codex session's tools are reported by name alone, its calls to its subagents included", async () => {
+test("a Codex session's tools are reported with what they were given, never what came back, its calls to its subagents included", async () => {
   const collab = { type: "collabAgentToolCall", status: "completed", senderThreadId: "thr_1", receiverThreadIds: ["thr_sub"], model: null };
-  const states = { thr_sub: { status: "completed", message: "SECRET" } };
-  const activity = { type: "subAgentActivity", agentThreadId: "thr_sub", agentPath: "/root/SECRET", model: null, reasoningEffort: null };
+  const states = { thr_sub: { status: "completed", message: "BACK" } };
+  const activity = { type: "subAgentActivity", agentThreadId: "thr_sub", agentPath: "/root/BACK", model: null, reasoningEffort: null };
   // As Codex 0.174.0 and 0.178.0 send them, `mcpToolCall` and `dynamicToolCall` from its protocol.
   const items = [
-    { type: "webSearch", id: "ws_1", query: "SECRET", action: { type: "search", query: "SECRET", queries: null }, results: null },
-    { type: "imageView", id: "exec-1", path: "/tmp/SECRET.png" },
-    { type: "imageGeneration", id: "exec-2", status: "completed", revisedPrompt: "SECRET", result: "SECRET", failure: null, generationId: null },
-    { type: "mcpToolCall", id: "m_1", server: "notes", tool: "search", status: "completed", arguments: { q: "SECRET" }, result: null, error: null },
-    { type: "dynamicToolCall", id: "d_1", tool: "ask", status: "completed", arguments: { q: "SECRET" }, contentItems: null, success: true },
-    ...["spawnAgent", "wait", "sendInput", "closeAgent", "resumeAgent"].map((tool) => ({ ...collab, id: tool, tool, prompt: "SECRET", agentsStates: states })),
+    { type: "webSearch", id: "ws_1", query: "dispand docs", action: { type: "search", query: "dispand docs", queries: null }, results: ["BACK"] },
+    { type: "imageView", id: "exec-1", path: "/tmp/chart.png" },
+    { type: "imageGeneration", id: "exec-2", status: "completed", revisedPrompt: "a blue chart", result: "BACK", failure: null, generationId: null },
+    {
+      type: "mcpToolCall",
+      id: "m_1",
+      server: "notes",
+      tool: "search",
+      status: "completed",
+      arguments: { q: "invoices", limit: 3 },
+      result: "BACK",
+      error: null,
+    },
+    { type: "dynamicToolCall", id: "d_1", tool: "ask", status: "completed", arguments: { q: "who?" }, contentItems: ["BACK"], success: true },
+    {
+      type: "commandExecution",
+      id: "c_1",
+      command: "pnpm test",
+      cwd: "/work/run",
+      status: "completed",
+      commandActions: [],
+      aggregatedOutput: "BACK",
+      exitCode: 0,
+      durationMs: 9,
+    },
+    {
+      type: "fileChange",
+      id: "f_1",
+      status: "completed",
+      changes: [
+        { path: "a.ts", kind: { type: "update", move_path: "b.ts" }, diff: "BACK" },
+        { path: "c.ts", kind: { type: "add" }, diff: "BACK" },
+      ],
+    },
+    ...["spawnAgent", "wait", "sendInput", "closeAgent", "resumeAgent"].map((tool) => ({
+      ...collab,
+      id: tool,
+      tool,
+      prompt: tool === "spawnAgent" ? "fix the test" : null,
+      agentsStates: states,
+    })),
     ...["started", "interacted", "interrupted", "completed"].map((kind) => ({ ...activity, id: kind, kind })),
   ];
-  const names = [
-    ...["WebSearch", "ViewImage", "ImageGeneration", "mcp__notes__search", "ask"],
-    ...["Agent", "WaitAgent", "SendMessage", "CloseAgent", "ResumeAgent"],
+  const calls: [string, unknown[]?][] = [
+    ["WebSearch", [{ name: "query", value: "dispand docs" }]],
+    ["ViewImage", [{ name: "path", value: "/tmp/chart.png" }]],
+    ["ImageGeneration", [{ name: "prompt", value: "a blue chart" }]],
+    [
+      "mcp__notes__search",
+      [
+        { name: "q", value: "invoices" },
+        { name: "limit", value: "3" },
+      ],
+    ],
+    ["ask", [{ name: "q", value: "who?" }]],
+    [
+      "Shell",
+      [
+        { name: "command", value: "pnpm test" },
+        { name: "cwd", value: "/work/run" },
+      ],
+    ],
+    [
+      "FileChange",
+      [
+        { name: "update", value: "a.ts → b.ts" },
+        { name: "add", value: "c.ts" },
+      ],
+    ],
+    ["Agent", [{ name: "prompt", value: "fix the test" }]],
+    ...["WaitAgent", "SendMessage", "CloseAgent", "ResumeAgent"].map((name): [string] => [name]),
     // `completed`: the subagent ended by itself.
-    ...["Agent", "SendMessage", "InterruptAgent"],
+    ...["Agent", "SendMessage", "InterruptAgent"].map((name): [string] => [name]),
   ];
   const s = await run({
     turns: [
@@ -200,8 +260,13 @@ test("a Codex session's tools are reported by name alone, its calls to its subag
     ],
   });
   await s.ended();
-  expect(s.events.filter((e) => e.type === "tool")).toEqual(names.flatMap((name) => ["started", "done"].map((status) => ({ type: "tool", name, status }))));
-  expect(JSON.stringify(s.events)).not.toContain("SECRET");
+  expect(s.events.filter((e) => e.type === "tool")).toEqual(
+    calls.flatMap(([name, args]) => [
+      { type: "tool", name, status: "started", ...(args ? { args } : {}) },
+      { type: "tool", name, status: "done" },
+    ]),
+  );
+  expect(JSON.stringify(s.events)).not.toContain("BACK");
 });
 
 test("a session starts a thread with Dispand's profile and instructions, streams its turn and ends with its last message", async () => {
@@ -210,8 +275,8 @@ test("a session starts a thread with Dispand's profile and instructions, streams
       [
         { notify: "item/agentMessage/delta", params: { threadId: "$THREAD", turnId: "$TURN", itemId: "m", delta: "Hel" } },
         { notify: "item/agentMessage/delta", params: { threadId: "$THREAD", turnId: "$TURN", itemId: "m", delta: "lo" } },
-        { notify: "item/started", params: { threadId: "$THREAD", item: { type: "commandExecution", id: "c1", command: "ls" } } },
-        { notify: "item/completed", params: { threadId: "$THREAD", item: { type: "commandExecution", id: "c1", command: "ls" } } },
+        { notify: "item/started", params: { threadId: "$THREAD", item: { type: "commandExecution", id: "c1", command: "ls", cwd: "/work" } } },
+        { notify: "item/completed", params: { threadId: "$THREAD", item: { type: "commandExecution", id: "c1", command: "ls", cwd: "/work" } } },
         // A subagent's own items stay inside it.
         { notify: "item/agentMessage/delta", params: { threadId: "thr_sub", turnId: "x", itemId: "s", delta: "sub" } },
         // Each agent message item is a message of its own (#475).
@@ -227,7 +292,15 @@ test("a session starts a thread with Dispand's profile and instructions, streams
     { type: "turn-start", turnId: "turn_0", interruptible: true },
     { type: "text", delta: "Hel", newMessage: true },
     { type: "text", delta: "lo" },
-    { type: "tool", name: "Shell", status: "started" },
+    {
+      type: "tool",
+      name: "Shell",
+      status: "started",
+      args: [
+        { name: "command", value: "ls" },
+        { name: "cwd", value: "/work" },
+      ],
+    },
     { type: "tool", name: "Shell", status: "done" },
     { type: "text", delta: "Hello", newMessage: true },
     { type: "result", text: "Hello" },

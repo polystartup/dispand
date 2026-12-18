@@ -24,8 +24,9 @@
   characters, 15 minutes); the runner trades it at `POST /runner/pair` (public) for a token
   (32 random bytes, stored as SHA-256). It then dials `/runner/ws` with
   `Authorization: Bearer <token>` and `Dispand-Protocol: <version>` (`PROTOCOL_VERSION`, bumped by
-  every change an older runner can't parse or honor; a test fails on most changes to the messages'
-  schemas until `PROTOCOL_DIGEST`, beside it, is set again). An older runner is refused with 426 "update
+  every change to the messages; a test fails on most changes to their schemas until `PROTOCOL_DIGEST`,
+  beside it, is set again). The hub takes every version from `OLDEST_PROTOCOL_VERSION` (raised with a
+  change an older runner can't parse or honor) to its own. An older runner is refused with 426 "update
   the runner" and its version recorded (`runners.protocol_version`; runners seen before protocol 2
   were set to 1 by migration 0009), so `runners.list` reports it `outdated` with what updates it in
   place: the runner image built from the server's commit (`runners/image.ts`, `sha-<7 characters>`;

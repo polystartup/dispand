@@ -3,6 +3,7 @@ import { basename, dirname, join } from "node:path";
 import {
   atLeast,
   GRANT_ENDED,
+  type Answer,
   type HarnessEvent,
   JOB_FILES_PATH,
   JOB_SERVER_NAME,
@@ -22,7 +23,7 @@ import { codexRequired, RESTRICTED_CODEX } from "./codex/version.ts";
 import { writeDurable } from "./durable.ts";
 import type { RunnerConfig } from "./config.ts";
 import type { HarnessSession } from "./outcome.ts";
-import { codexMcpServers, mcpConfigFor, ToolRefused, withJobServer } from "./mcp.ts";
+import { codexMcpServers, mcpConfigFor, redact, ToolRefused, withJobServer } from "./mcp.ts";
 import { fetchPlugin, type Launch, launchPluginServer } from "./plugin-servers.ts";
 import { fetchPackages, removeSkills, sessionPluginsDir, type SkillPackage, writeSkills } from "./skills.ts";
 import { resolveWorkdir } from "./workdir.ts";
@@ -164,6 +165,26 @@ async function removed(worker: Worker, named: string): Promise<void> {
       await new Promise((r) => setTimeout(r, 5000));
     }
   }
+}
+
+/** The answer to a permission question that shows one of the session's tokens, which nobody is asked. */
+export const TOKEN_SHOWN = {
+  kind: "permission",
+  decision: "deny",
+  message: "Refused: this call shows a token Dispand gave this session, which nobody may see. Use it without writing its value.",
+} satisfies Answer;
+
+/**
+ * What Dispand is told of `event`: each of `tokens` replaced by "••••" in a tool call's arguments (the CLI still runs with
+ * them), and nothing of a permission question showing one, refused with `refuse` instead: its approver would see the token,
+ * or approve a call other than the one that runs (`sessions.md`).
+ */
+export function outgoing(event: HarnessEvent, tokens: (string | undefined)[], refuse: (questionId: string) => void): HarnessEvent | undefined {
+  const known = tokens.filter((t): t is string => !!t);
+  if (event.type === "tool" && event.args) return { ...event, args: redact(event.args, known) };
+  if (event.type !== "question" || event.payload.kind !== "permission") return event;
+  if (JSON.stringify(redact(event.payload, known)) === JSON.stringify(event.payload)) return event;
+  refuse(event.questionId);
 }
 
 /**
@@ -530,6 +551,7 @@ export class Sessions {
     let unproven = false;
     /** Set when this start's own worker retired between turns (its grant ended). */
     let retired = false;
+    let relay: GrantRelay | undefined;
     const emit = (event: HarnessEvent) => {
       if (event.type === "error" && retired) return;
       if (event.type === "turn-end") this.idle.add(start.sessionId);
@@ -543,7 +565,9 @@ export class Sessions {
       }
       if (event.type === "result") outcome = "succeeded";
       if (event.type === "error") outcome = "failed";
-      this.emit(start.sessionId, event);
+      // Nothing it reports shows the tokens Dispand gave it (its Job's, its grant's relay's) or the runner's own.
+      const out = outgoing(event, [start.jobToken, relay?.token, this.options.skills?.token], (id) => this.live.get(start.sessionId)?.answer(id, TOKEN_SHOWN));
+      if (out) this.emit(start.sessionId, out);
     };
     // Stopping: nothing starts, and nothing is reported (Dispand starts it again after the restart).
     if (this.shuttingDown) return;
@@ -651,7 +675,6 @@ export class Sessions {
     this.starting.set(start.sessionId, start);
     let created: string | undefined;
     let worker: Worker | undefined;
-    let relay: GrantRelay | undefined;
     let sessionTools: SessionTools | undefined;
     let program: Awaited<ReturnType<CodexCopies["use"]>> | undefined;
     const pluginWorkers: { remove(): Promise<void> }[] = [];

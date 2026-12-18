@@ -1,4 +1,4 @@
-import { PROTOCOL_VERSION } from "@dispand/runner-protocol";
+import { OLDEST_PROTOCOL_VERSION, PROTOCOL_VERSION } from "@dispand/runner-protocol";
 import { call } from "@orpc/server";
 import { eq } from "drizzle-orm";
 import { expect, test } from "vitest";
@@ -47,7 +47,7 @@ test("system › the workspace's runners, each with the protocol it last connect
   const old = await runnerWithClis(a, "Old");
   await a.db
     .update(runners)
-    .set({ protocolVersion: PROTOCOL_VERSION - 1 })
+    .set({ protocolVersion: OLDEST_PROTOCOL_VERSION - 1 })
     .where(eq(runners.id, old.runnerId));
   const revoked = await runnerWithClis(a, "Revoked");
   await a.db.update(runners).set({ revokedAt: new Date() }).where(eq(runners.id, revoked.runnerId));
@@ -56,7 +56,7 @@ test("system › the workspace's runners, each with the protocol it last connect
   expect(status.protocolVersion).toBe(PROTOCOL_VERSION);
   expect(status.runners).toEqual([
     { id: never.runnerId, name: "Never connected", status: "offline", protocolVersion: null, lastSeenAt: expect.any(Date) },
-    { id: old.runnerId, name: "Old", status: "outdated", protocolVersion: PROTOCOL_VERSION - 1, lastSeenAt: expect.any(Date) },
+    { id: old.runnerId, name: "Old", status: "outdated", protocolVersion: OLDEST_PROTOCOL_VERSION - 1, lastSeenAt: expect.any(Date) },
   ]);
   expect((await call(router.system.status, undefined, { context: b })).runners.map((r) => r.name)).toEqual(["Elsewhere"]);
 });

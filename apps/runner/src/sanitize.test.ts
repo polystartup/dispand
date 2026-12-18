@@ -1,4 +1,4 @@
-import { HarnessEvent, type QuestionPayload } from "@dispand/runner-protocol";
+import { HarnessEvent, MAX_TOOL_ARG, type QuestionPayload } from "@dispand/runner-protocol";
 import { expect, test } from "vitest";
 import { fitsWhole, FRAME_BUDGET, protocolEvents, protocolString } from "./sanitize.ts";
 
@@ -36,7 +36,7 @@ const choice: QuestionPayload = {
 const cases: Record<HarnessEvent["type"], unknown> = {
   "cli-session": { type: "cli-session", cliSessionId: bad(300) },
   text: { type: "text", delta: huge },
-  tool: { type: "tool", name: bad(300), status: "started" },
+  tool: { type: "tool", name: bad(300), status: "started", args: Array.from({ length: 45 }, () => ({ name: bad(300), value: huge })) },
   question: { type: "question", questionId: bad(300), payload: choice },
   "turn-start": { type: "turn-start", turnId: "turn_1", interruptible: true },
   "turn-end": { type: "turn-end", turnId: "turn_1", held: true },
@@ -84,6 +84,29 @@ test.each([...Object.entries(cases), ...more])("%s comes out as events the proto
     expect(HarnessEvent.safeParse(e).success).toBe(true);
     expect(Buffer.byteLength(JSON.stringify(e))).toBeLessThanOrEqual(FRAME_BUDGET);
   }
+});
+
+test("a call's arguments keep their order, a value past its maximum or the frame cut and marked", () => {
+  const args = [
+    { name: "command", value: "pnpm test" },
+    { name: "content", value: "é".repeat(MAX_TOOL_ARG + 1) },
+  ];
+  expect(protocolEvents({ type: "tool", name: "Bash", status: "started", args: args.slice(0, 1) })).toEqual([
+    { type: "tool", name: "Bash", status: "started", args: args.slice(0, 1) },
+  ]);
+  expect(protocolEvents({ type: "tool", name: "Write", status: "started", args })).toEqual([
+    { type: "tool", name: "Write", status: "started", args: [args[0], { name: "content", value: "é".repeat(MAX_TOOL_ARG), cut: true }] },
+  ]);
+  // Thirty values each at their maximum, six JSON bytes a character, don't fit one frame: each keeps less, marked.
+  const [wide] = protocolEvents({
+    type: "tool",
+    name: "Write",
+    status: "started",
+    args: Array.from({ length: 30 }, (_, i) => ({ name: `a${i}`, value: "\u0001".repeat(MAX_TOOL_ARG) })),
+  });
+  expect(wide!.type === "tool" && wide.args!.every((a) => a.cut && a.value.length < MAX_TOOL_ARG)).toBe(true);
+  // An empty list is no list.
+  expect(protocolEvents({ type: "tool", name: "Bash", status: "started", args: [] })).toEqual([{ type: "tool", name: "Bash", status: "started" }]);
 });
 
 test("long text is split, not cut: the deltas add up to the sanitized text", () => {

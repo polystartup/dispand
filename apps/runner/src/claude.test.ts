@@ -1648,6 +1648,52 @@ test("a CLI that exits after a result, with outputs still expected, is a termina
   expect(events).toEqual([{ type: "error", message: "the CLI exited before the session finished" }]);
 });
 
+test("a tool call goes out with what it was given, its command, path or search first", async () => {
+  const fake = fakeQuery(async function* ({ next }) {
+    await next();
+    const calls = [
+      { name: "Bash", input: { description: "Run the tests", command: "pnpm test" } },
+      { name: "Read", input: { limit: 20, file_path: "src/a.ts" } },
+      { name: "TodoWrite", input: {} },
+    ];
+    for (const [i, call] of calls.entries()) {
+      yield {
+        type: "assistant",
+        parent_tool_use_id: null,
+        message: { content: [{ type: "tool_use", id: `tu_${i}`, ...call }] },
+      } as unknown as SDKMessage;
+    }
+    yield result();
+    await next();
+  });
+  const { events, session } = run(start, fake.query);
+  await vi.waitFor(() => expect(events.at(-1)).toEqual(expect.objectContaining({ type: "turn-end" })));
+  expect(events.filter((e) => e.type === "tool")).toEqual([
+    {
+      type: "tool",
+      name: "Bash",
+      status: "started",
+      args: [
+        { name: "command", value: "pnpm test" },
+        { name: "description", value: "Run the tests" },
+      ],
+    },
+    {
+      type: "tool",
+      name: "Read",
+      status: "started",
+      args: [
+        { name: "file_path", value: "src/a.ts" },
+        { name: "limit", value: "20" },
+      ],
+    },
+    // Nothing given: no list.
+    { type: "tool", name: "TodoWrite", status: "started" },
+  ]);
+  session.close();
+  await session.done;
+});
+
 test("finished tool calls leave nothing behind", async () => {
   const fake = fakeQuery(async function* ({ next }) {
     await next();

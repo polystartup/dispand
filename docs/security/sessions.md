@@ -318,11 +318,20 @@
   **Codex** takes no such list: `OUTSIDE` in `apps/runner/src/codex/config.ts` turns off its apps (the account's
   connectors, cloud automations and shared pages), the user's browser and desktop, and memories of other sessions. Its
   subagent tools see only the session's own thread tree.
-  On both CLIs, each call of a tool the session keeps is a step in its chat with the tool's name alone: never the query, the
-  path, the image, a subagent's task or what came back (an approval shows what it asks about). In
-  `apps/runner/src/codex/session.ts`, `ITEM_TOOLS` lists every type of item Codex reports, with the name its step takes or
-  that it has none (its reasoning), and `SUBAGENT_CALLS` every call to a subagent. Codex reports nothing when a subagent's
-  start is refused or its subagents are listed: those leave no step.
+  On both CLIs, each call of a tool the session keeps is a step in its chat with the tool's name and what it was given
+  (protocol 48): the command, the path, the query, a subagent's task, an MCP action's arguments, never what came back (an
+  approval shows what it asks about). They are the conversation's content: whoever reads it reads them, and they never go
+  to telemetry, Audit or logs. The tokens Dispand gave the session (its Job's, its grant's relay's) and the runner's own
+  are replaced with `••••` wherever they appear in a call's arguments, before the event leaves the runner (`outgoing`
+  in `apps/runner/src/sessions.ts`); the CLI itself still runs with them. A permission question showing one is never
+  sent: masked, it would have its approver approve a call other than the one that runs, so the runner refuses the call
+  itself and tells the agent why. Only those literal values count: an encoded copy, or a secret the machine's owner
+  configured (a runner tool's env, the CLIs' own logins), shows as the agent wrote it. The agent's own words (its replies,
+  the questions it asks) are never masked: they are the conversation as it wrote it.
+  In `apps/runner/src/codex/session.ts`, `ITEM_TOOLS` lists every type of item Codex reports, with the name its step
+  takes or that it has none (its reasoning), `itemArgs` what each one shows, and `SUBAGENT_CALLS` every call to a
+  subagent. Codex reports nothing when a subagent's start is refused or its subagents are listed: those
+  leave no step.
   In the container image the same holds, and the account is out of reach anyway: a worker's only way to the provider is
   a forwarder or relay that sends model calls alone (above), and its home is fresh.
   Tests: `claude-parts.test.ts` (the list and the settings), `claude-verdict.test.ts` ("a subagent (%s) runs inside the
