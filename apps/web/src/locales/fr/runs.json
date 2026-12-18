@@ -127,6 +127,14 @@
     "trigger_month": "En pause : son déclencheur {{name}} a atteint son budget mensuel ({{amount}}).",
     "jobLimit": "En pause : ce Job a atteint sa limite par Job de {{amount}}."
   },
+  "pausedShort": {
+    "workspace_day": "En pause : il reste trop peu du budget quotidien de cet espace de travail ({{amount}}) pour le prochain appel.",
+    "workspace_month": "En pause : il reste trop peu du budget mensuel de cet espace de travail ({{amount}}) pour le prochain appel.",
+    "agent_day": "En pause : il reste trop peu du budget quotidien de {{name}} ({{amount}}) pour le prochain appel.",
+    "agent_month": "En pause : il reste trop peu du budget mensuel de {{name}} ({{amount}}) pour le prochain appel.",
+    "trigger_day": "En pause : il reste trop peu du budget quotidien de son déclencheur {{name}} ({{amount}}) pour le prochain appel.",
+    "trigger_month": "En pause : il reste trop peu du budget mensuel de son déclencheur {{name}} ({{amount}}) pour le prochain appel."
+  },
   "goesOn": {
     "manager": "Ce Job reprend {{reset}}, ou dès qu’un responsable laisse le budget dépenser davantage.",
     "member": "Ce Job reprend {{reset}}, ou plus tôt si un responsable laisse le budget dépenser davantage.",

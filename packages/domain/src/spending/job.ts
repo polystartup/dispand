@@ -33,6 +33,8 @@ export type JobHold =
       cents: number;
       resetsAt: Date;
       never: boolean;
+      /** Its period isn't spent: only the next call's worst case doesn't fit what is left. */
+      short?: true;
       /** Who answered its Inbox item, and what they chose (`chosenOf`). */
       chosen: Awaited<ReturnType<typeof chosenOf>>;
       /** The agent's or trigger's id, for a top-up; and what the budget holds, as counts of the work the reader may read. */
@@ -176,6 +178,7 @@ export async function jobSpending(db: Db | Tx, workspaceId: string, runId: strin
           cents: b.budget.cents,
           resetsAt: b.state.end,
           never: exceeds(b, by.need),
+          ...(!exceeds(b, by.need) && b.state.settledMicros < b.state.limitMicros ? { short: true as const } : {}),
           chosen: await chosenOf(db, workspaceId, byOf(b), now),
           id: b.scope === "agent" ? b.agentId : b.scope === "trigger" ? b.triggerId : null,
           waiting: await waiting(byOf(b)),
@@ -202,9 +205,12 @@ export async function jobSpending(db: Db | Tx, workspaceId: string, runId: strin
   };
 }
 
-/** One line per limit: steps held by the same budget with different next calls tell it once, as `never` if any can't fit. */
+/** One line per limit: steps held by the same budget with different next calls tell it once, as `never` if any can't fit, `short` only if all are. */
 function addHold(holds: JobHold[], h: JobHold) {
   const same = holds.find((o) => o.scope === h.scope && (o.scope === "jobLimit" || (h.scope !== "jobLimit" && o.period === h.period && o.name === h.name)));
   if (!same) holds.push({ ...h });
-  else if (same.scope !== "jobLimit" && h.scope !== "jobLimit") same.never ||= h.never;
+  else if (same.scope !== "jobLimit" && h.scope !== "jobLimit") {
+    same.never ||= h.never;
+    if (!h.short || same.never) delete same.short;
+  }
 }

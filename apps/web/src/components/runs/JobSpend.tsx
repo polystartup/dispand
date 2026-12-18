@@ -26,7 +26,7 @@ function useResetWords() {
 }
 
 /**
- * What holds work, as lines: one "Paused: …" line per limit, then, unless a call needs more than a
+ * What holds work, as lines: one "Paused: …" line per limit (a budget not spent yet says the next call needs more than is left), then, unless a call needs more than a
  * whole budget (its line says so), `goesOn` with when (`reset`, the latest of the budgets holding it)
  * or, held only at its limit per Job, with none; and what a person answered that budget's Inbox item,
  * in the item's own words (`questions:budget.chose`).
@@ -39,6 +39,7 @@ export function useHoldLines() {
   const line = (h: Hold) => {
     if (h.scope === "jobLimit") return t("pausedLine.jobLimit", { amount: format.money.limit(h.cents) });
     if (h.never) return t(`pausedBy.never.${h.scope}_${h.period}`, { agent: h.name ?? "", trigger: h.name ?? "" });
+    if (h.short) return t(`pausedShort.${h.scope}_${h.period}`, { name: h.name ?? "", amount: format.money.limit(h.cents) });
     return t(`pausedLine.${h.scope}_${h.period}`, { name: h.name ?? "", amount: format.money.limit(h.cents) });
   };
   return (holds: Hold[], zone: string) => {

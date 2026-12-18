@@ -186,6 +186,30 @@ test("a paused Job names each limit holding it once, with its reset; its limit p
   expect(read).toMatchObject({ paused: "step", holds: [{ scope: "jobLimit", cents: 500 }] });
 });
 
+test("a Job held by a budget not spent yet says only its next call doesn't fit", async () => {
+  const owner = await ownerContext();
+  const harnessId = await writer(owner);
+  await call(router.spending.setBudget, { scope: "agent", agentId: "agent_writer", budget: { period: "day", cents: 100 } }, { context: owner });
+  const day = await periodOf(owner.db, "day", "UTC", new Date());
+  // $0.99 of Writer's $1 day spent: a next call of $0.02 doesn't fit, yet the day isn't spent.
+  await owner.db.insert(spending).values({
+    workspaceId: owner.workspaceId,
+    settledMicros: 990_000,
+    id: "spend_day",
+    scope: "agent",
+    agentId: "agent_writer",
+    period: "day",
+    periodStart: day.start,
+    periodEnd: day.end,
+  });
+  const short = { kind: "deliver", paused: "budget", need: 20_000 };
+  await job(owner, "run_short", harnessId, [{ pendingAction: short }]);
+  expect((await call(router.spending.job, { runId: "run_short" }, { context: owner })).holds).toMatchObject([{ scope: "agent", never: false, short: true }]);
+  // Once the day is spent, it is reached again.
+  await owner.db.update(spending).set({ settledMicros: 1_000_000 });
+  expect((await call(router.spending.job, { runId: "run_short" }, { context: owner })).holds[0]).not.toHaveProperty("short");
+});
+
 test("the lists carry each run's spend, and whether it is paused, at a checkpoint or a step", async () => {
   const owner = await ownerContext();
   const harnessId = await writer(owner);
