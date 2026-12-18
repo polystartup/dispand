@@ -1,5 +1,6 @@
 import { and, desc, eq, isNotNull, isNull, sql } from "drizzle-orm";
 import { recordAudit, type calledBy } from "../audit/record.ts";
+import type { Db } from "../db/client.ts";
 import { agents, messages, runs, setupSteps } from "../db/schema.ts";
 import { lockRun } from "../engine/step-rows.ts";
 import { errorKind } from "../log.ts";
@@ -28,28 +29,7 @@ export function setupsWaiting(
   { workspaceId, role }: Pick<Access, "workspaceId" | "role">,
 ): Promise<SetupEntry[]> {
   return inSpan(traces, "platform.setups_waiting", {}, errorKind, async (span) => {
-    const asked = app.db
-      .select({ at: sql`max(${setupSteps.createdAt})` })
-      .from(setupSteps)
-      .where(eq(setupSteps.runId, runs.id));
-    const at = sql<Date>`greatest(${messages.createdAt}, (${asked}))`.mapWith(messages.createdAt);
-    const cards = await app.db
-      .select({ runId: runs.id, agent: { id: agents.id, name: agents.name }, at })
-      .from(runs)
-      .innerJoin(agents, eq(agents.id, runs.agentId))
-      // Its card: one per conversation (`addSetupCard`).
-      .innerJoin(messages, and(eq(messages.runId, runs.id), eq(messages.role, "tool"), sql`${messages.result}->>'kind' = 'setup'`))
-      .where(
-        and(
-          eq(runs.workspaceId, workspaceId),
-          eq(runs.ownerId, ownerId),
-          eq(runs.conversationId, runs.id),
-          isNull(runs.contentRemovedAt),
-          isNull(runs.setupPostponedAt),
-          readableRun({ db: app.db, ownerId }),
-        ),
-      )
-      .orderBy(desc(at), desc(runs.id));
+    const cards = await setupCards(app.db, ownerId, workspaceId);
     const setups = await readinessOf(
       app,
       workspaceId,
@@ -66,6 +46,38 @@ export function setupsWaiting(
     span.setAttribute("dispand.setup.waiting", waiting.length);
     return waiting;
   });
+}
+
+/**
+ * `ownerId`'s conversations in the workspace with a setup card, not put off nor emptied, each with when it last asked, the
+ * latest first. Their cards are found through their own index (`messages_setup_card_idx`): each count reads them, never
+ * every message of the person's conversations.
+ */
+export function setupCards(db: Db, ownerId: string, workspaceId: string) {
+  const asked = db
+    .select({ at: sql`max(${setupSteps.createdAt})` })
+    .from(setupSteps)
+    .where(eq(setupSteps.runId, runs.id));
+  const at = sql<Date>`greatest(${messages.createdAt}, (${asked}))`.mapWith(messages.createdAt);
+  return (
+    db
+      .select({ runId: runs.id, agent: { id: agents.id, name: agents.name }, at })
+      .from(runs)
+      .innerJoin(agents, eq(agents.id, runs.agentId))
+      // Its card: one per conversation (`addSetupCard`).
+      .innerJoin(messages, and(eq(messages.runId, runs.id), eq(messages.role, "tool"), sql`${messages.result}->>'kind' = 'setup'`))
+      .where(
+        and(
+          eq(runs.workspaceId, workspaceId),
+          eq(runs.ownerId, ownerId),
+          eq(runs.conversationId, runs.id),
+          isNull(runs.contentRemovedAt),
+          isNull(runs.setupPostponedAt),
+          readableRun({ db, ownerId }),
+        ),
+      )
+      .orderBy(desc(at), desc(runs.id))
+  );
 }
 
 /** "Not now": takes the setup of `runId` out of its person's Inbox and bell, until its agent asks for something new (`setupAsksAgain`). */

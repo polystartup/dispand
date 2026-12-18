@@ -1,6 +1,6 @@
 {
-  "id": "6d9fcc09-96d5-4cfa-a7a7-4e115867369c",
-  "prevId": "436553f5-bb9d-4e58-af08-79420b4396df",
+  "id": "193801e9-7118-4f3d-bf81-8b15e0ae2e4d",
+  "prevId": "fc6cea4a-1785-44dd-839b-f43e3efbf43d",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -3461,12 +3461,24 @@
           "primaryKey": false,
           "notNull": false
         },
+        "args": {
+          "name": "args",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
+        },
+        "ended_at": {
+          "name": "ended_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
         },
         "delivered_at": {
           "name": "delivered_at",
@@ -3532,6 +3544,22 @@
             }
           ],
           "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "messages_setup_card_idx": {
+          "name": "messages_setup_card_idx",
+          "columns": [
+            {
+              "expression": "run_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"messages\".\"role\" = 'tool' and \"messages\".\"result\"->>'kind' = 'setup'",
           "concurrently": false,
           "method": "btree",
           "with": {}
