@@ -1,7 +1,7 @@
 import { call, ORPCError } from "@orpc/server";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, not } from "drizzle-orm";
 import { expect, onTestFinished, test, vi } from "vitest";
-import { audit, runs, triggers } from "../db/schema.ts";
+import { audit, events, fields, rows as rowsTable, runs, tables, triggers } from "../db/schema.ts";
 import { PLATFORM_TOOLS } from "../platform/tools.ts";
 import { router } from "../rpc/router.ts";
 import { ownerContext, personContext, runnerWithClis, secondWorkspace } from "../runners/test-support.ts";
@@ -11,6 +11,17 @@ import { START_CALLS } from "./use.ts";
 
 // `pages.use`: a page's code makes only the calls its approved version declares, on the tables it
 // declares, with the rights of the person who has it open.
+
+// While on, writing a `page.used` row in a transaction fails, as a lost connection would make it.
+const pageUsedFails = vi.hoisted(() => ({ on: false }));
+vi.mock("../audit/record.ts", async (importOriginal) => {
+  const real = await importOriginal<typeof import("../audit/record.ts")>();
+  return {
+    ...real,
+    recordAudit: (...[tx, entry]: Parameters<typeof real.recordAudit>) =>
+      pageUsedFails.on && entry.action === "page.used" ? Promise.reject(new Error("page.used not written")) : real.recordAudit(tx, entry),
+  };
+});
 
 async function setup() {
   const owner = await ownerContext();
@@ -258,4 +269,83 @@ test("a page starts the agents and workflows it declares, for the person who has
   );
   await expect(s.use(id, "jobs_start", { triggerId: reorder }, pat)).rejects.toMatchObject(refused);
   await expect(s.use(id, "runs_start", { workflowId: workflow.id }, pat)).rejects.toMatchObject(refused);
+});
+
+test("a page's change whose Audit row can't be written isn't made, whichever call makes it", async () => {
+  const s = await setup();
+  const count = await call(router.fields.create, { tableId: s.stock.id, name: "Count", type: "number" }, { context: s.owner });
+  const trigger = await call(
+    router.triggers.create,
+    { agentId: s.agent.id, name: "Reorder", instructions: "Reorder what is low.", config: { kind: "manual", placement: "button" } },
+    { context: s.owner },
+  );
+  const workflow = await call(router.workflows.create, { name: "Count" }, { context: s.owner });
+  const on = [s.stock.id];
+  const id = await s.page({
+    addRows: on,
+    changeRows: on,
+    deleteRows: on,
+    changeTables: on,
+    deleteTables: on,
+    createTables: true,
+    startAgents: [trigger.id],
+    startWorkflows: [workflow.id],
+  });
+  const calls: Record<string, Record<string, unknown>> = {
+    tables_delete: { id: s.stock.id },
+    rows_delete: { ids: [s.stock.rowId] },
+    tables_rename: { id: s.stock.id, name: "Stock 2" },
+    fields_create: { tableId: s.stock.id, name: "Price", type: "number" },
+    fields_update: { id: count.id, name: "Amount" },
+    fields_reorder: { tableId: s.stock.id, fieldIds: [count.id, s.stock.nameField] },
+    fields_retype: { id: count.id, type: "text", dryRun: false },
+    fields_delete: { id: count.id },
+    tables_create: { name: "Orders" },
+    rows_create: { tableId: s.stock.id, values: { [s.stock.nameField]: "Stock 2" } },
+    rows_update: { id: s.stock.rowId, values: { [s.stock.nameField]: "Stock 3" } },
+    jobs_start: { triggerId: trigger.id },
+    runs_start: { workflowId: workflow.id },
+  };
+  // Every call of every power that changes something.
+  expect(Object.keys(calls).sort()).toEqual(
+    Object.entries(PAGE_POWERS)
+      .filter(([power]) => power !== "read")
+      .flatMap(([, power]) => power.calls)
+      .sort(),
+  );
+  const { db } = s.owner;
+  // What a change could leave, the rows of the Audit written after a failed call aside.
+  const state = async () => ({
+    tables: await db.select().from(tables).orderBy(tables.id),
+    fields: await db.select().from(fields).orderBy(fields.id),
+    rows: await db.select().from(rowsTable).orderBy(rowsTable.id),
+    runs: await db.select({ id: runs.id }).from(runs).orderBy(runs.id),
+    events: await db.select({ id: events.id }).from(events).orderBy(events.id),
+    audit: await db
+      .select({ id: audit.id })
+      .from(audit)
+      .where(not(and(eq(audit.action, "page.used"), eq(audit.result, "failed"))!))
+      .orderBy(audit.id),
+  });
+  const before = await state();
+  pageUsedFails.on = true;
+  onTestFinished(() => {
+    pageUsedFails.on = false;
+  });
+  for (const [name, input] of Object.entries(calls)) {
+    // Its row's write is what failed: the call got that far.
+    await expect(s.use(id, name, input), name).rejects.toThrow("page.used not written");
+    expect(await state(), name).toEqual(before);
+  }
+  pageUsedFails.on = false;
+  // Each failed call has its row, written after it.
+  const failed = await db
+    .select({ details: audit.details })
+    .from(audit)
+    .where(and(eq(audit.action, "page.used"), eq(audit.result, "failed")))
+    .orderBy(audit.at, audit.id);
+  expect(failed.map((r) => r.details)).toEqual(Object.keys(calls).map((tool) => ({ tool })));
+  // Once its row can be written, the change is made with it.
+  expect(await s.use(id, "rows_update", calls.rows_update!)).toEqual({ id: s.stock.rowId });
+  expect((await call(router.rows.get, { id: s.stock.rowId }, { context: s.owner })).values[s.stock.nameField]).toBe("Stock 3");
 });

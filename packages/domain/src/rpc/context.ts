@@ -8,7 +8,7 @@ import { type Access, authorize, authorizeOrganization, ORGANIZATION_HEADER, pla
 import type { Auth } from "../auth.ts";
 import type { DataEvents } from "../data/events.ts";
 import type { FileStore } from "../data/file-store.ts";
-import type { Db } from "../db/client.ts";
+import type { Db, Tx } from "../db/client.ts";
 import type { Engine } from "../engine/engine.ts";
 import { startedByHand } from "../engine/routing.ts";
 import type { Scheduler } from "../engine/scheduler.ts";
@@ -85,6 +85,12 @@ export type InitialContext = {
   fromPage?: string;
   /** The tables that page's approved version declares for the call (`pages/use.ts`): what it writes is checked against them as it writes (`tablesOfCaller`). Server-owned. */
   pageTables?: TableScope;
+  /**
+   * That page's `page.used` Audit row (`pages/use.ts`), written in the transaction that makes the change, given the id of
+   * what it made or changed (a start's run): the row commits with the change or not at all. Each procedure a page may call
+   * to change something calls it once its change is made. Server-owned.
+   */
+  pageUsed?: (tx: Tx, id?: string) => Promise<void>;
   headers: Headers;
   /** Headers the web server adds to the response (refreshed session cookies). */
   resHeaders: Headers;

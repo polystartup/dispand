@@ -457,9 +457,16 @@ export class Engine {
     return this.resumes.followMoved(runnerId);
   }
 
-  /** Starts a run of the workflow's current version, as `startedBy` (the workflow's creator by default), and returns its id. */
-  async startRun(workflowId: string, startedBy?: string, chatSelection?: ChatSelection): Promise<string> {
-    const runId = await this.db.transaction((tx) => this.createRun(tx, workflowId, { type: "manual" }, startedBy, chatSelection));
+  /**
+   * Starts a run of the workflow's current version, as `startedBy` (the workflow's creator by default), and returns its id.
+   * From a page, `pageUsed` writes its `page.used` row in the run's transaction.
+   */
+  async startRun(workflowId: string, startedBy?: string, chatSelection?: ChatSelection, pageUsed?: (tx: Tx, runId: string) => Promise<void>): Promise<string> {
+    const runId = await this.db.transaction(async (tx) => {
+      const id = await this.createRun(tx, workflowId, { type: "manual" }, startedBy, chatSelection);
+      await pageUsed?.(tx, id);
+      return id;
+    });
     await this.continueRun(runId);
     return runId;
   }
@@ -513,8 +520,19 @@ export class Engine {
     return runId;
   }
 
-  /** Starts a Job of the owner's trigger (a manual start, or the code of the page `fromPage`) and returns its id. */
-  async startJob(triggerId: string, ownerId: string, timezone?: string, skillId?: string, chatSelection?: ChatSelection, fromPage?: string): Promise<string> {
+  /**
+   * Starts a Job of the owner's trigger (a manual start, or the code of the page `fromPage`) and returns its id. From a page,
+   * `pageUsed` writes its `page.used` row in the Job's transaction.
+   */
+  async startJob(
+    triggerId: string,
+    ownerId: string,
+    timezone?: string,
+    skillId?: string,
+    chatSelection?: ChatSelection,
+    fromPage?: string,
+    pageUsed?: (tx: Tx, runId: string) => Promise<void>,
+  ): Promise<string> {
     const runId = await this.db.transaction(async (tx) => {
       const [trigger] = await tx
         .select({ agentId: triggers.agentId })
@@ -536,6 +554,7 @@ export class Engine {
         const selected = await invokedSnapshot(tx, run.workspaceId, run.snapshot, skillId);
         await tx.update(runs).set({ snapshot: selected.snapshot }).where(eq(runs.id, id));
       }
+      await pageUsed?.(tx, id);
       return id;
     });
     await this.announceCheckpoints();

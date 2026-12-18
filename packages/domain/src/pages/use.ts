@@ -2,8 +2,9 @@ import { call, ORPCError } from "@orpc/server";
 import { and, desc, eq } from "drizzle-orm";
 import { z } from "zod";
 import type { AuditDetails } from "../audit/model.ts";
-import { calledBy, recordAuditAfter } from "../audit/record.ts";
+import { type AuditEntry, calledBy, recordAudit, recordAuditAfter } from "../audit/record.ts";
 import { auditResource } from "../audit/resource.ts";
+import type { Tx } from "../db/client.ts";
 import { pages, pageVersions } from "../db/schema.ts";
 import { message } from "../messages/index.ts";
 import type { PlatformTool } from "../platform/tools.ts";
@@ -29,7 +30,9 @@ export const START_CALLS: Call[] = [starting("jobs_start", "jobs.start", "trigge
  * they were given declares, on the tables it declares, and only while that version is the page's.
  * The procedure behind it then runs with that person's own rights, so a page never gives one.
  * A call that changes something leaves one `page.used` Audit row, a refused or failed one included:
- * who, on which page, and what it changed, by id.
+ * who, on which page, and what it changed, by id. The procedure writes it in the transaction that makes
+ * the change (`pageUsed`), so a change never stands without it; a refused or failed call changed
+ * nothing, and its row is written after it.
  */
 export const use = memberProcedure
   .input(z.object({ id: z.string(), version: z.number().int(), call: z.string().max(64), input: z.record(z.string(), z.unknown()) }))
@@ -46,12 +49,16 @@ export const use = memberProcedure
       .limit(1);
     if (!latest) throw new ORPCError("NOT_FOUND", message("pages.notFound"));
     const tool: Call | undefined = [...START_CALLS, ...PLATFORM_TOOLS].find((t) => t.name === input.call);
+    const changes = !!tool && !!(tool.write || tool.grant);
     // `jobId`: the Job or the run it started.
-    const record = async (result: "ok" | "refused" | "failed", changed: AuditDetails = {}, jobId: string | null = null) => {
-      if (!tool || !(tool.write || tool.grant)) return;
-      const details = { tool: tool.name, ...changed };
-      await recordAuditAfter(db, { ...calledBy(context), jobId, action: "page.used", resource: { type: "page", id: input.id }, result, details });
-    };
+    const entry = (result: "ok" | "refused" | "failed", changed: AuditDetails = {}, jobId: string | null = null): AuditEntry => ({
+      ...calledBy(context),
+      jobId,
+      action: "page.used",
+      resource: { type: "page", id: input.id },
+      result,
+      details: { tool: tool!.name, ...changed },
+    });
     try {
       if (latest.version !== input.version) throw new ORPCError("CONFLICT", message("pages.newVersion"));
       const notAllowed = () => new ORPCError("FORBIDDEN", message("pages.notAllowed"));
@@ -68,21 +75,20 @@ export const use = memberProcedure
       const touched = await tool.tables(db, access.workspaceId, parsed.data);
       // A table that is gone and one the page doesn't declare: the same answer.
       if (touched.some((id) => id === null || (scope !== "all" && !scope.includes(id)))) throw notAllowed();
+      const starts = START_CALLS.includes(tool);
+      // `id`: what the change made or changed, a start's run.
+      const pageUsed = (tx: Tx, id?: string) =>
+        recordAudit(tx, starts ? entry("ok", {}, id ?? null) : entry("ok", changedBy(tool as PlatformTool, parsed.data, id, touched[0])));
       const output: unknown = await call(procedureOf(router, tool.path) as never, parsed.data as never, {
         // Its tables go along: what the call writes beyond them (a delete's cleared references) is checked as it writes.
-        context: { ...context, fromPage: input.id, pageTables: scope } as never,
+        context: { ...context, fromPage: input.id, pageTables: scope, ...(changes ? { pageUsed } : {}) } as never,
         path: tool.path.split("."),
       });
-      if (START_CALLS.includes(tool)) {
-        const { runId } = output as { runId: string };
-        await record("ok", {}, runId);
-        return { id: runId };
-      }
-      await record("ok", changedBy(tool as PlatformTool, parsed.data, output, touched[0]));
-      if (tool.write || tool.grant) return answerOf(tool.name, parsed.data, output);
+      if (starts) return { id: (output as { runId: string }).runId };
+      if (changes) return answerOf(tool.name, parsed.data, output);
       return tool.filter ? tool.filter(output, scope) : output;
     } catch (err) {
-      await record(err instanceof ORPCError ? "refused" : "failed");
+      if (changes) await recordAuditAfter(db, entry(err instanceof ORPCError ? "refused" : "failed"));
       throw err;
     }
   });
@@ -97,9 +103,12 @@ function answerOf(name: string, input: unknown, output: unknown): unknown {
   return { id: id ?? (input as { id?: string }).id, converted, cleared };
 }
 
-/** What a call that went through changed, by id. Only then: what the page's code sends may be any text, and the Audit holds none. */
-function changedBy(tool: PlatformTool, input: unknown, output: unknown, tableId: string | null | undefined): AuditDetails {
-  const { type, id } = auditResource(tool, input, output);
+/**
+ * What a call that went through changed, by id (`made`: the id its procedure gave, of what it made or changed). Only
+ * then: what the page's code sends may be any text, and the Audit holds none.
+ */
+function changedBy(tool: PlatformTool, input: unknown, made: string | undefined, tableId: string | null | undefined): AuditDetails {
+  const { type, id } = auditResource(tool, input, made === undefined ? undefined : { id: made });
   const { ids } = input as { ids?: string[] };
   return {
     ...(tableId ? { tableId } : type === "table" && id ? { tableId: id } : {}),

@@ -451,15 +451,17 @@ const create = memberProcedure.input(z.object({ tableId: z.string(), values: Val
   await requireTable(context.db, context.access.workspaceId, input.tableId);
   const workspaceId = context.access.workspaceId;
   const row = written(
-    await context.db.transaction((tx) =>
-      writeRow(tx, {
+    await context.db.transaction(async (tx) => {
+      const result = await writeRow(tx, {
         ownerId: context.actorId,
         workspaceId,
         tableId: input.tableId,
         values: input.values ?? {},
         actor: actorOf({ ownerId: context.actorId, job: context.job }),
-      }),
-    ),
+      });
+      if ("row" in result) await context.pageUsed?.(tx, result.row.id);
+      return result;
+    }),
   );
   context.dataEvents.publish({ type: "rows", tableId: row.tableId, rowIds: [row.id] });
   return row;
@@ -470,16 +472,18 @@ const update = memberProcedure.input(z.object({ id: z.string(), values: Values }
   const current = await requireRow(context.db, context.access.workspaceId, input.id);
   const workspaceId = context.access.workspaceId;
   const row = written(
-    await context.db.transaction((tx) =>
-      writeRow(tx, {
+    await context.db.transaction(async (tx) => {
+      const result = await writeRow(tx, {
         ownerId: context.actorId,
         workspaceId,
         tableId: current.tableId,
         rowId: current.id,
         values: input.values,
         actor: actorOf({ ownerId: context.actorId, job: context.job }),
-      }),
-    ),
+      });
+      if ("row" in result) await context.pageUsed?.(tx, result.row.id);
+      return result;
+    }),
   );
   context.dataEvents.publish({ type: "rows", tableId: row.tableId, rowIds: [row.id] });
   return row;
@@ -624,17 +628,16 @@ const remove = memberProcedure.input(z.object({ ids: z.array(z.string()).min(1).
     // A page is refused as `pages.use` refuses it; a Job, as a table it can't reach (`platform/call.ts`).
     const outside = () =>
       context.pageTables ? new ORPCError("FORBIDDEN", message("pages.notAllowed")) : new ORPCError("NOT_FOUND", message("data.row.notFound"));
-    return {
-      deleted,
-      cleared: await clearReferences(
-        tx,
-        context.actorId,
-        table?.workspaceId ?? "",
-        tableId!,
-        deleted.map((r) => r.id),
-        { actor, tables: await tablesOfCaller(tx, context), outside },
-      ),
-    };
+    const cleared = await clearReferences(
+      tx,
+      context.actorId,
+      table?.workspaceId ?? "",
+      tableId!,
+      deleted.map((r) => r.id),
+      { actor, tables: await tablesOfCaller(tx, context), outside },
+    );
+    await context.pageUsed?.(tx);
+    return { deleted, cleared };
   });
   if (deleted.length > 0) context.dataEvents.publish({ type: "rows", tableId: tableId!, rowIds: deleted.map((r) => r.id) });
   for (const [otherTable, rowIds] of cleared) context.dataEvents.publish({ type: "rows", tableId: otherTable, rowIds });
