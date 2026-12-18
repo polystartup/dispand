@@ -294,9 +294,9 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   [`supervisor.test.ts`](apps/runner/src/subscriptions/supervisor.test.ts): "the subscription logins are never among a worker's mounts".
 - **A session's tool calls reach Dispand without the tokens Dispand gave the session.** A call's arguments are
   conversation content; the runner masks its session's tokens (its Job's, its grant's relay's) and its own in them
-  before the event leaves the machine.
-  [`sessions.test.ts`](apps/runner/src/sessions.test.ts): "the Job token Dispand gave a session never leaves the runner in what its calls were given",
-  "a session's tokens are masked in a call's arguments, and nowhere else".
+  before the event leaves the machine, and refuses a call whose approval would show one, asking nobody.
+  [`sessions.test.ts`](apps/runner/src/sessions.test.ts): "the Job token Dispand gave a session never leaves the runner: masked in a call's row, its approval refused unasked",
+  "a session's tokens are masked in a call's arguments, a permission question showing one is refused, and nothing else changes".
 
 ## Supported versions
 

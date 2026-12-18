@@ -3,6 +3,7 @@ import { basename, dirname, join } from "node:path";
 import {
   atLeast,
   GRANT_ENDED,
+  type Answer,
   type HarnessEvent,
   JOB_FILES_PATH,
   JOB_SERVER_NAME,
@@ -166,21 +167,24 @@ async function removed(worker: Worker, named: string): Promise<void> {
   }
 }
 
+/** The answer to a permission question that shows one of the session's tokens, which nobody is asked. */
+export const TOKEN_SHOWN = {
+  kind: "permission",
+  decision: "deny",
+  message: "Refused: this call shows a token Dispand gave this session, which nobody may see. Use it without writing its value.",
+} satisfies Answer;
+
 /**
- * `event` with each of `tokens` replaced by "••••" in a tool call's arguments, what its chat row shows. The session's CLI
- * still runs with them: only what Dispand is told changes. A permission question goes whole: its owner approves exactly
- * what it shows (`sessions.md`).
+ * What Dispand is told of `event`: each of `tokens` replaced by "••••" in a tool call's arguments (the CLI still runs with
+ * them), and nothing of a permission question showing one, refused with `refuse` instead: its approver would see the token,
+ * or approve a call other than the one that runs (`sessions.md`).
  */
-export function masked(event: HarnessEvent, tokens: (string | undefined)[]): HarnessEvent {
-  return event.type === "tool" && event.args
-    ? {
-        ...event,
-        args: redact(
-          event.args,
-          tokens.filter((t): t is string => !!t),
-        ),
-      }
-    : event;
+export function outgoing(event: HarnessEvent, tokens: (string | undefined)[], refuse: (questionId: string) => void): HarnessEvent | undefined {
+  const known = tokens.filter((t): t is string => !!t);
+  if (event.type === "tool" && event.args) return { ...event, args: redact(event.args, known) };
+  if (event.type !== "question" || event.payload.kind !== "permission") return event;
+  if (JSON.stringify(redact(event.payload, known)) === JSON.stringify(event.payload)) return event;
+  refuse(event.questionId);
 }
 
 /**
@@ -561,8 +565,9 @@ export class Sessions {
       }
       if (event.type === "result") outcome = "succeeded";
       if (event.type === "error") outcome = "failed";
-      // Its calls' rows never show the tokens Dispand gave it (its Job's, its grant's relay's) or the runner's own.
-      this.emit(start.sessionId, masked(event, [start.jobToken, relay?.token, this.options.skills?.token]));
+      // Nothing it reports shows the tokens Dispand gave it (its Job's, its grant's relay's) or the runner's own.
+      const out = outgoing(event, [start.jobToken, relay?.token, this.options.skills?.token], (id) => this.live.get(start.sessionId)?.answer(id, TOKEN_SHOWN));
+      if (out) this.emit(start.sessionId, out);
     };
     // Stopping: nothing starts, and nothing is reported (Dispand starts it again after the restart).
     if (this.shuttingDown) return;

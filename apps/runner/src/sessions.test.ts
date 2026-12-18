@@ -5,7 +5,7 @@ import { basename, dirname, join } from "node:path";
 import type { Options, query, SDKMessage, SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import { type HarnessEvent, MAX_LIVE_SESSIONS, SESSION_ALREADY_RUNNING, SESSION_NOT_RUNNING, type SessionStart, consultAnswer } from "@dispand/runner-protocol";
 import { afterEach, expect, onTestFinished, test, vi } from "vitest";
-import { masked, RUNNER_REVOKED, Sessions, type SessionsOptions, withCleanup } from "./sessions.ts";
+import { outgoing, TOKEN_SHOWN, RUNNER_REVOKED, Sessions, type SessionsOptions, withCleanup } from "./sessions.ts";
 import { StartAgain } from "./failure.ts";
 import { type SkillPackage, SkillsRefused, sessionPluginsDir, unlock } from "./skills.ts";
 import type { RunnerConfig } from "./config.ts";
@@ -101,11 +101,12 @@ const start = (sessionId: string, runKey: string, resumeCliSessionId?: string): 
 const ended = (events: [string, HarnessEvent][], sessionId: string) =>
   waitFor(() => expect(events.some(([id, e]) => id === sessionId && (e.type === "result" || e.type === "error"))).toBe(true));
 
-test("the Job token Dispand gave a session never leaves the runner in what its calls were given", async () => {
+test("the Job token Dispand gave a session never leaves the runner: masked in a call's row, its approval refused unasked", async () => {
   const base = await realpath(await mkdtemp(join(tmpdir(), "sessions-")));
   made.push(base);
   const events: [string, HarnessEvent][] = [];
   const command = "curl -H 'Authorization: Bearer dj_job_token_7f3a' https://dispand.test/mcp";
+  let verdict: unknown;
   const fn = ({ prompt, options }: { prompt: AsyncIterable<SDKUserMessage>; options?: Options }) => {
     async function* script(): AsyncGenerator<SDKMessage> {
       await prompt[Symbol.asyncIterator]().next();
@@ -115,6 +116,8 @@ test("the Job token Dispand gave a session never leaves the runner in what its c
         parent_tool_use_id: null,
         message: { content: [{ type: "tool_use", id: "tu_1", name: "Bash", input: { command } }] },
       } as unknown as SDKMessage;
+      const use = { signal: new AbortController().signal, suggestions: [], toolUseID: "tu_1" } as never;
+      verdict = await options!.canUseTool!("Bash", { command }, use);
       yield { type: "result", subtype: "success", result: "ok", session_id: "cli-1" } as SDKMessage;
     }
     return Object.assign(script(), {
@@ -132,28 +135,35 @@ test("the Job token Dispand gave a session never leaves the runner in what its c
   expect(events.map(([, e]) => e).filter((e) => e.type === "tool")).toEqual([
     { type: "tool", name: "Bash", status: "started", args: [{ name: "command", value: "curl -H 'Authorization: Bearer ••••' https://dispand.test/mcp" }] },
   ]);
+  // Nobody is asked to approve a call they would see the token in: the CLI is told no at once.
+  expect(verdict).toEqual({ behavior: "deny", message: TOKEN_SHOWN.message });
+  expect(events.some(([, e]) => e.type === "question")).toBe(false);
   expect(JSON.stringify(events)).not.toContain("dj_job_token_7f3a");
 });
 
-test("a session's tokens are masked in a call's arguments, and nowhere else", () => {
+test("a session's tokens are masked in a call's arguments, a permission question showing one is refused, and nothing else changes", () => {
   const tokens = ["runner_token_91c2", "relay_token_44ab", undefined];
+  const refused: string[] = [];
+  const out = (event: HarnessEvent) => outgoing(event, tokens, (id) => refused.push(id));
   expect(
-    masked(
-      { type: "tool", name: "mcp__x__y", status: "started", args: [{ name: "auth", value: "runner_token_91c2 and relay_token_44ab", cut: true }] },
-      tokens,
-    ),
+    out({ type: "tool", name: "mcp__x__y", status: "started", args: [{ name: "auth", value: "runner_token_91c2 and relay_token_44ab", cut: true }] }),
   ).toEqual({ type: "tool", name: "mcp__x__y", status: "started", args: [{ name: "auth", value: "•••• and ••••", cut: true }] });
-  // The agent's own words, a call with nothing given, and a permission question (approved exactly as shown) go as they are.
+  // In its input or in the rule it offers to remember alike.
+  for (const payload of [
+    { kind: "permission", toolName: "Bash", input: { command: "echo relay_token_44ab" }, canAlwaysAllow: true },
+    { kind: "permission", toolName: "Bash", input: { command: "echo" }, canAlwaysAllow: true, remembers: "Bash(echo runner_token_91c2)" },
+  ] as const)
+    expect(out({ type: "question", questionId: `q${refused.length}`, payload })).toBeUndefined();
+  expect(refused).toEqual(["q0", "q1"]);
+  // The agent's own words, a call with nothing given, a question without a token, and another kind of question go as they are.
   for (const event of [
     { type: "text", delta: "relay_token_44ab" },
     { type: "tool", name: "Read", status: "started" },
-    {
-      type: "question",
-      questionId: "q1",
-      payload: { kind: "permission", toolName: "Bash", input: { command: "echo relay_token_44ab" }, canAlwaysAllow: true },
-    },
+    { type: "question", questionId: "q2", payload: { kind: "permission", toolName: "Bash", input: { command: "ls" }, canAlwaysAllow: false } },
+    { type: "question", questionId: "q3", payload: { kind: "consult", agentId: "a1", question: "relay_token_44ab?" } },
   ] as HarnessEvent[])
-    expect(masked(event, tokens)).toBe(event);
+    expect(out(event)).toBe(event);
+  expect(refused).toHaveLength(2);
 });
 
 test("a targeted interrupt for an absent session is stale without reopening it", async () => {
