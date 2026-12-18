@@ -1322,6 +1322,43 @@ test("a proposed row shows its values as its own table will hold them, and no fi
   ]);
 });
 
+test("the card calls a row whose first field is another row or files as what they are called, never by an id", async () => {
+  const s = await setup(["configure", "data"]);
+  const as = { context: s.context };
+  const firstField = async (name: string, field: object) => {
+    const table = await call(router.tables.create, { name }, as);
+    const made = await call(router.fields.create, { tableId: table.id, ...field } as never, as);
+    const fieldIds = (await call(router.tables.get, { id: table.id }, as)).fields.map((f) => f.id).reverse();
+    await call(router.fields.reorder, { tableId: table.id, fieldIds }, as);
+    return { table, field: (made as { id: string }).id };
+  };
+  const firms = await call(router.tables.create, { name: "Firms" }, as);
+  const firmName = (await call(router.tables.get, { id: firms.id }, as)).fields[0]!.id;
+  const acme = await call(router.rows.create, { tableId: firms.id, values: { [firmName]: "Acme" } }, as);
+  const matters = await firstField("Matters", { name: "Firm", type: "reference", referencesTableId: firms.id });
+  const matter = await call(router.rows.create, { tableId: matters.table.id, values: { [matters.field]: acme.id } }, as);
+  // Named by a row named by a row: untitled, as the row isn't called anything a person can read.
+  const notes = await firstField("Notes", { name: "Matter", type: "reference", referencesTableId: matters.table.id });
+  const note = await call(router.rows.create, { tableId: notes.table.id, values: { [notes.field]: matter.id } }, as);
+  const papers = await firstField("Papers", { name: "Scan", type: "attachment" });
+  const file = { ownerId: s.context.ownerId, workspaceId: s.context.workspaceId, mime: "text/plain", size: 1, image: false };
+  // A row holds only its own table's files, which its table's readers open.
+  await s.context.db.insert(attachments).values({ ...file, id: "att_scan", name: "scan.txt", tableId: papers.table.id });
+  const scanned = await call(router.rows.create, { tableId: papers.table.id, values: { [papers.field]: ["att_scan"] } }, as);
+  const clients = await call(router.tables.create, { name: "Clients" }, as);
+  await call(router.fields.create, { tableId: clients.id, name: "Matter", type: "reference", referencesTableId: matters.table.id }, as);
+  await call(router.fields.create, { tableId: clients.id, name: "Paper", type: "reference", referencesTableId: papers.table.id }, as);
+  const id = s.idOf(
+    await s.propose([
+      { tool: "rows_create", input: { tableId: clients.id, values: { Matter: matter.id, Paper: scanned.id } } },
+      { tool: "rows_delete", input: { ids: [matter.id, note.id] } },
+    ]),
+  );
+  const view = (await proposalView(s.context.db, s.context.ownerId, id))!;
+  expect(view.items[0]!.cells!.map((c) => c.text)).toEqual(["Acme", "scan.txt"]);
+  expect([matter.id, note.id].map((row) => view.names[row]?.name)).toEqual(["Acme", ""]);
+});
+
 test("a proposed row shows the choice it will hold once the items before it changed the choices", async () => {
   const s = await setup(["configure", "data"]);
   const as = { context: s.context };

@@ -363,8 +363,16 @@ export async function referencesOf(
   return Object.fromEntries(Object.entries(labels).map(([id, { label, tableId }]) => [id, { label, tableId }]));
 }
 
-/** What each of these rows of the workspace is called: its first field, as text, of at most `longest` characters, with its table and that table's name. */
-export async function rowLabels(db: Db | Tx, workspaceId: string, ids: string[], longest: number): Promise<Record<string, ReferenceLabel & { table: string }>> {
+/**
+ * What each of these rows of the workspace is called: its first field, as text, of at most `longest` characters, with its
+ * table and that table's name. `via`: that first field's value, when it is another row or files, whose label is their ids.
+ */
+export async function rowLabels(
+  db: Db | Tx,
+  workspaceId: string,
+  ids: string[],
+  longest: number,
+): Promise<Record<string, ReferenceLabel & { table: string; via?: { type: "reference" | "attachment"; value: Cell } }>> {
   if (ids.length === 0) return {};
   // That one cell, never the whole row: hundreds of rows may each hold long texts.
   const cell = sql`${rowsTable.values} -> ${fieldsTable.id}`;
@@ -381,7 +389,10 @@ export async function rowLabels(db: Db | Tx, workspaceId: string, ids: string[],
     .leftJoin(fieldsTable, and(eq(fieldsTable.tableId, rowsTable.tableId), eq(fieldsTable.position, 0)))
     .where(and(inArray(rowsTable.id, ids), eq(tablesTable.workspaceId, workspaceId)));
   return Object.fromEntries(
-    named.map((r) => [r.id, { label: r.first && r.value !== null ? cellText(schemaOf(r.first), r.value) : "", tableId: r.tableId, table: r.table }]),
+    named.map((r) => {
+      const via = (r.first?.type === "reference" || r.first?.type === "attachment") && r.value !== null ? { via: { type: r.first.type, value: r.value } } : {};
+      return [r.id, { label: r.first && r.value !== null ? cellText(schemaOf(r.first), r.value) : "", tableId: r.tableId, table: r.table, ...via }];
+    }),
   );
 }
 
