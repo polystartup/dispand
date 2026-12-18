@@ -203,6 +203,30 @@ test("a model its person chose waits for their message: a setup step never appli
   expect((await c.events()).map((e) => e.result)).toEqual([DONE]);
 });
 
+test("a turn owed before its person moves the chat to another harness isn't given there: it may be their own subscription", async () => {
+  const w = await world();
+  const c = await w.conversation();
+  const [run] = await w.db.select({ rootId: runs.rootId }).from(runs).where(eq(runs.id, c.runId));
+  const { harnessId } = await c.step();
+  // Paused, it can't take the turn its runner connecting gives it: the turn is owed.
+  await w.db.update(roots).set({ state: "paused" }).where(eq(roots.id, run!.rootId!));
+  const connected: SetupEvent = { kind: "event", event: "runner-connected", harnessId: harnessId!, name: "Claude" };
+  expect(await w.engine.wakeChat(c.runId, connected, w.ownerId)).toBe(false);
+  expect(await c.owed()).not.toBeNull();
+  // Another model on the same harness keeps where it runs, and the turn.
+  await w.engine.setChatSelection(c.runId, { harnessId: harnessId!, model: "opus", effort: null }, w.ownerId);
+  expect(await c.owed()).not.toBeNull();
+  const { runnerId } = (await w.db.select({ runnerId: stepRuns.runnerId }).from(stepRuns).where(eq(stepRuns.id, c.stepId)))[0]!;
+  const other = await call(router.harnesses.create, { name: "Mine", runnerId: runnerId!, kind: "claude-code", permissionMode: "default" }, { context: w.context });
+  await w.engine.setChatSelection(c.runId, { harnessId: other.id, model: null, effort: null }, w.ownerId);
+  expect(await c.owed()).toBeNull();
+  // Going again, the choice applied as their message applies it: no turn they didn't start.
+  await w.db.update(roots).set({ state: "going" }).where(eq(roots.id, run!.rootId!));
+  await w.db.update(stepRuns).set({ chatSelection: { harnessId: other.id, model: null, effort: null } }).where(eq(stepRuns.id, c.stepId));
+  await w.engine.wakeAllOwed();
+  expect(await c.events()).toEqual([]);
+});
+
 test("a chat completed after a quiet while is taken up again by a setup step, as by its person's message", async () => {
   const w = await world();
   const c = await w.conversation();

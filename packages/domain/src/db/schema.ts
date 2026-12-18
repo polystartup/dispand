@@ -803,7 +803,8 @@ export const runs = pgTable(
     // What its agent was made of as its person last wrote there, as one hash (`engine/agent-print.ts`); null until they do.
     agentPrint: text("agent_print"),
     // Since when its agent owes a turn to a setup step that was done (`Chats.wakeChat`): written with the step, gone once
-    // the wake is or its agent read the setup itself. A step done while a turn runs is told at that turn's end.
+    // the wake is, its agent read the setup itself, or its person chose another harness. A step done while a turn runs is
+    // told at that turn's end.
     setupWakeAt: timestamp("setup_wake_at", { withTimezone: true }),
     // When its person took its setup out of their Inbox ("Not now"); gone once its agent asks for something new (`platform/setup-inbox.ts`).
     setupPostponedAt: timestamp("setup_postponed_at", { withTimezone: true }),
