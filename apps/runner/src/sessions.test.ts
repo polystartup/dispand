@@ -135,38 +135,23 @@ test("the Job token Dispand gave a session never leaves the runner in what its c
   expect(JSON.stringify(events)).not.toContain("dj_job_token_7f3a");
 });
 
-test("a session's tokens are masked in a call's arguments and a permission question, and nowhere else", () => {
-  const tokens = ["runner_token_91c2", "relay_token_44ab"];
+test("a session's tokens are masked in a call's arguments, and nowhere else", () => {
+  const tokens = ["runner_token_91c2", "relay_token_44ab", undefined];
   expect(
     masked(
       { type: "tool", name: "mcp__x__y", status: "started", args: [{ name: "auth", value: "runner_token_91c2 and relay_token_44ab", cut: true }] },
       tokens,
     ),
   ).toEqual({ type: "tool", name: "mcp__x__y", status: "started", args: [{ name: "auth", value: "•••• and ••••", cut: true }] });
-  expect(
-    masked(
-      {
-        type: "question",
-        questionId: "q1",
-        payload: {
-          kind: "permission",
-          toolName: "Bash",
-          input: { command: "echo relay_token_44ab", nested: ["runner_token_91c2"] },
-          canAlwaysAllow: true,
-          remembers: "Bash(echo relay_token_44ab)",
-        },
-      },
-      tokens,
-    ),
-  ).toEqual({
-    type: "question",
-    questionId: "q1",
-    payload: { kind: "permission", toolName: "Bash", input: { command: "echo ••••", nested: ["••••"] }, canAlwaysAllow: true, remembers: "Bash(echo ••••)" },
-  });
-  // The agent's own words, and a call with nothing given, go as they are.
+  // The agent's own words, a call with nothing given, and a permission question (approved exactly as shown) go as they are.
   for (const event of [
     { type: "text", delta: "relay_token_44ab" },
     { type: "tool", name: "Read", status: "started" },
+    {
+      type: "question",
+      questionId: "q1",
+      payload: { kind: "permission", toolName: "Bash", input: { command: "echo relay_token_44ab" }, canAlwaysAllow: true },
+    },
   ] as HarnessEvent[])
     expect(masked(event, tokens)).toBe(event);
 });

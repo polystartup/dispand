@@ -167,14 +167,20 @@ async function removed(worker: Worker, named: string): Promise<void> {
 }
 
 /**
- * `event` with each of `tokens` replaced by "••••" in what a call was given: a tool call's arguments and a permission
- * question (its input and the rule it offers). The session's CLI still runs with them: only what Dispand is told changes.
+ * `event` with each of `tokens` replaced by "••••" in a tool call's arguments, what its chat row shows. The session's CLI
+ * still runs with them: only what Dispand is told changes. A permission question goes whole: its owner approves exactly
+ * what it shows (`sessions.md`).
  */
 export function masked(event: HarnessEvent, tokens: (string | undefined)[]): HarnessEvent {
-  const known = tokens.filter((t): t is string => !!t);
-  if (event.type === "tool" && event.args) return { ...event, args: redact(event.args, known) };
-  if (event.type === "question" && event.payload.kind === "permission") return { ...event, payload: redact(event.payload, known) };
-  return event;
+  return event.type === "tool" && event.args
+    ? {
+        ...event,
+        args: redact(
+          event.args,
+          tokens.filter((t): t is string => !!t),
+        ),
+      }
+    : event;
 }
 
 /**
@@ -555,7 +561,7 @@ export class Sessions {
       }
       if (event.type === "result") outcome = "succeeded";
       if (event.type === "error") outcome = "failed";
-      // What its calls were given never shows the tokens Dispand gave it (its Job's, its grant's relay's) or the runner's own.
+      // Its calls' rows never show the tokens Dispand gave it (its Job's, its grant's relay's) or the runner's own.
       this.emit(start.sessionId, masked(event, [start.jobToken, relay?.token, this.options.skills?.token]));
     };
     // Stopping: nothing starts, and nothing is reported (Dispand starts it again after the restart).
