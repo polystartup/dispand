@@ -21,7 +21,7 @@ vi.mock("@tanstack/react-router", () => ({
     to: string;
     params?: { pageId: string };
     search?: { run: string };
-    onClick?: () => void;
+    onClick?: (event: React.MouseEvent) => void;
     children: React.ReactNode;
   }) => (
     <a
@@ -29,7 +29,7 @@ vi.mock("@tanstack/react-router", () => ({
       onClick={(event) => {
         // jsdom doesn't navigate.
         event.preventDefault();
-        onClick?.();
+        onClick?.(event);
       }}
     >
       {children}
@@ -88,6 +88,12 @@ test.each([
     // A link: a click before the page is hydrated still goes there.
     const start = nav.getByRole("link", { name: fresh });
     expect(start.getAttribute("href")).toBe("/assistant?run=new");
+    // Opened in another tab, it leaves this tab's conversation alone.
+    await user.keyboard("{Control>}");
+    await user.click(start);
+    await user.keyboard("{/Control}");
+    expect(onNavigate).not.toHaveBeenCalled();
+    expect(sessions.get("assistant:stem", { runId: null, onRunStarted: () => {} })).toBe(original);
     await user.click(start);
     expect(onNavigate).toHaveBeenCalledOnce();
     expect(sessions.get("assistant:stem", { runId: null, onRunStarted: () => {} })).not.toBe(original);

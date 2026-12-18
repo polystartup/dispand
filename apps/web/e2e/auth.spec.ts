@@ -17,7 +17,7 @@ test("the shell has its pages, the theme survives a reload, and sign-in returns 
   // The first page is Stem's, which says what Stem is and asks for a model: there is no harness yet.
   await expect(page).toHaveURL(/\/assistant\?run=new$/);
   const sidebar = page.getByRole("navigation", { name: "Main" });
-  await expect(sidebar.getByRole("button", { name: "New conversation", exact: true })).toBeVisible();
+  await expect(sidebar.getByRole("link", { name: "New conversation", exact: true })).toBeVisible();
   await expect(sidebar.getByRole("button", { name: /^Inbox/ })).toBeVisible();
   await expect(sidebar.getByRole("link", { name: "View All" })).toHaveAttribute("href", "/work");
   await expect(page.getByText("One API key and we can start chatting.")).toBeVisible();
@@ -67,7 +67,7 @@ test("the shell turns into a sheet at 360px", async ({ page }) => {
   await expect(page.getByRole("navigation", { name: "Main" })).toHaveCount(0);
   await page.getByRole("button", { name: "Open menu" }).click();
   const sheet = page.getByRole("dialog", { name: "Menu" });
-  await expect(sheet.getByRole("button", { name: "New conversation", exact: true })).toBeInViewport();
+  await expect(sheet.getByRole("link", { name: "New conversation", exact: true })).toBeInViewport();
   await page.keyboard.press("Escape");
   await expect(sheet).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Open menu" })).toBeFocused();

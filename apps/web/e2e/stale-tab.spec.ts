@@ -21,7 +21,7 @@ test("a tab behind the server's build reloads once at its next navigation, then 
     const listed = page.waitForResponse("**/api/rpc/skills/list");
     await openWorkspacePage(page, "Skills");
     await listed;
-    await nav.getByRole("button", { name: "New conversation", exact: true }).click();
+    await nav.getByRole("link", { name: "New conversation", exact: true }).click();
   };
 
   // The first navigation after it learned of the newer build reloads the page.

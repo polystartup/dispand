@@ -49,7 +49,9 @@ export function Sidebar({
           to="/assistant"
           search={{ run: NEW_CONVERSATION }}
           className={`${row} mb-1 font-medium`}
-          onClick={() => {
+          onClick={(event) => {
+            // A click that opens another tab leaves this one's draft alone.
+            if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
             sessions.newAssistantConversation();
             onNavigate();
           }}

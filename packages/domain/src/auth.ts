@@ -59,12 +59,17 @@ export function createAuth(db: Db, opts: AuthOptions) {
     },
     hooks: {
       // Signing out saves the workspace the person leaves from in the same request that ends the session, so a save from
-      // another tab or device can't land between the two: the next sign-in opens that workspace.
+      // another tab or device is all but certain to be written before it: the next sign-in opens that workspace. A failed save doesn't stop the sign-out.
       before: createAuthMiddleware(async (ctx) => {
         const named = ctx.path === "/sign-out" ? LastWorkspace.safeParse(ctx.headers?.get(LAST_WORKSPACE_HEADER)) : undefined;
         if (!named?.success) return;
-        const session = await getSessionFromCtx(ctx);
-        if (session) await ctx.context.internalAdapter.updateUser(session.user.id, { lastWorkspaceId: named.data });
+        // Only a shortcut for the next sign-in: whatever fails, the session still ends.
+        try {
+          const session = await getSessionFromCtx(ctx);
+          if (session) await ctx.context.internalAdapter.updateUser(session.user.id, { lastWorkspaceId: named.data });
+        } catch {
+          // Not saved: the next sign-in opens the first workspace.
+        }
       }),
       // Better Auth sends the session's cookie again with each profile save. Arriving late, after a new sign-in, it would
       // bring the ended session's back and sign the person out. The app caches nothing in it: it isn't sent.
