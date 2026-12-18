@@ -79,6 +79,17 @@ test("the skill has an agent that can't run yet drafted on the card, never dropp
   expect(setup).toMatch(/"Ready, except\s+Developer, which waits for a runner\."/);
 });
 
+test("the skill has Stem plan a setup's pages and build them once it is applied", () => {
+  const setup = build[`${PLATFORM_SKILL}/references/setup.md`]!;
+  const proposing = setup.slice(setup.indexOf("## Proposing a setup"), setup.indexOf("## Done means it can run"));
+  expect(proposing).toMatch(/\*\*Pages\*\* for the people who work with the setup/);
+  expect(proposing).toMatch(/name the\s+pages you plan in the setup's approval message/);
+  // A page is a proposal of its own (`propose` refuses it next to other items), so it waits for the setup's tables.
+  expect(proposing).toMatch(/A page is a\s+proposal of its own, made once the tables it reads exist/);
+  expect(setup).toMatch(/Then build the pages you planned, each shown, proposed and approved on its own/);
+  expect(build[`${PLATFORM_SKILL}/SKILL.md`]).toMatch(/Then the pages\s+people will use with it, each a proposal of its own/);
+});
+
 test("the skill tells Stem to give times in the owner's time zone, never in UTC", () => {
   expect(build[`${PLATFORM_SKILL}/SKILL.md`]).toMatch(/times in their own time zone[\s\S]*never in UTC/);
 });
