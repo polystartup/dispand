@@ -1810,7 +1810,7 @@ export class Engine {
    */
   private async heldTurnEnded(tx: Tx, step: StepRow, out: Out[]): Promise<"stop"> {
     await this.turn(tx, step, "idle", out);
-    await turnEndShown(tx, step.id, out);
+    await turnEndShown(tx, step, out);
     await this.delivery.heldInputsBack(tx, step);
     if (!step.resumeAfterSession)
       await tx
@@ -2120,7 +2120,7 @@ export class Engine {
     if (event.held) return this.heldTurnEnded(tx, step, out);
     if (event.turnId ? event.turnId !== step.turnId : step.turnId !== null) return null;
     await this.turn(tx, step, "idle", out);
-    await turnEndShown(tx, step.id, out);
+    await turnEndShown(tx, step, out);
     // A personal turn is one action: its grant ends with it, and the next message starts again with its own.
     if (step.placement?.kind === "personal") await endStepGrants(tx, step.id, "turn-end");
     if (step.start?.interactive && !step.idleSince) await tx.update(stepRuns).set({ idleSince: new Date() }).where(eq(stepRuns.id, step.id));

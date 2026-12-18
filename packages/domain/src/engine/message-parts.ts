@@ -1,4 +1,4 @@
-import { and, desc, eq, getTableColumns, ne, sql } from "drizzle-orm";
+import { desc, eq, getTableColumns, sql } from "drizzle-orm";
 import type { Tx } from "../db/client.ts";
 import { prepared } from "../db/prepared.ts";
 import { messageParts, messages } from "../db/schema.ts";
@@ -134,16 +134,20 @@ export async function foldParts(tx: Tx, stepRunId: string): Promise<string[]> {
 }
 
 /**
- * Its turn ended: the step's latest message but the person's shows when, as Dispand heard of it (a later turn that ends
- * on the same message moves it), and goes to its readers whole.
+ * A chat's turn ended: the step's latest message shows when, as Dispand heard of it (a later turn that ends on the same
+ * message moves it), and goes to its readers whole. Not when that message is the person's: a turn that wrote nothing
+ * since (stopped at once, a fresh session's empty start) leaves the answer before it as it was. A Job outside a chat
+ * shows no end of its own: its only turn ends hold it at a limit, and it goes on after.
  */
-export async function turnEndShown(tx: Tx, stepRunId: string, out: Out[]): Promise<void> {
-  const latest = tx
-    .select({ id: messages.id })
+export async function turnEndShown(tx: Tx, step: { id: string; start: { interactive: boolean } | null }, out: Out[]): Promise<void> {
+  if (!step.start?.interactive) return;
+  const [latest] = await tx
+    .select({ id: messages.id, role: messages.role })
     .from(messages)
-    .where(and(eq(messages.stepRunId, stepRunId), ne(messages.role, "user")))
+    .where(eq(messages.stepRunId, step.id))
     .orderBy(desc(messages.position))
     .limit(1);
-  const [row] = await tx.update(messages).set({ endedAt: new Date() }).where(eq(messages.id, latest)).returning(messageRow);
+  if (!latest || latest.role === "user") return;
+  const [row] = await tx.update(messages).set({ endedAt: new Date() }).where(eq(messages.id, latest.id)).returning(messageRow);
   if (row) out.push({ type: "message", message: messageView(row) });
 }

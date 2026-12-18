@@ -130,6 +130,15 @@ test("a call's row keeps what it was given, and its turn's end shows on the step
   const moved = (await rows()).filter((m) => m.endedAt);
   expect(moved.map((m) => m.text)).toEqual(["Written and read."]);
   expect(moved[0]!.endedAt!.getTime()).toBeGreaterThanOrEqual(ended[0]!.endedAt!.getTime());
+
+  // After the person's next message, a turn that writes nothing (stopped at once) leaves the answer before it as it was.
+  const [{ ownerId }] = (await c.context.db.select({ ownerId: messages.ownerId }).from(messages).where(eq(messages.runId, c.runId)).limit(1)) as [
+    { ownerId: string },
+  ];
+  await c.context.db.insert(messages).values({ id: "msg_next", ownerId, runId: c.runId, stepRunId: c.stepId, role: "user", text: "And now?" });
+  await c.emit({ type: "turn-start", turnId: "third", interruptible: true });
+  await c.emit({ type: "turn-end", turnId: "third" });
+  expect((await rows()).filter((m) => m.endedAt).map((m) => [m.text, m.endedAt])).toEqual([["Written and read.", moved[0]!.endedAt]]);
 });
 
 test("a reader on another engine sees a streaming message whole: snapshot, Job transcript and re-read", async () => {
