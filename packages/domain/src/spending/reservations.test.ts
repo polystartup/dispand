@@ -13,6 +13,7 @@ import { jobStepOf, ownerContext, recordingDb, secondWorkspace } from "../runner
 import { budgetHolds, workspaceMonth } from "./holds.ts";
 import { recordCall } from "./ledger.ts";
 import { periodOf } from "./periods.ts";
+import { outputCap } from "../cloud/models.ts";
 import { decide, type Gate, jobLimitOf, releaseReservationsOf, RESERVATION_TTL_MS } from "./reservations.ts";
 
 type Context = Awaited<ReturnType<typeof ownerContext>>;
@@ -451,4 +452,24 @@ test("gate › a call admitted in a period's last instant counts in that period,
       .from(spending)
       .where(and(eq(spending.scope, "workspace"), eq(spending.settledMicros, 10_000))),
   ).toEqual([{ start: month.start, micros: 10_000 }]);
+});
+
+test("gate › an agent's $5 daily budget with $0.13 spent lets the next gpt-6.2-astra call go at its default cap", async () => {
+  const context = await ownerContext();
+  const created = await call(
+    router.harnesses.create,
+    { type: "cloud", name: "API", kind: "openai-compatible", baseUrl: "https://llm.test/v1", model: "gpt-6.2-astra", systemPrompt: "" } as never,
+    { context },
+  );
+  const harness = { id: created.id, kind: "openai-compatible" as const };
+  const agent = await call(router.agents.create, { name: "Stem", harnessId: harness.id, systemPrompt: "" }, { context });
+  await context.db
+    .insert(spendingLimits)
+    .values({ id: "lim", workspaceId: context.workspaceId, kind: "budget", scope: "agent", agentId: agent.id, period: "day", amountCents: 500 });
+  const a = await step(context, agent.id, harness.id, "a");
+  // 16,250 input tokens at $8 a million: $0.13 settled.
+  await recordCall(context.db, { stepRunId: a, at: new Date(), harness, model: "gpt-6.2-astra", usage: { input: 16_250, output: 0 }, reservation: null });
+  // A prompt estimated at 30,000 tokens, sent with the cap every such call carries: it fits $4.87 left.
+  const next = { tokens: 30_000, cap: outputCap({ kind: harness.kind, model: "gpt-6.2-astra" }), model: "gpt-6.2-astra" };
+  expect((await context.db.transaction((tx) => decide(tx, a, next, "cloud_1"))).kind).toBe("go");
 });
