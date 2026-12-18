@@ -600,8 +600,10 @@ test("a turn shows when it ended beside its answer's Copy, the full time on hove
   expect(screen.getByRole("button", worked).textContent).toBe("Worked for 1 min 20 s");
   const time = document.querySelector("time")!;
   expect(time.getAttribute("datetime")).toBe(at(80).toISOString());
-  expect(time.textContent).toMatch(/^Ended Jan 1, /);
-  expect(time.getAttribute("title")).toMatch(/2026/);
+  // In the page's time zone, as the reader's clock says it.
+  const local = { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" } as const;
+  expect(time.textContent).toBe(`Ended ${new Intl.DateTimeFormat("en", local).format(at(80))}`);
+  expect(time.getAttribute("title")).toBe(new Intl.DateTimeFormat("en", { dateStyle: "medium", timeStyle: "medium" }).format(at(80)));
   // Today: its time alone.
   const now = new Date();
   update(ended(now));

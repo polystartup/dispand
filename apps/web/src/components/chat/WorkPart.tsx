@@ -101,7 +101,8 @@ function Call({ trace }: { trace: WorkStep }) {
       <Collapsible.Root>
         <Collapsible.Trigger className="group flex min-h-11 w-full min-w-0 items-center gap-2 rounded text-left text-[13px] text-faint hover:text-fg focus-visible:outline-2 focus-visible:outline-accent">
           <Icon size={14} className="shrink-0" aria-hidden />
-          <span className="max-w-full shrink-0 [overflow-wrap:anywhere]">{trace.text}</span>
+          {/* Whole, wrapping when it must: the first argument takes only the room left. */}
+          <span className="min-w-0 [overflow-wrap:anywhere]">{trace.text}</span>
           <span className="min-w-0 flex-1 truncate font-mono text-[12px] text-muted">{headline}</span>
           <ChevronRight size={14} aria-hidden className="shrink-0 motion-safe:transition-transform group-data-[state=open]:rotate-90" />
         </Collapsible.Trigger>
