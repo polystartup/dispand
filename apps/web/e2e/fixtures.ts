@@ -52,7 +52,7 @@ export async function pendingIds(page: Page) {
 export async function expectBadgeMatchesCount(page: Page, timeout?: number) {
   const badge = page
     .getByRole("navigation", { name: "Main" })
-    .getByRole("button", { name: /^Inbox/ })
+    .getByRole("link", { name: /^Inbox/ })
     .getByTestId("pending-badge");
   await expect
     .poll(

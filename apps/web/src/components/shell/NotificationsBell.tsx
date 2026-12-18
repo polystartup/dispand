@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useNavigate } from "@tanstack/react-router";
+import { Link } from "@tanstack/react-router";
 import { Inbox } from "lucide-react";
 import { useEffect } from "react";
 import { useTranslation } from "react-i18next";
@@ -90,15 +90,11 @@ export function InboxRow({ onNavigate }: { onNavigate: () => void }) {
   const pending = data?.count ?? 0;
   // Without a count, say so rather than look like nothing waits.
   const unknown = !!error && !data;
-  // A button, not a link: a sheet focuses its first button on open (links are skipped), and this one is not a tooltip trigger.
-  const navigate = useNavigate();
+  // A link, not a button: a click before the page is hydrated still goes there.
   return (
-    <button
-      type="button"
-      onClick={() => {
-        onNavigate();
-        void navigate({ to: "/inbox" });
-      }}
+    <Link
+      to="/inbox"
+      onClick={onNavigate}
       aria-label={unknown ? t("inbox.unknownLabel") : pending > 0 ? t("inbox.waiting", { count: pending }) : t("inbox.label")}
       title={unknown ? t("inbox.unknown") : undefined}
       className="flex min-h-11 w-full items-center gap-2.5 rounded-lg px-3 text-left text-[14px] text-fg transition hover:bg-hover"
@@ -114,6 +110,6 @@ export function InboxRow({ onNavigate }: { onNavigate: () => void }) {
           {pending > 99 ? "99+" : pending}
         </span>
       )}
-    </button>
+    </Link>
   );
 }
