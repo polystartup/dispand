@@ -702,6 +702,18 @@ test("work under the pointer as its turn ends folds once the pointer leaves its 
   } finally {
     hover.mockRestore();
   }
+  // A finger down on the answer, which a touch screen may not call `:hover`: held until the tap is over.
+  cleanup();
+  const touch = mount(live("running", message("m2", "assistant", "Done.", 40)));
+  const tapped = screen.getByText("Done.").closest("[data-message-id]")!;
+  act(() => void tapped.dispatchEvent(new Event("pointerdown")));
+  touch.update(live("idle", message("m2", "assistant", "Done.", 40)));
+  expect(screen.getByRole("button", worked).getAttribute("aria-expanded")).toBe("true");
+  act(() => {
+    window.dispatchEvent(new Event("pointerup"));
+    tapped.dispatchEvent(new Event("pointerleave"));
+  });
+  expect(screen.getByRole("button", worked).getAttribute("aria-expanded")).toBe("false");
 });
 
 test("a failed consult remains visible between separate turns of work", async () => {
