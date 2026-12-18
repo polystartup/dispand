@@ -83,7 +83,7 @@ test("first launch: setup, Stem's page adds a harness and Stem starts on it, the
   await expect(page.getByRole("status").filter({ hasText: "Saved" })).toBeVisible();
 
   // CTA: add it to a new page, where the owner renames the widget.
-  await page.getByRole("button", { name: "Add xyz to a page" }).click();
+  await page.getByRole("button", { name: "Add to a page: xyz" }).click();
   await page.getByRole("menuitem", { name: "New page" }).click();
   await page.getByRole("main").getByRole("link", { name: "xyz", exact: true }).click();
   await expect(page).toHaveURL(/\/p\/page_/);

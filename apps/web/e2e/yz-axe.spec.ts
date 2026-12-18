@@ -6,7 +6,7 @@ import { pathToFileURL } from "node:url";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { startFakeMcp, type FakeMcp } from "../../../packages/domain/src/tools/test-server.ts";
 import { FakeRunner } from "./fake-runner.ts";
-import { rpc, stem, writer } from "./fixtures.ts";
+import { jobTool, rpc, stem, writer } from "./fixtures.ts";
 import { hydrated } from "./hydrated.ts";
 
 // The pages a person lands on, scanned with axe (WCAG 2.2 A and AA), once it has made an agent, a table
@@ -14,9 +14,8 @@ import { hydrated } from "./hydrated.ts";
 // A page with a violation fails with the rule, the elements and what to do.
 // The dialogs, sheets and menus opened from them are scanned while open, in both too.
 
-// A menu is not a modal to axe, so the page behind it, hidden from assistive technology, counts as
-// hiding focusable content (the dialogs and sheets pass): #646.
-const MENU_KNOWN = ["aria-hidden-focus"];
+// An open Select hides the page as a modal does (Radix's has no other mode), so axe reports what it hides as focusable: #1123.
+const SELECT_KNOWN = ["aria-hidden-focus"];
 const TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
 
 async function violations(page: Page, known: string[]) {
@@ -117,6 +116,7 @@ let made:
       harnessName: string;
       skillName: string;
       runnerName: string;
+      runnerId: string;
       toolName: string;
       stemId: string;
       teammate: string;
@@ -148,7 +148,7 @@ function seed(page: Page) {
     // A runner online (paired by a fake one, which needs a page on the app) and a tool whose actions are listed.
     const runnerName = `${name} runner`;
     await page.goto("/help");
-    const { pairingCode } = await rpc<{ pairingCode: string }>(page, "runners/create", { name: runnerName });
+    const { runnerId, pairingCode } = await rpc<{ runnerId: string; pairingCode: string }>(page, "runners/create", { name: runnerName });
     runner = await FakeRunner.pair(page, pairingCode);
     mcp = await startFakeMcp([{ name: "search_cases", description: "Search the cases", annotations: { readOnlyHint: true } }]);
     const toolName = `${name} tool`;
@@ -194,6 +194,7 @@ function seed(page: Page) {
       harnessName,
       skillName,
       runnerName,
+      runnerId,
       toolName,
       stemId,
       teammate,
@@ -253,6 +254,8 @@ for (const scheme of ["light", "dark"] as const) {
     // is open) or a menu.
     const dialog = (page: Page) => page.getByRole("dialog");
     const link = (page: Page) => page.getByRole("link", { name: /example\.com/ });
+    const pageOptions = (page: Page) => page.getByRole("button", { name: "Options for Scanned" });
+    const welcome = (page: Page) => page.getByText(/Describe your business or use case/);
     const overlays: {
       name: string;
       route: (ids: Awaited<ReturnType<typeof seed>>) => string;
@@ -261,6 +264,8 @@ for (const scheme of ["light", "dark"] as const) {
       /** What shows the page itself has loaded: a heading by default. */
       ready?: (page: Page) => Locator;
       known?: string[];
+      /** Opened on a phone's screen. */
+      phone?: true;
     }[] = [
       {
         name: "the new harness sheet",
@@ -324,7 +329,6 @@ for (const scheme of ["light", "dark"] as const) {
           await page.getByRole("button", { name: "Field menu: Repository URL" }).click();
           return page.getByRole("menu");
         },
-        known: MENU_KNOWN,
       },
       {
         name: "workspace search with results",
@@ -344,7 +348,6 @@ for (const scheme of ["light", "dark"] as const) {
           await page.getByRole("button", { name: "Account menu" }).click();
           return page.getByRole("menu");
         },
-        known: MENU_KNOWN,
       },
       {
         name: "a row's detail sheet",
@@ -538,10 +541,116 @@ for (const scheme of ["light", "dark"] as const) {
           return dialog(page);
         },
       },
+      {
+        name: "a page's menu",
+        route: ({ pageId }) => `/p/${pageId}`,
+        ready: pageOptions,
+        open: async (page) => {
+          await pageOptions(page).click();
+          return page.getByRole("menu");
+        },
+      },
+      {
+        name: "the confirmation to delete a page",
+        route: ({ pageId }) => `/p/${pageId}`,
+        ready: pageOptions,
+        open: async (page) => {
+          await pageOptions(page).click();
+          await page.getByRole("menuitem", { name: "Delete" }).click();
+          return dialog(page);
+        },
+      },
+      {
+        name: "a table's menu",
+        route: ({ tableId }) => `/settings/data/${tableId}`,
+        ready: link,
+        open: async (page) => {
+          await page.getByRole("button", { name: "Table menu" }).click();
+          return page.getByRole("menu");
+        },
+      },
+      {
+        name: "a table's filters",
+        route: ({ tableId }) => `/settings/data/${tableId}`,
+        ready: link,
+        open: async (page) => {
+          await page.getByRole("button", { name: "Filter", exact: true }).click();
+          return dialog(page);
+        },
+      },
+      {
+        name: "the new field popover",
+        route: ({ tableId }) => `/settings/data/${tableId}`,
+        ready: link,
+        open: async (page) => {
+          await page.getByRole("button", { name: "Add a field" }).click();
+          return dialog(page);
+        },
+      },
+      {
+        name: "a workflow's menu",
+        route: ({ workflowId }) => `/settings/workflows/${workflowId}`,
+        ready: (page) => page.getByLabel("Workflow name"),
+        open: async (page) => {
+          await page.getByRole("button", { name: "Workflow menu" }).click();
+          return page.getByRole("menu");
+        },
+      },
+      {
+        name: "a workflow's menu of pages to add it to",
+        route: ({ workflowId }) => `/settings/workflows/${workflowId}`,
+        ready: (page) => page.getByLabel("Workflow name"),
+        open: async (page, { name }) => {
+          await page.getByRole("button", { name: `Add to a page: ${name}` }).click();
+          return page.getByRole("menu");
+        },
+      },
+      {
+        name: "a workflow's menu of steps to add",
+        route: ({ workflowId }) => `/settings/workflows/${workflowId}`,
+        ready: (page) => page.getByLabel("Workflow name"),
+        open: async (page) => {
+          await page
+            .getByRole("button", { name: /^Add a step after / })
+            .first()
+            .click();
+          return page.getByRole("menu");
+        },
+      },
+      {
+        name: "an agent's list of tools to add",
+        route: ({ agentId }) => `/settings/agents/${agentId}`,
+        ready: (page) => page.getByLabel("System prompt"),
+        open: async (page) => {
+          await page.getByRole("combobox", { name: "Add a tool" }).click();
+          return page.getByRole("listbox");
+        },
+        known: SELECT_KNOWN,
+      },
+      {
+        name: "the conversation settings",
+        route: () => "/assistant?run=new",
+        ready: welcome,
+        open: async (page) => {
+          await page.getByRole("button", { name: /Stem settings$/ }).click();
+          return page.getByRole("dialog", { name: "Conversation settings" });
+        },
+      },
+      {
+        name: "the conversation settings sheet on a phone",
+        route: () => "/assistant?run=new",
+        ready: welcome,
+        phone: true,
+        open: async (page) => {
+          await page.getByRole("button", { name: /Stem settings$/ }).click();
+          return dialog(page);
+        },
+      },
     ];
-    for (const { name, route, open, ready, known } of overlays) {
+    for (const { name, route, open, ready, known, phone } of overlays) {
       test(`${name} has no accessibility violation`, async ({ page }) => {
         const ids = await seed(page);
+        if (phone) await page.setViewportSize({ width: 390, height: 844 });
         await accessible(page, route(ids), { ready: ready?.(page), known, open: async () => expect(await open(page, ids)).toBeVisible() });
       });
     }
@@ -593,6 +702,48 @@ for (const scheme of ["light", "dark"] as const) {
       } finally {
         await rpc(page, "marketplaces/remove", { id: market.id });
       }
+    });
+
+    test("a proposal's card in Stem's chat has none", async ({ page }) => {
+      const { name, runnerId, stemId } = await seed(page);
+      // Stem on a Claude Code harness of the scan's runner: its chat's session starts there, and asks to approve a proposal.
+      const harness = await rpc<{ id: string }>(page, "harnesses/create", {
+        name: `${name} CLI ${scheme}`,
+        runnerId,
+        kind: "claude-code",
+        permissionMode: "default",
+      });
+      const agent = await rpc<{ name: string; systemPrompt: string; skills: { packageId: string }[] }>(page, "agents/get", { id: stemId });
+      await rpc(page, "agents/update", {
+        id: stemId,
+        name: agent.name,
+        harnessId: harness.id,
+        systemPrompt: agent.systemPrompt,
+        skillPackageIds: agent.skills.map((s) => s.packageId),
+        toolIds: [],
+      });
+      await accessible(page, "/assistant?run=new", { ready: welcome(page) });
+      const chat = page.getByRole("region", { name: "Stem" });
+      await chat.getByLabel("Message", { exact: true }).fill("Let the runner work on two sessions at once.");
+      await chat.getByRole("button", { name: "Send" }).click();
+      const { start } = await runner!.waitFor("session.start", 20_000);
+      const { proposalId } = await jobTool<{ proposalId: string }>(page, start.jobToken!, "propose", {
+        outcome: "Two sessions at once",
+        difference: "The runner works on two sessions at once once approved.",
+        items: [{ tool: "harnesses_set_limit", input: { id: harness.id, maxWorking: 2 } }],
+      });
+      runner!.emit(start.sessionId, {
+        type: "question",
+        questionId: `rq_axe_${scheme}`,
+        payload: {
+          kind: "permission",
+          toolName: "request_approval",
+          input: { message: "May the harness work on two at once?", proposal: proposalId },
+          canAlwaysAllow: false,
+        },
+      });
+      await expect(chat.getByRole("region", { name: "Proposal" }).getByRole("button", { name: "Approve", exact: true })).toBeVisible({ timeout: 20_000 });
+      await scanned(page);
     });
 
     test("an agent's, Stem's, a table's and a workflow's pages have none", async ({ page }) => {

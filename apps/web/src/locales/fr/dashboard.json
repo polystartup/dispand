@@ -76,7 +76,7 @@
   },
   "addTo": {
     "button": "Ajouter à une page",
-    "label": "Ajouter {{name}} à une page",
+    "label": "Ajouter à une page : {{name}}",
     "on": "Ajouté à <go>{{title}}</go>",
     "failed": "Impossible de l’ajouter à la page. Réessayez."
   },

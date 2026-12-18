@@ -62,7 +62,7 @@ test("a saved edit offers to add the workflow's form to a page, which a schedule
     show();
     await user.type(await screen.findByRole("textbox", { name: "Workflow name" }), " 2");
     expect(await screen.findByText("Workflow saved.", {}, { timeout: 5000 })).toBeTruthy();
-    expect(screen.queryAllByRole("button", { name: "Add Invoices 2 to a page" })).toHaveLength(trigger === manual ? 1 : 0);
+    expect(screen.queryAllByRole("button", { name: "Add to a page: Invoices 2" })).toHaveLength(trigger === manual ? 1 : 0);
     cleanup();
   }
 });

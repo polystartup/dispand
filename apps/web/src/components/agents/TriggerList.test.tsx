@@ -67,8 +67,8 @@ test("TriggerList adds a manual trigger to a page of the person's, or to a new o
   fake.widgets.create.mockResolvedValue(widgetRow());
   const user = mount();
   // Only a manual trigger has a form.
-  const add = await screen.findByRole("button", { name: "Add Ask the clerk to a page" });
-  expect(screen.getAllByRole("button", { name: /to a page$/ })).toEqual([add]);
+  const add = await screen.findByRole("button", { name: "Add to a page: Ask the clerk" });
+  expect(screen.getAllByRole("button", { name: /^Add to a page/ })).toEqual([add]);
   await user.click(add);
   // A page an agent built holds no widget.
   expect((await screen.findAllByRole("menuitem")).map((item) => item.textContent.trim())).toEqual(["Support", "New page"]);
@@ -112,7 +112,7 @@ test("TriggerList is in French", async () => {
   expect(within(row).getByText(/Planification · Prochaine : .*10:00 \(Europe\/Paris\)/)).toBeTruthy();
   expect(within(row).getByText(/Dernier : .*, ignoré, un Job était encore en cours/)).toBeTruthy();
   expect(screen.getByRole("button", { name: "Nouveau déclencheur" })).toBeTruthy();
-  expect(screen.getByRole("button", { name: "Ajouter Ask the clerk à une page" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Ajouter à une page : Ask the clerk" })).toBeTruthy();
 });
 
 test("TriggerList starts a manual button trigger and not a chat one", async () => {
