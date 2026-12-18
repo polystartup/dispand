@@ -631,6 +631,21 @@ test("the Inbox reads a proposal from the server's row, with a name for every id
   expect((await call(router.questions.list, { status: "pending" }, { context: s.context })).find((i) => i.id === plain)!.proposal).toBeNull();
 });
 
+test("a proposal names the people an agent may ask, while they are members of the workspace", async () => {
+  const s = await setup();
+  await s.context.db.insert(user).values({ id: "user_other", name: "Eve", email: "eve@example.com" });
+  const picked = { ...s.newAgent, escalateMode: "whitelist", escalations: [{ userId: s.context.ownerId }, { userId: "user_other" }] };
+  const id = s.idOf(await s.propose([{ tool: "agents_create", input: picked }]));
+  const q = await s.ask({ message: "Approve?", proposal: id });
+  const item = (await call(router.questions.list, { status: "pending" }, { context: s.context })).find((i) => i.id === q)!;
+  expect(item.proposal!.names[s.context.ownerId]).toEqual({ kind: "person", name: "Ada" });
+  // Someone outside the workspace has no name here: the Inbox flags them.
+  expect(item.proposal!.names).not.toHaveProperty("user_other");
+  // A Job reading its own proposal learns no one's name from it.
+  const asJob = await itemsView(s.context.db, s.context.workspaceId, [{ tool: "agents_create", input: picked }] as never, null);
+  expect(asJob.names).not.toHaveProperty(s.context.ownerId);
+});
+
 test("propose takes a tool by the name a CLI session sees it under", async () => {
   const s = await setup();
   const made = await s.propose([{ tool: "mcp__job__agents_create", input: s.newAgent }]);

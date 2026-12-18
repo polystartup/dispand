@@ -160,13 +160,7 @@ function Consequence({ kind, item, proposal, brief }: { kind: Kind; item: Item; 
             <div className="mt-1">
               {asks(input.escalateMode) && <ConsultMode value={input.escalateMode} people />}
               {listed(input.escalations) && (
-                <Value
-                  name="escalations"
-                  value={input.escalations.map((e) => (e as { userId?: unknown } | null)?.userId ?? e)}
-                  {...at}
-                  isRef={false}
-                  address={false}
-                />
+                <Value name="escalations" value={input.escalations.map((e) => (e as { userId?: unknown } | null)?.userId ?? e)} {...at} isRef address={false} />
               )}
             </div>
           )}

@@ -200,6 +200,7 @@ test("each kind says what matters for it: recipients, what is lost for good, cos
           agent_2: { kind: "agent", name: "Bookkeeper" },
           table_1: { kind: "table", name: "Orders" },
           trigger_1: { kind: "trigger", name: "Nightly" },
+          user_1: { kind: "person", name: "Eve" },
         },
       }}
     />,
@@ -211,6 +212,8 @@ test("each kind says what matters for it: recipients, what is lost for good, cos
   expect(screen.getByText("Only the agents picked")).toBeTruthy();
   expect(screen.getByText("Bookkeeper", { exact: false })).toBeTruthy();
   expect(screen.getByText("Only the people picked")).toBeTruthy();
+  // A person by name, with their account id: two members may share a name.
+  expect(screen.getByText("Eve")).toBeTruthy();
   expect(screen.getByText("user_1")).toBeTruthy();
   expect(screen.getByText("What it writes steers every agent of the workspace.")).toBeTruthy();
   expect(screen.getByText("This can't be undone.")).toBeTruthy();

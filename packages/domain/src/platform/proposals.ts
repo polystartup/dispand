@@ -27,6 +27,7 @@ import {
   type ProposalItem,
 } from "../db/schema.ts";
 import { assistantGuard } from "../agents/builtin.ts";
+import { memberOf } from "../agents/escalations.ts";
 import { addresseeOf } from "../engine/addressee.ts";
 import { assertSameWorkspace } from "../db/same-workspace.ts";
 import { newId } from "../ids.ts";
@@ -813,7 +814,7 @@ export const harnessDetail = (kind: string, runner: string | null, mode: string 
       : { text: kind };
 
 export type ProposalName = {
-  kind: "agent" | "harness" | "tool" | "skill" | "table" | "field" | "row" | "trigger" | "workflow" | "catalog" | "plugin" | "page";
+  kind: "agent" | "harness" | "tool" | "skill" | "table" | "field" | "row" | "trigger" | "workflow" | "catalog" | "plugin" | "page" | "person";
   /** A row's is its first field, as text: empty when that is. */ name: string;
   detail?: Text;
   /** A row's table, where the person opens it: two rows may be called the same. */ tableId?: string;
@@ -1108,6 +1109,7 @@ function pointsAt(item: ProposalItem, before: Record<string, unknown> | undefine
   type Config = { kind?: unknown; tableId?: unknown; fields?: unknown; toolId?: unknown } | undefined;
   const input = (item.input ?? {}) as Record<string, unknown> & {
     consults?: unknown;
+    escalations?: unknown;
     parent?: { tableId?: unknown } | null;
     changes?: { pageId?: unknown };
     config?: Config;
@@ -1120,6 +1122,9 @@ function pointsAt(item: ProposalItem, before: Record<string, unknown> | undefine
   // An agent's consult entries name the agents it may consult.
   if (tool.startsWith("agents_") && Array.isArray(input.consults))
     points.push(["agent", input.consults.flatMap((entry: { agentId?: unknown } | null) => strings(entry?.agentId))]);
+  // Its escalation entries, the people it may ask.
+  if (tool.startsWith("agents_") && Array.isArray(input.escalations))
+    points.push(["person", input.escalations.flatMap((entry: { userId?: unknown } | null) => strings(entry?.userId))]);
   // The tables a page may work on, by power, and the agents its changes start.
   if (tool === "pages_build") {
     const starts = (item.shown as PageShown | undefined)?.starts ?? [];
@@ -1243,7 +1248,7 @@ function itemView(item: ProposalItem, before: Record<string, unknown> | undefine
 /**
  * Items as a person deciding on them reads them, as in a proposal (`proposalView`): a plugin's setup shows its own so. Only
  * what the reader may open is named, whoever made it. `person`: the run whose files they may open, if any; null for a Job,
- * which reads its own items by their ids, and is told nothing of rows its tables may leave out.
+ * which reads its own items by their ids, and is told nothing of rows its tables may leave out, nor the names of people.
  */
 export async function itemsView(db: Db, workspaceId: string, items: ProposalItem[], person: { runId?: string } | null = {}) {
   const beforeOf = await beforesOf(db, workspaceId, items);
@@ -1356,6 +1361,17 @@ export async function itemsView(db: Db, workspaceId: string, items: ProposalItem
         .where(and(inArray(pages.id, w), eq(pages.workspaceId, workspaceId), isNull(pages.ownerId))),
     (r) => ({ name: r.name }),
   );
+  // A person by name only while they are a member, and only to a person: who an escalation may reach.
+  if (person)
+    await found(
+      "person",
+      (w) =>
+        db
+          .select({ id: user.id, name: user.name })
+          .from(user)
+          .where(and(inArray(user.id, w), memberOf(workspaceId))),
+      (r) => ({ name: r.name }),
+    );
   await found(
     "workflow",
     (w) =>
