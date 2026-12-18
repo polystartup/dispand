@@ -181,7 +181,7 @@
   the oldest runner can't parse or honor raises `OLDEST_PROTOCOL_VERSION` with it.
 - **A skill turned off (protocol 49):** a Codex command may carry `enabled: false`, a skill the
   machine's owner turned off in Codex (`skills.config`, by path or by name), the session's copy of
-  one included. The server offers neither it nor the workspace skill it stands for
+  one included. The server offers neither it nor the workspace skill whose key it carries
   ([Slash picker](chats-and-languages.md#slash-picker)). An older runner leaves such a skill out of
   its list, and the workspace skill shows as before; `OLDEST_PROTOCOL_VERSION` stays 47.
 - **A plugin's stdio server on a runner (runner side):** the runner runs plugin code only

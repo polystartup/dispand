@@ -162,8 +162,9 @@ own context; new chats discover without a model turn. No local paths enter the b
 Codex exposes skills, not its built-in command menu. Discovery errors leave Dispand skills
 available with an explicit warning. Names and aliases deduplicate native invocations; qualified
 plugin skills remain distinct. A skill the machine's owner turned off in Codex comes in the list
-off (protocol 49): the picker leaves it out, and the workspace skill it stands for too, which
-Codex wouldn't run either. Claude Code lists no skill its `skillOverrides` turn off, and they don't
+off (protocol 49): the picker leaves it out, and the workspace skill whose files it holds (by its
+key, the session's copy or a verified native installation) too, which Codex wouldn't run either;
+one that only shares its name is another skill, and the session's copy of the workspace's runs. Claude Code lists no skill its `skillOverrides` turn off, and they don't
 reach a plugin's skills (Claude Code 2.1.346), the only kind a workspace skill is there.
 
 A selected Dispand entry carries its skill id, looked up in the conversation's workspace. `jobs.start` loads it before the

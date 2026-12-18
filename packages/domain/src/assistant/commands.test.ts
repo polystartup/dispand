@@ -66,26 +66,30 @@ test("a skill turned off on the machine stays out of the picker, and so does the
   const { runnerId } = await runnerWithClis(context, "Runner");
   const harness = await call(router.harnesses.create, { name: "Codex", kind: "codex", runnerId, permissionMode: "default" }, { context });
   const assistant = await call(router.agents.ensureAssistant, { harnessId: harness.id }, { context });
-  await call(router.skills.create, { name: "tidy", description: "Tidy", instructions: "Tidy", requiredToolIds: [] }, { context });
-  const sort = await call(router.skills.create, { name: "sort", description: "Sort", instructions: "Sort", requiredToolIds: [] }, { context });
-  const files = await context.db.select().from(skillFiles).where(eq(skillFiles.packageId, sort.packageId));
-  const key = workspaceNativeKey(files.map((f) => ({ path: f.path, base64: Buffer.from(f.content).toString("base64") })));
+  const key = async (name: string) => {
+    const { packageId } = await call(router.skills.create, { name, description: name, instructions: name, requiredToolIds: [] }, { context });
+    const files = await context.db.select().from(skillFiles).where(eq(skillFiles.packageId, packageId));
+    return workspaceNativeKey(files.map((f) => ({ path: f.path, base64: Buffer.from(f.content).toString("base64") })));
+  };
+  const [tidy, sort] = [await key("tidy"), await key("sort")];
   const reply = (commands: HarnessCommand[]) => vi.spyOn(context.hub, "commands").mockResolvedValue({ type: "commands.replied", requestId: "r", commands });
   const picker = async () =>
     (await call(router.assistantCommands, { agentId: assistant.agentId }, { context })).entries
       .map((e) => `${e.source}:${e.name}`)
       .filter((e) => !e.startsWith("dispand:dispand-platform:"));
-  // Off by its name (the session's copy) and by its native installation's key.
+  // The session's copy, and a native installation of the same files: Codex runs neither.
   reply([
-    { name: "tidy:tidy", description: "Tidy", enabled: false },
-    { name: "native:sort", description: "Sort", sourceKey: key, enabled: false },
+    { name: "tidy:tidy", description: "Tidy", sourceKey: tidy, enabled: false },
+    { name: "native:sort", description: "Sort", sourceKey: sort, enabled: false },
     { name: "mine", description: "Mine", enabled: false },
     { name: "other", description: "Other" },
   ]);
   expect(await picker()).toEqual(["harness:other"]);
-  // An older runner leaves them out of its list: the workspace's skills show as before.
-  reply([{ name: "other", description: "Other" }]);
-  expect(await picker()).toEqual(["harness:other", "dispand:sort:sort", "dispand:tidy:tidy"]);
+  // Another skill of the same name, turned off, and an older runner, which leaves off skills out: the workspace's show as before.
+  for (const commands of [[{ name: "tidy:tidy", description: "Tidy", enabled: false }], []]) {
+    reply([...commands, { name: "other", description: "Other" }]);
+    expect(await picker()).toEqual(["harness:other", "dispand:sort:sort", "dispand:tidy:tidy"]);
+  }
 });
 
 test("the catalog is that of any agent with configure, Stem included, whoever made it: none without it", async () => {
