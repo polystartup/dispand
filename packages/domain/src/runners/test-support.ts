@@ -6,6 +6,7 @@ import { call } from "@orpc/server";
 import { and, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { onTestFinished, vi } from "vitest";
+import type { AuditAction } from "../audit/model.ts";
 import { createAuth } from "../auth.ts";
 import { DataEvents } from "../data/events.ts";
 import { localFiles } from "../data/file-store.ts";
@@ -250,6 +251,27 @@ export async function signedInAs<C extends Pick<Awaited<ReturnType<typeof emptyC
     .map((c) => c.split(";")[0])
     .join("; ");
   return { ...context, ownerId: id, headers: new Headers({ cookie }) };
+}
+
+/** Until restored, writing an Audit row of `action` in a transaction fails, as a statement on a lost connection would. */
+export function failingAudit(db: Db, action: AuditAction) {
+  const transaction = db.transaction.bind(db);
+  return vi.spyOn(db, "transaction").mockImplementation((work, config) =>
+    transaction((tx) => {
+      const insert = tx.insert.bind(tx);
+      tx.insert = ((table: Parameters<typeof insert>[0]) => {
+        const into = insert(table);
+        if (table !== schema.audit) return into;
+        return {
+          values: (row: { action?: string }) => {
+            if (row.action === action) throw new Error(`${action} not written`);
+            return into.values(row as never);
+          },
+        };
+      }) as typeof tx.insert;
+      return work(tx);
+    }, config),
+  );
 }
 
 /**

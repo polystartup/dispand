@@ -1,38 +1,16 @@
 import { call, ORPCError } from "@orpc/server";
 import { and, eq, inArray, not } from "drizzle-orm";
 import { expect, onTestFinished, test, vi } from "vitest";
-import type { Db } from "../db/client.ts";
 import { audit, events, fields, rows as rowsTable, runs, tables, triggers } from "../db/schema.ts";
 import { PLATFORM_TOOLS } from "../platform/tools.ts";
 import { router } from "../rpc/router.ts";
-import { ownerContext, personContext, runnerWithClis, secondWorkspace } from "../runners/test-support.ts";
+import { failingAudit, ownerContext, personContext, runnerWithClis, secondWorkspace } from "../runners/test-support.ts";
 import { buildPage } from "./build.ts";
 import { PAGE_POWERS, type Powers } from "./powers.ts";
 import { START_CALLS } from "./use.ts";
 
 // `pages.use`: a page's code makes only the calls its approved version declares, on the tables it
 // declares, with the rights of the person who has it open.
-
-/** Until restored, writing a `page.used` row in a transaction fails, as a statement on a lost connection would. */
-function failingPageUsed(db: Db) {
-  const transaction = db.transaction.bind(db);
-  return vi.spyOn(db, "transaction").mockImplementation((work, config) =>
-    transaction((tx) => {
-      const insert = tx.insert.bind(tx);
-      tx.insert = ((table: Parameters<typeof insert>[0]) => {
-        const into = insert(table);
-        if (table !== audit) return into;
-        return {
-          values: (row: { action?: string }) => {
-            if (row.action === "page.used") throw new Error("page.used not written");
-            return into.values(row as never);
-          },
-        };
-      }) as typeof tx.insert;
-      return work(tx);
-    }, config),
-  );
-}
 
 async function setup() {
   const owner = await ownerContext();
@@ -339,7 +317,7 @@ test("a page's change whose Audit row can't be written isn't made, whichever cal
       .orderBy(audit.id),
   });
   const before = await state();
-  const failing = failingPageUsed(db);
+  const failing = failingAudit(db, "page.used");
   onTestFinished(() => failing.mockRestore());
   for (const [name, input] of Object.entries(calls)) {
     // Its row's write is what failed: the call got that far.

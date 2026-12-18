@@ -234,7 +234,7 @@ const rename = memberProcedure.input(z.object({ id: z.string(), name: Name })).h
         .set({ name: input.name, updatedAt: sql`now()` })
         .where(eq(tablesTable.id, input.id))
         .returning();
-      await context.auditCall?.(tx);
+      await context.auditCall?.(tx, input.id);
       return tableView(tx, table!);
     })
     .catch(nameTaken("data.table.nameTaken", input.name));
@@ -398,7 +398,7 @@ const createField = memberProcedure.input(FieldInput).handler(async ({ input, co
         })
         .returning();
       await touch(tx, input.tableId);
-      await context.auditCall?.(tx);
+      await context.auditCall?.(tx, field!.id);
       return field!;
     })
     .catch(nameTaken("data.field.nameTaken", input.name));
@@ -444,7 +444,7 @@ const updateField = memberProcedure
       .transaction(async (tx) => {
         const field = await lockField(tx, context.access.workspaceId, input.id);
         const updated = await updateFieldIn(tx, field, input, !!context.job);
-        await context.auditCall?.(tx);
+        await context.auditCall?.(tx, field.id);
         return updated;
       })
       .catch(nameTaken("data.field.nameTaken", input.name ?? ""));
@@ -467,7 +467,7 @@ const reorder = memberProcedure
         await tx.update(fieldsTable).set({ position }).where(eq(fieldsTable.id, id));
       }
       await touch(tx, table.id);
-      await context.auditCall?.(tx);
+      await context.auditCall?.(tx, table.id);
       return tableView(tx, table);
     });
     publish(context.dataEvents, view.id);

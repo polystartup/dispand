@@ -86,9 +86,10 @@ export type InitialContext = {
   /** The tables that page's approved version declares for the call (`pages/use.ts`): what it writes is checked against them as it writes (`tablesOfCaller`). Server-owned. */
   pageTables?: TableScope;
   /**
-   * The Audit row of the call that makes this change (a page's `page.used`, `pages/use.ts`), written in the transaction that
-   * makes it, given the id of what it made or changed (a start's run): the row commits with the change or not at all. Each
-   * procedure a page may call to change something calls it once its change is made. Server-owned.
+   * The Audit row of the call that makes this change (a page's `page.used`, `pages/use.ts`; a Job's `platform.call`,
+   * `platform/call.ts`), written in the transaction that makes it, given the id the procedure's output names (a start's run):
+   * the row commits with the change or not at all. Each procedure a page may call to change something calls it once its
+   * change is made. Server-owned.
    */
   auditCall?: (tx: Tx, id?: string) => Promise<void>;
   headers: Headers;

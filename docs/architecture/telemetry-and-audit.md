@@ -86,7 +86,7 @@
   consulted Job named, by that Job when it answered, else the asker's; and again, `stopped`, when a
   right taken back replaces a consulted Job's answer recorded and not delivered yet, a failure or
   refusal replaced so writing no second row); and every platform call
-  (`callPlatformTool`, `platform.call` with `recordAuditAfter` in a `finally`, reads, refusals and
+  (`callPlatformTool`, `platform.call` with `recordAuditAfter` in a `finally`, or in the transaction of a table's, a field's or a row's change through `auditCall`, reads, refusals and
   each item of `proposal_apply` included, so a write leaves its call's row and the row of what it
   changed): by the Job, `details.tool`, `reason` for a refusal (`unknown-tool`, `over`, `bundle`,
   `invalid`, `not-found`, `needs-proposal`, `item-used`, `refused` from a Job's own tool, or the
