@@ -2,7 +2,14 @@ import { RunnerUpdates, type UpdateStates } from "./updates.ts";
 import type { IncomingMessage } from "node:http";
 import type { Socket } from "node:net";
 import type { Duplex } from "node:stream";
-import { type HarnessEvent, parseRunnerMessage, PROTOCOL_VERSION, type RunnerToServer, type ServerToRunner } from "@dispand/runner-protocol";
+import {
+  type HarnessEvent,
+  OLDEST_PROTOCOL_VERSION,
+  parseRunnerMessage,
+  type RunnerToServer,
+  servedProtocol,
+  type ServerToRunner,
+} from "@dispand/runner-protocol";
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { WebSocket, WebSocketServer } from "ws";
 import type { Db } from "../db/client.ts";
@@ -111,6 +118,8 @@ type Connection = {
   runnerId: string;
   /** The runner row's workspace, read when it connected: what it sends is handled in it, never in a scope a message names. */
   scope: Scope;
+  /** The protocol it connected with: `OLDEST_PROTOCOL_VERSION` to `PROTOCOL_VERSION`. */
+  protocol: number;
   /** Set once caught up after the runner's `hello`: messages flow only after it. */
   ready: boolean;
   /** From `hello` until caught up: the seq to reach and the sessions the runner reported. */
@@ -515,12 +524,12 @@ export class RunnerHub {
     if (refused) return (connected("refused"), refuseUpgrade(socket, refused));
     const protocol = req.headers["dispand-protocol"];
     const version = typeof protocol === "string" && /^[0-9]{1,9}$/.test(protocol) ? Number(protocol) : null;
-    if (version !== null && version !== PROTOCOL_VERSION) {
-      // An older runner, or a newer one ahead of this server: Settings shows it as outdated, with what to run.
+    if (version !== null && !servedProtocol(version)) {
+      // An older runner than the hub takes, or a newer one ahead of this server: Settings shows it as outdated, with what to run.
       await inScope(runner.scope, () => this.db.update(runners).set({ protocolVersion: version }).where(eq(runners.id, runner.id)));
-      if (version < PROTOCOL_VERSION) return (connected("outdated"), refuseUpgrade(socket, 426, "update the runner"));
+      if (version < OLDEST_PROTOCOL_VERSION) return (connected("outdated"), refuseUpgrade(socket, 426, "update the runner"));
     }
-    if (protocol !== String(PROTOCOL_VERSION)) return (connected("bad-protocol"), refuseUpgrade(socket, 400));
+    if (version === null || !servedProtocol(version) || protocol !== String(version)) return (connected("bad-protocol"), refuseUpgrade(socket, 400));
     let handoff: number | undefined;
     if (this.admission) {
       handoff = this.handoffs.get(runner.id) ?? 0;
@@ -536,16 +545,17 @@ export class RunnerHub {
       runner.lastSeq = now.lastSeq;
     }
     connected("accepted");
-    this.wss.handleUpgrade(req, socket, head, (ws) => this.attach(ws, socket as Socket, runner, handoff));
+    this.wss.handleUpgrade(req, socket, head, (ws) => this.attach(ws, socket as Socket, { ...runner, protocol: version }, handoff));
   }
 
   /** `handoff`: the runner's hand-offs when it was admitted (`admission`); one since refuses it. */
-  private attach(ws: WebSocket, socket: Socket, runner: { id: string; lastSeq: number; scope: Scope }, handoff?: number) {
+  private attach(ws: WebSocket, socket: Socket, runner: { id: string; lastSeq: number; scope: Scope; protocol: number }, handoff?: number) {
     const conn: Connection = {
       id: newId("conn"),
       ws,
       runnerId: runner.id,
       scope: runner.scope,
+      protocol: runner.protocol,
       ready: false,
       retired: false,
       inputs: new Map(),
@@ -747,7 +757,7 @@ export class RunnerHub {
   private async hello(conn: Connection, msg: Extract<RunnerToServer, { type: "hello" }>) {
     await this.db
       .update(runners)
-      .set({ clis: sharedClis(msg.clis), tools: msg.tools, protocolVersion: PROTOCOL_VERSION, lastSeenAt: new Date() })
+      .set({ clis: sharedClis(msg.clis), tools: msg.tools, protocolVersion: conn.protocol, lastSeenAt: new Date() })
       .where(eq(runners.id, conn.runnerId));
     await reportedSubscriptions(this.db, conn.runnerId, msg.clis.subscriptions ?? []);
     // What it says it took, unless past what was numbered for the session: no runner took that, and kept, it would

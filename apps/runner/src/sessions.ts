@@ -22,7 +22,7 @@ import { codexRequired, RESTRICTED_CODEX } from "./codex/version.ts";
 import { writeDurable } from "./durable.ts";
 import type { RunnerConfig } from "./config.ts";
 import type { HarnessSession } from "./outcome.ts";
-import { codexMcpServers, mcpConfigFor, ToolRefused, withJobServer } from "./mcp.ts";
+import { codexMcpServers, mcpConfigFor, redact, ToolRefused, withJobServer } from "./mcp.ts";
 import { fetchPlugin, type Launch, launchPluginServer } from "./plugin-servers.ts";
 import { fetchPackages, removeSkills, sessionPluginsDir, type SkillPackage, writeSkills } from "./skills.ts";
 import { resolveWorkdir } from "./workdir.ts";
@@ -164,6 +164,17 @@ async function removed(worker: Worker, named: string): Promise<void> {
       await new Promise((r) => setTimeout(r, 5000));
     }
   }
+}
+
+/**
+ * `event` with each of `tokens` replaced by "••••" in what a call was given: a tool call's arguments and a permission
+ * question (its input and the rule it offers). The session's CLI still runs with them: only what Dispand is told changes.
+ */
+export function masked(event: HarnessEvent, tokens: (string | undefined)[]): HarnessEvent {
+  const known = tokens.filter((t): t is string => !!t);
+  if (event.type === "tool" && event.args) return { ...event, args: redact(event.args, known) };
+  if (event.type === "question" && event.payload.kind === "permission") return { ...event, payload: redact(event.payload, known) };
+  return event;
 }
 
 /**
@@ -530,6 +541,7 @@ export class Sessions {
     let unproven = false;
     /** Set when this start's own worker retired between turns (its grant ended). */
     let retired = false;
+    let relay: GrantRelay | undefined;
     const emit = (event: HarnessEvent) => {
       if (event.type === "error" && retired) return;
       if (event.type === "turn-end") this.idle.add(start.sessionId);
@@ -543,7 +555,8 @@ export class Sessions {
       }
       if (event.type === "result") outcome = "succeeded";
       if (event.type === "error") outcome = "failed";
-      this.emit(start.sessionId, event);
+      // What its calls were given never shows the tokens Dispand gave it (its Job's, its grant's relay's) or the runner's own.
+      this.emit(start.sessionId, masked(event, [start.jobToken, relay?.token, this.options.skills?.token]));
     };
     // Stopping: nothing starts, and nothing is reported (Dispand starts it again after the restart).
     if (this.shuttingDown) return;
@@ -651,7 +664,6 @@ export class Sessions {
     this.starting.set(start.sessionId, start);
     let created: string | undefined;
     let worker: Worker | undefined;
-    let relay: GrantRelay | undefined;
     let sessionTools: SessionTools | undefined;
     let program: Awaited<ReturnType<CodexCopies["use"]>> | undefined;
     const pluginWorkers: { remove(): Promise<void> }[] = [];

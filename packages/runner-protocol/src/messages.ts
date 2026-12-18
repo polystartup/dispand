@@ -39,17 +39,25 @@ export const HarnessCommands = z
 export type HarnessCommand = z.infer<typeof HarnessCommands>[number];
 
 /**
- * Sent by the runner as the `Dispand-Protocol` header when it connects. Bumped by every
- * change a runner of the previous version can't parse or honor; the hub turns older runners away.
+ * Sent by the runner as the `Dispand-Protocol` header when it connects. Bumped by every change to
+ * the messages; the hub turns away runners older than `OLDEST_PROTOCOL_VERSION`.
  */
-export const PROTOCOL_VERSION = 47;
+export const PROTOCOL_VERSION = 48;
+/**
+ * The oldest runner the hub still takes: every message the server sends is one it parses and honors,
+ * and what it sends lacks only fields the server can do without (48 added a call's `args`). A change
+ * an older runner can't parse or honor raises it to `PROTOCOL_VERSION`.
+ */
+export const OLDEST_PROTOCOL_VERSION = 47;
+/** Whether the hub takes a runner that connects with protocol `version`. */
+export const servedProtocol = (version: number) => version >= OLDEST_PROTOCOL_VERSION && version <= PROTOCOL_VERSION;
 /** The first version whose runners take a steered start (`steered`): the server sends steering text only to a session on one. */
 export const STEERED_START_PROTOCOL = 46;
 /**
  * The digest `messages.test.ts` computes over the messages' schemas: most changes to them fail that
  * test until this is set again, so whoever makes one decides here whether the version above goes up.
  */
-export const PROTOCOL_DIGEST = "sha256:97f3b34c1cedd803969e21d8e914fa7abe07d4126a008db3d6865275acc7a3bf";
+export const PROTOCOL_DIGEST = "sha256:10acb1c900156d8a2e34331972972811768ba1db934e78c1e0e07c7cd87b9693";
 
 /** A message that isn't valid JSON or doesn't match the protocol. */
 export class ProtocolError extends Error {

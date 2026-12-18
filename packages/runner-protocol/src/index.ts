@@ -52,17 +52,20 @@ export {
   parseServerMessage,
   JOB_SERVER_NAME,
   JOB_TOOLS_SERVER,
+  OLDEST_PROTOCOL_VERSION,
   PROTOCOL_VERSION,
   STEERED_START_PROTOCOL,
   ProtocolError,
   RunnerToServer,
   ServerToRunner,
+  servedProtocol,
   SessionFile,
   SessionStart,
   SessionToolPermissions,
 } from "./messages.ts";
 
 export { INPUT_GAP, ReceivedInputs, type Taken } from "./inputs.ts";
+export { cutToolArgs, MAX_TOOL_ARG, MAX_TOOL_ARGS, ToolArg, toolArgs } from "./tool-args.ts";
 export { Grant, MAX_GRANT_TTL_MS, SubscriptionHarness, SubscriptionStatus } from "./subscriptions.ts";
 export { PluginHarness, PluginName, PluginSource, PluginOperation, PluginReport, nativeSourceKey, workspacePluginContent } from "./plugins.ts";
 export { JOB_FILES_PATH, RUNNER_ATTACHMENTS_PATH, MAX_FILE_BYTES, MAX_RESULT_BODY_BYTES, MAX_RESULT_FILES, resultRefusal } from "./files.ts";

@@ -292,6 +292,11 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
 - **A personal subscription is spent only by its subscriber's own attended actions, and never enters a worker.**
   [`personal-placement.test.ts`](packages/domain/src/engine/personal-placement.test.ts): "an unattended run, a run with a missing actor and a run whose actor lost access never get a grant";
   [`supervisor.test.ts`](apps/runner/src/subscriptions/supervisor.test.ts): "the subscription logins are never among a worker's mounts".
+- **What a session's calls were given reaches Dispand without the tokens Dispand gave the session.** A call's arguments
+  are conversation content; the runner masks its session's tokens (its Job's, its grant's relay's) and its own in them,
+  and in a permission question, before the event leaves the machine.
+  [`sessions.test.ts`](apps/runner/src/sessions.test.ts): "the Job token Dispand gave a session never leaves the runner in what its calls were given",
+  "a session's tokens are masked in a call's arguments and a permission question, and nowhere else".
 
 ## Supported versions
 

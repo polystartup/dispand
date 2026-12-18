@@ -19,6 +19,8 @@ import {
   REQUEST_APPROVAL_DESCRIPTION,
   REQUEST_APPROVAL_INPUT_SCHEMA,
   type SessionStart,
+  type ToolArg,
+  toolArgs,
   TOOL_TEXTS,
 } from "@dispand/runner-protocol";
 import { CODEX_DENIAL_UNSUPPORTED, nativePermissions, nativeRuleForCall } from "../native-permissions.ts";
@@ -107,8 +109,8 @@ export const mcpNameRefused = (name: string) =>
 const isObject = (v: unknown): v is Record<string, JsonValue> => typeof v === "object" && v !== null && !Array.isArray(v);
 
 /**
- * Every type of item Codex reports, and the name its tool call goes out under: the name alone, never what the tool was
- * given or gave back. `null`: not reported as a tool call. `restricted-tools.test.ts` fails on a type missing here.
+ * Every type of item Codex reports, and the name its tool call goes out under, with what it was given (`itemArgs`), never
+ * what it gave back. `null`: not reported as a tool call. `restricted-tools.test.ts` fails on a type missing here.
  */
 export const ITEM_TOOLS: Record<ThreadItem["type"], string | null> = {
   commandExecution: "Shell",
@@ -162,6 +164,35 @@ function toolName(item: ThreadItem): string | null {
   if (item.type === "collabAgentToolCall") return SUBAGENT_CALLS[item.tool];
   if (item.type === "subAgentActivity") return SUBAGENT_CALLS[item.kind];
   return ITEM_TOOLS[item.type];
+}
+
+/** What a call was given, as its chat row shows it: the command, the files, the search or the task first. */
+function itemArgs(item: ThreadItem): ToolArg[] {
+  switch (item.type) {
+    case "commandExecution":
+      return [
+        { name: "command", value: item.command },
+        { name: "cwd", value: item.cwd },
+      ];
+    case "fileChange":
+      return item.changes.map(({ path, kind }) => ({
+        name: kind.type,
+        value: kind.type === "update" && kind.move_path ? `${path} → ${kind.move_path}` : path,
+      }));
+    case "mcpToolCall":
+    case "dynamicToolCall":
+      return toolArgs(item.arguments);
+    case "webSearch":
+      return item.query ? [{ name: "query", value: item.query }] : [];
+    case "imageView":
+      return [{ name: "path", value: item.path }];
+    case "imageGeneration":
+      return item.revisedPrompt ? [{ name: "prompt", value: item.revisedPrompt }] : [];
+    case "collabAgentToolCall":
+      return item.prompt ? [{ name: "prompt", value: item.prompt }] : [];
+    default:
+      return [];
+  }
 }
 
 /** What a session's parts change as its turns go: one record, so each part reads the current value. */
@@ -581,7 +612,8 @@ function codexNotifications(ctx: {
       if (!name) return;
       if (n.method === "item/started") {
         inFlight.set(item.id, name);
-        emit({ type: "tool", name, status: "started" });
+        const args = itemArgs(item);
+        emit({ type: "tool", name, status: "started", ...(args.length ? { args } : {}) });
       } else if (inFlight.delete(item.id)) emit({ type: "tool", name, status: "done" });
     } else if (n.method === "item/fileChange/patchUpdated") {
       fileChanges.set(n.params.itemId, n.params.changes);

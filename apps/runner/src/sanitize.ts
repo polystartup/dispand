@@ -1,5 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
 import {
+  cutToolArgs,
   type HarnessEvent,
   ID,
   MAX_CLI_RULE_LENGTH,
@@ -103,7 +104,12 @@ function clean(e: HarnessEvent, maxBytes: number): HarnessEvent {
     case "text":
       return { type: e.type, delta: protocolString(e.delta, TEXT, maxBytes), ...(e.newMessage ? { newMessage: true } : {}) };
     case "tool":
-      return { type: e.type, name: protocolString(e.name, ID), status: e.status };
+      return {
+        type: e.type,
+        name: protocolString(e.name, ID),
+        status: e.status,
+        ...(e.args?.length ? { args: cutToolArgs(e.args, (s, max) => protocolString(s, max, maxBytes)) } : {}),
+      };
     case "question":
       return { type: e.type, questionId: protocolString(e.questionId, ID), payload: payload(e.payload, maxBytes) };
     case "session-ended":

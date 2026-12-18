@@ -41,7 +41,7 @@ address the machine gains later is refused too.
 
 Run the image Dispand names when you add a runner: the one built from your Dispand's own commit
 (`ghcr.io/polystartup/dispand-runner:sha-<its first 7 characters>`). A runner and its server must
-speak exactly the same protocol, and `latest` follows `main`, so it can be ahead of your Dispand.
+speak a protocol your Dispand takes, and `latest` follows `main`, so it can be ahead of your Dispand.
 Give the image as `DISPAND_RUNNER_IMAGE`:
 
 ```sh

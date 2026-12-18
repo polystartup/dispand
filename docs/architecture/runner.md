@@ -171,6 +171,14 @@
   `failure.ts`), and the engine resumes the conversation in a steered start, which gets the package.
   47 turns older runners away: they name no session, so no community package could go to them.
   A community plugin's native files get the same 409, for every session (`nativePluginForRunner`).
+- **A call's arguments (protocol 48):** a `tool` event that starts a call may carry `args`, what the
+  call was given as a list of `{ name, value }` in the CLI's order, the field that says what it does
+  (the command, the file, the search) first (`toolArgs`). At most 30, each value cut at 10,000
+  characters and then marked `cut`; the runner masks its session's tokens in them first
+  ([sessions.md](../security/sessions.md)). It is the first bump that keeps older runners: the hub
+  takes every protocol from `OLDEST_PROTOCOL_VERSION` (47) to `PROTOCOL_VERSION`, records the one
+  each runner connected with, and a 47 runner's calls simply come without arguments. A later change
+  the oldest runner can't parse or honor raises `OLDEST_PROTOCOL_VERSION` with it.
 - **A plugin's stdio server on a runner (runner side):** the runner runs plugin code only
   when its own record allows exactly that code. `allowedPlugins` in the machine's config holds,
   per plugin name, the content digest and the launch entry; `dispand-runner allow-plugin <tool

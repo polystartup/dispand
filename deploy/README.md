@@ -197,10 +197,11 @@ after the upgrade.
 
 ## Runner protocol changes
 
-The app and its runners must speak exactly the same protocol version (`PROTOCOL_VERSION`), and any
-update of the app may change it. The app refuses an older runner with HTTP 426 and a newer one with
-HTTP 400, and Settings › Harnesses › Runners shows either as needing an update, with the commands
-that update it. A refused runner keeps retrying, and no session reaches it until the versions match.
+The app takes a runner whose protocol version lies between the oldest it still serves
+(`OLDEST_PROTOCOL_VERSION`) and its own (`PROTOCOL_VERSION`), and any update of the app may change
+both. The app refuses an older runner with HTTP 426 and a newer one with HTTP 400, and Settings ›
+Harnesses › Runners shows either as needing an update, with the commands that update it. A refused
+runner keeps retrying, and no session reaches it until it speaks a version the app takes.
 
 For a container runner, Settings names the runner image built from the app's own commit
 (`ghcr.io/polystartup/dispand-runner:sha-<its first 7 characters>`), which speaks the app's protocol
