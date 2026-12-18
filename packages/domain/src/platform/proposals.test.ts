@@ -641,6 +641,9 @@ test("a proposal names the people an agent may ask, while they are members of th
   expect(item.proposal!.names[s.context.ownerId]).toEqual({ kind: "person", name: "Ada" });
   // Someone outside the workspace has no name here: the Inbox flags them.
   expect(item.proposal!.names).not.toHaveProperty("user_other");
+  // A Job reading its own proposal learns no one's name from it.
+  const asJob = await itemsView(s.context.db, s.context.workspaceId, [{ tool: "agents_create", input: picked }] as never, null);
+  expect(asJob.names).not.toHaveProperty(s.context.ownerId);
 });
 
 test("propose takes a tool by the name a CLI session sees it under", async () => {

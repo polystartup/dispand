@@ -1248,7 +1248,7 @@ function itemView(item: ProposalItem, before: Record<string, unknown> | undefine
 /**
  * Items as a person deciding on them reads them, as in a proposal (`proposalView`): a plugin's setup shows its own so. Only
  * what the reader may open is named, whoever made it. `person`: the run whose files they may open, if any; null for a Job,
- * which reads its own items by their ids, and is told nothing of rows its tables may leave out.
+ * which reads its own items by their ids, and is told nothing of rows its tables may leave out, nor the names of people.
  */
 export async function itemsView(db: Db, workspaceId: string, items: ProposalItem[], person: { runId?: string } | null = {}) {
   const beforeOf = await beforesOf(db, workspaceId, items);
@@ -1361,16 +1361,17 @@ export async function itemsView(db: Db, workspaceId: string, items: ProposalItem
         .where(and(inArray(pages.id, w), eq(pages.workspaceId, workspaceId), isNull(pages.ownerId))),
     (r) => ({ name: r.name }),
   );
-  // A person by name only while they are a member: who an escalation may reach.
-  await found(
-    "person",
-    (w) =>
-      db
-        .select({ id: user.id, name: user.name })
-        .from(user)
-        .where(and(inArray(user.id, w), memberOf(workspaceId))),
-    (r) => ({ name: r.name }),
-  );
+  // A person by name only while they are a member, and only to a person: who an escalation may reach.
+  if (person)
+    await found(
+      "person",
+      (w) =>
+        db
+          .select({ id: user.id, name: user.name })
+          .from(user)
+          .where(and(inArray(user.id, w), memberOf(workspaceId))),
+      (r) => ({ name: r.name }),
+    );
   await found(
     "workflow",
     (w) =>
