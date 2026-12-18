@@ -43,6 +43,15 @@ async function typeModel(user: ReturnType<typeof userEvent.setup>, id: string) {
   await user.keyboard("{Escape}");
 }
 
+test("the model button says it is required before any submit", () => {
+  form();
+  const described = screen
+    .getByRole("button", { name: /^Default model/ })
+    .getAttribute("aria-describedby")!
+    .split(" ");
+  expect(described.map((id) => document.getElementById(id)?.textContent)).toContain("Required");
+});
+
 test("a refused field says why on the field, and nothing is sent", async () => {
   const { user } = form();
   await user.click(screen.getByRole("button", { name: "Create harness" }));

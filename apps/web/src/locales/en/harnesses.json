@@ -117,6 +117,7 @@
     "modelsFailed": "Couldn't list the models: use “Custom model…” to type the id.",
     "enterKey": "Enter the key to pick from the provider's models.",
     "chooseModel": "Choose a model",
+    "modelRequired": "Required",
     "other": "Other…",
     "systemPrompt": "System prompt",
     "systemPromptHint": "Sent before the agent's own prompt in every session.",

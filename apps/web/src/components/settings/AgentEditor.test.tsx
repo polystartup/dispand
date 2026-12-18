@@ -243,7 +243,9 @@ test("the shared picker saves the selected model and can restore the harness def
   await user.click(picker);
   await user.click(await screen.findByRole("button", { name: "Sonnet" }));
   await user.keyboard("{Escape}");
-  expect(picker.textContent).toContain("sonnet");
+  // Its label, not its id.
+  expect(picker.textContent).toContain("Sonnet");
+  expect(picker.textContent).not.toContain("sonnet");
   await user.click(screen.getByRole("button", { name: "Save" }));
   expect(fake.agents.update).toHaveBeenCalledWith(expect.objectContaining({ harnessId: "harness_1", model: "sonnet" }), expect.anything());
   await user.click(picker);

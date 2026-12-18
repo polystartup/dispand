@@ -344,6 +344,10 @@ function ModelField({
   const chosen = models.data?.find((m) => m.id === value)?.label ?? (value || t("cloud.chooseModel"));
   return (
     <div className="space-y-1">
+      {/* A button can't say aria-required: its description does. */}
+      <span id={id + "-required"} className="sr-only">
+        {t("cloud.modelRequired")}
+      </span>
       <PickerField
         label={t("cloud.defaultModel")}
         value={showEffort && effort ? `${chosen} · ${t(`cloud.${effort}`)}` : chosen}
@@ -351,7 +355,7 @@ function ModelField({
         buttonProps={{
           disabled,
           "aria-invalid": !!error,
-          "aria-describedby": [error && id + "-error", hint && id + "-hint"].filter(Boolean).join(" ") || undefined,
+          "aria-describedby": [id + "-required", error && id + "-error", hint && id + "-hint"].filter(Boolean).join(" "),
         }}
       >
         {(oneColumn) => (

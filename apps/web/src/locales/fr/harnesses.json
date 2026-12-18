@@ -117,6 +117,7 @@
     "modelsFailed": "Impossible de lister les modèles : saisissez l’identifiant avec « Modèle personnalisé… ».",
     "enterKey": "Saisissez la clé pour choisir parmi les modèles du fournisseur.",
     "chooseModel": "Choisir un modèle",
+    "modelRequired": "Obligatoire",
     "other": "Autre…",
     "systemPrompt": "Prompt système",
     "systemPromptHint": "Envoyé avant le prompt propre à l’agent à chaque session.",
