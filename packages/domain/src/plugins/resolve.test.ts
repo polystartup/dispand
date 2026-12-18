@@ -1,12 +1,12 @@
 import { call } from "@orpc/server";
 import { and, eq } from "drizzle-orm";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import * as schema from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
 import { permissionsOf } from "../agents/test-support.ts";
 import { failingAudit, ownerContext } from "../runners/test-support.ts";
 import { captureTelemetry } from "../telemetry/testing.ts";
-import { answerConflict, closeStemJob, decide, reopenChanged } from "./resolve.ts";
+import { answerConflict, closeStemJob, decide, ownerChoice, reopenChanged } from "./resolve.ts";
 import { lawFirmMarket } from "./test-support.ts";
 import { writeFields } from "./write-field.ts";
 import { rememberAllowedAction } from "../agents/tool-ask.ts";
@@ -129,6 +129,60 @@ test("a decision whose Audit row can't be written leaves its conflict as it was"
     expect(rows.map((r) => r.details)).toEqual([expect.objectContaining({ field: "systemPrompt", decision: "reopened" })]);
   } finally {
     failing.mockRestore();
+    s.remove();
+  }
+});
+
+test("a decision on a conflict whose element left, or that Stem gave back meanwhile, writes no row", async () => {
+  const s = await setUp();
+  try {
+    /** A conflict on an element that is no longer the plugin's. */
+    const left = (id: string, kind: "agent" | "skill_file", status: "stem" | "approval" | "open") =>
+      s.ctx.db.insert(schema.pluginConflicts).values({
+        id,
+        ownerId: s.ctx.ownerId,
+        pluginId: s.agent.pluginId!,
+        kind,
+        elementId: "left",
+        field: kind === "agent" ? "systemPrompt" : "file:legal-research/SKILL.md",
+        old: null,
+        mine: "Mine",
+        next: "Next",
+        merged: status === "approval" ? "Both" : null,
+        status,
+      });
+    await left("file_stem", "skill_file", "stem");
+    expect(await decide(s.ctx, s.actor, "file_stem", { kind: "reset" })).toBe("gone");
+    await left("agent_approval", "agent", "approval");
+    expect(await answerConflict(s.ctx, s.actor, "agent_approval", true)).toBe("gone");
+    await left("agent_open", "agent", "open");
+    await ownerChoice(s.ctx, s.actor, "agent_open", "plugin");
+    await left("file_open", "skill_file", "open");
+    await ownerChoice(s.ctx, s.actor, "file_open", "plugin");
+    expect(await s.ctx.db.select().from(schema.pluginConflicts)).toEqual([]);
+
+    /** The Stem Job stops as Stem decides: `closeStemJob` gives the conflict back before the decision's transaction. */
+    const givenBack = (id: string) => {
+      const transaction = s.ctx.db.transaction.bind(s.ctx.db);
+      return vi.spyOn(s.ctx.db, "transaction").mockImplementationOnce(async (work, config) => {
+        await s.ctx.db.update(schema.pluginConflicts).set({ status: "open" }).where(eq(schema.pluginConflicts.id, id));
+        return transaction(work, config);
+      });
+    };
+    const prompt = await s.conflict("systemPrompt", "Mine", "Next");
+    await s.set({ systemPrompt: "Mine, edited" });
+    const stale = givenBack(prompt);
+    expect(await decide(s.ctx, s.actor, prompt, { kind: "reset" })).toBe("gone");
+    stale.mockRestore();
+    expect(await s.status(prompt)).toBe("open");
+    await s.set({ selfLearning: ["data"], overridden: ["selfLearning"], upstream: { ...(await s.drafting()).upstream, selfLearning: ["agent"] } });
+    const rights = await s.conflict("selfLearning", ["data"], ["agent"]);
+    const asked = givenBack(rights);
+    expect(await decide(s.ctx, s.actor, rights, { kind: "merge", value: ["data", "agent"] })).toBe("gone");
+    asked.mockRestore();
+    expect(await s.status(rights)).toBe("open");
+    expect(await s.ctx.db.select().from(schema.audit).where(eq(schema.audit.action, "plugin.decided"))).toEqual([]);
+  } finally {
     s.remove();
   }
 });
