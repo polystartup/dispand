@@ -92,6 +92,9 @@ test("every function that writes fields is a write whose effect a proposal knows
         const from = (node.parent.parent.parent as ts.ImportDeclaration).moduleSpecifier.getText();
         if (from.includes("db/schema.ts")) aliases.add(node.name.text);
       }
+      // `import * as schema`: written as `schema.fields`.
+      if (ts.isNamespaceImport(node) && (node.parent.parent as ts.ImportDeclaration).moduleSpecifier.getText().includes("db/schema.ts"))
+        aliases.add(`${node.name.text}.fields`);
       if (ts.isIdentifier(node) && ["insert", "update", "delete"].includes(node.text) && ts.isPropertyAccessExpression(node.parent)) {
         if (aliases.has(callOf(node)?.arguments?.[0]?.getText() ?? "")) found.push(`${file}#${owner(node)?.path ?? `? (${where(node)})`}`);
       }
