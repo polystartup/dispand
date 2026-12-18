@@ -1,11 +1,12 @@
 import { call } from "@orpc/server";
 import { eq } from "drizzle-orm";
-import { expect, test } from "vitest";
+import { expect, onTestFinished, test, vi } from "vitest";
 import { account, audit, organizationMembers, agents, agentTables, runs, tables, user, organizations, workspaces } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
 import { recordingDb, runnerWithClis, asCli, ownerContext } from "../runners/test-support.ts";
 import { type Bundle, MAX_AGENT_TABLES, type TableScope } from "./bundles.ts";
 import { callPlatformTool, toolsOf, type JobIdentity } from "./call.ts";
+import { PLATFORM_TOOLS } from "./tools.ts";
 import { toFieldIds } from "./field-names.ts";
 import { joinCreatedTable, tableScope } from "./rights.ts";
 
@@ -325,6 +326,25 @@ test("a Job sees reference labels only from its own tables, and can't delete a r
   // Deleting r1 would clear a cell of t2: refused, and nothing changes.
   expect(await tool("rows_delete", { ids: [r1.id] })).toEqual(notFound);
   expect((await call(router.rows.get, { id: matter.id }, { context })).values[toT1.id]).toBe(r1.id);
+});
+
+test("a Job deleting a row clears no cell of a table it can't write, one that came to refer to it during the call included", async () => {
+  const { context, t1, t2, r1, r2, tool } = await setup(["data", "configure"], (t1) => [t1]);
+  const deleting = PLATFORM_TOOLS.find((t) => t.name === "rows_delete")!;
+  const checked = deleting.tables.bind(deleting);
+  let client = "";
+  // Right after the Job's tables were checked, before the delete: t2 comes to refer to r1.
+  const spy = vi.spyOn(deleting, "tables").mockImplementationOnce(async (...args) => {
+    const touched = await checked(...args);
+    client = (await call(router.fields.create, { tableId: t2.id, name: "Client", type: "reference", referencesTableId: t1.id }, { context })).id;
+    await call(router.rows.update, { id: r2.id, values: { [client]: r1.id } }, { context });
+    return touched;
+  });
+  onTestFinished(() => spy.mockRestore());
+  expect(await tool("rows_delete", { ids: [r1.id] })).toEqual(notFound);
+  expect(spy).toHaveBeenCalledOnce();
+  expect((await call(router.rows.get, { id: r2.id }, { context })).values[client]).toBe(r1.id);
+  expect(await call(router.rows.get, { id: r1.id }, { context })).toMatchObject({ id: r1.id });
 });
 
 test("a table a limited Job creates joins its agent's tables: the Job writes it at once, and a later Job sees it", async () => {

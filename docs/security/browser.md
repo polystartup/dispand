@@ -77,7 +77,8 @@
   page has no line around it saying who built it or what not to type in it. Before the approval, its card shows its code as text and runs it on a click only, as an artifact.
   Its frame holds no session: what its code asks goes to `pages.use`, which lets through only the calls its latest version
   declares (`page_versions.powers`; a change of the code or of the powers is a new version, approved again), on the tables it declares, each with the rights of the person who has it open, so a page gives nobody
-  a right. Its declared powers are lines of the card, and a test fails when a power has none. The approval is the consent: a page may
+  a right. What a call writes beyond the tables its input names (the cells a delete of rows clears in the tables that refer to
+  them) is checked against those it declares in the transaction that writes, and a refusal names no table it doesn't declare. Its declared powers are lines of the card, and a test fails when a power has none. The approval is the consent: a page may
   change and delete rows and tables, and start agents and workflows, as declared, for every member, and nothing asks again; the card opens on what can lose data.
   Going back to an earlier version is an approval too: the person is told what that one may do, in the same lines, before it is the page again.
   **Accepted:** the agents its changes start are those of the moment the page was proposed or that dialog read; a trigger made, changed or enabled later starts its agent without a new approval, as it does for any other change of these rows.

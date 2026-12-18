@@ -20,6 +20,7 @@ import type { SecretBox } from "../secrets.ts";
 import { annotate, meter, recordError, tracer } from "../telemetry/index.ts";
 import type { ToolConnector } from "../tools/mcp.ts";
 import type { PrimitiveDefinition } from "../plugins/definitions.ts";
+import type { TableScope } from "../platform/bundles.ts";
 import type { SkillsDirectory } from "../plugins/skills-directory.ts";
 
 /** What the web server gives every request. */
@@ -82,6 +83,8 @@ export type InitialContext = {
   expectField?: { field: string; value: unknown };
   /** The built page whose code makes the call (`pages/use.ts`): what it starts isn't started by hand. Server-owned; never built from request input. */
   fromPage?: string;
+  /** The tables that page's approved version declares for the call (`pages/use.ts`): what it writes is checked against them as it writes (`tablesOfCaller`). Server-owned. */
+  pageTables?: TableScope;
   headers: Headers;
   /** Headers the web server adds to the response (refreshed session cookies). */
   resHeaders: Headers;

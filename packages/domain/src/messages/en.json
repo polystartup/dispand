@@ -350,6 +350,7 @@
       "nameTaken": "A table is already called “{{name}}”.",
       "usedByWorkflow": "A workflow uses this table.",
       "referredBy": "The field “{{field}}” of the table “{{table}}” refers to this table: delete it first.",
+      "referredByOther": "A field of another table refers to this table: that field must be deleted first.",
       "parentNeedsPrimitive": "Only a primitive table has a parent.",
       "ownParent": "A table can't be its own parent.",
       "fieldLimit": "A table has at most {{max}} fields.",
