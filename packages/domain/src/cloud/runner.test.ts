@@ -139,6 +139,34 @@ test.each([false, true])(
   },
 );
 
+test("a cloud call's row shows what the model gave it, in its order, and the turn's end shows on its answer", async () => {
+  const tools: ToolCaller = {
+    specs: async () => [{ key: "tool", label: "Tool", ask: false, spec: { name: "", description: "", inputSchema: { type: "object" } } }],
+    call: async () => ({ text: "3 invoices", isError: false }),
+  };
+  const model = fakeModel(use("Tool", { limit: 5, query: "unpaid invoices", filter: { year: 2026 } }), say("Found 3."));
+  const { context, runner, sessionId, session } = await cloudChat(model, tools);
+  await runner.send(sessionId, "Find the unpaid invoices");
+  await vi.waitFor(async () => expect((await session()).items.at(-1)).toMatchObject({ role: "assistant", text: "Found 3." }));
+  const runId = (await context.db.select({ runId: stepRuns.runId }).from(stepRuns).where(eq(stepRuns.sessionId, sessionId)))[0]!.runId;
+  await vi.waitFor(async () => {
+    const rows = await context.db.select().from(messages).where(eq(messages.runId, runId)).orderBy(messages.position);
+    expect(rows.filter((m) => m.role !== "user").map((m) => [m.role, m.text, m.args, !!m.endedAt])).toEqual([
+      [
+        "tool",
+        "Tool",
+        [
+          { name: "query", value: "unpaid invoices" },
+          { name: "limit", value: "5" },
+          { name: "filter", value: '{\n  "year": 2026\n}' },
+        ],
+        false,
+      ],
+      ["assistant", "Found 3.", null, true],
+    ]);
+  });
+});
+
 test("interrupt settles every pending tool call without replaying work, and persists idle across recovery", async () => {
   const invoke = vi.fn(async (_id: string, _key: string, _args: unknown, signal: AbortSignal) => {
     await new Promise<void>((resolve) => signal.addEventListener("abort", () => resolve(), { once: true }));

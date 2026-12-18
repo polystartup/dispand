@@ -1,7 +1,8 @@
-import { desc, eq, getTableColumns, sql } from "drizzle-orm";
+import { and, desc, eq, getTableColumns, ne, sql } from "drizzle-orm";
 import type { Tx } from "../db/client.ts";
 import { prepared } from "../db/prepared.ts";
 import { messageParts, messages } from "../db/schema.ts";
+import { messageView, type Out } from "./views.ts";
 
 // An assistant message streams as parts (`message_parts`), so each text event writes only its delta;
 // the event that ends the message folds them into `messages.text`. A finished message is one row,
@@ -22,7 +23,7 @@ export const messageText = sql<string>`("messages"."text" || coalesce((select st
 /** A `messages` row with its whole text: `select(messageRow).from(messages)`. */
 export const messageRow = { ...getTableColumns(messages), text: messageText };
 
-const { id, runId, stepRunId, role, createdAt, files, result } = getTableColumns(messages);
+const { id, runId, stepRunId, role, createdAt, files, result, args, endedAt } = getTableColumns(messages);
 /**
  * What a text event reads of its step's last message: what `messageView` shows but the text, and
  * the id of its latest part (as text; null when it has none), which tells whether the engine's own
@@ -36,6 +37,8 @@ export const lastMessage = {
   createdAt,
   files,
   result,
+  args,
+  endedAt,
   latestPart: sql<string | null>`(select max(p."id")::text from "message_parts" p where p."message_id" = "messages"."id")`,
 };
 
@@ -128,4 +131,19 @@ export async function foldParts(tx: Tx, stepRunId: string): Promise<string[]> {
     update "messages" m set "text" = m."text" || folded."text" from folded where m."id" = folded."message_id"
     returning m."id"`);
   return (result as { rows: { id: string }[] }).rows.map((r) => r.id);
+}
+
+/**
+ * Its turn ended: the step's latest message but the person's shows when, as Dispand heard of it (a later turn that ends
+ * on the same message moves it), and goes to its readers whole.
+ */
+export async function turnEndShown(tx: Tx, stepRunId: string, out: Out[]): Promise<void> {
+  const latest = tx
+    .select({ id: messages.id })
+    .from(messages)
+    .where(and(eq(messages.stepRunId, stepRunId), ne(messages.role, "user")))
+    .orderBy(desc(messages.position))
+    .limit(1);
+  const [row] = await tx.update(messages).set({ endedAt: new Date() }).where(eq(messages.id, latest)).returning(messageRow);
+  if (row) out.push({ type: "message", message: messageView(row) });
 }

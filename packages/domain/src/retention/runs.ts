@@ -115,8 +115,8 @@ export const RUN_ROWS = [
   ),
   rows(
     messages,
-    ["text", "files", "toolCall", "result"],
-    ["id", "position", "ownerId", "runId", "stepRunId", "role", "createdAt", "deliveredAt", "writtenAt", "input", "carriedIn"],
+    ["text", "files", "toolCall", "result", "args"],
+    ["id", "position", "ownerId", "runId", "stepRunId", "role", "createdAt", "endedAt", "deliveredAt", "writtenAt", "input", "carriedIn"],
   ),
   // A message still queued is closed (`removed`), so nothing edits, steers or sends it again.
   rows(
@@ -232,7 +232,7 @@ export async function removeRunContent(db: Db, runId: string, now: Date): Promis
     if (all!.n > locked.length) return false;
     const steps = tx.select({ id: stepRuns.id }).from(stepRuns).where(eq(stepRuns.runId, runId));
     await tx.delete(messageParts).where(inArray(messageParts.messageId, tx.select({ id: messages.id }).from(messages).where(eq(messages.runId, runId))));
-    await tx.update(messages).set({ text: "", files: null, toolCall: null, result: null }).where(eq(messages.runId, runId));
+    await tx.update(messages).set({ text: "", files: null, toolCall: null, result: null, args: null }).where(eq(messages.runId, runId));
     await tx
       .update(chatQueue)
       .set({

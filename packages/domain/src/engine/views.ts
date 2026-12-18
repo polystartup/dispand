@@ -141,9 +141,20 @@ export function stepView(s: StepRow) {
     ...(s.start?.interactive && s.harness ? { steering: steering(s.harness) } : {}),
   };
 }
-export function messageView(m: Pick<MessageRow, "id" | "runId" | "stepRunId" | "role" | "text" | "createdAt" | "files" | "result">) {
-  const { id, runId, stepRunId, role, text, createdAt, files, result } = m;
-  return { id, runId, stepRunId, role, text, createdAt, ...(files?.length ? { files } : {}), ...(result ? { result } : {}) };
+export function messageView(m: Pick<MessageRow, "id" | "runId" | "stepRunId" | "role" | "text" | "createdAt" | "files" | "result" | "args" | "endedAt">) {
+  const { id, runId, stepRunId, role, text, createdAt, files, result, args, endedAt } = m;
+  return {
+    id,
+    runId,
+    stepRunId,
+    role,
+    text,
+    createdAt,
+    ...(files?.length ? { files } : {}),
+    ...(result ? { result } : {}),
+    ...(args?.length ? { args } : {}),
+    ...(endedAt ? { endedAt } : {}),
+  };
 }
 /** A queued chat message; `removed` and `dispatched` tell a client to drop it (a dispatched one is now the message of the same id). */
 export function queuedView(q: QueuedRow) {
