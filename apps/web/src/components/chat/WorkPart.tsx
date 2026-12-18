@@ -153,25 +153,25 @@ export const WorkPart: ToolCallMessagePartComponent<WorkArgs> = ({ args }) => {
   const format = useFormat();
   const now = useNow(args.live);
   const time = format.duration(new Date(args.from), new Date(args.live ? now : args.to));
-  if (args.live)
-    return (
-      <div className="flex min-w-0 flex-col gap-2">
-        <p className="flex min-h-6 items-center gap-2 text-[13px] text-muted">
+  // Done, the steps fold away, unless the person went into them while the agent worked: the row they opened, and their
+  // focus, stay where they were. One tree for both, so only the line above the steps changes.
+  const [kept, setKept] = useState(false);
+  return (
+    <Collapsible.Root className="min-w-0" open={args.live || kept} onOpenChange={setKept}>
+      {args.live ? (
+        <p className="mb-2 flex min-h-6 items-center gap-2 text-[13px] text-muted">
           <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-accent motion-safe:animate-pulse" />
           {/* The count is for the eyes: in the thread's live region, a changing text would be read out every second. */}
           <span className="sr-only">{t("workThinking")}</span>
           <span aria-hidden>{t("workThinkingFor", { time })}</span>
         </p>
-        <Steps steps={args.steps} />
-      </div>
-    );
-  return (
-    <Collapsible.Root className="min-w-0">
-      <Collapsible.Trigger className="group flex min-h-11 items-center gap-1 rounded text-[13px] text-muted hover:text-fg focus-visible:outline-2 focus-visible:outline-accent">
-        <span>{t("workWorkedFor", { time })}</span>
-        <ChevronRight size={14} aria-hidden className="motion-safe:transition-transform group-data-[state=open]:rotate-90" />
-      </Collapsible.Trigger>
-      <Collapsible.Content className="pb-2">
+      ) : (
+        <Collapsible.Trigger className="group flex min-h-11 items-center gap-1 rounded text-[13px] text-muted hover:text-fg focus-visible:outline-2 focus-visible:outline-accent">
+          <span>{t("workWorkedFor", { time })}</span>
+          <ChevronRight size={14} aria-hidden className="motion-safe:transition-transform group-data-[state=open]:rotate-90" />
+        </Collapsible.Trigger>
+      )}
+      <Collapsible.Content className="pb-2" onFocus={() => setKept(true)} onClick={() => setKept(true)}>
         <Steps steps={args.steps} />
       </Collapsible.Content>
     </Collapsible.Root>

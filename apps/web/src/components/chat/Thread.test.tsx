@@ -654,6 +654,29 @@ test("while the agent works, a line counts up from the turn's stored start, and 
   }
 });
 
+test("a call's row opened while the agent works stays open, focused, when the turn ends; untouched work folds away", async () => {
+  const bash = { ...message("m1", "tool", "Bash", 5), args: [{ name: "command", value: "pnpm test" }] };
+  const live = (turnStatus: string, ...rows: unknown[]) =>
+    ({
+      ...run([message("m0", "user", "Go", 0), bash, ...rows]),
+      steps: [{ id: "s_chat", status: "running", turnStatus, startedAt: at(0) }],
+    }) as unknown as RunSnapshot;
+  const { user, update } = mount(live("running"));
+  const row = screen.getByRole("button", { name: /^Bash\s*pnpm test/ });
+  await user.click(row);
+  expect(document.activeElement).toBe(row);
+  update(live("idle", message("m2", "assistant", "Done.", 40)));
+  expect(screen.getByRole("button", worked).getAttribute("aria-expanded")).toBe("true");
+  expect(document.activeElement).toBe(row);
+  expect(row.getAttribute("aria-expanded")).toBe("true");
+  expect(screen.getByText("command")).toBeTruthy();
+  // The same turn, nobody in its steps: folded, as before.
+  cleanup();
+  mount(live("running")).update(live("idle", message("m2", "assistant", "Done.", 40)));
+  expect(screen.getByRole("button", worked).getAttribute("aria-expanded")).toBe("false");
+  expect(screen.queryByRole("button", { name: /^Bash/ })).toBeNull();
+});
+
 test("a failed consult remains visible between separate turns of work", async () => {
   fake.agents.list.mockResolvedValue([agentRow({ id: "agent_2", name: "Architect" })]);
   mount(
