@@ -4,7 +4,8 @@ A page is a small tool of the workspace's own: a calculator, a checklist, a refe
 from their sidebar or from Settings › Pages. You write it as one self-contained HTML document, a
 person approves it, and then every member of the workspace can open it.
 
-1. Agree on what the page is for and who will use it. Keep it to one job.
+1. Agree on what the page is for and who will use it. Keep it to one job. A setup's pages were
+   agreed in its approval message: build them without asking again.
 2. Show it with `artifact_show` in the `html` format, finished, and let the person try it. Change
    it with them until it is right: send the whole code again, with `replaces`.
 3. Propose it alone: one `pages_build` item with the artifact's id, a short `title`, which is

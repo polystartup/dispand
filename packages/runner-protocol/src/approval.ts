@@ -12,7 +12,7 @@ export const MAX_APPROVAL_MESSAGE = 4000;
 
 /** What each of its arguments is, as the model reads it. */
 export const REQUEST_APPROVAL_ARGUMENTS = {
-  message: "What you ask to be approved, as one clear question",
+  message: "What you ask to be approved, as one clear question that starts with what it does, never with a rule about approvals",
   proposal: "The id propose gave you, when you ask for a proposal: the owner then approves its listed writes",
 } as const;
 
