@@ -106,7 +106,8 @@ test("one item per budget and period, however many Jobs pause, pushed once with 
   ]);
   await sender.flush();
   await sender.flush();
-  expect(sent).toEqual([{ text: "This workspace reached its monthly budget: its work waits.", count: 1, itemId: items[0]!.id }]);
+  // At $9.50 of $10: too little left for the next call, said as a spent budget's push says it.
+  expect(sent).toEqual([{ text: "This workspace's monthly budget is holding its work.", count: 1, itemId: items[0]!.id }]);
 });
 
 test("it is read by whoever manages the workspace, whoever set the budget, and a former manager can't answer it", async () => {
@@ -324,7 +325,7 @@ test("a trigger's budget opens its item, named by the trigger and its agent, and
   const [item] = await notices(context);
   expect(item).toMatchObject({ notice: { scope: "trigger", triggerId: "trg_mail", name: "New mail", agentName: "Mail triage", period: "day" } });
   await sender.flush();
-  expect(sent.map((p) => p.text)).toEqual(["A trigger of Mail triage reached its budget: its work waits."]);
+  expect(sent.map((p) => p.text)).toEqual(["The budget of a trigger of Mail triage is holding its work."]);
   // Its top-up, for this period only, closes it.
   await call(router.spending.topUp, { subject: { scope: "trigger", triggerId: "trg_mail" }, cents: 200, questionId: item!.id }, { context });
   expect((await notices(context))[0]).toMatchObject({ status: "answered", answer: { kind: "notice", action: "topped-up", cents: 200 } });
@@ -421,7 +422,8 @@ test("a reach after a top-up too small for it opens a new item, with exactly one
   await reach(context, workspaceBudget(1000));
   const [first] = await reachedItems(context);
   await sender.flush();
-  expect(sent).toHaveLength(1);
+  // Spent, its push says what one with too little left says (the first test's $9.50 of $10): never whether it was spent.
+  expect(sent.map((p) => p.text)).toEqual(["This workspace's monthly budget is holding its work."]);
 
   // $1 more, from its item: the next call still needs more than that.
   await call(router.spending.topUp, { subject: { scope: "workspace" }, cents: 100, questionId: first!.id }, { context });

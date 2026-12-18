@@ -68,7 +68,8 @@
   agents wait on reaches the browsers the item's addressee allowed (`push_subscriptions`, from the Inbox) through
   the browser vendor's push service: the payload is exactly `{ text, count, itemId }`, `text` a
   sentence saying the kind and, when there is one, the agent or workflow ("Drafting needs your decision.",
-  "This workspace reached its monthly budget: its work waits."), `itemId` the newest item's opaque id (a ULID: its
+  "Stem's budget is holding its work.", the same whether the budget is spent or only has too little left for
+  the next call: no amount, nor whether one was spent), `itemId` the newest item's opaque id (a ULID: its
   creation time and random bits), never a question's text, an answer or a proposal's items. We decided an agent's or workflow's
   name, which the owner may make business-specific, may pass through that service. The payload is
   encrypted to the browser's keys (RFC 8291) and signed with the install's VAPID key, generated
