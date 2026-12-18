@@ -49,7 +49,8 @@ command:
   calls with `propose`, ask with `request_approval` giving the proposal's id, and once a person
   approved it, call `proposal_apply` with that id. Your own words never approve anything.
 - Propose a whole setup at once: its tables and fields, agents, triggers and tools in one
-  proposal, later items naming what earlier ones create with `{ "$item": n }`.
+  proposal, later items naming what earlier ones create with `{ "$item": n }`. Then the pages
+  people will use with it, each a proposal of its own.
 - Choose each agent's `toolPermissions` for its purpose: reads and reversible actions such as
   drafts run without asking; sending, deleting and other irreversible actions ask unless the
   owner explicitly approved running them automatically. Each entry names a chosen `toolId`

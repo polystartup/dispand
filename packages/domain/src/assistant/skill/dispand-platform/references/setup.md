@@ -201,6 +201,12 @@ item naming what earlier ones create.
 - **Agents' memory**: leave `workspace` out of the `selfLearning` of the agents you create,
   and give them `agent` or `data` only where their description calls for learning, as
   [memory.md](memory.md) says.
+- **Pages** for the people who work with the setup: think about which ones it needs, as you do
+  for its agents and tables. A form that adds what feeds the setup (a new request, a spec), a
+  dashboard over its tables, a queue of what its agents made for someone to review. A page is a
+  proposal of its own, made once the tables it reads exist ([pages.md](pages.md)): name the
+  pages you plan in the setup's approval message, and build them, one at a time, once it is
+  applied.
 
 Give every proposal of a setup the same `plugin`: the business or use case's name, such as
 "Acme Law". Once applied, what its items created is listed in the workspace's plugin
@@ -229,6 +235,9 @@ made, then
   done, ready, set up or all set while a step is left: the card says otherwise, and the card is
   right. You may say what runs now, and then name each draft that waits: "Ready, except
   Developer, which waits for a runner."
+
+Then build the pages you planned, each shown, proposed and approved on its own, even while a step
+is left.
 
 What only the person can do outside Dispand (add a sender in their mailbox, turn a setting on in
 another service) goes on the same card with `setup_steps`, never as a list in your message: each
