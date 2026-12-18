@@ -201,9 +201,13 @@
   out with the session's other events, through the backlog, before the end of its turn.
   - **Claude Code:** a main-loop call counts once, by message id, from its `message_start`
     (input, cache reads and writes, of them the 1-hour ones) and its `message_delta` (output).
-    Subagents' and the CLI's own calls (a session's title) send no frame: at each result, what
-    its cumulative `modelUsage` holds beyond what was reported goes out per model, which also
-    brings a cut call's output. Both name a model by the same id once a context suffix (`[1m]`, in
+    A subagent's calls that run a tool send one frame each (its `parent_tool_use_id` set), which
+    only counts them; its last call and the CLI's own (a session's title) send none (checked on
+    Claude Code 2.1.346). At each result, what its cumulative `modelUsage` holds beyond what was
+    reported goes out per model, which also brings a cut call's output, with the number of calls
+    it sums when more than one (`calls`, protocol 50): those the runner saw a frame of since the
+    last result and didn't report on their own, never more, as more calls than ran would price a
+    long one at the short rates. Both name a model by the same id once a context suffix (`[1m]`, in
     the totals) and a date (`-20251001`, in the frames of a model asked by its undated id, such as
     `claude-haiku-4-5`) are taken off; a short alias (`sonnet`, `opus`, `haiku`) is resolved alike
     in both (checked on Claude Code 2.1.332). That sum starts from a resumed transcript's saved totals, so
@@ -216,7 +220,7 @@
     on Anthropic's own API and the init message's `apiKeySource` names no key; else `key`.
     Frames of model `<synthetic>` count nothing.
   - **Codex:** per thread, subagents' included, each `thread/tokenUsage/updated` counts its
-    `total` beyond the thread's last one, never `last`: the update a resume replays (a turn this
+    `total` beyond the thread's last one, never `last`, in a report of its own (one call): the update a resume replays (a turn this
     process didn't start, on a thread it didn't open) only sets that baseline, and a thread's first
     update for a turn that started here counts its `last` (a subagent reloaded after a resume). The model is the
     thread's (`thread/start` or `thread/resume`), a subagent's the one Codex

@@ -30,6 +30,20 @@ test("a long prompt is priced at the model's long-context rates", () => {
   expect(costOf(listPrice("anthropic", "claude-haiku-5-5"), long)).toBe(50_001);
 });
 
+test("a report that sums several calls takes the long-context rates only when its prompt per call is above the threshold (#785)", () => {
+  const haiku = listPrice("anthropic", "claude-haiku-5-5");
+  // 8 calls of 30,000 tokens each: 240,000 in all, though none of them was long.
+  const eight = countsOf({ input: 240_000, output: 800 });
+  // $0.10 in, $0.50 out; as one call (an older runner's report): $0.50 in, $2.50 out.
+  expect(costOf(haiku, eight, 8)).toBe(24_000 + 400);
+  expect(costOf(haiku, eight)).toBe(120_000 + 2000);
+  // 2 calls of 120,000: each long, as is all of it.
+  expect(costOf(haiku, eight, 2)).toBe(120_000 + 2000);
+  // At the threshold on average, not above it: 3 calls of 100,000, then a token more.
+  expect(costOf(haiku, countsOf({ input: 300_000, output: 0 }), 3)).toBe(30_000);
+  expect(costOf(haiku, countsOf({ input: 300_001, output: 0 }), 3)).toBe(150_001);
+});
+
 test("model ids match their own version, dated or behind a gateway", () => {
   const input = (kind: "anthropic" | "openai", model: string) => listPrice(kind, model).rates.input / 1_000_000;
   expect(input("anthropic", "claude-opus-4-1-20250805")).toBe(15);

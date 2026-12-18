@@ -13,12 +13,12 @@ import { decide } from "./reservations.ts";
 type Context = Awaited<ReturnType<typeof ownerContext>>;
 type Counts = { input?: number; cacheRead?: number; cacheWrite?: number; cacheWrite1h?: number; output?: number };
 
-/** A usage report of one model's counts since the session's last report. */
-const usage = (model: string, counts: Counts, extra: { login?: "key" | "plan"; estimated?: true } = {}): HarnessEvent => ({
+/** A usage report of one model's counts since the session's last report, summing `calls` when given. */
+const usage = (model: string, counts: Counts, extra: { login?: "key" | "plan"; estimated?: true; calls?: number } = {}): HarnessEvent => ({
   type: "usage",
   login: extra.login ?? "key",
   ...(extra.estimated ? { estimated: true } : {}),
-  models: [{ model, input: 0, cacheRead: 0, cacheWrite: 0, cacheWrite1h: 0, output: 0, ...counts }],
+  models: [{ model, input: 0, cacheRead: 0, cacheWrite: 0, cacheWrite1h: 0, output: 0, ...counts, ...(extra.calls ? { calls: extra.calls } : {}) }],
 });
 
 const SONNET = "claude-sonnet-5-5";
@@ -346,6 +346,23 @@ test("cli › a plan login's calls count at list prices, labelled as subscriptio
   const cost = costOf(listPrice("anthropic", SONNET), { input: 2, cacheRead: 20_000, cacheWrite: 7000, cacheWrite1h: 7000, output: 146 });
   expect(await ledger(w.context)).toMatchObject([{ planLogin: true, estimated: false, priceNotSet: false, costMicros: cost, cacheWrite1hTokens: 7000 }]);
   expect(await settled(w.context)).toBe(cost);
+});
+
+test("cli › a report that sums several calls is priced per call: at the long-context rates only when its calls average above the threshold (#785)", async () => {
+  const w = await workspace("claude-code", 10_000);
+  const j = await job(w);
+  const haiku = "claude-haiku-5-5";
+  // 240,000 prompt tokens: 8 calls of 30,000 (a subagent's), 2 of 120,000, then a protocol-48 runner's report, priced as one call.
+  const counts = { input: 0, cacheRead: 240_000, cacheWrite: 0, cacheWrite1h: 0, output: 800 };
+  await j.emit(usage(haiku, counts, { calls: 8 }));
+  await j.emit(usage(haiku, counts, { calls: 2 }));
+  await j.emit(usage(haiku, counts));
+  const price = listPrice("anthropic", haiku);
+  const [short, long] = [costOf(price, counts, 8), costOf(price, counts)];
+  // $0.01 a million cache reads and $0.50 output, against $0.05 and $2.50.
+  expect([short, long]).toEqual([2400 + 400, 12_000 + 2000]);
+  expect((await ledger(w.context)).map((r) => r.costMicros)).toEqual([short, long, long]);
+  expect(await settled(w.context)).toBe(short + 2 * long);
 });
 
 test("cli › an unpriced CLI model counts at its provider's dearest rates, flagged; an estimated report keeps its flag", async () => {

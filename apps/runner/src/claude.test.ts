@@ -6,7 +6,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { expect, test, vi } from "vitest";
 import { BypassRefused, type ClaudeDeps, type ClaudeSession, DISPAND_TOOL_TIMEOUT_MS, pluginFailure, startClaudeSession } from "./claude.ts";
-import { cutTurn, mainCall, resultWith, resumedTurn, threeCalls } from "./fixtures/claude-usage.ts";
+import { cutTurn, mainCall, resultWith, resumedTurn, subagentTurn, threeCalls } from "./fixtures/claude-usage.ts";
 import type { ClaudeTotals } from "./usage.ts";
 import { claudeEnv } from "./config.ts";
 import { TOOL_SHAPES } from "./boundary.ts";
@@ -2706,6 +2706,18 @@ test("claude › each call is reported before the turn's end, under the login th
     expect(usage.map((e) => e.type === "usage" && e.login)).toEqual([login, login, login, login]);
     expect(events.findIndex((e) => e.type === "result")).toBeGreaterThan(events.findLastIndex((e) => e.type === "usage"));
   }
+});
+
+test("claude › the calls a turn's residual sums are those of its subagent the session saw (#785)", async () => {
+  const fake = fakeQuery(async function* ({ next }) {
+    await next();
+    yield init;
+    yield* subagentTurn;
+    await next();
+  });
+  const { events, session } = run(job, fake.query);
+  await session.done;
+  expect(usageOf(events).map((e) => e.type === "usage" && e.models.map((m) => m.calls))).toEqual([[undefined], [undefined], [7]]);
 });
 
 test("claude › a hold cuts the turn: its calls are reported, it ends held, never failed, and a stop then ends the session quietly", async () => {

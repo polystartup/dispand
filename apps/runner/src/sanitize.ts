@@ -4,6 +4,7 @@ import {
   type HarnessEvent,
   ID,
   MAX_CLI_RULE_LENGTH,
+  MAX_USAGE_CALLS,
   MAX_USAGE_MODEL,
   MAX_USAGE_TOKENS,
   type ModelUsage,
@@ -80,7 +81,7 @@ function payload(p: QuestionPayload, maxBytes: number): QuestionPayload {
 /** A count the protocol takes: a whole number of tokens within its bound (anything else counts as none). */
 const tokens = (n: number) => (Number.isFinite(n) ? Math.min(MAX_USAGE_TOKENS, Math.max(0, Math.round(n))) : 0);
 
-/** One model's usage as the protocol takes it: its id made of the allowed characters, its counts bounded, the 1-hour writes among the writes. */
+/** One model's usage as the protocol takes it: its id made of the allowed characters, its counts and calls bounded, the 1-hour writes among the writes. */
 function modelUsage(u: ModelUsage): ModelUsage {
   const id = u.model.replace(/[^A-Za-z0-9._:/@+[\]-]/g, "_");
   const cacheWrite1h = tokens(u.cacheWrite1h);
@@ -91,6 +92,7 @@ function modelUsage(u: ModelUsage): ModelUsage {
     cacheWrite: Math.max(tokens(u.cacheWrite), cacheWrite1h),
     cacheWrite1h,
     output: tokens(u.output),
+    ...(u.calls === undefined ? {} : { calls: Math.min(MAX_USAGE_CALLS, u.calls) }),
   };
 }
 

@@ -76,7 +76,8 @@
   `plan`: a subscription) and `estimated` for a call the CLI never reported. Counts and kinds
   only: the one string is a model id, which no word fits (`USAGE_MODEL`); `protocolEvents`
   rewrites any other character, bounds each count and splits a report past 20 models, so no
-  report is ever dropped. The server holds a session with an untargeted `session.interrupt`
+  report is ever dropped. A model's counts may sum several calls, and from protocol 50 say how
+  many (`calls`, absent for one), so the server judges a long-context rate per call. The server holds a session with an untargeted `session.interrupt`
   carrying `hold` (`budget` or `jobLimit`): the session cuts its running turn, starts no other,
   and says so with a `turn-end` marked `held`, at once when no turn ran. Once that comes no call
   of the session's turns is in flight. Background work the CLI runs on its own (Claude Code's

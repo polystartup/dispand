@@ -21,6 +21,7 @@ export {
   HarnessEvent,
   HoldReason,
   InputNumber,
+  MAX_USAGE_CALLS,
   MAX_USAGE_MODEL,
   MAX_USAGE_TOKENS,
   ModelUsage,

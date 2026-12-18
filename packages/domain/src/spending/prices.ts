@@ -128,10 +128,13 @@ export async function priceOf(db: Db | Tx, harness: { id: string; kind: CloudKin
 /** A call's tokens in the four kinds a price has: `input` is the uncached input, `cacheWrite1h` part of `cacheWrite`. */
 export type Counts = { input: number; output: number; cacheRead: number; cacheWrite: number; cacheWrite1h: number };
 
-/** What a call costs, in millionths of a dollar, rounded up. */
-export function costOf(price: Price, c: Counts): number {
+/**
+ * What a call costs, in millionths of a dollar, rounded up. `calls`: how many calls `c` sums (a CLI's
+ * report), all at the long rates when their average prompt is above the threshold, else none of them.
+ */
+export function costOf(price: Price, c: Counts, calls = 1): number {
   const prompt = c.input + c.cacheRead + c.cacheWrite;
-  const r = price.long && prompt > price.long.above ? price.long.rates : price.rates;
+  const r = price.long && prompt > price.long.above * calls ? price.long.rates : price.rates;
   const perMillion =
     c.input * r.input +
     c.output * r.output +

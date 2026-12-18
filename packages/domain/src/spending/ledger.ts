@@ -47,6 +47,8 @@ export type Call = {
   model: string;
   /** What the provider reported; `estimated` when it reported none, from the size of what went and came. */
   usage: Usage;
+  /** How many calls `usage` sums: a CLI's report may sum several (`costOf`). One by default. */
+  calls?: number;
   estimated?: boolean;
   /** The worst case reserved for it on each budget's row (`reservations.ts`): settled to its real cost with it. */
   reservation?: string[] | null;
@@ -89,7 +91,7 @@ export async function recordCall(db: Db, call: Call): Promise<void> {
       const [agent] = agentId ? await tx.select({ name: agents.name }).from(agents).where(eq(agents.id, agentId)) : [];
       const price = call.price ?? (await priceOf(tx, call.harness, call.model));
       const c = countsOf(call.usage);
-      const cost = call.personal ? 0 : costOf(price, c);
+      const cost = call.personal ? 0 : costOf(price, c, call.calls);
       await tx.insert(spendingCalls).values({
         id: newId("call"),
         workspaceId: who.workspaceId,
@@ -138,7 +140,7 @@ export async function recordCall(db: Db, call: Call): Promise<void> {
       const priced = price.free ? "free" : price.notSet ? "notSet" : "priced";
       const login = call.personal ? "personal" : call.planLogin ? "plan" : "key";
       span.setAttributes({ "dispand.spending.price": priced, "dispand.spending.estimated": !!call.estimated, "dispand.spending.login": login });
-      counts.counter("dispand.spending.calls", { description: "Model calls recorded in the spending ledger" }).add(1, {
+      counts.counter("dispand.spending.calls", { description: "Model calls recorded in the spending ledger" }).add(call.calls ?? 1, {
         "dispand.harness.kind": call.harness.kind,
         "dispand.spending.price": priced,
         "dispand.spending.estimated": !!call.estimated,

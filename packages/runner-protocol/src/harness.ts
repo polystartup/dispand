@@ -108,6 +108,8 @@ export const MAX_USAGE_TOKENS = 1_000_000_000_000;
 /** A model id as a CLI names it: letters, digits and `._:/@+[]-`, so never words. */
 export const USAGE_MODEL = /^[A-Za-z0-9][A-Za-z0-9._:/@+[\]-]*$/;
 export const MAX_USAGE_MODEL = 100;
+/** The most calls one model's usage in a report sums. */
+export const MAX_USAGE_CALLS = 1_000_000;
 const Tokens = z.int().min(0).max(MAX_USAGE_TOKENS);
 
 /** One model's tokens since the session's last report: counts only. */
@@ -122,6 +124,11 @@ export const ModelUsage = z
     cacheWrite1h: Tokens,
     /** Reasoning included. */
     output: Tokens,
+    /**
+     * How many calls these tokens sum (protocol 50), so a long-context rate is judged per call: the
+     * calls the runner saw, never more. Absent, one (an older runner's report is priced as one call).
+     */
+    calls: z.int().min(1).max(MAX_USAGE_CALLS).optional(),
   })
   .refine((u) => u.cacheWrite1h <= u.cacheWrite, "1-hour cache writes are some of the cache writes");
 export type ModelUsage = z.infer<typeof ModelUsage>;

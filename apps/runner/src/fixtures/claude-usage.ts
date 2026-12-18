@@ -26,6 +26,18 @@ export function mainCall(id: string, opening: Opening, output: number, blocks = 
   ];
 }
 
+/** A subagent's call that ran a tool: one frame, under its Task's tool use, repeating its opening usage (its output never final). */
+export function subagentCall(id: string, opening: Opening, model = SONNET): SDKMessage {
+  const usage = {
+    input_tokens: opening.input,
+    cache_read_input_tokens: opening.read,
+    cache_creation_input_tokens: opening.write1h,
+    cache_creation: { ephemeral_5m_input_tokens: 0, ephemeral_1h_input_tokens: opening.write1h },
+    output_tokens: 4,
+  };
+  return { type: "assistant", parent_tool_use_id: "toolu_task", session_id: "cli-1", message: { id, model, usage, content: [] } } as unknown as SDKMessage;
+}
+
 type Totals = { input: number; output: number; read: number; write: number; write1h: number };
 const totals = (t: Totals) => ({
   inputTokens: t.input,
@@ -79,4 +91,17 @@ export const resumedTurn: SDKMessage[] = [
     [HAIKU]: { input: 1195, output: 22, read: 0, write: 0, write1h: 0 },
     [SONNET]: { input: 6, output: 176, read: 40_662, write: 362, write1h: 362 },
   }),
+];
+
+/**
+ * A turn on Haiku 5.5 (long-context rates above 100,000 prompt tokens) whose first main call runs a
+ * subagent of 8 calls of 30,000 prompt tokens each: its 7 calls that ran a tool send a frame, its last
+ * (its answer, in the Task's result) and the session's title send none (Claude Code 2.1.346).
+ */
+export const subagentTurn: SDKMessage[] = [
+  ...mainCall("msg_f", { input: 2, read: 18_000, write1h: 0 }, 50, 1, HAIKU),
+  ...Array.from({ length: 7 }, (_, i) => subagentCall(`msg_s${i}`, { input: 2, read: 29_998, write1h: 0 }, HAIKU)),
+  ...mainCall("msg_g", { input: 2, read: 20_000, write1h: 0 }, 3, 1, HAIKU),
+  // The subagent's 8 calls (16 input, 239,984 read, 320 out) and the title (1,250 in, 20 out) beyond the main calls.
+  resultWith({ [HAIKU]: { input: 1270, output: 393, read: 277_984, write: 0, write1h: 0 } }),
 ];
