@@ -944,12 +944,12 @@
       "changed": "This budget changed since you saw it: read it again before topping it up.",
       "notMutable": "Only an agent's or a trigger's budget item can be muted for the month.",
       "push": {
-        "workspace_one": "This workspace reached its monthly budget: its work waits.",
-        "workspace_other": "This workspace reached its monthly budget: its work waits, and {{count}} items wait in all.",
-        "agent_one": "{{agent}} reached its budget: its work waits.",
-        "agent_other": "{{agent}} reached its budget: its work waits, and {{count}} items wait in all.",
-        "trigger_one": "A trigger of {{agent}} reached its budget: its work waits.",
-        "trigger_other": "A trigger of {{agent}} reached its budget: its work waits, and {{count}} items wait in all."
+        "workspace_one": "This workspace's monthly budget is holding its work.",
+        "workspace_other": "This workspace's monthly budget is holding its work, and {{count}} items wait in all.",
+        "agent_one": "{{agent}}'s budget is holding its work.",
+        "agent_other": "{{agent}}'s budget is holding its work, and {{count}} items wait in all.",
+        "trigger_one": "The budget of a trigger of {{agent}} is holding its work.",
+        "trigger_other": "The budget of a trigger of {{agent}} is holding its work, and {{count}} items wait in all."
       }
     }
   }

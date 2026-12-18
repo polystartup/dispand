@@ -235,7 +235,7 @@ export class PushSender {
     });
   }
 
-  /** What a push for `count` items says, by the newest: whose a reached budget or limit per Job is, never an amount, nor a Job hidden from its recipient. */
+  /** What a push for `count` items says, by the newest: whose budget holds work or whose limit per Job is reached, never an amount nor whether a budget was spent, nor a Job hidden from its recipient. */
   private async textOf({ kind, payload, ownerId, agentName, workflowName }: Waiting, language: Language, count: number): Promise<string> {
     if (payload.kind === "notice" && payload.notice === "reached")
       return rendered(language, `inbox.budget.push.${payload.scope}`, {
