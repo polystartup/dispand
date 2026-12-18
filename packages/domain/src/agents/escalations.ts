@@ -20,7 +20,7 @@ export function definedEscalateMode(d: { escalateMode?: RoutingMode }): RoutingM
 export type Person = { id: string; name: string; description: string | null };
 
 /** Whether a user is a member of the workspace now, as `authorize` admits them: in its workspace members, or its organization's owner. */
-const memberOf = (workspaceId: string) =>
+export const memberOf = (workspaceId: string) =>
   sql<boolean>`exists (select 1 from ${workspaces} w join ${organizationMembers} om on om.organization_id = w.organization_id and om.user_id = ${user.id}
     left join ${workspaceMembers} wm on wm.workspace_id = w.id and wm.user_id = ${user.id}
     where w.id = ${workspaceId} and (om.role = 'owner' or wm.user_id is not null))`;
