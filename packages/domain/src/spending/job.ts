@@ -205,13 +205,13 @@ export async function jobSpending(db: Db | Tx, workspaceId: string, runId: strin
   };
 }
 
-/** One line per limit: steps held by the same budget with different next calls tell it once, as `never` if any can't fit, else `short` as its period is. */
+/** One line per limit: steps held by the same budget with different next calls tell it once, as `never` if any can't fit, `short` only if all are. */
 function addHold(holds: JobHold[], h: JobHold) {
   const same = holds.find((o) => o.scope === h.scope && (o.scope === "jobLimit" || (h.scope !== "jobLimit" && o.period === h.period && o.name === h.name)));
   if (!same) holds.push({ ...h });
   else if (same.scope !== "jobLimit" && h.scope !== "jobLimit") {
     same.never ||= h.never;
-    // `short` is its period's, the same for every step: only a step whose call can never fit takes it away.
-    if (same.never) delete same.short;
+    // Merged by name, so two budgets may meet here: `short` only while every one is, and none `never`.
+    if (!h.short || same.never) delete same.short;
   }
 }
