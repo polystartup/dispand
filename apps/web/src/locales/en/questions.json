@@ -204,6 +204,7 @@
     "notYours": "{{id}}: not one of yours",
     "deleted": { "table": "Deleted table", "field": "Deleted field", "row": "Deleted row", "value": "Not available" },
     "untitledRow": "Untitled row",
+    "fieldNow": "now “{{name}}”",
     "operations": {
       "created": "a row is created",
       "updated": "a row is changed",

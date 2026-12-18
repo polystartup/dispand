@@ -204,6 +204,7 @@
     "notYours": "{{id}} : ne vous appartient pas",
     "deleted": { "table": "Table supprimée", "field": "Champ supprimé", "row": "Ligne supprimée", "value": "Indisponible" },
     "untitledRow": "Ligne sans titre",
+    "fieldNow": "actuellement « {{name}} »",
     "operations": {
       "created": "une ligne est créée",
       "updated": "une ligne est modifiée",

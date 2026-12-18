@@ -36,8 +36,15 @@ export type ProposalView = {
     /** Retention removed the row values or the memory entry it held: its input is only where it wrote. */ contentRemoved?: boolean;
     /** A page to build: the code being approved, for the person deciding. */ code?: string;
     /** An agent update's fields as they are now. */ before?: Record<string, unknown>;
+    /** The names the fields it names by id have once the items before it are made, where they aren't their names now. */ fieldNames?: Record<string, string>;
     /** A row's values by the names of their fields: `field` null for one deleted since, `text` what a choice, a row or a file is called (null once gone, or for a file the reader may not open). */
-    cells?: { field: string | null; value: unknown; text?: string | null; /** A row's table. */ tableId?: string }[];
+    cells?: {
+      field: string | null;
+      /** Its name now, when the items before it give it another. */ now?: string;
+      value: unknown;
+      text?: string | null;
+      /** A row's table. */ tableId?: string;
+    }[];
   }[];
   names: Record<string, { kind: string; name: string; detail?: Text; /** A row's table. */ tableId?: string }>;
   /** The generated plugin ("Generated: <business name>") that records what the items create. */
@@ -50,6 +57,18 @@ export type ProposalView = {
   /** What approving does, by kind, read by the server from the items (never from the agent's words). */
   consequences?: { item: number; kind: "access" | "instructions" | "information" | "running" | "costs" | "loss" | "unclassified" }[];
 };
+
+/**
+ * The names an item reads its ids by: a field as the items before it leave it (`fieldNames`), with its name now beside it
+ * (`now`), so neither the card's order nor its groups can make it read as another field.
+ */
+function namesAt(names: ProposalView["names"], item: ProposalView["items"][number], now: (name: string) => string): ProposalView["names"] {
+  if (!item.fieldNames) return names;
+  const renamed = Object.entries(item.fieldNames).flatMap(([id, name]) =>
+    names[id] ? [[id, { ...names[id], name: `${name} (${now(names[id].name)})` }] as const] : [],
+  );
+  return { ...names, ...Object.fromEntries(renamed) };
+}
 
 /** The writes that can't be undone: their item says so. */
 export const IRREVERSIBLE = new Set(["tables_delete", "fields_delete", "fields_retype", "tools_delete", "agents_delete"]);
@@ -263,9 +282,12 @@ function Cells({ cells, items, names }: { cells: NonNullable<Items[number]["cell
   if (cells.length === 0) return <span className="text-faint">{t("proposal.none")}</span>;
   return (
     <dl className="grid grid-cols-[fit-content(40%)_minmax(0,1fr)] gap-x-3 gap-y-1.5 rounded-lg bg-hover p-2">
-      {cells.map(({ field, value, text, tableId }, i) => (
+      {cells.map(({ field, now, value, text, tableId }, i) => (
         <div key={i} className="contents">
-          <dt className={field === null ? "text-faint" : "text-muted"}>{field ?? t("proposal.deleted.field")}</dt>
+          <dt className={field === null ? "text-faint" : "text-muted"}>
+            {field ?? t("proposal.deleted.field")}
+            {now ? ` (${t("proposal.fieldNow", { name: now })})` : ""}
+          </dt>
           <dd className="min-w-0">
             {value === null || (Array.isArray(value) && value.length === 0) ? (
               <span className="text-faint">{t("proposal.empty")}</span>
@@ -568,8 +590,9 @@ export function ProposalItems({ proposal, only, label }: { proposal: ProposalVie
         </p>
       )}
       <ol aria-label={label ?? t("proposal.label")} className="min-w-0 space-y-3 [overflow-wrap:anywhere]">
-        {proposal.items.map((item, i) =>
-          only && !only.includes(i) ? null : (
+        {proposal.items.map((item, i) => {
+          const names = namesAt(proposal.names, item, (name) => t("proposal.fieldNow", { name }));
+          return only && !only.includes(i) ? null : (
             <li key={i} className="rounded-xl border border-line p-3">
               <p className="text-[14px] font-medium">
                 <span className="mr-1.5 text-faint">{i + 1}.</span>
@@ -580,14 +603,14 @@ export function ProposalItems({ proposal, only, label }: { proposal: ProposalVie
                   </span>
                 )}
               </p>
-              {SPENDING.has(item.tool) ? <SpendingLine item={item} /> : <Sentence item={item} items={proposal.items} names={proposal.names} />}
+              {SPENDING.has(item.tool) ? <SpendingLine item={item} /> : <Sentence item={item} items={proposal.items} names={names} />}
               {(item.tool === "triggers_delete" || item.tool === "agents_delete") && <DeletionHolds item={item} />}
               {IRREVERSIBLE.has(item.tool) && <p className="mt-1 text-[13px] font-medium text-danger">{t("proposal.undone")}</p>}
               {SPENDING.has(item.tool) ? null : item.tool === "plugins_install" ? (
                 <PluginInstallItem input={item.input as never} shown={item.shown as never} />
               ) : item.tool === "pages_build" ? (
                 <div className="mt-2 flex flex-col gap-2">
-                  <PagePowers page={item} names={proposal.names} />
+                  <PagePowers page={item} names={names} />
                   {proposal.status === "asked" && <PagePreview page={item} />}
                 </div>
               ) : (
@@ -613,21 +636,21 @@ export function ProposalItems({ proposal, only, label }: { proposal: ProposalVie
                               before={item.before[name]}
                               after={value}
                               items={proposal.items}
-                              names={proposal.names}
+                              names={names}
                               isRef={item.refs.includes(name)}
                             />
                           ) : name === "toolIds" && item.tools && item.tools.length > 0 ? (
                             <div className="space-y-2">
                               {item.tools.map((tool, index) => (
                                 <div key={index} className="flex flex-col gap-1">
-                                  <Id value={tool.toolId} items={proposal.items} names={proposal.names} />
+                                  <Id value={tool.toolId} items={proposal.items} names={names} />
                                   <span>{t("proposal.runsWithout", { runs: tool.runs.length ? format.list(tool.runs) : t("proposal.none") })}</span>
                                   <span className="text-muted">{t("proposal.othersAsk")}</span>
                                 </div>
                               ))}
                             </div>
                           ) : item.tool.startsWith("agents_") && name === "consults" ? (
-                            <Consults value={value} items={proposal.items} names={proposal.names} />
+                            <Consults value={value} items={proposal.items} names={names} />
                           ) : item.tool.startsWith("agents_") && (name === "consultMode" || name === "escalateMode") ? (
                             <ConsultMode value={value} people={name === "escalateMode"} />
                           ) : item.tool.startsWith("agents_") && name === "selfLearning" ? (
@@ -635,14 +658,14 @@ export function ProposalItems({ proposal, only, label }: { proposal: ProposalVie
                           ) : item.tool.startsWith("fields_") && name === "type" && typeof value === "string" ? (
                             <span>{fieldType(value as FieldType)}</span>
                           ) : name === "values" && item.cells ? (
-                            <Cells cells={item.cells} items={proposal.items} names={proposal.names} />
+                            <Cells cells={item.cells} items={proposal.items} names={names} />
                           ) : (
                             <Value
                               name={name}
                               // A marketplace's address as the server will read it (GitHub's owner/repo made whole).
                               value={item.tool === "marketplaces_add" && name === "url" ? ((item.shown as { url?: string } | undefined)?.url ?? value) : value}
                               items={proposal.items}
-                              names={proposal.names}
+                              names={names}
                               isRef={item.refs.includes(name)}
                               address={(item.tool === "tools_add" || item.tool === "plugins_add_server" || item.tool === "marketplaces_add") && name === "url"}
                             />
@@ -653,8 +676,8 @@ export function ProposalItems({ proposal, only, label }: { proposal: ProposalVie
                 </dl>
               )}
             </li>
-          ),
-        )}
+          );
+        })}
       </ol>
     </>
   );

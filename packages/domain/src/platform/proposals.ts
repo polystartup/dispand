@@ -1218,7 +1218,13 @@ function configPointsAt(config: { kind?: unknown; tableId?: unknown; fields?: un
  * proposal creates it; null once deleted. `text`: what a choice, a reference or a file is called; null when it is gone, or
  * is a file its reader may not open.
  */
-export type ProposalCell = { field: string | null; value: Cell; text?: string | null; /** A reference's table, where its row opens. */ tableId?: string };
+export type ProposalCell = {
+  field: string | null;
+  /** Its name now, when the items before it give it another. */ now?: string;
+  value: Cell;
+  text?: string | null;
+  /** A reference's table, where its row opens. */ tableId?: string;
+};
 
 /** A proposal may name a thousand rows, each called by a long text: enough of it to know the row, which links to itself whole. */
 const MAX_ROW_LABEL = 500;
@@ -1231,10 +1237,15 @@ const MAX_ROW_LABEL = 500;
 async function cellsOf(db: Db, workspaceId: string, items: ProposalItem[], runId: string | null) {
   const valuesOf = (item: ProposalItem) =>
     item.tool === "rows_create" || item.tool === "rows_update" ? (item.input as { values?: Record<string, Cell> } | null)?.values : undefined;
-  // The fields the items made too, as they are now.
+  // The fields the items name by id, a row's included, and those the items made, as they are now.
+  const byId = (item: ProposalItem) => new FieldWalk().namedBy(item).filter((ref): ref is string => typeof ref === "string");
   const ids = [
     ...new Set(
-      items.flatMap((item) => [...Object.keys(valuesOf(item) ?? {}), ...(item.tool.endsWith("_create") ? strings([item.createdId, item.nameFieldId]) : [])]),
+      items.flatMap((item) => [
+        ...Object.keys(valuesOf(item) ?? {}),
+        ...byId(item),
+        ...(item.tool.endsWith("_create") ? strings([item.createdId, item.nameFieldId]) : []),
+      ]),
     ),
   ];
   const found = new Map(
@@ -1247,20 +1258,30 @@ async function cellsOf(db: Db, workspaceId: string, items: ProposalItem[], runId
       : []
     ).map((f) => [f.id, f]),
   );
-  type Field = Shape | null;
+  type Field = (Shape & { now?: string }) | null;
   // What is made is read as it is now: only the items not made yet still change it.
   const toMake = (n: number) => items[n]?.usedAt === undefined;
   const walk = new FieldWalk();
+  // Read as the card lists them: a field an item names is called as the items before it leave it, not as it is now.
+  const renamed = new Map<ProposalItem, Record<string, string>>();
   const cells = new Map(
     items.flatMap((item, n) => {
       const values = valuesOf(item);
       const { tableId } = item.input as { tableId?: unknown };
+      const then = Object.fromEntries(
+        walk.namedBy(item).flatMap((ref) => {
+          const now = typeof ref === "string" ? found.get(ref) : undefined;
+          const at = typeof ref === "string" && now ? walk.fieldOf(ref, now, toMake) : null;
+          return typeof ref === "string" && now && at && at.name !== now.name ? [[ref, at.name]] : [];
+        }),
+      );
+      if (Object.keys(then).length) renamed.set(item, then);
       const fieldOf = (key: string): Field => {
         if (!isRef(tableId)) {
-          // Called as it is now, as everywhere on the card (a trigger's fields, an order): the items renaming it say what it becomes.
+          // Its name now beside it, when the items before it give it another.
           const now = found.get(key);
-          const then = now ? walk.fieldOf(key, now, toMake) : null;
-          return now && then ? { ...then, name: now.name } : null;
+          const at = now ? walk.fieldOf(key, now, toMake) : null;
+          return now && at ? { ...at, ...(at.name === now.name ? {} : { now: now.name }) } : null;
         }
         // A row of a table the proposal makes is keyed by the names its fields have by then: never read as ids.
         const then = walk.fieldsOf(tableId).find((f) => f.name === key);
@@ -1278,7 +1299,7 @@ async function cellsOf(db: Db, workspaceId: string, items: ProposalItem[], runId
   const files = await attachmentsById(db, workspaceId, idsIn("attachment"), runId);
   const cell = ({ field, value }: { field: Field | undefined; value: Cell }): ProposalCell => {
     if (!field) return { field: null, value };
-    const named = { field: field.name, value };
+    const named = { field: field.name, ...(field.now ? { now: field.now } : {}), value };
     if (field.type === "attachment" && Array.isArray(value))
       return { ...named, text: value.every((id) => files[id]) ? value.map((id) => files[id]!.name).join(", ") : null };
     if (typeof value !== "string") return named;
@@ -1286,11 +1307,17 @@ async function cellsOf(db: Db, workspaceId: string, items: ProposalItem[], runId
     if (field.type === "reference") return { ...named, text: rows[value]?.label ?? null, ...(rows[value] ? { tableId: rows[value].tableId } : {}) };
     return named;
   };
-  return (item: ProposalItem): ProposalCell[] | undefined => cells.get(item)?.map(cell);
+  return {
+    cells: (item: ProposalItem): ProposalCell[] | undefined => cells.get(item)?.map(cell),
+    fieldNames: (item: ProposalItem): Record<string, string> | undefined => renamed.get(item),
+  };
 }
 
-/** An item as `itemsView` returns it, `before` being what it changes as it is now, `cells` the values of its row. */
-function itemView(item: ProposalItem, before: Record<string, unknown> | undefined, cells: ProposalCell[] | undefined) {
+/**
+ * An item as `itemsView` returns it, `before` being what it changes as it is now, `cells` the values of its row, and
+ * `fieldNames` the names the fields it names by id have once the items before it are made, where they aren't their names now.
+ */
+function itemView(item: ProposalItem, before: Record<string, unknown> | undefined, cells: ProposalCell[] | undefined, fieldNames?: Record<string, string>) {
   const { tool, input, usedAt, createdId, nameFieldId, failed, toolPermissions, shown } = item;
   return {
     tool,
@@ -1307,6 +1334,7 @@ function itemView(item: ProposalItem, before: Record<string, unknown> | undefine
     ...(item.contentRemoved ? { contentRemoved: true } : {}),
     ...(before ? { before } : {}),
     ...(cells ? { cells } : {}),
+    ...(fieldNames ? { fieldNames } : {}),
   };
 }
 
@@ -1317,7 +1345,7 @@ function itemView(item: ProposalItem, before: Record<string, unknown> | undefine
  */
 export async function itemsView(db: Db, workspaceId: string, items: ProposalItem[], person: { runId?: string } | null = {}) {
   const beforeOf = await beforesOf(db, workspaceId, items);
-  const cells = person ? await cellsOf(db, workspaceId, items, person.runId ?? null) : () => undefined;
+  const card = person ? await cellsOf(db, workspaceId, items, person.runId ?? null) : null;
   const wanted = new Map<ProposalName["kind"], Set<string>>();
   for (const [kind, ids] of items.flatMap((item) => pointsAt(item, beforeOf(item)))) wanted.set(kind, new Set([...(wanted.get(kind) ?? []), ...ids]));
   const names: Record<string, ProposalName> = {};
@@ -1447,7 +1475,7 @@ export async function itemsView(db: Db, workspaceId: string, items: ProposalItem
     (r) => ({ name: r.name }),
   );
   return {
-    items: items.map((item) => itemView(item, beforeOf(item), cells(item))),
+    items: items.map((item) => itemView(item, beforeOf(item), card?.cells(item), card?.fieldNames(item))),
     names,
     // What approving does, read from the items and, where they leave it, from what they change as it is now.
     consequences: consequencesOf(items, beforeOf, await thirdPartyItems(db, items, workspaceId)),

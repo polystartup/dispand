@@ -952,3 +952,35 @@ test("a write whose values retention removed says so, and still names where it w
   expect(memory!.textContent).toMatch(/Retention removed this change’s content\..*workspace/);
   expect(memory!.textContent).not.toContain("{{path}}");
 });
+
+test("an item reads each field as the items before it leave it, and the others as they are now", () => {
+  const field = (id: string, to: string) => ({ tool: "fields_update", used: false, refs: ["id"], creates: null, createdId: null, input: { id, name: to } });
+  const proposal: ProposalView = {
+    id: "prop_swap",
+    status: "asked",
+    items: [
+      field("fld_home", "Spare"),
+      field("fld_work", "Home"),
+      {
+        tool: "fields_reorder",
+        used: false,
+        refs: ["tableId", "fieldIds"],
+        creates: null,
+        createdId: null,
+        input: { tableId: "tbl_c", fieldIds: ["fld_work", "fld_home"] },
+        fieldNames: { fld_work: "Home", fld_home: "Spare" },
+      },
+    ],
+    names: {
+      tbl_c: { kind: "table", name: "Clients" },
+      fld_home: { kind: "field", name: "Home" },
+      fld_work: { kind: "field", name: "Work" },
+    },
+  };
+  render(<ProposalItems proposal={proposal} />);
+  const [first, , order] = screen.getAllByRole("listitem").map((li) => li.textContent);
+  // Its own field as it is now; the order's as the renames before it leave them, each with its name now beside it.
+  expect(first).toContain("Home");
+  expect(first).not.toContain("now");
+  expect(order).toMatch(/Home \(now “Work”\).*Spare \(now “Home”\)/);
+});

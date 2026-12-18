@@ -129,9 +129,10 @@
   deleted, or made with its table, whose Name is `{ "$item": n, "$field": "Name" }`, a form only
   Dispand writes. So the items are taken in the order the card lists them, a direct call's too,
   and an item naming a field that a refused item before it made or changed is never taken: what
-  the owner read is what is made. The card calls each field by the name it has now, in a row as
-  in a trigger or an order, and lists before it the items that rename it: a field is shown as
-  what it is, never under a name another field has now. `proposal_apply` makes
+  the owner read is what is made. The card reads the same way, in its order: each field an item names
+  shows under the name the items before it give it (`fieldNames`, and a row's cells), with its name
+  now beside it when they differ, so neither the card's order nor its groups make an item look like
+  it names another field. `proposal_apply` makes
   an approved proposal's unused items in order, each through `callPlatformTool` as that very
   item, with the Job's rights read again for each: it can do nothing the Job couldn't do by
   calling them itself, and stops at the first refusal. A proposal naming a business has what

@@ -1412,20 +1412,40 @@ test("an item names a field by the name the items before it give it, swapped nam
   const table = await call(router.tables.create, { name: "Clients" }, as);
   const home = await call(router.fields.create, { tableId: table.id, name: "Home", type: "text" }, as);
   const work = await call(router.fields.create, { tableId: table.id, name: "Work", type: "text" }, as);
+  await call(router.tables.setPrimitive, { id: table.id, primitive: true }, as);
   const rename = (id: string, name: string) => ({ tool: "fields_update", input: { id, name } });
   const row = { tool: "rows_create", input: { tableId: table.id, values: { Home: "h", Work: "w" } } };
-  const id = await approve(s, [rename(home.id, "Spare"), rename(work.id, "Home"), rename(home.id, "Work"), row]);
+  const watch = {
+    tool: "triggers_create",
+    input: {
+      agentId: s.agent.id,
+      name: "Moved",
+      instructions: "Look.",
+      config: { kind: "primitive", tableId: table.id, operations: ["updated"], fields: ["Home"] },
+    },
+  };
+  const id = await approve(s, [rename(home.id, "Spare"), rename(work.id, "Home"), rename(home.id, "Work"), row, watch]);
   const [stored] = await s.context.db.select().from(proposals).where(eq(proposals.id, id));
   expect(stored!.items[3]!.input).toEqual({ tableId: table.id, values: { [work.id]: "h", [home.id]: "w" } });
-  // The person reads each value under its field's name as it is now, as everywhere on the card, after the renames it lists.
+  expect(stored!.items[4]!.input).toMatchObject({ config: { fields: [work.id] } });
+  // The person reads the card in its order: each field an item names under the name the items before it give it.
   const view = (await proposalView(s.context.db, s.context.ownerId, id))!;
   expect(view.items[3]!.cells).toEqual(
     expect.arrayContaining([
-      { field: "Work", value: "h" },
-      { field: "Home", value: "w" },
+      { field: "Home", now: "Work", value: "h" },
+      { field: "Work", now: "Home", value: "w" },
     ]),
   );
-  expect(outcomes(await s.tool("proposal_apply", { proposalId: id }))).toEqual(["made", "made", "made", "made"]);
+  expect(view.items.map((i) => i.fieldNames)).toEqual([
+    undefined,
+    undefined,
+    { [home.id]: "Spare" },
+    { [home.id]: "Work", [work.id]: "Home" },
+    { [work.id]: "Home" },
+  ]);
+  // Once made, they are their names.
+  expect(outcomes(await s.tool("proposal_apply", { proposalId: id }))).toEqual(["made", "made", "made", "made", "made"]);
+  expect((await proposalView(s.context.db, s.context.ownerId, id))!.items.map((i) => i.fieldNames)).toEqual(Array(5).fill(undefined));
   expect((await call(router.rows.list, { tableId: table.id }, as)).rows[0]!.values).toMatchObject({ [work.id]: "h", [home.id]: "w" });
   expect((await call(router.tables.get, { id: table.id }, as)).fields.map((f) => [f.id, f.name]).slice(1)).toEqual([
     [home.id, "Work"],
