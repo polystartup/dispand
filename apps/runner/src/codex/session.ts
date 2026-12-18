@@ -7,7 +7,7 @@ import type { SessionTools } from "../sandbox/tools.ts";
 import { randomUUID } from "node:crypto";
 import { realpath } from "node:fs/promises";
 import { setTimeout } from "node:timers/promises";
-import { isAbsolute, join, relative, sep } from "node:path";
+import { isAbsolute, join, normalize, relative, sep } from "node:path";
 import {
   ASK,
   ASK_INPUT_SCHEMA,
@@ -446,13 +446,16 @@ const CAT = /^cat((?: \/[\w./@%+=,:-]+)+)$/;
  * sandbox, so this holds outside it too.
  */
 export async function printsSkillFiles(command: string, pluginsDir: string | undefined): Promise<boolean> {
-  const paths = CAT.exec(THROUGH_SHELL.exec(command)?.[1] ?? command)?.[1]?.slice(1).split(" ");
+  const paths = CAT.exec(THROUGH_SHELL.exec(command)?.[1] ?? command)?.[1]
+    ?.slice(1)
+    .split(" ");
   if (!paths || !pluginsDir) return false;
   try {
     const root = await realpath(pluginsDir);
     for (const path of paths) {
-      const inside = relative(root, await realpath(path));
-      if (!inside || inside.split(sep)[0] === ".." || isAbsolute(inside)) return false;
+      // As written too: a link elsewhere could lead somewhere else by the time `cat` opens it.
+      const inside = [relative(pluginsDir, normalize(path)), relative(root, await realpath(path))];
+      if (inside.some((rel) => !rel || rel.split(sep)[0] === ".." || isAbsolute(rel))) return false;
     }
     return true;
   } catch {

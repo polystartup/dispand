@@ -553,7 +553,7 @@ test("command approval asks and maps allow-always to acceptForSession; an execpo
   expect((await s.replyTo("r2")).decision).toBe("decline");
 });
 
-/** A session's skill packages (`plugins`), another session's, and a file outside both, linked from inside the packages. */
+/** A session's skill packages (`plugins`), another session's, a file outside both linked from inside the packages, and a link to them from outside (`alias`). */
 async function skillFolders() {
   const dir = await realpath(await mkdtemp(join(tmpdir(), "codex-skill-reads-")));
   made.push(dir);
@@ -567,6 +567,7 @@ async function skillFolders() {
   await writeFile(other, "another session's");
   await writeFile(join(dir, "secret"), "secret");
   await symlink(join(dir, "secret"), join(skill, "link.md"));
+  await symlink(skill, join(dir, "alias"));
   return { dir, plugins, skill, other };
 }
 
@@ -588,6 +589,7 @@ test("a cat of the session's own skill files is accepted; any other command, she
     `/usr/bin/zsh -lc 'cat ${join(plugins, "..", "..", "secret")}'`,
     `/usr/bin/zsh -lc 'cat ${join(skill, "link.md")}'`,
     `/usr/bin/zsh -lc 'cat ${other}'`,
+    `/usr/bin/zsh -lc 'cat ${join(dir, "alias", "SKILL.md")}'`,
     `/usr/bin/zsh -lc 'cat references/setup.md'`,
     `/usr/bin/zsh -lc 'cat ${join(skill, "missing.md")}'`,
     `/usr/bin/zsh -lc 'sed -n 1,200p ${md}'`,
@@ -604,12 +606,18 @@ test("Codex's question about reading the session's skill files is accepted witho
   const { plugins, skill } = await skillFolders();
   const read = (itemId: string, file: string) =>
     request("item/commandExecution/requestApproval", { itemId, kind: "command", command: `/usr/bin/zsh -lc 'cat ${join(skill, file)}'`, cwd: "/work" });
-  const s = await run({ deps: { pluginsDir: plugins }, turns: [[read("c1", "SKILL.md"), read("c2", "references/setup.md"), read("c3", "link.md")]], answer: () => ({ kind: "permission", decision: "deny" }) });
+  const s = await run({
+    deps: { pluginsDir: plugins },
+    turns: [[read("c1", "SKILL.md"), read("c2", "references/setup.md"), read("c3", "link.md")]],
+    answer: () => ({ kind: "permission", decision: "deny" }),
+  });
   await s.ended();
   expect((await s.replyTo("r0")).decision).toBe("accept");
   expect((await s.replyTo("r1")).decision).toBe("accept");
   expect((await s.replyTo("r2")).decision).toBe("decline");
-  expect(questions(s.events).map((q) => (q.payload as { input: { command: string } }).input.command)).toEqual([`/usr/bin/zsh -lc 'cat ${join(skill, "link.md")}'`]);
+  expect(questions(s.events).map((q) => (q.payload as { input: { command: string } }).input.command)).toEqual([
+    `/usr/bin/zsh -lc 'cat ${join(skill, "link.md")}'`,
+  ]);
 });
 
 test("a steered session offers no allow-always: Allow always is taken as Allow, never acceptForSession, and nothing is offered to remember", async () => {
