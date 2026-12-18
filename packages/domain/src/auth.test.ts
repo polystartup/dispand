@@ -263,6 +263,28 @@ test("the workspace a person last worked in is saved with their account, read at
   expect(await call(router.workspace.mine, undefined, { context: { ...context, headers: later } })).toEqual(own);
 });
 
+test("signing out saves the workspace the person leaves from, after whatever another session saved", async () => {
+  const context = await emptyContext();
+  await call(router.auth.setup, owner, { context });
+  const signIn = async () => {
+    const signed = await context.auth.api.signInEmail({ body: { email: owner.email, password: owner.password }, returnHeaders: true });
+    return signed.headers
+      .getSetCookie()
+      .map((c) => c.split(";")[0])
+      .join("; ");
+  };
+  const leaving = await signIn();
+  const other = new Headers({ cookie: await signIn() });
+  await context.auth.api.updateUser({ headers: other, body: { lastWorkspaceId: "ws_other" } });
+  // A header that can't be stored is ignored: the session still ends.
+  await context.auth.api.signOut({ headers: new Headers({ cookie: leaving, "x-last-workspace": "w".repeat(101) }) });
+  expect((await context.auth.api.getSession({ headers: other }))?.user.lastWorkspaceId).toBe("ws_other");
+  const again = await signIn();
+  await context.auth.api.signOut({ headers: new Headers({ cookie: again, "x-last-workspace": "ws_left" }) });
+  expect(await context.auth.api.getSession({ headers: new Headers({ cookie: again }) })).toBeNull();
+  expect((await context.auth.api.getSession({ headers: other }))?.user.lastWorkspaceId).toBe("ws_left");
+});
+
 test("a session is looked up in one statement, with its person (Better Auth joins)", async () => {
   const context = await emptyContext();
   await call(router.auth.setup, owner, { context });

@@ -44,9 +44,10 @@ export const signIn = async (email: string, password: string) => {
   return result;
 };
 
-/** Ends the session, then tells the other tabs of this browser (`useSessionChange`), whichever page signed out. */
-export const signOut = async () => {
-  await authCall(() => authClient.signOut());
+/** Ends the session (saving `lastWorkspaceId` as the one they last worked in), then tells the other tabs of this browser (`useSessionChange`), whichever page signed out. */
+export const signOut = async (lastWorkspaceId?: string) => {
+  // The server saves the workspace they leave from as it ends the session (`createAuth`'s hook): the next sign-in opens it.
+  await authCall(() => authClient.signOut(lastWorkspaceId ? { fetchOptions: { headers: { "x-last-workspace": lastWorkspaceId } } } : undefined));
   announceSessionChange("signed-out");
 };
 

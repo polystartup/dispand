@@ -126,8 +126,9 @@
 - **The workspace a sign-in opens** (`apps/web/src/lib/workspace.tsx`): the one the address names (`?w`), else the
   one the person last worked in, else the first they can open. The last one is saved with their account
   (`user.last_workspace_id`, through Better Auth's `updateUser`), so it follows them to any browser and device. A tab saves
-  its own when the person opens it, comes back to it or signs out from it, never when it loads in the background; the
-  tabs a sign-out sends to the sign-in page drop theirs. It gives no access: it is only looked up in `workspace.mine`, so one they lost,
+  its own when the person opens it or comes back to it, never when it loads in the background. A sign-out names its
+  workspace in a header and the server saves it in the request that ends the session (`createAuth`'s hook), so a
+  save from another tab or device can't land between the two; the tabs it sends to the sign-in page drop theirs. It gives no access: it is only looked up in `workspace.mine`, so one they lost,
   or that is gone, is passed over.
 - **Place gate** (`engine/places.ts`): a process that embeds Dispand beside others on one
   database passes a `PlaceGate` to `buildApp` (`gate`), and the engine asks it before working on a
