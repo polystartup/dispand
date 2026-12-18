@@ -231,7 +231,10 @@ async function attempt(app: PlatformApp, job: JobIdentity, tool: PlatformTool, i
     if (tool === SKILLS_SEARCH && !app.skillsDirectory) return refuse("off", DIRECTORY_OFF);
     // What changes what agents may do: only as a person approved it for this Job, and once. Any
     // other write uses a matching item too, so what it creates is what later items name.
-    taken = at || tool.grant || tool.write ? await takeItem(app.db, job, tool.name, parsed.data, at) : null;
+    const take = at || tool.grant || tool.write ? await takeItem(app.db, job, tool.name, parsed.data, at) : null;
+    // An approved item this call is, which can't be made yet, or any more: never made as a call of its own instead.
+    if (take && "error" in take) return refuse("item-order", take.error);
+    taken = take;
     seen.taken = taken;
     if (!taken && at) return refuse("item-used", ITEM_USED);
     // A steered Job changes nothing without an approved item, whatever the tool (`platform/steered.ts`), read at each call: a

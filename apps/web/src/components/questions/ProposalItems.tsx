@@ -18,7 +18,8 @@ export type ProposalView = {
   /**
    * `refs`: the keys of the input that hold ids of the owner's things, read by name. An input may
    * hold `{ "$item": n }` where an id goes: what item `n` creates (`creates`), once made
-   * `createdId`; `failed` when its call was refused.
+   * `createdId`; `failed` when its call was refused. `{ "$item": n, "$field": "Name" }`: the Name
+   * field of the table item `n` creates, once made `nameFieldId`.
    */
   items: {
     tool: string;
@@ -28,6 +29,7 @@ export type ProposalView = {
     refs: string[];
     creates?: string | null;
     createdId?: string | null;
+    nameFieldId?: string;
     failed?: boolean;
     tools?: { toolId: string | { $item: number }; runs: string[] }[];
     shown?: unknown;
@@ -102,26 +104,27 @@ export function Targets({ value }: { value: unknown }) {
   );
 }
 
-/** `{ "$item": n }`: what item `n` of the same proposal creates. */
-const isItemRef = (value: unknown): value is { $item: number } =>
+/** `{ "$item": n }`: what item `n` of the same proposal creates; with `$field`, the Name field of the table it creates. */
+type ItemRefValue = { $item: number; $field?: "Name" };
+const isItemRef = (value: unknown): value is ItemRefValue =>
   typeof value === "object" && value !== null && !Array.isArray(value) && typeof (value as { $item?: unknown }).$item === "number";
 
 /** A reference to an earlier item, read as what it creates, and by name once made. */
-function ItemRef({ at, items, names }: { at: number; items: Items; names: ProposalView["names"] }) {
+function ItemRef({ value, items, names }: { value: ItemRefValue; items: Items; names: ProposalView["names"] }) {
   const { t } = useTranslation("questions");
   const word = useWord();
+  const at = value.$item;
   const item = items[at];
-  const what = word(`proposal.itemRef.${item?.creates}`, t("proposal.itemRef.thing", { n: at + 1 }), { n: at + 1 });
-  return (
-    <span>
-      {item?.createdId ? <Trans t={t} i18nKey="proposal.itemRefMade" values={{ what }} components={[<Ref id={item.createdId} names={names} />]} /> : what}
-    </span>
-  );
+  const what = value.$field
+    ? t("proposal.itemRef.nameField", { n: at + 1 })
+    : word(`proposal.itemRef.${item?.creates}`, t("proposal.itemRef.thing", { n: at + 1 }), { n: at + 1 });
+  const made = value.$field ? item?.nameFieldId : item?.createdId;
+  return <span>{made ? <Trans t={t} i18nKey="proposal.itemRefMade" values={{ what }} components={[<Ref id={made} names={names} />]} /> : what}</span>;
 }
 
 /** An id, or a reference to an earlier item where an id goes. */
 export function Id({ value, items, names }: { value: unknown; items: Items; names: ProposalView["names"] }) {
-  return isItemRef(value) ? <ItemRef at={value.$item} items={items} names={names} /> : <Ref id={String(value)} names={names} />;
+  return isItemRef(value) ? <ItemRef value={value} items={items} names={names} /> : <Ref id={String(value)} names={names} />;
 }
 
 /** Data is read by name alone: a table, a field or a row by its id tells a person nothing. */
@@ -336,7 +339,7 @@ export function Value({
   // A row's cells, by field: shown as they are, whatever their fields are called, never read as a setting below.
   if (name === "values")
     return <pre className="whitespace-pre-wrap break-words rounded-lg bg-hover p-2 font-mono text-[12.5px]">{JSON.stringify(value, null, 2)}</pre>;
-  if (isItemRef(value)) return <ItemRef at={value.$item} items={items} names={names} />;
+  if (isItemRef(value)) return <ItemRef value={value} items={items} names={names} />;
   // Read by name, never taken on trust ("all" tables is not an id).
   if (isRef && value !== "all") {
     const ids = (list ?? [value]).filter((v) => typeof v === "string" || isItemRef(v));

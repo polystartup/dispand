@@ -40,7 +40,8 @@ import { attachmentsById } from "../data/files.ts";
 import type { Cell } from "../data/fields.ts";
 import { rowLabels } from "../data/rows.ts";
 import type { TableScope } from "./bundles.ts";
-import { NEW_TABLE, toFieldIds, withFieldIds } from "./field-names.ts";
+import { type ById, NEW_TABLE, tableOf, toFieldIds } from "./field-names.ts";
+import { FieldWalk, madeId, type Shape } from "./proposal-fields.ts";
 import { tableScope } from "./rights.ts";
 import { splitSecretUrl } from "../tools/store.ts";
 import { readableRun } from "../workspace/access.ts";
@@ -51,9 +52,10 @@ import type { PlatformTool } from "./tools.ts";
 
 // Proposals: what changes what agents may do is a person's decision. An agent lists the exact
 // writes it wants to make (each a configuration write, with its input), asks for them with
-// `request_approval`, and may then make exactly those, once each, or have `proposal_apply` make
-// them. The owner reads the list from this row, never from the agent's words. A grant runs only
-// on such an item; any other listed write may also be made directly, as without a proposal.
+// `request_approval`, and may then make exactly those, once each and in the order listed, or have
+// `proposal_apply` make them. The owner reads the list from this row, never from the agent's words.
+// A field an item names is the one the items before it leave (`proposal-fields.ts`). A grant runs
+// only on such an item; any other listed write may also be made directly, as without a proposal.
 
 /** A proposal is shown whole: no more writes than this, and no more than this as JSON. */
 export const MAX_ITEMS = 60;
@@ -126,8 +128,8 @@ export const issues = (error: z.ZodError): string =>
     )
     .join("; ");
 
-/** `{ "$item": n }`: what item `n` of the same proposal created. */
-type ItemRef = { $item: number };
+/** `{ "$item": n }`: what item `n` of the same proposal created; with `$field`, the Name field of the table it created (`FieldRef`). */
+type ItemRef = { $item: number; $field?: "Name" };
 const isRef = (value: unknown): value is ItemRef => value !== null && typeof value === "object" && !Array.isArray(value) && Object.hasOwn(value, "$item");
 
 /** `value` with every reference replaced by `to(n)`: a placeholder when proposed, a created id when used. */
@@ -138,9 +140,12 @@ function mapRefs(value: unknown, to: (ref: unknown) => unknown): unknown {
   return value;
 }
 
+/** What a reference stands for while its item is parsed: no text an agent could write. */
+const placeholderOf = (nonce: string, ref: ItemRef) => `${nonce}${String(ref.$item)}${ref.$field ? `.${ref.$field}` : ""}`;
+
 /** `value` with each of these strings put back as the reference it stood for. */
-function restoreRefs(value: unknown, placeholders: Map<string, number>): unknown {
-  if (typeof value === "string") return placeholders.has(value) ? { $item: placeholders.get(value)! } : value;
+function restoreRefs(value: unknown, placeholders: Map<string, ItemRef>): unknown {
+  if (typeof value === "string") return placeholders.get(value) ?? value;
   if (Array.isArray(value)) return value.map((v) => restoreRefs(v, placeholders));
   if (value !== null && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, restoreRefs(v, placeholders)]));
   return value;
@@ -153,7 +158,7 @@ function restoreRefs(value: unknown, placeholders: Map<string, number>): unknown
 export function resolveRefs(items: ProposalItem[], input: unknown): unknown {
   let missing = false;
   const resolved = mapRefs(input, (ref) => {
-    const created = items[(ref as ItemRef).$item]?.createdId;
+    const created = madeId(items, ref as ItemRef);
     if (created === undefined) missing = true;
     return created;
   });
@@ -166,10 +171,10 @@ export function resolveRefs(items: ProposalItem[], input: unknown): unknown {
  */
 export function parseWithRefs(schema: z.ZodType, input: unknown): { data: unknown } | { error: string } {
   const nonce = randomBytes(12).toString("hex");
-  const placeholders = new Map<string, number>();
+  const placeholders = new Map<string, ItemRef>();
   const substituted = mapRefs(input, (ref) => {
-    const placeholder = `${nonce}${String((ref as ItemRef).$item)}`;
-    placeholders.set(placeholder, (ref as ItemRef).$item);
+    const placeholder = placeholderOf(nonce, ref as ItemRef);
+    placeholders.set(placeholder, ref as ItemRef);
     return placeholder;
   });
   const given = schema.safeParse(substituted);
@@ -179,49 +184,69 @@ export function parseWithRefs(schema: z.ZodType, input: unknown): { data: unknow
   return { data: kept };
 }
 
-/** The `prior` items that add a field to this table. */
-const fieldsAdded = (prior: ProposalItem[], tableId: unknown) =>
-  prior.filter((i) => i.tool === "fields_create" && canonical((i.input as { tableId: unknown }).tableId) === canonical(tableId));
+/** A table of the workspace as it is now, with its fields in order; null for none (or the built-in Job one). */
+type TableNow = { name: string; fields: (Shape & { id: string })[] } | null;
 
-/**
- * For a row of a table one of the `prior` items creates, the fields the table has by then: each name with its id, once
- * made. They have no id when proposed, so the row's values are keyed by their names. Null for any other item.
- */
-function newTableFields(prior: ProposalItem[], item: ProposalItem): Map<string, string | undefined> | null {
-  const { tableId } = item.input as { tableId?: unknown };
-  if (item.tool !== "rows_create" || !isRef(tableId)) return null;
-  const added = fieldsAdded(prior, tableId);
-  // Every table starts with Name (`tables.create`).
-  return new Map([...added.map((i) => [(i.input as { name: string }).name, i.createdId] as const), ["Name", prior[tableId.$item]?.nameFieldId]]);
+async function tableNow(db: Db, workspaceId: string, id: string): Promise<TableNow> {
+  const [table] = await db
+    .select({ name: tables.name })
+    .from(tables)
+    .where(and(eq(tables.id, id), eq(tables.workspaceId, workspaceId)));
+  if (!table) return null;
+  const now = await db
+    .select({ id: fields.id, name: fields.name, type: fields.type, choices: fields.choices })
+    .from(fields)
+    .where(eq(fields.tableId, id))
+    .orderBy(asc(fields.position));
+  return { name: table.name, fields: now };
 }
 
 /**
- * An item's input with the fields it names by their ids (`withFieldIds`). In a row of a table the proposal creates, whose
- * fields have no id yet, each stands under the name it will have by then; elsewhere a field the proposal adds is named by
- * a reference to its item (`place`).
+ * An item's input with the fields it names by their ids (`toFieldIds`), read against its table's fields as the items before
+ * it leave them (`walk`). In a row of a table the proposal makes, whose fields have no id yet, each stands under the name it
+ * has by then; elsewhere a field the items make stands as a reference to its item (`place`).
  */
-async function itemFieldIds(db: Db, workspaceId: string, prior: ProposalItem[], given: { item: ProposalItem; data: unknown }, place: (n: number) => string) {
+async function itemFieldIds(
+  db: Db,
+  walk: FieldWalk,
+  now: (tableId: string) => Promise<TableNow>,
+  given: { item: ProposalItem; data: unknown },
+  place: (ref: ItemRef) => string,
+): Promise<ById> {
   const { item, data } = given;
-  const made = newTableFields(prior, item);
-  if (made) {
+  const table = await tableOf(db, item.tool, item.input);
+  if (table === undefined) return { input: data };
+  const found = typeof table === "string" ? await now(table) : null;
+  // No such table, or the built-in Job one: the call itself says so.
+  if (!found && !walk.makes(table)) return { input: data };
+  const called = found ? `“${found.name}”` : NEW_TABLE;
+  const opened = walk.openedBy(table);
+  if (item.tool === "fields_reorder" && opened !== undefined)
+    return { error: `Item ${opened + 1} may add a field to ${called} once it is made, and an order lists every field: propose the order once it is` };
+  const fieldsThen = walk.fieldsOf(table, found?.fields);
+  // A row's value goes under its field's id, where no reference can stand: in a table the proposal makes, under the name it has by then.
+  const isRow = item.tool.startsWith("rows_");
+  if (isRow && !found) {
     const named = toFieldIds(
       data,
-      [...made.keys()].map((name) => ({ id: name, name })),
+      fieldsThen.map((f) => ({ id: f.name, name: f.name })),
       NEW_TABLE,
     );
     return "error" in named ? { error: `${named.error}. List its fields_create before the row` } : named;
   }
-  const { tableId, config } = item.input as { tableId?: unknown; config?: { tableId?: unknown } };
-  const table = canonical(config?.tableId ?? tableId);
-  const adds = prior.flatMap((p, n) => {
-    const field = p.input as { tableId: unknown; name: string };
-    return p.tool === "fields_create" && canonical(field.tableId) === table ? [{ id: place(n), name: field.name }] : [];
-  });
-  // A row's value goes under an id, where no reference can stand.
-  const isRow = item.tool.startsWith("rows_");
-  const byId = await withFieldIds(db, workspaceId, item.tool, data, isRow ? [] : adds);
-  return "error" in byId && isRow && prior.some((p) => p.tool === "fields_create")
-    ? { error: `${byId.error}. A row of a table that exists can't fill a field this proposal adds: propose the row once the field is made` }
+  const ids = fieldsThen.map((f) => ({ id: typeof f.ref === "string" ? f.ref : place(f.ref), name: f.name }));
+  const byId = toFieldIds(data, ids, called);
+  if ("error" in byId)
+    return opened === undefined
+      ? byId
+      : { error: `${byId.error}. Item ${opened + 1} may add a field to it, named once it is made: propose what names it once it is` };
+  const made = ids.filter((f, i) => typeof fieldsThen[i]!.ref !== "string");
+  const values = Object.keys((byId.input as { values?: Record<string, unknown> }).values ?? {});
+  const adds = isRow ? made.find((f) => values.includes(f.id)) : undefined;
+  return adds
+    ? {
+        error: `“${adds.name}” is a field this proposal adds to ${called}: a row of a table that exists can't fill it, so propose the row once the field is made`,
+      }
     : byId;
 }
 
@@ -419,6 +444,10 @@ export async function createProposal(
   const nonce = randomBytes(12).toString("hex");
   const [run] = await db.select({ workspaceId: runs.workspaceId }).from(runs).where(eq(runs.id, job.runId));
   const items: ProposalItem[] = [];
+  // What each item's names stand for: the fields as the items before it leave them, read in the card's order.
+  const walk = new FieldWalk();
+  const tablesNow = new Map<string, Promise<TableNow>>();
+  const now = (tableId: string) => tablesNow.get(tableId) ?? tablesNow.set(tableId, tableNow(db, job.workspaceId, tableId)).get(tableId)!;
   for (const [i, item] of parsed.data.items.entries()) {
     const at = `Item ${i + 1} (${item.tool})`;
     // A CLI session sees the Job server's tools as `mcp__job__<name>`: either name is that tool.
@@ -436,10 +465,10 @@ export async function createProposal(
     const nobody = tool.spending ? await unapprovable(db, job) : null;
     if (nobody) return { error: `${at}: ${nobody}` };
     // Each reference names an earlier item that creates something.
-    const placeholders = new Map<string, number>();
-    const place = (n: number) => {
-      const placeholder = `${nonce}${String(n)}`;
-      placeholders.set(placeholder, n);
+    const placeholders = new Map<string, ItemRef>();
+    const place = (ref: ItemRef) => {
+      const placeholder = placeholderOf(nonce, ref);
+      placeholders.set(placeholder, ref);
       return placeholder;
     };
     // Set in mapRefs' callback, which TypeScript can't follow: typed so it isn't narrowed to null.
@@ -450,7 +479,7 @@ export async function createProposal(
       if (Object.keys(ref as object).length !== 1 || !Number.isInteger(n)) wrong ??= `a reference is { "$item": n } alone, n an earlier item's index (from 0)`;
       else if (!named) wrong ??= `{ "$item": ${String(n)} } must name an earlier item: this one is { "$item": ${i} }, the first is { "$item": 0 }`;
       else if (!tools.find((t) => t.name === named.tool)?.creates) wrong ??= `{ "$item": ${String(n)} } names ${named.tool}, which creates nothing to name`;
-      return place(n as number);
+      return place({ $item: n as number });
     });
     if (wrong) return { error: `${at}: ${wrong}` };
     const given = tool.input.safeParse(substituted);
@@ -462,14 +491,9 @@ export async function createProposal(
     // Refused now, with the reason, not after a person approved it.
     const refused = await guardedItem(db, job.workspaceId, tool.name, given.data);
     if (refused) return { error: `${at}: ${sentence(refused)}` };
-    const byId = await itemFieldIds(
-      db,
-      job.workspaceId,
-      items,
-      { item: { tool: tool.name, input: restoreRefs(given.data, placeholders) }, data: given.data },
-      place,
-    );
-    if ("error" in byId) return { error: `${at}: ${byId.error}` };
+    const byId = await itemFieldIds(db, walk, now, { item: { tool: tool.name, input: restoreRefs(given.data, placeholders) }, data: given.data }, place);
+    // A reference the agent gave, read back in its own words.
+    if ("error" in byId) return { error: `${at}: ${byId.error.replace(new RegExp(`${nonce}(\\d+)(?:\\.Name)?`, "g"), '{ "$item": $1 }')}` };
     const kept = restoreRefs(byId.input, placeholders);
     // A reference stands only where its text was kept whole: an id, not inside another text.
     if (!everyString(kept, (s) => !s.includes(nonce))) return { error: `${at}: a reference stands only where an id goes` };
@@ -478,6 +502,7 @@ export async function createProposal(
     const shown = tool.shown ? await tool.shown(app, job, kept) : undefined;
     if (typeof shown === "string") return { error: `${at}: ${shown}` };
     items.push(shown === undefined ? prepared : { ...prepared, shown });
+    walk.apply(prepared, i);
   }
   const groupsRefused = groupRefusal(items, parsed.data.groups);
   if (groupsRefused) return { error: groupsRefused };
@@ -560,16 +585,44 @@ export type ItemAt = {
   index: number;
   toolPermissions?: { toolId: string; unasked: string[]; target: string; strictTarget?: string }[];
   shown?: unknown;
-  /** For a row whose values are keyed by field names: the fields they stand for (`newTableFields`). */ named?: Map<string, string | undefined>;
+  /** For a row whose values are keyed by field names: the fields they stand for (`rowNames`). */ named?: Map<string, string | undefined>;
 };
 
 /**
- * Uses up one approved write of the Job: an item of one of its approved proposals (or the one
- * `at` names), for that tool, with the same input (key order aside, references and the names of
- * fields the proposal made read as what their items created), not used yet. One row lock per proposal, so of two calls that match the
- * same item one takes it. Used, the item stays used whatever its call does next.
+ * For a row of a table the proposal makes, keyed by the names its fields have by then (`walk`, as the items before it leave
+ * them): the id each stands for, once its item made it. Null for any other item.
  */
-export async function takeItem(db: Db, job: JobIdentity, tool: string, input: unknown, at?: ItemAt): Promise<ItemAt | null> {
+function rowNames(walk: FieldWalk, items: ProposalItem[], item: ProposalItem): Map<string, string | undefined> | null {
+  const { tableId } = item.input as { tableId?: unknown };
+  if (item.tool !== "rows_create" || !isRef(tableId)) return null;
+  return new Map(walk.fieldsOf(tableId).map((f) => [f.name, madeId(items, f.ref)]));
+}
+
+/**
+ * Why item `i` can't be taken yet, or ever, though it matches: an earlier item isn't made (the card's order is the order
+ * they are made in), or an earlier item that makes or changes a field it names was refused.
+ */
+function notTakeable(walk: FieldWalk, items: ProposalItem[], i: number): string | null {
+  const waiting = items.findIndex((item, j) => j < i && (item.usedAt === undefined || item.pending));
+  if (waiting >= 0)
+    return `Item ${i + 1} of this approved proposal comes after item ${waiting + 1} (${items[waiting]!.tool}), which ${items[waiting]!.pending ? "is still being made" : "isn't made yet"}: make the items in the order listed, or call proposal_apply`;
+  const refused = walk
+    .namedBy(items[i]!)
+    .flatMap((ref) => walk.madeBy(ref))
+    .find((j) => items[j]?.failed);
+  return refused === undefined
+    ? null
+    : `Item ${i + 1} names a field that item ${refused + 1} (${items[refused]!.tool}) makes or changes, and that item was refused: propose it again with the field as it is now`;
+}
+
+/**
+ * Uses up one approved write of the Job: an item of one of its approved proposals (or the one `at` names), for that tool,
+ * with the same input (key order aside, references and the names of fields the proposal made read as what their items
+ * created), not used yet, and taken in the order the card shows the items (`notTakeable`): one that matches but can't be
+ * taken gives why. One row lock per proposal, so of two calls that match the same item one takes it. Used, the item stays
+ * used whatever its call does next.
+ */
+export async function takeItem(db: Db, job: JobIdentity, tool: string, input: unknown, at?: ItemAt): Promise<ItemAt | { error: string } | null> {
   const wanted = canonical(input);
   return db.transaction(async (tx) => {
     const approved = await tx
@@ -585,43 +638,48 @@ export async function takeItem(db: Db, job: JobIdentity, tool: string, input: un
       )
       .orderBy(asc(proposals.createdAt), asc(proposals.id))
       .for("update");
+    let refused: string | null = null;
     for (const proposal of approved) {
-      const same = (item: ProposalItem, i: number) => {
-        const given = resolveRefs(proposal.items, item.input);
-        if (canonical(given) === wanted) return true;
-        // Called with the ids of the fields it names: a call's names are read as ids before it gets here.
-        const named = newTableFields(proposal.items.slice(0, i), item);
-        const { values } = (given ?? {}) as { values?: Record<string, unknown> };
-        if (!named || !values) return false;
-        const byId = Object.fromEntries(Object.entries(values).map(([name, value]) => [named.get(name) ?? name, value]));
-        return canonical({ ...(given as object), values: byId }) === wanted;
-      };
-      const index = proposal.items.findIndex(
-        (item, i) =>
-          (at === undefined || i === at.index) &&
+      const walk = new FieldWalk();
+      for (const [index, item] of proposal.items.entries()) {
+        const named = rowNames(walk, proposal.items, item);
+        const same = () => {
+          const given = resolveRefs(proposal.items, item.input);
+          if (canonical(given) === wanted) return true;
+          // Called with the ids of the fields it names: a call's names are read as ids before it gets here.
+          const { values } = (given ?? {}) as { values?: Record<string, unknown> };
+          if (!named || !values) return false;
+          const byId = Object.fromEntries(Object.entries(values).map(([name, value]) => [named.get(name) ?? name, value]));
+          return canonical({ ...(given as object), values: byId }) === wanted;
+        };
+        const matches =
+          (at === undefined || index === at.index) &&
           item.usedAt === undefined &&
           item.tool === tool &&
           // Old unconsumed agent grants did not record what runs unasked: propose those again.
           (!(tool === "agents_create" || tool === "agents_update") ||
             !(item.input as { toolIds?: unknown[] })?.toolIds?.length ||
             item.toolPermissions !== undefined) &&
-          same(item, i),
-      );
-      if (index < 0) continue;
-      // Pending until its call ends (`recordOutcome`): an apply doesn't go past it meanwhile.
-      const items = proposal.items.map((item, i) => (i === index ? { ...item, usedAt: new Date().toISOString(), pending: true as const } : item));
-      await tx.update(proposals).set({ items }).where(eq(proposals.id, proposal.id));
-      const { toolPermissions: permissions, shown } = proposal.items[index]!;
-      const named = newTableFields(proposal.items.slice(0, index), proposal.items[index]!);
-      return {
-        proposalId: proposal.id,
-        index,
-        ...(permissions ? { toolPermissions: resolveRefs(proposal.items, permissions) as ItemAt["toolPermissions"] } : {}),
-        ...(shown !== undefined ? { shown } : {}),
-        ...(named ? { named } : {}),
-      };
+          same();
+        const why = matches ? notTakeable(walk, proposal.items, index) : null;
+        if (matches && !why) {
+          // Pending until its call ends (`recordOutcome`): an apply doesn't go past it meanwhile.
+          const items = proposal.items.map((it, i) => (i === index ? { ...it, usedAt: new Date().toISOString(), pending: true as const } : it));
+          await tx.update(proposals).set({ items }).where(eq(proposals.id, proposal.id));
+          const { toolPermissions: permissions, shown } = item;
+          return {
+            proposalId: proposal.id,
+            index,
+            ...(permissions ? { toolPermissions: resolveRefs(proposal.items, permissions) as ItemAt["toolPermissions"] } : {}),
+            ...(shown !== undefined ? { shown } : {}),
+            ...(named ? { named } : {}),
+          };
+        }
+        refused ??= why;
+        walk.apply(item, index);
+      }
     }
-    return null;
+    return refused === null ? null : { error: refused };
   });
 }
 
@@ -1118,9 +1176,9 @@ function pointsAt(item: ProposalItem, before: Record<string, unknown> | undefine
   }
   // A primitive table's parent is a table too.
   if (tool === "tables_set_primitive") points.push(["table", strings(input.parent?.tableId)]);
-  // What a used item created, named as it is now.
+  // What a used item created, named as it is now: a table's Name field too.
   const kind = createsOf(tool);
-  if (kind) points.push([kind, strings(item.createdId)]);
+  if (kind) points.push([kind, strings(item.createdId)], ["field", strings(item.nameFieldId)]);
   // A trigger's config, as it becomes and as it is now: a table change's table and fields, the tool a poll calls.
   if (tool.startsWith("triggers_")) for (const config of [input.config, before?.config as Config]) points.push(...configPointsAt(config));
   // "all", every table, is no id.
@@ -1146,53 +1204,55 @@ export type ProposalCell = { field: string | null; value: Cell; text?: string | 
 /** A proposal may name a thousand rows, each called by a long text: enough of it to know the row, which links to itself whole. */
 const MAX_ROW_LABEL = 500;
 
-/** The choices a field will have once the items before a row are made, when one of them still to be made replaces them: the same id may mean another by then. */
-const choicesAt = (prior: ProposalItem[], fieldId: string) =>
-  prior
-    .filter((i) => i.tool === "fields_update" && i.usedAt === undefined)
-    .map((i) => i.input as { id: unknown; choices?: { id: string; label: string }[] })
-    .findLast((input) => input.choices && input.id === fieldId)?.choices;
-
 /**
- * The values of the rows the items write, by the names of their fields (`ProposalCell`). Read in the workspace alone, as
+ * The values of the rows the items write, by the names of their fields (`ProposalCell`), each read as its field will be by
+ * then (`FieldWalk`): as it is now, with what the items before it still to be made change. Read in the workspace alone, as
  * any table is by its members; a file only of a table or of `runId`.
  */
 async function cellsOf(db: Db, workspaceId: string, items: ProposalItem[], runId: string | null) {
   const valuesOf = (item: ProposalItem) =>
     item.tool === "rows_create" || item.tool === "rows_update" ? (item.input as { values?: Record<string, Cell> } | null)?.values : undefined;
   // The fields the items made too, as they are now.
-  const ids = [...new Set(items.flatMap((item) => (item.tool === "fields_create" ? strings(item.createdId) : Object.keys(valuesOf(item) ?? {}))))];
-  const found = ids.length
-    ? await db
-        .select({ id: fields.id, name: fields.name, type: fields.type, choices: fields.choices })
-        .from(fields)
-        .innerJoin(tables, eq(tables.id, fields.tableId))
-        .where(and(inArray(fields.id, ids), eq(tables.workspaceId, workspaceId)))
-    : [];
-  type Field = Omit<(typeof found)[number], "id">;
+  const ids = [
+    ...new Set(
+      items.flatMap((item) => [...Object.keys(valuesOf(item) ?? {}), ...(item.tool.endsWith("_create") ? strings([item.createdId, item.nameFieldId]) : [])]),
+    ),
+  ];
+  const found = new Map(
+    (ids.length
+      ? await db
+          .select({ id: fields.id, name: fields.name, type: fields.type, choices: fields.choices })
+          .from(fields)
+          .innerJoin(tables, eq(tables.id, fields.tableId))
+          .where(and(inArray(fields.id, ids), eq(tables.workspaceId, workspaceId)))
+      : []
+    ).map((f) => [f.id, f]),
+  );
+  type Field = Shape | null;
+  // What is made is read as it is now: only the items not made yet still change it.
+  const toMake = (n: number) => items[n]?.usedAt === undefined;
+  const walk = new FieldWalk();
   const cells = new Map(
     items.flatMap((item, n) => {
       const values = valuesOf(item);
-      if (!values) return [];
-      // A row of a table the proposal creates is keyed by the names its fields will have, as its items define them: never read as ids.
       const { tableId } = item.input as { tableId?: unknown };
-      const added = isRef(tableId)
-        ? fieldsAdded(items.slice(0, n), tableId).map((i) => {
-            const input = i.input as { name: string; type: Field["type"]; choices?: Field["choices"] };
-            return { ...input, ...found.find((f) => f.id === i.createdId), name: input.name };
-          })
-        : null;
-      const fieldOf = (key: string): Field | undefined => {
-        const now = found.find((f) => f.id === key);
-        if (!added) return now && { ...now, choices: choicesAt(items.slice(0, n), key) ?? now.choices };
-        const field = added.find((f) => f.name === key);
-        // Any other is the Name every table starts with.
-        return { name: key, type: field?.type ?? "text", choices: field?.choices ?? [] };
+      const fieldOf = (key: string): Field => {
+        if (!isRef(tableId)) {
+          const now = found.get(key);
+          return (now && walk.fieldOf(key, now, toMake)) || null;
+        }
+        // A row of a table the proposal makes is keyed by the names its fields have by then: never read as ids.
+        const then = walk.fieldsOf(tableId).find((f) => f.name === key);
+        if (!then) return null;
+        const made = found.get(madeId(items, then.ref) ?? "");
+        return { ...((made && walk.fieldOf(then.ref, made, toMake)) || then), name: key };
       };
-      return [[item, Object.entries(values).map(([key, value]) => ({ field: fieldOf(key), value }))] as const];
+      const row = values ? [[item, Object.entries(values).map(([key, value]) => ({ field: fieldOf(key), value }))] as const] : [];
+      walk.apply(item, n);
+      return row;
     }),
   );
-  const idsIn = (type: Field["type"]) => [...cells.values()].flatMap((row) => row.flatMap(({ field, value }) => (field?.type === type ? strings(value) : [])));
+  const idsIn = (type: Shape["type"]) => [...cells.values()].flatMap((row) => row.flatMap(({ field, value }) => (field?.type === type ? strings(value) : [])));
   const rows = await rowLabels(db, workspaceId, [...new Set(idsIn("reference"))], MAX_ROW_LABEL);
   const files = await attachmentsById(db, workspaceId, idsIn("attachment"), runId);
   const cell = ({ field, value }: { field: Field | undefined; value: Cell }): ProposalCell => {
@@ -1201,7 +1261,7 @@ async function cellsOf(db: Db, workspaceId: string, items: ProposalItem[], runId
     if (field.type === "attachment" && Array.isArray(value))
       return { ...named, text: value.every((id) => files[id]) ? value.map((id) => files[id]!.name).join(", ") : null };
     if (typeof value !== "string") return named;
-    if (field.type === "single-select") return { ...named, text: field.choices.find((c) => c.id === value)?.label ?? null };
+    if (field.type === "single-select") return { ...named, text: field.choices?.find((c) => c.id === value)?.label ?? null };
     if (field.type === "reference") return { ...named, text: rows[value]?.label ?? null, ...(rows[value] ? { tableId: rows[value].tableId } : {}) };
     return named;
   };
@@ -1210,7 +1270,7 @@ async function cellsOf(db: Db, workspaceId: string, items: ProposalItem[], runId
 
 /** An item as `itemsView` returns it, `before` being what it changes as it is now, `cells` the values of its row. */
 function itemView(item: ProposalItem, before: Record<string, unknown> | undefined, cells: ProposalCell[] | undefined) {
-  const { tool, input, usedAt, createdId, failed, toolPermissions, shown } = item;
+  const { tool, input, usedAt, createdId, nameFieldId, failed, toolPermissions, shown } = item;
   return {
     tool,
     input,
@@ -1220,6 +1280,7 @@ function itemView(item: ProposalItem, before: Record<string, unknown> | undefine
     refs: Object.keys(REFS[tool] ?? {}),
     creates: createsOf(tool) ?? null,
     createdId: createdId ?? null,
+    ...(nameFieldId ? { nameFieldId } : {}),
     ...(toolPermissions ? { tools: toolPermissions.map((p) => ({ toolId: p.toolId, runs: p.unasked })) } : {}),
     ...(shown !== undefined ? { shown: seenOf(tool, shown) } : {}),
     ...(item.contentRemoved ? { contentRemoved: true } : {}),

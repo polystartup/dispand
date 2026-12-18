@@ -8,7 +8,7 @@ import { fields, rows, tables } from "../db/schema.ts";
 // an approved item, stored as one or run: what is stored, approved and run holds ids, so a field
 // renamed meanwhile changes nothing of it.
 
-/** A field a name may stand for; `id` is what the name becomes, which for a field a proposal will create only stands for its id. */
+/** A field a name may stand for; `id` is what the name becomes, which for a field a proposal will make only stands for it. */
 type Named = { id: string; name: string };
 /** What a table with no name yet is called. */
 export const NEW_TABLE = "the table this proposal creates";
@@ -24,31 +24,32 @@ type Input = {
   config?: { kind?: string; tableId?: string; fields?: string[] };
 };
 
-/** The table whose fields the input names, when the tool takes any. */
-async function tableOf(db: Db, tool: string, input: Input): Promise<string | undefined> {
-  if (tool === "rows_create" || tool === "rows_list" || tool === "fields_reorder") return input.tableId;
-  if (tool === "triggers_create" || tool === "triggers_update") return input.config?.kind === "primitive" ? input.config.tableId : undefined;
-  if (tool !== "rows_update" || !input.id) return undefined;
-  const [row] = await db.select({ tableId: rows.tableId }).from(rows).where(eq(rows.id, input.id));
+/** The table whose fields the input names, when the tool takes any: its id, or in a proposal a reference to the item that makes it. */
+export async function tableOf(db: Db, tool: string, input: unknown): Promise<unknown> {
+  const { tableId, config, id } = (input ?? {}) as Input;
+  if (tool === "rows_create" || tool === "rows_list" || tool === "fields_reorder") return tableId;
+  if (tool === "triggers_create" || tool === "triggers_update") return config?.kind === "primitive" ? config.tableId : undefined;
+  if (tool !== "rows_update" || typeof id !== "string") return undefined;
+  const [row] = await db.select({ tableId: rows.tableId }).from(rows).where(eq(rows.id, id));
   return row?.tableId;
 }
 
 /**
  * `input` as `tool` parsed it, with each field it names by name given by its id, or why not, in words for the agent.
- * Call it once the table is known to be within the Job's: its words list the table's fields. `adds`: the fields earlier
- * items of a proposal add to that table, which may itself be one the proposal creates.
+ * Call it once the table is known to be within the Job's: its words list the table's fields. A proposal's items read
+ * their names against the fields as the items before them leave them (`proposals.ts`, `itemFieldIds`).
  */
-export async function withFieldIds(db: Db, workspaceId: string, tool: string, input: unknown, adds: Named[] = []): Promise<ById> {
-  const tableId = await tableOf(db, tool, input ?? {});
-  if (!tableId) return { input };
+export async function withFieldIds(db: Db, workspaceId: string, tool: string, input: unknown): Promise<ById> {
+  const tableId = await tableOf(db, tool, input);
+  if (typeof tableId !== "string") return { input };
   const [table] = await db
     .select({ name: tables.name })
     .from(tables)
     .where(and(eq(tables.id, tableId), eq(tables.workspaceId, workspaceId)));
   // No such table, or the built-in Job one: the call itself says so.
-  if (!table) return adds.length ? toFieldIds(input, adds, NEW_TABLE) : { input };
+  if (!table) return { input };
   const known = await db.select({ id: fields.id, name: fields.name }).from(fields).where(eq(fields.tableId, tableId)).orderBy(asc(fields.position));
-  return toFieldIds(input, [...known, ...adds], `“${table.name}”`);
+  return toFieldIds(input, known, `“${table.name}”`);
 }
 
 /** The same with the fields given. `table`: how the agent reads the table's name. */

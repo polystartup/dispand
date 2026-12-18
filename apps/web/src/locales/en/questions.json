@@ -197,7 +197,8 @@
       "trigger": "the trigger item {{n}} creates",
       "catalog": "the catalog entry item {{n}} creates",
       "plugin": "the plugin item {{n}} creates",
-      "thing": "the thing item {{n}} creates"
+      "thing": "the thing item {{n}} creates",
+      "nameField": "the Name field of the table item {{n}} creates"
     },
     "itemRefMade": "{{what}}: <0/>",
     "notYours": "{{id}}: not one of yours",

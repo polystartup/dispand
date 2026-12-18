@@ -392,6 +392,49 @@ test("a reference to an earlier item reads as what that item creates, by name on
   expect(document.body.textContent).not.toContain("[object Object]");
 });
 
+test("a new table's Name field reads as such, by its name once made", () => {
+  const order = (made: boolean): ProposalView => ({
+    id: "prop_name",
+    status: "asked",
+    items: [
+      {
+        tool: "tables_create",
+        used: made,
+        refs: [],
+        creates: "table",
+        createdId: made ? "table_1" : null,
+        ...(made ? { nameFieldId: "fld_name" } : {}),
+        input: { name: "Matters" },
+      },
+      {
+        tool: "fields_create",
+        used: false,
+        refs: ["tableId"],
+        creates: "field",
+        createdId: null,
+        input: { tableId: { $item: 0 }, name: "Phone", type: "text" },
+      },
+      {
+        tool: "fields_reorder",
+        used: false,
+        refs: ["tableId", "fieldIds"],
+        creates: null,
+        createdId: null,
+        input: { tableId: { $item: 0 }, fieldIds: [{ $item: 1 }, { $item: 0, $field: "Name" }] },
+      },
+    ],
+    names: made ? { table_1: { kind: "table", name: "Matters" }, fld_name: { kind: "field", name: "Title" } } : {},
+  });
+  const { unmount } = render(<ProposalItems proposal={order(false)} />);
+  const reorder = () => screen.getAllByRole("listitem")[2]!.textContent;
+  expect(reorder()).toContain("the Name field of the table item 1 creates");
+  expect(reorder()).not.toContain("the table item 1 creates,");
+  unmount();
+  render(<ProposalItems proposal={order(true)} />);
+  expect(reorder()).toContain("the Name field of the table item 1 creates: Title");
+  expect(document.body.textContent).not.toContain("$field");
+});
+
 test("a reference in a sentence never repeats what it says: the table is named once", () => {
   const setup: ProposalView = {
     id: "prop_5",

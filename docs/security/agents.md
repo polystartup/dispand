@@ -124,7 +124,12 @@
   An item
   may name what an earlier item of the same proposal creates (`{ "$item": n }`, where an id
   goes); it matches a call only with the id that earlier item's own call created, recorded
-  when it was used, so a reference can't be pointed at anything else. `proposal_apply` makes
+  when it was used, so a reference can't be pointed at anything else. A field an item names is
+  read as the items before it leave it (`FieldWalk`, `proposal-fields.ts`): renamed, retyped,
+  deleted, or made with its table, whose Name is `{ "$item": n, "$field": "Name" }`, a form only
+  Dispand writes. So the items are taken in the order the card lists them, a direct call's too,
+  and an item naming a field that a refused item before it made or changed is never taken: what
+  the owner read is what is made. `proposal_apply` makes
   an approved proposal's unused items in order, each through `callPlatformTool` as that very
   item, with the Job's rights read again for each: it can do nothing the Job couldn't do by
   calling them itself, and stops at the first refusal. A proposal naming a business has what
