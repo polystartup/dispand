@@ -73,11 +73,13 @@ test("a call's context budget follows the model's limit, less the answer's room 
   expect(contextBudget({ model: "gpt-4o", maxTokens: 500_000 })).toBe(51_200);
 });
 
-test("every call's output cap: the harness's, else Anthropic's default, else the answer room its context leaves", () => {
+test("every call's output cap: the harness's, else Anthropic's default, else the answer room its context leaves, up to that default", () => {
   expect(outputCap({ kind: "anthropic", model: "claude-opus-5-5", maxTokens: 8000 })).toBe(8000);
   expect(outputCap({ kind: "anthropic", model: "claude-opus-5-5" })).toBe(64_000);
   expect(outputCap({ kind: "openai", model: "o3" })).toBe(25_000);
   expect(outputCap({ kind: "openai-compatible", model: "llama-3.3-70b" })).toBe(16_000);
+  // An eighth of a 922K window would be 115,250 tokens: no default cap passes Anthropic's.
+  expect(outputCap({ kind: "openai", model: "gpt-6.2-astra" })).toBe(64_000);
 });
 
 test("a refused cap is told from other refusals by the provider's words", () => {
