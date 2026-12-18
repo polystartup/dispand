@@ -175,7 +175,7 @@ names before producing cloud specs, the Job endpoint, and runner permissions. Di
 fans out to live Job and workflow sessions, including skill-only holders. Tool executors
 re-read availability for cached calls, and poll validation reports disabled actions without
 calling them. Availability changes increment the permission revision used by frozen setup
-proposals. Re-enabling preserves per-agent settings; native sessions remain monotonic.
+proposals, and so does a listing that drops an action. Re-enabling preserves per-agent settings; native sessions remain monotonic.
 
 Remembered tool-approval storage and answer delivery share one transaction. A question's
 nullable `remember` offer binds scopes to a server-resolved tool action and target revision;
