@@ -138,6 +138,8 @@ test("a reached budget heads the section with when, and what it holds as counts"
     read({
       budget: {
         ...read().budget!,
+        spend: { estimatedMicros: 10_000_000, subscriptionMicros: 0 },
+        leftMicros: 0,
         reached: true,
         reachedAt: new Date(2026, 11, 4, 14, 2),
         waiting: { ...NONE, jobs: 3, chats: 1, pollItems: 23 },
@@ -153,6 +155,14 @@ test("a reached budget heads the section with when, and what it holds as counts"
   await userEvent.click(screen.getByRole("button", { name: "See what waits" }));
   expect(await screen.findByRole("heading", { name: "Mail triage reached its daily budget at 2:02 PM" })).toBeTruthy();
   expect(fake.spending.waits.mock.calls[0]![0]).toEqual({ subject: { scope: "agent", agentId: "agent_1" } });
+});
+
+test("a budget held before it is spent says it has too little left for the next call, not that it is reached", async () => {
+  // $8.10 of $10: the next call's worst case doesn't fit the $1.90 left.
+  fake.spending.agent.mockResolvedValue(read({ budget: { ...read().budget!, reached: true, reachedAt: new Date(2026, 11, 4, 14, 2) } }));
+  mount();
+  expect(await screen.findByText("Mail triage's daily budget has too little left for the next call, since 2:02 PM")).toBeTruthy();
+  expect(screen.queryByText(/reached its daily budget/)).toBeNull();
 });
 
 test("members read the values as text", async () => {

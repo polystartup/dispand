@@ -93,7 +93,7 @@ export function SpendingLimits({ subject, name }: { subject: SpendingSubject; na
   );
 }
 
-/** "Mail triage reached its daily budget at 14:02", then what it holds, as the budget item counts it, and "See what waits". */
+/** "Mail triage reached its daily budget at 14:02" (or, its period not spent, has too little left for the next call), then what it holds, as the budget item counts it, and "See what waits". */
 function Reached({ name, budget, manages, waits }: { name: string; budget: NonNullable<Read["budget"]>; manages: boolean; waits: WaitsSubject }) {
   const { t } = useTranslation(["agents", "questions"]);
   const format = useFormat();
@@ -102,9 +102,11 @@ function Reached({ name, budget, manages, waits }: { name: string; budget: NonNu
     waiting ? kinds.filter((k) => waiting[k] > 0).map((k) => t(`questions:budget.count.${k}`, { count: waiting[k] })) : [];
   const paused = of(["jobs", "chats", "consults", "workflowRuns"]);
   const held = of(["pollItems", "tableChanges"]);
+  // Held with its period not spent: only the next call's worst case doesn't fit what is left.
+  const kind = budget.spend.estimatedMicros + budget.spend.subscriptionMicros < budget.limitMicros ? "short" : "reached";
   const title = budget.reachedAt
-    ? t(`spending.reachedAt_${budget.period}`, { name, time: format.time(budget.reachedAt) })
-    : t(`spending.reached_${budget.period}`, { name });
+    ? t(`spending.${kind}At_${budget.period}`, { name, time: format.time(budget.reachedAt) })
+    : t(`spending.${kind}_${budget.period}`, { name });
   return (
     <div className="rounded-xl bg-hover px-4 py-3 text-[14px]">
       <div role="status">

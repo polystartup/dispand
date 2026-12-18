@@ -96,7 +96,7 @@ test("23 table changes waiting at an agent's budget are dropped from its item on
     // The address a push opens (`public/sw.js`).
     await page.goto(`/inbox?item=${item!.id}`);
     await hydrated(page);
-    const card = page.getByRole("article", { name: "Notice: Row clerk reached its daily budget" });
+    const card = page.getByRole("article", { name: "Notice: Row clerk's daily budget has too little left for the next call" });
     const see = card.getByRole("button", { name: "See what waits" });
     await tall(see);
     await see.click();

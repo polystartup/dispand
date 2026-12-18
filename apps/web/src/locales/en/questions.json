@@ -729,6 +729,17 @@
         "month": "{{trigger}}, a trigger of {{agent}}, reached its monthly budget"
       }
     },
+    "titleShort": {
+      "workspace": "This workspace's monthly budget has too little left for the next call",
+      "agent": {
+        "day": "{{agent}}'s daily budget has too little left for the next call",
+        "month": "{{agent}}'s monthly budget has too little left for the next call"
+      },
+      "trigger": {
+        "day": "The daily budget of {{trigger}}, a trigger of {{agent}}, has too little left for the next call",
+        "month": "The monthly budget of {{trigger}}, a trigger of {{agent}}, has too little left for the next call"
+      }
+    },
     "reset": { "day": "at midnight", "dayZoned": "at midnight ({{zone}})", "month": "on {{date}}" },
     "goesOn": "Its work goes on {{reset}} under the same budget, whether or not anyone answers.",
     "wait": { "day": "Wait until midnight", "month": "Wait until {{date}}" },
@@ -741,6 +752,7 @@
       "reserve": "{{amount}}; the next call could cost up to {{reserve}}.",
       "amount": "{{amount}}.",
       "reached": "Reached at {{time}}.",
+      "pausedAt": "Paused at {{time}}.",
       "paused": "Paused: {{list}}.",
       "waiting": "Waiting: {{list}}."
     },
