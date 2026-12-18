@@ -140,7 +140,8 @@ function readPage(file: string, report: (line: number, message: string) => void)
 
     // What is left of the line once inline code is out: raw HTML and links live there.
     const prose = text.replace(/(`+)[^`]*?\1/g, "");
-    if (/<\/?[a-z][^>\s]*(\s[^>]*)?>|<!--|<![a-z]|<\?/i.test(prose.replace(/<[a-z][a-z0-9+.-]*:[^\s<>]*>/gi, ""))) report(line, "no raw HTML outside code");
+    // An autolink (<https://example.com>) is no tag.
+    if (/<(?![a-z][a-z0-9+.-]*:[^\s<>]*>)\/?[a-z][^>\s]*(\s[^>]*)?>|<!--|<![a-z]|<\?/i.test(prose)) report(line, "no raw HTML outside code");
 
     const shown = inEdition.length ? inEdition : page.editions;
     const targets = [...prose.matchAll(/\]\(\s*(<[^>]*>|[^)\s]*)/g), ...prose.matchAll(/^ {0,3}\[[^\]]+\]:\s*(<[^>]*>|\S+)/g)];
@@ -197,10 +198,7 @@ function frontMatter(yaml: string[], report: (line: number, message: string) => 
 
 /** GitHub's anchor for a heading: lowercase, punctuation out, spaces to `-`, `-1`, `-2` for repeats. */
 function slug(heading: string, seen: Map<string, number>): string {
-  const plain = heading
-    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
-    .replace(/[`*]/g, "")
-    .replace(/<[^>]*>/g, "");
+  const plain = heading.replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/[`*]/g, "");
   const base = plain
     .toLowerCase()
     .replace(/[^\p{L}\p{N}\p{M}\p{Pc} -]/gu, "")
