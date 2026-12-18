@@ -123,6 +123,12 @@ test("a paused Job has one line per limit holding it, then when it goes on, for 
   rerender(<JobSpend spending={read({ holds: [holds[0]!, { ...holds[1]!, never: true }] })} manages />);
   expect(screen.getByText("Paused: this call needs more than Mail triage's whole daily budget; it goes on once that budget is raised")).toBeTruthy();
   expect(screen.queryByText(/^This Job goes on/)).toBeNull();
+  // A budget not spent yet, with too little left for the next call: not "reached".
+  rerender(<JobSpend spending={read({ holds: [{ ...holds[1]!, short: true }] })} manages />);
+  expect(screen.getByText("Paused: Mail triage's daily budget ($10) has too little left for the next call.")).toBeTruthy();
+  expect(screen.getByText("This Job goes on at midnight, or as soon as a manager lets the budget spend more.")).toBeTruthy();
+  rerender(<JobSpend spending={read({ holds: [{ ...holds[0]!, short: true }] })} manages />);
+  expect(screen.getByText("Paused: this workspace's monthly budget ($50) has too little left for the next call.")).toBeTruthy();
 });
 
 const NOTHING = { started: null, triggers: [], workflowRuns: null, consults: null, items: [], otherJobs: 0 };
