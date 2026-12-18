@@ -46,7 +46,7 @@ test("a Job paused by its agent's budget goes on once the item a push opens is t
     // The address a push opens (`public/sw.js`).
     await page.goto(`/inbox?item=${item!.id}`);
     await hydrated(page);
-    const card = page.getByRole("article", { name: "Notice: Budget clerk reached its daily budget" });
+    const card = page.getByRole("article", { name: "Notice: Budget clerk's daily budget has too little left for the next call" });
     await expect(card).toBeInViewport();
     await expect(card.getByRole("listitem").filter({ hasText: /^File it \(a trigger\): \$0\.00 of \$5\.00 today · resets at midnight/ })).toBeVisible();
     expect((await new AxeBuilder({ page }).include(`#item-${item!.id}`).withTags(WCAG).analyze()).violations).toEqual([]);

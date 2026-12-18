@@ -729,6 +729,17 @@
         "month": "{{trigger}}, un déclencheur de {{agent}}, a atteint son budget mensuel"
       }
     },
+    "titleShort": {
+      "workspace": "Il reste trop peu du budget mensuel de cet espace de travail pour le prochain appel",
+      "agent": {
+        "day": "Il reste trop peu du budget quotidien de {{agent}} pour le prochain appel",
+        "month": "Il reste trop peu du budget mensuel de {{agent}} pour le prochain appel"
+      },
+      "trigger": {
+        "day": "Il reste trop peu du budget quotidien de {{trigger}}, un déclencheur de {{agent}}, pour le prochain appel",
+        "month": "Il reste trop peu du budget mensuel de {{trigger}}, un déclencheur de {{agent}}, pour le prochain appel"
+      }
+    },
     "reset": { "day": "à minuit", "dayZoned": "à minuit ({{zone}})", "month": "le {{date}}" },
     "goesOn": "Son travail reprend {{reset}} avec le même budget, que quelqu’un réponde ou non.",
     "wait": { "day": "Attendre jusqu’à minuit", "month": "Attendre jusqu’au {{date}}" },
@@ -741,6 +752,7 @@
       "reserve": "{{amount}} ; le prochain appel pourrait coûter jusqu’à {{reserve}}.",
       "amount": "{{amount}}.",
       "reached": "Atteint à {{time}}.",
+      "pausedAt": "En pause depuis {{time}}.",
       "paused": "En pause : {{list}}.",
       "waiting": "En attente : {{list}}."
     },

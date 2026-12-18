@@ -193,10 +193,14 @@ function useNoticeWords() {
         const { reset } = resetOf(goesOnAt);
         // Its own reset for what a person chooses: what its answer keeps.
         const { until } = resetOf(notice);
+        const a = notice.amounts;
+        // Held with its period not spent: only the next call's worst case didn't fit what was left.
+        const short = !!a && a.estimatedMicros + a.subscriptionMicros < a.limitCents * 10_000;
+        const head = short ? "budget.titleShort" : "budget.title";
         const title =
           notice.scope === "workspace"
-            ? t("budget.title.workspace")
-            : t(`budget.title.${notice.scope}.${notice.period}`, {
+            ? t(`${head}.workspace`)
+            : t(`${head}.${notice.scope}.${notice.period}`, {
                 agent: (notice.scope === "trigger" ? notice.agentName : notice.name) ?? "",
                 trigger: notice.name ?? "",
               });
@@ -213,14 +217,13 @@ function useNoticeWords() {
                     ? t(`budget.raised.${answer.budget.period}`, { amount: format.money.limit(answer.budget.cents) })
                     : t("budget.removed")
                   : t("budget.wentOn", { reset });
-        const a = notice.amounts;
         const spent = a ? amount({ estimatedMicros: a.estimatedMicros, subscriptionMicros: a.subscriptionMicros, limitCents: a.limitCents }) : null;
         const body = spent
           ? [
               a?.reserveMicros != null
                 ? t("budget.body.reserve", { amount: spent.line, reserve: format.money.spend(a.reserveMicros) })
                 : t("budget.body.amount", { amount: spent.line }),
-              t("budget.body.reached", { time: format.time(notice.reachedAt) }),
+              t(short ? "budget.body.pausedAt" : "budget.body.reached", { time: format.time(notice.reachedAt) }),
               ...heldOf(entry.waiting),
             ].join(" ")
           : null;

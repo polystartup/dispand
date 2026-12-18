@@ -116,6 +116,16 @@ test("a reached budget's item tells its amount by kind, what the next call could
   expect(within(item).getByRole("link", { name: "Change the budget" })).toBeTruthy();
 });
 
+test("a budget held before it is spent says its next call needs more than is left, not that it is reached", () => {
+  // $7 of $10: the next call's worst case of $3.50 doesn't fit the $3 left.
+  const short = { limitCents: 1000, estimatedMicros: 7_000_000, subscriptionMicros: 0, reserveMicros: 3_500_000 };
+  show(notice(reached({ amounts: short })));
+  const item = screen.getByRole("article", { name: "Notice: This workspace's monthly budget has too little left for the next call" });
+  expect(within(item).getByText(/^Estimated: \$7\.00 of \$10; the next call could cost up to \$3\.50\. Paused at .+\.$/)).toBeTruthy();
+  show(notice(reached({ scope: "agent", period: "day", agentId: "agent_1", name: "Mail triage", amounts: short })));
+  expect(screen.getByRole("article", { name: "Notice: Mail triage's daily budget has too little left for the next call" })).toBeTruthy();
+});
+
 test("a manager tops it up for this period only, prefilled with a quarter of its limit rounded up to a dollar, and hears what it did", async () => {
   fake.spending.topUp.mockResolvedValue({ stillWaits: false });
   const onDone = vi.fn();
