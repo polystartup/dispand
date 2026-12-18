@@ -1,0 +1,1 @@
+CREATE INDEX "messages_setup_card_idx" ON "messages" USING btree ("run_id") WHERE "messages"."role" = 'tool' and "messages"."result"->>'kind' = 'setup';

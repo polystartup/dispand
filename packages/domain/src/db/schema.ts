@@ -1148,7 +1148,15 @@ export const messages = pgTable(
     input: integer("input"),
     carriedIn: integer("carried_in"),
   },
-  (t) => [index("messages_step_idx").on(t.stepRunId, t.position), index("messages_run_idx").on(t.runId, t.position), oneOf(t.role, MESSAGE_ROLES)],
+  (t) => [
+    index("messages_step_idx").on(t.stepRunId, t.position),
+    index("messages_run_idx").on(t.runId, t.position),
+    // Each conversation's setup card (`addSetupCard`), one among all its messages: what the Inbox and the bell look for.
+    index("messages_setup_card_idx")
+      .on(t.runId)
+      .where(sql`${t.role} = 'tool' and ${t.result}->>'kind' = 'setup'`),
+    oneOf(t.role, MESSAGE_ROLES),
+  ],
 );
 
 /**
