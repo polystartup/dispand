@@ -233,9 +233,11 @@ export class Chats {
         .set({ chatSelection: { ...choice, pending: true } })
         .where(eq(stepRuns.id, step.id))
         .returning();
-      // On another harness, its credential is chosen again and may be their own subscription: a turn owed before, maybe
-      // to a runner connecting, isn't given there (`takeWake`). Their message, which applies the choice, is its next turn.
-      if (choice.harnessId !== step.harness?.id) await oweSetupWake(tx, run.id, null);
+      // Moved off the harness it runs on, its credential is chosen again and may be their own subscription: a turn owed
+      // before, maybe to a runner connecting, isn't given there. Their message, which applies the choice, is its next
+      // turn. One owed while a choice already moved it is theirs (`takeWake`), and stays.
+      const runsOn = step.harness?.id;
+      if (choice.harnessId !== runsOn && (!step.chatSelection?.pending || step.chatSelection.harnessId === runsOn)) await oweSetupWake(tx, run.id, null);
       if (run.snapshot) {
         const { model: _model, effort: _effort, ...snapshot } = run.snapshot;
         await tx

@@ -217,12 +217,24 @@ test("a turn owed before its person moves the chat to another harness isn't give
   await w.engine.setChatSelection(c.runId, { harnessId: harnessId!, model: "opus", effort: null }, w.ownerId);
   expect(await c.owed()).not.toBeNull();
   const { runnerId } = (await w.db.select({ runnerId: stepRuns.runnerId }).from(stepRuns).where(eq(stepRuns.id, c.stepId)))[0]!;
-  const other = await call(router.harnesses.create, { name: "Mine", runnerId: runnerId!, kind: "claude-code", permissionMode: "default" }, { context: w.context });
+  const other = await call(
+    router.harnesses.create,
+    { name: "Mine", runnerId: runnerId!, kind: "claude-code", permissionMode: "default" },
+    { context: w.context },
+  );
   await w.engine.setChatSelection(c.runId, { harnessId: other.id, model: null, effort: null }, w.ownerId);
   expect(await c.owed()).toBeNull();
+  // A step they do after it is theirs: another model on the harness chosen keeps that turn.
+  expect(await w.engine.wakeChat(c.runId, SIGNED_IN, w.ownerId)).toBe(false);
+  await w.engine.setChatSelection(c.runId, { harnessId: other.id, model: "opus", effort: null }, w.ownerId);
+  expect(await c.owed()).not.toBeNull();
+  await w.db.update(runs).set({ setupWakeAt: null }).where(eq(runs.id, c.runId));
   // Going again, the choice applied as their message applies it: no turn they didn't start.
   await w.db.update(roots).set({ state: "going" }).where(eq(roots.id, run!.rootId!));
-  await w.db.update(stepRuns).set({ chatSelection: { harnessId: other.id, model: null, effort: null } }).where(eq(stepRuns.id, c.stepId));
+  await w.db
+    .update(stepRuns)
+    .set({ chatSelection: { harnessId: other.id, model: null, effort: null } })
+    .where(eq(stepRuns.id, c.stepId));
   await w.engine.wakeAllOwed();
   expect(await c.events()).toEqual([]);
 });
