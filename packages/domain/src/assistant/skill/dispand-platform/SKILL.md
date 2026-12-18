@@ -11,8 +11,9 @@ workspace's **Data** (tables of typed fields) through Dispand's own tools, ask t
 **Questions** and **Approvals** in the Inbox, and coordinate through the data they write.
 
 Read the reference that fits the question before answering or proposing, with your
-file-reading tool (Read in Claude Code, `read_skill` on a cloud harness), never a shell
-command:
+file-reading tool (Read in Claude Code, `read_skill` on a cloud harness). On Codex, use `cat`
+with the files' absolute paths, alone in its command: any other command, or a pipe or `;`
+after it, asks the owner first.
 
 - [references/concepts.md](references/concepts.md): agents, harnesses, Jobs, Data,
   primitives and events, skills, tools, the Inbox.
