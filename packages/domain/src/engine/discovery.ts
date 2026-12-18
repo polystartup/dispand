@@ -84,13 +84,13 @@ export const idleChat = and(idleChatTurn, noQueuedChatInput);
 /** A step of a run that has ended, left running or waiting with no session to close it: a loop, or a Tool step a restart cut (`Engine.closeEnded`). */
 export const sessionlessEnded = and(not(activeRun), inArray(stepRuns.status, ACTIVE_STEP), isNull(stepRuns.sessionId));
 /** Handed a slot to deliver answers and messages, or to resume. */
-export const handedStep = and(eq(stepRuns.working, true), sql`${stepRuns.pendingAction}->>'kind' in ('deliver', 'resume')`);
+export const handedStep = and(eq(stepRuns.working, true), inArray(stepRuns.pendingKind, ["deliver", "resume"]));
 /** Held while its root was paused, the root gone on since (`roots` joined). */
 export const heldStep = and(
   eq(roots.state, "going"),
   inArray(stepRuns.status, ACTIVE_STEP),
   isNotNull(stepRuns.sessionId),
-  isNotNull(stepRuns.pendingAction),
+  isNotNull(stepRuns.pendingKind),
   eq(stepRuns.working, false),
   isNull(stepRuns.queuedAt),
 );
@@ -109,16 +109,16 @@ export const heldWork = and(
   or(isNull(runs.rootId), eq(roots.state, "going")),
   activeRun,
   inArray(stepRuns.status, OPEN_STEP),
-  isNotNull(stepRuns.pendingAction),
-  sql`${stepRuns.pendingAction}->'paused' is null`,
-  sql`coalesce(${stepRuns.resumeAfterSession}->>'ended', 'true') <> 'false'`,
+  isNotNull(stepRuns.pendingKind),
+  isNull(stepRuns.pendingPaused),
+  sql`${stepRuns.resumeEnded} is not false`,
   or(and(eq(stepRuns.working, false), isNull(stepRuns.queuedAt)), handedStep),
 );
 /** Held at a limit (`BudgetHolds.hold`): an open step of a run still going, marked by a budget or its limit per Job, holding no slot and out of the queue (`Engine.releaseBudgets`). */
 export const limitHeldStep = and(
   activeRun,
   inArray(stepRuns.status, OPEN_STEP),
-  sql`${stepRuns.pendingAction}->>'paused' in ('budget', 'jobLimit')`,
+  inArray(stepRuns.pendingPaused, ["budget", "jobLimit"]),
   eq(stepRuns.working, false),
   isNull(stepRuns.queuedAt),
 );
