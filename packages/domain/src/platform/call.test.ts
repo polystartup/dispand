@@ -6,7 +6,6 @@ import { router } from "../rpc/router.ts";
 import { approveAs, failingAudit, recordingDb, runnerWithClis, asCli, ownerContext } from "../runners/test-support.ts";
 import { type Bundle, MAX_AGENT_TABLES, type TableScope } from "./bundles.ts";
 import { callPlatformTool, toolsOf, type JobIdentity } from "./call.ts";
-import { PAGE_POWERS } from "../pages/powers.ts";
 import { PLATFORM_TOOLS } from "./tools.ts";
 import { toFieldIds } from "./field-names.ts";
 import { joinCreatedTable, tableScope } from "./rights.ts";
@@ -462,6 +461,7 @@ test("a Job's change of a table, a field or a row whose Audit row can't be writt
   const calls: Record<string, Record<string, unknown>> = {
     tables_create: { name: "Invoices" },
     tables_rename: { id: t1.id, name: "People" },
+    tables_set_primitive: { id: t1.id, primitive: true },
     tables_delete: { id: t2.id },
     fields_create: { tableId: t1.id, name: "Amount", type: "number" },
     fields_update: { id: name.id, name: "Full name" },
@@ -472,11 +472,9 @@ test("a Job's change of a table, a field or a row whose Audit row can't be writt
     rows_update: { id: r1.id, values: { [name.id]: "Ada L." } },
     rows_delete: { ids: [r1.id] },
   };
-  // The same calls as a page's that change tables, fields and rows: what starts a Job or a run is no tool of a Job's.
-  const pageCalls = Object.entries(PAGE_POWERS)
-    .filter(([power]) => !["read", "startAgents", "startWorkflows"].includes(power))
-    .flatMap(([, power]) => power.calls);
-  expect(Object.keys(calls).sort()).toEqual([...pageCalls].sort());
+  // Every tool of a Job's that changes a table, a field or a row.
+  const changing = PLATFORM_TOOLS.filter((t) => /^(tables|fields|rows)\./.test(t.path) && (t.write || t.grant)).map((t) => t.name);
+  expect(Object.keys(calls).sort()).toEqual(changing.sort());
   // Those that take a person's approval have it, each as it is called.
   const approval = ["tables_delete", "fields_retype", "fields_delete"];
   const proposed = await tool("propose", {

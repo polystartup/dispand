@@ -88,8 +88,8 @@ export type InitialContext = {
   /**
    * The Audit row of the call that makes this change (a page's `page.used`, `pages/use.ts`; a Job's `platform.call`,
    * `platform/call.ts`), written in the transaction that makes it, given the id the procedure's output names (a start's run):
-   * the row commits with the change or not at all. Each procedure a page may call to change something calls it once its
-   * change is made. Server-owned.
+   * the row commits with the change or not at all. Each procedure a page or a Job may call to change a table, a field or a
+   * row, and each start a page may make, calls it as its transaction's last statement. Server-owned.
    */
   auditCall?: (tx: Tx, id?: string) => Promise<void>;
   headers: Headers;
