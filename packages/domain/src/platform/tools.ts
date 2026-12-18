@@ -428,7 +428,7 @@ export const PLATFORM_TOOLS: PlatformTool[] = [
   tool(
     "tables.get",
     "data",
-    "Gives one table with its fields: their names, ids, types and choices. Rows come back keyed by field id; give fields by name in your own calls.",
+    "Gives one table with its fields: their names, ids, types and choices. Rows come back keyed by field id. Row values, filters, sorts, fields_reorder and a trigger's fields take a field's name; fields_update, fields_retype and fields_delete take its id, the one given here.",
     {
       tables: named("id"),
     },
@@ -497,7 +497,10 @@ export const PLATFORM_TOOLS: PlatformTool[] = [
       write: true,
     },
   ),
-  tool("fields.update", "configure", "Renames a field or changes its choices.", { tables: tableOfField, write: true }),
+  tool("fields.update", "configure", "Renames a field or changes its choices. Takes the field by its id (tables_get lists them), not its name.", {
+    tables: tableOfField,
+    write: true,
+  }),
   tool("fields.reorder", "configure", "Sets the order of a table's fields: give every field, by name, in the new order.", {
     tables: named("tableId"),
     write: true,
@@ -554,14 +557,19 @@ export const PLATFORM_TOOLS: PlatformTool[] = [
     grant: true,
   }),
   tool("tables.delete", "configure", `Deletes a table with its rows: this can't be undone. ${NEEDS_PROPOSAL}`, { tables: named("id"), grant: true }),
-  tool("fields.delete", "configure", `Deletes a field with its values in every row: this can't be undone. ${NEEDS_PROPOSAL}`, {
-    tables: tableOfField,
-    grant: true,
-  }),
+  tool(
+    "fields.delete",
+    "configure",
+    `Deletes a field, given by its id (tables_get lists them), with its values in every row: this can't be undone. ${NEEDS_PROPOSAL}`,
+    {
+      tables: tableOfField,
+      grant: true,
+    },
+  ),
   tool(
     "fields.retype",
     "configure",
-    `Changes a field's type and converts its value in every row; a value the new type can't hold is cleared, and that can't be undone. With dryRun: true it only counts (converted, cleared), changes nothing and runs at once: call it so first, and give the counts when you ask. With dryRun: false: ${NEEDS_PROPOSAL}`,
+    `Changes a field's type, the field given by its id (tables_get lists them), and converts its value in every row; a value the new type can't hold is cleared, and that can't be undone. With dryRun: true it only counts (converted, cleared), changes nothing and runs at once: call it so first, and give the counts when you ask. With dryRun: false: ${NEEDS_PROPOSAL}`,
     {
       tables: tableOfField,
       grant: true,
