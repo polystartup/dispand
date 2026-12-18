@@ -13,7 +13,7 @@ import type { WorkflowDef } from "../workflows/model.ts";
 import { StorableText } from "../workflows/model.ts";
 import type { DataEvent } from "./events.ts";
 import { refuseOwnDelete } from "../plugins/overrides.ts";
-import { joinCreatedTable } from "../platform/rights.ts";
+import { joinCreatedTable, tablesOfCaller } from "../platform/rights.ts";
 import { type Cell, Choice, convertCells, FIELD_TYPES, type FieldSchema, type FieldType, MAX_CHOICES } from "./fields.ts";
 import { uniqueConstraint } from "../db/unique.ts";
 
@@ -249,12 +249,17 @@ const remove = memberProcedure.input(z.object({ id: z.string() })).handler(async
     if (await tableInUse(tx, context.access.workspaceId, input.id)) throw new ORPCError("CONFLICT", message("data.table.usedByWorkflow"));
     // A reference field of another table names its rows: that field goes first.
     const [referring] = await tx
-      .select({ field: fieldsTable.name, table: tablesTable.name })
+      .select({ field: fieldsTable.name, table: tablesTable.name, tableId: tablesTable.id })
       .from(fieldsTable)
       .innerJoin(tablesTable, eq(tablesTable.id, fieldsTable.tableId))
       .where(and(eq(fieldsTable.referencesTableId, input.id), ne(fieldsTable.tableId, input.id)))
       .limit(1);
-    if (referring) throw new ORPCError("CONFLICT", message("data.table.referredBy", { field: referring.field, table: referring.table }));
+    if (referring) {
+      // Named only to a caller who may reach that table: a page or a Job limited to others learns no name of it.
+      const scope = await tablesOfCaller(tx, context);
+      if (scope !== "all" && !scope.includes(referring.tableId)) throw new ORPCError("CONFLICT", message("data.table.referredByOther"));
+      throw new ORPCError("CONFLICT", message("data.table.referredBy", { field: referring.field, table: referring.table }));
+    }
     // The agents' rows naming it first, as a plugin's removal takes them (its agents' deletion), before the delete's
     // cascade reaches its files' organization row. No agent is locked.
     const recordLoss = await beforeRemoval(tx, { tables: [input.id] });

@@ -69,7 +69,8 @@ export const use = memberProcedure
       // A table that is gone and one the page doesn't declare: the same answer.
       if (touched.some((id) => id === null || (scope !== "all" && !scope.includes(id)))) throw notAllowed();
       const output: unknown = await call(procedureOf(router, tool.path) as never, parsed.data as never, {
-        context: { ...context, fromPage: input.id } as never,
+        // Its tables go along: what the call writes beyond them (a delete's cleared references) is checked as it writes.
+        context: { ...context, fromPage: input.id, pageTables: scope } as never,
         path: tool.path.split("."),
       });
       if (START_CALLS.includes(tool)) {

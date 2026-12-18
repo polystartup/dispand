@@ -1,6 +1,6 @@
 import { call, ORPCError } from "@orpc/server";
 import { and, eq, inArray } from "drizzle-orm";
-import { expect, test } from "vitest";
+import { expect, onTestFinished, test, vi } from "vitest";
 import { audit, runs, triggers } from "../db/schema.ts";
 import { PLATFORM_TOOLS } from "../platform/tools.ts";
 import { router } from "../rpc/router.ts";
@@ -152,6 +152,44 @@ test("a page changes what it declares and nothing else, for a member, with who a
   expect(rows.filter((r) => r.result === "refused").map((r) => r.details)).toEqual(
     ["rows_create", "rows_update", "rows_delete", "rows_delete", "tables_delete", "tables_create", "fields_create"].map((tool) => ({ tool })),
   );
+});
+
+test("a page's table delete refused for a field of another table names that table only when the page declares it", async () => {
+  const s = await setup();
+  await call(router.fields.create, { tableId: s.salaries.id, name: "Paid from", type: "reference", referencesTableId: s.stock.id }, { context: s.owner });
+  const refusal = await s.use(await s.page({ deleteTables: [s.stock.id] }), "tables_delete", { id: s.stock.id }).catch((e: unknown) => e);
+  expect(refusal).toMatchObject({ code: "CONFLICT", data: { key: "data.table.referredByOther" } });
+  expect(JSON.stringify(refusal)).not.toMatch(/Salaries|Paid from/);
+  // Declared, it is named, as it is to a person.
+  await expect(s.use(await s.page({ deleteTables: [s.stock.id, s.salaries.id] }), "tables_delete", { id: s.stock.id })).rejects.toMatchObject({
+    code: "CONFLICT",
+    data: { key: "data.table.referredBy", values: { field: "Paid from", table: "Salaries" } },
+  });
+  await expect(call(router.tables.delete, { id: s.stock.id }, { context: s.owner })).rejects.toMatchObject({ data: { key: "data.table.referredBy" } });
+});
+
+test("a page deleting rows clears no cell of a table it doesn't declare, one that came to refer to them during its call included", async () => {
+  const s = await setup();
+  const id = await s.page({ deleteRows: [s.stock.id] });
+  const deleting = PLATFORM_TOOLS.find((t) => t.name === "rows_delete")!;
+  const checked = deleting.tables.bind(deleting);
+  let paid = "";
+  // Right after the page's tables were checked, before the delete: Salaries comes to refer to Stock's row.
+  const spy = vi.spyOn(deleting, "tables").mockImplementationOnce(async (...args) => {
+    const touched = await checked(...args);
+    paid = (await call(router.fields.create, { tableId: s.salaries.id, name: "Paid", type: "reference", referencesTableId: s.stock.id }, { context: s.owner }))
+      .id;
+    await call(router.rows.update, { id: s.salaries.rowId, values: { [paid]: s.stock.rowId } }, { context: s.owner });
+    return touched;
+  });
+  onTestFinished(() => spy.mockRestore());
+  await expect(s.use(id, "rows_delete", { ids: [s.stock.rowId] })).rejects.toMatchObject({ code: "FORBIDDEN", data: { key: "pages.notAllowed" } });
+  expect(spy).toHaveBeenCalledOnce();
+  // Nothing was deleted, nor cleared.
+  expect((await call(router.rows.get, { id: s.salaries.rowId }, { context: s.owner })).values[paid]).toBe(s.stock.rowId);
+  expect(await call(router.rows.get, { id: s.stock.rowId }, { context: s.owner })).toMatchObject({ id: s.stock.rowId });
+  // Checked before the call, as it is now: refused the same way.
+  await expect(s.use(id, "rows_delete", { ids: [s.stock.rowId] })).rejects.toMatchObject({ code: "FORBIDDEN", data: { key: "pages.notAllowed" } });
 });
 
 test("a page approved to create and delete every table does, and works on the tables it made", async () => {

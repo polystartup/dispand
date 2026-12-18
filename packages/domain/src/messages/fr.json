@@ -350,6 +350,7 @@
       "nameTaken": "Une table s’appelle déjà « {{name}} ».",
       "usedByWorkflow": "Un workflow utilise cette table.",
       "referredBy": "Le champ « {{field}} » de la table « {{table}} » fait référence à cette table : supprimez-le d’abord.",
+      "referredByOther": "Un champ d’une autre table fait référence à cette table : il doit d’abord être supprimé.",
       "parentNeedsPrimitive": "Seule une table primitive a un parent.",
       "ownParent": "Une table ne peut pas être son propre parent.",
       "fieldLimit": "Une table a au plus {{max}} champs.",

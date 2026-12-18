@@ -12,6 +12,8 @@ import { type Cell, CELL_LIMITS, cellSchema, cellText, type FieldSchema } from "
 import { adoptAttachments, attachmentsById, lockAttachments, type AttachmentView } from "./files.ts";
 import { type Filter, filterValue, queryProblem, RowQuery, type Sort } from "./query.ts";
 import { MAX_FIELDS } from "./tables.ts";
+import type { TableScope } from "../platform/bundles.ts";
+import { tablesOfCaller } from "../platform/rights.ts";
 import { meter } from "../telemetry/index.ts";
 
 // Rows of a table. Every write goes through `writeRow`, which takes the table's row `FOR SHARE`:
@@ -529,7 +531,8 @@ const editFiles = memberProcedure
 
 /**
  * Empties the reference cells that name rows of `tableId` just deleted, through `writeRow` (so
- * they are writes like any other). Returns the rows changed, by table.
+ * they are writes like any other). Returns the rows changed, by table. `by`: who deletes, and the tables
+ * they may write (`tablesOfCaller`); a referring table outside them refuses the whole delete with `outside`, naming nothing.
  */
 export async function clearReferences(
   tx: Tx,
@@ -537,8 +540,9 @@ export async function clearReferences(
   workspaceId: string,
   tableId: string,
   deletedIds: string[],
-  actor: EventActor,
+  by: { actor: EventActor; tables: TableScope; outside: () => Error },
 ): Promise<Map<string, string[]>> {
+  const { actor, tables, outside } = by;
   const changed = new Map<string, string[]>();
   if (deletedIds.length === 0) return changed;
   const referring = (
@@ -549,6 +553,8 @@ export async function clearReferences(
       .where(and(eq(fieldsTable.referencesTableId, tableId), eq(tablesTable.workspaceId, workspaceId)))
   ).map((r) => r.field);
   for (const field of referring) {
+    // The fields read here are the ones cleared: one added since the caller's check is checked too.
+    if (tables !== "all" && !tables.includes(field.tableId)) throw outside();
     // The table first, then its rows: the order a schema change takes them in.
     const [table] = await tx
       .select({ name: tablesTable.name, parentFieldId: tablesTable.parentFieldId, parentRequired: tablesTable.parentRequired })
@@ -615,6 +621,9 @@ const remove = memberProcedure.input(z.object({ ids: z.array(z.string()).min(1).
         });
       }
     }
+    // A page is refused as `pages.use` refuses it; a Job, as a table it can't reach (`platform/call.ts`).
+    const outside = () =>
+      context.pageTables ? new ORPCError("FORBIDDEN", message("pages.notAllowed")) : new ORPCError("NOT_FOUND", message("data.row.notFound"));
     return {
       deleted,
       cleared: await clearReferences(
@@ -623,7 +632,7 @@ const remove = memberProcedure.input(z.object({ ids: z.array(z.string()).min(1).
         table?.workspaceId ?? "",
         tableId!,
         deleted.map((r) => r.id),
-        actor,
+        { actor, tables: await tablesOfCaller(tx, context), outside },
       ),
     };
   });

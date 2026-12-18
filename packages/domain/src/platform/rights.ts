@@ -88,6 +88,16 @@ export async function rightsOf(db: Db | Tx, job: Pick<JobIdentity, "runId" | "wo
 }
 
 /**
+ * The tables a call may write beyond those its input names (the cells a delete of rows clears in the tables that refer to
+ * them), read in the transaction that writes, so a table that came to refer to them after the caller's check counts too:
+ * a Job's own, read now; a built page's, as its approved version declares them for the call; a person's, every table.
+ */
+export async function tablesOfCaller(db: Db | Tx, caller: { job?: Pick<JobIdentity, "runId" | "workspaceId" | "agentId">; pageTables?: TableScope }) {
+  if (caller.job) return (await rightsOf(db, caller.job))?.tables ?? [];
+  return caller.pageTables ?? "all";
+}
+
+/**
  * A table the Job just created, in `tx`, joins its agent's tables and the Job's own, where each is
  * a list ("all" has it already): we decided a limited agent keeps what it makes. Only this table,
  * nothing else. Both rows are locked first (the agent, then the run: the order an agent's
