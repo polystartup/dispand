@@ -33,6 +33,12 @@ export const HarnessCommands = z
         .max(50)
         .optional(),
       builtin: z.boolean().optional(),
+      /**
+       * False: the machine's owner turned the skill off in Codex (protocol 49). Listed only so the server knows the
+       * workspace skill it stands for, and offers neither. An older runner leaves such a skill out of its list; Claude
+       * Code lists none its `skillOverrides` turn off.
+       */
+      enabled: z.boolean().optional(),
     }),
   )
   .max(1000);
@@ -42,10 +48,10 @@ export type HarnessCommand = z.infer<typeof HarnessCommands>[number];
  * Sent by the runner as the `Dispand-Protocol` header when it connects. Bumped by every change to
  * the messages; the hub turns away runners older than `OLDEST_PROTOCOL_VERSION`.
  */
-export const PROTOCOL_VERSION = 48;
+export const PROTOCOL_VERSION = 49;
 /**
  * The oldest runner the hub still takes: every message the server sends is one it parses and honors,
- * and what it sends lacks only fields the server can do without (48 added a call's `args`). A change
+ * and what it sends lacks only fields the server can do without (48 added a call's `args`, 49 a command's `enabled`). A change
  * an older runner can't parse or honor raises it to `PROTOCOL_VERSION`.
  */
 export const OLDEST_PROTOCOL_VERSION = 47;
@@ -58,7 +64,7 @@ export const STEERED_START_PROTOCOL = 46;
  * test until this is set again, so whoever makes one bumps `PROTOCOL_VERSION`, and decides here
  * whether `OLDEST_PROTOCOL_VERSION` goes up with it (a runner before it can't parse or honor the change).
  */
-export const PROTOCOL_DIGEST = "sha256:10acb1c900156d8a2e34331972972811768ba1db934e78c1e0e07c7cd87b9693";
+export const PROTOCOL_DIGEST = "sha256:0b45dacbadd137e4425b0c5cea6717f4792d8ce379ae51bc97a0e06edab1355c";
 
 /** A message that isn't valid JSON or doesn't match the protocol. */
 export class ProtocolError extends Error {

@@ -64,9 +64,19 @@ export function skillInputs(text: string, skills: Skill[], aliases: { alias: str
   return [{ type: "skill", name: selected.name, path: selected.path }, ...(match?.[2] ? [{ type: "text" as const, text: match[2], text_elements: [] }] : [])];
 }
 
-/** Catalog and invocation use the same identity, including scope collisions. */
+/**
+ * Catalog and invocation use the same identity, including scope collisions. A skill turned off is listed off, so the
+ * server offers neither it nor the workspace skill it stands for; a native one the session holds a copy of is that copy.
+ */
 export function skillCommands(skills: (Skill & { description: string })[], aliases: { alias: string; namespace: string }[] = []) {
+  const twins = nativeTwins(skills, aliases);
   const off = skillsOff(skills, aliases);
   const enabled = skills.filter((s) => s.enabled && !off.includes(s));
-  return enabled.map((s) => ({ name: commandName(s, enabled), description: s.description, ...(s.pluginId ? { nativeNamespace: s.pluginId } : {}) }));
+  const listed = skills.filter((s) => !twins.has(s));
+  return listed.map((s) => ({
+    name: commandName(s, enabled.includes(s) ? enabled : listed),
+    description: s.description,
+    ...(s.pluginId ? { nativeNamespace: s.pluginId } : {}),
+    ...(enabled.includes(s) ? {} : { enabled: false }),
+  }));
 }

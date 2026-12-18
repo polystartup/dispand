@@ -179,6 +179,11 @@
   takes every protocol from `OLDEST_PROTOCOL_VERSION` (47) to `PROTOCOL_VERSION`, records the one
   each runner connected with, and a 47 runner's calls simply come without arguments. A later change
   the oldest runner can't parse or honor raises `OLDEST_PROTOCOL_VERSION` with it.
+- **A skill turned off (protocol 49):** a Codex command may carry `enabled: false`, a skill the
+  machine's owner turned off in Codex (`skills.config`, by path or by name), the session's copy of
+  one included. The server offers neither it nor the workspace skill whose key it carries
+  ([Slash picker](chats-and-languages.md#slash-picker)). An older runner leaves such a skill out of
+  its list, and the workspace skill shows as before; `OLDEST_PROTOCOL_VERSION` stays 47.
 - **A plugin's stdio server on a runner (runner side):** the runner runs plugin code only
   when its own record allows exactly that code. `allowedPlugins` in the machine's config holds,
   per plugin name, the content digest and the launch entry; `dispand-runner allow-plugin <tool

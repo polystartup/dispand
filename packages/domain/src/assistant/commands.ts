@@ -101,8 +101,10 @@ export const assistantCommands = memberProcedure
       const key = keys.get(skill.packageId);
       const nativeIndex = key ? native.findIndex((c) => c.sourceKey === key && sameSkill(c)) : -1;
       if (nativeIndex >= 0) entries[nativeIndex]!.skillId ??= skill.skillId;
-      else if (!native.some((c) => c.name === name || c.aliases?.includes(name)))
+      // One turned off that only shares its name is another skill: the session's copy of this one still runs.
+      else if (!native.some((c) => c.enabled !== false && (c.name === name || c.aliases?.includes(name))))
         entries.push({ name, description: skill.description, source: "dispand", skillId: skill.skillId });
     }
-    return { entries, nativeUnavailable, skillsOnly: target?.kind === "codex" };
+    // A skill turned off on the machine goes, with the workspace skill its key made it stand for above.
+    return { entries: entries.filter((_, i) => native[i]?.enabled !== false), nativeUnavailable, skillsOnly: target?.kind === "codex" };
   });
