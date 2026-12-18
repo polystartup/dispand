@@ -447,9 +447,23 @@ export function AgentEditor({
 function ModelSetting(picker: Omit<ComponentProps<typeof HarnessModelPicker>, "oneColumn" | "agentPicker" | "disabledModelSelection">) {
   const { t } = useTranslation(["agents", "harnesses"]);
   const harness = useQuery(orpc.harnesses.list.queryOptions()).data?.find((h) => h.id === picker.harnessId);
+  // The picker's own query: the same key, so one request.
+  const models = useQuery({
+    ...orpc.harnesses.models.queryOptions({ input: { harnessId: picker.harnessId } }),
+    enabled: !!harness,
+    retry: false,
+    staleTime: 60_000,
+  });
   const effort = harness?.kind === "openai-compatible" ? null : picker.effort;
+  const modelId = picker.model || harness?.model;
   const value = harness
-    ? [harness.name, picker.model || harness.model || t("model.cliDefault"), effort && t(`harnesses:cloud.${effort}`)].filter(Boolean).join(" · ")
+    ? [
+        harness.name,
+        (modelId && (models.data?.find((m) => m.id === modelId)?.label ?? modelId)) || t("model.cliDefault"),
+        effort && t(`harnesses:cloud.${effort}`),
+      ]
+        .filter(Boolean)
+        .join(" · ")
     : t("model.pickHarness");
   return (
     <PickerField label={t("model.model")} value={value} className="w-[40rem]">

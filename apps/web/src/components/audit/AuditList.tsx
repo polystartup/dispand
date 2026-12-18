@@ -135,7 +135,7 @@ export function AuditList({ filter = {}, live = false }: { filter?: Filter; live
                     <Link
                       to="/settings/workflows/runs/$runId"
                       params={{ runId: row.resourceId }}
-                      className="font-mono text-accent underline underline-offset-2"
+                      className="font-mono break-all text-accent underline underline-offset-2"
                     >
                       {row.resourceId}
                     </Link>
@@ -160,7 +160,7 @@ export function AuditList({ filter = {}, live = false }: { filter?: Filter; live
                 {Object.entries(row.details).map(([key, value]) => (
                   <div key={key} className="flex gap-1">
                     <dt className="text-muted">{t(`detail.${key as keyof AuditDetails}`, { defaultValue: key })}</dt>
-                    <dd className={key.endsWith("Id") ? "font-mono" : undefined}>{shown(key, value)}</dd>
+                    <dd className={key.endsWith("Id") ? "min-w-0 break-all font-mono" : undefined}>{shown(key, value)}</dd>
                   </div>
                 ))}
               </dl>

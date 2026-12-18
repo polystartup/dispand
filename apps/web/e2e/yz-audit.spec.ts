@@ -199,6 +199,12 @@ test("a polled email's Job, the Job its row fires, its memory write and its appr
     await expect(section.getByText("Tool action called")).toBeVisible();
     await expect(section.getByRole("button", { name: "Copy the trace id" }).first()).toBeVisible();
     await page.screenshot({ path: test.info().outputPath("audit-job.png"), fullPage: true });
+    // On a phone no id is cut off at the list's edge: it wraps.
+    await page.setViewportSize({ width: 360, height: 780 });
+    const auditList = section.locator("ul").first();
+    await expect.poll(() => auditList.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+    await page.screenshot({ path: test.info().outputPath("audit-job-360.png"), fullPage: true });
+    await page.setViewportSize({ width: 1280, height: 720 });
     // The Audit page, filtered on that Job: the filter is in the URL and survives a reload.
     await page.goto(`/audit?jobId=${jobId}`);
     await hydrated(page);

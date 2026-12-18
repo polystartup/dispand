@@ -653,7 +653,9 @@ const instructions = signedInProcedure.input(runInput).handler(({ input, context
       if (text && known) return [{ stepRunId: s.id, text: withoutJobs(text, hidden) }];
       // `null`: a session ran, and its instructions are no longer told, its agent gone or the run's content removed.
       // Whether a gone agent's were empty is not told either.
-      const gone = s.start ? !known : run.contentRemovedAt && s.startedAt && s.harnessId;
+      // A session ran if its step has a harness or still names an agent, or is a Job's (always an agent's): a workflow
+      // step may lose its harness, and a Job loses its agent and then its harness.
+      const gone = s.start ? !known : run.contentRemovedAt && s.startedAt && (s.harnessId || of[i] || run.source === "agent");
       return gone ? [{ stepRunId: s.id, text: null }] : [];
     });
   }),

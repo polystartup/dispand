@@ -135,6 +135,17 @@ test("a step's instructions are told while its agent exists: a deleted one's go 
   await context.db.update(stepRuns).set({ start: null }).where(eq(stepRuns.runId, runId));
   await context.db.update(runs).set({ contentRemovedAt: new Date() }).where(eq(runs.id, runId));
   expect((await told()).map((s) => s.text)).toEqual([null]);
+  // Its harness deleted too (a step's `harnessId` is then null): still said, not left blank.
+  await context.db.update(stepRuns).set({ harnessId: null }).where(eq(stepRuns.runId, runId));
+  expect((await told()).map((s) => s.text)).toEqual([null]);
+});
+
+test("a Job whose agent and harness are gone and whose content was removed still says its session's instructions are no longer kept", async () => {
+  const context = await ownerContext();
+  await storedRun(context, "run_job", "2026-11-29 10:00:00+00");
+  await context.db.update(runs).set({ contentRemovedAt: new Date() }).where(eq(runs.id, "run_job"));
+  await context.db.insert(stepRuns).values({ id: "step_job", runId: "run_job", nodeId: "n_job", status: "succeeded", startedAt: new Date() });
+  expect(await call(router.runs.instructions, { runId: "run_job" }, { context })).toEqual([{ stepRunId: "step_job", text: null }]);
 });
 
 test("an agent used by a run still going cannot be deleted, even once the workflow dropped it", async () => {

@@ -55,8 +55,8 @@ const agent = {
   plugin: null,
 } as unknown as Agent;
 
-function mount(shown: Agent, rules: Rules = []) {
-  fake.harnesses.list.mockResolvedValue([cliHarness({ id: "harness_1" })]);
+function mount(shown: Agent, rules: Rules = [], harness = cliHarness({ id: "harness_1" })) {
+  fake.harnesses.list.mockResolvedValue([harness]);
   fake.harnesses.models.mockResolvedValue([{ id: "sonnet", label: "Sonnet" }]);
   fake.skills.list.mockResolvedValue([platform, writing]);
   fake.tools.list.mockResolvedValue([]);
@@ -243,7 +243,9 @@ test("the shared picker saves the selected model and can restore the harness def
   await user.click(picker);
   await user.click(await screen.findByRole("button", { name: "Sonnet" }));
   await user.keyboard("{Escape}");
-  expect(picker.textContent).toContain("sonnet");
+  // Its label, not its id.
+  expect(picker.textContent).toContain("Sonnet");
+  expect(picker.textContent).not.toContain("sonnet");
   await user.click(screen.getByRole("button", { name: "Save" }));
   expect(fake.agents.update).toHaveBeenCalledWith(expect.objectContaining({ harnessId: "harness_1", model: "sonnet" }), expect.anything());
   await user.click(picker);
@@ -251,6 +253,16 @@ test("the shared picker saves the selected model and can restore the harness def
   await user.keyboard("{Escape}");
   await user.click(screen.getByRole("button", { name: "Save" }));
   expect(fake.agents.update.mock.calls.at(-1)![0]).not.toHaveProperty("model");
+});
+
+test("the model button says the harness's default model by its label, and a model the list lacks by its id", async () => {
+  mount(agent, [], cliHarness({ id: "harness_1", model: "sonnet" }));
+  const picker = await screen.findByRole("button", { name: /^Model / });
+  await vi.waitFor(() => expect(picker.textContent).toContain("Sonnet"));
+  cleanup();
+  mount({ ...agent, model: "unlisted-model" });
+  const unlisted = await screen.findByRole("button", { name: /^Model / });
+  await vi.waitFor(() => expect(unlisted.textContent).toContain("unlisted-model"));
 });
 
 test("the agent form is in French, the built-in agent shown as Stem", async () => {
