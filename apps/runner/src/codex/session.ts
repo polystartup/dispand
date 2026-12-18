@@ -453,8 +453,9 @@ export async function printsSkillFiles(command: string, pluginsDir: string | und
   try {
     const root = await realpath(pluginsDir);
     for (const path of paths) {
-      // As written too: a link elsewhere could lead somewhere else by the time `cat` opens it.
-      const inside = [relative(pluginsDir, normalize(path)), relative(root, await realpath(path))];
+      // As written too, with no `.` or `..`: a link on the way could lead elsewhere by the time `cat` opens it.
+      if (normalize(path) !== path) return false;
+      const inside = [relative(pluginsDir, path), relative(root, await realpath(path))];
       if (inside.some((rel) => !rel || rel.split(sep)[0] === ".." || isAbsolute(rel))) return false;
     }
     return true;

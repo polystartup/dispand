@@ -590,6 +590,7 @@ test("a cat of the session's own skill files is accepted; any other command, she
     `/usr/bin/zsh -lc 'cat ${join(skill, "link.md")}'`,
     `/usr/bin/zsh -lc 'cat ${other}'`,
     `/usr/bin/zsh -lc 'cat ${join(dir, "alias", "SKILL.md")}'`,
+    `/usr/bin/zsh -lc 'cat ${skill}/references/../SKILL.md'`,
     `/usr/bin/zsh -lc 'cat references/setup.md'`,
     `/usr/bin/zsh -lc 'cat ${join(skill, "missing.md")}'`,
     `/usr/bin/zsh -lc 'sed -n 1,200p ${md}'`,

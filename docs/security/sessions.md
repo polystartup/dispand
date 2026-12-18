@@ -193,7 +193,7 @@
   or through `/bin` or `/usr/bin`'s `sh`, `bash` or `zsh` with `-c` or `-lc`, in words no shell expands, each real path
   inside the session's skill packages (`printsSkillFiles` in `codex/session.ts`), as Claude Code's Read of a skill file
   runs unasked. An approval doesn't say whether the command leaves the sandbox, so that holds outside it too: it reads
-  only those files, named inside the skill packages as written and once their links are followed, with the `cat` of the
+  only those files, named inside the skill packages as written (no `.` or `..`) and once their links are followed, with the `cat` of the
   machine's `PATH` (a `PATH` naming a folder sessions write, such as `.`, is the machine owner's to avoid). Every other command asks the owner (unless a saved native allow rule matches), shown whole
   (input for a running terminal, `writeStdin`, and a command Codex doesn't name are declined
   without a question);
