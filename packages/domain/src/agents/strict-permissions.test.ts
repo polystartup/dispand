@@ -9,6 +9,7 @@ import { pollableActions } from "../tools/pollable.ts";
 import { remember } from "./remember.ts";
 import { router } from "../rpc/router.ts";
 import { ownerContext } from "../runners/test-support.ts";
+import { toolMark } from "../tools/store.ts";
 import { startFakeMcp, type FakeAction, type FakeMcp } from "../tools/test-server.ts";
 import { rememberAllowedAction, strictTargets, toolPermissionTarget } from "./tool-ask.ts";
 
@@ -261,9 +262,15 @@ async function asking(s: Awaited<ReturnType<typeof setup>>, toolId: string, acti
       kind: "approval",
       payload: { kind: "permission", toolName: "echo", input: {}, canAlwaysAllow: false },
       status: "pending",
-      remember: { scopes: ["run", "always"], subject },
+      remember: { scopes: ["run", "always"], subject, mark: toolMark(s.context.secrets, tool!) },
     });
-    return remember(s.context.db, { questionId: id, decision: "allow", scope: "always", by: { type: "user", userId: s.context.ownerId } });
+    return remember(s.context.db, {
+      questionId: id,
+      secrets: s.context.secrets,
+      decision: "allow",
+      scope: "always",
+      by: { type: "user", userId: s.context.ownerId },
+    });
   };
   return { tool: tool!, base, ask };
 }

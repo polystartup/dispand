@@ -11,6 +11,7 @@ import { captureTelemetry } from "../telemetry/testing.ts";
 import { toolPermissionTarget } from "./tool-ask.ts";
 import { offerForQuestion, remember, toolAnswerPermission, rememberedDecision, type Subject } from "./remember.ts";
 import { runBound } from "../engine/views.ts";
+import { toolMark } from "../tools/store.ts";
 
 async function setup() {
   const context = await ownerContext();
@@ -52,16 +53,17 @@ async function setup() {
     kind: "approval",
     payload: { kind: "permission", toolName: "mcp__mail__draft", input: {}, canAlwaysAllow: true },
     status: "pending",
-    remember: { scopes: ["run", "always"], subject },
+    // As the engine offers it: with the tool's mark, made with the install's secret box.
+    remember: { scopes: ["run", "always"], subject, mark: toolMark(context.secrets, tool!) },
   });
   const state = async () => (await context.db.select().from(runs).where(eq(runs.id, runId)))[0]!.remembered;
   const saved = () => permissionsOf(context.db, agent.id, tool!.id);
-  return { context, agent, trigger, runId, subject, by, state, saved, step: step! };
+  return { context, agent, trigger, runId, subject, by, state, saved, step: step!, mark: toolMark(context.secrets, tool!) };
 }
 
 test("run memory is isolated, survives a reload, and keeps allow and deny disjoint", async () => {
   const s = await setup();
-  const input = { questionId: "q_tool", decision: "allow" as const, scope: "run" as const, by: s.by };
+  const input = { questionId: "q_tool", secrets: s.context.secrets, decision: "allow" as const, scope: "run" as const, by: s.by };
   expect(await remember(s.context.db, input)).toBe(true);
   expect(await remember(s.context.db, input)).toBe(true);
   expect(await s.state()).toEqual({ allow: [s.subject], deny: [] });
@@ -78,7 +80,7 @@ test("run memory is isolated, survives a reload, and keeps allow and deny disjoi
 
 test.each(["allow", "deny"] as const)("future-run %s changes the agent's action permission only", async (decision) => {
   const s = await setup();
-  expect(await remember(s.context.db, { questionId: "q_tool", decision, scope: "always", by: s.by })).toBe(true);
+  expect(await remember(s.context.db, { questionId: "q_tool", secrets: s.context.secrets, decision, scope: "always", by: s.by })).toBe(true);
   expect(await s.saved()).toMatchObject({ unasked: decision === "allow" ? [s.subject.action] : [], denied: decision === "deny" ? [s.subject.action] : [] });
   expect(await s.state()).toEqual({ allow: [], deny: [] });
   expect(
@@ -86,14 +88,26 @@ test.each(["allow", "deny"] as const)("future-run %s changes the agent's action 
   ).toEqual([{ agent: s.agent.id, actor: s.by, details: { permissions: "changed", toolId: s.subject.toolId } }]);
 });
 
+test("an answer to a question that holds no mark of its tool, asked before marks were kept, is never remembered", async () => {
+  const s = await setup();
+  await s.context.db
+    .update(questions)
+    .set({ remember: { scopes: ["run", "always"], subject: s.subject } })
+    .where(eq(questions.id, "q_tool"));
+  for (const scope of ["run", "always"] as const)
+    expect(await remember(s.context.db, { questionId: "q_tool", secrets: s.context.secrets, decision: "allow", scope, by: s.by })).toBe(false);
+  expect(await s.state()).toEqual({ allow: [], deny: [] });
+  expect(await s.saved()).toMatchObject({ unasked: [], denied: [] });
+});
+
 test("only the owner may remember a scope explicitly offered by the server", async () => {
   const s = await setup();
-  const input = { questionId: "q_tool", decision: "allow" as const, scope: "run" as const, by: s.by };
+  const input = { questionId: "q_tool", secrets: s.context.secrets, decision: "allow" as const, scope: "run" as const, by: s.by };
   expect(await remember(s.context.db, { ...input, by: { type: "agent", agentId: s.agent.id, runId: s.runId, name: "Clerk" } })).toBe(false);
   expect(await remember(s.context.db, { ...input, by: { type: "user", userId: "another-owner" } })).toBe(false);
   await s.context.db
     .update(questions)
-    .set({ remember: { scopes: ["run"], subject: s.subject } })
+    .set({ remember: { scopes: ["run"], subject: s.subject, mark: s.mark } })
     .where(eq(questions.id, "q_tool"));
   expect(await remember(s.context.db, { ...input, scope: "always" })).toBe(false);
   await s.context.db.update(questions).set({ remember: null }).where(eq(questions.id, "q_tool"));
@@ -108,13 +122,13 @@ test.each(["request_approval", "checkpoint", "ask"])("%s cannot carry a remember
     .update(questions)
     .set({ payload: { kind: "permission", toolName, input: {}, canAlwaysAllow: true } })
     .where(eq(questions.id, "q_tool"));
-  expect(await remember(s.context.db, { questionId: "q_tool", decision: "allow", scope: "run", by: s.by })).toBe(false);
+  expect(await remember(s.context.db, { questionId: "q_tool", secrets: s.context.secrets, decision: "allow", scope: "run", by: s.by })).toBe(false);
   expect(await s.state()).toEqual({ allow: [], deny: [] });
 });
 
 test("a changed target or revoked action cannot be revived by a pending remembered allow", async () => {
   const s = await setup();
-  const input = { questionId: "q_tool", decision: "allow" as const, scope: "run" as const, by: s.by };
+  const input = { questionId: "q_tool", secrets: s.context.secrets, decision: "allow" as const, scope: "run" as const, by: s.by };
   await s.context.db.update(tools).set({ permissionRevision: 1 }).where(eq(tools.id, s.subject.toolId));
   expect(await remember(s.context.db, input)).toBe(false);
   await s.context.db.update(tools).set({ permissionRevision: 0 }).where(eq(tools.id, s.subject.toolId));
@@ -130,7 +144,7 @@ test("a changed target or revoked action cannot be revived by a pending remember
 
 test("finished runs and answered questions cannot acquire remembered permissions", async () => {
   const s = await setup();
-  const input = { questionId: "q_tool", decision: "allow" as const, scope: "run" as const, by: s.by };
+  const input = { questionId: "q_tool", secrets: s.context.secrets, decision: "allow" as const, scope: "run" as const, by: s.by };
   await s.context.db.update(questions).set({ status: "answered" }).where(eq(questions.id, "q_tool"));
   expect(await remember(s.context.db, input)).toBe(false);
   await s.context.db.update(questions).set({ status: "pending" }).where(eq(questions.id, "q_tool"));
@@ -142,7 +156,7 @@ test("memory telemetry records only bounded decisions and outcomes", async () =>
   const s = await setup();
   const telemetry = await captureTelemetry();
   onTestFinished(() => telemetry.stop());
-  await remember(s.context.db, { questionId: "q_tool", decision: "allow", scope: "run", by: s.by });
+  await remember(s.context.db, { questionId: "q_tool", secrets: s.context.secrets, decision: "allow", scope: "run", by: s.by });
   expect(telemetry.spans().some((span) => span.name === "permission.remember")).toBe(true);
   expect(await telemetry.metrics()).toContainEqual({
     name: "dispand.permissions.remembered",
@@ -166,7 +180,7 @@ test("workflow sessions may remember for their run but cannot change an agent's 
       },
     })
     .where(eq(runs.id, s.runId));
-  const input = { questionId: "q_tool", decision: "allow" as const, by: s.by };
+  const input = { questionId: "q_tool", secrets: s.context.secrets, decision: "allow" as const, by: s.by };
   expect(await remember(s.context.db, { ...input, scope: "always" })).toBe(false);
   expect(await remember(s.context.db, { ...input, scope: "run" })).toBe(true);
   expect(await s.saved()).toMatchObject({ unasked: [], denied: [] });
@@ -176,7 +190,7 @@ test.each(["run", "always"] as const)("%s memory rolls back with the enclosing a
   const s = await setup();
   await expect(
     s.context.db.transaction(async (tx) => {
-      expect(await remember(tx, { questionId: "q_tool", decision: "allow", scope, by: s.by })).toBe(true);
+      expect(await remember(tx, { questionId: "q_tool", secrets: s.context.secrets, decision: "allow", scope, by: s.by })).toBe(true);
       await tx.update(questions).set({ status: "answered" }).where(eq(questions.id, "q_tool"));
       throw new Error("answer rollback");
     }),
@@ -190,9 +204,9 @@ test("an offer for another agent cannot write run memory", async () => {
   const s = await setup();
   await s.context.db
     .update(questions)
-    .set({ remember: { scopes: ["run"], subject: { ...s.subject, agentId: "another-agent" } } })
+    .set({ remember: { scopes: ["run"], subject: { ...s.subject, agentId: "another-agent" }, mark: s.mark } })
     .where(eq(questions.id, "q_tool"));
-  expect(await remember(s.context.db, { questionId: "q_tool", decision: "allow", scope: "run", by: s.by })).toBe(false);
+  expect(await remember(s.context.db, { questionId: "q_tool", secrets: s.context.secrets, decision: "allow", scope: "run", by: s.by })).toBe(false);
   expect(await s.state()).toEqual({ allow: [], deny: [] });
 });
 
@@ -248,7 +262,7 @@ test("an ambiguous Claude action alias cannot offer permission for the wrong act
 
 test("an undelivered remembered allow is checked again before native caching", async () => {
   const s = await setup();
-  await remember(s.context.db, { questionId: "q_tool", decision: "allow", scope: "run", by: s.by });
+  await remember(s.context.db, { questionId: "q_tool", secrets: s.context.secrets, decision: "allow", scope: "run", by: s.by });
   await s.context.db
     .update(questions)
     .set({ status: "answered", answer: { kind: "permission", decision: "allow", remember: "run" } })
