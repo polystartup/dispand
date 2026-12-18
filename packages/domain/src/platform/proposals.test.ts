@@ -1417,12 +1417,12 @@ test("an item names a field by the name the items before it give it, swapped nam
   const id = await approve(s, [rename(home.id, "Spare"), rename(work.id, "Home"), rename(home.id, "Work"), row]);
   const [stored] = await s.context.db.select().from(proposals).where(eq(proposals.id, id));
   expect(stored!.items[3]!.input).toEqual({ tableId: table.id, values: { [work.id]: "h", [home.id]: "w" } });
-  // The person reads each value under the name its field has once the items before it are made.
+  // The person reads each value under its field's name as it is now, as everywhere on the card, after the renames it lists.
   const view = (await proposalView(s.context.db, s.context.ownerId, id))!;
   expect(view.items[3]!.cells).toEqual(
     expect.arrayContaining([
-      { field: "Home", value: "h" },
-      { field: "Work", value: "w" },
+      { field: "Work", value: "h" },
+      { field: "Home", value: "w" },
     ]),
   );
   expect(outcomes(await s.tool("proposal_apply", { proposalId: id }))).toEqual(["made", "made", "made", "made"]);
@@ -1475,12 +1475,19 @@ test("an item naming a field that a refused item before it changes is never made
   const id = await approve(s, [
     { tool: "fields_update", input: { id: state.id, choices: [{ id: "c_2", label: "Done" }] } },
     { tool: "rows_create", input: { tableId: table.id, values: { State: "c_2" } } },
+    { tool: "rows_create", input: { tableId: table.id, values: { Name: "Next" } } },
   ]);
-  expect(outcomes(await s.tool("proposal_apply", { proposalId: id }))).toEqual(["refused", "not made"]);
-  // The row was approved as Done: it is never made as Closed.
+  expect(outcomes(await s.tool("proposal_apply", { proposalId: id }))).toEqual(["refused", "not made", "not made"]);
+  // The row was approved as Done: it is never made as Closed, nor what comes after it, and the agent is told to propose again.
   const again = (await s.tool("proposal_apply", { proposalId: id })) as Applied;
-  expect(outcomes(again)).toEqual(["refused before", "refused"]);
+  expect(outcomes(again)).toEqual(["refused before", "refused", "not made"]);
   expect(again.output.items[1]!.error).toMatch(/^Item 2 names a field that item 1 \(fields_update\) makes or changes, and that item was refused/);
+  expect(await s.tool("rows_create", { tableId: table.id, values: { Name: "Next" } })).toMatchObject({
+    ok: false,
+    error: expect.stringContaining(
+      "comes after item 2 (rows_create), which can't be made, as it names what a refused item makes or changes: propose again what is left",
+    ),
+  });
   expect((await call(router.rows.list, { tableId: table.id }, as)).rows).toEqual([]);
 });
 
@@ -1586,6 +1593,8 @@ test("a reference names an earlier item that creates something, of the same prop
     [[table, field({ $item: 0.5 })], /a reference is/],
     // Inside a text, it isn't kept whole.
     [[table, { tool: "agents_create", input: { ...s.newAgent, systemPrompt: [{ $item: 0 }] } }], /systemPrompt/],
+    // A field's name, which later items name it by.
+    [[table, { tool: "fields_create", input: { tableId: { $item: 0 }, name: { $item: 0 }, type: "text" } }], /a reference stands only where an id goes/],
   ];
   for (const [items, reason] of cases) {
     const refused = await s.propose(items);

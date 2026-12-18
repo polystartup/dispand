@@ -495,8 +495,9 @@ export async function createProposal(
     // A reference the agent gave, read back in its own words.
     if ("error" in byId) return { error: `${at}: ${byId.error.replace(new RegExp(`${nonce}(\\d+)(?:\\.Name)?`, "g"), '{ "$item": $1 }')}` };
     const kept = restoreRefs(byId.input, placeholders);
-    // A reference stands only where its text was kept whole: an id, not inside another text.
-    if (!everyString(kept, (s) => !s.includes(nonce))) return { error: `${at}: a reference stands only where an id goes` };
+    // A reference stands only where its text was kept whole: an id, not inside another text, nor a field's name.
+    if (!everyString(kept, (s) => !s.includes(nonce)) || (tool.name.startsWith("fields_") && isRef((kept as { name?: unknown }).name)))
+      return { error: `${at}: a reference stands only where an id goes` };
     const prepared = await snapshotToolPermissions(db, run!.workspaceId, items, { tool: tool.name, input: kept });
     if (typeof prepared === "string") return { error: `${at}: ${prepared}` };
     const shown = tool.shown ? await tool.shown(app, job, kept) : undefined;
@@ -598,18 +599,32 @@ function rowNames(walk: FieldWalk, items: ProposalItem[], item: ProposalItem): M
   return new Map(walk.fieldsOf(tableId).map((f) => [f.name, madeId(items, f.ref)]));
 }
 
+/** The refused item that makes or changes a field item `i` names: `i` is then never made, as the card read it. */
+function refusedField(walk: FieldWalk, items: ProposalItem[], i: number): number | undefined {
+  return walk
+    .namedBy(items[i]!)
+    .flatMap((ref) => walk.madeBy(ref))
+    .find((j) => items[j]?.failed);
+}
+
 /**
  * Why item `i` can't be taken yet, or ever, though it matches: an earlier item isn't made (the card's order is the order
  * they are made in), or an earlier item that makes or changes a field it names was refused.
  */
 function notTakeable(walk: FieldWalk, items: ProposalItem[], i: number): string | null {
   const waiting = items.findIndex((item, j) => j < i && (item.usedAt === undefined || item.pending));
-  if (waiting >= 0)
-    return `Item ${i + 1} of this approved proposal comes after item ${waiting + 1} (${items[waiting]!.tool}), which ${items[waiting]!.pending ? "is still being made" : "isn't made yet"}: make the items in the order listed, or call proposal_apply`;
-  const refused = walk
-    .namedBy(items[i]!)
-    .flatMap((ref) => walk.madeBy(ref))
-    .find((j) => items[j]?.failed);
+  if (waiting >= 0) {
+    const before = items[waiting]!;
+    // One that names what a refused item made, or would have, is never made: nor is what comes after it.
+    const never = refusedField(walk, items, waiting) !== undefined || resolveRefs(items, before.input) === null;
+    const why = before.pending
+      ? "is still being made: make the items in the order listed, or call proposal_apply"
+      : never
+        ? "can't be made, as it names what a refused item makes or changes: propose again what is left"
+        : "isn't made yet: make the items in the order listed, or call proposal_apply";
+    return `Item ${i + 1} of this approved proposal comes after item ${waiting + 1} (${before.tool}), which ${why}`;
+  }
+  const refused = refusedField(walk, items, i);
   return refused === undefined
     ? null
     : `Item ${i + 1} names a field that item ${refused + 1} (${items[refused]!.tool}) makes or changes, and that item was refused: propose it again with the field as it is now`;
@@ -1238,8 +1253,10 @@ async function cellsOf(db: Db, workspaceId: string, items: ProposalItem[], runId
       const { tableId } = item.input as { tableId?: unknown };
       const fieldOf = (key: string): Field => {
         if (!isRef(tableId)) {
+          // Called as it is now, as everywhere on the card (a trigger's fields, an order): the items renaming it say what it becomes.
           const now = found.get(key);
-          return (now && walk.fieldOf(key, now, toMake)) || null;
+          const then = now && walk.fieldOf(key, now, toMake);
+          return then ? { ...then, name: now!.name } : null;
         }
         // A row of a table the proposal makes is keyed by the names its fields have by then: never read as ids.
         const then = walk.fieldsOf(tableId).find((f) => f.name === key);
