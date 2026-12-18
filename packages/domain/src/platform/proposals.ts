@@ -493,7 +493,11 @@ export async function createProposal(
     if (refused) return { error: `${at}: ${sentence(refused)}` };
     const byId = await itemFieldIds(db, walk, now, { item: { tool: tool.name, input: restoreRefs(given.data, placeholders) }, data: given.data }, place);
     // A reference the agent gave, read back in its own words.
-    if ("error" in byId) return { error: `${at}: ${byId.error.replace(new RegExp(`${nonce}(\\d+)(?:\\.Name)?`, "g"), '{ "$item": $1 }')}` };
+    if ("error" in byId) {
+      // Longest first: `<nonce>1` is the start of `<nonce>12` and of `<nonce>1.Name`.
+      const placed = [...placeholders].sort(([a], [b]) => b.length - a.length);
+      return { error: `${at}: ${placed.reduce((text, [placeholder, ref]) => text.replaceAll(placeholder, () => `{ "$item": ${ref.$item} }`), byId.error)}` };
+    }
     const kept = restoreRefs(byId.input, placeholders);
     // A reference stands only where its text was kept whole: an id, not inside another text, nor a field's name.
     if (!everyString(kept, (s) => !s.includes(nonce)) || (tool.name.startsWith("fields_") && isRef((kept as { name?: unknown }).name)))
@@ -1255,8 +1259,8 @@ async function cellsOf(db: Db, workspaceId: string, items: ProposalItem[], runId
         if (!isRef(tableId)) {
           // Called as it is now, as everywhere on the card (a trigger's fields, an order): the items renaming it say what it becomes.
           const now = found.get(key);
-          const then = now && walk.fieldOf(key, now, toMake);
-          return then ? { ...then, name: now!.name } : null;
+          const then = now ? walk.fieldOf(key, now, toMake) : null;
+          return now && then ? { ...then, name: now.name } : null;
         }
         // A row of a table the proposal makes is keyed by the names its fields have by then: never read as ids.
         const then = walk.fieldsOf(tableId).find((f) => f.name === key);

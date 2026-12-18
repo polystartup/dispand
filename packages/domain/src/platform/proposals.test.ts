@@ -1593,6 +1593,8 @@ test("a reference names an earlier item that creates something, of the same prop
     [[table, field({ $item: 0.5 })], /a reference is/],
     // Inside a text, it isn't kept whole.
     [[table, { tool: "agents_create", input: { ...s.newAgent, systemPrompt: [{ $item: 0 }] } }], /systemPrompt/],
+    // Where a field goes, read back in the agent's own words.
+    [[table, { tool: "fields_reorder", input: { tableId: { $item: 0 }, fieldIds: [{ $item: 0 }] } }], /has no field “\{ "\$item": 0 \}”. Its fields: Name/],
     // A field's name, which later items name it by.
     [[table, { tool: "fields_create", input: { tableId: { $item: 0 }, name: { $item: 0 }, type: "text" } }], /a reference stands only where an id goes/],
   ];
