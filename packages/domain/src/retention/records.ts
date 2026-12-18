@@ -36,15 +36,15 @@ export const runRecordDue = (now: Date) =>
     notExists(sql`(select 1 from ${questions} where ${questions.runId} = ${runs.id} and ${questions.status} = 'pending')`),
     // The run itself left out: a chat points to itself.
     notExists(sql`(select 1 from runs inside where inside.conversation_id = ${runs.id} and inside.id <> ${runs.id})`),
-    notExists(sql`(select 1 from ${events} where ${events.processedAt} is null and ${events.actor}->>'runId' = ${runs.id})`),
+    notExists(sql`(select 1 from ${events} where ${events.processedAt} is null and ${events.actorRunId} = ${runs.id})`),
     notExists(
-      sql`(select 1 from ${eventFires} join ${events} on ${events.id} = ${eventFires.eventId} where ${eventFires.status} = 'deferred' and ${events.actor}->>'runId' = ${runs.id})`,
+      sql`(select 1 from ${eventFires} join ${events} on ${events.id} = ${eventFires.eventId} where ${eventFires.status} = 'deferred' and ${events.actorRunId} = ${runs.id})`,
     ),
     notExists(sql`(select 1 from ${roots} where ${roots.runId} = ${runs.id} and ${roots.kind} = 'chat' and (
       exists (select 1 from runs other where other.root_id = ${roots.id} and other.status in ('running', 'waiting'))
       or exists (select 1 from ${events} where ${events.rootId} = ${roots.id} and ${events.processedAt} is null)
       or exists (select 1 from ${eventFires} join ${events} on ${events.id} = ${eventFires.eventId} where ${events.rootId} = ${roots.id} and ${eventFires.status} = 'deferred')))`),
-    notExists(sql`(select 1 from ${pollItems} where ${pollItems.triggerId} = ${runs.triggerId} and ${pollItems.itemId} = ${runs.cause}->>'itemId' and (
+    notExists(sql`(select 1 from ${pollItems} where ${pollItems.triggerId} = ${runs.triggerId} and ${pollItems.itemId} = ${runs.causeItemId} and (
       ${pollItems.status} = 'deferred'
       or (${pollItems.status} = 'started' and exists (select 1 from runs held where held.id = ${pollItems.runId} and held.status in ('running', 'waiting')))))`),
   );

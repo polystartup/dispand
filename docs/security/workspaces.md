@@ -11,8 +11,8 @@
   database adapter may enforce it with column grants for SYSTEM's login
   (`db/system-reads.test.ts` checks every column SYSTEM's work names, and replays what the listings,
   a scheduler tick, a recovery and the startup send under SYSTEM as a role granted only those
-  columns). A few JSON columns are still read under SYSTEM for one id or flag key; the test names
-  them, to move into the workspace's scope.
+  columns). It reads no JSON column, whose keys can hold content: a key it needs is a column the
+  database generates from that JSON (`step_runs.pending_kind`, `runs.cause_item_id`, `events.actor_run_id`).
 - **A run reads its workspace's catalog, never its starter's.** A Job or a workflow run finds
   its agent, harness, runner, tools, skill packages, poll rules, remembered permissions, tables,
   rows, files, memory, consults, proposals and rights by its run's workspace, whoever in the

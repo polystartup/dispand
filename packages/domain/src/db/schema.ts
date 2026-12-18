@@ -38,7 +38,7 @@ import type { NotImported, PluginComponents } from "../plugins/read-plugin.ts";
 import type { ToolAction } from "../tools/mcp.ts";
 import { AUDIT_ACTIONS, AUDIT_RESOURCES, AUDIT_RESULTS, type AuditActor, type AuditDetails } from "../audit/model.ts";
 import type { Powers } from "../pages/powers.ts";
-import type { AgentSnapshot, PendingAction } from "./jsonb.ts";
+import type { AgentSnapshot, Paused, PendingAction } from "./jsonb.ts";
 
 /** Their schemas are in `jsonb.ts`. */
 export type { AgentSnapshot, PendingAction };
@@ -769,6 +769,8 @@ export const runs = pgTable(
     snapshot: jsonb("snapshot").$type<AgentSnapshot>(),
     remembered: jsonb("remembered").$type<RememberedPermissions>().notNull().default({ allow: [], deny: [] }),
     cause: jsonb("cause").$type<JobCause>(),
+    // A polled item's Job: the item's id, kept by the database, which the content sweep reads across workspaces (SYSTEM) instead of `cause`.
+    causeItemId: text("cause_item_id").generatedAlwaysAs(sql`"cause"->>'itemId'`),
     // A Job's root cause (`roots`); a chat's moves to each message of the owner. Null for a workflow run.
     rootId: text("root_id").references(() => roots.id),
     // A Job's token for the Job endpoint (`platform/token.ts`): its hash and its sealed form, never the token.
@@ -1021,6 +1023,8 @@ export const stepRuns = pgTable(
     shareVersion: integer("share_version").notNull().default(0),
     // A reopened chat waits for the former process; kept until the new start is written.
     resumeAfterSession: jsonb("resume_after_session").$type<{ sessionId: string; ended: boolean }>(),
+    // Its `ended`, kept by the database: what work across workspaces (SYSTEM) reads, never the JSON column.
+    resumeEnded: boolean("resume_ended").generatedAlwaysAs(sql`("resume_after_session"->>'ended')::boolean`),
     // Highest runner seq handled for this session: replays (at-least-once delivery) are dropped.
     eventSeq: bigint("event_seq", { mode: "number" }).notNull().default(0),
     // A runner session's input numbers (protocol 43, `cli-harness.ts`), which a new session id starts
@@ -1057,6 +1061,13 @@ export const stepRuns = pgTable(
     // What it does once it holds a slot: set when queued (or handed one), cleared when done;
     // `recover()` replays it for a step handed a slot before the process stopped.
     pendingAction: jsonb("pending_action").$type<PendingAction>(),
+    // Its `kind` (null: none) and why it is paused, kept by the database: what work across workspaces (SYSTEM) reads, never the JSON column.
+    pendingKind: text("pending_kind")
+      .$type<PendingAction["kind"]>()
+      .generatedAlwaysAs(sql`"pending_action"->>'kind'`),
+    pendingPaused: text("pending_paused")
+      .$type<Paused>()
+      .generatedAlwaysAs(sql`"pending_action"->>'paused'`),
     // Which credential its session runs on, chosen once when it is authorized (`runners/grants.ts`):
     // null until then; a personal one keeps its actor and enrollment, checked again at each use.
     placement: jsonb("placement").$type<Placement>(),
@@ -1643,6 +1654,8 @@ export const events = pgTable(
     before: jsonb("before").$type<Record<string, Cell>>().notNull(),
     after: jsonb("after").$type<Record<string, Cell>>().notNull(),
     actor: jsonb("actor").$type<EventActor>().notNull(),
+    // A Job's or a step's write: its run, kept by the database, which the content sweep reads across workspaces (SYSTEM) instead of `actor`.
+    actorRunId: text("actor_run_id").generatedAlwaysAs(sql`"actor"->>'runId'`),
     // The root cause of the Job that wrote it, as it was then; null: the write is a root of its own.
     rootId: text("root_id").references(() => roots.id),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
@@ -1660,7 +1673,7 @@ export const events = pgTable(
       .where(sql`${t.processedAt} is null`),
     // The writer of a row change still to match: a run it names keeps its record (`retention/records.ts`).
     index("events_writer_idx")
-      .on(sql`(${t.actor}->>'runId')`)
+      .on(t.actorRunId)
       .where(sql`${t.processedAt} is null`),
     index("events_unprocessed_idx")
       .on(t.createdAt)

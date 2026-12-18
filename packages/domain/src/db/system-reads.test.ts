@@ -55,32 +55,24 @@ const ALSO = new Set([
   "agents.built_in", // a kind
   "workspaces.budgets_since", // a time
   "spending_limits.scope", // a kind
-]);
-/**
- * JSON columns read under SYSTEM today for one key that is an id or a flag (`pending_action->>'kind'`,
- * `resume_after_session->>'ended'`, `cause->>'itemId'`, `actor->>'runId'`). Their other keys can be content: these
- * reads are to move into the workspace's scope, and no new one may join them.
- */
-const TO_MOVE = new Map([
-  ["step_runs.pending_action", ["kind", "paused"]],
-  ["step_runs.resume_after_session", ["ended"]],
-  ["runs.cause", ["itemId"]],
-  ["events.actor", ["runId"]],
+  "step_runs.pending_kind", // a kind, `pending_action`'s
+  "step_runs.pending_paused", // a kind: why `pending_action` is paused
+  "step_runs.resume_ended", // a flag, `resume_after_session`'s
 ]);
 /** Whether SYSTEM may read `table.column`. */
 const allowed = (table: string, column: string) => ALLOWED.test(column) || ALSO.has(`${table}.${column}`);
-/** A string value (skipped), or a name with the key it reads (`->`, `->>`) or its presence check, if any. */
-const NAME_USE = /'[^']*'|(?:"(\w+)"|\b(\w+)\b)(\s*->>?\s*'(\w+)'|\s+is\s+(?:not\s+)?null)?/g;
-/** Each use in `text` of a `TO_MOVE` column other than for one of its listed keys or a presence check: its whole value, or content. */
-function otherJsonUses(text: string): string[] {
-  const keys = new Map([...TO_MOVE].map(([named, listed]) => [named.split(".")[1]!, listed]));
-  return [...text.matchAll(NAME_USE)].flatMap((m) => {
-    const listed = keys.get(m[1] ?? m[2] ?? "");
-    return !listed || (m[3] && (!m[4] || listed.includes(m[4]))) ? [] : [m[0]];
-  });
-}
 
 const TABLES = new Map(Object.entries(schema).flatMap(([name, t]) => (isTable(t) ? [[name, t as Table] as const] : [])));
+
+// A JSON column's keys are anything its writer put there, content included: a key SYSTEM needs is a column of its own
+// that the database keeps (`step_runs.pending_kind`, generated from `pending_action`), never the JSON column.
+test("SYSTEM may read no JSON column", () => {
+  const json = [...TABLES.values()].flatMap((t) =>
+    Object.values(getTableColumns(t)).flatMap((c) => (c.getSQLType().startsWith("json") ? [[getTableName(t), c.name] as const] : [])),
+  );
+  expect(json).toContainEqual(["step_runs", "pending_action"]);
+  expect(json.filter(([table, column]) => allowed(table, column))).toEqual([]);
+});
 
 /** [file, the work it runs under SYSTEM, why the reads it hands on keep to ids]. */
 const HANDED_ON: [string, string, string][] = [
@@ -234,11 +226,11 @@ test("the check refuses content read through a fragment, a whole row and a write
   expect(code("inScope(SYSTEM, () => db.select({ run: runs }).from(runs));")).toEqual(["runs reads whole rows"]);
   expect(code("inScope(SYSTEM, () => db.update(runs).set({ status: 'failed' }));")).toEqual(["update() writes"]);
   expect(code("inScope(SYSTEM, () => db.select({ id: runs.id, at: runs.steeredAt }).from(runs).where(eq(runs.status, 'running')));")).toEqual([]);
-  // A JSON column to move: one of its listed keys or a presence check, never the whole value or another key.
-  expect(otherJsonUses(`"step_runs"."pending_action"->>'kind' in ('deliver') and "step_runs"."pending_action" is not null`)).toEqual([]);
-  expect(otherJsonUses(`"step_runs"."pending_action"->>'by' = $1`)).toEqual([`"pending_action"->>'by'`]);
-  expect(otherJsonUses(`"step_runs"."pending_action"->>'paused' = 'actor'`)).toEqual([]);
-  expect(otherJsonUses(`select "runs"."cause" from "runs"`)).toEqual([`"cause"`]);
+  // A JSON column, even for one key: the column the database keeps of that key instead.
+  expect(code("inScope(SYSTEM, () => db.select({ id: stepRuns.id }).from(stepRuns).where(sql`${stepRuns.pendingAction}->>'kind' = 'resume'`));")).toEqual([
+    "stepRuns.pendingAction (pending_action)",
+  ]);
+  expect(code("inScope(SYSTEM, () => db.select({ id: stepRuns.id }).from(stepRuns).where(eq(stepRuns.pendingKind, 'resume')));")).toEqual([]);
 });
 
 // The same rule, checked on the SQL itself: every statement the listings, a scheduler tick, a recovery, the startup
@@ -343,8 +335,6 @@ test(
   async () => {
     const { client, statements } = await systemStatements();
     expect(statements.filter((s) => s.scope === SYSTEM).length).toBeGreaterThan(10);
-    expect(await refusedAs(client, statements, (table, column) => allowed(table, column) || TO_MOVE.has(`${table}.${column}`))).toEqual([]);
-    // Granted whole for the reads that take one listed key of them: none takes the whole value or another key.
-    expect(statements.flatMap((s) => (s.scope === SYSTEM ? otherJsonUses(s.sql).map((use) => `${s.phase}: ${use}`) : []))).toEqual([]);
+    expect(await refusedAs(client, statements, allowed)).toEqual([]);
   },
 );
