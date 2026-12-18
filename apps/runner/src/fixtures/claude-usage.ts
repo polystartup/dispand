@@ -26,17 +26,9 @@ export function mainCall(id: string, opening: Opening, output: number, blocks = 
   ];
 }
 
-/** A subagent's call that ran a tool: one frame, under its Task's tool use, repeating its opening usage (its output never final). */
-export function subagentCall(id: string, opening: Opening, model = SONNET): SDKMessage {
-  const usage = {
-    input_tokens: opening.input,
-    cache_read_input_tokens: opening.read,
-    cache_creation_input_tokens: opening.write1h,
-    cache_creation: { ephemeral_5m_input_tokens: 0, ephemeral_1h_input_tokens: opening.write1h },
-    output_tokens: 4,
-  };
-  return { type: "assistant", parent_tool_use_id: "toolu_task", session_id: "cli-1", message: { id, model, usage, content: [] } } as unknown as SDKMessage;
-}
+/** A subagent's call that ran a tool: one assistant frame, as a main call's, under its Task's tool use (its output never final). */
+export const subagentCall = (id: string, opening: Opening, model = SONNET): SDKMessage =>
+  ({ ...mainCall(id, opening, 0, 1, model)[1]!, parent_tool_use_id: "toolu_task" }) as SDKMessage;
 
 type Totals = { input: number; output: number; read: number; write: number; write1h: number };
 const totals = (t: Totals) => ({
