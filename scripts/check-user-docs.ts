@@ -15,7 +15,8 @@ const SIDEBAR_KEYS = ["order", "label"];
 
 /** One page: its editions, its headings' anchors (GitHub's slugs) and what links out of it. */
 type Page = { file: string; editions: Edition[]; anchors: Set<string>; links: Link[] };
-type Link = { line: number; target: string; shown: Edition[] };
+/** `hosted`: the link sits in a :::hosted block, where it may point to a page that only the hosted build adds. */
+type Link = { line: number; target: string; shown: Edition[]; hosted: boolean };
 
 /** Every problem under `root`, as `path:line: message` (path relative to the working directory). */
 export function checkUserDocs(docs: string): string[] {
@@ -34,10 +35,14 @@ export function checkUserDocs(docs: string): string[] {
   }
 
   for (const page of pages.values()) {
-    for (const { line, target, shown } of page.links) {
+    for (const { line, target, shown, hosted } of page.links) {
       const fail = (message: string) => problem(page.file, line, `link to ${target}: ${message}`);
       const [path = "", anchor] = target.split("#", 2);
       if (/^https?:\/\//i.test(target)) continue;
+      if (target.startsWith("#")) {
+        if (!page.anchors.has(decodeURI(target.slice(1)))) fail("no such heading in this page");
+        continue;
+      }
       if (!path.endsWith(".md") || /^[a-z][a-z0-9+.-]*:|^[/\\]/i.test(path)) {
         fail("link another page by its relative .md path, or a public http(s) address");
         continue;
@@ -45,6 +50,7 @@ export function checkUserDocs(docs: string): string[] {
       const dest = resolve(dirname(page.file), decodeURI(path));
       const found = pages.get(dest);
       if (!found) {
+        if (hosted && dest.startsWith(root + sep) && !existsSync(dest)) continue; // a hosted-only page: the site's build checks it
         fail(dest.startsWith(root + sep) ? "no such page" : "outside the docs folder");
         continue;
       }
@@ -140,7 +146,7 @@ function readPage(file: string, report: (line: number, message: string) => void)
     const targets = [...prose.matchAll(/\]\(\s*(<[^>]*>|[^)\s]*)/g), ...prose.matchAll(/^ {0,3}\[[^\]]+\]:\s*(<[^>]*>|\S+)/g)];
     for (const match of targets) {
       const target = (match[1] ?? "").replace(/^<|>$/g, "");
-      page.links.push({ line, target, shown: shown.filter((e) => page.editions.includes(e)) });
+      page.links.push({ line, target, shown: shown.filter((e) => page.editions.includes(e)), hosted: inEdition.includes("hosted") });
     }
   }
   for (const block of blocks) report(block.line, "block is never closed with :::");
@@ -212,6 +218,7 @@ function checkSidebar(root: string, problem: (file: string, line: number, messag
     .map((e) => e.name);
   let listed: unknown;
   try {
+    if (lstatSync(file).isSymbolicLink()) return; // the walk reported it; its target is not ours to read
     listed = JSON.parse(readFileSync(file, "utf8"));
   } catch (err) {
     problem(file, 1, err instanceof Error && "code" in err && err.code === "ENOENT" ? "_sidebar.json is missing" : "_sidebar.json is not valid JSON");
@@ -223,7 +230,7 @@ function checkSidebar(root: string, problem: (file: string, line: number, messag
     const item = entry as Record<string, unknown> | null;
     const keys = item && typeof item === "object" ? Object.keys(item).sort().join() : "";
     if (keys !== "directory,label" || typeof item?.label !== "string" || typeof item.directory !== "string" || !item.label.trim()) {
-      problem(file, 1, `every entry must be { "label": text, "directory": text }, got ${JSON.stringify(entry)}`);
+      problem(file, 1, `every entry must be { "label": text, "directory": text }`);
       continue;
     }
     if (names.has(item.directory)) problem(file, 1, `directory "${item.directory}" is listed twice`);

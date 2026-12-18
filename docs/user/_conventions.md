@@ -80,7 +80,11 @@ An aside can carry a title: `:::caution[Back up first]`.
 ## Links
 
 - Link other pages by relative path with the `.md` extension (`[Add a runner](../runners/add.md)`,
-  with `#section-slug` when needed), so links work on GitHub and on the site.
+  with `#section-slug` when needed), so links work on GitHub and on the site. Link a section of
+  the same page with `#section-slug`.
+- Inside a `:::hosted` block, a link may point to a hosted-only page, which lives with the hosted
+  code and not in this folder. This check can't resolve it; the dispand.com build checks it when
+  it assembles the hosted docs.
 - Link outside this folder only to public addresses: the repository, its releases and issues, a
   provider's documentation. Never link to source files.
 

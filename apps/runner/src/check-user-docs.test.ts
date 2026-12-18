@@ -124,13 +124,34 @@ describe("links", () => {
   });
   test("http(s) links are left alone; other links are refused", async () => {
     expect(await check({ "g/a.md": page("[x](https://example.com/a.md) [y](http://example.com/zz)") })).toEqual([]);
-    for (const target of ["../../src/x.ts", "b", "#section", "/g/b.md", "mailto:you@example.com", "javascript:alert(1)", "//example.com/b.md"]) {
+    for (const target of ["../../src/x.ts", "b", "/g/b.md", "mailto:you@example.com", "javascript:alert(1)", "//example.com/b.md"]) {
       only(await check({ "g/a.md": page(`[x](${target})`) }), "link another page");
     }
   });
   test("a link out of the docs folder is refused, an underscore file is no page", async () => {
     only(await check({ "g/a.md": page("[x](../../a.md)") }), "outside the docs folder");
     only(await check({ "g/a.md": page("[x](../_conventions.md)"), "_conventions.md": page() }), "no such page");
+  });
+  test("a link to a heading of the same page is checked against its headings", async () => {
+    expect(await check({ "g/a.md": page("## Add a runner\n\nSee [x](#add-a-runner).") })).toEqual([]);
+    only(await check({ "g/a.md": page("## Add a runner\n\nSee [x](#nope).") }), "link to #nope: no such heading in this page");
+  });
+  test("in a :::hosted block, a link may point to a page only the hosted build has", async () => {
+    expect(await check({ "g/a.md": page(":::hosted\n[x](hosted-only.md) [y](../other/hosted-only.md#s)\n:::") })).toEqual([]);
+    only(await check({ "g/a.md": page("[x](hosted-only.md)") }), "no such page");
+    only(await check({ "g/a.md": page(":::self-hosted\n[x](hosted-only.md)\n:::") }), "no such page");
+    only(await check({ "g/a.md": page(":::hosted\n[x](../../outside.md)\n:::") }), "outside the docs folder");
+    only(await check({ "g/a.md": page(":::hosted\n[x](../_conventions.md)\n:::"), "_conventions.md": page() }), "no such page");
+  });
+  test("in a :::hosted block, a link to a page that exists still has to exist in hosted", async () => {
+    only(
+      await check({
+        "g/a.md": page(":::hosted\n[x](self.md)\n:::"),
+        "g/self.md": page("", `${FRONT}\neditions: [self-hosted]`),
+        "g/b.md": page("## Yes"),
+      }),
+      "shown in hosted",
+    );
   });
   test("links in code are not links", async () => expect(await check({ "g/a.md": page("`[x](gone.md)`\n\n```\n[x](gone.md)\n```") })).toEqual([]));
 
@@ -177,6 +198,11 @@ describe("sidebar", () => {
       ]),
       "listed twice",
     );
+  });
+  test("a symlinked sidebar is refused and not read", async () => {
+    await writeFile(join(root, "target.md"), page());
+    await symlink(join(root, "target.md"), join(root, "_sidebar.json"));
+    only(checkUserDocs(root), "_sidebar.json:1: symlinks are not allowed");
   });
   test("is required", async () => {
     expect(checkUserDocs(root)).toEqual([expect.stringContaining("_sidebar.json is missing")]);
