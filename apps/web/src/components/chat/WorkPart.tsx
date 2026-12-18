@@ -1,7 +1,7 @@
 import type { ToolCallMessagePartComponent } from "@assistant-ui/react";
 import { ChevronRight, FileText, Globe, Pencil, SquareTerminal, Wrench } from "lucide-react";
 import { Collapsible } from "radix-ui";
-import { type ReactNode, useEffect, useId, useState } from "react";
+import { type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useFormat } from "../../lib/format.ts";
 import type { CallArg, WorkArgs, WorkStep } from "../../lib/assistant-runtime.ts";
@@ -156,10 +156,53 @@ export const WorkPart: ToolCallMessagePartComponent<WorkArgs> = ({ args }) => {
   // Done, the steps fold away, unless the person went into them while the agent worked: the row they opened, and their
   // focus, stay where they were. One tree for both, so only the line above the steps changes.
   const [kept, setKept] = useState(false);
+  // Under the pointer as the turn ends, the steps wait for it to leave the message before they fold: the answer below
+  // stays where the person aims or presses (#1099). Before paint, so no click lands between the fold and the wait.
+  const root = useRef<HTMLDivElement>(null);
+  const [held, setHeld] = useState(false);
+  const wasLive = useRef(args.live);
+  // A finger down on the answer: a touch screen may not say `:hover` until the tap is over.
+  const pressed = useRef(false);
+  useEffect(() => {
+    const message = root.current?.closest("[data-message-id]");
+    if (!args.live || !message) return;
+    const down = () => (pressed.current = true);
+    const up = () => (pressed.current = false);
+    message.addEventListener("pointerdown", down);
+    message.addEventListener("pointerleave", up);
+    window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", up);
+    return () => {
+      message.removeEventListener("pointerdown", down);
+      message.removeEventListener("pointerleave", up);
+      window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", up);
+    };
+  }, [args.live]);
+  useLayoutEffect(() => {
+    const ended = wasLive.current && !args.live;
+    wasLive.current = args.live;
+    const message = root.current?.closest("[data-message-id]");
+    // A touch's `pointerleave` follows its `pointerup`: the steps fold once the tap is done.
+    if (!ended || !message || !(message.matches(":hover") || pressed.current)) return;
+    setHeld(true);
+    const leave = () => setHeld(false);
+    message.addEventListener("pointerleave", leave, { once: true });
+    return () => message.removeEventListener("pointerleave", leave);
+  }, [args.live]);
   return (
-    <Collapsible.Root className="min-w-0" open={args.live || kept} onOpenChange={setKept}>
+    <Collapsible.Root
+      ref={root}
+      className="min-w-0"
+      open={args.live || kept || held}
+      onOpenChange={(open) => {
+        setKept(open);
+        setHeld(false);
+      }}
+    >
+      {/* As high as the line it becomes, so the change of line moves nothing. */}
       {args.live ? (
-        <p className="mb-2 flex min-h-6 items-center gap-2 text-[13px] text-muted">
+        <p className="flex min-h-11 items-center gap-2 text-[13px] text-muted">
           <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-accent motion-safe:animate-pulse" />
           {/* The count is for the eyes: in the thread's live region, a changing text would be read out every second. */}
           <span className="sr-only">{t("workThinking")}</span>

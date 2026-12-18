@@ -677,6 +677,45 @@ test("a call's row opened while the agent works stays open, focused, when the tu
   expect(screen.queryByRole("button", { name: /^Bash/ })).toBeNull();
 });
 
+test("work under the pointer as its turn ends folds once the pointer leaves its message, so the answer stays where it is aimed at", () => {
+  const live = (turnStatus: string, ...rows: unknown[]) =>
+    ({
+      ...run([message("m0", "user", "Go", 0), message("m1", "tool", "Read", 5), ...rows]),
+      steps: [{ id: "s_chat", status: "running", turnStatus, startedAt: at(0) }],
+    }) as unknown as RunSnapshot;
+  const { update } = mount(live("running", message("m2", "assistant", "Done.", 40)));
+  const message_ = screen.getByText("Done.").closest("[data-message-id]")!;
+  const matches = Element.prototype.matches;
+  const hover = vi.spyOn(Element.prototype, "matches").mockImplementation(function (this: Element, selector: string) {
+    return selector === ":hover" ? this === message_ : matches.call(this, selector);
+  });
+  try {
+    update(live("idle", message("m2", "assistant", "Done.", 40)));
+    expect(screen.getByRole("button", worked).getAttribute("aria-expanded")).toBe("true");
+    expect(screen.getByText("Read")).toBeTruthy();
+    act(() => void message_.dispatchEvent(new Event("pointerleave")));
+    expect(screen.getByRole("button", worked).getAttribute("aria-expanded")).toBe("false");
+    // A turn ended long before, under the pointer as it shows: folded.
+    cleanup();
+    mount(live("idle", message("m2", "assistant", "Done.", 40)));
+    expect(screen.getByRole("button", worked).getAttribute("aria-expanded")).toBe("false");
+  } finally {
+    hover.mockRestore();
+  }
+  // A finger down on the answer, which a touch screen may not call `:hover`: held until the tap is over.
+  cleanup();
+  const touch = mount(live("running", message("m2", "assistant", "Done.", 40)));
+  const tapped = screen.getByText("Done.").closest("[data-message-id]")!;
+  act(() => void tapped.dispatchEvent(new Event("pointerdown")));
+  touch.update(live("idle", message("m2", "assistant", "Done.", 40)));
+  expect(screen.getByRole("button", worked).getAttribute("aria-expanded")).toBe("true");
+  act(() => {
+    window.dispatchEvent(new Event("pointerup"));
+    tapped.dispatchEvent(new Event("pointerleave"));
+  });
+  expect(screen.getByRole("button", worked).getAttribute("aria-expanded")).toBe("false");
+});
+
 test("a failed consult remains visible between separate turns of work", async () => {
   fake.agents.list.mockResolvedValue([agentRow({ id: "agent_2", name: "Architect" })]);
   mount(
