@@ -673,9 +673,11 @@ export const spendingReservations = pgTable(
 );
 
 /**
- * One metered model call, priced when it ended (`spending/ledger.ts`): kept by value, with no key to
- * runs, agents or triggers, so run retention and deletions never lower a period's spend. Tokens in
- * the four kinds a price has (input uncached), costs in millionths of a dollar.
+ * One metered model call, or the calls a CLI's report summed, priced when it ended
+ * (`spending/ledger.ts`) and never again: a row recorded before protocol 50 priced its report as one
+ * call, and keeps that cost. Kept by value, with no key to runs, agents or triggers, so run
+ * retention and deletions never lower a period's spend. Tokens in the four kinds a price has (input
+ * uncached), costs in millionths of a dollar.
  */
 export const spendingCalls = pgTable(
   "spending_calls",

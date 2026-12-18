@@ -1,4 +1,4 @@
-import { HarnessEvent, MAX_TOOL_ARG, type QuestionPayload } from "@dispand/runner-protocol";
+import { HarnessEvent, MAX_TOOL_ARG, MAX_USAGE_CALLS, type QuestionPayload } from "@dispand/runner-protocol";
 import { expect, test } from "vitest";
 import { fitsWhole, FRAME_BUDGET, protocolEvents, protocolString } from "./sanitize.ts";
 
@@ -148,19 +148,19 @@ test("a usage report within bounds passes unchanged, and a held turn's end keeps
   const usage: HarnessEvent = {
     type: "usage",
     login: "key",
-    models: [{ model: "claude-sonnet-5-5[1m]", input: 2, cacheRead: 20_331, cacheWrite: 362, cacheWrite1h: 362, output: 173 }],
+    models: [{ model: "claude-sonnet-5-5[1m]", input: 2, cacheRead: 20_331, cacheWrite: 362, cacheWrite1h: 362, output: 173, calls: 3 }],
   };
   expect(protocolEvents(usage)).toEqual([usage]);
   expect(protocolEvents({ type: "turn-end", held: true })).toEqual([{ type: "turn-end", held: true }]);
 });
 
 test("a usage report's counts are made whole, bounded and consistent, and no model is dropped", () => {
-  const model = { input: 1.6, cacheRead: -1, cacheWrite: 10, cacheWrite1h: 40, output: Number.POSITIVE_INFINITY };
+  const model = { input: 1.6, cacheRead: -1, cacheWrite: 10, cacheWrite1h: 40, output: Number.POSITIVE_INFINITY, calls: MAX_USAGE_CALLS + 1 };
   const out = protocolEvents({ type: "usage", login: "plan", models: Array.from({ length: 41 }, (_, i) => ({ ...model, model: `m-${i}` })) });
   expect(out).toHaveLength(3);
   const models = out.flatMap((e) => (e.type === "usage" ? e.models : []));
   expect(models.map((m) => m.model)).toEqual(Array.from({ length: 41 }, (_, i) => `m-${i}`));
-  expect(models[0]).toEqual({ model: "m-0", input: 2, cacheRead: 0, cacheWrite: 40, cacheWrite1h: 40, output: 0 });
+  expect(models[0]).toEqual({ model: "m-0", input: 2, cacheRead: 0, cacheWrite: 40, cacheWrite1h: 40, output: 0, calls: MAX_USAGE_CALLS });
   const [named] = protocolEvents({ type: "usage", login: "key", models: [{ ...model, model: "<synthetic> model" }] });
   expect(protocolEvents({ type: "usage", login: "key", models: [] })).toEqual([]);
   expect(named?.type === "usage" && named.models[0]?.model).toBe("model_synthetic__model");

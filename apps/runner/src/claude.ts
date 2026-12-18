@@ -912,7 +912,11 @@ function claudeMessages(ctx: {
         const args = toolArgs(block.input);
         emit({ type: "tool", name: block.name, status: "started", ...(args.length ? { args } : {}) });
       }
-    } else if (msg.type === "user" && Array.isArray(msg.message.content)) {
+    }
+    // A subagent's call: one of the calls its turn's totals sum.
+    else if (msg.type === "assistant") usage.subagent(msg.message.id, msg.message.model);
+    else if (msg.type === "stream_event" && msg.event.type === "message_start") usage.subagent(msg.event.message.id, msg.event.message.model);
+    else if (msg.type === "user" && Array.isArray(msg.message.content)) {
       for (const block of msg.message.content) {
         if (block.type !== "tool_result") continue;
         const name = toolNames.get(block.tool_use_id);

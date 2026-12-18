@@ -23,18 +23,22 @@ export function beyond(now: Tokens, before: Tokens = NONE): Tokens {
 const plus = (a: Tokens = NONE, b: Tokens) => Object.fromEntries(KINDS.map((k) => [k, a[k] + b[k]])) as Tokens;
 const counts = (t: Tokens) => KINDS.some((k) => t[k] > 0);
 
-/** The report of `byModel`'s tokens, or none when they are all zero. */
-function usage(byModel: Map<string, Tokens>, login: UsageLogin, estimated = false): Usage | undefined {
+/** The report of `byModel`'s tokens, or none when they are all zero. `calls`: how many calls a model's tokens sum, when more than one. */
+function usage(byModel: Map<string, Tokens>, login: UsageLogin, estimated = false, calls?: Map<string, number>): Usage | undefined {
   const models: ModelUsage[] = [...byModel]
     .filter(([, t]) => counts(t))
-    .map(([model, t]) => ({
-      model,
-      input: t.input,
-      cacheRead: t.cacheRead,
-      cacheWrite: t.cacheWrite5m + t.cacheWrite1h,
-      cacheWrite1h: t.cacheWrite1h,
-      output: t.output,
-    }));
+    .map(([model, t]) => {
+      const n = calls?.get(model) ?? 1;
+      return {
+        model,
+        input: t.input,
+        cacheRead: t.cacheRead,
+        cacheWrite: t.cacheWrite5m + t.cacheWrite1h,
+        cacheWrite1h: t.cacheWrite1h,
+        output: t.output,
+        ...(n > 1 ? { calls: n } : {}),
+      };
+    });
   return models.length ? { type: "usage", login, ...(estimated ? { estimated: true } : {}), models } : undefined;
 }
 
@@ -77,15 +81,20 @@ export type ClaudeTotals = Record<string, Tokens>;
 /**
  * Claude Code's usage: each main-loop call once, by message id, from its `message_start` (input)
  * and `message_delta` (output); then at each result, per model, what its cumulative `modelUsage`
- * holds beyond what was reported (subagents' and the CLI's own calls, a cut call's output). A
+ * holds beyond what was reported (subagents' and the CLI's own calls, a cut call's output), with
+ * how many calls that sums (protocol 50): those the runner saw a frame of, never more, as too many
+ * would price a long call at the short rates. A subagent's last call and the CLI's own send none:
+ * too few only judge the long-context rate on a larger average, as when one call was counted. A
  * resumed session's `modelUsage` starts from the transcript's totals: `saved` is what was reported of them.
  */
 export function claudeUsage(send: (event: Usage) => void, login: () => UsageLogin, saved: ClaudeTotals = {}) {
   const reported = new Map<string, Tokens>(Object.entries(saved));
   const counted = new Set<string>();
+  /** The calls seen since the last result and not reported on their own, by message id: their model. */
+  const seen = new Map<string, string>();
   let open: { id: string; model: string; tokens: Tokens } | undefined;
-  function report(byModel: Map<string, Tokens>) {
-    const event = usage(byModel, login());
+  function report(byModel: Map<string, Tokens>, calls?: Map<string, number>) {
+    const event = usage(byModel, login(), false, calls);
     if (!event) return;
     // Kept for a resume: a provider naming more models than any session uses has the rest counted again then.
     for (const [model, t] of byModel) if (reported.has(model) || reported.size < KEPT_MODELS) reported.set(model, plus(reported.get(model), t));
@@ -96,6 +105,7 @@ export function claudeUsage(send: (event: Usage) => void, login: () => UsageLogi
     started(id: string, name: string, u: MessageUsage) {
       const model = keyOf(name);
       if (model === SYNTHETIC || counted.has(id)) return;
+      seen.set(id, model);
       const writes = u.cache_creation_input_tokens ?? 0;
       const hour = Math.min(writes, u.cache_creation?.ephemeral_1h_input_tokens ?? 0);
       open = {
@@ -110,7 +120,13 @@ export function claudeUsage(send: (event: Usage) => void, login: () => UsageLogi
       const call = open;
       open = undefined;
       counted.add(call.id);
+      seen.delete(call.id);
       report(new Map([[call.model, { ...call.tokens, output: output ?? 0 }]]));
+    },
+    /** A subagent's call, by a frame of its own: its tokens come only with the turn's totals. */
+    subagent(id: string, name: string) {
+      const model = keyOf(name);
+      if (model !== SYNTHETIC) seen.set(id, model);
     },
     /** A turn's result: what its cumulative totals hold beyond what was reported. */
     result(modelUsage: Record<string, ModelTotals> | undefined) {
@@ -146,7 +162,10 @@ export function claudeUsage(send: (event: Usage) => void, login: () => UsageLogi
         const hour = Math.min(writes, Math.max(0, (m.cacheCreationEphemeral1hInputTokens ?? before.cacheWrite1h) - before.cacheWrite1h));
         rest.set(model, { ...beyond(now, before), cacheWrite5m: writes - hour, cacheWrite1h: hour });
       }
-      report(rest);
+      const calls = new Map<string, number>();
+      for (const model of seen.values()) calls.set(model, (calls.get(model) ?? 0) + 1);
+      seen.clear();
+      report(rest, calls);
     },
     /** What was reported, per model: the next resume's `saved`. */
     totals: (): ClaudeTotals => Object.fromEntries(reported),

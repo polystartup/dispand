@@ -23,7 +23,7 @@ type CliKind = "claude-code" | "codex";
 /** A CLI session's step, as its reports are priced and recorded. `personal`: on its person's own subscription. */
 export type CliStep = { id: string; harnessId: string; kind: CliKind; personal: boolean };
 
-/** Records a report in the ledger at `at`: a call per model, flagged as the runner said (an estimate, a plan login). */
+/** Records a report in the ledger at `at`: a row per model, flagged as the runner said (an estimate, a plan login). */
 export async function recordReport(tx: Tx, step: CliStep, report: Usage, at: Date): Promise<void> {
   for (const m of report.models)
     // A savepoint in the event's transaction: the ledger's one path, which moves the period's total with each call.
@@ -34,6 +34,8 @@ export async function recordReport(tx: Tx, step: CliStep, report: Usage, at: Dat
       model: m.model,
       // The ledger takes a provider's input, which holds its cache reads and writes.
       usage: { input: m.input + m.cacheRead + m.cacheWrite, output: m.output, cacheRead: m.cacheRead, cacheWrite: m.cacheWrite, cacheWrite1h: m.cacheWrite1h },
+      // The calls it sums, each judged on its share of the prompt for a long-context rate (protocol 50); an older runner's, one.
+      ...(m.calls ? { calls: m.calls } : {}),
       ...(report.estimated ? { estimated: true } : {}),
       planLogin: report.login === "plan",
       personal: step.personal,

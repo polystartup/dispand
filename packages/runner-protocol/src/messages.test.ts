@@ -4,6 +4,7 @@ import { z } from "zod";
 import { bounded } from "./bounds.ts";
 import {
   HarnessEvent,
+  MAX_USAGE_CALLS,
   MAX_USAGE_TOKENS,
   OLDEST_PROTOCOL_VERSION,
   OutputField,
@@ -108,6 +109,7 @@ describe("usage reports", () => {
       "models[].cacheWrite": "number",
       "models[].cacheWrite1h": "number",
       "models[].output": "number",
+      "models[].calls": "number",
     });
     // The one string is a model id: no space, line break or punctuation that words need.
     for (const model of [
@@ -130,6 +132,11 @@ describe("usage reports", () => {
     for (const n of [-1, 1.5, MAX_USAGE_TOKENS + 1, Number.NaN, "12"]) expect(usage([{ model: "m", ...counts, output: n }])).toBe(false);
     // The 1-hour writes are some of the writes.
     expect(usage([{ model: "m", ...counts, cacheWrite: 10, cacheWrite1h: 11 }])).toBe(false);
+  });
+
+  test("the calls a model's counts sum are a bounded positive integer, absent for one (protocol 50)", () => {
+    for (const calls of [1, 8, MAX_USAGE_CALLS, undefined]) expect(usage([{ model: "m", ...counts, calls }])).toBe(true);
+    for (const calls of [0, -1, 2.5, MAX_USAGE_CALLS + 1, "8"]) expect(usage([{ model: "m", ...counts, calls }])).toBe(false);
   });
 
   test("a report names one to twenty models, a login kind and at most the estimate flag", () => {

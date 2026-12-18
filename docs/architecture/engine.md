@@ -619,8 +619,14 @@ UPDATE`, records nothing when the trigger was turned off or changed meanwhile, e
   started by itself after the hold (a background agent ending) is cut as it starts and ends held
   again. A CLI killed without a clean exit restores older totals when it resumes, so its first calls
   then go uncounted (the runner subtracts what it reported). A report that sums several calls (a
-  Claude Code turn's subagent calls, which come only in its totals) is priced as one call, so past a
-  model's long-context threshold it is counted at the long rates: an over-count we accept for now.
+  Claude Code turn's subagent calls, which come only in its totals) says how many (`calls`,
+  protocol 50, those its runner saw): it takes a model's long-context rates only when its prompt
+  per call is above the threshold (`costOf`), and then all at them. An older runner's report is
+  priced as one call, as are the rows recorded before, which keep their cost: the ledger is never
+  priced again. The average can under-count a report whose calls straddle the threshold (a
+  subagent whose context grows past it, its calls then mostly below): we accept that, as the
+  runner reports a subagent's calls only in their sum, and its count of them only errs low, so a
+  report of calls each above the threshold is never priced below it.
   Telemetry: `dispand.spending.cli_holds`, `engine.cli` span events.
 - **Harness slots:** each harness runs at most `harnesses.max_working` sessions on a turn at
   once (default 5, 1 to 100), counting every Job and workflow agent step on it. A slot is a

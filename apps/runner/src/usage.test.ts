@@ -4,7 +4,7 @@ import { join } from "node:path";
 import type { SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import { HarnessEvent } from "@dispand/runner-protocol";
 import { expect, test } from "vitest";
-import { cutTurn, resumedTurn, threeCalls } from "./fixtures/claude-usage.ts";
+import { cutTurn, mainCall, resultWith, resumedTurn, subagentCall, subagentTurn, threeCalls } from "./fixtures/claude-usage.ts";
 import { claudeUsage, codexUsage, usageStore } from "./usage.ts";
 
 type Usage = Extract<HarnessEvent, { type: "usage" }>;
@@ -16,7 +16,9 @@ function playClaude(meter: ReturnType<typeof claudeUsage>, frames: SDKMessage[])
       const e = msg.event;
       if (e.type === "message_start") meter.started(e.message.id, e.message.model, e.message.usage);
       else if (e.type === "message_delta") meter.ended(e.usage.output_tokens);
-    } else if (msg.type === "result") meter.result(msg.modelUsage);
+    } else if (msg.type === "assistant" && msg.parent_tool_use_id !== null) meter.subagent(msg.message.id, msg.message.model);
+    else if (msg.type === "stream_event" && msg.event.type === "message_start") meter.subagent(msg.event.message.id, msg.event.message.model);
+    else if (msg.type === "result") meter.result(msg.modelUsage);
   }
 }
 
@@ -57,6 +59,37 @@ test("claude › a turn with 3 main calls sends 3 reports, repeated frames count
     "claude-sonnet-5-5": { input: 8, cacheRead: 56_362, cacheWrite: 22_139, cacheWrite1h: 9285, output: 227 },
     "claude-haiku-5-5": { input: 1250, cacheRead: 0, cacheWrite: 0, cacheWrite1h: 0, output: 186 },
   });
+});
+
+test("claude › the result's residual says how many calls it sums: the subagent's calls it saw a frame of, each once, and a cut call (#785)", () => {
+  const reports: Usage[] = [];
+  const meter = claudeUsage(
+    (e) => reports.push(e),
+    () => "key",
+  );
+  // A subagent's call may send a frame per content block, and a message_start: one call.
+  const first = subagentTurn[4]!;
+  const second = subagentTurn[5] as Extract<SDKMessage, { type: "assistant" }>;
+  const started = { type: "stream_event", parent_tool_use_id: "toolu_task", event: { type: "message_start", message: second.message } } as SDKMessage;
+  playClaude(meter, [...subagentTurn.slice(0, -1), first, started, subagentTurn.at(-1)!]);
+  expect(reports).toHaveLength(3);
+  for (const r of reports) expect(HarnessEvent.safeParse(r).success).toBe(true);
+  // The main calls, on their own: one call each.
+  expect(reports.slice(0, 2).map((r) => r.models[0]!.calls)).toEqual([undefined, undefined]);
+  // The subagent's 8 calls and the title: 7 seen, so each is judged on 241,250 / 7 prompt tokens, not on all of them.
+  expect(reports[2]!.models).toEqual([{ model: "claude-haiku-5-5", input: 1266, cacheRead: 239_984, cacheWrite: 0, cacheWrite1h: 0, output: 340, calls: 7 }]);
+
+  // The next turn counts only its own: a subagent's call and a main call cut before its end, on Sonnet; Haiku has nothing new.
+  const cut = mainCall("msg_h", { input: 2, read: 4000, write1h: 0 }, 1).slice(0, 2);
+  playClaude(meter, [
+    subagentCall("msg_s9", { input: 2, read: 1000, write1h: 0 }),
+    ...cut,
+    resultWith({
+      "claude-haiku-5-5": { input: 1270, output: 393, read: 277_984, write: 0, write1h: 0 },
+      "claude-sonnet-5-5": { input: 4, output: 30, read: 5000, write: 0, write1h: 0 },
+    }),
+  ]);
+  expect(reports.at(-1)!.models.map((m) => [m.model, m.calls])).toEqual([["claude-sonnet-5-5", 2]]);
 });
 
 test("claude › a cut call's usage arrives with the error result, and a resumed session doesn't count its saved totals twice", () => {
