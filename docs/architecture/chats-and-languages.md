@@ -161,7 +161,10 @@ messages. Live sessions use Claude SDK `supportedCommands()` or Codex `skills/li
 own context; new chats discover without a model turn. No local paths enter the browser catalog.
 Codex exposes skills, not its built-in command menu. Discovery errors leave Dispand skills
 available with an explicit warning. Names and aliases deduplicate native invocations; qualified
-plugin skills remain distinct.
+plugin skills remain distinct. A skill the machine's owner turned off in Codex comes in the list
+off (protocol 49): the picker leaves it out, and the workspace skill it stands for too, which
+Codex wouldn't run either. Claude Code lists no skill its `skillOverrides` turn off, and they don't
+reach a plugin's skills (Claude Code 2.1.346), the only kind a workspace skill is there.
 
 A selected Dispand entry carries its skill id, looked up in the conversation's workspace. `jobs.start` loads it before the
 new conversation starts; `runs.sendChat` resolves it again on submission. Explicit choices are

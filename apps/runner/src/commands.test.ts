@@ -4,19 +4,22 @@ vi.mock("./codex/rpc.ts", () => ({ CodexRpc: { spawn: fake.spawn } }));
 vi.mock("@anthropic-ai/claude-agent-sdk", () => ({ query: fake.query }));
 import { discoverCommands } from "./commands.ts";
 afterEach(() => vi.resetAllMocks());
-test("Codex lists enabled skills in the intended directory without exposing paths", async () => {
+test("Codex lists its skills in the intended directory, the ones turned off as off, without exposing paths", async () => {
   fake.spawn.mockResolvedValue(fake);
   fake.request.mockResolvedValue({
     data: [
       {
         skills: [
           { name: "tidy", description: "Tidy", path: "/private/tidy/SKILL.md", enabled: true },
-          { name: "off", enabled: false },
+          { name: "off", description: "Off", path: "/private/off/SKILL.md", enabled: false },
         ],
       },
     ],
   });
-  expect(await discoverCommands("codex", "/cli", {}, "/work")).toEqual([{ name: "tidy", description: "Tidy" }]);
+  expect(await discoverCommands("codex", "/cli", {}, "/work")).toEqual([
+    { name: "tidy", description: "Tidy" },
+    { name: "off", description: "Off", enabled: false },
+  ]);
   expect(fake.request).toHaveBeenCalledWith("skills/list", { cwds: ["/work"], forceReload: true });
   expect(fake.close).toHaveBeenCalledOnce();
 });

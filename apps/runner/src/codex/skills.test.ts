@@ -112,13 +112,20 @@ test("a skill the session holds and Codex's home too is one skill, the session's
   }
 });
 
-test("a skill its machine's owner turned off in Codex's home isn't listed or run from the session's copy either", async () => {
+test("a skill its machine's owner turned off in Codex's home is listed off and isn't run from the session's copy either", async () => {
   const { skillCommands } = await import("./skills.ts");
   const native = { ...skill, name: "office:tidy", path: "/home/.codex/plugins/cache/mk/office/1/skills/tidy/SKILL.md", pluginId: "office@mk", enabled: false };
   const own = { ...skill, name: "office:tidy", path: "/state/plugins/office/skills/tidy/SKILL.md" };
   const sort = { ...own, name: "office:sort", path: "/state/plugins/office/skills/sort/SKILL.md" };
   const aliases = [{ alias: "office", namespace: "office@mk" }];
-  expect(skillCommands([native, own, sort], aliases).map((c) => c.name)).toEqual(["office:sort"]);
+  // One skill, under its copy's name: the server leaves it out of the picker, and its workspace skill with it.
+  expect(skillCommands([native, own, sort], aliases)).toEqual([
+    { name: "office:tidy", description: "Tidy", enabled: false },
+    { name: "office:sort", description: "Tidy" },
+  ]);
+  // Turned off by name, the session's copy goes too; with no copy, the native one is listed off.
+  expect(skillCommands([{ ...own, enabled: false }, sort])[0]).toEqual({ name: "office:tidy", description: "Tidy", enabled: false });
+  expect(skillCommands([native])).toEqual([{ name: "office:tidy", description: "Tidy", nativeNamespace: "office@mk", enabled: false }]);
   for (const text of ["/office:tidy", "/office@mk:tidy", "/tidy"])
     expect(
       skillInputs(text, [native, own, sort], aliases).map((i) => i.type),

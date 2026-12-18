@@ -104,5 +104,6 @@ export const assistantCommands = memberProcedure
       else if (!native.some((c) => c.name === name || c.aliases?.includes(name)))
         entries.push({ name, description: skill.description, source: "dispand", skillId: skill.skillId });
     }
-    return { entries, nativeUnavailable, skillsOnly: target?.kind === "codex" };
+    // A skill turned off on the machine stands for its workspace skill above, and goes with it.
+    return { entries: entries.filter((_, i) => native[i]?.enabled !== false), nativeUnavailable, skillsOnly: target?.kind === "codex" };
   });
