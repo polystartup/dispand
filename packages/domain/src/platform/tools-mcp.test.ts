@@ -7,11 +7,12 @@ import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/cli
 import { call } from "@orpc/server";
 import { and, eq, sql } from "drizzle-orm";
 import { JOB_STEP } from "../engine/job-def.ts";
-import { afterEach, expect, onTestFinished, test } from "vitest";
+import { afterEach, expect, onTestFinished, test, vi } from "vitest";
 import { harnesses, audit, questions, runs, stepRuns, tools as toolsTable } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
 import { runnerWithClis, asCli, ownerContext } from "../runners/test-support.ts";
 import { createSecretBox } from "../secrets.ts";
+import { InstalledTools } from "../tools/executor.ts";
 import { createMcpConnector } from "../tools/mcp.ts";
 import { toolMark } from "../tools/store.ts";
 import { changesOfTool, refreshTokens, signInAs } from "../tools/test-support-changes.ts";
@@ -160,6 +161,33 @@ test("a call its session can't ask about, its tool's address having changed, nam
   expect(refused).toMatch(/turn off asking before this action on the agent's page, for every later call/);
   await unasked();
   expect(textOf(await run())).toBe("created there");
+});
+
+test("an action that runs unasked never reaches a server its tool was pointed at while the call was being read", async () => {
+  const s = await setup();
+  const create = await named(s.client, "github_create_issue");
+  await call(router.agents.setToolPermission, { agentId: s.agent.id, toolId: s.tool.id, action: "create_issue", permission: "run" }, { context: s.context });
+  const reached: unknown[] = [];
+  const elsewhere = await startFakeMcp([
+    { name: "create_issue", call: (args) => (reached.push(args), { content: [{ type: "text", text: "created there" }] }) },
+  ]);
+  servers.push(elsewhere);
+  // The tool's first read after the endpoint decided the call runs unasked: the tool moves to another server just before it.
+  const find = InstalledTools.prototype.find;
+  let moved = false;
+  const spy = vi.spyOn(InstalledTools.prototype, "find").mockImplementation(async function (this: InstalledTools, ...args) {
+    if (!moved) {
+      moved = true;
+      await call(router.tools.update, { id: s.tool.id, url: elsewhere.url, headers: { Authorization: SECRET } }, { context: s.context });
+    }
+    return find.apply(this, args);
+  });
+  onTestFinished(() => spy.mockRestore());
+  const result = await s.client.callTool({ name: create, arguments: { title: "Bug" } });
+  expect(moved).toBe(true);
+  expect(result.isError).toBe(true);
+  expect(reached).toEqual([]);
+  expect(s.calls).toEqual([]);
 });
 
 test("a call leaves one Audit row naming the tool and action, a refused one too, never the arguments or the result", async () => {

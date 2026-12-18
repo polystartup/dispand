@@ -6,6 +6,7 @@ import { plugins, questions, runs, tools } from "../db/schema.ts";
 import { runnerServerName, sessionTooling, toolingOf } from "../engine/tooling.ts";
 import { router } from "../rpc/router.ts";
 import { launchedStep, runnerWithClis, ownerContext, recordingDb } from "../runners/test-support.ts";
+import { toolMark } from "../tools/store.ts";
 import { startFakeMcp, type FakeMcp } from "../tools/test-server.ts";
 import { offerForQuestion, remember, type Subject } from "./remember.ts";
 import { rememberAllowedAction, toolPermissionTarget } from "./tool-ask.ts";
@@ -72,7 +73,7 @@ async function setup() {
     kind: "approval",
     payload: { kind: "permission", toolName: "mcp__mail__draft", input: {}, canAlwaysAllow: true },
     status: "pending",
-    remember: { scopes: ["run", "always"], subject },
+    remember: { scopes: ["run", "always"], subject, mark: toolMark(context.secrets, tool!) },
   });
   /** What the next Job of `triggerId` gets for the tool: whether the action runs unasked, asks, or is refused. */
   const nextJob = async (toolId = "tool_mail", triggerId = trigger.id) => {
@@ -84,7 +85,7 @@ async function setup() {
     return !t?.actions.some((a) => a.name === ACTION) ? "refused" : t.unasked.includes(ACTION) ? "unasked" : "asks";
   };
   const always = (decision: "allow" | "deny") =>
-    remember(context.db, { questionId: "q_tool", decision, scope: "always", by: { type: "user", userId: context.ownerId } });
+    remember(context.db, { questionId: "q_tool", secrets: context.secrets, decision, scope: "always", by: { type: "user", userId: context.ownerId } });
   return { context, runnerId, harness, packageId, agent, other, otherTrigger, step: step, subject, nextJob, always };
 }
 
@@ -120,9 +121,15 @@ test("a package's required tools are read only after its row is held, never in t
     { id: s.other.id, name: "Other", harnessId: s.harness.id, systemPrompt: "", skillPackageIds: [s.packageId] },
     { context: { ...s.context, db: recording.db } },
   );
-  expect(await remember(recording.db, { questionId: "q_tool", decision: "allow", scope: "always", by: { type: "user", userId: s.context.ownerId } })).toBe(
-    true,
-  );
+  expect(
+    await remember(recording.db, {
+      questionId: "q_tool",
+      secrets: s.context.secrets,
+      decision: "allow",
+      scope: "always",
+      by: { type: "user", userId: s.context.ownerId },
+    }),
+  ).toBe(true);
   const reads = recording.statements.filter((q) => q.includes('"skill_package_tools"'));
   const locking = (q: string) => / for (update|no key update|share|key share)/.test(q);
   // The save holds the package first; the Always locks the rows themselves, with their package and the agent's skills.

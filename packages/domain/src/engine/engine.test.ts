@@ -38,6 +38,7 @@ import { createRunner, pair } from "../runners/pairing.ts";
 import { runnerWithClis, asCli, launchedStep, ownerContext, inDataBlock, recordingHub } from "../runners/test-support.ts";
 import type { ArgValue } from "../tools/arguments.ts";
 import type { ToolExecutor } from "../tools/executor.ts";
+import { toolMark } from "../tools/store.ts";
 import type { AgentStep, ToolStep, WorkflowDef } from "../workflows/model.ts";
 import type { RunnerHub } from "../runners/hub.ts";
 import { CloudRunner, noTools } from "../cloud/runner.ts";
@@ -3348,10 +3349,10 @@ test("run ceilings and denials are sent on Job and workflow permission updates a
       kind: "approval",
       payload: { kind: "permission", toolName: "mcp__fetch__read", input: {}, canAlwaysAllow: false },
       status: "pending",
-      remember: { scopes: ["run"], subject },
+      remember: { scopes: ["run"], subject, mark: toolMark(context.secrets, tool!) },
     });
     const by = { type: "user" as const, userId: context.ownerId };
-    expect(await remember(context.db, { questionId: `q_read_${i}`, decision: "allow", scope: "run", by })).toBe(true);
+    expect(await remember(context.db, { questionId: `q_read_${i}`, secrets: context.secrets, decision: "allow", scope: "run", by })).toBe(true);
   }
   await context.db
     .update(runs)

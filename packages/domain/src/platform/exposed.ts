@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { and, eq, inArray } from "drizzle-orm";
 import type { Db } from "../db/client.ts";
 import { runs } from "../db/schema.ts";
-import { runnerServers, toolingOf } from "../engine/tooling.ts";
+import { runnerServers, toolingOf, type Tooling } from "../engine/tooling.ts";
 
 // How an agent's HTTP tools are named for a Job's CLI session (the tools endpoint), and what a
 // name stands for, a runner tool's included. Apart from the endpoint so the engine can say, on a
@@ -21,6 +21,8 @@ export type Exposed = {
   description: string;
   inputSchema: Record<string, unknown>;
   /** Whether a call needs the owner's approval. */ ask: boolean;
+  /** The tool as `ask` was read from it: what the call goes to, so both come from one read. Never listed. */
+  row: Tooling["httpTools"][number];
 };
 
 /**
@@ -59,6 +61,7 @@ export async function exposedTools(db: Db, job: { runId: string; workspaceId: st
       description: action.description,
       inputSchema: action.inputSchema,
       ask: !tool.unasked.includes(action.name),
+      row: tool,
     })),
   );
   const count = new Map<string, number>();
