@@ -4,7 +4,7 @@ import { invokedSnapshot } from "../assistant/invoke.ts";
 import type { CloudEvent, SetupEvent } from "../messages/record-result.ts";
 import { offerForQuestion } from "../agents/remember.ts";
 import { EventPublisher } from "@orpc/server";
-import { type Answer, GRANT_ENDED, type HarnessEvent, type QuestionPayload } from "@dispand/runner-protocol";
+import { type Answer, cutToolArgs, GRANT_ENDED, type HarnessEvent, type QuestionPayload, toolArgs } from "@dispand/runner-protocol";
 import { and, count, desc, eq, gte, inArray, isNotNull, isNull, lt, ne, or, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
 import { prepared } from "../db/prepared.ts";
@@ -123,7 +123,7 @@ import { addresseeOf } from "./addressee.ts";
 import { answerBy, firstHop, startedByHand } from "./routing.ts";
 import { ACTIVE_STEP, endStep, OPEN_STEP, transcriptGone } from "./step-lifecycle.ts";
 import { endingHeld, heldAtLimit, holdsSlot, turnUnderWay } from "./step-status.ts";
-import { addPart, foldParts, lastOfStep, MAX_MESSAGE_TEXT, StreamedCopies, wholeText } from "./message-parts.ts";
+import { addPart, foldParts, lastOfStep, MAX_MESSAGE_TEXT, StreamedCopies, turnEndShown, wholeText } from "./message-parts.ts";
 import { budgetHolds, callHeld, type Hold } from "../spending/holds.ts";
 import { type CliStep, countHold, recordReport } from "../spending/cli.ts";
 import { recordReached, type ResumedWhy } from "../spending/audit.ts";
@@ -1810,6 +1810,7 @@ export class Engine {
    */
   private async heldTurnEnded(tx: Tx, step: StepRow, out: Out[]): Promise<"stop"> {
     await this.turn(tx, step, "idle", out);
+    await turnEndShown(tx, step, out);
     await this.delivery.heldInputsBack(tx, step);
     if (!step.resumeAfterSession)
       await tx
@@ -1894,6 +1895,7 @@ export class Engine {
             role: "tool",
             text: "rows_get",
             toolCall: { toolCallId, turnId, args },
+            args: cutToolArgs(toolArgs(args)),
           })
           .returning();
         out.push({ type: "message", message: messageView(row!) });
@@ -1979,9 +1981,11 @@ export class Engine {
         return null;
       case "tool": {
         if (event.status !== "started") return null;
+        // What the call was given (protocol 48), kept storable whatever its runner sent.
+        const args = event.args?.length ? cutToolArgs(event.args) : null;
         const [row] = await tx
           .insert(messages)
-          .values({ id: newId("msg"), ownerId: await personOf(tx, step.runId), runId: step.runId, stepRunId: step.id, role: "tool", text: event.name })
+          .values({ id: newId("msg"), ownerId: await personOf(tx, step.runId), runId: step.runId, stepRunId: step.id, role: "tool", text: event.name, args })
           .returning();
         out.push({ type: "message", message: messageView(row!) });
         return null;
@@ -2116,6 +2120,7 @@ export class Engine {
     if (event.held) return this.heldTurnEnded(tx, step, out);
     if (event.turnId ? event.turnId !== step.turnId : step.turnId !== null) return null;
     await this.turn(tx, step, "idle", out);
+    await turnEndShown(tx, step, out);
     // A personal turn is one action: its grant ends with it, and the next message starts again with its own.
     if (step.placement?.kind === "personal") await endStepGrants(tx, step.id, "turn-end");
     if (step.start?.interactive && !step.idleSince) await tx.update(stepRuns).set({ idleSince: new Date() }).where(eq(stepRuns.id, step.id));

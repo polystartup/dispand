@@ -1,6 +1,6 @@
 {
-  "id": "436553f5-bb9d-4e58-af08-79420b4396df",
-  "prevId": "b0a293e5-ca8e-45b5-adcc-c552e5bcfbf0",
+  "id": "fc6cea4a-1785-44dd-839b-f43e3efbf43d",
+  "prevId": "6d9fcc09-96d5-4cfa-a7a7-4e115867369c",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -2304,6 +2304,16 @@
           "primaryKey": false,
           "notNull": true
         },
+        "actor_run_id": {
+          "name": "actor_run_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "generated": {
+            "as": "\"actor\"->>'runId'",
+            "type": "stored"
+          }
+        },
         "root_id": {
           "name": "root_id",
           "type": "text",
@@ -2367,9 +2377,9 @@
           "name": "events_writer_idx",
           "columns": [
             {
-              "expression": "(\"actor\"->>'runId')",
+              "expression": "actor_run_id",
+              "isExpression": false,
               "asc": true,
-              "isExpression": true,
               "nulls": "last"
             }
           ],
@@ -3451,12 +3461,24 @@
           "primaryKey": false,
           "notNull": false
         },
+        "args": {
+          "name": "args",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
+        },
+        "ended_at": {
+          "name": "ended_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
         },
         "delivered_at": {
           "name": "delivered_at",
@@ -6485,6 +6507,16 @@
           "primaryKey": false,
           "notNull": false
         },
+        "cause_item_id": {
+          "name": "cause_item_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "generated": {
+            "as": "\"cause\"->>'itemId'",
+            "type": "stored"
+          }
+        },
         "root_id": {
           "name": "root_id",
           "type": "text",
@@ -8526,6 +8558,16 @@
           "primaryKey": false,
           "notNull": false
         },
+        "resume_ended": {
+          "name": "resume_ended",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": false,
+          "generated": {
+            "as": "(\"resume_after_session\"->>'ended')::boolean",
+            "type": "stored"
+          }
+        },
         "event_seq": {
           "name": "event_seq",
           "type": "bigint",
@@ -8651,6 +8693,26 @@
           "type": "jsonb",
           "primaryKey": false,
           "notNull": false
+        },
+        "pending_kind": {
+          "name": "pending_kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "generated": {
+            "as": "\"pending_action\"->>'kind'",
+            "type": "stored"
+          }
+        },
+        "pending_paused": {
+          "name": "pending_paused",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "generated": {
+            "as": "\"pending_action\"->>'paused'",
+            "type": "stored"
+          }
         },
         "placement": {
           "name": "placement",

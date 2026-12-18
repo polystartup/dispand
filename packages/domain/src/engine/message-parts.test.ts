@@ -87,6 +87,60 @@ test("a new message, a tool call or the step's end ends the message under way: i
   expect((c.first as unknown as { streamed: Map<string, unknown> }).streamed.size).toBe(0);
 });
 
+test("a call's row keeps what it was given, and its turn's end shows on the step's latest message, its text whole", async () => {
+  const c = await chat();
+  const rows = async () => c.context.db.select().from(messages).where(eq(messages.runId, c.runId)).orderBy(messages.position);
+  // A runner's values are kept storable whatever it sent.
+  const given = [
+    { name: "file_path", value: "/work/a.txt" },
+    { name: "content", value: "x\u0000y", cut: true as const },
+  ];
+  await c.emit({ type: "tool", name: "Write", status: "started", args: given });
+  await c.emit({ type: "tool", name: "Write", status: "done" });
+  await c.emit({ type: "tool", name: "Read", status: "started" });
+  await c.emit({ type: "text", delta: "Written ", newMessage: true });
+  await c.emit({ type: "text", delta: "and read." });
+  const shown = [
+    { name: "file_path", value: "/work/a.txt" },
+    { name: "content", value: "x\uFFFDy", cut: true },
+  ];
+  const tools = (await rows()).filter((m) => m.role === "tool");
+  expect(tools.map((m) => [m.text, m.args])).toEqual([
+    ["Write", shown],
+    ["Read", null],
+  ]);
+  const { context } = c;
+  const before = (await call(router.jobs.get, { id: c.runId }, { context })).messages;
+  expect(before.filter((m) => m.role === "tool").map((m) => m.args)).toEqual([shown, undefined]);
+  expect(before.some((m) => m.endedAt)).toBe(false);
+
+  await c.emit({ type: "turn-end", turnId: "first" });
+  const ended = (await rows()).filter((m) => m.endedAt);
+  expect(ended.map((m) => m.text)).toEqual(["Written and read."]);
+  // Its readers get it whole, as the transcript has it.
+  expect(c.lastLive()).toMatchObject({ text: "Written and read.", endedAt: ended[0]!.endedAt });
+  const job = await call(router.jobs.get, { id: c.runId }, { context });
+  expect(job.messages.filter((m) => m.endedAt).map((m) => m.text)).toEqual(["Written and read."]);
+
+  // A later turn that adds nothing moves it; a stale end changes nothing.
+  await c.emit({ type: "turn-start", turnId: "second", interruptible: false });
+  await c.emit({ type: "turn-end", turnId: "first" });
+  expect((await rows()).filter((m) => m.endedAt).map((m) => m.endedAt)).toEqual([ended[0]!.endedAt]);
+  await c.emit({ type: "turn-end", turnId: "second" });
+  const moved = (await rows()).filter((m) => m.endedAt);
+  expect(moved.map((m) => m.text)).toEqual(["Written and read."]);
+  expect(moved[0]!.endedAt!.getTime()).toBeGreaterThanOrEqual(ended[0]!.endedAt!.getTime());
+
+  // After the person's next message, a turn that writes nothing (stopped at once) leaves the answer before it as it was.
+  const [{ ownerId }] = (await c.context.db.select({ ownerId: messages.ownerId }).from(messages).where(eq(messages.runId, c.runId)).limit(1)) as [
+    { ownerId: string },
+  ];
+  await c.context.db.insert(messages).values({ id: "msg_next", ownerId, runId: c.runId, stepRunId: c.stepId, role: "user", text: "And now?" });
+  await c.emit({ type: "turn-start", turnId: "third", interruptible: true });
+  await c.emit({ type: "turn-end", turnId: "third" });
+  expect((await rows()).filter((m) => m.endedAt).map((m) => [m.text, m.endedAt])).toEqual([["Written and read.", moved[0]!.endedAt]]);
+});
+
 test("a reader on another engine sees a streaming message whole: snapshot, Job transcript and re-read", async () => {
   const c = await chat();
   const deltas = words(5);

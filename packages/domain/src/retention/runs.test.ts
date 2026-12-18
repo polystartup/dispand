@@ -105,7 +105,7 @@ async function pastRun(
   });
   await db.insert(messages).values([
     { id: `${id}_m1`, runId: id, stepRunId: `${id}_step`, ownerId, role: "user", text: "Pay the salary", files: [{ id: "att_1", name: "payslip.pdf" }] },
-    { id: `${id}_m2`, runId: id, stepRunId: `${id}_step`, role: "assistant", text: "Paid 3000" },
+    { id: `${id}_m2`, runId: id, stepRunId: `${id}_step`, role: "assistant", text: "Paid 3000", endedAt: new Date("2026-01-01T10:00:00Z") },
     {
       id: `${id}_m3`,
       runId: id,
@@ -114,6 +114,7 @@ async function pastRun(
       text: "bank_pay",
       toolCall: { toolCallId: "call_1", turnId: "turn_1", args: { amount: 3000 } } as never,
       result: { kind: "text", text: "ok" } as never,
+      args: [{ name: "amount", value: "3000" }],
     },
   ]);
   await db.insert(messageParts).values({ messageId: `${id}_m2`, text: " and more" });

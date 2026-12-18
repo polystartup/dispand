@@ -16,18 +16,24 @@ export type ToolArg = z.infer<typeof ToolArg>;
 /** The fields that say what a call does, by name: the first one an input has goes first, where a row shows it. */
 const HEADLINE = ["command", "file_path", "notebook_path", "pattern", "query", "url", "path", "description"];
 
+/** JSON this long or shorter is indented: indenting a deeply nested value multiplies its size. */
+const INDENTED_UP_TO = 2_000;
+
 /**
- * A tool call's input as its arguments: its fields in order, its `HEADLINE` field first; anything but an object is
- * one argument, `input`. Not cut: who sends them cuts them (`cutToolArgs`), after taking out what must not show.
+ * A tool call's input as its arguments: its first `MAX_TOOL_ARGS` fields in order, its `HEADLINE` field first; anything
+ * but an object is one argument, `input`. Values not cut: who sends them cuts them (`cutToolArgs`), after taking out
+ * what must not show.
  */
 export function toolArgs(input: unknown): ToolArg[] {
   if (input === undefined || input === null) return [];
   const fields = typeof input === "object" && !Array.isArray(input) ? Object.entries(input as Record<string, unknown>) : [["input", input] as const];
   const head = HEADLINE.find((name) => fields.some(([key]) => key === name));
   const ordered = head ? [...fields.filter(([key]) => key === head), ...fields.filter(([key]) => key !== head)] : fields;
-  return ordered.flatMap(([name, value]) => {
-    const text = typeof value === "string" ? value : JSON.stringify(value, null, 2);
-    return text === undefined ? [] : [{ name, value: text }];
+  return ordered.slice(0, MAX_TOOL_ARGS).flatMap(([name, value]) => {
+    if (typeof value === "string") return [{ name, value }];
+    const json = JSON.stringify(value);
+    if (json === undefined) return [];
+    return [{ name, value: json.length <= INDENTED_UP_TO ? JSON.stringify(value, null, 2) : json }];
   });
 }
 

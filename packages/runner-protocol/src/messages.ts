@@ -55,7 +55,8 @@ export const servedProtocol = (version: number) => version >= OLDEST_PROTOCOL_VE
 export const STEERED_START_PROTOCOL = 46;
 /**
  * The digest `messages.test.ts` computes over the messages' schemas: most changes to them fail that
- * test until this is set again, so whoever makes one decides here whether the version above goes up.
+ * test until this is set again, so whoever makes one bumps `PROTOCOL_VERSION`, and decides here
+ * whether `OLDEST_PROTOCOL_VERSION` goes up with it (a runner before it can't parse or honor the change).
  */
 export const PROTOCOL_DIGEST = "sha256:10acb1c900156d8a2e34331972972811768ba1db934e78c1e0e07c7cd87b9693";
 

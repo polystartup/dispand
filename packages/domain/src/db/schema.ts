@@ -1,5 +1,5 @@
 import type { RememberedPermissions, RememberOffer } from "../agents/remember.ts";
-import type { Answer, QuestionPayload, SessionToolPermissions } from "@dispand/runner-protocol";
+import type { Answer, QuestionPayload, SessionToolPermissions, ToolArg } from "@dispand/runner-protocol";
 import type { NoticeAnswer, NoticePayload } from "../spending/items.ts";
 import type { CloudEvent, RecordToolResult, ToolMessageResult } from "../messages/record-result.ts";
 import type { ChatItem } from "../cloud/model-client.ts";
@@ -1132,7 +1132,11 @@ export const messages = pgTable(
     toolCall: jsonb("tool_call").$type<Pick<RecordToolResult, "toolCallId" | "turnId" | "args">>(),
     /** Authorized display snapshot, or an artifact's reference; legacy and unsuccessful tool messages have none. */
     result: jsonb("result").$type<ToolMessageResult>(),
+    /** A tool message's call as it was given (protocol 48, a cloud call), in order: content, never Audit or telemetry. */
+    args: jsonb("args").$type<ToolArg[]>(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    /** The step's latest message (not the person's) when its turn ended: when Dispand heard of it. */
+    endedAt: timestamp("ended_at", { withTimezone: true }),
     // User messages: when they reached the session (a runner's receipt, protocol 43; the cloud runner's
     // write). Null: resent on recovery.
     deliveredAt: timestamp("delivered_at", { withTimezone: true }),

@@ -263,6 +263,16 @@
   another process). A message takes no more deltas once it reaches `MAX_MESSAGE_TEXT` (16 Mi
   UTF-16 code units), far past any model's answer: it stays one prefix of the reply, and its
   whole text always fits the one value the fold and its readers build.
+- **A call's row and a turn's end:** a tool message keeps what its call was given (`messages.args`,
+  migration 0203): a runner's (protocol 48) or a cloud model's arguments, an ordered list of
+  `{name, value}` (jsonb would reorder an object's keys), at most 30 of them and 10,000 characters
+  each, a value cut there marked `cut`, the one saying what the call does (its command, path or
+  query) first. A cloud call's come in the order its session stored them (PostgreSQL's, as its
+  history is jsonb), and JSON values are indented only while short. They are the conversation's content: every reader of the
+  conversation gets them with the message, retention removes them with its words, and they never
+  reach telemetry, Audit, a push or a log. When a turn ends, the step's latest message but the
+  person's takes `ended_at`, when Dispand heard of the end (a backlog replayed after a lost
+  connection shows that later time; a later turn ending on the same message moves it).
 - **Secrets at rest:** `packages/domain/src/secrets.ts` is the one secret box (the tool headers use it too). `createSecretBox(key)`
   seals with AES-256-GCM and a random 12-byte IV into `v1.<iv>.<ciphertext+tag>` (base64url);
   `seal` and `open` take an AAD, `secretAad(table, rowId, field, origin?)`, which binds the value

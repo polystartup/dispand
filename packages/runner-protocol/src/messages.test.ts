@@ -5,6 +5,7 @@ import { bounded } from "./bounds.ts";
 import {
   HarnessEvent,
   MAX_USAGE_TOKENS,
+  OLDEST_PROTOCOL_VERSION,
   OutputField,
   parseRunnerMessage,
   parseServerMessage,
@@ -563,7 +564,7 @@ test("the messages' schemas hash to PROTOCOL_DIGEST", () => {
   const digest = `sha256:${createHash("sha256").update(text).digest("hex")}`;
   expect(
     digest,
-    `The runner protocol's schemas, or Zod's JSON Schema of them, changed. Unless this change already bumps PROTOCOL_VERSION (now ${PROTOCOL_VERSION}), bump it if a runner built before the change and the server no longer parse or honor each other's messages; then set PROTOCOL_DIGEST in messages.ts to "${digest}"`,
+    `The runner protocol's schemas, or Zod's JSON Schema of them, changed. Unless this change already bumps PROTOCOL_VERSION (now ${PROTOCOL_VERSION}), bump it; and if a runner at the version before can't parse or honor what either side now sends, raise OLDEST_PROTOCOL_VERSION (now ${OLDEST_PROTOCOL_VERSION}) to the new version too, or the hub keeps taking runners that drop those messages. Then set PROTOCOL_DIGEST in messages.ts to "${digest}"`,
   ).toBe(PROTOCOL_DIGEST);
 });
 

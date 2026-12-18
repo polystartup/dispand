@@ -2,6 +2,7 @@ import { desc, eq, getTableColumns, sql } from "drizzle-orm";
 import type { Tx } from "../db/client.ts";
 import { prepared } from "../db/prepared.ts";
 import { messageParts, messages } from "../db/schema.ts";
+import { messageView, type Out } from "./views.ts";
 
 // An assistant message streams as parts (`message_parts`), so each text event writes only its delta;
 // the event that ends the message folds them into `messages.text`. A finished message is one row,
@@ -22,7 +23,7 @@ export const messageText = sql<string>`("messages"."text" || coalesce((select st
 /** A `messages` row with its whole text: `select(messageRow).from(messages)`. */
 export const messageRow = { ...getTableColumns(messages), text: messageText };
 
-const { id, runId, stepRunId, role, createdAt, files, result } = getTableColumns(messages);
+const { id, runId, stepRunId, role, createdAt, files, result, args, endedAt } = getTableColumns(messages);
 /**
  * What a text event reads of its step's last message: what `messageView` shows but the text, and
  * the id of its latest part (as text; null when it has none), which tells whether the engine's own
@@ -36,6 +37,8 @@ export const lastMessage = {
   createdAt,
   files,
   result,
+  args,
+  endedAt,
   latestPart: sql<string | null>`(select max(p."id")::text from "message_parts" p where p."message_id" = "messages"."id")`,
 };
 
@@ -128,4 +131,23 @@ export async function foldParts(tx: Tx, stepRunId: string): Promise<string[]> {
     update "messages" m set "text" = m."text" || folded."text" from folded where m."id" = folded."message_id"
     returning m."id"`);
   return (result as { rows: { id: string }[] }).rows.map((r) => r.id);
+}
+
+/**
+ * A chat's turn ended: the step's latest message shows when, as Dispand heard of it (a later turn that ends on the same
+ * message moves it), and goes to its readers whole. Not when that message is the person's: a turn that wrote nothing
+ * since (stopped at once, a fresh session's empty start) leaves the answer before it as it was. A Job outside a chat
+ * shows no end of its own: its only turn ends hold it at a limit, and it goes on after.
+ */
+export async function turnEndShown(tx: Tx, step: { id: string; start: { interactive: boolean } | null }, out: Out[]): Promise<void> {
+  if (!step.start?.interactive) return;
+  const [latest] = await tx
+    .select({ id: messages.id, role: messages.role })
+    .from(messages)
+    .where(eq(messages.stepRunId, step.id))
+    .orderBy(desc(messages.position))
+    .limit(1);
+  if (!latest || latest.role === "user") return;
+  const [row] = await tx.update(messages).set({ endedAt: new Date() }).where(eq(messages.id, latest.id)).returning(messageRow);
+  if (row) out.push({ type: "message", message: messageView(row) });
 }

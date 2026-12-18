@@ -1,4 +1,4 @@
-import { type Answer, ASK, ID, offersAsk, type QuestionPayload, SHORT, TEXT } from "@dispand/runner-protocol";
+import { type Answer, ASK, cutToolArgs, ID, offersAsk, type QuestionPayload, SHORT, TEXT, toolArgs } from "@dispand/runner-protocol";
 import type { CloudEvent } from "../messages/record-result.ts";
 import { isRecordTool, recordResultOf } from "./record-result.ts";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -930,7 +930,9 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
         return null;
       }
       // Shown once per call: not again when it runs after the owner allowed it.
-      if (!approved) await this.emit(id, {}, recordCall ? { type: "record-start", ...recordCall } : { type: "tool", name: label, status: "started" });
+      const given = cutToolArgs(toolArgs(call.args));
+      const started = { type: "tool" as const, name: label, status: "started" as const, ...(given.length ? { args: given } : {}) };
+      if (!approved) await this.emit(id, {}, recordCall ? { type: "record-start", ...recordCall } : started);
       const ask = async (payload: QuestionPayload, askedKey?: string) => {
         const questionId = newId("cq");
         const event = questionEvent(questionId, payload);
