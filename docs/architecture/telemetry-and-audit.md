@@ -136,7 +136,7 @@
   didn't or when an update's move removes it. Strict permissions (`workspace.setStrictPermissions`): `workspace.strictPermissionsSwitched`, on the
   workspace, by the person who switched them, with `status` `on` or `off`, and none when they were so already. A page the workspace has (`pages/procedures.ts`):
   `page.renamed`, `page.deleted` and `page.restored` (an earlier version made the page again, `pages/versions.ts`), by the person, with its id; a person's own page writes none, and making or changing one is its call's row. `page.used` (`pages/use.ts`): a change the code of a built page
-  made, or tried and was refused or failed, by the person who had it open, with the call's name and, once made, the table, the row or how many rows, or the Job or workflow run it started. **Budgets** (migration 0147): the `budget` family records a budget's life, on the `budget` resource
+  made, or tried and was refused or failed, by the person who had it open, with the call's name and, once made, the table, the row or how many rows, or the Job or workflow run it started; a change's row in the transaction that makes it (`auditCall`), a refused or failed call's after it. **Budgets** (migration 0147): the `budget` family records a budget's life, on the `budget` resource
   (a limit per Job's rows on its Job): `budget.set` (a person sets, changes or removes a budget, a
   limit per Job, the budget time zone or a model's prices; when an agent applied a proposal, the
   person who approved it is the actor and the trace is that of the Job that applied it),

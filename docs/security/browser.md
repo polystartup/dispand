@@ -85,7 +85,7 @@
   An agent started by a page works for the person who has it open but not as them: page code may run as the page opens, so the Job has no
   manager's right and never spends their own subscription.
   A change answers an id (with the cells a new type converts and clears, and a table it made whole), as the rest may be data the page doesn't read, and each one it makes or
-  is refused leaves a `page.used` Audit row with who made it, written after the call: if that write fails, the change stands without its row (the failure is logged and counted, not retried). A read leaves none; a dry run of `fields_retype` (it changes nothing) still does. The card's preview and an artifact in the
+  is refused leaves a `page.used` Audit row with who made it. A change's row is written in the transaction that makes it (`auditCall`, which each procedure a page may call to change something calls, the engine's for a start): if that write fails, the change isn't made. A refused or failed call changed nothing, and its row is written after it (a failure to write that one is logged and counted, not retried). A read leaves none; a dry run of `fields_retype` (it changes nothing) still does. The card's preview and an artifact in the
   chat never reach `pages.use`: they get the examples in their own code.
   An agent with `configure` reads a page's code and powers (`pages_get`) whatever its tables, as every member can: the code holds a row's value only
   if its builder wrote it in, and the guide for agents keeps the workspace's data out of the examples a page holds.
