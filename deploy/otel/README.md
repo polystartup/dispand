@@ -1,9 +1,8 @@
 # Telemetry example
 
 A small stack that receives Dispand's traces, metrics and logs over OTLP/HTTP, added to the
-reference Compose project (run it with `docker compose -f compose.yaml -f otel/compose.yaml up -d`
-from `deploy/`). How to run it, its alerts and traces: see
-[Telemetry and health](../../docs/user/self-hosting/telemetry.md#example-stack).
+reference Compose project. How to run it (with your `compose.override.yaml` too), its alerts and
+traces: see [Telemetry and health](../../docs/user/self-hosting/telemetry.md#example-stack).
 
 | File | What it is |
 | --- | --- |
