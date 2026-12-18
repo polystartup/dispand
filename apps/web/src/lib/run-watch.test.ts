@@ -6,7 +6,7 @@ import type { RunSnapshot } from "./run-state.ts";
 
 vi.mock("./api.ts", async () => (await import("../test/fake-api.ts")).apiModule());
 const { fake } = await import("../test/fake-api.ts");
-const { MAX_RUN_STREAMS, POLL_MS, STREAM_WAIT_MS, refreshRun, useRun, useRunWatch } = await import("./run-watch.ts");
+const { MAX_RUN_STREAMS, POLL_MS, READ_WAIT_MS, STREAM_WAIT_MS, refreshRun, useRun, useRunWatch } = await import("./run-watch.ts");
 
 afterEach(() => {
   cleanup();
@@ -253,6 +253,30 @@ test("a buffered stream recovers from a failed poll when a read succeeds", async
   await act(() => vi.advanceTimersByTimeAsync(POLL_MS));
   expect(hook.result.current).toEqual({ state: snap("run_p"), interrupted: false, syncedAt: Date.now(), unavailable: false });
   expect(fake.runs.stream).toHaveBeenCalledTimes(1);
+});
+
+test("a poll that never answers is given up on, so the page says it is reconnecting", async () => {
+  vi.useFakeTimers();
+  fake.runs.stream.mockImplementation(async (_, options) =>
+    (async function* () {
+      const signal = options!.signal!;
+      await new Promise((_, reject) => signal.addEventListener("abort", () => reject(new Error("aborted"))));
+      yield { type: "snapshot", ...snap("run_h") };
+    })(),
+  );
+  // Held by the same proxy: it answers nothing until it is given up on.
+  fake.runs.get.mockImplementationOnce(
+    (_, options) => new Promise((_, reject) => options!.signal!.addEventListener("abort", () => reject(new Error("aborted")))),
+  );
+  fake.runs.get.mockResolvedValue(snap("run_h"));
+  const hook = renderHook(() => useRunWatch("run_h"));
+  await act(() => vi.advanceTimersByTimeAsync(STREAM_WAIT_MS));
+  expect(hook.result.current.interrupted).toBe(false);
+  await act(() => vi.advanceTimersByTimeAsync(READ_WAIT_MS));
+  expect(hook.result.current).toEqual({ state: null, interrupted: true, syncedAt: null, unavailable: false });
+  await act(() => vi.advanceTimersByTimeAsync(POLL_MS));
+  expect(hook.result.current.state).toEqual(snap("run_h"));
+  expect(hook.result.current.interrupted).toBe(false);
 });
 
 test("a failed final read keeps the last state and retries until reconciled", async () => {
