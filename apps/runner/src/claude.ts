@@ -984,10 +984,10 @@ export async function readToEnd(ctx: {
   finish: (event: HarnessEvent) => void;
   /** The session's id, which its log line names. */
   sessionId: string;
-  /** Whether the session is held: stopped then, its input closes once its cut turn has ended. */
-  held?: () => boolean;
+  /** Held: stopped, its input closes once its cut turn has ended. Finished: it has its last event, so the abort that follows is ours, not a failure. */
+  state: Pick<ClaudeState, "held" | "finished">;
 }) {
-  const { q, read, input, questions, finish, sessionId } = ctx;
+  const { q, read, input, questions, finish, sessionId, state } = ctx;
   try {
     for await (const msg of q) read(msg);
     // The CLI only exits by itself after a result, or once the input is closed.
@@ -996,7 +996,7 @@ export async function readToEnd(ctx: {
     if (!input.isClosed()) finish({ type: "error", message: "the CLI exited before the session finished" });
   } catch (err) {
     // Stopped once held, the input closed: the SDK's iterator then throws after the cut turn's error result, which fails nothing.
-    if (!(ctx.held?.() && input.isClosed())) finish(failure("claude", err, sessionId));
+    if (!state.finished && !(state.held && input.isClosed())) finish(failure("claude", err, sessionId));
   } finally {
     input.close();
     questions.endAll();
@@ -1216,7 +1216,7 @@ export function startClaudeSession(start: ClaudeSessionStart, cwd: string, sessi
     keySource: metering.keySource,
     tasks: holding.tasks,
   });
-  const done = readToEnd({ q, read: messages.read, input, questions, finish, sessionId: start.sessionId, held: () => state.held });
+  const done = readToEnd({ q, read: messages.read, input, questions, finish, sessionId: start.sessionId, state });
 
   return {
     commands: async () => {

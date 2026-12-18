@@ -238,7 +238,15 @@ test.each([
   const input = { isClosed: () => how.closed, close: vi.fn() };
   const questions = { endAll: vi.fn() };
   const messages = [result(), result({ result: "again" })];
-  await readToEnd({ q: stream(messages, "end" in how ? { thrown: how.end } : undefined), read, input, questions, finish, sessionId: "ses_1" });
+  await readToEnd({
+    q: stream(messages, "end" in how ? { thrown: how.end } : undefined),
+    read,
+    input,
+    questions,
+    finish,
+    sessionId: "ses_1",
+    state: { held: false, finished: false },
+  });
   expect(read.mock.calls).toEqual(messages.map((msg) => [msg]));
   if (message === null) expect(finish).not.toHaveBeenCalled();
   else expect(finish).toHaveBeenCalledExactlyOnceWith({ type: "error", message });
@@ -263,7 +271,7 @@ test("held and stopped, the SDK's throw once the input closes after the cut turn
       questions: { endAll: vi.fn() },
       finish,
       sessionId: "ses_1",
-      held: () => held,
+      state: { held, finished: false },
     });
   await run(true);
   expect(finish).not.toHaveBeenCalled();
@@ -271,4 +279,21 @@ test("held and stopped, the SDK's throw once the input closes after the cut turn
   onTestFinished(() => logged.mockRestore());
   await run(false);
   expect(finish).toHaveBeenCalledOnce();
+});
+
+test("the abort that follows the session's last event is no failure and is not logged", async () => {
+  const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+  onTestFinished(() => logged.mockRestore());
+  const finish = vi.fn();
+  await readToEnd({
+    q: stream([result()], { thrown: new Error("Operation aborted") }),
+    read: vi.fn(),
+    input: { isClosed: () => false, close: vi.fn() },
+    questions: { endAll: vi.fn() },
+    finish,
+    sessionId: "ses_1",
+    state: { held: false, finished: true },
+  });
+  expect(finish).not.toHaveBeenCalled();
+  expect(logged).not.toHaveBeenCalled();
 });
