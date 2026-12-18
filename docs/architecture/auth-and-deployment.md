@@ -1,8 +1,9 @@
 # Authentication, gates, the server and deployment
 
-- **Authentication and authorization:** Better Auth (email + password) at `/api/auth`, one
-  owner. Sign-up is disabled: the first-run screen calls `auth.setup`, which creates the owner
-  only while no user exists. Route guards (`getAuthState` server function) send fresh installs
+- **Authentication and authorization:** Better Auth (email + password) at `/api/auth`. The
+  organization has one owner; the owner invites the other people, as managers or members of
+  a workspace (self-hosted installs have one workspace, migration 0109). Sign-up is disabled:
+  the first-run screen calls `auth.setup`, which creates the owner only while no user exists. Route guards (`getAuthState` server function) send fresh installs
   to `/setup` and signed-out visitors to `/login`, with the page's path and search in
   `?redirect` (none for `/`): sign-in goes back there, only to a path of the app
   (`lib/return-path.ts`), else to `/`, which opens a new conversation. A shell's sign-in finishes its own navigation, so follows

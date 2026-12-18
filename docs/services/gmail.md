@@ -15,8 +15,8 @@ two scopes only: `gmail.readonly` (search and read) and `gmail.compose` (drafts 
 What both do and don't do:
 
 - **Actions that run without asking** (when you give the tool to an agent): search, read and
-  draft. Sending, labels, trash and everything else ask you first. A runner tool asks on the
-  runner for every call anyway; there, the list decides only what a poll may read.
+  draft. Sending, labels, trash and everything else ask you first. On a runner, a Job's tool runs the same actions without asking (since runner
+  protocol 14) and asks for the rest; a poll reads only what the list allows.
 - **The poll preset** (Agents → an agent → Triggers → Poll, then pick the tool) starts a Job for
   each new thread in the inbox. A thread is the item: a new reply in a thread a poll has already
   seen starts no Job. Gmail's `after:` takes seconds, so the preset uses `{{lastPollEpoch}}`.

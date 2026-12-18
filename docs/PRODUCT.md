@@ -17,8 +17,10 @@ Status: Prototype
   built-in agent at the top of the sidebar, is a chat with an agent that may work on the data
   and configure the workspace. The business it is told on day one goes in the workspace's
   memory, once its person approves it.
-- **For whom:** a single owner per install who wants to hand recurring business work to AI
-  agents, whatever the business: a law firm, a software studio, a shop.
+- **For whom:** a business that wants to hand recurring work to AI agents, whatever the
+  business: a law firm, a software studio, a shop. An install has one organization with one
+  owner, who invites the other people as managers or members; a self-hosted install is
+  limited to one workspace.
 - **Direction:** agents own their triggers (data events, polled services, schedules, manual
   requests), each firing a bounded Job, and coordinate through business data, events and
   memory.
@@ -100,8 +102,8 @@ Status: Prototype
     later.
     A standard plugin's stdio server is set up as a tool on the runner you pick; that runner runs
     it only once you allow it there, with the `dispand-runner allow-plugin` line its tool's page
-    shows, and again after any update that changes the plugin's files or its command. A conversation started from a chat trigger stays open
-    until it is stopped.
+    shows, and again after any update that changes the plugin's files or its command. A conversation started from a chat trigger completes after 30 minutes
+    idle, or when it is stopped.
   - A run or a Job still going can be **stopped** from its page: its open steps fail with
     "Stopped", its questions expire and its sessions end at once, whatever they were doing. A
     stopped run is never resumed.
@@ -216,7 +218,7 @@ Status: Prototype
   - In a chat, the agent's words are shown formatted (headings, lists, code, emphasis). An
     image shows only when it is a file of the workspace, and a link says where it goes and
     opens only when clicked.
-  - Nothing answers a Question or an Approval for the owner: no timeout, no default. What was
+  - Nothing answers a Question or an Approval for a person: no timeout, no default. What was
     answered stays in the Inbox, with who answered and when.
   - An agent can ask for an approval in its own words before it acts; each request waits for
     its own answer, whatever the agent's permission mode.

@@ -171,7 +171,7 @@ must be proposed again; their grants are not translated implicitly.
 
 Workspace-wide tool availability lives in `tools.disabled`, separate from each agent's
 Run/Ask/Off lists. Catalog defaults seed it at installation; discovery never replaces it.
-`tools.setActionEnabled` is owner-only and excluded from Job tools. Tooling filters disabled
+`tools.setActionEnabled` is a `member` procedure (any member of the workspace may call it) and excluded from Job tools. Tooling filters disabled
 names before producing cloud specs, the Job endpoint, and runner permissions. Disabling
 fans out to live Job and workflow sessions, including skill-only holders. Tool executors
 re-read availability for cached calls, and poll validation reports disabled actions without
