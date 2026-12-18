@@ -12,6 +12,26 @@ export async function rpc<T>(page: Page, path: string, input?: unknown): Promise
   return ((await res.json()) as { json: T }).json;
 }
 
+/** Calls one of the Job's tools on its endpoint, as its CLI session would, with the Job's token. */
+export async function jobTool<T>(page: Page, token: string, name: string, args: unknown): Promise<T> {
+  const res = await page.request.post("/mcp/job", {
+    headers: { authorization: `Bearer ${token}`, accept: "application/json, text/event-stream" },
+    data: { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } },
+  });
+  expect(res.ok(), `${name}: ${res.status()}`).toBe(true);
+  const body = await res.text();
+  // A JSON body, or one server-sent event.
+  const json = body.trimStart().startsWith("{")
+    ? body
+    : body
+        .split("\n")
+        .find((line) => line.startsWith("data: "))!
+        .slice(6);
+  const result = (JSON.parse(json) as { result: { content: { text: string }[]; isError?: boolean } }).result;
+  expect(result.isError, result.content[0]?.text).toBeFalsy();
+  return JSON.parse(result.content[0]!.text) as T;
+}
+
 /**
  * The agent "Writer", for a spec that needs an agent to pick: the one that is there, or a new one on a
  * cloud harness nothing is asked of, so the spec doesn't wait for settings.spec.ts to have made it.

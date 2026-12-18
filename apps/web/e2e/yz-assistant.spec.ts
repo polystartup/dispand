@@ -1,10 +1,7 @@
-import { expect as baseExpect, test, type Page } from "@playwright/test";
+import { expect as baseExpect, test } from "@playwright/test";
 import { FakeRunner } from "./fake-runner.ts";
 import { openApp } from "./session.ts";
-import { rpc, stem } from "./fixtures.ts";
-
-/** The app of the project this spec runs in ("main-1" to "main-4" each have their own). */
-const server = () => test.info().project.use.baseURL!;
+import { jobTool, rpc, stem } from "./fixtures.ts";
 
 // Generous waits: on a loaded machine the run, its stream and the fake runner can each take a few seconds.
 const WAIT_MS = 20_000;
@@ -14,26 +11,6 @@ test.describe.configure({ timeout: 120_000 });
 let runner: FakeRunner | undefined;
 let harnessId: string | undefined;
 test.afterAll(() => runner?.close());
-
-/** Calls one of the Job's tools on its endpoint, as its CLI session would, with the Job's token. */
-async function jobTool<T>(page: Page, token: string, name: string, args: unknown): Promise<T> {
-  const res = await page.request.post(`${server()}/mcp/job`, {
-    headers: { authorization: `Bearer ${token}`, accept: "application/json, text/event-stream" },
-    data: { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } },
-  });
-  expect(res.ok(), `${name}: ${res.status()}`).toBe(true);
-  const body = await res.text();
-  // A JSON body, or one server-sent event.
-  const json = body.trimStart().startsWith("{")
-    ? body
-    : body
-        .split("\n")
-        .find((line) => line.startsWith("data: "))!
-        .slice(6);
-  const result = (JSON.parse(json) as { result: { content: { text: string }[]; isError?: boolean } }).result;
-  expect(result.isError, result.content[0]?.text).toBeFalsy();
-  return JSON.parse(result.content[0]!.text) as T;
-}
 
 test("a conversation started in the sidebar reaches its Job", async ({ page }) => {
   await openApp(page);

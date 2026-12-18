@@ -101,6 +101,7 @@ export function InboxRow({ onNavigate }: { onNavigate: () => void }) {
     >
       <Inbox size={17} className="text-accent" aria-hidden />
       <span className="flex-1">{t("inbox.label")}</span>
+      {/* Read with the count as two words, "Inbox 1", as its name says them (WCAG's label in name). */}{" "}
       {unknown && <span aria-hidden className="size-2 rounded-full bg-danger" />}
       {pending > 0 && (
         <span
