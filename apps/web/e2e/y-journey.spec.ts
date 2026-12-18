@@ -1,4 +1,5 @@
 import { expect as baseExpect, test } from "@playwright/test";
+import { AUDIT_SENTINELS } from "./audit.ts";
 import { FakeRunner } from "./fake-runner.ts";
 import { expectBadgeMatchesCount, pendingIds, rpc, stem } from "./fixtures.ts";
 import { openApp } from "./session.ts";
@@ -107,10 +108,16 @@ test("a chat widget on a page: inline question, confirmation, then the next step
   runner.emit(start.sessionId, { type: "text", delta: "Hi! Let's " });
   runner.emit(start.sessionId, { type: "text", delta: "find an idea." });
   await expect(chat.getByText("Hi! Let's find an idea.")).toBeVisible();
-  runner.emit(start.sessionId, { type: "tool", name: "WebSearch", status: "started" });
+  const searched = `newsletter ideas ${AUDIT_SENTINELS.callArgument}`;
+  runner.emit(start.sessionId, { type: "tool", name: "WebSearch", status: "started", args: [{ name: "query", value: searched }] });
   // The words and the tool's trace are the turn's work: a line, collapsed.
   await chat.getByRole("button", { name: /^Worked for/ }).click();
   await expect(chat.getByText("WebSearch")).toBeVisible();
+  // Its row says what it searched, and opens to it (zzz-telemetry.spec.ts: never in telemetry or Audit).
+  const search = chat.getByRole("button", { name: /^WebSearch/ });
+  await search.click();
+  await expect(search).toHaveAttribute("aria-expanded", "true");
+  await expect(chat.locator("dd", { hasText: searched })).toBeVisible();
   await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
   const example =
     "## A starting point\n\n" +

@@ -522,7 +522,18 @@ test("the chat picker selects its conversation's harness and model; chat fills d
     // The session starts before the chat's first message is persisted and delivered.
     expect(await settingsRunner.waitFor("session.send", WAIT_MS)).toMatchObject({ sessionId: start.sessionId, text: "Use the selected harness and model." });
     settingsRunner.emit(start.sessionId, { type: "tool", name: "Read workspace", status: "started" });
-    settingsRunner.emit(start.sessionId, { type: "tool", name: "Inspect settings", status: "started" });
+    // A call's row says what it ran; opened, a long value wraps rather than scrolling sideways (the widths below).
+    const inspect =
+      "dispand settings inspect --workspace current --include agents,harnesses,runners,tools --format=table --output=/tmp/dispand/settings-inspection/workspace-current-agents-harnesses-runners-tools.txt";
+    settingsRunner.emit(start.sessionId, {
+      type: "tool",
+      name: "Inspect settings",
+      status: "started",
+      args: [
+        { name: "command", value: inspect },
+        { name: "description", value: "List the workspace's agents and their settings" },
+      ],
+    });
     settingsRunner.emit(start.sessionId, { type: "text", delta: "Using your selected settings." });
     await expect(chat.getByText("Using your selected settings.")).toBeVisible();
     const activity = chat.getByRole("button", { name: /^Worked for/ });
@@ -535,6 +546,12 @@ test("the chat picker selects its conversation's harness and model; chat fills d
     await expect(chat.getByText("Inspect settings", { exact: true })).toBeVisible();
     await page.keyboard.press("Space");
     await expect(activity).toHaveAttribute("aria-expanded", "false");
+    await activity.click();
+    const call = chat.getByRole("button", { name: /^Inspect settings\s*dispand settings inspect/ });
+    await expect(call).toHaveAttribute("aria-expanded", "false");
+    await call.click();
+    await expect(chat.getByText("List the workspace's agents and their settings", { exact: true })).toBeVisible();
+    await expect(chat.locator("dd", { hasText: "workspace-current-agents" })).toBeVisible();
 
     await chat.getByText("Using your selected settings.", { exact: true }).evaluate((element) => {
       const range = document.createRange();

@@ -1,10 +1,10 @@
 import type { ToolCallMessagePartComponent } from "@assistant-ui/react";
 import { ChevronRight, FileText, Globe, Pencil, SquareTerminal, Wrench } from "lucide-react";
 import { Collapsible } from "radix-ui";
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useEffect, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useFormat } from "../../lib/format.ts";
-import type { WorkArgs, WorkStep } from "../../lib/assistant-runtime.ts";
+import type { CallArg, WorkArgs, WorkStep } from "../../lib/assistant-runtime.ts";
 
 // A turn's work as the thread shows it: while the agent works, a line counting up with the steps so
 // far under it; once it is done, the same line as a quiet disclosure, collapsed, over the steps.
@@ -43,6 +43,80 @@ function Summary({ traces }: { traces: WorkStep[] }) {
   return <p className="text-[13px] text-muted">{text.charAt(0).toUpperCase() + text.slice(1)}</p>;
 }
 
+/** A value past this many characters or lines shows its start, the rest one click away. */
+const LONG_CHARS = 400;
+const LONG_LINES = 6;
+
+/** One argument of a call: its name over its value, whole or its start, and whether Dispand kept only part of it. */
+function Arg({ arg }: { arg: CallArg }) {
+  const { t } = useTranslation("chat");
+  const format = useFormat();
+  const [all, setAll] = useState(false);
+  const id = useId();
+  const lines = arg.value.split("\n");
+  const long = arg.value.length > LONG_CHARS || lines.length > LONG_LINES;
+  const shown = long && !all ? `${lines.slice(0, LONG_LINES).join("\n").slice(0, LONG_CHARS)}…` : arg.value;
+  const chars = format.number(arg.value.length);
+  return (
+    <div className="flex min-w-0 flex-col">
+      <dt className="text-[12px] text-muted">{arg.name}</dt>
+      <dd className="min-w-0">
+        <span id={id} className="block whitespace-pre-wrap font-mono text-[12px] text-fg [overflow-wrap:anywhere]">
+          {shown}
+        </span>
+        {long && (
+          <button
+            type="button"
+            aria-expanded={all}
+            aria-controls={id}
+            onClick={() => setAll(!all)}
+            className="min-h-11 rounded text-[12px] text-accent hover:underline focus-visible:outline-2 focus-visible:outline-accent"
+          >
+            {all ? t("argShowLess") : t("argShowAll", { chars })}
+          </button>
+        )}
+        {arg.cut && (all || !long) && <p className="text-[12px] text-muted">{t("argKept", { chars })}</p>}
+      </dd>
+    </div>
+  );
+}
+
+/**
+ * A tool call's row: its kind's icon and its name, whole. One with arguments is a button, collapsed, its first argument
+ * on the line; open, every argument in its order. A row from before them (or an older runner's) has nothing to open.
+ */
+function Call({ trace }: { trace: WorkStep }) {
+  const Icon = KINDS[kindOf(trace.text)].icon;
+  if (!trace.args?.length)
+    return (
+      <li className="flex min-w-0 items-start gap-2 text-[13px] text-faint">
+        <Icon size={14} className="mt-0.5 shrink-0" aria-hidden />
+        <span className="min-w-0 [overflow-wrap:anywhere]">{trace.text}</span>
+      </li>
+    );
+  // Its first line, enough to fill a row: the button's name stays short.
+  const headline = trace.args[0]!.value.split("\n", 1)[0]!.slice(0, 200);
+  return (
+    <li className="min-w-0">
+      <Collapsible.Root>
+        <Collapsible.Trigger className="group flex min-h-11 w-full min-w-0 items-center gap-2 rounded text-left text-[13px] text-faint hover:text-fg focus-visible:outline-2 focus-visible:outline-accent">
+          <Icon size={14} className="shrink-0" aria-hidden />
+          <span className="max-w-full shrink-0 [overflow-wrap:anywhere]">{trace.text}</span>
+          <span className="min-w-0 flex-1 truncate font-mono text-[12px] text-muted">{headline}</span>
+          <ChevronRight size={14} aria-hidden className="shrink-0 motion-safe:transition-transform group-data-[state=open]:rotate-90" />
+        </Collapsible.Trigger>
+        <Collapsible.Content className="pb-2 pl-6">
+          <dl className="flex flex-col gap-2">
+            {trace.args.map((arg, i) => (
+              <Arg key={`${i}:${arg.name}`} arg={arg} />
+            ))}
+          </dl>
+        </Collapsible.Content>
+      </Collapsible.Root>
+    </li>
+  );
+}
+
 /** The steps in order: the agent's words as they came, each run of tool calls under its summary. */
 function Steps({ steps }: { steps: WorkStep[] }) {
   const blocks: ReactNode[] = [];
@@ -63,17 +137,9 @@ function Steps({ steps }: { steps: WorkStep[] }) {
       <div key={run[0]!.id} className="flex flex-col gap-1">
         <Summary traces={run} />
         <ul className="flex flex-col gap-1">
-          {run.map((trace) => {
-            const Icon = KINDS[kindOf(trace.text)].icon;
-            return (
-              <li key={trace.id} className="flex min-w-0 items-center gap-2 text-[13px] text-faint">
-                <Icon size={14} className="shrink-0" aria-hidden />
-                <span className="min-w-0 truncate" title={trace.text}>
-                  {trace.text}
-                </span>
-              </li>
-            );
-          })}
+          {run.map((trace) => (
+            <Call key={trace.id} trace={trace} />
+          ))}
         </ul>
       </div>,
     );

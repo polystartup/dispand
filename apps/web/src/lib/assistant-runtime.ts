@@ -26,7 +26,9 @@ type Queued = RunSnapshot["queue"][number];
 export const TRACE_TOOL = "dispand_trace";
 /** A turn's work: the agent's interim words and tool traces in order, and the turn's span (`groupWork`). */
 export const WORK_TOOL = "dispand_work";
-export type WorkStep = { id: string; kind: "text" | "trace"; text: string };
+/** What a call was given, in its order (protocol 48, a cloud call): none on older rows. */
+export type CallArg = NonNullable<Message["args"]>[number];
+export type WorkStep = { id: string; kind: "text" | "trace"; text: string; args?: CallArg[] };
 export type WorkArgs = { from: number; to: number; live: boolean; steps: WorkStep[] };
 /** A saved, authorized rows_get result; its values already carry display labels. */
 export const RECORD_TOOL = "rows_get";
@@ -50,7 +52,15 @@ export const questionMessageId = (questionId: string) => `q:${questionId}`;
 // row it changes (`applyRunEvent`), so the rest of a long conversation is not built again.
 const converted = new WeakMap<object, ThreadMessageLike>();
 
+/** When the turn a row ended ended (`messages.ended_at`), for the line beside Copy and the work's span. */
+const endedOf = (m: ThreadMessageLike) => m.metadata?.custom?.endedAt as number | undefined;
+
 function ofMessage(m: Message): ThreadMessageLike {
+  const ended = m.endedAt ? { metadata: { custom: { endedAt: new Date(m.endedAt).getTime() } } } : {};
+  return { ...converting(m), ...ended };
+}
+
+function converting(m: Message): ThreadMessageLike {
   const createdAt = new Date(m.createdAt);
   if (m.role === "tool") {
     if (m.result && "artifactId" in m.result)
@@ -78,7 +88,9 @@ function ofMessage(m: Message): ThreadMessageLike {
       id: m.id,
       role: "assistant",
       createdAt,
-      content: [{ type: "tool-call", toolCallId: m.id, toolName: TRACE_TOOL, args: { text: m.text }, result: "done" }],
+      content: [
+        { type: "tool-call", toolCallId: m.id, toolName: TRACE_TOOL, args: { text: m.text, ...(m.args?.length ? { args: m.args } : {}) }, result: "done" },
+      ],
     };
   }
   // An input of Dispand's (a setup's step done), not the owner's: it has no sender.
@@ -204,7 +216,7 @@ export function threadMessages(run: RunSnapshot | null, chatStepId: string | und
   );
 }
 
-type Part = { type: string; toolName?: string; text?: string; args?: { text?: string; questionId?: string } };
+type Part = { type: string; toolName?: string; text?: string; args?: { text?: string; questionId?: string; args?: CallArg[] } };
 const partsOf = (m: ThreadMessageLike) => (m.role === "assistant" && Array.isArray(m.content) ? (m.content as Part[]) : []);
 const isTrace = (m: ThreadMessageLike) => partsOf(m).length > 0 && partsOf(m).every((p) => p.type === "tool-call" && p.toolName === TRACE_TOOL);
 const isText = (m: ThreadMessageLike) => partsOf(m).length === 1 && partsOf(m)[0]!.type === "text";
@@ -263,15 +275,25 @@ function groupWork(messages: ThreadMessageLike[], live: boolean, startedAt: numb
       .filter((m) => m !== answer)
       .map((m): WorkStep => {
         const part = partsOf(m)[0]!;
-        return isTrace(m) ? { id: String(m.id), kind: "trace", text: part.args?.text ?? "" } : { id: String(m.id), kind: "text", text: part.text ?? "" };
+        if (!isTrace(m)) return { id: String(m.id), kind: "text", text: part.text ?? "" };
+        return { id: String(m.id), kind: "trace", text: part.args?.text ?? "", ...(part.args?.args ? { args: part.args.args } : {}) };
       });
+    // The turn's end as Dispand heard of it, once it has ended: the span runs to it.
+    const ends = running ? [] : rows.flatMap((m) => endedOf(m) ?? []);
+    const ended = ends.length ? Math.max(...ends) : undefined;
     if (!steps.length && !running) out.push(answer ?? last);
     else {
       const content = [
-        workPart(String(first.id), { from: since ?? timeOf(first), to: timeOf(last), live: running, steps }),
+        workPart(String(first.id), { from: since ?? timeOf(first), to: ended ?? timeOf(last), live: running, steps }),
         ...(answer ? partsOf(answer) : []),
       ];
-      out.push({ id: first.id, role: "assistant", createdAt: first.createdAt, content: content as never });
+      out.push({
+        id: first.id,
+        role: "assistant",
+        createdAt: first.createdAt,
+        content: content as never,
+        ...(ended === undefined ? {} : { metadata: { custom: { endedAt: ended } } }),
+      });
     }
     rows = [];
   };

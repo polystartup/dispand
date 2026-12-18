@@ -548,6 +548,69 @@ test("a turn's work folds into one quiet line; its answer and a question stay ou
   expect(screen.getByText("Here is the result, updated.")).toBeTruthy();
 });
 
+test("a call's row opens to what it was given; a long value shows its start, the rest a click away; an older row has nothing to open", async () => {
+  const content = "line\n".repeat(20) + "x".repeat(500);
+  const { user } = mount(
+    run([
+      message("m0", "user", "Go", 0),
+      {
+        ...message("m1", "tool", "Bash", 1),
+        args: [
+          { name: "command", value: "pnpm test" },
+          { name: "description", value: "Run the tests" },
+        ],
+      },
+      {
+        ...message("m2", "tool", "Write", 2),
+        args: [
+          { name: "file_path", value: "/work/notes.md" },
+          { name: "content", value: content, cut: true },
+        ],
+      },
+      message("m3", "tool", "Read", 3),
+      message("m4", "assistant", "Done.", 74),
+    ]),
+  );
+  await user.click(screen.getByRole("button", worked));
+  // Collapsed, each says what it did on its line.
+  const bash = screen.getByRole("button", { name: /^Bash\s*pnpm test/ });
+  expect(bash.getAttribute("aria-expanded")).toBe("false");
+  expect(screen.queryByText("Run the tests")).toBeNull();
+  await user.click(bash);
+  expect(bash.getAttribute("aria-expanded")).toBe("true");
+  expect(screen.getByText("description")).toBeTruthy();
+  expect(screen.getByText("Run the tests")).toBeTruthy();
+  // Rows open on their own.
+  await user.click(screen.getByRole("button", { name: /^Write\s*\/work\/notes\.md/ }));
+  expect(bash.getAttribute("aria-expanded")).toBe("true");
+  const showAll = screen.getByRole("button", { name: "Show all · 600 characters" });
+  expect(screen.queryByText("Dispand kept the first 600 characters.")).toBeNull();
+  await user.click(showAll);
+  expect(showAll.textContent).toBe("Show less");
+  expect(document.getElementById(showAll.getAttribute("aria-controls")!)!.textContent).toBe(content);
+  expect(screen.getByText("Dispand kept the first 600 characters.")).toBeTruthy();
+  // A row from before arguments were kept is its name alone.
+  expect(screen.getByText("Read").closest("button")).toBeNull();
+});
+
+test("a turn shows when it ended beside its answer's Copy, the full time on hover, and its work runs to that end", async () => {
+  const ended = (when: Date) =>
+    run([message("m0", "user", "Go", 0), message("m1", "tool", "Bash", 1), { ...message("m2", "assistant", "Done.", 74), endedAt: when }]);
+  const { update } = mount(ended(at(80)));
+  expect(screen.getByRole("button", worked).textContent).toBe("Worked for 1 min 20 s");
+  const time = document.querySelector("time")!;
+  expect(time.getAttribute("datetime")).toBe(at(80).toISOString());
+  expect(time.textContent).toMatch(/^Ended Jan 1, /);
+  expect(time.getAttribute("title")).toMatch(/2026/);
+  // Today: its time alone.
+  const now = new Date();
+  update(ended(now));
+  expect(document.querySelector("time")!.textContent).toBe(`Ended ${new Intl.DateTimeFormat("en", { timeStyle: "short" }).format(now)}`);
+  // Not ended yet: nothing.
+  update(run([message("m0", "user", "Go", 0), message("m2", "assistant", "Done.", 74)]));
+  expect(document.querySelector("time")).toBeNull();
+});
+
 test("words with no work before them have no line", () => {
   mount(run([message("m0", "user", "Hi", 0), message("m1", "assistant", "Hello", 1)]));
   expect(screen.queryByRole("button", worked)).toBeNull();
