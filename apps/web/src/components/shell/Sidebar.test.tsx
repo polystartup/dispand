@@ -81,7 +81,7 @@ test.each([
     );
     const nav = within(screen.getByRole("navigation"));
     await nav.findByRole("link", { name: "Support" });
-    expect([...screen.getByRole("navigation").querySelectorAll("button,a")].map((el) => el.textContent)).toEqual([fresh, inbox + "2", "Orders", "Support"]);
+    expect([...screen.getByRole("navigation").querySelectorAll("button,a")].map((el) => el.textContent)).toEqual([fresh, inbox + " 2", "Orders", "Support"]);
     expect(nav.queryByRole("heading", { name: "Pages" })).toBeNull();
     await user.click(screen.getByRole("button", { name: search }));
     expect(onSearch).toHaveBeenCalledOnce();

@@ -116,7 +116,6 @@ let made:
       harnessName: string;
       skillName: string;
       runnerName: string;
-      runnerId: string;
       toolName: string;
       stemId: string;
       teammate: string;
@@ -148,7 +147,7 @@ function seed(page: Page) {
     // A runner online (paired by a fake one, which needs a page on the app) and a tool whose actions are listed.
     const runnerName = `${name} runner`;
     await page.goto("/help");
-    const { runnerId, pairingCode } = await rpc<{ runnerId: string; pairingCode: string }>(page, "runners/create", { name: runnerName });
+    const { pairingCode } = await rpc<{ pairingCode: string }>(page, "runners/create", { name: runnerName });
     runner = await FakeRunner.pair(page, pairingCode);
     mcp = await startFakeMcp([{ name: "search_cases", description: "Search the cases", annotations: { readOnlyHint: true } }]);
     const toolName = `${name} tool`;
@@ -194,7 +193,6 @@ function seed(page: Page) {
       harnessName,
       skillName,
       runnerName,
-      runnerId,
       toolName,
       stemId,
       teammate,
@@ -705,8 +703,12 @@ for (const scheme of ["light", "dark"] as const) {
     });
 
     test("a proposal's card in Stem's chat has none", async ({ page }) => {
-      const { name, runnerId, stemId } = await seed(page);
-      // Stem on a Claude Code harness of the scan's runner: its chat's session starts there, and asks to approve a proposal.
+      const { name, stemId } = await seed(page);
+      // Stem on a Claude Code harness of a runner of its own: its chat's session starts there, and asks to approve a proposal.
+      // The runner goes offline after the scan, so the tests after this one don't see a Claude Code harness online.
+      await page.goto("/help");
+      const { runnerId, pairingCode } = await rpc<{ runnerId: string; pairingCode: string }>(page, "runners/create", { name: `${name} proposal ${scheme}` });
+      const own = await FakeRunner.pair(page, pairingCode);
       const harness = await rpc<{ id: string }>(page, "harnesses/create", {
         name: `${name} CLI ${scheme}`,
         runnerId,
@@ -726,24 +728,28 @@ for (const scheme of ["light", "dark"] as const) {
       const chat = page.getByRole("region", { name: "Stem" });
       await chat.getByLabel("Message", { exact: true }).fill("Let the runner work on two sessions at once.");
       await chat.getByRole("button", { name: "Send" }).click();
-      const { start } = await runner!.waitFor("session.start", 20_000);
-      const { proposalId } = await jobTool<{ proposalId: string }>(page, start.jobToken!, "propose", {
-        outcome: "Two sessions at once",
-        difference: "The runner works on two sessions at once once approved.",
-        items: [{ tool: "harnesses_set_limit", input: { id: harness.id, maxWorking: 2 } }],
-      });
-      runner!.emit(start.sessionId, {
-        type: "question",
-        questionId: `rq_axe_${scheme}`,
-        payload: {
-          kind: "permission",
-          toolName: "request_approval",
-          input: { message: "May the harness work on two at once?", proposal: proposalId },
-          canAlwaysAllow: false,
-        },
-      });
-      await expect(chat.getByRole("region", { name: "Proposal" }).getByRole("button", { name: "Approve", exact: true })).toBeVisible({ timeout: 20_000 });
-      await scanned(page);
+      try {
+        const { start } = await own.waitFor("session.start", 20_000);
+        const { proposalId } = await jobTool<{ proposalId: string }>(page, start.jobToken!, "propose", {
+          outcome: "Two sessions at once",
+          difference: "The runner works on two sessions at once once approved.",
+          items: [{ tool: "harnesses_set_limit", input: { id: harness.id, maxWorking: 2 } }],
+        });
+        own.emit(start.sessionId, {
+          type: "question",
+          questionId: `rq_axe_${scheme}`,
+          payload: {
+            kind: "permission",
+            toolName: "request_approval",
+            input: { message: "May the harness work on two at once?", proposal: proposalId },
+            canAlwaysAllow: false,
+          },
+        });
+        await expect(chat.getByRole("region", { name: "Proposal" }).getByRole("button", { name: "Approve", exact: true })).toBeVisible({ timeout: 20_000 });
+        await scanned(page);
+      } finally {
+        own.close();
+      }
     });
 
     test("an agent's, Stem's, a table's and a workflow's pages have none", async ({ page }) => {
