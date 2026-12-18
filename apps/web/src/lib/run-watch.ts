@@ -11,6 +11,8 @@ export const MAX_RUN_STREAMS = 3;
 export const POLL_MS = 3000;
 /** A stream that sends nothing this long is held back on the way (a buffering proxy): the run is polled instead. */
 export const STREAM_WAIT_MS = 5000;
+/** A poll that gets no answer this long counts as lost (the same proxy may hold it): the page says it is reconnecting. */
+export const READ_WAIT_MS = 5000;
 
 /**
  * A run as its watch knows it. `syncedAt`: when the server last sent it (a snapshot, an event or a
@@ -118,14 +120,21 @@ async function watch(runId: string, entry: Entry) {
       lost(entry);
       await sleep(next.delayMs, signal);
     } else {
+      const read = new AbortController();
+      const stop = () => read.abort();
+      signal.addEventListener("abort", stop, { once: true });
+      const timer = setTimeout(stop, READ_WAIT_MS);
       try {
-        received(entry, await api.runs.get({ runId }, { signal }));
+        received(entry, await api.runs.get({ runId }, { signal: read.signal }));
         attempt = -1;
         if (runOver(entry.value.state)) return;
       } catch (err) {
         if (signal.aborted) return;
         if (refused(err)) return refuse(entry);
         lost(entry);
+      } finally {
+        clearTimeout(timer);
+        signal.removeEventListener("abort", stop);
       }
       await sleep(POLL_MS, signal);
     }

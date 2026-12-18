@@ -56,7 +56,7 @@ test("a conversation started in the sidebar reaches its Job", async ({ page }) =
   // The page read Stem's absence before it was started: a new load reads it.
   await openApp(page);
   const sidebar = page.getByRole("navigation", { name: "Main" });
-  await sidebar.getByRole("button", { name: "New conversation", exact: true }).click();
+  await sidebar.getByRole("link", { name: "New conversation", exact: true }).click();
   await expect(page).toHaveURL(/\/assistant\?run=new$/);
 
   const chat = page.getByRole("region", { name: "Stem" });

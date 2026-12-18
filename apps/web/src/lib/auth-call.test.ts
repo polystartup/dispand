@@ -34,6 +34,15 @@ test("authErrorMessage maps statuses to client-safe text, in the page's language
   expect(authErrorMessage(fr, new AuthCallError(401))).toBe("E-mail ou mot de passe incorrect.");
 });
 
+test("signOut names the workspace the person leaves from in a header, for the server to save", async () => {
+  client.signOut.mockResolvedValue({ data: {}, error: null });
+  await signOut("ws_b");
+  expect(client.signOut).toHaveBeenLastCalledWith({ fetchOptions: { headers: { "x-last-workspace": "ws_b" } } });
+  await signOut();
+  expect(client.signOut).toHaveBeenLastCalledWith(undefined);
+  client.signOut.mockReset();
+});
+
 test("signOut tells the other tabs once the session has ended, and not when it hasn't", async () => {
   const heard = vi.fn();
   const channel = new BroadcastChannel("dispand-sign-out");

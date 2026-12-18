@@ -36,7 +36,7 @@ test("a saved French wins over an English browser, from the first server render 
     await expect(page.getByRole("menuitemradio", { name: "Français" })).toBeChecked();
     await page.keyboard.press("ArrowLeft");
     await page.keyboard.press("Escape");
-    await expect(page.getByRole("navigation", { name: "Principal" }).getByRole("button", { name: "Nouvelle conversation", exact: true })).toBeVisible();
+    await expect(page.getByRole("navigation", { name: "Principal" }).getByRole("link", { name: "Nouvelle conversation", exact: true })).toBeVisible();
     await expect(page.locator("html")).toHaveAttribute("lang", "fr");
 
     const english = await firstRender(page, "en");
