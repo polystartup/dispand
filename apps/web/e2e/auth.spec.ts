@@ -18,7 +18,7 @@ test("the shell has its pages, the theme survives a reload, and sign-in returns 
   await expect(page).toHaveURL(/\/assistant\?run=new$/);
   const sidebar = page.getByRole("navigation", { name: "Main" });
   await expect(sidebar.getByRole("link", { name: "New conversation", exact: true })).toBeVisible();
-  await expect(sidebar.getByRole("button", { name: /^Inbox/ })).toBeVisible();
+  await expect(sidebar.getByRole("link", { name: /^Inbox/ })).toBeVisible();
   await expect(sidebar.getByRole("link", { name: "View All" })).toHaveAttribute("href", "/work");
   await expect(page.getByText("One API key and we can start chatting.")).toBeVisible();
 

@@ -6,8 +6,21 @@ import { afterEach, expect, onTestFinished, test, vi } from "vitest";
 vi.mock("../../lib/api.ts", async () => (await import("../../test/fake-api.ts")).apiModule());
 const { fake } = await import("../../test/fake-api.ts");
 const { questionRow } = await import("../../test/fixtures.ts");
-const navigate = vi.hoisted(() => vi.fn());
-vi.mock("@tanstack/react-router", () => ({ useNavigate: () => navigate }));
+vi.mock("@tanstack/react-router", () => ({
+  Link: ({ to, onClick, children, ...rest }: { to: string; onClick?: () => void; children: React.ReactNode }) => (
+    <a
+      href={to}
+      onClick={(event) => {
+        // jsdom doesn't navigate.
+        event.preventDefault();
+        onClick?.();
+      }}
+      {...rest}
+    >
+      {children}
+    </a>
+  ),
+}));
 const { InboxRow, usePendingQuestionsStream } = await import("./NotificationsBell.tsx");
 const { orpc } = await import("../../lib/api.ts");
 
@@ -88,7 +101,7 @@ test("the count follows an item asked, answered and expired, and says so in the 
   fake.questions.list.mockResolvedValue([]);
   const push = streamed();
   renderBell();
-  const bell = () => screen.getByRole("button", { name: /^Inbox/ });
+  const bell = () => screen.getByRole("link", { name: /^Inbox/ });
   expect(bell().getAttribute("aria-label")).toBe("Inbox");
   push(1);
   await waitFor(() => expect(badge()).toBe("1"));
@@ -126,8 +139,10 @@ test("the bell opens the Inbox and closes the sheet it is in", async () => {
   streamed();
   const onNavigate = vi.fn();
   renderBell(onNavigate);
-  fireEvent.click(await screen.findByRole("button", { name: "Inbox, 2 waiting" }));
-  expect(navigate).toHaveBeenCalledWith({ to: "/inbox" });
+  const inbox = await screen.findByRole("link", { name: "Inbox, 2 waiting" });
+  // A link: a click before the page is hydrated still goes there.
+  expect(inbox.getAttribute("href")).toBe("/inbox");
+  fireEvent.click(inbox);
   expect(onNavigate).toHaveBeenCalledOnce();
 });
 

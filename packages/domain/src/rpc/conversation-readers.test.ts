@@ -17,6 +17,12 @@ import { type Ids, readBy, readByJob, READERS, telling, TOOL_READERS } from "./t
 // Two ways out aren't procedures: a notification, which names its agent and kind to the addressee alone (`push/sender.ts`),
 // and the link back from a person's own sign-in (`conversationPath`, `tools/oauth.ts`).
 
+// Each test reads every procedure and tool, as each of three people and four Jobs, again after every change of what is shared: about
+// 270 calls of 15 ms each time, and the first test does it 16 times. It takes 50 s and 30 s on a development machine with another suite running; a slower runner or a
+// PostgreSQL server is a few times that, past the 60 s default. No call is slow on its own, so there is nothing to cut without
+// dropping a reader, a person or a state: this is three times the measure.
+const SLOW = 180_000;
+
 type Context = Awaited<ReturnType<typeof ownerContext>>;
 /** These read something, never of a run: by why. */
 const OTHERS: Record<string, string[]> = {
@@ -200,7 +206,7 @@ async function setup() {
 
 test(
   "conversation readers › nobody else reads a private conversation by any of them; shared, that one alone opens; no longer shared, none again",
-  { timeout: 600_000 },
+  { timeout: SLOW },
   async () => {
     const s = await setup();
     const { lantern, all, memory } = s;
@@ -286,7 +292,7 @@ test(
 // A read is several statements, and the access check is one of them: between any two, its person may stop sharing and go on.
 test(
   "conversation readers › a colleague's read under way when its person stops sharing gives nothing written after, wherever it was",
-  { timeout: 600_000 },
+  { timeout: SLOW },
   async () => {
     const s = await setup();
     const { ana, bo, db, lantern, owner } = s;
