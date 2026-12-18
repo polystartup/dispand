@@ -1,0 +1,146 @@
+---
+title: Install with Docker Compose
+description: Start Dispand and PostgreSQL with the reference Compose project, then create the owner account on your first visit.
+editions: [self-hosted]
+sidebar:
+  order: 2
+---
+
+This page installs Dispand on one host that runs Docker Compose. You finish with an owner account
+and an empty workspace.
+
+You need Docker with the Compose plugin (2.24.4 or later), `openssl` to make secrets, and a reverse proxy for HTTPS
+(you set it up in step 5).
+
+## Install
+
+1. Get the reference Compose project. It is the `deploy` folder of the repository:
+
+   ```sh
+   git clone https://github.com/polystartup/dispand.git
+   cd dispand/deploy
+   ```
+
+2. Write a `.env` file next to `compose.yaml`. Replace `dispand.example.com` with the name you
+   serve Dispand at, without `https://`:
+
+   ```sh
+   [ -e .env ] || cat > .env <<EOF
+   DISPAND_HOST=dispand.example.com
+   DISPAND_AUTH_SECRET=$(openssl rand -base64 32)
+   DISPAND_SECRET_KEY=$(openssl rand -base64 32)
+   DISPAND_SETUP_CODE=$(openssl rand -base64 24)
+   DISPAND_POSTGRES_PASSWORD=$(openssl rand -hex 24)
+   EOF
+   chmod 600 .env
+   ```
+
+   Compose refuses to start when one of these five is missing, and names it. The database password
+   uses letters and digits only (`-hex`) because it becomes part of the database address.
+
+   The command writes `.env` only when there is none. Never replace the `.env` of an install that
+   has started once: PostgreSQL keeps the password it got at its first start, so the app then
+   repeats `app.start failed`, and a new `DISPAND_SECRET_KEY` leaves every stored secret
+   unopenable. If you lost the file, restore your copy of it.
+
+   :::danger[Keep .env safe]
+   `.env` holds the keys to everything the install stores. Keep it out of version control and
+   readable only by the account that runs Compose. Keep a copy apart from your backups, in a
+   password manager for example: without `DISPAND_SECRET_KEY` the secrets in a backup can't be
+   opened. See [Back up and restore](backup.md).
+   :::
+
+3. Publish port 3000 on the host's loopback only, for a reverse proxy on the same host. Write a
+   `compose.override.yaml` next to `compose.yaml`, which Compose reads on top of it:
+
+   ```sh
+   [ -e compose.override.yaml ] || cat > compose.override.yaml <<'EOF'
+   services:
+     app:
+       ports: !override
+         - "127.0.0.1:3000:3000"
+   EOF
+   ```
+
+   `compose.yaml` alone publishes port 3000 on every interface of the host, where a client could
+   reach the app without the proxy. `!override` needs Docker Compose 2.24.4 or later
+   (`docker compose version`). `docker compose config` then shows one entry under the `ports`
+   of `app`, with `host_ip: 127.0.0.1`. The command writes the file only when there is none. If port 3000 is taken on the host, change only the left side, for
+   example `127.0.0.1:8080:3000`, and point the proxy at that port. For a proxy in a container or on
+   another host, write the file as
+   [Close port 3000 to everyone but the proxy](reverse-proxy.md#close-port-3000-to-everyone-but-the-proxy)
+   shows instead. Keep all your changes to the Compose project in this file: see
+   [Your changes to the Compose project](configuration.md#your-changes-to-the-compose-project).
+
+4. Pull the images and start the project, from the same folder:
+
+   ```sh
+   docker compose pull
+   docker compose up -d
+   ```
+
+   PostgreSQL starts first, and the app waits for its health check. As it starts, the app migrates
+   the database, which creates its tables on a new install. If the database isn't ready yet, the
+   app logs `app.start failed` and tries again every 5 seconds.
+
+5. Put a reverse proxy in front of port 3000. See [HTTPS and reverse proxy](reverse-proxy.md).
+
+6. Check that the app is up. `docker compose ps` shows `healthy` for `app` once
+   `/api/health` answers (see [Telemetry and health](telemetry.md#health-check)).
+
+:::note[Pin the image]
+`DISPAND_IMAGE_TAG` is `latest` unless you set it. To run an exact image, or to verify it before
+you run it, see [Upgrade](upgrade.md#choose-and-verify-an-image).
+:::
+
+:::caution[A first try without HTTPS]
+Dispand needs HTTPS. For a first try on a network you trust, you can run it on plain HTTP, but your
+password and API keys then cross the network unencrypted. See
+[Plain HTTP for a first try](reverse-proxy.md#plain-http-for-a-first-try).
+:::
+
+## Create the owner account
+
+Open `https://dispand.example.com`. A fresh install sends you to the setup screen,
+**Welcome to Dispand**, with the subtitle "Create the owner account to get started."
+
+| Field | What to enter |
+| --- | --- |
+| **Name** | Your name. Required. |
+| **Email** | Your address, used to sign in. Required. |
+| **Password** | 8 to 128 characters. Required. |
+| **Setup code** | The `DISPAND_SETUP_CODE` of your `.env` (the screen reminds you: "Find it in the server's settings as DISPAND_SETUP_CODE."). Required. |
+| **Organization (optional)** | The organization's name, up to 120 characters. Left empty: `My organization`. |
+| **Workspace (optional)** | The first workspace's name, up to 120 characters. Left empty: `Main workspace`. |
+
+Select **Create account**. You are signed in and land on a new conversation. You are the
+organization owner. Setup also creates the organization, its workspace and its built-in plugin
+marketplaces.
+
+What to know about this screen:
+
+- It works once, while no account exists. After that, `/setup` sends you to the sign-in page, and
+  new people join by invitation. See [People and roles](../workspace/people.md).
+- Any refusal (a wrong code, an account that already exists) shows "Could not create the account.
+  Check the details and try again." Check the code against your `.env`.
+- Wrong codes are counted. After 5 wrong codes from one client address, every attempt from that
+  address is refused with "Too many attempts. Wait a moment and try again.", even with the right
+  code. After 20 wrong codes in all, every attempt from any address is refused the same way. Both
+  last until 15 minutes have passed since the first wrong code. The counts live in the app's
+  memory, so a restart clears them. The client address comes from the `X-Real-IP` header your
+  proxy sets.
+- `DISPAND_SETUP_CODE` stays required at every start, even after setup. It does nothing once the
+  owner exists.
+
+## Next steps
+
+- Add a harness and your first agent: [First steps](../get-started/first-steps.md).
+- Set up [backups](backup.md) before you rely on the install.
+- Add a [runner](../runners/index.md) if agents use Claude Code or Codex.
+
+## Stop and start
+
+`docker compose stop` stops the project and `docker compose start` starts it again. On a stop the
+app has 20 seconds: it closes the runners' connections, lets requests finish for up to 5 seconds,
+cuts the streams still open and closes the database. `restart: unless-stopped` brings both
+containers back after a reboot of the host.

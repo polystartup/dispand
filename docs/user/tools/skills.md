@@ -1,0 +1,100 @@
+---
+title: Skills
+description: Write reusable instructions and files that agents follow when a task calls for them, bring skills from plugins and the skill directory, and give them to agents.
+sidebar:
+  order: 4
+---
+
+A skill is instructions, and the files they use, that an agent follows when a task calls for them. Use a skill for know-how you would otherwise repeat in every system prompt: how your team writes a reply, a checklist, a script with its template.
+
+Open the account menu, then **Plugins**, then the **Skills** tab: "Reusable know-how for your agents." Any member of the workspace can create, edit and delete them.
+
+## Create a skill
+
+1. Open the account menu, then **Plugins**, then the **Skills** tab, and click **Create skill**.
+2. Fill in the fields:
+   - **Name**: lowercase letters, digits and hyphens, at most 64 characters, starting with a letter or digit. It is how agents call the skill. `dispand-platform` is taken. A clash reads "A skill is already called “`<name>`”."
+   - **Description**: when to use it. Agents read this to decide whether to load the skill. At most 1,024 characters.
+   - **Instructions**: Markdown, up to 100,000 characters. Dispand saves it as the skill's `SKILL.md`, after its name and description.
+   - **Files** (optional): scripts, templates or references the instructions mention. Use **Add files**. When editing, **Replace files**, **Remove all files** or **Keep the saved files**.
+   - **Required tools** (optional): tools the skill needs, at most 20. See [Skills and tools](#skills-and-tools).
+3. Click **Save**.
+
+To change a skill later, click **Edit** on its row.
+
+### Limits
+
+| Limit | Value |
+| --- | --- |
+| Files in one skill package | 500 |
+| One file | 2 MiB |
+| All files of a package | 8 MiB |
+| Path | relative, no `..`, no `.claude` or `.mcp.json` segment, at most 255 characters and 10 segments |
+
+The editor warns "`<path>` is larger than 2 MB." and "A skill's files are at most 8 MB in all."
+
+### The `SKILL.md` format
+
+A skill is a folder named after the skill, with a `SKILL.md` that starts with YAML frontmatter:
+
+```md
+---
+name: reply-style
+description: How Acme writes customer replies. Use when drafting any reply.
+---
+
+Write short answers. Start with the fix, then the reason.
+```
+
+- `name` must equal the folder name.
+- `description` is required.
+- The Markdown after the frontmatter is the instructions.
+
+When Dispand reads a package (from a plugin or a skill site) it refuses it with a message that names the file: "“`<path>`” is not a safe path.", "“`<path>`” is missing: every skill folder needs a SKILL.md.", "The frontmatter's name in “`<path>`” must be “`<folder>`”, its folder.", "The frontmatter of “`<path>`” needs a description." or "“`<path>`” isn't UTF-8 text."
+
+:::note[What reaches a Claude Code or Codex session]
+On a runner, only `name` and `description` of the frontmatter reach the CLI. Other keys such as `allowed-tools`, `hooks` and `model` are dropped, and every `@` in a `SKILL.md` is replaced by a look-alike character so no file mention expands. If you bring a skill written for Claude Code, expect these keys to have no effect here.
+:::
+
+## Give a skill to an agent
+
+Open the account menu, then **Agents**, then the agent. On its **Settings** tab, find **Skills** and pick the skill. See [Create and edit agents](../agents/agents.md). If there is none yet, the field says "No skills yet" and links to create one.
+
+How agents use skills:
+
+- A cloud-harness agent sees each skill's name and description, and reads its files when the task needs them.
+- A Claude Code or Codex session gets the skill's files written read-only on the runner.
+- A CLI session gets at most 50 skills, in name order. The agent page warns when some are left out.
+- In a chat with Stem or another agent that may configure the workspace, type `/` to list the harness's commands and Dispand skills. A skill you pick loads for that conversation only and doesn't change the agent. See [Chat with agents](../agents/chats.md).
+
+## Skills and tools
+
+A skill can require tools. Every agent that has the skill gets those tools too, and **every action of them asks before use** until someone changes it on the agent's page. See [Tool permissions](../inbox/permissions.md). If the skill's tools aren't available on an agent's harness, you see "This skill requires tools unavailable on this harness."
+
+## Delete a skill
+
+Click **Edit** on the skill, then **Delete**. It is refused while an agent uses it ("The agent “`<name>`” uses this skill."): remove it from the agent first.
+
+## Built-in and plugin skills
+
+- **dispand-platform** is built in and shows **Read-only**: nobody can edit or delete it. It tells an agent how Dispand works and how to propose a setup. Each Dispand version replaces it. Stem starts with it. It requires no tool.
+- A skill that came with a [plugin](plugins.md) shows "`<plugin>`'s" under its name, and a **Files** button in place of **Edit**: it is changed file by file. In **Files**, a file you edit, add or remove stays yours when the plugin is updated, the others follow the plugin, and **Reset** takes one back.
+
+## Community skills from the skill directory
+
+Before writing an agent from scratch, Stem can search a skill directory (`skills.sh` by default) for skills other people published.
+
+- Each search is a proposal in your [Inbox](../inbox/inbox.md) that shows the exact words: "Search `<directory>` for community skills with these words. Nothing else is sent, and nothing is installed." Approve it to search. A new search needs a new approval.
+- A search sends up to 8 queries and keeps 8 results each.
+- Only skills in a GitHub repository, with at least 100 installs and no scanner audit that flags them (a failed audit, or a medium risk or higher), are offered. You can still add a flagged skill's repository by hand.
+- Installing one takes two more proposals: one adds its repository as a marketplace, the next installs it. The install card shows the source, the commit, the license, whether it has scripts, the directory's installs and audits, and every file with its text. Read it before approving: "This text becomes instructions to the agents given this skill."
+- A community skill steers the agents it is given to. "Every Job of an agent given it asks you before each change it makes." On Claude Code or Codex, such a Job runs only on an up-to-date runner, and not on a personal subscription.
+- The search works in conversations on a cloud harness only. A CLI Job is refused the search.
+
+:::self-hosted
+Set the directory with `DISPAND_SKILLS_DIRECTORY`: an `https` address with no credentials, query or fragment. When unset it is `https://skills.sh`. Set it empty to turn the search off. Only the words you approved are sent to it. See [Environment variables](../self-hosting/configuration.md).
+:::
+
+## Add skills from a repository or a site
+
+Skills also come from marketplaces: Git repositories (a `skills/` folder, a single `SKILL.md`, or a plugin) and sites that publish `/.well-known/skills/`. Add one and install from it as described in [Plugins](plugins.md#add-a-marketplace).

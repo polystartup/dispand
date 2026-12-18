@@ -1,0 +1,85 @@
+---
+title: Tool permissions
+description: Choose which tool actions an agent may use, which ask first, what remembering an approval does, and the workspace-wide switches.
+sidebar:
+  order: 2
+---
+
+Each action of a tool is in one of three states for an agent: it **runs** without asking, it **asks** before each use, or it is **off**. This page shows where you set that, what each choice of remembering does, and what workspace-wide switches override it. For the Approval card itself, see [The Inbox](inbox.md).
+
+## Set what an agent may use
+
+Open the account menu, then **Agents**, then the agent. On its **Settings** tab, find **Tools**. Each tool has a summary such as "4 actions, 2 ask before use", with ", 1 off" when some are off. Open it to see its actions. Each action has two controls:
+
+- A checkbox in front of the action's name. Unticked means off: the agent can't use the action, and a call is refused.
+- A switch, **Ask before use**, shown when the action is enabled. On means the agent asks first. Off means it runs without asking.
+
+Ticking an action back on starts it at **Ask before use**. An action may say "read-only, according to the tool": that is what the tool's server declares, not something Dispand checks.
+
+A tool you added says "Save the agent to choose which of its actions ask before use." until you save the agent. A tool that comes with one of the agent's skills says "from skill *name*".
+
+Changes apply at once: disabled actions stop immediately. A re-enabled action is available in a new CLI session.
+
+### Starting values
+
+- A tool you add by hand: actions the server marks read-only start without asking. The others ask.
+- A tool added from the catalog: only the actions the catalog lists as safe to run start without asking, whatever the server claims ([Tools](../tools/tools.md)).
+- A tool an agent only gets through a skill asks for everything until someone changes it.
+- A tool that a plugin update gives an existing agent asks for every action.
+- An action that appears later in a tool's list asks.
+
+### How long a setting holds
+
+- **Off** stays off through address changes, changes of the tool's action list, and removing and re-adding the tool.
+- A setting to run without asking falls back to asking when the agent no longer has the tool, when the tool points to another server (another address or transport, or another runner), or when the server stops listing the action. Changing only the key or the signed-in account at the same address doesn't reset it.
+- **Ask** stays ask.
+- A proposal can't turn an off action into one that runs. Only a person changing that action can. The message is "An action is disabled: change its permission explicitly before granting it."
+
+Any member can change an agent's permissions.
+
+## Remember a decision
+
+When an agent asks to use a tool, the Approval card can have a **Remember this decision** group:
+
+- **Just this call** (the default): the answer holds for this call only.
+- **Remember this for this run only**: the answer holds until this run ends.
+- **Remember this for this and all future runs**: the answer is saved on the agent. An **Allow** sets the action to run without asking. A **Deny** turns it off. The warning reads "This rule, with any command in it, shows on the agent's page, where everyone in the workspace can read it."
+
+Not every choice is offered every time:
+
+- For a tool, all future runs is offered only in a Job of the agent (not a workflow run), and only for a tool the agent chose or got with one of its own skills. Otherwise only this run is offered.
+- For a rule of the CLI itself (below), both are offered.
+- In a steered Job (below) nothing is remembered.
+
+Even **Allow** allows one exact call, once. A remembered Allow lets later calls run without a question. If the tool or its permission changed since the question, remembering is refused with "This can't be remembered: the tool or its permission has changed since."
+
+### Remembered CLI permissions
+
+For agents on Claude Code or Codex, a rule the CLI itself asked about (for example a shell command) can also be remembered. The agent page lists them under **Remembered CLI permissions**, each as "*cli* · *decision*" with the rule and a **Remove** button. Removing a rule takes effect when the agent starts its next session. The list reads "No remembered CLI permissions." when empty. Any member can remove a rule, but a Job can't.
+
+For a Codex rule, the group is titled **Remember Allow** and says "Deny applies only to this call." Codex keeps only remembered Allows.
+
+## Strict permissions
+
+Managers can make remembered choices expire sooner. Open the account menu, then **Harnesses**. The **Permissions** section is on the **Harnesses** tab once at least one harness exists. Tick **Enable strict permissions**.
+
+- **Off** (the default): a choice remembered for future runs holds until its tool is moved to another address or transport.
+- **On**: it also holds only while the tool lists the same actions with the same schemas, its plugin stays at the same commit, its skill's files and its agent's configuration are unchanged, and the tool answers its listing. Otherwise it asks again. Turning it on makes the choices remembered while it was off ask again.
+
+Switching it writes "Strict permissions switched on" or "Strict permissions switched off" in the [Audit](../workspace/audit.md). No agent or proposal can change it.
+
+## Steered Jobs
+
+A Job becomes **steered** when it receives text from outside the workspace: a skill directory search, a marketplace's entries, a plugin preview, a marketplace added, a community skill or plugin, or a consult's answer. A consult's answer steers the Job when the agent that answers lacks **Change tables and fields** and the agent that asked has it, or when the answering Job was steered itself. From then on its tools ask before every action, whatever was saved, and offer no remembering. The Audit records "Job steered: it asks before every change".
+
+## Workspace-wide switches
+
+Each action also has a switch on the tool's own page. Open the account menu, then **Plugins**, then the **Tools** tab, and open the tool. Under **Actions (n)**, each action has a checkbox in front of its name. Unticking it turns the action off for every agent, poll and workflow: "Disabling stops an action for agents, polls and workflows." A disabled action shows "Disabled workspace-wide". Re-enabling keeps each agent's own permissions, but an Allow remembered for this run only asks again, and under strict permissions so does every action set to run without asking. CLI sessions need a new session. Any member can change this switch.
+
+## Permission modes of CLI agents
+
+A CLI harness in **Bypass permissions** mode still follows these settings for Dispand tools: an action set to run does so, and an action that asks still asks. An agent's own approval request asks in every mode. See [Harnesses](../agents/harnesses.md).
+
+:::caution[Keep outside actions on Ask]
+An action that reaches outside Dispand can carry what the agent has read. For an agent that reads confidential data, keep those actions on **Ask before use**.
+:::

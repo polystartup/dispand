@@ -1,0 +1,98 @@
+---
+title: Pages
+description: Small tools agents build for your workspace, approved by a person before anyone opens them, plus your own pages of widgets. Powers, versions and limits.
+sidebar:
+  order: 3
+---
+
+A page is a small tool your team opens from the sidebar: a refund tracker, a checklist, a form that fills a table. There are two kinds:
+
+- **Built pages** are made by an agent as one HTML document. A person approves it, then everyone in the workspace can open it. The list of pages labels them "Built by" and the agent's name, then "Everyone in this workspace".
+- **Widget pages** are your own pages, made of widgets you add yourself. They are labelled "Widgets · Only you".
+
+Open the account menu, then **Pages**. Pinned pages also show in the sidebar.
+
+## Ask an agent for a page
+
+Only an agent with **Change tables and fields**, such as Stem, builds pages (see [Create and edit agents](../agents/agents.md)).
+
+1. In **Pages**, click **Ask an agent for a page**. It opens a new conversation with Stem, with "Build a page that " in the message box for you to finish.
+2. Describe the tool. The agent shows you a preview in the conversation and refines it with you.
+3. When it is right, the agent proposes the page. An Approval card in the conversation and in the [Inbox](../inbox/inbox.md) shows the page ("New page: Refund tracker") and what it can do.
+4. Click **Try the page** to use it with example data. **Show code** shows its code. Then approve it, or decline.
+
+Once approved, the card says "Refund tracker is ready" with **Open page**. The page is pinned in the sidebar of the person who approved it. Other people pin it with **Pin** in the list of pages.
+
+:::caution[No second confirmation]
+Anyone in the workspace can open an approved page and do everything it was approved to do, without being asked again. The card says so: "Anyone in this workspace can open this page and do all of this. It won't ask again." Read the list of powers before you approve.
+:::
+
+### What a page can do
+
+A page is approved with a list of powers. A page has only the powers on the card, and nothing else. Each power on tables names its tables, or covers every table in the workspace, tables made later included. Start agents and Start workflows always name each button or workflow.
+
+| Power | What it allows |
+| --- | --- |
+| Read | Read the rows of the tables |
+| Add rows | Create rows in the tables |
+| Change rows | Change values of rows in the tables |
+| Delete rows | Delete rows in the tables |
+| Change tables | Rename the tables, add, change, retype and delete their fields |
+| Delete tables | Delete the tables with all their rows |
+| Create tables | Make new tables |
+| Start agents | Press named buttons of agents. "This can cost money" |
+| Start workflows | Start named workflows. "This can cost money" |
+
+Powers that can lose data (delete rows, change tables, delete tables) show first, in red, under "This page can destroy data" and "This can't be undone." The card also says which agents will start when the page changes rows they wait for, as in "Start Billing agent, when rows change in Refunds. This can cost money".
+
+A page runs in a sandboxed frame with no session or storage of its own, and its forms never submit. Each call it makes goes through Dispand, which lets through only the powers of its approved version, with the rights of the person who has it open. Under **Try the page**, the card warns: "The agent wrote its code, which may send anything it holds outside Dispand." Agents a page starts work for the person who has it open, without that person's manager rights, and never on that person's own subscription. Each change a page makes is recorded in the [Audit](../workspace/audit.md).
+
+A page makes at most 60 calls a minute while it is open. Past it, further calls are refused until the minute passes.
+
+If the card shows "This page can't be shown here. Decline, and ask for it to be proposed again.", the agent's code could not be read: decline.
+
+## Change a page
+
+Open the page's menu and click **Ask for a change**. It opens a new conversation, with the agent that built the page if it can still build pages, otherwise with Stem, and with "Change the page “Refund tracker”: " in the message box. The agent proposes a new version; a person approves it ("New version of the page Refund tracker"). The new version replaces the page for everyone, keeping its name and pins. The agent must declare all the powers again: a version has only the powers it declares.
+
+If the page got a new version while a proposal waited, the proposal is not applied: the agent has to propose its change again on the current version.
+
+People who have the page open see "A new version is ready" and click **Reload**.
+
+## Versions
+
+Page menu, **Versions**. Each version was approved by a person, and the list says who ("Approved by" and the person's name). The list keeps the last 20 and marks the one **In use**.
+
+**Use this version** shows what that version can do, then puts it back for everyone: "It replaces the page for everyone. The rows in your tables stay as they are." It becomes a new version, approved by you.
+
+## Other actions
+
+- **Rename**, **Pin to sidebar** and **Unpin** are in the page menu. Pins are personal. A page title holds 1 to 100 characters.
+- **Delete** removes the page and its versions for everyone: "The page and its versions are deleted. The rows in your tables stay." Any member can rename or delete a built page, and the [Audit](../workspace/audit.md) records renaming, going back to a version and deletion.
+- If a table the page uses is deleted, the page shows "This page uses a table that was deleted." A page with an error shows "This page has an error and may not work." Both offer **Ask for a fix**, which opens a conversation as **Ask for a change** does, and, from the second version on, **Use the previous version**.
+
+## Widget pages
+
+A widget page is yours alone. Click **New widget page**, type its title and click **Create**: the page opens, pinned to your sidebar. Then click **Add widget**:
+
+- **Workflow form**: a form that starts a workflow. It shows the last run ("Last run: done", "Last run: failed").
+- **Grid**: the rows of a table as cards. Choose its fields (the first is the card's title) and an optional **Cover** (a **Files** field). It shows the first 100 rows.
+- **Table**: the rows of a table as a table, with the fields you choose as columns and an optional **Sort by**. It shows 50 rows at a time, with **Load more**.
+- A trigger's form: on a manual trigger of an agent (Chat or Button), click **Add to a page** to put its button or form on one of your pages, or on a new one named after it (see [Triggers](../automate/triggers.md)).
+
+A Grid or Table widget shows up to 20 fields. **Open in Data** leads to the table (see [Tables](tables.md)). **Edit** lets you move, resize and remove widgets, and change a widget's settings; **Done** leaves edit mode. Deleting a widget page deletes its widgets: "The workflows and tables they show stay."
+
+You need a workflow or a table first. Otherwise the picker says "Create a workflow first, in Settings → Workflows." or "Create a table first, in Data." Workflows are in the account menu, then **Workflows**; tables in the account menu, then **Data**, then the **Tables** tab.
+
+## Limits
+
+| What | Limit |
+| --- | --- |
+| Built pages per workspace | 50 |
+| Widget pages per person in a workspace | 50 |
+| Versions kept per built page | 20 |
+| Calls a page makes | 60 a minute |
+| Fields in a widget | 20 |
+| Page title | 1 to 100 characters |
+
+Past 50 pages you get "At most 50 pages." Delete one first. Every other limit is in [Limits and defaults](../reference/limits.md).

@@ -1,0 +1,199 @@
+---
+title: Tools
+description: Give agents access to other services through MCP servers. Add one by URL, pick one from the catalog, sign in with OAuth, or run one on a runner.
+sidebar:
+  order: 1
+---
+
+A tool is an MCP server that your agents and workflows may call. Each action the server offers (search mail, create an issue, scrape a page) is one action of the tool. To manage them, open the account menu, then **Plugins**, then the **Tools** tab. The page is titled "Tools", with the subtitle "MCP servers your agents and workflows may call."
+
+The page has three buttons: **Browse catalog**, **Add MCP server** and **Add runner tool**.
+
+## Two kinds of tool
+
+| Kind | Where it runs | Shown in the list as |
+| --- | --- | --- |
+| HTTP | The Dispand server calls a URL. | `MCP · <host>`, or `MCP · secret URL` when the URL holds a secret |
+| Runner | A paired runner starts the server on its own machine, from its `config.json`. | `Runner · <tool>`, or `Runner · not on a runner yet` |
+
+A runner tool works only for agents on a CLI harness of that runner. A cloud harness can't use one.
+
+A tool belongs to the workspace, not to a person. Its headers, key or OAuth sign-in act as one account for every agent and workflow of the workspace that uses it. Connect a tool with an account you are happy to share that way.
+
+:::note[Who can do what]
+Any member sees the tools and the catalog, connects an OAuth tool, refreshes a tool's actions, turns actions on or off and chooses what polls may read. Adding, editing and deleting tools, installing from the catalog, saving a catalog tool's settings and entering an OAuth client are for managers and the organization owner. The buttons stay visible to members, but the server refuses them, and the page then shows only a general failure such as "Could not save the tool. Check the details and try again."
+:::
+
+:::self-hosted
+Tool calls go through a guard that refuses loopback and link-local addresses (cloud metadata included) and every network the app container itself sits on, such as the one where PostgreSQL listens. A refused call says "`<host>` is one of Dispand's own addresses." The rest of your network stays reachable, so an MCP server on your LAN works.
+:::
+
+:::hosted
+app.dispand.com can't reach addresses on private networks: reach them through a runner. An HTTP tool must be reachable from the public internet; add a server on a private network as a [runner tool](#run-a-tool-on-a-runner).
+:::
+
+## Add an MCP server by URL
+
+1. Open the account menu, then **Plugins**, then the **Tools** tab, and click **Add MCP server**.
+2. Fill in the fields:
+   - **Name**: 1 to 100 characters, unique in the workspace (case ignored). A clash reads "A tool is already called “`<name>`”."
+   - **URL**: an `http` or `https` address of at most 2,000 characters, such as `https://example.com/mcp`. A tool with headers needs an `https://` URL ("Headers are only sent to an https:// URL.").
+   - **Transport**: **Streamable HTTP** (the default) or **SSE**.
+   - **Sign-in**: **Headers** or **OAuth sign-in**. For OAuth, see [Connect a tool with OAuth](#connect-a-tool-with-oauth).
+   - **Headers** (when Sign-in is **Headers**): click **Add header**, then type the header's name (for example `Authorization`) and its value (for example `Bearer …`).
+3. Click **Add server**.
+
+Dispand saves the tool, then lists its actions. If the listing fails, the tool is still saved and shows the reason. Fix the cause, then click **Refresh** on the tool.
+
+Rules:
+
+- At most 20 headers. A value is one line of at most 4,000 characters.
+- Header values are stored encrypted and never shown again. A stored header shows "Set: leave empty to keep": leave its value empty to keep it, or remove its row to delete it.
+- A user name or password in the URL is refused ("Put credentials in a header, not in the URL."). A query parameter whose name says it holds a secret is stored encrypted with the URL, and the tool shows the URL as a template. To change it, type the whole URL again.
+- Changing the address (scheme, host or port) or the transport drops every saved header. The sheet says "This is another address: the saved headers are not sent there. Enter again the ones this server needs." and each header shows "Not kept: enter it again".
+- If someone changed the tool's address or sign-in since you opened it, your change to them fails with "The tool changed meanwhile: open it again."
+
+### Limits on what a server may send
+
+| Limit | Value |
+| --- | --- |
+| Actions per server | 200 (and at most 64 pages when listing) |
+| Size of one action's schema | 64 KiB |
+| Listing time | 30 seconds |
+| Time for one call | 5 minutes |
+| Text of one result | 200,000 characters, then cut with `[truncated]` |
+| Data per connection | 16 MiB |
+
+When a listing or call fails to connect, Dispand doesn't show the server's own error text. It writes a short reason instead, for example "`<host>` didn't answer in time.", "`<host>` refused the request (`<status>`): check the headers.", "`<host>` redirected the request elsewhere: enter the address it points to." or "Couldn't reach `<host>`." Redirects are followed only within the tool's own origin. If a server echoes a header value back, Dispand hides it as `••••`.
+
+## Connect a tool with OAuth
+
+Some servers sign you in instead of taking a header. Set **Sign-in** to **OAuth sign-in**: "You sign in to the server; Dispand keeps the sign-in encrypted and renews it."
+
+An OAuth tool has no headers, no secret URL, and must use `https`. Save the tool first: the sign-in is for the server the tool is saved with ("Save the new address before connecting").
+
+The **Sign-in** section on the tool shows one of three states:
+
+| State | Text | Button |
+| --- | --- | --- |
+| Not connected | "Not connected yet: sign in to the server to list its actions." | **Connect** |
+| Connected | "Connected." | **Re-authorize** |
+| Broken | "The sign-in stopped working: its calls fail until you sign in again." | **Re-authorize** |
+
+In the list, these read "Not connected yet" and "Re-authorize: its sign-in stopped working".
+
+To connect:
+
+1. Open the tool and click **Connect**. Your browser goes to the server's sign-in.
+2. Sign in and accept. The server sends you back to Dispand, which reopens the tool.
+
+Only the person who started the sign-in can finish it, once, within 10 minutes. After that, the page says "This sign-in isn't valid any more: connect the tool again from its page." If it is refused or cancelled, you see "The sign-in was refused or cancelled: connect the tool again." Click **Connect** again.
+
+Dispand renews the sign-in on its own. When the server refuses a renewal, the tool becomes **Re-authorize** and its calls fail with "The sign-in to this tool stopped working: re-authorize it on its page in Settings → Tools." In that message, Settings → Tools means the account menu, then **Plugins**, then the **Tools** tab. A call never starts a sign-in by itself. Tokens and the client secret stay encrypted on the server: the page shows only the client id.
+
+### A client id and secret
+
+Dispand first tries to register itself with the server automatically, with a client metadata document or by registration. If the server supports neither, **Connect** fails with "The authorization server of `<host>` supports neither client metadata documents nor registration: enter the client id it gave you." Then:
+
+1. On the tool, click **Enter a client id**.
+2. Enter the **Client id** and, if the server gave one, the **Client secret**.
+3. Click **Connect**.
+
+Only a manager can enter, change or remove a client. Doing so signs the tool out of the workspace, so connect it again afterwards.
+
+:::self-hosted
+The server sends you back to `https://dispand.example.com/oauth/callback`, with your own host in place of `dispand.example.com`. Register this address with the server if it asks for a redirect URI.
+:::
+
+:::hosted
+The server sends you back to `https://app.dispand.com/oauth/callback`. Register this address with the server if it asks for a redirect URI.
+:::
+
+## Pick a tool from the catalog
+
+1. Click **Browse catalog**. The "Tool catalog" lists ready-made MCP servers, each tagged **Over HTTP** or **On a runner**. Type in the search box to filter.
+2. Click an entry.
+3. For an HTTP entry, enter its **Name** and the setting it asks for (a token or an API key, stored encrypted), then click **Install**. An entry that signs in with OAuth shows "It signs in with OAuth. Once it is installed, enter your OAuth client's id and secret on its page, then Connect."
+4. For a runner entry, follow [Run a tool on a runner](#run-a-tool-on-a-runner).
+5. Give the tool to an agent: open the account menu, then **Agents**, then the agent, then the **Settings** tab. Under **Tools**, choose **Add a tool**, pick the tool, then choose **Save**. See [What an agent may do with a tool](#what-an-agent-may-do-with-a-tool).
+
+An HTTP catalog tool added without its key (for example one an agent proposed) shows "Needs sign-in: enter its settings" until a manager opens it, fills the setting and clicks **Save settings**. Nothing lists, calls or polls it before that.
+
+| Entry | Kind | What it does | Needs |
+| --- | --- | --- | --- |
+| GitHub | HTTP | Repositories, issues, pull requests and code search, as the account of the token | A personal access token |
+| Firecrawl | HTTP | Scrape, crawl, map and search the web | An API key (`fc-…`) |
+| Gmail | HTTP, OAuth | Mail through Google's hosted server, for Google Workspace accounts | Your own Google client. See [Gmail](gmail.md) |
+| Gmail (on a runner) | Runner | Mail for any Google account | Your own Google client. See [Gmail](gmail.md) |
+| Microsoft 365 mail | Runner | Outlook mail, reply drafts only | A sign-in on the runner's machine. See [Microsoft 365](microsoft-365.md) |
+| Fetch | Runner | Fetches a web page as Markdown | A runner |
+| Brave Search | Runner | Web, news, image and local search | A runner and a `BRAVE_API_KEY` |
+
+GitHub acts as the token's account, with the token's permissions, for every agent you give the tool to. Give the token access only to the repositories and with the permissions those agents need: read access for what they read, write access for what they change, such as labels or comments on issues. See GitHub's [documentation on personal access tokens](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens).
+
+A tool you later point at another URL, transport or runner server stops being a catalog tool, and the catalog's defaults no longer apply to it.
+
+## Run a tool on a runner
+
+A runner tool is an MCP server that your runner starts on its own machine. Its command and keys stay on that machine: Dispand never receives them.
+
+From the catalog:
+
+1. Click the entry (**Fetch**, **Brave Search**, **Gmail (on a runner)** or **Microsoft 365 mail**). Dispand shows the snippet to add to the runner's configuration.
+2. Click **Copy** and add it under `mcpServers` in the runner's `config.json` on its machine. Put your key in place of the `<your key>` marker where the entry needs one. See [Runner configuration](../runners/config.md).
+3. Restart the runner.
+4. Back in Dispand, click **Pick the runner**, choose the runner, then **Add tool**.
+
+Without the catalog:
+
+1. Add the server under `mcpServers` in the runner's `config.json` and restart the runner. The name is made of letters, digits, `_` and `-`, at most 64 characters, and isn't `dispand`, `job` or `job_tools`.
+2. Click **Add runner tool**, pick the **Runner**, pick the **MCP server** (the names under `mcpServers`), then click **Add tool**.
+
+If the runner reports no server, you see "This runner reports no MCP server: add one under mcpServers in its config.json, then restart it." Listing the actions goes through the runner, so these can fail: "The runner is offline.", "The runner didn't answer in time.", "The runner listed no actions."
+
+An agent can use a runner tool only on a harness of that runner. Otherwise the agent page refuses: "The tool “`<tool>`” runs on another runner than the agent's harness."
+
+A CLI session gets at most 20 runner tools. The agent page warns when some are left out.
+
+## What an agent may do with a tool
+
+Give a tool to an agent on the agent's page under **Tools**, with **Add a tool**. See [Create and edit agents](../agents/agents.md). Each action then has its own permission: off, ask before use, or run without asking. The defaults depend on how the tool was added:
+
+- A tool added by URL: actions the server marks read-only run without asking; the others ask.
+- A catalog tool: only the actions its entry lists run without asking. Gmail, for example, runs search, read and draft without asking, and asks before sending. GitHub runs its reads (issues, pull requests, repositories, code search) without asking, and asks before every write, such as creating or updating an issue, or adding a label or a comment.
+- An action that appears later asks.
+
+An agent that works on a schedule stops at an Approval for each action that asks, such as each write of a GitHub triage agent. On the first Approval of each action you accept, choose **Remember this for this and all future runs**, or turn **Ask before use** off for those actions on the agent's **Settings** tab, under **Tools**.
+
+[Tool permissions](../inbox/permissions.md) explains the choices, how long they last and how to remember an answer. [The Inbox](../inbox/inbox.md) shows how to answer an Approval.
+
+## Actions, refresh and polls
+
+Open a tool to see **Actions (n)**, each with its parameters (type, required, description).
+
+- **Refresh** lists the actions again. Actions that are no longer listed lose any "run without asking" setting. New actions start enabled and ask.
+- The checkbox in front of each action's name switches it on or off for the whole workspace: an action that is off reads "Disabled workspace-wide" and stops for agents, polls and workflows. See [Tool permissions](../inbox/permissions.md#workspace-wide-switches).
+- **What polls may read** lists the actions a [Poll trigger](../automate/triggers.md) may call on this tool, outside any Job and without asking. By default these are the actions the server marks read-only ("read-only, says the server"), or for a catalog tool the ones its entry names. An action can't be polled when it is "Not polled: disabled workspace-wide." or "Not polled: `<agents>` must ask before using it."
+
+## Delete a tool
+
+Open the tool and click **Delete**. Dispand refuses while something still uses it, and says what:
+
+- "The agent “`<name>`” uses this tool."
+- "The skill “`<name>`” requires this tool."
+- "The workflow “`<name>`” uses this tool."
+- "A run of the workflow “`<name>`” still uses this tool."
+
+Remove the tool from those first. A tool that came with a [plugin](plugins.md) has no **Delete** button and can't be deleted on its own: uninstall the plugin.
+
+## Errors you may meet
+
+| Message | What to do |
+| --- | --- |
+| "`<name>` needs sign-in: fill its settings on its page in Settings → Tools." | A manager opens the tool from the account menu, then **Plugins**, then the **Tools** tab, enters its settings and clicks **Save settings**. |
+| "The sign-in to this tool stopped working: re-authorize it on its page in Settings → Tools." | Open the tool from the account menu, then **Plugins**, then the **Tools** tab, and click **Re-authorize**. |
+| "`<host>` refused the request (`<status>`): check the headers." | Check the header name and value. |
+| "The server offers more than 200 actions." | Use a server that offers fewer; Dispand lists at most 200. |
+| "Could not save the tool. Check the details and try again.", "Could not install the tool." or "Could not delete the tool." | Check the fields. If you are a member and not a manager, ask a manager or the organization owner to do it. |
+
+The Audit records tool changes and sign-ins ("Tool changed", "Tool signed in to an account"). See [Audit](../workspace/audit.md).

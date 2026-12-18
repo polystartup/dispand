@@ -8,7 +8,7 @@ Dispand is an open-source, event-driven platform for running agents and automati
 any business domain. See `docs/PRODUCT.md` for what it is and `docs/ARCHITECTURE.md` for how it
 is built.
 
-Self-hosting (Docker Compose behind your reverse proxy): `deploy/README.md`. Connecting mail:
+Self-hosting (Docker Compose behind your reverse proxy): `docs/user/self-hosting/install.md`. Connecting mail:
 `docs/services/gmail.md` and `docs/services/microsoft-365.md`.
 Security: `SECURITY.md` and `docs/security/`.
 Licensed under the Apache License 2.0 (`LICENSE`). Each image holds it with `NOTICE` and the

@@ -1,0 +1,123 @@
+---
+title: The Inbox
+description: Where agents ask you a Question or an Approval, who receives each one, how to answer, when items expire and what approving grants.
+sidebar:
+  order: 1
+---
+
+The Inbox is the list of what your agents wait for you to decide, and of what was answered. Open it from the **Inbox** row in the sidebar. The row shows how many items wait for you, up to "99+".
+
+An Inbox holds these kinds of requests:
+
+- A **Question**: an agent needs information or a choice from a person.
+- An **Approval**: an agent needs permission. It can be for a tool call, for a request in the agent's own words, or for a **proposal** (a set of changes to the workspace).
+- A **checkpoint**, an Approval of its own kind: a piece of work has led to many Jobs and is paused until you say whether it goes on.
+
+Dispand never answers for you. An Approval waits until a person answers it. A Question asked outside a chat moves on to the next person after 72 hours, and when nobody is left the agent is told that nobody answered ([Who receives what](#who-receives-what)).
+
+## Read the Inbox
+
+The page is titled **Inbox**, with the subtitle "What your agents ask you, and what was answered." It shows:
+
+- First, what waits for you: Questions, Approvals, spending items and other notices, and setup items, newest first. You answer each one in place.
+- **Failed**: runs of yours that failed by themselves. **Acknowledge** takes one out of your Inbox. The run stays failed.
+- **Done**: the latest answered or expired items: up to 100 Questions and Approvals, and up to 100 notices.
+
+When nothing waits, the page says "Nothing waits for you". At the bottom of the page, **Browser notifications** lets this browser alert you ([Notifications](notifications.md)).
+
+Each item shows a tag (**Approval** or **Question**), the name of the agent or workflow and, when there is one, the trigger that started it, and **Open the run** to see the Job that asked. An item asked in a chat also carries **Asked in a chat**. A Done item says "Answered by you" or "Answered by the agent *name*", with the time.
+
+### See what an agent waits for
+
+The **Inbox of** selector at the top shows **Me** by default. Pick an agent to see its own inbox, which holds the consults other agents addressed to it ([When agents ask agents or people](../agents/asking.md)). An agent's inbox is read only: its own Jobs answer it. It reads "Nothing waits for this agent" when empty. An agent's page has an **Inbox** link that opens the same view.
+
+## Answer an item
+
+How you answer depends on the kind of item.
+
+### A Question
+
+Pick an option for each question (some take several), or type your own answer in the **Other…** field, then select **Send answer**.
+
+### A tool Approval
+
+The card reads "The agent wants to use *tool*: *action*", with the action's description and, below them, the input the agent will send. Select **Allow** or **Deny**. Outside a chat there is also an optional message box, "Optional message to the agent", which goes to the agent with your answer.
+
+When it is offered, a group named **Remember this decision** lets you choose how long the answer holds. See [Tool permissions](permissions.md#remember-a-decision).
+
+One Approval allows exactly the call shown, once. If the agent asks again with other arguments, it asks again.
+
+### An agent's own request
+
+An agent can ask for approval in its own words. The card shows the agent's text and an **Approve** button instead of **Allow**. The agent waits for you however long it takes, and this request asks in every permission mode.
+
+### A proposal
+
+An agent that changes how the workspace is set up, such as Stem, proposes changes instead of making them. The card opens on what the changes achieve, in the agent's words, or on "The agent asks you to approve these changes. Approving lets it make exactly these, once each." It lists each change. In the Inbox you answer with **Approve** or **Deny**; in the chat, with **Approve** or **Decline**.
+
+- Approving grants nothing beyond the listed changes. If one change is refused when the agent makes it, the changes already made stay made.
+- A change that can't be undone says "This can't be undone."
+- A proposal can carry **On approval** sections that summarise the effects: who gains access, who follows third-party instructions, who receives information, what starts running and when, what costs change, and what will be lost. Read them before you approve.
+- A proposal holds at most 60 changes and 64 KiB.
+- A proposed tool has an address and no key. After approval, a manager enters its key, or a member signs in, on the tool's page. The agent never sees either ([Tools](../tools/tools.md)). The chat then shows what still can't run in its setup card.
+- Only the person the Approval was sent to can read and answer it. Anyone else sees "This asks for a proposal to be approved. Only the person it was sent to can read and answer it."
+- Changing a budget, a limit per Job, a model's price, the budget time zone or the checkpoint needs a manager. A non-manager sees "Only someone who manages this workspace can approve a change of what it may spend. If you approve, that change is refused."
+- Other changes that need a manager (such as adding or deleting a tool, installing a plugin or adding a marketplace) are refused with "Only a manager of this workspace can do this." unless the person approving, or the person who started the Job by hand, manages the workspace. The card doesn't warn you about these in advance.
+- A request that names no attached proposal says "This request names a proposal that isn't attached to it. Approving approves these words only: no listed change."
+
+Replying in the chat does not approve anything. It records "Answered in the conversation, not approved" and denies the Approvals waiting above your message.
+
+### Confirming values
+
+When an agent has gathered what it needs, it can ask "The agent has what it needs. Go ahead with these?" with **Go ahead** and **Not yet**. Before you pick **Not yet**, say what should change in the box "What should change? (for “Not yet”)".
+
+### A checkpoint
+
+After 100 Jobs from one cause by default, work pauses and the Inbox asks whether it goes on. The buttons are **Go on**, **Don't ask again for this goal** and **Stop this work**. See [Checkpoints and limits](../automate/checkpoints.md).
+
+### A plugin update
+
+When Stem merges values for a plugin update, the Inbox lists each value. Answer each one: until you accept a value, yours stays. See [Plugins](../tools/plugins.md).
+
+### Other items
+
+- A spending item, about a budget or a limit per Job that was reached, goes to every manager, and the first answer settles it for all ([Budgets and spending](../automate/budgets.md)).
+- A **Setup** item lists steps you still have to do. **Not now** takes it out of the Inbox; the list stays in the conversation.
+- When someone else answers an item of an action that runs on your own Claude or ChatGPT subscription, the action goes on only once you select **Continue with this answer** ([Use your Claude or ChatGPT subscription](../runners/subscriptions.md)).
+
+## Where a card shows
+
+An item asked in a chat shows both in the chat and in the Inbox. Answering in one place updates the other. If it was answered elsewhere you see "This was already answered elsewhere."
+
+## Who receives what
+
+**In a chat**, the Question or Approval goes to the person in the conversation, and to nobody else. One the chat's own agent asks waits with no time limit. A Question from an agent the conversation consulted waits 72 hours, then the agent is told that nobody answered. Each also appears in that person's Inbox, tagged **Asked in a chat**.
+
+**Outside a chat**, an Approval goes to the first of these who can still open the workspace:
+
+1. the person the run is for: who started it by hand, or who last saved the trigger;
+2. the agent's creator;
+3. the organization owner.
+
+**Outside a chat**, a Question goes to one person at a time, each with 72 hours to answer. The person who started the run by hand is asked first, whatever the agent's settings. Beyond that, it goes on only while the agent's **May escalate** isn't **Disabled**: to a person the agent picks (when nobody started the run by hand), then the agent's creator, then the organization owner. An item that reached you this way says why, such as "*name* didn't answer in 72 h". [When agents ask agents or people](../agents/asking.md) gives the full order, the settings and what the agent is told when nobody answers.
+
+Consults between agents never reach a person's Inbox.
+
+## Expiry
+
+- Approvals have no time limit.
+- Stopping or ending a run expires its waiting items: "Expired: its run ended before an answer."
+- If an agent is restarted while it waits, the item reads "The agent was restarted since it asked. Your answer will reach it as a message." Once the agent asks again, the old item reads "Expired: the agent was restarted and asked again."
+
+## Read a Done item
+
+A Done item shows how it was answered: "Approved", "Allowed", "Allowed for this run", "Allowed for this and future runs", "Denied", "Denied for this run", "Denied for this and future runs", or "Denied" followed by your message. A checkpoint reads "Went on", "Went on, without asking again" or "Stopped".
+
+## Errors you may meet
+
+- "Could not load the Inbox." Reload the page.
+- "This can't be remembered: the tool or its permission has changed since." Choose **Allow** or **Deny** without remembering. The agent can ask again.
+
+:::caution[Read what you approve]
+An Approval on a tool that reaches outside Dispand can send out what the agent has read. For an agent that reads confidential data, keep its outside actions on **Ask before use** and read the input of each call.
+:::

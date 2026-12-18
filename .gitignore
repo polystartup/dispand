@@ -9,6 +9,7 @@ test-results/
 .env
 .env.*
 !.env.example
+compose.override.yaml
 .superpowers/
 apps/web/public/runner/
 .data/

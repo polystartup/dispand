@@ -1,0 +1,64 @@
+---
+title: Manage runners
+description: Rename a runner, refresh its CLIs, move its harnesses to another runner, or delete it. Where each action is and what it does.
+sidebar:
+  order: 15
+---
+
+Open the account menu, then **Harnesses**, then the **Runners** tab, and choose a runner. The sheet titled **Edit runner** holds everything below. Every member can open it and see the runner's CLIs. Renaming, refreshing, updating, moving and deleting are for managers and the organization owner.
+
+The runners list shows each runner's name with its status (**Online**, **Offline** or **Needs an update**), the CLIs it reports, **Subscription enrolled** when someone's subscription is enrolled on it, **Sign-in needed** when an enrolled subscription needs a fresh sign-in, and **Update available** or **Updating…** for a bare install that can update from Dispand.
+
+## Rename a runner
+
+Change **Runner name** (up to 100 characters) and choose **Save**. **Cancel** closes the sheet. Renaming does not affect pairing.
+
+## Refresh CLIs
+
+The runner reports the CLIs it finds when it starts and when you ask. Choose **Refresh CLIs** after you install a CLI, change its login, or when Claude Code was still installing on a container runner. The button reads **Checking CLIs…** while it works, and it is available only while the runner is online.
+
+The summary line shows each CLI with its version, as `Claude Code <version>` and `Codex <version>`. It can also show:
+
+- `<CLI> <version> (too old: needs <minimum> or later)`: update the CLI. See [Update a runner](update.md#minimum-cli-versions).
+- `Codex <version> (not signed in)`: on a bare install, run `codex login` on the machine. On a container runner, set an OpenAI model key instead. See [Model keys and machine logins](credentials.md).
+- `Codex <version> (this runner's OpenAI key)`: the runner holds an OpenAI key, so no Codex login is needed.
+- **No CLIs detected** or **No CLI reported yet**.
+
+If the check fails, Dispand says `Could not check the CLIs. Make sure the runner is online and try again.`
+
+## Update
+
+When an update is available, the sheet offers **Update runner**. See [Update a runner](update.md).
+
+## Move harnesses to another runner
+
+Use this to retire a machine without recreating harnesses. Under **Move to another runner**, pick the **Other runner** and choose **Move the harnesses**. Dispand asks `Move the harnesses of <from> to <to>?`: choose **Move the harnesses** again, or **Keep them here**.
+
+All of the runner's harnesses move at once. Their agents' next sessions start on the other runner. What still runs on the first runner stays there until it ends. A conversation that was on the first runner moves there whole, and Dispand says so under its last message, for example `<agent> now runs on <runner>. From your next message, the whole conversation goes there.`
+
+The move is refused when:
+
+- you pick the same runner: `Pick another runner to move to.`
+- the target has never connected: `<runner> hasn't connected yet: pair it, then move to it.`
+- the target cannot run a harness being moved, for example it has not reported that CLI, has no model key for it, or its CLI is too old;
+- the target does not report an MCP server that one of the first runner's runner tools uses: add it to the target's `config.json` and restart it;
+- a personal subscription is enrolled on the first runner: `A personal subscription is enrolled on this runner. Its subscriber ends it first, then enrolls again on the other runner.`
+
+After a move, check these on the target:
+
+- **Bypass permissions** harnesses need `allowBypass` set to `true` there. Dispand lists the harnesses: `Set allowBypass on <runner> for what runs in bypass mode: <names>.` See [Runner configuration](config.md).
+- Ordinary Codex chats need gVisor on the target: `Ordinary Codex chats need gVisor on the other runner.`
+- The run folders' files stay on the first runner's machine: copy what you need.
+
+Runner tools follow the harnesses when nothing is still using them. Reasons a tool stays behind include: an agent that uses it runs on another runner, a session running there has it, a question about it is open, a Job its poll started is open, or its poll has items waiting. Once that ends, move again. If you choose to move a tool anyway, Dispand drops that poll's progress and its waiting items. Agents then ask again before running the moved tool's actions.
+
+## Delete a runner
+
+Choose **Delete**. Dispand asks `Delete <name>? Its machine is disconnected and has to pair again to come back.` Then choose **Delete runner**, or **Keep it**.
+
+- A runner cannot be deleted while a harness uses it: `A harness uses this runner. Delete or move the harness first.` Move or delete the harnesses first.
+- Deleting fails the work that still runs on the runner or waits for it. When there is some, the confirmation says `Work still runs on this runner, or waits for it: deleting it fails that work. Move its harnesses first, and delete it once nothing is left.`
+- Deleting revokes the runner's token and closes its connection. The runner stops its sessions and CLIs. Its open sessions fail with `The agent's runner was revoked.`
+- The deletion is recorded in the [Audit](../workspace/audit.md) log.
+
+Deleting does not remove anything from the machine. A deleted runner keeps retrying and gets refused. To clean up a container runner, run `sudo docker rm -f dispand-runner && sudo docker volume rm dispand-runner` there. To reuse the machine, delete the runner here, remove it as above, then follow [Add a runner](add.md) again.

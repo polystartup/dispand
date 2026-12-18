@@ -1,0 +1,116 @@
+---
+title: Harnesses
+description: A harness is what an agent runs on. Connect a cloud API (Anthropic, OpenAI, OpenAI-compatible) or Claude Code and Codex on a runner, and set sessions at once.
+sidebar:
+  order: 3
+---
+
+A harness is what an agent runs on. An agent picks one harness, and a harness can serve many agents. There are two types:
+
+| Type | What it is | Needs a runner |
+| --- | --- | --- |
+| **Cloud** | Anthropic, OpenAI or an OpenAI-compatible API, with your key. The Dispand server calls the provider. | No |
+| **CLI** | Claude Code or Codex on one of your machines. | Yes |
+
+Open the account menu, then **Harnesses**. The page has two tabs, **Harnesses** and **Runners**. Any member can see them. Only managers and the organization owner can create, edit or delete a harness, or change its limits.
+
+An empty workspace shows **No harness yet**. Choose **New harness** and pick **Cloud** or **CLI**.
+
+## Create a cloud harness
+
+1. Choose **New harness**, then **Cloud**.
+2. Paste your **API key**. A key that starts with `sk-ant` picks Anthropic ("Picked from your key. Change it if it's wrong."). For any other key, pick the **Provider**. For **OpenAI-compatible**, also enter the server's **Base URL**; its key is optional.
+3. Choose **Next**. Dispand checks the key with the provider and fills in the rest of the form.
+4. Check the form, then choose **Create harness**.
+
+The form has these fields:
+
+| Field | Notes |
+| --- | --- |
+| **Name** | Up to 100 characters. |
+| **Provider** | **Anthropic**, **OpenAI** or **OpenAI-compatible**. It can't change once the harness is saved. |
+| **Base URL** | Shown for OpenAI-compatible, where it is required, for example `https://llm.example.com/v1`. |
+| **API key** | Stored encrypted and never shown again. When a key is set, the field says "Set: leave empty to keep". On an OpenAI-compatible harness, **Remove the stored key** deletes it. |
+| **Default model** | The model agents use unless they pick their own. Required. |
+| **Default effort** | **Low**, **Medium** or **High**. Not offered for OpenAI-compatible. |
+| **System prompt** | Sent before the agent's own prompt in every session. |
+| **Max tokens (optional)** | A whole number from 1 to 1,000,000. |
+| **Temperature (optional)** | A number from 0 to 2. OpenAI-compatible only. |
+
+For an OpenAI-compatible harness, the form also holds the model's prices, which Dispand uses to estimate spending. See [Budgets and spending](../automate/budgets.md).
+
+Rules to know:
+
+- A key is sent only to an `https://` address.
+- The address can't contain a user name or password: the key has its own field.
+- Changing the base URL drops the stored key and the prices set for it.
+- If the check fails, the form says why ("The provider refused the key.", "The provider accepted the key but refuses its calls.", or that it couldn't reach the host) and that nothing was filled in: complete the fields yourself, or correct the key.
+
+:::self-hosted
+A key goes over plain `http://` only to an address on the Dispand server itself: `localhost`, a `127.x.x.x` address or `[::1]`.
+:::
+
+:::hosted
+app.dispand.com can't reach addresses on private networks, so an OpenAI-compatible server needs a public address. Only a runner reaches machines on your own network.
+:::
+
+## Create a CLI harness
+
+You need a runner first. See [Runners](../runners/index.md) and [Add a runner](../runners/add.md).
+
+1. Choose **New harness**, then **CLI**.
+2. Enter a **Name**.
+3. Pick the **CLI**: **Claude Code** or **Codex**.
+4. Pick the **Runner**. Options say "(offline)" or "(needs an update)" when that applies. A runner that hasn't reported the CLI is disabled, for example "build-01 hasn't reported Codex." **Add a runner…** starts the runner flow.
+5. Pick the **Permissions** (see below).
+6. Pick the **Default model**: **CLI default** or one the CLI lists, and its reasoning effort. If the list fails, use **Custom model…** to type an id.
+7. Choose **Create harness**.
+
+If plugins you installed can install natively on this harness, a **Native plugins** step follows: tick the ones you want. Then the page says, for example, "Claude on build-01 is ready." with a **Create an agent** button.
+
+The hint under **Runner** tells you what to fix:
+
+- A CLI that is too old: update it on the runner to the minimum version (see [Update a runner](../runners/update.md)), then choose **Refresh CLIs** on the runner: open the account menu, then **Harnesses**, then the **Runners** tab. See [Manage runners](../runners/manage.md).
+- Codex not signed in, with a hint to run `codex login`. On a container runner, `codex login` doesn't apply: set the runner's OpenAI key with `dispand-runner model-key openai` and restart the runner. On a bare install, run `codex login` as the runner's user, then refresh the CLIs. See [Model keys and machine logins](../runners/credentials.md).
+
+A harness can't change between CLI and cloud. Create a new one instead.
+
+### Permission modes
+
+| Mode | Claude Code | Codex | What it does |
+| --- | --- | --- | --- |
+| **Ask before acting** | Yes | Yes | Commands and file edits ask before they run, unless a remembered rule allows them. |
+| **Accept file edits** | Yes | No | Claude Code's mode where file edits go ahead. Commands still ask. |
+| **Plan only** | Yes | No | Claude Code's plan mode. |
+| **Bypass permissions** | Yes | Yes | No asking. Needs the runner's own approval, below. |
+
+**Bypass permissions** is refused unless the runner machine allows it. On the runner, set `allowBypass` to `true` in its `config.json`, then restart the runner. The form shows the exact path and command for the runner's install. A session started without that setting fails with "bypassPermissions is not allowed by this runner's config (allowBypass)". See [Runner configuration](../runners/config.md).
+
+Even in bypass mode, tools that Dispand manages still follow each agent's **Ask before use** switches.
+
+## Edit or delete a harness
+
+Choose a harness in the list to open **Edit harness**. The list shows a CLI harness as its CLI and version on its runner with its permission mode, for example "Claude Code 2.1.250 on build-01 · Ask before acting", with the runner's status. A cloud harness shows its provider and model.
+
+**Delete** is refused while an agent uses the harness: "An agent uses this harness. Delete or move the agent first." See [Create and edit agents](agents.md).
+
+## Sessions at once
+
+Under the list, **Sessions at once** sets how many sessions of each harness may work at the same time. Each harness shows how many are working and waiting ("2 working · 1 waiting") and an **At most at once** field. Choose **Save** after changing it.
+
+- The default is 5. The range is 1 to 100. It applies to cloud and CLI harnesses alike.
+- Past the limit, Jobs wait their turn. None is dropped.
+- A session holds its place while it works. A chat gives it back between turns, while it waits for your next message or for an answer to a Question.
+- The queue serves a person who is waiting first, then Jobs that resume, then new starts, each in arrival order.
+- Raising the limit starts queued work at once, and lets agents spend more. Lowering it stops nothing that is running.
+- A runner that is offline doesn't fail a start. The start is sent again when the runner reconnects.
+
+A runner also holds at most 1,000 live sessions.
+
+## Other settings on the page
+
+Once a harness exists, the **Harnesses** page also holds the **Files** section, the files quota that only the organization owner changes (see [Files](../data/files.md#set-the-files-quota)), and the **Permissions** section with **Enable strict permissions** (see [Tool permissions](../inbox/permissions.md)).
+
+:::hosted
+On app.dispand.com you still run your own runner for Claude Code and Codex. Cloud harnesses need none. See [Runners](../runners/index.md).
+:::

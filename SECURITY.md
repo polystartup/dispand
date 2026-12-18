@@ -66,7 +66,7 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   "a reset gives the same answer whether or not an account uses the address, and hashes either way",
   "a wrong setup code resets nothing and counts with setup's wrong codes; with setup turned off, a reset is refused".
 - **The app is reachable only through the reverse proxy.** No test enforces this: it is how the
-  install is deployed (`deploy/README.md`). That setup counts its caller by `X-Real-IP` alone is tested in
+  install is deployed (`docs/user/self-hosting/reverse-proxy.md`). That setup counts its caller by `X-Real-IP` alone is tested in
   [`rpc.test.ts`](apps/web/src/server/rpc.test.ts): "wrong setup codes are counted by X-Real-IP, whatever X-Forwarded-For says".
 
 ### [People and workspaces](docs/security/workspaces.md)
