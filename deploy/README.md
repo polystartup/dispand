@@ -19,7 +19,7 @@ Runners have their own folder: [runner/](runner/README.md).
 ## Runner protocol changes
 
 The app takes a runner whose protocol version lies between the oldest it still serves and its own,
-and any update of the app may change both. Update the app first, then each runner that Settings ›
+and any update of the app may change both. Update the app first, then each runner that
 Harnesses › Runners shows as needing an update: it gives the commands, and the runner keeps its
 pairing. See [Update a runner](../docs/user/runners/update.md) and
 [Upgrade](../docs/user/self-hosting/upgrade.md#runner-protocol-changes).
