@@ -1,8 +1,9 @@
 import { expect, test } from "vitest";
 import { ignoredIncoming, ignoredOutgoing } from "../../telemetry-requests.mjs";
 
-test("pairing, the runner socket, OAuth callbacks, health and the dev server's own files make no span", () => {
+test("a password reset link, pairing, the runner socket, OAuth callbacks, health and the dev server's own files make no span", () => {
   for (const url of [
+    "/api/auth/reset-password/tok_123?callbackURL=/reset",
     "/runner/pair",
     "/runner/pair?code=x",
     "/runner/ws",

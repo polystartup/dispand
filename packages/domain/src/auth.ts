@@ -11,6 +11,8 @@ import { StorableText } from "./text.ts";
 const LAST_WORKSPACE_HEADER = "x-last-workspace";
 const LastWorkspace = StorableText(100);
 
+type ResetOptions = NonNullable<BetterAuthOptions["emailAndPassword"]>;
+
 export type AuthOptions = {
   /** Public URL of the app. */
   baseURL: string;
@@ -20,13 +22,12 @@ export type AuthOptions = {
   /** Where throttling counts attempts; by default Better Auth's memory store, in this process. */
   rateLimitStorage?: BetterAuthRateLimitStorage;
   /**
-   * Sends a password reset link (`/request-password-reset`), for an edition that sends e-mail; a reset then ends the
-   * person's sessions. Only for an edition that verifies each account's address before it exists: the link goes to whoever reads
-   * that mailbox. Unset, as on a self-hosted install, the request is refused (Better Auth's `RESET_PASSWORD_DISABLED`).
+   * Password reset by e-mail (`/request-password-reset`), for an edition that sends mail: `send` mails the link, only ever
+   * to an address marked verified (`emailVerified`), since the link goes to whoever reads that mailbox; `done` is told once
+   * a reset through it changed the password, for the edition's Audit. A reset ends the person's sessions. Unset, as on a
+   * self-hosted install, the request is refused (Better Auth's `RESET_PASSWORD_DISABLED`).
    */
-  sendResetPassword?: NonNullable<BetterAuthOptions["emailAndPassword"]>["sendResetPassword"];
-  /** Told once a reset through that link has changed the password, for the edition to record it (its Audit). Only with `sendResetPassword`. */
-  onPasswordReset?: NonNullable<BetterAuthOptions["emailAndPassword"]>["onPasswordReset"];
+  resetEmail?: { send: NonNullable<ResetOptions["sendResetPassword"]>; done: NonNullable<ResetOptions["onPasswordReset"]> };
   /**
    * Tests only: how passwords are hashed and checked instead of Better Auth's scrypt, which is slow
    * on purpose. The app never sets it (`app-build.test.ts` checks).
@@ -40,6 +41,7 @@ export type AuthOptions = {
  * NODE_ENV is set here, so nothing about auth changes with the runtime environment.
  */
 export function createAuth(db: Db, opts: AuthOptions) {
+  const reset = opts.resetEmail;
   return betterAuth({
     baseURL: opts.baseURL,
     secret: opts.secret,
@@ -56,9 +58,12 @@ export function createAuth(db: Db, opts: AuthOptions) {
     emailAndPassword: {
       enabled: true,
       disableSignUp: true,
-      ...(opts.sendResetPassword && {
-        sendResetPassword: opts.sendResetPassword,
-        onPasswordReset: opts.onPasswordReset,
+      ...(reset && {
+        // An unverified address may not be the person's: no link goes there (the request still answers as if it had).
+        sendResetPassword: async (data, request) => {
+          if (data.user.emailVerified) await reset.send(data, request);
+        },
+        onPasswordReset: reset.done,
         revokeSessionsOnPasswordReset: true,
       }),
       ...(opts.testPasswords && { password: opts.testPasswords }),
