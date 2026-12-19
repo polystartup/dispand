@@ -56,7 +56,7 @@ test("every label the example's alerts and dashboard read is an attribute its me
   expect(used.filter(({ name }) => !labels.has(name))).toEqual([]);
 });
 
-test("every span the example's README names is one Dispand makes", () => {
+test("every span the telemetry guide names is one Dispand makes", () => {
   const made = new Set(
     SOURCES.flatMap(files)
       .filter((file) => /\.tsx?$/.test(file) && !/\.test\.tsx?$/.test(file))
@@ -64,8 +64,8 @@ test("every span the example's README names is one Dispand makes", () => {
         [...readFileSync(file, "utf8").matchAll(/\.start(?:Active)?Span\(\s*"([^"]+)"|\b(?:inSpan|markSpan)\(\s*\w+,\s*"([^"]+)"/g)].map((m) => m[1] ?? m[2]!),
       ),
   );
-  const readme = readFileSync(join(EXAMPLE, "README.md"), "utf8");
-  const traces = readme.split("\n## Traces\n")[1]?.split("\n## ")[0] ?? "";
+  const guide = readFileSync(join(EXAMPLE, "../../docs/user/self-hosting/telemetry.md"), "utf8");
+  const traces = guide.split("\n### Traces to start from\n")[1]?.split("\n## ")[0] ?? "";
   const named = [...traces.matchAll(/`([a-z_]+(?:\.[a-z_]+)+)`/g)].map((m) => m[1]!).filter((name) => !name.startsWith("dispand."));
   expect(named.length).toBeGreaterThan(5);
   expect(named.filter((name) => !made.has(name))).toEqual([]);

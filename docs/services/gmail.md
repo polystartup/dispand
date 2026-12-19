@@ -67,7 +67,7 @@ lists the Gmail one as generally available. If it doesn't take your account, use
 
 1. In **Google Auth Platform → Clients**, click **Create Client**, choose **Web application**,
    and under **Authorized redirect URIs** add your Dispand's callback: `https://<your Dispand host>/oauth/callback`
-   (the `DISPAND_HOST` of `deploy/README.md`). Tick **Use this client for an AI-powered
+   (the `DISPAND_HOST` of `docs/user/self-hosting/configuration.md`). Tick **Use this client for an AI-powered
    agent**: Google requires it for clients of its Gmail server. Create it, and copy its client
    ID and client secret.
 2. In Dispand, Plugins → Tools → **Browse catalog** → **Gmail** → **Install**. The tool is

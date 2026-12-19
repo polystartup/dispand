@@ -1,0 +1,125 @@
+---
+title: Tables
+description: Store structured data your agents and people share. Create tables and fields, link rows, filter and sort the grid, and let a table start agents.
+sidebar:
+  order: 1
+---
+
+A table holds rows of the same shape, such as clients, refunds or leads. People edit tables in a grid. Agents read and write them when you give them the right. A change to a table can also start an agent (see [Triggers](../automate/triggers.md)).
+
+Open the account menu, then **Data**: the **Tables** tab lists the tables. Every member of the workspace can create, edit and delete tables, fields and rows. A table that comes from a plugin is the exception: it goes only when you remove its plugin (see [Plugins](../tools/plugins.md)).
+
+## Create a table
+
+1. Open the account menu, then **Data**, then the **Tables** tab.
+2. Click **New table**, type a **Table name** and click **Create**.
+
+The table starts with one text field called Name. Names hold 1 to 100 characters. Two tables of the workspace cannot share a name, ignoring upper and lower case, unless one of them comes from a plugin. If the name is taken you see "A table is already called “Acme clients”." To rename a table, edit its name at the top of the table.
+
+The list shows each table with its number of rows.
+
+## Fields
+
+Click the plus button at the right end of the field headers, type a **Field name**, pick a **Type** and click **Add field**.
+
+| Type | Holds | Notes |
+| --- | --- | --- |
+| **Text** | A short text | Up to 10,000 characters. |
+| **Long text** | A long text | Up to 100,000 characters. |
+| **Number** | A number | |
+| **Checkbox** | Checked or not | |
+| **Date** | A day | Stored as `YYYY-MM-DD`. |
+| **URL** | A web address | Must start with `http://` or `https://`. Up to 2,000 characters. |
+| **Files** | Up to 20 files | 10 MiB per file. See [Files](files.md). |
+| **Single select** | One choice from a list | Enter the **Choices, one per line**. Up to 100 choices. |
+| **Link to a row** | A row of a table | Pick the table in **Rows of**. |
+
+A table has at most 200 fields. Field names are unique in their table, ignoring upper and lower case. The first field is the table's primary field: other tables show it to name a row.
+
+Open a field's menu (the arrow next to its name) for these actions:
+
+- **Rename**.
+- **Change type**. The dialog counts how many values will be converted and how many cannot be and will be cleared. Values that fit the new type are converted, the others are cleared. You cannot change a field into a **Link to a row**: create a link field instead.
+- **Move left** and **Move right**.
+- **Delete field**. Its values are deleted from every row. A table keeps at least one field, so **Delete field** is off when only one is left.
+
+A single select gets its choices when you create it, or from its values when you change another field into a **Single select** (each distinct value becomes a choice, up to 100). The field menu has no entry to edit choices afterwards: to add choices, ask an agent that has **Change tables and fields**. An agent cannot remove a choice.
+
+## Rows and the grid
+
+The grid shows 100 rows at a time. Click **Load more** for the next ones.
+
+- Click a cell to select it. Click it again, double-click it or press Enter to edit it. Typing on a selected text, number or URL cell starts editing with that character. A click on a checkbox cell checks or unchecks it. Editing a **Files** cell opens its row. Backspace or Delete clears the selected cell, except a **Files** cell.
+- While editing, Enter saves, Tab saves and moves to the next cell, Escape cancels. In a **Long text** cell, Enter starts a new line: press Cmd or Ctrl and Enter to save. A value that does not fit its field (a bad date, a number that is not a number) shows a message naming the field and is not saved.
+- **New row** opens a dialog. Fill at least one field and click **Create row**. The row exists only once you click it. You add files from the row afterwards, because files need an existing row.
+- The expand button next to a row's checkbox opens the row in full, with its creation and update times and **Delete row**. Each field is saved when you leave it.
+- Tick the box of each row to delete (the box in the header ticks every loaded row), then click **Delete N rows** and confirm. This cannot be undone.
+
+Edits show at once. If a save fails, the cell goes back to its previous value and you see "Could not save “Name”:" followed by the reason, where Name is the field.
+
+Changes made by other people or agents reach the grid as they happen, except while a cell is selected: then the grid holds still. A row you edit keeps its place, even if it no longer matches the filter or the sort. Press Escape to leave the cell, and the grid catches up.
+
+### Filter and sort
+
+Use **Filter** and **Sort** above the grid.
+
+- A filter is a field, a condition and a value. Add up to 20 filters; a row must match all of them.
+- Add up to 3 sorts, each **Ascending** or **Descending**. Without sort, rows show in the order they were added.
+- Conditions depend on the field type: text, long text and URL fields offer **contains**, **doesn't contain**, **is**, **is not**, **is empty**, **is not empty**. Numbers offer `=`, `≠`, `<`, `≤`, `>`, `≥` and the empty checks. Dates offer **is**, **is before**, **is after** and the empty checks. Checkboxes offer **is checked** and **is not checked**. Single selects and links offer **is**, **is not** and the empty checks. Files fields offer only **is empty** and **is not empty**, and cannot be sorted.
+- Empty values sort last.
+
+The filter and the sort live in the address of the page, and nowhere else. Copy the address to share the same view. There are no saved views.
+
+## Link tables together
+
+A **Link to a row** field holds one row of a table, the same table included. The cell shows the primary field of the row it points to. When you edit the cell, the list offers the first 100 rows of that table.
+
+- Deleting a row clears the links that point to it.
+- You cannot delete a table while another table has a link field pointing at it. Delete that field first. The error names the field: "The field “Client” of the table “Orders” refers to this table: delete it first."
+- A workflow that uses a table also blocks its deletion: "A workflow uses this table."
+
+## Events and parent
+
+Open the table's menu (the three dots beside its name), then choose **Events and parent**.
+
+- **Changes to its rows are events** makes the table primitive: each created, changed or deleted row is recorded and can start an agent's Job. Without it, a Table change trigger cannot watch this table.
+- **Parent table** shows once the table is primitive. It links each row to a row of another table, through the table's link field to that table, or a new one named after it. Turn on **Every row belongs to one** to make the parent required: a new row without parent is refused, and you cannot delete a parent row that still has children ("2 rows of “Orders” belong to it: delete or move them first").
+
+When you turn on a required parent, rows with no parent block the change: fill them first. While a field is the table's parent, you cannot delete it or change its type: change the parent first.
+
+## Delete a table
+
+In the table's menu, choose **Delete table**. The dialog warns: "Its fields, rows and files are deleted too. This can't be undone."
+
+## Agents and tables
+
+An agent works on tables only when its settings say so (see [Create and edit agents](../agents/agents.md)):
+
+- **Work on data**: its Jobs can read, add, change and delete rows.
+- **Change tables and fields**: its Jobs can create tables, rename them, and add, change and order fields. Deleting a table or a field, or changing a field's type, needs a proposal that a person approves in the [Inbox](../inbox/inbox.md).
+
+Both rights apply to the same tables: **All tables** or **Only these tables**, up to 100. Row writes and the other changes above do not ask for an approval: the right you gave is the permission.
+
+Every table also has a **Memory** tab, which holds what agents learned about it (see [Memory](../agents/memory.md)).
+
+[Pages](pages.md) can show and change tables too, within the powers a person approved.
+
+## Not available
+
+- There is no import or export of tables, CSV included. To load rows from a file, attach the file in a chat with an agent that has **Work on data**.
+- There are no saved views.
+
+## Limits
+
+| What | Limit |
+| --- | --- |
+| Table and field names | 1 to 100 characters |
+| Fields per table | 200 |
+| Choices per single select | 100 |
+| Text, long text, URL | 10,000, 100,000, 2,000 characters |
+| Files per cell, size per file | 20, 10 MiB |
+| Filters, sorts | 20, 3 |
+| Rows shown per page in the grid | 100 |
+| Tables an agent may be limited to | 100 |
+
+See [Limits and defaults](../reference/limits.md) for all limits.

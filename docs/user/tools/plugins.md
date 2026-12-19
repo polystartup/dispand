@@ -1,0 +1,129 @@
+---
+title: Plugins
+description: Install plugins from marketplaces, set up what they define, change what they brought, update them and decide conflicts, and uninstall them.
+sidebar:
+  order: 5
+---
+
+A plugin brings skills, tools and agents that other people made. You find plugins in marketplaces, install the parts you want, and Dispand keeps track of what came from the plugin so it can update or remove it cleanly.
+
+Open the account menu, then **Plugins**. Plugins are on its **Discover** and **Installed** tabs (the same page has the **Tools** and **Skills** tabs). Browsing is open to every member. Adding, syncing and removing sources, installing, setting up, updating and uninstalling are for managers and the organization owner.
+
+:::note
+Dispand imports skills, MCP servers, agents and the plugin's definitions (tables, agents, triggers) into the workspace. It never brings hooks, commands or the plugin's programs in `bin/` into the workspace, because they would run code you haven't approved. The install sheet lists them under **Not imported**.
+:::
+
+## Add a marketplace
+
+The **Marketplaces** section of **Discover** says where plugins and skills come from: Git repositories (with a `.claude-plugin/marketplace.json`, a `skills/` folder, one plugin or one skill), by `https://` URL or GitHub `owner/repo`, and sites that publish `/.well-known/skills/`.
+
+Two marketplaces are built in and can't be removed: `claude-plugins-official` and `anthropic-agent-skills`.
+
+To add a source:
+
+1. Under **Marketplaces**, pick the kind of source in the list: **Git repository** or **Skill site**.
+2. Enter `owner/repo` or `https://…/marketplace.git`, or the site's address.
+3. Click **Add marketplace** (or **Add skill site**). A duplicate reads "This marketplace is already added."
+
+Each source row shows how many plugins it has and when it was synced ("`<n>` plugins · synced `<when>`", or "Not synced yet"). Click **Sync** to read it again. A failed sync shows "Last sync failed: `<error>`". Click **Remove** to delete a source; it is refused while plugins from it are installed ("Remove its plugins first: `<plugins>`.").
+
+A link of the form `/settings/plugins?add=<source>&kind=git` (or `kind=well-known`) fills the form for you. It shows "A link filled in this source. Check its address, then add it." and nothing is fetched until you click **Add marketplace** or **Add skill site**. A member sees "Only a manager of this workspace can add a source. Open the link in a workspace you manage, or ask a manager."
+
+Fetch rules: Git sources must be `https` with no credentials in the URL, and are cut at 60 seconds or 200 MiB. A skill site may redirect only within its own origin. A repository with nothing Dispand reads is refused ("This repository has none of a .claude-plugin/marketplace.json, a skills/ folder, a .claude-plugin/plugin.json or a SKILL.md.").
+
+:::hosted
+app.dispand.com can't reach addresses on private networks, so a marketplace must be reachable from the public internet.
+:::
+
+## Install a plugin
+
+1. In **Plugins**, open the **Discover** tab. Use **Search plugins** to narrow the list ("Showing `<n>` of `<total>`. Search to narrow them down."). With no marketplace synced, it reads "No plugin yet: sync a marketplace below to see its plugins."
+2. Click **Install** on a plugin. An entry that can't be installed shows "Unsupported source: `<reason>`". Only Git repositories and skill sites are supported.
+3. In the sheet "Install `<name>`", pick what to bring in:
+   - **Skills**: the skills to import.
+   - **MCP servers**: each becomes a tool that calls the URL shown. Its settings go there, stored encrypted and never shown again. A server marked "Runs a command on a machine: not yet supported" can't be ticked here: add it as a runner tool from [Set up](#set-up-a-plugins-definitions) instead.
+   - **Agents**: pick a **Harness** for them ("The agents run there, with the plugin's skills and tools you import."). Without a harness: "Add a harness first to import agents."
+   - Definitions the plugin can set up (tables, agents, triggers). What you tick is made with the install; the rest can be set up later.
+   - **Native installation (optional)**: **Install the complete native plugin** puts the plugin on the selected CLI harnesses too, and keeps workspace copies as a fallback. Dispand doesn't install community plugins or skills natively.
+4. Click **Install**. The result reads "Installed in the workspace." Anything not made yet shows "Not made yet: open Set up on the plugin to go on."
+
+Install makes one skill package named after the plugin with the skills you ticked, HTTP tools for the servers you ticked (with the settings you entered, stored encrypted), and agents on the harness you picked. The tools it gives agents **all ask before use** until you change that. See [Tool permissions](../inbox/permissions.md).
+
+Install is refused when:
+
+- nothing is picked ("Pick at least one skill, MCP server or agent.");
+- agents are picked without a harness ("Pick the harness the plugin's agents run on.");
+- the plugin changed since you looked ("`<plugin>` changed since you reviewed it: look at it again before installing.");
+- it is already installed, or a skill with that name exists ("`<plugin>` is already installed.", "A skill is already called “`<name>`”.").
+
+An agent, such as Stem, can propose an install too. Its proposal picks skills and definitions only; MCP servers, agent files and native installation are yours to add. You approve it in the [Inbox](../inbox/inbox.md).
+
+## Set up a plugin's definitions
+
+Click **Set up** on a row of the **Installed** tab. The sheet "Set up `<name>`" lets you pick the tables, agents and triggers to make from the plugin. They are the plugin's and listed under its name: what you change of them is yours and kept, and a table's rows are always yours.
+
+1. Pick what to make. Agents need a harness ("Pick a harness").
+2. Read **What will be made**.
+3. Click **Set up**. Each item ends as `made`, `refused` or `not made`.
+
+If setting up stops, what was made stays: fix what stopped it, then set up again and it goes on from there. Some items wait for something:
+
+- "Its URL needs a setting: add it from the plugin's page."
+- "`<name>` runs on your machine: add it in Settings → Tools." Settings → Tools means the account menu, then **Plugins**, then the **Tools** tab: add that catalog entry as a [runner tool](tools.md#run-a-tool-on-a-runner).
+- "Its poll runs “`<action>`” unasked, which the install doesn't grant: let `<agent>` run it, then set the trigger up."
+
+A plugin's server that runs a command (a stdio server) becomes a runner tool: pick its runner in Set up. This needs the plugin's files, which Dispand keeps only for a plugin that follows the Agent Plugins standard and is small enough for a runner; otherwise setup waits with "Dispand keeps no files of this plugin to run it on a runner: add it from a runner's own MCP servers (Settings → Tools → Add runner tool), or update the plugin if it follows the Agent Plugins standard." The runner runs it only once that machine allows it. The tool's page shows **To allow it, run on the runner's machine** with a command like `dispand-runner allow-plugin <tool id> <name>@<digest>`. Run it there, answer `yes` when it shows the launch entry, and restart the runner. Any update that changes the plugin's files or command needs a new `allow-plugin`. See [Runner configuration](../runners/config.md).
+
+## Change what a plugin brought
+
+A plugin's agents, tools and triggers are shown as `<plugin>/<name>`. On their pages you read "It is `<plugin>`'s. An update of the plugin replaces what you haven't changed, and it goes when the plugin is uninstalled."
+
+- A field you change is marked "`<field>`: yours, kept through updates". Click **Reset to the plugin's** to take the plugin's value back.
+- An update never sets your local settings: an agent's harness and model, a tool's headers and sign-in, and which actions are enabled. A new tool address from the plugin still clears the tool's sign-in, as shown in [Update a plugin](#update-a-plugin).
+- A plugin's skill is edited file by file, with its **Files** button (the account menu, then **Plugins**, then the **Skills** tab). See [Skills](skills.md#built-in-and-plugin-skills).
+- A plugin's tool can't be deleted on its own. Uninstall the plugin.
+
+## Update a plugin
+
+Click **Update** on a row of the **Installed** tab. The screen "Update `<name>`" says "What this update changes. What you changed yourself stays yours unless you take the plugin's value. Nothing is applied until you confirm." Read it, then click **Update**.
+
+The screen has these parts, shown when they apply:
+
+- **You changed these, and so did the plugin**: conflicts. For each, you see **The plugin's, before**, **Yours** and **The plugin's, now**, and choose **Take the plugin's**, **Let Stem deal with it** or **Keep mine**.
+- **Changes that give more**: an agent may do more (its rights, tables, skills, tools, consults or escalations), a tool gets another URL or transport, or a trigger fires otherwise or runs more Jobs. A tool's new address "Clears its sign-in, and its saved headers when the origin or the transport changes: enter them again on the tool's page."
+- Wording changes ("`<n>` wording changes"): before and after text. A skill file change names who it reaches.
+- Other changes that follow the plugin silently.
+- **Changes to the plugin's tables**: ticked boxes ("Add the field…", "Remove the field…", "Change the type of…"). Ticking one that removes values shows how many rows it affects ("Ticked, it removes the values of `<n>` rows."). A change you leave unticked stays on the plugin's row with an **Apply** button.
+- **New in this version**: the update creates none of these. **Set up** opens afterwards so you can pick them.
+- **No longer in this version**: what the plugin dropped. If it is in use, you choose **Keep as yours** or **Delete**, as for an uninstall.
+- **Native installs**: whether a native install moves to the new version or stays.
+- **Release notes for `<version>`**, read from the plugin's `CHANGELOG.md`, or "No release notes: from `<from>` to `<to>`."
+
+The result reads "Updated to `<sha>`.", "Updated to `<sha>`, except `<failed>`." or "Already up to date." A plugin generated in this workspace can't be updated ("there is nothing to update it from").
+
+Tools a plugin update gives an agent you already have ask before every action until you say otherwise.
+
+### Let Stem deal with it
+
+Pick **Let Stem deal with it** on a conflict and Stem decides after the update, with no tool but its decision. Until it does, the value stays yours. Stem must be set up first ("Set Stem up first.").
+
+- When Stem picks your value or the plugin's, the change applies at once. For an agent's rights, only keeping your value applies at once.
+- A merged text, a rights change, or a table change that removes values waits in one Approval in your [Inbox](../inbox/inbox.md) for that update. It reads "Stem merged these values for the update of `<plugin>`. Answer each one: until you accept it, yours stays." Answer each item with **Accept Stem's** or **Keep mine**. Answering the whole Approval at once is refused ("Answer this Approval item by item, in the Inbox.").
+- On the element's page you see the state: "Plugin changed this: Stem is looking", "Stem suggests a value", or "Plugin changed this" with **Keep mine**, **Take the plugin's**, **Let Stem deal with it**.
+
+## Uninstall a plugin
+
+1. On the **Installed** tab, click **Remove** on the plugin.
+2. The sheet "Remove `<name>`" says what the plugin brought goes with it, and you are asked only about what is **In use**: something you changed, a table with rows, an agent with a Job running or waiting, or anything of yours that uses it. For each element choose **Keep as yours** (it stays, as yours) or **Delete**. Everything starts on **Keep as yours**.
+3. Read the consequences for each kind, for example for a tool: "Deleting it removes its saved headers and sign-in, and takes it off the agents and skills that use it."
+4. Click **Remove plugin**.
+
+Nothing is removed until you confirm, and Job history is always kept. A tool, agent or table that a workflow uses can only be kept. Related items must be decided together ("`<name>` names the rows of `<other>`: keep both, or delete both."). If nothing is in use, the sheet reads "Nothing of it is in use: its `<n>` elements go with it." If something changed meanwhile you see "`<plugin>` changed since you looked: look at what would be removed again."
+
+If you installed natively, the sheet also has a **Native installations** section that removes the native copy first. A plugin that was generated in this workspace lists what approved proposals created; removing it keeps them.
+
+An agent is deleted only through a Stem proposal or by removing a plugin that brought it. Removing a plugin and choosing **Delete** for its agent stops the agent's active Jobs and keeps their history.
+
+## Safety
+
+Plugins and marketplaces are text from other people. A Job that adds a marketplace, reads a marketplace's list, a plugin preview or a skill search becomes steered: from then on it asks before every change and every tool action ([Steered Jobs](../inbox/permissions.md#steered-jobs)). Agents make these reads only from a conversation on a cloud harness. See [Security model](../reference/security.md).

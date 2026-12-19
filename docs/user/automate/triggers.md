@@ -1,0 +1,136 @@
+---
+title: Triggers
+description: Decide what makes an agent work. Chat, Button, Schedule, Table change and Poll triggers, their settings, limits and the errors you can meet.
+sidebar:
+  order: 1
+---
+
+A trigger is what makes an agent work. Each time a trigger fires, the agent gets a [Job](jobs.md). An agent can have as many triggers as it needs, and each one has its own instructions, its own on/off switch and its own [budget](budgets.md).
+
+There are five kinds. There is no webhook trigger and no inbound e-mail address: mail reaches an agent through a Poll.
+
+| Kind | Starts when | Whose Job it is |
+| --- | --- | --- |
+| **Chat** | Someone opens a conversation with the agent. | The person who writes. |
+| **Button** | Someone presses **Start**, or a button on a page. | The person who presses it. |
+| **Schedule** | The clock reaches a time you set. | The person who last saved the trigger. |
+| **Table change** | A row of a primitive table is created, changed or deleted, or another agent's Job is created, finishes, or fails or is stopped. | The person who last saved the trigger. |
+| **Poll** | A tool lists something new. | The person who last saved the trigger. |
+
+The Job's person receives its Approvals first and is the one who can stop it from its page. For a schedule, a table change or a poll, whoever saves the trigger becomes the person of its later Jobs. Who reads a Job and where its Questions go are in [Jobs](jobs.md) and [When agents ask agents or people](../agents/asking.md).
+
+A trigger keeps its kind for life: to change it, create another trigger. A **Chat** trigger and a **Button** trigger can be switched into each other.
+
+## Create a trigger
+
+1. Open the account menu, then **Agents**, then the agent.
+2. Open the **Triggers** tab and select **New trigger**.
+3. Type a **Name** (up to 100 characters).
+4. Under **Starts with**, pick **Chat**, **Button**, **Schedule**, **Table change** or **Poll**. A line under the choice describes it.
+5. Write the **Instructions**: what the agent is asked to do each time the trigger fires (up to 100,000 characters). They are required for every kind except **Chat**. A **Chat** trigger starts with the person's own words.
+6. Fill in the settings of the kind, below.
+7. Select **Create trigger**.
+
+To edit a trigger, select it in the list, change it and select **Save**. **Delete trigger** removes it. A trigger that comes from a [plugin](../tools/plugins.md) can be edited but not deleted from here.
+
+Every member can create and edit triggers. Only managers set the trigger's budget (see [Budgets and spending](budgets.md)).
+
+:::note
+Any member can chat with any agent: if the agent has no enabled **Chat** trigger, Dispand creates one named "Chat" when someone starts a conversation. See [Chat with agents](../agents/chats.md).
+:::
+
+## Settings of a trigger
+
+- **Enabled**: when off, the trigger starts nothing. The switch appears once the trigger exists. For a schedule it is the **Paused** switch inside the schedule settings.
+- **One at a time**, for a **Schedule**, a **Table change** or a **Poll**: a Job from this trigger never starts while another Job from it is still going. What happens to the fire differs by kind:
+  - **Schedule**: the time is skipped.
+  - **Table change** and **Poll**: the change or item waits until the Job ends.
+- A **Spending** section, once the trigger exists, with the trigger's own budget and limit per Job. See [Budgets and spending](budgets.md).
+
+The list of triggers shows a line for each one: its kind, and for a schedule its next time and its last fire as "Last: {when}, {status}". The status is **started**, **skipped, a Job was still going** or **refused** (with the reason). **Waiting for a budget** shows while a budget holds the trigger.
+
+## Chat
+
+A conversation with the agent. See [Chat with agents](../agents/chats.md). The agent's Job lives as long as the chat does: a chat completes after 30 minutes without activity, and a new message reopens it.
+
+## Button
+
+One click starts the Job. In the trigger list, a **Button** trigger has a **Start** button. After you press it, Dispand opens the Job's page.
+
+Both **Chat** and **Button** triggers have **Add to a page**, which puts a form for the trigger on a [page](../data/pages.md), so people can start it from there.
+
+## Schedule
+
+The Job starts by itself, on a schedule.
+
+1. Under **Repeat**, pick **Every hour**, **Every day**, **Weekdays**, **Every week**, **Every month** or **Custom**.
+2. Fill in what the preset asks: **Minute** past the hour, **Time**, the **Day** of the week, or the **Day of the month** (up to the 28th, so every month has it).
+3. For **Custom**, type a **Cron** expression of five fields: minute hour day month weekday, for example `*/15 9-17 * * 1-5`. Use numbers, not `H`.
+4. Check the **Timezone**. A new schedule starts at 09:00 every day (`0 9 * * *`) in the budget time zone, or in your browser's until a manager sets one.
+5. **Next runs** shows the next three times in that zone, and **Recent** shows the latest fires.
+
+A cron expression or time zone that can't fire is shown but never saved: the sheet says "Fix the schedule first".
+
+After downtime, the times a schedule missed collapse into one fire, for the latest of them. If a schedule reaches a budget, it waits and then fires once for its latest time.
+
+A scheduled Job never runs on a subscription enrolled on a runner. On a CLI harness it runs on the runner's model key, or on a bare install on the machine's own CLI login: see [Model keys and machine logins](../runners/credentials.md). The runner must also be online at the scheduled time. A Job for a runner that is off, such as a laptop that sleeps, waits and starts when the runner reconnects, so for work on a schedule, use a machine that stays on. See [Runners](../runners/index.md).
+
+## Table change
+
+The Job starts when a row of a table changes, and is told the change.
+
+1. Under **Table**, pick the table. Only **primitive** tables are listed, plus **Another agent's Job**.
+2. Under **Starts when**, tick **A row is created**, **A row is changed** and **A row is deleted** as needed (at least one).
+3. For changes, **A change to** lets you tick **Any field** or only some fields.
+4. Set **At most, Jobs an hour**: a whole number from 1 to 1000, default 60. Past it, changes wait their turn and none is lost.
+
+A table is primitive when someone turns on **Changes to its rows are events** in its menu, under **Events and parent** (see [Tables](../data/tables.md)). If no table is primitive yet, the list says "No table's changes are events yet: open a table's menu, Events and parent."
+
+The agent must be able to read the table. If it can't, saving fails with "The agent can't read this table: give it data on the table first." If the table isn't primitive: "Only a primitive table's changes start Jobs: make the table primitive first." A change made by this same agent's own Job doesn't fire it again: it shows "Skipped: this agent's own Job made the change".
+
+**Another agent's Job** fires when a Job of an agent is created (**One is created**), finishes (**One finishes**) or **One fails or is stopped**. It covers only the workspace's Jobs and shared conversations: a private conversation's Jobs never fire it. See [Private and shared conversations](../agents/conversations.md).
+
+Questions and Approvals can't start Jobs.
+
+## Poll
+
+A tool is asked for its list every few minutes. Each new item starts a Job, and the Job is told the item.
+
+1. Under **Tool**, pick one of the agent's tools. A catalog tool with a poll preset (the mail tools below) fills in the rest for you ("Filled in from the tool's catalog entry: change what you need.").
+2. Under **Action**, pick an action. Only actions that polls may read are listed: read-only, and no agent asks before using them. If there is none, the sheet says "No action of this tool may be read by a poll: let polls read one on the tool's page."
+3. Set **Arguments (JSON)**: a JSON object, at most 16 KiB. In a value, `{{lastPoll}}` stands for when the newest item was found, and `{{lastPollEpoch}}` for that time in seconds since 1970.
+4. Set **Items at**: where the list is in the result, keys separated by dots (`value`, `data.items`). Leave it empty when the result is the list.
+5. Set **Item id at**: what identifies an item within it (`id` by default).
+6. Set **Every (minutes)**: from 1 to 1440, default 5.
+7. Set **At most, Jobs an hour**: from 1 to 1000, default 60. Past it, new items wait their turn and none is lost.
+
+The first poll only records what exists: the trigger shows "First poll: {n} item(s) recorded, no Job". The same happens after you change the tool, the action, the arguments, **Items at** or **Item id at**, or turn the trigger back on. Later polls start a Job for each item whose id is new. An item bigger than 256 KiB is refused ("The item is larger than 256 KiB."). A walk reads at most 20 pages of a result; the rest comes at the next poll. While a tool waits for a sign-in, its polls are skipped until its owner signs in on the tool's page.
+
+**Latest polls** in the trigger's settings lists the last polls with how many items they found, how many were new, and what each item did: **Started a Job**, **Waiting: the hour's cap is reached, or a Job is still going**, **Skipped: the agent may no longer read this action**, **Refused** or **Stopped**.
+
+### Mail presets
+
+Mail arrives as a Poll. Pick one of these tools and the settings are filled in:
+
+- **Gmail** and **Gmail (on a runner)**: a new thread in the inbox is one item. A reply in a thread already seen starts no Job. A poll of **Gmail (on a runner)** reads at most the 50 newest threads. See [Gmail](../tools/gmail.md).
+- **Microsoft 365 mail**: a new message in the inbox is one item. See [Microsoft 365](../tools/microsoft-365.md).
+
+## Errors you can meet
+
+| Message | What to do |
+| --- | --- |
+| Give the trigger a name | Fill in **Name**. |
+| Say what the agent does when this trigger fires. | Fill in **Instructions**. |
+| Fix the schedule first | Correct the cron expression or the time zone. |
+| Pick the table whose changes start the Job | Choose a table. |
+| Pick at least one change | Tick an operation. |
+| Pick the fields whose change starts the Job, or Any field | Tick fields, or **Any field**. |
+| The hour's cap is a whole number from 1 to 1000 | Correct **At most, Jobs an hour**. |
+| Pick the tool and the action a poll reads | Choose both. |
+| The arguments aren't JSON / The arguments are a JSON object: { … } | Fix **Arguments (JSON)**. |
+| Say where an item's id is | Fill in **Item id at**. |
+| A poll runs every 1 to 1440 minutes | Correct **Every (minutes)**. |
+| A trigger's kind can't change. | Create a new trigger. |
+| This trigger is disabled. | Turn **Enabled** on. |
+
+Related: [Jobs](jobs.md), [Checkpoints and limits](checkpoints.md), [Budgets and spending](budgets.md), [Workflows](workflows.md).

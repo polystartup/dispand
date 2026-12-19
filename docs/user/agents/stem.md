@@ -1,0 +1,71 @@
+---
+title: Stem
+description: Stem is the built-in agent of every workspace. It answers questions, proposes changes for a person to approve, and can review the workspace weekly.
+sidebar:
+  order: 1
+---
+
+Every workspace has one built-in agent called Stem. It knows how Dispand works, how your workspace is configured and the business it runs. Open it first: the app opens on a new conversation with Stem.
+
+## What Stem does
+
+- **Answers questions** about the platform, your setup and your business by reading them through its tools.
+- **Sets things up.** Ask it to create an agent, a table, a trigger or a tool. Agents, triggers, tools, deletions and spending changes go through a proposal that a person approves. Tables and fields it may create and change directly, as any agent with the **Change tables and fields** right can.
+- **Guides you through setup steps** it can't do for you, such as signing in to a tool.
+- **Reviews the workspace** every week, when you turn that on.
+
+Stem is an agent like the others. Its page has the same tabs (**Settings**, **Triggers**, **Jobs**, **Memory**), and you can change its system prompt, harness, model, skills and tables. Two things are fixed: Stem can't be deleted and it can't be renamed.
+
+Stem starts with these settings:
+
+| Setting | Value |
+| --- | --- |
+| What its Jobs may do | **Work on data** and **Change tables and fields**, on all tables |
+| Learns | The workspace's memory |
+| May consult | Auto |
+| May escalate | Whitelist, nobody picked |
+| Skill | The Dispand platform skill, which explains the product to it |
+| Trigger | **Chat**, and a weekly review that is off |
+| Budget | $5 a day |
+
+## First run
+
+The first time someone opens the workspace, Stem needs a model to run on.
+
+- A **manager** sees "One API key and we can start chatting." with a **Paste API key** field, a provider list and **Connect**. A key that starts with `sk-ant` picks Anthropic. For any other key, pick the provider (**Anthropic**, **OpenAI** or **OpenAI-compatible**) first. Choose **Connect**: Dispand checks the key with the provider, saves it as a harness and starts Stem. The key is encrypted and used for this workspace only. Your provider bills the usage.
+- To use Claude Code or Codex instead, choose **Use Claude Code or Codex instead**. It opens the CLI harness form, which needs a runner: see [Add a runner](../runners/add.md).
+- A **member** sees "A workspace manager connects the AI model Stem uses." The page moves on by itself, within a few seconds, once a manager has added one.
+
+If the provider refuses the key, the form says so: check that you copied all of it, or create a new one. If the key works but the provider refuses its calls, check the account's billing or the key's permissions. Other harness types are described in [Harnesses](harnesses.md).
+
+An empty conversation with Stem reads "Describe your business or use case and how you'd like to automate it." Two starters help you begin: **Set up an agent** and **Review my workspace**. Each puts a sentence in the message box for you to send or edit.
+
+## Proposals
+
+For a change that needs a person, Stem, or any agent with the **Change tables and fields** right, posts a proposal. The proposal lists each change. You choose **Approve** or **Decline** in the chat, or **Approve** or **Deny** in the Inbox.
+
+- Approving lets the agent make exactly the listed changes, once each.
+- Replying in the chat approves nothing. A reply asks for changes.
+- A change of what the workspace may spend goes through only when a manager approves it.
+
+The full rules are in [The Inbox](../inbox/inbox.md).
+
+## Setup steps
+
+After a proposal, some steps can only be done by you: sign in to a tool, enter a tool's settings, connect a harness or a runner, or mark an outside step done. Stem shows them in a setup bar above the message box and in your Inbox. Each step has a button (**Sign in**, **Enter settings**, **Connect**, **See how**, **Set up** or **Mark as done**). Keys you enter go straight to the tool: the agent never sees them. In the Inbox, **Not now** takes the list out of the Inbox, and it stays in the conversation.
+
+## Weekly review
+
+Stem has a trigger named **Review the workspace**. It runs every Monday at 09:00, one at a time, in the workspace's budget time zone at the time Stem was made. It is **off** by default.
+
+To turn it on, open the account menu, then **Agents**, then Stem, then the **Triggers** tab. Open **Review the workspace**, turn off **Paused** and choose **Save**. Its proposals go to whoever saved the trigger last. See [Triggers](../automate/triggers.md#schedule).
+
+The review looks for signals, such as an agent with no trigger, a table no agent works on, a tool that needs a sign-in, a Question or Approval open for more than three days, or a button pressed at the same hour often. It makes one proposal for each signal it can answer with a change. A tool that needs a sign-in or an open Question gets no proposal: Stem tells you about it instead. Once you decline a suggestion, the review leaves that signal out for 30 days.
+
+## Stem's budget
+
+Stem is made with a budget of $5 a day. From then on it is an agent budget like any other: a manager changes it in the **Spending** section of Stem's **Settings** tab. **Edit in Spending**, below that section, opens the **Spending** page. See [Budgets and spending](../automate/budgets.md).
+
+## Conversation controls
+
+The conversation header shows who reads the conversation (**Private**, or **Shared with the workspace**), a button that starts a new conversation, and a button that expands the conversation to the full page (select it again, or press Escape, to leave). The full-page button is hidden on phones. See [Private and shared conversations](conversations.md).

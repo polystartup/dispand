@@ -1,0 +1,112 @@
+---
+title: Troubleshooting runners
+description: Symptoms, causes and fixes for runners that stay offline, are refused as outdated, refuse sessions, miss a model key or fail to pair.
+sidebar:
+  order: 18
+---
+
+Start with the runner's own log. It names most causes.
+
+- Container runner: `sudo docker ps` to see that the container runs, then `sudo docker logs dispand-runner`.
+- Bare install: `systemctl --user status dispand-runner` and `journalctl --user -u dispand-runner`.
+
+Dispand receives only a short sentence about a failure, such as `the session couldn't start on this runner: the runner's log says why`. The details are in the runner's log on the machine.
+
+## The runner shows Offline
+
+The machine is off, the runner stopped, or it cannot reach Dispand. In a chat, an agent on an offline runner says it works through a runner that isn't connected. Jobs for that runner wait and start when it reconnects. They do not fail.
+
+1. Check the machine is on and online.
+2. Check the runner runs (see above) and read its log. Lines to look for:
+   - `dispand-runner: disconnected (<code> <reason>), retrying in <n> ms`: it keeps retrying, after a random wait that grows up to 30 seconds.
+   - `dispand-runner: nothing from Dispand since the last ping, reconnecting`: the connection went silent.
+   - `dispand-runner: connection error: …`: when Dispand refused the connection, the message ends in the HTTP status it answered, such as `401` or `426`.
+3. Start the runner again if it stopped: `sudo docker start dispand-runner`, or `systemctl --user start dispand-runner`.
+
+:::self-hosted
+If the runner reaches Dispand's address but never stays connected, check your reverse proxy. It must support WebSockets on `/runner/ws`, pass the `Authorization` and `Dispand-Protocol` headers, and allow reads longer than 30 seconds. A runner pings every 25 seconds or so. See [HTTPS and reverse proxy](../self-hosting/reverse-proxy.md).
+:::
+
+:::hosted
+Log lines such as `disconnected (4002 handed off)` or `disconnected (1013 handed off)`, or connection errors ending in `503`, are normal. They happen when app.dispand.com moves your runner's connection, for example during an upgrade. The runner reconnects within about a second. Worry only if it stays offline.
+:::
+
+## Needs an update (426 or 400)
+
+The runner's protocol does not match your Dispand. The log shows `connection error: … 426` for a runner that is behind, and a 400 for one that is ahead. Open the account menu, then **Harnesses**, then the **Runners** tab, and run the commands in the banner there: see [Update a runner](update.md). If the 400 persists on the image the banner names:
+
+:::self-hosted
+Check that your reverse proxy passes `/runner/ws` and the `Dispand-Protocol` header: see [HTTPS and reverse proxy](../self-hosting/reverse-proxy.md).
+:::
+
+:::hosted
+Write to support with the runner's name and the log line: see [The hosted service](../reference/hosted-service.md#support).
+:::
+
+## 401 at every reconnect
+
+The runner was deleted in Dispand. Create a new runner with **Add runner**, pair it, and restart the container (`sudo docker restart dispand-runner`) or the service. On a bare install, delete `~/.config/dispand-runner/config.json` first.
+
+## Pairing never finishes
+
+See [Add a runner](add.md#when-pairing-fails). The usual causes: the code expired (15 minutes) or was already used, the server address is not `https://`, or the machine cannot pull the runner image yet.
+
+## Every session is refused (container runner)
+
+The sandbox self-test failed, did not run, or the runner cannot learn the machine's addresses. The log says which:
+
+- `dispand-runner: this host failed the sandbox self-test (…): every session is refused`. The names in parentheses are the failed checks.
+- `dispand-runner: the sandbox self-test didn't run, every session is refused: …`.
+- On rootless Docker or Docker Desktop, `DISPAND_HOST_ADDRESSES` is missing. See [Docker Compose](docker-compose.md).
+
+Dispand shows `this runner image starts no session, CLI or tool until its sandbox is available`. The check runs once at each start: after you fix its cause, restart the runner, or recreate its container if you changed its environment. See [Sandbox and what a runner may do](sandbox.md).
+
+## A Codex session is refused under runc
+
+`this runner's host has no gVisor: it runs only Claude Code and restricted Jobs there, not this Codex session`. Install gVisor (`runsc`) on the machine and register it with Docker, then restart the runner. Runners set up with `cloud-init.sh` already have it.
+
+## The model key is missing
+
+`<runner> has no <provider> model key, which every run there needs except the Jobs a subscriber starts on their own subscription: set it with dispand-runner model-key <provider> on that runner.` Run it, then restart the runner: see [Model keys and machine logins](credentials.md).
+
+`The CLI on <runner> runs only its subscriber's own Jobs: …` means a subscription is enrolled there and no model key exists. Set the key for the other work.
+
+## A CLI is too old or missing
+
+- `<CLI> on <runner> is too old: update it to <minimum> or later there, then refresh the CLIs in runner settings.` On a bare install, update the CLI and choose **Refresh CLIs**. A container runner needs a newer runner image: see [Update a runner](update.md).
+- `Codex isn't installed on <runner>.`
+- At start, the runner's log says `dispand-runner: Claude Code <version> found, ≥ <minimum> required: sessions will be refused`, or `dispand-runner: Codex ≥ <minimum> required (found <version>): update codex on this machine`. The minimums are in [Update a runner](update.md#minimum-cli-versions).
+
+## Claude Code fails right after setting up a container runner
+
+The runner installs Claude Code at its first start, from the npm registry. Until that finishes, Claude Code sessions fail and Codex sessions run. The log says `dispand-runner: can't install Claude Code, its sessions will fail until it is: …` when it fails. Make sure the machine can reach the npm registry (or set `NPM_CONFIG_REGISTRY` to a mirror in the container's environment), then choose **Refresh CLIs** on the runner. The install is tried again at each refresh.
+
+## Codex says it is not signed in
+
+On a bare install, `Sign in to Codex on <runner>: run codex login there, then refresh the CLIs in runner settings.` On a container runner, a Codex harness needs the OpenAI model key instead: `dispand-runner model-key openai`.
+
+## Bypass permissions is refused
+
+`bypassPermissions is not allowed by this runner's config (allowBypass)`. Set `allowBypass` to `true` on the machine and restart: see [Runner configuration](config.md#edit-the-configuration-in-the-container).
+
+## A conversation cannot resume
+
+`can't resume: this runner no longer has the run's folder: the runner's log says why`. The run's folder was removed on the machine, and the step fails. In a chat, your next message starts a fresh session, which is told the conversation so far.
+
+`the run's folder can't be used on this runner: the runner's log says why`: the folder failed the runner's checks. The log names the cause.
+
+## Dispand is unreachable for a long time
+
+The runner keeps events it could not send. Past 20,000 events or 32 MiB, every running session ends with `Dispand unreachable: the runner's backlog is full`, and none starts until the backlog drains below half. Restore the connection and the runner catches up.
+
+## The model list fails on a CLI harness
+
+The CLI harness form says `Could not list models. Use “Custom model…” to type an ID.` The runner is offline, or its CLI could not list its models. Choose **Custom model…** and type a model ID.
+
+## Update runner did not work
+
+See [Update a runner](update.md#update-a-bare-install): read `journalctl --user -u dispand-runner-update`, then choose **Update runner** again.
+
+## Delete fails
+
+`A harness uses this runner. Delete or move the harness first.` See [Manage runners](manage.md).

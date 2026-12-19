@@ -18,7 +18,7 @@
   runner socket, OAuth callbacks and health checks make no span; a call out keeps only the
   origin it went to (a tool's address may hold a secret in its path); a statement is recorded
   without its values; a connection string keeps no password.
-- **The server's secrets come from its environment** (`deploy/README.md`), never from git,
+- **The server's secrets come from its environment** (`docs/user/self-hosting/configuration.md`), never from git,
   logs or client bundles.
 - **Secrets entered in the app (API keys, tool headers) are sealed at rest** with AES-256-GCM
   under `DISPAND_SECRET_KEY` (`packages/domain/src/secrets.ts`, random 12-byte IV), and the
@@ -26,7 +26,7 @@
   are write-only: no procedure returns them, sealed or not, only whether one is set. A failure
   to open one is a `SecretError` whose message holds neither the value nor the sealed text.
   Each sealed value names its key by an id (a truncated HMAC of the key, which tells nothing of
-  it), so the key can be rotated (`deploy/README.md`): the previous key, given as
+  it), so the key can be rotated (`docs/user/self-hosting/secret-key.md`): the previous key, given as
   `DISPAND_SECRET_KEY_PREVIOUS`, only opens, and each start seals again under the current key
   every value it opens (`secrets-reseal.ts`), the plaintext never leaving the secret box and no
   value changing (so no Audit row). Without a lock, so that processes sharing a database start
@@ -42,5 +42,5 @@
   it without overlapping older ones. **Accepted:** an edit already under way while that start runs
   (a tool renamed, a harness changed with its key kept) can write back the sealed value it read
   before, under the old key. So make that start while no tool or harness edit is under way or can
-  begin: with no other process serving requests, say. A single app (`deploy/README.md`) serves no
+  begin: with no other process serving requests, say. A single app (`docs/user/self-hosting/database.md`) serves no
   request before its start's pass is over.

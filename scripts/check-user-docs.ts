@@ -1,6 +1,7 @@
 // Checks the user docs in docs/user against the rules of docs/user/_conventions.md: file types,
-// front matter, headings, raw HTML, container blocks, links and the sidebar. Prints one
-// `path:line: message` per problem and exits 1 when there is any.
+// front matter, headings, raw HTML, container blocks, links and the sidebar, and what the build
+// of dispand.com's docs refuses (names reserved for other docs URLs, links, images, a missing index
+// page). Prints one `path:line: message` per problem and exits 1 when there is any.
 // Usage: node scripts/check-user-docs.ts [docs folder]   (default: docs/user)
 import { existsSync, lstatSync, readdirSync, readFileSync } from "node:fs";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
@@ -12,6 +13,10 @@ const EDITIONS: Edition[] = ["hosted", "self-hosted"];
 const ASIDES = ["note", "tip", "caution", "danger"];
 const FRONT_KEYS = ["title", "description", "editions", "sidebar"];
 const SIDEBAR_KEYS = ["order", "label"];
+/** The top-level names other docs URLs of dispand.com use: the self-hosted docs sit under /docs/self-hosted/ (hosted target), releases under /docs/self-hosted/<major.minor>/ (self-hosted target). */
+const RESERVED = [/^self-hosted$/i, /^(main|versions|\d+\.\d+)$/i];
+/** The link schemes these docs use (the site also takes mailto:, which the page links don't). */
+const SCHEMES = ["http:", "https:"];
 
 /** One page: its editions, its headings' anchors (GitHub's slugs) and what links out of it. */
 type Page = { file: string; editions: Edition[]; anchors: Set<string>; links: Link[] };
@@ -59,6 +64,16 @@ export function checkUserDocs(docs: string): string[] {
       if (missing.length) fail(`shown in ${missing.join(" and ")}, where that page does not exist (put the link in a :::${found.editions.join("")} block)`);
     }
   }
+
+  for (const name of readdirSync(root).sort()) {
+    const slug = name.replace(/\.md$/, "");
+    if (!name.startsWith("_") && RESERVED.some((reserved) => reserved.test(slug)))
+      problem(join(root, name), 1, "the name is reserved for other docs URLs on dispand.com");
+  }
+  // Each docs build links to its start page: a missing one, or one for a single edition, fails it.
+  const index = pages.get(join(root, "index.md"));
+  if (!index) problem(join(root, "index.md"), 1, "index.md is missing: dispand.com links to it as the start page");
+  else if (index.editions.length < 2) problem(index.file, 1, "index.md must be in both editions: leave `editions` out");
 
   checkSidebar(root, problem);
   return problems;
@@ -140,11 +155,18 @@ function readPage(file: string, report: (line: number, message: string) => void)
 
     // What is left of the line once inline code is out: raw HTML and links live there.
     const prose = text.replace(/(`+)[^`]*?\1/g, "");
-    // An autolink (<https://example.com>) is no tag.
-    if (/<(?![a-z][a-z0-9+.-]*:[^\s<>]*>)\/?[a-z][^>\s]*(\s[^>]*)?>|<!--|<![a-z]|<\?/i.test(prose)) report(line, "no raw HTML outside code");
+    // An autolink (<https://example.com>) is no tag. A tag may end on a later line.
+    if (/<(?![a-z][a-z0-9+.-]*:[^\s<>]*>)\/?[a-z][^>\s]*(\s[^>]*)?>|<\/?[a-z][^>]*$|<!--|<![a-z]|<\?/i.test(prose)) report(line, "no raw HTML outside code");
+    for (const autolink of prose.matchAll(/<([a-z][a-z0-9+.-]*:)[^\s<>]*>/gi))
+      if (!SCHEMES.includes((autolink[1] ?? "").toLowerCase())) report(line, `links may only use ${SCHEMES.join(", ")}: ${autolink[0]}`);
+    // Images are not published (the site refuses them). Their links aren't checked as pages.
+    if (/!\[[^\]]*\]/.test(prose)) report(line, "no images: the docs publish none for now");
 
     const shown = inEdition.length ? inEdition : page.editions;
-    const targets = [...prose.matchAll(/\]\(\s*(<[^>]*>|[^)\s]*)/g), ...prose.matchAll(/^ {0,3}\[[^\]]+\]:\s*(<[^>]*>|\S+)/g)];
+    const targets = [
+      ...prose.replace(/!\[[^\]]*\]\([^)]*\)/g, "").matchAll(/\]\(\s*(<[^>]*>|[^)\s]*)/g),
+      ...prose.matchAll(/^ {0,3}\[[^\]]+\]:\s*(<[^>]*>|\S+)/g),
+    ];
     for (const match of targets) {
       const target = (match[1] ?? "").replace(/^<|>$/g, "");
       page.links.push({ line, target, shown: shown.filter((e) => page.editions.includes(e)), hosted: inEdition.includes("hosted") });

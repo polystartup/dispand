@@ -544,7 +544,7 @@
   `unavailable`: its watch drops the snapshot and ends, and a chat on it says so and takes no
   more messages. A run left to references when its last foreground view closes gives its stream
   back and is polled.
-  The cap is per tab: the reverse proxy serves HTTP/2 (`deploy/README.md`), so several tabs
+  The cap is per tab: the reverse proxy serves HTTP/2 (`docs/user/self-hosting/reverse-proxy.md`), so several tabs
   don't exhaust the browser's connections.
   Grid and Table widgets (`type: "grid" | "table"`, `table_id` and a `config` of 1-20 field ids, plus a cover
   for a Grid and a default sort for a Table; a database check keeps each type's columns exactly)

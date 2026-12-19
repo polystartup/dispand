@@ -1,0 +1,89 @@
+---
+title: Files
+description: Attach files to chats and table rows, what agents do with them, the size and count limits, and the files quota the organization owner sets.
+sidebar:
+  order: 2
+---
+
+Files enter Dispand in three ways: you attach them to a chat message, you upload them into a **Files** field of a table row, or an agent's tool returns them (a screenshot, a generated document). This page gives what each way accepts and what happens to the files.
+
+## Attach a file to a chat
+
+In the message box, click the paperclip (its tooltip reads **Attach a file**), or drag files onto it, then send the message. The files go to the agent with your message. See [Chat with agents](../agents/chats.md#attach-files).
+
+- A message takes at most 20 files, 10 MiB each.
+- PNG, JPEG, GIF and WebP images show a thumbnail in the conversation: click it to see the image larger. Other files show their name: click it to download the file.
+- A file is kept as soon as you attach it, before you send the message, and counts toward the files quota from then on. If you never send the message, Dispand removes the file after a day.
+
+What the agent receives depends on its harness (see [Harnesses](../agents/harnesses.md)):
+
+- **Cloud harness.** The agent reads images (up to 3.75 MB each), PDFs (up to 100 pages), and text files (cut at 100,000 characters). Any other file, or an image or PDF past its limit, is passed as a line saying it could not be read. For one model call, files are limited to 16 MiB in all and text to 300,000 characters: the newest messages' files are read first. A PDF is not sent to an OpenAI-compatible server, which may not take one.
+- **Claude Code or Codex on a runner.** The runner downloads each file into the run folder of the conversation, under `.dispand/attachments/`, read-only, and the message tells the agent the paths and original names. The files stay with that run folder for later turns.
+
+## Upload files into a table
+
+Files go into a row that exists: the **New row** dialog says "Files are added from the row once it exists." See [Tables](tables.md).
+
+1. Open the row with the expand button next to its checkbox, or edit a **Files** cell in the grid, which opens its row.
+2. Under the field, click **Add files**, or drop files on the area that says "or drop them here (10 MiB each)".
+
+A cell holds at most 20 files. Remove a file with the cross beside it. In the grid, a **Files** cell shows image thumbnails and the names of other files.
+
+Deleting a row, a field or a table deletes its files. Dispand checks for unused files every hour and removes them from the disk once they are more than an hour old.
+
+## Files returned by tools
+
+When a tool of an agent returns images, audio or other files, Dispand keeps them as attachments of that Job and tells the agent their ids. An agent can then put them in a **Files** cell of a table it can change.
+
+- A tool result keeps at most 20 files of 10 MiB each. Past that, none of the result's files are kept and the agent is told why.
+- Files of a Job that no table and no message took are removed one to two hours after the Job ends.
+
+When a conversation's content passes the organization's content retention, its messages lose their files too, except the files a table took. See [Data retention](../workspace/retention.md).
+
+## Where you open files
+
+PNG, JPEG, GIF and WebP images show in the app. Any other file, SVG included, downloads when you open it. Dispand tells an image by the file's first bytes, never by its name.
+
+Every member of the workspace can open the files of its tables. In a conversation shared with you, you can open only the files a person attached to a message.
+
+## Limits
+
+| What | Limit |
+| --- | --- |
+| Size of one file | 10 MiB |
+| Files in one chat message | 20 |
+| Files in one **Files** cell | 20 |
+| Files in one tool result | 20 |
+| Files one Job keeps, in all | 100 files and 200 MiB |
+| Files of the organization, in all | The files quota: see [Set the files quota](#set-the-files-quota) |
+
+Every other limit is in [Limits and defaults](../reference/limits.md).
+
+Errors you may meet. In a chat, a file that can't be kept also shows "Upload failed".
+
+- "Files are at most 10 MiB." Attach a smaller file.
+- "A message takes at most 20 files." Send the files in several messages.
+- "A cell holds at most 20 files." Remove files from the cell first.
+- "These files can't be sent: with them, this conversation would keep more than 100 files or 200 MiB, the most a Job keeps." Start a new conversation.
+- "This file can't be kept: with it, Dispand's files would pass `<n>` MiB, the most this install keeps (a setting of its owner)." The organization's files quota is full: free space or ask the organization owner to raise the quota.
+- "An attached file is no longer available: attach it again."
+
+## Set the files quota
+
+The organization owner sets the files quota.
+
+:::self-hosted
+The quota is 10 GiB until the owner changes it. It can be set from 1 MiB to 1 TiB.
+:::
+
+1. Open the account menu, then **Harnesses**, then the **Harnesses** tab. The **Files** section shows once the workspace has at least one harness.
+2. Under **Keep at most**, enter a whole number of MiB of files.
+3. Click **Save**.
+
+Anyone else who saves gets an error: "Only the owner can do this." for a manager, "Only a manager of this workspace can do this." for a member.
+
+The quota counts every file of every workspace of the organization: chat attachments, table files and tool results. A lower quota never deletes files already kept: it only refuses new files that would pass it. A tool result that would pass it is refused whole.
+
+:::self-hosted
+The quota protects the disk of your install. The bytes are stored in the directory named by `DISPAND_FILES_DIR` (`/data/files` in the Docker Compose setup, the `dispand-files` volume). Back it up with the database: see [Back up and restore](../self-hosting/backup.md). Your reverse proxy must accept request bodies of at least 11 MiB for uploads, and about 268 MiB on `/mcp/job/files`, where a runner sends the files its tools return: see [HTTPS and reverse proxy](../self-hosting/reverse-proxy.md). A proxy that does not answers 413.
+:::
