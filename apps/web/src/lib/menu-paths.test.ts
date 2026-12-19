@@ -19,9 +19,10 @@ const SETTINGS_PLACE =
 // and agents read is checked: message catalogs, the strings of the domain and the runner (tool
 // descriptions, refusals), the platform skill, and the guides. Code comments and design docs are not.
 test("no message, agent text or guide sends people to a Settings page that the menu doesn't have", () => {
+  const catalogs = [...walk(join(src, "locales"), json), ...walk(join(root, "packages/domain/src/messages"), json)];
+  expect(catalogs.length).toBeGreaterThan(40);
   const files = [
-    ...walk(join(src, "locales"), json),
-    ...walk(join(root, "packages/domain/src/messages"), json),
+    ...catalogs,
     ...walk(join(root, "packages/domain/src"), code),
     ...walk(join(root, "apps/runner/src"), code),
     ...walk(join(root, "packages/domain/src/assistant/skill"), (name) => name.endsWith(".md")),
