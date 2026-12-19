@@ -134,7 +134,8 @@
 - **No password reset by e-mail on a self-hosted install.** Better Auth's `/request-password-reset` is
   refused unless the edition gives `createAuth` a `sendResetPassword` (an edition that sends e-mail and verifies every
   account's address before making it, since the link goes to whoever reads that mailbox):
-  then the link goes only to the account's address, and a reset through it ends the person's sessions.
+  then the link goes only to the account's address, a reset through it ends the person's sessions,
+  and the edition is told of it (`onPasswordReset`) to write its own Audit record.
 - **The app is reachable only through the reverse proxy**, which terminates TLS and sets
   `X-Real-IP` to the peer it saw, overwriting what the client sent. That header alone is the
   sign-in rate-limit identity, so nothing but the proxy may reach the app's published port 3000

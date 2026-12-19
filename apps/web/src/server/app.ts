@@ -109,6 +109,8 @@ export type BuildOptions = {
   rateLimitStorage?: BetterAuthRateLimitStorage;
   /** Sends a password reset link by e-mail, for an edition that sends mail (`AuthOptions.sendResetPassword`); by default reset requests are refused. */
   sendResetPassword?: AuthOptions["sendResetPassword"];
+  /** Told once a password was reset through such a link, for the edition's Audit (`AuthOptions.onPasswordReset`). */
+  onPasswordReset?: AuthOptions["onPasswordReset"];
   /** Asked before the engine works on a step's place, for processes that share one database; by default nothing is asked. */
   gate?: PlaceGate;
   /** Asked before a runner's connection is upgraded, for processes that share one database; by default every runner is admitted. */
@@ -131,7 +133,12 @@ const globalForApp = globalThis as { __dispandApp?: Promise<App>; __dispandBuilt
  */
 export function buildApp(db: Db, config: ServerConfig, options: BuildOptions = {}): App {
   const authDb = options.authDb ?? db;
-  const auth = createAuth(authDb, { ...config, rateLimitStorage: options.rateLimitStorage, sendResetPassword: options.sendResetPassword });
+  const auth = createAuth(authDb, {
+    ...config,
+    rateLimitStorage: options.rateLimitStorage,
+    sendResetPassword: options.sendResetPassword,
+    onPasswordReset: options.onPasswordReset,
+  });
   const hub = new RunnerHub(db, options.runnerAdmission);
   try {
     const manifest = JSON.parse(

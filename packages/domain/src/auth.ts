@@ -25,6 +25,8 @@ export type AuthOptions = {
    * that mailbox. Unset, as on a self-hosted install, the request is refused (Better Auth's `RESET_PASSWORD_DISABLED`).
    */
   sendResetPassword?: NonNullable<BetterAuthOptions["emailAndPassword"]>["sendResetPassword"];
+  /** Told once a reset through that link has changed the password, for the edition to record it (its Audit). Only with `sendResetPassword`. */
+  onPasswordReset?: NonNullable<BetterAuthOptions["emailAndPassword"]>["onPasswordReset"];
   /**
    * Tests only: how passwords are hashed and checked instead of Better Auth's scrypt, which is slow
    * on purpose. The app never sets it (`app-build.test.ts` checks).
@@ -54,7 +56,11 @@ export function createAuth(db: Db, opts: AuthOptions) {
     emailAndPassword: {
       enabled: true,
       disableSignUp: true,
-      ...(opts.sendResetPassword && { sendResetPassword: opts.sendResetPassword, revokeSessionsOnPasswordReset: true }),
+      ...(opts.sendResetPassword && {
+        sendResetPassword: opts.sendResetPassword,
+        onPasswordReset: opts.onPasswordReset,
+        revokeSessionsOnPasswordReset: true,
+      }),
       ...(opts.testPasswords && { password: opts.testPasswords }),
     },
     // A deleted (archived) person signs in no more: no session is made for them.
