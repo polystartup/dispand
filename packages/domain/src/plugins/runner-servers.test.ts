@@ -7,7 +7,7 @@ import { expect, test } from "vitest";
 import { audit, pluginFiles, plugins as pluginsTable, tools } from "../db/schema.ts";
 import { toolingOf } from "../engine/tooling.ts";
 import { router } from "../rpc/router.ts";
-import { runnerWithClis, ownerContext } from "../runners/test-support.ts";
+import { failingAudit, runnerWithClis, ownerContext } from "../runners/test-support.ts";
 import { InstalledTools } from "../tools/executor.ts";
 import { pollCaller } from "../tools/poll.ts";
 import { pluginForRunner } from "./runner-servers.ts";
@@ -67,6 +67,10 @@ test("a standard plugin's stdio server becomes a runner tool: the files kept, th
     await addOnRunner(fx, pluginId);
     const [tool] = await fx.ctx.db.select().from(tools).where(eq(tools.pluginId, pluginId));
     expect(tool).toMatchObject({ kind: "runner", runnerId: fx.runnerId, runnerTool: null, pluginComponent: "notes" });
+    // The Audit says who made it, in the same transaction.
+    expect(
+      await fx.ctx.db.select({ id: audit.resourceId, details: audit.details, by: audit.ownerId }).from(audit).where(eq(audit.action, "tool.created")),
+    ).toEqual([{ id: tool!.id, details: { toolName: tool!.name }, by: fx.ctx.ownerId }]);
     const ref = { tool: tool!.id, plugin: "law-firm", digest: row!.digest, entry: { command: "./server.mjs", args: ["--stdio", "${PLUGIN_DATA}"], env: {} } };
     expect(fx.discovered).toEqual([{ type: "tool.discover", requestId: expect.stringMatching(/^req_/), tool: ref }]);
     const view = await call(router.tools.get, { id: tool!.id }, { context: fx.ctx });
@@ -102,6 +106,23 @@ test("a standard plugin's stdio server becomes a runner tool: the files kept, th
     });
     const { runnerId: other } = await call(router.runners.create, { name: "Laptop" }, { context: fx.ctx });
     expect(await pluginForRunner(fx.ctx.db, other, tool!.id)).toBeNull();
+  } finally {
+    fx.remove();
+  }
+});
+
+test("a plugin's stdio server whose Audit row fails is not added as a tool", async () => {
+  const fx = await installed();
+  try {
+    const { pluginId } = await installReviewed(fx.ctx, { marketplaceId: fx.market.id, entryName: "law-firm" });
+    const failing = failingAudit(fx.ctx.db, "tool.created");
+    try {
+      // The setup answers a refusal for the item, and the tool is not made.
+      expect(JSON.stringify(await addOnRunner(fx, pluginId))).toContain('"outcome":"refused"');
+    } finally {
+      failing.mockRestore();
+    }
+    expect(await fx.ctx.db.select().from(tools).where(eq(tools.pluginId, pluginId))).toEqual([]);
   } finally {
     fx.remove();
   }

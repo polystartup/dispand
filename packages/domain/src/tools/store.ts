@@ -3,6 +3,7 @@ import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import { recordAgentUpdated } from "../agents/audit.ts";
 import { askAgain, endUnlistedRuns } from "../agents/tool-ask.ts";
+import { calledBy, recordAudit } from "../audit/record.ts";
 import { type Holder } from "../agents/usage.ts";
 import type { Db, Tx } from "../db/client.ts";
 import { posix } from "node:path";
@@ -514,8 +515,20 @@ export async function retarget(db: Db | Tx, row: Row, url: string, transport: To
   return updated;
 }
 
-export async function createTool(context: Pick<InitialContext, "db" | "secrets" | "tools"> & Admitted, input: ToolFields) {
-  const row = await insertTool(context.db, context.secrets, context.actorId, context.access.workspaceId, input);
+/** Records that a tool was made or removed, in the change's transaction: who, which tool and its name, never its address. */
+export const recordToolLife = (
+  tx: Tx,
+  context: Pick<InitialContext, "job"> & Admitted,
+  action: "tool.created" | "tool.deleted",
+  tool: Pick<Row, "id" | "name">,
+) => recordAudit(tx, { ...calledBy(context), action, resource: { type: "tool", id: tool.id }, details: { toolName: tool.name } });
+
+export async function createTool(context: Pick<InitialContext, "db" | "secrets" | "tools" | "job"> & Admitted, input: ToolFields) {
+  const row = await context.db.transaction(async (tx) => {
+    const made = await insertTool(tx, context.secrets, context.actorId, context.access.workspaceId, input);
+    await recordToolLife(tx, context, "tool.created", made);
+    return made;
+  });
   // A tool waiting for its sign-in (an OAuth tool, a catalog tool without its key) lists its actions once signed in.
   return view(context.db, row.auth === "oauth" || signInOf(row) === "needed" ? row : await refreshActions(context.db, context.secrets, context.tools, row));
 }

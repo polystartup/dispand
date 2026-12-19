@@ -1457,6 +1457,13 @@
       "when": 1797656676297,
       "tag": "0207_password_reset_audit",
       "breakpoints": true
+    },
+    {
+      "idx": 208,
+      "version": "7",
+      "when": 1797678766055,
+      "tag": "0208_audit_create_remove",
+      "breakpoints": true
     }
   ]
 }

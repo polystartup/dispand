@@ -73,7 +73,9 @@
     "tool": {
       "call": "Tool action called",
       "moved": "Runner tool moved to another runner",
+      "created": "Tool created",
       "updated": "Tool changed",
+      "deleted": "Tool deleted",
       "signedIn": "Tool signed in to an account"
     },
     "poll": {
@@ -91,10 +93,14 @@
       "deleted": "Agent deleted"
     },
     "harness": {
-      "updated": "Harness changed"
+      "created": "Harness created",
+      "updated": "Harness changed",
+      "deleted": "Harness deleted"
     },
     "skill": {
-      "updated": "Skill changed"
+      "created": "Skill created",
+      "updated": "Skill changed",
+      "deleted": "Skill deleted"
     },
     "trigger": {
       "created": "Trigger created",
@@ -204,6 +210,7 @@
     "harnessName": "Harness",
     "runnerName": "Runner",
     "triggerName": "Trigger",
+    "skillName": "Skill",
     "toolName": "Tool",
     "tableName": "Table",
     "field": "Field",
@@ -228,6 +235,7 @@
     "content": "Content",
     "triggerKind": "Trigger kind",
     "format": "Format",
+    "maxWorking": "Sessions working at once",
     "item": "Item",
     "items": "Items",
     "jobs": "Jobs",

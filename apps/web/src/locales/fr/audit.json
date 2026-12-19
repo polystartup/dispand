@@ -73,7 +73,9 @@
     "tool": {
       "call": "Action d’outil appelée",
       "moved": "Outil de runner déplacé vers un autre runner",
+      "created": "Outil créé",
       "updated": "Outil modifié",
+      "deleted": "Outil supprimé",
       "signedIn": "Outil connecté à un compte"
     },
     "poll": {
@@ -91,10 +93,14 @@
       "deleted": "Agent supprimé"
     },
     "harness": {
-      "updated": "Harnais modifié"
+      "created": "Harnais créé",
+      "updated": "Harnais modifié",
+      "deleted": "Harnais supprimé"
     },
     "skill": {
-      "updated": "Compétence modifiée"
+      "created": "Compétence créée",
+      "updated": "Compétence modifiée",
+      "deleted": "Compétence supprimée"
     },
     "trigger": {
       "created": "Déclencheur créé",
@@ -204,6 +210,7 @@
     "harnessName": "Harnais",
     "runnerName": "Runner",
     "triggerName": "Déclencheur",
+    "skillName": "Compétence",
     "toolName": "Outil",
     "tableName": "Table",
     "field": "Champ",
@@ -228,6 +235,7 @@
     "content": "Contenu",
     "triggerKind": "Type de déclencheur",
     "format": "Format",
+    "maxWorking": "Sessions simultanées",
     "item": "Élément",
     "items": "Éléments",
     "jobs": "Jobs",

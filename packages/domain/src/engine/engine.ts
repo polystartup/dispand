@@ -1549,10 +1549,17 @@ export class Engine {
   /**
    * Sets a harness's limit and, in the same transaction, gives its queued steps the slots that
    * frees, in the queue's order (no start in between takes one first); they start once it commits.
+   * `record` runs in that transaction with the harness as it was, so a row of the change can't outlive it nor it the row.
    */
-  async setLimit(harnessId: string, maxWorking: number): Promise<void> {
+  async setLimit(harnessId: string, maxWorking: number, record?: (tx: Tx, was: { kind: string; maxWorking: number }) => Promise<void>): Promise<void> {
     const handed = await this.db.transaction(async (tx) => {
+      const [was] = await tx
+        .select({ kind: harnesses.kind, maxWorking: harnesses.maxWorking })
+        .from(harnesses)
+        .where(eq(harnesses.id, harnessId))
+        .for("update");
       await tx.update(harnesses).set({ maxWorking }).where(eq(harnesses.id, harnessId));
+      if (record && was) await record(tx, was);
       return next(tx, harnessId, this.refused);
     });
     if (handed.length === 0) return;

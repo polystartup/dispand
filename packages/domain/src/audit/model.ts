@@ -51,9 +51,15 @@ export const AUDIT_ACTIONS = [
   "memory.written",
   "agent.updated",
   "agent.deleted",
+  "harness.created",
   "harness.updated",
+  "harness.deleted",
+  "skill.created",
   "skill.updated",
+  "skill.deleted",
+  "tool.created",
   "tool.updated",
+  "tool.deleted",
   "tool.signedIn",
   "trigger.created",
   "trigger.updated",
@@ -201,6 +207,8 @@ export const AuditDetails = z
     runnerName: name,
     triggerName: name,
     toolName: name,
+    /** A skill package's name. */
+    skillName: name,
     tableName: name,
     /** The element's field a decision is about: its name, never its value. */
     field: name,
@@ -239,6 +247,8 @@ export const AuditDetails = z
     triggerKind: kind,
     /** A generated artifact's format (`html`, `svg`). */
     format: kind,
+    /** A harness's limit of sessions working at once, after a change of it (`harness.updated`). */
+    maxWorking: n,
     item: n,
     items: n,
     jobs: n,

@@ -118,22 +118,33 @@ async function find(db: Db | Tx, workspaceId: string, id: string, lock = false) 
 /** The caller's conversation whose setup card adds the harness (`runId`): it wakes once the harness can run. */
 const Woken = z.object({ runId: z.string().max(100).optional() });
 
+/** Records that a harness was made or removed, in the change's transaction: who, which harness, its name and kind, never its address or key. */
+const recordHarnessLife = (
+  tx: Tx,
+  context: Parameters<typeof calledBy>[0],
+  action: "harness.created" | "harness.deleted",
+  harness: Pick<typeof harnessesTable.$inferSelect, "id" | "name" | "kind">,
+) =>
+  recordAudit(tx, {
+    ...calledBy(context),
+    action,
+    resource: { type: "harness", id: harness.id },
+    details: { harnessName: harness.name, harnessKind: harness.kind },
+  });
+
 const create = managerProcedure.input(z.intersection(Fields, Woken)).handler(async ({ input: { runId, ...input }, context }) => {
   if (runId !== undefined) await ownRun(context, runId);
   const id = newId("harness");
-  let row: typeof harnessesTable.$inferSelect;
-  if (input.type === "cloud") {
-    [row] = (await context.db
-      .insert(harnessesTable)
-      .values({ ...cloudValues(input, id, context.secrets, null), id, ownerId: context.actorId, workspaceId: context.access.workspaceId })
-      .returning()) as [typeof row];
-  } else {
-    await requireRunner(context.db, context.access.workspaceId, input.runnerId, input.kind);
-    [row] = (await context.db
-      .insert(harnessesTable)
-      .values({ ...input, type: "cli", model: input.model ?? null, id, ownerId: context.actorId, workspaceId: context.access.workspaceId })
-      .returning()) as [typeof row];
-  }
+  if (input.type !== "cloud") await requireRunner(context.db, context.access.workspaceId, input.runnerId, input.kind);
+  const row = await context.db.transaction(async (tx) => {
+    const values =
+      input.type === "cloud"
+        ? { ...cloudValues(input, id, context.secrets, null), id, ownerId: context.actorId, workspaceId: context.access.workspaceId }
+        : { ...input, type: "cli" as const, model: input.model ?? null, id, ownerId: context.actorId, workspaceId: context.access.workspaceId };
+    const [made] = (await tx.insert(harnessesTable).values(values).returning()) as [typeof harnessesTable.$inferSelect];
+    await recordHarnessLife(tx, context, "harness.created", made);
+    return made;
+  });
   // A step of the conversation's setup just done (a model, or a runner's CLI, that runs now): its agent carries on. A wake that fails never fails the save.
   if (runId && (row.type === "cloud" || (row.runnerId !== null && context.hub.isOnline(row.runnerId))))
     await context.engine
@@ -196,10 +207,13 @@ const update = managerProcedure
   });
 
 const remove = managerProcedure.input(z.object({ id: z.string() })).handler(async ({ input, context }) => {
-  await find(context.db, context.access.workspaceId, input.id);
-  const [used] = await context.db.select({ n: count() }).from(agents).where(eq(agents.harnessId, input.id));
-  if (used && used.n > 0) throw new ORPCError("CONFLICT", message("harness.usedByAgent"));
-  await context.db.delete(harnessesTable).where(eq(harnessesTable.id, input.id));
+  await context.db.transaction(async (tx) => {
+    const row = await find(tx, context.access.workspaceId, input.id, true);
+    const [used] = await tx.select({ n: count() }).from(agents).where(eq(agents.harnessId, input.id));
+    if (used && used.n > 0) throw new ORPCError("CONFLICT", message("harness.usedByAgent"));
+    await tx.delete(harnessesTable).where(eq(harnessesTable.id, input.id));
+    await recordHarnessLife(tx, context, "harness.deleted", row);
+  });
 });
 
 const list = memberProcedure.handler(async ({ context }) => {
@@ -331,7 +345,16 @@ const limits = memberProcedure.handler(async ({ context }) => {
  */
 const setLimit = managerProcedure.input(z.object({ id: z.string(), maxWorking: MaxWorking })).handler(async ({ input, context }) => {
   await find(context.db, context.access.workspaceId, input.id);
-  await context.engine.setLimit(input.id, input.maxWorking);
+  // Which harness took more or fewer sessions working at once: the count, written only when it changed.
+  await context.engine.setLimit(input.id, input.maxWorking, async (tx, was) => {
+    if (was.maxWorking === input.maxWorking) return;
+    await recordAudit(tx, {
+      ...calledBy(context),
+      action: "harness.updated",
+      resource: { type: "harness", id: input.id },
+      details: { harnessKind: was.kind, maxWorking: input.maxWorking },
+    });
+  });
   return { id: input.id, maxWorking: input.maxWorking };
 });
 

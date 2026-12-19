@@ -251,6 +251,10 @@ function refuseReservedName(name: string) {
   if (name === PLATFORM_SKILL) throw new ORPCError("CONFLICT", message("skills.nameTaken", { name }));
 }
 
+/** Records that a skill package was made or removed, in the change's transaction: who, which package and its name, never its text. */
+const recordSkillLife = (tx: Tx, context: Parameters<typeof calledBy>[0], action: "skill.created" | "skill.deleted", pkg: { id: string; name: string }) =>
+  recordAudit(tx, { ...calledBy(context), action, resource: { type: "skill", id: pkg.id }, details: { skillName: pkg.name } });
+
 const create = memberProcedure.input(Fields).handler(async ({ input, context }) => {
   refuseReservedName(input.name);
   const files = userFiles(input, decoded(input.files ?? []));
@@ -269,6 +273,7 @@ const create = memberProcedure.input(Fields).handler(async ({ input, context }) 
       });
       await setRequiredTools(tx, packageId, input.requiredToolIds);
       await store(tx, null, packageId, files, skills);
+      await recordSkillLife(tx, context, "skill.created", { id: packageId, name: input.name });
     })
     .catch(nameTaken(input.name));
   return { packageId };
@@ -319,6 +324,7 @@ const remove = memberProcedure.input(PackageId).handler(async ({ input, context 
     const agent = await agentUsingPackage(tx, input.packageId);
     if (agent) throw new ORPCError("CONFLICT", message("skills.usedByAgent", { agent }));
     await tx.delete(skillPackages).where(eq(skillPackages.id, input.packageId));
+    await recordSkillLife(tx, context, "skill.deleted", row);
   });
   await context.engine.narrowWorkspaceSessions(context.access.workspaceId, context.db);
 });

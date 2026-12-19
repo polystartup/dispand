@@ -47,6 +47,7 @@ import {
   refreshActions,
   refreshRunnerActions,
   refreshAny,
+  recordToolLife,
   requireRunnerTool,
   authOf,
   NO_OAUTH,
@@ -82,26 +83,30 @@ const RunnerTool = z.object({
 });
 
 /** Saves a runner tool, once its runner reports the server; its actions are then listed by the runner. */
-async function createRunnerTool(context: Pick<InitialContext, "db" | "hub"> & Admitted, input: z.infer<typeof RunnerTool>) {
+async function createRunnerTool(context: Pick<InitialContext, "db" | "hub" | "job"> & Admitted, input: z.infer<typeof RunnerTool>) {
   await requireRunnerTool(context.db, context.access.workspaceId, input.runnerId, input.runnerTool);
   const entry = catalogEntry(input.catalogId);
-  const [row] = await context.db
-    .insert(toolsTable)
-    .values({
-      id: newId("tool"),
-      ownerId: context.actorId,
-      workspaceId: context.access.workspaceId,
-      name: input.name,
-      kind: "runner",
-      runnerId: input.runnerId,
-      runnerTool: input.runnerTool,
-      catalogId: entry?.id ?? null,
-      pollable: entry?.pollable ?? null,
-      disabled: defaultDisabled(entry ?? {}),
-    })
-    .returning()
-    .catch((e: unknown) => nameTaken(e, input.name));
-  return view(context.db, await refreshRunnerActions(context.db, context.hub, row!));
+  const row = await context.db.transaction(async (tx) => {
+    const [made] = await tx
+      .insert(toolsTable)
+      .values({
+        id: newId("tool"),
+        ownerId: context.actorId,
+        workspaceId: context.access.workspaceId,
+        name: input.name,
+        kind: "runner",
+        runnerId: input.runnerId,
+        runnerTool: input.runnerTool,
+        catalogId: entry?.id ?? null,
+        pollable: entry?.pollable ?? null,
+        disabled: defaultDisabled(entry ?? {}),
+      })
+      .returning()
+      .catch((e: unknown) => nameTaken(e, input.name));
+    await recordToolLife(tx, context, "tool.created", made!);
+    return made!;
+  });
+  return view(context.db, await refreshRunnerActions(context.db, context.hub, row));
 }
 
 const create = managerProcedure
@@ -591,7 +596,7 @@ const refresh = memberProcedure.input(z.object({ id: z.string() })).handler(asyn
 const remove = managerProcedure.input(z.object({ id: z.string() })).handler(async ({ input, context }) => {
   await context.db.transaction(async (tx) => {
     const [row] = await tx
-      .select({ id: toolsTable.id, pluginId: toolsTable.pluginId })
+      .select({ id: toolsTable.id, name: toolsTable.name, pluginId: toolsTable.pluginId })
       .from(toolsTable)
       .where(and(eq(toolsTable.id, input.id), eq(toolsTable.workspaceId, context.access.workspaceId)))
       .for("update");
@@ -600,6 +605,7 @@ const remove = managerProcedure.input(z.object({ id: z.string() })).handler(asyn
     const holder = await toolHolder(tx, context.access.workspaceId, row.id);
     if (holder) throw new ORPCError("CONFLICT", message(holder.key, holder.values));
     await tx.delete(toolsTable).where(eq(toolsTable.id, row.id));
+    await recordToolLife(tx, context, "tool.deleted", row);
   });
 });
 
