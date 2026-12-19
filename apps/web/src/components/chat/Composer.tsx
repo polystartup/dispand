@@ -1,6 +1,6 @@
 import { ComposerPrimitive, useAui, useAuiState } from "@assistant-ui/react";
 import { ArrowUp, MessageSquarePlus, Paperclip, Square } from "lucide-react";
-import { type ComponentProps, type ReactElement, type ReactNode, useId } from "react";
+import { type ComponentProps, type ReactElement, type ReactNode, useEffect, useId, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { AssistantInput } from "../assistant/AssistantInput.tsx";
@@ -10,7 +10,7 @@ import { ChatInput, ComposerQuote } from "./Thread.tsx";
 
 type Props = {
   runId: string | null;
-  /** The person's first sight of Stem, just started: the field takes the focus. */
+  /** The person's first sight of Stem, just started: the field takes the focus, unless they put it elsewhere meanwhile. */
   firstMeeting?: boolean;
   /** The agent whose chat takes skill commands; null in an agent's chat that takes none, absent in a workflow's. */
   commandsAgentId?: string | null;
@@ -47,6 +47,15 @@ function WaitingHint({ open, waiting, waitsFor }: Pick<Props, "open" | "waiting"
   return typeof waiting === "object" ? t("replyAnswers", { count: waiting.approvals }) : t("answerAbove");
 }
 
+/** The key form just left with the focus, so none is held: one taken since (a menu opened while Stem started) stays. */
+function useFirstMeetingFocus(firstMeeting: boolean | undefined, typing: boolean) {
+  const field = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    if (firstMeeting && typing && (!document.activeElement || document.activeElement === document.body)) field.current?.focus();
+  }, [firstMeeting, typing]);
+  return field;
+}
+
 export function ChatComposer({
   runId,
   firstMeeting,
@@ -77,13 +86,13 @@ export function ChatComposer({
     const config = aui.composer.getState().runConfig;
     aui.composer.setRunConfig({ ...config, custom: { ...config.custom, skill: entry } });
   }
+  const field = useFirstMeetingFocus(firstMeeting, open && waiting !== "question");
   const input: ReactElement<ComponentProps<typeof ChatInput>> = (
     <ChatInput
+      ref={field}
       aria-label={t("message")}
       aria-describedby={locked ? lockedId : undefined}
       minRows={1}
-      // eslint-disable-next-line jsx-a11y/no-autofocus -- the key form just left with the focus; the chat that replaces it takes it
-      autoFocus={firstMeeting}
       disabled={!open || waiting === "question"}
       placeholder={over ? t("over") : t(!shared ? "message" : window.matchMedia("(max-width: 639px)").matches ? "messageSharedShort" : "messageShared")}
       onKeyDown={(e) => {
