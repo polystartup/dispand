@@ -33,6 +33,9 @@ and their description follows the sections of `.github/pull_request_template.md`
   MCP TypeScript SDK, the Agent Plugins specification's loading rules, Better Auth, the UI
   component set already in use), use it. A change that builds such a thing by hand says why no
   library fits.
+- User docs are in `docs/user/` (rules in `docs/user/_conventions.md`, checked by `pnpm run lint`):
+  a change that alters what a person sees or does (labels, defaults, limits, settings, steps,
+  environment variables) updates them in the same pull request.
 - Once the telemetry module exists, every new module ships its traces, metrics and structured
   logs in the same pull request, and no secret may reach telemetry.
 
