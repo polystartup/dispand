@@ -53,21 +53,20 @@ function Confirm({ workspace, others, onDeleted }: { workspace: Space; others: S
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
   const [typed, setTyped] = useState("");
-  const remove = useMutation(orpc.organization.deleteWorkspace.mutationOptions());
-  const matches = typed.trim() === workspace.name;
-  const confirm = () =>
-    remove.mutate(
-      { workspaceId: workspace.workspaceId, name: typed },
-      {
-        onSuccess: async () => {
-          setOpen(false);
-          onDeleted(workspace.name);
-          // The tab's own workspace is gone: it goes on in another one of the organization.
-          if (current?.workspaceId === workspace.workspaceId) await navigate({ to: "/", search: { w: others[0]!.workspaceId } });
-          await router.invalidate();
-        },
+  // On the mutation, not the call: the directory read again after it drops this row, and a call's callbacks with it.
+  const remove = useMutation(
+    orpc.organization.deleteWorkspace.mutationOptions({
+      onSuccess: async () => {
+        setOpen(false);
+        onDeleted(workspace.name);
+        // The tab's own workspace is gone: it goes on in another one of the organization.
+        if (current?.workspaceId === workspace.workspaceId) await navigate({ to: "/", search: { w: others[0]!.workspaceId } });
+        await router.invalidate();
       },
-    );
+    }),
+  );
+  const matches = typed.trim() === workspace.name;
+  const confirm = () => remove.mutate({ workspaceId: workspace.workspaceId, name: typed });
   return (
     <Dialog
       open={open}
