@@ -45,9 +45,10 @@ import { acknowledgeFailure, failureOf, failuresOf, mayAcknowledge } from "../jo
 import { type InitialContext, inStreamScope, untilRefused, memberProcedure, signedInProcedure, notJob } from "../rpc/context.ts";
 import { prepared } from "../db/prepared.ts";
 import { inScope } from "../db/scope.ts";
-import { authorize, hasRole, placeOfRun } from "../workspace/authorize.ts";
+import { authorize, hasRole, placeOfRun, type Role } from "../workspace/authorize.ts";
 import { loadTableSchemas } from "../data/tables.ts";
 import { runMarks } from "../spending/job.ts";
+import { mayStopRun } from "../spending/waits.ts";
 import { consultMarks } from "../jobs/consults.ts";
 import { JOB } from "../triggers/model.ts";
 import { tableIdsOf } from "./data-steps.ts";
@@ -558,16 +559,29 @@ const interruptChat = memberProcedure
     return context.engine.interruptChat(input.runId, input.turnId).catch(engineError);
   });
 
-/** Stops a run or a Job still going: its open steps fail with "Stopped" and its sessions end. */
+/** Whether a person holding `role` in a run's workspace manages it: a Job manages nothing, whoever its person is. */
+const manages = (context: Pick<InitialContext, "job">, role: Role | null) => !context.job && (role === "owner" || role === "manager");
+
+/**
+ * Stops a run or a Job still going: its open steps fail with "Stopped" and its sessions end. Its person's, or, for a
+ * person who manages the run's workspace, any Job but another person's conversation, what it consulted or their
+ * workflow run (`mayStopRun`).
+ */
 const stop = memberProcedure.input(z.object({ runId: z.string() })).handler(async ({ input, context }) => {
-  await requireOwnedRun(asReader(context), input.runId);
+  const [run] = await context.db
+    .select({ workspaceId: runsTable.workspaceId })
+    .from(runsTable)
+    .where(and(eq(runsTable.id, input.runId), readableRun(asReader(context))));
+  // The role the request holds counts in its own workspace only: a manager here manages no other workspace's Jobs.
+  const role = run?.workspaceId === context.access.workspaceId ? context.access.role : null;
+  if (!run || !(await mayStopRun(context.db, { id: context.actorId, manages: manages(context, role) }, input.runId))) throw runNotFound();
   await context.engine.stopRun(input.runId).catch(engineError);
 });
 
 const runInput = z.object({ runId: z.string() });
 /**
- * What the reader may do on the run: manage it (its person: stop, its Audit, as `stop`
- * checks), and see to its failure (`jobs/failures.ts`): when it was acknowledged and by whom, and
+ * What the reader may do on the run: manage it (its person: its chat, its Audit), stop it (`canStop`, as `stop`
+ * checks: its person, or a person who manages its workspace, `mayStopRun`), and see to its failure (`jobs/failures.ts`): when it was acknowledged and by whom, and
  * whether they may acknowledge it now (`mayAcknowledge`). `startedBy`: the name of its person to anyone else,
  * null once they may no longer open its workspace.
  * With who reads the conversation it is in (`sharingOf`). Polled by the run page and the chat page, so what changed
@@ -578,8 +592,8 @@ const access = signedInProcedure.input(runInput).handler(async ({ input, context
     const failure = await failureOf(context.db, input.runId);
     // Only whoever may see to a failure sees who did and when;
     // a Job never does (`runs.acknowledge` refuses it).
-    const may =
-      !!failure && !context.job && mayAcknowledge(run, context.ownerId, await authorize(context.db, context.ownerId, place.organizationId, place.workspaceId));
+    const role = await authorize(context.db, context.ownerId, place.organizationId, place.workspaceId);
+    const may = !!failure && !context.job && mayAcknowledge(run, context.ownerId, role);
     const [starter] =
       run.ownerId && run.ownerId !== context.ownerId
         ? await context.db
@@ -590,6 +604,7 @@ const access = signedInProcedure.input(runInput).handler(async ({ input, context
     return {
       workspaceId: place.workspaceId,
       canManage: run.ownerId === context.ownerId,
+      canStop: await mayStopRun(context.db, { id: context.ownerId, manages: manages(context, role) }, run.id),
       startedBy: starter?.name ?? null,
       acknowledged: may && failure?.at ? { at: failure.at, by: failure.by } : null,
       canAcknowledge: may && !!failure?.open,

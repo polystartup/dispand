@@ -60,6 +60,7 @@ test("someone else's Job opens read-only, says whose it is, and a denied refetch
   fake.runs.access.mockResolvedValue({
     workspaceId: "ws_theirs",
     canManage: false,
+    canStop: false,
     startedBy: "Ana",
     acknowledged: null,
     canAcknowledge: false,
@@ -108,10 +109,39 @@ test("someone else's Job opens read-only, says whose it is, and a denied refetch
   expect(screen.queryByRole("heading", { name: "Engineering build" })).toBeNull();
 });
 
+test.each([
+  ["its own workspace's", "w", true],
+  ["another workspace's", "w_other", false],
+] as const)("a manager stops a colleague's Job from its page on a tab of %s: %s", async (_, w, shown) => {
+  fake.runs.access.mockResolvedValue({
+    workspaceId: "w",
+    canManage: false,
+    canStop: true,
+    startedBy: "Ana",
+    acknowledged: null,
+    canAcknowledge: false,
+    conversation: null,
+  });
+  streamJob();
+  fake.spending.job.mockRejectedValue(new Error("Not found"));
+  fake.jobs.def.mockResolvedValue({ trigger: { type: "manual", field: { id: "f", key: "mail", type: "button", label: "New mail" } }, steps: [], edges: [] });
+  const Page = Route.options.component as () => React.JSX.Element;
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <WorkspaceScope workspaces={[{ workspaceId: w, organizationId: "o", name: "Engineering", role: "manager" }]} w={w}>
+        <Page />
+      </WorkspaceScope>
+    </QueryClientProvider>,
+  );
+  expect(await screen.findByText("Read-only: this run belongs to Ana.")).toBeTruthy();
+  expect(!!screen.queryByRole("button", { name: "Stop" })).toBe(shown);
+});
+
 test("a paused Job's page says so, with each limit holding it and its cost", async () => {
   fake.runs.access.mockResolvedValue({
     workspaceId: "ws_theirs",
     canManage: false,
+    canStop: false,
     startedBy: "Ana",
     acknowledged: null,
     canAcknowledge: false,
@@ -146,6 +176,7 @@ test("a Job that finishes while its page is open reads its spend once more: the 
   fake.runs.access.mockResolvedValue({
     workspaceId: "ws_theirs",
     canManage: false,
+    canStop: false,
     startedBy: "Ana",
     acknowledged: null,
     canAcknowledge: false,
@@ -208,6 +239,7 @@ test.each([
   fake.runs.access.mockResolvedValue({
     workspaceId: "ws_theirs",
     canManage: false,
+    canStop: false,
     startedBy: null,
     acknowledged: null,
     canAcknowledge: false,
@@ -250,6 +282,7 @@ test.each([
   fake.runs.access.mockResolvedValue({
     workspaceId: "ws_theirs",
     canManage: false,
+    canStop: false,
     startedBy: "Ana",
     acknowledged: null,
     canAcknowledge: false,
@@ -283,7 +316,7 @@ const chat = {
   shared: true,
   startedBy: "Ana",
 };
-const hers = { workspaceId: "ws_theirs", canManage: false, startedBy: "Ana", acknowledged: null, canAcknowledge: false, conversation: null };
+const hers = { workspaceId: "ws_theirs", canManage: false, canStop: false, startedBy: "Ana", acknowledged: null, canAcknowledge: false, conversation: null };
 async function openChat(canContinue: boolean, access: Awaited<ReturnType<typeof fake.runs.access>> = hers) {
   fake.runs.access.mockResolvedValue(access);
   streamJob();
@@ -306,7 +339,7 @@ test("a conversation the viewer may continue opens in the chat as the sidebar's 
 
 test("a shared conversation's page says whose it is", async () => {
   const conversation = { id: "job", workspaceId: "w_1", shared: true, version: 1, mine: false, person: "Nadia Berger" };
-  const access = { workspaceId: "w_1", canManage: false, startedBy: "Nadia Berger", acknowledged: null, canAcknowledge: false, conversation };
+  const access = { workspaceId: "w_1", canManage: false, canStop: false, startedBy: "Nadia Berger", acknowledged: null, canAcknowledge: false, conversation };
   await openChat(false, access);
   expect(await screen.findByText("Shared by Nadia Berger")).toBeTruthy();
 });
@@ -337,7 +370,7 @@ test.each([
   fake.audit.list.mockReset();
   if (role === "manager") fake.audit.list.mockResolvedValue({ rows: [], next: null });
   else fake.audit.list.mockRejectedValue(new ORPCError("FORBIDDEN"));
-  fake.runs.access.mockResolvedValue({ ...hers, workspaceId: "w", canManage: true });
+  fake.runs.access.mockResolvedValue({ ...hers, workspaceId: "w", canManage: true, canStop: true });
   fake.runs.conversations.mockResolvedValue([]);
   streamJob();
   fake.spending.job.mockRejectedValue(new Error("Not found"));

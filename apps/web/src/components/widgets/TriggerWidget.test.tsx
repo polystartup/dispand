@@ -113,6 +113,7 @@ test("a chat on a dashboard says who reads it, and its person shares it and stop
   fake.runs.access.mockImplementation(async () => ({
     workspaceId: "w_1",
     canManage: false,
+    canStop: false,
     startedBy: null,
     acknowledged: null,
     canAcknowledge: false,

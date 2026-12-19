@@ -271,16 +271,17 @@ test(
     expect([...new Set(rows.flatMap((r) => (r.cause ? [r.cause.kind] : [])))].sort()).toEqual(Object.keys(CAUSES).sort());
     expect([...new Set(rows.map((r) => r.trigger.type))].sort()).toEqual(Object.keys(FIRINGS).sort());
     const isJob = new Set(rows.filter((r) => r.source === "agent").map((r) => r.id));
+    const isWorkflowRun = new Set(rows.filter((r) => r.source === "workflow").map((r) => r.id));
 
     const people = [
-      { name: "Ana", as: ana, hers: true },
-      { name: "Bo", as: bo, hers: false },
-      { name: "Mia, a manager", as: mia, hers: false },
-      { name: "the owner", as: a, hers: false },
+      { name: "Ana", as: ana, hers: true, manages: false },
+      { name: "Bo", as: bo, hers: false, manages: false },
+      { name: "Mia, a manager", as: mia, hers: false, manages: true },
+      { name: "the owner", as: a, hers: false, manages: true },
     ];
     const listed = async (as: object, path: string) => JSON.stringify(await call(procedureOf(router, path) as never, {} as never, { context: as as never }));
 
-    for (const { name, as, hers } of people) {
+    for (const { name, as, hers, manages } of people) {
       const [runList, jobList] = [await listed(as, "runs.list"), await listed(as, "jobs.list")];
       const mine = JSON.stringify(await call(router.runs.list, { mine: true }, { context: as }));
       for (const { how, id, whose } of all) {
@@ -290,15 +291,18 @@ test(
         expect(runList.includes(id), `runs.list: ${name} is given ${how}`).toBe(may);
         expect(mine.includes(id), `runs.list, mine: ${name} is given ${how}`).toBe(hers);
         if (isJob.has(id)) expect(jobList.includes(id), `jobs.list: ${name} is given ${how}`).toBe(may);
-        // Reading gives no control of it.
+        // Reading gives no control of it. A person who manages the workspace stops its Jobs, but not a person's
+        // conversation, what it consulted, or their workflow run (`mayStop`): the stop itself is tried in `jobs/procedures.test.ts`.
         if (!hers) {
-          for (const [path, input] of [
-            ["runs.stop", { runId: id }],
-            ["runs.sendChat", { runId: id, text: "And this" }],
-          ] as const)
+          const stops = manages && whose === "workspace" && !isWorkflowRun.has(id);
+          for (const [path, input] of [...(stops ? [] : [["runs.stop", { runId: id }] as const]), ["runs.sendChat", { runId: id, text: "And this" }] as const])
             expect(await reads(path, input, as), `${path}: ${name}, on ${how}`).toBe(false);
           if (may)
-            expect(await call(router.runs.access, { runId: id }, { context: as }), `${name}, on ${how}`).toMatchObject({ canManage: false, startedBy: "ana" });
+            expect(await call(router.runs.access, { runId: id }, { context: as }), `${name}, on ${how}`).toMatchObject({
+              canManage: false,
+              canStop: stops,
+              startedBy: "ana",
+            });
         }
       }
     }
