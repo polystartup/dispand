@@ -293,7 +293,8 @@ test(
     await call(router.runs.unshare, { runId: lantern.job.runId, version }, { context: s.ana });
     await closed(all);
     // What the sharing itself recorded tells who, when and which, never what.
-    const rows = await s.db.select().from(audit).where(eq(audit.resourceId, lantern.job.runId));
+    // In the order they were written: Audit ids rise with it (PostgreSQL returns an unordered select in any order).
+    const rows = await s.db.select().from(audit).where(eq(audit.resourceId, lantern.job.runId)).orderBy(audit.id);
     expect(rows.filter((r) => r.action.startsWith("conversation.")).map((r) => r.action)).toEqual(["conversation.shared", "conversation.unshared"]);
     expect(JSON.stringify(rows)).not.toContain(lantern.word);
   },
