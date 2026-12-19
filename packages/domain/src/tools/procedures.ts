@@ -280,7 +280,7 @@ export const recordToolUpdated = (
   tx: Tx,
   context: Parameters<typeof calledBy>[0],
   toolId: string,
-  details: Pick<AuditDetails, "address" | "permissions" | "content" | "operation" | "polls" | "action">,
+  details: Pick<AuditDetails, "address" | "permissions" | "content" | "operation" | "polls" | "action" | "status">,
 ) => recordAudit(tx, { ...calledBy(context), action: "tool.updated", resource: { type: "tool", id: toolId }, details });
 
 /** Records who ended the tool's OAuth sign-in, if `was` had one: the next one may never be made. */
@@ -640,7 +640,7 @@ const setPollable = memberProcedure
         .where(eq(toolsTable.id, row.id));
       // What is stored changes when the choice flips, and when it first replaces the server's own read-only defaults with a list.
       if (row.pollable === null || was.includes(input.action) !== input.allowed)
-        await recordToolUpdated(tx, context, row.id, { polls: "changed", action: input.action });
+        await recordToolUpdated(tx, context, row.id, { polls: "changed", action: input.action, status: input.allowed ? "on" : "off" });
       return row;
     });
     // Found above, so it lists the actions.

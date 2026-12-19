@@ -76,8 +76,8 @@ test("a change of what polls may read leaves a row with the action's name in the
   await call(router.tools.setPollable, { id: "tool_mail", action: "send", allowed: true }, { context });
   await call(router.tools.setPollable, { id: "tool_mail", action: "send", allowed: true }, { context });
   expect(await updated(context)).toEqual([
-    ["tool_mail", context.ownerId, { polls: "changed", action: "search" }],
-    ["tool_mail", context.ownerId, { polls: "changed", action: "send" }],
+    ["tool_mail", context.ownerId, { polls: "changed", action: "search", status: "on" }],
+    ["tool_mail", context.ownerId, { polls: "changed", action: "send", status: "on" }],
   ]);
 
   // The row fails: the choice is not made.
@@ -92,6 +92,8 @@ test("a change of what polls may read leaves a row with the action's name in the
   expect(await isPollable(context.db, context.workspaceId, "tool_mail", "search")).toBe(true);
   expect(await stored()).toEqual(["search", "send"]);
   expect(await updated(context)).toHaveLength(2);
+  await call(router.tools.setPollable, { id: "tool_mail", action: "search", allowed: false }, { context });
+  expect((await updated(context)).at(-1)).toEqual(["tool_mail", context.ownerId, { polls: "changed", action: "search", status: "off" }]);
 });
 
 test("an action an agent must ask before using is never polled, whatever the owner allowed", async () => {
