@@ -316,34 +316,31 @@ const deleteWorkspace = orgOwnerProcedure.input(Deletion).handler(async ({ conte
   if (!context.deleteWorkspaces) throw new ORPCError("FORBIDDEN", message("workspace.deletionOff"));
   const { organizationId } = context.access;
   const { workspaceId } = input;
-  const done = await inScope({ userId: context.ownerId, organizationId, workspaceId }, () =>
-    context.db.transaction(async (tx) => {
-      // The owner's row locked: an ownership transfer under way commits first, or waits for the deletion.
-      const [owns] = await tx
-        .select({ userId: organizationMembers.userId })
-        .from(organizationMembers)
-        .where(
-          and(eq(organizationMembers.organizationId, organizationId), eq(organizationMembers.userId, context.ownerId), eq(organizationMembers.role, "owner")),
-        )
-        .for("update");
-      if (!owns) throw missing();
-      const spaces = await tx
-        .select({ id: workspaces.id, name: workspaces.name })
-        .from(workspaces)
-        .where(eq(workspaces.organizationId, organizationId))
-        .for("update");
-      const target = spaces.find((w) => w.id === workspaceId);
-      if (!target) throw missing();
-      if (target.name !== input.name.trim()) throw new ORPCError("BAD_REQUEST", message("workspace.deletionName"));
-      if (spaces.length === 1) throw new ORPCError("BAD_REQUEST", message("workspace.deletionLast"));
-      const deleted = await deleteWorkspaceIn(tx, context.engine, workspaceId);
-      // Its own Audit went with it: each workspace left records it, in the organization's scope, in the same transaction.
-      await inScope({ userId: context.ownerId, organizationId }, () =>
-        auditedEverywhere(tx, context, "workspace.deleted", { workspaceId, jobs: deleted.counts.runs }),
-      );
-      return deleted;
-    }),
-  );
+  // In the organization's scope (`orgOwner`): its rows, and its other workspaces' Audit; the workspace's own rows in its scope.
+  const done = await context.db.transaction(async (tx) => {
+    // The owner's row locked: an ownership transfer under way commits first, or waits for the deletion.
+    const [owns] = await tx
+      .select({ userId: organizationMembers.userId })
+      .from(organizationMembers)
+      .where(
+        and(eq(organizationMembers.organizationId, organizationId), eq(organizationMembers.userId, context.ownerId), eq(organizationMembers.role, "owner")),
+      )
+      .for("update");
+    if (!owns) throw missing();
+    const spaces = await tx
+      .select({ id: workspaces.id, name: workspaces.name })
+      .from(workspaces)
+      .where(eq(workspaces.organizationId, organizationId))
+      .for("update");
+    const target = spaces.find((w) => w.id === workspaceId);
+    if (!target) throw missing();
+    if (target.name !== input.name.trim()) throw new ORPCError("BAD_REQUEST", message("workspace.deletionName"));
+    if (spaces.length === 1) throw new ORPCError("BAD_REQUEST", message("workspace.deletionLast"));
+    const deleted = await inScope({ userId: context.ownerId, organizationId, workspaceId }, () => deleteWorkspaceIn(tx, context.engine, workspaceId));
+    // Its own Audit went with it: each workspace left records it, in the same transaction.
+    await auditedEverywhere(tx, context, "workspace.deleted", { workspaceId, jobs: deleted.counts.runs });
+    return deleted;
+  });
   context.engine.settled(done.out);
   for (const id of done.runnerIds) context.hub.disconnect(id);
   // A file left here is removed by the attachment sweep, which removes every stored file no attachment names.
