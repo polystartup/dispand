@@ -15,6 +15,7 @@ import { Tabs } from "../components/settings/Tabs.tsx";
 import { PageHeader } from "../components/Placeholder.tsx";
 import { useResourceEditor } from "../lib/resource-editor.ts";
 import { orpc } from "../lib/api.ts";
+import { useWorkspaces } from "../lib/workspace.tsx";
 
 export const Route = createFileRoute("/_app/settings/harnesses/")({
   component: Harnesses,
@@ -24,6 +25,8 @@ export const Route = createFileRoute("/_app/settings/harnesses/")({
 function Harnesses() {
   const { t } = useTranslation("harnesses");
   const { harness: selectedId } = Route.useSearch();
+  const { current } = useWorkspaces();
+  const manages = current !== undefined && current.role !== "member";
   // Status is the hub's live view of each runner: refreshed every 5 s.
   const harnesses = useQuery(orpc.harnesses.list.queryOptions({ refetchInterval: 5000 }));
   const runners = useQuery(orpc.runners.list.queryOptions({ refetchInterval: 5000 }));
@@ -43,7 +46,7 @@ function Harnesses() {
       <Tabs tabs={harnessTabs.map((tab) => ({ ...tab, label: t(tab.label) }))} />
       <div className="flex items-start justify-between gap-4">
         <PageHeader title={t("list.title")} subtitle={t("list.subtitle")} />
-        {loaded && harnesses.data.length > 0 && (
+        {manages && loaded && harnesses.data.length > 0 && (
           <Button onClick={() => open({})}>
             <Plus /> {t("list.new")}
           </Button>
@@ -68,9 +71,11 @@ function Harnesses() {
       <OutdatedRunners runners={runners.data ?? []} />
       {loaded && harnesses.data.length === 0 && (
         <Empty title={t("list.emptyTitle")} text={t("list.emptyText")}>
-          <Button onClick={() => open({})}>
-            <Plus /> {t("list.new")}
-          </Button>
+          {manages && (
+            <Button onClick={() => open({})}>
+              <Plus /> {t("list.new")}
+            </Button>
+          )}
         </Empty>
       )}
       {loaded && harnesses.data.length > 0 && (
@@ -119,9 +124,9 @@ function Harnesses() {
         </List>
       )}
 
-      {loaded && harnesses.data.length > 0 && <HarnessLimits />}
-      {loaded && harnesses.data.length > 0 && <FilesLimitSetting />}
-      {loaded && harnesses.data.length > 0 && <StrictPermissions />}
+      {loaded && harnesses.data.length > 0 && <HarnessLimits manages={manages} />}
+      {loaded && harnesses.data.length > 0 && <FilesLimitSetting owns={current?.role === "owner"} />}
+      {loaded && harnesses.data.length > 0 && <StrictPermissions manages={manages} />}
 
       {sheet && (
         <HarnessSheet

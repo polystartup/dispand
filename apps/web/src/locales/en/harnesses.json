@@ -276,21 +276,28 @@
   },
   "filesLimit": {
     "title": "Files",
-    "text": "How much the files agents' tools return, and the files of your tables, may take on this install's disk in all. Past it, a tool result's files are refused and the agent is told why; files already kept stay.",
+    "text": "How much the files agents' tools return, and the files of your tables, may take in all, across every workspace of your organization. Past it, a tool result's files are refused and the agent is told why; files already kept stay.",
     "before": "Keep at most",
     "after": "MiB of files",
     "save": "Save",
-    "range": "A whole number from {{min}} to {{max}}"
+    "range": "A whole number from {{min}} to {{max}}",
+    "current": "At most {{mib}} MiB of files.",
+    "unlimited": "No limit on files.",
+    "ownerChanges": "The organization's owner changes this."
   },
+  "managersChange": "Managers change these.",
   "strict": {
     "title": "Permissions",
     "label": "Enable strict permissions",
+    "isOn": "Strict permissions are on.",
+    "isOff": "Strict permissions are off.",
     "off": "Off, a choice remembered for future runs (an approval kept for all future runs, an action an agent runs without asking) holds until its tool is moved to another address or transport.",
     "on": "On, it also holds only while the tool lists the same actions with the same schemas, its plugin stays at the same commit, its skill’s files and its agent’s configuration are unchanged, and the tool answers its listing: otherwise it asks again. Turning it on makes the choices remembered while it was off ask again."
   },
   "limits": {
     "status": "{{working}} working · {{queued}} waiting",
     "atOnce": "At most at once",
+    "max": "At most {{max}} at once",
     "save": "Save",
     "title": "Sessions at once",
     "text": "How many of each harness's sessions may work at the same time. Past it, Jobs wait their turn; none is dropped. Raising it lets agents spend more."
