@@ -1230,6 +1230,35 @@ export type ProposalCell = {
 const MAX_ROW_LABEL = 500;
 
 /**
+ * What the card calls these rows, for a person (`rowLabels`), never by an id: one whose first field names another row as
+ * that row is called (one step, as a row named so again is untitled), one whose first field holds files by their names,
+ * when its reader may open them all (`runId`, as `attachmentsById` reads it).
+ */
+async function cardRowLabels(db: Db, workspaceId: string, ids: string[], runId: string | null) {
+  const labels = await rowLabels(db, workspaceId, ids, MAX_ROW_LABEL);
+  const via = Object.values(labels).flatMap((r) => (r.via ? [r.via] : []));
+  const of = (type: "reference" | "attachment") => via.flatMap((v) => (v.type === type ? strings(v.value) : []));
+  const [rows, files] = await Promise.all([
+    rowLabels(db, workspaceId, of("reference"), MAX_ROW_LABEL),
+    attachmentsById(db, workspaceId, of("attachment"), runId),
+  ]);
+  const called = ({ type, value }: NonNullable<(typeof labels)[string]["via"]>) => {
+    if (type === "reference") {
+      const row = typeof value === "string" ? rows[value] : undefined;
+      return row && !row.via ? row.label : "";
+    }
+    const ids = strings(value);
+    return ids.every((id) => files[id])
+      ? ids
+          .map((id) => files[id]!.name)
+          .join(", ")
+          .slice(0, MAX_ROW_LABEL)
+      : "";
+  };
+  return Object.fromEntries(Object.entries(labels).map(([id, r]) => [id, { ...r, label: r.via ? called(r.via) : r.label }]));
+}
+
+/**
  * The values of the rows the items write, by the names of their fields (`ProposalCell`), each read as its field will be by
  * then (`FieldWalk`): as it is now, with what the items before it still to be made change. Read in the workspace alone, as
  * any table is by its members; a file only of a table or of `runId`.
@@ -1297,7 +1326,7 @@ async function cellsOf(db: Db, workspaceId: string, items: ProposalItem[], runId
     }),
   );
   const idsIn = (type: Shape["type"]) => [...cells.values()].flatMap((row) => row.flatMap(({ field, value }) => (field?.type === type ? strings(value) : [])));
-  const rows = await rowLabels(db, workspaceId, [...new Set(idsIn("reference"))], MAX_ROW_LABEL);
+  const rows = await cardRowLabels(db, workspaceId, [...new Set(idsIn("reference"))], runId);
   const files = await attachmentsById(db, workspaceId, idsIn("attachment"), runId);
   const cell = ({ field, value }: { field: Field | undefined; value: Cell }): ProposalCell => {
     if (!field) return { field: null, value };
@@ -1424,7 +1453,7 @@ export async function itemsView(db: Db, workspaceId: string, items: ProposalItem
   if (person)
     await found(
       "row",
-      async (w) => Object.entries(await rowLabels(db, workspaceId, w, MAX_ROW_LABEL)).map(([id, r]) => ({ id, ...r })),
+      async (w) => Object.entries(await cardRowLabels(db, workspaceId, w, person.runId ?? null)).map(([id, r]) => ({ id, ...r })),
       (r) => ({ name: r.label, detail: say("data.field.ofTable", { table: r.table }), tableId: r.tableId }),
     );
   await found(

@@ -516,7 +516,9 @@
   of the workspace that reader may open, whoever made it; any other is flagged, a table, a field or a row as deleted, and what it changes shows without its current value.
   A row's values show under their fields' names, read from its own table (from the proposal's items for one it
   creates), a choice or a row by its label, and a file by its name only to who may open it, and otherwise as not
-  available. Two rows may share a label: each links to itself in its table. An agent may name a field by its name
+  available. A row whose first field names another row is labelled as that row is (one step, then untitled), and one
+  whose first field holds files by their names, through the same gate: never by an id. Two rows may share a label: each
+  links to itself in its table. An agent may name a field by its name
   (`platform/field-names.ts`): it becomes the id once the table is known to be the Job's, so a refusal lists no field
   of another table, and before the proposal is stored, so what is approved and made holds ids. Only a row of a table the same proposal
   creates keeps names, its fields having no ids yet: when it is made, each name stands for the field that proposal made under it, and
