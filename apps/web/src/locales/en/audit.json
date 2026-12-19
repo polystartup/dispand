@@ -223,6 +223,7 @@
     "instructions": "Instructions",
     "access": "What it may use",
     "permissions": "Permissions",
+    "polls": "Whether polls may read the action",
     "content": "Content",
     "triggerKind": "Trigger kind",
     "format": "Format",

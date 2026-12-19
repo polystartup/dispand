@@ -410,8 +410,27 @@ test("a tool pointed at another server asks again for everything: the unasked ac
   await call(router.tools.update, { id: tool.id, url: second.url }, { context });
   expect(await asks()).toEqual([["echo", true]]);
   expect((await context.db.select().from(tools).where(eq(tools.id, tool.id)))[0]!.permissionRevision).toBe(1);
-  // The Audit has the new address's change alone, and not the address.
-  expect(await updatedRows(context.db)).toEqual([[tool.id, context.ownerId, { address: "changed" }]]);
+  // The Audit has the rename, and the new address's change, and not the address.
+  expect(await updatedRows(context.db)).toEqual([
+    [tool.id, context.ownerId, {}],
+    [tool.id, context.ownerId, { address: "changed" }],
+  ]);
+});
+
+test("a rename alone, of an HTTP tool or a runner tool, leaves a row with no detail, and a save that changes nothing none", async () => {
+  const context = await ownerContext();
+  const server = await fake();
+  const tool = await call(router.tools.create, { name: "Echo", url: server.url, transport: "streamable-http", headers: {} }, { context });
+  await call(router.tools.update, { id: tool.id, name: "Echo" }, { context });
+  expect(await updatedRows(context.db)).toEqual([]);
+  await call(router.tools.update, { id: tool.id, name: "Echo 2" }, { context });
+  const runnerId = await runnerWith(context, ["fetch"]);
+  const runnerTool = await call(router.tools.create, { kind: "runner", name: "Fetch", runnerId, runnerTool: "fetch" }, { context });
+  await call(router.tools.update, { id: runnerTool.id, name: "Fetch 2" }, { context });
+  expect(await updatedRows(context.db)).toEqual([
+    [tool.id, context.ownerId, {}],
+    [runnerTool.id, context.ownerId, {}],
+  ]);
 });
 
 test("runner tools expose asking flags and the owner can change them", async () => {

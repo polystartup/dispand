@@ -214,7 +214,7 @@ export const AuditDetails = z
     operation: kind,
     /** A budget's or a limit per Job's subject: `workspace`, `agent`, `trigger` or `job` (a memory's: `workspace`, `table`, `agent`, `person`; a trigger's: `agent`, when the chat its agent opens on has other instructions). */
     scope: kind,
-    /** How it ended or stands now: `on` or `off` for strict permissions, `on` for a chat with instructions that people can only now start. */
+    /** How it ended or stands now: `on` or `off` for strict permissions or for polls reading an action, `on` for a chat with instructions that people can only now start. */
     status: kind,
     /** A workspace role given: `manager` or `member`. */
     role: kind,
@@ -228,6 +228,8 @@ export const AuditDetails = z
     access: changed,
     /** Which actions run without asking: of the tool `toolId`, of a tool for every agent, of a CLI (`harnessKind`), or a harness's permission mode. */
     permissions: changed,
+    /** Whether polls may read an action of the tool (`toolId`, with the action's name in `action` and the choice, `on` or `off`, in `status`). */
+    polls: changed,
     /** What a skill says, the native version of a plugin, or the version of its own server a tool is. */
     content: changed,
     /** Where a harness's model or a tool is. */

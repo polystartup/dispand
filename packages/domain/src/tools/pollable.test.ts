@@ -1,10 +1,10 @@
 import { givePermissions } from "../agents/test-support.ts";
 import { call } from "@orpc/server";
-import { eq } from "drizzle-orm";
+import { asc, eq } from "drizzle-orm";
 import { expect, test } from "vitest";
-import { agents, agentTools, tools, user } from "../db/schema.ts";
+import { agents, agentTools, audit, tools, user } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
-import { runnerWithClis, asCli, ownerContext, secondWorkspace } from "../runners/test-support.ts";
+import { runnerWithClis, asCli, failingAudit, ownerContext, secondWorkspace } from "../runners/test-support.ts";
 import { isPollable, pollProblem } from "./pollable.ts";
 
 const schema = { type: "object" };
@@ -54,6 +54,46 @@ test("the owner's choice replaces the default, names only the tool's actions, an
     "The tool has no action delete",
   );
   await expect(call(router.tools.setPollable, { id: "tool_other", action: "send", allowed: true }, { context })).rejects.toMatchObject({ code: "NOT_FOUND" });
+});
+
+/** The Audit's rows of tools changed: the tool, who, what. */
+const updated = async (context: Awaited<ReturnType<typeof setup>>) =>
+  (await context.db.select().from(audit).where(eq(audit.action, "tool.updated")).orderBy(asc(audit.at), asc(audit.id))).map((r) => [
+    r.resourceId,
+    r.ownerId,
+    r.details,
+  ]);
+
+test("a change of what polls may read leaves a row with the action's name in the change's transaction, and a repeat none", async () => {
+  const context = await setup();
+  const stored = async () => (await context.db.select().from(tools).where(eq(tools.id, "tool_mail")))[0]!.pollable;
+  expect(await stored()).toBeNull();
+  // `search` is polled by default: saying so freezes the defaults into a list, which is a change of what is stored.
+  await call(router.tools.setPollable, { id: "tool_mail", action: "search", allowed: true }, { context });
+  expect(await stored()).toEqual(["search"]);
+  // `send` is not polled: once there is a list, saying so changes nothing, and so does a repeat.
+  await call(router.tools.setPollable, { id: "tool_mail", action: "send", allowed: false }, { context });
+  await call(router.tools.setPollable, { id: "tool_mail", action: "send", allowed: true }, { context });
+  await call(router.tools.setPollable, { id: "tool_mail", action: "send", allowed: true }, { context });
+  expect(await updated(context)).toEqual([
+    ["tool_mail", context.ownerId, { polls: "changed", action: "search", status: "on" }],
+    ["tool_mail", context.ownerId, { polls: "changed", action: "send", status: "on" }],
+  ]);
+
+  // The row fails: the choice is not made.
+  const failing = failingAudit(context.db, "tool.updated");
+  try {
+    await expect(call(router.tools.setPollable, { id: "tool_mail", action: "search", allowed: false }, { context })).rejects.toThrow(
+      "tool.updated not written",
+    );
+  } finally {
+    failing.mockRestore();
+  }
+  expect(await isPollable(context.db, context.workspaceId, "tool_mail", "search")).toBe(true);
+  expect(await stored()).toEqual(["search", "send"]);
+  expect(await updated(context)).toHaveLength(2);
+  await call(router.tools.setPollable, { id: "tool_mail", action: "search", allowed: false }, { context });
+  expect((await updated(context)).at(-1)).toEqual(["tool_mail", context.ownerId, { polls: "changed", action: "search", status: "off" }]);
 });
 
 test("an action an agent must ask before using is never polled, whatever the owner allowed", async () => {

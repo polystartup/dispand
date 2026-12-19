@@ -280,12 +280,14 @@ export const recordToolUpdated = (
   tx: Tx,
   context: Parameters<typeof calledBy>[0],
   toolId: string,
-  details: Pick<AuditDetails, "address" | "permissions" | "content" | "operation">,
+  details: Pick<AuditDetails, "address" | "permissions" | "content" | "operation" | "polls" | "action" | "status">,
 ) => recordAudit(tx, { ...calledBy(context), action: "tool.updated", resource: { type: "tool", id: toolId }, details });
 
 /** Records who ended the tool's OAuth sign-in, if `was` had one: the next one may never be made. */
 async function signedOut(tx: Tx, context: Parameters<typeof calledBy>[0], was: Pick<Row, "id" | "oauthStatus">) {
-  if (was.oauthStatus === "connected" || was.oauthStatus === "reauthorize") await recordToolUpdated(tx, context, was.id, { operation: "signed-out" });
+  if (was.oauthStatus !== "connected" && was.oauthStatus !== "reauthorize") return false;
+  await recordToolUpdated(tx, context, was.id, { operation: "signed-out" });
+  return true;
 }
 
 /** The tool calls another server from now on. */
@@ -327,6 +329,8 @@ async function updateRunnerTool(
     .where(eq(toolsTable.id, current.id))
     .returning();
   if (moved) await repointed(tx, context, current.id);
+  // A new name alone leaves a row with no detail, as an agent's does.
+  else if (row!.name !== current.name) await recordToolUpdated(tx, context, current.id, {});
   return { row: row!, moved };
 }
 
@@ -412,10 +416,17 @@ const update = managerProcedure
           )
           .returning();
         if (!row) throw new ORPCError("CONFLICT", message("triggers.fieldChanged"));
+        let recorded = true;
         if (moved) await repointed(tx, context, row.id);
         // An empty value takes a header away: no other account gets what its agents send.
         else if (Object.values(input.headers ?? {}).some(Boolean)) await recordSignedIn(tx, calledBy(context), row.id);
-        else if (!oauth) await signedOut(tx, context, current);
+        else recorded = !oauth && (await signedOut(tx, context, current));
+        // A new name, another way to sign in or fewer headers, with no sign-in or move to say it: a row with no detail.
+        if (
+          !recorded &&
+          (row.name !== current.name || row.auth !== current.auth || Object.keys(headersSealed).length !== Object.keys(current.headersSealed).length)
+        )
+          await recordToolUpdated(tx, context, row.id, {});
         return { current, row, moved };
       })
       .catch((e: unknown) => nameTaken(e, input.name ?? ""));
@@ -621,11 +632,15 @@ const setPollable = memberProcedure
     const row = await context.db.transaction(async (tx) => {
       const row = await find(tx, context.access.workspaceId, input.id, true);
       if (!row.actions.some((a) => a.name === input.action)) bad("tools.noAction", { action: input.action.slice(0, 100) });
-      const others = pollableNames(row).filter((name) => name !== input.action);
+      const was = pollableNames(row);
+      const others = was.filter((name) => name !== input.action);
       await tx
         .update(toolsTable)
         .set({ pollable: input.allowed ? [...others, input.action] : others })
         .where(eq(toolsTable.id, row.id));
+      // What is stored changes when the choice flips, and when it first replaces the server's own read-only defaults with a list.
+      if (row.pollable === null || was.includes(input.action) !== input.allowed)
+        await recordToolUpdated(tx, context, row.id, { polls: "changed", action: input.action, status: input.allowed ? "on" : "off" });
       return row;
     });
     // Found above, so it lists the actions.

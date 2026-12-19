@@ -223,6 +223,7 @@
     "instructions": "Instructions",
     "access": "Ce qu’il peut utiliser",
     "permissions": "Autorisations",
+    "polls": "Interrogation de l’action permise ou non",
     "content": "Contenu",
     "triggerKind": "Type de déclencheur",
     "format": "Format",
