@@ -535,6 +535,23 @@ test("first run: the page misses one key, and a pasted Anthropic key connects it
   expect(document.querySelector(".stem-mark")!.getAttribute("data-state")).toBe("unfurl");
 });
 
+test("first run: the chat taking the page over leaves the focus where the person put it", async () => {
+  fake.agents.assistant.mockResolvedValue(null);
+  fake.harnesses.list.mockResolvedValue([cloudHarness({ id: "harness_a" })]);
+  fake.agents.ensureAssistant.mockResolvedValue(made);
+  const { queryClient } = mount(undefined, "owner");
+  await waitFor(() => expect(fake.agents.ensureAssistant).toHaveBeenCalled());
+  // A menu the person opened while Stem started.
+  const menu = document.body.appendChild(document.createElement("button"));
+  menu.focus();
+  fake.runs.list.mockResolvedValue([]);
+  fake.agents.assistant.mockResolvedValue(made);
+  await queryClient.invalidateQueries();
+  expect(await screen.findByLabelText("Message")).toBeTruthy();
+  expect(document.activeElement).toBe(menu);
+  menu.remove();
+});
+
 test("first run: a refused key stays in its field with the provider's words, and nothing is saved", async () => {
   fake.agents.assistant.mockResolvedValue(null);
   fake.harnesses.list.mockResolvedValue([]);
