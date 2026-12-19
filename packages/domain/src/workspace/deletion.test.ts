@@ -96,19 +96,17 @@ test("the organization's owner deletes a workspace and everything in it, its Job
     await db
       .insert(spending)
       .values({ id: `sp_${workspaceId}`, workspaceId, scope: "workspace", periodStart: new Date(0), periodEnd: new Date(1), settledMicros: 1 });
-    await db
-      .insert(events)
-      .values({
-        id: `evt_${workspaceId}`,
-        workspaceId,
-        tableId: table.id,
-        rowId: "row",
-        operation: "updated",
-        changedFieldIds: [],
-        before: {},
-        after: {},
-        actor: { type: "user", userId: ownerId },
-      });
+    await db.insert(events).values({
+      id: `evt_${workspaceId}`,
+      workspaceId,
+      tableId: table.id,
+      rowId: "row",
+      operation: "updated",
+      changedFieldIds: [],
+      before: {},
+      after: {},
+      actor: { type: "user", userId: ownerId },
+    });
     await db.insert(pages).values({ id: `page_${workspaceId}`, workspaceId, ownerId, title: "Board" });
     return { runId };
   };
