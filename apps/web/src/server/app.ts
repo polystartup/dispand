@@ -35,6 +35,7 @@ import {
   syncPlatformSkills,
   SYSTEM,
   type Auth,
+  type AuthOptions,
   type DatabaseLock,
   type Db,
   type Engine,
@@ -106,6 +107,8 @@ export type BuildOptions = {
   deleteWorkspaces?: boolean;
   /** Where sign-in throttling counts attempts, for processes that share them; by default Better Auth's memory store. */
   rateLimitStorage?: BetterAuthRateLimitStorage;
+  /** Sends a password reset link by e-mail, for an edition that sends mail (`AuthOptions.sendResetPassword`); by default reset requests are refused. */
+  sendResetPassword?: AuthOptions["sendResetPassword"];
   /** Asked before the engine works on a step's place, for processes that share one database; by default nothing is asked. */
   gate?: PlaceGate;
   /** Asked before a runner's connection is upgraded, for processes that share one database; by default every runner is admitted. */
@@ -128,7 +131,7 @@ const globalForApp = globalThis as { __dispandApp?: Promise<App>; __dispandBuilt
  */
 export function buildApp(db: Db, config: ServerConfig, options: BuildOptions = {}): App {
   const authDb = options.authDb ?? db;
-  const auth = createAuth(authDb, { ...config, rateLimitStorage: options.rateLimitStorage });
+  const auth = createAuth(authDb, { ...config, rateLimitStorage: options.rateLimitStorage, sendResetPassword: options.sendResetPassword });
   const hub = new RunnerHub(db, options.runnerAdmission);
   try {
     const manifest = JSON.parse(

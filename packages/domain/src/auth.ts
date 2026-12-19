@@ -1,4 +1,4 @@
-import { betterAuth, type BetterAuthRateLimitStorage } from "better-auth";
+import { betterAuth, type BetterAuthOptions, type BetterAuthRateLimitStorage } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { createAuthMiddleware, getSessionFromCtx } from "better-auth/api";
 import { eq } from "drizzle-orm";
@@ -19,6 +19,11 @@ export type AuthOptions = {
   rateLimit: boolean;
   /** Where throttling counts attempts; by default Better Auth's memory store, in this process. */
   rateLimitStorage?: BetterAuthRateLimitStorage;
+  /**
+   * Sends a password reset link (`/request-password-reset`), for an edition that sends e-mail; a reset then ends the
+   * person's sessions. Unset, as on a self-hosted install, the request is refused (Better Auth's `RESET_PASSWORD_DISABLED`).
+   */
+  sendResetPassword?: NonNullable<BetterAuthOptions["emailAndPassword"]>["sendResetPassword"];
   /**
    * Tests only: how passwords are hashed and checked instead of Better Auth's scrypt, which is slow
    * on purpose. The app never sets it (`app-build.test.ts` checks).
@@ -45,7 +50,12 @@ export function createAuth(db: Db, opts: AuthOptions) {
         lastWorkspaceId: { type: "string", required: false, input: true, validator: { input: StorableText(100).nullable() } },
       },
     },
-    emailAndPassword: { enabled: true, disableSignUp: true, ...(opts.testPasswords && { password: opts.testPasswords }) },
+    emailAndPassword: {
+      enabled: true,
+      disableSignUp: true,
+      ...(opts.sendResetPassword && { sendResetPassword: opts.sendResetPassword, revokeSessionsOnPasswordReset: true }),
+      ...(opts.testPasswords && { password: opts.testPasswords }),
+    },
     // A deleted (archived) person signs in no more: no session is made for them.
     databaseHooks: {
       session: {
