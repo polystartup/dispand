@@ -273,8 +273,10 @@ Status: Prototype
     Dispand. Stem starts with it; any other agent may be given it, which grants nothing.
   - Before writing an agent from scratch, Stem looks for **community skills** in the skill
     directory (skills.sh by default; a self-hosted install sets another address or turns it off,
-    `DISPAND_SKILLS_DIRECTORY`). Each search is a proposal showing its exact words, and only those
-    are sent. A skill any scanner flags, or with fewer than 100 installs, is never offered. What
+    `DISPAND_SKILLS_DIRECTORY`). Stem searches it directly, with no approval, and every word it
+    sends is shown in the chat as the search's row. It is told to use only a few generic words for
+    kinds of work; that is an instruction, not a check, so a word from the conversation or the
+    workspace can reach the directory. A skill any scanner flags, or with fewer than 100 installs, is never offered. What
     the search, a marketplace's list or a plugin's preview returns is outside text: the
     conversation then asks before every change, and works only on a cloud harness for now.
     Stem proposes community skills; installing one is a proposal of its own. Its card shows where

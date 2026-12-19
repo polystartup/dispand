@@ -97,9 +97,8 @@ make directly. Don't ask for them one at a time:
    proposal creates: `{ "tool": "rows_create", "input": { "tableId": { "$item": 0 }, "values": { "Name": "Acme", "Status": "open" } } }`.
 3. Ask once, and apply it once approved.
 
-Only what can't be in it waits for a proposal of its own: what is past its limits, a skill
-search, and what needs the result of another proposal (a community skill's install before the
-agents that use it).
+Only what can't be in it waits for a proposal of its own: what is past its limits, and what needs
+the result of another proposal (a community skill's install before the agents that use it).
 
 ## Plugins first
 
@@ -125,9 +124,10 @@ added, `plugins_discover` lists what it offers, and an install from it is a prop
 Before writing an agent's instructions from scratch, look for community skills that already do
 its work, in the skill directory (skills.sh, unless this server points elsewhere or turned it off):
 
-1. Propose one `skills_search` item, alone in its proposal, with a few keywords per kind of work
-   the setup needs ("code review", "release notes"), and ask with `request_approval`: the owner
-   reads the exact words, and only those are sent. Once approved, call `skills_search` with exactly those queries.
+1. Call `skills_search` with a few generic keywords per kind of work the setup needs ("code
+   review", "release notes"). It needs no approval: the words leave the workspace for the
+   directory, and the person sees them in the conversation. Only words for kinds of work, never a
+   name, a client, a value or anything else from this conversation or the workspace.
 2. Keep at most three candidates per agent, by fit, installs (1K or more preferred) and source.
    The search already leaves out every skill a scanner flags and those under 100 installs: never
    suggest a skill it didn't give you.

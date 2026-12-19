@@ -60,9 +60,12 @@ export interface ToolCaller {
   /**
    * The tools of a session, read at every call. `ask: false` marks one that runs without a
    * permission question (Dispand's own, authorized per call; an action its agent lets run
-   * unasked). `always: true` marks one whose question offers "always allow".
+   * unasked). `always: true` marks one whose question offers "always allow". `trace`: a call's row
+   * in the conversation, from its arguments, when it shows more than the label.
    */
-  specs(sessionId: string): Promise<{ key: string; label: string; spec: ToolSpec; ask?: false; always?: true }[]>;
+  specs(
+    sessionId: string,
+  ): Promise<{ key: string; label: string; spec: ToolSpec; ask?: false; always?: true; trace?: (args: unknown) => string | undefined }[]>;
   call(sessionId: string, key: string, args: unknown, signal: AbortSignal): Promise<{ text: string; isError: boolean }>;
   /** The owner answered "always allow" for this tool: the caller makes it `ask: false` from now on, where that is kept. */
   allowAlways?(sessionId: string, key: string): Promise<void>;
@@ -906,7 +909,7 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
     const { specs, names } = await this.specs(row.id);
     const key = builtin ? undefined : names.fromName(call.name);
     const selected = specs.find((s) => s.key === key);
-    const label = cut(selected?.label ?? call.name, ID);
+    const label = cut(selected?.trace?.(call.args) ?? selected?.label ?? call.name, ID);
     // Provider call ids may repeat across model responses in one turn; each read owns its snapshot.
     const recordCall =
       isRecordTool(selected) && typeof call.args === "object" && call.args !== null && "id" in call.args && typeof call.args.id === "string"

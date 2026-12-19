@@ -177,8 +177,7 @@ function appliedItems(applied: Pick<typeof proposals.$inferSelect, "items" | "pl
   const unmade: { tool: string; name: string | null; refused: boolean; since: string; proposal: number }[] = [];
   const madeItems: { tool: string; usedAt: string; proposal: number }[] = [];
   for (const [index, proposal] of applied.entries()) {
-    // A skill search sets nothing up, and is a proposal of its own (`createProposal`): such a proposal is skipped.
-    const items = proposal.items.filter((item) => item.tool !== "skills_search");
+    const { items } = proposal;
     // Applied: one item at least taken, by proposal_apply or a direct call.
     const since = items.reduce((last, item) => (item.usedAt && item.usedAt > last ? item.usedAt : last), "");
     if (!since) continue;

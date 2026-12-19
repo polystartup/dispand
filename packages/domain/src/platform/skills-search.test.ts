@@ -1,17 +1,21 @@
+import { readFile } from "node:fs/promises";
 import { call } from "@orpc/server";
-import { and, eq } from "drizzle-orm";
-import { expect, onTestFinished, test, vi } from "vitest";
-import { audit, directorySkills, proposals, runs } from "../db/schema.ts";
+import { and, eq, sql } from "drizzle-orm";
+import { expect, test, vi } from "vitest";
+import { fakeModel, say, use } from "../cloud/test-model.ts";
+import { audit, directorySkills, messages, proposals, questions, runs } from "../db/schema.ts";
+import { createEngine } from "../engine/cli-harness.ts";
 import { router } from "../rpc/router.ts";
-import { approveAs, asCli, onCloudSession, ownerContext, runnerWithClis, stemOf } from "../runners/test-support.ts";
+import { asCli, onCloudSession, ownerContext, runnerWithClis, stemOf } from "../runners/test-support.ts";
 import type { SkillsDirectory } from "../plugins/skills-directory.ts";
 import { callPlatformTool, type JobIdentity } from "./call.ts";
-import { proposalView, takeItem } from "./proposals.ts";
+import { platformToolCaller } from "./cloud.ts";
 import { STEERING_TOOL_ON_CLI } from "./steered.ts";
 
-// Community skill search (`skills_search`): it sends only the words its person approved, to the
-// directory the server names; what comes back steers the Job; a CLI Job can't run steered yet, so
-// it is refused this and the marketplace reads; the server setting turns the directory off.
+// Community skill search (`skills_search`): an ordinary call, as we decided, never an item of a proposal. It sends only
+// keywords, every one shown in the call's row of the conversation, to the directory the server names; what comes back
+// steers the Job; a CLI Job can't run steered yet, so it is refused this and the marketplace reads; the server setting
+// turns the directory off.
 
 const BASE = "https://skills.example";
 
@@ -21,6 +25,7 @@ function fakeDirectory(): SkillsDirectory & { asked: string[] } {
   const routes: Record<string, unknown> = {
     "/api/search?q=code+review": { skills: [{ id: "acme/skills/code-review", name: "code-review", source: "acme/skills", installs: 5000 }] },
     "/api/v1/skills/audit/acme/skills/code-review": { audits: [{ provider: "Socket", status: "pass" }] },
+    "/api/search?q=release+notes": { skills: [] },
   };
   return {
     url: BASE,
@@ -49,73 +54,32 @@ async function setup(directory: SkillsDirectory | null = fakeDirectory()) {
   const tool = (name: string, input: unknown) => callPlatformTool(context, job, name, input);
   /** Its session as a cloud harness runs it: the only one that can run steered today. */
   const onCloud = () => onCloudSession(context.db, job.runId);
-  const approved = async (items: unknown[]) => {
-    const proposed = (await tool("propose", { outcome: "Set it up", difference: "It works once approved.", items })) as {
-      ok: true;
-      output: { proposalId: string };
-    };
-    expect(proposed, JSON.stringify(proposed)).toMatchObject({ ok: true });
-    await approveAs(context.db, proposed.output.proposalId, context.ownerId);
-    return proposed.output.proposalId;
-  };
   const steered = async () => (await context.db.select({ at: runs.steeredAt }).from(runs).where(eq(runs.id, job.runId)))[0]!.at !== null;
   const rows = (action: "job.steered" | "platform.call") =>
     context.db
       .select({ result: audit.result, details: audit.details })
       .from(audit)
       .where(and(eq(audit.action, action), eq(audit.workspaceId, context.workspaceId)));
-  return { context, job, tool, onCloud, approved, steered, rows };
+  return { context, job, tool, onCloud, steered, rows };
 }
 
 const search = { queries: ["code review"] };
 
-test("skills search › runs only with the words its person approved, and its results steer the Job", async () => {
+test("skills search › runs as an ordinary call with keywords only, and its results steer the Job, which searches on", async () => {
   const dir = fakeDirectory();
   const s = await setup(dir);
   await s.onCloud();
-  // Unapproved: refused, and nothing is sent.
-  expect(await s.tool("skills_search", search)).toMatchObject({ ok: false, error: expect.stringContaining("approval") });
-  const id = await s.approved([{ tool: "skills_search", input: search }]);
-  // The card shows the words and where they go.
-  expect((await proposalView(s.context.db, s.context.ownerId, id))!.items[0]).toMatchObject({ input: search, shown: { directory: BASE } });
-  // A search is approved on its own: never beside another item, whose output it could name.
-  expect(
-    await s.tool("propose", {
-      outcome: "Set it up",
-      difference: "It works once approved.",
-      items: [
-        { tool: "tables_create", input: { name: "Clients" } },
-        { tool: "skills_search", input: { queries: [{ $item: 0 }] } },
-      ],
-    }),
-  ).toMatchObject({ ok: false, error: expect.stringContaining("proposal of its own") });
-  // Nothing the card can't show: an invisible character is refused.
-  expect(
-    await s.tool("propose", {
-      outcome: "Set it up",
-      difference: "It works once approved.",
-      items: [{ tool: "skills_search", input: { queries: ["code\u200breview"] } }],
-    }),
-  ).toMatchObject({ ok: false });
-  expect(
-    await s.tool("propose", {
-      outcome: "Set it up",
-      difference: "It works once approved.",
-      items: [{ tool: "skills_search", input: { queries: ["code\ufe0freview"] } }],
-    }),
-  ).toMatchObject({ ok: false });
-  for (const hidden of ["cafe\u0301", "code\u2800review", "\uff43\uff4f\uff44\uff45 review"])
-    expect(
-      await s.tool("propose", {
-        outcome: "Set it up",
-        difference: "It works once approved.",
-        items: [{ tool: "skills_search", input: { queries: [hidden] } }],
-      }),
-    ).toMatchObject({ ok: false });
-  // Other words than the approved ones: refused, and nothing is sent.
-  expect(await s.tool("skills_search", { queries: ["code review", "secrets"] })).toMatchObject({ ok: false });
+  // Nothing the conversation can't show: an invisible character, another spelling, too many words for its row. Nothing is sent.
+  for (const hidden of ["code​review", "code️review", "café", "code⠀review", "ｃｏｄｅ review"])
+    expect(await s.tool("skills_search", { queries: [hidden] }), hidden).toMatchObject({ ok: false });
+  const long = { queries: Array.from({ length: 8 }, (_, i) => `kind of work number ${i}`) };
+  expect(await s.tool("skills_search", long)).toMatchObject({ ok: false, error: expect.stringContaining("characters in all") });
   expect(dir.asked).toEqual([]);
   expect(await s.steered()).toBe(false);
+  // Never an item of a proposal: it needs no approval.
+  expect(
+    await s.tool("propose", { outcome: "Set it up", difference: "It works once approved.", items: [{ tool: "skills_search", input: search }] }),
+  ).toMatchObject({ ok: false, error: expect.stringContaining("skills_search") });
   const found = await s.tool("skills_search", search);
   expect(found).toMatchObject({
     ok: true,
@@ -133,93 +97,50 @@ test("skills search › runs only with the words its person approved, and its re
   expect(await s.rows("job.steered")).toEqual([expect.objectContaining({ details: expect.objectContaining({ reason: "skill-search" }) })]);
   // Its Audit row counts searches and results: never the words.
   const calls = (await s.rows("platform.call")).filter((r) => (r.details as { tool?: string }).tool === "skills_search");
-  expect(calls.find((r) => r.result === "ok")?.details).toEqual({ tool: "skills_search", proposalId: id, item: 0, queries: 1, found: 1 });
+  expect(calls.find((r) => r.result === "ok")?.details).toEqual({ tool: "skills_search", queries: 1, found: 1 });
   expect(JSON.stringify(calls)).not.toContain("code review");
-  // Once only.
+  // Steered now, it searches again: a read a steered Job calls freely (`platform/steered.ts`).
   dir.asked.length = 0;
-  expect(await s.tool("skills_search", search)).toMatchObject({ ok: false });
-  expect(dir.asked).toEqual([]);
-  // Through proposal_apply too, the results come back with the item.
-  const again = await s.approved([{ tool: "skills_search", input: search }]);
-  expect(await s.tool("proposal_apply", { proposalId: again })).toMatchObject({
-    ok: true,
-    output: {
-      items: [{ tool: "skills_search", outcome: "made", output: { queries: [{ query: "code review" }] } }],
-      // A search sets nothing up.
-      setup: { made: false, ready: false },
-    },
-  });
+  expect(await s.tool("skills_search", search)).toMatchObject({ ok: true });
+  expect(dir.asked[0]).toBe(`${BASE}/api/search?q=code+review`);
 });
 
-test("skills search › an approved search goes only to the directory its person read: a setting changed since needs a new approval", async () => {
+test("skills search › its row in the conversation shows every word it sent", async () => {
+  const base = await ownerContext();
   const dir = fakeDirectory();
-  const s = await setup(dir);
-  await s.onCloud();
-  const id = await s.approved([{ tool: "skills_search", input: search }]);
-  await s.approved([{ tool: "skills_search", input: search }]);
-  s.context.skillsDirectory = { ...dir, url: "https://elsewhere.example" };
-  // Through proposal_apply, and called directly as the platform skill says: refused, and nothing is sent.
-  expect(await s.tool("proposal_apply", { proposalId: id })).toMatchObject({
-    ok: true,
-    output: { items: [{ tool: "skills_search", outcome: "refused", error: expect.stringContaining("changed since") }] },
-  });
-  expect(await s.tool("skills_search", search)).toMatchObject({ ok: false, error: expect.stringContaining("changed since") });
-  expect(dir.asked).toEqual([]);
+  const model = fakeModel(use("skills_search", { queries: ["code review", "release notes"] }), say("Found one."));
+  const engine = createEngine(base.db, base.hub, base.secrets, base.dataEvents, { tools: platformToolCaller(() => context), client: model.client });
+  const context = { ...base, engine, skillsDirectory: dir };
+  const harness = await call(
+    router.harnesses.create,
+    { type: "cloud", name: "API", kind: "openai-compatible", baseUrl: "https://llm.test/v1", model: "m", systemPrompt: "" } as never,
+    { context },
+  );
+  const agent = await call(router.agents.create, { name: "Builder", harnessId: harness.id, systemPrompt: "", bundles: ["configure"] }, { context });
+  const trigger = await call(
+    router.triggers.create,
+    { agentId: agent.id, name: "Go", instructions: "Search.", config: { kind: "manual", placement: "button" } },
+    { context },
+  );
+  const { runId } = await call(router.jobs.start, { triggerId: trigger.id }, { context });
+  await vi.waitFor(async () => expect((await context.db.select().from(runs).where(eq(runs.id, runId)))[0]!.status).toBe("succeeded"));
+  expect(dir.asked.filter((url) => url.includes("/api/search"))).toEqual([`${BASE}/api/search?q=code+review`, `${BASE}/api/search?q=release+notes`]);
+  const rows = await context.db
+    .select({ role: messages.role, text: messages.text, args: messages.args })
+    .from(messages)
+    .where(eq(messages.runId, runId))
+    .orderBy(messages.position);
+  // In its name and, opened, as what it was given.
+  expect(rows).toEqual([
+    { role: "tool", text: 'skills_search: "code review", "release notes"', args: [{ name: "queries", value: '[\n  "code review",\n  "release notes"\n]' }] },
+    { role: "assistant", text: "Found one.", args: null },
+  ]);
+  await engine.stop();
 });
 
-test("skills search › one cut off between its claim and its result fails once no search could still run, and is never sent again", async () => {
+test("skills search › a CLI Job is refused the search and the marketplace reads, before anything is fetched or steered", async () => {
   const dir = fakeDirectory();
   const s = await setup(dir);
-  await s.onCloud();
-  const id = await s.approved([{ tool: "skills_search", input: search }]);
-  // Taken, then its process went before the outcome was written.
-  expect(await takeItem(s.context.db, s.job, "skills_search", search, { proposalId: id, index: 0 })).toMatchObject({ proposalId: id });
-  const apply = () => s.tool("proposal_apply", { proposalId: id });
-  // Still within a search's time: another call may be running it.
-  expect(await apply()).toMatchObject({ ok: true, output: { items: [{ outcome: "being made" }] } });
-  const [row] = await s.context.db.select({ items: proposals.items }).from(proposals).where(eq(proposals.id, id));
-  const claimed = new Date(Date.now() - 10 * 60_000).toISOString();
-  await s.context.db
-    .update(proposals)
-    .set({ items: row!.items.map((item) => ({ ...item, usedAt: claimed })) })
-    .where(eq(proposals.id, id));
-  // Past it: failed, on the card too, and nothing goes out, through apply or directly.
-  expect(await apply()).toMatchObject({
-    ok: true,
-    output: { items: [{ tool: "skills_search", outcome: "refused before", error: expect.stringContaining("may have reached") }] },
-  });
-  expect((await proposalView(s.context.db, s.context.ownerId, id))!.items[0]).toMatchObject({ used: true, pending: false, failed: true });
-  expect(await s.tool("skills_search", search)).toMatchObject({ ok: false });
-  expect(dir.asked).toEqual([]);
-});
-
-test("skills search › one held up between its claim and its send never sends, so a cut-off search can't go out later", async () => {
-  const dir = fakeDirectory();
-  const s = await setup(dir);
-  await s.onCloud();
-  const id = await s.approved([{ tool: "skills_search", input: search }]);
-  // Each transaction (the claim, then marking the Job steered) takes two minutes.
-  vi.useFakeTimers({ toFake: ["Date"] });
-  onTestFinished(() => void vi.useRealTimers());
-  const transaction = s.context.db.transaction.bind(s.context.db);
-  const slow = vi.spyOn(s.context.db, "transaction").mockImplementation(async (...args: Parameters<typeof transaction>) => {
-    const done = await transaction(...args);
-    vi.setSystemTime(Date.now() + 2 * 60_000);
-    return done;
-  });
-  onTestFinished(() => slow.mockRestore());
-  expect(await s.tool("proposal_apply", { proposalId: id })).toMatchObject({
-    ok: true,
-    output: { items: [{ tool: "skills_search", outcome: "refused", error: expect.stringContaining("held up") }] },
-  });
-  expect(dir.asked).toEqual([]);
-  expect((await proposalView(s.context.db, s.context.ownerId, id))!.items[0]).toMatchObject({ used: true, pending: false, failed: true });
-});
-
-test("skills search › a CLI Job is refused the search and the marketplace reads, before anything is fetched, taken or steered", async () => {
-  const dir = fakeDirectory();
-  const s = await setup(dir);
-  await s.approved([{ tool: "skills_search", input: search }]);
   for (const [name, input] of [
     ["skills_search", search],
     ["plugins_discover", {}],
@@ -228,7 +149,7 @@ test("skills search › a CLI Job is refused the search and the marketplace read
     expect(await s.tool(name, input), name).toEqual({ ok: false, error: STEERING_TOOL_ON_CLI });
   expect(dir.asked).toEqual([]);
   expect(await s.steered()).toBe(false);
-  // The approved item wasn't used up: on a cloud harness it runs.
+  // On a cloud harness it runs.
   await s.onCloud();
   expect(await s.tool("skills_search", search)).toMatchObject({ ok: true });
 });
@@ -241,15 +162,43 @@ test("skills search › reading the owner's marketplaces steers a cloud Job too"
   expect(await s.rows("job.steered")).toEqual([expect.objectContaining({ details: expect.objectContaining({ reason: "plugins-discover" }) })]);
 });
 
-test("skills search › with the directory turned off, it can't be proposed or called", async () => {
+test("skills search › with the directory turned off, it is refused before the Job is steered", async () => {
   const s = await setup(null);
   await s.onCloud();
-  expect(
-    await s.tool("propose", { outcome: "Set it up", difference: "It works once approved.", items: [{ tool: "skills_search", input: search }] }),
-  ).toMatchObject({
-    ok: false,
-    error: expect.stringContaining("turned off"),
-  });
-  expect(await s.tool("skills_search", search)).toMatchObject({ ok: false });
+  expect(await s.tool("skills_search", search)).toMatchObject({ ok: false, error: expect.stringContaining("turned off") });
   expect(await s.steered()).toBe(false);
+});
+
+test("skills search › 0211 removes every proposal that held a search, whatever its state, and no other", async () => {
+  const s = await setup();
+  const item = (more: object = {}) => [{ tool: "skills_search", input: search, ...more }];
+  const used = { usedAt: "2026-12-17T10:00:00.000Z" };
+  const rows = [
+    { id: "p_draft", status: "draft" as const, items: item() },
+    { id: "p_asked", status: "asked" as const, items: item() },
+    { id: "p_approved", status: "approved" as const, items: item() },
+    { id: "p_applied", status: "approved" as const, items: item(used) },
+    { id: "p_pending", status: "approved" as const, items: item({ ...used, pending: true }) },
+    { id: "p_declined", status: "declined" as const, items: item() },
+    { id: "p_table", status: "approved" as const, items: [{ tool: "tables_create", input: { name: "Clients" }, ...used }] },
+  ];
+  await s.context.db.insert(proposals).values(rows.map((r) => ({ ...r, runId: s.job.runId, agentId: s.job.agentId })));
+  const approval = (id: string, proposalId: string) => ({
+    id,
+    runId: s.job.runId,
+    placement: "chat" as const,
+    kind: "approval" as const,
+    payload: { kind: "choice" as const, questions: [] },
+    status: "pending" as const,
+    proposalId,
+  });
+  await s.context.db.insert(questions).values([approval("q_search", "p_asked"), approval("q_table", "p_table")]);
+  for (const statement of (await readFile(new URL("../../drizzle/0211_skills_search_direct.sql", import.meta.url), "utf8")).split("--> statement-breakpoint"))
+    await s.context.db.execute(sql.raw(statement));
+  expect((await s.context.db.select({ id: proposals.id }).from(proposals)).map((p) => p.id)).toEqual(["p_table"]);
+  // The search's Approval stays, unattached, so its person can still answer it; another proposal's keeps its own.
+  expect(await s.context.db.select({ id: questions.id, proposalId: questions.proposalId }).from(questions).orderBy(questions.id)).toEqual([
+    { id: "q_search", proposalId: null },
+    { id: "q_table", proposalId: "p_table" },
+  ]);
 });

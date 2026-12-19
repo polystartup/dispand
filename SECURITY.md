@@ -212,8 +212,10 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   [`community.test.ts`](packages/domain/src/plugins/community.test.ts): "community skills › an install from a repository the directory gave is marked, and its card shows what the token binds";
   [`steered.test.ts`](packages/domain/src/platform/steered.test.ts): "steered › every tool is free for a steered Job, or a change it proposes, or refused";
   "steered › the tools whose results come from outside are exactly these, and each steers the Job that reads them";
-  [`skills-search.test.ts`](packages/domain/src/platform/skills-search.test.ts): "skills search › runs only with the words its person approved, and its results steer the Job",
-  "skills search › a CLI Job is refused the search and the marketplace reads, before anything is fetched, taken or steered";
+  [`skills-search.test.ts`](packages/domain/src/platform/skills-search.test.ts): "skills search › runs as an ordinary call with keywords only, and its results steer the Job, which searches on",
+  "skills search › its row in the conversation shows every word it sent",
+  "skills search › a CLI Job is refused the search and the marketplace reads, before anything is fetched or steered",
+  "skills search › with the directory turned off, it is refused before the Job is steered";
   [`skills-directory.test.ts`](packages/domain/src/plugins/skills-directory.test.ts): "search › sends only the given words, keeps audited GitHub skills, and leaves out what a scanner flags, few installs and unread audits";
   [`tooling.test.ts`](packages/domain/src/engine/tooling.test.ts): "steered › a steered Job's tools ask before every action, whatever was saved or remembered, and offer no always";
   [`steered-sessions.test.ts`](packages/domain/src/engine/steered-sessions.test.ts): "a steered Job's answer never reaches its session started unsteered: it ends, and the conversation resumes steered, the answer in its prompt",

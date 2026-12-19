@@ -5,8 +5,8 @@ import { emitLog, meter, recordError, tracer } from "../telemetry/index.ts";
 // The skill directory (skills.sh by default, a server setting): search by keywords, and each
 // result's scanners' audits. What comes back is third-party text, so a Job that reads it is
 // steered (`engine/steering.ts`), and a result any scanner flags is dropped here, never shown.
-// Only the words a person approved are sent (`SKILLS_SEARCH` in `platform/tools.ts`), and only
-// to the directory's own origin: no redirect is followed. Nothing here reads a repository:
+// Only the keywords of the agent's call are sent, each shown in the conversation (`SKILLS_SEARCH` in
+// `platform/tools.ts`), and only to the directory's own origin: no redirect is followed. Nothing here reads a repository:
 // a candidate's commit comes from `plugins_preview`, once its marketplace is approved.
 // shortcut: the `skills` CLI's `searchSkills` isn't used: it fetches through the global fetch
 // (no address guard, redirects followed) and reads audits only when its telemetry is on.
@@ -87,7 +87,7 @@ async function getJson(dir: SkillsDirectory, path: string, signal: AbortSignal, 
 const segments = (id: string) => id.split("/").map(encodeURIComponent).join("/");
 
 /**
- * Searches the directory with each of `queries` (the approved words, sent as they are) and reads
+ * Searches the directory with each of `queries` (the call's words, sent as they are) and reads
  * each result's audits. Keeps, per query, the first results on a GitHub repository with at least
  * `MIN_INSTALLS` installs that every scanner passed; a skill not audited yet has no audits and is
  * kept, one whose audits can't be read is left out. Throws `DirectoryError` when a search fails.

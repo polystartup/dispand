@@ -243,7 +243,8 @@
   chat conversation is one Job, steered to its end, and a new one starts unsteered. Every decision
   reads the mark at use, and nothing copies it. Dispand's own calls (`callPlatformTool`): a
   steered Job calls without an approved proposal item only the reads and asking tools of
-  `platform/steered.ts`; every other call, a row, table, field or memory write among them, needs
+  `platform/steered.ts`, `skills_search` among the reads: its keywords reach the skill directory
+  unasked, steered or not, as we decided ([plugins](plugins.md)); every other call, a row, table, field or memory write among them, needs
   that item, and `questions_answer` and `plugin_decide` are refused. One of those asking tools writes
   rows, `setup_steps`: only the conversation's own list of what its person is asked to do, shown as
   the agent's words, which grants nothing and which only that person ticks. A Job with `propose` lists the

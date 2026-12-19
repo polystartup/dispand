@@ -135,6 +135,9 @@ Assistant holds `data` and `configure`):
 - call the tool actions its agent lets run unasked, which by default are those the server declares
   read-only, or the catalog's list, and carry what it read in their arguments;
 - consult the agents it may consult, ask a person it may ask, and show an artifact;
+- with `configure`, on a cloud harness, send keywords of its choosing to the skill directory
+  (`skills_search`: a few searches of letters, digits, spaces and a few signs, 200 characters in all
+  per call, each call's words in its row of the conversation), as we decided ([plugins.md](plugins.md));
 - on a runner, read in its session folder, write there where the harness's permission mode lets
   edits through, and run a command a saved allow rule matches; a Codex session also runs the
   commands Codex knows as read-only, and reads beyond its folder: on the bare install, whatever the
@@ -167,6 +170,9 @@ change. [agents.md](agents.md), [plugins.md](plugins.md), [sessions.md](sessions
   item's kind and, when there is one, the agent or workflow it is for, a count and an item's id.
 - **A plugin, marketplace or skill source** serves files, fetched over https within bounds; a plugin's
   code runs only as [plugins.md](plugins.md) says.
+- **The skill directory** (skills.sh unless the server names another) sees each search's keywords,
+  sent with no approval, and answers with third-party text that steers the Job reading it
+  ([plugins.md](plugins.md)).
 
 ## A paired runner
 
