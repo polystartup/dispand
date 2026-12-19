@@ -164,7 +164,8 @@ function RunPage() {
           </p>
         )}
         {spending.data && <JobSpend spending={spending.data} manages={manages} holdsOnSteps={run.source !== "agent"} />}
-        {check.data.canStop && (
+        {/* A manager stops a colleague's Job from a tab on its own workspace, as `runs.stop` checks: their own, from any. */}
+        {check.data.canStop && (canManage || current?.workspaceId === check.data.workspaceId) && (
           <div className="mt-3">
             <StopRun runId={run.id} status={run.status} />
           </div>

@@ -249,6 +249,7 @@ test("a run's page reads who acknowledged its failure, and whether the reader ma
   expect(await access(s.mia)).toEqual({
     workspaceId: s.context.workspaceId,
     canManage: true,
+    canStop: true,
     startedBy: null,
     acknowledged: null,
     canAcknowledge: true,
@@ -265,6 +266,7 @@ test("a run's page reads who acknowledged its failure, and whether the reader ma
   expect(await access(s.context, old)).toEqual({
     workspaceId: s.context.workspaceId,
     canManage: true,
+    canStop: true,
     startedBy: null,
     acknowledged: { at: new Date("2026-01-01T00:00:00Z"), by: null },
     canAcknowledge: false,
@@ -275,6 +277,7 @@ test("a run's page reads who acknowledged its failure, and whether the reader ma
   expect(await access(s.context, stopped)).toEqual({
     workspaceId: s.context.workspaceId,
     canManage: true,
+    canStop: true,
     startedBy: null,
     acknowledged: null,
     canAcknowledge: false,
@@ -361,6 +364,7 @@ test("a workflow run's failure is its person's alone to see to: a manager and th
     expect(await call(router.runs.access, { runId: flow }, { context: as })).toEqual({
       workspaceId: s.context.workspaceId,
       canManage: false,
+      canStop: false,
       startedBy: "user_mia",
       acknowledged: null,
       canAcknowledge: false,

@@ -109,9 +109,12 @@ test("someone else's Job opens read-only, says whose it is, and a denied refetch
   expect(screen.queryByRole("heading", { name: "Engineering build" })).toBeNull();
 });
 
-test("a manager stops a colleague's Job from its page, which stays read-only otherwise", async () => {
+test.each([
+  ["its own workspace's", "w", true],
+  ["another workspace's", "w_other", false],
+] as const)("a manager stops a colleague's Job from its page on a tab of %s: %s", async (_, w, shown) => {
   fake.runs.access.mockResolvedValue({
-    workspaceId: "ws_theirs",
+    workspaceId: "w",
     canManage: false,
     canStop: true,
     startedBy: "Ana",
@@ -125,11 +128,13 @@ test("a manager stops a colleague's Job from its page, which stays read-only oth
   const Page = Route.options.component as () => React.JSX.Element;
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-      <Page />
+      <WorkspaceScope workspaces={[{ workspaceId: w, organizationId: "o", name: "Engineering", role: "manager" }]} w={w}>
+        <Page />
+      </WorkspaceScope>
     </QueryClientProvider>,
   );
-  expect(await screen.findByRole("button", { name: "Stop" })).toBeTruthy();
-  expect(screen.getByText("Read-only: this run belongs to Ana.")).toBeTruthy();
+  expect(await screen.findByText("Read-only: this run belongs to Ana.")).toBeTruthy();
+  expect(!!screen.queryByRole("button", { name: "Stop" })).toBe(shown);
 });
 
 test("a paused Job's page says so, with each limit holding it and its cost", async () => {
