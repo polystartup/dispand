@@ -1471,6 +1471,13 @@
       "when": 1797681744719,
       "tag": "0209_audit_plugin_life",
       "breakpoints": true
+    },
+    {
+      "idx": 210,
+      "version": "7",
+      "when": 1797684779784,
+      "tag": "0210_audit_plugin_updated",
+      "breakpoints": true
     }
   ]
 }

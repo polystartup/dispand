@@ -115,6 +115,7 @@
     },
     "plugin": {
       "installed": "Plugin installé",
+      "updated": "Plugin mis à jour",
       "uninstalled": "Plugin désinstallé",
       "decided": "Modification de plugin décidée",
       "nativeGranted": "Plugins natifs accordés à un agent",
@@ -220,6 +221,8 @@
     "tables": "Tables",
     "triggers": "Déclencheurs",
     "kept": "Gardés en propre",
+    "added": "Proposés par la nouvelle version",
+    "dropped": "Retirés",
     "toolName": "Outil",
     "tableName": "Table",
     "field": "Champ",

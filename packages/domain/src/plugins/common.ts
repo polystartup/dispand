@@ -61,11 +61,11 @@ export type PluginRow = typeof pluginsTable.$inferSelect;
 /** What a plugin helper needs of its caller: who acts, and in which workspace (a person behind `member`, or a Job in its run's). */
 export type PluginContext = InitialContext & { actorId: string; access: { workspaceId: string } };
 
-/** The row of a plugin's install or uninstall, in its transaction (the plugin's row still there): its name and the counts, never what its elements hold. */
+/** The row of a plugin's install, update or uninstall, in its transaction (the plugin's row still there): its name and the counts, never what its elements hold. */
 export async function recordPluginLife(
   tx: Tx,
   context: PluginContext,
-  action: "plugin.installed" | "plugin.uninstalled",
+  action: "plugin.installed" | "plugin.updated" | "plugin.uninstalled",
   pluginId: string,
   counts: AuditDetails,
 ) {

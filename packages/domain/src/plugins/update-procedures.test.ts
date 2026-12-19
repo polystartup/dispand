@@ -8,7 +8,7 @@ import { captureTelemetry } from "../telemetry/testing.ts";
 import * as schema from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
 import { permissionsOf } from "../agents/test-support.ts";
-import { ownerContext } from "../runners/test-support.ts";
+import { failingAudit, ownerContext } from "../runners/test-support.ts";
 import { startFakeMcp } from "../tools/test-server.ts";
 import { moveNative } from "./native.ts";
 import { pluginNativeKey } from "../skills/native.ts";
@@ -319,6 +319,40 @@ test("what a new version drops goes with the update when nothing uses it, and is
     expect((await ctx.db.select({ name: schema.triggers.name }).from(schema.triggers)).map((t) => t.name)).toEqual([]);
     expect((await preview()).removals).toEqual([]);
     void harness;
+  } finally {
+    remove();
+  }
+});
+
+test("an update leaves one row naming how many elements it dropped and kept, in its transaction", async () => {
+  const { ctx, pluginId, agent, preview, publish, remove } = await setUp();
+  try {
+    const [research] = await ctx.db.select().from(schema.tables).where(eq(schema.tables.pluginComponent, "Research"));
+    await call(router.rows.create, { tableId: research!.id, values: {} }, { context: ctx });
+    const upkeep = await agent("Matter upkeep");
+    publish(
+      {
+        [DRAFTING]: edited(lawFirm()[DRAFTING]!, "tables: [Matters, Research]", "tables: [Matters]"),
+        [INTAKE]: edited(lawFirm()[INTAKE]!, "tables: [Clients, Matters, Research]", "tables: [Clients, Matters]"),
+      },
+      [RESEARCH_TABLE, UPKEEP, CHANGED, "com.dispand/triggers/research-recorded.json"],
+    );
+    const shown = await preview();
+    const input = { id: pluginId, reviewed: shown.reviewed, choices: { [shown.removals.find((r) => r.kind === "table")!.key]: "keep" as const } };
+    const failing = failingAudit(ctx.db, "plugin.updated");
+    try {
+      await expect(call(router.plugins.update, input, { context: ctx })).rejects.toThrow("plugin.updated not written");
+    } finally {
+      failing.mockRestore();
+    }
+    // Rolled back with its row: the agent and the table are still the plugin's.
+    expect(await ctx.db.select().from(schema.agents).where(eq(schema.agents.id, upkeep.id))).toHaveLength(1);
+    expect((await ctx.db.select().from(schema.tables).where(eq(schema.tables.id, research!.id)))[0]).toMatchObject({ pluginId });
+    await call(router.plugins.update, input, { context: ctx });
+    const rows = await ctx.db.select().from(schema.audit).where(eq(schema.audit.action, "plugin.updated"));
+    expect(rows.map((r) => [r.resourceType, r.resourceId, r.details])).toEqual([
+      ["plugin", pluginId, { pluginName: expect.any(String), added: 0, dropped: 2, kept: 1 }],
+    ]);
   } finally {
     remove();
   }
