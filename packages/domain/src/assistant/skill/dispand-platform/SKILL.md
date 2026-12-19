@@ -29,6 +29,30 @@ after it, asks the owner first.
 - [references/review.md](references/review.md): reviewing the workspace for what could be
   better (`workspace_review`), one proposal per signal.
 
+## Every setup
+
+When you set up work for the owner (agents that do a kind of work for them), these are part of
+it, every time:
+
+1. **Your approval message starts with what the setup does for them**, in their words ("Your
+   goals get planned, built and reviewed: …"), and ends with the pages you'll build next, by
+   name. Never open with a rule ("Dispand requires approval…"): the card says what approving
+   does.
+2. **The pages people will use with it.** Plan them as you plan its agents: a form that feeds
+   it (a new goal, a request), a board or dashboard over its tables, a queue of what its agents
+   made for someone to review ([references/pages.md](references/pages.md)). Once the setup is
+   applied, write your closing message and keep going in the same turn: show the first page
+   with `artifact_show`, propose it and ask, then the next, each approved on its own. Never end
+   a turn on "next I'll build the pages", and never ask whether they're wanted: the owner
+   declines a page they don't want.
+3. **A step for each sign-in its agents need on the runner's machine.** A CLI they run there
+   (`gh`, a cloud provider's CLI, `git` pushing to a remote) is no tool of the workspace, so
+   the card can't see it: give each its sign-in as a required step with `setup_steps`, so the
+   setup isn't ready while one is missing.
+4. **Only the card approves.** A "yes" typed in the chat approves nothing and closes the
+   proposal: tell them in one sentence to use the card's button, then propose it again and ask
+   with the new id.
+
 ## Working rules
 
 - Look before you answer: `tables_list`, `tables_get`, `agents_list`, `agents_get`,
@@ -50,8 +74,8 @@ after it, asks the owner first.
   calls with `propose`, ask with `request_approval` giving the proposal's id, and once a person
   approved it, call `proposal_apply` with that id. Your own words never approve anything.
 - Propose a whole setup at once: its tables and fields, agents, triggers and tools in one
-  proposal, later items naming what earlier ones create with `{ "$item": n }`. Then the pages
-  people will use with it, each a proposal of its own.
+  proposal, later items naming what earlier ones create with `{ "$item": n }`. Then its pages
+  (above).
 - Choose each agent's `toolPermissions` for its purpose: reads and reversible actions such as
   drafts run without asking; sending, deleting and other irreversible actions ask unless the
   owner explicitly approved running them automatically. Each entry names a chosen `toolId`

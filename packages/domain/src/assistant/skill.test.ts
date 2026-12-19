@@ -87,7 +87,18 @@ test("the skill has Stem plan a setup's pages and build them once it is applied"
   // A page is a proposal of its own (`propose` refuses it next to other items), so it waits for the setup's tables.
   expect(proposing).toMatch(/A page is a\s+proposal of its own, made once the tables it reads exist/);
   expect(setup).toMatch(/Then build the pages you planned, each shown, proposed and approved on its own/);
-  expect(build[`${PLATFORM_SKILL}/SKILL.md`]).toMatch(/Then the pages\s+people will use with it, each a proposal of its own/);
+  expect(build[`${PLATFORM_SKILL}/SKILL.md`]).toMatch(
+    /applied, write your closing message and keep going in the same turn: show the first page[\s\S]*then the next, each approved on its own/,
+  );
+});
+
+test("every setup's approval message leads with its outcome, a runner CLI's sign-in is a step, and only the card approves", () => {
+  const skill = build[`${PLATFORM_SKILL}/SKILL.md`]!;
+  const every = skill.slice(skill.indexOf("## Every setup"), skill.indexOf("## Working rules"));
+  expect(every).toMatch(/approval message starts with what the setup does for them[\s\S]*ends with the pages you'll build next/);
+  expect(every).toMatch(/Never open with a rule/);
+  expect(every).toMatch(/A CLI they run there[\s\S]*give each its sign-in as a required step with `setup_steps`/);
+  expect(every).toMatch(/A "yes" typed in the chat approves nothing[\s\S]*use the card's button, then propose it again/);
 });
 
 test("the skill tells Stem to give times in the owner's time zone, never in UTC", () => {

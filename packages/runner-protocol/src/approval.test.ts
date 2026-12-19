@@ -1,9 +1,9 @@
 import { expect, test } from "vitest";
 import { approvalRequest, MAX_APPROVAL_MESSAGE, REQUEST_APPROVAL_INPUT_SCHEMA } from "./approval.ts";
 
-test("the arguments' schema is the one every harness sent before it was made here once, byte for byte", () => {
+test("the arguments' schema every harness sends, byte for byte", () => {
   expect(JSON.stringify(REQUEST_APPROVAL_INPUT_SCHEMA)).toBe(
-    '{"type":"object","properties":{"message":{"type":"string","description":"What you ask to be approved, as one clear question"},"proposal":{"type":"string","description":"The id propose gave you, when you ask for a proposal: the owner then approves its listed writes"}},"required":["message"],"additionalProperties":false}',
+    '{"type":"object","properties":{"message":{"type":"string","description":"What you ask to be approved, as one clear question that starts with what it does, never with a rule about approvals"},"proposal":{"type":"string","description":"The id propose gave you, when you ask for a proposal: the owner then approves its listed writes"}},"required":["message"],"additionalProperties":false}',
   );
 });
 
