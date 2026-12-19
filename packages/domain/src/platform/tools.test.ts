@@ -163,6 +163,7 @@ test("the tools are exactly the data and configure ones, on tables, fields, rows
   // the owner's only, not even a grant: shortening it erases the trail of what agents did.
   for (const path of [
     "auth.setup",
+    "auth.resetPassword",
     "runners.create",
     "tools.create",
     "tools.update",

@@ -82,7 +82,7 @@ test("every procedure admits its caller through a gate, but the few meant to be 
     .filter((p) => !p.middlewares.some((m) => gates.includes(m)))
     .map((p) => p.path);
   // First-run setup and its status, and a new account's sign-up through an invitation, checked by its token.
-  expect(open).toEqual(["auth.setup", "auth.status", "workspace.registerInvitation", "workspace.registrationPreview"]);
+  expect(open).toEqual(["auth.setup", "auth.resetPassword", "auth.status", "workspace.registerInvitation", "workspace.registrationPreview"]);
 });
 
 /**

@@ -8,7 +8,7 @@ import { account, session, user } from "../db/schema.ts";
 import { newId } from "../ids.ts";
 import { bootstrapOrganization, DisplayName } from "../workspace/lifecycle.ts";
 import { type Auth, withIdentity } from "../auth.ts";
-import { inScope, SYSTEM } from "../db/scope.ts";
+import { inScope, refusalOf, SYSTEM } from "../db/scope.ts";
 import { agents } from "../agents/procedures.ts";
 import { artifacts } from "../artifacts/procedures.ts";
 import { audit } from "../audit/procedures.ts";
@@ -37,7 +37,7 @@ import { skills } from "../skills/procedures.ts";
 import { spending } from "../spending/procedures.ts";
 import { runs, workflows } from "../workflows/procedures.ts";
 import { base, type InitialContext, signedInProcedure } from "./context.ts";
-import { recordAuditAfter } from "../audit/record.ts";
+import { recordAudit } from "../audit/record.ts";
 import { mine } from "../workspace/authorize.ts";
 import { message } from "../messages/index.ts";
 
@@ -148,6 +148,8 @@ const resetPassword = base
     const [person] = await inScope(SYSTEM, () => context.authDb.select({ id: user.id }).from(user).where(eq(user.email, input.email.toLowerCase())));
     if (!person) return { done: true };
     const userId = person.id;
+    // On one database (the only place a reset is offered) the password, the ended sessions and the Audit rows commit together.
+    // Each workspace the person can open gets its row, none in an organization the install refuses (as `workspace/profile.ts`).
     await withIdentity(
       context,
       async (tx) => {
@@ -157,19 +159,19 @@ const resetPassword = base
           .where(and(eq(account.userId, userId), eq(account.providerId, "credential")));
         await tx.delete(session).where(eq(session.userId, userId));
       },
-      async () => {},
+      async (tx) => {
+        for (const { organizationId, workspaceId } of await mine(tx, userId)) {
+          if (refusalOf(context.db, organizationId)) continue;
+          await recordAudit(tx, {
+            workspaceId,
+            ownerId: userId,
+            actor: { type: "user", userId },
+            action: "profile.passwordReset",
+            resource: { type: "user", id: userId },
+          });
+        }
+      },
     );
-    // Each workspace the person belongs to gets its row, as for a profile change (`workspace/profile.ts`).
-    await inScope(SYSTEM, async () => {
-      for (const { workspaceId } of await mine(context.db, userId))
-        await recordAuditAfter(context.db, {
-          workspaceId,
-          ownerId: userId,
-          actor: { type: "user", userId },
-          action: "profile.passwordReset",
-          resource: { type: "user", id: userId },
-        });
-    });
     return { done: true };
   });
 

@@ -45,7 +45,7 @@ const OTHERS: Record<string, string[]> = {
   ],
   "a table's rows, which an agent writes there for the workspace, or for its person once they approved it": ["rows.list", "rows.get", "rows.stream"],
   "people and settings": [
-    ...["auth.setup", "auth.status", "auth.me", "profile.get", "agents.people", "runners.setup", "runners.subscriptions", "audit.traceUrl"],
+    ...["auth.setup", "auth.resetPassword", "auth.status", "auth.me", "profile.get", "agents.people", "runners.setup", "runners.subscriptions", "audit.traceUrl"],
     ...["workspace.invitations", "workspace.invitation", "workspace.registrationPreview", "workspace.mine", "workspace.managed", "workspace.contacts"],
     ...["workspace.people", "workspace.checkpoint", "workspace.filesLimit", "workspace.strictPermissions"],
     ...["organization.directory", "organization.archived", "organization.retention", "organization.workspaceDeletion"],

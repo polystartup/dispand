@@ -32,7 +32,7 @@ export type InitialContext = {
   hub: RunnerHub;
   /** The one-time code `auth.setup` requires. */
   setupCode: string;
-  /** False when another flow creates the people and organizations: `auth.setup` is refused. Default true. */
+  /** False when another flow creates the people and organizations: `auth.setup` and `auth.resetPassword` are refused. Default true. */
   setup?: boolean;
   /** True where the install offers deleting a workspace (`organization.deleteWorkspace`); off by default: an install of one workspace never does. */
   deleteWorkspaces?: boolean;
