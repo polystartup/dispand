@@ -1,6 +1,6 @@
 import type { FieldSchema } from "@dispand/domain/data/fields";
 import { useMutation } from "@tanstack/react-query";
-import { ArrowLeft, ArrowRight, ChevronDown, Pencil, Repeat, Trash2 } from "lucide-react";
+import { ArrowLeft, ArrowRight, ChevronDown, ListPlus, Pencil, Repeat, Trash2 } from "lucide-react";
 import { type SubmitEvent, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
@@ -8,14 +8,15 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/compone
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { orpc } from "../../lib/api.ts";
+import { ChoicesDialog } from "./ChoicesDialog.tsx";
 import { RetypeDialog } from "./RetypeDialog.tsx";
 
 type Props = { field: FieldSchema; fields: FieldSchema[]; tableId: string; onChanged: () => void };
 
-/** A field's header menu: rename, change type, move left or right, delete. */
+/** A field's header menu: rename, change type, edit a single select's choices, move left or right, delete. */
 export function FieldMenu({ field, fields, tableId, onChanged }: Props) {
   const { t } = useTranslation("data");
-  const [dialog, setDialog] = useState<"rename" | "retype" | "delete" | null>(null);
+  const [dialog, setDialog] = useState<"rename" | "retype" | "choices" | "delete" | null>(null);
   const [name, setName] = useState(field.name);
   const index = fields.findIndex((f) => f.id === field.id);
   const close = () => setDialog(null);
@@ -59,6 +60,11 @@ export function FieldMenu({ field, fields, tableId, onChanged }: Props) {
           <DropdownMenuItem onSelect={() => open("retype")}>
             <Repeat /> {t("fieldMenu.retype")}
           </DropdownMenuItem>
+          {field.type === "single-select" && (
+            <DropdownMenuItem onSelect={() => open("choices")}>
+              <ListPlus /> {t("fieldMenu.choices")}
+            </DropdownMenuItem>
+          )}
           <DropdownMenuItem disabled={index <= 0} onSelect={() => move(-1)}>
             <ArrowLeft /> {t("fieldMenu.left")}
           </DropdownMenuItem>
@@ -99,6 +105,8 @@ export function FieldMenu({ field, fields, tableId, onChanged }: Props) {
       </Dialog>
 
       <RetypeDialog field={field} open={dialog === "retype"} onOpenChange={(o) => !o && close()} onDone={onChanged} />
+
+      {dialog === "choices" && <ChoicesDialog field={field} onClose={close} onDone={onChanged} />}
 
       <Dialog open={dialog === "delete"} onOpenChange={(o) => !o && close()}>
         <DialogContent>

@@ -107,6 +107,7 @@
     "label": "Field menu: {{name}}",
     "rename": "Rename",
     "retype": "Change type",
+    "choices": "Edit choices",
     "left": "Move left",
     "right": "Move right",
     "delete": "Delete field",
@@ -115,6 +116,16 @@
     "cancel": "Cancel",
     "deleteTitle": "Delete “{{name}}”?",
     "deleteText": "Its values in every row are deleted too."
+  },
+  "choices": {
+    "title": "Choices of “{{name}}”",
+    "text": "Renaming a choice keeps it on the rows that hold it.",
+    "choice": "Choice {{n}}",
+    "remove": "Remove “{{label}}”",
+    "add": "Add a choice",
+    "invalid": "Every choice needs a name, and no two can share one.",
+    "removed": "Saving removes {{names}}. Rows that hold a removed choice lose that value.",
+    "save": "Save choices"
   },
   "newField": {
     "add": "Add a field",

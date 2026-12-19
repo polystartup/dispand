@@ -107,6 +107,7 @@
     "label": "Menu du champ : {{name}}",
     "rename": "Renommer",
     "retype": "Changer le type",
+    "choices": "Modifier les choix",
     "left": "Déplacer à gauche",
     "right": "Déplacer à droite",
     "delete": "Supprimer le champ",
@@ -115,6 +116,16 @@
     "cancel": "Annuler",
     "deleteTitle": "Supprimer « {{name}} » ?",
     "deleteText": "Ses valeurs dans toutes les lignes sont supprimées aussi."
+  },
+  "choices": {
+    "title": "Choix de « {{name}} »",
+    "text": "Renommer un choix le conserve sur les lignes qui le portent.",
+    "choice": "Choix {{n}}",
+    "remove": "Retirer « {{label}} »",
+    "add": "Ajouter un choix",
+    "invalid": "Chaque choix a besoin d’un nom, et deux choix ne peuvent pas avoir le même.",
+    "removed": "L’enregistrement retire {{names}}. Les lignes qui portent un choix retiré perdent cette valeur.",
+    "save": "Enregistrer les choix"
   },
   "newField": {
     "add": "Ajouter un champ",
