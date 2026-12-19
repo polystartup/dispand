@@ -290,3 +290,26 @@ test("says a change of what the workspace may spend needs a manager's yes, only 
   render(<ProposalSummary proposal={routing} />);
   expect(note()).toBeNull();
 });
+
+test("what will be lost names a field as the item does: under the name the items before it give it, its name now set apart", () => {
+  const field = { refs: ["id"], used: false, creates: null, createdId: null };
+  render(
+    <ProposalSummary
+      proposal={{
+        id: "prop_swap",
+        status: "asked",
+        items: [
+          { ...field, tool: "fields_update", input: { id: "fld_home", name: "Spare" } },
+          { ...field, tool: "fields_update", input: { id: "fld_work", name: "Home" } },
+          { ...field, tool: "fields_delete", input: { id: "fld_work" }, fieldNames: { fld_work: "Home" } },
+        ],
+        names: { fld_home: { kind: "field", name: "Home" }, fld_work: { kind: "field", name: "Work" } },
+        consequences: [{ item: 2, kind: "loss" }],
+      }}
+    />,
+  );
+  const lost = screen.getByText("What will be lost").parentElement!;
+  expect(lost.textContent).toMatch(/Home \(now “Work”\)/);
+  // The note is the card's own, apart from the name: a field named like it reads otherwise.
+  expect(within(lost).getByText("(now “Work”)").tagName).toBe("SPAN");
+});

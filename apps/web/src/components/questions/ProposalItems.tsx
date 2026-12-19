@@ -46,7 +46,16 @@ export type ProposalView = {
       /** A row's table. */ tableId?: string;
     }[];
   }[];
-  names: Record<string, { kind: string; name: string; detail?: Text; /** A row's table. */ tableId?: string }>;
+  names: Record<
+    string,
+    {
+      kind: string;
+      name: string;
+      detail?: Text;
+      /** A row's table. */ tableId?: string;
+      /** Set on the card (`namesAt`), never by the server: a field's name now, when an item reads it under another. */ now?: string;
+    }
+  >;
   /** The generated plugin ("Generated: <business name>") that records what the items create. */
   plugin?: string | null;
   /** The agent's words: the outcome of the request, and the difference approving makes (null on older proposals). */
@@ -59,15 +68,25 @@ export type ProposalView = {
 };
 
 /**
- * The names an item reads its ids by: a field as the items before it leave it (`fieldNames`), with its name now beside it
- * (`now`), so neither the card's order nor its groups can make it read as another field.
+ * The names an item reads its ids by, wherever the card shows it: a field as the items before it leave it (`fieldNames`),
+ * with its name now (`now`) shown apart beside it, so neither the card's order, nor its groups, nor a field named like that
+ * note can make it read as another field.
  */
-function namesAt(names: ProposalView["names"], item: ProposalView["items"][number], now: (name: string) => string): ProposalView["names"] {
+export function namesAt(names: ProposalView["names"], item: ProposalView["items"][number]): ProposalView["names"] {
   if (!item.fieldNames) return names;
-  const renamed = Object.entries(item.fieldNames).flatMap(([id, name]) =>
-    names[id] ? [[id, { ...names[id], name: `${name} (${now(names[id].name)})` }] as const] : [],
-  );
+  const renamed = Object.entries(item.fieldNames).flatMap(([id, name]) => (names[id] ? [[id, { ...names[id], name, now: names[id].name }] as const] : []));
   return { ...names, ...Object.fromEntries(renamed) };
+}
+
+/** A field's name now, beside the name an item reads it under: a note of the card's, set apart from any name. */
+function NowCalled({ name }: { name: string }) {
+  const { t } = useTranslation("questions");
+  return (
+    <>
+      {" "}
+      <span className="text-faint italic">({t("proposal.fieldNow", { name })})</span>
+    </>
+  );
 }
 
 /** The writes that can't be undone: their item says so. */
@@ -178,6 +197,7 @@ function Ref({ id, names }: { id: string; names: ProposalView["names"] }) {
   return (
     <span>
       {found.kind === "row" ? <RowName id={id} tableId={found.tableId} name={found.name} /> : found.name}
+      {found.now ? <NowCalled name={found.now} /> : null}
       {found.detail ? ` (${text(found.detail)})` : ""}
       {!BY_NAME.has(found.kind) && (
         <>
@@ -286,7 +306,7 @@ function Cells({ cells, items, names }: { cells: NonNullable<Items[number]["cell
         <div key={i} className="contents">
           <dt className={field === null ? "text-faint" : "text-muted"}>
             {field ?? t("proposal.deleted.field")}
-            {now ? ` (${t("proposal.fieldNow", { name: now })})` : ""}
+            {now ? <NowCalled name={now} /> : null}
           </dt>
           <dd className="min-w-0">
             {value === null || (Array.isArray(value) && value.length === 0) ? (
@@ -591,7 +611,7 @@ export function ProposalItems({ proposal, only, label }: { proposal: ProposalVie
       )}
       <ol aria-label={label ?? t("proposal.label")} className="min-w-0 space-y-3 [overflow-wrap:anywhere]">
         {proposal.items.map((item, i) => {
-          const names = namesAt(proposal.names, item, (name) => t("proposal.fieldNow", { name }));
+          const names = namesAt(proposal.names, item);
           return only && !only.includes(i) ? null : (
             <li key={i} className="rounded-xl border border-line p-3">
               <p className="text-[14px] font-medium">
