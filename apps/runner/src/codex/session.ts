@@ -5,8 +5,9 @@ import type { Launch } from "../sandbox/worker.ts";
 import type { SessionTools } from "../sandbox/tools.ts";
 // One Codex session: a `codex app-server` of its own, confined by Dispand's permission profile.
 import { randomUUID } from "node:crypto";
+import { realpath } from "node:fs/promises";
 import { setTimeout } from "node:timers/promises";
-import { join } from "node:path";
+import { isAbsolute, join, normalize, relative, sep } from "node:path";
 import {
   ASK,
   ASK_INPUT_SCHEMA,
@@ -432,6 +433,37 @@ function codexRequests(ctx: RequestContext) {
   };
 }
 
+/** How Codex shows a command it runs through a shell: a system one only, never one the agent could write. */
+const THROUGH_SHELL = /^\/(?:usr\/)?bin\/(?:ba|z)?sh -l?c '([^']*)'$/;
+/** `cat` of absolute paths, in words no shell expands. */
+const CAT = /^cat((?: \/[\w./@%+=,:-]+)+)$/;
+
+/**
+ * Whether `command` only prints files of the session's skill packages, as Claude Code's Read of a skill file
+ * does: `cat` of absolute paths, as is or through a system shell, each real path inside `pluginsDir`. Codex asks
+ * about every other command (it keeps no list of read-only ones), and so does this: quotes, expansions,
+ * redirects, operators, another program or a path outside. An approval doesn't say whether the command leaves the
+ * sandbox, so this holds outside it too.
+ */
+export async function printsSkillFiles(command: string, pluginsDir: string | undefined): Promise<boolean> {
+  const paths = CAT.exec(THROUGH_SHELL.exec(command)?.[1] ?? command)?.[1]
+    ?.slice(1)
+    .split(" ");
+  if (!paths || !pluginsDir) return false;
+  try {
+    const root = await realpath(pluginsDir);
+    for (const path of paths) {
+      // As written too, with no `.` or `..`: a link on the way could lead elsewhere by the time `cat` opens it.
+      if (normalize(path) !== path) return false;
+      const inside = [relative(pluginsDir, path), relative(root, await realpath(path))];
+      if (inside.some((rel) => !rel || rel.split(sep)[0] === ".." || isAbsolute(rel))) return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** One server request's answer. */
 async function handleRequest(
   r: ServerRequest,
@@ -465,7 +497,7 @@ async function handleRequest(
       // The owner approves only what they see: input for a running terminal (`writeStdin`) or a command Codex doesn't name.
       if (p.kind !== "command" || !p.command) return { decision: "decline" };
       askedCommands.add(key);
-      if (saved === "allow") return { decision: "accept" };
+      if (saved === "allow" || (await printsSkillFiles(p.command, deps.pluginsDir))) return { decision: "accept" };
       const input = { command: p.command, cwd: p.cwd ?? "", reason: p.reason ?? "" };
       // A steered session grants nothing for the rest of the session: Allow always is offered, and taken, as Allow.
       const always = !start.steered;

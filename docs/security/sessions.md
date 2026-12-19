@@ -175,8 +175,7 @@
   must read this one to run it. We accept that for sessions already open; a copy that changed in any way since it was made
   runs no new session (checked right before it starts). An update of Codex gets a new copy at the next session, and the old one is removed with its last session;
   the runner removes what it left itself when it starts, never another runner's of the same user (`ownStateDir`). File changes are still refused against the whole list. The rest of the machine (other
-  repositories, `~/.ssh`) stays readable, and Codex's known-safe read-only commands run without
-  a question: accepted, the price of Codex's own
+  repositories, `~/.ssh`) stays readable to the commands that run: accepted, the price of Codex's own
   sandbox; writes, only the run folder, minus
   its `.codex`, `.agents`, `AGENTS.md` and `AGENTS.override.md` (read-only, as `.claude/` and
   `.mcp.json` are denied for Claude; opening a thread, Codex's own sandboxes can trip on each other's placeholder for a
@@ -189,7 +188,13 @@
   commands at all, and those questions stay. The profile comes from the
   runner (`thread/start` config). A `sandbox_mode` in the user's `config.toml` makes Codex ignore it, so a thread that
   doesn't report the profile active is refused before any turn (`PROFILE_REFUSED`). Shell commands: approval policy
-  `untrusted`, so every command Codex doesn't know as read-only asks the owner (unless a saved native allow rule matches), shown whole
+  `untrusted`, under which Codex asks about every command (it keeps no list of read-only ones, from 0.166 on), and the
+  runner accepts one without the owner only when it prints the session's own skill files: `cat` of absolute paths, as is
+  or through `/bin` or `/usr/bin`'s `sh`, `bash` or `zsh` with `-c` or `-lc`, in words no shell expands, each real path
+  inside the session's skill packages (`printsSkillFiles` in `codex/session.ts`), as Claude Code's Read of a skill file
+  runs unasked. An approval doesn't say whether the command leaves the sandbox, so that holds outside it too: it reads
+  only those files, named inside the skill packages as written (no `.` or `..`) and once their links are followed, with the `cat` of the
+  machine's `PATH` (a `PATH` naming a folder sessions write, such as `.`, is the machine owner's to avoid). Every other command asks the owner (unless a saved native allow rule matches), shown whole
   (input for a running terminal, `writeStdin`, and a command Codex doesn't name are declined
   without a question);
   "always allow" is Codex's per-session acceptance, never an execpolicy or network amendment
@@ -378,7 +383,7 @@
   without an approval request, and no setting turns them off; checked with codex 0.175.0). No grant
   lasts the session: Allow always is offered as Allow and taken as Allow, nothing is offered to
   remember, and an MCP approval stays one call. Only the CLI's read-only calls run unasked (Claude
-  Code's reads inside the file boundary, Codex's known-safe commands); every other call reaches
+  Code's reads inside the file boundary, Codex's `cat` of the session's skill files); every other call reaches
   `canUseTool` or Codex's approval requests, and the owner. The server sends a steered start, or any
   answer from the other side of `configure`, only to a runner whose protocol, as it last said, is
   46 or later (`runnerTakesSteering`): a steered Job's session on an older one fails
@@ -409,7 +414,7 @@ and runner drop rules outside the supported CLI-specific subset. Claude denials 
 PreToolUse and canUseTool brokers enforce the boundary before a saved native grant; Codex
 rejects extra sandbox permissions, repeated command requests and denied file paths before
 accepting one. Native rules do not enter CLI settings, execpolicy or network amendments.
-The current Codex integration can execute known-safe commands without calling the approval broker; native Codex deny
+Codex runs a command its user's own execpolicy rules allow without calling the approval broker; native Codex deny
 snapshots are therefore refused before execution. A scoped native denial stops its Codex
 session. PreToolUse hooks fail open on errors/timeouts and cannot substitute for this refusal.
 Permission questions carry only matching rule candidates; they grant no server authority by

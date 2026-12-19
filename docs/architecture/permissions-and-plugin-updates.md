@@ -229,7 +229,7 @@ auto-approved by the SDK. Codex checks extra permissions, repeat sandbox request
 paths before accepting a matching grant. Neither broker installs native wildcard rules or
 execpolicy amendments. Wrapped shell commands, quotes and expansions use exact command rules.
 
-The current Codex integration can run known-safe commands without an approval callback.
+Codex runs a command its user's own execpolicy rules allow without an approval callback.
 It therefore cannot enforce these denial rules across every execution path. A Codex snapshot with a supported denial is
 refused before its binary starts; a scoped native denial ends the session. No denial is silently
 treated as enforced. Native Codex Allow memory remains supported. The server and UI offer remembered Allow only for Codex; Deny applies to the current call.
