@@ -1,6 +1,6 @@
-import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
-import { pricedAgent, shoot, WCAG } from "./budget-setup.ts";
+import { axeViolations } from "./axe.ts";
+import { pricedAgent, shoot } from "./budget-setup.ts";
 import { startFakeModel, type FakeModel } from "./fake-model.ts";
 import { rpc } from "./fixtures.ts";
 import { hydrated } from "./hydrated.ts";
@@ -46,7 +46,7 @@ test("a Job paused at its limit per Job goes on once its Approval lets it, on a 
     const card = page.getByRole("article", { name: "Notice: A Job of Limit clerk reached its $0.01 limit" });
     await expect(card).toBeInViewport();
     await expect(card.getByText("For this Job only. New Jobs of Sort it keep its limit per Job.")).toBeVisible();
-    expect((await new AxeBuilder({ page }).include(`#item-${item!.id}`).withTags(WCAG).analyze()).violations).toEqual([]);
+    expect(await axeViolations(page, `#item-${item!.id}`)).toEqual([]);
     await shoot(page, "job-limit-item-phone");
 
     // On a phone, each control is at least 44 px high.
