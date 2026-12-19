@@ -382,15 +382,26 @@ export async function snapshotToolPermissions(db: Db, workspaceId: string, prior
 
 /**
  * Why a trigger an item makes or changes would be refused when made, by the rule its call checks (`configChecked`,
- * `needsPrimitive`), and what to propose instead: the trigger as the item leaves it, over the trigger as it is now; its table
+ * `needsPrimitive`), and what to propose instead: the trigger as the item leaves it, over the trigger as the items before it
+ * leave it; its table
  * as the items before it leave it (the last that sets it says; one the proposal makes starts not primitive), else as it is
  * now. What isn't known passes: its call says so.
  */
 async function unwatchable(db: Db, workspaceId: string, items: ProposalItem[], item: ProposalItem, now: (tableId: string) => Promise<TableNow>) {
   if (item.tool !== "triggers_create" && item.tool !== "triggers_update") return null;
-  type Trigger = { enabled?: boolean; config?: { kind: string; tableId?: unknown } };
-  const before = (await beforesOf(db, workspaceId, [item]))(item) as Trigger | undefined;
-  const { enabled = before?.enabled ?? true, config = before?.config } = item.input as Trigger;
+  type Trigger = { id?: unknown; enabled?: boolean; config?: { kind: string; tableId?: unknown } };
+  const input = item.input as Trigger;
+  // A change reads the trigger as the items before it leave it: as it is now, or as its item makes it (on), then each change.
+  let then: Trigger = {};
+  if (item.tool === "triggers_update") {
+    const made = isRef(input.id) ? items[input.id.$item] : undefined;
+    then =
+      made?.tool === "triggers_create" ? { ...(made.input as Trigger), enabled: true } : (((await beforesOf(db, workspaceId, [item]))(item) ?? {}) as Trigger);
+    for (const earlier of items)
+      if (earlier.tool === "triggers_update" && canonical((earlier.input as Trigger).id) === canonical(input.id))
+        then = { ...then, ...(earlier.input as Trigger) };
+  }
+  const { enabled = then.enabled ?? true, config = then.config } = input;
   if (!config || !configChecked(config, enabled)) return null;
   const refused = await needsPrimitive(config, async (tableId) => {
     const set = items.findLast((i) => i.tool === "tables_set_primitive" && canonical((i.input as { id?: unknown }).id) === canonical(tableId));

@@ -789,15 +789,29 @@ test("a trigger's table is primitive by the time it is made, as the items before
   expect(await s.propose([watch(clients.id), primitive(clients.id, false)])).toMatchObject({ ok: true });
 
   // A change reads the trigger as it leaves it: on, its table must be primitive; off, it can always be turned off.
-  const trigger = await call(router.triggers.create, { agentId: s.agent.id, ...watch(clients.id).input }, as);
+  const trigger = await call(
+    router.triggers.create,
+    { agentId: s.agent.id, name: "Changed", instructions: "Look.", config: { kind: "primitive", tableId: clients.id, operations: ["created"] } },
+    as,
+  );
   await call(router.tables.setPrimitive, { id: clients.id, primitive: false }, as);
   const update = (input: Record<string, unknown>) => ({ tool: "triggers_update", input: { id: trigger.id, ...input } });
   expect(await s.propose([update({ name: "Renamed" })])).toMatchObject(refused(clients.id));
   expect(await s.propose([update({ name: "Paused", enabled: false })])).toMatchObject({ ok: true });
+  // As the items before it leave the trigger: turned off by one, it can be renamed by the next.
+  expect(await s.propose([update({ enabled: false }), update({ name: "Renamed" })])).toMatchObject({ ok: true });
   await call(router.triggers.update, { id: trigger.id, enabled: false }, as);
   expect(await s.propose([update({ name: "Renamed" })])).toMatchObject({ ok: true });
   expect(await s.propose([update({ enabled: true })])).toMatchObject(refused(clients.id));
   expect(await s.propose([primitive(clients.id), update({ enabled: true })])).toMatchObject({ ok: true });
+  // Pointed while off at a table that isn't primitive, it can't be turned on after.
+  const notes = await call(router.tables.create, { name: "Notes" }, as);
+  const elsewhere = update({ config: { ...watch(notes.id).input.config } });
+  expect(await s.propose([primitive(clients.id), elsewhere, update({ enabled: true })])).toMatchObject(refused(notes.id));
+  // One the proposal makes is on: its table is read from its item.
+  expect(await s.propose([watch("job"), { tool: "triggers_update", input: { id: { $item: 0 }, config: watch(clients.id).input.config } }])).toMatchObject(
+    refused(clients.id),
+  );
   // The same rule as its call: what was proposed is made.
   const id = await approve(s, [primitive(clients.id), update({ enabled: true })]);
   expect(outcomes(await s.tool("proposal_apply", { proposalId: id }))).toEqual(["made", "made"]);
