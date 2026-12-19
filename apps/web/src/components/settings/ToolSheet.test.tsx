@@ -290,3 +290,13 @@ test("a tool added sends its whole form", async () => {
     auth: "headers",
   });
 });
+
+test.each(["FORBIDDEN", "BAD_REQUEST"])("a %s refusal of a save shows the server's reason", async (code) => {
+  fake.tools.create.mockRejectedValue(Object.assign(new Error("Only a manager of this workspace can do this."), { code }));
+  sheet(null);
+  const user = userEvent.setup();
+  await user.type(screen.getByLabelText("Name"), "Mail");
+  await user.type(screen.getByLabelText("URL"), "https://mail.example.com/mcp");
+  await user.click(screen.getByRole("button", { name: "Add server" }));
+  expect((await screen.findByRole("alert")).textContent).toBe("Only a manager of this workspace can do this.");
+});

@@ -50,7 +50,7 @@ export function CatalogSettings({
       onSaved(await fill.mutateAsync({ id: tool.id, settings: values, reviewed, ...(runId ? { runId } : {}) }));
       setValues({});
     } catch (e) {
-      setError(refusal(e, t("settings.saveFailed"), ["BAD_REQUEST", "CONFLICT"]));
+      setError(refusal(e, t("settings.saveFailed"), ["BAD_REQUEST", "CONFLICT", "FORBIDDEN"]));
     }
   }
 
