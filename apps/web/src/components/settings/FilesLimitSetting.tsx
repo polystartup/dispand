@@ -20,7 +20,7 @@ export function FilesLimitSetting({ owns }: { owns: boolean }) {
   if (!current.data) return null;
   const value = typed ?? String(current.data.mib ?? "");
   const n = Number(value);
-  const valid = Number.isInteger(n) && n >= 1 && n <= 1_048_576;
+  const valid = Number.isInteger(n) && n >= 1;
   return (
     <section aria-labelledby="files-limit" className="mt-8">
       <h2 id="files-limit" className="text-[17px] font-medium tracking-tight">
@@ -38,23 +38,14 @@ export function FilesLimitSetting({ owns }: { owns: boolean }) {
           <label htmlFor="files-limit-mib" className="text-[13px] text-muted">
             {t("filesLimit.before")}
           </label>
-          <Input
-            id="files-limit-mib"
-            type="number"
-            min={1}
-            max={1048576}
-            value={value}
-            onChange={(e) => setTyped(e.target.value)}
-            aria-invalid={!valid}
-            className="w-32"
-          />
+          <Input id="files-limit-mib" type="number" min={1} value={value} onChange={(e) => setTyped(e.target.value)} aria-invalid={!valid} className="w-32" />
           <span className="text-[13px] text-muted">{t("filesLimit.after")}</span>
           <Button type="submit" variant="outline" disabled={!valid || n === current.data.mib || save.isPending}>
             {t("filesLimit.save")}
           </Button>
           {!valid && (
             <p role="alert" className="w-full text-[13px] text-danger">
-              {t("filesLimit.range", { min: format.number(1), max: format.number(1_048_576) })}
+              {t("filesLimit.range", { min: format.number(1) })}
             </p>
           )}
           {save.error && (

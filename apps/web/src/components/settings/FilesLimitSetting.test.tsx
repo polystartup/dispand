@@ -13,7 +13,7 @@ afterEach(() => {
   vi.resetAllMocks();
 });
 
-test("the install's files limit shows and changes in place, within its bounds", async () => {
+test("the install's files limit shows and changes in place, from 1 up", async () => {
   fake.workspace.filesLimit.mockResolvedValue({ mib: 10_240 });
   fake.workspace.setFilesLimit.mockResolvedValue({ mib: 500 });
   render(
@@ -26,7 +26,7 @@ test("the install's files limit shows and changes in place, within its bounds", 
   const user = userEvent.setup();
   await user.clear(input);
   await user.type(input, "0");
-  expect(screen.getByRole("alert").textContent).toBe("A whole number from 1 to 1,048,576");
+  expect(screen.getByRole("alert").textContent).toBe("A whole number, 1 or more");
   await user.clear(input);
   await user.type(input, "500");
   await user.click(screen.getByRole("button", { name: "Save" }));
@@ -53,4 +53,21 @@ test("a member reads an organization without a files limit as unlimited, not as 
     </QueryClientProvider>,
   );
   expect(await screen.findByText("No limit on files.")).toBeTruthy();
+});
+
+test("a limit above what the server allows is sent, and the server's reason is shown", async () => {
+  fake.workspace.filesLimit.mockResolvedValue({ mib: 10_240 });
+  fake.workspace.setFilesLimit.mockRejectedValue(new Error("The files limit is at most 10240 MiB."));
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <FilesLimitSetting owns />
+    </QueryClientProvider>,
+  );
+  const input = await screen.findByLabelText<HTMLInputElement>("Keep at most");
+  const user = userEvent.setup();
+  await user.clear(input);
+  await user.type(input, "2000000");
+  await user.click(screen.getByRole("button", { name: "Save" }));
+  expect(fake.workspace.setFilesLimit.mock.calls[0]![0]).toEqual({ mib: 2_000_000 });
+  expect((await screen.findByRole("alert")).textContent).toBe("The files limit is at most 10240 MiB.");
 });

@@ -280,7 +280,7 @@
     "before": "Garder au plus",
     "after": "Mio de fichiers",
     "save": "Enregistrer",
-    "range": "Un nombre entier de {{min}} à {{max}}",
+    "range": "Un nombre entier, {{min}} ou plus",
     "current": "Au plus {{mib}} Mio de fichiers.",
     "unlimited": "Aucune limite sur les fichiers.",
     "ownerChanges": "Le propriétaire de l’organisation modifie ce réglage."
