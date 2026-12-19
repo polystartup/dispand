@@ -8,7 +8,7 @@ import type { Admitted, InitialContext } from "../rpc/context.ts";
 import { recordCreated } from "../platform/proposals.ts";
 import { managerProcedure } from "../rpc/context.ts";
 import { TRANSPORTS } from "../tools/mcp.ts";
-import { createTool, Name, nameTaken, refreshRunnerActions, view as toolView, Url } from "../tools/store.ts";
+import { createTool, Name, nameTaken, recordToolLife, refreshRunnerActions, view as toolView, Url } from "../tools/store.ts";
 import { toolName } from "./components.ts";
 import type { PluginComponents } from "./read-plugin.ts";
 import { message } from "../messages/index.ts";
@@ -80,21 +80,25 @@ async function addRunnerServer(
     .where(and(eq(runners.id, input.runnerId), eq(runners.workspaceId, context.access.workspaceId), isNull(runners.revokedAt)));
   if (!runner) throw new ORPCError("NOT_FOUND", message("tools.runnerNotFound"));
   const name = toolName(server.name);
-  const [row] = await context.db
-    .insert(toolsTable)
-    .values({
-      id: newId("tool"),
-      ownerId: context.actorId,
-      workspaceId: context.access.workspaceId,
-      name,
-      kind: "runner",
-      runnerId: runner.id,
-      pluginId: input.pluginId,
-      pluginComponent: server.name,
-      upstream: { name },
-    })
-    .returning()
-    .catch((e: unknown) => nameTaken(e, name));
-  await recordCreated(context.db, input.pluginId, "tool", row!.id, `server:${server.name}`);
-  return toolView(context.db, await refreshRunnerActions(context.db, context.hub, row!));
+  const row = await context.db.transaction(async (tx) => {
+    const [made] = await tx
+      .insert(toolsTable)
+      .values({
+        id: newId("tool"),
+        ownerId: context.actorId,
+        workspaceId: context.access.workspaceId,
+        name,
+        kind: "runner",
+        runnerId: runner.id,
+        pluginId: input.pluginId,
+        pluginComponent: server.name,
+        upstream: { name },
+      })
+      .returning()
+      .catch((e: unknown) => nameTaken(e, name));
+    await recordToolLife(tx, context, "tool.created", made!);
+    return made!;
+  });
+  await recordCreated(context.db, input.pluginId, "tool", row.id, `server:${server.name}`);
+  return toolView(context.db, await refreshRunnerActions(context.db, context.hub, row));
 }

@@ -128,8 +128,8 @@
   machine, the harness's own instructions for a cloud model, what those skills say, where those tools' calls go, and the native plugins the
   agent is granted. So a manager who points its harness at another address, or moves it to another runner, gets the whole
   conversation sent there. A chat with a workflow takes its agent's instructions again at each new session. Nothing prevents
-  it: the Audit records who changed the agent, its harness, a skill or a tool (`agent.updated`, `harness.updated`, `workspace.harnessMoved`,
-  `skill.updated`, `tool.updated`, `tool.moved`, `tool.signedIn`, `trigger.updated`), and the conversation says that its agent's runner or model address changed (`runs.moved`), and that
+  it: the Audit records who made, changed or removed the agent, its harness, a skill or a tool (`agent.updated`, `harness.created`, `harness.updated`, `harness.deleted`, `workspace.harnessMoved`,
+  `skill.created`, `skill.updated`, `skill.deleted`, `tool.created`, `tool.updated`, `tool.deleted`, `tool.moved`, `tool.signedIn`, `trigger.updated`), and the conversation says that its agent's runner or model address changed (`runs.moved`), and that
   the agent was updated since their last message (`runs.agentUpdated`; [what counts](../architecture/chats-and-languages.md)). Those lines are
   notices, not locks: an open chat reads them every few seconds and asks for no agreement, so a turn under way, a queued message or one sent
   before the next reading goes on without them: we chose not to hold a message for an update its page hadn't said, which is said after it. The line doesn't say who updated it, or what (managers read the Audit).
