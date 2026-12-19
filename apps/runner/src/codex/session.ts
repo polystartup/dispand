@@ -219,7 +219,28 @@ export type CodexState = {
   heldTurn: string | undefined;
   /** The text of the turn's last agent message: its result. */
   lastText: string;
+  /** The turn (thread and turn id) of each tool call of the session's thread still waiting for its answer. */
+  toolCalls: Map<RequestId, string>;
 };
+
+/** A session's state before Codex starts. */
+function initialState(): CodexState {
+  return {
+    finished: false,
+    rpc: undefined,
+    threadId: undefined,
+    running: false,
+    turnId: undefined,
+    interrupted: false,
+    turnAbort: new AbortController(),
+    closing: false,
+    held: false,
+    others: new Map(),
+    heldTurn: undefined,
+    lastText: "",
+    toolCalls: new Map(),
+  };
+}
 
 /**
  * Prepares a session before anything runs: whether it may run at all, what it may neither read nor
@@ -400,12 +421,11 @@ type RequestContext = {
   finish: (event: HarnessEvent) => void;
   fileChanges: Map<string, FileUpdateChange[]>;
   requestAborts: Map<RequestId, AbortController>;
-  toolCalls: Map<RequestId, string>;
 };
 
 /** Codex's server requests: each answered within the boundary, its question withdrawn when Codex resolves it or the turn is cut. */
 function codexRequests(ctx: RequestContext) {
-  const { start, ask, finish, native, state, requestAborts, toolCalls } = ctx;
+  const { start, ask, finish, native, state, requestAborts } = ctx;
   /** Command approvals already answered, by item and approval id. */
   const askedCommands = new Set<string>();
 
@@ -428,14 +448,15 @@ function codexRequests(ctx: RequestContext) {
     requestAborts.set(r.id, withdrawn);
     // A subagent's calls are answered at once: only the session's own thread waits for a person.
     const waits = r.method === "item/tool/call" && r.params.threadId === state.threadId;
-    if (waits) toolCalls.set(r.id, `${r.params.threadId} ${r.params.turnId}`);
-    const resume = waits && state.rpc ? await paused(state.rpc, r.params.threadId) : undefined;
+    if (waits) state.toolCalls.set(r.id, `${r.params.threadId} ${r.params.turnId}`);
+    // Not awaited: the call is handled at once, with the turn it came in, whatever arrives meanwhile.
+    const pause = waits && state.rpc ? paused(state.rpc, r.params.threadId) : undefined;
     try {
       return await handleRequest(r, AbortSignal.any([withdrawn.signal, state.turnAbort.signal]), { ...ctx, approve, askedCommands });
     } finally {
       requestAborts.delete(r.id);
-      toolCalls.delete(r.id);
-      resume?.();
+      state.toolCalls.delete(r.id);
+      void pause?.then((undo) => undo?.());
     }
   };
 }
@@ -639,10 +660,9 @@ function codexNotifications(ctx: {
   turnCompleted: (turn: Turn) => void;
   fileChanges: Map<string, FileUpdateChange[]>;
   requestAborts: Map<RequestId, AbortController>;
-  toolCalls: Map<RequestId, string>;
   usage: ReturnType<typeof codexUsage>;
 }) {
-  const { start, state, input, emit, finish, learnTurn, turnCompleted, fileChanges, requestAborts, toolCalls, usage } = ctx;
+  const { start, state, input, emit, finish, learnTurn, turnCompleted, fileChanges, requestAborts, usage } = ctx;
   /** The agent message item whose text went out last. */
   let textItem: string | undefined;
   const inFlight = new Map<string, string>();
@@ -699,7 +719,7 @@ function codexNotifications(ctx: {
     } else if (n.method === "turn/completed") {
       // Codex drops the tool calls a turn ends without answering, and says nothing of them: their questions are withdrawn.
       const ended = `${n.params.threadId} ${n.params.turn.id}`;
-      for (const [id, turn] of toolCalls) if (turn === ended) requestAborts.get(id)?.abort();
+      for (const [id, turn] of state.toolCalls) if (turn === ended) requestAborts.get(id)?.abort();
       // Before the turn's end: a cut response is reported with the turn.
       usage.ended(n.params.threadId, n.params.turn.status);
       if (n.params.threadId === state.threadId) turnCompleted(n.params.turn);
@@ -1012,20 +1032,7 @@ function settleAtStop(usage: ReturnType<typeof codexUsage>) {
  */
 export function startCodexSession(start: CodexSessionStart, cwd: string, sessionEmit: (e: HarnessEvent) => void, deps: CodexDeps): HarnessSession {
   const { restricted, bypass, denied, programs, tools, native } = prepareSandbox(start, cwd, deps);
-  const state: CodexState = {
-    finished: false,
-    rpc: undefined,
-    threadId: undefined,
-    running: false,
-    turnId: undefined,
-    interrupted: false,
-    turnAbort: new AbortController(),
-    closing: false,
-    held: false,
-    others: new Map(),
-    heldTurn: undefined,
-    lastText: "",
-  };
+  const state = initialState();
   const emit = (e: HarnessEvent) => {
     if (state.finished) return;
     // What was used comes before the end of the turn, or of the session.
@@ -1046,8 +1053,6 @@ export function startCodexSession(start: CodexSessionStart, cwd: string, session
   const fileChanges = new Map<string, FileUpdateChange[]>();
   /** Questions about server requests, withdrawn when Codex resolves the request itself. */
   const requestAborts = new Map<RequestId, AbortController>();
-  /** The turn (thread and turn id) of each tool call still waiting for its answer. */
-  const toolCalls = new Map<RequestId, string>();
 
   function finish(event: HarnessEvent) {
     try {
@@ -1078,7 +1083,6 @@ export function startCodexSession(start: CodexSessionStart, cwd: string, session
     finish,
     fileChanges,
     requestAborts,
-    toolCalls,
   });
 
   /** The running turn's id, from `turn/start`'s reply or `turn/started`: an interrupt asked before it was known is sent now. */
@@ -1101,7 +1105,6 @@ export function startCodexSession(start: CodexSessionStart, cwd: string, session
     turnCompleted: (turn) => turnCompleted(turn, { state, input, outcome }),
     fileChanges,
     requestAborts,
-    toolCalls,
     usage,
   });
 

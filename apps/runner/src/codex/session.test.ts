@@ -1209,16 +1209,27 @@ test("while request_approval waits for the person, Codex holds the thread's code
     expect(questions(s.events)).toHaveLength(1);
     return questions(s.events);
   });
-  expect((await s.sent("thread/increment_elicitation")).map((m) => m.params)).toEqual([{ threadId: "thr_1" }]);
+  // The pause goes out alongside the question, not before it.
+  await waitFor(async () => expect((await s.sent("thread/increment_elicitation")).map((m) => m.params)).toEqual([{ threadId: "thr_1" }]));
   expect(await s.sent("thread/decrement_elicitation")).toEqual([]);
   s.session.answer(asked!.questionId, { kind: "permission", decision: "allow" });
   await s.ended();
   expect(await s.replyTo("r0")).toEqual({ contentItems: [{ type: "inputText", text: "Approved." }], success: true });
-  const order = (await s.received()).flatMap((m) =>
-    m.method?.endsWith("_elicitation") ? [m.method] : m.id === "r0" && m.method === undefined ? ["reply"] : [],
-  );
-  expect(order).toEqual(["thread/increment_elicitation", "thread/decrement_elicitation", "reply"]);
-  expect((await s.sent("thread/decrement_elicitation")).map((m) => m.params)).toEqual([{ threadId: "thr_1" }]);
+  await waitFor(async () => expect((await s.sent("thread/decrement_elicitation")).map((m) => m.params)).toEqual([{ threadId: "thr_1" }]));
+});
+
+test("a tool call is handled without waiting for Codex to pause the thread, and nothing is undone that wasn't made", async () => {
+  const s = await run({
+    turns: [
+      [request("item/tool/call", { callId: "c1", namespace: null, tool: "request_approval", arguments: { message: "Send this draft?" } }), message("Done")],
+    ],
+    env: { FAKE_CODEX_HANG_ON: "thread/increment_elicitation" },
+    answer: () => ({ kind: "permission", decision: "allow" }),
+  });
+  await s.ended();
+  expect(await s.replyTo("r0")).toEqual({ contentItems: [{ type: "inputText", text: "Approved." }], success: true });
+  expect(await s.sent("thread/increment_elicitation")).toHaveLength(1);
+  expect(await s.sent("thread/decrement_elicitation")).toEqual([]);
 });
 
 test("a tool call its turn ended without is withdrawn, and the thread's code-mode results are let go", async () => {
