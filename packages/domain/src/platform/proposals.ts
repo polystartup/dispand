@@ -395,8 +395,7 @@ async function unwatchable(db: Db, workspaceId: string, items: ProposalItem[], i
   let then: Trigger = {};
   if (item.tool === "triggers_update") {
     const made = isRef(input.id) ? items[input.id.$item] : undefined;
-    then =
-      made?.tool === "triggers_create" ? { ...(made.input as Trigger), enabled: true } : (((await beforesOf(db, workspaceId, [item]))(item) ?? {}) as Trigger);
+    then = made?.tool === "triggers_create" ? { ...(made.input as Trigger), enabled: true } : ((await beforesOf(db, workspaceId, [item]))(item) ?? {});
     for (const earlier of items)
       if (earlier.tool === "triggers_update" && canonical((earlier.input as Trigger).id) === canonical(input.id))
         then = { ...then, ...(earlier.input as Trigger) };
