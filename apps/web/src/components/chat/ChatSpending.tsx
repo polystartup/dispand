@@ -13,7 +13,8 @@ import { useConversationPerson } from "./reader.ts";
 /**
  * Under a paused chat's last message: why its reply waits and when it comes, announced as a polite
  * status, in a manager's or a member's words. Then the conversation's own estimate, with no prompt
- * or warning: "This conversation: about $3.20". Both read `spending.job`, which answers only for a
+ * or warning: "This conversation: about $3.20", and "Price not set" when part of it counts at the
+ * dearest rates. Both read `spending.job`, which answers only for a
  * chat the reader may open; a chat it can't read shows neither.
  */
 export function ChatSpending({
@@ -55,6 +56,8 @@ export function ChatSpending({
   const hold = paused && holds.length > 0 ? holdLines(holds, timeZone) : null;
   const total = spend.estimatedMicros + spend.subscriptionMicros;
   const amount = format.money.spend(total);
+  // The pause's notice already says its model has no price.
+  const notSet = read.data.priceNotSet && !(hold && own?.unpriced);
   return (
     <>
       {hold && (
@@ -67,7 +70,7 @@ export function ChatSpending({
             {mine && hold.goesOn?.reset && " "}
             {hold.goesOn?.reset && goesOn(NOTICE, hold.goesOn, manages)}
           </p>
-          {own?.unpriced && <Unpriced manages={manages} />}
+          {own?.unpriced && <Unpriced unpriced={own.unpriced} manages={manages} />}
         </div>
       )}
       {hold && manages && topUpOf(holds) && <TopUp hold={topUpOf(holds)!} onDone={() => void refetch()} />}
@@ -88,6 +91,7 @@ export function ChatSpending({
                   })}
           </p>
         )}
+        {total > 0 && notSet && <p className="mt-1 px-1 text-[12px] text-faint">{t("spending:byModel.notSetDearest")}</p>}
         {spend.subscriptionMicros > 0 && <p className="mt-1 px-1 text-[12px] text-faint">{t("spending:subscriptionUse")}</p>}
       </div>
     </>

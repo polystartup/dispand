@@ -1,7 +1,7 @@
 import { call } from "@orpc/server";
 import { expect, onTestFinished, test, vi } from "vitest";
 import { eq } from "drizzle-orm";
-import { agents, questions, roots, runs, spending, spendingCalls, stepRuns, user, workspaceMembers } from "../db/schema.ts";
+import { agents, harnesses, questions, roots, runners, runs, spending, spendingCalls, stepRuns, user, workspaceMembers } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
 import { fakeModel, say } from "../cloud/test-model.ts";
 import { createEngine } from "../engine/cli-harness.ts";
@@ -257,8 +257,8 @@ test("Stem, held because its model has no price, says so, and goes on once a man
   const { runId } = await call(router.jobs.start, { triggerId: trigger.id }, { context });
   await vi.waitFor(async () => expect((await jobStepOf(engine.db, runId)).pendingAction?.paused).toBe("budget"));
   const read = await call(router.spending.job, { runId }, { context: owner });
-  expect(read.unpriced).toBe(true);
-  expect(read.held.map((h) => h.unpriced)).toEqual([true]);
+  expect(read.unpriced).toBe("cloud");
+  expect(read.held.map((h) => h.unpriced)).toEqual(["cloud"]);
   // A price of almost nothing: the call fits, and the price change lets it go on.
   const rate = 1;
   await call(
@@ -269,4 +269,56 @@ test("Stem, held because its model has no price, says so, and goes on once a man
   await vi.waitFor(async () => expect((await engine.db.select({ status: runs.status }).from(runs).where(eq(runs.id, runId)))[0]!.status).toBe("succeeded"));
   expect(model.inputs).toHaveLength(1);
   expect((await call(router.spending.job, { runId }, { context: owner })).unpriced).toBe(false);
+});
+
+test("a CLI's step held at a budget says its model has no price while its last report had none; the Job's spend says part of it had none", async () => {
+  const owner = await ownerContext();
+  await owner.db.insert(runners).values({ id: "runner_1", workspaceId: owner.workspaceId, ownerId: owner.ownerId, name: "laptop" });
+  await owner.db.insert(harnesses).values({
+    id: "harness_codex",
+    ownerId: owner.ownerId,
+    workspaceId: owner.workspaceId,
+    name: "Codex",
+    runnerId: "runner_1",
+    kind: "codex",
+    permissionMode: "default",
+  });
+  await owner.db
+    .insert(agents)
+    .values({ id: "agent_writer", workspaceId: owner.workspaceId, harnessId: "harness_codex", ownerId: owner.ownerId, name: "Writer", systemPrompt: "" });
+  // Writer's day is spent: its step is held there.
+  await call(router.spending.setBudget, { scope: "agent", agentId: "agent_writer", budget: { period: "day", cents: 1 } }, { context: owner });
+  const day = await periodOf(owner.db, "day", "UTC", new Date());
+  await owner.db.insert(spending).values({
+    workspaceId: owner.workspaceId,
+    settledMicros: 50_000,
+    id: "spend_day",
+    scope: "agent",
+    agentId: "agent_writer",
+    period: "day",
+    periodStart: day.start,
+    periodEnd: day.end,
+  });
+  await job(owner, "run_cli", "harness_codex", [{ pendingAction: { kind: "deliver", paused: "budget" } }]);
+  const report = (id: string, second: number, priceNotSet: boolean) =>
+    call$(owner, {
+      id,
+      runId: "run_cli",
+      stepRunId: "run_cli_1",
+      costMicros: 10_000,
+      model: "gpt-unlisted",
+      at: new Date(Date.now() - 60_000 + second * 1000),
+      priceNotSet,
+    });
+  await owner.db.insert(spendingCalls).values([report("c_1", 1, false), report("c_2", 2, true)]);
+  const read = await call(router.spending.job, { runId: "run_cli" }, { context: owner });
+  expect(read).toMatchObject({ unpriced: "cli", priceNotSet: true });
+  expect(read.held.map((h) => [h.stepRunId, h.unpriced])).toEqual([["run_cli_1", "cli"]]);
+  // Its last report priced (the list prices its model now): its pause no longer says so; its spend still holds the dearer calls.
+  await owner.db.insert(spendingCalls).values(report("c_3", 3, false));
+  expect(await call(router.spending.job, { runId: "run_cli" }, { context: owner })).toMatchObject({
+    unpriced: false,
+    priceNotSet: true,
+    held: [{ unpriced: false }],
+  });
 });

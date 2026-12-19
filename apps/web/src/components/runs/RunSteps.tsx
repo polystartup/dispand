@@ -29,7 +29,7 @@ export function RunSteps({
   models = [],
   systemPrompts = new Map(),
   held = new Map(),
-  unpriced = new Set(),
+  unpriced = new Map(),
   zone = "UTC",
   manages = false,
 }: {
@@ -41,7 +41,7 @@ export function RunSteps({
   /** The models that answered each step (`spending.job`). */ models?: JobSpending["models"];
   /** Each step's instructions as it started (`runs.instructions`), by step id. */ systemPrompts?: Map<string, string | null>;
   /** Each paused step's limits holding it now, read at use (`spending.job`), by step id, in the budget time zone `zone`. */ held?: Map<string, Hold[]>;
-  /** The held steps whose call's model has no price set. */ unpriced?: Set<string>;
+  /** The held steps whose call's model has no price set, by step id. */ unpriced?: Map<string, JobSpending["unpriced"]>;
   zone?: string;
   /** Whether the reader manages the workspace: who may let a budget spend more. */ manages?: boolean;
 }) {
@@ -68,7 +68,7 @@ export function RunSteps({
         models={models.filter((m) => m.stepRunId === step.id).map((m) => m.model)}
         systemPrompt={systemPrompts.get(step.id)}
         held={held.get(step.id)}
-        unpriced={unpriced.has(step.id)}
+        unpriced={unpriced.get(step.id) ?? false}
         zone={zone}
         manages={manages}
       />
@@ -165,7 +165,7 @@ function StepCard({
   models: string[];
   systemPrompt: string | null | undefined;
   held: Hold[] | undefined;
-  unpriced: boolean;
+  unpriced: JobSpending["unpriced"];
   zone: string;
   manages: boolean;
 }) {

@@ -30,6 +30,7 @@ const read = (over: Partial<JobSpending> = {}): JobSpending => ({
   held: [],
   models: [],
   unpriced: false,
+  priceNotSet: false,
   timeZone: zone,
   ...over,
 });
