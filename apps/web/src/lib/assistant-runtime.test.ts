@@ -249,6 +249,25 @@ test("an artifact's reference becomes its own finished tool call, never a trace,
   expect(thread[1]!.content).toEqual([{ type: "tool-call", toolCallId: "art_1", toolName: ARTIFACT_TOOL, args: {}, result: ref }]);
 });
 
+test("a revised artifact shows once: the cards it replaces, directly or down the chain, are left out", () => {
+  const card = (id: string, s: number, replaces?: string) => ({
+    ...message(id, "tool", "artifact_show", s),
+    result: {
+      kind: "artifact" as const,
+      artifactId: `art_${id}`,
+      title: "Chart",
+      format: "html" as const,
+      size: 42,
+      ...(replaces ? { replaces: `art_${replaces}` } : {}),
+    },
+  });
+  const ids = (...rows: ReturnType<typeof card>[]) => threadMessages(snapshot(rows, []), "s_chat").map((item) => item.id);
+  expect(ids(card("a1", 1), card("a2", 2, "a1"), card("a3", 3, "a2"))).toEqual(["a3"]);
+  // Another artifact keeps its card, and so does a revision whose earlier card is gone.
+  expect(ids(card("a1", 1), card("b1", 2), card("a2", 3, "a1"))).toEqual(["b1", "a2"]);
+  expect(ids(card("a2", 1, "a1"))).toEqual(["a2"]);
+});
+
 test("an artifact call's own trace line is left out of the thread, in the cloud and in a CLI; a call that showed nothing keeps its line", () => {
   const card = (id: string, s: number) => ({
     ...message(id, "tool", "artifact_show", s),

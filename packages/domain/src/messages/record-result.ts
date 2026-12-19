@@ -18,9 +18,9 @@ export type RecordToolResult = {
 
 /**
  * A generated artifact shown in the chat (`artifact_show`): a reference only, never its code,
- * which `artifacts.get` returns to its owner. Only that tool writes one.
+ * which `artifacts.get` returns to its owner. `replaces` names the earlier artifact a revision stands in for. Only that tool writes one.
  */
-export type ArtifactRef = { kind: "artifact"; artifactId: string; title: string; format: "html" | "svg"; size: number };
+export type ArtifactRef = { kind: "artifact"; artifactId: string; title: string; format: "html" | "svg"; size: number; replaces?: string };
 
 /**
  * A Job shown in the chat (`jobs_show`): its id only. Each reader reads the Job itself, with their

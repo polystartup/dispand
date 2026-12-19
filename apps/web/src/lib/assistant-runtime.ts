@@ -188,6 +188,12 @@ function withoutShownTraces(rows: Message[]): Message[] {
   return rows.filter((row) => !shown.has(row));
 }
 
+/** A revision stands in for the artifact it replaces (`replaces`, down the chain of revisions): the earlier cards are left out. */
+function withoutReplacedArtifacts(rows: Message[]): Message[] {
+  const replaced = new Set(rows.flatMap((row) => (row.result && "artifactId" in row.result && row.result.replaces ? [row.result.replaces] : [])));
+  return rows.filter((row) => !(row.result && "artifactId" in row.result && replaced.has(row.result.artifactId)));
+}
+
 /**
  * The chat of a run as a thread: the chat step's messages and its questions (but those that
  * expired), in the order they came. A consult is a line, not a question.
@@ -200,7 +206,7 @@ export function threadMessages(run: RunSnapshot | null, chatStepId: string | und
   const step = run.steps.find((s) => s.id === chatStepId);
   return groupWork(
     [
-      ...(removed ? [] : withoutShownTraces(run.messages.filter((m) => m.stepRunId === chatStepId))).map((m) => ({
+      ...(removed ? [] : withoutReplacedArtifacts(withoutShownTraces(run.messages.filter((m) => m.stepRunId === chatStepId)))).map((m) => ({
         at: new Date(m.createdAt).getTime(),
         message: kept(m, ofMessage),
       })),

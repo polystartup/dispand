@@ -840,6 +840,39 @@ const ARTIFACT = `<style>body{font-family:system-ui,sans-serif;margin:0;padding:
   fetch("/api/rpc/artifact-probe").then(() => "reached", () => "blocked").then((rpc) => { document.getElementById("out").textContent = JSON.stringify({ ...r, rpc }); });
 </script>`;
 
+test("a revised artifact shows as one card, the latest version", async ({ page }, testInfo) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await signIn(page);
+  const agent = await rpc<{ id: string; name: string; systemPrompt: string; skills: { packageId: string }[] }>(page, "agents/get", { id: ids.assistant });
+  await rpc(page, "agents/update", {
+    id: agent.id,
+    name: agent.name,
+    systemPrompt: agent.systemPrompt,
+    harnessId: ids.cloud,
+    skillPackageIds: agent.skills.map((skill) => skill.packageId),
+    toolIds: [],
+  });
+  const svg = (label: string) => `<svg xmlns="http://www.w3.org/2000/svg" width="120" height="40"><text x="4" y="24">${label}</text></svg>`;
+  model!.script(
+    use("artifact_show", { title: "Weekly tasks", format: "svg", code: svg("first") }, "Here is the chart."),
+    (m) => ({
+      text: "Here it is again, changed.",
+      call: {
+        name: "artifact_show",
+        args: { title: "Weekly tasks", format: "svg", code: svg("second"), replaces: lastResult<{ artifactId: string }>(m).artifactId },
+      },
+    }),
+    () => ({ text: "The chart is changed." }),
+  );
+  await page.goto("/assistant?run=new");
+  const chat = page.getByRole("region", { name: "Stem", exact: true });
+  await chat.getByLabel("Message", { exact: true }).fill("Chart my week, then change it.");
+  await chat.getByRole("button", { name: "Send", exact: true }).click();
+  await expect(chat.getByText("The chart is changed.", { exact: true })).toBeVisible();
+  await expect(chat.getByRole("region", { name: "Weekly tasks", exact: true })).toHaveCount(1);
+  await page.screenshot({ path: testInfo.outputPath("chat-artifact-replaced.png"), animations: "disabled" });
+});
+
 test("a generated artifact shows as a card, runs only after Run, in a frame that reaches nothing", async ({ page, context }, testInfo) => {
   await page.setViewportSize({ width: 1280, height: 1000 });
   await signIn(page);
