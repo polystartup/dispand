@@ -23,7 +23,7 @@ Your subscription runs your own attended actions on that runner: a Job or chat y
 - Jobs started by a page, and workflow runs,
 - other people's Jobs.
 
-All of those use the runner's model key and fail without one. The credential is chosen once when a step is authorized and never switched. If your subscription cannot be used at that moment, the step pauses. It does not fall back to the workspace's key.
+On Claude Code and Codex harnesses, all of those use the runner's model key and fail without one. Cloud harnesses use their own key. The credential is chosen once when a step is authorized and never switched. If your subscription cannot be used at that moment, the step pauses. It does not fall back to the workspace's key.
 
 ## Steps
 
@@ -87,6 +87,6 @@ If someone else answers a question in your personal step, the step goes on with 
 
 ## What stays private
 
-The sign-in lives in a store only the runner's supervisor reads, apart from its configuration and model keys. No worker holds it. Dispand receives only which person, runner and sign-in are bound, never a token. A Codex worker holds no credential, and a Claude Code worker holds only a short-lived grant token. The runner's relay passes only Codex `POST /responses` and Claude Code `POST /v1/messages`.
+The sign-in lives in a store only the runner's supervisor reads, apart from its configuration and model keys. No worker holds it. Dispand receives only which person, runner and sign-in are bound, never a token. Neither worker holds the subscription sign-in: each holds only a short-lived grant token (a request header for Codex, the OAuth token variable for Claude Code), which the relay checks with Dispand on every request. The runner's relay passes only Codex `POST /responses` and Claude Code `POST /v1/messages`.
 
 A Job's page shows **Personal subscription** on each step that runs on one, and its cost reads **Included in your subscription**, or `Included in <name>'s subscription` when it is someone else's. See [Model keys and machine logins](credentials.md) for the full picture and [Security model](../reference/security.md).

@@ -25,7 +25,7 @@ An **organization** groups workspaces, and your plan sets how many it may hold. 
 
 Every workspace has one built-in agent called **Stem**. It helps you set the workspace up and keep it tidy: it explains Dispand, proposes agents, triggers, tables and settings, and reviews the workspace when you ask. Stem can't be renamed or deleted. See [Stem](../agents/stem.md).
 
-When Stem or another agent wants to add an agent, a trigger or a tool, delete something or change spending, it makes a **proposal**: it lists the exact changes, and none of them happens until a person approves it in the Inbox.
+When Stem or another agent wants to add an agent, a trigger or a tool, delete an agent, a trigger, a tool, a table or a field, or change spending, it makes a **proposal**: it lists the exact changes, and none of them happens until a person approves it in the Inbox. Changes to rows follow the agent's data rights and need no proposal.
 
 ## Agents
 

@@ -29,7 +29,7 @@ On the sheet, choose **Open the Droplet form**, then in the control panel:
    curl -fsSL https://raw.githubusercontent.com/polystartup/dispand/<commit>/deploy/runner/cloud-init.sh | DISPAND_RUNNER_IMAGE=<image> bash
    ```
 
-   You can paste `cloud-init.sh` itself instead, which runs `latest`.
+   Keep the `DISPAND_RUNNER_IMAGE` value: without it the script runs `latest`, which can be ahead of your Dispand.
 6. Choose **Create Droplet**.
 
 ### With doctl

@@ -99,7 +99,7 @@ Dispand first tries to register itself with the server automatically, with a cli
 2. Enter the **Client id** and, if the server gave one, the **Client secret**.
 3. Click **Connect**.
 
-Only a manager can enter, change or remove a client. Doing so signs the tool out of the workspace, so connect it again afterwards.
+Only a manager or the organization owner can enter, change or remove a client. Doing so signs the tool out of the workspace, so connect it again afterwards.
 
 :::self-hosted
 The server sends you back to `https://dispand.example.com/oauth/callback`, with your own host in place of `dispand.example.com`. Register this address with the server if it asks for a redirect URI.
@@ -196,4 +196,4 @@ Remove the tool from those first. A tool that came with a [plugin](plugins.md) h
 | "The server offers more than 200 actions." | Use a server that offers fewer; Dispand lists at most 200. |
 | "Could not save the tool. Check the details and try again.", "Could not install the tool." or "Could not delete the tool." | Check the fields. If you are a member and not a manager, ask a manager or the organization owner to do it. |
 
-The Audit records tool changes and sign-ins ("Tool changed", "Tool signed in to an account"). See [Audit](../workspace/audit.md).
+The Audit records tool changes and sign-ins ("Tool changed", "Tool signed in to an account"), but not changes to what polls may read. See [Audit](../workspace/audit.md).

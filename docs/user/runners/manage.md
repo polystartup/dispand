@@ -58,7 +58,7 @@ Choose **Delete**. Dispand asks `Delete <name>? Its machine is disconnected and 
 
 - A runner cannot be deleted while a harness uses it: `A harness uses this runner. Delete or move the harness first.` Move or delete the harnesses first.
 - Deleting fails the work that still runs on the runner or waits for it. When there is some, the confirmation says `Work still runs on this runner, or waits for it: deleting it fails that work. Move its harnesses first, and delete it once nothing is left.`
-- Deleting revokes the runner's token and closes its connection. The runner stops its sessions and CLIs. Its open sessions fail with `The agent's runner was revoked.`
+- Deleting revokes the runner's token and closes its connection. A connected runner stops its sessions and CLIs at once; an offline one does so when it next tries to connect. Its open sessions fail with `The agent's runner was revoked.`
 - The deletion is recorded in the [Audit](../workspace/audit.md) log.
 
-Deleting does not remove anything from the machine. A deleted runner keeps retrying and gets refused. To clean up a container runner, run `sudo docker rm -f dispand-runner && sudo docker volume rm dispand-runner` there. To reuse the machine, delete the runner here, remove it as above, then follow [Add a runner](add.md) again.
+Deleting does not remove anything from the machine. A deleted runner keeps retrying and gets refused. To clean up a container runner, run `sudo docker rm -f dispand-runner && sudo docker volume rm dispand-runner` there. That deletes the volume, with the runner's pairing, CLI logins, model keys and run folders: copy any files you need first. To reuse the machine, delete the runner here, remove it as above, then follow [Add a runner](add.md) again.

@@ -80,7 +80,7 @@ The update runs the installer in a separate systemd unit named `dispand-runner-u
 curl -fsSL https://dispand.example.com/runner/install.sh | sh -s -- --update
 ```
 
-Use your own Dispand's address. This keeps `config.json` byte for byte, keeps the unit's `CLAUDE_CONFIG_DIR` and `CODEX_HOME`, replaces the runner's code and restarts it. It prints `Dispand runner updated and restarted (systemctl --user status dispand-runner).` See [Bare install](bare-install.md).
+Use your own Dispand's address. This keeps `config.json` byte for byte, keeps the unit's `CLAUDE_CONFIG_DIR` and `CODEX_HOME` unless your shell sets them (a value set in your shell replaces the unit's, so unset them first to keep the saved ones), replaces the runner's code and restarts it. It prints `Dispand runner updated and restarted (systemctl --user status dispand-runner).` See [Bare install](bare-install.md).
 
 :::self-hosted
 Update requests are held in the Dispand server's memory: if it restarted before the runner picked yours up, choose **Update runner** again.

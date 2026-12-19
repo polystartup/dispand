@@ -7,7 +7,7 @@ sidebar:
 
 A table holds rows of the same shape, such as clients, refunds or leads. People edit tables in a grid. Agents read and write them when you give them the right. A change to a table can also start an agent (see [Triggers](../automate/triggers.md)).
 
-Open the account menu, then **Data**: the **Tables** tab lists the tables. Every member of the workspace can create, edit and delete tables, fields and rows.
+Open the account menu, then **Data**: the **Tables** tab lists the tables. Every member of the workspace can create, edit and delete tables, fields and rows. A table that comes from a plugin is the exception: it goes only when you remove its plugin (see [Plugins](../tools/plugins.md)).
 
 ## Create a table
 
@@ -49,7 +49,7 @@ A single select gets its choices when you create it, or from its values when you
 
 The grid shows 100 rows at a time. Click **Load more** for the next ones.
 
-- Click a cell to select it. Click it again, double-click it or press Enter to edit it. Typing on a selected text, number, URL or date cell starts editing with that character. A click on a checkbox cell checks or unchecks it. Editing a **Files** cell opens its row. Backspace or Delete clears the selected cell, except a **Files** cell.
+- Click a cell to select it. Click it again, double-click it or press Enter to edit it. Typing on a selected text, number or URL cell starts editing with that character. A click on a checkbox cell checks or unchecks it. Editing a **Files** cell opens its row. Backspace or Delete clears the selected cell, except a **Files** cell.
 - While editing, Enter saves, Tab saves and moves to the next cell, Escape cancels. In a **Long text** cell, Enter starts a new line: press Cmd or Ctrl and Enter to save. A value that does not fit its field (a bad date, a number that is not a number) shows a message naming the field and is not saved.
 - **New row** opens a dialog. Fill at least one field and click **Create row**. The row exists only once you click it. You add files from the row afterwards, because files need an existing row.
 - The expand button next to a row's checkbox opens the row in full, with its creation and update times and **Delete row**. Each field is saved when you leave it.

@@ -38,7 +38,7 @@ app.dispand.com can't reach addresses on private networks, so a marketplace must
 ## Install a plugin
 
 1. In **Plugins**, open the **Discover** tab. Use **Search plugins** to narrow the list ("Showing `<n>` of `<total>`. Search to narrow them down."). With no marketplace synced, it reads "No plugin yet: sync a marketplace below to see its plugins."
-2. Click **Install** on a plugin. An entry that can't be installed shows "Unsupported source: `<reason>`". Only Git sources are supported.
+2. Click **Install** on a plugin. An entry that can't be installed shows "Unsupported source: `<reason>`". Only Git repositories and skill sites are supported.
 3. In the sheet "Install `<name>`", pick what to bring in:
    - **Skills**: the skills to import.
    - **MCP servers**: each becomes a tool that calls the URL shown. Its settings go there, stored encrypted and never shown again. A server marked "Runs a command on a machine: not yet supported" can't be ticked here: add it as a runner tool from [Set up](#set-up-a-plugins-definitions) instead.
@@ -72,7 +72,7 @@ If setting up stops, what was made stays: fix what stopped it, then set up again
 - "`<name>` runs on your machine: add it in Settings → Tools." Settings → Tools means the account menu, then **Plugins**, then the **Tools** tab: add that catalog entry as a [runner tool](tools.md#run-a-tool-on-a-runner).
 - "Its poll runs “`<action>`” unasked, which the install doesn't grant: let `<agent>` run it, then set the trigger up."
 
-A plugin's server that runs a command (a stdio server) becomes a runner tool: pick its runner in Set up. The runner runs it only once that machine allows it. The tool's page shows **To allow it, run on the runner's machine** with a command like `dispand-runner allow-plugin <tool id> <name>@<digest>`. Run it there, answer `yes` when it shows the launch entry, and restart the runner. Any update that changes the plugin's files or command needs a new `allow-plugin`. See [Runner configuration](../runners/config.md).
+A plugin's server that runs a command (a stdio server) becomes a runner tool: pick its runner in Set up. This needs the plugin's files, which Dispand keeps only for a plugin that follows the Agent Plugins standard and is small enough for a runner; otherwise setup waits with "Dispand keeps no files of this plugin to run it on a runner: add it from a runner's own MCP servers (Settings → Tools → Add runner tool), or update the plugin if it follows the Agent Plugins standard." The runner runs it only once that machine allows it. The tool's page shows **To allow it, run on the runner's machine** with a command like `dispand-runner allow-plugin <tool id> <name>@<digest>`. Run it there, answer `yes` when it shows the launch entry, and restart the runner. Any update that changes the plugin's files or command needs a new `allow-plugin`. See [Runner configuration](../runners/config.md).
 
 ## Change what a plugin brought
 

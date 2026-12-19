@@ -20,7 +20,7 @@ Memory is not a log. What happened and what a Job did are in [Jobs](../automate/
 
 Private memory is grouped by agent (**With** and the agent's name). It holds what each agent learned in your private conversations with it. Nobody else reads it. See [Private and shared conversations](conversations.md).
 
-A Job reads the workspace memory, its agent's memory, the memory of the tables it works on if it has **Work on data**, and, in a private conversation, your private memory with that agent. It reads memory as it is when the session starts. In a Job nobody chats in, such as a schedule, there is no private memory.
+A Job starts with as much as fits of the workspace memory, its agent's memory, the memory of the tables it works on if it has **Work on data**, and, in a private conversation, your private memory with that agent. What doesn't fit is named in a closing line, and the agent reads it with `memory_read`. It reads memory as it is when the session starts. In a Job nobody chats in, such as a schedule, there is no private memory.
 
 In a private conversation, an agent writes only to your private memory. To write to a memory others read, an agent that can change the workspace makes a proposal for you to approve.
 

@@ -42,7 +42,7 @@ Content is what people, agents, tools and data said. A record is what happened. 
 
 Removed after the content period:
 
-- Messages, questions and answers, tool calls and artifacts of ended runs.
+- Messages, questions and answers, tool calls and artifacts of ended runs. The exception is a checkpoint still waiting for an answer: it stays open, and its answer is saved without words.
 - The values a row change carried.
 - What a poll found.
 - Files a run's messages carried that no table kept: they go at the next file sweep once those messages are emptied.

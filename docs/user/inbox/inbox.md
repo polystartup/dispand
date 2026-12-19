@@ -13,7 +13,7 @@ An Inbox holds these kinds of requests:
 - An **Approval**: an agent needs permission. It can be for a tool call, for a request in the agent's own words, or for a **proposal** (a set of changes to the workspace).
 - A **checkpoint**, an Approval of its own kind: a piece of work has led to many Jobs and is paused until you say whether it goes on.
 
-Dispand never answers for you. An Approval waits until a person answers it. A Question asked outside a chat moves on to the next person after 72 hours, and when nobody is left the agent is told that nobody answered ([Who receives what](#who-receives-what)).
+Dispand never answers for you. An Approval waits until a person answers it. A Question asked outside a chat moves on to the next person after 72 hours. When nobody is left, the agent is told that nobody answered, or, if its **May escalate** is **Disabled**, that it may not ask a person ([Who receives what](#who-receives-what)).
 
 ## Read the Inbox
 

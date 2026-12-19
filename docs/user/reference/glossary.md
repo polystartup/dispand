@@ -15,7 +15,7 @@ Terms are in alphabetical order.
 
 **Approval**: A request in the Inbox for a person's permission: for a tool call, for a request in the agent's own words, for a proposal, or at a checkpoint. A tool Approval allows exactly one call, unless you remember the answer. See [The Inbox](../inbox/inbox.md).
 
-**Artifact**: A small program an agent shows in a chat as a card. It runs only when a reader selects **Run**, in a sandboxed frame that gets none of the app's data, and once it runs it may send what it holds outside Dispand. See [Security model](security.md).
+**Artifact**: A small program an agent shows in a chat as a card. It runs only for a reader who has selected **Run**, and then each time they see it until they select **Stop**, in a sandboxed frame that gets none of the app's data, and once it runs it may send what it holds outside Dispand. See [Security model](security.md).
 
 **Ask before use**: The switch on a tool action that makes the agent ask a person before each call. See [Tool permissions](../inbox/permissions.md).
 
@@ -55,7 +55,7 @@ Terms are in alphabetical order.
 
 **Enrollment**: Linking your own Claude or ChatGPT subscription, signed in on a container runner, to your account, by confirming a challenge on that runner. See [Use your Claude or ChatGPT subscription](../runners/subscriptions.md).
 
-**Escalation**: A Question that a Job asks outside a chat and that goes past the person who started the Job: to a person the agent may ask under **May escalate**, then the agent's creator, then the organization owner, each with 72 hours to answer. See [When agents ask agents or people](../agents/asking.md).
+**Escalation**: A Question that a Job asks outside a chat. The person who started the Job is asked first; a person picked under **May escalate** is asked only when no one started the Job, before the agent's creator and the organization owner. Each person has 72 hours to answer. See [When agents ask agents or people](../agents/asking.md).
 
 ## F
 

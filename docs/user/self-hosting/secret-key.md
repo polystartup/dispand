@@ -31,8 +31,7 @@ The previous key only opens. The new key does all the sealing.
 
 If the log says `secrets.reseal left secrets the current key doesn't seal: keep
 DISPAND_SECRET_KEY_PREVIOUS`, keep `DISPAND_SECRET_KEY_PREVIOUS` in `.env`. Some secrets open under
-neither key (a wrong previous key, for example) or couldn't be written. Nothing was changed or
-deleted. Correct the key and start again: the next start goes on from there.
+neither key (a wrong previous key, for example) or couldn't be written. Other secrets may already be sealed under the new key; the ones left are unchanged, and none is deleted. Correct the key and restart: the next start goes on from there.
 
 :::danger[Don't remove the previous key too early]
 Removing `DISPAND_SECRET_KEY_PREVIOUS` before the log says `done` loses the secrets it still

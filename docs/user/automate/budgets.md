@@ -109,7 +109,7 @@ When a month passes 80% of the workspace's budget, managers get one notice in th
 
 ## Prices
 
-Dispand counts each call at the model's list price. For a model that isn't in its price list, it counts at the highest listed rate: the Job's page says "This model has no price set, so it counts at the highest listed rate." with **Set its price**, or **Ask a manager to set its price.** if you aren't a manager.
+By default, Dispand counts each call at the model's list price; a price a manager sets overrides it. For a model that isn't in its price list, it counts at the highest listed rate: the Job's page says "This model has no price set, so it counts at the highest listed rate." with **Set its price**, or **Ask a manager to set its price.** if you aren't a manager.
 
 To set the price of a model on a cloud harness, a manager opens **Spending**, finds **Prices**, and selects **Set** or **Edit** on the model. The choices are:
 

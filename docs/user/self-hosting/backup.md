@@ -31,6 +31,7 @@ Run these from the folder of `compose.yaml`. The app stops for the time it takes
 and the files match:
 
 ```sh
+umask 077
 docker compose stop app
 docker compose exec -T postgres pg_dump -U dispand -d dispand -Fc > dispand.dump
 docker compose run --rm --no-deps -T --entrypoint tar app -czf - -C /data . > dispand-files.tar.gz
@@ -38,7 +39,8 @@ docker compose start app
 ```
 
 :::caution[Copy the files out]
-Each run replaces the two files of the run before, even when a command fails. Once all four
+Each run replaces the two files of the run before, even when a command fails, and keeps the
+permissions of files that already exist: `chmod 600` any that an earlier run left. Once all four
 commands have succeeded, copy `dispand.dump` and `dispand-files.tar.gz` somewhere else, together.
 :::
 
@@ -56,6 +58,7 @@ the last good backup. Save this as `/usr/local/bin/dispand-backup`, with your ow
 ```sh
 #!/bin/sh
 set -eu
+umask 077 # the dump and the archive are for this account only
 cd /opt/dispand/deploy # the folder of compose.yaml and .env
 day=$(date +%F)
 trap 'docker compose start app' EXIT
@@ -103,8 +106,8 @@ backup you have checked.
 
 Restore with the image the backup was taken with, or a later one: an older image doesn't know a
 newer schema. To go back after an upgrade, set
-`DISPAND_IMAGE_TAG=sha-<the first 7 characters of the commit>` in `.env` before the restore. The
-commit is the one you noted before you pulled: see [Upgrade](upgrade.md#upgrade).
+`DISPAND_IMAGE_TAG=latest@<digest>` in `.env` before the restore. The
+digest is the one you noted before you pulled: see [Upgrade](upgrade.md#upgrade).
 
 ### Restore after a key rotation
 

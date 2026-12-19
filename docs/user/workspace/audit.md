@@ -65,7 +65,7 @@ To look a trace up in your tracing tool, set `DISPAND_TRACE_URL` to where a trac
 
 ## How long rows are kept
 
-730 days by default. The organization owner sets it from 1 to 3,650 days under [Data retention](retention.md); rows older than the setting are deleted every hour, and spending records older than it go with them. Agents can't read or change that setting, so only the owner can shorten it.
+730 days by default. The organization owner sets it from 1 to 3,650 days under [Data retention](retention.md); rows older than the setting are deleted every hour, and spending records older than it go with them, unless a pending item is tied to one. Agents can't read or change that setting, so only the owner can shorten it.
 
 ## Jobs in private conversations
 

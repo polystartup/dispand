@@ -73,7 +73,7 @@ To stop a trigger from starting more Jobs, turn **Enabled** off in the trigger's
 
 ## When a Job fails
 
-A failed Job shows its reason on its page. A failure of your own Job also reaches your Inbox; repeated failures of one schedule, table change or poll trigger show as one item. A stopped Job doesn't reach it. Select **Acknowledge** to clear it: it leaves your Inbox and the Job stays failed. The Job's person can always acknowledge it. The organization owner and managers can also acknowledge failed Jobs of agents (not of workflows).
+A failed Job shows its reason on its page. A failure of your own Job also reaches your Inbox; repeated failures of one schedule, table change or poll trigger show as one item. A stopped Job doesn't reach it. Select **Acknowledge** to clear it: it leaves your Inbox and the Job stays failed. The Job's person can always acknowledge it. The organization owner and managers can also acknowledge failed Jobs of agents that they can read: not of workflows, and not of another person's private conversation.
 
 Frequent reasons are the ones a runner reports, such as a CLI that is too old or not signed in. They come with the command to run. See [Troubleshooting runners](../runners/troubleshooting.md).
 

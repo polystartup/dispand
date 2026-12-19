@@ -57,7 +57,7 @@ A condition has a **Then** branch and an **Else** branch. Steps on **Then** run 
 
 ### For each
 
-Choose the list under **For each item of**: it must be a JSON array from an earlier step. Set **At most**, a whole number from 1 to 100 (default 20). A longer list makes the loop fail before its first iteration ("The list has {n} items; this loop runs at most {max}."). The steps inside the loop run once per item, one after another. Inside it, `item`, `index` (from 1) and an object item's fields are available. After it, `count` and `results` are.
+Choose the list under **For each item of**: it must be a JSON array from an earlier step. Set **At most**, a whole number from 1 to 100 (default 20). A longer list makes the loop fail before its first iteration ("The list has {n} items; this loop runs at most {max}."). The steps inside the loop run once per item, one after another. Inside it, `item`, `index` (from 1) and an object item's top-level fields are available. A field is available only if its name is letters, digits and `_`, not starting with a digit, at most 64 characters, and not `item` or `index`: a field such as `first-name` is not. After it, `count` and `results` are.
 
 - Loops can't be nested.
 - A link can't cross the edge of a loop.

@@ -29,7 +29,7 @@ The runner also keeps its state (the last event number, events Dispand has not a
 | Key | Type and default | What it does |
 | --- | --- | --- |
 | `server` | String, required | Your Dispand's address. Must be `https://`. Plain `http://` is accepted only for `localhost`, `127.0.0.0/8` and `::1`. |
-| `roots` | List of absolute paths, at least one | Where sessions run. Each session gets a fresh folder `<first root>/runs/<run key>`. Only the first root is used for runs. |
+| `roots` | List of absolute paths, at least one | Where sessions run. Each new session gets a fresh folder `<first root>/runs/<run key>`; resuming a CLI session reuses the folder it ran in. Only the first root is used for runs. |
 | `allowBypass` | `true` or `false`, default `false` | Lets harnesses with **Bypass permissions** run. Without it, such a session is refused with `bypassPermissions is not allowed by this runner's config (allowBypass)`. |
 | `modelKeys` | `{ "anthropic": "…", "openai": "…" }` | The container runner's model keys. Set them with `dispand-runner model-key`, not by hand. |
 | `mcpServers` | Object of up to 100 named servers | The MCP servers this machine runs for Dispand's runner tools. See below. |
@@ -89,7 +89,7 @@ systemctl --user restart dispand-runner
 
 In a container runner, run each command as `sudo docker exec -it dispand-runner dispand-runner <command>`. Drop `sudo` where your user runs Docker directly. If a Docker Compose setup's container has another name (its `compose.yaml` sets no `container_name`), run `docker compose exec runner dispand-runner <command>` in the folder of its `compose.yaml`.
 
-A bare install has no `dispand-runner` command on the path. The service runs `node ~/.local/share/dispand-runner/main.mjs run --config ~/.config/dispand-runner`; the same `main.mjs` takes the commands below.
+A bare install has no `dispand-runner` command on the path. By default the service runs `node ~/.local/share/dispand-runner/main.mjs run --config ~/.config/dispand-runner`. `XDG_DATA_HOME` and `XDG_CONFIG_HOME` in the installer's shell change those paths, and `systemctl --user cat dispand-runner` shows the ones in use. The same `main.mjs` takes the commands below.
 
 | Command | What it does |
 | --- | --- |

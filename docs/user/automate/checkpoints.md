@@ -33,7 +33,7 @@ You have three answers:
 
 - **Go on**: the work continues until the next checkpoint, which comes after another full count.
 - **Don't ask again for this goal**: the work continues and this cause is never paused again.
-- **Stop this work**: every Job of this cause stops for good. The table changes that waited are dropped without a Job, and any new Job of this cause is refused with "Stopped at a checkpoint."
+- **Stop this work**: every Job of this cause stops for good. The table changes that waited are dropped without starting a Job; the row values already written stay as they are. Any new Job of this cause is refused with "Stopped at a checkpoint."
 
 Once answered, the Inbox keeps the item as "Went on", "Went on, without asking again" or "Stopped".
 

@@ -30,7 +30,7 @@ On the sheet, choose **Open the Linode form**. In [Cloud Manager](https://cloud.
    curl -fsSL https://raw.githubusercontent.com/polystartup/dispand/<commit>/deploy/runner/cloud-init.sh | DISPAND_RUNNER_IMAGE=<image> bash
    ```
 
-   You can paste `cloud-init.sh` itself instead, which runs `latest`.
+   Keep the `DISPAND_RUNNER_IMAGE` value: without it the script runs `latest`, which can be ahead of your Dispand.
 4. Under the networking options, pick the firewall of step 1 (**Public Interface Firewall** or **Assign Firewall**, depending on the account's interfaces), then choose **Create Linode**.
 
 ### With linode-cli

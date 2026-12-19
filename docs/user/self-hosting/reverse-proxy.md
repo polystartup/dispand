@@ -78,7 +78,7 @@ For a Caddy in a container, use `reverse_proxy app:3000`: see
 When Caddy sits behind a CDN or another proxy, `{remote_host}` is that proxy's address, so every
 client shares one sign-in limit and one setup-code limit. List that proxy's addresses in Caddy's
 [`trusted_proxies`](https://caddyserver.com/docs/caddyfile/options#trusted-proxies) option and set
-`X-Real-IP` from `{client_ip}` instead. Also check the CDN's own upload limit against
+`X-Real-IP` from `{client_ip}` instead. If that proxy adds to `X-Forwarded-For` rather than replacing it, also set [`trusted_proxies_strict`](https://caddyserver.com/docs/caddyfile/options#trusted-proxies-strict), so that Caddy reads the header from the right and a client can't choose its own address. Also check the CDN's own upload limit against
 [Request sizes](#request-sizes): `/mcp/job/files` takes up to about 268 MiB.
 :::
 

@@ -74,8 +74,8 @@ Dispand cannot change a runner's `config.json`. The runner takes these from it, 
 Inside a session:
 
 - File edits stay inside the run folder, and never into `.claude/` or `.mcp.json`.
-- Claude Code asks before every shell command, and Codex before every command it does not know as read-only, unless the harness uses **Bypass permissions**. "Always allow" lasts only for the running session.
-- Codex runs with approval policy `untrusted` and a sandbox profile that reads everywhere but writes only in the run folder. The runner and the CLIs' own configuration folders are denied. A Codex session is refused if the machine's Codex configuration overrides the sandbox (the message says to remove `sandbox_mode` from `~/.codex/config.toml`).
+- Claude Code asks before every shell command, and Codex before every command it does not know as read-only, unless the harness uses **Bypass permissions** or a saved allow rule or one of the CLI's own rules lets it through. "Always allow" lasts only for the running session.
+- Codex runs with approval policy `untrusted`. Unless the harness uses **Bypass permissions** (which runs under Codex's `:danger-full-access` profile, with no sandbox), its sandbox profile reads everywhere but writes only in the run folder, and the runner and the CLIs' own configuration folders are denied. A Codex session is refused if the machine's Codex configuration overrides the sandbox (the message says to remove `sandbox_mode` from `~/.codex/config.toml`).
 - Files attached to a chat message are copied read-only to `.dispand/attachments/` in the run folder, never as configuration.
 
 What Dispand can do through a runner: start a session in a new run folder, send it messages and answers, stop it, ask the runner to list its CLIs and models, and call the tools the machine's configuration names. What it cannot do: write the machine's configuration, send a command for the runner to start, or change a runner's credentials.
@@ -92,4 +92,4 @@ A bare install has no workers. Claude Code and Codex run on the machine as the u
 
 ## A paired runner is your own machine
 
-Dispand's limits on a runner's messages contain its mistakes, not an attacker. If a runner is suspect, delete it in Dispand. The runner then ends its sessions and stops its CLIs, and its token stops working. See [Manage runners](manage.md) and [Security model](../reference/security.md).
+Dispand's limits on a runner's messages contain its mistakes, not an attacker. If a runner is suspect, delete it in Dispand. Its token stops working at once. The runner ends its sessions and stops its CLIs when it learns of the deletion: immediately if it is connected, and when it next tries to connect if it was offline. See [Manage runners](manage.md) and [Security model](../reference/security.md).

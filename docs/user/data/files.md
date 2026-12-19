@@ -17,7 +17,7 @@ In the message box, click the paperclip (its tooltip reads **Attach a file**), o
 
 What the agent receives depends on its harness (see [Harnesses](../agents/harnesses.md)):
 
-- **Cloud harness.** The agent reads images (up to 3.75 MB each), PDFs (up to 100 pages), and text files (cut at 100,000 characters). Any other file, or one past a limit, is passed as a line saying it could not be read. For one model call, files are limited to 16 MiB in all and text to 300,000 characters: the newest messages' files are read first. A PDF is not sent to an OpenAI-compatible server, which may not take one.
+- **Cloud harness.** The agent reads images (up to 3.75 MB each), PDFs (up to 100 pages), and text files (cut at 100,000 characters). Any other file, or an image or PDF past its limit, is passed as a line saying it could not be read. For one model call, files are limited to 16 MiB in all and text to 300,000 characters: the newest messages' files are read first. A PDF is not sent to an OpenAI-compatible server, which may not take one.
 - **Claude Code or Codex on a runner.** The runner downloads each file into the run folder of the conversation, under `.dispand/attachments/`, read-only, and the message tells the agent the paths and original names. The files stay with that run folder for later turns.
 
 ## Upload files into a table

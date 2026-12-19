@@ -51,6 +51,8 @@ The installer:
 3. Pairs the runner, writing `~/.config/dispand-runner/config.json`.
 4. Enables and starts the service. It prints `Dispand runner installed and started (systemctl --user status dispand-runner).`
 
+These are the default paths. If `XDG_DATA_HOME` or `XDG_CONFIG_HOME` is set in the shell that runs the installer, the runner is under `$XDG_DATA_HOME/dispand-runner` and its configuration under `$XDG_CONFIG_HOME/dispand-runner`: use those paths in the commands on this page. `systemctl --user cat dispand-runner` shows the paths the service uses.
+
 To keep the runner running while you are logged out:
 
 ```sh

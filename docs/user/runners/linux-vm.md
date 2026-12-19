@@ -57,7 +57,7 @@ curl -fsSL https://raw.githubusercontent.com/polystartup/dispand/<commit>/deploy
 curl -fsSL https://raw.githubusercontent.com/polystartup/dispand/<commit>/deploy/runner/cloud-init.sh | sudo env DISPAND_RUNNER_IMAGE=<image> bash
 ```
 
-Dispand fills `<commit>` with its own commit, so a later change to `main` never reaches what you set up. Copy the text from the sheet rather than from this page. Where a provider's form takes only a script, you can also paste `cloud-init.sh` itself, which runs `latest`.
+Dispand fills `<commit>` with its own commit, so a later change to `main` never reaches what you set up. Copy the text from the sheet rather than from this page, and keep its `DISPAND_RUNNER_IMAGE`: without it the script runs `latest`, which can be ahead of your Dispand.
 
 Wait for cloud-init to finish, which takes a few minutes. `cloud-init status --wait` tells you when it is done.
 

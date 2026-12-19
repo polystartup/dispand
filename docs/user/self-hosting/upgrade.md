@@ -59,10 +59,10 @@ A runner protocol change can also leave your runners refused until you update th
 
 1. [Back up](backup.md). The new image migrates the database when it starts, and a migration may
    rewrite or delete rows, so once the migrations have run, a backup is the only way back.
-2. Note the commit of the image that runs now, in case you go back:
+2. Note the digest of the image that runs now, in case you go back. A `sha-` tag names a build of `main`, and a release is tagged with its version only, so the digest is what always pulls the same image again:
 
    ```sh
-   docker inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$(docker compose ps -q app)"
+   docker image inspect -f '{{index .RepoDigests 0}}' "$(docker inspect -f '{{.Image}}' "$(docker compose ps -q app)")" | cut -d@ -f2
    ```
 
 3. If you pin the image, change `DISPAND_IMAGE_TAG` in `.env` now.
@@ -104,7 +104,7 @@ available." with a **Reload** button instead, so nothing typed is lost.
 An older image doesn't know a newer schema. To go back after an upgrade that succeeded, restore the
 backup you took before it, with the image it was taken with:
 
-1. Set `DISPAND_IMAGE_TAG=sha-<the first 7 characters of the commit you noted>` in `.env`.
+1. Set `DISPAND_IMAGE_TAG=latest@<the digest you noted>` in `.env` (`sha256:` included; the digest decides, whatever the tag).
 2. Restore the backup: see [Back up and restore](backup.md#restore).
 
 ## Runner protocol changes

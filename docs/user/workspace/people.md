@@ -54,7 +54,7 @@ The link is your Dispand's address followed by `/invitation#` and a token. Facts
 - An invitation stops working if the person who made it no longer manages the workspace.
 
 :::hosted
-If you are the owner and the organization has several workspaces, the dialog has **Workspaces and roles** in place of **Workspace role**: choose **Not invited**, **Workspace member** or **Workspace manager** for each workspace, and one link covers them all. Until you choose a role in at least one, the dialog says "Choose a role in at least one workspace."
+If you are the owner and the organization has several workspaces, the dialog has **Workspaces and roles** in place of **Workspace role**: choose **Not invited**, **Workspace member** or **Workspace manager** for each workspace, and one link covers them all. Until you choose a role in at least one, the dialog says "Choose a role in at least one workspace." A new link replaces the pending invitation only in the workspaces you select: the old link keeps working for the others until you revoke its row in each of those workspaces.
 :::
 
 ### What the invited person does

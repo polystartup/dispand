@@ -25,6 +25,7 @@ You need Docker with the Compose plugin (2.24.4 or later), `openssl` to make sec
    serve Dispand at, without `https://`:
 
    ```sh
+   umask 077
    [ -e .env ] || cat > .env <<EOF
    DISPAND_HOST=dispand.example.com
    DISPAND_AUTH_SECRET=$(openssl rand -base64 32)
@@ -63,7 +64,7 @@ You need Docker with the Compose plugin (2.24.4 or later), `openssl` to make sec
    ```
 
    `compose.yaml` alone publishes port 3000 on every interface of the host, where a client could
-   reach the app without the proxy. `!override` needs Docker Compose 2.24.4 or later
+   reach the app without the proxy. Before Docker Engine 28, neighbor hosts on the host's network could also reach a port published on the loopback: run Engine 28 or later. `!override` needs Docker Compose 2.24.4 or later
    (`docker compose version`). `docker compose config` then shows one entry under the `ports`
    of `app`, with `host_ip: 127.0.0.1`. The command writes the file only when there is none. If port 3000 is taken on the host, change only the left side, for
    example `127.0.0.1:8080:3000`, and point the proxy at that port. For a proxy in a container or on
