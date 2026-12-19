@@ -110,7 +110,7 @@
   nothing). CI runs these checks in all three browsers. Not covered in
   Firefox and WebKit: WebRTC (above), which is why an artifact runs only once its reader has clicked Run on it.
 - **First-run setup creates the initial owner.** Sign-up is disabled; `auth.setup` (public) creates the
-  owner only while no user exists, and only with the one-time code from the server's settings
+  owner only while no user exists, and only with the setup code from the server's settings
   (`DISPAND_SETUP_CODE`, random: `deploy/README.md`), so the first-run window can't be claimed from the network.
   Wrong codes are counted per client address (`X-Real-IP`, read as the sign-in throttle reads it)
   and in all: after 5 from one address, that address is refused, and after 20 in all, everyone is, for 15

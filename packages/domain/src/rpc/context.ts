@@ -30,7 +30,7 @@ export type InitialContext = {
   authDb: Db;
   auth: Auth;
   hub: RunnerHub;
-  /** The one-time code `auth.setup` requires. */
+  /** The setup code `auth.setup` and `auth.resetPassword` require. */
   setupCode: string;
   /** False when another flow creates the people and organizations: `auth.setup` and `auth.resetPassword` are refused. Default true. */
   setup?: boolean;
