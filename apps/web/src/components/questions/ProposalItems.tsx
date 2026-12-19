@@ -18,7 +18,8 @@ export type ProposalView = {
   /**
    * `refs`: the keys of the input that hold ids of the owner's things, read by name. An input may
    * hold `{ "$item": n }` where an id goes: what item `n` creates (`creates`), once made
-   * `createdId`; `failed` when its call was refused.
+   * `createdId`; `failed` when its call was refused. `{ "$item": n, "$field": "Name" }`: the Name
+   * field of the table item `n` creates, once made `nameFieldId`.
    */
   items: {
     tool: string;
@@ -28,16 +29,33 @@ export type ProposalView = {
     refs: string[];
     creates?: string | null;
     createdId?: string | null;
+    nameFieldId?: string;
     failed?: boolean;
     tools?: { toolId: string | { $item: number }; runs: string[] }[];
     shown?: unknown;
     /** Retention removed the row values or the memory entry it held: its input is only where it wrote. */ contentRemoved?: boolean;
     /** A page to build: the code being approved, for the person deciding. */ code?: string;
     /** An agent update's fields as they are now. */ before?: Record<string, unknown>;
+    /** The names the fields it names by id have once the items before it are made, where they aren't their names now. */ fieldNames?: Record<string, string>;
     /** A row's values by the names of their fields: `field` null for one deleted since, `text` what a choice, a row or a file is called (null once gone, or for a file the reader may not open). */
-    cells?: { field: string | null; value: unknown; text?: string | null; /** A row's table. */ tableId?: string }[];
+    cells?: {
+      field: string | null;
+      /** Its name now, when the items before it give it another. */ now?: string;
+      value: unknown;
+      text?: string | null;
+      /** A row's table. */ tableId?: string;
+    }[];
   }[];
-  names: Record<string, { kind: string; name: string; detail?: Text; /** A row's table. */ tableId?: string }>;
+  names: Record<
+    string,
+    {
+      kind: string;
+      name: string;
+      detail?: Text;
+      /** A row's table. */ tableId?: string;
+      /** Set on the card (`namesAt`), never by the server: a field's name now, when an item reads it under another. */ now?: string;
+    }
+  >;
   /** The generated plugin ("Generated: <business name>") that records what the items create. */
   plugin?: string | null;
   /** The agent's words: the outcome of the request, and the difference approving makes (null on older proposals). */
@@ -48,6 +66,28 @@ export type ProposalView = {
   /** What approving does, by kind, read by the server from the items (never from the agent's words). */
   consequences?: { item: number; kind: "access" | "instructions" | "information" | "running" | "costs" | "loss" | "unclassified" }[];
 };
+
+/**
+ * The names an item reads its ids by, wherever the card shows it: a field as the items before it leave it (`fieldNames`),
+ * with its name now (`now`) shown apart beside it, so neither the card's order, nor its groups, nor a field named like that
+ * note can make it read as another field.
+ */
+export function namesAt(names: ProposalView["names"], item: ProposalView["items"][number]): ProposalView["names"] {
+  if (!item.fieldNames) return names;
+  const renamed = Object.entries(item.fieldNames).flatMap(([id, name]) => (names[id] ? [[id, { ...names[id], name, now: names[id].name }] as const] : []));
+  return { ...names, ...Object.fromEntries(renamed) };
+}
+
+/** A field's name now, beside the name an item reads it under: a note of the card's, set apart from any name. */
+function NowCalled({ name }: { name: string }) {
+  const { t } = useTranslation("questions");
+  return (
+    <>
+      {" "}
+      <span className="text-faint italic">({t("proposal.fieldNow", { name })})</span>
+    </>
+  );
+}
 
 /** The writes that can't be undone: their item says so. */
 export const IRREVERSIBLE = new Set(["tables_delete", "fields_delete", "fields_retype", "tools_delete", "agents_delete"]);
@@ -102,26 +142,27 @@ export function Targets({ value }: { value: unknown }) {
   );
 }
 
-/** `{ "$item": n }`: what item `n` of the same proposal creates. */
-const isItemRef = (value: unknown): value is { $item: number } =>
+/** `{ "$item": n }`: what item `n` of the same proposal creates; with `$field`, the Name field of the table it creates. */
+type ItemRefValue = { $item: number; $field?: "Name" };
+const isItemRef = (value: unknown): value is ItemRefValue =>
   typeof value === "object" && value !== null && !Array.isArray(value) && typeof (value as { $item?: unknown }).$item === "number";
 
 /** A reference to an earlier item, read as what it creates, and by name once made. */
-function ItemRef({ at, items, names }: { at: number; items: Items; names: ProposalView["names"] }) {
+function ItemRef({ value, items, names }: { value: ItemRefValue; items: Items; names: ProposalView["names"] }) {
   const { t } = useTranslation("questions");
   const word = useWord();
+  const at = value.$item;
   const item = items[at];
-  const what = word(`proposal.itemRef.${item?.creates}`, t("proposal.itemRef.thing", { n: at + 1 }), { n: at + 1 });
-  return (
-    <span>
-      {item?.createdId ? <Trans t={t} i18nKey="proposal.itemRefMade" values={{ what }} components={[<Ref id={item.createdId} names={names} />]} /> : what}
-    </span>
-  );
+  const what = value.$field
+    ? t("proposal.itemRef.nameField", { n: at + 1 })
+    : word(`proposal.itemRef.${item?.creates}`, t("proposal.itemRef.thing", { n: at + 1 }), { n: at + 1 });
+  const made = value.$field ? item?.nameFieldId : item?.createdId;
+  return <span>{made ? <Trans t={t} i18nKey="proposal.itemRefMade" values={{ what }} components={[<Ref id={made} names={names} />]} /> : what}</span>;
 }
 
 /** An id, or a reference to an earlier item where an id goes. */
 export function Id({ value, items, names }: { value: unknown; items: Items; names: ProposalView["names"] }) {
-  return isItemRef(value) ? <ItemRef at={value.$item} items={items} names={names} /> : <Ref id={String(value)} names={names} />;
+  return isItemRef(value) ? <ItemRef value={value} items={items} names={names} /> : <Ref id={String(value)} names={names} />;
 }
 
 /** Data is read by name alone: a table, a field or a row by its id tells a person nothing. */
@@ -156,6 +197,7 @@ function Ref({ id, names }: { id: string; names: ProposalView["names"] }) {
   return (
     <span>
       {found.kind === "row" ? <RowName id={id} tableId={found.tableId} name={found.name} /> : found.name}
+      {found.now ? <NowCalled name={found.now} /> : null}
       {found.detail ? ` (${text(found.detail)})` : ""}
       {!BY_NAME.has(found.kind) && (
         <>
@@ -260,9 +302,12 @@ function Cells({ cells, items, names }: { cells: NonNullable<Items[number]["cell
   if (cells.length === 0) return <span className="text-faint">{t("proposal.none")}</span>;
   return (
     <dl className="grid grid-cols-[fit-content(40%)_minmax(0,1fr)] gap-x-3 gap-y-1.5 rounded-lg bg-hover p-2">
-      {cells.map(({ field, value, text, tableId }, i) => (
+      {cells.map(({ field, now, value, text, tableId }, i) => (
         <div key={i} className="contents">
-          <dt className={field === null ? "text-faint" : "text-muted"}>{field ?? t("proposal.deleted.field")}</dt>
+          <dt className={field === null ? "text-faint" : "text-muted"}>
+            {field ?? t("proposal.deleted.field")}
+            {now ? <NowCalled name={now} /> : null}
+          </dt>
           <dd className="min-w-0">
             {value === null || (Array.isArray(value) && value.length === 0) ? (
               <span className="text-faint">{t("proposal.empty")}</span>
@@ -336,7 +381,7 @@ export function Value({
   // A row's cells, by field: shown as they are, whatever their fields are called, never read as a setting below.
   if (name === "values")
     return <pre className="whitespace-pre-wrap break-words rounded-lg bg-hover p-2 font-mono text-[12.5px]">{JSON.stringify(value, null, 2)}</pre>;
-  if (isItemRef(value)) return <ItemRef at={value.$item} items={items} names={names} />;
+  if (isItemRef(value)) return <ItemRef value={value} items={items} names={names} />;
   // Read by name, never taken on trust ("all" tables is not an id).
   if (isRef && value !== "all") {
     const ids = (list ?? [value]).filter((v) => typeof v === "string" || isItemRef(v));
@@ -565,8 +610,9 @@ export function ProposalItems({ proposal, only, label }: { proposal: ProposalVie
         </p>
       )}
       <ol aria-label={label ?? t("proposal.label")} className="min-w-0 space-y-3 [overflow-wrap:anywhere]">
-        {proposal.items.map((item, i) =>
-          only && !only.includes(i) ? null : (
+        {proposal.items.map((item, i) => {
+          const names = namesAt(proposal.names, item);
+          return only && !only.includes(i) ? null : (
             <li key={i} className="rounded-xl border border-line p-3">
               <p className="text-[14px] font-medium">
                 <span className="mr-1.5 text-faint">{i + 1}.</span>
@@ -577,14 +623,14 @@ export function ProposalItems({ proposal, only, label }: { proposal: ProposalVie
                   </span>
                 )}
               </p>
-              {SPENDING.has(item.tool) ? <SpendingLine item={item} /> : <Sentence item={item} items={proposal.items} names={proposal.names} />}
+              {SPENDING.has(item.tool) ? <SpendingLine item={item} /> : <Sentence item={item} items={proposal.items} names={names} />}
               {(item.tool === "triggers_delete" || item.tool === "agents_delete") && <DeletionHolds item={item} />}
               {IRREVERSIBLE.has(item.tool) && <p className="mt-1 text-[13px] font-medium text-danger">{t("proposal.undone")}</p>}
               {SPENDING.has(item.tool) ? null : item.tool === "plugins_install" ? (
                 <PluginInstallItem input={item.input as never} shown={item.shown as never} />
               ) : item.tool === "pages_build" ? (
                 <div className="mt-2 flex flex-col gap-2">
-                  <PagePowers page={item} names={proposal.names} />
+                  <PagePowers page={item} names={names} />
                   {proposal.status === "asked" && <PagePreview page={item} />}
                 </div>
               ) : (
@@ -610,21 +656,21 @@ export function ProposalItems({ proposal, only, label }: { proposal: ProposalVie
                               before={item.before[name]}
                               after={value}
                               items={proposal.items}
-                              names={proposal.names}
+                              names={names}
                               isRef={item.refs.includes(name)}
                             />
                           ) : name === "toolIds" && item.tools && item.tools.length > 0 ? (
                             <div className="space-y-2">
                               {item.tools.map((tool, index) => (
                                 <div key={index} className="flex flex-col gap-1">
-                                  <Id value={tool.toolId} items={proposal.items} names={proposal.names} />
+                                  <Id value={tool.toolId} items={proposal.items} names={names} />
                                   <span>{t("proposal.runsWithout", { runs: tool.runs.length ? format.list(tool.runs) : t("proposal.none") })}</span>
                                   <span className="text-muted">{t("proposal.othersAsk")}</span>
                                 </div>
                               ))}
                             </div>
                           ) : item.tool.startsWith("agents_") && name === "consults" ? (
-                            <Consults value={value} items={proposal.items} names={proposal.names} />
+                            <Consults value={value} items={proposal.items} names={names} />
                           ) : item.tool.startsWith("agents_") && (name === "consultMode" || name === "escalateMode") ? (
                             <ConsultMode value={value} people={name === "escalateMode"} />
                           ) : item.tool.startsWith("agents_") && name === "selfLearning" ? (
@@ -632,14 +678,14 @@ export function ProposalItems({ proposal, only, label }: { proposal: ProposalVie
                           ) : item.tool.startsWith("fields_") && name === "type" && typeof value === "string" ? (
                             <span>{fieldType(value as FieldType)}</span>
                           ) : name === "values" && item.cells ? (
-                            <Cells cells={item.cells} items={proposal.items} names={proposal.names} />
+                            <Cells cells={item.cells} items={proposal.items} names={names} />
                           ) : (
                             <Value
                               name={name}
                               // A marketplace's address as the server will read it (GitHub's owner/repo made whole).
                               value={item.tool === "marketplaces_add" && name === "url" ? ((item.shown as { url?: string } | undefined)?.url ?? value) : value}
                               items={proposal.items}
-                              names={proposal.names}
+                              names={names}
                               isRef={item.refs.includes(name)}
                               address={(item.tool === "tools_add" || item.tool === "plugins_add_server" || item.tool === "marketplaces_add") && name === "url"}
                             />
@@ -650,8 +696,8 @@ export function ProposalItems({ proposal, only, label }: { proposal: ProposalVie
                 </dl>
               )}
             </li>
-          ),
-        )}
+          );
+        })}
       </ol>
     </>
   );

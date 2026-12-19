@@ -48,7 +48,8 @@ way to write one that others read.
 2. Call `propose` with `items`, in the order they must be made: each the tool's name and the
    exact input you will call it with. At most 60 items and 64 KiB; every item is checked by its
    tool when proposed, and a refused item comes back with the reason (fix it and propose
-   again).
+   again). An item names a field by the name it has once the items before it are made: one
+   an earlier item renames, by its new name; a new table's first field, `Name`.
 3. Where an item needs the id of something an earlier item creates, put `{ "$item": n }`
    there instead, `n` being that earlier item's place in `items`, counted from 0. Only
    `tables_create`, `fields_create`, `agents_create`, `triggers_create`, `tools_add_from_catalog`
@@ -83,7 +84,7 @@ way to write one that others read.
    why it stopped, then propose what is left again, with the real ids. When a name was taken,
    ask the owner whether to use what has it (`tables_list` gives its id) or another name. You
    may also make the calls yourself, exactly as listed (with the created ids in place of the
-   references), once each.
+   references), once each and in the order listed: an item waits for those before it.
 
 ## When the conversation asks before every change
 

@@ -392,6 +392,49 @@ test("a reference to an earlier item reads as what that item creates, by name on
   expect(document.body.textContent).not.toContain("[object Object]");
 });
 
+test("a new table's Name field reads as such, by its name once made", () => {
+  const order = (made: boolean): ProposalView => ({
+    id: "prop_name",
+    status: "asked",
+    items: [
+      {
+        tool: "tables_create",
+        used: made,
+        refs: [],
+        creates: "table",
+        createdId: made ? "table_1" : null,
+        ...(made ? { nameFieldId: "fld_name" } : {}),
+        input: { name: "Matters" },
+      },
+      {
+        tool: "fields_create",
+        used: false,
+        refs: ["tableId"],
+        creates: "field",
+        createdId: null,
+        input: { tableId: { $item: 0 }, name: "Phone", type: "text" },
+      },
+      {
+        tool: "fields_reorder",
+        used: false,
+        refs: ["tableId", "fieldIds"],
+        creates: null,
+        createdId: null,
+        input: { tableId: { $item: 0 }, fieldIds: [{ $item: 1 }, { $item: 0, $field: "Name" }] },
+      },
+    ],
+    names: made ? { table_1: { kind: "table", name: "Matters" }, fld_name: { kind: "field", name: "Title" } } : {},
+  });
+  const { unmount } = render(<ProposalItems proposal={order(false)} />);
+  const reorder = () => screen.getAllByRole("listitem")[2]!.textContent;
+  expect(reorder()).toContain("the Name field of the table item 1 creates");
+  expect(reorder()).not.toContain("the table item 1 creates,");
+  unmount();
+  render(<ProposalItems proposal={order(true)} />);
+  expect(reorder()).toContain("the Name field of the table item 1 creates: Title");
+  expect(document.body.textContent).not.toContain("$field");
+});
+
 test("a reference in a sentence never repeats what it says: the table is named once", () => {
   const setup: ProposalView = {
     id: "prop_5",
@@ -908,4 +951,36 @@ test("a write whose values retention removed says so, and still names where it w
   expect(row!.textContent).toMatch(/Add a row to a table.*Retention removed this change’s content\..*Clients/);
   expect(memory!.textContent).toMatch(/Retention removed this change’s content\..*workspace/);
   expect(memory!.textContent).not.toContain("{{path}}");
+});
+
+test("an item reads each field as the items before it leave it, and the others as they are now", () => {
+  const field = (id: string, to: string) => ({ tool: "fields_update", used: false, refs: ["id"], creates: null, createdId: null, input: { id, name: to } });
+  const proposal: ProposalView = {
+    id: "prop_swap",
+    status: "asked",
+    items: [
+      field("fld_home", "Spare"),
+      field("fld_work", "Home"),
+      {
+        tool: "fields_reorder",
+        used: false,
+        refs: ["tableId", "fieldIds"],
+        creates: null,
+        createdId: null,
+        input: { tableId: "tbl_c", fieldIds: ["fld_work", "fld_home"] },
+        fieldNames: { fld_work: "Home", fld_home: "Spare" },
+      },
+    ],
+    names: {
+      tbl_c: { kind: "table", name: "Clients" },
+      fld_home: { kind: "field", name: "Home" },
+      fld_work: { kind: "field", name: "Work" },
+    },
+  };
+  render(<ProposalItems proposal={proposal} />);
+  const [first, , order] = screen.getAllByRole("listitem").map((li) => li.textContent);
+  // Its own field as it is now; the order's as the renames before it leave them, each with its name now beside it.
+  expect(first).toContain("Home");
+  expect(first).not.toContain("now");
+  expect(order).toMatch(/Home \(now “Work”\).*Spare \(now “Home”\)/);
 });

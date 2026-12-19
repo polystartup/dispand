@@ -197,12 +197,14 @@
       "trigger": "le déclencheur créé par l’élément {{n}}",
       "catalog": "l’entrée de catalogue créée par l’élément {{n}}",
       "plugin": "le plugin créé par l’élément {{n}}",
-      "thing": "ce que crée l’élément {{n}}"
+      "thing": "ce que crée l’élément {{n}}",
+      "nameField": "le champ Name de la table créée par l’élément {{n}}"
     },
     "itemRefMade": "{{what}} : <0/>",
     "notYours": "{{id}} : ne vous appartient pas",
     "deleted": { "table": "Table supprimée", "field": "Champ supprimé", "row": "Ligne supprimée", "value": "Indisponible" },
     "untitledRow": "Ligne sans titre",
+    "fieldNow": "actuellement « {{name}} »",
     "operations": {
       "created": "une ligne est créée",
       "updated": "une ligne est modifiée",

@@ -16,6 +16,7 @@ import {
   forManagers,
   Id,
   IRREVERSIBLE,
+  namesAt,
   ProposalItems,
   type ProposalView,
   Sentence,
@@ -104,7 +105,8 @@ function Consequence({ kind, item, proposal, brief }: { kind: Kind; item: Item; 
   const { t } = useTranslation("questions");
   const format = useFormat();
   const input = (item.input ?? {}) as Record<string, unknown>;
-  const at = { items: proposal.items, names: proposal.names };
+  // As in the item itself: a field under the name the items before it give it, its name now beside it.
+  const at = { items: proposal.items, names: namesAt(proposal.names, item) };
   return (
     <>
       {brief ? null : SPENDING.has(item.tool) ? <SpendingLine item={item} /> : <Sentence item={item} {...at} orTitle />}

@@ -458,6 +458,8 @@ test("a table's deletion locks and writes no agent: the agents' rows that list i
 test("a Job's change of a table, a field or a row whose Audit row can't be written isn't made", async () => {
   const { context, t1, t2, r1, name, tool } = await setup(["data", "configure"], () => "all");
   const phone = await call(router.fields.create, { tableId: t1.id, name: "Phone", type: "text" }, { context });
+  // Deleted apart from Phone: an approved item that names a field whose change was refused is never made.
+  const fax = await call(router.fields.create, { tableId: t1.id, name: "Fax", type: "text" }, { context });
   const calls: Record<string, Record<string, unknown>> = {
     tables_create: { name: "Invoices" },
     tables_rename: { id: t1.id, name: "People" },
@@ -465,9 +467,9 @@ test("a Job's change of a table, a field or a row whose Audit row can't be writt
     tables_delete: { id: t2.id },
     fields_create: { tableId: t1.id, name: "Amount", type: "number" },
     fields_update: { id: name.id, name: "Full name" },
-    fields_reorder: { tableId: t1.id, fieldIds: [phone.id, name.id] },
+    fields_reorder: { tableId: t1.id, fieldIds: [phone.id, name.id, fax.id] },
     fields_retype: { id: phone.id, type: "number", dryRun: false },
-    fields_delete: { id: phone.id },
+    fields_delete: { id: fax.id },
     rows_create: { tableId: t1.id, values: { [name.id]: "Grace" } },
     rows_update: { id: r1.id, values: { [name.id]: "Ada L." } },
     rows_delete: { ids: [r1.id] },
