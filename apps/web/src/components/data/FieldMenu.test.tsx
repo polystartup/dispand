@@ -1,0 +1,109 @@
+// @vitest-environment jsdom
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { cleanup, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, expect, test, vi } from "vitest";
+
+vi.mock("../../lib/api.ts", async () => (await import("../../test/fake-api.ts")).apiModule());
+const { fake } = await import("../../test/fake-api.ts");
+const { FieldMenu } = await import("./FieldMenu.tsx");
+
+afterEach(() => {
+  cleanup();
+  vi.resetAllMocks();
+});
+
+const status = {
+  id: "f_status",
+  name: "Status",
+  type: "single-select" as const,
+  choices: [
+    { id: "c_new", label: "New" },
+    { id: "c_done", label: "Done" },
+  ],
+};
+
+/** The Edit choices dialog of `field`, open. */
+async function openChoices(field: typeof status | { id: string; name: string; type: "text"; choices: [] } = status) {
+  const onChanged = vi.fn();
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <FieldMenu field={field} fields={[field]} tableId="t_1" onChanged={onChanged} />
+    </QueryClientProvider>,
+  );
+  const user = userEvent.setup();
+  screen.getByRole("button", { name: "Field menu: " + field.name }).focus();
+  await user.keyboard("{Enter}");
+  return { user, onChanged };
+}
+
+test("a renamed choice keeps its id, so the rows that hold it keep it", async () => {
+  fake.fields.update.mockResolvedValue({} as never);
+  const { user, onChanged } = await openChoices();
+  await user.click(await screen.findByRole("menuitem", { name: "Edit choices" }));
+  const first = await screen.findByLabelText("Choice 1");
+  await user.clear(first);
+  await user.type(first, "Open");
+  await user.click(screen.getByRole("button", { name: "Save choices" }));
+  expect(fake.fields.update.mock.calls[0]![0]).toEqual({
+    id: "f_status",
+    choices: [
+      { id: "c_new", label: "Open" },
+      { id: "c_done", label: "Done" },
+    ],
+  });
+  await vi.waitFor(() => expect(onChanged).toHaveBeenCalled());
+});
+
+test("a new choice gets an id of its own; a blank or repeated new one is left out", async () => {
+  fake.fields.update.mockResolvedValue({} as never);
+  const { user } = await openChoices();
+  await user.click(await screen.findByRole("menuitem", { name: "Edit choices" }));
+  await user.click(await screen.findByRole("button", { name: "Add a choice" }));
+  await user.type(screen.getByLabelText("Choice 3"), "Blocked");
+  await user.click(screen.getByRole("button", { name: "Add a choice" }));
+  await user.type(screen.getByLabelText("Choice 4"), " done ");
+  await user.click(screen.getByRole("button", { name: "Add a choice" }));
+  await user.click(screen.getByRole("button", { name: "Save choices" }));
+  const { choices } = fake.fields.update.mock.calls[0]![0] as { choices: { id: string; label: string }[] };
+  expect(choices.map((c) => c.label)).toEqual(["New", "Done", "Blocked"]);
+  expect(choices[2]!.id).toMatch(/^c_[0-9a-f]{12}$/);
+});
+
+test("a removed choice leaves the payload, and the dialog says its rows lose it", async () => {
+  fake.fields.update.mockResolvedValue({} as never);
+  const { user } = await openChoices();
+  await user.click(await screen.findByRole("menuitem", { name: "Edit choices" }));
+  await user.click(await screen.findByRole("button", { name: "Remove “Done”" }));
+  expect((await screen.findByRole("status")).textContent).toBe("Saving removes “Done”. Rows that hold a removed choice lose that value.");
+  await user.click(screen.getByRole("button", { name: "Save choices" }));
+  expect(fake.fields.update.mock.calls[0]![0]).toEqual({ id: "f_status", choices: [{ id: "c_new", label: "New" }] });
+});
+
+test("an existing choice can't be saved blank or under another's name: dropping it would clear its rows", async () => {
+  const { user } = await openChoices();
+  await user.click(await screen.findByRole("menuitem", { name: "Edit choices" }));
+  const second = await screen.findByLabelText("Choice 2");
+  await user.clear(second);
+  await user.type(second, "new");
+  expect((await screen.findByRole("alert")).textContent).toBe("Every choice needs a name, and no two can share one.");
+  expect(screen.getByRole<HTMLButtonElement>("button", { name: "Save choices" }).disabled).toBe(true);
+});
+
+test("only a single select has Edit choices", async () => {
+  await openChoices({ id: "f_t", name: "Title", type: "text", choices: [] });
+  await screen.findByRole("menuitem", { name: "Rename" });
+  expect(screen.queryByRole("menuitem", { name: "Edit choices" })).toBeNull();
+});
+
+test("a removal that was cancelled is back when the dialog opens again", async () => {
+  fake.fields.update.mockResolvedValue({} as never);
+  const { user } = await openChoices();
+  await user.click(await screen.findByRole("menuitem", { name: "Edit choices" }));
+  await user.click(await screen.findByRole("button", { name: "Remove “Done”" }));
+  await user.click(screen.getByRole("button", { name: "Cancel" }));
+  screen.getByRole("button", { name: "Field menu: Status" }).focus();
+  await user.keyboard("{Enter}");
+  await user.click(await screen.findByRole("menuitem", { name: "Edit choices" }));
+  expect((await screen.findByLabelText<HTMLInputElement>("Choice 2")).value).toBe("Done");
+});
