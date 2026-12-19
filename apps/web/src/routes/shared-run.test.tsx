@@ -164,7 +164,7 @@ test("a Job that finishes while its page is open reads its spend once more: the 
     holds: [],
     held: [],
     models: [],
-    unpriced: false,
+    unpriced: false as const,
     priceNotSet: false,
     timeZone: "UTC",
   });

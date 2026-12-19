@@ -474,6 +474,7 @@ test("a Job's cost by kind and its limit, and another person's private chat isn'
     holds: [],
     held: [],
     unpriced: false,
+    priceNotSet: false,
     timeZone: "UTC",
   });
   // The limit the gate reads: its agent's own; a chat has none.
@@ -503,6 +504,7 @@ test("a Job's cost by kind and its limit, and another person's private chat isn'
     holds: [],
     held: [],
     unpriced: false,
+    priceNotSet: false,
     timeZone: "UTC",
   });
   await expect(call(router.spending.job, { runId: "run_mias" }, { context: owner })).rejects.toMatchObject({ code: "NOT_FOUND" });
