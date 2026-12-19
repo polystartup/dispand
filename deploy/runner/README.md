@@ -103,7 +103,7 @@ then paste the token it prints when this asks (never pass it on the command line
 sudo docker exec -it dispand-runner dispand-runner sign-in claude-code
 ```
 
-Then, in Dispand, open Settings, Harnesses, Runners, choose **Enroll my subscription** on this runner's card, and copy its
+Then, in Dispand, open Harnesses › Runners, choose **Enroll my subscription** on this runner's card, and copy its
 challenge. Confirm it on the machine (it asks for the challenge; never pass it on the command line):
 
 ```sh
@@ -119,7 +119,7 @@ update Dispand: a runner older than personal subscriptions refuses the Jobs plac
 
 ## Update or remove it
 
-Update to the image Dispand names (Settings shows it, with the commands, once the runner is out of
+Update to the image Dispand names (Harnesses › Runners shows it, with the commands, once the runner is out of
 date): `sudo docker pull <image> && sudo docker stop -t 30 dispand-runner && sudo docker rm dispand-runner`,
 then run `cloud-init.sh` again with that image as `DISPAND_RUNNER_IMAGE`. The volume keeps the
 pairing and the model keys.

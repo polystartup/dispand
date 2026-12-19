@@ -147,7 +147,7 @@ function treeOf(source: string, sha: string, path: string | null): string | null
 export function cardTooLarge(contents: PluginContents, picked: string[], limit: number): string | null {
   const size = contents.skills.filter((s) => picked.includes(s.name)).reduce((n, s) => n + s.files.reduce((m, f) => m + f.content.byteLength, 0), 0);
   return size > limit
-    ? `This skill's files are too large to show the owner whole on a proposal (${size} bytes, at most ${limit}): pick another, or ask the owner to install it in Settings`
+    ? `This skill's files are too large to show the owner whole on a proposal (${size} bytes, at most ${limit}): pick another, or ask the owner to install it from Plugins › Discover`
     : null;
 }
 

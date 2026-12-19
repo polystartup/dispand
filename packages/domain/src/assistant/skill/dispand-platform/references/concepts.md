@@ -11,7 +11,7 @@ owner's paired runners, or a model provider's API called by the server (a cloud 
 `harnesses_limits` lists them: a CLI's runner and whether it is connected now, a cloud
 harness's provider, each one's model, and how many sessions each may run at once. Pick an
 agent's harness from it. Creating a harness,
-pairing a runner and entering keys are the owner's, in Settings.
+pairing a runner and entering keys are the owner's, in Harnesses and Harnesses › Runners.
 
 ## Jobs
 
