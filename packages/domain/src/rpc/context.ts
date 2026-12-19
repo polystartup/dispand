@@ -34,6 +34,8 @@ export type InitialContext = {
   setupCode: string;
   /** False when another flow creates the people and organizations: `auth.setup` is refused. Default true. */
   setup?: boolean;
+  /** True where the install offers deleting a workspace (`organization.deleteWorkspace`); off by default: an install of one workspace never does. */
+  deleteWorkspaces?: boolean;
   engine: Engine;
   /** This process's scheduler, for how long ago it last ticked (`system.status`); absent where none is given. */
   scheduler?: Pick<Scheduler, "sinceTick">;

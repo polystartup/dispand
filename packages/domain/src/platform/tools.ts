@@ -1203,6 +1203,8 @@ export const NOT_TOOLS: string[] = [
   // The organization's directory and ownership: its owner's only, never a Job's.
   "organization.directory",
   "organization.rename",
+  "organization.workspaceDeletion",
+  "organization.deleteWorkspace",
   "organization.assign",
   "organization.unassign",
   "organization.invite",

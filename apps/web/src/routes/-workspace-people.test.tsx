@@ -39,6 +39,8 @@ function open(workspaces: Workspace[] = [{ ...scope, name: "Engineering", role: 
   // An owner's page also lists the people the organization deleted: none, unless a test says so.
   if (!organization.archived.getMockImplementation()) organization.archived.mockResolvedValue([]);
   if (!organization.directory.getMockImplementation()) organization.directory.mockResolvedValue({ workspaces: [], people: [] });
+  // Deleting a workspace is offered on an install with several: not here, unless a test says so.
+  if (!organization.workspaceDeletion.getMockImplementation()) organization.workspaceDeletion.mockResolvedValue({ offered: false });
   const client = createQueryClient({ defaultOptions: { queries: { retry: false } } });
   const Page = Route.options.component as () => React.JSX.Element;
   // The tab works in `w`; WorkspaceScope's own cache is unused here, the page reads `client`.

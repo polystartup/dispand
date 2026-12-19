@@ -59,6 +59,8 @@ test("only orgOwner procedures, workspace.contacts and accepting an invitation t
   const organization = all.filter((p) => p.path.startsWith("organization."));
   expect(organization.map((p) => p.path)).toEqual([
     "organization.directory",
+    "organization.workspaceDeletion",
+    "organization.deleteWorkspace",
     "organization.rename",
     "organization.assign",
     "organization.unassign",

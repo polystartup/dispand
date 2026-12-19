@@ -61,6 +61,8 @@ export type App = {
   tools: ToolConnector;
   setupCode: string;
   setup: boolean;
+  /** Whether the organization's owner may delete one of its workspaces (`buildApp`'s `deleteWorkspaces`). */
+  deleteWorkspaces: boolean;
   /** Where attachment files' bytes live: `buildApp`'s `files`, or `DISPAND_FILES_DIR` on local disk. */
   files: FileStore;
   gitFileUrls: boolean;
@@ -97,6 +99,11 @@ export type BuildOptions = {
   authDb?: Db;
   /** `false` turns off first-run setup: another flow creates the people. */
   setup?: boolean;
+  /**
+   * `true` lets the organization's owner delete one of its workspaces (`organization.deleteWorkspace`), for an edition
+   * where an organization holds several. Off by default: an install of one workspace never offers it.
+   */
+  deleteWorkspaces?: boolean;
   /** Where sign-in throttling counts attempts, for processes that share them; by default Better Auth's memory store. */
   rateLimitStorage?: BetterAuthRateLimitStorage;
   /** Asked before the engine works on a step's place, for processes that share one database; by default nothing is asked. */
@@ -160,6 +167,7 @@ export function buildApp(db: Db, config: ServerConfig, options: BuildOptions = {
     tools,
     setupCode: config.setupCode,
     setup: options.setup ?? true,
+    deleteWorkspaces: options.deleteWorkspaces ?? false,
     files,
     gitFileUrls: config.gitFileUrls,
     traceUrl: config.traceUrl,

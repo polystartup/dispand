@@ -11,12 +11,16 @@ import { message } from "../messages/index.ts";
 import { orgOwnerProcedure } from "../rpc/context.ts";
 import { authorizeOrganization } from "./authorize.ts";
 import { DisplayName } from "./lifecycle.ts";
+import { deleteWorkspaceIn } from "./deletion.ts";
+import { emitLog, meter } from "../telemetry/index.ts";
 import { removeAssignments } from "./people.ts";
 import { inviteToWorkspaces } from "./invitations.ts";
 import { endPersonSubscriptions } from "../runners/subscriptions.ts";
 
 // The organization's owner runs these in the organization's scope (`orgOwner`): its people, their
 // workspace roles and its ownership. Each write re-checks the ownership in its own transaction.
+
+const deletions = meter("workspace").counter("dispand.workspace.deleted", { description: "Workspaces their organization's owner deleted" });
 
 const UserId = z.object({ userId: z.string().min(1) });
 const Assignment = UserId.extend({ workspaceId: z.string().min(1) });
@@ -297,8 +301,63 @@ const rename = orgOwnerProcedure.input(z.object({ name: DisplayName })).handler(
   }),
 );
 
+/** Whether this install offers deleting a workspace (`InitialContext.deleteWorkspaces`): an install of one workspace never does. */
+const workspaceDeletion = orgOwnerProcedure.handler(({ context }) => ({ offered: !!context.deleteWorkspaces }));
+
+const Deletion = z.object({ workspaceId: z.string().min(1), name: z.string().max(200) });
+
+/**
+ * Deletes one of the organization's workspaces and everything in it (`deleteWorkspaceIn`), for its owner, never a
+ * Job's, and only where the install offers it. The name typed must be the workspace's as it is now, and the
+ * organization keeps at least one workspace: both read in the deletion's transaction, the owner's membership and the
+ * organization's workspace rows locked there. Its Audit goes with it, so each workspace left records the deletion in that transaction.
+ */
+const deleteWorkspace = orgOwnerProcedure.input(Deletion).handler(async ({ context, input }) => {
+  if (!context.deleteWorkspaces) throw new ORPCError("FORBIDDEN", message("workspace.deletionOff"));
+  const { organizationId } = context.access;
+  const { workspaceId } = input;
+  // In the organization's scope (`orgOwner`): its rows, and its other workspaces' Audit; the workspace's own rows in its scope.
+  const done = await context.db.transaction(async (tx) => {
+    // The owner's row locked: an ownership transfer under way commits first, or waits for the deletion.
+    const [owns] = await tx
+      .select({ userId: organizationMembers.userId })
+      .from(organizationMembers)
+      .where(
+        and(eq(organizationMembers.organizationId, organizationId), eq(organizationMembers.userId, context.ownerId), eq(organizationMembers.role, "owner")),
+      )
+      .for("update");
+    if (!owns) throw missing();
+    const spaces = await tx
+      .select({ id: workspaces.id, name: workspaces.name })
+      .from(workspaces)
+      .where(eq(workspaces.organizationId, organizationId))
+      .for("update");
+    const target = spaces.find((w) => w.id === workspaceId);
+    if (!target) throw missing();
+    if (target.name !== input.name.trim()) throw new ORPCError("BAD_REQUEST", message("workspace.deletionName"));
+    if (spaces.length === 1) throw new ORPCError("BAD_REQUEST", message("workspace.deletionLast"));
+    const deleted = await inScope({ userId: context.ownerId, organizationId, workspaceId }, () => deleteWorkspaceIn(tx, context.engine, workspaceId));
+    // Its own Audit went with it: each workspace left records it, in the same transaction.
+    await auditedEverywhere(tx, context, "workspace.deleted", { workspaceId, jobs: deleted.counts.runs });
+    return deleted;
+  });
+  context.engine.settled(done.out);
+  for (const id of done.runnerIds) context.hub.disconnect(id);
+  // A file left here is removed by the attachment sweep, which removes every stored file no attachment names.
+  await Promise.allSettled(done.files.map((f) => context.files.delete(f.ownerId, f.id)));
+  deletions.add(1);
+  emitLog("workspace", "info", "workspace deleted", {
+    "dispand.workspace.id": workspaceId,
+    "dispand.jobs.count": done.counts.runs,
+    "dispand.agents.count": done.counts.agents,
+  });
+  return { deleted: true };
+});
+
 export const organization = {
   directory,
+  workspaceDeletion,
+  deleteWorkspace,
   rename,
   assign,
   unassign,

@@ -7,6 +7,9 @@
     "jobOnly": "Seul le Job d’un agent peut faire cela, par une proposition qu’il a faite.",
     "checkpointBefore": "Donnez before : le point de contrôle actuel (workspace_checkpoint).",
     "checkpointMoved": "Le point de contrôle vaut maintenant {{checkpoint}}, pas la valeur que la proposition modifie : proposez à nouveau.",
+    "deletionOff": "Cette installation ne supprime pas d’espace de travail.",
+    "deletionName": "Saisissez le nom de l’espace de travail exactement tel qu’il est pour le supprimer.",
+    "deletionLast": "Une organisation garde au moins un espace de travail.",
     "selfHostedLimit": "La version auto-hébergée est limitée à un seul espace de travail",
     "otherOrganization": "Cette personne appartient aussi à une autre organisation."
   },

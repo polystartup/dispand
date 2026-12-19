@@ -34,6 +34,18 @@
     "reset": "Reset to the plugin's"
   },
   "loading": "Loading…",
+  "deleteWorkspace": {
+    "title": "Delete workspace",
+    "text": "Deletes a workspace of the organization and everything in it, for everyone in it.",
+    "last": "An organization keeps at least one workspace.",
+    "delete": "Delete",
+    "deleteNamed": "Delete {{name}}",
+    "deleting": "Deleting…",
+    "confirm": "Delete {{name}}?",
+    "effect": "This deletes its agents, triggers and schedules, tables and their files, runs and conversations, pending Approvals, memory, budgets and spending records, for everyone in it. Jobs still going are stopped first. This can't be undone.",
+    "type": "Type {{name}} to confirm",
+    "done": "{{name}} was deleted."
+  },
   "names": {
     "title": "Names",
     "workspace": "Workspace name",

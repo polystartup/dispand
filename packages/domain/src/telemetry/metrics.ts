@@ -180,6 +180,8 @@ export const METRICS = {
   "dispand.spending.cli_holds": ["dispand.pause.reason"],
   // Jobs a person stopped, and waiting items they dropped, from what a reached budget holds (`spending/procedures.ts`).
   "dispand.spending.stopped": [],
+  // Workspaces their organization's owner deleted (`workspace/organization.ts`).
+  "dispand.workspace.deleted": [],
   "dispand.spending.dropped": [],
   // A spending setting a person changed (`spending/settings.ts`): `budget`, `jobLimit`, `agentBudget`, `agentJobLimit`, `triggerBudget`, `triggerJobLimit`, `timeZone` or `price`.
   "dispand.spending.set": ["dispand.spending.setting"],

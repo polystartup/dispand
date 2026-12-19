@@ -84,6 +84,7 @@ export const AUDIT_ACTIONS = [
   "workspace.personRestored",
   "workspace.retentionChanged",
   "workspace.organizationRenamed",
+  "workspace.deleted",
   "workspace.strictPermissionsSwitched",
   "workspace.contentRemoved",
   "workspace.invited",
@@ -172,6 +173,8 @@ const timeZone = z
 export const AuditDetails = z
   .strictObject({
     userId: id,
+    /** A deleted workspace, in the rows its siblings keep (`workspace.deleted`). */
+    workspaceId: id,
     agentId: id,
     harnessId: id,
     runnerId: id,

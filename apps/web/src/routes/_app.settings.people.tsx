@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { PageHeader } from "../components/Placeholder.tsx";
 import { DataRetention } from "../components/settings/DataRetention.tsx";
+import { DeleteWorkspace } from "../components/settings/DeleteWorkspace.tsx";
 import { DeletedPeople } from "../components/settings/DeletedPeople.tsx";
 import { Names } from "../components/settings/Names.tsx";
 import { OrganizationPeople } from "../components/settings/OrganizationPeople.tsx";
@@ -75,6 +76,7 @@ function OwnerSections({ onTransferred }: { onTransferred: (name: string, noWork
       {retention.data && <OrganizationPeople retentionDays={retention.data.personDays} onTransferred={onTransferred} />}
       <DeletedPeople />
       <DataRetention />
+      <DeleteWorkspace />
     </>
   );
 }
