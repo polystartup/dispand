@@ -175,6 +175,20 @@ const mayStop = (reader: { id: string; manages: boolean }, r: { ownerId: string 
   r.ownerId === reader.id || (reader.manages && !r.conversationId && !r.chat && r.source !== "workflow");
 
 /**
+ * Whether `reader` may stop run `runId` (`mayStop`), read at use, whatever holds it: a Job's page asks this, and `runs.stop`
+ * before it stops one. `manages`: the reader is a person who manages the run's workspace. False for a run that isn't there.
+ */
+export async function mayStopRun(db: Db | Tx, reader: { id: string; manages: boolean }, runId: string): Promise<boolean> {
+  const [r] = await db
+    .select({ ownerId: runs.ownerId, conversationId: runs.conversationId, source: runs.source, chat: sql<boolean>`coalesce(bool_or(${chatStep}), false)` })
+    .from(runs)
+    .leftJoin(stepRuns, eq(stepRuns.runId, runs.id))
+    .where(eq(runs.id, runId))
+    .groupBy(runs.id);
+  return !!r && mayStop(reader, r);
+}
+
+/**
  * Of `runIds`, those budget `by` holds that `reader` may stop (`mayStop`). Read by the steps' marks, before the runs are locked, and again under their locks
  * (`Engine.stopRuns`), with `stillHeld`.
  */

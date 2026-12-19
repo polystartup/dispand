@@ -164,7 +164,7 @@ function RunPage() {
           </p>
         )}
         {spending.data && <JobSpend spending={spending.data} manages={manages} holdsOnSteps={run.source !== "agent"} />}
-        {canManage && (
+        {check.data.canStop && (
           <div className="mt-3">
             <StopRun runId={run.id} status={run.status} />
           </div>

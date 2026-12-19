@@ -4,7 +4,7 @@ import { expect, test } from "vitest";
 import { eq } from "drizzle-orm";
 import { account, organizationMembers, messages, questions, runs as runsTable, user, workspaceMembers } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
-import { runnerWithClis, asCli, jobStepOf, ownerContext, personContext } from "../runners/test-support.ts";
+import { runnerWithClis, asCli, jobStepOf, ownerContext, personContext, secondWorkspace } from "../runners/test-support.ts";
 import type { TriggerConfig } from "../triggers/model.ts";
 import { consultMarks } from "./consults.ts";
 
@@ -172,6 +172,58 @@ test("runs.stop ends a Job", async () => {
   // Stopped once: a second stop says the run is over; someone else's run isn't found.
   await expect(call(router.runs.stop, { runId }, { context })).rejects.toMatchObject({ code: "CONFLICT" });
   await expect(call(router.runs.stop, { runId: "run_nobody" }, { context })).rejects.toMatchObject({ code: "NOT_FOUND" });
+});
+
+test("runs.stop: a manager stops a colleague's Job, never their conversation or workflow run, and only from a person's request in its workspace", async () => {
+  const { context, trigger } = await setup();
+  const button = await trigger({ kind: "manual", placement: "button" });
+  const chat = await trigger({ kind: "manual", placement: "chat" });
+  const ana = await personContext(context, "ana", "member");
+  const bo = await personContext(context, "bo", "member");
+  const mia = await personContext(context, "mia", "manager");
+  const press = async (as: typeof ana, triggerId: string) => (await call(router.jobs.start, { triggerId }, { context: as })).runId;
+  const stop = (as: object, runId: string) => call(router.runs.stop, { runId }, { context: as as typeof ana });
+  const canStop = async (as: typeof ana, runId: string) => (await call(router.runs.access, { runId }, { context: as })).canStop;
+  const status = async (runId: string) => (await context.db.select({ status: runsTable.status }).from(runsTable).where(eq(runsTable.id, runId)))[0]!.status;
+
+  const job = await press(ana, button.id);
+  // A member stops their own Job alone.
+  expect(await canStop(bo, job)).toBe(false);
+  await expect(stop(bo, job)).rejects.toMatchObject({ code: "NOT_FOUND" });
+  // A Job of a manager's acts for no manager.
+  const miaJob = await press(mia, button.id);
+  const asJob = {
+    ...context,
+    ownerId: "mia",
+    headers: new Headers(),
+    job: {
+      runId: miaJob,
+      ownerId: "mia",
+      workspaceId: context.workspaceId,
+      agentId: (await call(router.runs.get, { runId: miaJob }, { context: mia })).run.agentId!,
+    },
+  };
+  await expect(stop(asJob, job)).rejects.toMatchObject({ code: "NOT_FOUND" });
+  // The organization's owner, from a tab on another workspace, manages none of this one's Jobs there.
+  const { b } = await secondWorkspace(context);
+  await expect(stop(b, job)).rejects.toMatchObject({ code: "NOT_FOUND" });
+  expect(await status(job)).toBe("running");
+  // A manager stops it from its page, as its person would.
+  expect(await canStop(mia, job)).toBe(true);
+  await stop(mia, job);
+  expect(await status(job)).toBe("failed");
+
+  // Another person's conversation stays theirs to stop, and so does their workflow run.
+  const conversation = await press(ana, chat.id);
+  await expect(stop(mia, conversation)).rejects.toMatchObject({ code: "NOT_FOUND" });
+  const workflow = await call(router.workflows.create, { name: "Ship" }, { context: ana });
+  const { runId: flow } = await call(router.runs.start, { workflowId: workflow.id }, { context: ana });
+  expect(await canStop(mia, flow)).toBe(false);
+  await expect(stop(mia, flow)).rejects.toMatchObject({ code: "NOT_FOUND" });
+  // Its person still stops their own.
+  expect(await canStop(ana, conversation)).toBe(true);
+  await stop(ana, conversation);
+  expect(await status(conversation)).toBe("failed");
 });
 
 test("runs.list keeps the chat Jobs of a trigger, each titled by its first message", async () => {
