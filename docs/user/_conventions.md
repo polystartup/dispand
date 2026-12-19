@@ -88,7 +88,7 @@ An aside can carry a title: `:::caution[Back up first]`.
   it assembles the hosted docs.
 - Link outside this folder only to public addresses: the repository, its releases and issues, a
   provider's documentation. Never link to source files.
-- Links, autolinks included, use `http`, `https` or a relative `.md` path, and there are no images: the site refuses them.
+- Links, autolinks included, use `http`, `https`, a relative `.md` path or a same-page `#section-slug`, and there are no images: the site refuses them.
 
 ## Writing
 
