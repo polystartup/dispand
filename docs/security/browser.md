@@ -1,7 +1,7 @@
 # The browser and the network, to the app
 
 - **Every API procedure checks authorization**: it admits its caller through a gate (`signedIn`,
-  `member`, `manager`, `orgOwner`), but the four meant to be public (`auth.setup`, `auth.status`,
+  `member`, `manager`, `orgOwner`), but the five meant to be public (`auth.setup`, `auth.resetPassword`, `auth.status`,
   `workspace.registerInvitation`, `workspace.registrationPreview`).
 - **A page loads from, and connects to, the app's own origin only.** Every HTML page is
   served with a Content-Security-Policy that keeps scripts and stylesheets (plus inline ones),
@@ -118,6 +118,19 @@
   process's own, in memory, and a restart clears them, like the sign-in throttle's default store.
   **Accepted:** anyone who reaches the app can delay first-run setup by sending wrong codes; they
   can't guess a random code that way, and the owner can restart the app or close it to the network.
+- **The setup code also resets a password.** Whoever runs the server can already change any row of its
+  database, so `auth.resetPassword` (public) gives the setup code's holder no new power: with it, an
+  address and a new password, it replaces that account's password and ends its sessions. It is the
+  way back in for someone who forgot theirs, the owner included. The code is checked in constant time
+  and its wrong codes count with setup's, in the same windows, so the two share one budget of guesses.
+  The answer is the same whether or not the address has an account, and the password is hashed either
+  way. The code travels in the request body only: never in a link, a log or an error. Each workspace
+  the person belongs to gets a `profile.passwordReset` Audit row, with no details. A server that
+  doesn't make its own accounts (`setup: false`) refuses it, and its sign-in page doesn't link to it.
+  **Accepted:** the setup code stays valid after first-run setup, so anyone who reads the server's
+  settings can take over any account; they could already, through the database. Rotate
+  `DISPAND_SETUP_CODE` if it leaked. As with setup, anyone who reaches the app can delay resets for 15
+  minutes by sending wrong codes.
 - **The app is reachable only through the reverse proxy**, which terminates TLS and sets
   `X-Real-IP` to the peer it saw, overwriting what the client sent. That header alone is the
   sign-in rate-limit identity, so nothing but the proxy may reach the app's published port 3000

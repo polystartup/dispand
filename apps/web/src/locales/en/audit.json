@@ -142,7 +142,8 @@
       "contentRemoved": "Content removed by retention"
     },
     "profile": {
-      "updated": "Profile updated"
+      "updated": "Profile updated",
+      "passwordReset": "Password reset with the setup code"
     },
     "budget": {
       "set": "Spending setting changed",
