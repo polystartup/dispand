@@ -6,7 +6,7 @@
     "agentsFailed": "Impossible de charger les agents.",
     "harnessesFailed": "Impossible de charger les harnais.",
     "emptyTitle": "Aucun agent pour l’instant",
-    "emptyText": "Un agent est un prompt système sur un harnais. Les workflows mettent les agents au travail.",
+    "emptyText": "Un agent est un prompt système sur un harnais. Ses déclencheurs le mettent au travail : un chat ou un bouton que vous lancez, ou une planification.",
     "harnessFirst": "Ajoutez d’abord un harnais"
   },
   "new": {

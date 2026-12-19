@@ -6,7 +6,7 @@
     "agentsFailed": "Could not load the agents.",
     "harnessesFailed": "Could not load the harnesses.",
     "emptyTitle": "No agent yet",
-    "emptyText": "An agent is a system prompt on a harness. Workflows put agents to work.",
+    "emptyText": "An agent is a system prompt on a harness. Its triggers put it to work: a chat or a button you start, or a schedule.",
     "harnessFirst": "Add a harness first"
   },
   "new": {
