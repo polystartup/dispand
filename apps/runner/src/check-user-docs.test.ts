@@ -13,9 +13,9 @@ afterEach(() => rm(root, { recursive: true, force: true }));
 const FRONT = "title: A page\ndescription: What it says.";
 const page = (body = "", front = FRONT) => `---\n${front}\n---\n\n${body}\n`;
 
-/** A tree of files (the sidebar lists `g` unless given), checked. */
-async function check(files: Record<string, string>, sidebar: unknown = [{ label: "G", directory: "g" }]) {
-  for (const [path, text] of Object.entries({ "_sidebar.json": JSON.stringify(sidebar), ...files })) {
+/** A tree of files (the sidebar lists `g` unless given, and the start page is there unless `index` is null), checked. */
+async function check(files: Record<string, string>, sidebar: unknown = [{ label: "G", directory: "g" }], index: string | null = page()) {
+  for (const [path, text] of Object.entries({ "_sidebar.json": JSON.stringify(sidebar), ...(index === null ? {} : { "index.md": index }), ...files })) {
     await mkdir(dirname(join(root, path)), { recursive: true });
     await writeFile(join(root, path), text);
   }
@@ -84,6 +84,14 @@ describe("body", () => {
     only(await check({ "g/a.md": page("<!-- hidden -->") }), "no raw HTML");
     only(await check({ "g/a.md": page('<img src="x">') }), "no raw HTML");
   });
+  test("a tag that ends on a later line is raw HTML too", async () => {
+    only(await check({ "g/a.md": page('Text <img src="x"\n onerror="y"> more.') }), "g/a.md:6: no raw HTML");
+  });
+  test("images are refused, inline and by reference", async () => {
+    only(await check({ "g/a.md": page("![shot](https://example.com/shot.png)") }), "no images");
+    only(await check({ "g/a.md": page("![shot][r]\n\n[r]: https://example.com/shot.png") }), "no images");
+    expect(await check({ "g/a.md": page("`![x](y.png)` and a bang! [x](https://example.com)") })).toEqual([]);
+  });
 });
 
 describe("blocks", () => {
@@ -103,6 +111,11 @@ describe("blocks", () => {
     only(await check({ "g/a.md": page(":::note\nx") }), "g/a.md:6: block is never closed");
     only(await check({ "g/a.md": page("x\n:::") }), "closing ::: with no open block");
   });
+  test("a block in a quote or a list item is checked too", async () => {
+    only(await check({ "g/a.md": page("> :::spoiler\n> x\n> :::") }), "unknown block :::spoiler");
+    only(await check({ "g/a.md": page("1. Step\n\n    :::spoiler\n    x\n    :::") }), "unknown block :::spoiler");
+    expect(await check({ "g/a.md": page("1. Step\n\n    ```md\n    :::nope\n    ```") })).toEqual([]);
+  });
   test("block marks in code are text", async () => expect(await check({ "g/a.md": page("```md\n:::nope\n```") })).toEqual([]));
 });
 
@@ -120,7 +133,12 @@ describe("links", () => {
   });
   test("reference definitions and images are links too", async () => {
     only(await check({ "g/a.md": page("[x][r]\n\n[r]: gone.md") }), "no such page");
-    only(await check({ "g/a.md": page("![x](shot.png)") }), "link another page");
+    only(await check({ "g/a.md": page("![x](shot.png)") }), "no images");
+  });
+  test("autolinks may only use http, https or mailto", async () => {
+    expect(await check({ "g/a.md": page("<https://example.com> and <mailto:you@example.com>") })).toEqual([]);
+    only(await check({ "g/a.md": page("<javascript:alert(1)>") }), "links may only use http:, https:, mailto:");
+    only(await check({ "g/a.md": page("<ftp://example.com/x>") }), "links may only use");
   });
   test("http(s) links are left alone; other links are refused", async () => {
     expect(await check({ "g/a.md": page("[x](https://example.com/a.md) [y](http://example.com/zz)") })).toEqual([]);
@@ -177,6 +195,29 @@ describe("links", () => {
   });
 });
 
+describe("what dispand.com refuses", () => {
+  test("a top-level directory used by other docs URLs is reserved", async () => {
+    const sidebar = [
+      { label: "G", directory: "g" },
+      { label: "X", directory: "main" },
+    ];
+    only(await check({ "g/a.md": page(), "main/a.md": page() }, sidebar), "main:1: the name is reserved");
+  });
+  test("so is a top-level page named like a version or the other target", async () => {
+    only(await check({ "g/a.md": page(), "1.2.md": page() }), "1.2.md:1: the name is reserved");
+  });
+  test("self-hosted is reserved for the hosted docs", async () => {
+    only(await check({ "g/a.md": page(), "self-hosted.md": page() }), "self-hosted.md:1: the name is reserved");
+  });
+  test("a nested page or an underscore file may use the name", async () => {
+    expect(await check({ "g/a.md": page("## x"), "g/main.md": page(), "_main.md": "# not published" })).toEqual([]);
+  });
+  test("the start page exists and is in both editions", async () => {
+    only(await check({ "g/a.md": page() }, undefined, null), "index.md:1: index.md is missing");
+    only(await check({ "g/a.md": page() }, undefined, page("", `${FRONT}\neditions: [hosted]`)), "index.md must be in both editions");
+  });
+});
+
 describe("sidebar", () => {
   test("lists every top-level directory", async () => only(await check({ "g/a.md": page(), "h/b.md": page() }), 'directory "h" is not listed'));
   test("lists only directories that exist", async () => {
@@ -201,10 +242,12 @@ describe("sidebar", () => {
   });
   test("a symlinked sidebar is refused and not read", async () => {
     await writeFile(join(root, "target.md"), page());
+    await writeFile(join(root, "index.md"), page());
     await symlink(join(root, "target.md"), join(root, "_sidebar.json"));
     only(checkUserDocs(root), "_sidebar.json:1: symlinks are not allowed");
   });
   test("is required", async () => {
+    await writeFile(join(root, "index.md"), page());
     expect(checkUserDocs(root)).toEqual([expect.stringContaining("_sidebar.json is missing")]);
   });
 });

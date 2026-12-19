@@ -27,6 +27,7 @@ release are then right for that release.
 - Plain Markdown (`.md`) only. No MDX, no raw HTML (no `<tag>` outside code), no images for now.
   Content from this folder is published as is, so nothing in it may run code.
 - Files whose name starts with `_` are never published.
+- `index.md` at the top is the start page of every edition: it has no `editions` key. The top-level names `main`, `versions`, `self-hosted` and `<number>.<number>` are reserved for other docs URLs.
 
 ## Front matter
 
@@ -87,6 +88,7 @@ An aside can carry a title: `:::caution[Back up first]`.
   it assembles the hosted docs.
 - Link outside this folder only to public addresses: the repository, its releases and issues, a
   provider's documentation. Never link to source files.
+- Links, autolinks included, use `http`, `https` or a relative `.md` path. The site refuses any other scheme and every image.
 
 ## Writing
 
