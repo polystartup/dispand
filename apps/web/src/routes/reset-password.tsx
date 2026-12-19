@@ -53,7 +53,7 @@ function ResetPassword() {
               });
               setDone(true);
             } catch (err) {
-              const code = err instanceof ORPCError ? err.code : null;
+              const code = err instanceof ORPCError ? String(err.code) : null;
               setError(code === "TOO_MANY_REQUESTS" ? t("error.tooMany") : code === "FORBIDDEN" ? t("reset.wrongCode") : t("error.other"));
               if (code === "FORBIDDEN") (form.elements.namedItem("setupCode") as HTMLInputElement).value = "";
             } finally {
