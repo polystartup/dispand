@@ -123,7 +123,7 @@ Run it:
 
 3. Reach Grafana over an SSH tunnel, because it listens on the host's loopback only (`127.0.0.1:3001`;
    Docker Engine 28 or later keeps it there, an earlier one lets the host's network reach its
-   sign-in page too):
+   sign-in page too, and so can one before 28.3.3 after a firewalld reload):
 
    ```sh
    ssh -L 3001:localhost:3001 dispand.example.com

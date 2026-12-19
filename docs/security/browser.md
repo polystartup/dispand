@@ -140,7 +140,9 @@
 - **The app is reachable only through the reverse proxy**, which terminates TLS and sets
   `X-Real-IP` to the peer it saw, overwriting what the client sent. That header alone is the
   sign-in rate-limit identity, so nothing but the proxy may reach the app's published port 3000
-  (`docs/user/self-hosting/reverse-proxy.md`): anything else reaching it could choose its identity.
+  (`docs/user/self-hosting/reverse-proxy.md`): anything else reaching it could choose its identity. A port published on the loopback is
+  reachable from neighbor hosts on Docker Engine before 28, and after a firewalld reload before
+  28.3.3 (`docs/user/self-hosting/install.md`).
   **Accepted:** a first try over plain HTTP, straight to that port, on a network its operator trusts
   (`docs/user/self-hosting/reverse-proxy.md`, plain HTTP): what people type crosses it unencrypted, and the throttle can be avoided.
 - **File downloads enforce the attachment's current scope and never run in the app's origin.** Each one's bytes are stored under its owner id and attachment id, both ids made
