@@ -239,10 +239,10 @@ export class Connection {
       this.caughtUp();
     });
     // 426: this Dispand speaks a newer protocol; the runner keeps retrying until it is updated. Only
-    // Settings knows the image built for that Dispand (from its commit), so the log points there.
+    // Harnesses › Runners knows the image built for that Dispand (from its commit), so the log points there.
     const outdated = this.options.container
       ? ": Dispand needs another runner image, run the one Harnesses › Runners names (the commands that recreate this container are there)"
-      : ": Dispand needs a newer runner, update it with install.sh --update (the command is in Settings)";
+      : ": Dispand needs a newer runner, update it with install.sh --update (the command is in Harnesses › Runners)";
     ws.on("error", (err) => {
       if (err.message.endsWith(" 503")) refused = true;
       if (err.message.endsWith(" 401")) unauthorized = true;

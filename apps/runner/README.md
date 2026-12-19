@@ -39,7 +39,7 @@ that server is already saved; to pair again (after revoking the runner), delete
 To keep the runner up while you are logged out: `loginctl enable-linger`.
 
 Update: when Dispand speaks a newer runner protocol, it refuses the runner (HTTP 426, logged by
-the runner) and Settings shows it as needing an update, with this command to run on its machine:
+the runner) and Harnesses › Runners shows it as needing an update, with this command to run on its machine:
 
 ```sh
 curl -fsSL https://<server>/runner/install.sh | sh -s -- --update
@@ -491,7 +491,7 @@ process group. Failed sources are attempted only once per request.
 Protocol 24 requires updating runners along with the server. So does protocol 30 (plugin
 servers as runner tools).
 
-## Updating from Settings
+## Updating from Harnesses › Runners
 
 Harnesses › Runners shows **Update available** when an installer-managed runner's
 build differs from this server's downloadable build. Open the runner and choose **Update
