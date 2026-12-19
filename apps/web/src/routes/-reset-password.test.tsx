@@ -46,3 +46,18 @@ test("reset password › too many wrong codes says to wait", async () => {
   await submit("the-code");
   expect((await screen.findByRole("alert")).textContent).toMatch(/Too many attempts/);
 });
+
+test("reset password › sends to setup before the first account, to sign-in where the server doesn't make its accounts, and opens otherwise", () => {
+  const beforeLoad = Route.options.beforeLoad as unknown as (match: { context: { auth: { needsSetup: boolean; enrollsAccounts: boolean } } }) => void;
+  const goes = (needsSetup: boolean, enrollsAccounts: boolean) => {
+    try {
+      beforeLoad({ context: { auth: { needsSetup, enrollsAccounts } } });
+      return "opens";
+    } catch (thrown) {
+      return (thrown as { options: { to: string } }).options.to;
+    }
+  };
+  expect(goes(true, true)).toBe("/setup");
+  expect(goes(false, false)).toBe("/login");
+  expect(goes(false, true)).toBe("opens");
+});
