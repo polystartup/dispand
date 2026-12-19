@@ -967,7 +967,7 @@ const BEFORE_KEYS = [
 /** The fields of a trigger an update shows before and after. */
 const TRIGGER_BEFORE_KEYS = ["name", "instructions", "config", "enabled", "rateCap", "concurrency"] as const;
 
-/** What each creating tool creates (its output's `id`): what `{ "$item": n }` may name, and how a reference reads: "the table item 2 creates". */
+/** What each creating tool creates (its output's `id`): what `{ "$item": n }` may name, and how a reference reads: "the new table “Tasks” (item 3)". */
 export const CREATES: Record<string, (typeof CREATED_KINDS)[number]> = {
   tables_create: "table",
   fields_create: "field",
