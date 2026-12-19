@@ -67,9 +67,9 @@
       }
     },
     "cliNotReported": "{{runner}} n’a pas signalé {{cli}}.",
-    "cliTooOld": "{{cli}} {{version}} est trop ancien pour exécuter des Jobs ou des conversations : mettez-le à jour en version {{min}} ou ultérieure sur {{runner}}, puis actualisez les CLI dans les paramètres du runner.",
+    "cliTooOld": "{{cli}} {{version}} est trop ancien pour exécuter des Jobs ou des conversations : mettez-le à jour en version {{min}} ou ultérieure sur {{runner}}, puis actualisez les CLI dans Harnais › Runners.",
     "codexSignedIn": "Codex {{version}}, connecté.",
-    "codexSignedOut": "Codex {{version}}. Non connecté : lancez `codex login` sur {{runner}}, puis actualisez les CLI dans les paramètres du runner.",
+    "codexSignedOut": "Codex {{version}}. Non connecté : lancez `codex login` sur {{runner}}, puis actualisez les CLI dans Harnais › Runners.",
     "saveFailed": "Impossible d’enregistrer le harnais. Vérifiez les détails et réessayez.",
     "inUse": "Un agent utilise ce harnais. Supprimez ou déplacez d’abord l’agent.",
     "deleteFailed": "Impossible de supprimer le harnais.",
