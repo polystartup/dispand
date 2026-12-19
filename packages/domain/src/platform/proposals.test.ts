@@ -1424,7 +1424,20 @@ test("an item names a field by the name the items before it give it, swapped nam
       config: { kind: "primitive", tableId: table.id, operations: ["updated"], fields: ["Home"] },
     },
   };
-  const id = await approve(s, [rename(home.id, "Spare"), rename(work.id, "Home"), rename(home.id, "Work"), row, watch]);
+  // A trigger turned on watches the fields of its config as it is: named as the items before it leave them too.
+  const asleep = await call(
+    router.triggers.create,
+    {
+      agentId: s.agent.id,
+      name: "Asleep",
+      instructions: "Look.",
+      config: { kind: "primitive", tableId: table.id, operations: ["updated"], fields: [home.id] },
+    },
+    as,
+  );
+  await call(router.triggers.update, { id: asleep.id, enabled: false }, as);
+  const wake = { tool: "triggers_update", input: { id: asleep.id, enabled: true } };
+  const id = await approve(s, [rename(home.id, "Spare"), rename(work.id, "Home"), rename(home.id, "Work"), row, watch, wake]);
   const [stored] = await s.context.db.select().from(proposals).where(eq(proposals.id, id));
   expect(stored!.items[3]!.input).toEqual({ tableId: table.id, values: { [work.id]: "h", [home.id]: "w" } });
   expect(stored!.items[4]!.input).toMatchObject({ config: { fields: [work.id] } });
@@ -1442,10 +1455,11 @@ test("an item names a field by the name the items before it give it, swapped nam
     { [home.id]: "Spare" },
     { [home.id]: "Work", [work.id]: "Home" },
     { [work.id]: "Home" },
+    { [home.id]: "Work" },
   ]);
   // Once made, they are their names.
-  expect(outcomes(await s.tool("proposal_apply", { proposalId: id }))).toEqual(["made", "made", "made", "made", "made"]);
-  expect((await proposalView(s.context.db, s.context.ownerId, id))!.items.map((i) => i.fieldNames)).toEqual(Array(5).fill(undefined));
+  expect(outcomes(await s.tool("proposal_apply", { proposalId: id }))).toEqual(["made", "made", "made", "made", "made", "made"]);
+  expect((await proposalView(s.context.db, s.context.ownerId, id))!.items.map((i) => i.fieldNames)).toEqual(Array(6).fill(undefined));
   expect((await call(router.rows.list, { tableId: table.id }, as)).rows[0]!.values).toMatchObject({ [work.id]: "h", [home.id]: "w" });
   expect((await call(router.tables.get, { id: table.id }, as)).fields.map((f) => [f.id, f.name]).slice(1)).toEqual([
     [home.id, "Work"],

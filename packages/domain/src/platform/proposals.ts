@@ -1234,11 +1234,13 @@ const MAX_ROW_LABEL = 500;
  * then (`FieldWalk`): as it is now, with what the items before it still to be made change. Read in the workspace alone, as
  * any table is by its members; a file only of a table or of `runId`.
  */
-async function cellsOf(db: Db, workspaceId: string, items: ProposalItem[], runId: string | null) {
+async function cellsOf(db: Db, workspaceId: string, items: ProposalItem[], runId: string | null, beforeOf: (item: ProposalItem) => Input | undefined) {
   const valuesOf = (item: ProposalItem) =>
     item.tool === "rows_create" || item.tool === "rows_update" ? (item.input as { values?: Record<string, Cell> } | null)?.values : undefined;
   // The fields the items name by id, a row's included, and those the items made, as they are now.
-  const byId = (item: ProposalItem) => new FieldWalk().namedBy(item).filter((ref): ref is string => typeof ref === "string");
+  // An item names the fields it leaves as they are too: a trigger turned on watches those of its config now.
+  const applied = (item: ProposalItem) => ({ tool: item.tool, input: { ...beforeOf(item), ...(item.input as Input | null) } });
+  const byId = (item: ProposalItem) => new FieldWalk().namedBy(applied(item)).filter((ref): ref is string => typeof ref === "string");
   const ids = [
     ...new Set(
       items.flatMap((item) => [
@@ -1269,7 +1271,7 @@ async function cellsOf(db: Db, workspaceId: string, items: ProposalItem[], runId
       const values = valuesOf(item);
       const { tableId } = item.input as { tableId?: unknown };
       const then = Object.fromEntries(
-        walk.namedBy(item).flatMap((ref) => {
+        walk.namedBy(applied(item)).flatMap((ref) => {
           const now = typeof ref === "string" ? found.get(ref) : undefined;
           const at = typeof ref === "string" && now ? walk.fieldOf(ref, now, toMake) : null;
           return typeof ref === "string" && now && at && at.name !== now.name ? [[ref, at.name]] : [];
@@ -1345,7 +1347,7 @@ function itemView(item: ProposalItem, before: Record<string, unknown> | undefine
  */
 export async function itemsView(db: Db, workspaceId: string, items: ProposalItem[], person: { runId?: string } | null = {}) {
   const beforeOf = await beforesOf(db, workspaceId, items);
-  const card = person ? await cellsOf(db, workspaceId, items, person.runId ?? null) : null;
+  const card = person ? await cellsOf(db, workspaceId, items, person.runId ?? null, beforeOf) : null;
   const wanted = new Map<ProposalName["kind"], Set<string>>();
   for (const [kind, ids] of items.flatMap((item) => pointsAt(item, beforeOf(item)))) wanted.set(kind, new Set([...(wanted.get(kind) ?? []), ...ids]));
   const names: Record<string, ProposalName> = {};
