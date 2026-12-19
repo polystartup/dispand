@@ -132,7 +132,8 @@
   `DISPAND_SETUP_CODE` if it leaked. As with setup, anyone who reaches the app can delay resets for 15
   minutes by sending wrong codes.
 - **No password reset by e-mail on a self-hosted install.** Better Auth's `/request-password-reset` is
-  refused unless the edition gives `createAuth` a `sendResetPassword` (an edition that sends e-mail):
+  refused unless the edition gives `createAuth` a `sendResetPassword` (an edition that sends e-mail and verifies every
+  account's address before making it, since the link goes to whoever reads that mailbox):
   then the link goes only to the account's address, and a reset through it ends the person's sessions.
 - **The app is reachable only through the reverse proxy**, which terminates TLS and sets
   `X-Real-IP` to the peer it saw, overwriting what the client sent. That header alone is the

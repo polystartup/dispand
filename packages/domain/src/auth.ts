@@ -21,7 +21,8 @@ export type AuthOptions = {
   rateLimitStorage?: BetterAuthRateLimitStorage;
   /**
    * Sends a password reset link (`/request-password-reset`), for an edition that sends e-mail; a reset then ends the
-   * person's sessions. Unset, as on a self-hosted install, the request is refused (Better Auth's `RESET_PASSWORD_DISABLED`).
+   * person's sessions. Only for an edition that verifies each account's address before it exists: the link goes to whoever reads
+   * that mailbox. Unset, as on a self-hosted install, the request is refused (Better Auth's `RESET_PASSWORD_DISABLED`).
    */
   sendResetPassword?: NonNullable<BetterAuthOptions["emailAndPassword"]>["sendResetPassword"];
   /**
