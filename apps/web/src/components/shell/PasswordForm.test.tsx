@@ -37,9 +37,12 @@ test("PasswordForm › a 400 means the current password is wrong, and the fields
   expect(screen.getByLabelText<HTMLInputElement>("New password").value).toBe("new-password");
 });
 
-test("PasswordForm › a new password under 8 characters isn't sent", async () => {
+test("PasswordForm › a new password under 8 or over 128 characters isn't sent, nor cut", async () => {
   await fill("old-password", "short");
-  expect((await screen.findByRole("alert")).textContent).toBe("Use at least 8 characters.");
+  expect((await screen.findByRole("alert")).textContent).toBe("Use 8 to 128 characters.");
+  cleanup();
+  await fill("old-password", "x".repeat(129));
+  expect((await screen.findByRole("alert")).textContent).toBe("Use 8 to 128 characters.");
   expect(changePassword).not.toHaveBeenCalled();
 });
 

@@ -45,9 +45,9 @@ export function PasswordForm() {
         const form = new FormData(e.currentTarget);
         const next = form.get("newPassword") as string;
         setError(null);
-        // Checked here so that a 400 from the server means the current password was wrong.
-        if (next.length < MIN) {
-          setError(t("password.tooShort"));
+        // Checked here so that a 400 from the server means the current password was wrong. No maxLength: a longer pasted password would be cut, not refused.
+        if (next.length < MIN || next.length > MAX) {
+          setError(t("password.length"));
           return;
         }
         setBusy(true);
@@ -65,11 +65,11 @@ export function PasswordForm() {
       <label className="block text-[13px] font-medium text-muted">
         {t("password.current")}
         {/* eslint-disable-next-line jsx-a11y/no-autofocus -- focus moves into the fields just opened */}
-        <Input name="currentPassword" type="password" autoComplete="current-password" maxLength={MAX} required autoFocus className="mt-1.5" />
+        <Input name="currentPassword" type="password" autoComplete="current-password" required autoFocus className="mt-1.5" />
       </label>
       <label className="block text-[13px] font-medium text-muted">
         {t("password.new")}
-        <Input name="newPassword" type="password" autoComplete="new-password" maxLength={MAX} required aria-describedby={hintId} className="mt-1.5" />
+        <Input name="newPassword" type="password" autoComplete="new-password" required aria-describedby={hintId} className="mt-1.5" />
       </label>
       <p id={hintId} className="text-[13px] text-muted">
         {t("password.hint")}
