@@ -10,7 +10,7 @@ import { List } from "./parts.tsx";
 type Limit = { id: string; name: string; maxWorking: number; working: number; queued: number };
 
 /** One harness's limit: what works and waits now, and the limit, changed in place. */
-function LimitRow({ limit }: { limit: Limit }) {
+function LimitRow({ limit, manages }: { limit: Limit; manages: boolean }) {
   const { t } = useTranslation("harnesses");
   const format = useFormat();
   const [value, setValue] = useState(String(limit.maxWorking));
@@ -30,33 +30,37 @@ function LimitRow({ limit }: { limit: Limit }) {
         <span className="block truncate text-[15px] font-medium">{limit.name}</span>
         <span className="block text-[13px] text-muted">{t("limits.status", { working: limit.working, queued: limit.queued })}</span>
       </span>
-      <form
-        className="flex items-center gap-2"
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (valid) save.mutate({ id: limit.id, maxWorking: n }, { onSuccess: () => setEditing(false) });
-        }}
-      >
-        <label htmlFor={inputId} className="text-[13px] text-muted">
-          {t("limits.atOnce")}
-        </label>
-        <Input
-          id={inputId}
-          type="number"
-          min={1}
-          max={100}
-          value={value}
-          onChange={(e) => {
-            setEditing(true);
-            setValue(e.target.value);
+      {manages ? (
+        <form
+          className="flex items-center gap-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (valid) save.mutate({ id: limit.id, maxWorking: n }, { onSuccess: () => setEditing(false) });
           }}
-          aria-invalid={!valid}
-          className="w-20"
-        />
-        <Button type="submit" variant="outline" disabled={!valid || n === limit.maxWorking || save.isPending}>
-          {t("limits.save")}
-        </Button>
-      </form>
+        >
+          <label htmlFor={inputId} className="text-[13px] text-muted">
+            {t("limits.atOnce")}
+          </label>
+          <Input
+            id={inputId}
+            type="number"
+            min={1}
+            max={100}
+            value={value}
+            onChange={(e) => {
+              setEditing(true);
+              setValue(e.target.value);
+            }}
+            aria-invalid={!valid}
+            className="w-20"
+          />
+          <Button type="submit" variant="outline" disabled={!valid || n === limit.maxWorking || save.isPending}>
+            {t("limits.save")}
+          </Button>
+        </form>
+      ) : (
+        <span className="text-[13px] text-muted">{t("limits.max", { max: limit.maxWorking })}</span>
+      )}
       {!valid && (
         <p role="alert" className="w-full text-[13px] text-danger">
           {t("checkpoint.range", { min: format.number(1), max: format.number(100) })}
@@ -75,7 +79,7 @@ function LimitRow({ limit }: { limit: Limit }) {
  * How many sessions of each harness may work on a turn at once: set it from what the
  * subscription or key behind the harness allows. Past it, Jobs wait their turn, never dropped.
  */
-export function HarnessLimits() {
+export function HarnessLimits({ manages }: { manages: boolean }) {
   const { t } = useTranslation("harnesses");
   const limits = useQuery(orpc.harnesses.limits.queryOptions({ refetchInterval: 5000 }));
   if (!limits.data?.length) return null;
@@ -87,9 +91,10 @@ export function HarnessLimits() {
       <p className="mb-3 text-[13px] text-muted">{t("limits.text")}</p>
       <List>
         {limits.data.map((l) => (
-          <LimitRow key={l.id} limit={l} />
+          <LimitRow key={l.id} limit={l} manages={manages} />
         ))}
       </List>
+      {!manages && <p className="mt-3 text-[13px] text-muted">{t("managersChange")}</p>}
     </section>
   );
 }

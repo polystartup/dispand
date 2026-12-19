@@ -19,7 +19,7 @@ test("strict permissions show off by default, say what each mode binds, and turn
   fake.workspace.setStrictPermissions.mockResolvedValue({ strict: true });
   render(
     <QueryClientProvider client={createQueryClient({ defaultOptions: { queries: { retry: false } } })}>
-      <StrictPermissions />
+      <StrictPermissions manages />
     </QueryClientProvider>,
   );
   const box = await screen.findByRole<HTMLInputElement>("checkbox", { name: /Enable strict permissions/ });
@@ -29,4 +29,16 @@ test("strict permissions show off by default, say what each mode binds, and turn
   await userEvent.setup().click(box);
   expect(fake.workspace.setStrictPermissions.mock.calls[0]![0]).toEqual({ strict: true });
   await vi.waitFor(() => expect(box.checked).toBe(true));
+});
+
+test("a member reads whether strict permissions are on, with no checkbox, and that managers change them", async () => {
+  fake.workspace.strictPermissions.mockResolvedValue({ strict: true });
+  render(
+    <QueryClientProvider client={createQueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <StrictPermissions manages={false} />
+    </QueryClientProvider>,
+  );
+  await screen.findByText("Strict permissions are on.");
+  expect(screen.queryByRole("checkbox")).toBeNull();
+  screen.getByText("Managers change these.");
 });

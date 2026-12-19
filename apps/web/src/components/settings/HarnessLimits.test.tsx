@@ -13,10 +13,10 @@ afterEach(() => {
   vi.resetAllMocks();
 });
 
-const mount = () =>
+const mount = (manages = true) =>
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-      <HarnessLimits />
+      <HarnessLimits manages={manages} />
     </QueryClientProvider>,
   );
 
@@ -37,4 +37,15 @@ test("each harness shows what works and waits, and its limit changes in place", 
   await user.type(input, "8");
   await user.click(screen.getByRole("button", { name: "Save" }));
   expect(fake.harnesses.setLimit.mock.calls[0]![0]).toEqual({ id: "harness_1", maxWorking: 8 });
+});
+
+test("a member reads each harness's limit as text, with no field to change it", async () => {
+  fake.harnesses.limits.mockResolvedValue([
+    { id: "harness_1", name: "Claude", type: "cli", kind: "claude-code", model: null, runner: null, maxWorking: 5, working: 2, queued: 1 },
+  ]);
+  mount(false);
+  expect(await screen.findByText("At most 5 at once")).toBeTruthy();
+  expect(screen.queryByLabelText("At most at once")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
+  screen.getByText("Managers change these.");
 });

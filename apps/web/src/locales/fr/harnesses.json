@@ -276,21 +276,28 @@
   },
   "filesLimit": {
     "title": "Fichiers",
-    "text": "La place que peuvent prendre en tout, sur le disque de cette installation, les fichiers que renvoient les outils des agents et ceux de vos tables. Au-delà, les fichiers d’un résultat d’outil sont refusés et l’agent apprend pourquoi ; les fichiers déjà gardés restent.",
+    "text": "La place que peuvent prendre en tout, dans tous les espaces de travail de votre organisation, les fichiers que renvoient les outils des agents et ceux de vos tables. Au-delà, les fichiers d’un résultat d’outil sont refusés et l’agent apprend pourquoi ; les fichiers déjà gardés restent.",
     "before": "Garder au plus",
     "after": "Mio de fichiers",
     "save": "Enregistrer",
-    "range": "Un nombre entier de {{min}} à {{max}}"
+    "range": "Un nombre entier de {{min}} à {{max}}",
+    "current": "Au plus {{mib}} Mio de fichiers.",
+    "unlimited": "Aucune limite sur les fichiers.",
+    "ownerChanges": "Le propriétaire de l’organisation modifie ce réglage."
   },
+  "managersChange": "Les gestionnaires modifient ces réglages.",
   "strict": {
     "title": "Autorisations",
     "label": "Activer les autorisations strictes",
+    "isOn": "Les autorisations strictes sont activées.",
+    "isOff": "Les autorisations strictes sont désactivées.",
     "off": "Désactivées, un choix mémorisé pour les exécutions futures (une approbation gardée pour toutes les exécutions futures, une action qu’un agent exécute sans demander) vaut tant que son outil n’est pas déplacé vers une autre adresse ou un autre transport.",
     "on": "Activées, il ne vaut en plus que tant que l’outil liste les mêmes actions avec les mêmes schémas, que son plugin reste au même commit, que les fichiers de sa compétence et la configuration de son agent n’ont pas changé, et que l’outil répond à sa liste : sinon la question vous est reposée. Les activer fait reposer la question pour les choix mémorisés pendant qu’elles étaient désactivées."
   },
   "limits": {
     "status": "{{working}} en cours · {{queued}} en attente",
     "atOnce": "Au plus en même temps",
+    "max": "Au plus {{max}} en même temps",
     "save": "Enregistrer",
     "title": "Sessions simultanées",
     "text": "Combien de sessions de chaque harnais peuvent travailler en même temps. Au-delà, les Jobs attendent leur tour ; aucun n’est abandonné. L’augmenter laisse les agents dépenser plus."
