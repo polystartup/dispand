@@ -280,7 +280,7 @@
     "before": "Keep at most",
     "after": "MiB of files",
     "save": "Save",
-    "range": "A whole number from {{min}} to {{max}}",
+    "range": "A whole number, {{min}} or more",
     "current": "At most {{mib}} MiB of files.",
     "unlimited": "No limit on files.",
     "ownerChanges": "The organization's owner changes this."
