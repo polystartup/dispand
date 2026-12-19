@@ -143,6 +143,8 @@ const resetPassword = base
   .input(z.object({ email: z.email(), setupCode: z.string().max(256), password: z.string().min(8).max(128) }))
   .handler(async ({ input, context }) => {
     checkSetupCode(context, input.setupCode);
+    // Only where the password, the sessions and the Audit rows can commit together, as for first-run setup.
+    if (context.authDb !== context.db) throw new ORPCError("FORBIDDEN", message("auth.setupRefused"));
     // Hashed whether or not the account exists, so the time taken doesn't say either.
     const password = await (await context.auth.$context).password.hash(input.password);
     const [person] = await inScope(SYSTEM, () => context.authDb.select({ id: user.id }).from(user).where(eq(user.email, input.email.toLowerCase())));
