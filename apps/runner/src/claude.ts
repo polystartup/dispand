@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
 import {
+  AbortError,
   type CanUseTool,
   type HookCallback,
   createSdkMcpServer,
@@ -984,7 +985,7 @@ export async function readToEnd(ctx: {
   finish: (event: HarnessEvent) => void;
   /** The session's id, which its log line names. */
   sessionId: string;
-  /** Held: stopped, its input closes once its cut turn has ended. Finished: it has its last event, so the abort that follows is ours, not a failure. */
+  /** Held: stopped, its input closes once its cut turn has ended. Finished: it has its last event, so the SDK's abort that follows is ours, not a failure. */
   state: Pick<ClaudeState, "held" | "finished">;
 }) {
   const { q, read, input, questions, finish, sessionId, state } = ctx;
@@ -996,7 +997,7 @@ export async function readToEnd(ctx: {
     if (!input.isClosed()) finish({ type: "error", message: "the CLI exited before the session finished" });
   } catch (err) {
     // Stopped once held, the input closed: the SDK's iterator then throws after the cut turn's error result, which fails nothing.
-    if (!state.finished && !(state.held && input.isClosed())) finish(failure("claude", err, sessionId));
+    if (!(state.finished && err instanceof AbortError) && !(state.held && input.isClosed())) finish(failure("claude", err, sessionId));
   } finally {
     input.close();
     questions.endAll();

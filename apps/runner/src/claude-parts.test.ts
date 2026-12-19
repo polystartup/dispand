@@ -1,4 +1,4 @@
-import type { CanUseTool, HookCallback, McpServerConfig, SDKMessage } from "@anthropic-ai/claude-agent-sdk";
+import { AbortError, type CanUseTool, type HookCallback, type McpServerConfig, type SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import type { ClaudeSessionStart } from "@dispand/runner-protocol";
 import { expect, onTestFinished, test, vi } from "vitest";
 import { permissionBoundary } from "./boundary.ts";
@@ -281,19 +281,25 @@ test("held and stopped, the SDK's throw once the input closes after the cut turn
   expect(finish).toHaveBeenCalledOnce();
 });
 
-test("the abort that follows the session's last event is no failure and is not logged", async () => {
+test("once the session has its last event, the SDK's abort is no failure and is not logged; any other error still is", async () => {
   const logged = vi.spyOn(console, "error").mockImplementation(() => {});
   onTestFinished(() => logged.mockRestore());
-  const finish = vi.fn();
-  await readToEnd({
-    q: stream([result()], { thrown: new Error("Operation aborted") }),
-    read: vi.fn(),
-    input: { isClosed: () => false, close: vi.fn() },
-    questions: { endAll: vi.fn() },
-    finish,
-    sessionId: "ses_1",
-    state: { held: false, finished: true },
-  });
-  expect(finish).not.toHaveBeenCalled();
+  const run = (thrown: unknown) => {
+    const finish = vi.fn();
+    const done = readToEnd({
+      q: stream([result()], { thrown }),
+      read: vi.fn(),
+      input: { isClosed: () => false, close: vi.fn() },
+      questions: { endAll: vi.fn() },
+      finish,
+      sessionId: "ses_1",
+      state: { held: false, finished: true },
+    });
+    return done.then(() => finish);
+  };
+  expect(await run(new AbortError("Operation aborted"))).not.toHaveBeenCalled();
   expect(logged).not.toHaveBeenCalled();
+  // A terminal write that failed (a full disk) is an error of its own: it stays in the log.
+  expect(await run(new Error("ENOSPC"))).toHaveBeenCalledOnce();
+  expect(logged).toHaveBeenCalledWith("dispand-runner: session ses_1: Claude Code stopped with an error:", "ENOSPC");
 });
