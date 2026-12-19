@@ -114,6 +114,8 @@
       "restored": "Page remise à une version précédente"
     },
     "plugin": {
+      "installed": "Plugin installé",
+      "uninstalled": "Plugin désinstallé",
       "decided": "Modification de plugin décidée",
       "nativeGranted": "Plugins natifs accordés à un agent",
       "nativeApproved": "Révision native d’un plugin approuvée",
@@ -211,6 +213,13 @@
     "runnerName": "Runner",
     "triggerName": "Déclencheur",
     "skillName": "Compétence",
+    "pluginName": "Plugin",
+    "skills": "Compétences",
+    "tools": "Outils",
+    "agents": "Agents",
+    "tables": "Tables",
+    "triggers": "Déclencheurs",
+    "kept": "Gardés en propre",
     "toolName": "Outil",
     "tableName": "Table",
     "field": "Champ",

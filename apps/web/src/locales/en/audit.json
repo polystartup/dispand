@@ -114,6 +114,8 @@
       "restored": "Page put back to an earlier version"
     },
     "plugin": {
+      "installed": "Plugin installed",
+      "uninstalled": "Plugin uninstalled",
       "decided": "Plugin change decided",
       "nativeGranted": "Native plugins granted to an agent",
       "nativeApproved": "Native revision of a plugin approved",
@@ -211,6 +213,13 @@
     "runnerName": "Runner",
     "triggerName": "Trigger",
     "skillName": "Skill",
+    "pluginName": "Plugin",
+    "skills": "Skills",
+    "tools": "Tools",
+    "agents": "Agents",
+    "tables": "Tables",
+    "triggers": "Triggers",
+    "kept": "Kept as their own",
     "toolName": "Tool",
     "tableName": "Table",
     "field": "Field",

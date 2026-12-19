@@ -1,14 +1,14 @@
 import { execFileSync } from "node:child_process";
 import { inEnglish } from "./test-notes.ts";
 import { call } from "@orpc/server";
-import { eq } from "drizzle-orm";
+import { asc, eq, inArray } from "drizzle-orm";
 import { expect, test } from "vitest";
 import { ELEMENT_FIELDS } from "./overrides.ts";
 import { skillFileUpstream } from "../db/schema.ts";
 import { audit, messages, plugins as pluginsTable, questions, runs as runsTable, skillFiles, skillPackages, skillPackageTools, tools } from "../db/schema.ts";
 import { newId } from "../ids.ts";
 import { router } from "../rpc/router.ts";
-import { runnerWithClis, jobIdentity, jobStepOf, ownerContext } from "../runners/test-support.ts";
+import { failingAudit, runnerWithClis, jobIdentity, jobStepOf, ownerContext } from "../runners/test-support.ts";
 import { BUILT_IN_MARKETPLACES } from "./marketplace.ts";
 import { marketplaceUrl, packageName } from "./marketplace-procedures.ts";
 import { fixtureRepo, lawFirm, lawFirmMarket, removePlugin, skillMd, updatePlugin, installReviewed } from "./test-support.ts";
@@ -1482,4 +1482,60 @@ test("a skill package kept at uninstall is its owner's own: nothing of it is a p
   expect((await view()).files.every((f) => f.overridden === null)).toBe(true);
   expect(await ctx.db.select().from(skillFileUpstream)).toEqual([]);
   remove();
+});
+
+test("an install and an uninstall each leave one row naming the counts, in their transaction", async () => {
+  const ctx = await context();
+  const fx = await toolPlugin();
+  try {
+    const market = await call(router.marketplaces.add, { url: fx.repo.url }, { context: ctx });
+    const h = await harness(ctx);
+    const input = {
+      marketplaceId: market.id,
+      entryName: "github",
+      skills: ["review"],
+      mcpServers: ["github"],
+      agents: ["reviewer"],
+      harnessId: h.id,
+      settings: { github: { GITHUB_TOKEN: "s3cret-token" } },
+    };
+    const rows = async () =>
+      (
+        await ctx.db
+          .select()
+          .from(audit)
+          .where(inArray(audit.action, ["plugin.installed", "plugin.uninstalled"]))
+          .orderBy(asc(audit.at), asc(audit.id))
+      ).map((r) => [r.action, r.resourceType, r.ownerId, r.details]);
+    const held = async () => (await ctx.db.select({ id: pluginsTable.id }).from(pluginsTable)).length;
+    const failing = failingAudit(ctx.db, "plugin.installed");
+    try {
+      await expect(installReviewed(ctx, input)).rejects.toThrow("plugin.installed not written");
+    } finally {
+      failing.mockRestore();
+    }
+    expect(await held()).toBe(0);
+    const { pluginId, toolIds, agentIds } = await installReviewed(ctx, input);
+    const [pkg] = await ctx.db.select({ id: skillPackages.id }).from(skillPackages).where(eq(skillPackages.pluginId, pluginId));
+    expect(await rows()).toEqual([["plugin.installed", "plugin", ctx.ownerId, { pluginName: "github", skills: 1, tools: 1, agents: 1 }]]);
+    expect(JSON.stringify(await rows())).not.toContain("s3cret");
+
+    const gone = failingAudit(ctx.db, "plugin.uninstalled");
+    try {
+      await expect(removePlugin(ctx, pluginId, { remove: [toolIds[0]!, agentIds[0]!, pkg!.id] })).rejects.toThrow("plugin.uninstalled not written");
+    } finally {
+      gone.mockRestore();
+    }
+    expect(await held()).toBe(1);
+    expect(await ctx.db.select({ id: tools.id }).from(tools).where(eq(tools.pluginId, pluginId))).toHaveLength(1);
+    await removePlugin(ctx, pluginId, { remove: [toolIds[0]!, agentIds[0]!, pkg!.id] });
+    expect((await rows()).at(-1)).toEqual([
+      "plugin.uninstalled",
+      "plugin",
+      ctx.ownerId,
+      { pluginName: "github", skills: 1, tools: 1, agents: 1, tables: 0, triggers: 0, kept: 0 },
+    ]);
+  } finally {
+    await fx.remove();
+  }
 });

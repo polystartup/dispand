@@ -68,6 +68,8 @@ export const AUDIT_ACTIONS = [
   "page.deleted",
   "page.used",
   "page.restored",
+  "plugin.installed",
+  "plugin.uninstalled",
   "plugin.decided",
   "plugin.nativeGranted",
   "plugin.nativeApproved",
@@ -207,6 +209,8 @@ export const AuditDetails = z
     runnerName: name,
     triggerName: name,
     toolName: name,
+    /** A plugin's name as it was then. */
+    pluginName: name,
     /** A skill package's name. */
     skillName: name,
     tableName: name,
@@ -249,6 +253,13 @@ export const AuditDetails = z
     format: kind,
     /** A harness's limit of sessions working at once, after a change of it (`harness.updated`). */
     maxWorking: n,
+    /** What a plugin's install made and its uninstall removed, by kind (`plugin.installed`, `plugin.uninstalled`), and what the uninstall kept as the owner's own. */
+    skills: n,
+    tools: n,
+    agents: n,
+    tables: n,
+    triggers: n,
+    kept: n,
     item: n,
     items: n,
     jobs: n,
