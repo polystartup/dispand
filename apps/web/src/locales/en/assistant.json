@@ -81,7 +81,7 @@
   "otherProvider": "This doesn't look like an {{provider}} key. Pick its provider.",
   "connectFailed": "Could not connect this key. Try again.",
   "managerConnects": "A workspace manager connects the AI model {{assistant}} uses.",
-  "askManager": "Ask a workspace manager to add one in Settings › Harnesses. This page moves on by itself once they do.",
+  "askManager": "Ask a workspace manager to add one in Harnesses. This page moves on by itself once they do.",
   "modelsFailed": "Could not load this workspace's models.",
   "starting": "Starting {{assistant}}…",
   "notStarted": "Your model is connected, but {{assistant}} didn't start.",

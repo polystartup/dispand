@@ -89,7 +89,7 @@
     "workflows": "Workflows",
     "workflow": "Workflow: {{name}}",
     "workflowForm": "Workflow form",
-    "noWorkflows": "Create a workflow first, in <go>Settings → Workflows</go>.",
+    "noWorkflows": "Create a workflow first, in <go>Workflows</go>.",
     "workflowsFailed": "Could not load the workflows. Close this and try again.",
     "data": "Data",
     "grid": "Grid",

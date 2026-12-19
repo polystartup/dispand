@@ -181,7 +181,7 @@ written by the supervisor and mounted read-only in its worker, that session's fo
   The runner reports the names to Dispand (never the commands or `env`), and these are the
   only commands it ever starts for a session's tools. Dispand's tool catalog shows the
   snippet for its runner entries. Restart the runner after adding one, then add it in
-  Dispand (Settings → Tools → Add runner tool) by picking this runner.
+  Dispand (Plugins › Tools › Add runner tool) by picking this runner.
 
   A server may also have `pollable`: the actions Dispand's polls may call besides those the
   server itself marks read-only. Polls call the read-only ones without it; `"pollable": []`
@@ -276,7 +276,7 @@ never one a CLI reads as configuration (`.claude`, `.codex`, `.mcp.json`, `CLAUD
 the agent's per-action permissions in every session mode: Run actions proceed, Ask actions ask
 each time, with an option to remember the permission for the agent. Other MCP tools ask each
 time outside `bypassPermissions`. Codex servers use `default_tools_approval_mode: "prompt"`
-so read-only hints cannot skip these checks. Listing a runner tool's actions (`tool.discover`, from Settings → Tools) starts its
+so read-only hints cannot skip these checks. Listing a runner tool's actions (`tool.discover`, from Plugins › Tools) starts its
 server from your home folder with an MCP client's default environment plus its `env`, its
 stderr dropped, and stops it again (at most 30 s); its `env` values are redacted from the list.
 Runner action denials in protocol 18 are enforced before automatic grants, bypass, or owner
@@ -493,7 +493,7 @@ servers as runner tools).
 
 ## Updating from Settings
 
-Settings → Harnesses → Runners shows **Update available** when an installer-managed runner's
+Harnesses › Runners shows **Update available** when an installer-managed runner's
 build differs from this server's downloadable build. Open the runner and choose **Update
 runner**. It runs the existing `install.sh --update` in a transient systemd user unit, keeps
 local configuration and pairing, then restarts; live sessions resume on reconnect.

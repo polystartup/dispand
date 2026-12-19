@@ -271,7 +271,7 @@
         "3": "Une fois le runner connecté, choisissez Claude Code ou Codex."
       },
       "runnerAway": {
-        "1": "Vérifiez que la machine est allumée et en ligne. Réglages › Runners indique laquelle.",
+        "1": "Vérifiez que la machine est allumée et en ligne. Harnais › Runners indique laquelle.",
         "2": "Relancez son runner, comme vous l’aviez lancé la première fois."
       },
       "set-up": {

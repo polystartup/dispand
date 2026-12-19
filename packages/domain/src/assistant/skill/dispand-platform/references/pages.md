@@ -1,7 +1,7 @@
 # Making a page
 
 A page is a small tool of the workspace's own: a calculator, a checklist, a reference people open
-from their sidebar or from Settings › Pages. You write it as one self-contained HTML document, a
+from their sidebar or from Pages. You write it as one self-contained HTML document, a
 person approves it, and then every member of the workspace can open it.
 
 1. Agree on what the page is for and who will use it. Keep it to one job.
