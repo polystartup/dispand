@@ -10,6 +10,7 @@ import { inScope, SYSTEM } from "../db/scope.ts";
 import { message } from "../messages/index.ts";
 import { orgOwnerProcedure } from "../rpc/context.ts";
 import { authorizeOrganization } from "./authorize.ts";
+import { DisplayName } from "./lifecycle.ts";
 import { removeAssignments } from "./people.ts";
 import { inviteToWorkspaces } from "./invitations.ts";
 import { endPersonSubscriptions } from "../runners/subscriptions.ts";
@@ -287,8 +288,18 @@ const setRetention = orgOwnerProcedure.input(z.object({ personDays: Days, auditD
   }),
 );
 
+/** Renames the organization, for all its workspaces: its owner's only, never a Job's, and recorded in every workspace. */
+const rename = orgOwnerProcedure.input(z.object({ name: DisplayName })).handler(({ context, input }) =>
+  asOwner(context, async (tx) => {
+    await tx.update(organizations).set({ name: input.name }).where(eq(organizations.id, context.access.organizationId));
+    await auditedEverywhere(tx, context, "workspace.organizationRenamed", {});
+    return { name: input.name };
+  }),
+);
+
 export const organization = {
   directory,
+  rename,
   assign,
   unassign,
   invite: inviteToWorkspaces,

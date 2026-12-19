@@ -8,6 +8,7 @@ import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle, Dia
 import { PageHeader } from "../components/Placeholder.tsx";
 import { DataRetention } from "../components/settings/DataRetention.tsx";
 import { DeletedPeople } from "../components/settings/DeletedPeople.tsx";
+import { Names } from "../components/settings/Names.tsx";
 import { OrganizationPeople } from "../components/settings/OrganizationPeople.tsx";
 import { WorkspaceInvitations } from "../components/settings/WorkspaceInvitations.tsx";
 import { focusOnMount, List } from "../components/settings/parts.tsx";
@@ -49,11 +50,14 @@ function People() {
       ) : !managed.data ? (
         <p role="status">{t("loading")}</p>
       ) : scope ? (
-        <WorkspacePeople
-          key={scope.workspaceId}
-          scope={scope}
-          choices={owned.length > 1 ? owned.map(({ workspaceId, name }) => ({ workspaceId, name })) : undefined}
-        />
+        <>
+          <Names workspaceName={scope.workspaceName} organizationName={scope.organizationName} owner={current?.role === "owner"} />
+          <WorkspacePeople
+            key={scope.workspaceId}
+            scope={scope}
+            choices={owned.length > 1 ? owned.map(({ workspaceId, name }) => ({ workspaceId, name })) : undefined}
+          />
+        </>
       ) : (
         <p>{t("people.unavailable")}</p>
       )}

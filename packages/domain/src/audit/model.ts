@@ -83,6 +83,7 @@ export const AUDIT_ACTIONS = [
   "workspace.personPurged",
   "workspace.personRestored",
   "workspace.retentionChanged",
+  "workspace.organizationRenamed",
   "workspace.strictPermissionsSwitched",
   "workspace.contentRemoved",
   "workspace.invited",
