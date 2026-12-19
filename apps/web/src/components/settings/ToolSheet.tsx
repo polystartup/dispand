@@ -34,7 +34,7 @@ type Props = {
 };
 
 /** Why a tools procedure refused, when it says; else `fallback`. */
-export const errorMessage = (e: unknown, fallback: string) => refusal(e, fallback, ["BAD_REQUEST", "CONFLICT"]);
+export const errorMessage = (e: unknown, fallback: string) => refusal(e, fallback, ["BAD_REQUEST", "CONFLICT", "FORBIDDEN"]);
 
 /**
  * Only what the person changed since the sheet opened (`opened`): someone else may have changed the rest. What touches

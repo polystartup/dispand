@@ -15,7 +15,7 @@ import { SkillFiles } from "./SkillFiles.tsx";
 import { StemMarks } from "./StemMarks.tsx";
 
 /** Why the server refused (a file's path and what is wrong with it), when it says; else `fallback`. */
-const reason = (e: unknown, fallback: string) => refusal(e, fallback, ["BAD_REQUEST", "NOT_FOUND"]);
+const reason = (e: unknown, fallback: string) => refusal(e, fallback, ["BAD_REQUEST", "NOT_FOUND", "FORBIDDEN"]);
 
 /**
  * The files of a plugin's skill package. A file its owner edits, adds or removes is theirs and
