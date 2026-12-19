@@ -237,8 +237,6 @@ export function Sentence({ item, items, names, orTitle }: { item: Items[number];
   const values: Record<string, unknown> = {
     ...input,
     ...(item.tool === "marketplaces_add" && (item.shown as { url?: string } | undefined)?.url ? { url: (item.shown as { url: string }).url } : {}),
-    // Where a search sends its words, as the server read it when it was proposed.
-    ...(item.tool === "skills_search" ? { directory: (item.shown as { directory?: string } | undefined)?.directory ?? "" } : {}),
   };
   if (typeof input.type === "string" && item.tool.startsWith("fields_")) values.type = fieldType(input.type as FieldType);
   return (
@@ -625,15 +623,6 @@ export function ProposalItems({ proposal, only, label }: { proposal: ProposalVie
                                 </div>
                               ))}
                             </div>
-                          ) : item.tool === "skills_search" && name === "queries" && Array.isArray(value) ? (
-                            // Each search on its own line, exactly as it is sent.
-                            <ul className="flex flex-col gap-1">
-                              {value.map((query, i) => (
-                                <li key={i}>
-                                  <code className="whitespace-pre-wrap break-words rounded bg-hover px-1 font-mono text-[12.5px]">{String(query)}</code>
-                                </li>
-                              ))}
-                            </ul>
                           ) : item.tool.startsWith("agents_") && name === "consults" ? (
                             <Consults value={value} items={proposal.items} names={proposal.names} />
                           ) : item.tool.startsWith("agents_") && (name === "consultMode" || name === "escalateMode") ? (

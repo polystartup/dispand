@@ -33,6 +33,9 @@ const READS = [
   "tools_catalog",
   "plugins_discover",
   "plugins_preview",
+  // It sends words outside, to the directory the server names, without an approval, as we decided: keywords only,
+  // each shown in the conversation (docs/security/plugins.md). It changes nothing but the directory skills it read.
+  "skills_search",
   "plugins_list",
   "questions_list",
   "questions_get",

@@ -57,6 +57,15 @@ export function platformToolCaller(app: () => PlatformApp): ToolCaller {
           label: tool.name,
           spec: { name: "", description: tool.description, inputSchema: z.toJSONSchema(tool.input, { io: "input" }) as Record<string, unknown> },
           ask: false as const,
+          // What the person must read of a call beyond its name (a search's words), from its input as the tool parses it.
+          ...(tool.trace
+            ? {
+                trace: (args: unknown) => {
+                  const parsed = tool.input.safeParse(args ?? {});
+                  return parsed.success ? tool.trace!(parsed.data) : undefined;
+                },
+              }
+            : {}),
         };
         return tool.name === "rows_get" ? recordToolSpec(spec) : spec;
       });

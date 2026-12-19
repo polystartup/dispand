@@ -34,6 +34,7 @@ import { readableRun } from "../workspace/access.ts";
 import { askSteps, askStepsDetails, AskStepsInput, readSetup, SETUP_STEPS_DESCRIPTION } from "./setup-steps.ts";
 import type { SteerKind } from "../engine/steering.ts";
 import { DirectoryError, MAX_QUERIES, searchDirectory, type SearchResult } from "../plugins/skills-directory.ts";
+import { ID } from "@dispand/runner-protocol";
 
 // Which of Dispand's procedures a Job's session gets as tools. By declaration, never by
 // omission: a procedure is a tool only when it is listed here under a bundle, every other one is
@@ -98,6 +99,8 @@ export type PlatformTool = {
    * steers the Job (`engine/steering.ts`), and a Job whose session can't run steered is refused it.
    */
   steers?: SteerKind;
+  /** The call's row in the conversation, from its parsed input, when the person must read more of it than the tool's name. */
+  trace?(input: unknown): string;
 };
 
 /** Whether the Job's rights give the tool: its bundle, or its own rule when it has one. */
@@ -980,37 +983,38 @@ const SearchInput = z.object({
     )
     .min(1)
     .max(MAX_QUERIES)
+    // Every word sent is in the call's row of the conversation (`trace`), which holds a tool event's name.
+    .refine((queries) => searchTrace(queries).length <= ID, `at most ${ID} characters in all, as the conversation shows them: fewer or shorter searches`)
     .describe("A few keywords per kind of work, each a search of its own: code review, release notes"),
 });
-const DIRECTORY_OFF = "The skill directory is turned off on this server: write the agent's instructions yourself";
+export const DIRECTORY_OFF = "The skill directory is turned off on this server: write the agent's instructions yourself";
+/** A search's row in the conversation: every word it sends, each search quoted. */
+// A query holds no `"` or `\`, so its JSON string is the query between quotes.
+const searchTrace = (queries: string[]): string => `skills_search: ${queries.map((q) => JSON.stringify(q)).join(", ")}`;
 
 /**
  * `skills_search`: searches the skill directory (skills.sh unless the server says otherwise) for
- * community skills. It sends words outside, so it runs only on an item of a proposal its person
- * approved, with exactly the words they read; what comes back steers the Job.
+ * community skills. Its words leave the workspace without an approval, as we decided: keywords
+ * only, all shown in the conversation's row of the call. What comes back steers the Job.
  */
 export const SKILLS_SEARCH: PlatformTool = {
   path: "",
   name: "skills_search",
   bundle: "configure",
-  description: `Searches the skill directory for community skills, one search per entry of queries: each result with its name, repository (GitHub's owner/repo, for marketplaces_add), the directory's page, its install count and every scanner's audit. Skills a scanner flags, with fewer than 100 installs, or whose audits can't be read are left out (counted in leftOut). It sends the words outside, so it runs only as an item of an approved proposal: propose it with the exact queries, ask, then call it with them. ${NEEDS_PROPOSAL}`,
+  description:
+    "Searches the skill directory for community skills, one search per entry of queries: each result with its name, repository (GitHub's owner/repo, for marketplaces_add), the directory's page, its install count and every scanner's audit. Skills a scanner flags, with fewer than 100 installs, or whose audits can't be read are left out (counted in leftOut). The words leave the workspace for the directory, and the person sees them in the conversation: only generic words for kinds of work (code review, release notes), never a name, a client, a value or anything else from this conversation or the workspace.",
   input: SearchInput,
   tables: none,
-  grant: true,
   steers: "skill-search",
-  // Where the words go, read when it is proposed: refused while the search is off.
-  shown: async (app) => (app.skillsDirectory ? { directory: app.skillsDirectory.url } : DIRECTORY_OFF),
+  trace: (input) => searchTrace((input as z.infer<typeof SearchInput>).queries),
   details: (input, output) => ({
     queries: (input as z.infer<typeof SearchInput>).queries.length,
     ...(output ? { found: (output as SearchResult).queries.reduce((n, q) => n + q.skills.length, 0) } : {}),
   }),
-  run: async (app, job, input, _rights, approved) => {
-    if (!app.skillsDirectory) return { ok: false, error: DIRECTORY_OFF };
-    // Only to the directory the person read on the card: a setting changed since needs a new approval.
-    if ((approved?.shown as { directory?: string } | undefined)?.directory !== app.skillsDirectory.url)
-      return { ok: false, error: "The skill directory's address changed since this search was approved: propose it again" };
+  run: async (app, job, input) => {
     try {
-      const found = await searchDirectory(app.skillsDirectory, (input as z.infer<typeof SearchInput>).queries);
+      // Refused before the Job is steered while the directory is off (`callPlatformTool`).
+      const found = await searchDirectory(app.skillsDirectory!, (input as z.infer<typeof SearchInput>).queries);
       // What it read is what makes an install from these repositories a community skill (`plugins/community.ts`).
       await recordDirectorySkills(app.db, job.workspaceId, found);
       return { ok: true, output: found };

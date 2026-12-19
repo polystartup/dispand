@@ -2074,7 +2074,7 @@ export const tools = pgTable(
 const bytea = customType<{ data: Uint8Array; driverData: Uint8Array }>({ dataType: () => "bytea" });
 
 /**
- * The skill directory's results a workspace's approved searches read (`skills_search`), latest read per skill: what makes
+ * The skill directory's results a workspace's searches read (`skills_search`), latest read per skill: what makes
  * an install from its repository a community skill (`plugins/community.ts`), and the installs and audits its card shows.
  * `repository` is the repository's identity (`repositoryKey`: `github.com/owner/repo`, lower case), however its address is spelled.
  */

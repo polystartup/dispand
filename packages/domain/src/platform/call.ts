@@ -17,14 +17,12 @@ import {
   approverOf,
   byFieldId,
   createProposal,
-  cutOff,
   issues,
   proposable,
   proposeCall,
   recordInPlugin,
   recordOutcome,
   resolveRefs,
-  SEARCH_SEND_MS,
   takeItem,
   type ItemAt,
 } from "./proposals.ts";
@@ -56,6 +54,7 @@ import {
   SETUP_READINESS,
   SETUP_STEPS,
   SKILLS_SEARCH,
+  DIRECTORY_OFF,
 } from "./tools.ts";
 
 // The one way a Job's session calls Dispand's own procedures, for a cloud session (in process)
@@ -228,10 +227,10 @@ async function attempt(app: PlatformApp, job: JobIdentity, tool: PlatformTool, i
     // Text from outside reaches only a session that can run steered: before an item is taken or anything is fetched.
     // shortcut: a steered CLI start would get the result, but the session that called runs unsteered; until a call can end it first, cloud only.
     if (tool.steers && !(await onCloudHarness(app.db, job.runId))) return refuse("steering-on-cli", STEERING_TOOL_ON_CLI);
+    // Nothing to read while the server turned the directory off: the Job isn't steered for it.
+    if (tool === SKILLS_SEARCH && !app.skillsDirectory) return refuse("off", DIRECTORY_OFF);
     // What changes what agents may do: only as a person approved it for this Job, and once. Any
     // other write uses a matching item too, so what it creates is what later items name.
-    // No later than the claim's `usedAt`: what `cutOff` counts from.
-    const claimedAt = Date.now();
     taken = at || tool.grant || tool.write ? await takeItem(app.db, job, tool.name, parsed.data, at) : null;
     seen.taken = taken;
     if (!taken && at) return refuse("item-used", ITEM_USED);
@@ -250,11 +249,6 @@ async function attempt(app: PlatformApp, job: JobIdentity, tool: PlatformTool, i
     await steer(app, job, tool);
     if (tool.run) {
       const approved = taken ? { by: await approverOf(app.db, taken.proposalId), shown: taken.shown } : undefined;
-      // Right before it runs, a search held up since its claim never sends: past `cutOff`, readers say it can't anymore.
-      if (taken && tool === SKILLS_SEARCH && Date.now() - claimedAt > SEARCH_SEND_MS) {
-        await recordOutcome(app.db, taken, { failed: true });
-        return refuse("cut-off", "The search was held up before it could be sent, so it wasn't: searching again takes a new approval");
-      }
       const result = await tool.run(app, job, parsed.data, rights, approved);
       seen.details = tool.details?.(parsed.data, result.ok ? result.output : undefined);
       const made = result.ok && tool.creates?.id(result.output);
@@ -329,15 +323,13 @@ async function steer(app: PlatformApp, job: JobIdentity, tool: PlatformTool): Pr
  * was made into a refusal.
  */
 async function setupCard(app: PlatformApp, job: JobIdentity, tool: PlatformTool): Promise<void> {
-  // A search sets nothing up, and a page works as soon as it is made.
-  if ((!tool.creates && !tool.grant) || tool.spending || tool === SKILLS_SEARCH || tool === PAGES_BUILD) return;
+  // A page works as soon as it is made.
+  if ((!tool.creates && !tool.grant) || tool.spending || tool === PAGES_BUILD) return;
   await addSetupCard(app, job)
     .then(() => setupAsksAgain(app.db, job.runId))
     .catch((e: unknown) => logError("setup card not added", e, { ref: job.runId }));
   app.engine.attentionChanged(job.workspaceId, job.ownerId);
 }
-
-const CUT_OFF = "The search was cut off before its results came back: its words may have reached the directory. Searching again takes a new approval";
 
 type Outcome = {
   $item: number;
@@ -345,8 +337,6 @@ type Outcome = {
   outcome: "made" | "made before" | "being made" | "refused" | "refused before" | "not made";
   id?: string;
   error?: string;
-  /** A search's results (`skills_search`): what the item was approved for. */
-  output?: unknown;
 };
 
 /**
@@ -371,7 +361,7 @@ function applyProposal(app: PlatformApp, job: JobIdentity, proposalId: string): 
         if (typeof items === "string") return { ok: false, error: items };
         const item = items[index]!;
         // Taken by a call still running (another apply, or a direct call): what comes after it waits for its outcome.
-        if (item.pending && !cutOff(item)) {
+        if (item.pending) {
           outcomes.push({ $item: index, tool: item.tool, outcome: "being made" });
           stopped = `Item ${index + 1} (${item.tool}) is being made by another call`;
           continue;
@@ -380,8 +370,7 @@ function applyProposal(app: PlatformApp, job: JobIdentity, proposalId: string): 
           outcomes.push({
             $item: index,
             tool: item.tool,
-            outcome: item.failed || cutOff(item) ? "refused before" : "made before",
-            ...(cutOff(item) ? { error: CUT_OFF } : {}),
+            outcome: item.failed ? "refused before" : "made before",
             ...(item.createdId ? { id: item.createdId } : {}),
           });
           continue;
@@ -402,7 +391,6 @@ function applyProposal(app: PlatformApp, job: JobIdentity, proposalId: string): 
           tool: item.tool,
           outcome: "made",
           ...(id ? { id } : {}),
-          ...(item.tool === SKILLS_SEARCH.name ? { output: done.output } : {}),
         });
       }
       for (const [index, item] of first.entries()) if (index >= outcomes.length) outcomes.push({ $item: index, tool: item.tool, outcome: "not made" });

@@ -613,6 +613,23 @@ test("a turn shows when it ended beside its answer's Copy, the full time on hove
   expect(document.querySelector("time")).toBeNull();
 });
 
+test("a skill search's row is whole, never clipped, and opens to every word it sent", async () => {
+  const text = 'skills_search: "code review", "release notes"';
+  const queries = '[\n  "code review",\n  "release notes"\n]';
+  const { user } = mount(
+    run([
+      message("m0", "user", "Go", 0),
+      { ...message("m1", "tool", text, 1), args: [{ name: "queries", value: queries }] },
+      message("m2", "assistant", "Done.", 2),
+    ]),
+  );
+  await user.click(screen.getByRole("button", worked));
+  // Nor anything around it, up to the page.
+  for (let el: HTMLElement | null = screen.getByText(text); el; el = el.parentElement) expect(el.className).not.toMatch(/truncate|line-clamp|overflow-hidden/);
+  await user.click(screen.getByText(text).closest("button")!);
+  expect(screen.getByText("queries").nextElementSibling!.textContent).toBe(queries);
+});
+
 test("words with no work before them have no line", () => {
   mount(run([message("m0", "user", "Hi", 0), message("m1", "assistant", "Hello", 1)]));
   expect(screen.queryByRole("button", worked)).toBeNull();

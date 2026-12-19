@@ -34,21 +34,24 @@
   dir, nor another session's folder, and the server names neither. The supervisor removes it once
   the runtime confirms the worker gone. Native installations (Skillshare) are the bare install's
   alone: in a worker every package is written as files, and no alias resolves to a native one.
-- **Community skills come from the skill directory as third-party text: searched only with the
-  words a person approved, scanned, pinned, and steering.** The directory is a server setting
+- **Community skills come from the skill directory as third-party text: searched with a few
+  keywords shown in the conversation, scanned, pinned, and steering.** The directory is a server setting
   (`DISPAND_SKILLS_DIRECTORY`): skills.sh when unset, off when set empty, an https address with no
   credentials otherwise, checked when the server starts. In production it is reached through the
   tools' fetch, which never connects to Dispand's own addresses, and no redirect is followed
-  (`plugins/skills-directory.ts`). `skills_search` sends words outside, so it is a proposal item
-  (`grant`): it runs only on an item a person approved, with exactly the words the card showed
-  them, once, and only to the directory's address read when it was proposed (a setting changed
-  since needs a new approval). A search starts within a minute of its claim or is refused unsent
-  (`SEARCH_SEND_MS`); one still pending five minutes after its claim was cut off (a restart) and
-  reads as failed (`cutOff`), its outcome saying the words may have reached the directory. It is
-  never taken again: searching again takes a new approval (`platform/skills-search.test.ts`). A search is a proposal of its own, all its queries in one item, and a
-  query holds only letters, digits (any script, NFKC-normalized), plain spaces and a few ASCII signs,
-  none invisible. Lookalike letters of different scripts (a Latin and a Cyrillic "a") are not
-  told apart on the card: we accept that, as the words are the agent's own and short. The directory's answers are
+  (`plugins/skills-directory.ts`). `skills_search` sends words outside without an approval, as we
+  decided: an agent with `configure` calls it as any read, steered or not, and its words reach the
+  directory before anyone reads them. We accept that, as the words are few, generic and shown: a
+  query holds only letters, digits (any script, NFKC-normalized), plain spaces and a few ASCII
+  signs, none invisible, and every word a call sends is in its row of the conversation
+  (`trace`: its name, built from the queries as sent), which holds 200 characters, so a call with more is refused
+  (`platform/skills-search.test.ts`). Opened, the row also shows what the call was given as the model wrote it
+  (`args`, cut as every call's are): the name, not that, is what shows every word sent. Both are the conversation's content, never Audit, telemetry or logs, and retention clears them with the rest of it. That they are generic is the agent's instruction (the
+  tool's description and the platform skill: words for kinds of work, never a name, a value or
+  anything else from the conversation or the workspace), not a check. They go only to the
+  directory the server names, read at each call; with it off, the call is refused before the Job
+  is steered. Lookalike letters of different scripts (a Latin and a Cyrillic "a") are not told
+  apart in the row: we accept that, as the words are the agent's own and short. The directory's answers are
   parsed to a fixed shape with capped sizes and a capped time; only skills on a GitHub repository
   (`owner/repo`) with at least 100 installs are kept, and a skill any scanner flags (a verdict
   other than a pass, or a medium or higher risk) is dropped, as is one whose audits can't be read:
@@ -63,7 +66,7 @@
   change from then on, and a Job on a CLI harness is refused them. Its Audit row and telemetry
   count searches and results, never the words or what came back.
 - **A community skill is marked at its source, and every Job of an agent carrying it is steered.**
-  An approved search keeps what it read per workspace (`directory_skills`: each skill's
+  A search keeps what it read per workspace (`directory_skills`: each skill's
   repository by identity, name, page, installs, audits; `plugins/community.ts`). A repository is
   one however its address is spelled (`repositoryKey`: GitHub's `owner/repo` parsed as a Git fetch reads it: any case, port 443, with or
   without `.git`). An install whose marketplace or source is one of those repositories marks its skill package

@@ -7,13 +7,13 @@ import type { PluginContents } from "./read-plugin.ts";
 import { marketplaceUrl } from "./names.ts";
 import type { Audit, SearchResult } from "./skills-directory.ts";
 
-// Community skills: skills installed through the skill directory. A workspace's approved searches record what they read
+// Community skills: skills installed through the skill directory. A workspace's searches record what they read
 // (`recordDirectorySkills`); an install from a repository one of them returned, whoever proposed it, keeps its skill
 // package marked `community` (`plugins.install`), and every Job of an agent carrying it is steered from its start
 // (`engine/steering.ts`). The mark comes from the source, never from what the install's input says. The card of a
 // proposed install shows what it brings in, from the very read its reviewed token binds (`communityCard`).
 
-/** Keeps what an approved search read, latest per skill: the repository it is read at, and the directory's numbers for it. */
+/** Keeps what a search read, latest per skill: the repository it is read at, and the directory's numbers for it. */
 export async function recordDirectorySkills(db: Db | Tx, workspaceId: string, result: SearchResult): Promise<void> {
   const seen = new Map(result.queries.flatMap((q) => q.skills.map((s) => [s.id, s] as const)));
   if (!seen.size) return;

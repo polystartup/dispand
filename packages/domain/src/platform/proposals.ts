@@ -412,9 +412,6 @@ export async function createProposal(
   if (!parsed.success) return { error: `propose needs items, each a tool's name and its input: ${issues(parsed.error)}` };
   if (parsed.data.items.length === 0) return { error: "A proposal lists at least one write" };
   if (parsed.data.items.length > MAX_ITEMS) return { error: `A proposal lists at most ${MAX_ITEMS} writes: make several` };
-  // A skill search reaches outside and sets nothing up: it is approved on its own, all its words in one item.
-  if (parsed.data.items.length > 1 && parsed.data.items.some((i) => i.tool.endsWith("skills_search")))
-    return { error: "A skill search is a proposal of its own: one skills_search item with every query, and nothing else" };
   // So its card opens on everything the page may do: among other writes, that would sit in a closed group.
   if (parsed.data.items.length > 1 && parsed.data.items.some((i) => i.tool.endsWith("pages_build")))
     return { error: "A page is a proposal of its own: one pages_build item, and nothing else. Make what it needs, such as its tables, first" };
@@ -652,19 +649,6 @@ export async function recordOutcome(db: Db, at: ItemAt, outcome: { createdId?: s
     await tx.update(proposals).set({ items }).where(eq(proposals.id, at.proposalId));
   });
 }
-
-/** A search starts within this of its claim, or never (`callPlatformTool`), and stops 30 s later (`searchDirectory`). */
-export const SEARCH_SEND_MS = 60_000;
-// Past both, with room: a search still pending then was cut off, and can no longer send.
-const SEARCH_CUT_MS = 5 * 60_000;
-
-/**
- * A skill search taken whose call ended before its outcome was recorded (its process restarted):
- * failed, read so at each use. Never taken again: its words may have reached the directory, and
- * they go once, so searching again takes a new approval.
- */
-export const cutOff = (item: ProposalItem, now = Date.now()): boolean =>
-  item.pending === true && item.tool === "skills_search" && Date.parse(item.usedAt!) < now - SEARCH_CUT_MS;
 
 /** A proposal of the Job's, for `proposal_apply`: its items when approved, or why not. */
 export async function approvedItems(db: Db, job: JobIdentity, proposalId: string): Promise<ProposalItem[] | string> {
@@ -993,7 +977,6 @@ export const CONSEQUENCES: Record<string, (input: Input, before: Input) => Conse
   memory_add: (input) => (input.scope === "workspace" ? ["information"] : []),
   memory_update: (input) => (input.scope === "workspace" ? ["information"] : []),
   memory_remove: () => ["loss"],
-  skills_search: () => ["information"],
   // Every member can open it: what its code says is theirs to read.
   pages_build: (input) => {
     const powers = (input.powers as Powers | undefined) ?? {};
@@ -1232,8 +1215,8 @@ function itemView(item: ProposalItem, before: Record<string, unknown> | undefine
     tool,
     input,
     used: usedAt !== undefined,
-    pending: item.pending === true && !cutOff(item),
-    failed: failed === true || cutOff(item),
+    pending: item.pending === true,
+    failed: failed === true,
     refs: Object.keys(REFS[tool] ?? {}),
     creates: createsOf(tool) ?? null,
     createdId: createdId ?? null,
