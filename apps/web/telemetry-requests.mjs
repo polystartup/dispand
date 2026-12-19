@@ -4,8 +4,17 @@ import { URL } from "node:url";
 // Which requests the HTTP instrumentation leaves out (`telemetry-preload.mjs`). Kept apart so a
 // test can read it without starting the instrumentation.
 
-/** Paths whose requests make no span: a credential in their URL or body, an upgrade that may never end, or noise. */
-const IGNORED = [/^\/runner\/pair(\/|$)/, /^\/runner\/ws(\/|$)/, /^\/oauth\/callback(\/|$)/, /^\/api\/health$/, /^\/@/, /^\/node_modules\//, /^\/__vite/];
+/** Paths whose requests make no span: a credential in their URL (a reset link's token, a pairing code) or body, an upgrade that may never end, or noise. */
+const IGNORED = [
+  /^\/api\/auth\/reset-password\//,
+  /^\/runner\/pair(\/|$)/,
+  /^\/runner\/ws(\/|$)/,
+  /^\/oauth\/callback(\/|$)/,
+  /^\/api\/health$/,
+  /^\/@/,
+  /^\/node_modules\//,
+  /^\/__vite/,
+];
 
 /** Whether an incoming request (`url`: its path and query) is left out. */
 export function ignoredIncoming(url) {

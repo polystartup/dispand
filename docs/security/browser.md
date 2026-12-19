@@ -131,6 +131,12 @@
   settings can take over any account; they could already, through the database. Rotate
   `DISPAND_SETUP_CODE` if it leaked. As with setup, anyone who reaches the app can delay resets for 15
   minutes by sending wrong codes.
+- **No password reset by e-mail on a self-hosted install.** Better Auth's `/request-password-reset` is
+  refused unless the edition gives `createAuth` a `resetEmail` (an edition that sends e-mail). Then the
+  link goes only to an address marked verified, since it reaches whoever reads that mailbox (the answer
+  is the same either way); a reset through it ends the person's sessions, and the edition is told of it
+  to write its own Audit record. The link's token is in its path: its requests make no span
+  (`telemetry-requests.mjs`).
 - **The app is reachable only through the reverse proxy**, which terminates TLS and sets
   `X-Real-IP` to the peer it saw, overwriting what the client sent. That header alone is the
   sign-in rate-limit identity, so nothing but the proxy may reach the app's published port 3000
