@@ -67,9 +67,9 @@
       }
     },
     "cliNotReported": "{{runner}} hasn’t reported {{cli}}.",
-    "cliTooOld": "{{cli}} {{version}} is too old to run Jobs or chats: update it to {{min}} or later on {{runner}}, then refresh the CLIs in runner settings.",
+    "cliTooOld": "{{cli}} {{version}} is too old to run Jobs or chats: update it to {{min}} or later on {{runner}}, then refresh the CLIs in Harnesses › Runners.",
     "codexSignedIn": "Codex {{version}}, signed in.",
-    "codexSignedOut": "Codex {{version}}. Not signed in: run `codex login` on {{runner}}, then refresh the CLIs in runner settings.",
+    "codexSignedOut": "Codex {{version}}. Not signed in: run `codex login` on {{runner}}, then refresh the CLIs in Harnesses › Runners.",
     "saveFailed": "Could not save the harness. Check the details and try again.",
     "inUse": "An agent uses this harness. Delete or move the agent first.",
     "deleteFailed": "Could not delete the harness.",
