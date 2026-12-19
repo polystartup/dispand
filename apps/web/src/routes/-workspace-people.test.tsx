@@ -264,3 +264,29 @@ test("the organization's owner invites to any of its workspaces; a manager of se
       .map((c) => c.getAttribute("id")),
   ).toEqual(["invite-role"]);
 });
+
+test("a manager renames the workspace, and the organization's owner the organization too; the names are read again", async () => {
+  const user = userEvent.setup();
+  workspace.managed.mockResolvedValue([managedScope]);
+  workspace.people.mockResolvedValue([owner, member]);
+  workspace.rename.mockResolvedValue({ name: "Platform" });
+  organization.rename.mockResolvedValue({ name: "Northwind Ltd" });
+  open();
+  const field = await screen.findByLabelText("Workspace name");
+  expect((field as HTMLInputElement).value).toBe("Engineering");
+  await user.clear(field);
+  await user.type(field, "Platform");
+  await user.click(within(field.closest("form")!).getByRole("button", { name: "Save" }));
+  expect(workspace.rename).toHaveBeenCalledWith({ name: "Platform" }, expect.anything());
+  const org = screen.getByLabelText("Organization name, for all its workspaces");
+  await user.clear(org);
+  await user.type(org, "Northwind Ltd");
+  await user.click(within(org.closest("form")!).getByRole("button", { name: "Save" }));
+  expect(organization.rename).toHaveBeenCalledWith({ name: "Northwind Ltd" }, expect.anything());
+  expect(invalidate).toHaveBeenCalled();
+  cleanup();
+  // A manager who doesn't own the organization renames the workspace alone.
+  open([{ ...scope, name: "Engineering", role: "manager" }]);
+  expect(await screen.findByLabelText("Workspace name")).toBeTruthy();
+  expect(screen.queryByLabelText("Organization name, for all its workspaces")).toBeNull();
+});

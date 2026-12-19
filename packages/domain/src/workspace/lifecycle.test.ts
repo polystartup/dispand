@@ -2,10 +2,10 @@ import { call } from "@orpc/server";
 import { eq } from "drizzle-orm";
 import { expect, test } from "vitest";
 import { inScope, SYSTEM } from "../db/scope.ts";
-import { audit, marketplaces, organizationMembers, user, workspaces } from "../db/schema.ts";
+import { audit, marketplaces, organizationMembers, organizations, user, workspaces } from "../db/schema.ts";
 import { BUILT_IN_MARKETPLACES } from "../plugins/marketplace.ts";
 import { router } from "../rpc/router.ts";
-import { limitOn, ownerContext, personContext, recordingDb } from "../runners/test-support.ts";
+import { limitOn, ownerContext, personContext, recordingDb, secondWorkspace } from "../runners/test-support.ts";
 import { ORGANIZATION_HEADER, WORKSPACE_HEADER } from "./authorize.ts";
 import { bootstrapOrganization } from "./lifecycle.ts";
 
@@ -50,6 +50,22 @@ test("a manager renames their workspace; a member can't", async () => {
   expect(await owner.db.select({ actor: audit.actor }).from(audit).where(eq(audit.action, "workspace.renamed"))).toEqual([
     { actor: { type: "user", userId: "pat" } },
   ]);
+});
+
+test("the organization's owner renames it, recorded in each of its workspaces; a manager can't", async () => {
+  const owner = await ownerContext();
+  const { a, b } = await secondWorkspace(owner);
+  const manager = named(await personContext(owner, "pat", "manager"), { [ORGANIZATION_HEADER]: owner.organizationId, [WORKSPACE_HEADER]: owner.workspaceId });
+  await expect(call(router.organization.rename, { name: "Pat's" }, { context: manager })).rejects.toMatchObject({ code: "NOT_FOUND" });
+  await expect(call(router.organization.rename, { name: "  " }, { context: a })).rejects.toMatchObject({ code: "BAD_REQUEST" });
+  expect(await call(router.organization.rename, { name: " Northwind " }, { context: b })).toEqual({ name: "Northwind" });
+  expect(await owner.db.select({ name: organizations.name }).from(organizations)).toEqual([{ name: "Northwind" }]);
+  const rows = await owner.db
+    .select({ workspaceId: audit.workspaceId, actor: audit.actor })
+    .from(audit)
+    .where(eq(audit.action, "workspace.organizationRenamed"));
+  expect(rows.map((r) => r.workspaceId).sort()).toEqual([owner.workspaceId, "ws_b"].sort());
+  expect(rows.every((r) => r.actor.type === "user" && r.actor.userId === owner.ownerId)).toBe(true);
 });
 
 test("bootstrapOrganization with preallocated ids writes no auth table", { tags: ["pglite-only"] }, async () => {

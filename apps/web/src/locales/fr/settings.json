@@ -34,6 +34,12 @@
     "reset": "Rétablir comme dans le plugin"
   },
   "loading": "Chargement…",
+  "names": {
+    "title": "Noms",
+    "workspace": "Nom de l’espace de travail",
+    "organization": "Nom de l’organisation, pour tous ses espaces de travail",
+    "save": "Enregistrer"
+  },
   "people": {
     "title": "Personnes",
     "unavailable": "La gestion des personnes est indisponible dans cet espace de travail.",

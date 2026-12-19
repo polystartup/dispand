@@ -134,6 +134,7 @@
       "personPurged": "Personne supprimée effacée",
       "personRestored": "Personne supprimée rétablie",
       "retentionChanged": "Conservation des données modifiée",
+      "organizationRenamed": "Organisation renommée",
       "strictPermissionsSwitched": "Autorisations strictes modifiées",
       "strictPermissionsSwitched_on": "Autorisations strictes activées",
       "strictPermissionsSwitched_off": "Autorisations strictes désactivées",
