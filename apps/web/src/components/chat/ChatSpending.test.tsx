@@ -35,6 +35,7 @@ const read = (over: Partial<Read> = {}): Read => ({
   held: [],
   models: [],
   unpriced: false,
+  priceNotSet: false,
   timeZone: zone,
   ...over,
 });
@@ -139,7 +140,7 @@ test("another step's hold isn't the chat's: its reply waits for another reason",
 type Budget = Extract<Read["holds"][number], { period: string }>;
 /** What a person answered the budget's item, as its reader (`chosenOf`) gives it. */
 const chosen = (answer: unknown) => ({ name: "Ana", answer, period: "day", end: new Date(2026, 10, 30).toISOString(), timeZone: zone }) as never;
-const held = (over: Partial<Budget> = {}, unpriced = false) => {
+const held = (over: Partial<Budget> = {}, unpriced: Read["unpriced"] = false) => {
   const hold: Budget = {
     ...atBudget[0]!,
     id: "agent_mail",
@@ -200,7 +201,7 @@ test("a member reads that a manager can let it spend more, then what one chose, 
 });
 
 test("a call on a model with no price says so: a manager gets the way to its price, a member is told to ask", async () => {
-  fake.spending.job.mockResolvedValue(held({}, true));
+  fake.spending.job.mockResolvedValue(held({}, "cloud"));
   mount(true);
   const status = await screen.findByRole("status");
   expect(status.textContent).toContain("This model has no price set, so it counts at the highest listed rate.");
@@ -213,4 +214,28 @@ test("a call on a model with no price says so: a manager gets the way to its pri
   );
   expect(screen.queryByRole("link")).toBeNull();
   workspace.role = "manager";
+});
+
+test("a CLI's call on a model with no price says so, with no price to set: only the list prices a CLI's models", async () => {
+  fake.spending.job.mockResolvedValue(held({}, "cli"));
+  mount(true);
+  expect((await screen.findByRole("status")).textContent).toContain("This model has no price set, so it counts at the highest listed rate.");
+  expect(screen.queryByRole("link", { name: "Set its price" })).toBeNull();
+  cleanup();
+  workspace.role = "member";
+  mount(true);
+  expect((await screen.findByRole("status")).textContent).not.toContain("Ask a manager to set its price.");
+  workspace.role = "manager";
+});
+
+test("the conversation's estimate says when part of it is on a model with no price, unless its pause already does", async () => {
+  fake.spending.job.mockResolvedValue(read({ priceNotSet: true }));
+  mount(false);
+  expect(await screen.findByText("This conversation: about $3.20")).toBeTruthy();
+  expect(screen.getByText("Price not set: estimated at the list's highest rates")).toBeTruthy();
+  cleanup();
+  fake.spending.job.mockResolvedValue({ ...held({}, "cli"), priceNotSet: true });
+  mount(true);
+  await screen.findByRole("status");
+  expect(screen.queryByText("Price not set: estimated at the list's highest rates")).toBeNull();
 });

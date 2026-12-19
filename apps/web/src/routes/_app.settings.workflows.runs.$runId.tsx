@@ -191,7 +191,7 @@ function RunPage() {
         models={spending.data?.models}
         systemPrompts={new Map(instructions.data?.map((i) => [i.stepRunId, i.text]))}
         held={new Map(spending.data?.held.map((s) => [s.stepRunId, s.holds]))}
-        unpriced={new Set(spending.data?.held.filter((s) => s.unpriced).map((s) => s.stepRunId))}
+        unpriced={new Map(spending.data?.held.map((s) => [s.stepRunId, s.unpriced]))}
         zone={spending.data?.timeZone}
         manages={manages}
       />

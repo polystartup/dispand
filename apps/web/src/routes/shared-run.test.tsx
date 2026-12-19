@@ -129,6 +129,7 @@ test("a paused Job's page says so, with each limit holding it and its cost", asy
     held: [],
     models: [],
     unpriced: false,
+    priceNotSet: false,
     timeZone: "UTC",
   });
   const Page = Route.options.component as () => React.JSX.Element;
@@ -164,6 +165,7 @@ test("a Job that finishes while its page is open reads its spend once more: the 
     held: [],
     models: [],
     unpriced: false,
+    priceNotSet: false,
     timeZone: "UTC",
   });
   fake.spending.job.mockResolvedValue(spent(100_000));

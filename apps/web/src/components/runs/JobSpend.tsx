@@ -88,7 +88,7 @@ export function HoldLines({
   zone: string;
   manages: boolean;
   what: "goesOn" | "goesOnStep";
-  /** Its held call's model has no price set. */ unpriced?: boolean;
+  /** Its held call's model has no price set, on a cloud harness or a CLI's. */ unpriced?: JobSpending["unpriced"];
   /** Its lines, not the button, are a status that says when they change. */ live?: boolean;
 }) {
   const { lines, goesOn } = useHoldLines()(holds, zone);
@@ -101,7 +101,7 @@ export function HoldLines({
           <p key={line}>{line}</p>
         ))}
         {goesOn && <p className="mt-1 text-muted">{goesOnText(`runs:${what}`, goesOn, manages)}</p>}
-        {unpriced && <Unpriced manages={manages} />}
+        {unpriced && <Unpriced unpriced={unpriced} manages={manages} />}
       </div>
       <SeeWhatWaits budgets={budgets} manages={manages} className="mt-2 w-full sm:w-auto" />
     </>
@@ -109,22 +109,25 @@ export function HoldLines({
 }
 
 /**
- * Held work whose call is on a model with no price set: it counts at the highest listed rate. A
- * manager gets the way to its price on Settings › Spending (setting one, or saying the endpoint
- * doesn't charge, lets the work go on); a member is told to ask one.
+ * Held work whose call is on a model with no price set: it counts at the highest listed rate. On a
+ * cloud harness, a manager gets the way to its price on Settings › Spending (setting one, or saying
+ * the endpoint doesn't charge, lets the work go on), and a member is told to ask one; a CLI's prices
+ * come from the list alone, which no one sets there.
  */
-export function Unpriced({ manages }: { manages: boolean }) {
+export function Unpriced({ unpriced, manages }: { unpriced: Exclude<JobSpending["unpriced"], false>; manages: boolean }) {
   const { t } = useTranslation("runs");
   return (
     <p className="mt-1">
-      {t("unpriced.why")}{" "}
-      {manages ? (
-        <Link to="/settings/spending" hash="spending-prices" className="font-medium text-accent underline underline-offset-2">
-          {t("unpriced.setIt")}
-        </Link>
-      ) : (
-        t("unpriced.ask")
-      )}
+      {t("unpriced.why")}
+      {unpriced === "cloud" && " "}
+      {unpriced === "cloud" &&
+        (manages ? (
+          <Link to="/settings/spending" hash="spending-prices" className="font-medium text-accent underline underline-offset-2">
+            {t("unpriced.setIt")}
+          </Link>
+        ) : (
+          t("unpriced.ask")
+        ))}
     </p>
   );
 }

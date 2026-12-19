@@ -117,7 +117,14 @@ export async function jobSpending(db: Db | Tx, workspaceId: string, runId: strin
     .where(and(eq(runs.id, runId), eq(runs.workspaceId, workspaceId), reader.readable));
   if (!run) return null;
   const bySteps = await db
-    .select({ stepRunId: spendingCalls.stepRunId, sizeEstimated: sql<boolean>`bool_or(${spendingCalls.estimated})`, ...spendColumns })
+    .select({
+      stepRunId: spendingCalls.stepRunId,
+      sizeEstimated: sql<boolean>`bool_or(${spendingCalls.estimated})`,
+      // A call on a model with no price, counted at the dearest rates; and whether its last report was (any of its models).
+      priceNotSet: sql<boolean>`bool_or(${spendingCalls.priceNotSet})`,
+      lastNotSet: sql<boolean>`(array_agg(${spendingCalls.priceNotSet} order by ${spendingCalls.at} desc, ${spendingCalls.priceNotSet} desc))[1]`,
+      ...spendColumns,
+    })
     .from(spendingCalls)
     .where(and(eq(spendingCalls.workspaceId, workspaceId), eq(spendingCalls.runId, runId), eq(spendingCalls.personal, false)))
     .groupBy(spendingCalls.stepRunId)
@@ -153,7 +160,7 @@ export async function jobSpending(db: Db | Tx, workspaceId: string, runId: strin
   const subscription = !actorId ? null : actorId === reader.id ? { yours: true as const } : { yours: false as const, name: subscriber?.name ?? null };
   const holds: JobHold[] = [];
   // Each paused step's own limits, for its line on a workflow run's page.
-  const held: { stepRunId: string; holds: JobHold[]; unpriced: boolean }[] = [];
+  const held: { stepRunId: string; holds: JobHold[]; unpriced: Unpriced }[] = [];
   // What each budget holds, read once whatever number of its steps it holds.
   const counted = new Map<string, Promise<Waiting>>();
   const waiting = (by: Parameters<typeof waitingCounts>[2] & object) => {
@@ -183,10 +190,16 @@ export async function jobSpending(db: Db | Tx, workspaceId: string, runId: strin
           id: b.scope === "agent" ? b.agentId : b.scope === "trigger" ? b.triggerId : null,
           waiting: await waiting(byOf(b)),
         });
-    // Its held call's model has no price, read at use: it counts at the dearest rates until a manager prices it.
+    // Its held call's model has no price, read at use: it counts at the dearest rates until a manager prices it. A CLI
+    // reports its calls once made, priced from the list alone: its last report tells.
     const call = s.pendingAction?.call;
     const cloud = (CLOUD_KINDS as readonly string[]).includes(s.kind ?? "") ? (s.kind as CloudKind) : null;
-    const unpriced = by?.hold === "budget" && !!call && !!cloud && !!(await priceOf(db, { id: s.harnessId!, kind: cloud }, call.model)).notSet;
+    const unpriced: Unpriced =
+      by?.hold !== "budget"
+        ? false
+        : cloud
+          ? !!call && !!(await priceOf(db, { id: s.harnessId!, kind: cloud }, call.model)).notSet && "cloud"
+          : !!bySteps.find((b) => b.stepRunId === s.id)?.lastNotSet && "cli";
     if (own.length) held.push({ stepRunId: s.id, holds: own, unpriced });
     for (const h of own) addHold(holds, h);
   }
@@ -200,10 +213,18 @@ export async function jobSpending(db: Db | Tx, workspaceId: string, runId: strin
     paused: !run.finishedAt && run.rootState === "paused" ? ("checkpoint" as const) : all.some((s) => pausedFor(s)) ? ("step" as const) : null,
     holds,
     held,
-    unpriced: held.some((h) => h.unpriced),
+    unpriced: held.find((h) => h.unpriced)?.unpriced ?? false,
+    // Some of its spend is on a model with no price, counted at the dearest rates.
+    priceNotSet: bySteps.some((s) => s.priceNotSet),
     timeZone: (limits ?? (await limitsOf(db, workspaceId))).timeZone,
   };
 }
+
+/**
+ * A held step's model has no price, so its calls count at the dearest rates: on a cloud harness until a
+ * manager prices it; on a CLI's, whose prices only the list sets, until the list does. `false`: priced.
+ */
+export type Unpriced = false | "cloud" | "cli";
 
 /** One line per limit: steps held by the same budget with different next calls tell it once, as `never` if any can't fit, `short` only if all are. */
 function addHold(holds: JobHold[], h: JobHold) {
