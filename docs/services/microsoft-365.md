@@ -13,8 +13,8 @@ action that sends: a reply stays a draft in your mailbox until you send it.
 
 - **Actions that run without asking** (when you give the tool to an agent): listing, reading and
   reply drafts. Saving an attachment's content and the server's own account actions (`login`,
-  `logout`, accounts) ask. A runner tool asks on the runner for every call anyway; there, the
-  list decides only what a poll may read.
+  `logout`, accounts) ask. On a runner, a Job's tool runs the same actions without asking (since runner
+  protocol 14) and asks for the rest; a poll reads only what the list allows.
 - **The poll preset** (Agents → an agent → Triggers → Poll, then pick the tool) reads the inbox
   folder only (so the agent's own drafts and sent replies never start Jobs), newer than
   `{{lastPoll}}`, oldest first, 25 messages a page, and follows Graph's next link page by page
