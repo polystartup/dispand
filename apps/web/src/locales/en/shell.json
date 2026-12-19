@@ -103,5 +103,15 @@
       "idle": "Idle",
       "waiting": "Waiting"
     }
+  },
+  "password": {
+    "change": "Change password",
+    "current": "Current password",
+    "new": "New password",
+    "hint": "At least 8 characters. Your other devices will be signed out.",
+    "length": "Use 8 to 128 characters.",
+    "save": "Save password",
+    "wrong": "Your current password is wrong.",
+    "done": "Password changed. Your other devices were signed out."
   }
 }

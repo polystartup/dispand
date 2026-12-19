@@ -3,9 +3,9 @@ import { join } from "node:path";
 import { expect, test, vi } from "vitest";
 import { createI18n } from "./i18n.ts";
 
-const client = vi.hoisted(() => ({ signOut: vi.fn(), signIn: { email: vi.fn() } }));
+const client = vi.hoisted(() => ({ signOut: vi.fn(), signIn: { email: vi.fn() }, changePassword: vi.fn() }));
 vi.mock("better-auth/react", () => ({ createAuthClient: () => client }));
-const { AuthCallError, authCall, authErrorMessage, signIn, signOut } = await import("./auth-call.ts");
+const { AuthCallError, authCall, authErrorMessage, changePassword, signIn, signOut } = await import("./auth-call.ts");
 
 test("authCall returns the data when the call succeeds", async () => {
   await expect(authCall(async () => ({ data: { ok: true }, error: null }))).resolves.toEqual({ ok: true });
@@ -77,4 +77,10 @@ test("successful sign-in broadcasts the session change", async () => {
   } finally {
     channel.close();
   }
+});
+
+test("changePassword ends the person's other sessions", async () => {
+  client.changePassword.mockResolvedValueOnce({ data: { token: "t" }, error: null });
+  await changePassword("old-password", "new-password");
+  expect(client.changePassword).toHaveBeenCalledWith({ currentPassword: "old-password", newPassword: "new-password", revokeOtherSessions: true });
 });

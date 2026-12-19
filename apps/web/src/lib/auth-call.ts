@@ -56,3 +56,10 @@ export const saveLanguage = (language: Language | null) => authCall(() => authCl
 
 /** Saves the workspace the user works in, opened at their next sign-in on any device. */
 export const saveLastWorkspace = (lastWorkspaceId: string) => authCall(() => authClient.updateUser({ lastWorkspaceId }));
+
+/**
+ * Changes the signed-in person's password and ends their other sessions (this one gets a new cookie).
+ * Better Auth answers 400 both for a wrong current password and for a new one under 8 characters: the form checks the length first.
+ */
+export const changePassword = (currentPassword: string, newPassword: string) =>
+  authCall(() => authClient.changePassword({ currentPassword, newPassword, revokeOtherSessions: true }));
