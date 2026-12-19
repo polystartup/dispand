@@ -11,7 +11,7 @@ const MAX = 120;
 /**
  * The workspace's name, which its managers change, and the organization's, which its owner alone changes
  * (`workspace.rename`, `organization.rename`). Once saved, what shows the names is read again: the workspace
- * list (the root's guard) and the managed workspaces this page reads.
+ * list (the root's guard), the managed workspaces and the organization's directory this page reads.
  */
 export function Names({ workspaceName, organizationName, owner }: { workspaceName: string; organizationName: string; owner: boolean }) {
   const { t } = useTranslation("settings");
@@ -19,6 +19,7 @@ export function Names({ workspaceName, organizationName, owner }: { workspaceNam
   const client = useQueryClient();
   const refresh = async () => {
     await client.invalidateQueries({ queryKey: orpc.workspace.managed.key() });
+    await client.invalidateQueries({ queryKey: orpc.organization.directory.key() });
     await router.invalidate();
   };
   const workspace = useMutation(orpc.workspace.rename.mutationOptions({ onSuccess: refresh }));
