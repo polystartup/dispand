@@ -87,6 +87,22 @@ test("a submitted turn is not running until Codex acknowledges its start", async
   await s.session.done;
 });
 
+test("a ChatGPT login's plan limits go out as Codex learns them, Codex's own bucket only; an API key's clear them", async () => {
+  const updated = (limitId: string, usedPercent: number) => ({
+    notify: "account/rateLimits/updated",
+    params: { rateLimits: { limitId, primary: { usedPercent, windowDurationMins: 10080, resetsAt: 1798324246 }, secondary: null, rateLimitReachedType: null } },
+  });
+  const turns = [[updated("other_model", 90), updated("codex", 7), message("done")]];
+  const plan = vi.fn();
+  const s = await run({ turns, deps: { planLimits: plan }, env: { FAKE_CODEX_ACCOUNT: JSON.stringify({ account: { type: "chatgpt" } }) } });
+  await s.ended();
+  expect(plan.mock.calls).toEqual([[{ windows: [{ minutes: 10080, usedPercent: 7, resetsAt: 1798324246000 }], reached: false }]]);
+  const key = vi.fn();
+  const k = await run({ turns, deps: { planLimits: key } });
+  await k.ended();
+  expect(key.mock.calls).toEqual([[null]]);
+});
+
 test("saved shell prefixes need one matching action; compound and multi-action requests still ask", async () => {
   const command = (itemId: string, text: string, count = 1) =>
     request("item/commandExecution/requestApproval", {

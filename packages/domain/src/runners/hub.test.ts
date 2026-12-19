@@ -205,6 +205,26 @@ test(
   },
 );
 
+test("a CLI's plan limits replace the last ones, each CLI's apart, and a key login clears them", async () => {
+  const { context, token, url } = await pairedRunner();
+  const runner = fakeRunner(url, token);
+  await runner.opened;
+  runner.send(hello);
+  const weekly = { minutes: 10080, usedPercent: 24, resetsAt: Date.parse("2026-12-25T22:00:00Z") };
+  runner.send({ type: "plan.limits", harness: "claude-code", limits: { windows: [{ minutes: 300, usedPercent: 80 }], reached: false } });
+  runner.send({ type: "plan.limits", harness: "claude-code", limits: { windows: [weekly], reached: true } });
+  runner.send({ type: "plan.limits", harness: "codex", limits: { windows: [], reached: false } });
+  const limits = async () => (await call(router.runners.list, undefined, { context }))[0]?.planLimits;
+  await vi.waitFor(async () =>
+    expect(await limits()).toEqual({
+      "claude-code": { windows: [weekly], reached: true, reportedAt: expect.any(String) },
+      codex: { windows: [], reached: false, reportedAt: expect.any(String) },
+    }),
+  );
+  runner.send({ type: "plan.limits", harness: "codex", limits: null });
+  await vi.waitFor(async () => expect(Object.keys((await limits()) ?? {})).toEqual(["claude-code"]));
+});
+
 test("hub acks and drops duplicate seq", async () => {
   const { context, runnerId, token, url } = await pairedRunner();
   const handled: [string, string, HarnessEvent, number][] = [];

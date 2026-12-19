@@ -412,7 +412,15 @@ export class Connection {
       RunnerToServer,
       {
         type:
-          "clis.replied" | "tool.discovered" | "tool.called" | "plugin.replied" | "models.replied" | "commands.replied" | "subscription.enroll" | "grant.check";
+          | "clis.replied"
+          | "tool.discovered"
+          | "tool.called"
+          | "plugin.replied"
+          | "models.replied"
+          | "commands.replied"
+          | "subscription.enroll"
+          | "grant.check"
+          | "plan.limits";
       }
     >,
   ): boolean {

@@ -69,6 +69,13 @@
   runner's and the CLI's config out of every root and working directory. `install.sh` writes the unit
   where the user manager looks (its `XDG_CONFIG_HOME`, else `~/.config`) and passes the
   runner's config dir with `--config`.
+- **Plan limits (protocol 51):** when a session's CLI reaches its models with a subscription's plan on the machine's own
+  login, the runner sends `plan.limits` (not a session event, not acked): each rolling window's length, percent used and
+  reset, a model's display name for a model's own window, and whether a limit refused a request. Claude Code's come from
+  the SDK's usage read, asked once a turn at its first rate-limit event; Codex's from the `account/rateLimits/updated`
+  notifications it sends with each model response (its own `codex` bucket only). A key login sends `null`, which clears
+  them. The server keeps the latest per runner and CLI (`runners.plan_limits`), stamped as it arrives. Personal
+  subscriptions report none.
 - **Usage reports and holds (protocol 42):** a session reports the tokens its CLI's calls used
   in `usage` events, before the end of the turn they belong to: per model, the counts since its
   last report (uncached input, cache reads, cache writes and of them those kept an hour, output
