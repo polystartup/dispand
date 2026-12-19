@@ -330,6 +330,7 @@ test("every procedure called into a refused organization answers its refusal, bu
     "workspace.acceptInvitation": { token: own },
     "workspace.registrationPreview": { token, email: "grace@example.com" },
     "workspace.registerInvitation": { token, email: "grace@example.com", name: "Grace", password: "a long password" },
+    "auth.resetPassword": { email: "grace@example.com", setupCode: "not the setup code", password: "a long password" },
   };
   const answered: string[] = [];
   for (const { path, procedure } of procedures(router)) {

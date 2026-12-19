@@ -125,7 +125,7 @@
   and its wrong codes count with setup's, in the same windows, so the two share one budget of guesses.
   The answer is the same whether or not the address has an account, and the password is hashed either
   way. The code travels in the request body only: never in a link, a log or an error. Each workspace
-  the person belongs to gets a `profile.passwordReset` Audit row, with no details. A server that
+  the person can open gets a `profile.passwordReset` Audit row, with no details. A server that
   doesn't make its own accounts (`setup: false`) refuses it, and its sign-in page doesn't link to it.
   **Accepted:** the setup code stays valid after first-run setup, so anyone who reads the server's
   settings can take over any account; they could already, through the database. Rotate

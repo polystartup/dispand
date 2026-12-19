@@ -58,9 +58,9 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   [`files.test.ts`](apps/web/src/server/files.test.ts): "an SVG or HTML named .png is served as a download, never inline".
 - **First-run setup creates the initial owner** only with the setup code, and only once.
   [`auth.test.ts`](packages/domain/src/auth.test.ts): "a wrong setup code is refused before anything happens: no user, no hash", "setup is refused once an owner exists".
-- **The setup code resets a password, and nothing else does without the old one.** `auth.resetPassword` sets a new
+- **The setup code resets a password.** `auth.resetPassword` sets a new
   password for an account only with the setup code, counted with setup's wrong codes, ends that account's sessions and
-  writes an Audit row in each of its workspaces; it answers the same whether or not the address has an account, and is
+  writes an Audit row in each workspace it can open; it answers the same whether or not the address has an account, and is
   refused where the server doesn't make its own accounts (`setup: false`).
   [`auth.test.ts`](packages/domain/src/auth.test.ts): "the setup code resets a password: the new one signs in, the old one doesn't, the sessions end, and each workspace gets an Audit row",
   "a reset gives the same answer whether or not an account uses the address, and hashes either way",
