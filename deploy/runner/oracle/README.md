@@ -56,7 +56,7 @@ The stack's `ssh` output is the SSH command (`ssh ubuntu@<public IP>`). Once the
 
 The stack ignores later changes to the image and the metadata (the runner image, the SSH key): on
 an apply, they would replace the boot volume, with the runner's pairing and sign-ins. Update the
-runner on the machine, as Settings shows. To change who can reach SSH, edit the stack's
+runner on the machine, as Harnesses › Runners shows. To change who can reach SSH, edit the stack's
 `ssh_source_cidr` and apply, or the security list's ingress rule directly.
 
 Remove it: run **Destroy** on the stack, delete the stack, then revoke the runner in Dispand.

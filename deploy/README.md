@@ -130,7 +130,7 @@ docker volume rm dispand-check_dispand-postgres
 `/api/health` answers 200 while the app is up: its database answers and its scheduler
 completed a tick in the last 5 minutes. Compose marks the container unhealthy otherwise
 (`docker compose ps`).
-In the app, a workspace's managers see the same tick on the System page (Settings), with the
+In the app, a workspace's managers see the same tick on the System page of the account menu, with the
 workspace's runners and their protocol against the server's, and the poll triggers whose latest
 poll failed.
 
@@ -200,11 +200,11 @@ after the upgrade.
 The app takes a runner whose protocol version lies between the oldest it still serves
 (`OLDEST_PROTOCOL_VERSION`) and its own (`PROTOCOL_VERSION`), and any update of the app may change
 both. The app refuses a runner older than that range with HTTP 426 and a newer one with HTTP 400,
-and Settings › Harnesses › Runners shows either as needing an update, with the commands that update
+and Harnesses › Runners shows either as needing an update, with the commands that update
 it. A refused runner keeps retrying, and no session reaches it until it speaks a version the app
 takes.
 
-For a container runner, Settings names the runner image built from the app's own commit
+For a container runner, Harnesses › Runners names the runner image built from the app's own commit
 (`ghcr.io/polystartup/dispand-runner:sha-<its first 7 characters>`), which speaks the app's protocol
 by construction; an app built without a recorded commit names `latest`.
 
@@ -212,9 +212,9 @@ Update the app first (Run it, above), then each runner:
 
 | Runner | How it updates |
 |---|---|
-| Installed with `install.sh` | Settings › Harnesses › Runners, open it, **Update runner** when offered. Or, on its machine: `curl -fsSL https://<your Dispand>/runner/install.sh \| sh -s -- --update`. Both install the build your app serves. |
-| [Docker Compose](runner/compose/README.md) | In its folder: pull the image Settings names, set it as `DISPAND_RUNNER_IMAGE` in `.env` (and tag it `ghcr.io/polystartup/dispand-runner:latest`, for a `compose.yaml` that runs `latest`), then `docker compose up -d --pull never -t 30` (Settings shows the command) |
-| A VM set up by [`cloud-init.sh`](runner/README.md) (any cloud, AWS, Azure, Google Cloud, Oracle Cloud, DigitalOcean, Linode, the VM images) | On the VM: `sudo docker pull` the image Settings names (and tag it `ghcr.io/polystartup/dispand-runner:latest`, for an older script), `sudo docker stop -t 30 dispand-runner`, `sudo docker rm dispand-runner`, then run `cloud-init.sh` again with the image as `DISPAND_RUNNER_IMAGE` (Settings shows the command) |
+| Installed with `install.sh` | Harnesses › Runners, open it, **Update runner** when offered. Or, on its machine: `curl -fsSL https://<your Dispand>/runner/install.sh \| sh -s -- --update`. Both install the build your app serves. |
+| [Docker Compose](runner/compose/README.md) | In its folder: pull the image Harnesses › Runners names, set it as `DISPAND_RUNNER_IMAGE` in `.env` (and tag it `ghcr.io/polystartup/dispand-runner:latest`, for a `compose.yaml` that runs `latest`), then `docker compose up -d --pull never -t 30` (Harnesses › Runners shows the command) |
+| A VM set up by [`cloud-init.sh`](runner/README.md) (any cloud, AWS, Azure, Google Cloud, Oracle Cloud, DigitalOcean, Linode, the VM images) | On the VM: `sudo docker pull` the image Harnesses › Runners names (and tag it `ghcr.io/polystartup/dispand-runner:latest`, for an older script), `sudo docker stop -t 30 dispand-runner`, `sudo docker rm dispand-runner`, then run `cloud-init.sh` again with the image as `DISPAND_RUNNER_IMAGE` (Harnesses › Runners shows the command) |
 | A container you started with `docker run` | Pull the image, `docker stop -t 30` the container, remove it and run it again with the same volume and options |
 | Built from source and started by hand | Build the app's commit and restart it |
 
@@ -226,14 +226,14 @@ them): every session running when its runner updates resumes once from its CLI s
 what it was sent since it started, as any runner restart does.
 
 The container runner's `latest` image and the app's are published separately from `main`, so one
-can be ahead for a while: run the image Settings names rather than `latest`. A runner still refused
+can be ahead for a while: run the image Harnesses › Runners names rather than `latest`. A runner still refused
 after an update logs which way: on 426 it is behind; on 400 it is usually ahead of the app, and
-Settings shows it as needing an update once it has tried. A 400 that stays with the runner on the
-image Settings names has another cause: check what the [reverse proxy](#reverse-proxy) must pass to
+Harnesses › Runners shows it as needing an update once it has tried. A 400 that stays with the runner on the
+image Harnesses › Runners names has another cause: check what the [reverse proxy](#reverse-proxy) must pass to
 `/runner/ws`.
 
 An install that holds the app at a `sha-<sha>` tag (`DISPAND_IMAGE_TAG`) names the runner image of
-the same commit in Settings, so its container runners follow it with the commands shown there.
+the same commit in Harnesses › Runners, so its container runners follow it with the commands shown there.
 
 ## Existing runner placement
 

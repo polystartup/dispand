@@ -43,7 +43,7 @@ const MOVED_INHERITED = (cents: number) => `The limit per Job it inherits is ${c
 
 /** A Settings › Spending change, with `before`, the setting as it is now (as `propose` says if it isn't). */
 const proposal = <T extends z.ZodType, B extends z.ZodType>(change: T, before: B) =>
-  z.object({ change: change.describe("The change, as Settings › Spending takes it"), before: before.describe("The setting as it is now") });
+  z.object({ change: change.describe("The change, as the Spending page takes it"), before: before.describe("The setting as it is now") });
 
 /** A change's write, as `w` makes it, at `at`. */
 type Write = (w: Writer, change: unknown, at: Date) => Promise<Change>;

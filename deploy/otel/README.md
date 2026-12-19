@@ -41,7 +41,7 @@ Every metric and its labels are listed in `packages/domain/src/telemetry/metrics
 ## Alerts
 
 Metrics carry no workspace, trigger or runner, by design: an alert says what is wrong, and the
-System page of each workspace (Settings) says where.
+System page of each workspace, in the account menu, says where.
 
 | Alert | When | What to do |
 | --- | --- | --- |
