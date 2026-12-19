@@ -82,7 +82,7 @@ test("every table is ticked, what is missing is shown as a proposal's items, a s
   const items = await screen.findByRole("list", { name: "What is proposed" });
   expect(fake.plugins.setupPreview.mock.calls[0]![0]).toEqual({ id: "plugin_1", pick: { primitives: ["Clients", "Matters"] } });
   expect(items.textContent).toContain("Create a table");
-  expect(items.textContent).toContain("the table item 1 creates");
+  expect(items.textContent).toContain("the new table “Matters” (item 1)");
   expect(items.textContent).toContain("Clients");
   expect(screen.getByRole("list", { name: "Not made" }).textContent).toContain("Every table has a Name field already");
 

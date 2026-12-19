@@ -200,6 +200,15 @@
       "thing": "ce que crée l’élément {{n}}",
       "nameField": "le champ Name de la table créée par l’élément {{n}}"
     },
+    "newRef": {
+      "agent": "le nouvel agent « <0/> » (élément {{n}})",
+      "tool": "le nouvel outil « <0/> » (élément {{n}})",
+      "table": "la nouvelle table « <0/> » (élément {{n}})",
+      "field": "le nouveau champ « <0/> » (élément {{n}})",
+      "trigger": "le nouveau déclencheur « <0/> » (élément {{n}})",
+      "thing": "« <0/> », nouveau (élément {{n}})",
+      "nameField": "le champ Name de la nouvelle table « <0/> » (élément {{n}})"
+    },
     "itemRefMade": "{{what}} : <0/>",
     "notYours": "{{id}} : ne vous appartient pas",
     "deleted": { "table": "Table supprimée", "field": "Champ supprimé", "row": "Ligne supprimée", "value": "Indisponible" },

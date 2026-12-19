@@ -147,16 +147,37 @@ type ItemRefValue = { $item: number; $field?: "Name" };
 const isItemRef = (value: unknown): value is ItemRefValue =>
   typeof value === "object" && value !== null && !Array.isArray(value) && typeof (value as { $item?: unknown }).$item === "number";
 
-/** A reference to an earlier item, read as what it creates, and by name once made. */
+/** What an item calls what it creates: its name, a server's, a catalog tool's entry's; none when it gives none (a reference). */
+function nameOf(item: Items[number] | undefined, names: ProposalView["names"]): string | undefined {
+  const input = (item?.input ?? {}) as { name?: unknown; server?: unknown; catalogId?: unknown };
+  const name = input.name ?? input.server ?? (typeof input.catalogId === "string" ? names[input.catalogId]?.name : undefined);
+  return typeof name === "string" && name !== "" ? name : undefined;
+}
+
+/**
+ * A reference to an earlier item: before it is made, the new thing by the name its item gives it, its number beside it (by its
+ * number alone when it gives none); once made, by its number and the name it has.
+ */
 function ItemRef({ value, items, names }: { value: ItemRefValue; items: Items; names: ProposalView["names"] }) {
-  const { t } = useTranslation("questions");
+  const { t, i18n } = useTranslation("questions");
   const word = useWord();
   const at = value.$item;
   const item = items[at];
+  const made = value.$field ? item?.nameFieldId : item?.createdId;
+  const name = made ? undefined : nameOf(item, names);
+  if (name !== undefined) {
+    const kind = `proposal.newRef.${item?.creates}`;
+    const key = value.$field ? "proposal.newRef.nameField" : i18n.exists(`questions:${kind}`) ? kind : "proposal.newRef.thing";
+    // The agent's text in an element of its own: no character in it can move the item's number beside it.
+    return (
+      <span>
+        <Trans t={t} i18nKey={key as never} values={{ n: at + 1 }} components={[<bdi>{name}</bdi>]} />
+      </span>
+    );
+  }
   const what = value.$field
     ? t("proposal.itemRef.nameField", { n: at + 1 })
     : word(`proposal.itemRef.${item?.creates}`, t("proposal.itemRef.thing", { n: at + 1 }), { n: at + 1 });
-  const made = value.$field ? item?.nameFieldId : item?.createdId;
   return <span>{made ? <Trans t={t} i18nKey="proposal.itemRefMade" values={{ what }} components={[<Ref id={made} names={names} />]} /> : what}</span>;
 }
 
@@ -232,7 +253,7 @@ export function ChangeConfig({
         {job ? (
           t("proposal.job")
         ) : (
-          // A reference already says what it is ("the table item 1 creates"): "the table" isn't said twice.
+          // A reference already says what it is ("the new table “Tasks” (item 1)"): "the table" isn't said twice.
           <Trans
             t={t}
             i18nKey={isItemRef(config.tableId) ? "proposal.changeRef" : "proposal.changeTable"}

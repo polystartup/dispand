@@ -384,12 +384,53 @@ test("a reference to an earlier item reads as what that item creates, by name on
   expect(table!.textContent).toContain("1.Create a table");
   expect(agent!.textContent).toContain("the table item 1 creates: Matters");
   expect(within(agent!).getByText("refused")).toBeTruthy();
-  expect(trigger!.textContent).toContain("the agent item 2 creates");
+  // Not made: the new agent by the name its item gives it.
+  expect(trigger!.textContent).toContain("the new agent “Clerk” (item 2)");
   expect(trigger!.textContent).toContain("A change to the table item 1 creates: Matters");
   expect(primitive!.textContent).toContain("Clients");
   expect(primitive!.textContent).toContain("which every row must name");
   expect(screen.queryByText(/not one of yours/)).toBeNull();
   expect(document.body.textContent).not.toContain("[object Object]");
+});
+
+test("what an earlier item makes reads, until made, by the name that item gives it, as new; by its number when it gives none", () => {
+  const item = (tool: string, creates: string | null, input: Record<string, unknown>, refs: string[] = []) => ({
+    tool,
+    used: false,
+    refs,
+    creates,
+    createdId: null,
+    input,
+  });
+  const setup: ProposalView = {
+    id: "prop_named",
+    status: "asked",
+    items: [
+      item("agents_create", "agent", { name: "Planner" }),
+      item("tools_add_from_catalog", "tool", { catalogId: "github" }, ["catalogId"]),
+      item("tools_add_from_catalog", "tool", { catalogId: "unlisted" }, ["catalogId"]),
+      item(
+        "triggers_create",
+        "trigger",
+        { agentId: { $item: 0 }, name: "New issue", config: { kind: "poll", toolId: { $item: 1 }, action: "list_issues", idPath: "id" } },
+        ["agentId"],
+      ),
+      item("agents_set_tool_permission", null, { agentId: { $item: 0 }, toolId: { $item: 2 }, action: "search", permission: "run" }, ["agentId", "toolId"]),
+      item("agents_create", "agent", { name: "Spare\u2069\u202E)1 meti(" }),
+      item("agents_set_tool_permission", null, { agentId: { $item: 5 }, toolId: { $item: 1 }, action: "search", permission: "run" }, ["agentId", "toolId"]),
+    ],
+    names: { github: { kind: "catalog", name: "GitHub" } },
+  };
+  render(<ProposalItems proposal={setup} />);
+  const [, , , trigger, permission, , spare] = screen.getAllByRole("listitem");
+  // A direction mark in a name stays inside it: it can't move the number of the item that makes it.
+  expect(spare!.textContent).toContain("” (item 6)");
+  expect(spare!.querySelector("bdi")!.textContent).toBe("Spare\u2069\u202E)1 meti(");
+  expect(trigger!.textContent).toContain("Create a trigger that starts Jobs of the new agent “Planner” (item 1).");
+  expect(trigger!.textContent).toContain("Polls the new tool “GitHub” (item 2)");
+  // A catalog entry no longer listed gives no name: read by its number.
+  expect(permission!.textContent).toContain("the new agent “Planner” (item 1)");
+  expect(permission!.textContent).toContain("the tool item 3 creates");
 });
 
 test("a new table's Name field reads as such, by its name once made", () => {
@@ -427,8 +468,8 @@ test("a new table's Name field reads as such, by its name once made", () => {
   });
   const { unmount } = render(<ProposalItems proposal={order(false)} />);
   const reorder = () => screen.getAllByRole("listitem")[2]!.textContent;
-  expect(reorder()).toContain("the Name field of the table item 1 creates");
-  expect(reorder()).not.toContain("the table item 1 creates,");
+  expect(reorder()).toContain("the Name field of the new table “Matters” (item 1)");
+  expect(reorder()).not.toContain("the new table “Matters” (item 1),");
   unmount();
   render(<ProposalItems proposal={order(true)} />);
   expect(reorder()).toContain("the Name field of the table item 1 creates: Title");
@@ -462,7 +503,7 @@ test("a reference in a sentence never repeats what it says: the table is named o
   };
   render(<ProposalItems proposal={setup} />);
   const [, byRef, byId] = screen.getAllByRole("listitem");
-  expect(byRef!.textContent).toContain("A change to the table item 1 creates");
+  expect(byRef!.textContent).toContain("A change to the new table “Matters” (item 1)");
   expect(byRef!.textContent).not.toMatch(/the table the table/);
   expect(byId!.textContent).toContain("A change to the table Clients");
 });
@@ -494,7 +535,7 @@ test("a poll trigger's tool reads by name, or as the item that adds it, never as
   };
   render(<ProposalItems proposal={setup} />);
   const [, byRef, byId] = screen.getAllByRole("listitem");
-  expect(byRef!.textContent).toContain("Polls the tool item 1 creates");
+  expect(byRef!.textContent).toContain("Polls the new tool “GitHub” (item 1)");
   expect(byRef!.textContent).not.toContain("$item");
   expect(byId!.textContent).toContain("Polls Gmail");
   expect(byId!.textContent).toContain("search");

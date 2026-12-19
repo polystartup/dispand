@@ -200,6 +200,15 @@
       "thing": "the thing item {{n}} creates",
       "nameField": "the Name field of the table item {{n}} creates"
     },
+    "newRef": {
+      "agent": "the new agent “<0/>” (item {{n}})",
+      "tool": "the new tool “<0/>” (item {{n}})",
+      "table": "the new table “<0/>” (item {{n}})",
+      "field": "the new field “<0/>” (item {{n}})",
+      "trigger": "the new trigger “<0/>” (item {{n}})",
+      "thing": "the new “<0/>” (item {{n}})",
+      "nameField": "the Name field of the new table “<0/>” (item {{n}})"
+    },
     "itemRefMade": "{{what}}: <0/>",
     "notYours": "{{id}}: not one of yours",
     "deleted": { "table": "Deleted table", "field": "Deleted field", "row": "Deleted row", "value": "Not available" },
