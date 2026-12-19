@@ -42,4 +42,4 @@ Then pair the runner in that SSH session as [Add a runner](add.md#steps) describ
 
 ## Remove it
 
-Delete the resource group you created for it, then delete the runner in Dispand (see [Manage runners](manage.md)).
+Delete the resource group you created for it, if it holds only this runner. If you chose an existing group, delete only the runner's resources (the VM, its disk, network interface, public IP, network security group and virtual network), because deleting the group deletes everything in it. Then delete the runner in Dispand (see [Manage runners](manage.md)).

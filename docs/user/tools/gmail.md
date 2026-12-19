@@ -8,7 +8,7 @@ sidebar:
 Dispand reaches Gmail in one of two ways, both from the tool catalog: open the account menu, then **Plugins**, then the **Tools** tab, and click **Browse catalog**. Either way it signs in with a Google Cloud OAuth client that you register in your own Google Cloud project: Dispand ships no Google client of its own. Both ask Google for two scopes only: `gmail.readonly` (search and read) and `gmail.compose` (drafts and sending).
 
 :::hosted
-One-click Gmail on app.dispand.com is coming soon. Until then, follow the steps below with your own Google client.
+On app.dispand.com, follow the steps below with your own Google client.
 :::
 
 | | **Gmail** (Google's hosted server) | **Gmail (on a runner)** |

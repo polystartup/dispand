@@ -18,7 +18,7 @@ A runner belongs to one workspace. Several harnesses can use the same runner, fo
 To see the runners, open the account menu, then **Harnesses**, then the **Runners** tab. Every member can see them. Adding, renaming, updating, moving and deleting runners is for managers and the organization owner.
 
 :::hosted
-On app.dispand.com you still run the runner yourself, on a machine you control. Hosted workers, which run your agents while your own machines are off, are coming soon.
+On app.dispand.com you still run the runner yourself, on a machine you control.
 :::
 
 :::self-hosted

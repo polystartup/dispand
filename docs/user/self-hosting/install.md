@@ -143,4 +143,4 @@ What to know about this screen:
 `docker compose stop` stops the project and `docker compose start` starts it again. On a stop the
 app has 20 seconds: it closes the runners' connections, lets requests finish for up to 5 seconds,
 cuts the streams still open and closes the database. `restart: unless-stopped` brings both
-containers back after a reboot of the host.
+containers back after a reboot of the host, unless you stopped them: they then stay stopped.

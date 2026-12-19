@@ -111,7 +111,7 @@
   Firefox and WebKit: WebRTC (above), which is why an artifact runs only once its reader has clicked Run on it.
 - **First-run setup creates the initial owner.** Sign-up is disabled; `auth.setup` (public) creates the
   owner only while no user exists, and only with the setup code from the server's settings
-  (`DISPAND_SETUP_CODE`, random: `docs/user/self-hosting/configuration.md`), so the first-run window can't be claimed from the network.
+  (`DISPAND_SETUP_CODE`, random: `docs/user/self-hosting/install.md`), so the first-run window can't be claimed from the network.
   Wrong codes are counted per client address (`X-Real-IP`, read as the sign-in throttle reads it)
   and in all: after 5 from one address, that address is refused, and after 20 in all, everyone is, for 15
   minutes from the first wrong code, the right one too, so changing address buys at most 20 guesses a window. The counts are each

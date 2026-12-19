@@ -149,7 +149,7 @@ one (Loki, for example) to `collector.yaml` to keep them.
 
 | Alert | When | What to do |
 | --- | --- | --- |
-| `DispandSchedulerStale` | No scheduler tick for 10 minutes. | Schedules and polls aren't running. Read the app's logs and `/api/health`. |
+| `DispandSchedulerStale` | No scheduler tick for 10 minutes, still true 5 minutes later. | Schedules and polls aren't running. Read the app's logs and `/api/health`. |
 | `DispandRunnerOffline` | Fewer runners are connected than at some point in the last hour, for 10 minutes. | The **System** page shows which runner is offline. The alert clears an hour after the drop, and also fires when a runner is removed on purpose. |
 | `DispandRunnerOutdated` | A runner too old for the server's protocol tried to connect in the last 15 minutes. | Update it on its machine. The **System** page shows which one; the account menu, then **Harnesses**, then the **Runners** tab, shows the command. See [Update a runner](../runners/update.md). |
 | `DispandPollFailing` | More than half the polls of a kind of tool failed in the last hour. | The **System** page lists the poll triggers whose latest poll failed, with the error. |

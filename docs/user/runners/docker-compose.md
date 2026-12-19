@@ -43,7 +43,7 @@ In a new folder on the host, run the commands the sheet shows under **Commands t
 
 ```sh
 curl -fsSLO https://raw.githubusercontent.com/polystartup/dispand/<commit>/deploy/runner/compose/compose.yaml
-printf 'DOCKER_GID=%s\nDISPAND_RUNNER_IMAGE=%s\n' "$(stat -c %g /var/run/docker.sock)" <image> > .env
+printf 'DOCKER_GID=%s\nDISPAND_RUNNER_IMAGE=%s\n' "$(stat -c %g /var/run/docker.sock)" "<image>" > .env
 docker compose up -d
 ```
 
@@ -55,11 +55,14 @@ On this target the sheet shows its commands without `sudo`, for a user in the ho
 
 ### Rootless Docker and Docker Desktop
 
-With rootless Docker or Docker Desktop, Docker's network is not the machine's. Add the machine's addresses to `.env`, separated by commas. Without them, the runner refuses every session with `this Docker's network isn't the machine's: DISPAND_HOST_ADDRESSES must list the machine's addresses`.
+With rootless Docker or Docker Desktop, Docker's network is not the machine's. Add the machine's addresses to `.env`, separated by commas, then run `docker compose up -d` to recreate the runner with them. Without them, the runner refuses every session with `this Docker's network isn't the machine's: DISPAND_HOST_ADDRESSES must list the machine's addresses`.
 
 ```sh
 echo 'DISPAND_HOST_ADDRESSES=<addresses>' >> .env
+docker compose up -d
 ```
+
+`compose.yaml` mounts the Docker socket at `/var/run/docker.sock` and takes `DOCKER_GID` from that path. A daemon whose socket is elsewhere needs its own mount and group, which this guide doesn't cover.
 
 That list does not follow the machine. Give it addresses that do not change. When they do, update `.env` and run `docker compose up -d`: a restart keeps the old list.
 

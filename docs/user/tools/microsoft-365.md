@@ -8,7 +8,7 @@ sidebar:
 Dispand reaches Outlook mail (Microsoft 365 work or school accounts, and personal Outlook.com accounts) through an open-source Microsoft Graph server that runs on a machine with a paired [runner](../runners/index.md). The catalog entry is **Microsoft 365 mail**.
 
 :::hosted
-One-click Microsoft 365 on app.dispand.com is coming soon. Until then, use the steps below, with a runner on your own machine.
+On app.dispand.com, use the steps below, with a runner on your own machine.
 :::
 
 ## What agents can do
@@ -21,10 +21,16 @@ When you give the tool to an agent, listing, reading and reply drafts run withou
 
 ## Sign in on the runner's machine
 
-There is nothing to register in Azure: the server signs in with its own Microsoft app, through Microsoft's device code. Sign in as the same user the runner runs as, so the server finds the sign-in again:
+There is nothing to register in Azure: the server signs in with its own Microsoft app, through Microsoft's device code. Sign in as the same user the runner runs as, so the server finds the sign-in again. On a bare install, run this in a shell of that user:
 
 ```sh
 npx -y @softeria/ms-365-mcp-server@0.175.0 --login --enabled-tools '^(list-mail-folder-messages|list-mail-messages|get-mail-message|read-mail-text|list-mail-attachments|get-mail-attachment-content|create-reply-draft)$'
+```
+
+On a container runner, the server runs inside the container, with its own home folder on the runner's volume. Run the same command there, so the sign-in lands where the server looks for it:
+
+```sh
+sudo docker exec -it dispand-runner npx -y @softeria/ms-365-mcp-server@0.175.0 --login --enabled-tools '^(list-mail-folder-messages|list-mail-messages|get-mail-message|read-mail-text|list-mail-attachments|get-mail-attachment-content|create-reply-draft)$'
 ```
 
 1. Run the command. It prints a code and Microsoft's device page, `https://microsoft.com/devicelogin`.

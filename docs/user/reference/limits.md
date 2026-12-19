@@ -70,7 +70,7 @@ See [Create and edit agents](../agents/agents.md), [When agents ask agents or pe
 | --- | --- | --- |
 | Trigger name | 100 characters | Fixed |
 | Trigger **Instructions** | 100,000 characters | Fixed |
-| Schedule, when you add one | `0 9 * * *`, every day at 09:00, in the budget time zone, or in your browser's until a manager sets one | The trigger, on its agent's **Triggers** tab |
+| Schedule, when you add one | `0 9 * * *`, every day at 09:00, in the budget time zone, or in your browser's time zone until a manager sets one | The trigger, on its agent's **Triggers** tab |
 | **Day of the month** of a schedule | Up to the 28th | Fixed |
 | Scheduler check | Every 15 seconds; the **System** page shows schedules and polls as stopped after 5 minutes without one | Fixed |
 | Poll interval (**Every (minutes)**) | 5 minutes, from 1 to 1,440 | The trigger, on its agent's **Triggers** tab |

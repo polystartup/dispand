@@ -78,11 +78,11 @@ Agents on cloud harnesses (Anthropic, OpenAI or an OpenAI-compatible API) need n
 
 ## Gmail and Microsoft 365
 
-In both editions you connect Gmail or Microsoft 365 to an agent through the tool pages: [Gmail](../tools/gmail.md) and [Microsoft 365](../tools/microsoft-365.md). One-click connection on app.dispand.com is coming soon.
+In both editions you connect Gmail or Microsoft 365 to an agent through the tool pages: [Gmail](../tools/gmail.md) and [Microsoft 365](../tools/microsoft-365.md).
 
 ## What neither edition has
 
-- Hosted workers, which run agents while your own machines are off, are coming soon on hosted plans. Without them, agents that use Claude Code or Codex need a runner that stays on.
+- Hosted workers: agents that use Claude Code or Codex need a runner that stays on.
 - Dispand has no SOC 2 report, no single sign-on and no mobile app.
 - There is no tool to move data from one edition to the other. To move to or from app.dispand.com, write to hello@dispand.com first.
 
