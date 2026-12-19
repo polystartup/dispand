@@ -16,7 +16,7 @@ import { cronProblem, nextFireAfter } from "../workflows/schedule.ts";
 import { overriddenAfter, refuseOwnDelete, sameValue } from "../plugins/overrides.ts";
 import { calledBy, recordAudit } from "../audit/record.ts";
 import type { AuditAction } from "../audit/model.ts";
-import { canonicalJson, Concurrency, JOB, RateCap, TriggerConfig, TriggerFields } from "./model.ts";
+import { canonicalJson, Concurrency, configChecked, JOB, needsPrimitive, RateCap, TriggerConfig, TriggerFields } from "./model.ts";
 
 /** The workspace's triggers: a trigger is its agent's. */
 const inWorkspace = (db: Db | Tx, workspaceId: string) =>
@@ -55,15 +55,18 @@ export async function checkConfig(db: Db | Tx, agent: Awaited<ReturnType<typeof 
     const problem = await pollProblem(db, agent.id, config.toolId, config.action);
     if (problem) throw new ORPCError("BAD_REQUEST", message(problem.key, problem.values));
   }
-  if (config.kind !== "primitive") return;
+  // The rule a proposal checks too, before a person approves it.
+  const refused = await needsPrimitive(config, async (tableId) => {
+    const [table] = await db
+      .select({ primitive: tables.primitive })
+      .from(tables)
+      .where(and(eq(tables.id, tableId), eq(tables.workspaceId, agent.workspaceId)));
+    if (!table) throw new ORPCError("NOT_FOUND", message("triggers.tableNotFound"));
+    return table.primitive;
+  });
+  if (refused) throw new ORPCError("BAD_REQUEST", message(refused));
   // Jobs (the built-in `job`): their events are ids and a status, so any agent may be started by them.
-  if (config.tableId === JOB) return;
-  const [table] = await db
-    .select({ primitive: tables.primitive })
-    .from(tables)
-    .where(and(eq(tables.id, config.tableId), eq(tables.workspaceId, agent.workspaceId)));
-  if (!table) throw new ORPCError("NOT_FOUND", message("triggers.tableNotFound"));
-  if (!table.primitive) throw new ORPCError("BAD_REQUEST", message("triggers.needsPrimitive"));
+  if (config.kind !== "primitive" || config.tableId === JOB) return;
   if (config.fields) {
     const found = await db
       .select({ id: fields.id })
@@ -308,9 +311,7 @@ const update = memberProcedure
       }
       const config = input.config ?? previous.config;
       if (config.kind !== previous.kind) throw new ORPCError("BAD_REQUEST", message("triggers.kindFixed"));
-      // A primitive or poll trigger can always be turned off, even once what it watches has changed
-      // under it: its config is checked when it is turned on again. A schedule's cron is always checked.
-      if ((input.enabled ?? previous.enabled) || config.kind === "schedule" || config.kind === "manual")
+      if (configChecked(config, input.enabled ?? previous.enabled))
         await checkConfig(tx, await requireAgent(tx, context.access.workspaceId, previous.agentId), config);
       checkInstructions(config, input.instructions ?? previous.instructions);
       const enabled = input.enabled ?? previous.enabled;
