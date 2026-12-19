@@ -41,7 +41,7 @@ const base: CodexSessionStart = {
   mcpServers: [],
 };
 
-type Step = { notify?: string; request?: string; params?: unknown; waitInterrupt?: boolean; fail?: string };
+type Step = { notify?: string; request?: string; params?: unknown; detached?: boolean; waitInterrupt?: boolean; fail?: string };
 const message = (text: string): Step => ({ notify: "item/completed", params: { threadId: "$THREAD", item: { type: "agentMessage", id: `m_${text}`, text } } });
 const request = (method: string, params: Record<string, unknown>): Step => ({ request: method, params: { threadId: "$THREAD", turnId: "$TURN", ...params } });
 
@@ -1197,6 +1197,38 @@ test("request_approval on Codex asks the owner in the agent's words and answers 
   expect(await s.replyTo("r0")).toEqual({ contentItems: [{ type: "inputText", text: "Approved." }], success: true });
   expect(await s.replyTo("r1")).toEqual({ contentItems: [{ type: "inputText", text: "Denied." }], success: true });
   expect(await s.replyTo("r2")).toMatchObject({ success: false });
+});
+
+test("while request_approval waits for the person, Codex holds the thread's code-mode results, and lets them go once it is answered", async () => {
+  const s = await run({
+    turns: [
+      [request("item/tool/call", { callId: "c1", namespace: null, tool: "request_approval", arguments: { message: "Send this draft?" } }), message("Done")],
+    ],
+  });
+  const [asked] = await waitFor(() => {
+    expect(questions(s.events)).toHaveLength(1);
+    return questions(s.events);
+  });
+  expect((await s.sent("thread/increment_elicitation")).map((m) => m.params)).toEqual([{ threadId: "thr_1" }]);
+  expect(await s.sent("thread/decrement_elicitation")).toEqual([]);
+  s.session.answer(asked!.questionId, { kind: "permission", decision: "allow" });
+  await s.ended();
+  expect(await s.replyTo("r0")).toEqual({ contentItems: [{ type: "inputText", text: "Approved." }], success: true });
+  const order = (await s.received()).flatMap((m) =>
+    m.method?.endsWith("_elicitation") ? [m.method] : m.id === "r0" && m.method === undefined ? ["reply"] : [],
+  );
+  expect(order).toEqual(["thread/increment_elicitation", "thread/decrement_elicitation", "reply"]);
+  expect((await s.sent("thread/decrement_elicitation")).map((m) => m.params)).toEqual([{ threadId: "thr_1" }]);
+});
+
+test("a tool call its turn ended without is withdrawn, and the thread's code-mode results are let go", async () => {
+  const pending = request("item/tool/call", { callId: "c1", namespace: null, tool: "request_approval", arguments: { message: "Send this draft?" } });
+  const s = await run({ start: { interactive: true }, turns: [[{ ...pending, detached: true }, message("Done")]] });
+  await waitFor(async () => expect((await s.sent("thread/decrement_elicitation")).map((m) => m.params)).toEqual([{ threadId: "thr_1" }]));
+  expect((await s.sent("thread/increment_elicitation")).map((m) => m.params)).toEqual([{ threadId: "thr_1" }]);
+  expect(await s.replyTo("r0")).toMatchObject({ success: false });
+  s.session.stop("test finished");
+  await s.session.done;
 });
 
 test("request_approval from a Codex subagent is sent back to the agent that started it, and asks nobody", async () => {

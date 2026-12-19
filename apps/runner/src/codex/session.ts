@@ -400,11 +400,12 @@ type RequestContext = {
   finish: (event: HarnessEvent) => void;
   fileChanges: Map<string, FileUpdateChange[]>;
   requestAborts: Map<RequestId, AbortController>;
+  toolCalls: Map<RequestId, string>;
 };
 
 /** Codex's server requests: each answered within the boundary, its question withdrawn when Codex resolves it or the turn is cut. */
 function codexRequests(ctx: RequestContext) {
-  const { start, ask, finish, native, state, requestAborts } = ctx;
+  const { start, ask, finish, native, state, requestAborts, toolCalls } = ctx;
   /** Command approvals already answered, by item and approval id. */
   const askedCommands = new Set<string>();
 
@@ -425,12 +426,31 @@ function codexRequests(ctx: RequestContext) {
   return async function onServerRequest(r: ServerRequest): Promise<unknown> {
     const withdrawn = new AbortController();
     requestAborts.set(r.id, withdrawn);
+    // A subagent's calls are answered at once: only the session's own thread waits for a person.
+    const waits = r.method === "item/tool/call" && r.params.threadId === state.threadId;
+    if (waits) toolCalls.set(r.id, `${r.params.threadId} ${r.params.turnId}`);
+    const resume = waits && state.rpc ? await paused(state.rpc, r.params.threadId) : undefined;
     try {
       return await handleRequest(r, AbortSignal.any([withdrawn.signal, state.turnAbort.signal]), { ...ctx, approve, askedCommands });
     } finally {
       requestAborts.delete(r.id);
+      toolCalls.delete(r.id);
+      resume?.();
     }
   };
+}
+
+/**
+ * Holds the thread's code-mode results while one of Dispand's tools runs, as Codex does for its own approvals: a script
+ * awaiting `request_approval` would otherwise yield, and the model poll with `wait` (each a whole-context request) or end
+ * its turn, which drops the call and the person's later answer. Counted: each pause is undone once, and only if made.
+ */
+async function paused(codex: CodexRpc, threadId: string): Promise<(() => void) | undefined> {
+  const made = await codex.request("thread/increment_elicitation", { threadId }).then(
+    () => true,
+    () => false,
+  );
+  return made ? () => void codex.request("thread/decrement_elicitation", { threadId }).catch(() => undefined) : undefined;
 }
 
 /** How Codex shows a command it runs through a shell: a system one only, never one the agent could write. */
@@ -619,9 +639,10 @@ function codexNotifications(ctx: {
   turnCompleted: (turn: Turn) => void;
   fileChanges: Map<string, FileUpdateChange[]>;
   requestAborts: Map<RequestId, AbortController>;
+  toolCalls: Map<RequestId, string>;
   usage: ReturnType<typeof codexUsage>;
 }) {
-  const { start, state, input, emit, finish, learnTurn, turnCompleted, fileChanges, requestAborts, usage } = ctx;
+  const { start, state, input, emit, finish, learnTurn, turnCompleted, fileChanges, requestAborts, toolCalls, usage } = ctx;
   /** The agent message item whose text went out last. */
   let textItem: string | undefined;
   const inFlight = new Map<string, string>();
@@ -676,6 +697,9 @@ function codexNotifications(ctx: {
         if (state.held) void state.rpc?.request("turn/interrupt", { threadId, turnId: turn.id }).catch(() => undefined);
       }
     } else if (n.method === "turn/completed") {
+      // Codex drops the tool calls a turn ends without answering, and says nothing of them: their questions are withdrawn.
+      const ended = `${n.params.threadId} ${n.params.turn.id}`;
+      for (const [id, turn] of toolCalls) if (turn === ended) requestAborts.get(id)?.abort();
       // Before the turn's end: a cut response is reported with the turn.
       usage.ended(n.params.threadId, n.params.turn.status);
       if (n.params.threadId === state.threadId) turnCompleted(n.params.turn);
@@ -1022,6 +1046,8 @@ export function startCodexSession(start: CodexSessionStart, cwd: string, session
   const fileChanges = new Map<string, FileUpdateChange[]>();
   /** Questions about server requests, withdrawn when Codex resolves the request itself. */
   const requestAborts = new Map<RequestId, AbortController>();
+  /** The turn (thread and turn id) of each tool call still waiting for its answer. */
+  const toolCalls = new Map<RequestId, string>();
 
   function finish(event: HarnessEvent) {
     try {
@@ -1052,6 +1078,7 @@ export function startCodexSession(start: CodexSessionStart, cwd: string, session
     finish,
     fileChanges,
     requestAborts,
+    toolCalls,
   });
 
   /** The running turn's id, from `turn/start`'s reply or `turn/started`: an interrupt asked before it was known is sent now. */
@@ -1074,6 +1101,7 @@ export function startCodexSession(start: CodexSessionStart, cwd: string, session
     turnCompleted: (turn) => turnCompleted(turn, { state, input, outcome }),
     fileChanges,
     requestAborts,
+    toolCalls,
     usage,
   });
 
