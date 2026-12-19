@@ -42,8 +42,9 @@ const anthropic = (family: string, version: string, r: Rates, long?: Listed["lon
 
 /**
  * The providers' list prices, per million tokens: Anthropic's from platform.claude.com's pricing
- * page, OpenAI's standard tier from developers.openai.com's, as published on 2026-12-01. First
- * match wins, so each model's variants come before it.
+ * page, OpenAI's standard tier from developers.openai.com's, as published on 2026-12-19. First
+ * match wins, so each model's variants come before it. A model missing here counts at its
+ * provider's dearest rates: a CLI's new default model needs its row.
  */
 export const LIST_PRICES: Listed[] = [
   anthropic("(?:fable|mythos)", "5-2", rates(8, 40, 0.2, 10)),
@@ -58,6 +59,7 @@ export const LIST_PRICES: Listed[] = [
   anthropic("sonnet", "4(?:-[56])?", rates(3, 15, 0.3, 3.75)),
   anthropic("haiku", "5-5", rates(0.1, 0.5, 0.01, 0.125), { above: 100_000, rates: rates(0.5, 2.5, 0.05, 0.625) }),
   anthropic("haiku", "4-5", rates(1, 5, 0.1, 1.25)),
+  openai("gpt-6.3-astra", 8, 0.4, 40, [16, 0.8, 60]),
   openai("gpt-6.2-astra", 8, 0.4, 40, [16, 0.8, 60]),
   openai("gpt-6.2-sol", 2, 0.1, 10, [4, 0.2, 15]),
   openai("gpt-6.1-sol", 2, 0.1, 10, [4, 0.2, 15]),
@@ -65,7 +67,7 @@ export const LIST_PRICES: Listed[] = [
   openai("gpt-6-astra", 10, 1, 50, [20, 2, 75]),
   openai("gpt-6-sol", 2, 0.2, 10, [4, 0.4, 15]),
   openai("gpt-6-luna", 0.1, 0.01, 0.5, [0.2, 0.02, 0.75]),
-  openai("gpt-5.6-sol", 4, 0.4, 20, [8, 0.8, 30]),
+  openai("gpt-5.6-sol", 5, 0.5, 30, [10, 1, 45]),
   openai("gpt-5.6-terra", 2, 0.2, 12, [4, 0.4, 18]),
   openai("gpt-5.6-luna", 0.2, 0.02, 1.2, [0.4, 0.04, 1.8]),
   openai("gpt-5.5-pro", 30, null, 180, [60, null, 270]),
