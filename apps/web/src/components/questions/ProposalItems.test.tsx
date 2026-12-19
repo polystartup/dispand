@@ -416,11 +416,16 @@ test("what an earlier item makes reads, until made, by the name that item gives 
         ["agentId"],
       ),
       item("agents_set_tool_permission", null, { agentId: { $item: 0 }, toolId: { $item: 2 }, action: "search", permission: "run" }, ["agentId", "toolId"]),
+      item("agents_create", "agent", { name: "Spare\u2069\u202E)1 meti(" }),
+      item("agents_set_tool_permission", null, { agentId: { $item: 5 }, toolId: { $item: 1 }, action: "search", permission: "run" }, ["agentId", "toolId"]),
     ],
     names: { github: { kind: "catalog", name: "GitHub" } },
   };
   render(<ProposalItems proposal={setup} />);
-  const [, , , trigger, permission] = screen.getAllByRole("listitem");
+  const [, , , trigger, permission, , spare] = screen.getAllByRole("listitem");
+  // A direction mark in a name stays inside it: it can't move the number of the item that makes it.
+  expect(spare!.textContent).toContain("” (item 6)");
+  expect(spare!.querySelector("bdi")!.textContent).toBe("Spare\u2069\u202E)1 meti(");
   expect(trigger!.textContent).toContain("Create a trigger that starts Jobs of the new agent “Planner” (item 1).");
   expect(trigger!.textContent).toContain("Polls the new tool “GitHub” (item 2)");
   // A catalog entry no longer listed gives no name: read by its number.

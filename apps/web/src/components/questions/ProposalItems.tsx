@@ -159,21 +159,25 @@ function nameOf(item: Items[number] | undefined, names: ProposalView["names"]): 
  * number alone when it gives none); once made, by its number and the name it has.
  */
 function ItemRef({ value, items, names }: { value: ItemRefValue; items: Items; names: ProposalView["names"] }) {
-  const { t } = useTranslation("questions");
+  const { t, i18n } = useTranslation("questions");
   const word = useWord();
   const at = value.$item;
   const item = items[at];
   const made = value.$field ? item?.nameFieldId : item?.createdId;
   const name = made ? undefined : nameOf(item, names);
-  const values = { n: at + 1, name };
-  const what =
-    name === undefined
-      ? value.$field
-        ? t("proposal.itemRef.nameField", values)
-        : word(`proposal.itemRef.${item?.creates}`, t("proposal.itemRef.thing", values), values)
-      : value.$field
-        ? t("proposal.newRef.nameField", values)
-        : word(`proposal.newRef.${item?.creates}`, t("proposal.newRef.thing", values), values);
+  if (name !== undefined) {
+    const kind = `proposal.newRef.${item?.creates}`;
+    const key = value.$field ? "proposal.newRef.nameField" : i18n.exists(`questions:${kind}`) ? kind : "proposal.newRef.thing";
+    // The agent's text in an element of its own: no character in it can move the item's number beside it.
+    return (
+      <span>
+        <Trans t={t} i18nKey={key as never} values={{ n: at + 1 }} components={[<bdi>{name}</bdi>]} />
+      </span>
+    );
+  }
+  const what = value.$field
+    ? t("proposal.itemRef.nameField", { n: at + 1 })
+    : word(`proposal.itemRef.${item?.creates}`, t("proposal.itemRef.thing", { n: at + 1 }), { n: at + 1 });
   return <span>{made ? <Trans t={t} i18nKey="proposal.itemRefMade" values={{ what }} components={[<Ref id={made} names={names} />]} /> : what}</span>;
 }
 
