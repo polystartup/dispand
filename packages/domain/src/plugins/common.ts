@@ -3,6 +3,8 @@ import { errorKind } from "../log.ts";
 import { meter, recordError, tracer } from "../telemetry/index.ts";
 import { and, eq } from "drizzle-orm";
 import { z } from "zod";
+import { type AuditDetails } from "../audit/model.ts";
+import { calledBy, recordAudit } from "../audit/record.ts";
 import { type Db } from "../db/client.ts";
 import { plugins as pluginsTable } from "../db/schema.ts";
 import { message } from "../messages/index.ts";
@@ -58,6 +60,18 @@ export type PluginRow = typeof pluginsTable.$inferSelect;
 
 /** What a plugin helper needs of its caller: who acts, and in which workspace (a person behind `member`, or a Job in its run's). */
 export type PluginContext = InitialContext & { actorId: string; access: { workspaceId: string } };
+
+/** The row of a plugin's install or uninstall, in its transaction (the plugin's row still there): its name and the counts, never what its elements hold. */
+export async function recordPluginLife(
+  tx: Tx,
+  context: PluginContext,
+  action: "plugin.installed" | "plugin.uninstalled",
+  pluginId: string,
+  counts: AuditDetails,
+) {
+  const [plugin] = await tx.select({ name: pluginsTable.name }).from(pluginsTable).where(eq(pluginsTable.id, pluginId));
+  await recordAudit(tx, { ...calledBy(context), action, resource: { type: "plugin", id: pluginId }, details: { pluginName: plugin!.name, ...counts } });
+}
 
 export async function findPlugin(db: Db | Tx, workspaceId: string, id: string, lock = false): Promise<PluginRow> {
   const query = db

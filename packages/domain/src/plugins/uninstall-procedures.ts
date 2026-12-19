@@ -31,7 +31,7 @@ import { forgetConflicts } from "./resolve.ts";
 import { runnerTarget } from "./runner-servers.ts";
 import { deleteTriggers } from "../spending/kept.ts";
 import { canonicalHash } from "../platform/approvals.ts";
-import { acted, Id, type PluginContext, PluginRow, findPlugin } from "./common.ts";
+import { acted, Id, type PluginContext, PluginRow, findPlugin, recordPluginLife } from "./common.ts";
 
 /**
  * Locks every element row of the plugin, as their own writes lock them, before a removal works
@@ -220,6 +220,16 @@ export const uninstall = managerProcedure
         if (removalReview(elements) !== input.reviewed) throw new ORPCError("CONFLICT", message("plugins.uninstall.changed", { plugin: row.name }));
         checkChoices(elements, input.choices);
         const out = await removeElements(tx, context, row, elements, input.choices, true);
+        // One row for all that left, before the plugin's own: counts, never names or content (its agents' and triggers' rows come with them).
+        const left = (kind: Element["kind"]) => elements.filter((e) => e.kind === kind && input.choices[e.key] !== "keep").length;
+        await recordPluginLife(tx, context, "plugin.uninstalled", row.id, {
+          skills: left("skill"),
+          tools: left("tool"),
+          agents: left("agent"),
+          tables: left("table"),
+          triggers: left("trigger"),
+          kept: elements.filter((e) => input.choices[e.key] === "keep").length,
+        });
         await tx.delete(pluginsTable).where(eq(pluginsTable.id, row.id));
         return out;
       });

@@ -1464,6 +1464,13 @@
       "when": 1797678766055,
       "tag": "0208_audit_create_remove",
       "breakpoints": true
+    },
+    {
+      "idx": 209,
+      "version": "7",
+      "when": 1797681744719,
+      "tag": "0209_audit_plugin_life",
+      "breakpoints": true
     }
   ]
 }

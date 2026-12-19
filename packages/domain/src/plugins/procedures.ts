@@ -43,7 +43,7 @@ import { componentsOf, type PluginContents } from "./read-plugin.ts";
 import { movesNativePin, nativePin, storePluginFiles } from "./runner-servers.ts";
 import { uniqueConstraint } from "../db/unique.ts";
 import { canonicalHash } from "../platform/approvals.ts";
-import { acted, chosenSkills, PluginRow } from "./common.ts";
+import { acted, recordPluginLife, chosenSkills, PluginRow } from "./common.ts";
 import { readEntry, packageName, EntryRef, findMarketplace, findEntry, discover } from "./marketplace-procedures.ts";
 import { uninstallPreview, uninstall } from "./uninstall-procedures.ts";
 import { tableChangesOf, applyTableChange, updatePreview, update, handToStem, approveNative, nativePreview } from "./update-procedures.ts";
@@ -267,6 +267,7 @@ export const install = managerProcedure.input(InstallInput).handler(({ input, co
         }
         // What the setup would make, checked before anything is kept: a pick it can't make refuses the install.
         if (setupPicked) await setupItems(tx, context.access.workspaceId, pluginId, input.setup!, true);
+        await recordPluginLife(tx, context, "plugin.installed", pluginId, { skills: Number(!!packageId), tools: tools.length, agents: agentIds.length });
         return { tools, agentIds };
       });
     } catch (err) {
