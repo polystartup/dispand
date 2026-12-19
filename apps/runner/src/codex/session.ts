@@ -219,8 +219,8 @@ export type CodexState = {
   heldTurn: string | undefined;
   /** The text of the turn's last agent message: its result. */
   lastText: string;
-  /** The turn (thread and turn id) of each tool call of the session's thread still waiting for its answer. */
-  toolCalls: Map<RequestId, string>;
+  /** The session thread's tool calls still waiting for their answer: its turn's end drops them all. */
+  toolCalls: Set<RequestId>;
 };
 
 /** A session's state before Codex starts. */
@@ -238,7 +238,7 @@ function initialState(): CodexState {
     others: new Map(),
     heldTurn: undefined,
     lastText: "",
-    toolCalls: new Map(),
+    toolCalls: new Set(),
   };
 }
 
@@ -448,7 +448,7 @@ function codexRequests(ctx: RequestContext) {
     requestAborts.set(r.id, withdrawn);
     // A subagent's calls are answered at once: only the session's own thread waits for a person.
     const waits = r.method === "item/tool/call" && r.params.threadId === state.threadId;
-    if (waits) state.toolCalls.set(r.id, `${r.params.threadId} ${r.params.turnId}`);
+    if (waits) state.toolCalls.add(r.id);
     // Not awaited: the call is handled at once, with the turn it came in, whatever arrives meanwhile.
     const pause = waits && state.rpc ? paused(state.rpc, r.params.threadId) : undefined;
     try {
@@ -717,9 +717,9 @@ function codexNotifications(ctx: {
         if (state.held) void state.rpc?.request("turn/interrupt", { threadId, turnId: turn.id }).catch(() => undefined);
       }
     } else if (n.method === "turn/completed") {
-      // Codex drops the tool calls a turn ends without answering, and says nothing of them: their questions are withdrawn.
-      const ended = `${n.params.threadId} ${n.params.turn.id}`;
-      for (const [id, turn] of state.toolCalls) if (turn === ended) requestAborts.get(id)?.abort();
+      // Codex drops the tool calls its thread's turn ends without answering, whatever turn a call came in (a code-mode
+      // script can outlive its turn), and says nothing of them: their questions are withdrawn.
+      if (n.params.threadId === state.threadId) for (const id of state.toolCalls) requestAborts.get(id)?.abort();
       // Before the turn's end: a cut response is reported with the turn.
       usage.ended(n.params.threadId, n.params.turn.status);
       if (n.params.threadId === state.threadId) turnCompleted(n.params.turn);

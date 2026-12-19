@@ -1232,8 +1232,15 @@ test("a tool call is handled without waiting for Codex to pause the thread, and 
   expect(await s.sent("thread/decrement_elicitation")).toEqual([]);
 });
 
-test("a tool call its turn ended without is withdrawn, and the thread's code-mode results are let go", async () => {
-  const pending = request("item/tool/call", { callId: "c1", namespace: null, tool: "request_approval", arguments: { message: "Send this draft?" } });
+test("a tool call still waiting when its thread's turn ends is withdrawn, whatever turn it came in, and the thread's code-mode results are let go", async () => {
+  // A code-mode script outlives its turn: its call names the turn it started in, and the next one's end drops it.
+  const pending = request("item/tool/call", {
+    turnId: "turn_earlier",
+    callId: "c1",
+    namespace: null,
+    tool: "request_approval",
+    arguments: { message: "Send this draft?" },
+  });
   const s = await run({ start: { interactive: true }, turns: [[{ ...pending, detached: true }, message("Done")]] });
   await waitFor(async () => expect((await s.sent("thread/decrement_elicitation")).map((m) => m.params)).toEqual([{ threadId: "thr_1" }]));
   expect((await s.sent("thread/increment_elicitation")).map((m) => m.params)).toEqual([{ threadId: "thr_1" }]);
