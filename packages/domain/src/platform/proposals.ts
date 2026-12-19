@@ -44,6 +44,7 @@ import { type ById, NEW_TABLE, tableOf, toFieldIds } from "./field-names.ts";
 import { FieldWalk, madeId, type Shape } from "./proposal-fields.ts";
 import { tableScope } from "./rights.ts";
 import { splitSecretUrl } from "../tools/store.ts";
+import { configChecked, needsPrimitive } from "../triggers/model.ts";
 import { readableRun } from "../workspace/access.ts";
 import { manages, placeOfRun } from "../workspace/authorize.ts";
 import { workspacePeopleRows } from "../workspace/people.ts";
@@ -185,11 +186,11 @@ export function parseWithRefs(schema: z.ZodType, input: unknown): { data: unknow
 }
 
 /** A table of the workspace as it is now, with its fields in order; null for none (or the built-in Job one). */
-type TableNow = { name: string; fields: (Shape & { id: string })[] } | null;
+type TableNow = { name: string; primitive: boolean; fields: (Shape & { id: string })[] } | null;
 
 async function tableNow(db: Db, workspaceId: string, id: string): Promise<TableNow> {
   const [table] = await db
-    .select({ name: tables.name })
+    .select({ name: tables.name, primitive: tables.primitive })
     .from(tables)
     .where(and(eq(tables.id, id), eq(tables.workspaceId, workspaceId)));
   if (!table) return null;
@@ -198,7 +199,7 @@ async function tableNow(db: Db, workspaceId: string, id: string): Promise<TableN
     .from(fields)
     .where(eq(fields.tableId, id))
     .orderBy(asc(fields.position));
-  return { name: table.name, fields: now };
+  return { name: table.name, primitive: table.primitive, fields: now };
 }
 
 /**
@@ -379,6 +380,28 @@ export async function snapshotToolPermissions(db: Db, workspaceId: string, prior
   return { ...item, toolPermissions };
 }
 
+/**
+ * Why a trigger an item makes or changes would be refused when made, by the rule its call checks (`configChecked`,
+ * `needsPrimitive`), and what to propose instead: the trigger as the item leaves it, over the trigger as it is now; its table
+ * as the items before it leave it (the last that sets it says; one the proposal makes starts not primitive), else as it is
+ * now. What isn't known passes: its call says so.
+ */
+async function unwatchable(db: Db, workspaceId: string, items: ProposalItem[], item: ProposalItem, now: (tableId: string) => Promise<TableNow>) {
+  if (item.tool !== "triggers_create" && item.tool !== "triggers_update") return null;
+  type Trigger = { enabled?: boolean; config?: { kind: string; tableId?: unknown } };
+  const before = (await beforesOf(db, workspaceId, [item]))(item) as Trigger | undefined;
+  const { enabled = before?.enabled ?? true, config = before?.config } = item.input as Trigger;
+  if (!config || !configChecked(config, enabled)) return null;
+  const refused = await needsPrimitive(config, async (tableId) => {
+    const set = items.findLast((i) => i.tool === "tables_set_primitive" && canonical((i.input as { id?: unknown }).id) === canonical(tableId));
+    if (set) return (set.input as { primitive: boolean }).primitive;
+    if (typeof tableId === "string") return (await now(tableId))?.primitive ?? true;
+    return !isRef(tableId) || items[tableId.$item]?.tool !== "tables_create";
+  });
+  const first = { tool: "tables_set_primitive", input: { id: config.tableId, primitive: true } };
+  return refused && `${english(refused)} List ${JSON.stringify(first)} before this item`;
+}
+
 /** Why an item could never be made, whoever approves it: Stem's place and its name. Another workspace's reads as unknown. */
 async function guardedItem(db: Db, workspaceId: string, tool: string, input: unknown): Promise<Message | null> {
   // Parsed by the tool's own schema: these keys have these types.
@@ -502,6 +525,9 @@ export async function createProposal(
     // A reference stands only where its text was kept whole: an id, not inside another text, nor a field's name.
     if (!everyString(kept, (s) => !s.includes(nonce)) || (tool.name.startsWith("fields_") && isRef((kept as { name?: unknown }).name)))
       return { error: `${at}: a reference stands only where an id goes` };
+    // A trigger whose table won't be primitive by then: refused now, not once a person approved it.
+    const unwatched = await unwatchable(db, job.workspaceId, items, { tool: tool.name, input: kept }, now);
+    if (unwatched) return { error: `${at}: ${unwatched}` };
     const prepared = await snapshotToolPermissions(db, run!.workspaceId, items, { tool: tool.name, input: kept });
     if (typeof prepared === "string") return { error: `${at}: ${prepared}` };
     const shown = tool.shown ? await tool.shown(app, job, kept) : undefined;

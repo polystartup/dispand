@@ -300,7 +300,9 @@ scheduled_for)`, so a time never fires twice: `skipped-overlap` while a run of t
   values never reach telemetry, whose `scheduler.fire` span has kind `event`. Creating or
   changing a primitive trigger checks that the table is the owner's and primitive, the fields
   are its own, and the agent has `data` on it whenever the trigger is on (an off trigger is
-  checked when it is turned on again); the trigger
+  checked when it is turned on again), by the rule (`configChecked`, `needsPrimitive`) a proposal of
+  one is checked by when proposed, its table as the items before it leave it, so a person never approves
+  a trigger its call then refuses; the trigger
   tools declare the watched table (and, on a change, the one watched before), so a Job limited
   to some tables can't propose a trigger on another. The trigger sheet's "Table change" kind
   (`PrimitiveTriggerPanel`) picks a primitive table (`tables.list` gives `primitive`), the

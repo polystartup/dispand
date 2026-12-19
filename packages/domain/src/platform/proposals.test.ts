@@ -744,6 +744,7 @@ test("a Job limited to some tables can't propose a trigger watching another tabl
   const s = await setup();
   const mine = await call(router.tables.create, { name: "Mine" }, { context: s.context });
   const other = await call(router.tables.create, { name: "Other" }, { context: s.context });
+  for (const { id } of [mine, other]) await call(router.tables.setPrimitive, { id, primitive: true }, { context: s.context });
   await call(router.agents.update, { ...s.base, id: s.agent.id, dataTables: [mine.id] }, { context: s.context });
   const job = await s.start();
   const watch = (tableId: string) => ({
@@ -754,6 +755,52 @@ test("a Job limited to some tables can't propose a trigger watching another tabl
   });
   expect(await s.propose([{ tool: "triggers_create", input: watch(other.id) }], job)).toMatchObject({ ok: false, error: expect.stringContaining("Not found") });
   expect(await s.propose([{ tool: "triggers_create", input: watch(mine.id) }], job)).toMatchObject({ ok: true });
+});
+
+test("a trigger's table is primitive by the time it is made, as the items before it leave it: refused when proposed otherwise, as its call would be", async () => {
+  const s = await setup(["configure", "data"]);
+  const as = { context: s.context };
+  const clients = await call(router.tables.create, { name: "Clients" }, as);
+  const watch = (tableId: unknown) => ({
+    tool: "triggers_create",
+    input: { agentId: s.agent.id, name: "Changed", instructions: "Look.", config: { kind: "primitive", tableId, operations: ["created"] } },
+  });
+  const primitive = (id: unknown, on = true) => ({ tool: "tables_set_primitive", input: { id, primitive: on } });
+  const matters = { tool: "tables_create", input: { name: "Matters" } };
+  const refused = (id: unknown) => ({
+    ok: false,
+    error: expect.stringContaining(
+      `make the table primitive first. List ${JSON.stringify({ tool: "tables_set_primitive", input: { id, primitive: true } })} before this item`,
+    ),
+  });
+  expect(await s.propose([watch(clients.id)])).toEqual({
+    ok: false,
+    error: `Item 1 (triggers_create): Only a primitive table's changes start Jobs: make the table primitive first. List {"tool":"tables_set_primitive","input":{"id":"${clients.id}","primitive":true}} before this item`,
+  });
+  expect(await s.propose([matters, watch({ $item: 0 })])).toMatchObject(refused({ $item: 0 }));
+  // Made primitive after it is too late: it is made in the card's order.
+  expect(await s.propose([watch(clients.id), primitive(clients.id)])).toMatchObject(refused(clients.id));
+  expect(await s.propose([primitive(clients.id), watch(clients.id)])).toMatchObject({ ok: true });
+  expect(await s.propose([matters, primitive({ $item: 0 }), watch({ $item: 0 })])).toMatchObject({ ok: true });
+  // Jobs are no table.
+  expect(await s.propose([watch("job")])).toMatchObject({ ok: true });
+  await call(router.tables.setPrimitive, { id: clients.id, primitive: true }, as);
+  expect(await s.propose([primitive(clients.id, false), watch(clients.id)])).toMatchObject(refused(clients.id));
+  expect(await s.propose([watch(clients.id), primitive(clients.id, false)])).toMatchObject({ ok: true });
+
+  // A change reads the trigger as it leaves it: on, its table must be primitive; off, it can always be turned off.
+  const trigger = await call(router.triggers.create, { agentId: s.agent.id, ...watch(clients.id).input }, as);
+  await call(router.tables.setPrimitive, { id: clients.id, primitive: false }, as);
+  const update = (input: Record<string, unknown>) => ({ tool: "triggers_update", input: { id: trigger.id, ...input } });
+  expect(await s.propose([update({ name: "Renamed" })])).toMatchObject(refused(clients.id));
+  expect(await s.propose([update({ name: "Paused", enabled: false })])).toMatchObject({ ok: true });
+  await call(router.triggers.update, { id: trigger.id, enabled: false }, as);
+  expect(await s.propose([update({ name: "Renamed" })])).toMatchObject({ ok: true });
+  expect(await s.propose([update({ enabled: true })])).toMatchObject(refused(clients.id));
+  expect(await s.propose([primitive(clients.id), update({ enabled: true })])).toMatchObject({ ok: true });
+  // The same rule as its call: what was proposed is made.
+  const id = await approve(s, [primitive(clients.id), update({ enabled: true })]);
+  expect(outcomes(await s.tool("proposal_apply", { proposalId: id }))).toEqual(["made", "made"]);
 });
 
 /**
@@ -1402,6 +1449,7 @@ test("a direct call by names makes the approved row of a table the proposal made
 test("a trigger names the fields it watches, those its proposal adds included; a row can't fill a field its proposal adds to a table that exists", async () => {
   const s = await setup(["configure", "data"]);
   const table = await call(router.tables.create, { name: "Clients" }, { context: s.context });
+  await call(router.tables.setPrimitive, { id: table.id, primitive: true }, { context: s.context });
   const name = (await call(router.tables.get, { id: table.id }, { context: s.context })).fields[0]!.id;
   const phone = { tool: "fields_create", input: { tableId: table.id, name: "Phone", type: "text" } };
   const watch = (fields: string[]) => ({

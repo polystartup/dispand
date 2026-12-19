@@ -59,8 +59,9 @@ way to write one that others read.
    { "outcome": "Track new matters", "difference": "Each new matter is filed for the Clerk to pick up.", "items": [
      { "tool": "tables_create", "input": { "name": "Matters" } },
      { "tool": "fields_create", "input": { "tableId": { "$item": 0 }, "name": "Status", "type": "single-select", "choices": [{ "id": "open", "label": "Open" }] } },
+     { "tool": "tables_set_primitive", "input": { "id": { "$item": 0 }, "primitive": true } },
      { "tool": "agents_create", "input": { "name": "Clerk", "harnessId": "<a harness id>", "systemPrompt": "…", "bundles": ["data"], "dataTables": [{ "$item": 0 }] } },
-     { "tool": "triggers_create", "input": { "agentId": { "$item": 2 }, "name": "New matter", "instructions": "…", "config": { "kind": "primitive", "tableId": { "$item": 0 }, "operations": ["created"] } } }
+     { "tool": "triggers_create", "input": { "agentId": { "$item": 3 }, "name": "New matter", "instructions": "…", "config": { "kind": "primitive", "tableId": { "$item": 0 }, "operations": ["created"] } } }
    ] }
    ```
 
@@ -159,8 +160,8 @@ item naming what earlier ones create.
   table's: `tables_set_primitive` with `parent` adds the reference field to the parent itself,
   so don't create one. A field's type is one of `text`, `long-text`, `number`, `checkbox`,
   `date`, `url`, `attachment`, `single-select` (with `choices`, each `{ "id": "…", "label": "…" }`)
-  and `reference` (with `referencesTableId`). A new table already has a `Name` field. A table
-  only a primitive trigger watches must be primitive.
+  and `reference` (with `referencesTableId`). A new table already has a `Name` field. A table a
+  primitive trigger watches must be primitive by then: list its `tables_set_primitive` before the trigger.
 - **Agents**, one per kind of work, each with clear instructions, a harness from
   `harnesses_limits`, the tools it needs from `tools_list`, and the fewest bundles and tables
   its work needs.

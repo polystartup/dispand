@@ -14,6 +14,27 @@ export const JOB = "job";
 export const JOB_OPERATIONS = ["created", "finished", "failed"] as const;
 export const ROW_OPERATIONS = ["created", "updated", "deleted"] as const;
 
+/**
+ * Whether a write checks a trigger's config: a schedule's or a manual one's always; a primitive or poll one only when it is on
+ * once written, so it can always be turned off, even once what it watches changed under it. Made, a trigger is on.
+ */
+export function configChecked(config: { kind: string }, enabled: boolean): boolean {
+  return enabled || config.kind === "schedule" || config.kind === "manual";
+}
+
+/**
+ * Why a primitive trigger can't watch its table, or null: only a primitive table's changes start Jobs, and Jobs (the built-in
+ * `job`) are no table. `primitive` reads whether its table is: as it is, when the trigger is made or changed; as the items
+ * before it leave it, when it is proposed.
+ */
+export async function needsPrimitive<Id>(
+  config: { kind: string; tableId?: Id },
+  primitive: (tableId: Id) => Promise<boolean>,
+): Promise<"triggers.needsPrimitive" | null> {
+  if (config.kind !== "primitive" || config.tableId === undefined || config.tableId === JOB) return null;
+  return (await primitive(config.tableId)) ? null : "triggers.needsPrimitive";
+}
+
 /** The operations a primitive trigger on this table (or built-in kind) may name. */
 export function operationsOf(tableId: string): readonly string[] {
   return tableId === JOB ? JOB_OPERATIONS : ROW_OPERATIONS;
