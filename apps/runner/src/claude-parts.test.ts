@@ -1,4 +1,4 @@
-import type { CanUseTool, HookCallback, McpServerConfig, SDKMessage } from "@anthropic-ai/claude-agent-sdk";
+import { AbortError, type CanUseTool, type HookCallback, type McpServerConfig, type SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import type { ClaudeSessionStart } from "@dispand/runner-protocol";
 import { expect, onTestFinished, test, vi } from "vitest";
 import { permissionBoundary } from "./boundary.ts";
@@ -238,7 +238,15 @@ test.each([
   const input = { isClosed: () => how.closed, close: vi.fn() };
   const questions = { endAll: vi.fn() };
   const messages = [result(), result({ result: "again" })];
-  await readToEnd({ q: stream(messages, "end" in how ? { thrown: how.end } : undefined), read, input, questions, finish, sessionId: "ses_1" });
+  await readToEnd({
+    q: stream(messages, "end" in how ? { thrown: how.end } : undefined),
+    read,
+    input,
+    questions,
+    finish,
+    sessionId: "ses_1",
+    state: { held: false, finished: false },
+  });
   expect(read.mock.calls).toEqual(messages.map((msg) => [msg]));
   if (message === null) expect(finish).not.toHaveBeenCalled();
   else expect(finish).toHaveBeenCalledExactlyOnceWith({ type: "error", message });
@@ -263,7 +271,7 @@ test("held and stopped, the SDK's throw once the input closes after the cut turn
       questions: { endAll: vi.fn() },
       finish,
       sessionId: "ses_1",
-      held: () => held,
+      state: { held, finished: false },
     });
   await run(true);
   expect(finish).not.toHaveBeenCalled();
@@ -271,4 +279,27 @@ test("held and stopped, the SDK's throw once the input closes after the cut turn
   onTestFinished(() => logged.mockRestore());
   await run(false);
   expect(finish).toHaveBeenCalledOnce();
+});
+
+test("once the session has its last event, the SDK's abort is no failure and is not logged; any other error still is", async () => {
+  const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+  onTestFinished(() => logged.mockRestore());
+  const run = (thrown: unknown) => {
+    const finish = vi.fn();
+    const done = readToEnd({
+      q: stream([result()], { thrown }),
+      read: vi.fn(),
+      input: { isClosed: () => false, close: vi.fn() },
+      questions: { endAll: vi.fn() },
+      finish,
+      sessionId: "ses_1",
+      state: { held: false, finished: true },
+    });
+    return done.then(() => finish);
+  };
+  expect(await run(new AbortError("Operation aborted"))).not.toHaveBeenCalled();
+  expect(logged).not.toHaveBeenCalled();
+  // A terminal write that failed (a full disk) is an error of its own: it stays in the log.
+  expect(await run(new Error("ENOSPC"))).toHaveBeenCalledOnce();
+  expect(logged).toHaveBeenCalledWith("dispand-runner: session ses_1: Claude Code stopped with an error:", "ENOSPC");
 });
