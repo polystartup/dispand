@@ -1,6 +1,6 @@
 # Gmail
 
-Dispand reaches Gmail in one of two ways, both from Settings → Tools → Browse catalog. Either
+Dispand reaches Gmail in one of two ways, both from Plugins → Tools → Browse catalog. Either
 way it signs in with a Google Cloud OAuth client that you, the person running Dispand, register
 in your own Google Cloud project: Dispand ships no Google client of its own. Both ask Google for
 two scopes only: `gmail.readonly` (search and read) and `gmail.compose` (drafts and sending).
@@ -70,7 +70,7 @@ lists the Gmail one as generally available. If it doesn't take your account, use
    (the `DISPAND_HOST` of `docs/user/self-hosting/configuration.md`). Tick **Use this client for an AI-powered
    agent**: Google requires it for clients of its Gmail server. Create it, and copy its client
    ID and client secret.
-2. In Dispand, Settings → Tools → **Browse catalog** → **Gmail** → **Install**. The tool is
+2. In Dispand, Plugins → Tools → **Browse catalog** → **Gmail** → **Install**. The tool is
    added, not connected yet: it lists nothing before you sign in.
 3. On the tool's page, enter the client ID and secret, then click **Connect**. Google asks you to
    pick the account and to allow reading, drafting and sending mail (with an Internal app, no
@@ -101,7 +101,7 @@ same user as the runner; its sign-in stays on that machine.
    you back to `http://localhost:3000/oauth2callback` on that same machine; the address must open
    there. It saves the sign-in to `~/.gmail-mcp/credentials.json`, with the scopes, and offers
    only the actions those scopes allow (no label, filter or delete actions).
-3. In Dispand, Settings → Tools → **Browse catalog** → **Gmail (on a runner)**: add the snippet it
+3. In Dispand, Plugins → Tools → **Browse catalog** → **Gmail (on a runner)**: add the snippet it
    shows under `mcpServers` in the runner's `config.json`, restart the runner, then **Pick the
    runner** and **Add tool**.
 

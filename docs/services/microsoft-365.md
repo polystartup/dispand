@@ -43,7 +43,7 @@ tool's calls and polls fail: run the command again.
 
 ## Add the tool
 
-In Dispand, Settings → Tools → **Browse catalog** → **Microsoft 365 mail**: add the snippet it
+In Dispand, Plugins → Tools → **Browse catalog** → **Microsoft 365 mail**: add the snippet it
 shows under `mcpServers` in the runner's `config.json`, restart the runner, then **Pick the
 runner** and **Add tool**. Its actions are listed through the runner.
 

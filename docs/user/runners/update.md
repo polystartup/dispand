@@ -16,10 +16,10 @@ Each Dispand version accepts runners whose protocol version lies between an olde
 
 A refused runner keeps retrying, and no session reaches it until it speaks a version Dispand takes. Its pairing and settings are kept, so you do not pair it again. On the 426 case, the runner's log says what to do:
 
-- Container runner: `Dispand needs another runner image, run the one Settings › Harnesses › Runners names (the commands that recreate this container are there)`.
-- Bare install: `Dispand needs a newer runner, update it with install.sh --update (the command is in Settings)`.
+- Container runner: `Dispand needs another runner image, run the one Harnesses › Runners names (the commands that recreate this container are there)`.
+- Bare install: `Dispand needs a newer runner, update it with install.sh --update (the command is in Harnesses › Runners)`.
 
-In these lines, Settings › Harnesses › Runners, and Settings alone, mean the account menu, then **Harnesses**, then the **Runners** tab.
+In these lines, Harnesses › Runners means the account menu, then **Harnesses**, then the **Runners** tab.
 
 Managers and the organization owner can see which protocol each side speaks: open the account menu, then **System** (see [System](../workspace/system.md)). It shows `This server speaks runner protocol <n>.`, and per runner `Last recorded protocol <n>` or `Never connected`.
 

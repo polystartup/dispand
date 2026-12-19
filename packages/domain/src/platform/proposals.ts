@@ -433,7 +433,7 @@ async function unapprovable(db: Db, job: JobIdentity): Promise<string | null> {
     place,
     and(isNull(user.archivedAt), or(eq(organizationMembers.role, "owner"), eq(workspaceMembers.role, "manager"))),
   );
-  return `Only a person who manages the workspace can approve a change of what it may spend, and an approval you ask for goes to someone who doesn't. Tell them who can: ${managing.map((p) => p.name).join(", ")}. One of them makes the change on Settings › Spending, or asks an agent for it in a chat of their own.`;
+  return `Only a person who manages the workspace can approve a change of what it may spend, and an approval you ask for goes to someone who doesn't. Tell them who can: ${managing.map((p) => p.name).join(", ")}. One of them makes the change in Spending, or asks an agent for it in a chat of their own.`;
 }
 
 const everyString = (value: unknown, ok: (s: string) => boolean): boolean =>
