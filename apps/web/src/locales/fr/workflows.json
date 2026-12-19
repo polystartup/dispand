@@ -29,7 +29,7 @@
     "menu": "Menu du workflow",
     "delete": "Supprimer le workflow",
     "confirm": "Supprimer « {{name}} » ?",
-    "confirmText": "Ses exécutions passées, sa planification et ses widgets sur vos pages sont supprimés avec lui. Un workflow ne peut pas être supprimé tant qu’une de ses exécutions est en cours.",
+    "confirmText": "Sa planification et ses widgets sur toutes les pages sont supprimés avec lui. Ses exécutions passées restent dans Exécutions. Un workflow ne peut pas être supprimé tant qu’une de ses exécutions est en cours.",
     "cancel": "Annuler"
   },
   "schedule": {

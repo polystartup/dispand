@@ -262,7 +262,7 @@ const setScheduleEnabled = memberProcedure.input(z.object({ id: z.string(), enab
 });
 
 /**
- * Deletes the workflow for its owner: archived, it no longer lists, opens or runs, its schedule
+ * Deletes the workflow, for any member of the workspace: archived, it no longer lists, opens or runs, its schedule
  * and its widgets go, and its runs stay as history. Refused while one of its runs is going.
  */
 const remove = memberProcedure.input(z.object({ id: z.string() })).handler(async ({ input, context }) => {
