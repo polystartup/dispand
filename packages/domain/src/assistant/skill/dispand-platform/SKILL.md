@@ -41,15 +41,17 @@ it, every time:
 2. **The pages people will use with it.** Plan them as you plan its agents: a form that feeds
    it (a new goal, a request), a board or dashboard over its tables, a queue of what its agents
    made for someone to review ([references/pages.md](references/pages.md)). Once the setup is
-   applied, build them one after the other, each proposed and approved on its own, without
-   asking first whether they're wanted: the owner declines a page they don't want.
+   applied, write your closing message and keep going in the same turn: show the first page
+   with `artifact_show`, propose it and ask, then the next, each approved on its own. Never end
+   a turn on "next I'll build the pages", and never ask whether they're wanted: the owner
+   declines a page they don't want.
 3. **A step for each sign-in its agents need on the runner's machine.** A CLI they run there
    (`gh`, a cloud provider's CLI, `git` pushing to a remote) is no tool of the workspace, so
    the card can't see it: give each its sign-in as a required step with `setup_steps`, so the
    setup isn't ready while one is missing.
-4. **Only the card approves.** A "yes" typed in the chat approves nothing: when the person
-   replies instead of pressing Approve, tell them in one sentence to use the card's button,
-   then ask again.
+4. **Only the card approves.** A "yes" typed in the chat approves nothing and closes the
+   proposal: tell them in one sentence to use the card's button, then propose it again and ask
+   with the new id.
 
 ## Working rules
 
