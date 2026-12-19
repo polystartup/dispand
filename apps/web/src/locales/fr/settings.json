@@ -34,6 +34,18 @@
     "reset": "Rétablir comme dans le plugin"
   },
   "loading": "Chargement…",
+  "deleteWorkspace": {
+    "title": "Supprimer un espace de travail",
+    "text": "Supprime un espace de travail de l’organisation et tout ce qu’il contient, pour tous ceux qui y sont.",
+    "last": "Une organisation garde au moins un espace de travail.",
+    "delete": "Supprimer",
+    "deleteNamed": "Supprimer {{name}}",
+    "deleting": "Suppression…",
+    "confirm": "Supprimer {{name}} ?",
+    "effect": "Ses agents, déclencheurs et planifications, tables et leurs fichiers, exécutions et conversations, Approbations en attente, mémoire, budgets et dépenses sont supprimés, pour tous ceux qui y sont. Les Jobs en cours sont d’abord arrêtés. C’est définitif.",
+    "type": "Saisissez {{name}} pour confirmer",
+    "done": "{{name}} a été supprimé."
+  },
   "names": {
     "title": "Noms",
     "workspace": "Nom de l’espace de travail",

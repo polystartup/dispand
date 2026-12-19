@@ -1443,6 +1443,13 @@
       "when": 1797642090811,
       "tag": "0205_organization_renamed",
       "breakpoints": true
+    },
+    {
+      "idx": 206,
+      "version": "7",
+      "when": 1797645414092,
+      "tag": "0206_workspace_deleted",
+      "breakpoints": true
     }
   ]
 }
