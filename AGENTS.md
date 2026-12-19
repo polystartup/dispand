@@ -77,6 +77,9 @@ what happens then):
   person through a manager procedure, or an agent applying an item of a proposal that a person who
   manages the workspace approved, their role read in the transaction that writes. The budget Stem starts with,
   written as its agent is made, is the exception.
+- A new default model of Claude Code or Codex without its row in `packages/domain/src/spending/prices.ts`,
+  at the rates on its provider's pricing page: unpriced, it counts at the provider's dearest rates, many
+  times its cost.
 
 Don't report:
 

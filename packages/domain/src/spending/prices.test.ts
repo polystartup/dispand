@@ -22,6 +22,36 @@ test("OpenAI's cached input is priced as a cache read", () => {
   expect(costOf(listPrice("openai", "gpt-5.4"), c)).toBe(2200);
 });
 
+test("GPT-6.3 Astra, Codex's default model, is priced at OpenAI's list, its long prompts too", () => {
+  const astra = listPrice("openai", "gpt-6.3-astra");
+  // $8 in, $0.40 cached, $40 out: 4,000 × 8 + 36,000 × 0.4 + 800 × 40.
+  expect(costOf(astra, countsOf({ input: 40_000, output: 800, cacheRead: 36_000 }))).toBe(78_400);
+  // Above 272,000 tokens, $16, $0.80 and $60: 20,000 × 16 + 280,000 × 0.8 + 1000 × 60.
+  expect(costOf(astra, countsOf({ input: 300_000, output: 1000, cacheRead: 280_000 }))).toBe(604_000);
+});
+
+test("the models Claude Code and Codex offer have a list price, so none counts at the dearest rates", () => {
+  // As of 2026-12-19: Claude Code's current models, and those Codex lists but gpt-reserve and codex-auto-review, which OpenAI doesn't price.
+  const offered = [
+    ...["claude-fable-5-2", "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"].map((m) => ["anthropic", m] as const),
+    ...[
+      "gpt-6.3-astra",
+      "gpt-6.2-astra",
+      "gpt-6.2-sol",
+      "gpt-6.1-terra",
+      "gpt-6.1-sol",
+      "gpt-6-astra",
+      "gpt-6-sol",
+      "gpt-6-luna",
+      "gpt-5.6-sol",
+      "gpt-5.6-terra",
+      "gpt-5.6-luna",
+    ].map((m) => ["openai", m] as const),
+  ];
+  expect(offered.filter(([kind, model]) => listPrice(kind, model).notSet)).toEqual([]);
+  expect(listPrice("openai", "gpt-5.6-sol").rates).toMatchObject({ input: 5e6, cacheRead: 0.5e6, output: 30e6 });
+});
+
 test("a long prompt is priced at the model's long-context rates", () => {
   const short = countsOf({ input: 100_000, output: 0 });
   const long = countsOf({ input: 100_001, output: 0 });
