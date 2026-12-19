@@ -4,6 +4,7 @@ import type { TFunction } from "i18next";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
+import { SaveButton } from "@/components/ui/save";
 import { Input } from "@/components/ui/input";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { orpc } from "../../lib/api.ts";
@@ -154,9 +155,9 @@ function EditRunner({ runner, onDone }: { runner: Runner; onDone: () => void }) 
         </div>
       ) : (
         <div className="flex items-center gap-2 pt-1">
-          <Button type="submit" disabled={busy || !name.trim()}>
+          <SaveButton pending={busy} disabled={busy || !name.trim()}>
             {t("runnerSheet.save")}
-          </Button>
+          </SaveButton>
           <Button type="button" variant="ghost" onClick={onDone}>
             {t("runnerSheet.cancel")}
           </Button>

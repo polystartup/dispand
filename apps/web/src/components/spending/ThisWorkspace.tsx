@@ -2,7 +2,7 @@ import { knownTimezone } from "@dispand/domain/workflows/schedule";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { type ComponentProps, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Button } from "@/components/ui/button";
+import { SaveButton } from "@/components/ui/save";
 import { Input } from "@/components/ui/input";
 import { api, orpc } from "../../lib/api.ts";
 import { useFormat } from "../../lib/format.ts";
@@ -59,14 +59,9 @@ export function TimeZoneAsk() {
         <FormField label={t("workspace.timeZone")} htmlFor="spending-zone-asked" error={known ? undefined : t("workspace.unknownZone")}>
           <ZoneInput id="spending-zone-asked" value={zone} onChange={setZone} />
         </FormField>
-        <Button type="submit" disabled={!known || save.isPending}>
+        <SaveButton mutation={save} disabled={!known}>
           {t("zone.save")}
-        </Button>
-        {save.error && (
-          <p role="alert" className="w-full text-[13px] text-danger">
-            {save.error.message}
-          </p>
-        )}
+        </SaveButton>
       </form>
     </section>
   );
@@ -262,9 +257,9 @@ function LimitsForm({
           </div>
         </FormField>
       )}
-      <Button type="submit" disabled={!valid || !Object.values(changed).some(Boolean) || save.isPending}>
+      <SaveButton pending={save.isPending} disabled={!valid || !Object.values(changed).some(Boolean)}>
         {t("workspace.save")}
-      </Button>
+      </SaveButton>
     </form>
   );
 }

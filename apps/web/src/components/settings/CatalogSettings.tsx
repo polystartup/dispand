@@ -2,11 +2,10 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useFormat } from "../../lib/format.ts";
-import { Button } from "@/components/ui/button";
+import { SaveButton } from "@/components/ui/save";
 import { Input } from "@/components/ui/input";
 import { orpc } from "../../lib/api.ts";
 import { FormField } from "./parts.tsx";
-import { refusal } from "../../lib/refusal.ts";
 import type { Tool } from "./ToolSheet.tsx";
 
 /**
@@ -40,18 +39,19 @@ export function CatalogSettings({
     setReviewed(tool.reviewed);
     setValues({});
   }
-  const [error, setError] = useState<string | null>(null);
   const fill = useMutation(orpc.tools.fillSettings.mutationOptions());
   if (entry?.kind !== "http" || entry.settings.length === 0) return null;
 
-  async function save() {
-    setError(null);
-    try {
-      onSaved(await fill.mutateAsync({ id: tool.id, settings: values, reviewed, ...(runId ? { runId } : {}) }));
-      setValues({});
-    } catch (e) {
-      setError(refusal(e, t("settings.saveFailed"), ["BAD_REQUEST", "CONFLICT", "FORBIDDEN"]));
-    }
+  function save() {
+    fill.mutate(
+      { id: tool.id, settings: values, reviewed, ...(runId ? { runId } : {}) },
+      {
+        onSuccess: (saved) => {
+          onSaved(saved);
+          setValues({});
+        },
+      },
+    );
   }
 
   return (
@@ -68,7 +68,7 @@ export function CatalogSettings({
         className="space-y-3"
         onSubmit={(e) => {
           e.preventDefault();
-          void save();
+          save();
         }}
       >
         {entry.settings.map((s) => (
@@ -84,14 +84,9 @@ export function CatalogSettings({
             />
           </FormField>
         ))}
-        {error && (
-          <p role="alert" className="text-[13px] text-danger">
-            {error}
-          </p>
-        )}
-        <Button type="submit" disabled={fill.isPending}>
+        <SaveButton mutation={fill} errorText={t("settings.saveFailed")}>
           {t("settings.save")}
-        </Button>
+        </SaveButton>
       </form>
     </section>
   );

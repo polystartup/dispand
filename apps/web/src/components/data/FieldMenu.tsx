@@ -4,6 +4,7 @@ import { ArrowLeft, ArrowRight, ChevronDown, ListPlus, Pencil, Repeat, Trash2 } 
 import { type SubmitEvent, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
+import { SaveButton } from "@/components/ui/save";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
@@ -87,18 +88,13 @@ export function FieldMenu({ field, fields, tableId, onChanged }: Props) {
               {/* eslint-disable-next-line jsx-a11y/no-autofocus -- focus moves into the dialog just opened */}
               <Input value={name} onChange={(e) => setName(e.target.value)} maxLength={100} required autoFocus />
             </label>
-            {rename.error && (
-              <p role="alert" className="text-[13px] text-danger">
-                {rename.error.message}
-              </p>
-            )}
             <div className="flex justify-end gap-2">
               <Button type="button" variant="ghost" onClick={close}>
                 {t("fieldMenu.cancel")}
               </Button>
-              <Button type="submit" disabled={rename.isPending || name.trim() === ""}>
+              <SaveButton mutation={rename} disabled={name.trim() === ""}>
                 {t("fieldMenu.rename")}
-              </Button>
+              </SaveButton>
             </div>
           </form>
         </DialogContent>

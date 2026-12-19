@@ -2,6 +2,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
+import { SaveButton } from "@/components/ui/save";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
@@ -194,9 +195,9 @@ export function RunnerToolSheet({ tool, suggested, onClose, onSaved }: Props) {
               </p>
             )}
             <div className="flex items-center gap-2 pt-1">
-              <Button type="submit" disabled={busy || !name.trim() || !runnerId || (!fromPlugin && !servers.includes(runnerTool))}>
+              <SaveButton pending={busy} disabled={busy || !name.trim() || !runnerId || (!fromPlugin && !servers.includes(runnerTool))}>
                 {current ? t("sheet.save") : t("runnerSheet.addTool")}
-              </Button>
+              </SaveButton>
               <Button type="button" variant="ghost" onClick={onClose}>
                 {current ? t("sheet.close") : t("sheet.cancel")}
               </Button>

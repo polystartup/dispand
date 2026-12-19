@@ -10,6 +10,7 @@ import type { i18n } from "i18next";
 import { Trans, useTranslation } from "react-i18next";
 import { z } from "zod";
 import { Button } from "@/components/ui/button";
+import { SaveButton } from "@/components/ui/save";
 import { Input } from "@/components/ui/input";
 import { HarnessModelPicker } from "./HarnessModelPicker.tsx";
 import { PickerField } from "./PickerPopup.tsx";
@@ -121,7 +122,6 @@ export function AgentEditor({
   // Read once, as the editor mounts: a read of the agent again doesn't change what is being edited (the page remounts it when it must).
   const [defaultValues] = useState(() => initialValues(agent, defaultHarnessId));
   const [saved, setSaved] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const assistant = agent?.builtIn === "assistant";
   const labels = {
     name: t("editor.name"),
@@ -151,7 +151,6 @@ export function AgentEditor({
   const tables = useQuery(orpc.tables.list.queryOptions());
   const agents = useQuery(orpc.agents.list.queryOptions());
   const people = useQuery(orpc.agents.people.queryOptions());
-  const busy = create.isPending || update.isPending;
   // What its CLI sessions will leave out: as the last save returned it, else as the page read it.
   const leftOut = (update.data ?? agent)?.leftOut;
   const navigate = useNavigate();
@@ -184,8 +183,8 @@ export function AgentEditor({
       }
       await update.mutateAsync({ ...fields, id: agent.id });
       setSaved(true);
-    } catch (e) {
-      setError(reason(e, t("editor.saveFailed")));
+    } catch {
+      // The save button says why, from the mutation's own error.
     }
   }
 
@@ -196,8 +195,6 @@ export function AgentEditor({
         className="space-y-5 rounded-2xl bg-surface p-6 shadow-card"
         onSubmit={(e) => {
           e.preventDefault();
-          // Every attempt clears the last one's outcome, a save the checks stop too.
-          setError(null);
           setSaved(false);
           void form.handleSubmit();
         }}
@@ -425,15 +422,10 @@ export function AgentEditor({
                 </p>
               ),
           )}
-        {error && (
-          <p role="alert" className="text-[13px] text-danger">
-            {error}
-          </p>
-        )}
-        <div className="flex gap-2">
-          <Button type="submit" disabled={busy || !values.name.trim() || !values.harnessId}>
+        <div className="flex flex-wrap gap-2">
+          <SaveButton mutation={[create, update]} errorText={t("editor.saveFailed")} disabled={!values.name.trim() || !values.harnessId}>
             {agent ? t("editor.save") : t("editor.create")}
-          </Button>
+          </SaveButton>
           <Button asChild variant="ghost">
             <Link to="/settings/agents">{t("editor.back")}</Link>
           </Button>

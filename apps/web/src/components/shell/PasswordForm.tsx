@@ -1,6 +1,7 @@
 import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
+import { SaveButton } from "@/components/ui/save";
 import { Input } from "@/components/ui/input";
 import { AuthCallError, authErrorMessage, changePassword } from "../../lib/auth-call.ts";
 
@@ -80,9 +81,9 @@ export function PasswordForm() {
         </p>
       )}
       <div className="flex justify-end">
-        <Button type="submit" disabled={busy}>
+        <SaveButton pending={busy} disabled={busy}>
           {t("password.save")}
-        </Button>
+        </SaveButton>
       </div>
     </form>
   );

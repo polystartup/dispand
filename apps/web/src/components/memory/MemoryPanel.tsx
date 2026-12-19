@@ -4,6 +4,7 @@ import { Plus } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
+import { SaveButton } from "@/components/ui/save";
 import { Input } from "@/components/ui/input";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Textarea } from "@/components/ui/textarea";
@@ -289,9 +290,9 @@ function EntrySheet({ where, entry, onClose, onMoved }: { where: MemoryScope; en
                 <Textarea id="memory-body" value={body} onChange={(e) => setBody(e.target.value)} maxLength={8000} rows={10} />
               </FormField>
               <div className="flex gap-2">
-                <Button type="submit" disabled={busy}>
+                <SaveButton pending={busy} disabled={busy}>
                   {t("save")}
-                </Button>
+                </SaveButton>
                 <Button type="button" variant="ghost" onClick={() => (entry ? setEditing(false) : onClose())}>
                   {t("cancel")}
                 </Button>

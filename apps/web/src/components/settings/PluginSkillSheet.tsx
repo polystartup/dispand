@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
+import { SaveButton } from "@/components/ui/save";
 import { Input } from "@/components/ui/input";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Textarea } from "@/components/ui/textarea";
@@ -112,9 +113,9 @@ export function PluginSkillSheet({ pkg, onClose }: { pkg: SkillPackage; onClose:
                 />
               </FormField>
               <div className="flex items-center gap-2">
-                <Button type="submit" disabled={busy || !draft.path.trim()}>
+                <SaveButton pending={busy} disabled={busy || !draft.path.trim()}>
                   {t("skillSheet.save")}
-                </Button>
+                </SaveButton>
                 <Button type="button" variant="ghost" onClick={() => setDraft(null)}>
                   {t("skillSheet.cancel")}
                 </Button>

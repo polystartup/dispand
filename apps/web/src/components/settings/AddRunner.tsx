@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import type { TFunction } from "i18next";
 import { Trans, useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
+import { SaveButton } from "@/components/ui/save";
 import { Input } from "@/components/ui/input";
 import { orpc } from "../../lib/api.ts";
 import { CopyField, FormField } from "./parts.tsx";
@@ -129,9 +130,9 @@ export function AddRunner({ onConnected, onCancel }: { onConnected: (runnerId: s
                 {error}
               </p>
             )}
-            <Button type="submit" disabled={createRunner.isPending || !name.trim()}>
+            <SaveButton pending={createRunner.isPending} disabled={!name.trim()}>
               {t("addRunner.create")}
-            </Button>
+            </SaveButton>
           </form>
         )}
       </section>

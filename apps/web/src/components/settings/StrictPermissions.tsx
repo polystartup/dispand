@@ -1,5 +1,6 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
+import { SaveStatus } from "@/components/ui/save";
 import { orpc } from "../../lib/api.ts";
 
 /**
@@ -40,11 +41,9 @@ export function StrictPermissions({ manages }: { manages: boolean }) {
             <p className="mt-3 text-[13px] text-muted">{t("managersChange")}</p>
           </>
         )}
-        {save.error && (
-          <p role="alert" className="mt-2 text-[13px] text-danger">
-            {save.error.message}
-          </p>
-        )}
+        <div className="mt-2 flex flex-wrap items-center gap-2 empty:hidden">
+          <SaveStatus mutation={save} />
+        </div>
       </div>
     </section>
   );

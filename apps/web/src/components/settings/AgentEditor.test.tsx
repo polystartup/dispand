@@ -195,6 +195,20 @@ test("a name Dispand can't store blocks the save, says why on its field, and cle
   expect(fake.agents.update.mock.calls[0]![0]).toMatchObject({ id: agent.id, name: "Note taker" });
 });
 
+test("Save spins while the save runs, then says Saved beside the button, where the person clicked", async () => {
+  let done: (a: Agent) => void = () => {};
+  fake.agents.update.mockReturnValue(new Promise<Agent>((resolve) => (done = resolve)) as never);
+  const user = mount({ ...agent, builtIn: undefined });
+  const save = await screen.findByRole("button", { name: "Save" });
+  await user.click(save);
+  expect(save.hasAttribute("disabled")).toBe(true);
+  expect(save.getAttribute("aria-busy")).toBe("true");
+  expect(save.parentElement!.textContent).toContain("Saving…");
+  done(agent);
+  expect(await within(save.parentElement!).findByText("Saved")).toBeTruthy();
+  expect(save.hasAttribute("disabled")).toBe(false);
+});
+
 test("a save the checks stop takes the last save's banner away: the edit isn't saved", async () => {
   fake.agents.update.mockResolvedValue(agent);
   const user = mount({ ...agent, builtIn: undefined });

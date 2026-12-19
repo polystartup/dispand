@@ -3,6 +3,7 @@ import { useNavigate, useRouter } from "@tanstack/react-router";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
+import { SaveButton } from "@/components/ui/save";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { orpc } from "../../lib/api.ts";
@@ -96,20 +97,15 @@ function Confirm({ workspace, others, onDeleted }: { workspace: Space; others: S
             {t("deleteWorkspace.type", { name: workspace.name })}
           </label>
           <Input id="delete-workspace-name" value={typed} autoComplete="off" onChange={(e) => setTyped(e.target.value)} disabled={remove.isPending} />
-          {remove.error && (
-            <p role="alert" className="text-[13px] text-danger">
-              {remove.error.message}
-            </p>
-          )}
           <div className="flex justify-end gap-2">
             <DialogClose asChild>
               <Button type="button" variant="outline" disabled={remove.isPending}>
                 {t("common:actions.cancel")}
               </Button>
             </DialogClose>
-            <Button type="submit" variant="destructive" disabled={!matches || remove.isPending}>
+            <SaveButton mutation={remove} variant="destructive" disabled={!matches}>
               {remove.isPending ? t("deleteWorkspace.deleting") : t("deleteWorkspace.delete")}
-            </Button>
+            </SaveButton>
           </div>
         </form>
       </DialogContent>

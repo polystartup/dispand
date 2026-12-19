@@ -2,7 +2,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "@tanstack/react-router";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Button } from "@/components/ui/button";
+import { SaveButton } from "@/components/ui/save";
 import { Input } from "@/components/ui/input";
 import { orpc } from "../../lib/api.ts";
 
@@ -37,7 +37,13 @@ export function Names({ workspaceName, organizationName, owner }: { workspaceNam
   );
 }
 
-type Save = { mutate: (input: { name: string }, options: { onSuccess: () => void }) => void; isPending: boolean; error: Error | null };
+type Save = {
+  mutate: (input: { name: string }, options: { onSuccess: () => void }) => void;
+  isPending: boolean;
+  isSuccess: boolean;
+  error: Error | null;
+  submittedAt: number;
+};
 
 /** One name: its field, saved as typed once changed; the field follows the saved name otherwise. */
 function NameForm({ id, label, saved, save }: { id: string; label: string; saved: string; save: Save }) {
@@ -57,14 +63,9 @@ function NameForm({ id, label, saved, save }: { id: string; label: string; saved
         {label}
       </label>
       <Input id={id} value={name} maxLength={MAX} onChange={(e) => setTyped(e.target.value)} className="w-72" />
-      <Button type="submit" variant="outline" disabled={!changed || save.isPending}>
+      <SaveButton mutation={save} variant="outline" disabled={!changed}>
         {t("names.save")}
-      </Button>
-      {save.error && (
-        <p role="alert" className="basis-full text-[13px] text-danger">
-          {save.error.message}
-        </p>
-      )}
+      </SaveButton>
     </form>
   );
 }

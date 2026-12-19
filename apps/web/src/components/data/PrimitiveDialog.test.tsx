@@ -44,7 +44,7 @@ test("a table is made primitive with a required parent, chosen among the other t
 
 test("a table that isn't primitive has no parent to choose, and saving says why it was refused", async () => {
   const { user } = mount({ ...table, primitive: true, parent: { tableId: "tbl_clients", fieldId: "fld_c", required: false } } as never);
-  fake.tables.setPrimitive.mockRejectedValue(new Error("1 row has no Clients: fill them first"));
+  fake.tables.setPrimitive.mockRejectedValue(Object.assign(new Error("1 row has no Clients: fill them first"), { code: "BAD_REQUEST" }));
   expect(screen.getByRole("combobox", { name: "Parent table" })).toBeTruthy();
   await user.click(screen.getByRole("checkbox", { name: /Every row belongs to one/ }));
   await user.click(screen.getByRole("button", { name: "Save" }));

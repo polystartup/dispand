@@ -50,7 +50,7 @@ test("an install that doesn't offer it shows nothing", async () => {
 test("the owner deletes a workspace once its name is typed, and is told; the server's refusal shows in the dialog", async () => {
   fake.organization.workspaceDeletion.mockResolvedValue({ offered: true });
   fake.organization.deleteWorkspace
-    .mockRejectedValueOnce(new Error("Type the workspace's name exactly as it is to delete it."))
+    .mockRejectedValueOnce(Object.assign(new Error("Type the workspace's name exactly as it is to delete it."), { code: "BAD_REQUEST" }))
     .mockResolvedValue({ deleted: true });
   open(spaces, [spaces[0]!]);
   const user = userEvent.setup();

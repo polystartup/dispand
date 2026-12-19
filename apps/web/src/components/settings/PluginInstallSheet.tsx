@@ -3,6 +3,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useText } from "../../lib/message.ts";
 import { Button } from "@/components/ui/button";
+import { SaveButton } from "@/components/ui/save";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
@@ -356,12 +357,12 @@ function InstallForm({
         </p>
       )}
       <div className="flex items-center gap-2">
-        <Button
-          type="submit"
-          disabled={install.isPending || (picked === 0 && defined === 0 && !native) || (agents.size > 0 && !harnessId) || (native && targetsLoading)}
+        <SaveButton
+          pending={install.isPending}
+          disabled={(picked === 0 && defined === 0 && !native) || (agents.size > 0 && !harnessId) || (native && targetsLoading)}
         >
           {install.isPending ? t("install.installing") : t("install.submit")}
-        </Button>
+        </SaveButton>
         <Button type="button" variant="ghost" onClick={onClose}>
           {t("install.cancel")}
         </Button>
