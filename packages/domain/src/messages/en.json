@@ -403,10 +403,14 @@
         "rowId": "“{{field}}”: expected the id of a row, got “{{value}}”."
       },
       "expected": {
-        "url": "“{{field}}” needs an http(s) URL.",
-        "date": "“{{field}}” needs a date, YYYY-MM-DD.",
-        "choice": "“{{field}}” needs one of the field's choices.",
-        "rowId": "“{{field}}” needs the id of a row."
+        "text": "“{{field}}” needs text.",
+        "number": "“{{field}}” needs a number, such as 42, not text.",
+        "checkbox": "“{{field}}” needs true or false.",
+        "url": "“{{field}}” needs an http(s) URL, such as https://example.com.",
+        "date": "“{{field}}” needs a date as text, YYYY-MM-DD, such as 2026-03-31.",
+        "files": "“{{field}}” needs a list of attachment ids, such as [\"att_01JFZ3K8Q9V5X2N7M4B6C8D0EF\"].",
+        "choice": "“{{field}}” needs the id of one of the field's choices, not its label.",
+        "rowId": "“{{field}}” needs the id of one row, as text, such as row_01JFZ3K8Q9V5X2N7M4B6C8D0EF: not a list, an object or the row's name."
       }
     },
     "query": {

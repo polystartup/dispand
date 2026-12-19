@@ -403,10 +403,14 @@
         "rowId": "« {{field}} » : l’identifiant d’une ligne était attendu, pas « {{value}} »."
       },
       "expected": {
-        "url": "« {{field}} » demande une URL http(s).",
-        "date": "« {{field}} » demande une date AAAA-MM-JJ.",
-        "choice": "« {{field}} » demande un des choix du champ.",
-        "rowId": "« {{field}} » demande l’identifiant d’une ligne."
+        "text": "« {{field}} » demande du texte.",
+        "number": "« {{field}} » demande un nombre, comme 42, pas du texte.",
+        "checkbox": "« {{field}} » demande true ou false.",
+        "url": "« {{field}} » demande une URL http(s), comme https://example.com.",
+        "date": "« {{field}} » demande une date en texte, AAAA-MM-JJ, comme 2026-03-31.",
+        "files": "« {{field}} » demande une liste d’identifiants de pièces jointes, comme [\"att_01JFZ3K8Q9V5X2N7M4B6C8D0EF\"].",
+        "choice": "« {{field}} » demande l’identifiant d’un des choix du champ, pas son libellé.",
+        "rowId": "« {{field}} » demande l’identifiant d’une seule ligne, en texte, comme row_01JFZ3K8Q9V5X2N7M4B6C8D0EF : pas une liste, un objet ni le nom de la ligne."
       }
     },
     "query": {

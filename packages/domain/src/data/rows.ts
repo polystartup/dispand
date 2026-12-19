@@ -8,7 +8,7 @@ import { newId } from "../ids.ts";
 import { recordAudit } from "../audit/record.ts";
 import { isMessageKey, type Message, message, say } from "../messages/index.ts";
 import { inStreamScope, untilRefused, validationKey, memberProcedure } from "../rpc/context.ts";
-import { type Cell, CELL_LIMITS, cellSchema, cellText, type FieldSchema } from "./fields.ts";
+import { type Cell, CELL_LIMITS, cellSchema, cellText, type FieldSchema, takes } from "./fields.ts";
 import { adoptAttachments, attachmentsById, lockAttachments, type AttachmentView } from "./files.ts";
 import { type Filter, filterValue, queryProblem, RowQuery, type Sort } from "./query.ts";
 import { MAX_FIELDS } from "./tables.ts";
@@ -123,8 +123,12 @@ export function orderOf(fields: FieldSchema[], sort: Sort[]): SQL[] {
 
 type Written = { row: RowView } | { problem: Message; notFound?: true };
 
-/** A rejected value as the message of its first issue: a refinement's or a pattern's message is already the key, the others are `validation.*` of the field. */
+/**
+ * A rejected value as the message of its first issue: of another form, what its field takes (`takes`); a refinement's or a
+ * pattern's message is already the key; a limit's is `validation.*` of the field.
+ */
 export function cellProblem(field: FieldSchema, issue: { code: string; message: string; path: PropertyKey[] } | undefined): Message {
+  if (issue?.code === "invalid_type") return takes(field);
   if (issue && isMessageKey(issue.message)) return say(issue.message, { field: field.name });
   return validationKey({ ...(issue ?? { code: "custom" }), path: [field.name] });
 }
@@ -396,13 +400,11 @@ export async function rowLabels(
   );
 }
 
-const AnyCell = z.union([
-  z.string().max(CELL_LIMITS["long-text"]),
-  z.number(),
-  z.boolean(),
-  z.array(z.string().max(200)).max(CELL_LIMITS.attachments),
-  z.null(),
-]);
+// What an agent reads when a value is of no form a field takes: a person's page reads the issue's key.
+const AnyCell = z.union(
+  [z.string().max(CELL_LIMITS["long-text"]), z.number(), z.boolean(), z.array(z.string().max(200)).max(CELL_LIMITS.attachments), z.null()],
+  "a value is text, a number, true or false, a list of attachment ids, or null: a reference is one row's id as text, such as row_01JFZ3K8Q9V5X2N7M4B6C8D0EF, never an object",
+);
 // Keys: field ids here. An agent may give names (`platform/field-names.ts`), so as long as a name may be.
 const Values = z.record(z.string().max(100), AnyCell).refine((v) => Object.keys(v).length <= MAX_FIELDS, `At most ${MAX_FIELDS} values`);
 
