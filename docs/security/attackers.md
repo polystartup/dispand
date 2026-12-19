@@ -7,11 +7,11 @@ here, and by whether it takes that party further than this page says.
 ## Anyone who can reach the app, not signed in
 
 **Reaches:** the pages and static files (the runner's installer among them), sign-in, the procedures that need no session (first-run setup and its
-status, a new account's preview and sign-up through an invitation), runner pairing
+status, a password reset with the setup code, a new account's preview and sign-up through an invitation), runner pairing
 (`POST /runner/pair`), the OAuth callback and client metadata, and the health check.
 
 **What Dispand does:** every other procedure and endpoint asks for a session, a runner's token or a
-Job's token. Setup needs the server's setup code, and wrong codes and wrong sign-ins are throttled
+Job's token. Setup, and a password reset, need the server's setup code, and wrong codes and wrong sign-ins are throttled
 per `X-Real-IP`. A pairing code and an invitation token are single-use or replaced on reissue, and
 expire. [browser.md](browser.md), [runner.md](runner.md), [workspaces.md](workspaces.md).
 

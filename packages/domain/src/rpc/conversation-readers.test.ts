@@ -45,7 +45,17 @@ const OTHERS: Record<string, string[]> = {
   ],
   "a table's rows, which an agent writes there for the workspace, or for its person once they approved it": ["rows.list", "rows.get", "rows.stream"],
   "people and settings": [
-    ...["auth.setup", "auth.status", "auth.me", "profile.get", "agents.people", "runners.setup", "runners.subscriptions", "audit.traceUrl"],
+    ...[
+      "auth.setup",
+      "auth.resetPassword",
+      "auth.status",
+      "auth.me",
+      "profile.get",
+      "agents.people",
+      "runners.setup",
+      "runners.subscriptions",
+      "audit.traceUrl",
+    ],
     ...["workspace.invitations", "workspace.invitation", "workspace.registrationPreview", "workspace.mine", "workspace.managed", "workspace.contacts"],
     ...["workspace.people", "workspace.checkpoint", "workspace.filesLimit", "workspace.strictPermissions"],
     ...["organization.directory", "organization.archived", "organization.retention", "organization.workspaceDeletion"],
@@ -283,7 +293,8 @@ test(
     await call(router.runs.unshare, { runId: lantern.job.runId, version }, { context: s.ana });
     await closed(all);
     // What the sharing itself recorded tells who, when and which, never what.
-    const rows = await s.db.select().from(audit).where(eq(audit.resourceId, lantern.job.runId));
+    // In the order they were written: Audit ids rise with it (PostgreSQL returns an unordered select in any order).
+    const rows = await s.db.select().from(audit).where(eq(audit.resourceId, lantern.job.runId)).orderBy(audit.id);
     expect(rows.filter((r) => r.action.startsWith("conversation.")).map((r) => r.action)).toEqual(["conversation.shared", "conversation.unshared"]);
     expect(JSON.stringify(rows)).not.toContain(lantern.word);
   },

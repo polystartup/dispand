@@ -3,7 +3,7 @@ import type { BetterAuthRateLimitStorage } from "better-auth";
 import { expect, test, vi } from "vitest";
 import { createAuth } from "./auth.ts";
 import { eq } from "drizzle-orm";
-import { marketplaces, organizationMembers, organizations, workspaces, user } from "./db/schema.ts";
+import { audit, marketplaces, organizationMembers, organizations, workspaces, user } from "./db/schema.ts";
 import { BUILT_IN_MARKETPLACES } from "./plugins/marketplace.ts";
 import { router } from "./rpc/router.ts";
 import { emptyContext, testDb } from "./runners/test-support.ts";
@@ -305,4 +305,55 @@ test("a session is looked up in one statement, with its person (Better Auth join
     expect(found?.user.email).toBe(owner.email);
     expect(logged.mock.calls.map(([query]) => query)).toEqual([expect.stringMatching(/from "session".*"user"/s)]);
   }
+});
+
+const signInCookie = async (context: Awaited<ReturnType<typeof emptyContext>>, password: string) => {
+  const signed = await context.auth.api.signInEmail({ body: { email: owner.email, password }, returnHeaders: true });
+  return new Headers({
+    cookie: signed.headers
+      .getSetCookie()
+      .map((c) => c.split(";")[0])
+      .join("; "),
+  });
+};
+
+test("the setup code resets a password: the new one signs in, the old one doesn't, the sessions end, and each workspace gets an Audit row", async () => {
+  const context = await emptyContext();
+  const { ownerId } = await call(router.auth.setup, owner, { context });
+  const before = await signInCookie(context, owner.password);
+  expect(await call(router.auth.resetPassword, { email: "ADA@example.com", setupCode: CODE, password: "a brand new one" }, { context })).toEqual({
+    done: true,
+  });
+  expect(await context.auth.api.getSession({ headers: before })).toBeNull();
+  await expect(signInCookie(context, owner.password)).rejects.toBeInstanceOf(Error);
+  expect(await context.auth.api.getSession({ headers: await signInCookie(context, "a brand new one") })).toBeTruthy();
+  const rows = await context.db.select().from(audit).where(eq(audit.action, "profile.passwordReset"));
+  expect(rows.map((r) => ({ ownerId: r.ownerId, resourceId: r.resourceId, details: r.details }))).toEqual([{ ownerId, resourceId: ownerId, details: {} }]);
+});
+
+test("a reset gives the same answer whether or not an account uses the address, and hashes either way", async () => {
+  const context = await emptyContext();
+  await call(router.auth.setup, owner, { context });
+  const hash = vi.spyOn((await context.auth.$context).password, "hash");
+  expect(await call(router.auth.resetPassword, { email: "nobody@example.com", setupCode: CODE, password: "a brand new one" }, { context })).toEqual({
+    done: true,
+  });
+  expect(hash).toHaveBeenCalledOnce();
+  expect(await context.db.select().from(audit).where(eq(audit.action, "profile.passwordReset"))).toHaveLength(0);
+  expect(await context.auth.api.getSession({ headers: await signInCookie(context, owner.password) })).toBeTruthy();
+});
+
+test("a wrong setup code resets nothing and counts with setup's wrong codes; with setup turned off, a reset is refused", async () => {
+  const context = await emptyContext();
+  await call(router.auth.setup, owner, { context });
+  const from = { ...context, headers: new Headers({ "x-real-ip": "203.0.113.9" }) };
+  const reset = { email: owner.email, password: "a brand new one" };
+  for (let i = 0; i < 3; i++)
+    await expect(call(router.auth.resetPassword, { ...reset, setupCode: "wrong-code" }, { context: from })).rejects.toMatchObject({ code: "FORBIDDEN" });
+  for (let i = 0; i < 2; i++) await expect(call(router.auth.setup, wrongCode, { context: from })).rejects.toMatchObject({ code: "FORBIDDEN" });
+  await expect(call(router.auth.resetPassword, { ...reset, setupCode: CODE }, { context: from })).rejects.toMatchObject({ code: "TOO_MANY_REQUESTS" });
+  await expect(call(router.auth.resetPassword, { ...reset, setupCode: CODE }, { context: { ...context, setup: false } })).rejects.toMatchObject({
+    code: "FORBIDDEN",
+  });
+  expect(await context.auth.api.getSession({ headers: await signInCookie(context, owner.password) })).toBeTruthy();
 });

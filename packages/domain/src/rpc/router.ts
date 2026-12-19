@@ -3,12 +3,12 @@ import { createHash, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import { ORPCError } from "@orpc/server";
 import { getIP } from "better-auth/api";
-import { count, sql } from "drizzle-orm";
-import { account, user } from "../db/schema.ts";
+import { and, count, eq, sql } from "drizzle-orm";
+import { account, session, user } from "../db/schema.ts";
 import { newId } from "../ids.ts";
 import { bootstrapOrganization, DisplayName } from "../workspace/lifecycle.ts";
 import { type Auth, withIdentity } from "../auth.ts";
-import { inScope, SYSTEM } from "../db/scope.ts";
+import { inScope, refusalOf, SYSTEM } from "../db/scope.ts";
 import { agents } from "../agents/procedures.ts";
 import { artifacts } from "../artifacts/procedures.ts";
 import { audit } from "../audit/procedures.ts";
@@ -36,7 +36,9 @@ import { triggers } from "../triggers/procedures.ts";
 import { skills } from "../skills/procedures.ts";
 import { spending } from "../spending/procedures.ts";
 import { runs, workflows } from "../workflows/procedures.ts";
-import { base, signedInProcedure } from "./context.ts";
+import { base, type InitialContext, signedInProcedure } from "./context.ts";
+import { recordAudit } from "../audit/record.ts";
+import { mine } from "../workspace/authorize.ts";
 import { message } from "../messages/index.ts";
 
 /** Constant-time comparison (digests have equal length whatever the inputs). */
@@ -56,6 +58,31 @@ const SETUP_FAILURES_IN_ALL = 20;
 type SetupFailures = { since: number; total: number; byAddress: Map<string, number> };
 const setupFailures = new WeakMap<Auth, SetupFailures>();
 
+/**
+ * Refuses unless this server makes its own accounts and `setupCode` is its setup code. Wrong codes are counted
+ * per install for first-run setup and password reset together, so the two give one budget of guesses.
+ */
+function checkSetupCode(context: InitialContext, setupCode: string) {
+  if (context.setup === false) throw new ORPCError("FORBIDDEN", message("auth.setupRefused"));
+  // The sign-in throttle's client address (X-Real-IP, through Better Auth's options); none is one address of its own.
+  const address = getIP(context.headers, context.auth.options) ?? "";
+  const now = (context.now?.() ?? new Date()).getTime();
+  const counted = setupFailures.get(context.auth);
+  const failures = counted && now - counted.since < SETUP_WINDOW_MS ? counted : undefined;
+  // Refused even with the right code. Checked and counted before any await, so parallel requests can't overshoot.
+  if (failures && (failures.total >= SETUP_FAILURES_IN_ALL || (failures.byAddress.get(address) ?? 0) >= SETUP_FAILURES_PER_ADDRESS)) {
+    throw new ORPCError("TOO_MANY_REQUESTS", message("auth.setupThrottled"));
+  }
+  // Same error as "owner exists", so a wrong code reveals nothing. Checked before any work.
+  if (!sameSecret(setupCode, context.setupCode)) {
+    const next = failures ?? { since: now, total: 0, byAddress: new Map<string, number>() };
+    next.total++;
+    next.byAddress.set(address, (next.byAddress.get(address) ?? 0) + 1);
+    setupFailures.set(context.auth, next);
+    throw new ORPCError("FORBIDDEN", message("auth.setupRefused"));
+  }
+}
+
 const setup = base
   .input(
     z.object({
@@ -68,24 +95,7 @@ const setup = base
     }),
   )
   .handler(async ({ input, context }) => {
-    if (context.setup === false) throw new ORPCError("FORBIDDEN", message("auth.setupRefused"));
-    // The sign-in throttle's client address (X-Real-IP, through Better Auth's options); none is one address of its own.
-    const address = getIP(context.headers, context.auth.options) ?? "";
-    const now = (context.now?.() ?? new Date()).getTime();
-    const counted = setupFailures.get(context.auth);
-    const failures = counted && now - counted.since < SETUP_WINDOW_MS ? counted : undefined;
-    // Refused even with the right code. Checked and counted before any await, so parallel requests can't overshoot.
-    if (failures && (failures.total >= SETUP_FAILURES_IN_ALL || (failures.byAddress.get(address) ?? 0) >= SETUP_FAILURES_PER_ADDRESS)) {
-      throw new ORPCError("TOO_MANY_REQUESTS", message("auth.setupThrottled"));
-    }
-    // Same error as "owner exists", so a wrong code reveals nothing. Checked before any work.
-    if (!sameSecret(input.setupCode, context.setupCode)) {
-      const next = failures ?? { since: now, total: 0, byAddress: new Map<string, number>() };
-      next.total++;
-      next.byAddress.set(address, (next.byAddress.get(address) ?? 0) + 1);
-      setupFailures.set(context.auth, next);
-      throw new ORPCError("FORBIDDEN", message("auth.setupRefused"));
-    }
+    checkSetupCode(context, input.setupCode);
     // Cheap refusal first: a finished install must not spend a password hash per request.
     const [existing] = await inScope(SYSTEM, () => context.db.select({ n: count() }).from(user));
     if (existing && existing.n > 0) throw new ORPCError("FORBIDDEN", message("auth.setupRefused"));
@@ -125,6 +135,49 @@ const setup = base
     return { ownerId };
   });
 
+/**
+ * Sets a new password for an account with the server's setup code, for whoever runs the server (who already holds
+ * its database), and ends that account's sessions. The answer is the same whether or not an account uses the address.
+ */
+const resetPassword = base
+  .input(z.object({ email: z.email(), setupCode: z.string().max(256), password: z.string().min(8).max(128) }))
+  .handler(async ({ input, context }) => {
+    checkSetupCode(context, input.setupCode);
+    // Only where the password, the sessions and the Audit rows can commit together, as for first-run setup.
+    if (context.authDb !== context.db) throw new ORPCError("FORBIDDEN", message("auth.setupRefused"));
+    // Hashed whether or not the account exists, so the time taken doesn't say either.
+    const password = await (await context.auth.$context).password.hash(input.password);
+    // Better Auth's own lookup, outside any scope: the address is the person's, not something a scope may read.
+    const found = await (await context.auth.$context).internalAdapter.findUserByEmail(input.email.toLowerCase());
+    if (!found) return { done: true };
+    const userId = found.user.id;
+    // On one database (the only place a reset is offered) the password, the ended sessions and the Audit rows commit together.
+    // Each workspace the person can open gets its row, none in an organization the install refuses (as `workspace/profile.ts`).
+    await withIdentity(
+      context,
+      async (tx) => {
+        await tx
+          .update(account)
+          .set({ password, updatedAt: new Date() })
+          .where(and(eq(account.userId, userId), eq(account.providerId, "credential")));
+        await tx.delete(session).where(eq(session.userId, userId));
+      },
+      async (tx) => {
+        for (const { organizationId, workspaceId } of await mine(tx, userId)) {
+          if (refusalOf(context.db, organizationId)) continue;
+          await recordAudit(tx, {
+            workspaceId,
+            ownerId: userId,
+            actor: { type: "user", userId },
+            action: "profile.passwordReset",
+            resource: { type: "user", id: userId },
+          });
+        }
+      },
+    );
+    return { done: true };
+  });
+
 // `enrollsAccounts`: whether this server makes accounts itself (first setup, invitations), which an
 // embedding server started with `setup: false` does its own way.
 const status = base.handler(async ({ context }) => {
@@ -138,7 +191,7 @@ const me = signedInProcedure.handler(async ({ context }) => ({ ownerId: context.
 export const router = {
   assistantCommands,
   search: { resources: searchResources },
-  auth: { setup, status, me },
+  auth: { setup, resetPassword, status, me },
   runners,
   harnesses,
   // `draft`: a Job's drafted agent, kept in its setup's plugin (`plugins/drafts.ts`).

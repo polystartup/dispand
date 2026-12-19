@@ -11,7 +11,7 @@ export type ServerConfig = {
   /** Public URL of the app. */
   baseURL: string;
   secret: string;
-  /** One-time code the first-run `auth.setup` call must present (min 16 characters). */
+  /** The setup code first-run `auth.setup` and `auth.resetPassword` require (min 16 characters). */
   setupCode: string;
   /** Throttle sign-in attempts. On in production; off in development so e2e runs are not throttled. */
   rateLimit: boolean;

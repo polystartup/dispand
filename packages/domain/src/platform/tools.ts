@@ -1029,6 +1029,7 @@ export const NOT_TOOLS: string[] = [
   "push.unsubscribe",
   "push.list",
   "auth.setup",
+  "auth.resetPassword",
   "auth.status",
   "auth.me",
   // A person's own profile: written by them, never by an agent.

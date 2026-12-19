@@ -91,6 +91,7 @@ export const AUDIT_ACTIONS = [
   "workspace.invitationRevoked",
   "workspace.invitationAccepted",
   "profile.updated",
+  "profile.passwordReset",
   "budget.set",
   "budget.warned",
   "budget.reached",

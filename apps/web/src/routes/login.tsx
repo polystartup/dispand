@@ -1,4 +1,4 @@
-import { createFileRoute, redirect, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, Link, redirect, useNavigate } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 import { z } from "zod";
 import { AuthCard } from "../components/auth/AuthCard.tsx";
@@ -22,9 +22,16 @@ function Login() {
   const { t } = useTranslation("auth");
   const navigate = useNavigate();
   const to = Route.useSearch({ select: (search) => search.redirect });
+  // Only where this server makes its own accounts: an embedding server signs people in, and resets them, its own way.
+  const { enrollsAccounts } = Route.useRouteContext().auth;
   return (
     <AuthCard title={t("signIn.title")} subtitle={t("signIn.subtitle")}>
       <SignInForm onSuccess={() => navigate(back(to))} />
+      {enrollsAccounts && (
+        <Link to="/reset-password" className="mt-3 inline-flex min-h-11 items-center text-sm font-medium text-accent hover:underline">
+          {t("signIn.forgot")}
+        </Link>
+      )}
     </AuthCard>
   );
 }

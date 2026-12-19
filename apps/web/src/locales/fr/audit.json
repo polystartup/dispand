@@ -142,7 +142,8 @@
       "contentRemoved": "Contenu effacé par la conservation des données"
     },
     "profile": {
-      "updated": "Profil mis à jour"
+      "updated": "Profil mis à jour",
+      "passwordReset": "Mot de passe réinitialisé avec le code de configuration"
     },
     "budget": {
       "set": "Réglage des dépenses modifié",

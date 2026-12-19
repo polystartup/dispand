@@ -97,7 +97,7 @@ export function untilPurge(now: Date): number {
 export type BuildOptions = {
   /** Better Auth's tables on their own login; by default on `db`. */
   authDb?: Db;
-  /** `false` turns off first-run setup: another flow creates the people. */
+  /** `false` turns off first-run setup and the password reset with the setup code: another flow creates the people and resets passwords. */
   setup?: boolean;
   /**
    * `true` lets the organization's owner delete one of its workspaces (`organization.deleteWorkspace`), for an edition
