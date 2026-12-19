@@ -219,7 +219,28 @@ export type CodexState = {
   heldTurn: string | undefined;
   /** The text of the turn's last agent message: its result. */
   lastText: string;
+  /** The session thread's tool calls still waiting for their answer: its turn's end drops them all. */
+  toolCalls: Set<RequestId>;
 };
+
+/** A session's state before Codex starts. */
+function initialState(): CodexState {
+  return {
+    finished: false,
+    rpc: undefined,
+    threadId: undefined,
+    running: false,
+    turnId: undefined,
+    interrupted: false,
+    turnAbort: new AbortController(),
+    closing: false,
+    held: false,
+    others: new Map(),
+    heldTurn: undefined,
+    lastText: "",
+    toolCalls: new Set(),
+  };
+}
 
 /**
  * Prepares a session before anything runs: whether it may run at all, what it may neither read nor
@@ -425,12 +446,32 @@ function codexRequests(ctx: RequestContext) {
   return async function onServerRequest(r: ServerRequest): Promise<unknown> {
     const withdrawn = new AbortController();
     requestAborts.set(r.id, withdrawn);
+    // A subagent's calls are answered at once: only the session's own thread waits for a person.
+    const waits = r.method === "item/tool/call" && r.params.threadId === state.threadId;
+    if (waits) state.toolCalls.add(r.id);
+    // Not awaited: the call is handled at once, with the turn it came in, whatever arrives meanwhile.
+    const pause = waits && state.rpc ? paused(state.rpc, r.params.threadId) : undefined;
     try {
       return await handleRequest(r, AbortSignal.any([withdrawn.signal, state.turnAbort.signal]), { ...ctx, approve, askedCommands });
     } finally {
       requestAborts.delete(r.id);
+      state.toolCalls.delete(r.id);
+      void pause?.then((undo) => undo?.());
     }
   };
+}
+
+/**
+ * Holds the thread's code-mode results while one of Dispand's tools runs, as Codex does for its own approvals: a script
+ * awaiting `request_approval` would otherwise yield, and the model poll with `wait` (each a whole-context request) or end
+ * its turn, which drops the call and the person's later answer. Counted: each pause is undone once, and only if made.
+ */
+async function paused(codex: CodexRpc, threadId: string): Promise<(() => void) | undefined> {
+  const made = await codex.request("thread/increment_elicitation", { threadId }).then(
+    () => true,
+    () => false,
+  );
+  return made ? () => void codex.request("thread/decrement_elicitation", { threadId }).catch(() => undefined) : undefined;
 }
 
 /** How Codex shows a command it runs through a shell: a system one only, never one the agent could write. */
@@ -676,6 +717,9 @@ function codexNotifications(ctx: {
         if (state.held) void state.rpc?.request("turn/interrupt", { threadId, turnId: turn.id }).catch(() => undefined);
       }
     } else if (n.method === "turn/completed") {
+      // Codex drops the tool calls its thread's turn ends without answering, whatever turn a call came in (a code-mode
+      // script can outlive its turn), and says nothing of them: their questions are withdrawn.
+      if (n.params.threadId === state.threadId) for (const id of state.toolCalls) requestAborts.get(id)?.abort();
       // Before the turn's end: a cut response is reported with the turn.
       usage.ended(n.params.threadId, n.params.turn.status);
       if (n.params.threadId === state.threadId) turnCompleted(n.params.turn);
@@ -988,20 +1032,7 @@ function settleAtStop(usage: ReturnType<typeof codexUsage>) {
  */
 export function startCodexSession(start: CodexSessionStart, cwd: string, sessionEmit: (e: HarnessEvent) => void, deps: CodexDeps): HarnessSession {
   const { restricted, bypass, denied, programs, tools, native } = prepareSandbox(start, cwd, deps);
-  const state: CodexState = {
-    finished: false,
-    rpc: undefined,
-    threadId: undefined,
-    running: false,
-    turnId: undefined,
-    interrupted: false,
-    turnAbort: new AbortController(),
-    closing: false,
-    held: false,
-    others: new Map(),
-    heldTurn: undefined,
-    lastText: "",
-  };
+  const state = initialState();
   const emit = (e: HarnessEvent) => {
     if (state.finished) return;
     // What was used comes before the end of the turn, or of the session.

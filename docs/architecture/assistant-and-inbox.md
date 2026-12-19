@@ -464,7 +464,13 @@
   timeout on a dynamic tool, and the `dispand` server's tools have Claude Code's longest one
   (`DISPAND_TOOL_TIMEOUT_MS`, about 24 days) instead of its default of about 28 hours or a
   lower `MCP_TOOL_TIMEOUT` from the user's environment (checked on Claude Code 2.1.311 and
-  Codex 0.167). We decided a subagent asks the agent that started it, which decides
+  Codex 0.167). While a dynamic tool waits, the runner pauses the Codex thread as Codex does for
+  its own approvals (`thread/increment_elicitation`, undone once the call returns): in code mode
+  (the model writes a script that calls the tools), the script's results are held, so the model
+  doesn't keep polling with `wait` while the person decides, each poll a request on the whole
+  context, nor end its turn, which drops the call and the person's later answer (once answered,
+  it sees the script still running and waits once more). A turn that ends anyway withdraws the
+  questions of the thread's waiting calls, whatever turn they came in. We decided a subagent asks the agent that started it, which decides
   whether to ask the person: on Codex, a `request_approval` call from a subagent's thread asks
   nobody and fails with a text telling it to return its question to that agent. On Claude Code, the other tool calls of a turn that asks for an
   approval wait for the answer (from the moment the CLI is about to call the tool), and aren't

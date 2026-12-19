@@ -84,7 +84,7 @@ const account = env.FAKE_CODEX_ACCOUNT
   ? (JSON.parse(env.FAKE_CODEX_ACCOUNT) as unknown)
   : { account: { type: "apiKey" }, requiresOpenaiAuth: true, workspaceRouting: null };
 const profile = env.FAKE_CODEX_PROFILE ?? "dispand";
-type Step = { notify?: string; request?: string; params?: unknown; waitInterrupt?: boolean; fail?: string };
+type Step = { notify?: string; request?: string; params?: unknown; detached?: boolean; waitInterrupt?: boolean; fail?: string };
 const turns = JSON.parse(env.FAKE_CODEX_TURNS ?? "[]") as Step[][];
 let initialized = false;
 let turnCount = 0;
@@ -110,7 +110,8 @@ async function play(steps: Step[], threadId: string, turnId: string) {
       const id = `r${requestCount++}`;
       const replied = new Promise<void>((resolve) => replies.set(id, resolve));
       send({ id, method: step.request, params: fill(step.params) });
-      await replied;
+      // Detached: the turn goes on without the answer, as Codex ends a turn and drops what it still waits for.
+      if (!step.detached) await replied;
     }
     if (step.waitInterrupt) {
       await new Promise<void>((resolve) => (onInterrupt = resolve));

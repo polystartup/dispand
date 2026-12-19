@@ -75,6 +75,8 @@ export function ownerQuestions(emit: (e: HarnessEvent) => void) {
   return {
     /** Asks the owner; null once `signal` withdraws the question (a late answer then finds nothing). */
     ask: (payload: QuestionPayload, signal?: AbortSignal): Promise<Answer | null> => {
+      // Withdrawn before it was asked (its turn ended meanwhile): an abort listener would never fire.
+      if (signal?.aborted) return Promise.resolve(null);
       const questionId = randomUUID();
       return new Promise((resolve) => {
         pending.set(questionId, resolve);
