@@ -1450,6 +1450,13 @@
       "when": 1797645414092,
       "tag": "0206_workspace_deleted",
       "breakpoints": true
+    },
+    {
+      "idx": 207,
+      "version": "7",
+      "when": 1797656676297,
+      "tag": "0207_password_reset_audit",
+      "breakpoints": true
     }
   ]
 }
