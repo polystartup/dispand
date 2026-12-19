@@ -224,6 +224,8 @@ export const AuditDetails = z
     access: changed,
     /** Which actions run without asking: of the tool `toolId`, of a tool for every agent, of a CLI (`harnessKind`), or a harness's permission mode. */
     permissions: changed,
+    /** Whether polls may read an action of the tool (`toolId`, with the action's name in `action`). */
+    polls: changed,
     /** What a skill says, the native version of a plugin, or the version of its own server a tool is. */
     content: changed,
     /** Where a harness's model or a tool is. */
