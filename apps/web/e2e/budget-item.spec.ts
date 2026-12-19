@@ -1,6 +1,6 @@
-import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
-import { pricedAgent, shoot, WCAG } from "./budget-setup.ts";
+import { axeViolations } from "./axe.ts";
+import { pricedAgent, shoot } from "./budget-setup.ts";
 import { startFakeModel, type FakeModel } from "./fake-model.ts";
 import { rpc } from "./fixtures.ts";
 import { hydrated } from "./hydrated.ts";
@@ -49,7 +49,7 @@ test("a Job paused by its agent's budget goes on once the item a push opens is t
     const card = page.getByRole("article", { name: "Notice: Budget clerk's daily budget has too little left for the next call" });
     await expect(card).toBeInViewport();
     await expect(card.getByRole("listitem").filter({ hasText: /^File it \(a trigger\): \$0\.00 of \$5\.00 today · resets at midnight/ })).toBeVisible();
-    expect((await new AxeBuilder({ page }).include(`#item-${item!.id}`).withTags(WCAG).analyze()).violations).toEqual([]);
+    expect(await axeViolations(page, `#item-${item!.id}`)).toEqual([]);
     await shoot(page, "budget-item-phone");
 
     const field = card.getByRole("textbox", { name: "Top-up for today" });

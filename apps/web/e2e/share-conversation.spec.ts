@@ -1,12 +1,11 @@
-import AxeBuilder from "@axe-core/playwright";
 import { expect as baseExpect, test } from "@playwright/test";
+import { axeViolations } from "./axe.ts";
 import { startFakeModel } from "./fake-model.ts";
 import { rpc } from "./fixtures.ts";
 import { hydrated } from "./hydrated.ts";
 import { openApp, signIn } from "./session.ts";
 
 const expect = baseExpect.configure({ timeout: 20_000 });
-const WCAG = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
 const colleague = { name: "Bea", email: "bea@example.test", password: "bea's own password" };
 
 // Two people, each on a browser of their own, on one conversation: what it removes at the end is all it made.
@@ -66,7 +65,7 @@ test("a conversation opens to a colleague once its person shares it, live and to
     const dialog = page.getByRole("dialog");
     await dialog.getByRole("button", { name: "Share with the workspace" }).click();
     await expect(dialog.getByRole("button", { name: "Copy link" })).toBeVisible();
-    expect((await new AxeBuilder({ page }).withTags(WCAG).analyze()).violations).toEqual([]);
+    expect(await axeViolations(page)).toEqual([]);
     await page.keyboard.press("Escape");
 
     // Shared, a colleague finds it without its address: in the sidebar, and in the search by its words, with its person's name.
@@ -83,7 +82,7 @@ test("a conversation opens to a colleague once its person shares it, live and to
     await expect(bea.getByText(/^Shared by (?!others)/)).toBeVisible();
     await expect(bea.getByRole("textbox", { name: "Message", exact: true })).toBeDisabled();
     await expect(bea.getByText(/^Only .* can send messages in this conversation\.$/)).toBeVisible();
-    expect((await new AxeBuilder({ page: bea }).withTags(WCAG).analyze()).violations).toEqual([]);
+    expect(await axeViolations(bea)).toEqual([]);
     await bea.screenshot({ path: test.info().outputPath("shared-conversation-colleague.png"), animations: "disabled" });
 
     // What follows shows on the colleague's page as it comes.

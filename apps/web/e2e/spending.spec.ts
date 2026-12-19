@@ -1,9 +1,7 @@
-import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
+import { axeViolations } from "./axe.ts";
 import { rpc, writer } from "./fixtures.ts";
 import { hydrated } from "./hydrated.ts";
-
-const WCAG = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
 
 // The main project shares the owner its setup created, whom the page is signed in as, and the
 // workspace's limits with every other spec: what this one changes, it puts back.
@@ -50,7 +48,7 @@ test("a manager lowers the workspace's budget, and a member reads it as text", a
       await hydrated(member);
       await expect(member.getByText("Managers change these.")).toBeVisible();
       await expect(member.getByRole("textbox")).toHaveCount(0);
-      expect((await new AxeBuilder({ page: member }).withTags(WCAG).analyze()).violations).toEqual([]);
+      expect(await axeViolations(member)).toEqual([]);
     } finally {
       await ctx.close();
     }

@@ -1,10 +1,10 @@
-import AxeBuilder from "@axe-core/playwright";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { pathToFileURL } from "node:url";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { startFakeMcp, type FakeMcp } from "../../../packages/domain/src/tools/test-server.ts";
+import { axeViolations } from "./axe.ts";
 import { FakeRunner } from "./fake-runner.ts";
 import { jobTool, rpc, stem, writer } from "./fixtures.ts";
 import { hydrated } from "./hydrated.ts";
@@ -16,11 +16,9 @@ import { hydrated } from "./hydrated.ts";
 
 // An open Select hides the page as a modal does (Radix's has no other mode), so axe reports what it hides as focusable: #1123.
 const SELECT_KNOWN = ["aria-hidden-focus"];
-const TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
 
 async function violations(page: Page, known: string[]) {
-  const { violations } = await new AxeBuilder({ page }).withTags(TAGS).analyze();
-  return violations
+  return (await axeViolations(page))
     .filter((v) => !known.includes(v.id))
     .map((v) => `${v.id} (${v.impact}): ${v.help}\n  ${v.nodes.map((n) => n.target.join(" ")).join("\n  ")}`);
 }

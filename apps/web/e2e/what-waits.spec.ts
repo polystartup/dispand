@@ -1,11 +1,9 @@
-import AxeBuilder from "@axe-core/playwright";
 import { expect, type Locator, type Page, test } from "@playwright/test";
+import { axeViolations } from "./axe.ts";
 import { startFakeModel, type FakeModel } from "./fake-model.ts";
 import { rpc } from "./fixtures.ts";
 import { hydrated } from "./hydrated.ts";
 import { openApp } from "./session.ts";
-
-const WCAG = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
 
 let model: FakeModel | undefined;
 test.afterAll(async () => {
@@ -106,7 +104,7 @@ test("23 table changes waiting at an agent's budget are dropped from its item on
     await tall(drop);
     // Stacked full width, as wide as its group's text.
     expect((await drop.boundingBox())!.width).toBeGreaterThan(300);
-    expect((await new AxeBuilder({ page }).include('[role="dialog"]').withTags(WCAG).analyze()).violations).toEqual([]);
+    expect(await axeViolations(page, '[role="dialog"]')).toEqual([]);
     await shoot(page, "what-waits-phone");
 
     await drop.click();
