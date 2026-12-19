@@ -77,7 +77,7 @@ column it doesn't list, or on a table pointing at a run's rows that isn't listed
 
 A proposal is emptied whatever its status: one never asked for (`draft`), one answered, and one whose
 Approval nobody answered, which its run's end made a draft again (`withdrawProposal`). Nothing else
-deletes a proposal before its run's record, but migration 0210, which deleted the skill searches' proposals once a
+deletes a proposal before its run's record, but migration 0211, which deleted the skill searches' proposals once a
 search no longer needed one. Its card and the Inbox then list each emptied item as a
 change whose content retention removed, with the table it wrote to. Migration 0173 did the same for the
 runs swept before items were emptied. What a Job's write held is nowhere else in its run: its call, its

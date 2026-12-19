@@ -169,7 +169,7 @@ test("skills search › with the directory turned off, it is refused before the 
   expect(await s.steered()).toBe(false);
 });
 
-test("skills search › 0210 removes every proposal that held a search, whatever its state, and no other", async () => {
+test("skills search › 0211 removes every proposal that held a search, whatever its state, and no other", async () => {
   const s = await setup();
   const item = (more: object = {}) => [{ tool: "skills_search", input: search, ...more }];
   const used = { usedAt: "2026-12-17T10:00:00.000Z" };
@@ -193,7 +193,7 @@ test("skills search › 0210 removes every proposal that held a search, whatever
     proposalId,
   });
   await s.context.db.insert(questions).values([approval("q_search", "p_asked"), approval("q_table", "p_table")]);
-  for (const statement of (await readFile(new URL("../../drizzle/0210_skills_search_direct.sql", import.meta.url), "utf8")).split("--> statement-breakpoint"))
+  for (const statement of (await readFile(new URL("../../drizzle/0211_skills_search_direct.sql", import.meta.url), "utf8")).split("--> statement-breakpoint"))
     await s.context.db.execute(sql.raw(statement));
   expect((await s.context.db.select({ id: proposals.id }).from(proposals)).map((p) => p.id)).toEqual(["p_table"]);
   // The search's Approval stays, unattached, so its person can still answer it; another proposal's keeps its own.
