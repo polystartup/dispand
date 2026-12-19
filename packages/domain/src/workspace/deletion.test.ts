@@ -33,6 +33,7 @@ test("every table that names a workspace goes with it: by its cascade, or delete
   // A new table with a `workspace_id` and no cascade, or one that holds on to what a deletion removes, fails here
   // until `deleteWorkspaceIn` deletes it in its order and this list says so.
   expect(await blocking(db)).toEqual([
+    "agent_tools.tool_id -> tools",
     "agents.harness_id -> harnesses",
     "agents.workspace_id -> workspaces",
     "fields.references_table_id -> tables",
@@ -73,7 +74,7 @@ test("the organization's owner deletes a workspace and everything in it, its Job
       ownerId,
       workspaceId,
       agentId: agent.id,
-      scope: "workspace",
+      scope: "agent",
       path: "notes.md",
       name: "Notes",
       description: "",
@@ -84,7 +85,7 @@ test("the organization's owner deletes a workspace and everything in it, its Job
     });
     await db.insert(spendingLimits).values({ id: `lim_${workspaceId}`, workspaceId, kind: "budget", scope: "workspace", period: "month", amountCents: 100 });
     await db.insert(spending).values({ id: `sp_${workspaceId}`, workspaceId, scope: "workspace", periodStart: new Date(0), periodEnd: new Date(1), settledMicros: 1 });
-    await db.insert(events).values({ id: `evt_${workspaceId}`, workspaceId, tableId: table.id, rowId: "row", operation: "updated", changedFieldIds: [], before: {}, after: {} });
+    await db.insert(events).values({ id: `evt_${workspaceId}`, workspaceId, tableId: table.id, rowId: "row", operation: "updated", changedFieldIds: [], before: {}, after: {}, actor: { type: "user", userId: ownerId } });
     await db.insert(pages).values({ id: `page_${workspaceId}`, workspaceId, ownerId, title: "Board" });
     return { runId };
   };
@@ -94,6 +95,7 @@ test("the organization's owner deletes a workspace and everything in it, its Job
   const inB = await fill(b, "ws_b");
   expect((await db.select({ status: runs.status }).from(runs).where(eq(runs.id, inB.runId)))[0]!.status).toBe("running");
 
+  const mia = await personContext(owner, "mia", "manager");
   const tables = await workspaceTables(db);
   const count = async (workspaceId: string) =>
     Object.fromEntries(
@@ -111,7 +113,6 @@ test("the organization's owner deletes a workspace and everything in it, its Job
   expect(await used()).toBe(10);
 
   // Refused: by a manager, from a Job, where the install doesn't offer it, for a name that isn't the workspace's.
-  const mia = await personContext(owner, "mia", "manager");
   await expect(call(router.organization.deleteWorkspace, { workspaceId: "ws_b", name: "ws_b" }, { context: { ...mia, deleteWorkspaces: true } })).rejects.toMatchObject({
     code: "NOT_FOUND",
   });

@@ -20,7 +20,7 @@ export type Deleted = {
  * Deletes workspace `workspaceId` and everything in it, in `tx`, which holds the workspace's row locked: its Jobs
  * still going are stopped first, under their locks, as a person's stop does, then every row that names the workspace
  * goes. Four tables don't cascade from `workspaces` (`runs`, `workflows`, `agents`, `runners`), nor do `harnesses`
- * and `tools` from the runners they use, so those go first, in that order; every other table goes with them or with
+ * and `tools` from the runners they use (nor an agent's tools from them), so those go first, in that order; every other table goes with them or with
  * the workspace (`deletion.test.ts` checks each one that has a `workspace_id`). Attachments go explicitly before the
  * workspace's row, so the organization's files usage (`dispand_files_usage`, which reads that row) gives their bytes back.
  */
