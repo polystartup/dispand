@@ -60,7 +60,7 @@ Dispand asks Google for offline access, so it receives a refresh token and renew
 
 ## Connect through a runner
 
-Use this for any Google account. The server runs on a machine with a paired runner, as the same user as the runner, and its sign-in stays on that machine.
+Use this for any Google account. The server runs on a machine with a paired runner, as the same user as the runner, and its sign-in stays on that machine. The steps below fit a bare install. A container runner has its own home folder and publishes no port for Google's return address, so this guide doesn't cover signing in on one.
 
 1. In **Google Auth Platform** > **Clients**, click **Create Client**, choose **Desktop app** and create it. Click **Download JSON**.
 2. On the runner's machine, as the runner's user, create a private folder and save the downloaded file in it as `~/.gmail-mcp/gcp-oauth.keys.json`:

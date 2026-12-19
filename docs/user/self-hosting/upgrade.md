@@ -57,6 +57,8 @@ A runner protocol change can also leave your runners refused until you update th
 
 ## Upgrade
 
+Dispand is still a prototype, so a migration may rewrite or delete rows. The workspace migrations put existing rows in the install's workspace; rows they can't assign are deleted, and where two rows would share a key they keep one. After upgrading, check your workspace settings, tools and the files limit (it starts again at 10 GiB), and connect again the tools you connected by OAuth: they are signed out, and the account then serves the whole workspace. Runners that can't be placed are covered under [Existing runner placement](#existing-runner-placement).
+
 1. [Back up](backup.md). The new image migrates the database when it starts, and a migration may
    rewrite or delete rows, so once the migrations have run, a backup is the only way back.
 2. Note the digest of the image that runs now, in case you go back. A `sha-` tag names a build of `main`, and a release is tagged with its version only, so the digest is what always pulls the same image again:
