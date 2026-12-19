@@ -309,6 +309,8 @@ const LISTED: Record<string, string[]> = {
   "triggers/procedures.ts": ["insert triggers", "lock triggers update", "lockFires", "update pollItems", "update triggers"],
   // A conversation shared or no longer: its own row, after its `lockRun`.
   "workflows/sharing.ts": ["update runs"],
+  // A workspace's deletion: its agents, their triggers, its runs and their fires, through the order's helpers, then its rows.
+  "workspace/deletion.ts": ["delete agents", "delete runs", "lockAgents", "lockFires", "lockRuns", "lockTriggers"],
 };
 
 test("every lock and write of a trigger, its runs and its fires is the order's, or listed with its place in it", () => {

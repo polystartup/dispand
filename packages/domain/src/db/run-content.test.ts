@@ -82,6 +82,7 @@ const LISTED: [string, string][] = [
   ["packages/domain/src/workflows/conversations.ts", RULE],
   ["packages/domain/src/workflows/procedures.ts", RULE],
   ["packages/domain/src/workspace/access.ts", RULE],
+  ["packages/domain/src/workspace/deletion.ts", "deletes a whole workspace's rows for its organization's owner and answers only ids and counts"],
 ];
 
 function sources(dir: string): string[] {

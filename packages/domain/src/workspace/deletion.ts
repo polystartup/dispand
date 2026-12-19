@@ -1,8 +1,9 @@
 import { and, eq, inArray } from "drizzle-orm";
 import type { Tx } from "../db/client.ts";
-import { agents, attachments, harnesses, runners, runs, tools, workflows, workspaces } from "../db/schema.ts";
+import { agents, attachments, eventFires, harnesses, pollItems, runners, runs, tools, triggers, workflows, workspaces } from "../db/schema.ts";
 import { ACTIVE_RUN } from "../engine/discovery.ts";
 import type { Engine } from "../engine/engine.ts";
+import { lockAgents, lockFires, lockRuns, lockTriggers } from "../engine/step-rows.ts";
 
 /** What a deleted workspace leaves to do once its transaction commits. */
 export type Deleted = {
@@ -25,6 +26,14 @@ export type Deleted = {
  * workspace's row, so the organization's files usage (`dispand_files_usage`, which reads that row) gives their bytes back.
  */
 export async function deleteWorkspaceIn(tx: Tx, engine: Engine, workspaceId: string): Promise<Deleted> {
+  // Its agents, their triggers, its runs and their fires first, in the order every path that locks several takes
+  // (`lockAgents` in `engine/step-rows.ts`), so a tick, a stop or an answer on one of them waits instead of deadlocking.
+  const theirs = inArray(triggers.agentId, tx.select({ id: agents.id }).from(agents).where(eq(agents.workspaceId, workspaceId)));
+  await lockAgents(tx, eq(agents.workspaceId, workspaceId));
+  await lockTriggers(tx, theirs);
+  await lockRuns(tx, [], eq(runs.workspaceId, workspaceId));
+  const fired = tx.select({ id: triggers.id }).from(triggers).where(theirs);
+  await lockFires(tx, { items: inArray(pollItems.triggerId, fired), fires: inArray(eventFires.triggerId, fired) }, "update");
   const going = await tx
     .select({ id: runs.id })
     .from(runs)
