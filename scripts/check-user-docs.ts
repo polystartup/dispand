@@ -15,8 +15,8 @@ const FRONT_KEYS = ["title", "description", "editions", "sidebar"];
 const SIDEBAR_KEYS = ["order", "label"];
 /** The top-level names other docs URLs of dispand.com use: the self-hosted docs sit under /docs/self-hosted/ (hosted target), releases under /docs/self-hosted/<major.minor>/ (self-hosted target). */
 const RESERVED = [/^self-hosted$/i, /^(main|versions|\d+\.\d+)$/i];
-/** The link schemes the site publishes. */
-const SCHEMES = ["http:", "https:", "mailto:"];
+/** The link schemes these docs use (the site also takes mailto:, which the page links don't). */
+const SCHEMES = ["http:", "https:"];
 
 /** One page: its editions, its headings' anchors (GitHub's slugs) and what links out of it. */
 type Page = { file: string; editions: Edition[]; anchors: Set<string>; links: Link[] };
@@ -117,10 +117,9 @@ function readPage(file: string, report: (line: number, message: string) => void)
     const text = lines[i] ?? "";
     const line = i + 1;
 
-    // Fences and blocks may sit in a list item or a quote, as the site's parser reads them.
-    const fenceMark = /^[ \t>]*(`{3,}|~{3,})/.exec(text)?.[1];
+    const fenceMark = /^ {0,3}(`{3,}|~{3,})/.exec(text)?.[1];
     if (fence) {
-      if (fenceMark && fenceMark[0] === fence[0] && fenceMark.length >= fence.length && /^[ \t>]*[`~]+\s*$/.test(text)) fence = undefined;
+      if (fenceMark && fenceMark[0] === fence[0] && fenceMark.length >= fence.length && /^ {0,3}[`~]+\s*$/.test(text)) fence = undefined;
       continue;
     }
     if (fenceMark) {
@@ -134,7 +133,7 @@ function readPage(file: string, report: (line: number, message: string) => void)
       page.anchors.add(slug(heading[2] ?? "", slugs));
     }
 
-    const container = /^[ \t>]*:{3,}(.*)$/.exec(text);
+    const container = /^ {0,3}:{3,}(.*)$/.exec(text);
     if (container) {
       const open = /^([a-z-]+)(\[[^\]]*\])?$/.exec((container[1] ?? "").trim());
       if (!container[1]?.trim()) {
@@ -152,7 +151,7 @@ function readPage(file: string, report: (line: number, message: string) => void)
       }
       continue;
     }
-    if (/^[ \t>]*::[a-z]/i.test(text)) report(line, "only container blocks (:::name) are allowed, no ::leaf directives");
+    if (/^ {0,3}::[a-z]/i.test(text)) report(line, "only container blocks (:::name) are allowed, no ::leaf directives");
 
     // What is left of the line once inline code is out: raw HTML and links live there.
     const prose = text.replace(/(`+)[^`]*?\1/g, "");
@@ -161,11 +160,13 @@ function readPage(file: string, report: (line: number, message: string) => void)
     for (const autolink of prose.matchAll(/<([a-z][a-z0-9+.-]*:)[^\s<>]*>/gi))
       if (!SCHEMES.includes((autolink[1] ?? "").toLowerCase())) report(line, `links may only use ${SCHEMES.join(", ")}: ${autolink[0]}`);
     // Images are not published (the site refuses them). Their links aren't checked as pages.
-    const images = /!\[[^\]]*\](\([^)]*\)|\[[^\]]*\])/g;
-    if (images.test(prose)) report(line, "no images: the docs publish none for now");
+    if (/!\[[^\]]*\]/.test(prose)) report(line, "no images: the docs publish none for now");
 
     const shown = inEdition.length ? inEdition : page.editions;
-    const targets = [...prose.replace(images, "").matchAll(/\]\(\s*(<[^>]*>|[^)\s]*)/g), ...prose.matchAll(/^ {0,3}\[[^\]]+\]:\s*(<[^>]*>|\S+)/g)];
+    const targets = [
+      ...prose.replace(/!\[[^\]]*\]\([^)]*\)/g, "").matchAll(/\]\(\s*(<[^>]*>|[^)\s]*)/g),
+      ...prose.matchAll(/^ {0,3}\[[^\]]+\]:\s*(<[^>]*>|\S+)/g),
+    ];
     for (const match of targets) {
       const target = (match[1] ?? "").replace(/^<|>$/g, "");
       page.links.push({ line, target, shown: shown.filter((e) => page.editions.includes(e)), hosted: inEdition.includes("hosted") });

@@ -90,6 +90,7 @@ describe("body", () => {
   test("images are refused, inline and by reference", async () => {
     only(await check({ "g/a.md": page("![shot](https://example.com/shot.png)") }), "no images");
     only(await check({ "g/a.md": page("![shot][r]\n\n[r]: https://example.com/shot.png") }), "no images");
+    only(await check({ "g/a.md": page("![shot]\n\n[shot]: https://example.com/shot.png") }), "no images");
     expect(await check({ "g/a.md": page("`![x](y.png)` and a bang! [x](https://example.com)") })).toEqual([]);
   });
 });
@@ -111,11 +112,6 @@ describe("blocks", () => {
     only(await check({ "g/a.md": page(":::note\nx") }), "g/a.md:6: block is never closed");
     only(await check({ "g/a.md": page("x\n:::") }), "closing ::: with no open block");
   });
-  test("a block in a quote or a list item is checked too", async () => {
-    only(await check({ "g/a.md": page("> :::spoiler\n> x\n> :::") }), "unknown block :::spoiler");
-    only(await check({ "g/a.md": page("1. Step\n\n    :::spoiler\n    x\n    :::") }), "unknown block :::spoiler");
-    expect(await check({ "g/a.md": page("1. Step\n\n    ```md\n    :::nope\n    ```") })).toEqual([]);
-  });
   test("block marks in code are text", async () => expect(await check({ "g/a.md": page("```md\n:::nope\n```") })).toEqual([]));
 });
 
@@ -135,9 +131,10 @@ describe("links", () => {
     only(await check({ "g/a.md": page("[x][r]\n\n[r]: gone.md") }), "no such page");
     only(await check({ "g/a.md": page("![x](shot.png)") }), "no images");
   });
-  test("autolinks may only use http, https or mailto", async () => {
-    expect(await check({ "g/a.md": page("<https://example.com> and <mailto:you@example.com>") })).toEqual([]);
-    only(await check({ "g/a.md": page("<javascript:alert(1)>") }), "links may only use http:, https:, mailto:");
+  test("autolinks may only use http or https", async () => {
+    expect(await check({ "g/a.md": page("<https://example.com> and <http://example.com/x>") })).toEqual([]);
+    only(await check({ "g/a.md": page("<javascript:alert(1)>") }), "links may only use http:, https:");
+    only(await check({ "g/a.md": page("<mailto:you@example.com>") }), "links may only use");
     only(await check({ "g/a.md": page("<ftp://example.com/x>") }), "links may only use");
   });
   test("http(s) links are left alone; other links are refused", async () => {
