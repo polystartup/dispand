@@ -5,7 +5,7 @@ import { expect, test } from "vitest";
 import { fields, organizations, rows, tables, user, workspaces } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
 import { ownerContext, recordingDb } from "../runners/test-support.ts";
-import { type Cell, cellSchema, type FieldSchema } from "./fields.ts";
+import { type Cell, cellSchema, FIELD_TYPES, type FieldSchema } from "./fields.ts";
 import { cellProblem, writeRow } from "./rows.ts";
 
 type Ctx = Awaited<ReturnType<typeof ownerContext>>;
@@ -289,5 +289,13 @@ test("a value a field's schema refuses is a keyed message of that field, whichev
   expect(problem("url", "ftp://x")).toEqual(say("data.cell.expected.url", { field: "F" }));
   expect(problem("date", "2026-02-30")).toEqual(say("data.cell.expected.date", { field: "F" }));
   expect(problem("single-select", "c_gone")).toEqual(say("data.cell.expected.choice", { field: "F" }));
-  expect(problem("number", "7")).toEqual({ key: "validation.invalid_type", values: { field: "F" } });
+  // A value of another form says what its field takes: a reference, one row's id as text, never a list or an object.
+  expect(problem("number", "7")).toEqual(say("data.cell.expected.number", { field: "F" }));
+  expect(problem("reference", ["row_a"])).toEqual(say("data.cell.expected.rowId", { field: "F" }));
+  expect(problem("reference", { id: "row_a" })).toEqual(say("data.cell.expected.rowId", { field: "F" }));
+  expect(problem("attachment", "att_a")).toEqual(say("data.cell.expected.files", { field: "F" }));
+  // Every type says so, a new one included.
+  for (const type of FIELD_TYPES) expect(problem(type, { not: "a value" })?.key, type).toMatch(/^data\.cell\.expected\./);
+  // A limit is still a limit.
+  expect(problem("text", "x".repeat(10_001))?.key).toBe("validation.too_big.string");
 });

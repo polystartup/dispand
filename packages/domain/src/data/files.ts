@@ -292,7 +292,7 @@ export async function keepJobFiles(
   if (Array.isArray(outcome)) {
     counts.counter("dispand.attachments.stored").add(outcome.length, { "dispand.attachment.source": source });
     const lines = outcome.map((row, i) => `File ${i + 1} (“${row.name}”): attachment ${row.id}, ${row.mime}, ${row.size} bytes`);
-    note = `Files in this result, kept for this Job (write an attachment's id in a file field to keep it; the others are removed an hour after the Job ends):\n${lines.join("\n")}`;
+    note = `Files in this result, kept for this Job (put an attachment's id in a file field's list, such as ["att_…"], to keep it; the others are removed an hour after the Job ends):\n${lines.join("\n")}`;
   } else {
     counts.counter("dispand.attachments.refused").add(files.length, { "dispand.attachment.limit": outcome.limit });
     note = outcome.text;

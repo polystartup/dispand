@@ -33,7 +33,22 @@ export type Cell = string | number | boolean | string[] | null;
 type Parsed = { ok: true; value: Cell } | { ok: false; reason: Message };
 
 // A schema issue's message is the key `cellProblem` reads back.
-const expected = (key: "url" | "date" | "choice" | "rowId"): MessageKey => `data.cell.expected.${key}`;
+const expected = (key: Takes): MessageKey => `data.cell.expected.${key}`;
+type Takes = "text" | "number" | "checkbox" | "date" | "url" | "files" | "choice" | "rowId";
+/** What a field of each type takes, by the message that says so, with an example: every type has one. */
+const TAKES: Record<FieldType, Takes> = {
+  text: "text",
+  "long-text": "text",
+  number: "number",
+  checkbox: "checkbox",
+  date: "date",
+  url: "url",
+  attachment: "files",
+  "single-select": "choice",
+  reference: "rowId",
+};
+/** A value of another form than its field's: what the field takes. */
+export const takes = (field: FieldSchema): Message => say(expected(TAKES[field.type]), { field: field.name });
 
 function isDate(s: string): boolean {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);

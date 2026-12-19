@@ -192,7 +192,7 @@ test("a runner tool's image becomes an attachment of the token's Job, and the re
   const [image] = await ownedBy(s, runId);
   expect(image).toMatchObject({ name: "image", mime: "image/png", image: true, size: PNG.length, tableId: null, ownerId: s.context.ownerId });
   expect(text).toBe(
-    `Files in this result, kept for this Job (write an attachment's id in a file field to keep it; the others are removed an hour after the Job ends):\nFile 1 (“image”): attachment ${image!.id}, image/png, ${PNG.length} bytes`,
+    `Files in this result, kept for this Job (put an attachment's id in a file field's list, such as ["att_…"], to keep it; the others are removed an hour after the Job ends):\nFile 1 (“image”): attachment ${image!.id}, image/png, ${PNG.length} bytes`,
   );
   // Only a live Job's token: another bearer gets nothing in.
   expect((await send([{ name: "image", bytes: PNG }], "dj_not-a-token")).status).toBe(401);

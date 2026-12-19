@@ -9,6 +9,7 @@ import { callPlatformTool, toolsOf, type JobIdentity } from "./call.ts";
 import { PLATFORM_TOOLS } from "./tools.ts";
 import { toFieldIds } from "./field-names.ts";
 import { joinCreatedTable, tableScope } from "./rights.ts";
+import { english } from "../messages/index.ts";
 
 /** An agent with `bundles` on `tables` (t1 by default), two tables with a row each, and a Job of the agent still going. */
 async function setup(bundles: Bundle[] = ["data"], scope: (t1: string, t2: string) => TableScope = (t1) => [t1]) {
@@ -94,6 +95,24 @@ test("a name that is no field's is refused with the table's field names, and one
   expect((await call(router.rows.list, { tableId: t1.id }, { context })).total).toBe(1);
   expect(await tool("rows_create", { tableId: t2.id, values: { Email: "g@example.com" } })).toEqual(notFound);
   expect(await tool("rows_update", { id: r2.id, values: { Email: "g@example.com" } })).toEqual(notFound);
+});
+
+test("a reference takes one row's id as text: its tool says so, and so does every refusal of another form", async () => {
+  const { context, t1, t2, r1, r2, tool } = await setup(["data"], (a, b) => [a, b]);
+  await call(router.fields.create, { tableId: t2.id, name: "Client", type: "reference", referencesTableId: t1.id }, { context });
+  const takes = { ok: false, error: english("data.cell.expected.rowId", { field: "Client" }) };
+  expect(takes.error).toContain("such as row_");
+  expect(await tool("rows_update", { id: r2.id, values: { Client: [r1.id] } })).toEqual(takes);
+  expect(await tool("rows_update", { id: r2.id, values: { Client: "Ada" } })).toEqual(takes);
+  expect(await tool("rows_create", { tableId: t2.id, values: { Client: { id: r1.id } } })).toMatchObject({
+    ok: false,
+    error: expect.stringMatching(/^values\.Client: .*one row's id as text, such as row_\w+, never an object/),
+  });
+  expect(await tool("rows_update", { id: r2.id, values: { Client: r1.id } })).toMatchObject({ ok: true });
+  for (const name of ["rows.create", "rows.update"])
+    expect(PLATFORM_TOOLS.find((t) => t.path === name)?.description).toContain(
+      'reference the id of one row of the table it refers to, as a string such as "row_',
+    );
 });
 
 test("a name that fits several fields but for its case is refused, unless it is exactly one's", () => {

@@ -287,6 +287,9 @@ async function wholeWorkspace(db: Db, workspaceId: string, input: unknown): Prom
 }
 
 const NEEDS_PROPOSAL = "Needs the owner's approval first: list the call with propose, ask with request_approval, then make it exactly as listed.";
+/** The value each field type takes in a row's write, as an agent must send it. */
+const CELL_VALUES =
+  'Each value as its field\'s type takes it: text, long-text and url a string; number a number; checkbox true or false; date "YYYY-MM-DD"; single-select the id of one of its choices (tables_get lists them), not its label; reference the id of one row of the table it refers to, as a string such as "row_01JFZ3K8Q9V5X2N7M4B6C8D0EF" (rows_list gives the ids): one row, never a list, an object or the row\'s name; attachment the whole list of attachment ids, such as ["att_01JFZ3K8Q9V5X2N7M4B6C8D0EF"]; null empties a field.';
 /** What spending_month says of the figures every spending read gives: once, as each tool's text goes with every call. */
 const SPENDING =
   "Amounts ending in Micros are millionths of a dollar, cents are cents. estimatedMicros is estimated from the models' prices (list prices, or a manager's; a model with no price counts at fallback rates, the dearest its provider lists, and spending_month marks it notSet); subscriptionMicros is what calls through a subscription would cost at those prices, never charged. Counts of paused Jobs cover only the Jobs you may read. Only reads: a person who manages the workspace changes these, on Settings › Spending or by approving a proposal (spending_set_budget, spending_set_job_limit, spending_set_price, spending_set_time_zone).";
@@ -450,11 +453,11 @@ export const PLATFORM_TOOLS: PlatformTool[] = [
     filter: referencesWithin,
   }),
   // Row writes need no proposal but may be items of one: a steered Job's must be (`platform/steered.ts`).
-  tool("rows.create", "data", "Creates a row in a table. Key the values by the fields' names; fields left out stay empty.", {
+  tool("rows.create", "data", `Creates a row in a table. Key the values by the fields' names; fields left out stay empty. ${CELL_VALUES}`, {
     tables: named("tableId"),
     write: true,
   }),
-  tool("rows.update", "data", "Changes values of a row. Key the values by the fields' names. Only the fields given change.", {
+  tool("rows.update", "data", `Changes values of a row. Key the values by the fields' names. Only the fields given change. ${CELL_VALUES}`, {
     tables: (db, workspaceId, input) => tablesOfRows(db, workspaceId, [str(input, "id") ?? ""]),
     write: true,
   }),
