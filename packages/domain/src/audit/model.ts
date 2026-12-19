@@ -69,6 +69,7 @@ export const AUDIT_ACTIONS = [
   "page.used",
   "page.restored",
   "plugin.installed",
+  "plugin.updated",
   "plugin.uninstalled",
   "plugin.decided",
   "plugin.nativeGranted",
@@ -260,6 +261,9 @@ export const AuditDetails = z
     tables: n,
     triggers: n,
     kept: n,
+    /** What a plugin's update (`plugin.updated`) found: definitions the new version adds (offered, made from Set up), elements it drops and removed; `kept` is the dropped ones left as the owner's own. */
+    added: n,
+    dropped: n,
     item: n,
     items: n,
     jobs: n,

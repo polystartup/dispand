@@ -42,7 +42,7 @@ import { moveNative, nativeInstalls } from "./native.ts";
 import { componentsOf, type PluginContents } from "./read-plugin.ts";
 import { movesNativePin, nativePin, pinnedFiles, pluginServers, storePluginFiles } from "./runner-servers.ts";
 import { nativeReview, shownFile } from "./native-code.ts";
-import { acted, Id, chosenSkills, PluginRow, findPlugin } from "./common.ts";
+import { acted, Id, chosenSkills, PluginRow, findPlugin, recordPluginLife } from "./common.ts";
 import { validatePackage } from "../skills/package.ts";
 import { pluginNativeKey } from "../skills/native.ts";
 import { readEntry, findMarketplace, syncMarketplace } from "./marketplace-procedures.ts";
@@ -587,6 +587,12 @@ export const update = managerProcedure
         for (const [toolId, now] of await pluginServers(tx, row.id))
           if (now !== servers.get(toolId)) await recordToolUpdated(tx, context, toolId, { content: "changed" });
         await markCommunity(tx, row, url);
+        // One row for the update: counts, never names or content (what it removes writes its own rows too).
+        await recordPluginLife(tx, context, "plugin.updated", row.id, {
+          added: shown.additions.length,
+          dropped: shown.removals.filter((e) => input.choices[e.key] !== "keep").length,
+          kept: shown.removals.filter((e) => input.choices[e.key] === "keep").length,
+        });
         return out;
       });
       context.engine.settled(out);

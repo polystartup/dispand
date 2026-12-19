@@ -115,6 +115,7 @@
     },
     "plugin": {
       "installed": "Plugin installed",
+      "updated": "Plugin updated",
       "uninstalled": "Plugin uninstalled",
       "decided": "Plugin change decided",
       "nativeGranted": "Native plugins granted to an agent",
@@ -220,6 +221,8 @@
     "tables": "Tables",
     "triggers": "Triggers",
     "kept": "Kept as their own",
+    "added": "Offered by the new version",
+    "dropped": "Dropped",
     "toolName": "Tool",
     "tableName": "Table",
     "field": "Field",
