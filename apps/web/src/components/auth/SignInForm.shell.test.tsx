@@ -9,7 +9,8 @@ import { createI18n } from "../../lib/i18n.ts";
 import { failing } from "../../shell/fixture.tsx";
 
 vi.mock("@tanstack/react-router", () => ({
-  createFileRoute: () => (options: unknown) => ({ options, useSearch: () => undefined }),
+  // A shell's server makes its accounts its own way: no Forgot password link.
+  createFileRoute: () => (options: unknown) => ({ options, useSearch: () => undefined, useRouteContext: () => ({ auth: { enrollsAccounts: false } }) }),
   redirect: vi.fn(),
   useNavigate: () => vi.fn(),
 }));
@@ -40,6 +41,7 @@ const noForm = () => {
 test("the sign-in page shows the shell's sign-in, with no invitation, in place of the form", () => {
   render(page(<LoginPage />));
   expect(screen.getByText("Fixture sign-in, invitation null")).toBeTruthy();
+  expect(screen.queryByRole("link", { name: "Forgot password?" })).toBeNull();
   noForm();
 });
 

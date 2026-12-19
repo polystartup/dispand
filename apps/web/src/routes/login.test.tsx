@@ -4,7 +4,12 @@ import { I18nextProvider } from "react-i18next";
 import { afterEach, expect, test, vi } from "vitest";
 
 vi.mock("@tanstack/react-router", () => ({
-  createFileRoute: () => (options: { component: () => unknown }) => ({ options, useSearch: () => undefined }),
+  createFileRoute: () => (options: { component: () => unknown }) => ({
+    options,
+    useSearch: () => undefined,
+    useRouteContext: () => ({ auth: { enrollsAccounts: true } }),
+  }),
+  Link: ({ children, to }: { children: React.ReactNode; to: string }) => <a href={to}>{children}</a>,
   redirect: vi.fn(),
   useNavigate: () => vi.fn(),
 }));
@@ -24,6 +29,7 @@ test("sign-in is in French", () => {
   );
   expect(screen.getByRole("heading", { name: "Connexion" })).toBeTruthy();
   expect(screen.getByLabelText("Mot de passe")).toBeTruthy();
+  expect(screen.getByRole("link", { name: "Mot de passe oublié ?" }).getAttribute("href")).toBe("/reset-password");
 });
 
 test("first setup is in French", () => {

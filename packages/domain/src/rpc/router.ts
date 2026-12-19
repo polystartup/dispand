@@ -147,9 +147,10 @@ const resetPassword = base
     if (context.authDb !== context.db) throw new ORPCError("FORBIDDEN", message("auth.setupRefused"));
     // Hashed whether or not the account exists, so the time taken doesn't say either.
     const password = await (await context.auth.$context).password.hash(input.password);
-    const [person] = await inScope(SYSTEM, () => context.authDb.select({ id: user.id }).from(user).where(eq(user.email, input.email.toLowerCase())));
-    if (!person) return { done: true };
-    const userId = person.id;
+    // Better Auth's own lookup, outside any scope: the address is the person's, not something a scope may read.
+    const found = await (await context.auth.$context).internalAdapter.findUserByEmail(input.email.toLowerCase());
+    if (!found) return { done: true };
+    const userId = found.user.id;
     // On one database (the only place a reset is offered) the password, the ended sessions and the Audit rows commit together.
     // Each workspace the person can open gets its row, none in an organization the install refuses (as `workspace/profile.ts`).
     await withIdentity(
