@@ -1,8 +1,6 @@
-import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
+import { axeViolations } from "./axe.ts";
 import { hydrated } from "./hydrated.ts";
-
-const WCAG = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
 
 // The main project shares the owner its setup created, whom the page is signed in as.
 test("an invitation registers a new recipient, then returns an existing account to its preview after sign-in", async ({ page, browser, baseURL }) => {
@@ -65,10 +63,10 @@ test("an invitation registers a new recipient, then returns an existing account 
     await expect(recipient.getByText("Ask the owner of Northwind to add you to one:")).toBeVisible();
     await expect(recipient.getByRole("link", { name: "ada@example.com" })).toBeVisible();
     await recipient.screenshot({ path: test.info().outputPath("no-workspace-light.png"), animations: "disabled" });
-    expect((await new AxeBuilder({ page: recipient }).withTags(WCAG).analyze()).violations).toEqual([]);
+    expect(await axeViolations(recipient)).toEqual([]);
     await recipient.emulateMedia({ colorScheme: "dark" });
     await recipient.screenshot({ path: test.info().outputPath("no-workspace-dark.png"), animations: "disabled" });
-    expect((await new AxeBuilder({ page: recipient }).withTags(WCAG).analyze()).violations).toEqual([]);
+    expect(await axeViolations(recipient)).toEqual([]);
 
     // The owner hands the organization over: with no workspace role of their own, they see whom to ask.
     const ada = (await (await page.request.post("/api/rpc/organization/directory", { headers: asOwner, data: {} })).json()).json.people.find(

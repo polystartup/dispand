@@ -2,9 +2,6 @@ import { type Page, test } from "@playwright/test";
 import type { FakeModel } from "./fake-model.ts";
 import { rpc } from "./fixtures.ts";
 
-/** The WCAG levels an axe check covers. */
-export const WCAG = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
-
 /**
  * A cloud harness on fake model `modelName` at a dollar a million tokens, and agent `agentName` on
  * it: a first call's worst case is a few cents, more than a one-cent budget or limit allows.
