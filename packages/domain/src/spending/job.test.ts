@@ -274,17 +274,15 @@ test("Stem, held because its model has no price, says so, and goes on once a man
 test("a CLI's step held at a budget says its model has no price while its last report had none; the Job's spend says part of it had none", async () => {
   const owner = await ownerContext();
   await owner.db.insert(runners).values({ id: "runner_1", workspaceId: owner.workspaceId, ownerId: owner.ownerId, name: "laptop" });
-  await owner.db
-    .insert(harnesses)
-    .values({
-      id: "harness_codex",
-      ownerId: owner.ownerId,
-      workspaceId: owner.workspaceId,
-      name: "Codex",
-      runnerId: "runner_1",
-      kind: "codex",
-      permissionMode: "default",
-    });
+  await owner.db.insert(harnesses).values({
+    id: "harness_codex",
+    ownerId: owner.ownerId,
+    workspaceId: owner.workspaceId,
+    name: "Codex",
+    runnerId: "runner_1",
+    kind: "codex",
+    permissionMode: "default",
+  });
   await owner.db
     .insert(agents)
     .values({ id: "agent_writer", workspaceId: owner.workspaceId, harnessId: "harness_codex", ownerId: owner.ownerId, name: "Writer", systemPrompt: "" });

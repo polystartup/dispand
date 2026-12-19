@@ -224,7 +224,7 @@ export async function jobSpending(db: Db | Tx, workspaceId: string, runId: strin
  * A held step's model has no price, so its calls count at the dearest rates: on a cloud harness until a
  * manager prices it; on a CLI's, whose prices only the list sets, until the list does. `false`: priced.
  */
-export type Unpriced = false | "cloud" | "cli";
+type Unpriced = false | "cloud" | "cli";
 
 /** One line per limit: steps held by the same budget with different next calls tell it once, as `never` if any can't fit, `short` only if all are. */
 function addHold(holds: JobHold[], h: JobHold) {
