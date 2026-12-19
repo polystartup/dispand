@@ -638,7 +638,7 @@ test("first run: a member without a harness is told a manager connects it, with 
   fake.harnesses.list.mockResolvedValue([]);
   mount(undefined, "member");
   expect(await screen.findByText("A workspace manager connects the AI model Stem uses.")).toBeTruthy();
-  expect(screen.getByText(/^Ask a workspace manager to add one in Settings › Harnesses\./)).toBeTruthy();
+  expect(screen.getByText(/^Ask a workspace manager to add one in Harnesses\./)).toBeTruthy();
   expect(screen.queryByLabelText("API key")).toBeNull();
   expect(fake.agents.ensureAssistant).not.toHaveBeenCalled();
 });

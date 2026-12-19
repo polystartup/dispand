@@ -89,7 +89,7 @@
     "workflows": "Workflows",
     "workflow": "Workflow : {{name}}",
     "workflowForm": "Formulaire de workflow",
-    "noWorkflows": "Créez d’abord un workflow, dans <go>Paramètres → Workflows</go>.",
+    "noWorkflows": "Créez d’abord un workflow, dans <go>Workflows</go>.",
     "workflowsFailed": "Impossible de charger les workflows. Fermez cette fenêtre et réessayez.",
     "data": "Données",
     "grid": "Grille",

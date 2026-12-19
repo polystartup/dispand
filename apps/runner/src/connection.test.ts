@@ -1104,7 +1104,7 @@ test("a container runner refused with 426 logs the image update, and the bare in
     conn.start();
     await vi.waitFor(() => expect(kept).toHaveLength(1));
     const line = logged.mock.calls.map(([l]) => String(l)).find((l) => l.includes("426"));
-    if (container) expect(line).toMatch(/needs another runner image, run the one Settings › Harnesses › Runners names/);
+    if (container) expect(line).toMatch(/needs another runner image, run the one Harnesses › Runners names/);
     else expect(line).toMatch(/update it with install\.sh --update/);
     expect(line).not.toMatch(container ? /install\.sh/ : /runner image/);
   }

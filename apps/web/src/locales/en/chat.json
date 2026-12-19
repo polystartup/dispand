@@ -271,7 +271,7 @@
         "3": "Once it is connected, pick Claude Code or Codex."
       },
       "runnerAway": {
-        "1": "Check that the machine is on and online. Settings › Runners says which one it is.",
+        "1": "Check that the machine is on and online. Harnesses › Runners says which one it is.",
         "2": "Start its runner again, the way you started it the first time."
       },
       "set-up": {

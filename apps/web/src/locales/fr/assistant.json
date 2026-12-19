@@ -81,7 +81,7 @@
   "otherProvider": "Cette clé ne ressemble pas à une clé {{provider}}. Choisissez son fournisseur.",
   "connectFailed": "Impossible de connecter cette clé. Réessayez.",
   "managerConnects": "Un gestionnaire de l’espace de travail connecte le modèle d’IA qu’utilise {{assistant}}.",
-  "askManager": "Demandez à un gestionnaire de l’espace de travail d’en ajouter un dans Paramètres › Harnais. Cette page avance d’elle-même dès que c’est fait.",
+  "askManager": "Demandez à un gestionnaire de l’espace de travail d’en ajouter un dans Harnais. Cette page avance d’elle-même dès que c’est fait.",
   "modelsFailed": "Impossible de charger les modèles de cet espace de travail.",
   "starting": "Démarrage de {{assistant}}…",
   "notStarted": "Votre modèle est connecté, mais {{assistant}} n’a pas démarré.",

@@ -76,7 +76,7 @@
     "noSignIn": "{{host}} ne demande pas de connexion : choisissez plutôt aucune connexion.",
     "notRunnerEntry": "Ce n’est pas une entrée de runner du catalogue.",
     "catalogNotListed": "Absent du catalogue : tools_catalog en liste les entrées.",
-    "catalogOnMachine": "{{name}} s’exécute sur la machine du propriétaire : il l’ajoute sous mcpServers dans le config.json de son runner, puis choisit le runner dans Réglages → Outils. {{snippet}}",
+    "catalogOnMachine": "{{name}} s’exécute sur la machine du propriétaire : il l’ajoute sous mcpServers dans le config.json de son runner, puis choisit le runner dans Plugins › Outils. {{snippet}}",
     "holder": {
       "agent": "L’agent « {{name}} » utilise cet outil.",
       "skill": "La compétence « {{name}} » exige cet outil.",
@@ -135,9 +135,9 @@
       "callEnded": "L’appel s’est terminé avant que sa connexion puisse être renouvelée.",
       "renewFailed": "La connexion de l’outil n’a pas pu être renouvelée : réessayez plus tard.",
       "noSignIn": "Aucune connexion n’est en cours pour cet outil.",
-      "needsSignIn": "{{name}} a besoin d’une connexion : remplissez ses réglages sur sa page, dans Réglages → Outils.",
-      "reauthorize": "La connexion à cet outil ne fonctionne plus : autorisez-la de nouveau sur sa page, dans Réglages → Outils.",
-      "notConnected": "{{name}} n’est pas encore connecté : connectez-le sur sa page, dans Réglages → Outils.",
+      "needsSignIn": "{{name}} a besoin d’une connexion : remplissez ses réglages sur sa page, dans Plugins › Outils.",
+      "reauthorize": "La connexion à cet outil ne fonctionne plus : autorisez-la de nouveau sur sa page, dans Plugins › Outils.",
+      "notConnected": "{{name}} n’est pas encore connecté : connectez-le sur sa page, dans Plugins › Outils.",
       "listFailed": "Impossible de lister les actions de l’outil.",
       "signInRefused": "La connexion a été refusée ou annulée : connectez de nouveau l’outil.",
       "signInUnfinished": "La connexion n’a pas pu être terminée : connectez de nouveau l’outil.",
@@ -145,7 +145,7 @@
       "runnerTimeout": "Le runner n’a pas répondu à temps.",
       "runnerOffline": "Le runner est hors ligne.",
       "notOnRunner": "Cet outil n’est pas encore sur un runner.",
-      "pollNeedsSignIn": "L’outil a besoin d’une connexion : son propriétaire saisit ses réglages, ou le connecte, sur sa page, dans Réglages → Outils."
+      "pollNeedsSignIn": "L’outil a besoin d’une connexion : son propriétaire saisit ses réglages, ou le connecte, sur sa page, dans Plugins › Outils."
     },
     "call": {
       "gone": "L’outil n’existe plus.",
@@ -220,7 +220,7 @@
       "tableCount_other": "Une table de {{count}} champs.",
       "startsJobs": "Lance des Jobs de {{agent}}.",
       "laterAdded": "{{element}} nomme « {{name}} », que cette version ajoute : le lien se fera à la prochaine mise à jour, une fois « {{name}} » mis en place.",
-      "laterCatalog": "{{element}} nomme l’outil du catalogue « {{tool}} », que vous n’avez pas ajouté : le lien se fera à la prochaine mise à jour, une fois l’outil ajouté dans Réglages → Outils."
+      "laterCatalog": "{{element}} nomme l’outil du catalogue « {{tool}} », que vous n’avez pas ajouté : le lien se fera à la prochaine mise à jour, une fois l’outil ajouté dans Plugins › Outils."
     },
     "table": {
       "ownField": "Un de vos champs porte déjà ce nom.",
@@ -274,7 +274,7 @@
       "waiting": {
         "nameField": "Chaque table a déjà un champ Name : celui-ci n’est pas ajouté.",
         "noWorkspaceTable": "Aucune table de l’espace de travail ne s’appelle « {{table}} ».",
-        "onMachine": "{{name}} s’exécute sur votre machine : ajoutez-le dans Réglages → Outils.",
+        "onMachine": "{{name}} s’exécute sur votre machine : ajoutez-le dans Plugins › Outils.",
         "notInCatalog": "Il n’est pas dans le catalogue.",
         "notTicked": "Il n’a pas été coché à l’installation : ajoutez-le depuis Configurer, où son adresse est affichée.",
         "onRunner": "Il s’exécute sur un runner : choisissez son runner dans Configurer pour l’ajouter comme outil de runner, puis autorisez-le sur cette machine comme l’indique la page de l’outil.",
@@ -283,14 +283,14 @@
         "noTable": "Aucune table « {{table}} » n’est configurée ni dans l’espace de travail : choisissez-la aussi, ou créez-la.",
         "noSkill": "Sa compétence « {{skill}} » n’a pas été installée avec le plugin : l’agent est créé sans elle.",
         "noTool": "« {{tool}} » n’est pas encore ajouté comme outil : l’agent est créé sans lui, et l’obtient à la prochaine mise à jour une fois l’outil ajouté.",
-        "noCatalogTool": "L’outil du catalogue « {{tool}} » n’est pas encore ajouté : l’agent est créé sans lui, et l’obtient à la prochaine mise à jour une fois l’outil ajouté dans Réglages → Outils.",
+        "noCatalogTool": "L’outil du catalogue « {{tool}} » n’est pas encore ajouté : l’agent est créé sans lui, et l’obtient à la prochaine mise à jour une fois l’outil ajouté dans Plugins › Outils.",
         "noConsult": "Il consulte « {{agent}} », qui n’est pas encore configuré : choisissez-le aussi, ou il le rejoint à la prochaine mise à jour une fois configuré.",
         "noAgent": "Son agent « {{agent}} » n’est pas configuré : choisissez-le aussi.",
         "noField": "Son champ « {{field}} » n’existe pas encore : configurez à nouveau ensuite.",
         "noPollTool": "« {{tool}} » n’est pas encore ajouté comme outil.",
         "addedBySetup": "« {{tool}} » est ajouté par cette configuration : configurez le déclencheur une fois que l’outil liste ses actions.",
         "pollUnasked": "Son interrogation exécute « {{action}} » sans demander, ce que l’installation n’accorde pas : laissez {{agent}} l’exécuter, puis configurez le déclencheur.",
-        "noFiles": "Dispand ne garde aucun fichier de ce plugin pour l’exécuter sur un runner : ajoutez-le depuis les serveurs MCP de ce runner (Réglages → Outils → Ajouter un outil de runner), ou mettez le plugin à jour s’il suit le standard Agent Plugins."
+        "noFiles": "Dispand ne garde aucun fichier de ce plugin pour l’exécuter sur un runner : ajoutez-le depuis les serveurs MCP de ce runner (Plugins › Outils › Ajouter un outil de runner), ou mettez le plugin à jour s’il suit le standard Agent Plugins."
       }
     },
     "reason": {
@@ -932,7 +932,7 @@
   },
   "inbox": {
     "jobLimit": {
-      "workflowRun": "Les étapes d’une exécution de workflow reprennent une fois la limite par Job de leur agent relevée dans Réglages › Dépenses.",
+      "workflowRun": "Les étapes d’une exécution de workflow reprennent une fois la limite par Job de leur agent relevée dans Dépenses.",
       "push_one": "Des Jobs de {{agent}} ont atteint leur limite par Job.",
       "push_other": "Des Jobs de {{agent}} ont atteint leur limite par Job, et {{count}} éléments attendent en tout.",
       "pushPrivate_one": "Une conversation privée a atteint une limite par Job.",

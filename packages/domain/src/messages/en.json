@@ -76,7 +76,7 @@
     "noSignIn": "{{host}} doesn't ask for a sign-in: choose no sign-in instead.",
     "notRunnerEntry": "Not a runner entry of the catalog.",
     "catalogNotListed": "Not in the catalog: tools_catalog lists its entries.",
-    "catalogOnMachine": "{{name}} runs on the owner's machine: they add this under mcpServers in their runner's config.json, then pick the runner in Settings → Tools. {{snippet}}",
+    "catalogOnMachine": "{{name}} runs on the owner's machine: they add this under mcpServers in their runner's config.json, then pick the runner in Plugins › Tools. {{snippet}}",
     "holder": {
       "agent": "The agent “{{name}}” uses this tool.",
       "skill": "The skill “{{name}}” requires this tool.",
@@ -135,9 +135,9 @@
       "callEnded": "The call ended before its sign-in could be renewed.",
       "renewFailed": "The tool's sign-in couldn't be renewed: try again later.",
       "noSignIn": "No sign-in is under way for this tool.",
-      "needsSignIn": "{{name}} needs sign-in: fill its settings on its page in Settings → Tools.",
-      "reauthorize": "The sign-in to this tool stopped working: re-authorize it on its page in Settings → Tools.",
-      "notConnected": "{{name}} isn't connected yet: connect it on its page in Settings → Tools.",
+      "needsSignIn": "{{name}} needs sign-in: fill its settings on its page in Plugins › Tools.",
+      "reauthorize": "The sign-in to this tool stopped working: re-authorize it on its page in Plugins › Tools.",
+      "notConnected": "{{name}} isn't connected yet: connect it on its page in Plugins › Tools.",
       "listFailed": "Couldn't list the tool's actions.",
       "signInRefused": "The sign-in was refused or cancelled: connect the tool again.",
       "signInUnfinished": "The sign-in couldn't be finished: connect the tool again.",
@@ -145,7 +145,7 @@
       "runnerTimeout": "The runner didn't answer in time.",
       "runnerOffline": "The runner is offline.",
       "notOnRunner": "This tool isn't on a runner yet.",
-      "pollNeedsSignIn": "The tool needs sign-in: its owner enters its settings, or connects it, on its page in Settings → Tools."
+      "pollNeedsSignIn": "The tool needs sign-in: its owner enters its settings, or connects it, on its page in Plugins › Tools."
     },
     "call": {
       "gone": "The tool no longer exists.",
@@ -220,7 +220,7 @@
       "tableCount_other": "A table with {{count}} fields.",
       "startsJobs": "Starts Jobs of {{agent}}.",
       "laterAdded": "{{element}} names “{{name}}”, which this version adds: it joins {{element}} at the next update after you set “{{name}}” up.",
-      "laterCatalog": "{{element}} names the catalog tool “{{tool}}”, which you haven't added: it joins {{element}} at the next update after you add it in Settings → Tools."
+      "laterCatalog": "{{element}} names the catalog tool “{{tool}}”, which you haven't added: it joins {{element}} at the next update after you add it in Plugins › Tools."
     },
     "table": {
       "ownField": "A field of yours is called so.",
@@ -274,7 +274,7 @@
       "waiting": {
         "nameField": "Every table has a Name field already: this one isn't added.",
         "noWorkspaceTable": "No table of the workspace is called “{{table}}”.",
-        "onMachine": "{{name}} runs on your machine: add it in Settings → Tools.",
+        "onMachine": "{{name}} runs on your machine: add it in Plugins › Tools.",
         "notInCatalog": "It isn't in the catalog.",
         "notTicked": "It wasn't ticked with the install: add it from Set up, where its address is shown.",
         "onRunner": "It runs on a runner: pick its runner in Set up to add it as a runner tool, then allow it on that machine as the tool's page shows.",
@@ -283,14 +283,14 @@
         "noTable": "No table “{{table}}” is set up or in the workspace: pick it too, or make it.",
         "noSkill": "Its skill “{{skill}}” wasn't installed with the plugin: the agent is made without it.",
         "noTool": "“{{tool}}” isn't added as a tool yet: the agent is made without it, and gets it at the next update after you add it.",
-        "noCatalogTool": "The catalog tool “{{tool}}” isn't added yet: the agent is made without it, and gets it at the next update after you add it in Settings → Tools.",
+        "noCatalogTool": "The catalog tool “{{tool}}” isn't added yet: the agent is made without it, and gets it at the next update after you add it in Plugins › Tools.",
         "noConsult": "It consults “{{agent}}”, which isn't set up yet: pick it too, or it joins at the next update after you set it up.",
         "noAgent": "Its agent “{{agent}}” isn't set up: pick it too.",
         "noField": "Its field “{{field}}” isn't there yet: set it up again afterwards.",
         "noPollTool": "“{{tool}}” isn't added as a tool yet.",
         "addedBySetup": "“{{tool}}” is added by this setup: set the trigger up once it lists its actions.",
         "pollUnasked": "Its poll runs “{{action}}” unasked, which the install doesn't grant: let {{agent}} run it, then set the trigger up.",
-        "noFiles": "Dispand keeps no files of this plugin to run it on a runner: add it from a runner's own MCP servers (Settings → Tools → Add runner tool), or update the plugin if it follows the Agent Plugins standard."
+        "noFiles": "Dispand keeps no files of this plugin to run it on a runner: add it from a runner's own MCP servers (Plugins › Tools › Add runner tool), or update the plugin if it follows the Agent Plugins standard."
       }
     },
     "reason": {
@@ -932,7 +932,7 @@
   },
   "inbox": {
     "jobLimit": {
-      "workflowRun": "A workflow run's steps go on once their agent's limit per Job is raised in Settings › Spending.",
+      "workflowRun": "A workflow run's steps go on once their agent's limit per Job is raised in Spending.",
       "push_one": "Jobs of {{agent}} reached their limit per Job.",
       "push_other": "Jobs of {{agent}} reached their limit per Job, and {{count}} items wait in all.",
       "pushPrivate_one": "A private conversation reached a limit per Job.",
