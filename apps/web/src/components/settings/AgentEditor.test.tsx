@@ -219,6 +219,7 @@ test("a save the checks stop takes the last save's banner away: the edit isn't s
   await user.click(screen.getByRole("button", { name: "Save" }));
   expect((await screen.findByRole("alert")).textContent).toBe("“System prompt” contains a character Dispand can't store (NUL or a lone surrogate).");
   expect(screen.queryByText("Agent saved.")).toBeNull();
+  expect(screen.queryByText("Saved")).toBeNull();
   expect(fake.agents.update).toHaveBeenCalledTimes(1);
 });
 

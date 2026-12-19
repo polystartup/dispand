@@ -37,10 +37,11 @@ export function SaveStatus({ mutation = [], pending: busy, errorText }: Status) 
     return () => clearTimeout(timer);
   }, [isSuccess, submittedAt]);
   const status = useRef<HTMLSpanElement>(null);
+  const alert = useRef<HTMLParagraphElement>(null);
   // A long form saved from its first field leaves the control, and so the outcome, out of view.
   const outcome = pending ? null : saved ? "saved" : error ? "error" : null;
   useEffect(() => {
-    if (outcome) status.current?.scrollIntoView?.({ block: "nearest" });
+    if (outcome) (alert.current ?? status.current)?.scrollIntoView?.({ block: "nearest" });
   }, [outcome, submittedAt]);
   return (
     <>
@@ -55,7 +56,7 @@ export function SaveStatus({ mutation = [], pending: busy, errorText }: Status) 
         ) : null}
       </span>
       {error && !pending && (
-        <p role="alert" className="basis-full text-[13px] text-danger">
+        <p ref={alert} role="alert" className="basis-full text-[13px] text-danger">
           {refusal(error, errorText ?? t("errors.generic"))}
         </p>
       )}

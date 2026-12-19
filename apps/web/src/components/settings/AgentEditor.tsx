@@ -134,6 +134,11 @@ export function AgentEditor({
     validationLogic: revalidateLogic(),
     validators: { onDynamic: ({ value }) => ({ fields: textErrors(value, labels, i18n) }) },
     onSubmit: ({ value }) => save(value),
+    // The last save's outcome is no more: this attempt was stopped before it was one.
+    onSubmitInvalid: () => {
+      create.reset();
+      update.reset();
+    },
   });
   const values = useSelector(form.store, (s) => s.values);
   const { skillPackageIds, toolIds, consultMode, escalateMode, rights } = values;
