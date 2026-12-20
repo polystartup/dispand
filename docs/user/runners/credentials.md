@@ -1,0 +1,69 @@
+---
+title: Model keys and machine logins
+description: Which credential a runner uses for Claude Code and Codex work, how to set a model key on a container runner, and what a bare install uses instead.
+sidebar:
+  order: 11
+---
+
+A CLI harness needs a credential to reach the model provider. Which one it uses depends on the kind of runner and on who started the work.
+
+## Which credential runs what
+
+| Work | Container runner | Bare install |
+| --- | --- | --- |
+| Jobs started by a schedule, a table change, a poll, a page or a consult, workflow runs, other people's Jobs, and your own if you have not enrolled a subscription | The runner's **model key** for the CLI's provider | The machine's own CLI login |
+| Jobs and chats you start by hand, with your subscription enrolled | Your personal subscription (gVisor only): see [Use your Claude or ChatGPT subscription](subscriptions.md) | Not available |
+
+The model key's provider depends on the CLI: Claude Code uses `anthropic`, Codex uses `openai`.
+
+## Container runner: set a model key
+
+On the machine that runs the runner, after it is paired:
+
+```sh
+sudo docker exec -it dispand-runner dispand-runner model-key anthropic
+sudo docker restart dispand-runner
+```
+
+Use `openai` instead of `anthropic` for Codex. The command asks `anthropic API key:` (or `openai API key:`) and reads the key from your terminal. To give it without typing, set the `DISPAND_MODEL_KEY` environment variable for the command. The key is never accepted as an argument, where other users could read it.
+
+- The command needs a paired runner: it edits the runner's saved configuration.
+- Submitting an empty key removes the key for that provider.
+- It prints `Set this runner's anthropic key; restart the runner to use it.` Restart the runner for the key to take effect.
+- Only `anthropic` and `openai` are accepted. OpenAI-compatible providers are for cloud harnesses, not for CLIs on a runner.
+- The key is stored in the runner's `config.json` (mode 0600). Dispand learns only the provider names a runner holds, never the keys.
+
+If a Codex harness needs the key, run the command with `openai` on the same runner. The **Model key command** shown in **Add runner** is written for `anthropic`, so change the provider for Codex.
+
+### Why workers never see the key
+
+Each conversation runs in its own worker. The supervisor adds the key itself, on the provider's model requests only (Anthropic `/v1/messages` and `count_tokens`, OpenAI `/v1/responses`), sent to the provider's own address with no redirects followed. A worker's CLI is signed in to nothing. See [Sandbox and what a runner may do](sandbox.md).
+
+### If the key is missing
+
+A step that needs a model key the runner does not have fails with this message, naming the runner and provider:
+
+> `<runner>` has no `<provider>` model key, which every run there needs except the Jobs a subscriber starts on their own subscription: set it with `dispand-runner model-key <provider>` on that runner.
+
+Run the command above on that runner, then restart it.
+
+If someone enrolled their subscription on a runner that has no model key for the CLI, Dispand tells you the CLI runs only its subscriber's own Jobs. Set the model key to let the rest of the workspace use it.
+
+## Bare install: the machine's logins
+
+A bare install holds no key. Claude Code and Codex run as the user who installed the runner, with that user's logins:
+
+- **Claude Code**: whatever `claude` is signed in with on the machine (a subscription or an API key).
+- **Codex**: run `codex login` as that user. Until it is signed in, the runner shows `Codex <version> (not signed in)` and a step fails with `Sign in to Codex on <runner>: run codex login there, then refresh the CLIs in runner settings.`
+
+Both CLIs must meet the [minimum CLI versions](update.md#minimum-cli-versions). After you install or sign in to a CLI, open the account menu, then **Harnesses**, then the **Runners** tab, open the runner and choose **Refresh CLIs**. See [Manage runners](manage.md) and [Bare install](bare-install.md).
+
+:::note
+The CLI harness form can tell you to run `codex login` for a Codex harness on a container runner too. A container runner does not use CLI logins: for it, the fix is `dispand-runner model-key openai`.
+:::
+
+## Where you see the credential
+
+On the **Runners** tab, a runner that holds an OpenAI key shows `Codex <version> (this runner's OpenAI key)`. The other CLI states are listed in [Manage runners](manage.md#refresh-clis).
+
+On a Job's page, each CLI step shows which credential it runs on: **Personal subscription** or **Workspace credential**. To run your own work on your subscription, see [Use your Claude or ChatGPT subscription](subscriptions.md).

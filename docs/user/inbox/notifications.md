@@ -1,0 +1,49 @@
+---
+title: Notifications
+description: How Dispand tells you something waits in the Inbox, with the count in the sidebar and browser notifications, and what self-hosted installs need.
+sidebar:
+  order: 3
+---
+
+Dispand tells you about items waiting for you in two ways. It sends no e-mail notifications.
+
+## The Inbox count
+
+The **Inbox** row in the sidebar shows how many items wait for you, up to "99+". It updates while the app is open. Answer what waits in [The Inbox](inbox.md). If this browser allows notifications from Dispand but has no subscription to them (for example, after you signed out), an open Dispand tab shows the alert for a new Question or Approval itself.
+
+## Browser notifications
+
+With browser notifications on, your browser alerts you when an agent asks, even with no Dispand tab open.
+
+### Turn them on
+
+1. Open the **Inbox** from the sidebar.
+2. Go to **Browser notifications** at the bottom of the page.
+3. Select **Turn on** and allow notifications when your browser asks.
+
+The section then reads "On: this browser tells you when an agent asks, even with no Dispand tab open." Turn them on in each browser you use. They are per person and per browser.
+
+### What is sent
+
+- A new Question or Approval of yours, asked after you turned notifications on in that browser. Managers also get one for a spending item: a budget that holds work, or a Job at its limit per Job. Consults between agents, failures, setup items and the warning at 80% of a budget aren't sent.
+- A short text, such as "*agent* has a question for you." or "*agent* needs your decision.", with ", and *n* items wait in all" when several wait. A spending item reads like "*agent*'s budget is holding its work." or "Jobs of *agent* reached their limit per Job.", and one about a conversation you can't read names no agent. It is in the language you chose under **Language** in the account menu, else in your browser's.
+- Never a question's text, an answer, a proposal or an amount.
+- A new alert replaces the previous one. Selecting it opens the Inbox at that item.
+
+Items asked within 10 seconds of the first go out as one notification. If a device can't be reached, Dispand tries again after 1 minute, then waits twice as long each time, up to 1 hour.
+
+Signing out removes that browser's subscription.
+
+### If it doesn't work
+
+- **"Blocked in this browser's settings."** You refused notifications. Allow them for the site in your browser's settings, then reload.
+- **"Notifications could not be turned on in this browser. Try again."** Retry. If it persists, check your browser blocks nothing for this site.
+- **"Browser notifications need HTTPS or localhost. The bell still counts what waits."** The page isn't served over HTTPS, or this browser has no notifications. The Inbox count still works.
+
+:::self-hosted
+Browser notifications need the app served over HTTPS, or opened at `localhost`. A plain HTTP install can't turn them on. Set up HTTPS first: see [HTTPS and reverse proxy](../self-hosting/reverse-proxy.md). The server sends each notification through your browser vendor's push service, so it needs outbound HTTPS access to the internet. Dispand sends no e-mail: it alerts you through the Inbox count and browser notifications.
+:::
+
+:::hosted
+app.dispand.com is served over HTTPS, so you only need to allow notifications in your browser.
+:::

@@ -9,7 +9,7 @@ servers, without the account's connectors or the tools that reach the user's oth
 
 ## Install
 
-Dispand's Add Runner sets up the container runner ([`deploy/runner/`](../../deploy/runner/README.md)).
+Dispand's Add Runner sets up the container runner ([`deploy/runner/`](../../deploy/runner/README.md), guide in [Add a runner](../../docs/user/runners/add.md)).
 The bare install below pairs the same way (`pair`, under Commands):
 
 ```sh

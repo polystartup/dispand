@@ -1,0 +1,122 @@
+---
+title: Create and edit agents
+description: Create an agent, set its harness, tools, skills, rights, memory and who it may ask, and learn why agents are deleted only through Stem or a plugin.
+sidebar:
+  order: 2
+---
+
+An agent is a system prompt on a harness, plus the tools, skills, tables and permissions it works with. Any member can create and edit agents. Only a manager can change an agent's native plugins and spending limits.
+
+You need a harness first. See [Harnesses](harnesses.md). Without one, the empty **Agents** page offers **Add a harness first**, which opens **Harnesses**, and the **New agent** page says **Add a harness first** with a **Go to harnesses** button.
+
+:::tip
+You can also ask [Stem](stem.md) to set an agent up. It proposes the agent, its tools and its triggers for you to approve.
+:::
+
+## Create an agent
+
+1. Open the account menu, then **Agents**.
+2. Choose **New agent**.
+3. Fill in the fields below. Only **Name** and a harness are required.
+4. Choose **Create agent**. **Agents** opens, says **Agent saved.** and offers **Configure a manual workflow** as the next step. If the agent has more skills or runner tools than a CLI session takes, its own page opens instead and lists what is left out.
+
+The agent page has four tabs: **Settings**, **Triggers**, **Jobs** and **Memory**. The **Inbox** link on the page opens the Inbox filtered on this agent. Triggers are covered in [Triggers](../automate/triggers.md), Jobs in [Jobs](../automate/jobs.md).
+
+## Settings
+
+The **Settings** tab shows these fields in this order.
+
+| Field | What it does | Limit |
+| --- | --- | --- |
+| **Name** | The agent's name. | 100 characters |
+| **Description** | What it is for and when to consult it. Agents that may consult it read this. | 2,000 characters |
+| **Model** | The harness, model and reasoning effort that run it. See below. | |
+| **Skills** | Skill packages the agent can use. | |
+| **Tools** | The tools it may call. | |
+| **Native plugins** | Marketplace plugins that run whole for this agent. Shown once the agent exists. | |
+| **Remembered CLI permissions** | Rules saved from earlier approvals. Shown once the agent exists. | |
+| **What its Jobs may do** | Rights on data and tables. | 100 tables |
+| **Spending** | The agent's budget and limit per Job. Shown once the agent exists. | |
+| **Learns** | Where its Jobs may write memory. | |
+| **May consult** | Which agents it may ask. | 50 agents |
+| **May escalate** | Which people it may ask. | 50 people |
+| **Prefer to ask agents over humans** | Shown only when it may both consult and escalate. | |
+| **System prompt** | What the agent is and how it works, sent at the start of every session. | 100,000 characters |
+
+Choose **Save** to apply your changes.
+
+:::note
+Proposals and plugin views call the system prompt **Instructions**. It is the same field.
+:::
+
+### Model
+
+Choose **Model** to pick what runs the agent, in three columns: **Harness**, **Models** and **Reasoning**. A model the list doesn't have goes in with **Custom model…**. Without a model of its own, the agent uses the harness's default model. Changing the harness clears the model and effort you chose. **Reasoning** is **Low**, **Medium** or **High**, or the harness's default. An OpenAI-compatible harness has no reasoning setting.
+
+### Skills
+
+Lists the workspace's skills, each with a checkbox: tick the ones the agent uses. With none, the page says "No skills yet." and links to adding one. Skills that a plugin brought say "From the plugin" and its name. See [Skills](../tools/skills.md).
+
+### Tools
+
+Choose **Add a tool** to give the agent a tool. When the workspace has no tool, the page links to **Add an MCP server**. A tool that a skill requires shows "from skill" and the skill's name, and can't be removed on its own. See [Tools](../tools/tools.md).
+
+Each tool lists its actions. For each action you can:
+
+- switch it on or off. A disabled action stops at once. A re-enabled one is available in a new CLI session;
+- switch **Ask before use** on, so a person must approve each call. See [Tool permissions](../inbox/permissions.md).
+
+A tool added since the last save says "Save the agent to choose which of its actions ask before use." until you save.
+
+A CLI session gets at most 50 skills and 20 runner tools. If the agent has more, the form lists the ones that will be left out in red text under **System prompt**.
+
+### Native plugins and remembered CLI permissions
+
+**Native plugins** lists the plugins installed from a marketplace. In a container runner, this agent's conversations run each plugin you tick whole, its hooks and servers included, inside their sandbox. Managers tick them; members read the list.
+
+**Remembered CLI permissions** lists the **Allow** and **Deny** rules saved when someone chose "Remember this for this and all future runs" on an approval. **Remove** a rule and it stops applying when the agent starts its next session.
+
+### What its Jobs may do
+
+Two rights, each with a scope:
+
+- **Work on data**: its Jobs can read, add, change and delete rows.
+- **Change tables and fields**: its Jobs can create tables, rename them, and add, change and order fields. Deleting a table or a field, or changing a field's type, goes through a proposal a person approves. An agent with this right is one that "configures" the workspace: it can make proposals, and it is the only kind that gets the `/` command picker in chat.
+
+Then choose **All tables** or **Only these tables** (up to 100). See [Tables](../data/tables.md).
+
+### Spending
+
+The agent's budget and its limit per Job, or the workspace default. Managers change them here with **Apply spending limits**; members read them. On Stem's page, managers also get **Edit in Spending**, which opens the **Spending** page. See [Budgets and spending](../automate/budgets.md).
+
+### Learns
+
+Choose where its Jobs may write what they learn:
+
+- **Its own memory**: kept for its next Jobs.
+- **Its tables' memory**: kept for every agent working on those tables. Needs **Work on data**.
+- **The workspace's memory**: steers every agent of the workspace.
+
+See [Memory](memory.md).
+
+### May consult, May escalate
+
+Each is **Disabled**, **Auto** or **Whitelist**. See [When agents ask agents or people](asking.md).
+
+## Agents a plugin brought
+
+When a plugin update changes a field you edited yourself, the page lists it under **Plugin changes**. Open **Yours and the plugin's** to compare the two values, then choose **Keep mine**, **Take the plugin's** or **Let Stem deal with it**. A value Stem suggests waits for your Approval in the Inbox, where you choose **Accept Stem's** or **Keep mine**. See [Plugins](../tools/plugins.md).
+
+## Delete an agent
+
+There is no delete button. An agent goes away in two ways:
+
+- Ask [Stem](stem.md) to delete it. Stem makes a proposal, and once a person approves it, the agent and its triggers are removed. Its Jobs still going stop, its past Jobs stay, and the skills and tools it used stay. This can't be undone.
+- If a plugin brought the agent, remove the plugin. Such an agent can't be deleted on its own.
+
+The deletion is refused for Stem and for an agent a workflow uses ("A workflow uses this agent."). A harness can't be deleted while an agent uses it: move or delete the agent first.
+
+## Errors you may meet
+
+- **Could not save the agent. Check the details and try again.** The save failed without a more precise reason. A field that is empty or too long shows its error under the field.
+- A consult entry is refused when an agent that doesn't change the workspace would consult one that does: "Ops changes the workspace and Mail triage doesn't: an agent that doesn't change the workspace can't consult one that does."

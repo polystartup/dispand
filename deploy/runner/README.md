@@ -1,116 +1,30 @@
 # One-click runners
 
-A runner runs Dispand's CLI sessions (Claude Code, Codex) on a machine you control. Here, it is
-one container image, `ghcr.io/polystartup/dispand-runner` (the supervisor, see
-[`apps/runner/README.md`](../../apps/runner/README.md)), which starts one sandboxed worker per
-conversation. Every target below runs that image the same way, from `cloud-init.sh`, in a container
-named `dispand-runner`.
+A runner runs Dispand's CLI sessions (Claude Code, Codex) on a machine you control: one container
+image, `ghcr.io/polystartup/dispand-runner` (the supervisor, see
+[`apps/runner/README.md`](../../apps/runner/README.md)), started from `cloud-init.sh` in a container
+named `dispand-runner`. The guide is in the user docs, in `docs/user/runners/`: start with
+[Add a runner](../../docs/user/runners/add.md).
 
-The targets: [any Linux VM](#any-cloud-vm-cloud-initsh) (`cloud-init.sh`),
-[Docker Compose](compose/README.md) (a home server, a NAS), [AWS](aws/README.md),
-[Azure](azure/README.md), [DigitalOcean](digitalocean/README.md), [Google Cloud](gcp/README.md),
-[Oracle Cloud](oracle/README.md) and [Linode](linode/README.md). The [VM images](images/README.md)
-(qcow2, OVA) join them once a release carries them. On a Mac, `npx dispand runner` does it all in a
-local VM (Tart or Multipass): see [`apps/cli/README.md`](../../apps/cli/README.md).
+The targets, each with its files next to its README:
 
-Nothing here holds a secret or your server's address: user data can be read back through the
-cloud provider's API, and a link lands in browser history. You pair the runner afterwards, in
-an SSH or console session on the machine.
-
-## Any cloud VM: `cloud-init.sh`
-
-Give `cloud-init.sh` as the user data of a Debian or Ubuntu VM (amd64 or arm64), on any provider that
-runs cloud-init, or run it as root on such a machine:
-
-```sh
-curl -fsSL https://raw.githubusercontent.com/polystartup/dispand/main/deploy/runner/cloud-init.sh | sudo bash
-```
-
-It installs Docker (unless the machine has it) and gVisor (`runsc`) from their official
-repositories, registers `runsc` with Docker, then starts the supervisor as the
-`dispand-runner` container, which restarts always. Its state (pairing, CLI logins, model
-keys) is the `dispand-runner` volume. Running the script again changes nothing. At its first
-start, the supervisor installs Claude Code from the npm registry onto that volume: no image
-holds it (see [`apps/runner/README.md`](../../apps/runner/README.md)).
-
-The supervisor gets the Docker socket, which is root on this machine, and its group, to start
-the workers. Nothing else does: the workers never get it. Keep other workloads off this machine.
-Workers never reach the machine's own addresses: the supervisor reads them at each check, so an
-address the machine gains later is refused too.
-
-### Which image
-
-The script runs `latest`. When you pair the runner, Dispand names the image built from its own commit
-(`ghcr.io/polystartup/dispand-runner:sha-<its first 7 characters>`): if the runner then shows as
-outdated, its card in Harnesses › Runners gives the command that moves it to that image. To pin an
-image from the start (a release, an image you build yourself from this one), give it as
-`DISPAND_RUNNER_IMAGE` to the script, or write it to `/etc/dispand-runner/image`, which a
-[VM image](images/README.md)'s cloud-init seed can do. These images are built and pushed only by
-this repository's workflows on `main` (and `<version>` on a release), so a tag can't run anything a
-change to `main` couldn't. The image runs next to the Docker socket: give only one of
-`ghcr.io/polystartup/dispand-runner`, or an image you build yourself from it.
+- Any Linux VM: `cloud-init.sh` ([guide](../../docs/user/runners/linux-vm.md))
+- [Docker Compose](compose/README.md) ([guide](../../docs/user/runners/docker-compose.md))
+- [AWS](aws/README.md) ([guide](../../docs/user/runners/aws.md))
+- [Azure](azure/README.md) ([guide](../../docs/user/runners/azure.md))
+- [DigitalOcean](digitalocean/README.md) ([guide](../../docs/user/runners/digitalocean.md))
+- [Google Cloud](gcp/README.md) ([guide](../../docs/user/runners/google-cloud.md))
+- [Oracle Cloud](oracle/README.md) ([guide](../../docs/user/runners/oracle-cloud.md))
+- [Linode](linode/README.md) ([guide](../../docs/user/runners/linode.md))
+- [VM images](images/README.md) (qcow2, OVA), once a release carries them
 
 ## Pair it
 
-In an SSH or console session on the machine:
+Nothing here holds a secret or your server's address. You pair the runner afterwards, in an SSH or
+console session on the machine, with the code Dispand shows when you add a runner:
+[Add a runner](../../docs/user/runners/add.md#what-the-pair-command-does). Then set a model key or
+sign in with a subscription: [model keys](../../docs/user/runners/credentials.md),
+[subscriptions](../../docs/user/runners/subscriptions.md).
 
-```sh
-sudo docker exec -it dispand-runner dispand-runner pair --server https://<your Dispand> --root /var/lib/dispand-runner/work
-```
-
-It shows a link and a short code. Open the link, signed in as a manager of the workspace the runner
-joins, check that the page shows the same code and this machine, name the runner and approve it.
-Nothing is typed on the machine: it waits for the approval and collects its token with a secret it
-never shows. The code expires in 10 minutes. The running supervisor connects as soon as it is
-paired, without a restart.
-
-Then set the provider API key the workers use (`anthropic` or `openai`; it asks for the key,
-which the supervisor sends on the provider's model operations only and no worker holds), and
-restart the runner:
-
-```sh
-sudo docker exec -it dispand-runner dispand-runner model-key anthropic
-sudo docker restart dispand-runner
-```
-
-## Use your own Codex or Claude subscription
-
-Instead of a model key, a person can run their own ChatGPT or Claude subscription on this runner,
-for the Codex or Claude Code Jobs they start themselves. It works only under gVisor (`runsc`,
-which the script installs). Sign in over SSH or the machine's console, never through Dispand.
-For Codex (`--device-auth` shows a code to enter in your own browser):
-
-```sh
-sudo docker exec -it dispand-runner dispand-runner sign-in codex -- --device-auth
-```
-
-For Claude Code, run `claude setup-token` wherever you can sign in to your Claude subscription,
-then paste the token it prints when this asks (never pass it on the command line):
-
-```sh
-sudo docker exec -it dispand-runner dispand-runner sign-in claude-code
-```
-
-Then, in Dispand, open Harnesses › Runners, choose **Enroll my subscription** on this runner's card, and copy its
-challenge. Confirm it on the machine (it asks for the challenge; never pass it on the command line):
-
-```sh
-sudo docker exec -it dispand-runner dispand-runner enroll codex   # or: enroll claude-code
-```
-
-The login stays in the supervisor's own store: no worker ever holds it, and Dispand only receives
-which person, runner and sign-in are bound. Your hand-started Jobs with that CLI on this runner then use your
-subscription; schedules, triggers and other people's Jobs use the runner's model key. When the card
-says a fresh sign-in is needed, run `sign-in` again, then enroll again. A Claude token has no
-renewal: when it expires or you revoke it, make a new one with `claude setup-token`. Update the runner when you
-update Dispand: a runner older than personal subscriptions refuses the Jobs placed on one.
-
-## Update or remove it
-
-Update to the image Dispand names (Harnesses › Runners shows it, with the commands, once the runner is out of
-date): `sudo docker pull <image> && sudo docker stop -t 30 dispand-runner && sudo docker rm dispand-runner`,
-then run `cloud-init.sh` again with that image as `DISPAND_RUNNER_IMAGE`. The volume keeps the
-pairing and the model keys.
-
-Remove it: `sudo docker rm -f dispand-runner && sudo docker volume rm dispand-runner`, then
-revoke the runner in Dispand.
+To update or remove a runner: [Update a runner](../../docs/user/runners/update.md) and
+[Manage runners](../../docs/user/runners/manage.md).

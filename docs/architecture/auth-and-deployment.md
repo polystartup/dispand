@@ -191,7 +191,7 @@
   never from NODE_ENV; `createAuth` sets every option Better Auth would default from NODE_ENV): `DATABASE_URL` (required), `BETTER_AUTH_SECRET`,
   `BETTER_AUTH_URL` (public URL of the app), `DISPAND_SETUP_CODE` (first-run code, 16+ characters; `auth.setup` throttles wrong ones per address and in all), `DISPAND_SECRET_KEY` (32 bytes in base64, the secret box's key; rotated with the optional `DISPAND_SECRET_KEY_PREVIOUS`, which only opens what it sealed while each start seals that again under the current key, `secrets-reseal.ts`. Processes sharing one database swap the keys on each, then drop the previous key only once a start made after every process runs the new settings logs `secrets.reseal done`: a process still on the old settings keeps sealing under the old key. The pass reads workspace rows per workspace and push devices per person, through `eachScope`, and the install's VAPID key in the start-up scope: a database adapter that refuses that read or write gets it counted as failed, so the log never says done) and `DISPAND_FILES_DIR` (attachments): required in a production build, fixed dev defaults
   otherwise. All are read from the environment; `deploy/compose.yaml` fills them from the
-  `DISPAND_*` variables listed in `deploy/README.md`. `/api/rpc` demands the oRPC CSRF header (`x-csrf-token: orpc`, added by the client
+  `DISPAND_*` variables listed in `docs/user/self-hosting/configuration.md`. `/api/rpc` demands the oRPC CSRF header (`x-csrf-token: orpc`, added by the client
   link), which cross-origin forms cannot send.
 - **Class names:** the design tokens are Tailwind classes through `tokens.css`'s `@theme`
   (`src/styles.css` is Tailwind's entry). A class name Tailwind doesn't know, in a `className`,
@@ -278,7 +278,7 @@
   Entries don't parse URLs or touch the socket (`upgrade-entries.test.ts` scans them).
 - **Deployment:** the Docker image is published to GHCR (`ghcr.io/polystartup/dispand`), and
   `deploy/compose.yaml` is the reference Compose project (the app and PostgreSQL, named volumes;
-  `deploy/README.md`). HTTPS is done by the operator's reverse proxy, which forwards to the app's
+  `docs/user/self-hosting/reverse-proxy.md`). HTTPS is done by the operator's reverse proxy, which forwards to the app's
   published port 3000, must set `X-Real-IP` and must support WebSockets on `/runner/ws`; nothing
   else may reach that port.
 - **Decisions:**

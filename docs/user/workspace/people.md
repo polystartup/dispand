@@ -1,0 +1,131 @@
+---
+title: People and roles
+description: Who can do what in a workspace, how to invite people, remove their access, delete them and hand over ownership.
+sidebar:
+  order: 1
+---
+
+An organization holds people, and each workspace gives them a role. This page covers the roles, how to invite someone, and how to remove, delete, restore or replace people.
+
+## Roles
+
+| Role | Held | What it can do |
+| --- | --- | --- |
+| **Organization owner** | Once per organization | Everything, in every workspace of the organization. Needs no workspace role: the owner "Has every right in every workspace." |
+| **Workspace manager** | Per workspace | Everything a member can, plus: invite people to the workspace and revoke invitations, remove someone's access to it, see **Audit**, **People** and **System**, and change budgets, limits per Job, prices and the time zone, tools, plugins, runners, harnesses and strict permissions. |
+| **Workspace member** | Per workspace | Use agents and chats, create and edit agents, work with tables, pages, memory and the Inbox, and read **Spending**. Members don't see **Audit**, **People** or **System** in the account menu. |
+
+Only the organization owner can:
+
+- give or take a workspace role in any workspace, remove someone from the organization, delete someone and make someone the owner (the **Organization members** section);
+- restore deleted people (**Deleted people**);
+- set [Data retention](retention.md);
+- set the files quota (the account menu, then **Harnesses**, then the **Harnesses** tab, section **Files**: see [Files](../data/files.md#set-the-files-quota)).
+
+:::hosted
+The owner alone also invites one person to several workspaces at once, creates workspaces and manages **Billing**. See [Organizations and workspaces](organizations.md) and [Plans and billing](billing.md).
+:::
+
+An agent's Job has the rights of the person it acts for, checked at each call. A Job you start by hand acts for you: it has a manager's rights only while you manage the workspace. A Job that a schedule, a poll, a table change, a consult or a page starts has a member's rights only. No Job can do what only the organization owner can, and a change that needs a proposal still needs one.
+
+:::note
+Each organization has exactly one owner. Deleting or removing the owner isn't possible: hand the ownership over first.
+:::
+
+## Open the People page
+
+Open the account menu at the bottom of the sidebar, then **People**. Only managers and the owner see it. The page acts on the workspace open in this tab: to manage another workspace, switch to it first.
+
+The page lists the people of the workspace with their role (**Organization owner**, **Workspace manager** or **Workspace member**), then **Pending invitations**. The owner also sees the sections **Organization members**, **Deleted people** and **Data retention** below.
+
+## Invite someone
+
+1. On **People**, under **Pending invitations**, choose **Invite person**.
+2. Enter the **Email address** (up to 254 characters) and pick the **Workspace role**: **Workspace member** or **Workspace manager**.
+3. Choose **Create link**.
+4. In **Share the invitation link**, choose **Copy link** and give the link to the person yourself. Check first that you are speaking to the right person: anyone holding the link can use it. Choose **Done**.
+
+The link is your Dispand's address followed by `/invitation#` and a token. Facts to know:
+
+- An invitation expires after 7 days. The row under **Pending invitations** shows the role and the expiry date.
+- Dispand sends no e-mail for an invitation, on either edition. You hand the link over.
+- The link is shown once. If you lose it, create a new one: a new link replaces any pending invitation for the same address.
+- Choose **Revoke** on a row to cancel an invitation.
+- An invitation stops working if the person who made it no longer manages the workspace.
+
+:::hosted
+If you are the owner and the organization has several workspaces, the dialog has **Workspaces and roles** in place of **Workspace role**: choose **Not invited**, **Workspace member** or **Workspace manager** for each workspace, and one link covers them all. Until you choose a role in at least one, the dialog says "Choose a role in at least one workspace." A new link replaces the pending invitation only in the workspaces you select: the old link keeps working for the others until you revoke its row in each of those workspaces.
+:::
+
+### What the invited person does
+
+The person opens the link. Before they accept, the page shows who invited them, the organization, the workspace and the role. The account they sign in with must use the address you invited: with another address the page says "Invitation unavailable." and offers **Switch account**.
+
+:::self-hosted
+- **They already have an account:** the invitation page shows a sign-in form. They enter their **Email** and **Password**, choose **Sign in**, review the invitation, then choose **Accept invitation**.
+- **They have no account:** they choose **Create an account**, enter their e-mail address and choose **Review invitation**, then enter a **Name** and a **Password** (8 to 128 characters) and choose **Create account and accept**. Dispand signs them in.
+
+Only an invitation made by the organization owner can create an account. A new person who opens a manager's invitation gets "Invitation unavailable." when they choose **Review invitation**: ask the owner to create the invitation instead. Self-hosted Dispand has no public sign-up and sends no e-mail: after the first owner, everyone joins through an invitation.
+:::
+
+:::hosted
+- **They already have an account:** the link takes them to the sign-in page. Once signed in, they come back to the invitation and choose **Accept invitation**.
+- **They have no account:** on app.dispand.com, invitations never create accounts, whoever made them. On the sign-in page the person chooses **Create an account**, enters their e-mail address, opens the e-mail that Dispand sends (the link is valid 24 hours) and sets a name and a password. They then land back on the invitation and accept it. They get no organization of their own, because an invitation was addressed to them.
+
+The person needs no subscription of their own to accept, but the inviting organization needs an active one: otherwise the invitation page says "This organization has no active subscription".
+:::
+
+Accepting gives the organization membership and every workspace role of the invitation at once. A role the person already holds in a workspace stays as it is: accepting never changes it, and the invitation says "You already have the ... role here and keep it."
+
+Messages the person may meet:
+
+| Message | Meaning |
+| --- | --- |
+| This invitation link is incomplete. Ask for a new link. | The link was cut when copied. Create a new one. |
+| Invitation unavailable. | It expired, was revoked or already used, was made for another address, or its inviter no longer manages the workspace. Create a new one. |
+| You're signed in, but you aren't assigned to any workspace. | They have an account but no workspace role yet. The screen shows the owner's name and e-mail to ask. |
+
+## Remove someone's access to a workspace
+
+A manager or the owner can take someone out of the workspace.
+
+1. On **People**, find the person and choose **Remove access**. The organization owner's row has no such button.
+2. Confirm "Remove ...’s workspace access?".
+
+The person loses their role in this workspace. Pending invitations to or from them in this workspace are deleted, and the personal subscriptions they enrolled on this workspace's runners end. They stay in the organization and keep any role in other workspaces. Audit records "Workspace access removed".
+
+## Organization members (owner only)
+
+The **Organization members** section lists everyone in the organization with the workspaces they have a role in ("No role in any workspace yet." when none).
+
+- **Give a role:** pick a workspace and a role in the row, then choose **Add to workspace**.
+- **Take a role away:** choose **Remove** on the role chip.
+- **Remove from organization:** the person loses access to every workspace. Their account and what they made stay. To bring them back, invite them again.
+- **Make owner:** the person gets every right in every workspace and you become a member. Only they can give the ownership back. The dialog tells you which roles you keep, or that you keep none and lose access to all workspaces until the new owner gives you one. Personal subscriptions of the former owner end in workspaces where they keep no role.
+- **Delete:** see below.
+
+:::hosted
+Billing doesn't move with ownership. When the paying customer's e-mail differs from the new owner's, a checkout or plan change on **Billing** answers "Contact support to transfer billing to your account." See [Plans and billing](billing.md).
+:::
+
+## Delete and restore people
+
+**Delete** (owner only) archives a person:
+
+- Sign-in is refused at once, every session of theirs ends and they leave the organization.
+- What they made stays: rows, agents, shared chats and Audit records.
+- Their account and data are deleted for good after the retention period (90 days by default, set in [Data retention](retention.md)).
+
+:::hosted
+If the person belongs to another organization too, Dispand refuses with "This person belongs to another organization too." Use **Remove from organization** instead.
+:::
+
+Until the date shown under **Deleted people** ("Deleted for good on ..."), choose **Restore**. A restored person is a member of the organization again with no workspace role: give them one in **Organization members**.
+
+After the date, a nightly purge removes the account, memberships, notification devices, the person's pages and their unshared conversations. Whatever they made in shared places stays without an author, and Audit shows "A former member". Nothing brings them back.
+
+## Related pages
+
+- [Your account](account.md): the profile text agents read to decide whether to ask a person.
+- [When agents ask agents or people](../agents/asking.md): who an agent may escalate to.
+- [Audit](audit.md): every invitation, access change and deletion is recorded.

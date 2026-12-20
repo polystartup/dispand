@@ -1,0 +1,127 @@
+---
+title: Environment variables
+description: Every environment variable of a self-hosted Dispand, in the Compose project and in the app, with its default, format and effect.
+editions: [self-hosted]
+sidebar:
+  order: 4
+---
+
+A self-hosted install is configured with environment variables only. There are two layers:
+
+1. **The Compose project** reads `.env` (or the shell's environment) and passes some variables to the
+   app container under the names the app expects.
+2. **The app** reads its variables once, at start. A missing or wrong value stops the app at once:
+   it prints which variable and exits, and `restart: unless-stopped` starts it again, until the
+   value is fixed.
+
+:::caution[Compose passes only what it lists]
+`compose.yaml` hands the container only the variables in its `environment:` section. A variable
+that the app reads but the file doesn't list (such as `PORT`, `HOST` or `OTEL_SDK_DISABLED`) has
+no effect until you add it to the `environment:` of `app` in `compose.override.yaml` (below).
+:::
+
+After you change `.env` or `compose.override.yaml`, run `docker compose up -d` again from the same
+folder. A variable set in the shell wins over the same variable in `.env`.
+
+## Your changes to the Compose project
+
+Keep `compose.yaml` as the repository has it, and put your changes in `compose.override.yaml`, next
+to it. Compose reads that file on top of `compose.yaml` by itself, and `git pull` then updates
+`compose.yaml` without touching your changes (see [Upgrade](upgrade.md#upgrade)). For example:
+
+```yaml
+services:
+  app:
+    ports: !override
+      - "127.0.0.1:3000:3000"
+    environment:
+      OTEL_SDK_DISABLED: "true"
+```
+
+- An `environment:` entry replaces the one of the same name in `compose.yaml`, or adds it.
+- A `ports:` list is added to the one in `compose.yaml`, so replacing it needs `!override` and
+  removing it needs `!reset []`. Both need Docker Compose 2.24.4 or later.
+- A command that names its files with `-f` reads only those: add `-f compose.override.yaml`, as
+  [Telemetry and health](telemetry.md) does.
+
+`docker compose config` prints the result of both files.
+
+## Variables of the Compose project
+
+These go in `.env`.
+
+| Variable | Required | Default | What it does |
+| --- | --- | --- | --- |
+| `DISPAND_HOST` | yes | none | The name the app is served at, without a scheme (`dispand.example.com`). The app's public address becomes `https://<DISPAND_HOST>`. |
+| `DISPAND_AUTH_SECRET` | yes | none | Signs session cookies. Use a random string of at least 32 characters (`openssl rand -base64 32`). Losing or changing it signs everyone out. |
+| `DISPAND_SECRET_KEY` | yes | none | Seals the secrets stored in the database: 32 bytes in base64 (`openssl rand -base64 32`). See [Rotate the secret key](secret-key.md). |
+| `DISPAND_SECRET_KEY_PREVIOUS` | no | unset | Only while you rotate the secret key: the key `DISPAND_SECRET_KEY` held before. |
+| `DISPAND_SETUP_CODE` | yes | none | The code the first visit asks for when you create the owner account. At least 16 characters. Required at every start. |
+| `DISPAND_POSTGRES_PASSWORD` | yes | none | The password of the `dispand` database user. Use letters and digits only. PostgreSQL reads it only when its data directory is empty, on the first start: changing it later in `.env` doesn't change the database's password. |
+| `DISPAND_IMAGE_TAG` | no | `latest` | The tag of the app image. See [Upgrade](upgrade.md#choose-and-verify-an-image). |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | no | unset | Where to send traces, metrics and logs over OTLP/HTTP, such as `http://collector:4318`. Unset: nothing is sent. |
+| `OTEL_EXPORTER_OTLP_HEADERS` | no | unset | Headers for that endpoint, such as an API key (`authorization=Bearer ...`). |
+| `OTEL_SERVICE_NAME` | no | `dispand` | The service name that telemetry carries. |
+| `DISPAND_TRACE_URL` | no | unset | Where a trace opens in your tracing tool: an `http` or `https` address with `{traceId}` in it (`https://traces.example.com/trace/{traceId}`). Set, **Audit** links each row's trace id there. Unset, **Audit** shows the id with a copy button. |
+| `DISPAND_SKILLS_DIRECTORY` | no | `https://skills.sh` | The skill directory Stem searches for community skills. An `https` address with no credentials, query or fragment. Set it to an empty value (`DISPAND_SKILLS_DIRECTORY=`) to turn the search off. Each search runs without approval and sends its words there, shown in the conversation's row of the call; nothing is installed from it without a proposal. See [Skills](../tools/skills.md). |
+| `DISPAND_GRAFANA_PASSWORD` | only with the telemetry example | none | The Grafana admin password of the [example stack](telemetry.md#example-stack). |
+
+Compose maps these names onto the app's: `DISPAND_HOST` becomes `BETTER_AUTH_URL`,
+`DISPAND_AUTH_SECRET` becomes `BETTER_AUTH_SECRET`, and `DISPAND_POSTGRES_PASSWORD` is put into
+`DATABASE_URL`. `DISPAND_FILES_DIR` is fixed to `/data/files` in `compose.yaml`.
+
+## Variables the app reads
+
+These are the names inside the container. When the table says "Compose", set the matching
+Compose-level variable above instead.
+
+| Variable | Required | Default | What it does |
+| --- | --- | --- | --- |
+| `DATABASE_URL` | yes | none | The database: `postgres://user:password@host:5432/name`, or `pglite:///<directory>` for the embedded PGlite. Compose builds it. See [Database](database.md). |
+| `BETTER_AUTH_URL` | yes | none | The app's public address. It must be the address the browser uses: it is the only origin the app trusts for sign-in, `https://` turns on secure cookies, and OAuth callbacks and push notifications use it. Compose builds it from `DISPAND_HOST`. |
+| `BETTER_AUTH_SECRET` | yes | none | The session-signing secret. Compose: `DISPAND_AUTH_SECRET`. |
+| `DISPAND_SETUP_CODE` | yes | none | At least 16 characters, or the start fails with `DISPAND_SETUP_CODE must be at least 16 characters`. |
+| `DISPAND_SECRET_KEY` | yes | none | Exactly 32 bytes in strict base64: 43 characters then `=`, as `openssl rand -base64 32` prints. Otherwise the start fails with `DISPAND_SECRET_KEY must be 32 bytes, base64`. |
+| `DISPAND_SECRET_KEY_PREVIOUS` | no | unset | The same format, or the start fails with `DISPAND_SECRET_KEY_PREVIOUS must be 32 bytes, base64`. An empty value counts as unset. It only opens: the new key seals. The same key in both fails every start with `app.start failed`. |
+| `DISPAND_FILES_DIR` | yes | `/data/files` in Compose | Where attachment files are stored. |
+| `PORT` | no | `3000` | The port the app listens on. The image sets it. |
+| `HOST` | no | all interfaces | The address the app listens on. |
+| `DISPAND_TRACE_URL` | no | unset | As above. A wrong value fails the start with `DISPAND_TRACE_URL must be an http(s) URL with {traceId} in it`. |
+| `DISPAND_SKILLS_DIRECTORY` | no | `https://skills.sh` | As above. A wrong value fails the start with `DISPAND_SKILLS_DIRECTORY must be an https address with no credentials, query or fragment, or empty to turn the skill search off`. |
+
+When a required variable is missing, the app prints `Missing settings: <names>` and exits. Like the
+errors above, this happens before the app listens, and Compose's `restart: unless-stopped` starts it
+again until the value is there.
+
+The image sets `NODE_ENV=production`, but the app's mode comes from how it was built, not from
+that variable: a published image always behaves as production. A few variables that exist only for
+Dispand's own tests are ignored in the image.
+
+## Telemetry variables
+
+Telemetry is off until an OTLP endpoint is set. These names are the standard OpenTelemetry ones.
+Compose passes `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_HEADERS` and `OTEL_SERVICE_NAME`
+(listed above); add the others to `compose.override.yaml` if you need them.
+See [Telemetry and health](telemetry.md).
+
+| Variable | Default | What it does |
+| --- | --- | --- |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | unset | Turns on traces, metrics and logs over OTLP/HTTP. |
+| `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`, `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT`, `OTEL_EXPORTER_OTLP_METRICS_ENDPOINT` | unset | Turn on one signal each, with its own address. |
+| `OTEL_EXPORTER_OTLP_HEADERS` | unset | Headers sent with every export. |
+| `OTEL_SERVICE_NAME` | `dispand` | The `service.name` of everything exported. |
+| `OTEL_SDK_DISABLED` | unset | `true` stops all export. Logs are still printed to the container's output. |
+| `OTEL_BSP_SCHEDULE_DELAY`, `OTEL_BLRP_SCHEDULE_DELAY` | SDK defaults | Milliseconds between exports of traces and logs. A positive integer. |
+| `OTEL_METRIC_EXPORT_INTERVAL` | `60000` | Milliseconds between exports of metrics. A positive integer. |
+
+## Database connection options
+
+The database is reached with `node-postgres`, so its standard options work in `DATABASE_URL` or in
+the environment. For TLS to the database, add `sslmode` to `DATABASE_URL` or set `PGSSLMODE` (add
+it to `compose.override.yaml` first). The reference deployment doesn't encrypt the traffic between the two
+containers: it stays on the project's internal network.
+
+## Variables of runners
+
+Runners have their own variables (`DISPAND_RUNNER_IMAGE` and others). They
+are set on the runner's machine, not on the server: see [Runner configuration](../runners/config.md).

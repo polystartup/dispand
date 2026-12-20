@@ -1,4 +1,12 @@
 [
-  { "label": "Workspace", "directory": "workspace" },
-  { "label": "Runners", "directory": "runners" }
+  { "label": "Get started", "directory": "get-started" },
+  { "label": "Agents and chats", "directory": "agents" },
+  { "label": "Automate work", "directory": "automate" },
+  { "label": "Data", "directory": "data" },
+  { "label": "Tools and integrations", "directory": "tools" },
+  { "label": "Inbox and permissions", "directory": "inbox" },
+  { "label": "Runners", "directory": "runners" },
+  { "label": "Workspace and people", "directory": "workspace" },
+  { "label": "Self-hosting", "directory": "self-hosting" },
+  { "label": "Reference", "directory": "reference" }
 ]

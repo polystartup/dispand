@@ -34,7 +34,7 @@ through cloud-init when you create the VM:
 
 Without a cloud-init source, the VM doesn't set itself up. Once it is up
 (`cloud-init status --wait` tells when it's done), sign in over SSH and follow
-[the pairing step](../README.md#pair-it).
+[the pairing step](../../../docs/user/runners/add.md#what-the-pair-command-does).
 
 CI boots `runner.qcow2` under QEMU on every change (`boot-check.sh`): `runsc` is registered,
 the supervisor waits for pairing, and SSH refuses passwords.

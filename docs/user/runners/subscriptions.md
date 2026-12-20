@@ -1,0 +1,92 @@
+---
+title: Use your Claude or ChatGPT subscription
+description: Sign your own Claude or ChatGPT subscription in on a container runner under gVisor and enroll it, so the Jobs and chats you start by hand run on it.
+sidebar:
+  order: 12
+---
+
+Instead of a workspace model key, a member can run their own Claude or ChatGPT subscription on a container runner. It serves only the work that person starts by hand. Everything else keeps using the runner's model key.
+
+## What you need
+
+- A container runner under gVisor (`runsc`). The bare install and a runner without gVisor report no subscription and cannot enroll one. They answer `this runner can't enroll a subscription: personal subscriptions run only in the container runner under gVisor`.
+- Access to the runner's machine over SSH or its console. You sign in there, never through Dispand.
+
+Any member can enroll their own subscription. You do not need to be a manager.
+
+## What the subscription is used for
+
+Your subscription runs your own attended actions on that runner: a Job or chat you start by hand with that CLI's harness. It is never used for:
+
+- Jobs started by a schedule, a table change or a poll,
+- consults between agents,
+- Jobs started by a page, and workflow runs,
+- other people's Jobs.
+
+On Claude Code and Codex harnesses, all of those use the runner's model key and fail without one. Cloud harnesses use their own key. The credential is chosen once when a step is authorized and never switched. If your subscription cannot be used at that moment, the step pauses. It does not fall back to the workspace's key.
+
+## Steps
+
+1. On the runner's machine, sign in.
+
+   For Codex, with a device code to enter in your own browser:
+
+   ```sh
+   sudo docker exec -it dispand-runner dispand-runner sign-in codex -- --device-auth
+   ```
+
+   For Claude Code, first run `claude setup-token` anywhere you can sign in to your Claude subscription. Then:
+
+   ```sh
+   sudo docker exec -it dispand-runner dispand-runner sign-in claude-code
+   ```
+
+   Paste the token when it asks for the token from `claude setup-token`. You can also set `DISPAND_CLAUDE_TOKEN` for the command. `claude` is accepted in place of `claude-code`. The token is never passed as an argument.
+
+   Both commands end with `Signed in. Start enrollment in Dispand, then confirm it here with dispand-runner enroll …`.
+
+2. In Dispand, open the account menu, then **Harnesses**, then the **Runners** tab, and open the runner. Under **Your subscription**, choose **Enroll my subscription** for the CLI. The section lists only the CLIs the runner reports.
+3. Dispand shows **Waiting for you to confirm it on the runner.** with a **Command** and a **Challenge**. The challenge works once, for 10 minutes. Copy it.
+4. On the machine, run the command shown, for example:
+
+   ```sh
+   sudo docker exec -it dispand-runner dispand-runner enroll codex
+   ```
+
+   Use `claude-code` for Claude Code. It asks `Enrollment challenge:`. Paste the challenge. You can also set `DISPAND_ENROLLMENT_CHALLENGE`.
+5. The card now reads **Your subscription is enrolled on this runner.** The runners list shows **Subscription enrolled** next to the runner.
+
+If the challenge expired, Dispand says **The challenge expired. Start again.** If the command says `can't reach the running runner: start it (dispand-runner run) and try again`, the runner is not running: start it and retry. **Hide the challenge** removes it from the screen.
+
+## Rules
+
+- One enrollment per CLI per runner. If another person's subscription is enrolled, the card says so, and enrolling yours replaces it.
+- An enrollment ends when the runner reports another sign-in or none, when the runner is deleted, when you lose access to the workspace, or when you choose **Stop using my subscription**.
+- You cannot move a runner's harnesses to another runner while a subscription is enrolled on it. Its subscriber ends it first, then enrolls again on the other runner.
+- Runner tools run their commands next to the subscription's sign-in on the machine. When the runner has runner tools, the card names them before you enroll: enroll only if you trust them.
+
+## When a fresh sign-in is needed
+
+The runners list shows **Sign-in needed** next to the runner. On your card, Dispand says `A fresh sign-in is needed.` and shows the `sign-in` command to run on the runner's machine. If the card then shows **Enroll my subscription** again, enroll again.
+
+- A Claude setup token has no renewal. When it expires or is revoked, make a new one with `claude setup-token`. A new token is a new sign-in, so it ends the enrollment: enroll again after it.
+- Codex renews its sign-in on its own, and stops trying after 3 failures in a row until you sign in again.
+
+## Pauses
+
+Before each model request Dispand checks that the grant, the person and the enrollment still hold. A grant lasts at most 5 minutes. If a check fails, the step pauses and the Job's page says why. For example:
+
+| Message | Meaning |
+| --- | --- |
+| **Paused: its enrollment ended or was replaced** | The enrollment was stopped or another person enrolled. |
+| **Paused: its subscriber no longer has access** | The person left the workspace or lost access. |
+| **Paused: its worker is gone** | The sandbox that ran it ended. |
+| **Paused: its grant ended mid-turn; it goes on once its worker is gone** | The grant ended during a turn. |
+
+If someone else answers a question in your personal step, the step goes on with your subscription only once you choose **Continue with this answer**. An agent's answer never continues it.
+
+## What stays private
+
+The sign-in lives in a store only the runner's supervisor reads, apart from its configuration and model keys. No worker holds it. Dispand receives only which person, runner and sign-in are bound, never a token. Neither worker holds the subscription sign-in: each holds only a short-lived grant token (a request header for Codex, the OAuth token variable for Claude Code), which the relay checks with Dispand on every request. The runner's relay passes only Codex `POST /responses` and Claude Code `POST /v1/messages`.
+
+A Job's page shows **Personal subscription** on each step that runs on one, and its cost reads **Included in your subscription**, or `Included in <name>'s subscription` when it is someone else's. See [Model keys and machine logins](credentials.md) for the full picture and [Security model](../reference/security.md).

@@ -10,7 +10,7 @@ updates this page.
   parameter named as a secret or a plugin's secret settings, OAuth sign-ins, push keys, Job tokens)
   are sealed with AES-256-GCM under `DISPAND_SECRET_KEY`, a 256-bit key, and the key is rotated by
   sealing each of them again under a new one. How both work:
-  [secrets-and-telemetry.md](secrets-and-telemetry.md) and `deploy/README.md`. Any other secret
+  [secrets-and-telemetry.md](secrets-and-telemetry.md) and `docs/user/self-hosting/configuration.md`. Any other secret
   typed into a tool address (in its path, or in a query parameter whose name `splitSecretUrl`
   doesn't recognize as a secret's) is stored as typed and shown to members: it belongs in a header
   ([workspaces.md](workspaces.md)).
@@ -45,7 +45,7 @@ count and the newest item's id ([services.md](services.md)).
   X25519MLKEM768 only if that group is actually negotiated: both ends supporting it isn't enough,
   as the server selects the group among those the client offers, and may select classical X25519
   ([OpenSSL's group selection](https://docs.openssl.org/3.5/man3/SSL_CTX_set1_curves/)).
-  `deploy/README.md` says how to set up the proxy and check what it negotiates. Traffic recorded
+  `docs/user/self-hosting/reverse-proxy.md` says how to set up the proxy and check what it negotiates. Traffic recorded
   now, to be decrypted once a quantum computer can, stays safe only on connections that negotiated
   it.
 - **The connections the app's and the runner's Node code open use Node's TLS defaults**: that code

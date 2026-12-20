@@ -1,0 +1,95 @@
+---
+title: Sandbox and what a runner may do
+description: How a container runner isolates each conversation, what a bare install does not isolate, and what Dispand can and cannot make a runner run.
+sidebar:
+  order: 13
+---
+
+This page explains what protects the machine, your credentials and your other conversations when agents run Claude Code or Codex on a runner. It describes the container runner first, then the bare install.
+
+## The container runner
+
+The container runner uses two images, both published for amd64 and arm64:
+
+- The **supervisor** (`ghcr.io/polystartup/dispand-runner`) is the runner itself. It holds the pairing token, the model keys, any subscription sign-ins, and the permission checks.
+- The **worker** (`ghcr.io/polystartup/dispand-runner-worker`) runs one conversation's CLI. The supervisor starts one per conversation.
+
+A worker:
+
+- runs under gVisor (`runsc`) when the machine has it, as a non-root user, on a read-only image, with no added capabilities and no way to gain privileges;
+- mounts only its own run folder, that conversation's transcripts, the Claude Code install (read-only), its skill packages (read-only) and any native plugins granted to its agent (read-only);
+- gets a fresh, empty home for the CLI at every launch, so nothing it writes loads again as settings, hooks or plugins;
+- gets none of the supervisor's environment and none of its credentials.
+
+One conversation's worker never sees another's run folder or transcript.
+
+### Network
+
+A worker's only route out is its supervisor, through an HTTPS proxy. The supervisor refuses connections to:
+
+- cloud metadata endpoints (AWS, GCP, Azure, Alibaba, Oracle, Linode),
+- loopback and link-local addresses,
+- the host's own addresses,
+- every network the supervisor itself is on, which includes other containers and other workers.
+
+Other private addresses stay reachable, as they would from the machine itself. Do not run the supervisor on a machine whose internal network you want agents kept out of.
+
+Model keys are added by the supervisor on the provider's model requests only. See [Model keys and machine logins](credentials.md).
+
+### Tools
+
+A session's tools (the Job's own tools, tools added by URL, runner tools) are connected by the supervisor. The CLI reaches them only through its own channel, and each call is checked by the permission broker first. No process in the worker holds a tool's address, token or command. See [Tool permissions](../inbox/permissions.md).
+
+### gVisor or runc
+
+At each start, the runner uses gVisor when Docker has `runsc` and a probe worker runs under it. Otherwise it uses Docker's default runtime (runc). Under runc:
+
+- Claude Code runs in every permission mode, and restricted sessions run. A restricted session is a Job where Stem settles a plugin update's conflicts.
+- An ordinary Codex session is refused with `this runner's host has no gVisor: it runs only Claude Code and restricted Jobs there, not this Codex session`. Install gVisor and register it with Docker.
+- Personal subscriptions are not available.
+
+### The self-test
+
+After the runner starts, a probe worker checks the sandbox's guarantees on this host. Until it passes, the image starts nothing Dispand asks for, and every session is refused with `this runner image starts no session, CLI or tool until its sandbox is available`. The check runs once at each start: after you fix its cause, restart the runner (`sudo docker restart dispand-runner`), or recreate its container if you changed its environment. The runner's log (`sudo docker logs dispand-runner`) says which of these happened:
+
+- `dispand-runner: sandbox self-test passed on runsc` (or `runc`)
+- `dispand-runner: this host failed the sandbox self-test (…): every session is refused`
+- `dispand-runner: the sandbox self-test didn't run, every session is refused: …`
+
+On rootless Docker or Docker Desktop, where Docker's network is not the machine's, set `DISPAND_HOST_ADDRESSES` to the machine's addresses (see [Docker Compose](docker-compose.md)). Without it the runner refuses every session.
+
+### The Docker socket
+
+The supervisor gets the Docker socket, which is root on the machine, to start workers. Workers never get it. Keep other workloads off a runner machine.
+
+## What the machine's configuration decides
+
+Dispand cannot change a runner's `config.json`. The runner takes these from it, whatever the server asks:
+
+- **Where sessions run.** Only in fresh per-run folders the runner creates under its first root, `<root>/runs/<run key>`. It refuses a folder that already exists and any path with a symbolic link. It resumes a CLI session only for a session ID it recorded itself.
+- **Bypass permissions.** A harness set to **Bypass permissions** is refused unless the runner's configuration sets `allowBypass` to `true`. See [Runner configuration](config.md).
+- **Which commands start.** The only commands a runner starts for a session's tools are the MCP servers listed in its own configuration, plus plugin servers whose files match a digest you allowed on that machine. The server names one; it never sends one.
+- **Sessions load no project settings.** A run folder's own `.claude/`, hooks, `.mcp.json` and `CLAUDE.md` are not loaded. Only the CLI's own user settings load.
+
+Inside a session:
+
+- File edits stay inside the run folder, and never into `.claude/` or `.mcp.json`.
+- Claude Code asks before every shell command, and Codex before every command it does not know as read-only, unless the harness uses **Bypass permissions** or a saved allow rule or one of the CLI's own rules lets it through. "Always allow" lasts only for the running session.
+- Codex runs with approval policy `untrusted`. Unless the harness uses **Bypass permissions** (which runs under Codex's `:danger-full-access` profile, with no sandbox), its sandbox profile reads everywhere but writes only in the run folder, and the runner and the CLIs' own configuration folders are denied. A Codex session is refused if the machine's Codex configuration overrides the sandbox (the message says to remove `sandbox_mode` from `~/.codex/config.toml`).
+- Files attached to a chat message are copied read-only to `.dispand/attachments/` in the run folder, never as configuration.
+
+What Dispand can do through a runner: start a session in a new run folder, send it messages and answers, stop it, ask the runner to list its CLIs and models, and call the tools the machine's configuration names. What it cannot do: write the machine's configuration, send a command for the runner to start, or change a runner's credentials.
+
+Runner messages to Dispand about failures are generic, such as `the session couldn't start on this runner: the runner's log says why`. The details stay in the runner's own log.
+
+## Where conversations live
+
+A conversation's files and transcript stay on the disk of the runner that ran it. Whoever administers that machine can read them, even for a private conversation. A conversation that moves to another runner is sent there whole, and its copy on the old runner stays. The sharing dialog names the runner for this reason.
+
+## The bare install
+
+A bare install has no workers. Claude Code and Codex run on the machine as the user who installed the runner, with that user's profile: settings, instruction files, hooks and sign-ins. Agents on that runner see and use them. Every conversation's files are in one user's folders, and a command that is approved, or any command under bypass, can read them all. Choose the user on purpose. An organization that needs conversations kept apart from colleagues runs the container image. See [Bare install](bare-install.md).
+
+## A paired runner is your own machine
+
+Dispand's limits on a runner's messages contain its mistakes, not an attacker. If a runner is suspect, delete it in Dispand. Its token stops working at once. The runner ends its sessions and stops its CLIs when it learns of the deletion: immediately if it is connected, and when it next tries to connect if it was offline. See [Manage runners](manage.md) and [Security model](../reference/security.md).

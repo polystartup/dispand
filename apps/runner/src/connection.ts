@@ -21,7 +21,7 @@ const FLUSH_MS = 1000;
 /** How many seqs one checkpoint write reserves. */
 const SEQ_BLOCK = 1000;
 
-/** A ping this often, within the read timeout above 30 s `deploy/README.md` asks of a proxy. */
+/** A ping this often, within the read timeout above 30 s `docs/user/self-hosting/reverse-proxy.md` asks of a proxy. */
 const PING_MS = 25_000;
 
 /** In flight unacked at most: half the hub's 1000 messages and 8 MiB waiting per runner. */

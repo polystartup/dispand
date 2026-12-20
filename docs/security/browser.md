@@ -111,7 +111,7 @@
   Firefox and WebKit: WebRTC (above), which is why an artifact runs only once its reader has clicked Run on it.
 - **First-run setup creates the initial owner.** Sign-up is disabled; `auth.setup` (public) creates the
   owner only while no user exists, and only with the setup code from the server's settings
-  (`DISPAND_SETUP_CODE`, random: `deploy/README.md`), so the first-run window can't be claimed from the network.
+  (`DISPAND_SETUP_CODE`, random: `docs/user/self-hosting/install.md`), so the first-run window can't be claimed from the network.
   Wrong codes are counted per client address (`X-Real-IP`, read as the sign-in throttle reads it)
   and in all: after 5 from one address, that address is refused, and after 20 in all, everyone is, for 15
   minutes from the first wrong code, the right one too, so changing address buys at most 20 guesses a window. The counts are each
@@ -140,9 +140,11 @@
 - **The app is reachable only through the reverse proxy**, which terminates TLS and sets
   `X-Real-IP` to the peer it saw, overwriting what the client sent. That header alone is the
   sign-in rate-limit identity, so nothing but the proxy may reach the app's published port 3000
-  (`deploy/README.md`): anything else reaching it could choose its identity.
+  (`docs/user/self-hosting/reverse-proxy.md`): anything else reaching it could choose its identity. A port published on the loopback is
+  reachable from neighbor hosts on Docker Engine before 28, and after a firewalld reload before
+  28.3.3 (`docs/user/self-hosting/install.md`).
   **Accepted:** a first try over plain HTTP, straight to that port, on a network its operator trusts
-  (`deploy/README.md` › Run it): what people type crosses it unencrypted, and the throttle can be avoided.
+  (`docs/user/self-hosting/reverse-proxy.md`, plain HTTP): what people type crosses it unencrypted, and the throttle can be avoided.
 - **File downloads enforce the attachment's current scope and never run in the app's origin.** Each one's bytes are stored under its owner id and attachment id, both ids made
   by the server: nothing from the upload or the tool's result (name, type, URI) reaches the key (on the default local store, the path
   `<DISPAND_FILES_DIR>/<ownerId>/<attachmentId>`). The store is read only after the attachment's row; the sweep

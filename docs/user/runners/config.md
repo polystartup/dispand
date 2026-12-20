@@ -1,0 +1,122 @@
+---
+title: Runner configuration
+description: Reference for a runner's config.json, the dispand-runner commands, where the files live and how to edit the configuration in the container.
+sidebar:
+  order: 16
+---
+
+A runner's `config.json` belongs to the machine. Dispand's server can never change it. It holds the pairing token, so its mode is `0600`. Restart the runner after you edit it.
+
+## Where the file is
+
+| Runner | Location |
+| --- | --- |
+| Container runner | `/var/lib/dispand-runner/.config/dispand-runner/config.json`, inside the `dispand-runner` container (on its `dispand-runner` volume) |
+| Bare install | `~/.config/dispand-runner/config.json`, or under `$XDG_CONFIG_HOME/dispand-runner` when that is set |
+
+The runner also keeps its state (the last event number, events Dispand has not acknowledged yet, the CLI sessions it can resume) in `state/<runner id>/` next to it, and skill packages and plugin files under `~/.local/state/dispand-runner` (or `$XDG_STATE_HOME/dispand-runner`). That state folder must not be inside `/tmp` or `TMPDIR`, or the runner does not start.
+
+## Keys
+
+```json
+{
+  "server": "https://dispand.example.com",
+  "roots": ["/var/lib/dispand-runner/work"],
+  "allowBypass": false
+}
+```
+
+| Key | Type and default | What it does |
+| --- | --- | --- |
+| `server` | String, required | Your Dispand's address. Must be `https://`. Plain `http://` is accepted only for `localhost`, `127.0.0.0/8` and `::1`. |
+| `roots` | List of absolute paths, at least one | Where sessions run. Each new session gets a fresh folder `<first root>/runs/<run key>`; resuming a CLI session reuses the folder it ran in. Only the first root is used for runs. |
+| `allowBypass` | `true` or `false`, default `false` | Lets harnesses with **Bypass permissions** run. Without it, such a session is refused with `bypassPermissions is not allowed by this runner's config (allowBypass)`. |
+| `modelKeys` | `{ "anthropic": "…", "openai": "…" }` | The container runner's model keys. Set them with `dispand-runner model-key`, not by hand. |
+| `mcpServers` | Object of up to 100 named servers | The MCP servers this machine runs for Dispand's runner tools. See below. |
+| `allowedPlugins` | List of up to 100 records | The plugin servers this machine allows. Written by `allow-plugin`. |
+| `pluginTargets` | `"managed"` or an object | Bare installs only: turns on native plugin management. Absent or `{}` means off. |
+| `token`, `runnerId` | Strings | Written by `pair`. Do not edit. |
+
+The runner refuses to start when a root contains, or sits inside, its own configuration folder, the CLIs' configuration (`~/.claude` or `$CLAUDE_CONFIG_DIR`, `~/.claude.json`, `~/.codex` or `$CODEX_HOME`), or the state folder. Do not use your home folder (`~`) as a root. The message reads `root <path> must not contain or be inside <path>`. `CLAUDE_CONFIG_DIR` and `CODEX_HOME`, when set, must exist.
+
+### `mcpServers`
+
+Each entry starts a local MCP server for a **runner tool**:
+
+```json
+"mcpServers": {
+  "search": {
+    "command": "npx",
+    "args": ["-y", "@example/search-mcp-server"],
+    "env": { "SEARCH_API_KEY": "<your key>" }
+  }
+}
+```
+
+- A name is letters, digits, `_` and `-`, up to 64 characters. `dispand`, `job` and `job_tools` are reserved.
+- `command` is required. `args` and `env` are optional.
+- In a container runner, the command runs inside the runner's container, which is built on `node:26-slim` with `git` added: `npx` works there, a program the image lacks does not.
+- `pollable` is optional. It lists the actions a poll may call besides the ones the server marks read-only. `"pollable": []` forbids every poll on that server.
+- The runner reports the names to Dispand, never the commands or `env`. These are the only commands it starts for a session's tools.
+- After you add one, restart the runner. Then in Dispand open the account menu, then **Plugins**, then the **Tools** tab, choose **Add runner tool**, and pick the runner and the server. See [Tools](../tools/tools.md).
+
+### `allowedPlugins`
+
+Plugin tools that run a server on the runner must be allowed on the machine first. The tool's page shows a command to run on the runner:
+
+```sh
+dispand-runner allow-plugin <tool id> <name>@<digest>
+```
+
+It downloads the plugin's files, checks the name and digest, prints the launch entry and writes the record only after you type `yes`. Restart the runner afterwards. A plugin update that changes any file or the launch entry needs a new `allow-plugin`. See [Plugins](../tools/plugins.md).
+
+## Edit the configuration in the container
+
+Edit the file with Node, which the image includes. For example, to allow bypass permissions:
+
+```sh
+sudo docker exec dispand-runner node -e 'const fs=require("fs"),f="/var/lib/dispand-runner/.config/dispand-runner/config.json",c=JSON.parse(fs.readFileSync(f,"utf8"));c.allowBypass=true;fs.writeFileSync(f,JSON.stringify(c,null,2)+"\n")'
+sudo docker restart dispand-runner
+```
+
+On a bare install, edit the file with your editor, then restart the service:
+
+```sh
+systemctl --user restart dispand-runner
+```
+
+## The `dispand-runner` command
+
+In a container runner, run each command as `sudo docker exec -it dispand-runner dispand-runner <command>`. Drop `sudo` where your user runs Docker directly. If a Docker Compose setup's container has another name (its `compose.yaml` sets no `container_name`), run `docker compose exec runner dispand-runner <command>` in the folder of its `compose.yaml`.
+
+A bare install has no `dispand-runner` command on the path. By default the service runs `node ~/.local/share/dispand-runner/main.mjs run --config ~/.config/dispand-runner`. `XDG_DATA_HOME` and `XDG_CONFIG_HOME` in the installer's shell change those paths, and `systemctl --user cat dispand-runner` shows the ones in use. The same `main.mjs` takes the commands below.
+
+| Command | What it does |
+| --- | --- |
+| `pair --server <url> --root <dir>` | Shows a link and a short code, waits while a manager approves the machine in Dispand, then collects its token and writes the configuration. Nothing is typed on the machine. The code expires after 10 minutes. Repeat `--root` for more roots. See [Add a runner](add.md). |
+| `run` | The service itself. On SIGTERM or SIGINT it stops its CLIs without reporting errors, saves its backlog and exits within 10 seconds. Dispand resumes the sessions when the runner is back. |
+| `model-key anthropic` or `openai` | Sets, or with an empty key removes, a model key. Reads it from stdin or `DISPAND_MODEL_KEY`. Restart afterwards. See [Model keys and machine logins](credentials.md). |
+| `sign-in codex [-- <flags>]` | Signs the runner's own Codex in to a ChatGPT subscription. Flags after `--` go to the login, such as `--device-auth`. |
+| `sign-in claude-code` | Stores a token from `claude setup-token`. Reads it from stdin or `DISPAND_CLAUDE_TOKEN`. `claude` works as an alias. |
+| `enroll codex` or `claude-code` | Confirms an enrollment challenge. Reads it from stdin or `DISPAND_ENROLLMENT_CHALLENGE`. See [Use your Claude or ChatGPT subscription](subscriptions.md). |
+| `allow-plugin <tool id> <name>@<digest>` | Allows a plugin's server on this machine. |
+| `native-plugins` | Bare install: sets `pluginTargets` to `"managed"`. |
+
+Every command takes `--config <dir>` to name the configuration folder. Secrets are never accepted on the command line, only from stdin or the environment variable.
+
+## Environment variables around a container runner
+
+| Variable | Effect |
+| --- | --- |
+| `DISPAND_HOST_ADDRESSES` | The machine's own addresses, when Docker's network is not the machine's (rootless Docker, Docker Desktop). Without them the runner refuses every session. |
+| `DISPAND_STATE_VOLUME` | The volume that holds the runner's state. Default `dispand-runner`. An absolute path names a bind mount's host folder. The run root must be inside `/var/lib/dispand-runner`. |
+| `DISPAND_RUNNER_IMAGE` | Read by `cloud-init.sh` and `compose.yaml` to pin the image (without it they run `latest`). Not read by the runner. |
+| `NPM_CONFIG_REGISTRY` | A mirror of the npm registry, used to install Claude Code. No setup target sets it: add it to the container's environment yourself. |
+| `DOCKER_GID` | In `compose.yaml`, the group ID of `/var/run/docker.sock`. |
+
+## Logs
+
+- Container runner: `sudo docker logs dispand-runner`.
+- Bare install: `journalctl --user -u dispand-runner`.
+
+Each session logs one line when its CLI starts and one when it ends, with its session ID, run key, harness and outcome (`succeeded`, `failed`, `stopped`, `aborted` or `exited`). A failed session also logs what failed, in the error's own words. Prompts and results are never logged. The details stay in this log: Dispand receives only a generic sentence.
