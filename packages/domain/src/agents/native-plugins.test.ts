@@ -7,6 +7,8 @@ import { CliHarnessAdapter } from "../engine/cli-harness.ts";
 import { Engine } from "../engine/engine.ts";
 import { stepView } from "../engine/views.ts";
 import { toolingOf } from "../engine/tooling.ts";
+import { nativePluginForRunner } from "../plugins/runner-servers.ts";
+import { packageForRunner } from "../skills/runner-access.ts";
 import { router } from "../rpc/router.ts";
 import { asCli, jobIdentity, ownerContext, personContext, recordingHub, runnerWithClis } from "../runners/test-support.ts";
 
@@ -30,7 +32,7 @@ async function setup() {
     });
   await plugin("plugin_kept", { nativeDigest: DIGEST });
   await plugin("plugin_old");
-  return { context, agent, plugin };
+  return { context, agent, plugin, runnerId };
 }
 
 test("a manager grants an agent native plugins; its sessions get the kept revisions, a restricted one none", async () => {
@@ -137,9 +139,14 @@ test("a session's start keeps the native plugins it named on its step, by id and
   expect(stepView(step).nativePlugins).toEqual(["plugin_kept"]);
 });
 
-test("a conversation override can use another runner only when it can fetch the effective skill and native revision", async () => {
-  const { context, agent } = await setup();
+test("a chat switched to a harness on a runner where no agent is configured loads its agent's skill and plugin; a runner with no such session, or whose only one has ended, gets a 404 for both", async () => {
+  const { context, agent, runnerId: origin } = await setup();
   const { runnerId } = await runnerWithClis(context, "Other");
+  const { runnerId: idle } = await runnerWithClis(context, "Idle");
+  await context.db
+    .update(runners)
+    .set({ clis: { claude: "2.1.248", sandboxed: true, modelKeys: ["anthropic"] } })
+    .where(eq(runners.id, runnerId));
   const destination = await call(router.harnesses.create, { name: "Other", runnerId, kind: "claude-code", permissionMode: "default" }, { context });
   const { packageId } = await call(
     router.skills.create,
@@ -163,25 +170,32 @@ test("a conversation override can use another runner only when it can fetch the 
     context.secrets,
   );
   onTestFinished(() => engine.stop());
-  const start = () => engine.startJob(trigger.id, context.ownerId, undefined, undefined, { harnessId: destination.id, model: null, effort: null });
-  await expect(start()).rejects.toMatchObject({ data: { key: "engine.selectionSkillUnavailable", values: { skill: "research" } } });
   const starts = () => sent.filter((m) => m.type === "session.start");
-  expect(starts()).toHaveLength(0);
-  const other = await call(router.agents.create, { name: "Other", harnessId: destination.id, systemPrompt: "", skillPackageIds: [packageId] }, { context });
-  const bare = await start(); // A bare runner uses its local plugins.
-  await vi.waitFor(() => expect(starts()).toHaveLength(1));
-  await engine.stopRun(bare);
-  await context.db
-    .update(runners)
-    .set({ clis: { claude: "2.1.248", sandboxed: true, modelKeys: ["anthropic"] } })
-    .where(eq(runners.id, runnerId));
-  await expect(start()).rejects.toMatchObject({ data: { key: "engine.selectionNativeUnavailable" } });
-  await call(router.agents.setNativePlugins, { agentId: other.id, pluginIds: ["plugin_kept"] }, { context });
-  expect(starts()).toHaveLength(1);
-  await start();
+  const package_ = (runner: string, session?: string) => packageForRunner(context.db, runner, packageId, session);
+  const native = (runner: string) => nativePluginForRunner(context.db, runner, "plugin_kept", DIGEST);
+  // Before any session, no runner gets either, the agent's own harness's included.
+  for (const runner of [origin, runnerId]) {
+    expect(await package_(runner)).toBeNull();
+    expect(await native(runner)).toBeNull();
+  }
+  const runId = await engine.startJob(trigger.id, context.ownerId, undefined, undefined, { harnessId: destination.id, model: null, effort: null });
   await vi.waitFor(() =>
-    expect(starts()[1]).toMatchObject({
+    expect(starts()[0]).toMatchObject({
       start: { skills: [{ packageId }], nativePlugins: [{ pluginId: "plugin_kept", digest: DIGEST }] },
     }),
   );
+  const sessionId = (starts()[0] as Extract<ServerToRunner, { type: "session.start" }>).start.sessionId;
+  expect(await package_(runnerId, sessionId)).toMatchObject({ name: "research" });
+  expect(await native(runnerId)).toEqual({ files: [] });
+  // Another runner, the agent's own harness's included, gets nothing for it; nor does another session's name.
+  for (const runner of [origin, idle]) {
+    expect(await package_(runner, sessionId)).toBeNull();
+    expect(await native(runner)).toBeNull();
+  }
+  expect(await package_(runnerId, "ses_other")).toBeNull();
+  // A revision that is no longer the pinned one is refused.
+  expect(await nativePluginForRunner(context.db, runnerId, "plugin_kept", `sha256:${"b".repeat(64)}`)).toBeNull();
+  await engine.stopRun(runId);
+  await vi.waitFor(async () => expect(await package_(runnerId, sessionId)).toBeNull());
+  expect(await native(runnerId)).toBeNull();
 });

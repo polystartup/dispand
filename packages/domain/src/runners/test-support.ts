@@ -474,3 +474,13 @@ export async function onCloudSession(db: Db, runId: string): Promise<void> {
     .set({ harness: { type: "cloud" } as never })
     .where(eq(schema.stepRuns.runId, runId));
 }
+
+/**
+ * A running session of `agentId`'s Job on `runnerId` (its run's snapshot null: the agent's skills and plugins as they are
+ * now): what lets that runner fetch them (`skills/runner-access.ts`). Its session id.
+ */
+export async function liveSession(db: Db, place: { workspaceId: string; ownerId: string }, runnerId: string, agentId: string, id = `run_live_${runnerId}`) {
+  await db.insert(schema.runs).values({ id, ...place, source: "agent", agentId, version: 1, status: "running" });
+  await db.insert(schema.stepRuns).values({ id: `${id}_step`, runId: id, nodeId: "job", status: "running", runnerId, sessionId: `${id}_ses` });
+  return `${id}_ses`;
+}

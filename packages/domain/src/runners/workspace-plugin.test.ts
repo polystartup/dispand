@@ -19,7 +19,7 @@ import {
 } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
 import { packageForRunner } from "../skills/runner-access.ts";
-import { jobIdentity, ownerContext } from "./test-support.ts";
+import { jobIdentity, liveSession, ownerContext } from "./test-support.ts";
 
 async function setup() {
   const context = await ownerContext();
@@ -130,7 +130,8 @@ test("standalone skills can install before an agent uses them; session fallback 
     targets: ["codex"],
     files: expect.arrayContaining([{ path: "writing/notes.txt", base64: Buffer.from("Notes").toString("base64") }]),
   });
-  await call(router.agents.create, { name: "Writer", harnessId: "harness_1", systemPrompt: "", skillPackageIds: [packageId] }, { context });
+  const agent = await call(router.agents.create, { name: "Writer", harnessId: "harness_1", systemPrompt: "", skillPackageIds: [packageId] }, { context });
+  await liveSession(context.db, context, "runner_1", agent.id);
   expect(await packageForRunner(context.db, "runner_1", packageId)).toMatchObject({ nativePlugin: before!.nativeName, nativeKey: before!.sourceKey });
   await call(router.skills.update, { ...fields, packageId, instructions: "Updated instructions" }, { context });
   const [after] = await call(router.runners.workspaceSkills, undefined, { context });
@@ -416,7 +417,8 @@ test("a plugin's skill its owner changed is sent to a session as it is in the wo
   await context.db.insert(skills).values({ id: "skill_1", packageId: "skillpkg_plugin", name: "review", description: "Reviews." });
   await context.db.insert(skillFiles).values({ packageId: "skillpkg_plugin", path: "review/SKILL.md", content: md });
   await context.db.insert(skillFileUpstream).values({ packageId: "skillpkg_plugin", path: "review/SKILL.md", content: md });
-  await call(router.agents.create, { name: "Reviewer", harnessId: "harness_1", systemPrompt: "", skillPackageIds: ["skillpkg_plugin"] }, { context });
+  const agent = await call(router.agents.create, { name: "Reviewer", harnessId: "harness_1", systemPrompt: "", skillPackageIds: ["skillpkg_plugin"] }, { context });
+  await liveSession(context.db, context, "runner_1", agent.id);
   // Untouched, it is the native install's content: the runner may use that one.
   expect(await packageForRunner(context.db, "runner_1", "skillpkg_plugin")).toMatchObject({
     nativePlugin: "dispand-plugin_1",

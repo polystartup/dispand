@@ -15,7 +15,6 @@ import type { FileStore } from "../data/file-store.ts";
 import type { Db } from "../db/client.ts";
 import { agents, messages, plugins, questions, runs, stepRuns, type MessageFile } from "../db/schema.ts";
 import { inRunScope, inScope, SYSTEM } from "../db/scope.ts";
-import { canMountSkill } from "../skills/runner-access.ts";
 import { MAX_SESSION_SKILLS, runnerServers, sessionTooling, type Tooling } from "./tooling.ts";
 import { runnerForRun } from "./session-harness.ts";
 import { ACTIVE_STEP } from "./step-status.ts";
@@ -149,13 +148,9 @@ export class CliHarnessAdapter implements HarnessAdapter<CliHarness> {
   ): Promise<Pick<SessionStart, "skills" | "mcpServers" | "nativePlugins"> & { unasked: string[] }> {
     const tooling = read ?? (await sessionTooling(db, sessionId));
     kind ??= (await db.select({ harness: stepRuns.harness }).from(stepRuns).where(eq(stepRuns.sessionId, sessionId)))[0]?.harness?.kind;
-    // Recheck the assignment at launch: a different conversation’s private skill use cannot authorize this one.
-    const skills: typeof tooling.skills = [];
-    for (const skill of tooling.skills) {
-      if (skills.length < MAX_SESSION_SKILLS && (await canMountSkill(db, runnerId, skill.packageId, tooling.invokedSkills))) skills.push(skill);
-    }
+    // What the session's own run holds: the runner's fetch of each is served for this session (`skills/runner-access.ts`).
     return {
-      skills,
+      skills: tooling.skills.slice(0, MAX_SESSION_SKILLS),
       ...(tooling.nativePlugins.length ? { nativePlugins: tooling.nativePlugins } : {}),
       mcpServers: startServers(tooling, runnerId, kind),
       // The actions the agent lets run unasked, under the names the tools endpoint lists them:

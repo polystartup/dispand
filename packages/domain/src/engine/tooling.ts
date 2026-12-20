@@ -11,6 +11,7 @@ import {
   agents,
   organizationMembers,
   plugins,
+  runners,
   runs,
   skillPackages,
   stepRuns,
@@ -20,7 +21,8 @@ import {
   type AgentSnapshot,
 } from "../db/schema.ts";
 import { nodesOf, type WorkflowDef } from "../workflows/model.ts";
-import { markSteered } from "./steering.ts";
+import { markSteered, UNSTEERED_SESSION } from "./steering.ts";
+import { ACTIVE_STEP } from "./step-status.ts";
 
 // What a session's agent gives it: its skill packages and its tools. For a Job, what its
 // snapshot holds and the agent still has, plus installed packages the person explicitly
@@ -311,23 +313,62 @@ export async function stepAgentId(
   return def ? nodesOf(def).find((n) => n.id === nodeId)?.agentId || undefined : undefined;
 }
 
+/** The session's run and the agent its step works for; none for a session nobody started or a Job of a deleted agent. */
+async function sessionAgent(db: Db, sessionId: string) {
+  const [found] = await db
+    .select({ nodeId: stepRuns.nodeId, run: runs })
+    .from(stepRuns)
+    .innerJoin(runs, eq(runs.id, stepRuns.runId))
+    .where(eq(stepRuns.sessionId, sessionId));
+  if (!found || (found.run.source === "agent" && !found.run.agentId)) return undefined;
+  const agentId = await stepAgentId(db, found.run, found.nodeId);
+  return agentId ? { run: found.run, agentId } : undefined;
+}
+
+/**
+ * The skill packages and native plugin revisions the session `sessionId` holds: what its start mounts, read as
+ * `sessionTooling` reads it, community ones included (the fetch tells an unsteered session to start again steered).
+ * What a runner may fetch for it (`skills/runner-access.ts`, `plugins/runner-servers.ts`).
+ */
+export async function sessionHolds(db: Db, sessionId: string): Promise<Pick<Tooling, "skills" | "nativePlugins">> {
+  const found = await sessionAgent(db, sessionId);
+  if (!found) return { skills: [], nativePlugins: [] };
+  const { skills, nativePlugins } = await permittedTooling(db, found.run, found.agentId);
+  return { skills: skills.slice(0, MAX_SESSION_SKILLS), nativePlugins };
+}
+
+/**
+ * A live session on `runnerId` (only `sessionId`, when given) that holds what `held` looks for (`sessionHolds`), and
+ * whether it was started unsteered; none when no such session runs there now. Read at each fetch: a session that ended,
+ * or whose agent no longer has it, authorizes nothing.
+ */
+export async function liveSessionHolding(
+  db: Db,
+  runnerId: string,
+  held: (holds: Pick<Tooling, "skills" | "nativePlugins">) => boolean,
+  sessionId?: string,
+): Promise<{ unsteered: boolean } | undefined> {
+  const live = await db
+    .select({ sessionId: stepRuns.sessionId, unsteered: UNSTEERED_SESSION })
+    .from(stepRuns)
+    .innerJoin(runs, eq(runs.id, stepRuns.runId))
+    .innerJoin(runners, and(eq(runners.id, stepRuns.runnerId), eq(runners.workspaceId, runs.workspaceId)))
+    .where(
+      and(eq(stepRuns.runnerId, runnerId), inArray(stepRuns.status, ACTIVE_STEP), sessionId ? eq(stepRuns.sessionId, sessionId) : isNotNull(stepRuns.sessionId)),
+    );
+  for (const session of live) if (held(await sessionHolds(db, session.sessionId!))) return { unsteered: session.unsteered };
+  return undefined;
+}
+
 /**
  * What the session `sessionId` gets from its agent: the Job's agent, or the agent of the
  * workflow run's node (from the version the run started on). Nothing for a session nobody
  * started.
  */
 export async function sessionTooling(db: Db, sessionId: string): Promise<Tooling> {
-  const [found] = await db
-    .select({ nodeId: stepRuns.nodeId, run: runs })
-    .from(stepRuns)
-    .innerJoin(runs, eq(runs.id, stepRuns.runId))
-    .where(eq(stepRuns.sessionId, sessionId));
+  const found = await sessionAgent(db, sessionId);
   if (!found) return NONE;
-  const { run, nodeId } = found;
-  // A Job of a deleted agent has none of it.
-  if (run.source === "agent" && !run.agentId) return NONE;
-  const agentId = await stepAgentId(db, run, nodeId);
-  if (!agentId) return NONE;
+  const { run, agentId } = found;
   const tooling = await toolingOf(db, run, agentId);
   if (run.source !== "agent") return tooling;
   // Files are stored under a person: the run's, else the agent's creator, else (once the creator
