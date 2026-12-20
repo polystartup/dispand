@@ -33,6 +33,7 @@ import { fallbackPackages, nativeSkillAliases, resolveSkillAlias } from "./nativ
 import type { NativePlugins } from "./plugins.ts";
 import { removeMemoryFiles, writeMemoryFiles } from "./memory.ts";
 import { usageStore } from "./usage.ts";
+import { withKeptWindows } from "./plan-limits.ts";
 import { copyAttachments } from "./attachments.ts";
 import { NATIVE_PLUGINS, type Sandbox, type Worker } from "./sandbox/worker.ts";
 import { connectTools, type SessionTools } from "./sandbox/tools.ts";
@@ -232,6 +233,8 @@ export class Sessions {
   /** The input numbers each session starting or live took (protocol 43): `hello` lists them. */
   private readonly inputs = new ReceivedInputs();
   private stopMessage = "";
+  /** What each CLI's plan limits were last reported as: Codex's sparse updates build on it. */
+  private readonly planReports = new Map<SubscriptionHarness, PlanLimits>();
   /** Each grant's relay and session, until that session has ended. */
   private readonly grants = new Map<string, { relay: GrantRelay; sessionId: string; runKey: string; worker?: Worker; retire: () => void }>();
   /** Bumped by each lost connection to Dispand (`disconnected`): tool grants that came before it may be outdated. */
@@ -288,7 +291,18 @@ export class Sessions {
   /** Where a session's CLI sends its plan limits (`plan.limits`); a personal session's sends none (`claude.ts`, `codex/session.ts`). */
   private planLimits(harness: SubscriptionHarness) {
     const report = this.options.planLimits;
-    return report ? { planLimits: (limits: PlanLimits | null) => report(harness, limits) } : {};
+    // Codex's updates are sparse, across all its sessions: each keeps the windows it leaves out. Claude Code's are whole.
+    const kept = (limits: PlanLimits | null) => (limits && harness === "codex" ? withKeptWindows(limits, this.planReports.get(harness)) : limits);
+    return report
+      ? {
+          planLimits: (limits: PlanLimits | null) => {
+            const sent = kept(limits);
+            if (sent) this.planReports.set(harness, sent);
+            else this.planReports.delete(harness);
+            report(harness, sent);
+          },
+        }
+      : {};
   }
 
   /**

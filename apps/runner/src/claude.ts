@@ -1106,14 +1106,17 @@ function planLimitsReads(q: ReturnType<typeof query>, deps: ClaudeDeps, login: (
   if (!report || deps.subscriptionRelay) return {};
   /** The status the turn's last read was for: a later request's other word (a refusal) is read again. */
   let readFor: string | undefined;
+  let reads = 0;
   let cleared = false;
   return {
     rateLimit: (status: string) => {
       if (status === readFor || login() === "key") return;
       readFor = status;
+      // Only the latest read reports: an earlier one answering last would undo a refusal.
+      const n = ++reads;
       void Promise.resolve()
         .then(() => q.usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET({ skipBehaviors: true }))
-        .then((usage) => report(claudePlanLimits(usage, status === "rejected")))
+        .then((usage) => n === reads && report(claudePlanLimits(usage, status === "rejected")))
         .catch(() => undefined);
     },
     limitsRead: () => {

@@ -1,6 +1,6 @@
 import { PlanLimits } from "@dispand/runner-protocol";
 import { expect, test } from "vitest";
-import { claudePlanLimits, codexPlanLimits } from "./plan-limits.ts";
+import { claudePlanLimits, codexPlanLimits, withKeptWindows } from "./plan-limits.ts";
 
 test("Claude's windows: lengths by name, percents as given, unknown windows left out, nothing else of the answer", () => {
   const limits = claudePlanLimits(
@@ -51,18 +51,20 @@ test("Codex's windows are named by their length, not their slot, and a refusal m
   ).toEqual({ windows: [{ minutes: 300, usedPercent: 100 }], reached: true });
 });
 
-test("a sparse Codex update keeps the windows it leaves out", () => {
-  const both = codexPlanLimits({
-    ordinaryUsageAllowed: true,
-    rateLimits: {
-      primary: { usedPercent: 40, windowDurationMins: 300, resetsAt: null },
-      secondary: { usedPercent: 10, windowDurationMins: 10080, resetsAt: null },
-      rateLimitReachedType: null,
-    } as never,
+test("a sparse update keeps the windows it leaves out", () => {
+  const both = {
+    windows: [
+      { minutes: 300, usedPercent: 40 },
+      { minutes: 10080, usedPercent: 10 },
+    ],
+    reached: false,
+  };
+  expect(withKeptWindows({ windows: [{ minutes: 300, usedPercent: 45 }], reached: true }, both)).toEqual({
+    windows: [
+      { minutes: 300, usedPercent: 45 },
+      { minutes: 10080, usedPercent: 10 },
+    ],
+    reached: true,
   });
-  const update = { primary: { usedPercent: 45, windowDurationMins: 300, resetsAt: null }, secondary: null, rateLimitReachedType: null };
-  expect(codexPlanLimits({ ordinaryUsageAllowed: null, rateLimits: update as never }, both).windows).toEqual([
-    { minutes: 300, usedPercent: 45 },
-    { minutes: 10080, usedPercent: 10 },
-  ]);
+  expect(withKeptWindows(both, undefined)).toEqual(both);
 });

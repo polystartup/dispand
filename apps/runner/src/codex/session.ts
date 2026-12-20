@@ -1063,14 +1063,12 @@ export function startCodexSession(start: CodexSessionStart, cwd: string, session
    * only: a personal session's are its subscriber's. Only Codex's own bucket: another names a model's. A key login clears them.
    */
   const reportLimits = deps.subscriptionRelay ? undefined : deps.planLimits;
-  let reported: PlanLimits | undefined;
   function planLimitsUpdated(n: ServerNotification) {
     if (!reportLimits || !plan || n.method !== "account/rateLimits/updated") return;
     const { rateLimits } = n.params;
     if ((rateLimits.limitId ?? "codex") !== "codex" || (!rateLimits.primary && !rateLimits.secondary)) return;
-    // Sparse: a window it leaves out keeps what was last reported of it.
-    reported = codexPlanLimits({ rateLimits, ordinaryUsageAllowed: null }, reported);
-    reportLimits(reported);
+    // Sparse: the runner keeps what was last reported of a window it leaves out (`Sessions`).
+    reportLimits(codexPlanLimits({ rateLimits, ordinaryUsageAllowed: null }));
   }
 
   function finish(event: HarnessEvent) {

@@ -2737,8 +2737,8 @@ test("claude › each turn, the plan's limits go out on a plan login, none on a 
     return { planLimits, asked };
   };
   const plan = await reports(PLAN, "none");
-  // Read at the turn's first word, and again when a later request is refused.
-  await vi.waitFor(() => expect(plan.planLimits.mock.calls.map(([limits]) => limits.reached)).toEqual([false, true]));
+  // Read at the turn's first word, and again when a later request is refused: the latest read's word stands.
+  await vi.waitFor(() => expect(plan.planLimits.mock.lastCall?.[0]?.reached).toBe(true));
   expect(plan.planLimits).toHaveBeenCalledWith({ windows: [{ minutes: 10080, usedPercent: 24, resetsAt: Date.parse("2026-12-25T22:00:00Z") }], reached: true });
   expect(plan.asked).toHaveBeenCalledTimes(2);
   expect(plan.asked).toHaveBeenCalledWith({ skipBehaviors: true });
