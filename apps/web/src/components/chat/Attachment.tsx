@@ -12,7 +12,7 @@ function AttachmentTile({ composer }: { composer: boolean }) {
   const image = attachment.type === "image" ? attachment.content?.find((part) => part.type === "image") : undefined;
   const src = image?.type === "image" && /^\/files\/[A-Za-z0-9_]{1,64}$/.test(image.image) ? image.image : undefined;
   const tile =
-    "flex min-h-11 max-w-56 items-center gap-2 rounded-lg border border-line bg-surface p-2 text-sm text-muted focus-visible:outline-2 focus-visible:outline-accent";
+    "flex min-h-11 max-w-56 items-center gap-2 rounded-lg bg-surface p-2 shadow-card text-sm text-muted focus-visible:outline-2 focus-visible:outline-accent";
   return (
     <AttachmentPrimitive.Root className="relative">
       {src ? (

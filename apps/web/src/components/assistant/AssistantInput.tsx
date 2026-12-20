@@ -71,7 +71,7 @@ export function AssistantInput({ agentId, draftHarnessId, runId, inputProps, onT
           adapter={inputProps.disabled || agentId === null ? undefined : slash.adapter}
           isLoading={catalog.isPending}
           aria-label={t("commandsLabel")}
-          className="absolute bottom-full z-50 mb-2 max-h-72 w-full min-w-64 overflow-y-auto rounded-xl border border-line bg-surface p-1 shadow-lg"
+          className="absolute bottom-full z-50 mb-2 max-h-72 w-full overflow-y-auto rounded-2xl bg-surface p-1 shadow-pop"
         >
           <ComposerPrimitive.TriggerPopover.Action {...slash.action} />
           <ComposerPrimitive.TriggerPopoverItems aria-label={t("commandsLabel")}>

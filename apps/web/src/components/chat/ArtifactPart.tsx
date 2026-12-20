@@ -95,7 +95,7 @@ export const ArtifactPart: ToolCallMessagePartComponent<Record<string, never>, A
     </>
   );
   return (
-    <section ref={ref} aria-label={result.title} className="flex min-w-0 flex-col gap-3 rounded-xl border border-line bg-surface p-3 text-[13px]">
+    <section ref={ref} aria-label={result.title} className="flex min-w-0 flex-col gap-3 rounded-xl bg-surface p-3 shadow-card text-[13px]">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         {/* As wide as its words: the buttons go below them together when one line doesn't hold both. */}
         <div className="min-w-0 grow">

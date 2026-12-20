@@ -289,8 +289,8 @@ function Conversation({
 }
 
 /** The page's header: one row, its title in line with the messages' text. */
-const bar = "relative flex min-h-13 shrink-0 items-center gap-1 pr-3 pl-4 sm:gap-2 md:min-h-14";
-const barTitle = "truncate text-[15px] font-semibold md:text-base";
+const bar = "relative flex min-h-13 shrink-0 items-center gap-1 pr-3 pl-4 sm:gap-2 md:min-h-16 md:px-7";
+const barTitle = "truncate font-heading text-[0.9375rem] font-semibold tracking-tight md:text-base";
 
 /** A conversation's page: its title, who reads it, a new one, and the whole page for it. */
 function Frame({
@@ -319,8 +319,8 @@ function Frame({
     return () => window.removeEventListener("keydown", escape);
   }, [expanded]);
   return (
-    <div className={expanded ? "fixed inset-0 z-40 flex h-dvh flex-col bg-surface" : "flex min-h-0 flex-1 flex-col bg-surface"}>
-      <header className={`${bar} max-md:flex-wrap ${expanded ? "spectrum-header" : "border-b border-line"}`}>
+    <div data-workspace-canvas={expanded || undefined} className={expanded ? "fixed inset-0 z-40 flex h-dvh flex-col" : "flex min-h-0 flex-1 flex-col"}>
+      <header className={`${bar} max-md:flex-wrap ${expanded ? "spectrum-header" : ""}`}>
         <h1 className={`min-w-0 flex-1 ${barTitle}`} title={title}>
           {title}
         </h1>
@@ -375,8 +375,8 @@ function Unavailable({ run, onNew }: { run: string; onNew: () => void }) {
     forgetRun(client, run);
   }, [client, run]);
   return (
-    <div className="flex min-h-0 flex-1 flex-col bg-surface">
-      <header className={`${bar} border-b border-line`}>
+    <div className="flex min-h-0 flex-1 flex-col">
+      <header className={bar}>
         <h1 className={barTitle}>{t("unavailableTitle")}</h1>
       </header>
       <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-4 overflow-y-auto px-4 py-6 text-center">
@@ -394,8 +394,8 @@ function Unavailable({ run, onNew }: { run: string; onNew: () => void }) {
 /** The page before Stem's chat, laid out as that chat: its header, the greeting, and in the composer's place what is still missing. */
 function FirstMeeting({ title, actions, greeting, children }: { title: string; actions?: ReactNode; greeting?: ReactNode; children?: ReactNode }) {
   return (
-    <div className="flex min-h-0 flex-1 flex-col bg-surface">
-      <header className={`${bar} border-b border-line`}>
+    <div className="flex min-h-0 flex-1 flex-col">
+      <header className={bar}>
         <h1 className={`mr-auto shrink-0 ${barTitle}`}>{title}</h1>
         <PrivateLine />
         {actions}
@@ -412,7 +412,7 @@ function FirstMeeting({ title, actions, greeting, children }: { title: string; a
 function Starting({ assistantName }: { assistantName: string }) {
   const { t } = useTranslation("assistant");
   return (
-    <p role="status" className="flex min-h-[3.625rem] w-full items-center justify-center gap-2 rounded-[1.75rem] border border-line text-muted">
+    <p role="status" className="flex min-h-[3.625rem] w-full items-center justify-center gap-2 rounded-3xl bg-paper text-muted">
       <Loader2 size={17} className="animate-spin motion-reduce:animate-none" aria-hidden />
       {t("starting", { assistant: assistantName })}
     </p>

@@ -62,7 +62,7 @@ export const SetupPart: ToolCallMessagePartComponent<Record<string, never>, Setu
   // Its agent took back every step it had listed, and made nothing: there is no setup any more.
   if (data && !data.made && data.asked.length === 0 && data.steps.length === 0) return null;
   return (
-    <section aria-label={t("setup.label")} className="flex min-w-0 flex-col gap-3 rounded-xl border border-line bg-surface p-3 text-[13px]">
+    <section aria-label={t("setup.label")} className="flex min-w-0 flex-col gap-3 rounded-2xl bg-paper p-4 shadow-card text-[13px]">
       {/* A later read that failed keeps the card as last read: a form in it keeps what was typed. */}
       {setup.isError && !data ? (
         <div role="alert" className="flex flex-wrap items-center gap-2">
@@ -131,7 +131,7 @@ export function StepList({ data, runId, mine, onDone }: { data: Setup; runId: st
   return (
     <ul className="flex min-w-0 flex-col">
       {data.done.map((step) => (
-        <li key={step.id} className="flex min-w-0 items-center gap-1 border-t border-line py-1">
+        <li key={step.id} className="flex min-w-0 items-center gap-1 py-1">
           <span className="-ml-3 grid size-11 shrink-0 place-items-center">
             <span className="grid size-5 place-items-center rounded bg-accent text-accent-foreground">
               <Check size={14} strokeWidth={3} aria-hidden />
@@ -197,7 +197,7 @@ function DetectedStep({ step, mine, how = true, children }: { step: Detected; mi
     <li
       data-row={rowOf(step)}
       tabIndex={-1}
-      className="flex min-w-0 gap-1 border-t border-line py-3 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent"
+      className="flex min-w-0 gap-1 py-3 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent"
     >
       <span aria-hidden className="-ml-3 grid h-6 w-11 shrink-0 place-items-center">
         <span className="size-5 rounded border-[1.5px] border-dashed border-muted" />
@@ -268,7 +268,7 @@ function AskedStep({ step, runId, mine }: { step: Setup["asked"][number]; runId:
     </span>
   );
   return (
-    <li className="min-w-0 border-t border-line py-1">
+    <li className="min-w-0 py-1">
       <Collapsible.Root>
         <div className="flex min-w-0 items-center gap-1">
           {mine ? (
@@ -332,7 +332,7 @@ function UnmadeStep({ step, mine }: { step: Extract<Step, { tool: string }>; min
   const { t } = useTranslation(["chat", "questions"]);
   const what = t(`questions:proposal.titles.${step.tool}`, { defaultValue: step.tool });
   return (
-    <li className="border-t border-line py-3">
+    <li className="py-3">
       <p className="break-words font-medium">{step.name ? t("setup.itemNamed", { what, name: step.name }) : what}</p>
       {mine && <p className="text-muted">{t(step.kind === "item-refused" ? "setup.itemRefused" : "setup.itemNotMade")}</p>}
     </li>

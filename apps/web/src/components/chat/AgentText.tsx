@@ -119,7 +119,7 @@ const markdown =
   "[&_blockquote]:border-l-2 [&_blockquote]:border-line [&_blockquote]:pl-3 [&_blockquote]:text-muted " +
   "[&_.task-list-item]:list-none [&_.task-list-item_input]:mr-1.5 [&_.task-list-item_input]:-ml-5 [&_.task-list-item_input]:align-middle " +
   "[&_:is(th,td)]:min-w-24 [&_:is(th,td)]:px-3 [&_:is(th,td)]:py-2 [&_:is(th,td)]:text-left [&_:is(th,td)]:align-top [&_th]:bg-soft [&_th]:font-semibold [&_tbody_tr]:border-t [&_tbody_tr]:border-line";
-const prose = `min-w-0 w-full max-w-[65ch] [overflow-wrap:anywhere] text-[15px] leading-relaxed text-fg ${markdown}`;
+const prose = `min-w-0 w-full max-w-[65ch] [overflow-wrap:anywhere] text-base leading-relaxed text-fg ${markdown}`;
 
 /** An agent's words held outside its messages (a setup step's instruction), under the same rules. */
 export function AgentMarkdown({ text }: { text: string }) {

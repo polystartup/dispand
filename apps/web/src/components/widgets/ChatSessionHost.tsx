@@ -413,7 +413,7 @@ export function ChatSessionHost({ session }: { session: ChatSession }) {
         welcome={welcome}
         agentUpdated={open && !!agentUpdated}
         firstMeeting={firstMeeting}
-        starterPrompts={!!assistantAgentId}
+        stem={!!assistantAgentId}
         whoWillRead={readOnly === undefined && (!runId || isPrivate) && <WhoWillRead harnessId={selection?.harnessId ?? harnessId} />}
         centeredWelcome={!!composerTools || !!assistantAgentId}
         composer={

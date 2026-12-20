@@ -404,7 +404,7 @@ export function NoticeItem({ notice, onDone }: { notice: NoticeEntry; onDone?: O
   const waits =
     n.notice === "reached" ? { subject: waitsSubject(n.scope, n.scope === "agent" ? n.agentId : n.triggerId), period: n.period, about: words.title } : null;
   return (
-    <article aria-label={t("notice.label", { title: words.title })} className="rounded-2xl bg-surface p-5 shadow-card">
+    <article aria-label={t("notice.label", { title: words.title })} className="rounded-3xl bg-paper p-4 sm:p-6 shadow-card">
       <p className="mb-3 flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-muted">
         <span className="rounded-full bg-hover px-2 py-0.5 text-[12px] font-medium text-fg">{t("notice.tag")}</span>
         <span>{format.dateTime(notice.createdAt)}</span>

@@ -37,7 +37,7 @@ function Bar({ data, runId, next, onDone }: { data: Setup; runId: string; next: 
     };
   }, [root]);
   return (
-    <section ref={root} aria-label={t("setup.bar")} className="mx-auto mb-2 max-w-3xl rounded-2xl border border-line bg-surface text-[13px]">
+    <section ref={root} aria-label={t("setup.bar")} className="mx-auto mb-2 max-w-[50rem] rounded-2xl bg-paper shadow-card text-[13px]">
       <Collapsible.Root open={open} onOpenChange={setOpen}>
         <div className="flex min-w-0 items-center gap-2 p-1 pr-2">
           <Collapsible.Trigger className="group flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded-xl px-2 text-left hover:bg-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent">

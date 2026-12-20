@@ -51,7 +51,7 @@ function QueuedMessage({ queued, onEdit, steering }: Props) {
     if (saved) setDraft(null);
   }
   return (
-    <div role="listitem" className="flex flex-wrap items-start gap-2 rounded-xl border border-line bg-hover px-3 py-2 text-sm">
+    <div role="listitem" className="flex flex-wrap items-start gap-2 rounded-xl bg-hover px-3 py-2 text-sm">
       {failed ? (
         <CircleAlert size={16} className="mt-0.5 shrink-0 text-danger" aria-hidden />
       ) : (

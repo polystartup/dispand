@@ -101,10 +101,12 @@ export function InboxItem({
   return (
     <article
       aria-label={item.kind === "approval" ? t("approvalFrom", { from }) : t("questionFrom", { from })}
-      className="rounded-2xl bg-surface p-5 shadow-card"
+      className="rounded-3xl bg-paper p-4 sm:p-6 shadow-card"
     >
-      <p className="mb-4 flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-muted">
-        <span className="rounded-full bg-hover px-2 py-0.5 text-[12px] font-medium text-fg">{tag}</span>
+      <p className="mb-3 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted wrap-anywhere">
+        <span className={`rounded-lg px-2 py-1 text-xs font-semibold ${item.kind === "approval" ? "bg-warning/10 text-warning" : "bg-soft text-accent"}`}>
+          {tag}
+        </span>
         <span>{from}</span>
         {item.trigger && (
           <>
@@ -119,16 +121,17 @@ export function InboxItem({
         )}
         {item.placement === "chat" && (
           <>
-            <span aria-hidden>·</span> <span className="rounded-full bg-hover px-2 py-0.5 text-[12px]">{t("askedInChat")}</span>
+            <span aria-hidden>·</span> <span>{t("askedInChat")}</span>
           </>
         )}
         {item.run.id && (
-          <>
-            <span aria-hidden>·</span>
-            <Link to="/settings/workflows/runs/$runId" params={{ runId: item.run.id }} className="text-accent hover:underline">
-              {t("openRun")}
-            </Link>
-          </>
+          <Link
+            to="/settings/workflows/runs/$runId"
+            params={{ runId: item.run.id }}
+            className="ml-auto inline-flex min-h-8 items-center font-medium text-accent hover:underline"
+          >
+            {t("openRun")}
+          </Link>
         )}
       </p>
       {item.escalation && open && (

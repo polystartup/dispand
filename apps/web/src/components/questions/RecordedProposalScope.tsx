@@ -26,12 +26,12 @@ export function RecordedProposalScope({ proposal, defaultOpen = false }: { propo
     >
       {refused > 0 && <p className="mb-1 text-[13px] text-danger">{t("proposal.refusedCount", { count: refused })}</p>}
       <Collapsible.Trigger asChild>
-        <Button ref={trigger} type="button" variant="outline" className="group">
+        <Button ref={trigger} type="button" variant="secondary" className="group">
           {t("proposal.changeCount", { count: proposal.items.length })}
           <ChevronDown aria-hidden className="group-data-[state=open]:rotate-180" />
         </Button>
       </Collapsible.Trigger>
-      <Collapsible.Content className="mt-2 rounded-lg bg-soft p-3">
+      <Collapsible.Content className="mt-2">
         <ProposalItems proposal={proposal} />
       </Collapsible.Content>
     </Collapsible.Root>
