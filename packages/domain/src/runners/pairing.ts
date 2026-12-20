@@ -20,8 +20,9 @@ export type Machine = { name: string; os: string; arch: string; version: string 
 
 /** A request lives 10 minutes; an approval gives the machine 10 more to collect. */
 const PAIRING_TTL_MS = 10 * 60 * 1000;
-/** Pending requests across the install: past this, new ones wait (the start is public). */
+/** Pending requests across the install, and from one address: past these, new ones wait (the start is public). */
 const MAX_PENDING = 1000;
+const MAX_PENDING_PER_ADDRESS = 5;
 // No 0/O, 1/I/L: the code may be read aloud or typed.
 const CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
 
@@ -45,18 +46,28 @@ const shownCode = (code: string) => `${code.slice(0, 4)}-${code.slice(4)}`;
 
 /**
  * A machine asks to be paired, holding `secret` (it never shows it). Returns the short code a manager
- * approves it by. Public: runs under SYSTEM, in no workspace. Throws `PairingRefused` when too many
- * requests are pending.
+ * approves it by. Public: runs in an empty scope (the table is install-wide; SYSTEM only reads), in no
+ * workspace. Throws `PairingRefused` when too many requests are pending, from anyone or from `address`.
  */
 export async function requestPairing(db: Db, secret: string, machine: Machine, address: string | null) {
   const code = Array.from({ length: 8 }, () => CODE_ALPHABET[randomInt(CODE_ALPHABET.length)]).join("");
   const now = new Date();
   const expiresAt = new Date(now.getTime() + PAIRING_TTL_MS);
-  await inScope(SYSTEM, async () => {
+  await inScope({}, async () => {
     // Expired requests go first, whoever asks: nothing else would clear them.
     await db.delete(runnerPairRequests).where(lt(runnerPairRequests.expiresAt, now));
-    const [pending] = await db.select({ n: count() }).from(runnerPairRequests).where(isNull(runnerPairRequests.workspaceId));
-    if ((pending?.n ?? 0) >= MAX_PENDING) {
+    // Pending: neither approved nor refused (a refused request frees its place at once).
+    const waiting = and(isNull(runnerPairRequests.workspaceId), isNull(runnerPairRequests.refusedAt));
+    const [pending] = await db.select({ n: count() }).from(runnerPairRequests).where(waiting);
+    // By address only when the proxy gave one (`X-Real-IP`): without it, every request would share one.
+    const [fromHere] =
+      address === null
+        ? []
+        : await db
+            .select({ n: count() })
+            .from(runnerPairRequests)
+            .where(and(waiting, eq(runnerPairRequests.address, address)));
+    if ((pending?.n ?? 0) >= MAX_PENDING || (fromHere?.n ?? 0) >= MAX_PENDING_PER_ADDRESS) {
       outcome("busy");
       throw new PairingRefused();
     }

@@ -1,10 +1,12 @@
 import { collectPairing, PairingRefused, requestPairing, runnerImage, type Db } from "@dispand/domain";
+import { storable } from "@dispand/runner-protocol";
 import { z } from "zod";
 
 /** A request is a few hundred bytes: anything past this is refused unread. */
 export const MAX_PAIR_BODY_BYTES = 2048;
 
-const Text = z.string().trim().min(1).max(100);
+// What PostgreSQL can store (no NUL, no lone surrogate): else the insert fails instead of a 400.
+const Text = z.string().trim().min(1).max(100).refine(storable);
 // The runner's own secret: 32 random bytes, base64url.
 const Secret = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
 const Request_ = z.object({ secret: Secret, machine: z.object({ name: Text, os: Text, arch: Text, version: Text }) });

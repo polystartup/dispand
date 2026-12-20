@@ -70,4 +70,6 @@ test("a bad body is a 400: not JSON, a machine field too long, or a secret of th
   expect((await handlePair(post("/runner/pair", "not json"), db, SERVER)).status).toBe(400);
   expect((await handlePair(json("/runner/pair", { secret: SECRET, machine: { ...MACHINE, name: "x".repeat(101) } }), db, SERVER)).status).toBe(400);
   expect((await handlePair(json("/runner/pair", { secret: "short", machine: MACHINE }), db, SERVER)).status).toBe(400);
+  expect((await handlePair(json("/runner/pair", { secret: SECRET, machine: { ...MACHINE, name: "box\u0000" } }), db, SERVER)).status).toBe(400);
+  expect((await handlePair(json("/runner/pair", { secret: SECRET, machine: { ...MACHINE, os: "linux \ud800" } }), db, SERVER)).status).toBe(400);
 });

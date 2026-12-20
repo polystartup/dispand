@@ -381,9 +381,9 @@ async function enroll(args: string[]) {
   } catch {
     fail("can't reach the running runner: start it (`dispand-runner run`) and try again");
   }
-  if (!answer.ok) fail(answer.message);
-  // Spent: confirmed once.
+  // Spent once confirmed; once refused too (expired, or another person's), so the next try asks for a fresh one.
   rmSync(stored, { force: true });
+  if (!answer.ok) fail(answer.message);
   console.log(answer.message);
 }
 

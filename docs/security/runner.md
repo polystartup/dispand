@@ -10,7 +10,7 @@
   Only `POST /runner/pair-collect` with the secret then gets the runner's token, minted at that moment,
   the server's runner image tag and, if the approver chose it, an enrollment challenge of the approver's;
   once, within 10 minutes of the approval. Unknown, expired and collected secrets get the same 401; a
-  request expires 10 minutes after it was made; at most 1,000 requests wait at once (429 past it).
+  request expires 10 minutes after it was made; at most 1,000 requests wait at once, and 5 from one address (`X-Real-IP`), and a refused one frees its place (429 past either). The request is written in no workspace and outside SYSTEM, which only reads it.
   Both endpoints read at most 2 KiB of body (413 past it) and make no span. **The risk we accept:**
   someone who gets a manager to approve their code has a runner in that workspace, which then runs the
   Jobs and chats that pick it. The approval page shows what the machine says about itself (name, OS,

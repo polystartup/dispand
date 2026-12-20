@@ -38,7 +38,8 @@ export function AddRunner({ onConnected, onCancel }: { onConnected: (runnerId: s
   const [target, setTarget] = useState<Target>("vm");
   const runners = useQuery(orpc.runners.list.queryOptions({ refetchInterval: 2000 }));
   const [before, setBefore] = useState<Set<string> | null>(null);
-  if (runners.data && !before) setBefore(new Set(runners.data.map((r) => r.id)));
+  // From the first fetch after it opened, not a cached list: a runner added since would look new.
+  if (runners.data && runners.isFetchedAfterMount && !before) setBefore(new Set(runners.data.map((r) => r.id)));
   const added = before && runners.data?.find((r) => !before.has(r.id) && r.status === "online")?.id;
   useEffect(() => {
     if (added) onConnected(added);

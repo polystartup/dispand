@@ -4,7 +4,7 @@ import { eq } from "drizzle-orm";
 import { afterEach, expect, test, vi } from "vitest";
 import { audit, harnesses, organizations, runnerPairRequests, runners, subscriptionChallenges, user, workspaces } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
-import { approvePairing, collectPairing, findRunnerByToken, PairingRefused, requestPairing } from "./pairing.ts";
+import { approvePairing, collectPairing, findRunnerByToken, PairingRefused, refusePairing, requestPairing } from "./pairing.ts";
 import { addRunner, ownerContext, pairRunner, personContext, recordScopes, runnerWithClis, secondWorkspace } from "./test-support.ts";
 import { ORGANIZATION_HEADER, WORKSPACE_HEADER } from "../workspace/authorize.ts";
 import { inScope, SYSTEM } from "../db/scope.ts";
@@ -104,13 +104,23 @@ test("a request expires 10 minutes after it was made, and an approval 10 minutes
   expect(await context.db.select({ id: runnerPairRequests.id }).from(runnerPairRequests)).toHaveLength(2);
 });
 
-test("too many pending requests refuse a new one", async () => {
+test("too many pending requests refuse a new one, from anyone or from one address; a refused one frees its place", async () => {
   const context = await ownerContext();
   const expiresAt = new Date(Date.now() + 60_000);
   await context.db
     .insert(runnerPairRequests)
     .values(Array.from({ length: 1000 }, (_, i) => ({ id: `p${i}`, codeHash: `c${i}`, secretHash: `s${i}`, machine: MACHINE, expiresAt })));
   await expect(requestPairing(context.db, secretOf(1), MACHINE, null)).rejects.toBeInstanceOf(PairingRefused);
+  await context.db.update(runnerPairRequests).set({ refusedAt: new Date() }).where(eq(runnerPairRequests.id, "p0"));
+  await requestPairing(context.db, secretOf(1), MACHINE, null);
+
+  const other = await ownerContext();
+  const codes = [];
+  for (let i = 0; i < 5; i++) codes.push((await requestPairing(other.db, secretOf(10 + i), MACHINE, "192.0.2.9")).code);
+  await expect(requestPairing(other.db, secretOf(20), MACHINE, "192.0.2.9")).rejects.toBeInstanceOf(PairingRefused);
+  await requestPairing(other.db, secretOf(21), MACHINE, "192.0.2.10");
+  await refusePairing(other.db, other.ownerId, codes[0]!, other);
+  await requestPairing(other.db, secretOf(22), MACHINE, "192.0.2.9");
 });
 
 test("a runner revoked before its machine collects can't be collected", async () => {
