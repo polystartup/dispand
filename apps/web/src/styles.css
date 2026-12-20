@@ -79,6 +79,12 @@ body::before,
   background-size: 100vw 100dvh;
 }
 
+/* The sky's top, under the phone's sky (body::before): Safari tints its bars and fills an overscroll from it
+   (the theme-color tags in routes/__root.tsx hold the same two values). */
+html {
+  background-color: light-dark(#f0ebc8, #403d30);
+}
+
 body::before {
   content: "";
   position: fixed;

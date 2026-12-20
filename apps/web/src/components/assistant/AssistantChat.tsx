@@ -319,7 +319,10 @@ function Frame({
     return () => window.removeEventListener("keydown", escape);
   }, [expanded]);
   return (
-    <div data-workspace-canvas={expanded || undefined} className={expanded ? "fixed inset-0 z-40 flex h-dvh flex-col" : "flex min-h-0 flex-1 flex-col"}>
+    <div
+      data-workspace-canvas={expanded || undefined}
+      className={expanded ? "fixed inset-0 z-40 flex h-dvh flex-col pt-[env(safe-area-inset-top)]" : "flex min-h-0 flex-1 flex-col"}
+    >
       <header className={`${bar} max-md:flex-wrap ${expanded ? "spectrum-header" : ""}`}>
         <h1 className={`min-w-0 flex-1 ${barTitle}`} title={title}>
           {title}

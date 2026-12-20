@@ -106,7 +106,7 @@ export function ChatComposer({
     />
   );
   return (
-    <div className={`shrink-0 pb-4 pt-2 ${tools ? "px-4" : "bg-surface px-2"}`}>
+    <div className={`shrink-0 pb-[max(1rem,env(safe-area-inset-bottom))] pt-2 ${tools ? "px-4" : "bg-surface px-2"}`}>
       {error && (
         <p role="alert" className="mb-2 px-1 text-[13px] text-danger">
           {error}
