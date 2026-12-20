@@ -20,7 +20,7 @@ export function PasswordForm() {
   const hintId = useId();
   if (!open) {
     return (
-      <div className="space-y-2 border-t border-line pt-4">
+      <div className="space-y-2 pt-4">
         {done && (
           <p role="status" className="text-[13px] text-muted">
             {t("password.done")}
@@ -40,7 +40,7 @@ export function PasswordForm() {
   }
   return (
     <form
-      className="space-y-3 border-t border-line pt-4"
+      className="space-y-3 pt-4"
       onSubmit={async (e) => {
         e.preventDefault();
         const form = new FormData(e.currentTarget);
