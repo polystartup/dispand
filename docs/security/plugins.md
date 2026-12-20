@@ -8,7 +8,7 @@
   function again before it writes anything.
 - **Skill files reach a session readable, never editable, and outside every work folder.** A
   runner gets a package from `GET /runner/packages/<id>?session=<session id>` with its own token, and only
-  while a live session on that runner (the one it names) holds it: the agent of that session's run enabled it, or the
+  while a live session on that runner (the one it names, which the runner always does) holds it: the agent of that session's run enabled it, or the
   conversation's person invoked it there (`engine/tooling.ts` `sessionHolds`, the start's own read), checked at each
   fetch; 404 otherwise, and once that session has ended. No agent has to be configured on the runner: any runner that
   runs a session of an agent that enabled a skill may receive it, for that session only. A community
