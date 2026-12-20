@@ -74,12 +74,7 @@ function Card({ data }: NodeProps<Node<CardData>>) {
   const title = data.title || t("untitled");
   const issues = t("canvas.issues", { count: data.issues });
   return (
-    <div
-      className={cn(
-        "relative flex h-16 w-64 items-center gap-3 rounded-2xl bg-surface px-4 shadow-card ring-1 ring-line transition",
-        data.selected && "ring-2 ring-accent",
-      )}
-    >
+    <div className={cn("relative flex h-16 w-64 items-center gap-3 rounded-2xl bg-surface px-4 shadow-card transition", data.selected && "ring-2 ring-accent")}>
       {/* Nothing runs before the trigger: it takes no link. */}
       {(data.kind === "agent" || data.kind === "condition" || data.kind === "data") && <Handle type="target" position={Position.Top} className={handle} />}
       <span
@@ -134,7 +129,7 @@ function Group({ data }: NodeProps<Node<GroupData>>) {
   const { t } = useTranslation("workflows");
   const issues = t("canvas.issues", { count: data.issues });
   return (
-    <div className={cn("relative size-full rounded-3xl border-2 border-dashed bg-hover/50 transition", data.selected ? "border-accent" : "border-line")}>
+    <div className={cn("relative size-full rounded-3xl bg-hover/50 transition", data.selected && "ring-2 ring-accent")}>
       <Handle type="target" position={Position.Top} className={handle} />
       <div className="flex items-center gap-2 px-4 pt-3 text-[13px]">
         <span className="grid size-6 shrink-0 place-items-center rounded-lg bg-accent/10 text-accent">
@@ -166,16 +161,14 @@ function Link({ id, sourceX, sourceY, targetX, targetY, sourcePosition, targetPo
       {data && (
         <EdgeLabelRenderer>
           <div className="nodrag nopan absolute flex items-center gap-1" style={{ transform: `translate(-50%, -50%) translate(${labelX}px, ${labelY}px)` }}>
-            {data.branch && (
-              <span className="rounded-full bg-surface px-1.5 text-[11px] font-medium text-muted ring-1 ring-line">{t(`canvas.${data.branch}`)}</span>
-            )}
+            {data.branch && <span className="rounded-full bg-surface px-1.5 text-[11px] font-medium text-muted shadow-card">{t(`canvas.${data.branch}`)}</span>}
             <AddStepMenu onPick={data.onAdd} label={t("canvas.addBetween", { from: data.fromName, to: data.toName })} className="size-5" inLoop={data.inLoop} />
             {selected && (
               <button
                 type="button"
                 onClick={data.onRemove}
                 aria-label={t("canvas.removeLink", { from: data.fromName, to: data.toName })}
-                className="pointer-events-auto absolute left-full ml-1 grid size-5 place-items-center rounded-full bg-surface text-danger shadow-card ring-1 ring-line transition hover:bg-hover"
+                className="pointer-events-auto absolute left-full ml-1 grid size-5 place-items-center rounded-full bg-surface text-danger shadow-card transition hover:bg-hover"
               >
                 <X size={12} aria-hidden />
               </button>
