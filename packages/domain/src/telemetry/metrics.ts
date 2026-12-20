@@ -9,6 +9,7 @@ export const METRICS = {
   // Personal subscriptions (`runners/subscriptions.ts`): a challenge started, a confirmation that bound (ok) or bound nothing (refused), and an enrollment ended, by why.
   "dispand.runner.enrollment_challenges": [],
   "dispand.runner.enrollments": ["dispand.result"],
+  "dispand.runner.pairings": ["dispand.result"],
   "dispand.runner.subscriptions_ended": ["dispand.subscription.end"],
   // An enrollment's login reported as needing a new sign-in on its runner (needed), or renewing again (ok).
   "dispand.runner.subscription_sign_ins": ["dispand.result"],

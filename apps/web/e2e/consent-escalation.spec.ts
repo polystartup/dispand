@@ -36,16 +36,15 @@ test("a manager answers a question of the subscriber's personal Job, and the sub
   await signIn(max, manager);
 
   // Ada enrolls her Codex subscription on her runner.
-  const created = await rpc<{ runnerId: string; pairingCode: string }>(page, "runners/create", { name: "Subscriber box" });
-  runner = await FakeRunner.pair(page, created.pairingCode, clis);
-  const { challenge } = await rpc<{ challenge: string }>(page, "runners/startEnrollment", { runnerId: created.runnerId });
+  runner = await FakeRunner.pair(page, "Subscriber box", clis);
+  const { challenge } = await rpc<{ challenge: string }>(page, "runners/startEnrollment", { runnerId: runner.runnerId });
   runner.reply({ type: "subscription.enroll", askId: "ask_1", harness: "codex", identity, challenge });
   expect((await runner.waitFor("subscription.enrolled")).enrollmentId).toBeTruthy();
 
   // Max made the agent, which may escalate: past Ada, its questions reach him (its creator).
   const harness = await rpc<{ id: string }>(max, "harnesses/create", {
     name: "Codex on Subscriber box",
-    runnerId: created.runnerId,
+    runnerId: runner.runnerId,
     kind: "codex",
     permissionMode: "default",
   });

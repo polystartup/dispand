@@ -1492,6 +1492,20 @@
       "when": 1797723585202,
       "tag": "0212_plan_limits",
       "breakpoints": true
+    },
+    {
+      "idx": 213,
+      "version": "7",
+      "when": 1797740249688,
+      "tag": "0213_drop_runner_pairings",
+      "breakpoints": true
+    },
+    {
+      "idx": 214,
+      "version": "7",
+      "when": 1797740250692,
+      "tag": "0214_runner_pair_requests",
+      "breakpoints": true
     }
   ]
 }

@@ -4,8 +4,8 @@ import { discoverModels } from "./models.ts";
 // The runner's command line: `pair` once (install.sh runs it), then `run` (the systemd user unit).
 import { startUpdates } from "./updates.ts";
 import { execFile, spawn } from "node:child_process";
-import { homedir } from "node:os";
-import { accessSync, constants, existsSync, mkdirSync } from "node:fs";
+import { arch, homedir, hostname, platform, release } from "node:os";
+import { accessSync, constants, existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { delimiter, join, resolve } from "node:path";
 import { parseArgs, promisify } from "node:util";
 import pkg from "../package.json" with { type: "json" };
@@ -43,7 +43,8 @@ import { refuseLaunch, workerImage } from "./image-gate.ts";
 import { ensureClaudeCode } from "./claude-code.ts";
 import { detectRuntime, type Launch, Sandbox } from "./sandbox/worker.ts";
 import { serveInWorker } from "./sandbox/plugins.ts";
-import { randomUUID } from "node:crypto";
+import { selfContainer } from "./sandbox/egress.ts";
+import { randomBytes, randomUUID } from "node:crypto";
 import { mkdir, rm } from "node:fs/promises";
 import {
   CODEX_STORE_CONFIG,
@@ -62,15 +63,16 @@ import { ClaudeSubscription } from "./claude-personal.ts";
 const USAGE = `Usage:
   [DISPAND_MODEL_KEY=<key>] dispand-runner model-key [--config <dir>] anthropic|openai
     (without DISPAND_MODEL_KEY, the key is read from stdin; an empty key removes it)
-  [DISPAND_PAIRING_CODE=<code>] dispand-runner pair [--config <dir>] --server <url> --root <dir> [--root <dir>...]
-    (without DISPAND_PAIRING_CODE, the code is read from stdin)
+  [DISPAND_MACHINE_NAME=<name>] dispand-runner pair [--config <dir>] --server <url> --root <dir> [--root <dir>...]
+    (shows a link where a manager approves this machine in Dispand, then waits for the approval)
   dispand-runner run [--config <dir>]
   dispand-runner sign-in [--config <dir>] codex [-- <the CLI's login flags>]
     (Codex's own login, into the runner's supervisor-only store: run it on the machine, over SSH or its console)
   [DISPAND_CLAUDE_TOKEN=<token>] dispand-runner sign-in [--config <dir>] claude-code
     (stores the token \`claude setup-token\` printed in the supervisor-only store; without the variable, read from stdin)
   [DISPAND_ENROLLMENT_CHALLENGE=<challenge>] dispand-runner enroll [--config <dir>] codex|claude-code
-    (confirms Dispand's enrollment challenge on the running runner; without the variable, read from stdin)
+    (confirms Dispand's enrollment challenge on the running runner; without the variable, the one the
+    pairing's approval carried, else read from stdin)
   dispand-runner native-plugins [--config <dir>]
   dispand-runner allow-plugin [--config <dir>] <tool id> <name>@<digest>`;
 
@@ -107,14 +109,31 @@ async function secretInput(name: string, prompt: string): Promise<string> {
   return typed.trim();
 }
 
+/** Where `pair` keeps what the server named at pairing: the runner image it runs, and any enrollment challenge. */
+const SERVER_IMAGE = "image";
+const ENROLLMENT_CHALLENGE = "enrollment-challenge";
+
+/** The image this runner's own container runs, or undefined (not in a container, or no Docker). */
+async function ownImage(): Promise<string | undefined> {
+  try {
+    const { stdout } = await promisify(execFile)("docker", ["inspect", "--format", "{{.Config.Image}}", await selfContainer()]);
+    return stdout.trim() || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * `pair`: asks the server to pair this machine, holding a secret it never shows, and prints the link
+ * where a manager approves it; then waits, collecting with the secret, until it is approved (the
+ * token is written), refused or expired.
+ */
 async function pair(args: string[]) {
   const { values } = parseArgs({
     args,
     options: { config: { type: "string" }, server: { type: "string" }, root: { type: "string", multiple: true } },
   });
   if (!values.server || !values.root?.length) fail(USAGE);
-  const code = await secretInput("DISPAND_PAIRING_CODE", "Pairing code: ");
-  if (!code) fail(USAGE);
   let server: string;
   try {
     server = serverUrl(values.server);
@@ -137,30 +156,70 @@ async function pair(args: string[]) {
   } catch {
     // First pairing.
   }
-  // Every local check first: the code is single-use, so it is spent only once nothing else can fail here.
+  // Every local check first: an approval is collected once, so nothing else may fail after it.
   let pairing: ReturnType<typeof preparePairing>;
   try {
     pairing = preparePairing(dir, { server, roots, ...kept });
   } catch (err) {
     fail((err as Error).message);
   }
-  let res: Response;
-  try {
-    res = await fetch(new URL("/runner/pair", server), {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ code }),
-    });
-  } catch (err) {
-    pairing.abort();
-    fail(`can't reach ${server}: ${(err as Error).message}`);
+  const secret = randomBytes(32).toString("base64url");
+  const post = async (path: string, body: unknown) => {
+    try {
+      return await fetch(new URL(path, server), {
+        method: "POST",
+        redirect: "error",
+        signal: AbortSignal.timeout(30_000),
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body),
+      });
+    } catch (err) {
+      pairing.abort();
+      fail(`can't reach ${server}: ${(err as Error).message}`);
+    }
+  };
+  const machine = {
+    name: (process.env.DISPAND_MACHINE_NAME || hostname()).slice(0, 100),
+    os: `${platform()} ${release()}`.slice(0, 100),
+    arch: arch(),
+    version: pkg.version,
+  };
+  const asked = await post("/runner/pair", { secret, machine });
+  if (asked.status === 426) fail("this Dispand is newer than this runner: update the runner image, then pair again");
+  if (!asked.ok) fail(`pairing failed: HTTP ${asked.status}`);
+  const { code, url } = (await asked.json()) as { code: string; url: string };
+  // The code and link only find the request: showing them gives nobody the runner's token.
+  console.log(
+    `To pair this runner, open ${url}\nand approve it as a manager of the workspace. Check that it shows ${code}. The code expires in 10 minutes.\nWaiting for approval…`,
+  );
+  for (;;) {
+    await new Promise((r) => setTimeout(r, 2000));
+    const res = await post("/runner/pair-collect", { secret });
+    if (res.status === 202) continue;
+    if (!res.ok) pairing.abort();
+    if (res.status === 403) fail("the pairing was refused in Dispand");
+    if (res.status === 401) fail("the pairing request expired: run the pair command again");
+    if (!res.ok) fail(`pairing failed: HTTP ${res.status}`);
+    const paired = (await res.json()) as { runnerId: string; token: string; image: string; enrollmentChallenge?: string };
+    pairing.commit(paired.token, paired.runnerId);
+    console.log(`Paired as runner ${paired.runnerId}. Config: ${join(dir, "config.json")}`); // NOSONAR: `commit` refused any id but [A-Za-z0-9_-]+
+    // Only our registry's runner images, as the runner images workflow tags them, are kept or named.
+    if (/^ghcr\.io\/polystartup\/dispand-runner:(sha-[0-9a-f]{7,40}|latest)$/.test(paired.image)) {
+      writeDurable(join(dir, SERVER_IMAGE), `${paired.image}\n`);
+      const own = await ownImage();
+      if (own && own !== paired.image)
+        console.log(
+          `This Dispand names the runner image ${paired.image}; this container runs ${own}. If Dispand shows the runner as outdated, update it as its card says.`,
+        );
+    }
+    if (paired.enrollmentChallenge) {
+      writeDurable(join(dir, ENROLLMENT_CHALLENGE), paired.enrollmentChallenge, 0o600);
+      console.log(
+        "Your subscription enrolls once you sign in here: dispand-runner sign-in codex (or claude-code), then dispand-runner enroll codex (or claude-code), within 10 minutes.",
+      );
+    }
+    return;
   }
-  if (!res.ok) pairing.abort();
-  if (res.status === 401) fail("the pairing code is unknown, used or expired: create a new one in Dispand");
-  if (!res.ok) fail(`pairing failed: HTTP ${res.status}`);
-  const { runnerId, token } = (await res.json()) as { runnerId: string; token: string };
-  pairing.commit(token, runnerId);
-  console.log(`Paired as runner ${runnerId}. Config: ${join(dir, "config.json")}`); // NOSONAR: `commit` refused any id but [A-Za-z0-9_-]+
 }
 
 /**
@@ -309,7 +368,12 @@ async function enroll(args: string[]) {
   const [harness, ...extra] = positionals;
   if ((harness !== "codex" && harness !== "claude-code") || extra.length) fail(USAGE);
   const dir = values.config ? resolve(values.config) : configDir();
-  const challenge = await secretInput("DISPAND_ENROLLMENT_CHALLENGE", "Enrollment challenge: ");
+  // The one the pairing's approval carried, if any; else typed.
+  const stored = join(dir, ENROLLMENT_CHALLENGE);
+  const challenge =
+    process.env.DISPAND_ENROLLMENT_CHALLENGE === undefined && existsSync(stored)
+      ? readFileSync(stored, "utf8").trim()
+      : await secretInput("DISPAND_ENROLLMENT_CHALLENGE", "Enrollment challenge: ");
   if (!challenge) fail(USAGE);
   let answer: Awaited<ReturnType<typeof askControl>>;
   try {
@@ -318,6 +382,8 @@ async function enroll(args: string[]) {
     fail("can't reach the running runner: start it (`dispand-runner run`) and try again");
   }
   if (!answer.ok) fail(answer.message);
+  // Spent: confirmed once.
+  rmSync(stored, { force: true });
   console.log(answer.message);
 }
 

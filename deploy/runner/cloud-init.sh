@@ -5,9 +5,9 @@
 # server address: you pair the runner afterwards, in an SSH or console session.
 set -euo pipefail
 
-# The runner image: the one Dispand names when you add a runner, built from its own commit
-# (DISPAND_RUNNER_IMAGE, or the file /etc/dispand-runner/image, which a cloud-init seed can write),
-# or `latest`.
+# The runner image: one to pin (DISPAND_RUNNER_IMAGE, or the file /etc/dispand-runner/image, which
+# a cloud-init seed can write), or `latest`. Pairing names the one built from Dispand's own commit,
+# and an outdated runner's card gives the command that moves it there.
 image="${DISPAND_RUNNER_IMAGE:-$(cat /etc/dispand-runner/image 2>/dev/null || true)}"
 image="${image:-ghcr.io/polystartup/dispand-runner:latest}"
 export DEBIAN_FRONTEND=noninteractive
@@ -55,7 +55,8 @@ if ! docker container inspect dispand-runner >/dev/null 2>&1; then
     { docker image inspect "$image" >/dev/null 2>&1 || docker pull -q "$image" >/dev/null; } && break
     sleep 10
   done
-  docker run -d --name dispand-runner --restart always \
+  # The machine's name, which pairing shows the manager who approves it.
+  docker run -d --name dispand-runner --restart always --hostname "$(hostname)" \
     -v dispand-runner:/var/lib/dispand-runner \
     -v /var/run/docker.sock:/var/run/docker.sock \
     --group-add "$(stat -c %g /var/run/docker.sock)" \
@@ -63,12 +64,13 @@ if ! docker container inspect dispand-runner >/dev/null 2>&1; then
 fi
 
 cat <<'EOF'
-The Dispand runner is installed and waits to be paired. In Dispand, add a runner to get a
-pairing code, then pair it from an SSH or console session on this machine:
+The Dispand runner is installed and waits to be paired. Pair it from an SSH or console session
+on this machine:
 
   sudo docker exec -it dispand-runner dispand-runner pair --server https://<your Dispand> --root /var/lib/dispand-runner/work
 
-It asks for the code. Then set the provider API key its workers use (anthropic or openai; it
+It shows a link: open it as a manager of the workspace the runner joins, check the code and the
+machine, and approve it. Then set the provider API key its workers use (anthropic or openai; it
 asks for the key), and restart the runner:
 
   sudo docker exec -it dispand-runner dispand-runner model-key anthropic

@@ -25,13 +25,12 @@ In [Cloud Manager](https://cloud.linode.com/):
    in from anywhere.
 2. [Create a Linode](https://cloud.linode.com/linodes/create): **Ubuntu 24.04 LTS**, a region,
    **Shared CPU**, **Linode 4 GB** (2 vCPUs), and your SSH key.
-3. Expand **Add User Data** and paste these lines, with the runner image Dispand names when you add
-   a runner (built from its own commit):
+3. Expand **Add User Data** and paste these lines:
 
    ```sh
    #!/bin/bash
    set -euo pipefail
-   curl -fsSL https://raw.githubusercontent.com/polystartup/dispand/main/deploy/runner/cloud-init.sh | DISPAND_RUNNER_IMAGE=<image> bash
+   curl -fsSL https://raw.githubusercontent.com/polystartup/dispand/main/deploy/runner/cloud-init.sh | bash
    ```
 
    Or paste `cloud-init.sh` itself, which runs `latest`.

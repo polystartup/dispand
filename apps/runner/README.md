@@ -10,10 +10,10 @@ servers, without the account's connectors or the tools that reach the user's oth
 ## Install
 
 Dispand's Add Runner sets up the container runner ([`deploy/runner/`](../../deploy/runner/README.md)).
-The bare install below takes a single-use pairing code from the API (`runners.create`):
+The bare install below pairs the same way (`pair`, under Commands):
 
 ```sh
-curl -fsSL https://<server>/runner/install.sh | DISPAND_PAIRING_CODE=<code> sh -s -- --server https://<server> [--root <dir>]
+curl -fsSL https://<server>/runner/install.sh | sh -s -- --server https://<server> [--root <dir>]
 ```
 
 `install.sh` (POSIX sh, no sudo) needs Node.js 26 or later. The runner checks its `PATH`
@@ -27,8 +27,7 @@ runner reads its version and asks its `app-server` (`account/read`) whether it i
 stopped and reported as no Codex); it never reads the account's email or tokens, never starts a login and refuses Codex's
 token-refresh and attestation requests. Codex sessions need Codex 0.166.0 or later (the
 version `src/codex/protocol` is generated from, with `pnpm --filter @dispand/runner
-codex:types`). The pairing code comes from `DISPAND_PAIRING_CODE`, never the command line (other local users
-can read argv), and only `pair` gets it, through its environment. It downloads
+codex:types`). It downloads
 `dispand-runner.tgz` into `~/.local/share/dispand-runner`, writes the systemd user unit
 `dispand-runner.service` (with the installing shell's `PATH`, in the directory the user
 manager reads units from: its own `XDG_CONFIG_HOME`, else `~/.config/systemd/user`; the unit
@@ -90,8 +89,7 @@ docker exec -it dispand-runner dispand-runner pair --server https://<server> --r
 ```
 
 Unpaired, `run` waits until `pair` has written the config, then connects without a restart.
-`pair` reads the code from `DISPAND_PAIRING_CODE`, or from stdin when that isn't set (the
-command above asks for it), never from argv. At each start, the image checks its host: gVisor
+`pair` shows a link where a manager approves the machine; nothing is typed on it. At each start, the image checks its host: gVisor
 (`runsc`) when Docker has it and a probe runs under it, otherwise runc, where only Claude Code
 and restricted Jobs run (`src/sandbox/verified.ts`). A probe worker then checks the sandbox's
 guarantees on this host; until it passes, the image starts nothing the server asks for, and its
@@ -319,9 +317,15 @@ tool's page.
 
 ## Commands
 
-- `DISPAND_PAIRING_CODE=<code> node main.mjs pair [--config <dir>] --server <url> --root <dir>...`: checks everything locally
-  first (roots, config dir, `CLAUDE_CONFIG_DIR`, `CODEX_HOME`), then trades the single-use code for a token
-  and saves both atomically.
+- `[DISPAND_MACHINE_NAME=<name>] node main.mjs pair [--config <dir>] --server <url> --root <dir>...`: checks
+  everything locally first (roots, config dir, `CLAUDE_CONFIG_DIR`, `CODEX_HOME`), then asks the server to pair
+  this machine (`POST /runner/pair`) with its name (`DISPAND_MACHINE_NAME`, else the host name), OS,
+  architecture and version, and a random secret it never shows. It prints the link and short code a
+  manager approves in Dispand (`/pair`), then collects with the secret every 2 s (`POST /runner/pair-collect`)
+  until it is approved, refused or expired (10 minutes). Approved, it saves the server, roots and token
+  atomically, the runner image the server names (`image`) and, when the approver chose to use their
+  subscription here, an enrollment challenge (`enrollment-challenge`, mode 0600) that `enroll` confirms
+  after the sign-in without anything typed.
 - `node main.mjs allow-plugin [--config <dir>] <tool id> <name>@<digest>`, as a plugin tool's page
   writes it out: fetches that tool's plugin files from Dispand with the runner's token
   (`GET /runner/plugins/<tool id>`), refuses when its name isn't `<name>` or the digest it
@@ -364,7 +368,7 @@ tool's page.
   in again. The bare install and an image under runc report no subscription and enroll none: their CLIs keep
   serving the workspace's Jobs with the machine's own logins.
 - `DISPAND_ENROLLMENT_CHALLENGE=<challenge> node main.mjs enroll [--config <dir>] codex|claude-code`
-  (without the variable, the challenge is read from stdin; never on the command line): confirms
+  (without the variable, the challenge a pairing's approval carried, else read from stdin; never on the command line): confirms
   the enrollment Dispand started for you. It reaches the running runner through a socket in the
   same supervisor-only folder, which sends the challenge with the identity signed in now and
   prints what Dispand bound. From then on, the Jobs you start by hand with that CLI's harness on this

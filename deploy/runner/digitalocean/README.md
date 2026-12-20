@@ -15,13 +15,12 @@ In the [control panel](https://cloud.digitalocean.com/droplets/new):
 2. Under **Choose an image**, **OS**: Ubuntu, 24.04 (LTS) x64.
 3. Choose a plan with at least 2 vCPUs and 4 GB of memory, such as **Basic**, **Regular**, 2 vCPUs / 4 GB.
 4. Under **Authentication**, choose your SSH key.
-5. Under **Additional Options**, turn on **Startup scripts** and paste the user data: these lines,
-   with the runner image Dispand names when you add a runner (built from its own commit):
+5. Under **Additional Options**, turn on **Startup scripts** and paste the user data: these lines.
 
    ```sh
    #!/usr/bin/env bash
    set -euo pipefail
-   curl -fsSL https://raw.githubusercontent.com/polystartup/dispand/main/deploy/runner/cloud-init.sh | DISPAND_RUNNER_IMAGE=<image> bash
+   curl -fsSL https://raw.githubusercontent.com/polystartup/dispand/main/deploy/runner/cloud-init.sh | bash
    ```
 
    Or paste `cloud-init.sh` itself, which runs `latest`.

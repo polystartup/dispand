@@ -711,6 +711,7 @@
     }
   },
   "runners": {
+    "pairingNotFound": "This code is unknown or has expired. Run the pair command on the machine again for a new one.",
     "usedByHarness": "A harness uses this runner.",
     "subscriptionNotFound": "You have no such subscription on this runner.",
     "nativeOwnerOnly": "Native installation requires an owner session.",

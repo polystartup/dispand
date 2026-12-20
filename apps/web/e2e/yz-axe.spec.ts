@@ -145,8 +145,7 @@ function seed(page: Page) {
     // A runner online (paired by a fake one, which needs a page on the app) and a tool whose actions are listed.
     const runnerName = `${name} runner`;
     await page.goto("/help");
-    const { pairingCode } = await rpc<{ pairingCode: string }>(page, "runners/create", { name: runnerName });
-    runner = await FakeRunner.pair(page, pairingCode);
+    runner = await FakeRunner.pair(page, runnerName);
     mcp = await startFakeMcp([{ name: "search_cases", description: "Search the cases", annotations: { readOnlyHint: true } }]);
     const toolName = `${name} tool`;
     await rpc(page, "tools/add", { name: toolName, url: mcp.url, transport: "streamable-http" });
@@ -713,8 +712,8 @@ for (const scheme of ["light", "dark"] as const) {
       // Stem on a Claude Code harness of a runner of its own: its chat's session starts there, and asks to approve a proposal.
       // The runner goes offline after the scan, so the tests after this one don't see a Claude Code harness online.
       await page.goto("/help");
-      const { runnerId, pairingCode } = await rpc<{ runnerId: string; pairingCode: string }>(page, "runners/create", { name: `${name} proposal ${scheme}` });
-      const own = await FakeRunner.pair(page, pairingCode);
+      const own = await FakeRunner.pair(page, `${name} proposal ${scheme}`);
+      const { runnerId } = own;
       const harness = await rpc<{ id: string }>(page, "harnesses/create", {
         name: `${name} CLI ${scheme}`,
         runnerId,

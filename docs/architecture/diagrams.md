@@ -134,8 +134,11 @@ sequenceDiagram
   participant E as Engine
 
   Note over R,H: Once, to pair
-  R->>H: POST /runner/pair (single-use pairing code)
-  H-->>R: runner token
+  R->>H: POST /runner/pair (machine, secret)
+  H-->>R: short code and approval link
+  Note over H: a manager approves the code on /pair
+  R->>H: POST /runner/pair-collect (secret)
+  H-->>R: runner token, runner image
 
   loop until the upgrade is accepted
     R->>H: GET /runner/ws (token, Dispand-Protocol)

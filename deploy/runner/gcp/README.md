@@ -19,12 +19,11 @@ workers. The closest is Cloud Shell, already signed in, where you paste the comm
 
 Open [Cloud Shell](https://console.cloud.google.com/?cloudshell=true) in the project to use (or any
 shell where `gcloud` is signed in), and run these, with your zone (such as `europe-west1-b`), the
-addresses allowed to reach SSH (yours, as `<address>/32`), your SSH public key, and the runner
-image Dispand names when you add a runner (built from its own commit):
+addresses allowed to reach SSH (yours, as `<address>/32`) and your SSH public key:
 
 ```sh
 printf '%s\n' '#!/usr/bin/env bash' 'set -euo pipefail' \
-  'curl -fsSL https://raw.githubusercontent.com/polystartup/dispand/main/deploy/runner/cloud-init.sh | DISPAND_RUNNER_IMAGE=<image> bash' > user-data.sh
+  'curl -fsSL https://raw.githubusercontent.com/polystartup/dispand/main/deploy/runner/cloud-init.sh | bash' > user-data.sh
 gcloud compute networks create dispand-runner --subnet-mode=auto &&
 gcloud compute firewall-rules create dispand-runner-ssh --network=dispand-runner --direction=INGRESS \
   --action=ALLOW --rules=tcp:22 --source-ranges=<address>/32 --target-tags=dispand-runner &&

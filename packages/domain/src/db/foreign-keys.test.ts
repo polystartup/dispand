@@ -69,7 +69,7 @@ const LISTED: Record<string, [Kind, string]> = {
   "questions.step_run_id → step_runs": ["written", "the run's own step"],
   "setup_steps.run_id → runs": ["child", "the conversation's steps"],
   "rows.table_id → tables": ["child", "the table's rows"],
-  "runner_pairings.runner_id → runners": ["child", "the runner's pairing"],
+  "runner_pair_requests.runner_id → runners": ["written", "approvePairing: the runner it creates in the approver's workspace"],
   "subscription_challenges.runner_id → runners": ["checked", "startEnrollment: a runner of the caller's workspace"],
   "subscription_enrollments.runner_id → runners": ["checked", "confirmEnrollment: the challenge's runner and workspace"],
   "personal_grants.runner_id → runners": ["written", "issueGrant: the step's runner, its enrollment's"],

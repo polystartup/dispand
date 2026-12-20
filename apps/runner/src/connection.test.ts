@@ -5,11 +5,11 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { call } from "@orpc/server";
-import { pair, router } from "@dispand/domain";
+import { router } from "@dispand/domain";
 import { type HarnessEvent, parseRunnerMessage, PROTOCOL_VERSION, type RunnerToServer, type ServerToRunner } from "@dispand/runner-protocol";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { type WebSocket, WebSocketServer } from "ws";
-import { ownerContext } from "../../../packages/domain/src/runners/test-support.ts";
+import { ownerContext, pairRunner } from "../../../packages/domain/src/runners/test-support.ts";
 import { Connection, MAX_FULL_ERRORS, UNREADABLE, WINDOW_BYTES, WINDOW_MESSAGES } from "./connection.ts";
 
 const cleanup: (() => unknown)[] = [];
@@ -122,8 +122,7 @@ test("backlog › each usage report survives a reconnect, under one seq: the hub
 
 test("talks to the real hub: hello first, events acked, server messages delivered", async () => {
   const context = await ownerContext();
-  const { pairingCode } = await call(router.runners.create, { name: "Workstation" }, { context });
-  const { runnerId, token } = await pair(context.db, pairingCode);
+  const { runnerId, token } = await pairRunner(context, "Workstation");
   const handled: [string, HarnessEvent][] = [];
   context.hub.onEvent(async (_runner, sessionId, event) => {
     handled.push([sessionId, event]);
@@ -896,8 +895,7 @@ test("a frame still arriving keeps its connection: one slower than the pings get
 
 test("the hub answers pings: a pinging runner stays connected, and pings aren't protocol messages", async () => {
   const context = await ownerContext();
-  const { pairingCode } = await call(router.runners.create, { name: "Workstation" }, { context });
-  const { runnerId, token } = await pair(context.db, pairingCode);
+  const { runnerId, token } = await pairRunner(context, "Workstation");
   const http = createServer();
   http.on("upgrade", (req, socket, head) => context.hub.handleUpgrade(req, socket, head));
   await new Promise<void>((resolve) => http.listen(0, "127.0.0.1", resolve));
@@ -926,8 +924,7 @@ test("the hub answers pings: a pinging runner stays connected, and pings aren't 
 
 test("a runner revoked in Dispand is told so when its connection closes, and at each reconnect refused after it", async () => {
   const context = await ownerContext();
-  const { pairingCode } = await call(router.runners.create, { name: "Workstation" }, { context });
-  const { runnerId, token } = await pair(context.db, pairingCode);
+  const { runnerId, token } = await pairRunner(context, "Workstation");
   const http = createServer();
   http.on("upgrade", (req, socket, head) => context.hub.handleUpgrade(req, socket, head));
   await new Promise<void>((resolve) => http.listen(0, "127.0.0.1", resolve));

@@ -8,7 +8,7 @@ import { expect, onTestFinished, test } from "vitest";
 
 const run = (...args: string[]) => runWith({}, ...args);
 const runWith = (env: NodeJS.ProcessEnv, ...args: string[]) =>
-  promisify(execFile)("sh", ["install/install.sh", ...args], { env: { ...process.env, no_proxy: "*", DISPAND_PAIRING_CODE: "ABCD2345", ...env } }).then(
+  promisify(execFile)("sh", ["install/install.sh", ...args], { env: { ...process.env, no_proxy: "*", ...env } }).then(
     () => ({ code: 0, stderr: "" }),
     (err: { code: number; stderr: string }) => ({ code: err.code, stderr: err.stderr }),
   );

@@ -16,14 +16,14 @@ From this folder:
 
 ```sh
 printf 'DOCKER_GID=%s\n' "$(stat -c %g /var/run/docker.sock)" > .env
-echo 'DISPAND_RUNNER_IMAGE=<image>' >> .env
 docker compose pull
 docker compose up -d
 ```
 
-`<image>` is the runner image Dispand names when you add a runner, built from its own commit: a
-runner must speak exactly its server's protocol, and `latest` (without that line) follows `main`.
-`.env` keeps both values for later Compose commands. With rootless Docker or Docker Desktop,
+It runs `latest`. When you pair it, Dispand names the image built from its own commit: if the
+runner then shows as outdated, its card in Harnesses › Runners gives the command that moves it to
+that image (`DISPAND_RUNNER_IMAGE` in `.env`). `.env` keeps its values for later Compose commands.
+With rootless Docker or Docker Desktop,
 whose network isn't the machine's, also add the machine's addresses to it
 (`DISPAND_HOST_ADDRESSES=<addresses>`): without them, the runner refuses every session. That
 list doesn't follow the machine: give it addresses that don't change, or when they do, update
@@ -33,13 +33,14 @@ the runner the time to stop; the volume keeps the pairing and the model keys.
 
 ## Pair it
 
-In Dispand, add a runner to get a pairing code, then:
+From this folder:
 
 ```sh
 docker exec -it dispand-runner dispand-runner pair --server https://<your Dispand> --root /var/lib/dispand-runner/work
 ```
 
-It asks for the code (never pass it on the command line). The running supervisor connects as
+It shows a link to approve the machine in Dispand, as a manager of the workspace it joins:
+[the pairing step](../README.md#pair-it) says what to check. The running supervisor connects as
 soon as it is paired, without a restart.
 
 Then set the provider API key the workers use (`anthropic` or `openai`; it asks for the key),

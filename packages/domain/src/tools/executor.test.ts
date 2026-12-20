@@ -5,7 +5,7 @@ import { afterEach, expect, onTestFinished, test } from "vitest";
 import { eq } from "drizzle-orm";
 import { tools, user, workspaces } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
-import { ownerContext } from "../runners/test-support.ts";
+import { addRunner, ownerContext } from "../runners/test-support.ts";
 import type { ToolStep } from "../workflows/model.ts";
 import type { ArgValue } from "./arguments.ts";
 import { connectorToolExecutor, InstalledTools, loadToolSchemas } from "./executor.ts";
@@ -112,7 +112,7 @@ test("a tool or action that's gone, or another workspace's tool, fails the step"
 
 test("a runner tool in a Tool step fails without a call", async () => {
   const { context, step } = await setup(github([]));
-  const { runnerId } = await call(router.runners.create, { name: "Workstation" }, { context });
+  const { runnerId } = await addRunner(context, "Workstation");
   await context.db.insert(tools).values({
     id: "tool_fetch",
     ownerId: context.ownerId,

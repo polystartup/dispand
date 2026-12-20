@@ -1,21 +1,17 @@
 #!/bin/sh
 # Installs the Dispand runner for the current user (no sudo) and starts it as the systemd
 # user service dispand-runner.service. Dispand shows the command to run:
-#   curl -fsSL https://<server>/runner/install.sh | DISPAND_PAIRING_CODE=<code> sh -s -- --server https://<server>
+#   curl -fsSL https://<server>/runner/install.sh | sh -s -- --server https://<server>
 # Update an installed runner in place (Settings shows it for outdated runners):
 #   curl -fsSL https://<server>/runner/install.sh | sh -s -- --update
 # It replaces the code and unit, preserves config.json unless --native-plugins is selected, and restarts the unit.
 # Options: --native-plugins enables approved native plugin installations on this machine.
-# --root <dir> (default ~/dispand): where sessions may work. The pairing code comes
-# from the environment, never the command line (which other local users can read). Everything
-# that can fail on this machine is done before the single-use code is spent; running it again
-# after a failure resumes without pairing again if this server's token is already saved (to
-# pair again, after revoking the runner, delete ~/.config/dispand-runner/config.json first).
+# --root <dir> (default ~/dispand): where sessions may work. Pairing shows a link where a
+# manager approves this machine in Dispand. Everything that can fail on this machine is done
+# before it asks; running it again after a failure resumes without pairing again if this
+# server's token is already saved (to pair again, after revoking the runner, delete
+# ~/.config/dispand-runner/config.json first).
 set -eu
-
-# Kept in a shell variable only: no command started from here inherits it, except `pair`.
-code="${DISPAND_PAIRING_CODE:-}"
-unset DISPAND_PAIRING_CODE
 
 server=""
 root="$HOME/dispand"
@@ -60,7 +56,7 @@ if [ -n "$update" ] && [ -z "$server" ]; then
   fi
 fi
 if [ -z "$server" ]; then
-  echo "usage: DISPAND_PAIRING_CODE=<code> install.sh --server <url> [--root <dir>], or install.sh --update" >&2
+  echo "usage: install.sh --server <url> [--root <dir>], or install.sh --update" >&2
   exit 2
 fi
 server="${server%/}"
@@ -165,13 +161,9 @@ if [ "$(paired_server || true)" = "$server" ]; then
 elif [ -n "$update" ]; then
   echo "install.sh: --update keeps this machine's pairing, but it isn't paired with $server" >&2
   exit 2
-elif [ -z "$code" ]; then
-  echo "install.sh: set DISPAND_PAIRING_CODE to the pairing code Dispand shows" >&2
-  exit 2
 else
-  DISPAND_PAIRING_CODE="$code" "$node_bin" "$dest/main.mjs" pair --config "$config_dir" --server "$server" --root "$root"
+  "$node_bin" "$dest/main.mjs" pair --config "$config_dir" --server "$server" --root "$root"
 fi
-code=""
 
 # Local authorization only: ordinary web-triggered updates never turn this capability on.
 if [ -n "$native_plugins" ]; then

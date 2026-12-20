@@ -28,8 +28,8 @@ const makesStale: Partial<Record<OrpcPath, OrpcPath[]>> = {
   "marketplaces.add": ["marketplaces", "plugins"],
   "marketplaces.sync": ["marketplaces", "plugins"],
   "marketplaces.remove": ["marketplaces", "plugins"],
-  // A new runner: only the list. Add Runner shows the code once this read ends, not after the setup's.
-  "runners.create": ["runners.list"],
+  // An approved runner: only the list, which the approval page then waits on.
+  "runners.approvePairing": ["runners.list"],
   // A runner's harnesses moved: the harnesses list names their runner.
   "runners.move": ["runners", "harnesses"],
   // An agent lists its tools and what each allows.

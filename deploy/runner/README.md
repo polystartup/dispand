@@ -39,42 +39,29 @@ address the machine gains later is refused too.
 
 ### Which image
 
-Run the image Dispand names when you add a runner: the one built from your Dispand's own commit
-(`ghcr.io/polystartup/dispand-runner:sha-<its first 7 characters>`). A runner and its server must
-speak a protocol your Dispand takes, and `latest` follows `main`, so it can be ahead of your Dispand.
-Give the image as `DISPAND_RUNNER_IMAGE`:
-
-```sh
-curl -fsSL https://raw.githubusercontent.com/polystartup/dispand/main/deploy/runner/cloud-init.sh | sudo env DISPAND_RUNNER_IMAGE=<image> bash
-```
-
-As user data, where nothing can set it, give these lines instead of the script (they hold no
-secret and no server address either):
-
-```sh
-#!/usr/bin/env bash
-set -euo pipefail
-curl -fsSL https://raw.githubusercontent.com/polystartup/dispand/main/deploy/runner/cloud-init.sh | DISPAND_RUNNER_IMAGE=<image> bash
-```
-
-A machine started from one of the [VM images](images/README.md) reads it from
-`/etc/dispand-runner/image`, which its cloud-init seed can write. Without either, the script runs
-`latest`. These images are built and pushed only by this repository's workflows on `main` (and
-`<version>` on a release), so a tag can't run anything a change to `main` couldn't. The image you
-give runs next to the Docker socket: give only one of `ghcr.io/polystartup/dispand-runner`, or an
-image you build yourself from it.
+The script runs `latest`. When you pair the runner, Dispand names the image built from its own commit
+(`ghcr.io/polystartup/dispand-runner:sha-<its first 7 characters>`): if the runner then shows as
+outdated, its card in Harnesses › Runners gives the command that moves it to that image. To pin an
+image from the start (a release, an image you build yourself from this one), give it as
+`DISPAND_RUNNER_IMAGE` to the script, or write it to `/etc/dispand-runner/image`, which a
+[VM image](images/README.md)'s cloud-init seed can do. These images are built and pushed only by
+this repository's workflows on `main` (and `<version>` on a release), so a tag can't run anything a
+change to `main` couldn't. The image runs next to the Docker socket: give only one of
+`ghcr.io/polystartup/dispand-runner`, or an image you build yourself from it.
 
 ## Pair it
 
-In Dispand, add a runner to get a pairing code. Then, in an SSH or console session on the
-machine:
+In an SSH or console session on the machine:
 
 ```sh
 sudo docker exec -it dispand-runner dispand-runner pair --server https://<your Dispand> --root /var/lib/dispand-runner/work
 ```
 
-It asks for the code (never pass it on the command line). The running supervisor connects as
-soon as it is paired, without a restart.
+It shows a link and a short code. Open the link, signed in as a manager of the workspace the runner
+joins, check that the page shows the same code and this machine, name the runner and approve it.
+Nothing is typed on the machine: it waits for the approval and collects its token with a secret it
+never shows. The code expires in 10 minutes. The running supervisor connects as soon as it is
+paired, without a restart.
 
 Then set the provider API key the workers use (`anthropic` or `openai`; it asks for the key,
 which the supervisor sends on the provider's model operations only and no worker holds), and

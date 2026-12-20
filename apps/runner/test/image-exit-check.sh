@@ -17,14 +17,19 @@ cleanup() {
 }
 trap cleanup EXIT
 
-# The test server: accepts the code CHECK2345, hands out a token, logs the WebSocket upgrade.
+# The test server: approves the pairing at once, hands out a token, logs the WebSocket upgrade.
 node -e '
   const http = require("node:http");
+  let secret;
   const server = http.createServer((req, res) => {
     let body = "";
     req.on("data", (c) => (body += c)).on("end", () => {
-      if (req.url === "/runner/pair" && JSON.parse(body).code === "CHECK2345") {
-        res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ runnerId: "r_check", token: "t_check" }));
+      // Pairs as Dispand does, approved at once: the code for the request, then the token for its secret.
+      if (req.url === "/runner/pair") {
+        secret = JSON.parse(body).secret;
+        res.writeHead(201, { "content-type": "application/json" }).end(JSON.stringify({ code: "CHEC-K234", url: "http://127.0.0.1/pair?code=CHEC-K234" }));
+      } else if (req.url === "/runner/pair-collect" && secret && JSON.parse(body).secret === secret) {
+        res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ runnerId: "r_check", token: "t_check", image: "ghcr.io/polystartup/dispand-runner:latest" }));
       } else res.writeHead(401).end();
     });
   });
@@ -43,7 +48,7 @@ docker run -d --name "$name" --network host -v "$volume:/var/lib/dispand-runner"
 # 180 s: the first start downloads Claude Code before it connects.
 wait_for() { for _ in $(seq 180); do if eval "$1"; then return 0; fi; sleep 1; done; echo "timed out: $1" >&2; docker logs "$name" >&2; exit 1; }
 wait_for 'docker logs "$name" 2>&1 | grep -q "not paired yet"'
-echo CHECK2345 | docker exec -i "$name" dispand-runner pair --server "http://127.0.0.1:$port" --root /var/lib/dispand-runner/work
+docker exec "$name" dispand-runner pair --server "http://127.0.0.1:$port" --root /var/lib/dispand-runner/work
 wait_for 'grep -q "upgrade /runner/ws Bearer t_check" "$log"'
 [ "$(docker inspect -f '{{.RestartCount}} {{.State.Running}}' "$name")" = "0 true" ]
 [ "$(docker exec "$name" id -u)" != 0 ]

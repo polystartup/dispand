@@ -1,9 +1,9 @@
 import { expect, test } from "vitest";
 import * as schema from "../db/schema.ts";
-import { createRunner, pair, revokeRunner } from "./pairing.ts";
+import { approvePairing, collectPairing, requestPairing, revokeRunner } from "./pairing.ts";
 import { recordingDb } from "./test-support.ts";
 
-// On Postgres, `pair` and `revokeRunner` deadlock if they lock the two tables in opposite orders.
+// On Postgres, `collectPairing` and `revokeRunner` deadlock if they lock the two tables in opposite orders.
 // CI has no Postgres: record the statements and check both lock `runners` first.
 const WS = { organizationId: "org", workspaceId: "ws" };
 
@@ -26,20 +26,22 @@ function lockedTables(statements: string[]): string[] {
   });
 }
 
-test("pair locks the runner before its pairing code", { tags: ["pglite-only"] }, async () => {
+test("collect locks the runner before its pairing request", { tags: ["pglite-only"] }, async () => {
   const { db, statements } = await ownerDb();
-  const { pairingCode } = await createRunner(db, "user_1", "Workstation", WS);
+  const secret = "s".repeat(43);
+  const { code } = await requestPairing(db, secret, { name: "box", os: "linux", arch: "x64", version: "0" }, null);
+  await approvePairing(db, "user_1", { code, name: "Workstation", enroll: false }, WS);
   statements.length = 0;
-  await pair(db, pairingCode);
+  await collectPairing(db, secret);
   expect(lockedTables(statements)[0]).toBe("runners");
-  expect(lockedTables(statements)).toContain("runner_pairings");
+  expect(lockedTables(statements)).toContain("runner_pair_requests");
 });
 
-test("revoke locks the runner before its pairing codes", { tags: ["pglite-only"] }, async () => {
+test("revoke locks the runner first", { tags: ["pglite-only"] }, async () => {
   const { db, statements } = await ownerDb();
-  const { runnerId } = await createRunner(db, "user_1", "Workstation", WS);
+  const { code } = await requestPairing(db, "t".repeat(43), { name: "box", os: "linux", arch: "x64", version: "0" }, null);
+  const { runnerId } = await approvePairing(db, "user_1", { code, name: "Workstation", enroll: false }, WS);
   statements.length = 0;
   await revokeRunner(db, "user_1", runnerId, WS);
   expect(lockedTables(statements)[0]).toBe("runners");
-  expect(lockedTables(statements)).toContain("runner_pairings");
 });

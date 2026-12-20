@@ -34,8 +34,8 @@ import {
   workflows,
 } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
-import { createRunner, pair } from "../runners/pairing.ts";
-import { runnerWithClis, asCli, launchedStep, ownerContext, inDataBlock, recordingHub } from "../runners/test-support.ts";
+import { approvePairing, collectPairing, requestPairing } from "../runners/pairing.ts";
+import { addRunner, runnerWithClis, asCli, launchedStep, ownerContext, inDataBlock, recordingHub } from "../runners/test-support.ts";
 import type { ArgValue } from "../tools/arguments.ts";
 import type { ToolExecutor } from "../tools/executor.ts";
 import { toolMark } from "../tools/store.ts";
@@ -1794,8 +1794,16 @@ test("a job cannot dispatch to the same owner's runner in another workspace", as
   await engine.idle();
   expect(adapter.starts).toHaveLength(0);
 
-  const selected = await createRunner(context.db, context.ownerId, "Second machine", { organizationId: context.organizationId, workspaceId: "sibling" });
-  const paired = await pair(context.db, selected.pairingCode);
+  const secret = "s".repeat(43);
+  const { code } = await requestPairing(context.db, secret, { name: "box", os: "linux", arch: "x64", version: "0" }, null);
+  await approvePairing(
+    context.db,
+    context.ownerId,
+    { code, name: "Second machine", enroll: false },
+    { organizationId: context.organizationId, workspaceId: "sibling" },
+  );
+  const paired = await collectPairing(context.db, secret);
+  if (paired.status !== "paired") throw new Error("not paired");
   // The agent's harness and runner of its own workspace.
   await context.db.update(harnessesTable).set({ runnerId: paired.runnerId, workspaceId: "sibling" }).where(eq(harnessesTable.id, harness.id));
   const next = await engine.startJob(triggerId, context.ownerId);
@@ -3032,7 +3040,7 @@ test("a workflow step's CLI start carries its agent's skills and runner tools to
 test("a tool of another runner than the harness's is not sent", async () => {
   const { context, engine, workflow, harness, starts } = await toolingSetup();
   // The harness moved to another runner since the tool was attached.
-  const other = await call(router.runners.create, { name: "Laptop" }, { context });
+  const other = await addRunner(context, "Laptop");
   await context.db.update(harnessesTable).set({ runnerId: other.runnerId }).where(eq(harnessesTable.id, harness.id));
   await engine.startRun(workflow.id);
   await vi.waitFor(() => expect(starts()).toHaveLength(1));

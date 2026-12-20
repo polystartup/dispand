@@ -22,8 +22,8 @@ exactly these files, unchanged. After changing one of them, rebuild it:
 
 Choose the button above and sign in. Name the stack, pick its compartment, keep Terraform 1.5.x,
 and choose **Next**. Give your SSH public key, the addresses allowed to reach SSH (yours, as
-`<address>/32`), the runner image Dispand names when you add a runner (built from its own commit),
-and a shape:
+`<address>/32`), a runner image to pin if you want one (`latest` by default: pairing names the image
+built from your Dispand's commit), and a shape:
 
 - **VM.Standard.E5.Flex** (the default): AMD, amd64, 1 OCPU (2 vCPUs) and 8 GB.
 - **VM.Standard.A1.Flex**: Ampere, arm64, 2 OCPUs and 12 GB, within the Always Free allowance (in
