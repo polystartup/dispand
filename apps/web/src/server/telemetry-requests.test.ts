@@ -6,6 +6,8 @@ test("a password reset link, pairing, the runner socket, OAuth callbacks, health
     "/api/auth/reset-password/tok_123?callbackURL=/reset",
     "/runner/pair",
     "/runner/pair?code=x",
+    "/runner/pair-collect",
+    "/pair?code=ABCD-EFGH",
     "/runner/ws",
     "/oauth/callback?code=x&state=y",
     "/api/health",
@@ -14,7 +16,7 @@ test("a password reset link, pairing, the runner socket, OAuth callbacks, health
   ]) {
     expect(ignoredIncoming(url)).toBe(true);
   }
-  for (const url of ["/", "/inbox", "/api/rpc/rows/get", "/runner/install.sh", "/files/att_1", "/api/healthz"]) {
+  for (const url of ["/", "/inbox", "/pairs", "/api/rpc/rows/get", "/runner/install.sh", "/files/att_1", "/api/healthz"]) {
     expect(ignoredIncoming(url)).toBe(false);
   }
 });

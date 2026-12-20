@@ -9,7 +9,7 @@ import { CliHarnessAdapter } from "../engine/cli-harness.ts";
 import { Engine } from "../engine/engine.ts";
 import { sessionTooling } from "../engine/tooling.ts";
 import { router } from "../rpc/router.ts";
-import { launchedStep, runnerWithClis, ownerContext, personContext, recordingHub, stemOf } from "../runners/test-support.ts";
+import { addRunner, launchedStep, runnerWithClis, ownerContext, personContext, recordingHub, stemOf } from "../runners/test-support.ts";
 import { readSkill } from "../skills/cloud.ts";
 import { invokedSnapshot } from "./invoke.ts";
 import { packageForRunner } from "../skills/runner-access.ts";
@@ -186,7 +186,7 @@ test("selected required tools still ask, and incompatible runner tools are refus
   const step = await launchedStep(s.context.db, runId);
   const tooling = await sessionTooling(s.context.db, step.sessionId);
   expect(tooling.httpTools).toEqual([expect.objectContaining({ id: "tool_required", unasked: [] })]);
-  const other = await call(router.runners.create, { name: "Other" }, { context: s.context });
+  const other = await addRunner(s.context, "Other");
   await s.context.db.insert(tools).values({
     id: "tool_elsewhere",
     ownerId: s.context.ownerId,

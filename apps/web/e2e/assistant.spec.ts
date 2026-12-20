@@ -323,11 +323,10 @@ test("the studio: a second conversation's setup stops at a name taken, goes on, 
   test.skip(!model || !ids.assistant, "needs the lawyer's install, from the test above");
   await signIn(page);
   // The studio's design agent runs on the owner's machine: a paired Claude Code runner.
-  const created = await rpc<{ runnerId: string; pairingCode: string }>(page, "runners/create", { name: "Workstation" });
-  runner = await FakeRunner.pair(page, created.pairingCode);
+  runner = await FakeRunner.pair(page, "Workstation");
   const cli = await rpc<{ id: string }>(page, "harnesses/create", {
     name: "Claude on Workstation",
-    runnerId: created.runnerId,
+    runnerId: runner.runnerId,
     kind: "claude-code",
     permissionMode: "default",
   });
@@ -494,12 +493,11 @@ test("the studio: a second conversation's setup stops at a name taken, goes on, 
 test("the chat picker selects its conversation's harness and model; chat fills desktop and mobile", async ({ page }, testInfo) => {
   await signIn(page);
   await page.goto("/assistant?run=new");
-  const created = await rpc<{ pairingCode: string; runnerId: string }>(page, "runners/create", { name: "Assistant settings runner" });
-  const settingsRunner = await FakeRunner.pair(page, created.pairingCode);
+  const settingsRunner = await FakeRunner.pair(page, "Assistant settings runner");
   try {
     const harness = await rpc<{ id: string }>(page, "harnesses/create", {
       name: "Assistant settings CLI",
-      runnerId: created.runnerId,
+      runnerId: settingsRunner.runnerId,
       kind: "claude-code",
       permissionMode: "default",
     });

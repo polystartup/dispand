@@ -164,14 +164,12 @@
     "detectUnknown": "We couldn’t reach the provider."
   },
   "addRunner": {
-    "createFailed": "Could not create the runner. Check the name and try again.",
     "setupFailed": "Could not load the setup steps. Try again.",
     "name": "Runner name",
     "nameHint": "The machine that will run Claude Code, for example its host name.",
-    "create": "Add the runner",
     "back": "Back",
     "setUp": "1. Set up a machine",
-    "imageText": "Each setup runs the runner image built for this Dispand, <0>{{image}}</0>. Pick where the runner goes:",
+    "targetText": "Pick where the runner goes:",
     "target": "Where the runner goes",
     "image": "Runner image",
     "readme": "More in its README",
@@ -229,14 +227,11 @@
       "noButton": "Linode has no link that creates a Linode with user data, so there is no deploy button."
     },
     "pair": "2. Pair it",
-    "pairIntro": "Once the machine is up, name the runner to get its pairing code.",
-    "codeText": "The pairing code works once and expires in 15 minutes.",
-    "code": "Pairing code",
-    "pairText": "Run this on the machine. It asks for the code.",
+    "pairText": "Once the machine is up, run this on it. It shows a link to approve the runner here, as a manager of this workspace.",
     "pairCommand": "Pair command",
     "modelKeyText": "Then give it the provider key its workers use (anthropic or openai; it asks for the key), and restart it:",
     "modelKey": "Model key command",
-    "waiting": "Waiting for the runner to come online…"
+    "waiting": "Waiting for a new runner to come online…"
   },
   "runnerSheet": {
     "refreshClis": "Refresh CLIs",
@@ -377,5 +372,33 @@
     "wasReset": "reset at {{time}}",
     "reached": "Limit reached",
     "asOf": "updated {{when}}"
+  },
+  "pairing": {
+    "title": "Approve a runner",
+    "subtitle": "A machine asks to join {{workspace}} as a runner.",
+    "managersOnly": "Only a manager of {{workspace}} can approve a runner.",
+    "code": "Code",
+    "codeHint": "Enter the code the machine shows.",
+    "continue": "Continue",
+    "notFound": "This code is unknown or has expired. Run the pair command on the machine again for a new one.",
+    "checkCode": "Check that the machine shows this code.",
+    "machine": "The machine",
+    "machineName": "Name",
+    "system": "System",
+    "version": "Runner version",
+    "address": "Address",
+    "noAddress": "Not known",
+    "trust": "The name and system are what the machine says about itself. The address is the one Dispand saw.",
+    "enroll": "Use my subscription on this runner",
+    "enrollDetail": "Your own Codex or Claude subscription runs your own work on this runner. After you sign in on the machine, it enrolls with no code to type.",
+    "onlyYours": "Approve only a machine you set up. Once approved, it runs this workspace's Jobs and chats that pick it.",
+    "approve": "Approve",
+    "refuse": "Refuse",
+    "approveFailed": "Could not approve the runner. Try again.",
+    "refuseFailed": "Could not refuse the request. Try again.",
+    "refused": "Refused. The machine was not added.",
+    "connecting": "Approved. The runner is connecting…",
+    "online": "{{name}} is online.",
+    "open": "Open the runner"
   }
 }

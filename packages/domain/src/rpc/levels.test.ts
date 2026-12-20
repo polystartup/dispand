@@ -43,7 +43,9 @@ test("levels › a member lists the workspace's runners, whoever registered them
   const { runnerId } = await runnerWithClis(owner);
   const pat = await personContext(owner, "pat", "member");
   expect((await call(router.runners.list, undefined, { context: pat })).map((r) => r.id)).toEqual([runnerId]);
-  await expect(call(router.runners.create, { name: "Mine" }, { context: pat })).rejects.toMatchObject(forbidden);
+  await expect(call(router.runners.approvePairing, { code: "ABCD-EFGH", name: "Mine" }, { context: pat })).rejects.toMatchObject(forbidden);
+  await expect(call(router.runners.pairing, { code: "ABCD-EFGH" }, { context: pat })).rejects.toMatchObject(forbidden);
+  await expect(call(router.runners.refusePairing, { code: "ABCD-EFGH" }, { context: pat })).rejects.toMatchObject(forbidden);
   await expect(call(router.runners.setup, undefined, { context: pat })).rejects.toMatchObject(forbidden);
   await expect(call(router.runners.update, { runnerId, name: "Renamed" }, { context: pat })).rejects.toMatchObject(forbidden);
   await expect(call(router.runners.revoke, { runnerId }, { context: pat })).rejects.toMatchObject(forbidden);

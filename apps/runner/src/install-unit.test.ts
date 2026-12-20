@@ -10,8 +10,6 @@ afterEach(async () => {
   for (const dir of made.splice(0)) await rm(dir, { recursive: true, force: true });
 });
 
-const CODE = "SECRET2345";
-
 /**
  * A scratch machine for install.sh: a fake download (a bundle whose `main.mjs pair` records its
  * argv and environment and saves a config and token like the real one), and fake curl, node
@@ -37,7 +35,7 @@ if (args[0] === "native-plugins") {
  writeFileSync(path, JSON.stringify({ ...JSON.parse(readFileSync(path, "utf8")), pluginTargets: "managed" }));
  process.exit(0);
 }
-appendFileSync(${JSON.stringify(join(base, "pairs"))}, JSON.stringify({ args, code: process.env.DISPAND_PAIRING_CODE }) + "\\n");
+appendFileSync(${JSON.stringify(join(base, "pairs"))}, JSON.stringify({ args }) + "\\n");
 const at = (flag) => args[args.indexOf(flag) + 1];
 mkdirSync(at("--config"), { recursive: true });
 writeFileSync(at("--config") + "/config.json", JSON.stringify({ server: at("--server"), token: "tok" }));
@@ -61,7 +59,6 @@ ${opts.failEnable ? 'if [ "$2" = enable ]; then exit 1; fi' : ""}`,
         ...process.env,
         CLAUDE_CONFIG_DIR: undefined,
         CODEX_HOME: undefined,
-        DISPAND_PAIRING_CODE: CODE,
         ...extraEnv,
         HOME: home,
         XDG_CONFIG_HOME: shellConfig,
@@ -73,7 +70,7 @@ ${opts.failEnable ? 'if [ "$2" = enable ]; then exit 1; fi' : ""}`,
     (await readFile(join(base, "pairs"), "utf8").catch(() => ""))
       .split("\n")
       .filter(Boolean)
-      .map((l) => JSON.parse(l) as { args: string[]; code?: string });
+      .map((l) => JSON.parse(l) as { args: string[] });
   const argv = () => readFile(argvLog, "utf8").catch(() => "");
   /** Replaces the download with a bundle that also holds `marker` (a newer runner). */
   const newRelease = async (marker: string) => {
@@ -83,15 +80,13 @@ ${opts.failEnable ? 'if [ "$2" = enable ]; then exit 1; fi' : ""}`,
   return { base, home, shellConfig, run, pairs, argv, newRelease, dest: join(base, "data", "dispand-runner") };
 }
 
-test("pair gets the code through its environment, never argv, and the config dir the unit reads", async () => {
+test("pair runs with the config dir the unit reads: it shows the link to approve the machine itself", async () => {
   const m = await machine(null);
   await m.run();
   expect(await m.pairs()).toEqual([
-    { args: ["pair", "--config", join(m.shellConfig, "dispand-runner"), "--server", "https://dispand.test", "--root", join(m.base, "root")], code: CODE },
+    { args: ["pair", "--config", join(m.shellConfig, "dispand-runner"), "--server", "https://dispand.test", "--root", join(m.base, "root")] },
   ]);
-  // No argv of anything install.sh started (curl, node, systemctl, pair) carries the code.
   expect(await m.argv()).toContain("node ");
-  expect(await m.argv()).not.toContain(CODE);
 });
 
 test("with the manager's XDG_CONFIG_HOME, or ~/.config without one, never the shell's", async () => {
@@ -121,7 +116,7 @@ test("the unit passes on the installing shell's CLAUDE_CONFIG_DIR, and only when
   expect(plain).not.toContain("CLAUDE_CONFIG_DIR");
 });
 
-test("a unit directory that can't be written fails the install before the code is spent", async () => {
+test("a unit directory that can't be written fails the install before it pairs", async () => {
   const base = await realpath(await mkdtemp(join(tmpdir(), "ro-")));
   made.push(base);
   // The manager's config dir has a file where systemd/ should be.
@@ -138,7 +133,7 @@ test("a rerun after a later failure resumes without pairing again", async () => 
   const m = await machine(join(base, "manager"), { failEnable: true });
   await expect(m.run()).rejects.toThrow();
   expect(await m.pairs()).toHaveLength(1);
-  // Fixed: enable works now. The same command (its code already spent) finishes the install.
+  // Fixed: enable works now. The same command (already paired) finishes the install.
   await writeFile(join(m.base, "bin", "systemctl"), `#!/bin/sh\nif [ "$2" = show-environment ]; then echo XDG_CONFIG_HOME=${join(base, "manager")}; fi\n`);
   const { stdout } = await m.run();
   expect(stdout).toContain("Already paired with https://dispand.test");
@@ -168,8 +163,8 @@ test("install --update keeps config.json byte for byte, replaces the code and re
   await m.newRelease("v2");
   await writeFile(join(m.base, "argv"), "");
 
-  // What Settings shows: no server, no code, no root.
-  const { stdout } = await m.run({ DISPAND_PAIRING_CODE: undefined }, ["--update"]);
+  // What Settings shows: no server, no root.
+  const { stdout } = await m.run({}, ["--update"]);
   expect(await readFile(configPath, "utf8")).toBe(config);
   expect(await readFile(join(m.dest, "VERSION"), "utf8")).toBe("v2");
   expect(await m.pairs()).toHaveLength(1);
@@ -181,7 +176,7 @@ test("install --update keeps config.json byte for byte, replaces the code and re
 
 test("install --update without a paired runner fails before downloading anything", async () => {
   const m = await machine(null);
-  await expect(m.run({ DISPAND_PAIRING_CODE: undefined }, ["--update"])).rejects.toMatchObject({ stderr: expect.stringContaining("not installed") });
+  await expect(m.run({}, ["--update"])).rejects.toMatchObject({ stderr: expect.stringContaining("not installed") });
   expect(await m.argv()).not.toContain("curl ");
   expect(await m.pairs()).toEqual([]);
 });
@@ -191,7 +186,7 @@ test("install --update applies the https rule to the saved server", async () => 
   await m.run();
   await writeFile(join(m.shellConfig, "dispand-runner", "config.json"), JSON.stringify({ server: "http://dispand.lan", token: "tok" }));
   await writeFile(join(m.base, "argv"), "");
-  await expect(m.run({ DISPAND_PAIRING_CODE: undefined }, ["--update"])).rejects.toMatchObject({ stderr: expect.stringContaining("https") });
+  await expect(m.run({}, ["--update"])).rejects.toMatchObject({ stderr: expect.stringContaining("https") });
   expect(await m.argv()).not.toContain("curl ");
 });
 
@@ -202,7 +197,7 @@ test("install --update keeps the unit's CLAUDE_CONFIG_DIR and CODEX_HOME when it
   await mkdir(join(base, "codex"));
   const m = await machine(join(base, "manager"));
   await m.run({ CLAUDE_CONFIG_DIR: join(base, "claude"), CODEX_HOME: join(base, "codex") });
-  await m.run({ DISPAND_PAIRING_CODE: undefined }, ["--update"]);
+  await m.run({}, ["--update"]);
   const unit = await readFile(join(base, "manager", "systemd", "user", "dispand-runner.service"), "utf8");
   expect(unit).toContain(`Environment="CLAUDE_CONFIG_DIR=${join(base, "claude")}"`);
   expect(unit).toContain(`Environment="CODEX_HOME=${join(base, "codex")}"`);
@@ -217,7 +212,7 @@ test("native plugins require the local installer option and stay enabled through
   await m.run({}, ["--update", "--native-plugins"]);
   const enabled = await readFile(path, "utf8");
   expect(JSON.parse(enabled).pluginTargets).toBe("managed");
-  await m.run({ DISPAND_PAIRING_CODE: undefined }, ["--update"]);
+  await m.run({}, ["--update"]);
   expect(await readFile(path, "utf8")).toBe(enabled);
   expect(await m.pairs()).toHaveLength(1);
 });

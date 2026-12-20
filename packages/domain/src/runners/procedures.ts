@@ -5,11 +5,11 @@ import { z } from "zod";
 import { runners as runnersTable } from "../db/schema.ts";
 import type { Db } from "../db/client.ts";
 import type { Auth } from "../auth.ts";
-import { managerProcedure, memberProcedure } from "../rpc/context.ts";
+import { managerProcedure, memberProcedure, notJob } from "../rpc/context.ts";
 import { newId } from "../ids.ts";
 import { type RunnerHub, RunnerRequestFailed } from "./hub.ts";
 import { imageUpdate, pairCommand, runnerImage } from "./image.ts";
-import { createRunner, revokeRunner } from "./pairing.ts";
+import { approvePairing, findPairing, refusePairing, revokeRunner } from "./pairing.ts";
 import { moveProcedures } from "./move.ts";
 import { subscriptionProcedures } from "./subscriptions.ts";
 import { message } from "../messages/index.ts";
@@ -17,10 +17,9 @@ import { message } from "../messages/index.ts";
 const Name = z.string().trim().min(1).max(100);
 
 /**
- * How a manager sets up a machine before its runner exists: the command that pairs the container
- * runner with this server there (it asks for the code, which never goes in a command line), and the
- * runner image to run, built from this server's commit, with the commit of the setup files. The
- * pairing code comes from `create`, once the machine is up: it expires 15 minutes after.
+ * How a manager sets up a machine for a runner: the command that pairs the container runner with this
+ * server there (it shows a link to approve it in Dispand), and the runner image built from this server's
+ * commit, which the clouds' templates take, with the commit of the setup files.
  */
 function setupOf(context: { auth: Auth; commit?: string }) {
   // `ref`: where the setup files are read, the same commit as the image, so neither moves with `main`.
@@ -29,11 +28,21 @@ function setupOf(context: { auth: Auth; commit?: string }) {
 
 const setup = managerProcedure.handler(({ context }) => setupOf(context));
 
-/** A new runner: its pairing code, only in this answer, to the manager who created it, with its setup (`setup`). */
-const create = managerProcedure.input(z.object({ name: Name })).handler(async ({ input, context }) => {
-  const { runnerId, pairingCode } = await createRunner(context.db, context.actorId, input.name, context.access);
-  return { runnerId, pairingCode, ...setupOf(context) };
-});
+const Code = z.string().trim().min(1).max(32);
+
+/** The machine a pairing code finds, for the approval page: pending, or already approved in this workspace (`runnerId`). */
+const pairing = managerProcedure.input(z.object({ code: Code })).handler(({ input, context }) => findPairing(context.db, input.code, context.access));
+
+/** Approves the machine a pairing code finds into this workspace, as a runner named `name`. `enroll`: the approver's own subscription. */
+const approvePairingProcedure = managerProcedure
+  .use(notJob)
+  .input(z.object({ code: Code, name: Name, enroll: z.boolean().default(false) }))
+  .handler(({ input, context }) => approvePairing(context.db, context.actorId, input, context.access));
+
+const refusePairingProcedure = managerProcedure
+  .use(notJob)
+  .input(z.object({ code: Code }))
+  .handler(({ input, context }) => refusePairing(context.db, context.actorId, input.code, context.access));
 
 /**
  * A runner's kind, from its stored row: the container runner reports `sandboxed` at each hello. A
@@ -137,7 +146,9 @@ const installUpdate = managerProcedure.input(z.object({ runnerId: z.string() }))
 
 export const runners = {
   setup,
-  create,
+  pairing,
+  approvePairing: approvePairingProcedure,
+  refusePairing: refusePairingProcedure,
   list,
   update,
   revoke,

@@ -4,15 +4,14 @@ import { rpc, stem } from "./fixtures.ts";
 
 test("the chat picker on desktop and phone, without changing agent defaults", async ({ page }, testInfo) => {
   await page.goto("/assistant");
-  const runner = await rpc<{ pairingCode: string; runnerId: string }>(page, "runners/create", { name: "Picker workstation" });
-  const paired = await FakeRunner.pair(page, runner.pairingCode);
+  const paired = await FakeRunner.pair(page, "Picker workstation");
   const shoot = (name: string) => page.screenshot({ path: testInfo.outputPath(name + ".png"), animations: "disabled" });
   const tall = async (target: Locator) => expect((await target.boundingBox())!.height).toBeGreaterThanOrEqual(44);
   try {
     const cli = await rpc<{ id: string }>(page, "harnesses/create", {
       name: "Claude Code",
       kind: "claude-code",
-      runnerId: runner.runnerId,
+      runnerId: paired.runnerId,
       permissionMode: "default",
     });
     const writer = await rpc<{ id: string }>(page, "agents/create", {

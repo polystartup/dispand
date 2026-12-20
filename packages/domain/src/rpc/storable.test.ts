@@ -15,7 +15,7 @@ test("an input PostgreSQL can't store is refused before any query reads it, its 
   const context = await ownerContext();
   // A plain `z.string()` id or name: its query failed on the NUL, a 500.
   await expect(call(router.agents.get, { id: "agent_\u0000" }, { context })).rejects.toMatchObject(refused("id"));
-  await expect(call(router.runners.create, { name: "a\u0000b" }, { context })).rejects.toMatchObject(refused("name"));
+  await expect(call(router.runners.approvePairing, { code: "ABCD-EFGH", name: "a\u0000b" }, { context })).rejects.toMatchObject(refused("name"));
   // Deep in a free-form value, a key included (jsonb refuses a lone surrogate too), and before the
   // read that would find no such agent.
   const config = { kind: "poll" as const, toolId: "tool_x", action: "list", itemsPath: "", idPath: "id" };

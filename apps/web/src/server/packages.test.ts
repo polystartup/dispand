@@ -1,12 +1,11 @@
-import { createRunner, inScope, pair, SYSTEM } from "@dispand/domain";
-import { jobIdentity, launchedStep, ownerContext, recordScopes } from "@dispand/domain/test-support";
+import { inScope, SYSTEM } from "@dispand/domain";
+import { jobIdentity, pairIn, launchedStep, ownerContext, recordScopes } from "@dispand/domain/test-support";
 import { expect, test } from "vitest";
 import { handlePackage } from "./packages.ts";
 
 async function paired() {
   const { db, ownerId, organizationId, workspaceId } = await ownerContext();
-  const { pairingCode } = await createRunner(db, ownerId, "Workstation", { organizationId, workspaceId });
-  const { token } = await pair(db, pairingCode);
+  const { token } = await pairIn(db, ownerId, { organizationId, workspaceId });
   return { db, token };
 }
 
@@ -23,8 +22,7 @@ test("a runner's package request needs its token, and a package no session on it
 
 test("a runner's package request runs in the runner's scope on the guarded db, whatever scope it comes in", async () => {
   const { db, ownerId, organizationId, workspaceId } = await ownerContext();
-  const { pairingCode } = await createRunner(db, ownerId, "Workstation", { organizationId, workspaceId });
-  const { token } = await pair(db, pairingCode);
+  const { token } = await pairIn(db, ownerId, { organizationId, workspaceId });
   const recorder = await recordScopes(db);
   expect((await inScope({ workspaceId: "ws_other" }, () => handlePackage(get("skillpkg_x?session=ses_x", token), recorder.db, "skillpkg_x"))).status).toBe(404);
   expect(recorder.statements[0]!.scope).toBe(SYSTEM);
@@ -35,8 +33,7 @@ test("a runner's package request runs in the runner's scope on the guarded db, w
 test("a community package goes only to the session the request names, once that session was started steered", async () => {
   const context = await ownerContext();
   const { db, ownerId, organizationId, workspaceId } = context;
-  const { runnerId, pairingCode } = await createRunner(db, ownerId, "Workstation", { organizationId, workspaceId });
-  const { token } = await pair(db, pairingCode);
+  const { runnerId, token } = await pairIn(db, ownerId, { organizationId, workspaceId });
   const { runId, agentId } = await jobIdentity(context);
   const { id: stepId, sessionId } = await launchedStep(db, runId);
   // Its agent's harness and its session are on this runner.

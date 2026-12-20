@@ -20,9 +20,15 @@
   the router and the sources so that no procedure refuses a Job inline. A server whose people are created by another flow
   builds the app with `{ setup: false }`: `auth.setup` is then refused and `auth.status` says
   setup isn't needed, so the web app never shows the setup screen.
-- **Runners:** `runners.create` (owner) makes a runner and a single-use pairing code (8
-  characters, 15 minutes); the runner trades it at `POST /runner/pair` (public) for a token
-  (32 random bytes, stored as SHA-256). It then dials `/runner/ws` with
+- **Runners:** pairing is approved in the browser (`runners/pairing.ts`). The machine's `pair` sends its
+  name, OS, architecture, version and a random secret to `POST /runner/pair` (public; at most 1,000
+  pending requests), which keeps both hashed with the address it saw (`X-Real-IP`) and answers a short code
+  (8 characters, 10 minutes) and the link `/pair?code=…`. A manager opens it: `runners.pairing` shows the
+  machine, `runners.approvePairing` (manager, role read in the transaction that writes) creates the runner in
+  their workspace, `runners.refusePairing` ends the request. The machine collects with its secret alone at
+  `POST /runner/pair-collect` (public): 202 while pending, 403 once refused, then once its token (32 random
+  bytes, minted now, stored as SHA-256), the runner image built from the server's commit and, when the
+  approver asked for it, an enrollment challenge of theirs. The code only finds the request. It then dials `/runner/ws` with
   `Authorization: Bearer <token>` and `Dispand-Protocol: <version>` (`PROTOCOL_VERSION`, bumped by
   every change to the messages; a test fails on most changes to their schemas until `PROTOCOL_DIGEST`,
   beside it, is set again). The hub takes every version from `OLDEST_PROTOCOL_VERSION` (raised with a

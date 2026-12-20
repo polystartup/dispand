@@ -5,27 +5,14 @@ import { discoverModels } from "./models.ts";
 import { startUpdates } from "./updates.ts";
 import { execFile, spawn } from "node:child_process";
 import { homedir } from "node:os";
-import { accessSync, constants, existsSync, mkdirSync } from "node:fs";
+import { accessSync, constants, existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { delimiter, join, resolve } from "node:path";
 import { parseArgs, promisify } from "node:util";
 import pkg from "../package.json" with { type: "json" };
 import { createInterface } from "node:readline/promises";
 import { canonicalEntry, contentDigest } from "@dispand/runner-protocol/digest";
 import { checkPluginFiles, type FetchedPlugin, fetchPlugin, launchPluginServer } from "./plugin-servers.ts";
-import {
-  claudeEnv,
-  codexEnv,
-  configDir,
-  loadConfig,
-  PLUGIN_NAME,
-  loadToken,
-  machineConfigPaths,
-  preparePairing,
-  type RunnerConfig,
-  runnerStateDir,
-  serverUrl,
-  stateDir,
-} from "./config.ts";
+import { claudeEnv, codexEnv, configDir, loadConfig, PLUGIN_NAME, loadToken, machineConfigPaths, runnerStateDir, stateDir } from "./config.ts";
 import { callTool, credentialValues, discoverTool } from "./mcp.ts";
 import { PROXY_SPEC, PROXY_TOKEN, ProxySpec, runProxy } from "./mcp-proxy.ts";
 import { codexDenied } from "./boundary.ts";
@@ -39,10 +26,12 @@ import { NativePlugins } from "./plugins.ts";
 import { prepareSkillshare } from "./skillshare.ts";
 import { shutdown } from "./shutdown.ts";
 import { writeDurable } from "./durable.ts";
+import { ENROLLMENT_CHALLENGE, pairCommand } from "./pair.ts";
 import { refuseLaunch, workerImage } from "./image-gate.ts";
 import { ensureClaudeCode } from "./claude-code.ts";
 import { detectRuntime, type Launch, Sandbox } from "./sandbox/worker.ts";
 import { serveInWorker } from "./sandbox/plugins.ts";
+import { selfContainer } from "./sandbox/egress.ts";
 import { randomUUID } from "node:crypto";
 import { mkdir, rm } from "node:fs/promises";
 import {
@@ -62,15 +51,16 @@ import { ClaudeSubscription } from "./claude-personal.ts";
 const USAGE = `Usage:
   [DISPAND_MODEL_KEY=<key>] dispand-runner model-key [--config <dir>] anthropic|openai
     (without DISPAND_MODEL_KEY, the key is read from stdin; an empty key removes it)
-  [DISPAND_PAIRING_CODE=<code>] dispand-runner pair [--config <dir>] --server <url> --root <dir> [--root <dir>...]
-    (without DISPAND_PAIRING_CODE, the code is read from stdin)
+  [DISPAND_MACHINE_NAME=<name>] dispand-runner pair [--config <dir>] --server <url> --root <dir> [--root <dir>...]
+    (shows a link where a manager approves this machine in Dispand, then waits for the approval)
   dispand-runner run [--config <dir>]
   dispand-runner sign-in [--config <dir>] codex [-- <the CLI's login flags>]
     (Codex's own login, into the runner's supervisor-only store: run it on the machine, over SSH or its console)
   [DISPAND_CLAUDE_TOKEN=<token>] dispand-runner sign-in [--config <dir>] claude-code
     (stores the token \`claude setup-token\` printed in the supervisor-only store; without the variable, read from stdin)
   [DISPAND_ENROLLMENT_CHALLENGE=<challenge>] dispand-runner enroll [--config <dir>] codex|claude-code
-    (confirms Dispand's enrollment challenge on the running runner; without the variable, read from stdin)
+    (confirms Dispand's enrollment challenge on the running runner; without the variable, the one the
+    pairing's approval carried, else read from stdin)
   dispand-runner native-plugins [--config <dir>]
   dispand-runner allow-plugin [--config <dir>] <tool id> <name>@<digest>`;
 
@@ -107,60 +97,26 @@ async function secretInput(name: string, prompt: string): Promise<string> {
   return typed.trim();
 }
 
-async function pair(args: string[]) {
-  const { values } = parseArgs({
-    args,
-    options: { config: { type: "string" }, server: { type: "string" }, root: { type: "string", multiple: true } },
-  });
-  if (!values.server || !values.root?.length) fail(USAGE);
-  const code = await secretInput("DISPAND_PAIRING_CODE", "Pairing code: ");
-  if (!code) fail(USAGE);
-  let server: string;
+/** Where `pair` keeps what the server named at pairing: the runner image it runs, and any enrollment challenge. */
+
+/** The image this runner's own container runs, or undefined (not in a container, or no Docker). */
+async function ownImage(): Promise<string | undefined> {
   try {
-    server = serverUrl(values.server);
-  } catch (err) {
-    fail((err as Error).message);
-  }
-  const roots = values.root.map((root) => resolve(root));
-  const dir = values.config ? resolve(values.config) : configDir();
-  // A re-pair keeps what the machine's owner set by hand.
-  let kept: Pick<RunnerConfig, "allowBypass" | "mcpServers" | "pluginTargets" | "allowedPlugins" | "modelKeys"> = { allowBypass: false };
-  try {
-    const { allowBypass, mcpServers, pluginTargets, allowedPlugins, modelKeys } = loadConfig(join(dir, "config.json"));
-    kept = {
-      allowBypass,
-      ...(pluginTargets ? { pluginTargets } : {}),
-      ...(mcpServers ? { mcpServers } : {}),
-      ...(allowedPlugins ? { allowedPlugins } : {}),
-      ...(modelKeys ? { modelKeys } : {}),
-    };
+    const { stdout } = await promisify(execFile)("docker", ["inspect", "--format", "{{.Config.Image}}", await selfContainer()]);
+    return stdout.trim() || undefined;
   } catch {
-    // First pairing.
+    return undefined;
   }
-  // Every local check first: the code is single-use, so it is spent only once nothing else can fail here.
-  let pairing: ReturnType<typeof preparePairing>;
-  try {
-    pairing = preparePairing(dir, { server, roots, ...kept });
-  } catch (err) {
-    fail((err as Error).message);
-  }
-  let res: Response;
-  try {
-    res = await fetch(new URL("/runner/pair", server), {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ code }),
-    });
-  } catch (err) {
-    pairing.abort();
-    fail(`can't reach ${server}: ${(err as Error).message}`);
-  }
-  if (!res.ok) pairing.abort();
-  if (res.status === 401) fail("the pairing code is unknown, used or expired: create a new one in Dispand");
-  if (!res.ok) fail(`pairing failed: HTTP ${res.status}`);
-  const { runnerId, token } = (await res.json()) as { runnerId: string; token: string };
-  pairing.commit(token, runnerId);
-  console.log(`Paired as runner ${runnerId}. Config: ${join(dir, "config.json")}`); // NOSONAR: `commit` refused any id but [A-Za-z0-9_-]+
+}
+
+/**
+ * `pair`: asks the server to pair this machine, holding a secret it never shows, and prints the link
+ * where a manager approves it; then waits, collecting with the secret, until it is approved (the
+ * token is written), refused or expired.
+ */
+async function pair(args: string[]) {
+  // The lines logged hold only what `pair.ts` checked: a code of its pattern, our registry's image.
+  await pairCommand(args, { usage: USAGE, ownImage, log: (line) => console.log(line), stop: fail }); // NOSONAR
 }
 
 /**
@@ -309,7 +265,12 @@ async function enroll(args: string[]) {
   const [harness, ...extra] = positionals;
   if ((harness !== "codex" && harness !== "claude-code") || extra.length) fail(USAGE);
   const dir = values.config ? resolve(values.config) : configDir();
-  const challenge = await secretInput("DISPAND_ENROLLMENT_CHALLENGE", "Enrollment challenge: ");
+  // The one the pairing's approval carried, if any; else typed.
+  const stored = join(dir, ENROLLMENT_CHALLENGE);
+  const challenge =
+    process.env.DISPAND_ENROLLMENT_CHALLENGE === undefined && existsSync(stored)
+      ? readFileSync(stored, "utf8").trim()
+      : await secretInput("DISPAND_ENROLLMENT_CHALLENGE", "Enrollment challenge: ");
   if (!challenge) fail(USAGE);
   let answer: Awaited<ReturnType<typeof askControl>>;
   try {
@@ -317,6 +278,9 @@ async function enroll(args: string[]) {
   } catch {
     fail("can't reach the running runner: start it (`dispand-runner run`) and try again");
   }
+  // Spent once Dispand answered it, bound or refused (expired, another person's): the next try asks for a fresh
+  // one. Kept when it never reached Dispand (not signed in yet, not connected), to try again.
+  if (answer.ok || answer.spent) rmSync(stored, { force: true });
   if (!answer.ok) fail(answer.message);
   console.log(answer.message);
 }

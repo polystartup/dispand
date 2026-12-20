@@ -4,7 +4,7 @@ import { expect, test, vi } from "vitest";
 import { audit, harnesses, organizations, runners, user, workspaces } from "../db/schema.ts";
 import { forced } from "../db/test-support.ts";
 import { router } from "../rpc/router.ts";
-import { runnerWithClis, ownerContext, personContext } from "../runners/test-support.ts";
+import { addRunner, runnerWithClis, ownerContext, personContext } from "../runners/test-support.ts";
 import { onPostgres } from "../runners/test-tags.ts";
 import { SecretError } from "../secrets.ts";
 import { loadCloudHarness } from "./cloud.ts";
@@ -45,7 +45,7 @@ test("harness create, get, list, update, delete", async () => {
 
 test("creating or retargeting a CLI harness requires that runner to have detected the CLI", async () => {
   const { context, runnerId } = await setup();
-  const fresh = await call(router.runners.create, { name: "Fresh" }, { context });
+  const fresh = await addRunner(context, "Fresh");
   const codex = { ...fields, kind: "codex" } as const;
   await expect(call(router.harnesses.create, { ...codex, runnerId: fresh.runnerId }, { context })).rejects.toMatchObject({ code: "BAD_REQUEST" });
   await context.db
@@ -116,7 +116,7 @@ test("a revoked runner cannot be used for a new harness", async () => {
 
 test("a harness on a revoked runner can still be edited, but not moved to another revoked runner", async () => {
   const { context, runnerId } = await setup();
-  const other = await call(router.runners.create, { name: "Other" }, { context });
+  const other = await addRunner(context, "Other");
   const harness = await call(router.harnesses.create, { ...fields, runnerId }, { context });
   // runners.revoke refuses a runner a harness uses; this one was revoked before it did.
   await context.db.update(runners).set({ revokedAt: new Date(), tokenHash: null }).where(eq(runners.id, runnerId));
@@ -291,7 +291,7 @@ test("temperature on anthropic is refused; cloud rules", async () => {
   );
   expect(compatible).toMatchObject({ temperature: 0.2, apiKeySet: false });
   // A harness can't switch between CLI and cloud.
-  const { runnerId } = await call(router.runners.create, { name: "Box" }, { context });
+  const { runnerId } = await addRunner(context, "Box");
   await expect(call(router.harnesses.update, { ...fields, runnerId, id: compatible.id }, { context })).rejects.toMatchObject({
     code: "BAD_REQUEST",
   });

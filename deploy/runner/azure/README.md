@@ -13,9 +13,9 @@ to Dispand, so nothing else is open.
 ## Launch it
 
 Choose the button above, pick a resource group (a new one keeps the runner apart), and give
-your SSH public key, the addresses allowed to reach SSH (yours, as `<address>/32`) and the runner
-image Dispand names when you add a runner (`runnerImage`, built from its own commit; `latest` by
-default).
+your SSH public key and the addresses allowed to reach SSH (yours, as `<address>/32`). `runnerImage`
+pins a runner image if you want one (`latest` by default: pairing names the image built from your
+Dispand's commit).
 
 Or with the Azure CLI:
 

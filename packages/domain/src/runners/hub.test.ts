@@ -25,8 +25,7 @@ import { match, named, optional, owner, parse, shape, statement, statementOf, ty
 import { type NumberedInput, RunnerHub } from "./hub.ts";
 import { personalSwitch } from "./grants.ts";
 import { upgradeRunner } from "./upgrade.ts";
-import { pair } from "./pairing.ts";
-import { jobIdentity, ownerContext, personContext, pgliteClient, recordScopes } from "./test-support.ts";
+import { jobIdentity, ownerContext, pairRunner, personContext, pgliteClient, recordScopes } from "./test-support.ts";
 import { currentScope, inScope, SYSTEM } from "../db/scope.ts";
 import { ORGANIZATION_HEADER } from "../workspace/authorize.ts";
 
@@ -89,8 +88,7 @@ function received(hub: RunnerHub, runnerId: string, count: number): Promise<void
 
 async function pairedRunner() {
   const context = await ownerContext();
-  const { pairingCode } = await call(router.runners.create, { name: "Workstation" }, { context });
-  const { runnerId, token } = await pair(context.db, pairingCode);
+  const { runnerId, token } = await pairRunner(context, "Workstation");
   return { context, runnerId, token, url: await listen(context.hub) };
 }
 
@@ -172,8 +170,7 @@ test(
   { tags: ["pglite-only"] },
   async () => {
     const context = await ownerContext();
-    const { pairingCode } = await call(router.runners.create, { name: "Workstation" }, { context });
-    const { runnerId, token } = await pair(context.db, pairingCode);
+    const { runnerId, token } = await pairRunner(context, "Workstation");
     const recorder = await recordScopes(context.db);
     const hub = new RunnerHub(recorder.db);
     onTestFinished(() => hub.close());
@@ -864,8 +861,7 @@ test("a replaced connection's waiting messages are dropped, not kept on the runn
 
 test("close() closes every runner socket", async () => {
   const one = await pairedRunner();
-  const { pairingCode } = await call(router.runners.create, { name: "Laptop" }, { context: one.context });
-  const two = await pair(one.context.db, pairingCode);
+  const two = await pairRunner(one.context, "Laptop");
   const a = fakeRunner(one.url, one.token);
   const b = fakeRunner(one.url, two.token);
   await Promise.all([a.opened, b.opened]);
@@ -1407,8 +1403,7 @@ test("request fails at once for an offline runner, after its timeout, and when t
 
 test("a runner can't answer another runner's request", async () => {
   const a = await pairedRunner();
-  const { pairingCode } = await call(router.runners.create, { name: "Other" }, { context: a.context });
-  const other = await pair(a.context.db, pairingCode);
+  const other = await pairRunner(a.context, "Other");
   const ra = fakeRunner(a.url, a.token);
   const rb = fakeRunner(a.url, other.token);
   await Promise.all([ra.opened, rb.opened]);
@@ -1563,8 +1558,7 @@ test("a challenge replayed, expired or confirmed on another runner binds nothing
     .where(isNull(subscriptionChallenges.usedAt));
   expect(await confirm(expired.challenge)).toMatchObject({ error: expect.any(String) });
 
-  const { pairingCode } = await call(router.runners.create, { name: "Other" }, { context });
-  const other = await pair(context.db, pairingCode);
+  const other = await pairRunner(context, "Other");
   const otherRunner = fakeRunner(await listen(context.hub), other.token);
   await otherRunner.opened;
   otherRunner.send(signedIn(identityA));

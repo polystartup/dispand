@@ -164,7 +164,7 @@ test("the tools are exactly the data and configure ones, on tables, fields, rows
   for (const path of [
     "auth.setup",
     "auth.resetPassword",
-    "runners.create",
+    "runners.approvePairing",
     "tools.create",
     "tools.update",
     "tools.refresh",

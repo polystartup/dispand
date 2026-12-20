@@ -7,7 +7,7 @@ import { PLATFORM_TOOLS } from "../platform/tools.ts";
 import { refreshActions } from "../tools/store.ts";
 import { router } from "../rpc/router.ts";
 import { forced } from "../db/test-support.ts";
-import { runnerWithClis, asCli, harnessIn, ownerContext, recordingDb } from "../runners/test-support.ts";
+import { addRunner, runnerWithClis, asCli, harnessIn, ownerContext, recordingDb } from "../runners/test-support.ts";
 import { onPostgres } from "../runners/test-tags.ts";
 
 async function setup() {
@@ -249,7 +249,7 @@ test("tools.delete and skills.delete refused while an agent uses them", async ()
 
 test("runner tool on a cloud harness, or on another runner than the harness's, refused; a skill's required ones too", async () => {
   const { context, harness } = await setup();
-  const { runnerId: other } = await call(router.runners.create, { name: "Laptop" }, { context });
+  const { runnerId: other } = await addRunner(context, "Laptop");
   for (const [id, runnerId] of [
     ["tool_here", harness.runnerId],
     ["tool_there", other],
@@ -664,7 +664,7 @@ test("saving an agent past a CLI session's 20 runner tools names the ones that w
     leftOut: { skills: { max: 50, names: [] }, runnerTools: { max: 20, names: ["Tool 21"] } },
   });
   // A tool moved to another runner since doesn't reach its sessions: it isn't counted.
-  const { runnerId: other } = await call(router.runners.create, { name: "Laptop" }, { context });
+  const { runnerId: other } = await addRunner(context, "Laptop");
   await context.db.update(tools).set({ runnerId: other }).where(eq(tools.id, ids[0]!));
   expect(await call(router.agents.get, { id: fits.id }, { context })).not.toHaveProperty("leftOut");
   // A cloud harness gets no runner tool and no CLI session: nothing to warn about.

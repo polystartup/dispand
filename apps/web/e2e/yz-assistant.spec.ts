@@ -14,11 +14,10 @@ test.afterAll(() => runner?.close());
 
 test("a conversation started in the sidebar reaches its Job", async ({ page }) => {
   await openApp(page);
-  const created = await rpc<{ runnerId: string; pairingCode: string }>(page, "runners/create", { name: "Assistant box" });
-  runner = await FakeRunner.pair(page, created.pairingCode);
+  runner = await FakeRunner.pair(page, "Assistant box");
   const harness = await rpc<{ id: string }>(page, "harnesses/create", {
     name: "Claude on Assistant box",
-    runnerId: created.runnerId,
+    runnerId: runner.runnerId,
     kind: "claude-code",
     permissionMode: "default",
   });

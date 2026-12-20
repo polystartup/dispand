@@ -164,14 +164,12 @@
     "detectUnknown": "Le fournisseur n’a pas pu être joint."
   },
   "addRunner": {
-    "createFailed": "Impossible de créer le runner. Vérifiez le nom et réessayez.",
     "setupFailed": "Impossible de charger les étapes d’installation. Réessayez.",
     "name": "Nom du runner",
     "nameHint": "La machine qui exécutera Claude Code, par exemple son nom d’hôte.",
-    "create": "Ajouter le runner",
     "back": "Retour",
     "setUp": "1. Préparer une machine",
-    "imageText": "Chaque installation lance l’image du runner construite pour ce Dispand, <0>{{image}}</0>. Choisissez où va le runner :",
+    "targetText": "Choisissez où va le runner :",
     "target": "Où va le runner",
     "image": "Image du runner",
     "readme": "Plus de détails dans son README",
@@ -229,14 +227,11 @@
       "noButton": "Linode n’a pas de lien qui crée un Linode avec un user data : pas de bouton de déploiement."
     },
     "pair": "2. L’appairer",
-    "pairIntro": "Une fois la machine prête, nommez le runner pour obtenir son code d’appairage.",
-    "codeText": "Le code d’appairage ne sert qu’une fois et expire dans 15 minutes.",
-    "code": "Code d’appairage",
-    "pairText": "Lancez ceci sur la machine. La commande demande le code.",
+    "pairText": "Une fois la machine démarrée, lancez ceci dessus. La commande affiche un lien pour approuver le runner ici, en tant que gestionnaire de cet espace de travail.",
     "pairCommand": "Commande d’appairage",
     "modelKeyText": "Puis donnez-lui la clé du fournisseur qu’utilisent ses workers (anthropic ou openai ; la commande demande la clé), et redémarrez-le :",
     "modelKey": "Commande de la clé de modèle",
-    "waiting": "En attente de la connexion du runner…"
+    "waiting": "En attente d’un nouveau runner en ligne…"
   },
   "runnerSheet": {
     "refreshClis": "Actualiser les CLI",
@@ -377,5 +372,33 @@
     "wasReset": "remis à zéro à {{time}}",
     "reached": "Limite atteinte",
     "asOf": "mis à jour {{when}}"
+  },
+  "pairing": {
+    "title": "Approuver un runner",
+    "subtitle": "Une machine demande à rejoindre {{workspace}} comme runner.",
+    "managersOnly": "Seul un gestionnaire de {{workspace}} peut approuver un runner.",
+    "code": "Code",
+    "codeHint": "Saisissez le code affiché par la machine.",
+    "continue": "Continuer",
+    "notFound": "Ce code est inconnu ou a expiré. Relancez la commande pair sur la machine pour en obtenir un nouveau.",
+    "checkCode": "Vérifiez que la machine affiche ce code.",
+    "machine": "La machine",
+    "machineName": "Nom",
+    "system": "Système",
+    "version": "Version du runner",
+    "address": "Adresse",
+    "noAddress": "Inconnue",
+    "trust": "Le nom et le système sont ce que la machine dit d’elle-même. L’adresse est celle que Dispand a vue.",
+    "enroll": "Utiliser mon abonnement sur ce runner",
+    "enrollDetail": "Votre propre abonnement Codex ou Claude exécute votre propre travail sur ce runner. Après votre connexion sur la machine, il s’inscrit sans code à saisir.",
+    "onlyYours": "N’approuvez qu’une machine que vous avez installée. Une fois approuvée, elle exécute les Jobs et les chats de cet espace de travail qui la choisissent.",
+    "approve": "Approuver",
+    "refuse": "Refuser",
+    "approveFailed": "Impossible d’approuver le runner. Réessayez.",
+    "refuseFailed": "Impossible de refuser la demande. Réessayez.",
+    "refused": "Refusé. La machine n’a pas été ajoutée.",
+    "connecting": "Approuvé. Le runner se connecte…",
+    "online": "{{name}} est en ligne.",
+    "open": "Ouvrir le runner"
   }
 }

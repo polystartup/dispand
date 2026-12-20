@@ -1046,7 +1046,9 @@ export const NOT_TOOLS: string[] = [
   "agents.people",
   // Runners and their pairing, harnesses and their keys.
   "runners.setup",
-  "runners.create",
+  "runners.pairing",
+  "runners.approvePairing",
+  "runners.refusePairing",
   "runners.list",
   "runners.update",
   "runners.refreshClis",

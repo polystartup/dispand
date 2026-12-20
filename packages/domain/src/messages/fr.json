@@ -711,6 +711,7 @@
     }
   },
   "runners": {
+    "pairingNotFound": "Ce code est inconnu ou a expiré. Relancez la commande pair sur la machine pour en obtenir un nouveau.",
     "usedByHarness": "Un harnais utilise ce runner.",
     "subscriptionNotFound": "Vous n’avez pas cet abonnement sur ce runner.",
     "nativeOwnerOnly": "L’installation native exige une session de propriétaire.",

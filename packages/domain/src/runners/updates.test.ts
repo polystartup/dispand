@@ -3,7 +3,7 @@ import { call } from "@orpc/server";
 import { afterEach, expect, test, vi } from "vitest";
 import { organizations, runners, user, workspaces } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
-import { ownerContext } from "./test-support.ts";
+import { addRunner, ownerContext } from "./test-support.ts";
 import { RunnerUpdates } from "./updates.ts";
 
 afterEach(() => {
@@ -50,7 +50,7 @@ test("failure permits an explicit retry, and stale or undelivered requests never
 
 test("only a manager of the runner's workspace can request an update, even without a session socket", async () => {
   const context = await ownerContext();
-  const { runnerId } = await call(router.runners.create, { name: "Workstation" }, { context });
+  const { runnerId } = await addRunner(context, "Workstation");
   context.hub.updates.buildId = "new";
   await context.hub.updates.poll(runnerId, "old", false);
   expect(context.hub.isOnline(runnerId)).toBe(false);

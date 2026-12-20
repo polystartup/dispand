@@ -1,6 +1,7 @@
 // The install and the people the load runs as: an owner and members of its one workspace, runners
 // with a Claude Code harness each, chat agents, schedule and poll triggers; then each chat's loop
 // and each person's open streams and page reads.
+import { randomBytes } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 import { type Api, benchIp, client, type Person, signIn, type Timing } from "./api.ts";
 import { type Pace, POLL_ACTION, POLL_TOOL, SimRunner, type Turn } from "./runner.ts";
@@ -108,13 +109,18 @@ export class Load {
     };
     const created: string[] = [];
     for (let r = 0; r < this.shape.runners; r++) {
-      const { runnerId, pairingCode } = await api.runners.create({ name: `Runner ${r}` });
-      const res = await fetch(`${this.base}/runner/pair`, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ code: pairingCode }),
-      });
-      if (!res.ok) throw new Error(`pairing failed: HTTP ${res.status}`);
+      // Paired as `dispand-runner pair` does: asked with a secret, approved by the owner, collected with the secret.
+      const secret = randomBytes(32).toString("base64url");
+      const post = (path: string, body: unknown) =>
+        // the bench's own target, given on its command line (a Semgrep SSRF false positive)
+        // nosemgrep
+        fetch(`${this.base}${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+      const asked = await post("/runner/pair", { secret, machine: { name: `bench-${r}`, os: "linux", arch: "x64", version: "0.0.0-bench" } });
+      if (asked.status !== 201) throw new Error(`pairing request failed: HTTP ${asked.status}`);
+      const { code } = (await asked.json()) as { code: string };
+      const { runnerId } = await api.runners.approvePairing({ code, name: `Runner ${r}` });
+      const res = await post("/runner/pair-collect", { secret });
+      if (res.status !== 200) throw new Error(`pairing failed: HTTP ${res.status}`);
       const { token } = (await res.json()) as { token: string };
       this.runners.push(new SimRunner(this.base, token, this.shape.pace, hooks));
       created.push(runnerId);

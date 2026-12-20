@@ -370,7 +370,12 @@ export class Subscriptions {
    * Confirms Dispand's enrollment `challenge` with the identity signed in now, through `send` (the
    * runner's connection), and answers with what the person reads. The challenge is never kept.
    */
-  async enroll(harness: string, challenge: string, send: (msg: Enroll) => boolean, timeoutMs = 30_000): Promise<{ ok: boolean; message: string }> {
+  async enroll(
+    harness: string,
+    challenge: string,
+    send: (msg: Enroll) => boolean,
+    timeoutMs = 30_000,
+  ): Promise<{ ok: boolean; message: string; spent?: boolean }> {
     if (harness !== "codex" && harness !== "claude-code") return { ok: false, message: "only Codex and Claude Code subscriptions can be enrolled" };
     const which: Harness = harness;
     const name = NAMES[which];
@@ -379,9 +384,9 @@ export class Subscriptions {
     if (status.signInNeeded) return { ok: false, message: `this ${name} sign-in can no longer serve: run \`dispand-runner sign-in ${harness}\` again first` };
     const askId = randomUUID();
     const parsed = RunnerToServer.safeParse({ type: "subscription.enroll", askId, harness, identity: status.identity, challenge });
-    if (!parsed.success) return { ok: false, message: "that isn't an enrollment challenge from Dispand" };
+    if (!parsed.success) return { ok: false, message: "that isn't an enrollment challenge from Dispand", spent: true };
     return new Promise((resolve) => {
-      const done = (answer: { ok: boolean; message: string }) => {
+      const done = (answer: { ok: boolean; message: string; spent?: boolean }) => {
         clearTimeout(timer);
         this.asks.delete(askId);
         resolve(answer);
@@ -398,13 +403,13 @@ export class Subscriptions {
               JSON.stringify({ enrollmentId: reply.enrollmentId, identity: status.identity } satisfies Enrollment),
             );
           } catch {
-            return done({ ok: false, message: "Dispand bound the enrollment, but this runner couldn't record it: enroll again" });
+            return done({ ok: false, message: "Dispand bound the enrollment, but this runner couldn't record it: enroll again", spent: true });
           }
         }
         done(
           reply.enrollmentId
             ? { ok: true, message: `Enrolled: Dispand bound this ${name} subscription (enrollment ${plain(reply.enrollmentId)}).` }
-            : { ok: false, message: `Dispand bound nothing: ${plain(reply.error ?? "no reason given")}` },
+            : { ok: false, message: `Dispand bound nothing: ${plain(reply.error ?? "no reason given")}`, spent: true },
         );
       });
       if (!send(parsed.data as Enroll)) done({ ok: false, message: "the runner isn't connected to Dispand: try again once it is" });

@@ -14,12 +14,11 @@ test.afterAll(() => runner?.close());
 
 test("a Job chat completes without asking the owner to confirm empty outputs", async ({ page }) => {
   await openApp(page);
-  const created = await rpc<{ runnerId: string; pairingCode: string }>(page, "runners/create", { name: "Completion box" });
-  const local = await FakeRunner.pair(page, created.pairingCode);
+  const local = await FakeRunner.pair(page, "Completion box");
   try {
     const harness = await rpc<{ id: string }>(page, "harnesses/create", {
       name: "Completion harness",
-      runnerId: created.runnerId,
+      runnerId: local.runnerId,
       kind: "claude-code",
       permissionMode: "default",
     });
@@ -52,11 +51,10 @@ test("a Job chat completes without asking the owner to confirm empty outputs", a
 test("a chat widget on a page: inline question, confirmation, then the next step's result", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 1000 });
   await openApp(page);
-  const created = await rpc<{ runnerId: string; pairingCode: string }>(page, "runners/create", { name: "Journey box" });
-  runner = await FakeRunner.pair(page, created.pairingCode);
+  runner = await FakeRunner.pair(page, "Journey box");
   const harness = await rpc<{ id: string }>(page, "harnesses/create", {
     name: "Claude on Journey box",
-    runnerId: created.runnerId,
+    runnerId: runner.runnerId,
     kind: "claude-code",
     permissionMode: "default",
   });
@@ -260,13 +258,12 @@ test("a chat widget on a page: inline question, confirmation, then the next step
 test("a finished Job chat continues in the same conversation after the former process exits", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 1000 });
   await openApp(page);
-  const created = await rpc<{ runnerId: string; pairingCode: string }>(page, "runners/create", { name: "Continuation box" });
-  const local = await FakeRunner.pair(page, created.pairingCode);
+  const local = await FakeRunner.pair(page, "Continuation box");
   const ownPage = await rpc<{ id: string }>(page, "pages/create", { title: "Continue a conversation" });
   try {
     const harness = await rpc<{ id: string }>(page, "harnesses/create", {
       name: "Continuation harness",
-      runnerId: created.runnerId,
+      runnerId: local.runnerId,
       kind: "claude-code",
       permissionMode: "default",
     });

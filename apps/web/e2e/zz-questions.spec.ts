@@ -11,11 +11,10 @@ test.afterAll(() => runner?.close());
 
 test("questions of three kinds reach the Inbox and the answers reach their sessions", async ({ page }) => {
   await openApp(page);
-  const created = await rpc<{ runnerId: string; pairingCode: string }>(page, "runners/create", { name: "Asker" });
-  runner = await FakeRunner.pair(page, created.pairingCode.toLowerCase());
+  runner = await FakeRunner.pair(page, "Asker");
   const harness = await rpc<{ id: string }>(page, "harnesses/create", {
     name: "Claude on Asker",
-    runnerId: created.runnerId,
+    runnerId: runner.runnerId,
     kind: "claude-code",
     permissionMode: "default",
   });
@@ -111,10 +110,9 @@ test("questions of three kinds reach the Inbox and the answers reach their sessi
 
 test("tool approvals offer run-only and future-run memory and deliver the selected scope", async ({ page }) => {
   await openApp(page);
-  const created = await rpc<{ runnerId: string; pairingCode: string }>(page, "runners/create", { name: "Mail test" });
-  const local = await FakeRunner.pair(page, created.pairingCode, { claude: "2.1.248" }, ["mail"]);
+  const local = await FakeRunner.pair(page, "Mail test", { claude: "2.1.248" }, ["mail"]);
   try {
-    const pending = rpc<{ id: string }>(page, "tools/create", { kind: "runner", name: "Mail", runnerId: created.runnerId, runnerTool: "mail" });
+    const pending = rpc<{ id: string }>(page, "tools/create", { kind: "runner", name: "Mail", runnerId: local.runnerId, runnerTool: "mail" });
     const discovery = await local.waitFor("tool.discover");
     local.reply({
       type: "tool.discovered",
@@ -124,7 +122,7 @@ test("tool approvals offer run-only and future-run memory and deliver the select
     const tool = await pending;
     const harness = await rpc<{ id: string }>(page, "harnesses/create", {
       name: "Mail harness",
-      runnerId: created.runnerId,
+      runnerId: local.runnerId,
       kind: "claude-code",
       permissionMode: "default",
     });
@@ -170,12 +168,11 @@ test("tool approvals offer run-only and future-run memory and deliver the select
 
 test("Codex native approvals remember Allow and keep Deny on the current call", async ({ page }) => {
   await openApp(page);
-  const created = await rpc<{ runnerId: string; pairingCode: string }>(page, "runners/create", { name: "Native test" });
-  const local = await FakeRunner.pair(page, created.pairingCode, { codex: { version: "0.167.0", signedIn: true } });
+  const local = await FakeRunner.pair(page, "Native test", { codex: { version: "0.167.0", signedIn: true } });
   try {
     const harness = await rpc<{ id: string }>(page, "harnesses/create", {
       name: "Native Codex",
-      runnerId: created.runnerId,
+      runnerId: local.runnerId,
       kind: "codex",
       permissionMode: "default",
     });

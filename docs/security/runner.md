@@ -1,14 +1,29 @@
 # The server and a runner
 
+- **Pairing is approved in the browser, and only the machine's own secret collects it.** `dispand-runner
+  pair` sends `POST /runner/pair` (public) the machine's name, OS, architecture and runner version and a
+  secret of 32 random bytes it never shows; the server keeps the secret's SHA-256 and the address it saw
+  (`X-Real-IP`), and answers a short code (8 characters, SHA-256 at rest) and the link `/pair?code=…`.
+  The code is not a secret: it is printed, put in a link and shown in the browser, and it only finds the
+  request. A manager of the workspace opens the link, sees the machine and approves it into that
+  workspace (`runners.approvePairing`, their role read in the transaction that writes), or refuses it.
+  Only `POST /runner/pair-collect` with the secret then gets the runner's token, minted at that moment,
+  the server's runner image tag and, if the approver chose it, an enrollment challenge of the approver's;
+  once, within 10 minutes of the approval. Unknown, expired and collected secrets get the same 401; a
+  request expires 10 minutes after it was made; at most 1,000 requests wait at once, and 5 from one address (`X-Real-IP`), and a refused one frees its place (429 past either). The request is written in no workspace and outside SYSTEM, which only reads it.
+  Both endpoints read at most 2 KiB of body (413 past it) and make no span. **The risk we accept:**
+  someone who gets a manager to approve their code has a runner in that workspace, which then runs the
+  Jobs and chats that pick it. The approval page shows what the machine says about itself (name, OS,
+  version), which an attacker chooses, beside the address Dispand saw, which they don't, and says so;
+  only a manager approves, never a member or a Job, and a runner approved by mistake is revoked like any
+  other. The runner keeps the image tag only when it names `ghcr.io/polystartup/dispand-runner`, and
+  runs nothing from it: it only says when its own container runs another image.
 - **Runners authenticate with a revocable token**, never a session. The token (32 random
-  bytes) is shown once to the runner and stored as SHA-256; a pairing code is single-use,
-  expires after 15 minutes and is stored as SHA-256 too. `POST /runner/pair` is public and
-  answers the same 401 for unknown, used and expired codes, and reads at most 1 KiB of body
-  (413 past it); every request body is capped at 1 MiB by the production server (11 MiB for
+  bytes) is shown once to the runner and stored as SHA-256. Every request body is capped at 1 MiB by the production server (11 MiB for
   `files.upload`, `files.hold`, `skills.create` and `skills.update`, and up to 20 files of 10 MiB in base64 for `/mcp/job/files`; a chunked body without a length is refused with 411). A runner is bound to its workspace before pairing.
   CLI job placement and runner access to job attachments and agent skills check this binding.
   An upgrade with conflicting legacy runner placement waits for an explicit database administrator
-  assignment. Existing bearer tokens and pairing codes keep their values.
+  assignment. Existing bearer tokens keep their values.
   Revoking a runner clears its token
   and closes its connection, and an upgrade still in flight is refused. The runner then ends its
   sessions and stops their CLIs (closed as revoked, 4001, or refused at a reconnect, 401) rather
@@ -25,9 +40,8 @@
   dropping them. Numbers come from the server only; the runner refuses an input past the next one
   it lacks by closing the connection, so nothing is taken out of order. An input sent again is
   checked as on its first send and built from its rows at that moment: no frame is stored, and a
-  Job's token stays sealed at rest. The pairing code travels in the environment
-  (`DISPAND_PAIRING_CODE`), never in a command line other local users could read. Tokens
-  and codes are never logged, and logs carry no error text, only its kind and
+  Job's token stays sealed at rest. The pairing secret is never printed, and never in a command line
+  other local users could read. Tokens, secrets and codes are never logged, and logs carry no error text, only its kind and
   Postgres code.
 - **The runner does not trust the server blindly.** Its config on the machine, which the
   server can't change, decides where sessions may run: only in fresh per-run folders the runner creates,
