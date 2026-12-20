@@ -75,7 +75,7 @@ function QueuedMessage({ queued, onEdit, steering }: Props) {
                 void save();
               }
             }}
-            className="w-full resize-none rounded-lg border border-line bg-surface px-2 py-1 text-base text-fg outline-none sm:text-[15px] focus:border-accent"
+            className="w-full resize-none rounded-lg border border-input bg-surface px-2 py-1 text-base text-fg sm:text-[15px]"
           />
         )}
         <span className={`text-[12px] ${failed ? "text-danger" : "text-muted"}`}>

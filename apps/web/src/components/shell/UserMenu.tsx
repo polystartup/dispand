@@ -42,7 +42,7 @@ function ShellEntries({ workspace, person }: { workspace: ShellWorkspace | undef
   if (!Place || !workspace) return null;
   return (
     <ShellPlace fallback={() => null}>
-      <div className="my-1 border-t border-line pt-1 empty:hidden">
+      <div className="mt-2 empty:hidden">
         <Place workspace={workspace} person={person} Item={ShellItem} t={t} />
       </div>
     </ShellPlace>

@@ -11,7 +11,7 @@ export function NewVersionNotice() {
   return (
     <div
       role="status"
-      className="fixed inset-x-4 bottom-4 z-50 mx-auto flex max-w-md items-center justify-between gap-3 rounded-xl border border-line bg-surface p-3 text-[14px] shadow-lg"
+      className="fixed inset-x-4 bottom-4 z-50 mx-auto flex max-w-md items-center justify-between gap-3 rounded-xl bg-surface p-3 text-[14px] shadow-pop"
     >
       <span>{t("newVersion.message")}</span>
       <Button size="sm" onClick={() => location.reload()}>

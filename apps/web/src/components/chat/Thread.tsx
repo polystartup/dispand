@@ -651,7 +651,7 @@ function ChatThreadView({
                 </ThreadPrimitive.ScrollToBottom>
                 {composer}
                 {canDraft && composer && (
-                  <SelectionToolbarPrimitive.Root className="z-50 rounded-lg border border-line bg-surface p-1 shadow-md">
+                  <SelectionToolbarPrimitive.Root className="z-50 rounded-xl bg-surface p-1 shadow-pop">
                     <SelectionToolbarPrimitive.Quote className="flex min-h-11 items-center gap-2 rounded px-3 py-2 text-sm text-fg hover:bg-hover focus-visible:outline-2 focus-visible:outline-accent">
                       <Quote size={16} aria-hidden />
                       {t("quoteReply")}
