@@ -7,8 +7,8 @@ A runner is a machine that runs your agents. On a Mac, one command makes a VM fo
 and pairs it with your workspace. You need Node.js 26 or later, and a manager of the
 workspace to approve the runner.
 
-1. In a terminal, run `npx dispand runner --server https://your-dispand-address`,
-   with the address you open Dispand at. Leave out `--server` and the command asks for it.
+1. In a terminal, run `npx dispand runner --server https://dispand.example.com`,
+   with the address you open Dispand at in place of `dispand.example.com`. Leave out `--server` and the command asks for it.
 2. Choose where the runner goes. On a Mac with Apple silicon, a Tart VM is recommended;
    Multipass also works. If the tool is missing, the command offers to install it with
    Homebrew.
@@ -27,4 +27,4 @@ To add a second runner, run the command again with `--name` and another VM name.
 VM of that name already exists, the command stops and tells you how to remove it.
 
 If a step after the approval stops, the runner is still paired. The terminal shows the
-two commands that set its key and restart it.
+two commands that set its key, typed hidden, and restart it.

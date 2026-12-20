@@ -105,8 +105,8 @@ test("a key step that fails after the approval says the runner is paired, and ho
     [
       "Setting the key failed (tart exec).",
       "The runner box is paired. To finish, set its key and restart it:",
-      "  tart exec -i -t box sudo docker exec -it dispand-runner dispand-runner model-key openai",
-      "  tart exec -i -t box sudo docker restart dispand-runner",
+      `  printf 'Key: '; read -rs KEY; echo; printf '%s\\n' "$KEY" | tart exec -i box sudo docker exec -i dispand-runner dispand-runner model-key openai; unset KEY`,
+      "  tart exec box sudo docker restart dispand-runner",
     ].join("\n"),
   );
 });

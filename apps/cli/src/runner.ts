@@ -125,8 +125,8 @@ export async function addRunner(
   );
 
   // Paired now: a step that stops from here says how to finish by hand, on the same VM.
-  // Typed by the person: Tart's exec needs -t for the hidden prompt; Multipass gives a terminal on its own.
-  const shown = (command: string) => (tool === "tart" ? `tart exec -i -t ${name} sudo ${command}` : `multipass exec ${name} -- sudo ${command}`);
+  // Run by the person: the key is read silently by their shell and piped in, as above (the runner's own prompt echoes).
+  const shown = (command: string[], stdin = false) => inVm(tool, name, command, stdin).flat().join(" ");
   let provider = "anthropic";
   try {
     provider = (await io.ask("Which provider key do its workers use: anthropic, openai, or none for now? [anthropic] ")).trim().toLowerCase() || "anthropic";
@@ -145,8 +145,8 @@ export async function addRunner(
       [
         err.message,
         `The runner ${name} is paired. To finish, set its key and restart it:`,
-        `  ${shown(`docker exec -it dispand-runner dispand-runner model-key ${provider === "openai" ? provider : "anthropic"}`)}`,
-        `  ${shown("docker restart dispand-runner")}`,
+        `  printf 'Key: '; read -rs KEY; echo; printf '%s\\n' "$KEY" | ${shown(["docker", "exec", "-i", "dispand-runner", "dispand-runner", "model-key", provider === "openai" ? provider : "anthropic"], true)}; unset KEY`,
+        `  ${shown(["docker", "restart", "dispand-runner"])}`,
       ].join("\n"),
     );
   }
