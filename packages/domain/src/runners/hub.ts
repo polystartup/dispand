@@ -89,8 +89,6 @@ type CommandsRequest = Extract<ServerToRunner, { type: "commands.request" }>;
 type CommandsReply = Extract<RunnerToServer, { type: "commands.replied" }>;
 type ModelsRequest = Extract<ServerToRunner, { type: "models.request" }>;
 type ModelsReply = Extract<RunnerToServer, { type: "models.replied" }>;
-type PluginRequest = Extract<ServerToRunner, { type: "plugin.request" }>;
-type PluginReply = Extract<RunnerToServer, { type: "plugin.replied" }>;
 type Discover = Extract<ServerToRunner, { type: "tool.discover" }>;
 type Discovered = Extract<RunnerToServer, { type: "tool.discovered" }>;
 type Call = Extract<ServerToRunner, { type: "tool.call" }>;
@@ -409,26 +407,6 @@ export class RunnerHub {
         span.end();
         counts.counter("dispand.runner.model_lists").add(1, { "dispand.result": result });
         emitLog("runners", result === "ok" ? "info" : "warn", "model discovery completed", { "dispand.runner.id": runnerId, "dispand.result": result });
-      }
-    });
-  }
-
-  /** Native plugin operations are never replayed after a disconnect or timeout. */
-  plugins(runnerId: string, msg: PluginRequest): Promise<PluginReply> {
-    return traces.startActiveSpan("runner.plugins", { attributes: { "dispand.runner.id": runnerId } }, async (span) => {
-      let result = "failed";
-      try {
-        const reply = (await this.ask(runnerId, msg, 135_000)) as PluginReply;
-        result = reply.report.error ? "error" : "ok";
-        return reply;
-      } catch (err) {
-        recordError(span, errorKind(err));
-        throw err;
-      } finally {
-        span.setAttribute("dispand.result", result);
-        span.end();
-        counts.counter("dispand.runner.plugin_operations").add(1, { "dispand.result": result });
-        emitLog("runners", result === "ok" ? "info" : "warn", "native plugin operation completed", { "dispand.runner.id": runnerId, "dispand.result": result });
       }
     });
   }

@@ -16,8 +16,10 @@ vi.mock("@tanstack/react-router", () => ({
     params,
     search,
     onClick,
+    className,
     children,
   }: {
+    className?: string;
     to: string;
     params?: { pageId: string };
     search?: { run: string };
@@ -25,6 +27,7 @@ vi.mock("@tanstack/react-router", () => ({
     children: React.ReactNode;
   }) => (
     <a
+      className={className}
       href={(params ? to.replace("$pageId", params.pageId) : to) + (search ? `?run=${search.run}` : "")}
       onClick={(event) => {
         // jsdom doesn't navigate.
@@ -100,3 +103,30 @@ test.each([
     expect(sessions.get("assistant:other", { runId: null, onRunStarted: () => {} })).toBe(other);
   },
 );
+
+test("a page pinned while the sidebar is shown opens its space; those pinned before it loaded just show", async () => {
+  const page = { built: false, builtBy: null, builtById: null } as const;
+  fake.pages.list.mockResolvedValue([{ ...page, id: "page_1", title: "Weekly report", pinnedAt: new Date("2026-12-01") }]);
+  fake.questions.count.mockResolvedValue({ count: 0 });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <I18nextProvider i18n={createI18n("en")}>
+      <QueryClientProvider client={client}>
+        <ChatSessionsContext.Provider value={new ChatSessions()}>
+          <Sidebar user={{ name: "Ada", email: "ada@example.com", language: "en" }} onNavigate={() => {}} onSearch={() => {}} />
+        </ChatSessionsContext.Provider>
+      </QueryClientProvider>
+    </I18nextProvider>,
+  );
+  const nav = within(screen.getByRole("navigation"));
+  expect((await nav.findByRole("link", { name: "Weekly report" })).className).not.toContain("row-open");
+  fake.pages.list.mockResolvedValue([
+    { ...page, id: "page_1", title: "Weekly report", pinnedAt: new Date("2026-12-01") },
+    { ...page, id: "page_2", title: "Editorial calendar", pinnedAt: new Date("2026-12-02") },
+  ]);
+  await client.invalidateQueries();
+  const added = await nav.findByRole("link", { name: "Editorial calendar" });
+  // With reduced motion, the row is simply there.
+  expect(added.className).toContain("motion-safe:animate-[row-open_230ms");
+  expect(nav.getByRole("link", { name: "Weekly report" }).className).not.toContain("row-open");
+});

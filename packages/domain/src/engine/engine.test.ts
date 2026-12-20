@@ -34,8 +34,8 @@ import {
   workflows,
 } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
-import { createRunner, pair } from "../runners/pairing.ts";
-import { runnerWithClis, asCli, launchedStep, ownerContext, inDataBlock, recordingHub } from "../runners/test-support.ts";
+import { approvePairing, collectPairing, requestPairing } from "../runners/pairing.ts";
+import { addRunner, runnerWithClis, asCli, launchedStep, ownerContext, inDataBlock, recordingHub } from "../runners/test-support.ts";
 import type { ArgValue } from "../tools/arguments.ts";
 import type { ToolExecutor } from "../tools/executor.ts";
 import { toolMark } from "../tools/store.ts";
@@ -1794,8 +1794,16 @@ test("a job cannot dispatch to the same owner's runner in another workspace", as
   await engine.idle();
   expect(adapter.starts).toHaveLength(0);
 
-  const selected = await createRunner(context.db, context.ownerId, "Second machine", { organizationId: context.organizationId, workspaceId: "sibling" });
-  const paired = await pair(context.db, selected.pairingCode);
+  const secret = "s".repeat(43);
+  const { code } = await requestPairing(context.db, secret, { name: "box", os: "linux", arch: "x64", version: "0" }, null);
+  await approvePairing(
+    context.db,
+    context.ownerId,
+    { code, name: "Second machine", enroll: false },
+    { organizationId: context.organizationId, workspaceId: "sibling" },
+  );
+  const paired = await collectPairing(context.db, secret);
+  if (paired.status !== "paired") throw new Error("not paired");
   // The agent's harness and runner of its own workspace.
   await context.db.update(harnessesTable).set({ runnerId: paired.runnerId, workspaceId: "sibling" }).where(eq(harnessesTable.id, harness.id));
   const next = await engine.startJob(triggerId, context.ownerId);
@@ -3032,7 +3040,7 @@ test("a workflow step's CLI start carries its agent's skills and runner tools to
 test("a tool of another runner than the harness's is not sent", async () => {
   const { context, engine, workflow, harness, starts } = await toolingSetup();
   // The harness moved to another runner since the tool was attached.
-  const other = await call(router.runners.create, { name: "Laptop" }, { context });
+  const other = await addRunner(context, "Laptop");
   await context.db.update(harnessesTable).set({ runnerId: other.runnerId }).where(eq(harnessesTable.id, harness.id));
   await engine.startRun(workflow.id);
   await vi.waitFor(() => expect(starts()).toHaveLength(1));
@@ -3058,7 +3066,7 @@ test("a resume carries the tooling as it is then", async () => {
   expect(JSON.stringify(step!.start)).not.toMatch(/review|fetch/);
 });
 
-test("a start only carries the skill packages its runner may fetch", async () => {
+test("a Job whose agent moved to another runner still starts with its skill where it runs, and that runner is served it for that session only", async () => {
   const { context, engine, agent, packageId, withTooling, runnerId, starts } = await toolingSetup();
   const trigger = await call(
     router.triggers.create,
@@ -3066,11 +3074,11 @@ test("a start only carries the skill packages its runner may fetch", async () =>
     { context },
   );
   // The Job is created, then its agent moves to a harness on another runner: the Job still
-  // starts on the runner of its snapshot's harness, which is no longer served the package.
+  // starts on the runner of its snapshot's harness, with the skill its run holds.
   const runId = await engine.db.transaction((tx) =>
     engine.createJob(tx, { ownerId: context.ownerId, agentId: agent.id, triggerId: trigger.id, cause: { kind: "user", depth: 0 }, firing: { type: "manual" } }),
   );
-  expect(await packageForRunner(context.db, runnerId, packageId)).not.toBeNull();
+  expect(await packageForRunner(context.db, runnerId, packageId, "ses_none")).toBeNull();
   const other = await runnerWithClis(context, "Laptop");
   const elsewhere = await call(
     router.harnesses.create,
@@ -3078,10 +3086,11 @@ test("a start only carries the skill packages its runner may fetch", async () =>
     { context },
   );
   await call(router.agents.update, { ...withTooling, harnessId: elsewhere.id, toolIds: ["tool_gh"] }, { context });
-  expect(await packageForRunner(context.db, runnerId, packageId)).toBeNull();
   await engine.continueRun(runId);
   await vi.waitFor(() => expect(starts()).toHaveLength(1));
-  expect(starts()[0]).toMatchObject({ skills: [], mcpServers: [] });
+  expect(starts()[0]).toMatchObject({ skills: [{ packageId }] });
+  expect(await packageForRunner(context.db, runnerId, packageId, starts()[0]!.sessionId)).not.toBeNull();
+  expect(await packageForRunner(context.db, other.runnerId, packageId, starts()[0]!.sessionId)).toBeNull();
 });
 
 test("a Job's CLI session start names the actions that run unasked, at most 500; a workflow run's names none", async () => {

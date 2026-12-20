@@ -257,7 +257,8 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
 ### [The server and a runner](docs/security/runner.md)
 
 - **Runners authenticate with a revocable token**, never a session; a revoked runner ends its sessions.
-  [`pairing.test.ts`](packages/domain/src/runners/pairing.test.ts): "pairing code works once";
+  [`pairing.test.ts`](packages/domain/src/runners/pairing.test.ts): "a machine's request waits for a manager, then its secret alone collects the token, once";
+  [`pairing.test.ts`](packages/domain/src/runners/pairing.test.ts): "approval needs a manager of the workspace, checked again as it writes";
   [`hub.test.ts`](packages/domain/src/runners/hub.test.ts): "revoked runner token is refused at upgrade";
   [`connection.test.ts`](apps/runner/src/connection.test.ts): "a runner revoked in Dispand is told so when its connection closes, and at each reconnect refused after it";
   [`sessions.test.ts`](apps/runner/src/sessions.test.ts): "a revoked runner ends every live session and stops its CLI instead of keeping it for a reconnect; a lost connection keeps it".

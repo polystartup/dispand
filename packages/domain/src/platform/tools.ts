@@ -1046,18 +1046,16 @@ export const NOT_TOOLS: string[] = [
   "agents.people",
   // Runners and their pairing, harnesses and their keys.
   "runners.setup",
-  "runners.create",
+  "runners.pairing",
+  "runners.approvePairing",
+  "runners.refusePairing",
   "runners.list",
   "runners.update",
   "runners.refreshClis",
   "runners.revoke",
   "runners.move",
   "runners.work",
-  // Native installation is an owner action, never a Job tool.
-  "runners.plugins",
   "runners.installUpdate",
-  "runners.workspacePlugin",
-  "runners.workspaceSkills",
   // A person's own subscription enrollment: theirs alone, never a Job's.
   "runners.startEnrollment",
   "runners.subscriptions",

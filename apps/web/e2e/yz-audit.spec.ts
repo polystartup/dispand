@@ -55,8 +55,7 @@ test("a polled email's Job, the Job its row fires, its memory write and its appr
     },
   ]);
   await openApp(page);
-  const created = await rpc<{ runnerId: string; pairingCode: string }>(page, "runners/create", { name: "Audit box" });
-  runner = await FakeRunner.pair(page, created.pairingCode);
+  runner = await FakeRunner.pair(page, "Audit box");
 
   const cloud = await rpc<{ id: string }>(page, "harnesses/create", {
     type: "cloud",
@@ -68,7 +67,7 @@ test("a polled email's Job, the Job its row fires, its memory write and its appr
   });
   const cli = await rpc<{ id: string }>(page, "harnesses/create", {
     name: "Claude on Audit box",
-    runnerId: created.runnerId,
+    runnerId: runner.runnerId,
     kind: "claude-code",
     permissionMode: "default",
   });
@@ -179,7 +178,7 @@ test("a polled email's Job, the Job its row fires, its memory write and its appr
     expect(upkeepJob.details).toMatchObject({ causeKind: "event", eventId: event.details.eventId, agentName: "Audit upkeep" });
     expect(rows.find((r) => r.action === "job.started" && r.jobId === upkeepJob.jobId)!.details).toMatchObject({
       harnessName: "Claude on Audit box",
-      runnerId: created.runnerId,
+      runnerId: runner.runnerId,
       runnerName: "Audit box",
     });
 
@@ -224,12 +223,11 @@ test("a polled email's Job, the Job its row fires, its memory write and its appr
 
 test("a Job's token, its runner's token, a chat message and a Question's own-words answer reach no Audit row and no telemetry", async ({ page }) => {
   await openApp(page);
-  const created = await rpc<{ runnerId: string; pairingCode: string }>(page, "runners/create", { name: "Audit chat box" });
-  const local = await FakeRunner.pair(page, created.pairingCode);
+  const local = await FakeRunner.pair(page, "Audit chat box");
   try {
     const harness = await rpc<{ id: string }>(page, "harnesses/create", {
       name: "Claude on Audit chat box",
-      runnerId: created.runnerId,
+      runnerId: local.runnerId,
       kind: "claude-code",
       permissionMode: "default",
     });

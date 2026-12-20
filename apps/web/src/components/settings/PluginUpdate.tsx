@@ -23,7 +23,6 @@ export const needsReview = (plan: {
   additions?: UpdateAddition[];
   removals?: unknown[];
   tables?: unknown[];
-  native?: NativeInstalls;
   runsNatively?: { changed: boolean };
   later?: unknown[];
 }) =>
@@ -33,30 +32,7 @@ export const needsReview = (plan: {
   (plan.additions?.length ?? 0) > 0 ||
   (plan.removals?.length ?? 0) > 0 ||
   (plan.tables?.length ?? 0) > 0 ||
-  (plan.native?.harnesses.length ?? 0) > 0 ||
   (plan.later?.length ?? 0) > 0;
-
-export type NativeInstalls = { harnesses: { id: string; name: string }[]; unchecked: { name: string; disabled?: true }[] };
-
-/** Where the plugin is installed natively: each install moves to the new version with the update. */
-export function NativeMoves({ native }: { native: NativeInstalls }) {
-  const { t } = useTranslation("plugins");
-  const { list } = useFormat();
-  if (!native.harnesses.length && !native.unchecked.length) return null;
-  return (
-    <section aria-labelledby="update-native" className="space-y-1 text-[13px]">
-      <h3 id="update-native" className="font-medium text-muted">
-        {t("update.nativeTitle")}
-      </h3>
-      {native.harnesses.length > 0 && <p>{t("update.nativeMoves", { harnesses: list(native.harnesses.map((h) => h.name)) })}</p>}
-      {native.unchecked.length > 0 && (
-        <p className="text-muted">
-          {t("update.nativeStays", { harnesses: list(native.unchecked.map((u) => (u.disabled ? t("update.disabledThere", { name: u.name }) : u.name))) })}
-        </p>
-      )}
-    </section>
-  );
-}
 
 type T = TFunction<"plugins">;
 
@@ -137,11 +113,7 @@ export function UpdatePlan({
             {t("update.conflicts")}
           </h3>
           {conflicts.map((c) => (
-            <fieldset
-              key={c.key}
-              aria-label={t("update.fieldOf", { name: c.name, field: label(t, c.field) })}
-              className="space-y-2 rounded-xl border border-border p-3"
-            >
+            <fieldset key={c.key} aria-label={t("update.fieldOf", { name: c.name, field: label(t, c.field) })} className="space-y-2 rounded-xl bg-stripe p-3">
               <p>
                 <span className="font-medium text-fg">{c.name}</span> <span className="text-faint">{t("update.dotField", { field: label(t, c.field) })}</span>
               </p>
@@ -229,7 +201,7 @@ export function UpdatePlan({
           <summary className="cursor-pointer font-medium text-muted">{t("update.wording", { count: wording.length })}</summary>
           <div className="mt-2 space-y-3">
             {wording.map((c) => (
-              <div key={c.key} className="space-y-1 rounded-xl border border-border p-3">
+              <div key={c.key} className="space-y-1 rounded-xl bg-stripe p-3">
                 <p>
                   <span className="font-medium text-fg">{c.name}</span> <span className="text-faint">{t("update.dotField", { field: label(t, c.field) })}</span>
                 </p>
@@ -313,7 +285,7 @@ export function TableChanges({
   return (
     <div className="space-y-3 text-[13px]">
       {tables.map((table) => (
-        <fieldset key={table.tableId} aria-label={table.name} className="space-y-1.5 rounded-xl border border-border p-3">
+        <fieldset key={table.tableId} aria-label={table.name} className="space-y-1.5 rounded-xl bg-stripe p-3">
           <p className="font-medium text-fg">{table.name}</p>
           {onStem && (
             <label className="flex items-start gap-2">

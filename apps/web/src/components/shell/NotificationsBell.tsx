@@ -5,6 +5,8 @@ import { useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import type { i18n as I18n } from "i18next";
 import { api, orpc } from "../../lib/api.ts";
+import { useChangedFrom } from "../../lib/changed-from.ts";
+import { cn } from "@/lib/utils";
 import { takeNew } from "../../lib/new-questions.ts";
 import { currentSubscription } from "../../lib/push.ts";
 
@@ -90,6 +92,11 @@ export function InboxRow({ onNavigate }: { onNavigate: () => void }) {
   const pending = data?.count ?? 0;
   // Without a count, say so rather than look like nothing waits.
   const unknown = !!error && !data;
+  const shown = (count: number) => (count > 99 ? "99+" : String(count));
+  // A count that changes in place shifts a step, up as it grows: the badge itself stays put. One just
+  // shown, or there when the page loaded, doesn't move.
+  const from = useChangedFrom(pending);
+  const shift = !!from && pending > 0 && shown(from) !== shown(pending) ? (pending > from ? "up" : "down") : undefined;
   // A link, not a button: a click before the page is hydrated still goes there.
   return (
     <Link
@@ -97,18 +104,36 @@ export function InboxRow({ onNavigate }: { onNavigate: () => void }) {
       onClick={onNavigate}
       aria-label={unknown ? t("inbox.unknownLabel") : pending > 0 ? t("inbox.waiting", { count: pending }) : t("inbox.label")}
       title={unknown ? t("inbox.unknown") : undefined}
-      className="flex min-h-11 w-full items-center gap-2.5 rounded-lg px-3 text-left text-[14px] text-fg transition hover:bg-hover"
+      className="flex min-h-11 w-full items-center gap-3 rounded-2xl px-3 text-left text-[0.96875rem] font-medium text-fg transition hover:bg-hover aria-[current=page]:bg-paper aria-[current=page]:shadow-card"
     >
-      <Inbox size={17} className="text-accent" aria-hidden />
+      <Inbox size={18} aria-hidden />
       <span className="flex-1">{t("inbox.label")}</span>
       {/* Read with the count as two words, "Inbox 1", as its name says them (WCAG's label in name). */}{" "}
       {unknown && <span aria-hidden className="size-2 rounded-full bg-danger" />}
       {pending > 0 && (
         <span
+          // Keyed by what it shows, so each change plays again.
+          key={shift ? shown(pending) : undefined}
           data-testid="pending-badge"
-          className="grid min-w-4 place-items-center rounded-full bg-accent px-1 text-[10px] font-semibold leading-4 text-accent-foreground"
+          data-shift={shift}
+          // The count it leaves, drawn rather than written: the badge's text stays the count alone.
+          data-was={shift && shown(from!)}
+          className={cn(
+            "relative grid min-w-5 place-items-center overflow-hidden rounded-full bg-primary px-1 text-xs font-semibold leading-5 text-primary-foreground",
+            shift &&
+              "before:absolute before:inset-0 before:grid before:place-items-center before:content-[attr(data-was)] motion-reduce:before:hidden motion-safe:before:animate-out motion-safe:before:fill-mode-forwards motion-safe:before:fade-out motion-safe:before:duration-130 motion-safe:before:ease-[cubic-bezier(.16,1,.3,1)]",
+            shift === "up" ? "motion-safe:before:slide-out-to-top-2" : shift && "motion-safe:before:slide-out-to-bottom-2",
+          )}
         >
-          {pending > 99 ? "99+" : pending}
+          <span
+            className={cn(
+              shift &&
+                "ease-[cubic-bezier(.16,1,.3,1)] motion-safe:animate-in motion-safe:fade-in motion-safe:duration-165 motion-safe:delay-42 motion-safe:fill-mode-backwards",
+              shift === "up" ? "motion-safe:slide-in-from-bottom-2" : shift && "motion-safe:slide-in-from-top-2",
+            )}
+          >
+            {shown(pending)}
+          </span>
         </span>
       )}
     </Link>

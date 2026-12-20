@@ -121,9 +121,9 @@ export function AuditList({ filter = {}, live = false }: { filter?: Filter; live
   }
   return (
     <>
-      <ul data-focus-inset className="divide-y divide-line overflow-hidden rounded-2xl bg-surface shadow-card">
+      <ul data-focus-inset className="overflow-hidden rounded-2xl bg-surface p-1 shadow-card">
         {rows.map((row) => (
-          <li key={row.id} className="px-5 py-3 text-[14px]">
+          <li key={row.id} className="rounded-xl px-4 py-3 text-[14px] even:bg-stripe">
             <div className="flex flex-wrap items-baseline gap-x-2">
               <span className="font-medium">{t(`action.${row.action}`, { context: wordsFor(row) })}</span>
               {row.result !== "ok" && <Status status={row.result} />}

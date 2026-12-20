@@ -1,5 +1,5 @@
-import { createRunner, inScope, pair, SYSTEM } from "@dispand/domain";
-import { jobIdentity, ownerContext, recordScopes } from "@dispand/domain/test-support";
+import { inScope, SYSTEM } from "@dispand/domain";
+import { jobIdentity, launchedStep, pairIn, ownerContext, recordScopes } from "@dispand/domain/test-support";
 import { expect, test } from "vitest";
 import { handleNativePlugin, handlePlugin } from "./plugins.ts";
 
@@ -8,8 +8,7 @@ const get = (id: string, token?: string) =>
 
 test("a runner's plugin request needs its token, and any tool that isn't a plugin server on that runner is 404", async () => {
   const { db, ownerId, organizationId, workspaceId } = await ownerContext();
-  const { pairingCode } = await createRunner(db, ownerId, "Workstation", { organizationId, workspaceId });
-  const { token } = await pair(db, pairingCode);
+  const { token } = await pairIn(db, ownerId, { organizationId, workspaceId });
   expect((await handlePlugin(get("tool_x"), db, "tool_x")).status).toBe(401);
   expect((await handlePlugin(get("tool_x", "nope"), db, "tool_x")).status).toBe(401);
   expect((await handlePlugin(get("tool_x", token), db, "tool_x")).status).toBe(404);
@@ -17,8 +16,7 @@ test("a runner's plugin request needs its token, and any tool that isn't a plugi
 
 test("a runner's plugin request runs in the runner's scope on the guarded db, whatever scope it comes in", async () => {
   const { db, ownerId, organizationId, workspaceId } = await ownerContext();
-  const { pairingCode } = await createRunner(db, ownerId, "Workstation", { organizationId, workspaceId });
-  const { token } = await pair(db, pairingCode);
+  const { token } = await pairIn(db, ownerId, { organizationId, workspaceId });
   const recorder = await recordScopes(db);
   expect((await inScope({ workspaceId: "ws_other" }, () => handlePlugin(get("tool_x", token), recorder.db, "tool_x"))).status).toBe(404);
   expect(recorder.statements[0]!.scope).toBe(SYSTEM);
@@ -28,8 +26,7 @@ test("a runner's plugin request runs in the runner's scope on the guarded db, wh
 
 test("a runner's native plugin request needs its token and a well-formed digest; a plugin it isn't granted is 404", async () => {
   const { db, ownerId, organizationId, workspaceId } = await ownerContext();
-  const { pairingCode } = await createRunner(db, ownerId, "Workstation", { organizationId, workspaceId });
-  const { token } = await pair(db, pairingCode);
+  const { token } = await pairIn(db, ownerId, { organizationId, workspaceId });
   const digest = `sha256:${"a".repeat(64)}`;
   const native = (id: string, query: string, bearer?: string) =>
     new Request(`http://localhost/runner/native-plugins/${id}?${query}`, { headers: bearer ? { authorization: `Bearer ${bearer}` } : {} });
@@ -39,14 +36,15 @@ test("a runner's native plugin request needs its token and a well-formed digest;
   expect((await handleNativePlugin(native("../x", `digest=${digest}`, token), db, "../x")).status).toBe(404);
 });
 
-test("a community plugin's native files are refused (409) to the runner that holds its grant", async () => {
+test("a community plugin's native files are refused (409) to the runner whose session holds its grant", async () => {
   const context = await ownerContext();
   const { db, ownerId, organizationId, workspaceId } = context;
-  const { runnerId, pairingCode } = await createRunner(db, ownerId, "Workstation", { organizationId, workspaceId });
-  const { token } = await pair(db, pairingCode);
-  const { agentId } = await jobIdentity(context);
+  const { runnerId, token } = await pairIn(db, ownerId, { organizationId, workspaceId });
+  const { agentId, runId } = await jobIdentity(context);
   const digest = `sha256:${"a".repeat(64)}`;
-  await db.execute(`update harnesses set runner_id = '${runnerId}'`);
+  // Its Job's session runs on this runner.
+  const { id: stepId } = await launchedStep(db, runId);
+  await db.execute(`update step_runs set runner_id = '${runnerId}' where id = '${stepId}'`);
   await db.execute(
     `insert into plugins (id, owner_id, workspace_id, name, description, components, native_digest) values ('plugin_c', '${ownerId}', '${workspaceId}', 'review', '', '{"skills":[],"mcpServers":[],"agents":[]}', '${digest}')`,
   );

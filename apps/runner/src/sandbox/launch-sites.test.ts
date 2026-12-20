@@ -172,6 +172,13 @@ const SITES: Site[] = [
   },
   {
     file: "src/main.ts",
+    in: "ownImage",
+    code: 'const { stdout } = await promisify(execFile)("docker", ["inspect", "--format", "{{.Config.Image}}", await selfContainer()]);',
+    where: "supervisor",
+    why: "`dispand-runner pair` reads which image its own container runs, to say when the server names another",
+  },
+  {
+    file: "src/main.ts",
     in: "detectClis",
     code: 'const claude = claudePath ? await promisify(execFile)(claudePath, ["--version"], { env, timeout: 5000 }).then(({ stdout }) => protocolString(stdout.trim().split(/\\s+/)[0] ?? "", ID), () => undefined) : undefined;',
     where: "supervisor",

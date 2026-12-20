@@ -1,6 +1,6 @@
 import type { Cell, FieldSchema } from "@dispand/domain/data/fields";
 import type { RowQuery } from "@dispand/domain/data/query";
-import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { matchQuery, useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type ColumnDef, flexRender, type RowSelectionState, rowSelectionFeature, tableFeatures, useTable } from "@tanstack/react-table";
 import { Maximize2, Plus, Trash2 } from "lucide-react";
 import { type KeyboardEvent, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
@@ -62,6 +62,53 @@ function SelectBox({ label, checked, onChange }: { label: string; checked: boole
   );
 }
 
+/**
+ * The tint of the last confirmed edit (`[data-confirmed]` in styles.css), one at a time: a newer
+ * confirmation elsewhere takes it over, on purpose. It leaves the active cell's outline clear. Only for the latest edit of its
+ * cell, and only if no read of the rows began since it was made, so neither a later edit nor a
+ * reread is ever marked as confirmed. `edits` holds each cell's latest edit; every read clears it.
+ */
+function useConfirmedTint(tableId: string) {
+  const queryClient = useQueryClient();
+  const edits = useRef(new Map<string, number>());
+  const count = useRef(0);
+  const [shown, setShown] = useState<{ cell: string; edit: number } | null>(null);
+  // Read as each read starts, not after a render: a confirmation can land in between.
+  useEffect(
+    () =>
+      queryClient.getQueryCache().subscribe((event) => {
+        if (event.type !== "updated" || event.action.type !== "fetch" || !matchQuery({ queryKey: orpc.rows.list.key({ input: { tableId } }) }, event.query))
+          return;
+        edits.current.clear();
+        setShown(null);
+      }),
+    [queryClient, tableId],
+  );
+  return {
+    shown,
+    /** A new edit of the cell: its number, for `confirmed`. A tint still on the cell goes. */
+    edited: (rowId: string, fieldId: string) => {
+      const cell = `${rowId}:${fieldId}`;
+      const edit = ++count.current;
+      edits.current.set(cell, edit);
+      setShown((c) => (c?.cell === cell ? null : c));
+      return edit;
+    },
+    confirmed: (rowId: string, fieldId: string, edit: number) => {
+      const cell = `${rowId}:${fieldId}`;
+      // With reduced motion there is nothing to play: the value shown is the confirmation.
+      if (edits.current.get(cell) === edit && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) setShown({ cell, edit });
+    },
+    ended: () => setShown(null),
+  };
+}
+
+/** Behind a cell's value, its tint while it shows; a new confirmation of the cell starts it again. */
+function ConfirmedTint({ tint, cell }: Readonly<{ tint: ReturnType<typeof useConfirmedTint>; cell: string }>) {
+  if (tint.shown?.cell !== cell) return null;
+  return <span key={tint.shown.edit} aria-hidden data-confirmed="" className="pointer-events-none absolute inset-0.5" onAnimationEnd={tint.ended} />;
+}
+
 export function Grid({ tableId, fields, selectedField, onSchemaChanged, query, onQueryChange, onOpenRow, requiredParent }: Props) {
   const { t } = useTranslation(["data", "common"]);
   const typeLabel = useFieldTypeLabel();
@@ -111,6 +158,8 @@ export function Grid({ tableId, fields, selectedField, onSchemaChanged, query, o
     if (!busy && stale) readStale();
   }, [busy, stale]);
 
+  const tint = useConfirmedTint(tableId);
+
   const patchRows = (change: (rows: Row[], last: boolean) => Row[], totalBy = 0) => patchListRows(queryClient, tableId, change, totalBy);
   const setCell = (rowId: string, fieldId: string, value: Cell, unless?: (current: Cell | undefined) => boolean) =>
     setListCell(queryClient, tableId, rowId, fieldId, value, unless);
@@ -125,7 +174,7 @@ export function Grid({ tableId, fields, selectedField, onSchemaChanged, query, o
       await queryClient.cancelQueries({ queryKey: listKey });
       const before = rows.find((r) => r.id === input.id)?.values[input.fieldId] ?? null;
       setCell(input.id, input.fieldId, input.value);
-      return { before };
+      return { before, edit: tint.edited(input.id, input.fieldId) };
     },
     onError: (err, input, ctx) => {
       // Back to what it was, unless a newer edit of this cell replaced it meanwhile.
@@ -133,9 +182,10 @@ export function Grid({ tableId, fields, selectedField, onSchemaChanged, query, o
       const field = fields.find((f) => f.id === input.fieldId);
       setError(t("grid.saveFailed", { name: field?.name ?? t("grid.theCell"), message: err.message }));
     },
-    onSuccess: (row, input) => {
+    onSuccess: (row, input, ctx) => {
       setError(null);
       setCell(row.id, input.fieldId, row.values[input.fieldId] ?? null, (current) => !same(current, input.value));
+      tint.confirmed(input.id, input.fieldId, ctx.edit);
       // The row stays where it is, even when the edit changes its place under the sort or takes it
       // out of the filter: rows never move under the owner's cursor (docs/ARCHITECTURE.md).
     },
@@ -267,7 +317,7 @@ export function Grid({ tableId, fields, selectedField, onSchemaChanged, query, o
   }, [active]);
 
   return (
-    <div className="grid gap-3">
+    <div className="@container grid min-w-0 gap-3">
       {error && (
         <p role="alert" className="text-[13px] text-danger">
           {error}
@@ -281,7 +331,7 @@ export function Grid({ tableId, fields, selectedField, onSchemaChanged, query, o
           </Button>
         )}
       </div>
-      <div className="overflow-auto rounded-2xl bg-surface shadow-card has-[table:focus-visible]:outline-2 has-[table:focus-visible]:outline-offset-3 has-[table:focus-visible]:outline-accent">
+      <div className="overflow-auto rounded-2xl @xl:scroll-pl-[19.5rem] has-[table:focus-visible]:outline-2 has-[table:focus-visible]:outline-offset-3 has-[table:focus-visible]:outline-accent">
         <table
           ref={gridRef}
           role="grid"
@@ -305,10 +355,10 @@ export function Grid({ tableId, fields, selectedField, onSchemaChanged, query, o
                       ref={selected ? focusOnMount : undefined}
                       scope="col"
                       className={cn(
-                        "h-11 border-b border-line bg-surface px-2 text-left font-medium text-muted",
-                        selected && "bg-active",
-                        i === 0 && "sticky left-0 z-10 w-[6.5rem]",
-                        i === 1 && "sticky left-[6.5rem] z-10 border-r",
+                        "h-11 bg-soft px-2 text-left font-medium text-muted",
+                        selected && "bg-selected",
+                        i === 0 && "w-[6.5rem] @xl:sticky @xl:left-0 @xl:z-10",
+                        i === 1 && "@xl:sticky @xl:left-[6.5rem] @xl:z-10",
                       )}
                     >
                       {field ? (
@@ -327,7 +377,7 @@ export function Grid({ tableId, fields, selectedField, onSchemaChanged, query, o
                     </th>
                   );
                 })}
-                <th scope="col" className="h-11 w-15 border-b border-line bg-surface px-2">
+                <th scope="col" className="h-11 w-15 bg-soft px-2">
                   <NewFieldPopover tableId={tableId} onCreated={onSchemaChanged} />
                 </th>
               </tr>
@@ -335,11 +385,11 @@ export function Grid({ tableId, fields, selectedField, onSchemaChanged, query, o
           </thead>
           <tbody>
             {table.getRowModel().rows.map((row, r) => (
-              <tr key={row.id} className="group">
+              <tr key={row.id} className="odd:bg-surface even:bg-stripe hover:bg-soft">
                 {row.getAllCells().map((cell, i) => {
                   if (i === 0) {
                     return (
-                      <td key={cell.id} className="sticky left-0 z-[5] h-11 w-[6.5rem] border-b border-line bg-surface px-2 group-hover:bg-hover">
+                      <td key={cell.id} className="h-12 w-[6.5rem] bg-inherit px-2 @xl:sticky @xl:left-0 @xl:z-[5]">
                         {flexRender(cell.column.columnDef.cell, cell.getContext())}
                       </td>
                     );
@@ -366,12 +416,13 @@ export function Grid({ tableId, fields, selectedField, onSchemaChanged, query, o
                       }}
                       onDoubleClick={() => startEdit({ row: r, col: c })}
                       className={cn(
-                        "relative h-11 max-w-60 border-b border-line bg-surface px-2 group-hover:bg-hover",
-                        c === 0 && "sticky left-[6.5rem] z-[5] border-r",
+                        "relative h-12 max-w-60 bg-inherit px-2",
+                        c === 0 && "@xl:sticky @xl:left-[6.5rem] @xl:z-[5]",
                         isActive && "outline-2 -outline-offset-2 outline-accent",
                       )}
                     >
-                      <div className="w-48 truncate">
+                      <ConfirmedTint tint={tint} cell={`${row.id}:${field.id}`} />
+                      <div className="relative w-48 truncate">
                         {field.type === "attachment" && Array.isArray(value) ? (
                           <AttachmentCell ids={value} files={files} />
                         ) : (
@@ -391,7 +442,7 @@ export function Grid({ tableId, fields, selectedField, onSchemaChanged, query, o
                     </td>
                   );
                 })}
-                <td className="h-11 border-b border-line bg-surface group-hover:bg-hover" />
+                <td className="h-12 bg-inherit" />
               </tr>
             ))}
           </tbody>

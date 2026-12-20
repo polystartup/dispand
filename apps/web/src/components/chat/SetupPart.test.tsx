@@ -146,9 +146,9 @@ test("SetupPart › a drafted agent that needs a runner offers to connect one no
   expect(within(card()).getByText("1 step before it can run")).toBeTruthy();
 
   await user.click(within(card()).getByRole("button", { name: "Connect a runner" }));
-  // The in-app Add Runner flow, in the card: each target, then the runner's name.
+  // The in-app Add Runner flow, in the card: each target, then the command that pairs it.
   expect(await within(card()).findByRole("radiogroup", { name: "Where the runner goes" })).toBeTruthy();
-  expect(within(card()).getByLabelText("Runner name")).toBeTruthy();
+  expect(within(card()).getByLabelText("Pair command")).toBeTruthy();
 });
 
 test("SetupPart › a draft waiting for a model shows the key step; a member reads that a manager finishes it", async () => {

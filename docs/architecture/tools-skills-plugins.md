@@ -150,7 +150,12 @@
   (`NOT_FOUND` otherwise); they are kept as rows of `skill_package_tools`, each once and listed by
   id, gone with the package or with the tool (a person's delete of a tool a package requires is
   refused; a plugin's removal deletes its tools' rows first). Settings › Skills lists the
-  packages (a row expands to its skills) and edits user-made ones in a sheet.
+  packages (a row expands to its skills) and edits user-made ones in a sheet. Skills and plugins are the workspace's
+  and its agents', never a runner's: a runner receives a package or a plugin's native revision only while a live
+  session on it holds it (`sessionHolds` in `engine/tooling.ts`, what the start mounts), checked at each fetch, so a
+  chat's skills and plugins never stop it from switching to a harness on another runner (a runner-bound
+  tool still may, `engine/chat-selection.ts`). It keeps its agent's skills there, and its granted plugins
+  run whole only on a container runner.
 - **Plugins:** Settings › Plugins has Discover (every marketplace's entries, searchable, and the
   Marketplaces list: add any by `https://` Git URL or GitHub `owner/repo`, sync, last error) and Installed. A marketplace
   (`marketplaces`, a workspace's; `claude-plugins-official` and `anthropics/skills` are built in,

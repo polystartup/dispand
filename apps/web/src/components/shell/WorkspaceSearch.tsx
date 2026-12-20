@@ -217,7 +217,7 @@ function SearchContents({ close, onSelectResult, opener, ...context }: SearchCon
   return (
     <DialogContent
       aria-describedby={undefined}
-      className="top-[min(22dvh,9rem)] flex max-h-[72dvh] max-w-xl translate-y-0 flex-col gap-0 overflow-hidden rounded-xl border border-line p-0"
+      className="top-[min(22dvh,9rem)] flex max-h-[72dvh] max-w-xl translate-y-0 flex-col gap-0 overflow-hidden rounded-2xl p-0 shadow-pop"
       onOpenAutoFocus={(event) => {
         event.preventDefault();
         returnTo.current = opener ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null);
@@ -259,13 +259,13 @@ function SearchContents({ close, onSelectResult, opener, ...context }: SearchCon
               choose(hits[active]);
             }
           }}
-          className="h-14 min-w-0 flex-1 bg-transparent text-base text-fg placeholder:text-muted focus:outline-none"
+          className="my-1.5 h-11 min-w-0 flex-1 rounded-lg bg-transparent px-2 text-base text-fg placeholder:text-muted focus-visible:outline-offset-0"
         />
         <DialogClose aria-label={t("common:actions.close")} className="grid size-9 shrink-0 place-items-center rounded-lg text-muted hover:bg-hover">
           <X size={16} aria-hidden />
         </DialogClose>
       </div>
-      <div className={normalized ? "min-h-0 overflow-y-auto border-t border-line p-2" : ""}>
+      <div className={normalized ? "min-h-0 overflow-y-auto p-2 pt-0" : ""}>
         <div role="listbox" id={listId} aria-label={t("results")}>
           {groupOrder.map(
             (group) =>

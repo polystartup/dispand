@@ -3,6 +3,7 @@ import { Link } from "@tanstack/react-router";
 import { FileText, Search, SquarePen } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { orpc } from "../../lib/api.ts";
+import { useChangedFrom } from "../../lib/changed-from.ts";
 import { NEW_CONVERSATION, useChatSessions } from "../../lib/chat-sessions-context.ts";
 import type { Language } from "../../lib/i18n.ts";
 import { useWorkspaces } from "../../lib/workspace.tsx";
@@ -10,8 +11,8 @@ import { InboxRow } from "./NotificationsBell.tsx";
 import { SidebarConversations } from "./SidebarConversations.tsx";
 import { UserMenu } from "./UserMenu.tsx";
 
-const row = "flex min-h-11 w-full items-center gap-2.5 rounded-lg px-3 py-1.5 text-left text-[14px] text-fg transition hover:bg-hover";
-const active = { className: `${row} bg-active font-medium`, "aria-current": "page" } as const;
+const row = "flex min-h-11 w-full items-center gap-3 rounded-2xl px-3 py-2 text-left text-[0.96875rem] font-medium text-fg transition hover:bg-hover";
+const active = { className: `${row} bg-paper shadow-card`, "aria-current": "page" } as const;
 
 export function Sidebar({
   user,
@@ -26,11 +27,13 @@ export function Sidebar({
   const { current } = useWorkspaces();
   const pages = useQuery(orpc.pages.list.queryOptions());
   const pinned = pages.data?.flatMap((p) => (p.pinnedAt ? [{ ...p, pinnedAt: p.pinnedAt }] : [])).sort((a, b) => a.pinnedAt.getTime() - b.pinnedAt.getTime());
+  // Pinned since this sidebar loaded them: it opens a space for the page. Those there at first just show.
+  const pinnedBefore = useChangedFrom(pinned?.map((p) => p.id).join(" "));
   const sessions = useChatSessions();
   return (
-    <div className="flex h-full flex-col px-3 pb-3 pt-4">
-      <div className="spectrum-header relative mb-2 flex items-center justify-between px-3 pb-3">
-        <span className="text-xl font-semibold tracking-[-0.03em] lowercase">Dispand</span>
+    <div className="flex h-full flex-col px-4 pb-3 pt-4">
+      <div className="spectrum-header relative mb-5 flex items-center justify-between px-3 pb-3">
+        <span className="text-[1.5625rem] font-bold tracking-[-0.04em] lowercase">Dispand</span>
         <button
           type="button"
           onClick={(event) => onSearch(event.currentTarget)}
@@ -40,7 +43,7 @@ export function Sidebar({
           aria-keyshortcuts="Control+k Meta+k"
           className="grid size-11 place-items-center rounded-lg text-muted hover:bg-hover"
         >
-          <Search size={17} aria-hidden />
+          <Search size={18} aria-hidden />
         </button>
       </div>
       <nav aria-label={t("main")} className="-m-1.5 min-h-0 flex-1 overflow-y-auto p-1.5">
@@ -48,7 +51,7 @@ export function Sidebar({
         <Link
           to="/assistant"
           search={{ run: NEW_CONVERSATION }}
-          className={`${row} mb-1 font-medium`}
+          className={`${row} mb-1 bg-paper shadow-card`}
           onClick={(event) => {
             // A click that opens another tab leaves this one's draft alone.
             if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
@@ -56,19 +59,26 @@ export function Sidebar({
             onNavigate();
           }}
         >
-          <SquarePen size={17} className="text-accent" aria-hidden />
+          <SquarePen size={18} className="text-fg" aria-hidden />
           {t("assistant:newConversation")}
         </Link>
         <InboxRow onNavigate={onNavigate} />
         {pinned?.map((p) => (
-          <Link key={p.id} to="/p/$pageId" params={{ pageId: p.id }} className={`${row} mt-1`} activeProps={active} onClick={onNavigate}>
-            <FileText size={17} className="shrink-0 text-accent" aria-hidden />
+          <Link
+            key={p.id}
+            to="/p/$pageId"
+            params={{ pageId: p.id }}
+            className={`${row} mt-1 ${pinnedBefore !== undefined && !pinnedBefore.split(" ").includes(p.id) ? "overflow-hidden motion-safe:animate-[row-open_230ms_cubic-bezier(.16,1,.3,1)_100ms_backwards]" : ""}`}
+            activeProps={active}
+            onClick={onNavigate}
+          >
+            <FileText size={18} className="shrink-0 text-fg" aria-hidden />
             <span className="truncate">{p.title}</span>
           </Link>
         ))}
         <SidebarConversations onNavigate={onNavigate} />
       </nav>
-      <div className="border-t border-line pt-2">
+      <div className="pt-2">
         <UserMenu onSearch={onSearch} user={user} workspace={current} onNavigate={onNavigate} />
       </div>
     </div>

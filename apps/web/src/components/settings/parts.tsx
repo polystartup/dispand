@@ -13,7 +13,7 @@ export const focusOnMount = (element: HTMLElement | null) => element?.focus();
 /** Row padding and spacing group each settings list. */
 export function List({ children }: { children: ReactNode }) {
   return (
-    <ul data-focus-inset className="space-y-1">
+    <ul data-focus-inset className="space-y-1 [&>li]:rounded-2xl [&>li:nth-child(odd)]:bg-row [&>li>a]:rounded-2xl">
       {children}
     </ul>
   );
@@ -73,7 +73,7 @@ export function OutdatedRunners({
   return runners
     .filter((r) => r.status === "outdated" && !["available", "updating", "current"].includes(r.runnerUpdate ?? ""))
     .map((r) => (
-      <section key={r.id} role="status" className="mb-4 space-y-2 rounded-xl border border-line p-4">
+      <section key={r.id} role="status" className="mb-4 space-y-2 rounded-xl bg-stripe p-4">
         <p className="text-[14px]">{t(r.ahead ? "outdatedRunner.ahead" : "outdatedRunner.text", { name: r.name })}</p>
         {r.imageUpdate && (
           <>

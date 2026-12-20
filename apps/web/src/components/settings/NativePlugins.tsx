@@ -30,7 +30,7 @@ export function NativePlugins({ agentId }: { agentId: string }) {
         offered.length === 0 ? (
           <p className="text-[13px] text-faint">{t("nativePlugins.none")}</p>
         ) : (
-          <ul className="divide-y divide-line rounded-xl border border-line">
+          <ul className="space-y-0.5 rounded-xl bg-stripe p-1">
             {offered.map((p) => (
               <li key={p.id}>
                 <label className="flex items-start gap-3 px-3 py-2 text-[14px]">

@@ -20,6 +20,7 @@ import { Route as AppAuditRouteImport } from './routes/_app.audit'
 import { Route as AppHelpRouteImport } from './routes/_app.help'
 import { Route as AppInboxRouteImport } from './routes/_app.inbox'
 import { Route as AppNotificationsRouteImport } from './routes/_app.notifications'
+import { Route as AppPairRouteImport } from './routes/_app.pair'
 import { Route as AppWorkRouteImport } from './routes/_app.work'
 import { Route as ApiHealthRouteImport } from './routes/api/health'
 import { Route as FilesIdRouteImport } from './routes/files/$id'
@@ -27,6 +28,7 @@ import { Route as McpJobRouteImport } from './routes/mcp/job'
 import { Route as OauthCallbackRouteImport } from './routes/oauth/callback'
 import { Route as OauthMetadataRouteImport } from './routes/oauth/metadata'
 import { Route as RunnerPairRouteImport } from './routes/runner/pair'
+import { Route as RunnerPairCollectRouteImport } from './routes/runner/pair-collect'
 import { Route as RunnerUpdateRouteImport } from './routes/runner/update'
 import { Route as AppPPageIdRouteImport } from './routes/_app.p.$pageId'
 import { Route as AppSettingsMemoryRouteImport } from './routes/_app.settings.memory'
@@ -113,6 +115,11 @@ const AppNotificationsRoute = AppNotificationsRouteImport.update({
   path: '/notifications',
   getParentRoute: () => AppRoute,
 } as any)
+const AppPairRoute = AppPairRouteImport.update({
+  id: '/pair',
+  path: '/pair',
+  getParentRoute: () => AppRoute,
+} as any)
 const AppWorkRoute = AppWorkRouteImport.update({
   id: '/work',
   path: '/work',
@@ -146,6 +153,11 @@ const OauthMetadataRoute = OauthMetadataRouteImport.update({
 const RunnerPairRoute = RunnerPairRouteImport.update({
   id: '/runner/pair',
   path: '/runner/pair',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const RunnerPairCollectRoute = RunnerPairCollectRouteImport.update({
+  id: '/runner/pair-collect',
+  path: '/runner/pair-collect',
   getParentRoute: () => rootRouteImport,
 } as any)
 const RunnerUpdateRoute = RunnerUpdateRouteImport.update({
@@ -323,6 +335,7 @@ export interface FileRoutesByFullPath {
   '/help': typeof AppHelpRoute
   '/inbox': typeof AppInboxRoute
   '/notifications': typeof AppNotificationsRoute
+  '/pair': typeof AppPairRoute
   '/work': typeof AppWorkRoute
   '/api/health': typeof ApiHealthRoute
   '/files/$id': typeof FilesIdRoute
@@ -330,6 +343,7 @@ export interface FileRoutesByFullPath {
   '/oauth/callback': typeof OauthCallbackRoute
   '/oauth/metadata': typeof OauthMetadataRoute
   '/runner/pair': typeof RunnerPairRoute
+  '/runner/pair-collect': typeof RunnerPairCollectRoute
   '/runner/update': typeof RunnerUpdateRoute
   '/p/$pageId': typeof AppPPageIdRoute
   '/settings/memory': typeof AppSettingsMemoryRoute
@@ -372,6 +386,7 @@ export interface FileRoutesByTo {
   '/help': typeof AppHelpRoute
   '/inbox': typeof AppInboxRoute
   '/notifications': typeof AppNotificationsRoute
+  '/pair': typeof AppPairRoute
   '/work': typeof AppWorkRoute
   '/api/health': typeof ApiHealthRoute
   '/files/$id': typeof FilesIdRoute
@@ -379,6 +394,7 @@ export interface FileRoutesByTo {
   '/oauth/callback': typeof OauthCallbackRoute
   '/oauth/metadata': typeof OauthMetadataRoute
   '/runner/pair': typeof RunnerPairRoute
+  '/runner/pair-collect': typeof RunnerPairCollectRoute
   '/runner/update': typeof RunnerUpdateRoute
   '/': typeof AppIndexRoute
   '/p/$pageId': typeof AppPPageIdRoute
@@ -424,6 +440,7 @@ export interface FileRoutesById {
   '/_app/help': typeof AppHelpRoute
   '/_app/inbox': typeof AppInboxRoute
   '/_app/notifications': typeof AppNotificationsRoute
+  '/_app/pair': typeof AppPairRoute
   '/_app/work': typeof AppWorkRoute
   '/api/health': typeof ApiHealthRoute
   '/files/$id': typeof FilesIdRoute
@@ -431,6 +448,7 @@ export interface FileRoutesById {
   '/oauth/callback': typeof OauthCallbackRoute
   '/oauth/metadata': typeof OauthMetadataRoute
   '/runner/pair': typeof RunnerPairRoute
+  '/runner/pair-collect': typeof RunnerPairCollectRoute
   '/runner/update': typeof RunnerUpdateRoute
   '/_app/': typeof AppIndexRoute
   '/_app/p/$pageId': typeof AppPPageIdRoute
@@ -477,6 +495,7 @@ export interface FileRouteTypes {
     | '/help'
     | '/inbox'
     | '/notifications'
+    | '/pair'
     | '/work'
     | '/api/health'
     | '/files/$id'
@@ -484,6 +503,7 @@ export interface FileRouteTypes {
     | '/oauth/callback'
     | '/oauth/metadata'
     | '/runner/pair'
+    | '/runner/pair-collect'
     | '/runner/update'
     | '/p/$pageId'
     | '/settings/memory'
@@ -526,6 +546,7 @@ export interface FileRouteTypes {
     | '/help'
     | '/inbox'
     | '/notifications'
+    | '/pair'
     | '/work'
     | '/api/health'
     | '/files/$id'
@@ -533,6 +554,7 @@ export interface FileRouteTypes {
     | '/oauth/callback'
     | '/oauth/metadata'
     | '/runner/pair'
+    | '/runner/pair-collect'
     | '/runner/update'
     | '/'
     | '/p/$pageId'
@@ -577,6 +599,7 @@ export interface FileRouteTypes {
     | '/_app/help'
     | '/_app/inbox'
     | '/_app/notifications'
+    | '/_app/pair'
     | '/_app/work'
     | '/api/health'
     | '/files/$id'
@@ -584,6 +607,7 @@ export interface FileRouteTypes {
     | '/oauth/callback'
     | '/oauth/metadata'
     | '/runner/pair'
+    | '/runner/pair-collect'
     | '/runner/update'
     | '/_app/'
     | '/_app/p/$pageId'
@@ -630,6 +654,7 @@ export interface RootRouteChildren {
   OauthCallbackRoute: typeof OauthCallbackRoute
   OauthMetadataRoute: typeof OauthMetadataRoute
   RunnerPairRoute: typeof RunnerPairRoute
+  RunnerPairCollectRoute: typeof RunnerPairCollectRoute
   RunnerUpdateRoute: typeof RunnerUpdateRoute
   ApiAuthSplatRoute: typeof ApiAuthSplatRoute
   ApiRpcSplatRoute: typeof ApiRpcSplatRoute
@@ -720,6 +745,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppNotificationsRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/pair': {
+      id: '/_app/pair'
+      path: '/pair'
+      fullPath: '/pair'
+      preLoaderRoute: typeof AppPairRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/work': {
       id: '/_app/work'
       path: '/work'
@@ -767,6 +799,13 @@ declare module '@tanstack/react-router' {
       path: '/runner/pair'
       fullPath: '/runner/pair'
       preLoaderRoute: typeof RunnerPairRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/runner/pair-collect': {
+      id: '/runner/pair-collect'
+      path: '/runner/pair-collect'
+      fullPath: '/runner/pair-collect'
+      preLoaderRoute: typeof RunnerPairCollectRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/runner/update': {
@@ -995,6 +1034,7 @@ interface AppRouteChildren {
   AppHelpRoute: typeof AppHelpRoute
   AppInboxRoute: typeof AppInboxRoute
   AppNotificationsRoute: typeof AppNotificationsRoute
+  AppPairRoute: typeof AppPairRoute
   AppWorkRoute: typeof AppWorkRoute
   AppIndexRoute: typeof AppIndexRoute
   AppPPageIdRoute: typeof AppPPageIdRoute
@@ -1027,6 +1067,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppHelpRoute: AppHelpRoute,
   AppInboxRoute: AppInboxRoute,
   AppNotificationsRoute: AppNotificationsRoute,
+  AppPairRoute: AppPairRoute,
   AppWorkRoute: AppWorkRoute,
   AppIndexRoute: AppIndexRoute,
   AppPPageIdRoute: AppPPageIdRoute,
@@ -1067,6 +1108,7 @@ const rootRouteChildren: RootRouteChildren = {
   OauthCallbackRoute: OauthCallbackRoute,
   OauthMetadataRoute: OauthMetadataRoute,
   RunnerPairRoute: RunnerPairRoute,
+  RunnerPairCollectRoute: RunnerPairCollectRoute,
   RunnerUpdateRoute: RunnerUpdateRoute,
   ApiAuthSplatRoute: ApiAuthSplatRoute,
   ApiRpcSplatRoute: ApiRpcSplatRoute,

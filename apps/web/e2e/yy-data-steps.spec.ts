@@ -13,11 +13,10 @@ test.afterAll(() => runner?.close());
 test("data steps: fields wired to the chat, rewired between agents, and a run writes the row", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 1000 });
   await openApp(page);
-  const created = await rpc<{ runnerId: string; pairingCode: string }>(page, "runners/create", { name: "Data box" });
-  runner = await FakeRunner.pair(page, created.pairingCode);
+  runner = await FakeRunner.pair(page, "Data box");
   const harness = await rpc<{ id: string }>(page, "harnesses/create", {
     name: "Claude on Data box",
-    runnerId: created.runnerId,
+    runnerId: runner.runnerId,
     kind: "claude-code",
     permissionMode: "default",
   });

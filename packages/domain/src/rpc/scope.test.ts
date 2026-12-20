@@ -4,7 +4,7 @@ import { pingDb } from "../db/client.ts";
 import { type Ambient, currentScope, SYSTEM } from "../db/scope.ts";
 import { artifacts, messages, stepRuns, workspaces } from "../db/schema.ts";
 import { recordScopes } from "../db/test-support.ts";
-import { jobIdentity, ownerContext } from "../runners/test-support.ts";
+import { addRunner, jobIdentity, ownerContext } from "../runners/test-support.ts";
 import { ORGANIZATION_HEADER, WORKSPACE_HEADER } from "../workspace/authorize.ts";
 import { base, manager, member, orgOwner, signedIn } from "./context.ts";
 import { router } from "./router.ts";
@@ -143,7 +143,7 @@ test("member and manager give a procedure its access and its actor, and no owner
 
 test("a member procedure on the guarded db runs without throwing", { tags: ["pglite-only"] }, async () => {
   const { context } = await guarded();
-  const { runnerId } = await call(router.runners.create, { name: "Scoped" }, { context });
+  const { runnerId } = await addRunner(context, "Scoped");
   const listed = await call(router.runners.list, undefined, { context });
   expect(listed.map((r) => r.id)).toContain(runnerId);
 });

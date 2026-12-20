@@ -145,7 +145,7 @@ export function SourcePicker({
 
   if (label === undefined) return body;
   return (
-    <fieldset className="space-y-2 rounded-xl p-3 ring-1 ring-line">
+    <fieldset className="space-y-2 rounded-xl bg-stripe p-3">
       <legend className="px-1 text-[13px] font-medium">{label}</legend>
       {body}
     </fieldset>

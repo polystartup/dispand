@@ -15,8 +15,7 @@ const reported = (signInNeeded: boolean) => ({ codex, subscriptions: [{ harness:
 test("a person enrolls their subscription from Settings, sees when it needs a fresh sign-in, and their own Job runs on it", async ({ page }) => {
   await page.setViewportSize({ width: 1100, height: 1000 });
   await openApp(page);
-  const created = await rpc<{ runnerId: string; pairingCode: string }>(page, "runners/create", { name: "Subscriber box" });
-  runner = await FakeRunner.pair(page, created.pairingCode, reported(false));
+  runner = await FakeRunner.pair(page, "Subscriber box", reported(false));
 
   await page.goto("/settings/harnesses/runners");
   await page.getByRole("button", { name: /Subscriber box/ }).click();
@@ -56,7 +55,7 @@ test("a person enrolls their subscription from Settings, sees when it needs a fr
   // Their own attended Job on that runner runs on their subscription, and the run says so.
   const harness = await rpc<{ id: string }>(page, "harnesses/create", {
     name: "Codex on Subscriber box",
-    runnerId: created.runnerId,
+    runnerId: runner.runnerId,
     kind: "codex",
     permissionMode: "default",
   });

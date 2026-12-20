@@ -384,10 +384,10 @@
   },
   "nativePlugins": {
     "title": "Native plugins",
-    "detail": "In a container runner, this agent's conversations run each granted plugin whole, its hooks and servers included, inside their sandbox.",
+    "detail": "With a CLI harness on a container runner, this agent's sessions run each granted plugin whole, its hooks, commands and servers included, inside their sandbox. With a cloud harness, or on a runner without a sandbox, they use only the skills and tools imported from it into the workspace.",
     "none": "No plugin from a marketplace is installed.",
     "noneGranted": "None granted.",
-    "behind": "Its latest changes wait for a manager's approval.",
+    "behind": "Its latest changes wait for a manager's approval on the plugin's page.",
     "failed": "Could not load the native plugins.",
     "saveFailed": "Could not save the native plugins."
   },

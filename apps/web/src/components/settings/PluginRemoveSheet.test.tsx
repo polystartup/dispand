@@ -7,8 +7,6 @@ import { type Message, say } from "@dispand/domain/messages/index.ts";
 
 vi.mock("../../lib/api.ts", async () => (await import("../../test/fake-api.ts")).apiModule());
 const { fake } = await import("../../test/fake-api.ts");
-const { cliHarness, runnerRow } = await import("../../test/fixtures.ts");
-type Report = import("../../test/fake-api.ts").Outputs["runners"]["workspacePlugin"];
 const { PluginRemoveSheet } = await import("./PluginRemoveSheet.tsx");
 afterEach(() => {
   cleanup();
@@ -24,34 +22,11 @@ const element = (
 const preview = {
   elements: [element("agent", "a1", "Writer"), element("skill", "s1", "Writing skills"), element("tool", "t1", "Document search")],
   reviewed: "r".repeat(64),
-  nativeName: "dispand-plugin_1",
-  sourceKey: "pinned-source",
 };
 
-async function mount(data = preview, native = false) {
+async function mount(data = preview) {
   fake.plugins.uninstallPreview.mockResolvedValue(data);
   fake.plugins.uninstall.mockResolvedValue(undefined);
-  fake.harnesses.list.mockResolvedValue([
-    { id: "h1", ownerId: "user_1", type: "cli", name: "Codex", runnerId: "r1", kind: "codex", permissionMode: "default" },
-    cliHarness({ id: "h2", name: "Claude", runnerId: "r1" }),
-  ]);
-  fake.runners.list.mockResolvedValue([runnerRow({ id: "r1" })]);
-  fake.runners.plugins.mockResolvedValue({
-    targets: (["codex", "claude-code"] as const).map((harness) => ({ harness, available: true, add: true, remove: true })),
-    packages: native
-      ? (["codex", "claude-code"] as const).map((harness) => ({
-          name: "existing-native-name",
-          sourceKey: "pinned-source",
-          harness,
-          installed: true,
-          enabled: true,
-          pending: false,
-        }))
-      : [],
-  });
-  fake.runners.workspacePlugin.mockImplementation(async (input): Promise<Report> =>
-    input.dryRun ? { revision: "reviewed-removal", blocked: false } : { results: [{ name: "existing-native-name", status: "removed" }] },
-  );
   const close = vi.fn();
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })}>
@@ -90,56 +65,6 @@ test("an agent in use starts kept with what it needs, and the choices made are w
       expect.anything(),
     ),
   );
-});
-
-test("native removals default selected and use reviewed revisions before workspace deletion", async () => {
-  const close = await mount(preview, true);
-  for (const name of [/Workstation \/ Codex/, /Workstation \/ Claude Code/]) expect(screen.getByRole("checkbox", { name })).toHaveProperty("checked", true);
-  await userEvent.click(screen.getByRole("checkbox", { name: /Workstation \/ Claude Code/ }));
-  await userEvent.click(screen.getByRole("button", { name: "Remove plugin" }));
-  await waitFor(() => expect(close).toHaveBeenCalled());
-  expect(fake.runners.workspacePlugin.mock.calls.map(([input]) => input)).toEqual([
-    { harnessIds: ["h1"], resource: { kind: "plugin", id: "plugin_1" }, action: "remove", dryRun: true },
-    { harnessIds: ["h1"], resource: { kind: "plugin", id: "plugin_1" }, action: "remove", dryRun: false, revision: "reviewed-removal" },
-  ]);
-  expect(fake.runners.workspacePlugin.mock.invocationCallOrder.at(-1)!).toBeLessThan(fake.plugins.uninstall.mock.invocationCallOrder[0]!);
-});
-
-test("native removals followed by a refused uninstall read the runners' plugin inventories again, once", async () => {
-  await mount(preview, true);
-  fake.plugins.uninstall.mockRejectedValue(new Error("refused"));
-  const read = fake.runners.plugins.mock.calls.length;
-  await userEvent.click(screen.getByRole("button", { name: "Remove plugin" }));
-  await waitFor(() => expect(fake.runners.plugins.mock.calls.length).toBeGreaterThan(read));
-  // Both targets removed, then one read per runner: never one between the two removals.
-  expect(fake.runners.workspacePlugin).toHaveBeenCalledTimes(4);
-  expect(fake.runners.plugins.mock.invocationCallOrder.at(-1)!).toBeGreaterThan(fake.runners.workspacePlugin.mock.invocationCallOrder.at(-1)!);
-  expect(fake.runners.plugins.mock.calls.length).toBe(read + 1);
-});
-
-test("a partial native failure retains the workspace and retries without repeating successful removals", async () => {
-  const close = await mount(preview, true);
-  fake.runners.plugins.mockResolvedValue({
-    targets: (["codex", "claude-code"] as const).map((harness) => ({ harness, available: true, add: true, remove: true })),
-    packages: [{ name: "existing-native-name", sourceKey: "pinned-source", harness: "claude-code", installed: true, enabled: true, pending: false }],
-  });
-  fake.runners.workspacePlugin.mockImplementation(async (input): Promise<Report> =>
-    input.harnessIds[0] === "h2"
-      ? { blocked: true, error: "Claude removal failed" }
-      : input.dryRun
-        ? { revision: "reviewed-removal", blocked: false }
-        : { results: [{ name: "existing-native-name", status: "removed" }] },
-  );
-  await userEvent.click(screen.getByRole("button", { name: "Remove plugin" }));
-  expect((await screen.findByRole("alert")).textContent).toContain("Claude removal failed");
-  expect(fake.plugins.uninstall).not.toHaveBeenCalled();
-  expect(close).not.toHaveBeenCalled();
-  expect(screen.getByRole("checkbox", { name: /Workstation \/ Codex/ })).toHaveProperty("disabled", true);
-  await userEvent.click(screen.getByRole("checkbox", { name: /Workstation \/ Claude Code/ }));
-  await userEvent.click(screen.getByRole("button", { name: "Remove plugin" }));
-  await waitFor(() => expect(close).toHaveBeenCalled());
-  expect(fake.runners.workspacePlugin).toHaveBeenCalledTimes(3);
-  expect(fake.plugins.uninstall).toHaveBeenCalledTimes(1);
 });
 
 test("a cached removal preview shows no choice before fresh usage is loaded", async () => {

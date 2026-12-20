@@ -38,13 +38,11 @@ import { STEM_PROMPT } from "../engine/job-def.ts";
 import { lockAgents, lockTriggers } from "../engine/step-rows.ts";
 import { DATA_OVERHEAD, TEXT } from "@dispand/runner-protocol";
 import { findAssistant } from "../agents/builtin.ts";
-import { moveNative, nativeInstalls } from "./native.ts";
 import { componentsOf, type PluginContents } from "./read-plugin.ts";
 import { movesNativePin, nativePin, pinnedFiles, pluginServers, storePluginFiles } from "./runner-servers.ts";
 import { nativeReview, shownFile } from "./native-code.ts";
 import { acted, Id, chosenSkills, PluginRow, findPlugin, recordPluginLife } from "./common.ts";
 import { validatePackage } from "../skills/package.ts";
-import { pluginNativeKey } from "../skills/native.ts";
 import { readEntry, findMarketplace, syncMarketplace } from "./marketplace-procedures.ts";
 import { lockElements, removeElements, Choices } from "./uninstall-procedures.ts";
 import { fromDirectory } from "./community.ts";
@@ -399,8 +397,6 @@ const tableOf = (kind: UpdatableKind) => (kind === "agent" ? agentsTable : kind 
 export const updatePreview = memberProcedure.input(Id).handler(async ({ input, context }) => {
   const row = await findPlugin(context.db, context.access.workspaceId, input.id);
   const { sha, conflicts, changes, additions, later, removals, shownTables, reviewed, releaseNotes, runsNatively } = await updatePlan(context, row);
-  // Where it is installed natively: named on the screen, moved with the update.
-  const native = await nativeInstalls(context, row.id);
   return {
     sha,
     conflicts,
@@ -411,7 +407,6 @@ export const updatePreview = memberProcedure.input(Id).handler(async ({ input, c
     tables: shownTables,
     reviewed,
     releaseNotes,
-    native,
     runsNatively: { before: runsNatively.before, after: runsNatively.after, changed: runsNatively.changed },
     names: await namesIn(context.db, context.access.workspaceId, [conflicts, changes]),
   };
@@ -469,7 +464,6 @@ export const update = managerProcedure
       take: z.array(z.string().max(700)).max(1000).default([]),
       /** What becomes of each element the new version drops that was asked about. */ choices: Choices.default({}),
       /** The changes ticked of each table, by their keys. */ tables: z.record(z.string().max(64), z.array(z.string().max(200)).max(200)).default({}),
-      /** The harnesses whose native install the screen said would move. */ native: z.array(z.string().max(64)).max(50).default([]),
       /** The conflicts handed to Stem ("Let Stem deal with it"), and its tables as `table:<id>`: they stay the owner's until it decides. */ stem: z
         .array(z.string().max(700))
         .max(1000)
@@ -482,8 +476,7 @@ export const update = managerProcedure
       const shown = await updatePlan(context, row);
       const { contents, files, nativeFiles, url, sha, nativeRoot } = shown;
       if (
-        (input.native.length ||
-          shown.runsNatively.changed ||
+        (shown.runsNatively.changed ||
           shown.conflicts.length ||
           shown.additions.length ||
           shown.removals.length ||
@@ -630,15 +623,8 @@ export const update = managerProcedure
       await context.engine.narrowWorkspaceSessions(context.access.workspaceId, context.db);
       // An earlier update's Approval whose items this one reopened or removed left the Inbox.
       context.engine.questionChanged(context.access.workspaceId);
-      // The native installs shown follow, at the commit the screen's token covers: what can't (or a Job, which may not touch them) is left behind, the update stays.
-      const leftBehind = await moveNative(
-        context,
-        row.id,
-        input.native,
-        pluginNativeKey({ url, sha, entryName: row.entryName, nativeRoot: nativeRoot ?? null }),
-      );
       const stemJob = assistant ? await handToStem(context, row.id, assistant.agentId, handed, handedTables) : undefined;
-      return { sha, ...(failed.length ? { failed } : {}), ...(leftBehind.length ? { leftBehind } : {}), ...(stemJob ? { stemJob } : {}) };
+      return { sha, ...(failed.length ? { failed } : {}), ...(stemJob ? { stemJob } : {}) };
     }),
   );
 

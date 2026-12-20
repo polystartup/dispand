@@ -22,6 +22,7 @@ import { createSecretBox } from "../secrets.ts";
 import { pgliteClient } from "../db/test-support.ts";
 import { createMcpConnector } from "../tools/mcp.ts";
 import { RunnerHub } from "./hub.ts";
+import { approvePairing, collectPairing, requestPairing } from "./pairing.ts";
 import type { ServerToRunner } from "@dispand/runner-protocol";
 import { ORGANIZATION_HEADER, WORKSPACE_HEADER } from "../workspace/authorize.ts";
 
@@ -326,9 +327,38 @@ export function recordingHub(sent: ServerToRunner[], online = () => true): Runne
   return hub as RunnerHub;
 }
 
+// Any signed-in context: the owner's, a person's, or one pinned to a workspace.
+type Approver = { db: Db; headers: Headers };
+
+/** A machine's pairing request, approved by `context`'s person in their workspace as a runner named `name`: not yet collected. */
+export async function addRunner(context: Approver, name = "Workstation", enroll = false) {
+  const secret = randomBytes(32).toString("base64url");
+  const { code } = await requestPairing(context.db, secret, { name: "box", os: "linux 6.8", arch: "x64", version: "0.0.0-test" }, "192.0.2.1");
+  const { runnerId } = await call(router.runners.approvePairing, { code, name, enroll }, { context: context as never });
+  return { runnerId, code, secret };
+}
+
+/** A runner paired as a machine pairs: requested, approved by `context`'s person, and collected with its secret. */
+export async function pairRunner(context: Approver, name = "Workstation") {
+  const { runnerId, secret } = await addRunner(context, name);
+  const collected = await collectPairing(context.db, secret);
+  if (collected.status !== "paired") throw new Error(`pairing ${collected.status}`);
+  return { runnerId, token: collected.token };
+}
+
+/** A runner paired by `actorId`, a manager of `scope`'s workspace, without a request context. */
+export async function pairIn(db: Db, actorId: string, scope: { organizationId: string; workspaceId: string }, name = "Workstation") {
+  const secret = randomBytes(32).toString("base64url");
+  const { code } = await requestPairing(db, secret, { name: "box", os: "linux 6.8", arch: "x64", version: "0.0.0-test" }, null);
+  const { runnerId } = await approvePairing(db, actorId, { code, name, enroll: false }, scope);
+  const collected = await collectPairing(db, secret);
+  if (collected.status !== "paired") throw new Error(`pairing ${collected.status}`);
+  return { runnerId, token: collected.token };
+}
+
 /** A fixture runner whose last report detected both CLIs. */
-export async function runnerWithClis(context: Awaited<ReturnType<typeof ownerContext>>, name = "Workstation") {
-  const runner = await call(router.runners.create, { name }, { context });
+export async function runnerWithClis(context: Approver, name = "Workstation") {
+  const runner = await pairRunner(context, name);
   await context.db
     .update(schema.runners)
     .set({
@@ -473,4 +503,14 @@ export async function onCloudSession(db: Db, runId: string): Promise<void> {
     .update(schema.stepRuns)
     .set({ harness: { type: "cloud" } as never })
     .where(eq(schema.stepRuns.runId, runId));
+}
+
+/**
+ * A running session of `agentId`'s Job on `runnerId` (its run's snapshot null: the agent's skills and plugins as they are
+ * now): what lets that runner fetch them (`skills/runner-access.ts`). Its session id.
+ */
+export async function liveSession(db: Db, place: { workspaceId: string; ownerId: string }, runnerId: string, agentId: string, id = `run_live_${runnerId}`) {
+  await db.insert(schema.runs).values({ id, ...place, source: "agent", agentId, version: 1, status: "running" });
+  await db.insert(schema.stepRuns).values({ id: `${id}_step`, runId: id, nodeId: "job", status: "running", runnerId, sessionId: `${id}_ses` });
+  return `${id}_ses`;
 }

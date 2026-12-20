@@ -4,6 +4,7 @@ import {
   BaseEdge,
   EdgeLabelRenderer,
   getBezierPath,
+  getViewportForBounds,
   Handle,
   Position,
   ReactFlow,
@@ -14,7 +15,7 @@ import {
   type ReactFlowInstance,
 } from "@xyflow/react";
 import { Bot, CircleAlert, Clock, Database, GitBranch, MessageCircle, MousePointerClick, Repeat, X } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { type RefObject, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   connect,
@@ -32,6 +33,7 @@ import {
 import { useText } from "@/lib/message";
 import { cn } from "@/lib/utils";
 import { AddStepMenu } from "./AddStepMenu.tsx";
+import { decelerate, INSERT, useInsertMotion } from "./insert-motion.ts";
 import { CARD, GROUP, layoutWorkflow } from "./layout.ts";
 import { describeCondition } from "./panels/ConditionPanel.tsx";
 import { describeDataStep } from "./panels/DataPanel.tsx";
@@ -74,12 +76,7 @@ function Card({ data }: NodeProps<Node<CardData>>) {
   const title = data.title || t("untitled");
   const issues = t("canvas.issues", { count: data.issues });
   return (
-    <div
-      className={cn(
-        "relative flex h-16 w-64 items-center gap-3 rounded-2xl bg-surface px-4 shadow-card ring-1 ring-line transition",
-        data.selected && "ring-2 ring-accent",
-      )}
-    >
+    <div className={cn("relative flex h-16 w-64 items-center gap-3 rounded-2xl bg-surface px-4 shadow-card transition", data.selected && "ring-2 ring-accent")}>
       {/* Nothing runs before the trigger: it takes no link. */}
       {(data.kind === "agent" || data.kind === "condition" || data.kind === "data") && <Handle type="target" position={Position.Top} className={handle} />}
       <span
@@ -134,7 +131,7 @@ function Group({ data }: NodeProps<Node<GroupData>>) {
   const { t } = useTranslation("workflows");
   const issues = t("canvas.issues", { count: data.issues });
   return (
-    <div className={cn("relative size-full rounded-3xl border-2 border-dashed bg-hover/50 transition", data.selected ? "border-accent" : "border-line")}>
+    <div className={cn("relative size-full rounded-3xl bg-hover/50 transition", data.selected && "ring-2 ring-accent")}>
       <Handle type="target" position={Position.Top} className={handle} />
       <div className="flex items-center gap-2 px-4 pt-3 text-[13px]">
         <span className="grid size-6 shrink-0 place-items-center rounded-lg bg-accent/10 text-accent">
@@ -157,25 +154,26 @@ function Group({ data }: NodeProps<Node<GroupData>>) {
 }
 
 /** A link, with a "+" at its middle to add a step on it and, once selected, a "×" to remove it. */
-function Link({ id, sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, selected, data, markerEnd }: EdgeProps<Edge<LinkData>>) {
+function Link({ id, sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, selected, data, markerEnd, style }: EdgeProps<Edge<LinkData>>) {
   const { t } = useTranslation("workflows");
   const [path, labelX, labelY] = getBezierPath({ sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition });
   return (
     <>
-      <BaseEdge id={id} path={path} markerEnd={markerEnd} style={selected ? { stroke: "var(--accent)", strokeWidth: 2 } : undefined} />
+      <BaseEdge id={id} path={path} markerEnd={markerEnd} style={{ ...style, ...(selected ? { stroke: "var(--accent)", strokeWidth: 2 } : {}) }} />
       {data && (
         <EdgeLabelRenderer>
-          <div className="nodrag nopan absolute flex items-center gap-1" style={{ transform: `translate(-50%, -50%) translate(${labelX}px, ${labelY}px)` }}>
-            {data.branch && (
-              <span className="rounded-full bg-surface px-1.5 text-[11px] font-medium text-muted ring-1 ring-line">{t(`canvas.${data.branch}`)}</span>
-            )}
+          <div
+            className="nodrag nopan absolute flex items-center gap-1"
+            style={{ transform: `translate(-50%, -50%) translate(${labelX}px, ${labelY}px)`, opacity: style?.opacity }}
+          >
+            {data.branch && <span className="rounded-full bg-surface px-1.5 text-[11px] font-medium text-muted shadow-card">{t(`canvas.${data.branch}`)}</span>}
             <AddStepMenu onPick={data.onAdd} label={t("canvas.addBetween", { from: data.fromName, to: data.toName })} className="size-5" inLoop={data.inLoop} />
             {selected && (
               <button
                 type="button"
                 onClick={data.onRemove}
                 aria-label={t("canvas.removeLink", { from: data.fromName, to: data.toName })}
-                className="pointer-events-auto absolute left-full ml-1 grid size-5 place-items-center rounded-full bg-surface text-danger shadow-card ring-1 ring-line transition hover:bg-hover"
+                className="pointer-events-auto absolute left-full ml-1 grid size-5 place-items-center rounded-full bg-surface text-danger shadow-card transition hover:bg-hover"
               >
                 <X size={12} aria-hidden />
               </button>
@@ -192,7 +190,41 @@ const nodeTypes = { card: Card, loop: Group };
 const edgeTypes = { link: Link };
 // 0.3 in React Flow 12's legacy units is 11.5%: v13 reads a number as pixels.
 const FIT = { maxZoom: 1, padding: "11.5%" } as const;
+const MIN_ZOOM = 0.4;
 const edgeId = (e: { from: string; to: string }) => `${e.from}->${e.to}`;
+
+/**
+ * Fits the view when the graph's shape changes, not on every edit of a step. While an insert plays,
+ * the view eases to where the graph ends up, with the cards, instead of fitting where they start.
+ */
+function useFitOnShape(
+  flow: RefObject<ReactFlowInstance<Node<CardData | GroupData>, Edge<LinkData>> | null>,
+  box: RefObject<HTMLDivElement | null>,
+  nodes: Node[],
+  edges: Edge[],
+  moving: boolean,
+) {
+  const fit = useEffectEvent(() => {
+    const el = box.current;
+    if (!moving || !flow.current || !el) {
+      void flow.current?.fitView(FIT);
+      return;
+    }
+    const top = nodes.filter((n) => !n.parentId);
+    const x = Math.min(...top.map((n) => n.position.x));
+    const y = Math.min(...top.map((n) => n.position.y));
+    const bounds = {
+      x,
+      y,
+      width: Math.max(...top.map((n) => n.position.x + (n.width ?? 0))) - x,
+      height: Math.max(...top.map((n) => n.position.y + (n.height ?? 0))) - y,
+    };
+    const viewport = getViewportForBounds(bounds, el.clientWidth, el.clientHeight, MIN_ZOOM, FIT.maxZoom, FIT.padding);
+    void flow.current.setViewport(viewport, { duration: INSERT.move, ease: decelerate });
+  });
+  const shape = `${nodes.map((n) => n.id).join()}|${edges.map((e) => e.id).join()}`;
+  useEffect(() => fit(), [shape]);
+}
 
 /**
  * The workflow as a graph, laid out top to bottom: "+" under every card and on every link adds a
@@ -314,18 +346,18 @@ export function Canvas({
     return { nodes, edges };
   }, [def, agentNames, tableNames, selectedId, issueCounts, onAdd, onChange, selectedEdge, t, describeSchedule]);
 
-  // Fit the view when the graph's shape changes, not on every edit of a step.
-  const shape = `${nodes.map((n) => n.id).join()}|${edges.map((e) => e.id).join()}`;
+  // An inserted step makes room along its link (insert-motion.ts).
+  const shown = useInsertMotion(nodes, edges);
+
   const flow = useRef<ReactFlowInstance<Node<CardData | GroupData>, Edge<LinkData>> | null>(null);
-  useEffect(() => {
-    void flow.current?.fitView(FIT);
-  }, [shape]);
+  const box = useRef<HTMLDivElement>(null);
+  useFitOnShape(flow, box, nodes, edges, shown.moving);
 
   return (
-    <div className="relative h-full">
+    <div ref={box} className="relative h-full">
       <ReactFlow
-        nodes={nodes}
-        edges={edges}
+        nodes={shown.nodes}
+        edges={shown.edges}
         nodeTypes={nodeTypes}
         edgeTypes={edgeTypes}
         onInit={(instance) => {
@@ -351,7 +383,7 @@ export function Canvas({
         nodesDraggable={false}
         fitView
         fitViewOptions={FIT}
-        minZoom={0.4}
+        minZoom={MIN_ZOOM}
         maxZoom={1.5}
         aria-label={t("canvas.label")}
       >

@@ -20,9 +20,15 @@
   the router and the sources so that no procedure refuses a Job inline. A server whose people are created by another flow
   builds the app with `{ setup: false }`: `auth.setup` is then refused and `auth.status` says
   setup isn't needed, so the web app never shows the setup screen.
-- **Runners:** `runners.create` (owner) makes a runner and a single-use pairing code (8
-  characters, 15 minutes); the runner trades it at `POST /runner/pair` (public) for a token
-  (32 random bytes, stored as SHA-256). It then dials `/runner/ws` with
+- **Runners:** pairing is approved in the browser (`runners/pairing.ts`). The machine's `pair` sends its
+  name, OS, architecture, version and a random secret to `POST /runner/pair` (public; at most 1,000
+  pending requests), which keeps both hashed with the address it saw (`X-Real-IP`) and answers a short code
+  (8 characters, 10 minutes) and the link `/pair?code=…`. A manager opens it: `runners.pairing` shows the
+  machine, `runners.approvePairing` (manager, role read in the transaction that writes) creates the runner in
+  their workspace, `runners.refusePairing` ends the request. The machine collects with its secret alone at
+  `POST /runner/pair-collect` (public): 202 while pending, 403 once refused, then once its token (32 random
+  bytes, minted now, stored as SHA-256), the runner image built from the server's commit and, when the
+  approver asked for it, an enrollment challenge of theirs. The code only finds the request. It then dials `/runner/ws` with
   `Authorization: Bearer <token>` and `Dispand-Protocol: <version>` (`PROTOCOL_VERSION`, bumped by
   every change to the messages; a test fails on most changes to their schemas until `PROTOCOL_DIGEST`,
   beside it, is set again). The hub takes every version from `OLDEST_PROTOCOL_VERSION` (raised with a
@@ -165,8 +171,8 @@
   sends none yet. The runner refuses a start with MCP servers, or for Codex, before making its
   folder. Skills: before the run folder, it fetches each package from
   `GET /runner/packages/<id>?session=<session id>` (Bearer runner token; `packageForRunner` in
-  `skills/runner-access.ts` gives only a package an agent on that runner uses, which needs the
-  agent skills, so none yet). It then writes each one
+  `skills/runner-access.ts` gives only a package a live session on that runner holds, the one
+  the request names: what that session's start mounts, read at each fetch). It then writes each one
   read-only as a plugin under `ownStateDir()/sessions/<hash of the session id>/plugins/<name>`
   (`apps/runner/src/skills.ts`: the runner's own `.claude-plugin/plugin.json`, then
   `skills/<path>`, each `SKILL.md` rewritten by `canonicalSkillMd` with only `name` and
@@ -174,29 +180,13 @@
   session's file tools and never editable. They are written again at each start or resume and
   removed when the session ends (and on the runner's start). A plugin error at init that names one
   of them ends the session; a duplicate name doesn't.
-- **Native skill selection (protocol 16):** the runner bundles checksum-pinned Skillshare
-  executables for Linux x86-64 and ARM64. Runner updates carry the tested dependency version
-  (`build.json` records it), with no runtime dependency downloads or system PATH lookup. The local
-  installer’s `--native-plugins` option sets `pluginTargets: "managed"`; ordinary updates preserve
-  this choice, with absence or `{}` keeping native management disabled. Managed accounts follow
-  the session CLI homes in a runner-private Skillshare config; explicit target maps retain
-  operator-configured accounts. The owner-only
-  `runners.workspacePlugin` resolves a workspace plugin or
-  standalone skill package and one or two CLI harness ids on the same runner, previews through
-  Skillshare, then applies only the reviewed revision. An install carries the `sourceKey` its
-  screen showed (from `runners.workspaceSkills`, the install or the update) and is refused as
-  changed when the plugin or package no longer gives it. Uninstall selects one harness. Complete plugins use their stored repository/commit/entry; standalone
-  packages use a persistent content-addressed skills-only plugin written by the session writer.
-  `runners.workspaceSkills` groups plugin skills together in the Harness inventory. Neither
-  procedure is exposed to agents. The install sheet’s initial Install click approves its selected
-  native targets, imports workspace components once, then automatically previews and applies a
-  combined operation per runner. Status is shown beside each harness; failures never repeat the
-  workspace import or successful native installations. At session start
-  and resume, `packageForRunner` supplies the stable native name and source key, and fresh native
-  inventory decides whether to omit the stripped copy. Only an installed, known-enabled matching
-  binding on the chosen harness, without pending or changed context, qualifies. Other states keep
-  the workspace copy. Complete plugin actions affect its hooks, commands and MCP integrations too;
-  the UI warns before apply. Native execution failures never retry with workspace skills.
+- **Native skills (protocol 16):** Dispand no longer installs a plugin in a CLI account (no
+  `plugin.request` from the server; the container image answers one with `NO_NATIVE_INSTALL`). The
+  bare runner keeps its checksum-pinned Skillshare executables only to read what an earlier version
+  installed: at session start and resume, `packageForRunner` supplies the stable native name and
+  source key, and fresh native inventory decides whether to omit the stripped copy. Only an
+  installed, known-enabled matching binding on the chosen harness, without pending or changed
+  context, qualifies. Other states keep the workspace copy. They go with the bare runner.
 - **Each CLI's usage, and holds (protocol 42, `apps/runner/src/usage.ts`):** every report goes
   out with the session's other events, through the backlog, before the end of its turn.
   - **Claude Code:** a main-loop call counts once, by message id, from its `message_start`

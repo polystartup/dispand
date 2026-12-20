@@ -1,4 +1,4 @@
-import { ChevronDown } from "lucide-react";
+import { Bot, ChevronDown, Layers, Table2 } from "lucide-react";
 import { Collapsible } from "radix-ui";
 import { useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
@@ -48,22 +48,24 @@ export function ProposalSummary({ proposal }: { proposal: ProposalView }) {
     <>
       {proposal.outcome ? (
         <div className="flex flex-col gap-1">
-          <p className="text-[17px] leading-snug font-semibold tracking-[-0.01em]">{proposal.outcome}</p>
-          {proposal.difference && <p className="text-[15px]">{proposal.difference}</p>}
+          <p className="font-heading text-xl leading-snug font-semibold tracking-[-0.035em] sm:text-2xl">{proposal.outcome}</p>
+          {proposal.difference && <p className="max-w-[65ch] text-base">{proposal.difference}</p>}
         </div>
       ) : (
         <p className="text-[15px]">{t("proposal.intro")}</p>
       )}
       {notMine && <p className="text-[13px] font-medium text-danger">{t("proposal.forManagers")}</p>}
       {single && <ProposalItems proposal={proposal} />}
-      <Consequences proposal={proposal} brief={single} />
-      {!single && proposal.plugin && (
-        <p className="text-[13px] text-muted [overflow-wrap:anywhere]">
-          <Trans t={t} i18nKey="proposal.recorded" values={{ plugin: proposal.plugin }} components={[<span className="font-medium text-fg" />]} />
-        </p>
-      )}
-      {!single && <Groups proposal={proposal} />}
-      {proposal.outcome && <p className="text-[13px] text-muted">{t(single ? "proposal.coversOne" : "proposal.covers")}</p>}
+      <div data-proposal-review className="grid grid-cols-1 gap-3 empty:hidden">
+        <Consequences proposal={proposal} brief={single} />
+        {!single && proposal.plugin && (
+          <p className="text-[13px] text-muted [overflow-wrap:anywhere]">
+            <Trans t={t} i18nKey="proposal.recorded" values={{ plugin: proposal.plugin }} components={[<span className="font-medium text-fg" />]} />
+          </p>
+        )}
+        {!single && <Groups proposal={proposal} />}
+      </div>
+      {proposal.outcome && <p className="text-sm text-muted">{t(single ? "proposal.coversOne" : "proposal.covers")}</p>}
     </>
   );
 }
@@ -77,8 +79,8 @@ function Consequences({ proposal, brief }: { proposal: ProposalView; brief: bool
   const list = proposal.consequences ?? [];
   if (list.length === 0) return null;
   return (
-    <div className="rounded-lg bg-soft p-3 text-[13px]">
-      <p className="font-medium">{t("proposal.consequences.title")}</p>
+    <div data-consequences className="rounded-2xl bg-soft px-4 py-3 text-sm">
+      <p className="font-semibold">{t("proposal.consequences.title")}</p>
       <dl className="mt-1 flex flex-col gap-2">
         {KINDS.filter((kind) => list.some((c) => c.kind === kind)).map((kind) => (
           <div key={kind}>
@@ -87,7 +89,7 @@ function Consequences({ proposal, brief }: { proposal: ProposalView; brief: bool
               .filter((c) => c.kind === kind)
               .map((c) => (
                 <dd key={c.item} className="flex min-w-0 gap-1.5">
-                  {!brief && <span className="mt-1 text-faint">{c.item + 1}.</span>}
+                  {!brief && <span className="mt-1 shrink-0 text-faint">{c.item + 1}.</span>}
                   <div className="min-w-0">
                     <Consequence kind={kind} item={proposal.items[c.item]!} proposal={proposal} brief={brief} />
                   </div>
@@ -252,7 +254,7 @@ const namesForeign = (proposal: ProposalView, index: number) => {
 function Groups({ proposal }: { proposal: ProposalView }) {
   const groups = proposal.groups ?? [{ name: null, items: proposal.items.map((_, i) => i) }];
   return (
-    <div className="flex flex-col border-b border-line">
+    <div data-groups className="flex min-w-0 flex-col gap-1">
       {groups.map((group, i) => (
         <Group key={i} proposal={proposal} name={group.name} items={group.items} />
       ))}
@@ -262,6 +264,8 @@ function Groups({ proposal }: { proposal: ProposalView }) {
 
 function Group({ proposal, name, items }: { proposal: ProposalView; name: string | null; items: number[] }) {
   const { t } = useTranslation("questions");
+  const tool = name ? (proposal.items[items[0]!]?.tool ?? "") : "";
+  const Icon = tool.startsWith("agents_") ? Bot : tool.startsWith("tables_") || tool.startsWith("fields_") ? Table2 : Layers;
   const foreign = items.some((i) => namesForeign(proposal, i));
   const [open, setOpen] = useState(foreign);
   // A refreshed proposal that now names something not the person's opens it again.
@@ -271,14 +275,15 @@ function Group({ proposal, name, items }: { proposal: ProposalView; name: string
     if (foreign) setOpen(true);
   }
   return (
-    <Collapsible.Root open={open} onOpenChange={setOpen} className="border-t border-line py-1">
+    <Collapsible.Root open={open} onOpenChange={setOpen}>
       <Collapsible.Trigger asChild>
-        <Button type="button" variant="ghost" className="group h-auto w-full justify-between text-left whitespace-normal">
-          <span className="min-w-0 [overflow-wrap:anywhere]">
+        <Button type="button" variant="ghost" className="group h-auto w-full gap-3 text-left text-[0.9375rem] whitespace-normal data-[state=open]:bg-row">
+          <Icon aria-hidden className="size-5 shrink-0 text-accent" />
+          <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
             {name ?? t("proposal.reviewAll", { count: items.length })}
-            {name && <span className="ml-2 font-normal text-muted">{t("proposal.groupCount", { count: items.length })}</span>}
+            {name && <span className="block text-sm font-normal text-muted">{t("proposal.groupCount", { count: items.length })}</span>}
           </span>
-          <ChevronDown aria-hidden className="group-data-[state=open]:rotate-180" />
+          <ChevronDown aria-hidden className="shrink-0 text-muted group-data-[state=open]:rotate-180" />
         </Button>
       </Collapsible.Trigger>
       <Collapsible.Content className="mt-1 mb-2">

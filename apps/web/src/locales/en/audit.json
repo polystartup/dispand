@@ -129,6 +129,7 @@
       "renamed": "Workspace renamed",
       "runnerRegistered": "Runner registered",
       "runnerRevoked": "Runner revoked",
+      "runnerPairingRefused": "Runner pairing refused",
       "harnessMoved": "Harness moved to another runner",
       "subscriptionEnrolled": "Personal subscription enrolled",
       "subscriptionEnded": "Personal subscription ended",

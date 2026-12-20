@@ -1,25 +1,75 @@
-import { createRunner } from "@dispand/domain";
+import { approvePairing } from "@dispand/domain";
 import { ownerContext } from "@dispand/domain/test-support";
 import { expect, test } from "vitest";
-import { handlePair } from "./pair.ts";
+import { handleCollect, handlePair } from "./pair.ts";
 
-async function withCode() {
+const SECRET = "s".repeat(43);
+const MACHINE = { name: "build-box", os: "linux 6.8.0", arch: "arm64", version: "1.2.3" };
+const SERVER = "https://dispand.test";
+const COMMIT = "0123456789abcdef0123456789abcdef01234567";
+
+const post = (path: string, body: BodyInit, headers: Record<string, string> = {}) =>
+  new Request(`http://localhost${path}`, { method: "POST", body, headers, duplex: "half" } as RequestInit);
+const json = (path: string, body: unknown, headers: Record<string, string> = {}) =>
+  post(path, JSON.stringify(body), { "content-type": "application/json", ...headers });
+
+test("a machine asks, a manager approves, and its secret collects the token and the server's runner image", async () => {
   const { db, ownerId, organizationId, workspaceId } = await ownerContext();
-  return { db, ...(await createRunner(db, ownerId, "Workstation", { organizationId, workspaceId })) };
-}
+  const asked = await handlePair(json("/runner/pair", { secret: SECRET, machine: MACHINE }, { "x-real-ip": "192.0.2.7" }), db, SERVER);
+  expect(asked.status).toBe(201);
+  const { code, url } = (await asked.json()) as { code: string; url: string };
+  expect(url).toBe(`${SERVER}/pair?code=${code}`);
+  expect((await handleCollect(json("/runner/pair-collect", { secret: SECRET }), db, COMMIT)).status).toBe(202);
 
-const post = (body: BodyInit, headers: Record<string, string> = {}) =>
-  new Request("http://localhost/runner/pair", { method: "POST", body, headers, duplex: "half" } as RequestInit);
+  const { runnerId } = await approvePairing(db, ownerId, { code, name: "Build box", enroll: false }, { organizationId, workspaceId });
+  const collected = await handleCollect(json("/runner/pair-collect", { secret: SECRET }), db, COMMIT);
+  expect(collected.status).toBe(200);
+  expect(collected.headers.get("cache-control")).toBe("no-store");
+  expect(await collected.json()).toEqual({ runnerId, token: expect.any(String), image: "ghcr.io/polystartup/dispand-runner:sha-0123456" });
+  // Once.
+  expect((await handleCollect(json("/runner/pair-collect", { secret: SECRET }), db, COMMIT)).status).toBe(401);
+});
 
-test("a normal pairing request works", async () => {
-  const { db, runnerId, pairingCode } = await withCode();
-  const res = await handlePair(post(JSON.stringify({ code: pairingCode }), { "content-type": "application/json" }), db);
-  expect(res.status).toBe(200);
-  expect(await res.json()).toMatchObject({ runnerId });
+test("an unknown secret is a 401, and the code is no secret: it collects nothing", async () => {
+  const { db } = await ownerContext();
+  const { code } = (await (await handlePair(json("/runner/pair", { secret: SECRET, machine: MACHINE }), db, SERVER)).json()) as { code: string };
+  expect((await handleCollect(json("/runner/pair-collect", { secret: "t".repeat(43) }), db, undefined)).status).toBe(401);
+  expect((await handleCollect(json("/runner/pair-collect", { secret: code }), db, undefined)).status).toBe(400);
+});
+
+test("a runner from before browser approval is told to update, with a 426", async () => {
+  const { db } = await ownerContext();
+  const res = await handlePair(json("/runner/pair", { code: "ABCDEFGH" }), db, SERVER);
+  expect(res.status).toBe(426);
+  expect(((await res.json()) as { error: string }).error).toContain("update the runner image");
+});
+
+test("past the requests one address may have waiting, a sixth is a 429", async () => {
+  const { db } = await ownerContext();
+  const ask = (n: number) =>
+    handlePair(json("/runner/pair", { secret: String(n).padStart(43, "s"), machine: MACHINE }, { "x-real-ip": "192.0.2.9" }), db, SERVER);
+  for (let n = 0; n < 5; n++) expect((await ask(n)).status).toBe(201);
+  const refused = await ask(5);
+  expect(refused.status).toBe(429);
+  expect(await refused.json()).toEqual({ error: "Too many pending requests, try again later" });
+});
+
+test("a database error is not taken for a full queue: it propagates", async () => {
+  const broken = new Error("db down");
+  // A database whose every call fails.
+  const db = new Proxy(
+    {},
+    {
+      get: () => () => {
+        throw broken;
+      },
+    },
+  ) as Parameters<typeof handlePair>[1];
+  await expect(handlePair(json("/runner/pair", { secret: SECRET, machine: MACHINE }), db, SERVER)).rejects.toBe(broken);
 });
 
 test("an 8 MiB chunked body is refused with 413 without being read whole", async () => {
-  const { db } = await withCode();
+  const { db } = await ownerContext();
   let pulled = 0;
   const chunk = new Uint8Array(64 * 1024).fill(0x20);
   const body = new ReadableStream<Uint8Array>({
@@ -29,19 +79,21 @@ test("an 8 MiB chunked body is refused with 413 without being read whole", async
       controller.enqueue(chunk);
     },
   });
-  const res = await handlePair(post(body), db);
+  const res = await handlePair(post("/runner/pair", body), db, SERVER);
   expect(res.status).toBe(413);
   expect(pulled).toBeLessThanOrEqual(3 * chunk.byteLength); // a chunk or two, not 8 MiB
 });
 
 test("a body announced larger than the limit is refused unread", async () => {
-  const { db } = await withCode();
-  const res = await handlePair(post("{}", { "content-length": String(8 * 1024 * 1024) }), db);
-  expect(res.status).toBe(413);
+  const { db } = await ownerContext();
+  expect((await handleCollect(post("/runner/pair-collect", "{}", { "content-length": String(8 * 1024 * 1024) }), db, undefined)).status).toBe(413);
 });
 
-test("a bad body is a 400, an unknown code a 401", async () => {
-  const { db } = await withCode();
-  expect((await handlePair(post("not json"), db)).status).toBe(400);
-  expect((await handlePair(post(JSON.stringify({ code: "AAAAAAAA" })), db)).status).toBe(401);
+test("a bad body is a 400: not JSON, a machine field too long, or a secret of the wrong shape", async () => {
+  const { db } = await ownerContext();
+  expect((await handlePair(post("/runner/pair", "not json"), db, SERVER)).status).toBe(400);
+  expect((await handlePair(json("/runner/pair", { secret: SECRET, machine: { ...MACHINE, name: "x".repeat(101) } }), db, SERVER)).status).toBe(400);
+  expect((await handlePair(json("/runner/pair", { secret: "short", machine: MACHINE }), db, SERVER)).status).toBe(400);
+  expect((await handlePair(json("/runner/pair", { secret: SECRET, machine: { ...MACHINE, name: "box\u0000" } }), db, SERVER)).status).toBe(400);
+  expect((await handlePair(json("/runner/pair", { secret: SECRET, machine: { ...MACHINE, os: "linux \ud800" } }), db, SERVER)).status).toBe(400);
 });

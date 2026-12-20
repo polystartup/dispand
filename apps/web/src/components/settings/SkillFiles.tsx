@@ -29,7 +29,7 @@ export function SkillFiles({
     </Button>
   );
   return (
-    <ul className="divide-y divide-border text-[13px]">
+    <ul className="space-y-0.5 text-[13px]">
       {files.map((f) => (
         <li key={f.path} className="flex items-center gap-2 py-2">
           <span className="min-w-0 flex-1">

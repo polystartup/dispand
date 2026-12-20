@@ -8,7 +8,7 @@ import { Engine } from "../engine/engine.ts";
 import { steerByCommunity, toolingOf } from "../engine/tooling.ts";
 import { router } from "../rpc/router.ts";
 import { asCli, jobIdentity, jobStepOf, ownerContext, recordingHub, runnerWithClis } from "../runners/test-support.ts";
-import { nativePluginForRunner } from "./runner-servers.ts";
+import { nativePluginForRunner } from "./native-for-runner.ts";
 import { fixtureRepo, installReviewed, lawFirm, updatePlugin } from "./test-support.ts";
 
 // A community plugin's native version (`plugins/community.ts`): the whole plugin, its skills included, whether or not any

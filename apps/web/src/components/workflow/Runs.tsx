@@ -1,5 +1,6 @@
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
+import { CircleAlert, CircleCheck, CircleDashed, Clock3, LoaderCircle, PauseCircle, type LucideIcon } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
@@ -32,11 +33,20 @@ export function useTriggerText(): (trigger: Run["trigger"]) => string {
   };
 }
 
+const icons: Record<string, LucideIcon> = {
+  succeeded: CircleCheck,
+  failed: CircleAlert,
+  running: LoaderCircle,
+  waiting: Clock3,
+  queued: CircleDashed,
+  paused: PauseCircle,
+};
+
 const tones: Record<string, string> = {
   succeeded: "text-success",
   failed: "text-danger",
-  running: "text-fg",
-  waiting: "text-fg",
+  running: "text-accent",
+  waiting: "text-warning",
   // Waiting for a slot of its harness.
   queued: "text-muted",
   expired: "text-muted",
@@ -53,7 +63,13 @@ export function jobAgent(run: Pick<Run, "agentId" | "deletedAgentName">, names: 
 export function Status({ status }: { status: string }) {
   const { t, i18n } = useTranslation();
   const word = i18n.exists(`common:status.${status}`) ? t(`status.${status}` as never) : status;
-  return <span className={cn("text-[13px] font-medium capitalize", tones[status] ?? "text-muted")}>{word}</span>;
+  const Icon = icons[status];
+  return (
+    <span className={cn("inline-flex items-center gap-1.5 text-[0.8125rem] font-semibold capitalize", tones[status] ?? "text-muted")}>
+      {Icon && <Icon aria-hidden size={15} className="shrink-0" />}
+      {word}
+    </span>
+  );
 }
 
 /** A run's status in a list, or "paused" while a step of it is, and "Paused at a checkpoint" while its root is. */
@@ -121,22 +137,22 @@ export function RunList({ workflowId, mine, empty }: { workflowId?: string; mine
           <Link
             to="/settings/workflows/runs/$runId"
             params={{ runId: r.id }}
-            className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-5 py-4 transition hover:bg-hover"
+            className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 px-4 py-4 transition hover:bg-hover"
           >
-            <span className="flex min-w-0 items-center gap-3">
+            <span className="flex min-w-0 flex-1 basis-80 flex-wrap items-center gap-x-3 gap-y-1 [&>:first-child]:min-w-28">
               <RunPaused paused={r.finishedAt ? null : r.paused}>
                 <Status status={r.queued && r.status === "running" ? "queued" : r.status} />
               </RunPaused>
               {!workflowId && (
-                <span className="truncate text-[15px] font-medium">
+                <span className="max-w-40 truncate font-semibold sm:w-36">
                   {r.workflowId ? (r.workflowName ?? t("list.workflow")) : (jobAgent(r, agentNames) ?? t("list.job"))}
                 </span>
               )}
               {/* A conversation is named by its first message, as Stem's list names it. */}
-              <span className="min-w-0 truncate text-[13px] text-muted">{r.title ?? triggerText(r.trigger)}</span>
-              {r.contentRemovedAt && <span className="shrink-0 text-[13px] text-muted">· {t("list.contentRemoved")}</span>}
+              <span className="min-w-0 flex-1 basis-32 truncate text-sm">{r.title ?? triggerText(r.trigger)}</span>
+              {r.contentRemovedAt && <span className="text-[0.8125rem] text-muted tabular-nums wrap-anywhere">· {t("list.contentRemoved")}</span>}
             </span>
-            <span className="shrink-0 text-[13px] text-muted">
+            <span className="text-[0.8125rem] text-muted tabular-nums wrap-anywhere">
               {r.startedBy && `${r.startedBy} · `}
               {r.spend.estimatedMicros + r.spend.subscriptionMicros > 0 && `${amount({ ...r.spend, limitCents: null }).line} · `}
               {format.dateTimeSeconds(r.createdAt)} · {r.finishedAt ? format.duration(r.createdAt, r.finishedAt) : t("stillGoing")}

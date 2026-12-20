@@ -535,6 +535,21 @@ test("Spending tables › the month's bar is hidden from screen readers", async 
   expect(screen.queryByRole("progressbar")).toBeNull();
 });
 
+// The bar eases from the previous total (the same node, its width changed); with reduced motion it jumps.
+test("Spending tables › a new total moves the month's bar from the previous one, and the amounts change at once", () => {
+  const read = (spent: number) => <ThisMonth spending={spendingOf({}, { spentMicros: spent, estimatedMicros: spent, leftMicros: 50_000_000 - spent })} />;
+  const { container, rerender } = render(read(12_000_000));
+  const fill = container.querySelector<HTMLElement>("[data-slot='spending-fill']")!;
+  expect(fill.style.width).toBe("24%");
+  expect(fill.className).toContain("transition-[width]");
+  expect(fill.className).toContain("duration-[335ms]");
+  expect(fill.className).toContain("motion-reduce:transition-none");
+  rerender(read(28_000_000));
+  expect(container.querySelector("[data-slot='spending-fill']")).toBe(fill);
+  expect(fill.style.width).toBe("56%");
+  expect(screen.getByText("$22.00 left · resets on January 1")).toBeTruthy();
+});
+
 test("Spending tables › a manager sets a model's own prices, says an endpoint doesn't charge, or takes the list price back", async () => {
   const user = userEvent.setup();
   open(spendingOf(), "owner", { prices: pricesOf() });

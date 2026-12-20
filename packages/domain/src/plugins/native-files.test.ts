@@ -4,8 +4,8 @@ import { asc, eq } from "drizzle-orm";
 import { expect, test } from "vitest";
 import { audit, pluginFiles, pluginNativeFiles, plugins as pluginsTable } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
-import { asCli, jobIdentity, ownerContext, personContext, runnerWithClis } from "../runners/test-support.ts";
-import { nativePluginForRunner } from "./runner-servers.ts";
+import { asCli, jobIdentity, liveSession, ownerContext, personContext, runnerWithClis } from "../runners/test-support.ts";
+import { nativePluginForRunner } from "./native-for-runner.ts";
 import { fixtureRepo, installReviewed, lawFirm, updatePlugin } from "./test-support.ts";
 
 const MCP = JSON.stringify({
@@ -50,7 +50,7 @@ test("an install keeps the whole plugin as its native revision, and leaves the s
   }
 });
 
-test("an update moves the native revision, and the runner gets it only while one of its agents holds the grant", async () => {
+test("an update moves the native revision, and the runner gets it only while a live session on it holds the grant", async () => {
   const fx = await market();
   try {
     const { runnerId } = await runnerWithClis(fx.ctx);
@@ -63,10 +63,13 @@ test("an update moves the native revision, and the runner gets it only while one
     expect(await nativePluginForRunner(fx.ctx.db, runnerId, fx.pluginId, first)).toBeNull();
 
     await call(router.agents.setNativePlugins, { agentId: agent.id, pluginIds: [fx.pluginId] }, { context: fx.ctx });
+    // A grant alone, with the agent's harness on this runner, gives the runner nothing: only a session of it does.
+    expect(await nativePluginForRunner(fx.ctx.db, runnerId, fx.pluginId, first)).toBeNull();
+    await liveSession(fx.ctx.db, fx.ctx, runnerId, agent.id);
     const sent = await nativePluginForRunner(fx.ctx.db, runnerId, fx.pluginId, first);
     if (!sent || sent === "unsteered") throw new Error("not sent");
     expect(sent.files.map((f) => f.path).sort()).toEqual((await fx.native()).map((f) => f.path).sort());
-    // Another runner, whose agents hold no grant, gets nothing.
+    // Another runner, with no such session, gets nothing.
     expect(await nativePluginForRunner(fx.ctx.db, other, fx.pluginId, first)).toBeNull();
 
     fx.plugin.commit({ "README.md": "One more line.\n" });

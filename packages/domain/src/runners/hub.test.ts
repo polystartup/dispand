@@ -19,15 +19,13 @@ import { afterEach, expect, onTestFinished, test, vi } from "vitest";
 
 import { WebSocket } from "ws";
 import type { Db } from "../db/client.ts";
-import { audit, harnesses, runners, runs, subscriptionChallenges, subscriptionEnrollments, workspaceMembers } from "../db/schema.ts";
-import { NOT_TOOLS } from "../platform/tools.ts";
+import { audit, runners, subscriptionChallenges, subscriptionEnrollments, workspaceMembers } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
 import { match, named, optional, owner, parse, shape, statement, statementOf, type Step, where } from "../test-support-source.ts";
 import { type NumberedInput, RunnerHub } from "./hub.ts";
 import { personalSwitch } from "./grants.ts";
 import { upgradeRunner } from "./upgrade.ts";
-import { pair } from "./pairing.ts";
-import { jobIdentity, ownerContext, personContext, pgliteClient, recordScopes } from "./test-support.ts";
+import { jobIdentity, ownerContext, pairRunner, personContext, pgliteClient, recordScopes } from "./test-support.ts";
 import { currentScope, inScope, SYSTEM } from "../db/scope.ts";
 import { ORGANIZATION_HEADER } from "../workspace/authorize.ts";
 
@@ -90,8 +88,7 @@ function received(hub: RunnerHub, runnerId: string, count: number): Promise<void
 
 async function pairedRunner() {
   const context = await ownerContext();
-  const { pairingCode } = await call(router.runners.create, { name: "Workstation" }, { context });
-  const { runnerId, token } = await pair(context.db, pairingCode);
+  const { runnerId, token } = await pairRunner(context, "Workstation");
   return { context, runnerId, token, url: await listen(context.hub) };
 }
 
@@ -173,8 +170,7 @@ test(
   { tags: ["pglite-only"] },
   async () => {
     const context = await ownerContext();
-    const { pairingCode } = await call(router.runners.create, { name: "Workstation" }, { context });
-    const { runnerId, token } = await pair(context.db, pairingCode);
+    const { runnerId, token } = await pairRunner(context, "Workstation");
     const recorder = await recordScopes(context.db);
     const hub = new RunnerHub(recorder.db);
     onTestFinished(() => hub.close());
@@ -865,8 +861,7 @@ test("a replaced connection's waiting messages are dropped, not kept on the runn
 
 test("close() closes every runner socket", async () => {
   const one = await pairedRunner();
-  const { pairingCode } = await call(router.runners.create, { name: "Laptop" }, { context: one.context });
-  const two = await pair(one.context.db, pairingCode);
+  const two = await pairRunner(one.context, "Laptop");
   const a = fakeRunner(one.url, one.token);
   const b = fakeRunner(one.url, two.token);
   await Promise.all([a.opened, b.opened]);
@@ -1408,8 +1403,7 @@ test("request fails at once for an offline runner, after its timeout, and when t
 
 test("a runner can't answer another runner's request", async () => {
   const a = await pairedRunner();
-  const { pairingCode } = await call(router.runners.create, { name: "Other" }, { context: a.context });
-  const other = await pair(a.context.db, pairingCode);
+  const other = await pairRunner(a.context, "Other");
   const ra = fakeRunner(a.url, a.token);
   const rb = fakeRunner(a.url, other.token);
   await Promise.all([ra.opened, rb.opened]);
@@ -1451,103 +1445,6 @@ test("a runner's connection is counted, each message counted and traced but stre
   expect(points).toContainEqual({ name: "dispand.runner.messages", attributes: { "dispand.message.type": "event.text" } });
   const all = await t.all();
   for (const sentinel of ["sentinel-streamed-words", "sentinel-result-text", token]) expect(all).not.toContain(sentinel);
-});
-
-test("native plugin requests are owner-scoped, correlated, and counted without content", async () => {
-  const t = await captureTelemetry();
-  onTestFinished(() => t.stop());
-  const { context, runnerId, token, url } = await pairedRunner();
-  const runner = fakeRunner(url, token);
-  await runner.opened;
-  runner.send(hello);
-  await vi.waitFor(() => expect(context.hub.isOnline(runnerId)).toBe(true));
-  await expect(call(router.runners.plugins, { runnerId: "another", operation: { action: "list" } }, { context })).rejects.toMatchObject({ code: "NOT_FOUND" });
-  await expect(
-    call(router.runners.plugins, { runnerId, operation: { action: "remove", name: "demo", targets: ["codex"], dryRun: true } }, { context }),
-  ).rejects.toMatchObject({ code: "BAD_REQUEST" });
-  const pending = call(router.runners.plugins, { runnerId, operation: { action: "list" } }, { context });
-  const request = await runner.next();
-  expect(request.type).toBe("plugin.request");
-  if (request.type !== "plugin.request") throw new Error("expected plugin request");
-  runner.send({ type: "tool.discovered", requestId: request.requestId, actions: [] });
-  runner.send({ type: "plugin.replied", requestId: request.requestId, report: { packages: [] } });
-  expect(await pending).toEqual({ packages: [] });
-  expect(t.spans().some((s) => s.name === "runner.plugins")).toBe(true);
-  expect(await t.metrics()).toContainEqual({ name: "dispand.runner.plugin_operations", attributes: { "dispand.result": "ok" } });
-  expect(t.logs().some((l) => l.body === "native plugin operation completed")).toBe(true);
-});
-
-test("native plugin management is no Job's tool, and a Job no person started can't reach it", async () => {
-  expect(NOT_TOOLS).toContain("runners.plugins");
-  const context = await ownerContext();
-  const job = await jobIdentity(context);
-  // As a schedule would have fired it: no person's manager right behind it.
-  await context.db
-    .update(runs)
-    .set({ cause: { kind: "schedule", scheduledFor: new Date().toISOString(), depth: 0 } })
-    .where(eq(runs.id, job.runId));
-  await expect(call(router.runners.plugins, { runnerId: "runner_1", operation: { action: "list" } }, { context: { ...context, job } })).rejects.toMatchObject({
-    code: "FORBIDDEN",
-    data: { key: "workspace.managerOnly" },
-  });
-});
-
-test("an owner can preview and apply an unused workspace skill through the runner protocol without exposing its content to telemetry", async () => {
-  const t = await captureTelemetry();
-  onTestFinished(() => t.stop());
-  const { context, runnerId, token, url } = await pairedRunner();
-  await context.db.insert(harnesses).values({
-    id: "h_native",
-    ownerId: context.ownerId,
-    workspaceId: context.workspaceId,
-    name: "Native test",
-    runnerId,
-    kind: "codex",
-    permissionMode: "default",
-  });
-  const { packageId } = await call(
-    router.skills.create,
-    { name: "writing", description: "Write", instructions: "sentinel-private-native-instructions", requiredToolIds: [] },
-    { context },
-  );
-  const runner = fakeRunner(url, token);
-  await runner.opened;
-  runner.send(hello);
-  await vi.waitFor(() => expect(context.hub.isOnline(runnerId)).toBe(true));
-  // The package as the harness list shows it: an install carries its key.
-  const [listed] = await call(router.runners.workspaceSkills, undefined, { context });
-  for (const dryRun of [true, false]) {
-    const pending = call(
-      router.runners.workspacePlugin,
-      {
-        harnessIds: ["h_native"],
-        resource: { kind: "skill", id: packageId },
-        action: "add",
-        dryRun,
-        sourceKey: listed!.sourceKey,
-        ...(!dryRun ? { revision: "reviewed-native" } : {}),
-      },
-      { context },
-    );
-    const inventory = await runner.next();
-    if (inventory.type !== "plugin.request" || inventory.operation.action !== "list") throw new Error("Expected native inventory request");
-    runner.send({ type: "plugin.replied", requestId: inventory.requestId, report: { packages: [] } });
-    const request = await runner.next();
-    if (request.type !== "plugin.request" || request.operation.action !== "add-workspace") throw new Error("Expected native workspace request");
-    expect(request.operation.name).toBe(`dispand-${packageId}`);
-    expect(request.operation.targets).toEqual(["codex"]);
-    expect(request.operation.dryRun).toBe(dryRun);
-    expect(Buffer.from(request.operation.files[0]!.base64, "base64").toString()).toContain("sentinel-private-native-instructions");
-    if (!dryRun) expect(request.operation.revision).toBe("reviewed-native");
-    const report = dryRun
-      ? { revision: "reviewed-native", blocked: false, changes: [] }
-      : { results: [{ name: `dispand-${packageId}`, harness: "codex" as const, status: "installed" }] };
-    runner.send({ type: "plugin.replied", requestId: request.requestId, report });
-    expect(await pending).toEqual(report);
-  }
-  const all = await t.all();
-  expect(all).not.toContain("sentinel-private-native-instructions");
-  expect(all).not.toContain(Buffer.from("sentinel-private-native-instructions").toString("base64"));
 });
 
 test("model discovery correlates replies and records only result metadata", async () => {
@@ -1661,8 +1558,7 @@ test("a challenge replayed, expired or confirmed on another runner binds nothing
     .where(isNull(subscriptionChallenges.usedAt));
   expect(await confirm(expired.challenge)).toMatchObject({ error: expect.any(String) });
 
-  const { pairingCode } = await call(router.runners.create, { name: "Other" }, { context });
-  const other = await pair(context.db, pairingCode);
+  const other = await pairRunner(context, "Other");
   const otherRunner = fakeRunner(await listen(context.hub), other.token);
   await otherRunner.opened;
   otherRunner.send(signedIn(identityA));

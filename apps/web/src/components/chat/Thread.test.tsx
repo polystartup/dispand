@@ -18,7 +18,8 @@ vi.mock("@tanstack/react-router", async (original) => ({
 }));
 const { fake } = await import("../../test/fake-api.ts");
 const { agentRow, questionRow } = await import("../../test/fixtures.ts");
-const { ChatThread, ChatTranscript } = await import("./Thread.tsx");
+const { ChatInput, ChatThread, ChatTranscript } = await import("./Thread.tsx");
+const { ComposerPrimitive } = await import("@assistant-ui/react");
 const { orpc } = await import("../../lib/api.ts");
 const { createI18n } = await import("../../lib/i18n.ts");
 
@@ -94,6 +95,49 @@ test("nothing said yet invites to start; a conversation that failed before a wor
   expect(screen.queryByText("Say hello to start.")).toBeNull();
 });
 
+test("Stem's first send: its greeting stays, faded and out of reach, as the message shows, then leaves; the field keeps the focus", async () => {
+  const view = (snap: RunSnapshot | null) => (
+    <QueryClientProvider client={new QueryClient()}>
+      <ChatThread
+        run={snap}
+        chatStepId="s_chat"
+        canSend
+        onSend={async () => {}}
+        stem
+        welcome="Describe your business."
+        centeredWelcome
+        composer={
+          <ComposerPrimitive.Root>
+            <ChatInput aria-label="Message" />
+          </ComposerPrimitive.Root>
+        }
+      />
+    </QueryClientProvider>
+  );
+  const rendered = render(view(run([])));
+  const user = userEvent.setup();
+  const field = screen.getByLabelText("Message");
+  await user.type(field, "Hello{Enter}");
+  rendered.rerender(view(run([message("m1", "user", "Hello", 1)])));
+  const greeting = screen.getByText("Describe your business.").closest("[inert]")!;
+  expect(greeting.getAttribute("aria-hidden")).toBe("true");
+  expect(document.activeElement).toBe(field);
+  // It leaves once the message's fade ends; jsdom has no AnimationEvent, so React listens for the prefixed name there.
+  // Another animation ending (a leaf's, the greeting's own shorter fade) is not that one.
+  const animationEnd = (el: Element) => act(() => void el.dispatchEvent(new Event("webkitAnimationEnd", { bubbles: true })));
+  animationEnd(greeting.querySelector(".stem-mark")!);
+  animationEnd(greeting);
+  expect(screen.getByText("Describe your business.")).toBeTruthy();
+  animationEnd(screen.getAllByRole("listitem")[0]!);
+  expect(screen.queryByText("Describe your business.")).toBeNull();
+  expect(document.activeElement).toBe(field);
+  // A conversation that loads, with no send here: its messages show at once.
+  cleanup();
+  const loaded = render(view(run([])));
+  loaded.rerender(view(run([message("m1", "user", "Hello", 1)])));
+  expect(screen.queryByText("Describe your business.")).toBeNull();
+});
+
 test("a conversation whose content retention removed says so in place of its messages, and invites nothing", () => {
   const emptied = run([message("m1", "user", "", 1), message("m2", "assistant", "", 2)], [], "succeeded");
   mount({ ...emptied, run: { ...emptied.run, status: "succeeded", contentRemovedAt: new Date(Date.UTC(2026, 3, 1)) } } as unknown as RunSnapshot);
@@ -121,6 +165,24 @@ test("a question of the chat is answered in place through questions.answer, and 
   );
   expect(await screen.findByText("You answered Me")).toBeTruthy();
   expect(screen.queryByText("Who is it for?")).toBeNull();
+});
+
+test("a question answered while shown folds into its line; answered before the chat opened, only its line shows; a failed send keeps the form", async () => {
+  const answered = question("q1", 1, { status: "answered", answer: { kind: "choice", answers: { "Who is it for?": "Me" } } });
+  const { user, update } = mount(run([], [question("q1", 1)]));
+  update(run([], [answered]));
+  expect(screen.getByText("You answered Me").className).toContain("animate-in");
+  cleanup();
+  mount(run([], [answered]));
+  expect(screen.getByText("You answered Me").className).not.toContain("animate-in");
+  expect(screen.queryByRole("radio")).toBeNull();
+  cleanup();
+  fake.questions.answer.mockRejectedValue(new Error("The runner is offline"));
+  mount(run([], [question("q1", 1)]));
+  await user.click(screen.getByRole("radio", { name: /Me/ }));
+  await user.click(screen.getByRole("button", { name: "Send answer" }));
+  expect(await screen.findByText("The runner is offline")).toBeTruthy();
+  expect(screen.getByRole("radio", { name: /Me/ })).toBeTruthy();
 });
 
 test("a question answered elsewhere first says so instead of taking a second answer", async () => {

@@ -897,34 +897,12 @@ test("native-only registration requires a reviewed source, imports no workspace 
     const reviewed = (await call(router.plugins.preview, ref, { context: ctx })).reviewed;
     const { pluginId } = await call(router.plugins.install, { ...ref, reviewed }, { context: ctx });
     expect(await call(router.skills.list, undefined, { context: ctx })).toEqual([]);
-    expect((await call(router.runners.workspaceSkills, undefined, { context: ctx })).find((r) => r.resource.id === pluginId)).toMatchObject({
-      resource: { kind: "plugin", id: pluginId },
-      skills: [],
+    expect((await ctx.db.select({ nativeWanted: pluginsTable.nativeWanted }).from(pluginsTable).where(eq(pluginsTable.id, pluginId)))[0]).toEqual({
       nativeWanted: true,
     });
-    // No CLI harness in this workspace: the install went through, and its native part waits, audited by ids alone.
+    // The whole plugin was asked for, audited by ids alone.
     const rows = await ctx.db.select({ resourceId: audit.resourceId, details: audit.details }).from(audit).where(eq(audit.action, "plugin.nativeWanted"));
     expect(rows).toEqual([{ resourceId: pluginId, details: {} }]);
-  } finally {
-    plugin.remove();
-    repo.remove();
-  }
-});
-
-test("the CLI harnesses left out of a native install are kept by runner and CLI, and an id that isn't the workspace's records nothing", async () => {
-  const ctx = await context();
-  const plugin = superpowers();
-  const repo = marketplace(plugin);
-  try {
-    const h = await harness(ctx);
-    const market = await call(router.marketplaces.add, { url: repo.url }, { context: ctx });
-    const ref = { marketplaceId: market.id, entryName: "superpowers", nativeInstall: true };
-    const reviewed = (await call(router.plugins.preview, ref, { context: ctx })).reviewed;
-    const { pluginId } = await call(router.plugins.install, { ...ref, reviewed, nativeDeclined: [h.id, "harness_elsewhere"] }, { context: ctx });
-    expect((await call(router.runners.workspaceSkills, undefined, { context: ctx })).find((r) => r.resource.id === pluginId)).toMatchObject({
-      nativeWanted: true,
-      nativeDeclined: [{ runnerId: h.type === "cli" ? h.runnerId : "", kind: "claude-code" }],
-    });
   } finally {
     plugin.remove();
     repo.remove();

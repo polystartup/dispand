@@ -158,7 +158,7 @@ export function CloudKeyStep({ onNext, onCancel, submitLabel, error, inline, chi
     >
       {inline ? (
         <fieldset disabled={checking} className="space-y-4">
-          <div className="flex flex-wrap items-center gap-1 rounded-[1.75rem] border border-input bg-surface p-1.5 has-[input:focus-visible]:border-accent has-[input:focus-visible]:ring-1 has-[input:focus-visible]:ring-accent has-[input[aria-invalid]]:border-danger">
+          <div className="flex flex-wrap items-center gap-1 rounded-[1.75rem] border border-input bg-surface p-1.5 has-[input:focus-visible]:outline-2 has-[input:focus-visible]:outline-offset-3 has-[input:focus-visible]:outline-accent has-[input[aria-invalid]]:border-danger">
             <div className="flex min-w-0 basis-full items-center pl-3 sm:flex-1 sm:basis-0">
               <KeyRound size={17} className="shrink-0 text-muted" aria-hidden />
               <label htmlFor="harness-api-key" className="sr-only">

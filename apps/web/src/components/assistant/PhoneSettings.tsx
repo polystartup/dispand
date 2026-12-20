@@ -57,7 +57,7 @@ export function PhoneSheetContent({
         e.preventDefault();
         onBack();
       }}
-      className="max-h-[92dvh] gap-0 rounded-t-2xl border-line bg-surface pb-[env(safe-area-inset-bottom)]"
+      className="max-h-[92dvh] gap-0 rounded-t-2xl bg-surface pb-[env(safe-area-inset-bottom)]"
       {...props}
     />
   );
@@ -90,6 +90,14 @@ export function PhoneSettings({
   const back = useRef<HTMLButtonElement>(null);
   const buttons = useRef(new Map<Column, HTMLButtonElement>());
   const current = rows.length === 1 ? rows[0] : rows.find((r) => r.column === column);
+  // A picker opened or left here slides; the sheet opening on one shows it as it is.
+  const view = current?.column ?? null;
+  const [shown, setShown] = useState(view);
+  const [moved, setMoved] = useState(false);
+  if (shown !== view) {
+    setShown(view);
+    setMoved(true);
+  }
   const searched = current?.column === "agents" || current?.column === "models" ? current.column : null;
   useEffect(() => {
     if (column) {
@@ -99,7 +107,7 @@ export function PhoneSettings({
   }, [column, openedRef]);
   return (
     <>
-      <div className="flex min-h-14 shrink-0 items-center gap-1 border-b border-line px-2">
+      <div className="flex min-h-14 shrink-0 items-center gap-1 px-2">
         {current && rows.length > 1 && (
           <Button ref={back} type="button" variant="ghost" className="gap-1 px-2" onClick={() => onColumn(null)}>
             <ChevronLeft aria-hidden />
@@ -114,7 +122,7 @@ export function PhoneSettings({
         </SheetClose>
       </div>
       {searched && (
-        <div className="shrink-0 border-b border-line px-3 py-2">
+        <div className="shrink-0 px-3 pb-2">
           <Input
             type="search"
             aria-label={t(`agents:picker.search.${searched}`)}
@@ -124,33 +132,47 @@ export function PhoneSettings({
           />
         </div>
       )}
-      <div className="min-h-0 overflow-y-auto overscroll-contain">
-        {current ? (
-          // The desktop list's rows and fields, at a finger's size.
-          <div className="p-2 [&_button]:min-h-11 [&_input]:h-11">{current.list}</div>
-        ) : (
-          <>
-            {rows.map((r) => (
-              <button
-                key={r.column}
-                ref={(button) => {
-                  if (button) buttons.current.set(r.column, button);
-                }}
-                type="button"
-                className="flex min-h-14 w-full items-center gap-3 border-b border-line px-4 py-2 text-left text-[15px] hover:bg-hover"
-                onClick={() => {
-                  search(r.column, "");
-                  onColumn(r.column);
-                }}
-              >
-                <span className="shrink-0">{t(`rows.${r.column}`)}</span> <span className="ml-auto min-w-0 text-right text-muted wrap-anywhere">{r.value}</span>
-                <ChevronRight aria-hidden className="size-4 shrink-0 text-muted" />
-              </button>
-            ))}
-            {status}
-            {scope && <p className="px-4 py-3 text-[13px] text-muted">{scope}</p>}
-          </>
-        )}
+      <div className="min-h-0 overflow-x-clip overflow-y-auto overscroll-contain">
+        <div
+          key={view ?? ""}
+          className={
+            !moved
+              ? undefined
+              : current
+                ? "animate-in fade-in-0 slide-in-from-right-10 duration-220 ease-out"
+                : "animate-in fade-in-0 slide-in-from-left-6 duration-180 ease-out"
+          }
+        >
+          {current ? (
+            // The desktop list's rows and fields, at a finger's size.
+            <div className="p-2 [&_button]:min-h-11 [&_input]:h-11">{current.list}</div>
+          ) : (
+            <>
+              <div className="m-2 space-y-0.5 rounded-xl bg-stripe p-1">
+                {rows.map((r) => (
+                  <button
+                    key={r.column}
+                    ref={(button) => {
+                      if (button) buttons.current.set(r.column, button);
+                    }}
+                    type="button"
+                    className="flex min-h-14 w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-[15px] hover:bg-hover"
+                    onClick={() => {
+                      search(r.column, "");
+                      onColumn(r.column);
+                    }}
+                  >
+                    <span className="shrink-0">{t(`rows.${r.column}`)}</span>{" "}
+                    <span className="ml-auto min-w-0 text-right text-muted wrap-anywhere">{r.value}</span>
+                    <ChevronRight aria-hidden className="size-4 shrink-0 text-muted" />
+                  </button>
+                ))}
+              </div>
+              {status}
+              {scope && <p className="px-4 py-3 text-[13px] text-muted">{scope}</p>}
+            </>
+          )}
+        </div>
         {alerts}
       </div>
     </>

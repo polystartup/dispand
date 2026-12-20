@@ -37,6 +37,23 @@ test("SaveButton › says Saved beside the button, then lets it go", () => {
   expect(live().textContent).toBe("");
 });
 
+test("SaveButton › draws its check only once the save is confirmed, a new one for each success; a failure has none", () => {
+  const check = () => live().querySelector("svg[data-draw]");
+  const { rerender } = render(<SaveButton mutation={{ ...idle, isPending: true, submittedAt: 1 }}>Save</SaveButton>);
+  expect(check()).toBeNull();
+  rerender(<SaveButton mutation={{ ...idle, isSuccess: true, submittedAt: 1 }}>Save</SaveButton>);
+  const first = check();
+  expect(first).not.toBeNull();
+  rerender(<SaveButton mutation={{ ...idle, isPending: true, submittedAt: 2 }}>Save</SaveButton>);
+  expect(check()).toBeNull();
+  // A new element, so its drawing runs again (styles.css).
+  rerender(<SaveButton mutation={{ ...idle, isSuccess: true, submittedAt: 2 }}>Save</SaveButton>);
+  expect(check()).not.toBeNull();
+  expect(check()).not.toBe(first);
+  rerender(<SaveButton mutation={{ ...idle, error: new Error("boom"), submittedAt: 3 }}>Save</SaveButton>);
+  expect(check()).toBeNull();
+});
+
 test("SaveButton › shows why it was refused, or a generic line when the error isn't written for a person", () => {
   const { rerender } = render(
     <SaveButton mutation={{ ...idle, error: Object.assign(new Error("Name taken."), { code: "BAD_REQUEST" }), submittedAt: 1 }}>Save</SaveButton>,
@@ -72,7 +89,7 @@ test("SaveStatus › stands alone for a control that saves as it is used", () =>
   expect(live().textContent).toBe("Saved");
 });
 
-// Not saves: a chat message, a sign-in, an answer, a budget top-up, an API key check. Any other form
+// Not saves: a chat message, a sign-in, an answer, a budget top-up, an API key check, a pairing code looked up. Any other form
 // button of the app is a `SaveButton`, so no form saves in silence.
 const NOT_SAVES = [
   "components/auth/AuthCard.tsx",
@@ -82,6 +99,7 @@ const NOT_SAVES = [
   "components/questions/NoticeItem.tsx",
   "components/questions/QuestionForm.tsx",
   "components/settings/CloudKeyStep.tsx",
+  "routes/_app.pair.tsx",
 ];
 
 function sources(dir: string): string[] {

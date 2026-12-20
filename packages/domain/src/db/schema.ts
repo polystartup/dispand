@@ -248,16 +248,25 @@ export const runners = pgTable(
   (t) => [check("runners_live_workspace", sql`${t.workspaceId} IS NOT NULL OR (${t.revokedAt} IS NOT NULL AND ${t.tokenHash} IS NULL)`)],
 );
 
-export const runnerPairings = pgTable("runner_pairings", {
+// A machine's request to be paired (`runners/pairing.ts`): found by its short code, collected only with
+// the machine's own secret. Belongs to no workspace until a manager approves it.
+export const runnerPairRequests = pgTable("runner_pair_requests", {
   id: text("id").primaryKey(),
-  ownerId: text("owner_id").references(() => user.id, { onDelete: "set null" }),
-  runnerId: text("runner_id")
-    .notNull()
-    .references(() => runners.id, { onDelete: "cascade" }),
-  // SHA-256 (hex) of the single-use pairing code.
+  // SHA-256 (hex) of the short code, which only finds the request, and of the machine's secret, which alone collects it.
   codeHash: text("code_hash").notNull().unique(),
+  secretHash: text("secret_hash").notNull().unique(),
+  // What the machine says about itself, and the address the request came from.
+  machine: jsonb("machine").$type<{ name: string; os: string; arch: string; version: string }>().notNull(),
+  address: text("address"),
   expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
-  usedAt: timestamp("used_at", { withTimezone: true }),
+  // Set by the approval, together.
+  workspaceId: text("workspace_id").references(() => workspaces.id, { onDelete: "cascade" }),
+  runnerId: text("runner_id").references(() => runners.id, { onDelete: "cascade" }),
+  approvedBy: text("approved_by").references(() => user.id, { onDelete: "set null" }),
+  // The approver asked to enroll their own subscription: the collect hands the runner a challenge of theirs.
+  enroll: boolean("enroll").notNull().default(false),
+  refusedAt: timestamp("refused_at", { withTimezone: true }),
+  collectedAt: timestamp("collected_at", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
@@ -1970,7 +1979,7 @@ export const plugins = pgTable(
     nativeDigest: text("native_digest"),
     /** The commit `native_digest` was read at: behind `sha` once a Job's own update moved the code without its pin. */
     nativeSha: text("native_sha"),
-    /** Installed with "Install the complete native plugin": its native install waits for a CLI harness, ticked by default on each new one's review. */
+    /** Installed with its whole plugin kept for agents' grants (`nativeInstall`); read by nothing since the runner-wide install went. */
     nativeWanted: boolean("native_wanted").notNull().default(false),
     /** The runner / CLI pairs the person left out of that native install: never ticked by default in their review. */
     nativeDeclined: jsonb("native_declined").$type<{ runnerId: string; kind: string }[]>().notNull().default([]),

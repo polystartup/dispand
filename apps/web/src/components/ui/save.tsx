@@ -52,7 +52,7 @@ export function SaveStatus({ mutation, pending: busy, errorText }: Readonly<Stat
         {pending && t("actions.saving")}
         {!pending && saved && (
           <>
-            <Check className="size-4 text-success" aria-hidden />
+            <Check data-draw className="size-4 text-success" aria-hidden />
             {t("actions.saved")}
           </>
         )}

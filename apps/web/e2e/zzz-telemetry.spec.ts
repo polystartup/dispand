@@ -3,6 +3,7 @@ import { startFakeMcp } from "../../../packages/domain/src/tools/test-server.ts"
 import { AUDIT_SENTINELS, auditRows } from "./audit.ts";
 import { openApp } from "./session.ts";
 import { rpc } from "./fixtures.ts";
+import { FakeRunner } from "./fake-runner.ts";
 
 // Last of each "main-N" chain: after every other spec of the chain has run, with sentinel secrets
 // and content of its own, nothing Dispand exported to its collector, and no Audit row, holds a
@@ -29,11 +30,14 @@ test("telemetry exported during the whole suite holds no secret and no content",
     },
   ]);
   let toolId: string;
-  let pairingCode: string;
+  let pairing: { code: string; secret: string; token: string };
   try {
     await openApp(page);
-    // A runner's pairing code.
-    ({ pairingCode } = await rpc<{ pairingCode: string }>(page, "runners/create", { name: "Telemetry sentinels" }));
+    // A machine's pairing: its code, its secret and the token the secret collects.
+    const { code, secret } = await FakeRunner.request(page);
+    await rpc(page, "runners/approvePairing", { code, name: "Telemetry sentinels" });
+    const { token } = (await (await page.request.post("/runner/pair-collect", { data: { secret } })).json()) as { token: string };
+    pairing = { code, secret, token };
     // A tool with a secret in its header, its path and its query: listing its actions calls it.
     ({ id: toolId } = await rpc<{ id: string }>(page, "tools/create", {
       name: "Sentinel",
@@ -81,7 +85,14 @@ test("telemetry exported during the whole suite holds no secret and no content",
   expect(exported).toContain("tool.call");
   expect(exported).toContain("dispand.tool.calls");
   expect(exported).toContain("dispand.rpc.duration");
-  const sentinels = { ...SENTINELS, ...AUDIT_SENTINELS, pairingCode, answer: "sentinel-tool-answer-35" };
+  const sentinels = {
+    ...SENTINELS,
+    ...AUDIT_SENTINELS,
+    pairingCode: pairing!.code.replace("-", ""),
+    pairingSecret: pairing!.secret,
+    runnerToken: pairing!.token,
+    answer: "sentinel-tool-answer-35",
+  };
   for (const [what, sentinel] of Object.entries(sentinels)) {
     expect(exported.includes(sentinel), `${what} found in exported telemetry`).toBe(false);
   }

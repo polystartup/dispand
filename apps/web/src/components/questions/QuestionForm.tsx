@@ -111,7 +111,7 @@ function Checkpoint({ payload, onAnswer, busy }: Part<Extract<QuestionPayload, {
           <Button variant="outline" disabled={busy} onClick={() => send("allow-always")}>
             {t("checkpoint.dontAsk")}
           </Button>
-          <Button variant="outline" disabled={busy} onClick={() => send("deny")}>
+          <Button variant="secondary" disabled={busy} onClick={() => send("deny")}>
             {t("checkpoint.stop")}
           </Button>
         </div>
@@ -278,20 +278,18 @@ function Permission({
   // The agent named a proposal, but none is attached to this request (not its own, already asked, or no such one).
   const unattached = asked !== null && !proposalId && (payload.input as { proposal?: unknown } | null)?.proposal !== undefined;
   return (
-    <div className="flex flex-col gap-3">
-      {proposal && (
-        <>
-          <ProposalSummary proposal={proposal} />
-          {!page && <p className="text-[13px] text-muted">{t("proposal.says")}</p>}
-        </>
-      )}
+    <div className="@container flex flex-col gap-3 [overflow-wrap:anywhere]">
+      {proposal && <ProposalSummary proposal={proposal} />}
       {unattached && (
         <p role="alert" className="rounded-lg bg-hover px-3 py-2 text-[13px] text-danger">
           {t("proposal.unattached")}
         </p>
       )}
       {page ? null : asked !== null ? (
-        <p className="whitespace-pre-wrap break-words text-[15px]">{asked}</p>
+        <p className="whitespace-pre-wrap break-words text-base">
+          {proposal && <span className="text-sm text-muted">{t("proposal.says")} </span>}
+          {asked}
+        </p>
       ) : (
         <>
           {about ? (
@@ -366,7 +364,7 @@ function Permission({
                 {t("alwaysAllow")}
               </Button>
             )}
-            <Button variant="outline" disabled={busy} onClick={() => send("deny")}>
+            <Button variant="secondary" disabled={busy} onClick={() => send("deny")}>
               {t("deny")}
             </Button>
           </div>
@@ -384,7 +382,7 @@ function Confirm({ payload, onAnswer, busy }: Part<Extract<QuestionPayload, { ki
     <div className="flex flex-col gap-3">
       <p className="text-[15px]">{t("confirm.text")}</p>
       {entries.length > 0 && (
-        <dl className="divide-y divide-line overflow-hidden rounded-xl bg-hover text-[14px]">
+        <dl className="space-y-0.5 overflow-hidden rounded-xl bg-stripe p-1 text-[14px]">
           {entries.map(([k, v]) => (
             <div key={k} className="grid gap-1 px-3 py-2 sm:grid-cols-[10rem_1fr]">
               <dt className="font-medium text-muted">{k}</dt>

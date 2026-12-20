@@ -94,7 +94,7 @@ export function PickerPopup({
           side={side}
           collisionPadding={8}
           aria-label={title}
-          className={cn("max-h-[var(--radix-popover-content-available-height)] overflow-auto rounded-xl border border-line p-0", className)}
+          className={cn("max-h-[var(--radix-popover-content-available-height)] overflow-auto rounded-xl p-0", className)}
         >
           {before}
           {picker}

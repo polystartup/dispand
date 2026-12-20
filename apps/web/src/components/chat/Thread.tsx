@@ -10,6 +10,7 @@ import {
   SuggestionPrimitive,
   Tools,
   groupPartByType,
+  useAuiEvent,
   useAuiState,
   type AppendMessage,
   type AssistantRuntime,
@@ -59,7 +60,7 @@ import { EventPart } from "./EventPart.tsx";
 import { WorkPart } from "./WorkPart.tsx";
 import { MessageAttachment } from "./Attachment.tsx";
 import { ConversationPerson, useConversationPerson } from "./reader.ts";
-import { StemGreeting } from "../assistant/StemGreeting.tsx";
+import { StemGreeting, StemSprout } from "../assistant/StemGreeting.tsx";
 
 type Question = RunSnapshot["questions"][number];
 
@@ -69,12 +70,12 @@ export const turnActionKey = (runId: string | null | undefined, action: "stop" |
 /** The chat's questions by id: a question's part of the thread only carries its id. */
 const Questions = createContext<Map<string, Question>>(new Map());
 /** The proposals asked since the same request, by the first of them (`proposalStacks`). */
-const Stacks = createContext<Map<string, string[]>>(new Map());
-const bubble = "max-w-[85%] whitespace-pre-wrap break-words rounded-2xl px-4 py-3 text-[15px] leading-relaxed";
+const Proposals = createContext({ stacks: new Map<string, string[]>(), stem: false });
+const bubble = "max-w-[85%] whitespace-pre-wrap break-words rounded-2xl rounded-br-md px-4 py-3 text-base leading-relaxed";
 
 const OwnerText: TextMessagePartComponent = ({ text }) => (
   <div className="flex justify-end">
-    <p data-aui-quote-selectable className={`${bubble} bg-hover text-fg`}>
+    <p data-aui-quote-selectable className={`${bubble} bg-paper text-fg shadow-card`}>
       {text}
     </p>
   </div>
@@ -93,14 +94,14 @@ const RecordPart: ToolCallMessagePartComponent<{ id: string }, RecordResult> = (
           ? value.join("\n") || t("recordEmpty")
           : String(value);
   return (
-    <Collapsible.Root defaultOpen className="rounded-xl border border-line bg-surface text-[13px]">
+    <Collapsible.Root defaultOpen className="rounded-2xl bg-paper shadow-card text-[13px]">
       <Collapsible.Trigger className="flex min-h-11 w-full items-center justify-between gap-2 rounded-xl px-3 py-2 text-left font-medium hover:bg-hover focus-visible:outline-2 focus-visible:outline-accent">
         <span>{t("recordResult")}</span>
         <ChevronDown size={16} aria-hidden />
       </Collapsible.Trigger>
       <Collapsible.Content className="rounded-b-xl bg-soft">
         {result.fields.length ? (
-          <dl className="space-y-3 border-t border-line px-3 py-3">
+          <dl className="space-y-3 p-3">
             {result.fields.map((field) => (
               <div key={field.id} className="grid grid-cols-[minmax(0,1fr)_minmax(0,2fr)] gap-3">
                 <dt className="whitespace-pre-wrap break-words text-muted">{field.name}</dt>
@@ -109,7 +110,7 @@ const RecordPart: ToolCallMessagePartComponent<{ id: string }, RecordResult> = (
             ))}
           </dl>
         ) : (
-          <p className="border-t border-line px-3 py-3 text-muted">{t("recordNoFields")}</p>
+          <p className="p-3 text-muted">{t("recordNoFields")}</p>
         )}
       </Collapsible.Content>
     </Collapsible.Root>
@@ -143,7 +144,7 @@ const ConsultPart: ToolCallMessagePartComponent<{ questionId: string }> = ({ arg
         ? t("noAnswerFrom", { agent })
         : t("consulted", { agent });
   return (
-    <p className="flex items-start gap-2 rounded-xl border border-line bg-surface px-3 py-2 text-[13px] text-muted">
+    <p className="flex items-start gap-2 rounded-2xl bg-paper shadow-card px-3 py-2 text-[13px] text-muted">
       <Users size={14} className="mt-0.5 shrink-0" aria-hidden />
       <span className="min-w-0 break-words">
         {text}
@@ -216,6 +217,8 @@ const QuestionPart: ToolCallMessagePartComponent<{ questionId: string }> = ({ ar
   const stopping = useIsMutating(stop) > 0;
   const card = useRef<HTMLElement>(null);
   const [conflict, setConflict] = useState(false);
+  // Answered while shown: the form folds into its line. One answered before it was shown is only its line.
+  const [sawPending] = useState(q?.status === "pending");
   const refresh = () => void queryClient.invalidateQueries({ queryKey: orpc.questions.key() });
   const answer = useMutation({
     ...orpc.questions.answer.mutationOptions({
@@ -256,37 +259,51 @@ const QuestionPart: ToolCallMessagePartComponent<{ questionId: string }> = ({ ar
           ))}
       </ProposalCard>
     );
-  if (q.status === "answered")
-    return (
-      <>
-        <p className="px-1 text-right text-[12px] text-faint first-letter:uppercase">{answeredText}</p>
-        <div className="mr-6">
-          <ConsentPrompt question={q} />
-        </div>
-      </>
-    );
+  const answered = q.status === "answered";
   return (
-    <div className="mr-6 rounded-2xl border border-line bg-surface p-4">
-      {conflict ? (
-        <p role="status" className="text-[14px] text-muted">
-          {t("conflict")}
-        </p>
-      ) : (
-        <QuestionForm
-          question={q}
-          busy={answer.isPending}
-          error={answer.error && !conflict ? answer.error.message : null}
-          onAnswer={theirs ? undefined : onAnswer}
-          inChat
-        />
+    <>
+      {/* Closed from the start (answered before it was shown), the form never mounts. */}
+      <Collapsible.Root open={!answered} className="contents">
+        <Collapsible.Content
+          inert={answered}
+          className="transition-opacity duration-210 ease-in-out data-[state=closed]:animate-collapsible-up data-[state=closed]:overflow-clip data-[state=closed]:opacity-0"
+        >
+          <div className="rounded-3xl bg-paper p-4 shadow-card sm:p-6">
+            {conflict ? (
+              <p role="status" className="text-[14px] text-muted">
+                {t("conflict")}
+              </p>
+            ) : (
+              <QuestionForm
+                question={q}
+                busy={answer.isPending}
+                error={answer.error && !conflict ? answer.error.message : null}
+                onAnswer={theirs ? undefined : onAnswer}
+                inChat
+              />
+            )}
+          </div>
+        </Collapsible.Content>
+      </Collapsible.Root>
+      {answered && (
+        <>
+          <p
+            className={`px-1 text-right text-[12px] text-faint first-letter:uppercase ${sawPending ? "animate-in fade-in-0 slide-in-from-bottom-1 duration-150 ease-out" : ""}`}
+          >
+            {answeredText}
+          </p>
+          <div className="mr-6">
+            <ConsentPrompt question={q} />
+          </div>
+        </>
       )}
-    </div>
+    </>
   );
 };
 
 /** A proposal's Approval in the chat: every item whole, and the agent's words. Never cut: the thread scrolls. */
 function ProposalCard({ question, children, ref }: { question: Question; children: ReactNode; ref: Ref<HTMLElement> }) {
-  const { t } = useTranslation(["chat", "questions"]);
+  const { t } = useTranslation(["chat", "questions", "messages"]);
   const page = pageOf(question.proposal!);
   // A page's card says it all in the app's words.
   const asked = page ? null : approvalWords(question.payload);
@@ -295,7 +312,8 @@ function ProposalCard({ question, children, ref }: { question: Question; childre
   // Keep the scope the reader was already inspecting when a live decision arrives.
   const [wasPending] = useState(!answered);
   const questions = useContext(Questions);
-  const stack = useContext(Stacks).get(question.id);
+  const { stacks, stem } = useContext(Proposals);
+  const stack = stacks.get(question.id);
   const awaiting = stack?.filter((id) => questions.get(id)?.status === "pending").length ?? 0;
   const decided = (
     <>
@@ -312,18 +330,20 @@ function ProposalCard({ question, children, ref }: { question: Question; childre
           {awaiting > 1 && question.waitsFor === undefined && <> · {t("replyAnswersAll")}</>}
         </p>
       )}
-      <section
-        ref={ref}
-        tabIndex={-1}
-        aria-label={t("proposal")}
-        className="mr-6 flex min-w-0 flex-col gap-3 [overflow-wrap:anywhere] rounded-2xl border border-line bg-surface p-4"
-      >
+      <section ref={ref} tabIndex={-1} aria-label={t("proposal")} className="@container flex min-w-0 flex-col gap-3 [overflow-wrap:anywhere] sm:px-2">
+        {stem && !answered && (
+          <p className="flex items-center gap-2 font-semibold">
+            <span className="size-5">
+              <StemSprout />
+            </span>
+            {t("messages:agent.assistant.name")}
+          </p>
+        )}
         {page?.createdId ? <PageReady id={page.createdId}>{decided}</PageReady> : answered ? decided : <ProposalSummary proposal={question.proposal!} />}
         {asked !== null && (
-          <>
-            <p className="text-[13px] text-muted">{t("questions:proposal.says")}</p>
-            <p className="whitespace-pre-wrap break-words text-[15px]">{asked}</p>
-          </>
+          <p className="whitespace-pre-wrap break-words text-base">
+            <span className="text-sm text-muted">{t("questions:proposal.says")}</span> {asked}
+          </p>
         )}
         {children}
       </section>
@@ -339,7 +359,7 @@ function ProposalDecisions({ busy, onAnswer }: { busy: boolean; onAnswer: (value
       <Button disabled={busy} onClick={() => onAnswer({ kind: "permission", decision: "allow" })}>
         {t("approve")}
       </Button>
-      <Button variant="ghost" disabled={busy} onClick={() => onAnswer({ kind: "permission", decision: "deny" })}>
+      <Button variant="secondary" disabled={busy} onClick={() => onAnswer({ kind: "permission", decision: "deny" })}>
         {t("proposal.decline")}
       </Button>
     </div>
@@ -377,18 +397,25 @@ export function ChatInput(props: Omit<ComponentProps<typeof ComposerPrimitive.In
 
 export function ComposerQuote() {
   const { t } = useTranslation("chat");
+  const quoted = useAuiState((s) => !!s.composer.quote);
+  // Radix skips the opening on its first render: a quote already there (a draft given back) shows as it is.
   return (
-    <ComposerPrimitive.Quote aria-label={t("quotedText")} className="order-first flex w-full items-start gap-2 rounded-lg bg-hover p-3 text-sm text-muted">
-      <Quote size={16} className="mt-0.5 shrink-0" aria-hidden />
-      <ComposerPrimitive.QuoteText className="max-h-32 min-w-0 flex-1 overflow-y-auto whitespace-pre-wrap break-words" />
-      <ComposerPrimitive.QuoteDismiss
-        aria-label={t("removeQuote")}
-        title={t("removeQuote")}
-        className="grid size-11 shrink-0 place-items-center rounded-lg hover:bg-surface focus-visible:outline-2 focus-visible:outline-accent"
-      >
-        <X size={16} aria-hidden />
-      </ComposerPrimitive.QuoteDismiss>
-    </ComposerPrimitive.Quote>
+    // Closed, the content stays as a hidden element: the root is no box of its own, so nothing takes a place in the composer.
+    <Collapsible.Root open={quoted} className="contents">
+      <Collapsible.Content className="order-first w-full overflow-clip data-[state=open]:animate-collapsible-down data-[state=open]:duration-205">
+        <ComposerPrimitive.Quote aria-label={t("quotedText")} className="flex w-full items-start gap-2 rounded-lg bg-hover p-3 text-sm text-muted">
+          <Quote size={16} className="mt-0.5 shrink-0" aria-hidden />
+          <ComposerPrimitive.QuoteText className="max-h-32 min-w-0 flex-1 overflow-y-auto whitespace-pre-wrap break-words" />
+          <ComposerPrimitive.QuoteDismiss
+            aria-label={t("removeQuote")}
+            title={t("removeQuote")}
+            className="grid size-11 shrink-0 place-items-center rounded-lg hover:bg-surface focus-visible:outline-2 focus-visible:outline-accent"
+          >
+            <X size={16} aria-hidden />
+          </ComposerPrimitive.QuoteDismiss>
+        </ComposerPrimitive.Quote>
+      </Collapsible.Content>
+    </Collapsible.Root>
   );
 }
 
@@ -489,7 +516,7 @@ type Props = {
   /** What follows the messages inside the scrolling area: the failure, the steps after the chat. */
   children?: ReactNode;
   composer?: ReactNode;
-  starterPrompts?: boolean;
+  stem?: boolean;
   /** Last in an empty conversation: who will read it. */
   whoWillRead?: ReactNode;
   /** The invitation an empty conversation shows in place of the plain hello. */
@@ -501,13 +528,19 @@ type Props = {
   firstMeeting?: boolean;
 };
 
+/** Calls `onSend` as the thread's composer sends: inside the runtime's provider, where its events are. */
+function OnSend({ onSend }: { onSend: () => void }) {
+  useAuiEvent("composer.send", onSend);
+  return null;
+}
+
 /** The conversation of a run's chat step, on assistant-ui's thread: the owner's and the agent's words, the tools it used, its questions. */
 export function ChatThread(props: Props) {
   return props.runtime ? <ChatThreadView {...props} runtime={props.runtime} /> : <LocalChatThread {...props} />;
 }
 
 function LocalChatThread(props: Props) {
-  const { run, chatStepId, canSend, onSend, onAttach, starterPrompts } = props;
+  const { run, chatStepId, canSend, onSend, onAttach, stem } = props;
   const { t } = useTranslation("chat");
   const attachments = useMemo(() => (onAttach ? heldAttachments(onAttach) : undefined), [onAttach]);
   const runtime = useRunThread({
@@ -515,7 +548,7 @@ function LocalChatThread(props: Props) {
     chatStepId,
     canSend,
     onSend,
-    suggestions: starterPrompts
+    suggestions: stem
       ? [
           { title: t("starterAgent"), prompt: t("starterAgentPrompt") },
           { title: t("starterReview"), prompt: t("starterReviewPrompt") },
@@ -539,7 +572,7 @@ function ChatThreadView({
   agentUpdated = false,
   centeredWelcome,
   firstMeeting,
-  starterPrompts,
+  stem,
   whoWillRead,
 }: Props & { runtime: AssistantRuntime }) {
   const { t } = useTranslation("chat");
@@ -552,6 +585,10 @@ function ChatThreadView({
   const questions = new Map((run?.questions ?? []).map((q) => [q.id, q]));
   const stacks = proposalStacks(messages, (id) => !!questions.get(id)?.proposalId);
   const root = useRef<HTMLDivElement>(null);
+  // Stem's first send: once the message shows, its greeting fades where it was as the message fades in (the
+  // composer already waits at the bottom), and leaves when the message's fade, the longer, ends. Only after a send here, so a conversation that loads shows at once. The app's reduced motion ends the fade at once (tokens.css).
+  const [greetingLeaves, setGreetingLeaves] = useState(false);
+  const leaving = greetingLeaves && !empty;
   // An artifact's prompt goes after the draft, as the owner's words given back do (`ChatSessionHost`).
   const draft = useCallback(
     (text: string, focus = false) => {
@@ -567,20 +604,25 @@ function ChatThreadView({
       <ConversationPerson.Provider value={person}>
         <DraftPrompt.Provider value={canDraft && composer ? draft : undefined}>
           <Questions.Provider value={questions}>
-            <Stacks.Provider value={stacks}>
-              <ThreadPrimitive.Root ref={root} className="relative flex min-h-0 flex-1 flex-col">
+            <Proposals.Provider value={{ stacks, stem: !!stem }}>
+              {/* A long draft can exceed the remaining height in landscape. Let the whole thread scroll to Send. */}
+              <ThreadPrimitive.Root ref={root} className="relative flex min-h-0 flex-1 flex-col overflow-y-auto">
                 <ThreadPrimitive.Viewport
                   className={
                     centeredWelcome
-                      ? `flex min-h-0 flex-1 flex-col overflow-y-auto pt-6 ${empty ? "justify-center-safe" : ""}`
+                      ? `relative flex min-h-24 flex-1 flex-col overflow-y-auto pt-3 pb-4 focus-visible:-outline-offset-2 ${empty ? "justify-center-safe" : ""}`
                       : "min-h-0 flex-1 overflow-y-auto px-4 py-6"
                   }
                   // Nothing in an empty conversation takes the focus, and it can be taller than a small widget.
                   tabIndex={empty ? 0 : undefined}
                   aria-live="polite"
                 >
-                  {empty && (
-                    <div className="flex min-h-36 shrink-0 flex-col items-center justify-center gap-3 px-4 text-center text-muted">
+                  {(empty || leaving) && (
+                    <div
+                      aria-hidden={leaving || undefined}
+                      inert={leaving}
+                      className={`flex min-h-36 shrink-0 flex-col items-center justify-center gap-5 px-4 text-center text-muted ${leaving ? "pointer-events-none absolute inset-x-0 top-1/2 -translate-y-1/2 animate-out fade-out-0 fill-mode-forwards duration-110 ease-out" : ""}`}
+                    >
                       {!centeredWelcome && <MessageSquare size={28} className="text-accent" aria-hidden />}
                       {removed ? (
                         <p role="status" className="max-w-md text-sm">
@@ -594,14 +636,14 @@ function ChatThreadView({
                           <p className="max-w-64 text-[13px]">{t("sayHelloText")}</p>
                         </>
                       )}
-                      {starterPrompts && canSend && !removed && (
+                      {stem && canSend && !removed && !leaving && (
                         <AuiIf condition={(s) => !s.composer.text && !s.composer.quote}>
                           <div className="flex flex-wrap justify-center gap-2 px-4">
                             <ThreadPrimitive.Suggestions>
                               {() => (
                                 <SuggestionPrimitive.Trigger
                                   send={false}
-                                  className="min-h-11 rounded-lg border border-input px-3 py-2 text-sm text-fg hover:bg-soft focus-visible:outline-2 focus-visible:outline-accent"
+                                  className="min-h-11 rounded-2xl bg-paper px-4 py-2 text-sm font-medium text-fg shadow-card hover:bg-soft focus-visible:outline-2 focus-visible:outline-accent"
                                 >
                                   <SuggestionPrimitive.Title />
                                 </SuggestionPrimitive.Trigger>
@@ -613,10 +655,14 @@ function ChatThreadView({
                       {!removed && whoWillRead}
                     </div>
                   )}
-                  <div role="list" className={`mx-auto flex w-full max-w-3xl flex-col gap-5 ${centeredWelcome ? "px-4" : ""}`}>
+                  <div
+                    role="list"
+                    className={`mx-auto flex w-full max-w-[50rem] shrink-0 flex-col gap-4 ${centeredWelcome ? "px-5 sm:px-6" : ""} ${leaving ? "*:first:animate-in *:first:fade-in-0 *:first:duration-120 *:first:ease-out" : ""}`}
+                    onAnimationEnd={(event) => event.target === event.currentTarget.firstElementChild && setGreetingLeaves(false)}
+                  >
                     <ThreadPrimitive.Messages>{threadMessage}</ThreadPrimitive.Messages>
                   </div>
-                  <div className={`mx-auto w-full max-w-3xl ${centeredWelcome ? "px-4" : ""}`}>
+                  <div className={`mx-auto w-full max-w-[50rem] ${centeredWelcome ? "px-5 sm:px-6" : ""}`}>
                     {run && !removed && !empty && person === undefined && (
                       <ChatMoved
                         runId={run.run.id}
@@ -637,34 +683,18 @@ function ChatThreadView({
                     )}
                     {children}
                   </div>
-                  {centeredWelcome ? (
-                    <ThreadPrimitive.ViewportFooter className={`z-10 shrink-0 pt-4 ${empty ? "" : "sticky bottom-0 mt-auto bg-surface"}`}>
-                      <div className="relative flex justify-center">
-                        <ThreadPrimitive.ScrollToBottom
-                          aria-label={t("jump")}
-                          title={t("jump")}
-                          className="absolute bottom-2 grid size-11 place-items-center rounded-full border border-line bg-surface p-2 text-fg shadow-md disabled:invisible"
-                        >
-                          <ArrowDown size={18} aria-hidden />
-                        </ThreadPrimitive.ScrollToBottom>
-                      </div>
-                      {composer}
-                    </ThreadPrimitive.ViewportFooter>
-                  ) : (
-                    <div className="sticky bottom-0 flex h-0 justify-center">
-                      <ThreadPrimitive.ScrollToBottom
-                        aria-label={t("jump")}
-                        title={t("jump")}
-                        className="absolute bottom-0 grid size-11 place-items-center rounded-full border border-line bg-surface p-2 text-fg shadow-md disabled:invisible"
-                      >
-                        <ArrowDown size={18} aria-hidden />
-                      </ThreadPrimitive.ScrollToBottom>
-                    </div>
-                  )}
                 </ThreadPrimitive.Viewport>
-                {!centeredWelcome && composer}
+                <ThreadPrimitive.ScrollToBottom
+                  aria-label={t("jump")}
+                  title={t("jump")}
+                  className="mx-auto grid size-11 shrink-0 place-items-center rounded-full bg-surface text-fg shadow-card disabled:hidden"
+                >
+                  <ArrowDown size={18} aria-hidden />
+                </ThreadPrimitive.ScrollToBottom>
+                {composer}
+                {stem && welcome && <OnSend onSend={() => setGreetingLeaves(empty)} />}
                 {canDraft && composer && (
-                  <SelectionToolbarPrimitive.Root className="z-50 rounded-lg border border-line bg-surface p-1 shadow-md">
+                  <SelectionToolbarPrimitive.Root className="z-50 rounded-xl bg-surface p-1 shadow-pop">
                     <SelectionToolbarPrimitive.Quote className="flex min-h-11 items-center gap-2 rounded px-3 py-2 text-sm text-fg hover:bg-hover focus-visible:outline-2 focus-visible:outline-accent">
                       <Quote size={16} aria-hidden />
                       {t("quoteReply")}
@@ -672,7 +702,7 @@ function ChatThreadView({
                   </SelectionToolbarPrimitive.Root>
                 )}
               </ThreadPrimitive.Root>
-            </Stacks.Provider>
+            </Proposals.Provider>
           </Questions.Provider>
         </DraftPrompt.Provider>
       </ConversationPerson.Provider>

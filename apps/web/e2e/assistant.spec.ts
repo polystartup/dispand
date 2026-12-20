@@ -323,11 +323,10 @@ test("the studio: a second conversation's setup stops at a name taken, goes on, 
   test.skip(!model || !ids.assistant, "needs the lawyer's install, from the test above");
   await signIn(page);
   // The studio's design agent runs on the owner's machine: a paired Claude Code runner.
-  const created = await rpc<{ runnerId: string; pairingCode: string }>(page, "runners/create", { name: "Workstation" });
-  runner = await FakeRunner.pair(page, created.pairingCode);
+  runner = await FakeRunner.pair(page, "Workstation");
   const cli = await rpc<{ id: string }>(page, "harnesses/create", {
     name: "Claude on Workstation",
-    runnerId: created.runnerId,
+    runnerId: runner.runnerId,
     kind: "claude-code",
     permissionMode: "default",
   });
@@ -494,12 +493,11 @@ test("the studio: a second conversation's setup stops at a name taken, goes on, 
 test("the chat picker selects its conversation's harness and model; chat fills desktop and mobile", async ({ page }, testInfo) => {
   await signIn(page);
   await page.goto("/assistant?run=new");
-  const created = await rpc<{ pairingCode: string; runnerId: string }>(page, "runners/create", { name: "Assistant settings runner" });
-  const settingsRunner = await FakeRunner.pair(page, created.pairingCode);
+  const settingsRunner = await FakeRunner.pair(page, "Assistant settings runner");
   try {
     const harness = await rpc<{ id: string }>(page, "harnesses/create", {
       name: "Assistant settings CLI",
-      runnerId: created.runnerId,
+      runnerId: settingsRunner.runnerId,
       kind: "claude-code",
       permissionMode: "default",
     });
@@ -1381,6 +1379,14 @@ test.describe("French browser", () => {
       await page.screenshot({ path: testInfo.outputPath(`assistant-fr-${appearance}-${width}.png`), animations: "disabled" });
     }
 
+    // A tall draft and the toolbar can exceed the height left between both headers and the keyboard.
+    const phone = page.viewportSize()!;
+    await page.setViewportSize({ width: 640, height: 320 });
+    await box.fill(Array.from({ length: 8 }, () => draft).join("\n"));
+    await send.scrollIntoViewIfNeeded();
+    await expect(send).toBeInViewport({ ratio: 1 });
+    await box.fill(draft);
+    await page.setViewportSize(phone);
     await page.goto("/inbox");
     const scopeButton = page.getByRole("button", { name: /^\d+ modifications? proposées?$/ });
     const article = page.getByRole("article").filter({ has: scopeButton }).first();

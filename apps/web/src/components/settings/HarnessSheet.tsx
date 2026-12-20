@@ -18,7 +18,6 @@ import { PickerField } from "./PickerPopup.tsx";
 import { CloudHarnessForm } from "./CloudHarnessForm.tsx";
 import { type CloudKey, CloudKeyStep } from "./CloudKeyStep.tsx";
 import { cliLabels, FormField } from "./parts.tsx";
-import { NativePluginReview } from "./NativeSkills.tsx";
 
 export type Runner = Awaited<ReturnType<typeof api.runners.list>>[number];
 
@@ -78,12 +77,8 @@ export function HarnessSheet({ harness, runners, type: chosen, runnerId, runId, 
   // A new cloud harness starts from its key; the form opens once the key step is done.
   const [key, setKey] = useState<CloudKey | null>(null);
   const keyStep = type === "cloud" && !harness && !key;
-  // A new CLI harness, saved: the plugins waiting for a native install are reviewed for it before the sheet closes.
-  const [review, setReview] = useState<CliHarness | null>(null);
-  const finish = () => (review ? onSaved(review, true) : onClose());
-  const title = review
-    ? t("sheet.reviewTitle")
-    : type === null
+  const title =
+    type === null
       ? t("sheet.new")
       : step === "runner"
         ? t("sheet.addRunner")
@@ -92,9 +87,8 @@ export function HarnessSheet({ harness, runners, type: chosen, runnerId, runId, 
           : type === "cloud"
             ? t("sheet.newCloud")
             : t("sheet.newCli");
-  const description = review
-    ? t("sheet.reviewDescription")
-    : type === null
+  const description =
+    type === null
       ? t("sheet.where")
       : keyStep
         ? t("sheet.keyDescription")
@@ -105,24 +99,17 @@ export function HarnessSheet({ harness, runners, type: chosen, runnerId, runId, 
             : t("sheet.cliDescription");
 
   return (
-    <Sheet open onOpenChange={(open) => !open && finish()}>
+    <Sheet open onOpenChange={(open) => !open && onClose()}>
       <SheetContent className="w-full overflow-y-auto bg-surface sm:max-w-md">
         <SheetHeader className="px-6 pt-6">
           <SheetTitle className="text-[20px] tracking-tight">{title}</SheetTitle>
           <SheetDescription>{description}</SheetDescription>
         </SheetHeader>
         <div className="px-6 pb-6">
-          {review ? (
-            <NativePluginReview harness={review} runner={runners.find((r) => r.id === review.runnerId)} onDone={finish} onNothing={finish} />
-          ) : type === null ? (
+          {type === null ? (
             <div className="grid gap-3">
               {TYPES.map((value) => (
-                <button
-                  key={value}
-                  type="button"
-                  onClick={() => setType(value)}
-                  className="rounded-xl border border-line px-4 py-3 text-left transition hover:bg-soft"
-                >
+                <button key={value} type="button" onClick={() => setType(value)} className="rounded-xl bg-stripe px-4 py-3 text-left transition hover:bg-soft">
                   <span className="block text-[15px] font-medium">{t(`sheet.type.${value}.label`)}</span>
                   <span className="block text-[13px] text-muted">{t(`sheet.type.${value}.text`)}</span>
                 </button>
@@ -141,7 +128,7 @@ export function HarnessSheet({ harness, runners, type: chosen, runnerId, runId, 
               step={step}
               setStep={setStep}
               onClose={onClose}
-              onSaved={(saved, created) => (created && saved.type === "cli" ? setReview(saved) : onSaved(saved, created))}
+              onSaved={onSaved}
             />
           )}
         </div>

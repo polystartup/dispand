@@ -400,7 +400,7 @@ export function ToolActions({
         </p>
       )}
       <p className="text-[13px] text-muted">{t("sheet.actionsNote")}</p>
-      <ul className="divide-y divide-line rounded-xl border border-line">
+      <ul className="space-y-0.5 rounded-xl bg-stripe p-1">
         {tool.actions.map((a) => (
           <ActionItem
             key={a.name}

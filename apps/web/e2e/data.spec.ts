@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { axeViolations } from "./axe.ts";
 import { hydrated } from "./hydrated.ts";
 import { accountMenu, openApp, openWorkspacePage } from "./session.ts";
 
@@ -7,6 +8,8 @@ async function addField(page: Page, name: string, type: string) {
   await page.getByLabel("Field name").fill(name);
   await page.getByLabel("Type").selectOption({ label: type });
   await page.getByRole("button", { name: "Add field" }).click();
+  // The new column can appear while the previous field is still saving.
+  await expect(page.getByLabel("Field name")).toBeHidden();
   await expect(page.getByRole("columnheader", { name: new RegExp(name) })).toBeVisible();
 }
 
@@ -67,6 +70,14 @@ test("a table: fields, inline edits, rename, move, retype and delete", async ({ 
   await expect(cell(page, "Name")).toHaveText("Dispand");
   await expect(cell(page, "Short description")).toHaveText("Agents and workflows");
   await shots(page, "table-grid");
+
+  // A phone has no room for frozen columns. Keyboard navigation must reveal the whole next cell.
+  await page.setViewportSize({ width: 360, height: 780 });
+  await cell(page, "Name").click();
+  await page.keyboard.press("ArrowRight");
+  await expect(cell(page, "Short description")).toBeInViewport({ ratio: 0.99 });
+  await cell(page, "Short description").click({ trial: true });
+  await page.setViewportSize({ width: 1280, height: 720 });
 
   // Rename a field, then move it left.
   await page.getByRole("button", { name: "Field menu: Website URL" }).click();
@@ -218,4 +229,63 @@ test("sort, filter, row detail and files", async ({ page }) => {
   const res = await page.request.get(src!);
   expect(res.headers()["content-type"]).toBe("image/png");
   await shots(page, "sorted-filtered-grid");
+});
+
+// A confirmed edit tints its cell once (Grid's `[data-confirmed]`): never on load, and not with reduced motion.
+test("a confirmed cell edit is tinted once, never on load, and not at all with reduced motion", async ({ page }) => {
+  await openApp(page);
+  await page.goto("/settings/data");
+  await hydrated(page);
+  await page.getByRole("button", { name: "New table" }).click();
+  await page.getByRole("textbox", { name: "Table name" }).fill("Orders");
+  await page.getByRole("button", { name: "Create" }).click();
+  await expect(page).toHaveURL(/\/settings\/data\/tbl_/);
+  await page.getByRole("button", { name: "New row" }).click();
+  await page.getByRole("textbox", { name: "Name", exact: true }).fill("North");
+  await page.getByRole("button", { name: "Create row" }).click();
+  await expect(cell(page, "Name")).toHaveText("North");
+  const tint = page.locator("[data-confirmed]");
+  await expect(tint).toHaveCount(0);
+
+  const edit = async (value: string) => {
+    await cell(page, "Name").dblclick();
+    await page.getByRole("textbox", { name: "Name", exact: true }).fill(value);
+    await page.keyboard.press("Enter");
+    await expect(cell(page, "Name")).toHaveText(value);
+  };
+  const animations = () => tint.evaluate((el) => el.getAnimations().map((a) => (a.effect?.getComputedTiming().duration as number) ?? 0));
+
+  await edit("North 2");
+  await expect(tint).toHaveCount(1);
+  expect(await animations()).toEqual([1050]);
+  // Mid-tint frames, light and dark, for the pull request.
+  await tint.evaluate((el) => {
+    for (const a of el.getAnimations()) {
+      a.pause();
+      a.currentTime = 700;
+    }
+  });
+  await page.screenshot({ path: test.info().outputPath("cell-confirmed-light.png") });
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.screenshot({ path: test.info().outputPath("cell-confirmed-dark.png") });
+  await page.emulateMedia({ colorScheme: "light" });
+  await tint.evaluate((el) => {
+    for (const a of el.getAnimations()) a.finish();
+  });
+  await expect(tint).toHaveCount(0);
+  // The keyboard stays on the grid.
+  await expect(page.getByRole("grid")).toBeFocused();
+
+  await page.reload();
+  await hydrated(page);
+  await expect(cell(page, "Name")).toHaveText("North 2");
+  await expect(tint).toHaveCount(0);
+
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  // Reduced motion: once the server has confirmed, no tint at all; the value is the confirmation.
+  const confirmed = page.waitForResponse((r) => r.url().includes("/rows/update") && r.ok());
+  await edit("North 3");
+  await confirmed;
+  await expect(tint).toHaveCount(0);
+  expect(await axeViolations(page)).toEqual([]);
 });

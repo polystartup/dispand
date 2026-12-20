@@ -71,7 +71,7 @@ export function AgentPanel({
             <Trans t={t} i18nKey="agentPanel.none" values={{ ref: `{{${node.key}.name}}` }} components={[<code key="ref" className="font-mono" />]} />
           </p>
         ) : (
-          <ul aria-label={t("agentPanel.outputs")} className="divide-y divide-line overflow-hidden rounded-xl ring-1 ring-line">
+          <ul aria-label={t("agentPanel.outputs")} className="space-y-0.5 overflow-hidden rounded-xl bg-stripe p-1">
             {outputs.map((o) => (
               <li key={o.name} className="px-3 py-2 text-[13px]">
                 <span className="block font-mono">{o.name}</span>

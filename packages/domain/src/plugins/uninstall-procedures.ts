@@ -18,7 +18,6 @@ import {
 import { beforeRemoval } from "../agents/audit.ts";
 import { endRunsLostIn } from "../agents/tool-ask.ts";
 import { calledBy } from "../audit/record.ts";
-import { pluginNativeKey } from "../skills/native.ts";
 import { message } from "../messages/index.ts";
 import { lockConsults } from "../engine/consults.ts";
 import { lockAgents, lockTables, lockTriggers } from "../engine/step-rows.ts";
@@ -68,7 +67,7 @@ export const uninstallPreview = memberProcedure
   .handler(async ({ input, context }) => {
     const row = await findPlugin(context.db, context.access.workspaceId, input.id);
     const elements = await inUse(context.db, context.access.workspaceId, row.id);
-    return { elements, reviewed: removalReview(elements), nativeName: `dispand-${row.id}`, sourceKey: pluginNativeKey(row) ?? null };
+    return { elements, reviewed: removalReview(elements) };
   });
 
 /** A name among the owner's own: `name`, else `<name> (<plugin>)`, then with 2, 3… after it, cut so the whole fits a name. */

@@ -41,7 +41,7 @@ const OTHERS: Record<string, string[]> = {
       "pages.versions",
     ],
     ...["plugins.list", "plugins.uninstallPreview", "plugins.updatePreview", "plugins.setupPreview", "plugins.conflicts", "plugins.tableChanges"],
-    ...["plugins.nativePreview", "marketplaces.list", "tools.catalog", "runners.workspaceSkills", "runners.plugins", "runners.workspacePlugin"],
+    ...["plugins.nativePreview", "marketplaces.list", "tools.catalog"],
   ],
   "a table's rows, which an agent writes there for the workspace, or for its person once they approved it": ["rows.list", "rows.get", "rows.stream"],
   "people and settings": [
@@ -53,6 +53,7 @@ const OTHERS: Record<string, string[]> = {
       "profile.get",
       "agents.people",
       "runners.setup",
+      "runners.pairing",
       "runners.subscriptions",
       "audit.traceUrl",
     ],
@@ -71,7 +72,7 @@ const CHANGES = new Set(
     "setFile removeFile setUp resetOverride addServer resolveConflict applyTableChange approveNative setScheduleEnabled saveLayout setPrimitive reorder",
     "retype editFiles upload hold authorize installFromCatalog addFromCatalog fillSettings tickSetupStep postponeSetup setPollable setActionEnabled invite acceptInvitation",
     "registerInvitation revokeInvitation removePerson setCheckpoint setFilesLimit setStrictPermissions assign unassign removeMember archiveMember",
-    "restoreMember transferOwnership setRetention deleteWorkspace stopJobs dropItems setBudget setJobLimit setTimeZone setPrice topUp",
+    "restoreMember transferOwnership setRetention deleteWorkspace stopJobs dropItems setBudget setJobLimit setTimeZone setPrice topUp approvePairing refusePairing",
   ].flatMap((line) => line.split(" ")),
 );
 

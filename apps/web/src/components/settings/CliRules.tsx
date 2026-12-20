@@ -15,7 +15,7 @@ export function CliRules({ rules, busy, onRemove }: { rules: Rule[]; busy: boole
       {rules.length === 0 ? (
         <p className="text-[13px] text-faint">{t("cliRules.none")}</p>
       ) : (
-        <ul className="divide-y divide-line rounded-xl border border-line">
+        <ul className="space-y-0.5 rounded-xl bg-stripe p-1">
           {rules.map((rule) => {
             const cli = rule.cli === "claude-code" ? "Claude Code" : "Codex";
             const decision = rule.decision === "allow" ? t("cliRules.allow") : t("cliRules.deny");

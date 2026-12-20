@@ -1,4 +1,5 @@
 import { execFile, spawn } from "node:child_process";
+import { existsSync } from "node:fs";
 import { chmod, mkdir, mkdtemp, readdir, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -17,9 +18,9 @@ import { sessionPluginsDir, unlock } from "./skills.ts";
 /** Where these tests make their folders: a runner refuses to keep its state in a temporary folder sessions may write to. */
 const SCRATCH = "/var/tmp";
 
-test("pair refuses a plain-http server that isn't loopback, before sending the code", async () => {
+test("pair refuses a plain-http server that isn't loopback, before asking it anything", async () => {
   const err = await promisify(execFile)(process.execPath, ["src/main.ts", "pair", "--server", "http://dispand.lan", "--root", "/tmp/never-created"], {
-    env: { ...process.env, DISPAND_PAIRING_CODE: "ABCD2345" },
+    env: process.env,
   }).then(
     () => null,
     (e: { code: number; stderr: string }) => e,
@@ -33,7 +34,7 @@ test.each([
   ["a missing CLAUDE_CONFIG_DIR", (base: string) => ["--root", join(base, "root")], { CLAUDE_CONFIG_DIR: "/nonexistent-claude-config" }],
   ["a missing CODEX_HOME", (base: string) => ["--root", join(base, "root")], { CODEX_HOME: "/nonexistent-codex-home" }],
   ["a root inside Codex's home", (base: string) => ["--root", join(base, "home", ".codex", "work")], {}],
-])("pair checks everything locally before spending the code: %s", async (_name, rootArgs, env) => {
+])("pair checks everything locally before asking the server: %s", async (_name, rootArgs, env) => {
   const base = await realpath(await mkdtemp(join(SCRATCH, "pair-")));
   let requests = 0;
   const server = createServer((_req, res) => {
@@ -44,7 +45,7 @@ test.each([
   try {
     const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
     const err = await promisify(execFile)(process.execPath, ["src/main.ts", "pair", "--config", join(base, "config"), "--server", url, ...rootArgs(base)], {
-      env: { ...process.env, HOME: join(base, "home"), DISPAND_PAIRING_CODE: "ABCD2345", ...env },
+      env: { ...process.env, HOME: join(base, "home"), ...env },
     }).then(
       () => null,
       (e: { code: number }) => e,
@@ -58,16 +59,30 @@ test.each([
   }
 });
 
-test("a valid pairing saves the config and token only once the code is accepted", async () => {
-  const base = await realpath(await mkdtemp(join(SCRATCH, "pair-")));
-  let body = "";
+/** A server that pairs as Dispand does: the request answers a code and a link, the collect waits once, then answers `paired` (or the status given). */
+async function pairingServer(paired: { status: number; body?: unknown }) {
+  const bodies: Record<string, unknown[]> = {};
+  let collects = 0;
   const server = createServer(async (req, res) => {
+    let body = "";
     for await (const chunk of req) body += chunk;
-    res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ runnerId: "r", token: "secret" }));
+    (bodies[req.url!] ??= []).push(JSON.parse(body));
+    if (req.url === "/runner/pair")
+      return res
+        .writeHead(201, { "content-type": "application/json" })
+        .end(JSON.stringify({ code: "ABCD-EFGH", url: "https://dispand.test/pair?code=ABCD-EFGH" }));
+    if (collects++ === 0) return res.writeHead(202, { "content-type": "application/json" }).end(JSON.stringify({ status: "pending" }));
+    res.writeHead(paired.status, { "content-type": "application/json" }).end(JSON.stringify(paired.body ?? {}));
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  return { server, bodies, url: `http://127.0.0.1:${(server.address() as AddressInfo).port}` };
+}
+
+test("a valid pairing shows the approval link, collects with its own secret, and saves the config and token only once approved", async () => {
+  const base = await realpath(await mkdtemp(join(SCRATCH, "pair-")));
+  const image = "ghcr.io/polystartup/dispand-runner:sha-0123456";
+  const { server, bodies, url } = await pairingServer({ status: 200, body: { runnerId: "r", token: "secret", image, enrollmentChallenge: "chal" } });
   try {
-    const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
     // A re-pair keeps what the machine's owner set by hand.
     const mcpServers = { echo: { command: "echo-mcp", args: ["--stdio"] } };
     const allowedPlugins = [{ name: "law", digest: `sha256:${"a".repeat(64)}`, entry: { command: "./server" } }];
@@ -76,10 +91,19 @@ test("a valid pairing saves the config and token only once the code is accepted"
       join(base, "config", "config.json"),
       JSON.stringify({ server: url, roots: [join(base, "old")], allowBypass: true, mcpServers, allowedPlugins }),
     );
-    await promisify(execFile)(process.execPath, ["src/main.ts", "pair", "--config", join(base, "config"), "--server", url, "--root", join(base, "root")], {
-      env: { ...process.env, HOME: join(base, "home"), CLAUDE_CONFIG_DIR: "", DISPAND_PAIRING_CODE: "ABCD2345" },
-    });
-    expect(JSON.parse(body)).toEqual({ code: "ABCD2345" });
+    const { stdout } = await promisify(execFile)(
+      process.execPath,
+      ["src/main.ts", "pair", "--config", join(base, "config"), "--server", url, "--root", join(base, "root")],
+      { env: { ...process.env, HOME: join(base, "home"), CLAUDE_CONFIG_DIR: "", DISPAND_MACHINE_NAME: "build-box" } },
+    );
+    // The link is built from --server, never from the server's `url`.
+    expect(stdout).toContain(`open ${url}/pair?code=ABCD-EFGH`);
+    const [asked] = bodies["/runner/pair"] as { secret: string; machine: Record<string, string> }[];
+    expect(asked!.secret).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(asked!.machine).toMatchObject({ name: "build-box", os: expect.any(String), arch: expect.any(String), version: expect.any(String) });
+    // Only the secret, never shown, collects: twice here, the first time still pending.
+    expect(bodies["/runner/pair-collect"]).toEqual([{ secret: asked!.secret }, { secret: asked!.secret }]);
+    expect(stdout).not.toContain(asked!.secret);
     // One file holds both: written at once, mode 0600.
     expect(JSON.parse(await readFile(join(base, "config", "config.json"), "utf8"))).toMatchObject({
       server: url,
@@ -90,7 +114,37 @@ test("a valid pairing saves the config and token only once the code is accepted"
       allowedPlugins,
     });
     expect(((await stat(join(base, "config", "config.json"))).mode & 0o777).toString(8)).toBe("600");
-    expect(await readdir(join(base, "config"))).toEqual(["config.json"]);
+    // What the server named: its runner image, and the approver's enrollment challenge for `enroll`, kept private.
+    expect(await readFile(join(base, "config", "image"), "utf8")).toBe(`${image}\n`);
+    expect(await readFile(join(base, "config", "enrollment-challenge"), "utf8")).toBe("chal");
+    expect(((await stat(join(base, "config", "enrollment-challenge"))).mode & 0o777).toString(8)).toBe("600");
+    expect((await readdir(join(base, "config"))).sort()).toEqual(["config.json", "enrollment-challenge", "image"]);
+  } finally {
+    server.close();
+    await rm(base, { recursive: true, force: true });
+  }
+});
+
+test.each([
+  [403, "refused"],
+  [401, "expired"],
+])("a pairing answered %i writes no config and says it was %s", async (status, said) => {
+  const base = await realpath(await mkdtemp(join(SCRATCH, "pair-")));
+  const { server, url } = await pairingServer({ status });
+  try {
+    const err = await promisify(execFile)(
+      process.execPath,
+      ["src/main.ts", "pair", "--config", join(base, "config"), "--server", url, "--root", join(base, "root")],
+      {
+        env: { ...process.env, HOME: join(base, "home"), CLAUDE_CONFIG_DIR: "" },
+      },
+    ).then(
+      () => null,
+      (e: { code: number; stderr: string }) => e,
+    );
+    expect(err?.code).toBe(1);
+    expect(err?.stderr).toContain(said);
+    await expect(stat(join(base, "config", "config.json"))).rejects.toThrow();
   } finally {
     server.close();
     await rm(base, { recursive: true, force: true });
@@ -371,6 +425,17 @@ test("the bare install reports no subscription and refuses `enroll`: personal su
       (err: { stderr: string }) => err.stderr,
     );
     expect(refused).toContain("only in the container runner under gVisor");
+    // The challenge pairing stored stays when it never reached Dispand, to try again (it goes once Dispand answers it: `spent`).
+    await writeFile(join(base, "config", "enrollment-challenge"), challenge, { mode: 0o600 });
+    const storedRefused = await promisify(execFile)(process.execPath, [resolve("src/main.ts"), "enroll", "--config", join(base, "config"), "codex"], {
+      cwd: base,
+      env,
+    }).then(
+      () => "",
+      (err: { stderr: string }) => err.stderr,
+    );
+    expect(storedRefused).toContain("only in the container runner under gVisor");
+    expect(existsSync(join(base, "config", "enrollment-challenge"))).toBe(true);
     expect(received.map((r) => parseRunnerMessage(r).type)).not.toContain("subscription.enroll");
   } finally {
     runner.kill("SIGTERM");

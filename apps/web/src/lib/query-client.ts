@@ -28,8 +28,8 @@ const makesStale: Partial<Record<OrpcPath, OrpcPath[]>> = {
   "marketplaces.add": ["marketplaces", "plugins"],
   "marketplaces.sync": ["marketplaces", "plugins"],
   "marketplaces.remove": ["marketplaces", "plugins"],
-  // A new runner: only the list. Add Runner shows the code once this read ends, not after the setup's.
-  "runners.create": ["runners.list"],
+  // An approved runner: only the list, which the approval page then waits on.
+  "runners.approvePairing": ["runners.list"],
   // A runner's harnesses moved: the harnesses list names their runner.
   "runners.move": ["runners", "harnesses"],
   // An agent lists its tools and what each allows.
@@ -96,11 +96,8 @@ const makesStale: Partial<Record<OrpcPath, OrpcPath[]>> = {
   "agents.update": ["agents", "assistantCommands"],
   // It makes an agent, its chat, the platform skill and the trigger of its weekly review.
   "agents.ensureAssistant": ["agents", "assistantCommands", "skills", "triggers"],
-  // An uninstall also changes the Jobs and the native installs of what it removed.
-  "plugins.uninstall": [...PLUGIN_WORK, "jobs", "runners.plugins"],
-  // Read again by the screens that write it (`PluginRemoveSheet`, `NativeSkills`), without holding the write on every
-  // runner's plugin inventory: a slow runner answers in minutes.
-  "runners.workspacePlugin": [],
+  // An uninstall also changes the Jobs of what it removed.
+  "plugins.uninstall": [...PLUGIN_WORK, "jobs"],
   // Read again by `Dashboard` once the last queued layout is saved: a read between two saves would move a widget back.
   "widgets.saveLayout": [],
   // Read again by What waits once the write answers, without holding its confirmation on the reads (`WhatWaits.tsx`).

@@ -6,6 +6,7 @@ import { useTranslation } from "react-i18next";
 import { orpc } from "../../lib/api.ts";
 import { conversationTarget, type Conversation, useAgentAndPerson } from "../../lib/conversation-link.ts";
 import { useFormat } from "../../lib/format.ts";
+import { useChangedFrom } from "../../lib/changed-from.ts";
 import { cn } from "@/lib/utils";
 
 /** How many of the reader's own conversations show at first, and how many more each time they ask. */
@@ -20,6 +21,8 @@ function ConversationRow({ row, today, onNavigate }: { row: Conversation; today:
   // By its run: one just started on the page has no agent in its address yet.
   const open = useSearch({ strict: false, select: (search) => search.run }) === row.id;
   const Icon = icons[row.state as keyof typeof icons];
+  // Seen finishing here: the spinner resolves into the check. One already done when listed just shows it.
+  const resolved = useChangedFrom(row.state) === "working" && row.state === "completed";
   const status = t(`history.state.${row.state}`);
   const agent = useAgentAndPerson()(row);
   // An icon says it alone only for work under way or done.
@@ -30,28 +33,47 @@ function ConversationRow({ row, today, onNavigate }: { row: Conversation; today:
       {...conversationTarget(row)}
       onClick={onNavigate}
       aria-current={open ? "page" : undefined}
-      className={cn("block rounded-lg px-3 py-2 hover:bg-hover", open && "bg-active")}
+      className={cn("block rounded-2xl px-3 py-2.5 hover:bg-hover", open && "bg-paper shadow-card")}
     >
       <span className="flex flex-wrap items-baseline justify-between gap-x-2">
-        <span className="min-w-[4ch] flex-1 truncate text-sm leading-5 text-fg">{row.title ?? t("history.untitled")}</span>
-        <time title={format.dateTime(row.activityAt)} dateTime={row.activityAt.toISOString()} className="ml-auto shrink-0 text-xs tabular-nums text-muted">
+        <span className="min-w-[4ch] flex-1 truncate text-[0.9375rem] font-medium leading-5 text-fg">{row.title ?? t("history.untitled")}</span>
+        <time
+          title={format.dateTime(row.activityAt)}
+          dateTime={row.activityAt.toISOString()}
+          className="ml-auto shrink-0 text-[0.8125rem] tabular-nums text-muted"
+        >
           {time}
         </time>
       </span>
-      <span className="mt-0.5 flex min-w-0 items-center gap-1.5 text-xs text-muted">
+      <span className="mt-0.5 flex min-w-0 items-center gap-1.5 text-[0.8125rem] text-muted">
         <span className="min-w-0 truncate" title={agent}>
           {agent}
         </span>
         {/* The reader's own: someone else's is in the list only because it is shared. */}
         {row.scope === "personal" && row.shared && <span className="shrink-0">{t("history.shared")}</span>}
         <span className="inline-flex max-w-[75%] shrink-0 items-center gap-1">
-          {Icon && (
-            <Icon
-              aria-hidden
-              size={13}
-              className={`shrink-0 ${row.state === "failed" ? "text-danger" : ""} ${row.state === "working" ? "motion-safe:animate-spin" : ""}`}
-            />
-          )}
+          <span className="grid shrink-0 *:[grid-area:1/1]">
+            {resolved && (
+              <LoaderCircle
+                aria-hidden
+                size={13}
+                data-resolving=""
+                className="ease-[cubic-bezier(.16,1,.3,1)] motion-safe:animate-out motion-safe:fade-out motion-safe:zoom-out-45 motion-safe:duration-125 motion-safe:fill-mode-forwards motion-reduce:hidden"
+              />
+            )}
+            {Icon && (
+              <Icon
+                aria-hidden
+                size={13}
+                className={cn(
+                  row.state === "failed" && "text-danger",
+                  row.state === "working" && "motion-safe:animate-spin",
+                  resolved &&
+                    "ease-[cubic-bezier(.16,1,.3,1)] motion-safe:animate-in motion-safe:fade-in motion-safe:zoom-in-72 motion-safe:duration-165 motion-safe:delay-60 motion-safe:fill-mode-backwards",
+                )}
+              />
+            )}
+          </span>
           <span className={inWords ? "min-w-0 [overflow-wrap:anywhere]" : "sr-only"}>{status}</span>
         </span>
       </span>
@@ -86,7 +108,7 @@ function Audience({
         type="button"
         aria-expanded={expanded}
         onClick={() => setExpanded(!expanded)}
-        className="flex min-h-9 w-full items-center gap-1 rounded-lg px-3 text-left text-xs font-medium text-muted hover:bg-hover"
+        className="flex min-h-9 w-full items-center gap-1 rounded-xl px-3 text-left text-[0.8125rem] font-medium text-muted hover:bg-hover"
       >
         <Chevron size={14} aria-hidden />
         {t(`history.${scope}`)}
@@ -99,7 +121,7 @@ function Audience({
             from.current = rows.length;
             more();
           }}
-          className="min-h-9 rounded-lg px-3 text-xs font-medium text-accent hover:underline"
+          className="min-h-9 rounded-xl px-3 text-[0.8125rem] font-medium text-accent hover:underline"
         >
           {t("history.showMore")}
         </button>
@@ -132,21 +154,21 @@ export function SidebarConversations({ onNavigate }: { onNavigate: () => void })
   const mine = all.filter((row) => row.scope === "personal");
   const group = { today: feed.data?.today ?? "", onNavigate };
   return (
-    <section ref={region} aria-label={t("history.heading")} className="mt-4 border-t border-line pt-4">
-      <h2 className="px-3 pb-1 text-[13px] font-semibold text-fg">{t("history.heading")}</h2>
+    <section ref={region} aria-label={t("history.heading")} className="mt-6">
+      <h2 className="px-3 pb-1 text-[0.9375rem] font-semibold text-fg">{t("history.heading")}</h2>
       {feed.isError ? (
-        <div className="px-3 text-xs text-muted">
+        <div className="px-3 text-[0.8125rem] text-muted">
           <p role="status">{t("history.failed")}</p>
           <button type="button" onClick={() => void feed.refetch()} className="min-h-9 text-accent hover:underline">
             {t("history.retry")}
           </button>
         </div>
       ) : feed.isPending ? (
-        <p role="status" className="px-3 py-2 text-xs text-muted">
+        <p role="status" className="px-3 py-2 text-[0.8125rem] text-muted">
           {t("history.loading")}
         </p>
       ) : (
-        !feed.data.rows.length && <p className="px-3 pb-2 text-xs text-faint">{t("history.empty")}</p>
+        !feed.data.rows.length && <p className="px-3 pb-2 text-[0.8125rem] text-faint">{t("history.empty")}</p>
       )}
       <Audience
         scope="personal"
@@ -155,7 +177,11 @@ export function SidebarConversations({ onNavigate }: { onNavigate: () => void })
         {...group}
       />
       {/* Under the reader's own: Your work lists no one else's. */}
-      <Link to="/work" onClick={onNavigate} className="inline-flex min-h-9 items-center rounded-lg px-3 text-xs font-medium text-accent hover:underline">
+      <Link
+        to="/work"
+        onClick={onNavigate}
+        className="inline-flex min-h-9 items-center rounded-xl px-3 text-[0.8125rem] font-medium text-accent hover:underline"
+      >
         {t("history.viewAll")}
       </Link>
       <Audience scope="workspace" all={all} {...group} />

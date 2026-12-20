@@ -97,7 +97,7 @@ export function NewFieldPopover({ tableId, onCreated }: { tableId: string; onCre
                 value={choices}
                 onChange={(e) => setChoices(e.target.value)}
                 rows={4}
-                className="rounded-md border border-input bg-transparent px-3 py-2 text-[14px] outline-none"
+                className="rounded-md border border-input bg-transparent px-3 py-2 text-[14px]"
               />
             </label>
           )}

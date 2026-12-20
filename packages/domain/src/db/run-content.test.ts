@@ -65,7 +65,6 @@ const LISTED: [string, string][] = [
   ["packages/domain/src/runners/move-tools.ts", COUNTS],
   ["packages/domain/src/runners/move.ts", RULE],
   ["packages/domain/src/secrets-reseal.ts", "seals a token again under the new key and answers no one"],
-  ["packages/domain/src/skills/runner-access.ts", RUNNER],
   ["packages/domain/src/spending/audit.ts", COUNTS],
   ["packages/domain/src/spending/holds.ts", COUNTS],
   ["packages/domain/src/spending/items.ts", RULE],

@@ -9,7 +9,7 @@ import { CliHarnessAdapter } from "../engine/cli-harness.ts";
 import { Engine } from "../engine/engine.ts";
 import { sessionTooling } from "../engine/tooling.ts";
 import { router } from "../rpc/router.ts";
-import { launchedStep, runnerWithClis, ownerContext, personContext, recordingHub, stemOf } from "../runners/test-support.ts";
+import { addRunner, launchedStep, runnerWithClis, ownerContext, personContext, recordingHub, stemOf } from "../runners/test-support.ts";
 import { readSkill } from "../skills/cloud.ts";
 import { invokedSnapshot } from "./invoke.ts";
 import { packageForRunner } from "../skills/runner-access.ts";
@@ -44,7 +44,7 @@ test("an explicit choice loads the package and its references only in this conve
   await vi.waitFor(() => expect(s.sent.some((m) => m.type === "session.start")).toBe(true));
   const start = s.sent.flatMap((m) => (m.type === "session.start" ? [m.start] : []))[0]!;
   expect(start.skills).toContainEqual({ name: "tidy", packageId: s.pkg.packageId });
-  expect(await packageForRunner(s.context.db, s.runnerId, s.pkg.packageId)).toMatchObject({
+  expect(await packageForRunner(s.context.db, s.runnerId, s.pkg.packageId, start.sessionId)).toMatchObject({
     files: expect.arrayContaining([expect.objectContaining({ path: "tidy/references/rules.md" })]),
   });
   expect((await readSkill(s.context.db, start.sessionId, { skill: "tidy", path: "references/rules.md" })).text).toBe("Trim cells");
@@ -77,17 +77,17 @@ test("a skill is invoked in the chat of any agent with configure, and of none wi
   const start = s.sent.flatMap((m) => (m.type === "session.start" ? [m.start] : []))[0]!;
   expect(start.skills).toContainEqual({ name: "tidy", packageId: s.pkg.packageId });
   // Its runner may fetch the package, which no agent has.
-  expect(await packageForRunner(s.context.db, s.runnerId, s.pkg.packageId)).toMatchObject({ name: "tidy" });
+  expect(await packageForRunner(s.context.db, s.runnerId, s.pkg.packageId, start.sessionId)).toMatchObject({ name: "tidy" });
 });
 
-test("a private skill invocation follows its conversation and cannot authorize another conversation's harness choice", async () => {
+test("a private skill invocation follows its conversation and authorizes no other conversation's session", async () => {
   const { context, engine, assistant, runnerId, skill, pkg, sent } = await setup();
   const member = await personContext(context, "user_other", "member");
   const privateRun = await engine.startJob(assistant.triggerId, member.ownerId, undefined, skill.id);
+  const starts = () => sent.flatMap((m) => (m.type === "session.start" ? [m.start] : []));
   const old = await vi.waitFor(() => {
-    const start = sent.find((m) => m.type === "session.start");
-    expect(start).toBeDefined();
-    return start!.start.sessionId;
+    expect(starts()).toHaveLength(1);
+    return starts()[0]!.sessionId;
   });
   await engine.onHarnessEvent(old, { type: "turn-end" }, { runnerId, seq: 1 });
   const nextRunner = await runnerWithClis(context, "Next");
@@ -96,27 +96,33 @@ test("a private skill invocation follows its conversation and cannot authorize a
     { name: "Next", kind: "claude-code", runnerId: nextRunner.runnerId, permissionMode: "default" },
     { context },
   );
-  const agent = await call(router.agents.create, { name: "Research", harnessId: next.id, systemPrompt: "", skillPackageIds: [pkg.packageId] }, { context });
+  const agent = await call(router.agents.create, { name: "Research", harnessId: next.id, systemPrompt: "" }, { context });
   const trigger = await call(
     router.triggers.create,
     { agentId: agent.id, name: "Ask", config: { kind: "manual", placement: "chat" }, instructions: "" },
     { context },
   );
   const saved = await call(router.agents.get, { id: assistant.agentId }, { context });
-  const choice = { harnessId: saved.harnessId, model: null, effort: null };
-  await expect(engine.startJob(trigger.id, context.ownerId, undefined, undefined, choice)).rejects.toMatchObject({
-    data: { key: "engine.selectionSkillUnavailable" },
+  // Another conversation on the same runner: its session doesn't get the package the private one holds.
+  await engine.startJob(trigger.id, context.ownerId, undefined, undefined, { harnessId: saved.harnessId, model: null, effort: null });
+  const other = await vi.waitFor(() => {
+    expect(starts()).toHaveLength(2);
+    return starts()[1]!;
   });
-  // Remove the independent assignment on the destination: the moving chat's own invocation is sufficient.
-  await call(router.agents.update, { ...agent, skillPackageIds: saved.skills.map((skill) => skill.packageId) }, { context });
-  await engine.setChatSelection(privateRun, { ...choice, harnessId: next.id }, member.ownerId);
-  expect(await packageForRunner(context.db, nextRunner.runnerId, pkg.packageId)).toBeNull();
+  expect(other.skills).not.toContainEqual(expect.objectContaining({ packageId: pkg.packageId }));
+  expect(await packageForRunner(context.db, runnerId, pkg.packageId, other.sessionId)).toBeNull();
+  expect(await packageForRunner(context.db, runnerId, pkg.packageId, old)).toMatchObject({ name: "tidy" });
+  // The moving chat's own invocation goes with it to a runner no agent of it is on.
+  await engine.setChatSelection(privateRun, { harnessId: next.id, model: null, effort: null }, member.ownerId);
+  expect(await packageForRunner(context.db, nextRunner.runnerId, pkg.packageId, old)).toBeNull();
   await engine.sendChat(privateRun, "Continue here");
   await engine.onHarnessEvent(old, { type: "session-ended" }, { runnerId, seq: 2 });
-  await vi.waitFor(() => {
-    const replacement = sent.find((m) => m.type === "session.start" && m.start.sessionId !== old);
-    expect(replacement).toMatchObject({ start: { skills: expect.arrayContaining([{ name: "tidy", packageId: pkg.packageId }]) } });
+  const replacement = await vi.waitFor(() => {
+    const found = starts().find((s) => s.sessionId !== old && s.sessionId !== other.sessionId);
+    expect(found).toMatchObject({ skills: expect.arrayContaining([{ name: "tidy", packageId: pkg.packageId }]) });
+    return found!;
   });
+  expect(await packageForRunner(context.db, nextRunner.runnerId, pkg.packageId, replacement.sessionId)).toMatchObject({ name: "tidy" });
 });
 
 test("an idle conversation reloads with the selected package and keeps its original harness", async () => {
@@ -180,7 +186,7 @@ test("selected required tools still ask, and incompatible runner tools are refus
   const step = await launchedStep(s.context.db, runId);
   const tooling = await sessionTooling(s.context.db, step.sessionId);
   expect(tooling.httpTools).toEqual([expect.objectContaining({ id: "tool_required", unasked: [] })]);
-  const other = await call(router.runners.create, { name: "Other" }, { context: s.context });
+  const other = await addRunner(s.context, "Other");
   await s.context.db.insert(tools).values({
     id: "tool_elsewhere",
     ownerId: s.context.ownerId,

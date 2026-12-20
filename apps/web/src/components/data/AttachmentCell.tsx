@@ -14,7 +14,7 @@ export const fileUrl = (id: string) => `/files/${encodeURIComponent(id)}`;
 function FileItem({ id, file, size }: { id: string; file?: AttachmentView; size: "sm" | "lg" }) {
   const { t } = useTranslation("data");
   if (file?.image) {
-    return <img src={fileUrl(id)} alt={file.name} className={cn("rounded-md border border-line object-cover", size === "sm" ? "size-7" : "size-20")} />;
+    return <img src={fileUrl(id)} alt={file.name} className={cn("rounded-md object-cover", size === "sm" ? "size-7" : "size-20")} />;
   }
   return (
     <a

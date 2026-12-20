@@ -13,6 +13,7 @@ export function workerImage(env: NodeJS.ProcessEnv = process.env): string | unde
 }
 
 export const SANDBOX_PENDING = "this runner image starts no session, CLI or tool until its sandbox is available";
+export const NO_NATIVE_INSTALL = "this runner installs no plugin on its machine: each session loads its agent's plugins";
 
 /**
  * Whether each server message can start a process (a CLI, a plugin server, Skillshare). Typed
@@ -43,8 +44,10 @@ type Refusal = { reply: Reply } | { sessionId: string; event: HarnessEvent };
 /**
  * The image's answer to a message that would start a process, until its sandbox exists; the
  * others (a stop or message for a session that isn't running) go on to `Sessions`, which says so.
+ * A native plugin operation is refused even once verified: each session mounts its own plugins.
  */
 export function refuseLaunch(msg: ServerToRunner): Refusal | undefined {
+  if (msg.type === "plugin.request") return { reply: { type: "plugin.replied", requestId: msg.requestId, report: { error: NO_NATIVE_INSTALL } } };
   if (!LAUNCHES[msg.type]) return undefined;
   const error = SANDBOX_PENDING;
   switch (msg.type) {
@@ -56,8 +59,6 @@ export function refuseLaunch(msg: ServerToRunner): Refusal | undefined {
       return { reply: { type: "commands.replied", requestId: msg.requestId, error } };
     case "models.request":
       return { reply: { type: "models.replied", requestId: msg.requestId, error } };
-    case "plugin.request":
-      return { reply: { type: "plugin.replied", requestId: msg.requestId, report: { error } } };
     case "tool.discover":
       return { reply: { type: "tool.discovered", requestId: msg.requestId, error } };
     case "tool.call":

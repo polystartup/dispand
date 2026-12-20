@@ -1,0 +1,18 @@
+---
+title: Review a proposal
+description: Check the changes an agent wants to make, see who gains access and ask for changes before you approve.
+---
+
+When Stem asks to set up a workspace, open the conversation or find the Approval in
+**Inbox**. The first lines describe what the agent plans to do.
+
+1. Read **On approval** when it appears. For example, if Stem proposes a new agent,
+   check which tables the agent can use.
+2. Open each group to review its changes. A single change appears in full. On a
+   small screen, the groups appear below **On approval**.
+3. Choose **Approve** to let the agent make every listed change once. Closing a
+   group keeps its changes in the proposal. If a later change fails, earlier changes
+   stay in place.
+
+To ask for a different setup, reply in the conversation. A reply approves nothing.
+To turn down the proposal in the conversation, choose **Decline**.

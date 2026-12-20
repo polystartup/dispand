@@ -4,12 +4,12 @@ export const METRICS = {
   "dispand.permissions.remembered": ["dispand.permission.scope", "dispand.answer.decision", "dispand.result"],
   "dispand.runner.command_lists": ["dispand.result"],
   "dispand.runner.model_lists": ["dispand.result"],
-  "dispand.runner.plugin_operations": ["dispand.result"],
   // A grant check a runner sent while personal execution is off (`runners/hub.ts`): its message type.
   "dispand.runner.personal_refusals": ["dispand.message.type"],
   // Personal subscriptions (`runners/subscriptions.ts`): a challenge started, a confirmation that bound (ok) or bound nothing (refused), and an enrollment ended, by why.
   "dispand.runner.enrollment_challenges": [],
   "dispand.runner.enrollments": ["dispand.result"],
+  "dispand.runner.pairings": ["dispand.result"],
   "dispand.runner.subscriptions_ended": ["dispand.subscription.end"],
   // An enrollment's login reported as needing a new sign-in on its runner (needed), or renewing again (ok).
   "dispand.runner.subscription_sign_ins": ["dispand.result"],

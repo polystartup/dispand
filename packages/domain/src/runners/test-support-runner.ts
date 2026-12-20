@@ -21,8 +21,7 @@ import { WebSocket } from "ws";
 import { agentConsults, agents, agentSkills, questions, skillPackages, stepRuns, subscriptionEnrollments, tools } from "../db/schema.ts";
 import { runnerServerName } from "../engine/tooling.ts";
 import { router } from "../rpc/router.ts";
-import { pair } from "./pairing.ts";
-import { launchedStep, ownerContext, pendingQuestion } from "./test-support.ts";
+import { launchedStep, ownerContext, pairRunner, pendingQuestion } from "./test-support.ts";
 import { upgradeRunner } from "./upgrade.ts";
 
 export type Numbered = Extract<ServerToRunner, { n: number }>;
@@ -152,8 +151,7 @@ export async function startedJob({
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   onTestFinished(() => void server.close());
   const url = `ws://127.0.0.1:${(server.address() as AddressInfo).port}/runner/ws`;
-  const { pairingCode } = await call(router.runners.create, { name: "Workstation" }, { context });
-  const { runnerId, token } = await pair(context.db, pairingCode);
+  const { runnerId, token } = await pairRunner(context, "Workstation");
   const identity = `sha256:${"a".repeat(64)}`;
   const machine: Machine = {
     seq: 0,

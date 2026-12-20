@@ -1,98 +1,243 @@
 import { createHash, randomBytes, randomInt, timingSafeEqual } from "node:crypto";
 import { ORPCError } from "@orpc/server";
-import { and, eq, gt, isNull } from "drizzle-orm";
+import { and, count, eq, gt, isNull, lt, or } from "drizzle-orm";
 import type { Db } from "../db/client.ts";
 import { recordAudit } from "../audit/record.ts";
 import { message } from "../messages/index.ts";
 import { inScope, SYSTEM } from "../db/scope.ts";
-import { harnesses, runnerPairings, runners, workspaces } from "../db/schema.ts";
+import { harnesses, runnerPairRequests, runners, subscriptionChallenges, workspaces } from "../db/schema.ts";
 import { requireManager } from "../workspace/people.ts";
 import { newId } from "../ids.ts";
+import { emitLog, meter } from "../telemetry/index.ts";
 import { endRunnerSubscriptions } from "./subscriptions.ts";
 
-type RunnerScope = { organizationId: string; workspaceId: string };
+// Pairing, approved in the browser: the machine asks with its own secret and gets a short code; a
+// manager who finds the request by that code approves it into their workspace; the machine then
+// collects its token with the secret alone. The code is not a secret: it only finds the request.
 
-const PAIRING_TTL_MS = 15 * 60 * 1000;
+type RunnerScope = { organizationId: string; workspaceId: string };
+export type Machine = { name: string; os: string; arch: string; version: string };
+
+/** A request lives 10 minutes; an approval gives the machine 10 more to collect. */
+const PAIRING_TTL_MS = 10 * 60 * 1000;
+/** Pending requests across the install, and from one address: past these, new ones wait (the start is public). */
+const MAX_PENDING = 1000;
+const MAX_PENDING_PER_ADDRESS = 5;
 // No 0/O, 1/I/L: the code may be read aloud or typed.
 const CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
 
-/** Unknown, used or expired pairing code: the endpoint answers 401 for all three alike. */
+const counts = meter("runners");
+const outcome = (result: string) => {
+  counts.counter("dispand.runner.pairings").add(1, { "dispand.result": result });
+  emitLog("runners", "info", "runner pairing", { "dispand.result": result });
+};
+
+/** Unknown, used or expired request: the endpoints answer the same for all three. */
 export class PairingRefused extends Error {
   override name = "PairingRefused";
 }
 
-function sha256(secret: string): string {
-  return createHash("sha256").update(secret).digest("hex");
+const sha256 = (secret: string) => createHash("sha256").update(secret).digest("hex");
+
+/** The code as typed (any case, with or without its dash or spaces), as stored. */
+export const normalizeCode = (code: string) => code.toUpperCase().replace(/[^A-Z0-9]/g, "");
+/** The code as shown: two groups of four. */
+const shownCode = (code: string) => `${code.slice(0, 4)}-${code.slice(4)}`;
+
+/**
+ * A machine asks to be paired, holding `secret` (it never shows it). Returns the short code a manager
+ * approves it by. Public: runs in an empty scope (the table is install-wide; SYSTEM only reads), in no
+ * workspace. Throws `PairingRefused` when too many requests are pending, from anyone or from `address`.
+ */
+export async function requestPairing(db: Db, secret: string, machine: Machine, address: string | null) {
+  const code = Array.from({ length: 8 }, () => CODE_ALPHABET[randomInt(CODE_ALPHABET.length)]).join("");
+  const now = new Date();
+  const expiresAt = new Date(now.getTime() + PAIRING_TTL_MS);
+  await inScope({}, async () => {
+    // Expired requests go first, whoever asks: nothing else would clear them.
+    await db.delete(runnerPairRequests).where(lt(runnerPairRequests.expiresAt, now));
+    // Pending: neither approved nor refused (a refused request frees its place at once).
+    const waiting = and(isNull(runnerPairRequests.workspaceId), isNull(runnerPairRequests.refusedAt));
+    const [pending] = await db.select({ n: count() }).from(runnerPairRequests).where(waiting);
+    // By address only when the proxy gave one (`X-Real-IP`): without it, every request would share one.
+    const [fromHere] =
+      address === null
+        ? []
+        : await db
+            .select({ n: count() })
+            .from(runnerPairRequests)
+            .where(and(waiting, eq(runnerPairRequests.address, address)));
+    if ((pending?.n ?? 0) >= MAX_PENDING || (fromHere?.n ?? 0) >= MAX_PENDING_PER_ADDRESS) {
+      outcome("busy");
+      throw new PairingRefused();
+    }
+    await db.insert(runnerPairRequests).values({ id: newId("pair"), codeHash: sha256(code), secretHash: sha256(secret), machine, address, expiresAt });
+  });
+  outcome("requested");
+  return { code: shownCode(code), expiresAt };
 }
 
-/** Creates an unpaired runner and its single-use pairing code (valid 15 minutes). */
-export async function createRunner(db: Db, ownerId: string, name: string, scope: RunnerScope) {
+/** The pending or approved-here request a code finds, for the approval page, or NOT_FOUND. */
+export async function findPairing(db: Db, code: string, scope: RunnerScope) {
+  const [found] = await db
+    .select({
+      machine: runnerPairRequests.machine,
+      address: runnerPairRequests.address,
+      createdAt: runnerPairRequests.createdAt,
+      runnerId: runnerPairRequests.runnerId,
+    })
+    .from(runnerPairRequests)
+    .where(
+      and(
+        eq(runnerPairRequests.codeHash, sha256(normalizeCode(code))),
+        isNull(runnerPairRequests.refusedAt),
+        gt(runnerPairRequests.expiresAt, new Date()),
+        or(isNull(runnerPairRequests.workspaceId), eq(runnerPairRequests.workspaceId, scope.workspaceId)),
+      ),
+    );
+  if (!found) throw new ORPCError("NOT_FOUND", message("runners.pairingNotFound"));
+  return found;
+}
+
+/**
+ * A manager approves the pending request `code` finds: a runner named `name` joins their workspace
+ * (their role checked again in the transaction that writes), and the machine has 10 minutes to
+ * collect it. `enroll`: the collect also hands the machine an enrollment challenge of the approver's.
+ */
+export async function approvePairing(db: Db, actorId: string, input: { code: string; name: string; enroll: boolean }, scope: RunnerScope) {
   const runnerId = newId("runner");
-  const pairingCode = Array.from({ length: 8 }, () => CODE_ALPHABET[randomInt(CODE_ALPHABET.length)]).join("");
+  const now = new Date();
   await db.transaction(async (tx) => {
-    // The registrant's role, checked again when the runner is written.
-    const workspaceId = (await requireManager(tx, ownerId, scope)).id;
-    await tx.insert(runners).values({ id: runnerId, ownerId, workspaceId, name });
+    const workspaceId = (await requireManager(tx, actorId, scope)).id;
+    await tx.insert(runners).values({ id: runnerId, ownerId: actorId, workspaceId, name: input.name });
+    // Approved in the statement that checks it is pending: two approvals at once, one wins.
+    const [approved] = await tx
+      .update(runnerPairRequests)
+      .set({ workspaceId, runnerId, approvedBy: actorId, enroll: input.enroll, expiresAt: new Date(now.getTime() + PAIRING_TTL_MS) })
+      .where(
+        and(
+          eq(runnerPairRequests.codeHash, sha256(normalizeCode(input.code))),
+          isNull(runnerPairRequests.workspaceId),
+          isNull(runnerPairRequests.refusedAt),
+          gt(runnerPairRequests.expiresAt, now),
+        ),
+      )
+      .returning({ id: runnerPairRequests.id });
+    if (!approved) throw new ORPCError("NOT_FOUND", message("runners.pairingNotFound"));
     await recordAudit(tx, {
       workspaceId,
-      ownerId,
-      actor: { type: "user", userId: ownerId },
+      ownerId: actorId,
+      actor: { type: "user", userId: actorId },
       action: "workspace.runnerRegistered",
       resource: { type: "workspace", id: workspaceId },
       details: { runnerId },
     });
-    await tx.insert(runnerPairings).values({
-      id: newId("pair"),
-      ownerId,
-      runnerId,
-      codeHash: sha256(pairingCode),
-      expiresAt: new Date(Date.now() + PAIRING_TTL_MS),
-    });
   });
-  return { runnerId, pairingCode };
+  outcome("approved");
+  return { runnerId };
 }
 
-/** Exchanges a pairing code (any case, spaces around ignored) for the runner's long-lived token. Throws `PairingRefused`. */
-export async function pair(db: Db, code: string): Promise<{ runnerId: string; token: string }> {
-  const token = randomBytes(32).toString("base64url");
-  const codeHash = sha256(code.trim().toUpperCase());
+/** A manager refuses the pending request `code` finds: the machine's collect then says so. */
+export async function refusePairing(db: Db, actorId: string, code: string, scope: RunnerScope) {
+  await db.transaction(async (tx) => {
+    const workspaceId = (await requireManager(tx, actorId, scope)).id;
+    const [refused] = await tx
+      .update(runnerPairRequests)
+      .set({ refusedAt: new Date() })
+      .where(
+        and(
+          eq(runnerPairRequests.codeHash, sha256(normalizeCode(code))),
+          isNull(runnerPairRequests.workspaceId),
+          isNull(runnerPairRequests.refusedAt),
+          gt(runnerPairRequests.expiresAt, new Date()),
+        ),
+      )
+      .returning({ id: runnerPairRequests.id });
+    if (!refused) throw new ORPCError("NOT_FOUND", message("runners.pairingNotFound"));
+    await recordAudit(tx, {
+      workspaceId,
+      ownerId: actorId,
+      actor: { type: "user", userId: actorId },
+      action: "workspace.runnerPairingRefused",
+      resource: { type: "workspace", id: workspaceId },
+      details: {},
+    });
+  });
+  outcome("refused");
+}
+
+export type Collected = { status: "pending" } | { status: "refused" } | { status: "paired"; runnerId: string; token: string; enrollmentChallenge?: string };
+
+/**
+ * The machine collects its request with its secret: pending, refused, or paired, once, with the
+ * runner's long-lived token (minted now, never stored but as its hash) and, if the approver asked,
+ * an enrollment challenge of theirs (valid 10 minutes from now). Throws `PairingRefused` for an
+ * unknown, expired or already collected request.
+ */
+export async function collectPairing(db: Db, secret: string): Promise<Collected> {
+  const secretHash = sha256(secret);
   const now = new Date();
-  // The code is all there is: its runner's workspace is read under SYSTEM, then the pairing runs in it.
+  // The secret is all there is: its request, and its workspace once approved, are read under SYSTEM.
   const [found] = await inScope(SYSTEM, () =>
     db
-      .select({ organizationId: workspaces.organizationId, workspaceId: workspaces.id })
-      .from(runnerPairings)
-      .innerJoin(runners, eq(runners.id, runnerPairings.runnerId))
-      .innerJoin(workspaces, eq(workspaces.id, runners.workspaceId))
-      .where(eq(runnerPairings.codeHash, codeHash)),
+      .select({
+        workspaceId: runnerPairRequests.workspaceId,
+        organizationId: workspaces.organizationId,
+        refusedAt: runnerPairRequests.refusedAt,
+        collectedAt: runnerPairRequests.collectedAt,
+        expiresAt: runnerPairRequests.expiresAt,
+      })
+      .from(runnerPairRequests)
+      .leftJoin(workspaces, eq(workspaces.id, runnerPairRequests.workspaceId))
+      .where(eq(runnerPairRequests.secretHash, secretHash)),
   );
-  if (!found) throw new PairingRefused();
-  return inScope(found, () =>
+  if (!found || found.collectedAt || found.expiresAt <= now) throw new PairingRefused();
+  if (found.refusedAt) return { status: "refused" };
+  if (!found.workspaceId || !found.organizationId) return { status: "pending" };
+  const scope = { organizationId: found.organizationId, workspaceId: found.workspaceId };
+  const token = randomBytes(32).toString("base64url");
+  const result = await inScope(scope, () =>
     db.transaction(async (tx) => {
-      // Lock order, shared with `revokeRunner`: the runner row first, then its pairing codes.
-      // Opposite orders deadlock on Postgres, and an aborted revoke would leave the new token valid.
-      const [pairing] = await tx.select({ runnerId: runnerPairings.runnerId }).from(runnerPairings).where(eq(runnerPairings.codeHash, codeHash));
-      if (!pairing) throw new PairingRefused();
+      const [request] = await tx
+        .select({ runnerId: runnerPairRequests.runnerId })
+        .from(runnerPairRequests)
+        .where(eq(runnerPairRequests.secretHash, secretHash));
+      if (!request?.runnerId) throw new PairingRefused();
+      // Lock order, shared with `revokeRunner`: the runner row first, then its request. A revoke
+      // that ran first leaves no live runner, so its approval can't be collected.
       const [runner] = await tx
         .select({ id: runners.id })
         .from(runners)
-        .where(and(eq(runners.id, pairing.runnerId), isNull(runners.revokedAt)))
+        .where(and(eq(runners.id, request.runnerId), isNull(runners.revokedAt)))
         .for("update");
       if (!runner) throw new PairingRefused();
-      // Marking the code used in the same statement that checks it makes it single-use under concurrency.
-      const [used] = await tx
-        .update(runnerPairings)
-        .set({ usedAt: now })
-        .where(and(eq(runnerPairings.codeHash, codeHash), isNull(runnerPairings.usedAt), gt(runnerPairings.expiresAt, now)))
-        .returning({ runnerId: runnerPairings.runnerId });
-      if (!used) throw new PairingRefused();
+      // Collected in the statement that checks it, so a second collect finds it used.
+      const [collected] = await tx
+        .update(runnerPairRequests)
+        .set({ collectedAt: now })
+        .where(and(eq(runnerPairRequests.secretHash, secretHash), isNull(runnerPairRequests.collectedAt), gt(runnerPairRequests.expiresAt, now)))
+        .returning({ approvedBy: runnerPairRequests.approvedBy, enroll: runnerPairRequests.enroll });
+      if (!collected) throw new PairingRefused();
       await tx
         .update(runners)
         .set({ tokenHash: sha256(token) })
         .where(eq(runners.id, runner.id));
-      return { runnerId: runner.id, token };
+      if (!collected.enroll || !collected.approvedBy) return { runnerId: runner.id };
+      // The approver's challenge, as `startEnrollment` makes one: confirmed on the runner after its sign-in.
+      const challenge = randomBytes(32).toString("base64url");
+      await tx.insert(subscriptionChallenges).values({
+        id: newId("chal"),
+        workspaceId: scope.workspaceId,
+        runnerId: runner.id,
+        userId: collected.approvedBy,
+        codeHash: sha256(challenge),
+        expiresAt: new Date(now.getTime() + PAIRING_TTL_MS),
+      });
+      return { runnerId: runner.id, enrollmentChallenge: challenge };
     }),
   );
+  outcome("collected");
+  return { status: "paired", token, ...result };
 }
 
 /**
@@ -122,13 +267,13 @@ export async function findRunnerByToken(db: Db, token: string) {
 
 /**
  * Revokes a runner of the workspace, whoever registered it, for its manager (re-checked here): its
- * token and pending codes stop working. Returns false if not found.
+ * token stops working, and an approval not yet collected can't be. Returns false if not found.
  */
 export async function revokeRunner(db: Db, ownerId: string, runnerId: string, scope: RunnerScope): Promise<boolean> {
   const now = new Date();
   return db.transaction(async (tx) => {
     const target = eq(runners.workspaceId, (await requireManager(tx, ownerId, scope)).id);
-    // Lock order, shared with `pair`: the runner row first (this update), then its pairing codes.
+    // Lock order, shared with `collectPairing`: the runner row first (this update).
     const [runner] = await tx
       .update(runners)
       .set({ revokedAt: now, tokenHash: null })
@@ -146,10 +291,6 @@ export async function revokeRunner(db: Db, ownerId: string, runnerId: string, sc
       resource: { type: "workspace", id: scope.workspaceId },
       details: { runnerId },
     });
-    await tx
-      .update(runnerPairings)
-      .set({ usedAt: now })
-      .where(and(eq(runnerPairings.runnerId, runnerId), isNull(runnerPairings.usedAt)));
     return true;
   });
 }

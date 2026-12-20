@@ -14,7 +14,7 @@
   sent unless `OTEL_EXPORTER_OTLP_*` names a collector, and then only there. Log records are
   also printed to the process's output, through the same redaction.
   The HTTP server, the PostgreSQL driver and outbound fetch are instrumented by a preload
-  (`apps/web/telemetry-preload.mjs`): no header is recorded; pairing (`/runner/pair`), the
+  (`apps/web/telemetry-preload.mjs`): no header is recorded; pairing (`/runner/pair`, `/runner/pair-collect` and the approval page `/pair`), the
   runner socket, OAuth callbacks and health checks make no span; a call out keeps only the
   origin it went to (a tool's address may hold a secret in its path); a statement is recorded
   without its values; a connection string keeps no password.

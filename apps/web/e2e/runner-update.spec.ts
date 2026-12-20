@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { existsSync } from "node:fs";
+import { FakeRunner } from "./fake-runner.ts";
 import { rpc } from "./fixtures.ts";
 import { hydrated } from "./hydrated.ts";
 
@@ -25,9 +26,10 @@ test("an incompatible runner can update from Settings using its separate authent
     await page.getByRole("button", { name: "Sign in" }).click();
   }
   await expect(page).toHaveURL(/\/assistant\?run=new$/);
-  // Add Runner offers the container runner only: a bare install pairs with a code from the API, as install.sh would.
-  const { pairingCode: code } = await rpc<{ pairingCode: string }>(page, "runners/create", { name: "Update test machine" });
-  const paired = await request.post("/runner/pair", { data: { code } });
+  // Add Runner offers the container runner only: a bare install pairs as `dispand-runner pair` does, as install.sh would.
+  const { code, secret } = await FakeRunner.request(page);
+  await rpc(page, "runners/approvePairing", { code, name: "Update test machine" });
+  const paired = await request.post("/runner/pair-collect", { data: { secret } });
   const { token } = await paired.json();
   const headers = { authorization: `Bearer ${token}`, "dispand-runner-build": "0".repeat(64) };
   expect((await request.post("/runner/update", { headers: { ...headers, authorization: "Bearer invalid" } })).status()).toBe(401);

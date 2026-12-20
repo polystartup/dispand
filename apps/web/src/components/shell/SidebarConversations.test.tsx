@@ -154,3 +154,33 @@ test("a group with nothing in it isn't there", async () => {
   await screen.findByRole("link", { name: /Peer dispatch/ });
   expect(screen.queryByRole("button", { name: "Les vôtres" })).toBeNull();
 });
+
+test("a conversation seen finishing resolves its spinner into the check, only where motion is allowed; one done when listed doesn't", async () => {
+  fake.runs.conversations.mockResolvedValue([
+    { ...row, id: "live", title: "Live", state: "working" },
+    { ...row, id: "done", title: "Done", state: "completed" },
+  ]);
+  const { client } = show();
+  const status = (title: string) => screen.getByRole("link", { name: (name) => name.startsWith(title) }).querySelectorAll("svg");
+  await screen.findByRole("link", { name: /Live/ });
+  // Already done on load: the check alone, still.
+  expect(status("Done")).toHaveLength(1);
+  expect(status("Done")[0]!.getAttribute("class")).not.toMatch(/animate-in/);
+  fake.runs.conversations.mockResolvedValue([
+    { ...row, id: "live", title: "Live", state: "completed" },
+    { ...row, id: "done", title: "Done", state: "completed" },
+  ]);
+  await client.invalidateQueries();
+  await vi.waitFor(() => expect(status("Live")).toHaveLength(2));
+  const [spinner, check] = [...status("Live")];
+  expect(spinner!.getAttribute("class")).toMatch(/motion-safe:animate-out .*motion-reduce:hidden/);
+  expect(spinner!.getAttribute("class")).not.toMatch(/animate-spin/);
+  // Every movement and its delay sits behind motion-safe: with reduced motion the check is there at once.
+  const moves = check!
+    .getAttribute("class")!
+    .split(" ")
+    .filter((c) => /animate-|zoom-|fade-|delay-|duration-/.test(c));
+  expect(moves).toContain("motion-safe:animate-in");
+  expect(moves.every((c) => c.startsWith("motion-safe:"))).toBe(true);
+  expect(status("Done")).toHaveLength(1);
+});

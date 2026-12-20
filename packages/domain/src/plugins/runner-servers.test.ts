@@ -7,7 +7,7 @@ import { expect, test } from "vitest";
 import { audit, pluginFiles, plugins as pluginsTable, tools } from "../db/schema.ts";
 import { toolingOf } from "../engine/tooling.ts";
 import { router } from "../rpc/router.ts";
-import { failingAudit, runnerWithClis, ownerContext } from "../runners/test-support.ts";
+import { addRunner, failingAudit, runnerWithClis, ownerContext } from "../runners/test-support.ts";
 import { InstalledTools } from "../tools/executor.ts";
 import { pollCaller } from "../tools/poll.ts";
 import { pluginForRunner } from "./runner-servers.ts";
@@ -104,7 +104,7 @@ test("a standard plugin's stdio server becomes a runner tool: the files kept, th
       entry: ref.entry,
       files: expect.arrayContaining([{ path: "server.mjs", base64: Buffer.from(SERVER).toString("base64") }]),
     });
-    const { runnerId: other } = await call(router.runners.create, { name: "Laptop" }, { context: fx.ctx });
+    const { runnerId: other } = await addRunner(fx.ctx, "Laptop");
     expect(await pluginForRunner(fx.ctx.db, other, tool!.id)).toBeNull();
   } finally {
     fx.remove();

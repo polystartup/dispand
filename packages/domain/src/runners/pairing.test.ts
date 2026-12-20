@@ -2,10 +2,10 @@ import { createHash } from "node:crypto";
 import { call } from "@orpc/server";
 import { eq } from "drizzle-orm";
 import { afterEach, expect, test, vi } from "vitest";
-import { audit, harnesses, organizations, runners, user, workspaces } from "../db/schema.ts";
+import { audit, harnesses, organizations, runnerPairRequests, runners, subscriptionChallenges, user, workspaces } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
-import { createRunner, findRunnerByToken, pair, PairingRefused } from "./pairing.ts";
-import { runnerWithClis, ownerContext, personContext, recordScopes } from "./test-support.ts";
+import { approvePairing, collectPairing, findRunnerByToken, PairingRefused, refusePairing, requestPairing } from "./pairing.ts";
+import { addRunner, ownerContext, pairIn, pairRunner, personContext, recordScopes, runnerWithClis, secondWorkspace } from "./test-support.ts";
 import { ORGANIZATION_HEADER, WORKSPACE_HEADER } from "../workspace/authorize.ts";
 import { inScope, SYSTEM } from "../db/scope.ts";
 
@@ -13,57 +13,164 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-test("runners.create › returns the pair command for this server, and the runner image of its commit", async () => {
-  const context = await ownerContext();
-  const created = await call(router.runners.create, { name: "Workstation" }, { context: { ...context, commit: "0123456789abcdef0123456789abcdef01234567" } });
-  expect(created.image).toBe("ghcr.io/polystartup/dispand-runner:sha-0123456");
-  // The setup files of the same commit: neither moves with main.
-  expect(created.ref).toBe("0123456789abcdef0123456789abcdef01234567");
-  expect(created.pairCommand).toContain("--server https://dispand.test ");
-});
+const MACHINE = { name: "build-box", os: "linux 6.8.0", arch: "arm64", version: "1.2.3" };
+const secretOf = (n: number) => String(n).padStart(43, "s");
 
-test("runners.setup › gives a manager the same setup before any runner exists, and creates none", async () => {
+test("runners.setup › gives a manager the pair command for this server and the runner image of its commit, and creates no runner", async () => {
   const context = { ...(await ownerContext()), commit: "0123456789abcdef0123456789abcdef01234567" };
-  const { runnerId, pairingCode, ...created } = await call(router.runners.create, { name: "Workstation" }, { context });
-  expect(await call(router.runners.setup, undefined, { context })).toEqual(created);
-  expect((await context.db.select({ id: runners.id }).from(runners)).map((r) => r.id)).toEqual([runnerId]);
-  expect(pairingCode).toMatch(/^[A-Z0-9]{8}$/);
+  const setup = await call(router.runners.setup, undefined, { context });
+  expect(setup).toEqual({
+    // It shows a link to approve the machine: no code goes in the command line.
+    pairCommand: "docker exec -it dispand-runner dispand-runner pair --server https://dispand.test --root /var/lib/dispand-runner/work",
+    image: "ghcr.io/polystartup/dispand-runner:sha-0123456",
+    // The setup files of the same commit: neither moves with main.
+    ref: "0123456789abcdef0123456789abcdef01234567",
+  });
+  expect(await context.db.select().from(runners)).toEqual([]);
 });
 
-test("pairing code works once", async () => {
+test("a machine's request waits for a manager, then its secret alone collects the token, once", async () => {
   const context = await ownerContext();
-  const created = await call(router.runners.create, { name: "Workstation" }, { context });
-  expect(created.pairingCode).toMatch(/^[A-Z0-9]{8}$/);
-  // The command that pairs the container runner with this server: it asks for the code, never on its command line.
-  expect(created.pairCommand).toBe("docker exec -it dispand-runner dispand-runner pair --server https://dispand.test --root /var/lib/dispand-runner/work");
-  expect(created.pairCommand).not.toContain(created.pairingCode);
-  expect(created).not.toHaveProperty("installCommand");
-  expect(created.image).toBe("ghcr.io/polystartup/dispand-runner:latest");
-  expect(created.ref).toBe("main");
+  const { code, expiresAt } = await requestPairing(context.db, secretOf(1), MACHINE, "192.0.2.7");
+  expect(code).toMatch(/^[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}$/);
+  expect(expiresAt.getTime() - Date.now()).toBeGreaterThan(9 * 60 * 1000);
+  expect(await collectPairing(context.db, secretOf(1))).toEqual({ status: "pending" });
+  // The approval page sees what the machine says and the address the request came from.
+  expect(await call(router.runners.pairing, { code }, { context })).toMatchObject({ machine: MACHINE, address: "192.0.2.7", runnerId: null });
 
-  const paired = await pair(context.db, created.pairingCode);
-  expect(paired.runnerId).toBe(created.runnerId);
-  expect(paired.token).toMatch(/^[A-Za-z0-9_-]{43}$/);
-  const [row] = await context.db.select().from(runners).where(eq(runners.id, created.runnerId));
+  const { runnerId } = await call(router.runners.approvePairing, { code, name: "Build box" }, { context });
+  // The approval hands the browser no token.
+  expect(await call(router.runners.pairing, { code }, { context })).toMatchObject({ runnerId });
+  // The code alone collects nothing: only the machine's own secret does.
+  await expect(collectPairing(context.db, secretOf(2))).rejects.toBeInstanceOf(PairingRefused);
+  const paired = await collectPairing(context.db, secretOf(1));
+  if (paired.status !== "paired") throw new Error(paired.status);
+  expect(paired).toEqual({ status: "paired", runnerId, token: expect.stringMatching(/^[A-Za-z0-9_-]{43}$/) });
+  const [row] = await context.db.select().from(runners).where(eq(runners.id, runnerId));
+  expect(row).toMatchObject({ name: "Build box", workspaceId: context.workspaceId, ownerId: context.ownerId });
   expect(row?.tokenHash).toBe(createHash("sha256").update(paired.token).digest("hex"));
-
-  await expect(pair(context.db, created.pairingCode)).rejects.toBeInstanceOf(PairingRefused);
+  await expect(collectPairing(context.db, secretOf(1))).rejects.toBeInstanceOf(PairingRefused);
+  // Nothing but hashes is kept.
+  const [request] = await context.db.select().from(runnerPairRequests);
+  expect(JSON.stringify(request)).not.toContain(secretOf(1));
+  expect(JSON.stringify(request)).not.toContain(code.replace("-", ""));
 });
 
-test("pairing and reconnect retain the selected workspace and require management authority to register", async () => {
+test("a code typed in lower case, without its dash or with spaces, still finds the request", async () => {
+  const context = await ownerContext();
+  const { code } = await requestPairing(context.db, secretOf(1), MACHINE, null);
+  const typed = ` ${code.replace("-", "").toLowerCase()}\n`;
+  expect(await call(router.runners.pairing, { code: typed }, { context })).toMatchObject({ machine: MACHINE });
+  expect(await call(router.runners.approvePairing, { code: typed, name: "Box" }, { context })).toMatchObject({ runnerId: expect.any(String) });
+});
+
+test("an unknown or second approval is refused, and a request approved in one workspace is invisible from another", async () => {
+  const owner = await ownerContext();
+  const { a, b } = await secondWorkspace(owner);
+  await expect(call(router.runners.approvePairing, { code: "AAAA-AAAA", name: "Box" }, { context: a })).rejects.toMatchObject({ code: "NOT_FOUND" });
+  const { code } = await requestPairing(owner.db, secretOf(1), MACHINE, null);
+  const { runnerId } = await call(router.runners.approvePairing, { code, name: "Box" }, { context: a });
+  await expect(call(router.runners.approvePairing, { code, name: "Again" }, { context: a })).rejects.toMatchObject({ code: "NOT_FOUND" });
+  await expect(call(router.runners.approvePairing, { code, name: "Mine" }, { context: b })).rejects.toMatchObject({ code: "NOT_FOUND" });
+  await expect(call(router.runners.pairing, { code }, { context: b })).rejects.toMatchObject({ code: "NOT_FOUND" });
+  expect(await call(router.runners.pairing, { code }, { context: a })).toMatchObject({ runnerId });
+  expect((await owner.db.select({ id: runners.id }).from(runners)).map((r) => r.id)).toEqual([runnerId]);
+});
+
+test("a refused request can't be approved, and its machine learns it was refused", async () => {
+  const context = await ownerContext();
+  const { code } = await requestPairing(context.db, secretOf(1), MACHINE, null);
+  await call(router.runners.refusePairing, { code }, { context });
+  expect(await collectPairing(context.db, secretOf(1))).toEqual({ status: "refused" });
+  await expect(call(router.runners.approvePairing, { code, name: "Box" }, { context })).rejects.toMatchObject({ code: "NOT_FOUND" });
+  await expect(call(router.runners.pairing, { code }, { context })).rejects.toMatchObject({ code: "NOT_FOUND" });
+  expect((await context.db.select().from(audit)).filter((r) => r.action === "workspace.runnerPairingRefused")).toHaveLength(1);
+  expect(await context.db.select().from(runners)).toEqual([]);
+});
+
+test("a request expires 10 minutes after it was made, and an approval 10 minutes after it was given", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  const context = await ownerContext();
+  const late = await requestPairing(context.db, secretOf(1), MACHINE, null);
+  const kept = await requestPairing(context.db, secretOf(2), MACHINE, null);
+  vi.setSystemTime(Date.now() + 9 * 60 * 1000);
+  await call(router.runners.approvePairing, { code: kept.code, name: "Box" }, { context });
+  vi.setSystemTime(Date.now() + 2 * 60 * 1000);
+  await expect(call(router.runners.approvePairing, { code: late.code, name: "Box" }, { context })).rejects.toMatchObject({ code: "NOT_FOUND" });
+  await expect(collectPairing(context.db, secretOf(1))).rejects.toBeInstanceOf(PairingRefused);
+  expect(await collectPairing(context.db, secretOf(2))).toMatchObject({ status: "paired" });
+  // An expired request goes at the next one.
+  await requestPairing(context.db, secretOf(3), MACHINE, null);
+  expect(await context.db.select({ id: runnerPairRequests.id }).from(runnerPairRequests)).toHaveLength(2);
+});
+
+test("too many pending requests refuse a new one, from anyone or from one address; a refused one frees its place", async () => {
+  const context = await ownerContext();
+  const expiresAt = new Date(Date.now() + 60_000);
+  await context.db
+    .insert(runnerPairRequests)
+    .values(Array.from({ length: 1000 }, (_, i) => ({ id: `p${i}`, codeHash: `c${i}`, secretHash: `s${i}`, machine: MACHINE, expiresAt })));
+  await expect(requestPairing(context.db, secretOf(1), MACHINE, null)).rejects.toBeInstanceOf(PairingRefused);
+  await context.db.update(runnerPairRequests).set({ refusedAt: new Date() }).where(eq(runnerPairRequests.id, "p0"));
+  await requestPairing(context.db, secretOf(1), MACHINE, null);
+
+  const other = await ownerContext();
+  const codes = [];
+  for (let i = 0; i < 5; i++) codes.push((await requestPairing(other.db, secretOf(10 + i), MACHINE, "192.0.2.9")).code);
+  await expect(requestPairing(other.db, secretOf(20), MACHINE, "192.0.2.9")).rejects.toBeInstanceOf(PairingRefused);
+  await requestPairing(other.db, secretOf(21), MACHINE, "192.0.2.10");
+  await refusePairing(other.db, other.ownerId, codes[0]!, other);
+  await requestPairing(other.db, secretOf(22), MACHINE, "192.0.2.9");
+});
+
+test("a runner revoked before its machine collects can't be collected", async () => {
+  const context = await ownerContext();
+  const { runnerId, secret } = await addRunner(context);
+  await call(router.runners.revoke, { runnerId }, { context });
+  await expect(collectPairing(context.db, secret)).rejects.toBeInstanceOf(PairingRefused);
+});
+
+test("an approval with the approver's subscription hands the machine an enrollment challenge of theirs", async () => {
+  const context = await ownerContext();
+  const { runnerId, secret } = await addRunner(context, "Box", true);
+  const paired = await collectPairing(context.db, secret);
+  if (paired.status !== "paired") throw new Error(paired.status);
+  expect(paired.enrollmentChallenge).toMatch(/^[A-Za-z0-9_-]{43}$/);
+  const [challenge] = await context.db.select().from(subscriptionChallenges);
+  expect(challenge).toMatchObject({
+    runnerId,
+    userId: context.ownerId,
+    workspaceId: context.workspaceId,
+    codeHash: createHash("sha256").update(paired.enrollmentChallenge!).digest("hex"),
+  });
+  // Without it, none.
+  const plain = await addRunner(context, "Other");
+  expect(await collectPairing(context.db, plain.secret)).not.toHaveProperty("enrollmentChallenge");
+});
+
+test("approval needs a manager of the workspace, checked again as it writes", async () => {
   const context = await ownerContext();
   const scope = { organizationId: context.organizationId, workspaceId: "sibling" };
   await context.db.insert(workspaces).values({ id: scope.workspaceId, organizationId: scope.organizationId });
   await context.db.insert(user).values({ id: "other", name: "Other", email: "other@example.com" });
-  await expect(createRunner(context.db, "other", "Other", scope)).rejects.toMatchObject({ code: "NOT_FOUND" });
+  const { code } = await requestPairing(context.db, secretOf(1), MACHINE, null);
+  await expect(approvePairing(context.db, "other", { code, name: "Other", enroll: false }, scope)).rejects.toMatchObject({ code: "NOT_FOUND" });
+  const pat = await personContext(context, "pat", "member");
+  await expect(call(router.runners.approvePairing, { code, name: "Mine" }, { context: pat })).rejects.toMatchObject({ code: "FORBIDDEN" });
+  expect(await collectPairing(context.db, secretOf(1))).toEqual({ status: "pending" });
+});
+
+test("pairing and reconnect retain the selected workspace", async () => {
+  const context = await ownerContext();
+  const scope = { organizationId: context.organizationId, workspaceId: "sibling" };
+  await context.db.insert(workspaces).values({ id: scope.workspaceId, organizationId: scope.organizationId });
   /** The owner's requests, in one workspace or the other. */
   const inWorkspace = (workspaceId: string) => ({
     ...context,
     headers: new Headers({ cookie: context.headers.get("cookie")!, [ORGANIZATION_HEADER]: scope.organizationId, [WORKSPACE_HEADER]: workspaceId }),
   });
   const sibling = inWorkspace("sibling");
-  const { runnerId, pairingCode } = await call(router.runners.create, { name: "Selected" }, { context: sibling });
-  const { token } = await pair(context.db, pairingCode);
+  const { runnerId, token } = await pairRunner(sibling, "Selected");
   expect(await findRunnerByToken(context.db, token)).toMatchObject({ id: runnerId, workspaceId: "sibling" });
   await expect(call(router.runners.revoke, { runnerId }, { context: inWorkspace(context.workspaceId) })).rejects.toMatchObject({ code: "NOT_FOUND" });
   expect(await findRunnerByToken(context.db, token)).not.toBeNull();
@@ -81,51 +188,35 @@ test("pairing and reconnect retain the selected workspace and require management
   expect(await findRunnerByToken(context.db, token)).toBeNull();
 });
 
-test("pairing resolves the code's workspace under SYSTEM, then pairs in the runner's scope on the guarded db", { tags: ["pglite-only"] }, async () => {
+test("a manager's approval without a request context pairs into the scope given, under the name given", async () => {
   const context = await ownerContext();
-  const created = await call(router.runners.create, { name: "Workstation" }, { context });
+  const scope = { organizationId: context.organizationId, workspaceId: "sibling" };
+  await context.db.insert(workspaces).values({ id: scope.workspaceId, organizationId: scope.organizationId });
+  const { runnerId, token } = await pairIn(context.db, context.ownerId, scope, "Build box");
+  expect(await findRunnerByToken(context.db, token)).toMatchObject({ id: runnerId, workspaceId: "sibling" });
+  const [row] = await context.db.select({ name: runners.name }).from(runners).where(eq(runners.id, runnerId));
+  expect(row?.name).toBe("Build box");
+});
+
+test("collecting resolves the request's workspace under SYSTEM, then pairs in the runner's scope on the guarded db", { tags: ["pglite-only"] }, async () => {
+  const context = await ownerContext();
+  const { runnerId, secret } = await addRunner(context);
   const recorder = await recordScopes(context.db);
-  const paired = await inScope({ workspaceId: "ws_other" }, () => pair(recorder.db, created.pairingCode));
-  expect(paired.runnerId).toBe(created.runnerId);
+  const paired = await inScope({ workspaceId: "ws_other" }, () => collectPairing(recorder.db, secret));
+  expect(paired).toMatchObject({ status: "paired", runnerId });
   const runnerScope = { organizationId: context.organizationId, workspaceId: context.workspaceId };
   expect(recorder.statements[0]!.scope).toBe(SYSTEM);
   expect(recorder.statements.length).toBeGreaterThan(1);
   for (const { scope } of recorder.statements.slice(1)) expect(scope).toEqual(runnerScope);
-  // An unknown code is refused from the SYSTEM read alone.
+  // An unknown secret is refused from the SYSTEM read alone.
   recorder.statements.length = 0;
-  await expect(pair(recorder.db, "NOPE2345")).rejects.toBeInstanceOf(PairingRefused);
+  await expect(collectPairing(recorder.db, secretOf(9))).rejects.toBeInstanceOf(PairingRefused);
   expect(recorder.statements.map((st) => st.scope)).toEqual([SYSTEM]);
-});
-
-test("expired code is refused", async () => {
-  vi.useFakeTimers({ toFake: ["Date"] });
-  const context = await ownerContext();
-  const { pairingCode } = await call(router.runners.create, { name: "Workstation" }, { context });
-  vi.setSystemTime(Date.now() + 16 * 60 * 1000);
-  await expect(pair(context.db, pairingCode)).rejects.toBeInstanceOf(PairingRefused);
-});
-
-test("a code typed in lower case or with spaces still pairs", async () => {
-  const context = await ownerContext();
-  const { runnerId, pairingCode } = await call(router.runners.create, { name: "Workstation" }, { context });
-  expect((await pair(context.db, ` ${pairingCode.toLowerCase()}\n`)).runnerId).toBe(runnerId);
-});
-
-test("unknown code is refused", async () => {
-  const context = await ownerContext();
-  await expect(pair(context.db, "AAAAAAAA")).rejects.toBeInstanceOf(PairingRefused);
-});
-
-test("a revoked runner's code is refused", async () => {
-  const context = await ownerContext();
-  const { runnerId, pairingCode } = await call(router.runners.create, { name: "Workstation" }, { context });
-  await call(router.runners.revoke, { runnerId }, { context });
-  await expect(pair(context.db, pairingCode)).rejects.toBeInstanceOf(PairingRefused);
 });
 
 test("list shows the workspace's runners only, and revoke hides them", async () => {
   const context = await ownerContext();
-  const { runnerId } = await call(router.runners.create, { name: "Workstation" }, { context });
+  const { runnerId } = await addRunner(context, "Workstation");
   await context.db.insert(user).values({ id: "user_other", name: "Eve", email: "eve@example.com" });
   await context.db.insert(organizations).values({ id: "org_other" });
   await context.db.insert(workspaces).values({ id: "ws_other", organizationId: "org_other" });
@@ -153,7 +244,7 @@ test("list shows the workspace's runners only, and revoke hides them", async () 
 
 test("update renames the workspace's live runner only", async () => {
   const context = await ownerContext();
-  const { runnerId } = await call(router.runners.create, { name: "Workstation" }, { context });
+  const { runnerId } = await addRunner(context, "Workstation");
   await call(router.runners.update, { runnerId, name: " Laptop " }, { context });
   expect(await call(router.runners.list, undefined, { context })).toMatchObject([{ id: runnerId, name: "Laptop" }]);
   await expect(call(router.runners.update, { runnerId, name: " " }, { context })).rejects.toMatchObject({ code: "BAD_REQUEST" });
@@ -186,7 +277,7 @@ test("revoke is refused while a harness uses the runner", async () => {
 test("runners procedures require the owner's session", async () => {
   const context = { ...(await ownerContext()), headers: new Headers() };
   for (const procedure of [
-    call(router.runners.create, { name: "x" }, { context }),
+    call(router.runners.approvePairing, { code: "ABCD-EFGH", name: "x" }, { context }),
     call(router.runners.list, undefined, { context }),
     call(router.runners.update, { runnerId: "runner_x", name: "x" }, { context }),
     call(router.runners.installUpdate, { runnerId: "runner_x" }, { context }),
@@ -199,15 +290,12 @@ test("runners procedures require the owner's session", async () => {
 test("a runner and its harness stay when the manager who registered them is deleted; the workspace's managers still revoke it", async () => {
   const owner = await ownerContext();
   const pat = await personContext(owner, "pat", "manager");
-  const { runnerId, pairingCode } = await call(router.runners.create, { name: "Pat's laptop" }, { context: pat });
-  const { token } = await pair(owner.db, pairingCode);
+  const { runnerId, token } = await pairRunner(pat, "Pat's laptop");
   const harness = { id: "pats-codex" };
   await owner.db.insert(harnesses).values({ id: harness.id, ownerId: "pat", workspaceId: owner.workspaceId, name: "Codex", runnerId, kind: "codex" });
   await owner.db.delete(user).where(eq(user.id, "pat"));
   expect(await findRunnerByToken(owner.db, token)).toMatchObject({ id: runnerId, ownerId: null });
   expect(await owner.db.select({ ownerId: harnesses.ownerId }).from(harnesses).where(eq(harnesses.id, harness.id))).toEqual([{ ownerId: null }]);
-  // What installs on the machine stays its registrant's alone: with none, nobody.
-  await expect(call(router.runners.plugins, { runnerId, operation: { action: "list" } }, { context: owner })).rejects.toMatchObject({ code: "FORBIDDEN" });
   await owner.db.delete(harnesses).where(eq(harnesses.id, harness.id));
   await call(router.runners.revoke, { runnerId }, { context: owner });
   expect(await findRunnerByToken(owner.db, token)).toBeNull();

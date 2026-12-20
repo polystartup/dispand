@@ -173,7 +173,7 @@ function SkillForm({ pkg, onClose }: { pkg?: Details; onClose: () => void }) {
         {shown.length === 0 ? (
           <p className="text-[13px] text-faint">{t("editor.noFiles")}</p>
         ) : (
-          <ul className="divide-y divide-line rounded-xl border border-line">
+          <ul className="space-y-0.5 rounded-xl bg-stripe p-1">
             {shown.map((f) => (
               <li key={f.path} className="flex items-center justify-between gap-3 px-3 py-2 text-[13px]">
                 <span className="min-w-0 truncate font-mono">{f.path}</span>
@@ -195,7 +195,7 @@ function SkillForm({ pkg, onClose }: { pkg?: Details; onClose: () => void }) {
           </ul>
         )}
         <div className="flex flex-wrap items-center gap-2">
-          <label className="inline-flex min-h-11 cursor-pointer items-center rounded-lg border border-line px-3 py-1.5 text-[13px] transition hover:bg-soft">
+          <label className="inline-flex min-h-11 cursor-pointer items-center rounded-lg bg-secondary px-3 py-1.5 text-[13px] text-secondary-foreground transition hover:bg-secondary/70 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-3 has-[:focus-visible]:outline-accent">
             {uploads ? t("editor.addFiles") : t("editor.replaceFiles")}
             <input
               type="file"

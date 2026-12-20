@@ -123,7 +123,7 @@ function Shell() {
       />
       <Sheet open={open} onOpenChange={setOpen}>
         <div className="min-h-dvh md:pl-64">
-          <header className={`sticky top-0 z-20 flex h-12 items-center gap-2 bg-surface px-3 md:hidden ${open ? "" : "spectrum-header"}`}>
+          <header data-sky-header className={`sticky top-0 z-20 flex h-12 items-center gap-2 px-3 md:hidden ${open ? "" : "spectrum-header"}`}>
             <SheetTrigger asChild>
               <button type="button" aria-label={t("openMenu")} className="grid size-11 place-items-center rounded-lg text-fg transition hover:bg-hover">
                 <Menu size={20} aria-hidden />
@@ -141,7 +141,7 @@ function Shell() {
             </button>
           </header>
 
-          <aside aria-label={t("sidebar")} className="fixed inset-y-0 left-0 z-40 hidden w-64 border-r border-line bg-surface md:block">
+          <aside aria-label={t("sidebar")} className="fixed inset-y-0 left-0 z-40 hidden w-64 md:block">
             <Sidebar user={user} onNavigate={() => {}} onSearch={openSearch} />
           </aside>
 
@@ -153,7 +153,10 @@ function Shell() {
             }}
             side="left"
             showCloseButton={false}
-            className="w-64 max-w-[85vw] gap-0 border-0 p-0 md:hidden"
+            data-workspace-canvas
+            // Over a still page, under a light veil; it closes faster than it opens.
+            overlayClassName="bg-[rgb(28_33_56/0.19)] dark:bg-black/40 data-[state=open]:duration-190 data-[state=closed]:duration-165 ease-[ease-out]"
+            className="w-64 max-w-[85vw] gap-0 border-0 p-0 data-[state=open]:duration-245 data-[state=open]:ease-[cubic-bezier(.2,.8,.2,1)] data-[state=closed]:duration-175 data-[state=closed]:ease-[ease-in] md:hidden"
           >
             <SheetTitle className="sr-only">{t("menu")}</SheetTitle>
             <SheetDescription className="sr-only">{t("navigation")}</SheetDescription>
@@ -165,7 +168,7 @@ function Shell() {
             className={
               assistant
                 ? "flex h-[calc(100dvh-3rem)] min-h-0 flex-col overflow-hidden md:h-dvh"
-                : "mx-auto max-w-4xl px-5 py-8 has-[[data-fills-screen]]:max-w-none has-[[data-fills-screen]]:p-0 md:px-12 md:py-14"
+                : "mx-auto max-w-4xl px-5 py-8 has-[[data-wide]]:max-w-6xl has-[[data-fills-screen]]:max-w-none has-[[data-fills-screen]]:p-0 md:px-12 md:py-14"
             }
           >
             <WhatWaitsHost navigations={router}>

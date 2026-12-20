@@ -17,8 +17,9 @@ updates this page.
 - **The tokens the server makes are 256 random bits, which it finds by their SHA-256 digest and
   never stores in the clear**: a runner's token, a workspace invitation, a subscription enrollment
   challenge, an OAuth tool's `state` and a Job's token (the last two are also kept sealed, as the
-  server needs them again). A runner pairing code, which a person types, is short on purpose: 8
-  characters (about 40 bits), stored as its SHA-256 digest too, single use and valid 15 minutes.
+  server needs them again), and a runner's pairing secret. A runner pairing code, which a person
+  reads, is short on purpose: 8 characters (about 40 bits), stored as its SHA-256 digest too, valid
+  10 minutes; it only finds the request, and the secret alone collects the token.
   A runner keeps its own token, its model keys and its subscription sign-ins unencrypted, in files
   only its user can read.
 - **Passwords are hashed with scrypt** and a random salt, by Better Auth at its default cost.
@@ -70,10 +71,10 @@ count and the newest item's id ([services.md](services.md)).
   (1.7) hashes with scrypt at N=16384, r=16 and p=1 (about 32 MiB of memory per guess), a 64-byte
   key and a random 16-byte salt per password. For password guidance, see
   [NIST SP 800-63B](https://pages.nist.gov/800-63-4/sp800-63b.html).
-- **The runner pairing code:** 8 characters from a 31-symbol alphabet, about 40 bits. What protects
-  it is its limits, not cryptographic strength: about 40 bits to guess within the 15 minutes before
-  it expires, and it works once. Its SHA-256 digest keeps it out of the database in the clear, but
-  adds nothing against someone who reads that digest: 40 bits are quickly searched offline.
+- **The runner pairing code:** 8 characters from a 31-symbol alphabet, about 40 bits. It isn't a
+  secret and its strength doesn't matter: it is shown in a link and a page, and only finds a request
+  for a manager to approve. Guessing a pending one gets an attacker nothing but the approval page of a
+  machine that isn't theirs, which only a manager sees; the token goes to the 256-bit secret alone.
 - A TLS connection is hybrid post-quantum only where X25519MLKEM768 is actually negotiated, not
   wherever both ends support it (above). Post-quantum server authentication needs post-quantum
   certificates, which depend on certificate authorities and browsers: the reverse proxy takes them

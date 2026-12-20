@@ -172,7 +172,7 @@ export function DataPanel({
 
       <div>
         <p className="mb-1.5 text-[13px] font-medium text-muted">{t("dataPanel.gives")}</p>
-        <ul aria-label={t("dataPanel.gives")} className="divide-y divide-line overflow-hidden rounded-xl ring-1 ring-line">
+        <ul aria-label={t("dataPanel.gives")} className="space-y-0.5 overflow-hidden rounded-xl bg-stripe p-1">
           {DATA_OUTPUTS[step.action].map((name) => (
             <li key={name} className="px-3 py-2 font-mono text-[13px]">{`{{${step.key}.${name}}}`}</li>
           ))}
@@ -212,7 +212,7 @@ function Filters({
           const field = table.fields.find((f) => f.id === filter.fieldId);
           const ops: readonly FilterOp[] = field ? FILTER_OPS[field.type] : [];
           return (
-            <fieldset key={`${i}-${filter.fieldId}`} aria-label={t("dataPanel.filterN", { n: i + 1 })} className="space-y-2 rounded-xl p-3 ring-1 ring-line">
+            <fieldset key={`${i}-${filter.fieldId}`} aria-label={t("dataPanel.filterN", { n: i + 1 })} className="space-y-2 rounded-xl bg-stripe p-3">
               <div className="flex items-center gap-2">
                 <select
                   aria-label={t("dataPanel.field")}

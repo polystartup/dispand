@@ -24,7 +24,7 @@ export function Subscriptions({ runner }: { runner: Runner }) {
   const harnesses = ENROLLABLE.filter((h) => (h === "codex" ? runner.clis.codex : runner.clis.claude));
   if (!harnesses.length) return null;
   return (
-    <section aria-label={t("subscription.title")} className="space-y-4 border-t border-line pt-4">
+    <section aria-label={t("subscription.title")} className="space-y-4 pt-4">
       <h3 className="text-[14px] font-medium">{t("subscription.title")}</h3>
       {subscriptions.isError && (
         <p role="alert" className="text-[13px] text-danger">

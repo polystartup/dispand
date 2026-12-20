@@ -8,6 +8,7 @@ import {
   type ServerToRunner,
 } from "@dispand/runner-protocol";
 import { expect, type Page } from "@playwright/test";
+import { randomBytes } from "node:crypto";
 import { WebSocket } from "ws";
 
 type Message = Exclude<ServerToRunner, { type: "ack" }>;
@@ -17,7 +18,7 @@ type Hello = Extract<RunnerToServer, { type: "hello" }>;
  * A runner for tests: pairs like the real one, says `hello`, then lets a test script what it
  * sends (`emit`) and read what the server asks of it (`next`, `waitFor`).
  *
- *     const runner = await FakeRunner.pair(page, code);
+ *     const runner = await FakeRunner.pair(page, "Workstation");
  *     const { start } = await runner.waitFor("session.start");
  *     runner.emit(start.sessionId, { type: "text", delta: "Hello" });
  *     runner.emit(start.sessionId, { type: "question", questionId: "q1", payload: { kind: "choice", questions: [...] } });
@@ -74,15 +75,33 @@ export class FakeRunner {
     });
   }
 
-  /** Exchanges a pairing code (any case) for a token, connects and sends `hello`. */
-  static async pair(page: Page, code: string, clis: Hello["clis"] = { claude: MIN_CLAUDE }, tools: string[] = []): Promise<FakeRunner> {
+  /** Asks to pair a machine, as `dispand-runner pair` does: the code a manager approves, and the secret that collects it. */
+  static async request(page: Page, name = "fake-box"): Promise<{ code: string; secret: string }> {
+    const secret = randomBytes(32).toString("base64url");
+    const res = await page.request.post("/runner/pair", { data: { secret, machine: { name, os: "linux 6.8.0", arch: "x64", version: "0.0.0-test" } } });
+    if (res.status() !== 201) throw new Error(`pairing request failed: HTTP ${res.status()}`);
+    return { code: ((await res.json()) as { code: string }).code, secret };
+  }
+
+  /** A runner named `name`, requested, approved by the page's signed-in manager and collected, then connected. */
+  static async pair(page: Page, name: string, clis: Hello["clis"] = { claude: MIN_CLAUDE }, tools: string[] = []): Promise<FakeRunner> {
+    const { code, secret } = await FakeRunner.request(page);
+    const approved = await page.request.post("/api/rpc/runners/approvePairing", { headers: { "x-csrf-token": "orpc" }, data: { json: { code, name } } });
+    if (!approved.ok()) throw new Error(`approval failed: HTTP ${approved.status()}`);
+    return FakeRunner.collect(page, secret, clis, tools);
+  }
+
+  /** Collects an approved request with its secret, connects and sends `hello`. */
+  static async collect(page: Page, secret: string, clis: Hello["clis"] = { claude: MIN_CLAUDE }, tools: string[] = []): Promise<FakeRunner> {
     const server = new URL(page.url()).origin;
-    const res = await fetch(new URL("/runner/pair", server), {
+    // the test's own app, from the page it opened (a Semgrep SSRF false positive)
+    // nosemgrep
+    const res = await fetch(new URL("/runner/pair-collect", server), {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ code }),
+      body: JSON.stringify({ secret }),
     });
-    if (!res.ok) throw new Error(`pairing failed: HTTP ${res.status}`);
+    if (res.status !== 200) throw new Error(`pairing failed: HTTP ${res.status}`);
     const { runnerId, token } = (await res.json()) as { runnerId: string; token: string };
     const runner = new FakeRunner(runnerId, token, server, { type: "hello", runnerVersion: "0.0.0-test", clis, tools, sessions: [], lastSeq: 0 });
     await new Promise<void>((resolve, reject) => {

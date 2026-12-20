@@ -62,7 +62,7 @@ export function TableWidget({ widget, editing }: { widget: Extract<DataWidget, {
                         key={field.id}
                         scope="col"
                         aria-sort={dir ? (dir === "asc" ? "ascending" : "descending") : undefined}
-                        className="sticky top-0 border-b border-line bg-surface px-3 py-2 text-left font-medium text-muted"
+                        className="sticky top-0 bg-surface px-3 py-2 text-left font-medium text-muted"
                       >
                         {field.type === "attachment" ? (
                           field.name
@@ -85,10 +85,10 @@ export function TableWidget({ widget, editing }: { widget: Extract<DataWidget, {
                     tabIndex={0}
                     onClick={() => open(row.id)}
                     onKeyDown={(e) => e.key === "Enter" && e.target === e.currentTarget && open(row.id)}
-                    className="cursor-pointer outline-none hover:bg-hover focus-visible:bg-hover"
+                    className="cursor-pointer odd:bg-stripe hover:bg-soft focus-visible:bg-soft focus-visible:outline-offset-[-2px]"
                   >
                     {shown.map((field) => (
-                      <td key={field.id} className="max-w-64 truncate border-b border-line px-3 py-2">
+                      <td key={field.id} className="max-w-64 truncate px-3 py-2">
                         <WidgetCell field={field} value={row.values[field.id] ?? null} files={files} />
                       </td>
                     ))}

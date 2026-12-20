@@ -2,7 +2,7 @@
 import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, test, vi } from "vitest";
-import { NativeMoves, needsReview, UpdatePlan, type UpdateAddition, type UpdateChange, type UpdateConflict } from "./PluginUpdate.tsx";
+import { needsReview, UpdatePlan, type UpdateAddition, type UpdateChange, type UpdateConflict } from "./PluginUpdate.tsx";
 import { say } from "@dispand/domain/messages/index.ts";
 
 afterEach(cleanup);
@@ -131,8 +131,6 @@ test("a table's changes are boxes with their starting ticks; one that can't appl
     },
   ];
   expect(needsReview({ conflicts: [], changes: [], tables })).toBe(true);
-  expect(needsReview({ conflicts: [], changes: [], native: { harnesses: [{ id: "h_1", name: "Claude Code" }], unchecked: [] } })).toBe(true);
-  expect(needsReview({ conflicts: [], changes: [], native: { harnesses: [], unchecked: [{ name: "Laptop" }] } })).toBe(false);
   // A name a definition gives that only arrives later is news on its own: the screen says it.
   expect(needsReview({ conflicts: [], changes: [], later: [say("plugins.update.laterCatalog", { element: "Drafting", tool: "GitHub" })] })).toBe(true);
   render(<TableChanges tables={tables} ticked={{ tbl_1: ["add:Fee"] }} busy={false} onTick={tick} />);
@@ -148,12 +146,6 @@ test("a table's changes are boxes with their starting ticks; one that can't appl
   expect(startingTicks(tables)).toEqual({ tbl_1: ["add:Fee"] });
   await userEvent.click(removal);
   expect(tick).toHaveBeenCalledWith("tbl_1", "remove:Conclusions");
-});
-
-test("the native installs an update moves are named, and a runner that couldn't be asked is said", () => {
-  render(<NativeMoves native={{ harnesses: [{ id: "h_1", name: "Claude Code" }], unchecked: [{ name: "Laptop" }] }} />);
-  expect(screen.getByText(/Moves to the new version on Claude Code/)).toBeTruthy();
-  expect(screen.getByText(/Stays as it is on Laptop/)).toBeTruthy();
 });
 
 test("a conflict of an agent's field, or of a skill's file, can be handed to Stem", async () => {

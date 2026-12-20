@@ -72,19 +72,26 @@ test("a runner pairs, a harness goes online and an agent is created", async ({ p
   await sheet.getByLabel("Name").fill("Claude on Workstation");
   await sheet.getByLabel("Runner").click();
   await page.getByRole("option", { name: "Add a runner…" }).click();
-  await sheet.getByLabel("Runner name").fill("Workstation");
-  await sheet.getByRole("button", { name: "Add the runner" }).click();
 
-  // The code is in its own field, never in a command: the pair command asks for it on the machine.
-  const code = (await sheet.getByLabel("Pairing code", { exact: true }).innerText()).trim();
-  expect(code).toMatch(/^[A-Z0-9]{8}$/);
+  // No code to type: the pair command shows the machine a link to approve it here.
   await expect(sheet.getByLabel("Pair command", { exact: true })).toHaveText(
     /^sudo docker exec -it dispand-runner dispand-runner pair --server \S+ --root \/var\/lib\/dispand-runner\/work$/,
   );
-  await expect(sheet.getByLabel("Pair command", { exact: true })).not.toContainText(code);
-  await expect(sheet.getByText("Waiting for the runner to come online")).toBeVisible();
+  await expect(sheet.getByText("Waiting for a new runner to come online")).toBeVisible();
 
-  runner = await FakeRunner.pair(page, code.toLowerCase());
+  // The machine asks; a manager approves it on the page its link opens, in another tab, typed in any case.
+  const { code, secret } = await FakeRunner.request(page, "workstation.lan");
+  expect(code).toMatch(/^[A-Z0-9]{4}-[A-Z0-9]{4}$/);
+  const approval = await page.context().newPage();
+  await approval.goto(`/pair?code=${code.toLowerCase()}`);
+  await expect(approval.getByText("workstation.lan")).toBeVisible();
+  await expect(approval.getByText("The name and system are what the machine says about itself.")).toBeVisible();
+  await approval.getByLabel("Runner name").fill("Workstation");
+  await approval.getByRole("button", { name: "Approve" }).click();
+  await expect(approval.getByText("Approved. The runner is connecting…")).toBeVisible();
+  runner = await FakeRunner.collect(page, secret);
+  await expect(approval.getByText("Workstation is online.")).toBeVisible({ timeout: 15_000 });
+  await approval.close();
 
   // The sheet notices the runner (polling every 2 s) and goes back to the form with it selected.
   await expect(sheet.getByLabel("Runner", { exact: true })).toContainText("Workstation", { timeout: 15_000 });
@@ -169,10 +176,8 @@ test("the Runners tab adds, renames and deletes runners, and keeps a runner a ha
   await page.keyboard.press("Escape");
 
   await page.getByRole("button", { name: "Add runner" }).click();
-  await sheet.getByLabel("Runner name").fill("Laptop");
-  await sheet.getByRole("button", { name: "Add the runner" }).click();
-  const code = (await sheet.getByLabel("Pairing code", { exact: true }).innerText()).trim();
-  const laptop = await FakeRunner.pair(page, code, {});
+  await expect(sheet.getByLabel("Pair command", { exact: true })).toBeVisible();
+  const laptop = await FakeRunner.pair(page, "Laptop", {});
   try {
     // The sheet closes once the runner is online.
     await expect(sheet).toBeHidden({ timeout: 15_000 });
@@ -259,10 +264,8 @@ test("a Codex harness shows its runner's Codex version and sign-in, and only Cod
   await page.getByRole("option", { name: "Codex" }).click();
   await sheet.getByLabel("Runner").click();
   await page.getByRole("option", { name: "Add a runner…" }).click();
-  await sheet.getByLabel("Runner name").fill("Workstation");
-  await sheet.getByRole("button", { name: "Add the runner" }).click();
-  const code = (await sheet.getByLabel("Pairing code", { exact: true }).innerText()).trim();
-  const workstation = await FakeRunner.pair(page, code, { claude: "2.1.248", codex: { version: "0.166.0", signedIn: false } });
+  await expect(sheet.getByLabel("Pair command", { exact: true })).toBeVisible();
+  const workstation = await FakeRunner.pair(page, "Workstation", { claude: "2.1.248", codex: { version: "0.166.0", signedIn: false } });
   try {
     await expect(sheet.getByLabel("Runner", { exact: true })).toContainText("Workstation", { timeout: 15_000 });
     await expect(sheet).toContainText("Codex 0.166.0. Not signed in: run `codex login` on Workstation", { timeout: 15_000 });
