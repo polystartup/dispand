@@ -9,9 +9,9 @@ export const Route = createFileRoute("/_app/work")({ component: YourWork });
 function YourWork() {
   const { t } = useTranslation("runs");
   return (
-    <>
+    <div data-wide>
       <PageHeader title={t("work.title")} subtitle={t("work.subtitle")} />
       <RunList mine empty={{ title: t("work.emptyTitle"), text: t("work.emptyText") }} />
-    </>
+    </div>
   );
 }

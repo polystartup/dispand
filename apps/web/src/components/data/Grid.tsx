@@ -267,7 +267,7 @@ export function Grid({ tableId, fields, selectedField, onSchemaChanged, query, o
   }, [active]);
 
   return (
-    <div className="grid gap-3">
+    <div className="@container grid min-w-0 gap-3">
       {error && (
         <p role="alert" className="text-[13px] text-danger">
           {error}
@@ -281,7 +281,7 @@ export function Grid({ tableId, fields, selectedField, onSchemaChanged, query, o
           </Button>
         )}
       </div>
-      <div className="overflow-auto rounded-2xl bg-surface shadow-card has-[table:focus-visible]:outline-2 has-[table:focus-visible]:outline-offset-3 has-[table:focus-visible]:outline-accent">
+      <div className="overflow-auto rounded-2xl @xl:scroll-pl-[19.5rem] has-[table:focus-visible]:outline-2 has-[table:focus-visible]:outline-offset-3 has-[table:focus-visible]:outline-accent">
         <table
           ref={gridRef}
           role="grid"
@@ -305,10 +305,10 @@ export function Grid({ tableId, fields, selectedField, onSchemaChanged, query, o
                       ref={selected ? focusOnMount : undefined}
                       scope="col"
                       className={cn(
-                        "h-11 border-b border-line bg-surface px-2 text-left font-medium text-muted",
-                        selected && "bg-active",
-                        i === 0 && "sticky left-0 z-10 w-[6.5rem]",
-                        i === 1 && "sticky left-[6.5rem] z-10 border-r",
+                        "h-11 bg-soft px-2 text-left font-medium text-muted",
+                        selected && "bg-selected",
+                        i === 0 && "w-[6.5rem] @xl:sticky @xl:left-0 @xl:z-10",
+                        i === 1 && "@xl:sticky @xl:left-[6.5rem] @xl:z-10",
                       )}
                     >
                       {field ? (
@@ -327,7 +327,7 @@ export function Grid({ tableId, fields, selectedField, onSchemaChanged, query, o
                     </th>
                   );
                 })}
-                <th scope="col" className="h-11 w-15 border-b border-line bg-surface px-2">
+                <th scope="col" className="h-11 w-15 bg-soft px-2">
                   <NewFieldPopover tableId={tableId} onCreated={onSchemaChanged} />
                 </th>
               </tr>
@@ -335,11 +335,11 @@ export function Grid({ tableId, fields, selectedField, onSchemaChanged, query, o
           </thead>
           <tbody>
             {table.getRowModel().rows.map((row, r) => (
-              <tr key={row.id} className="group">
+              <tr key={row.id} className="odd:bg-surface even:bg-stripe hover:bg-soft">
                 {row.getAllCells().map((cell, i) => {
                   if (i === 0) {
                     return (
-                      <td key={cell.id} className="sticky left-0 z-[5] h-11 w-[6.5rem] border-b border-line bg-surface px-2 group-hover:bg-hover">
+                      <td key={cell.id} className="h-12 w-[6.5rem] bg-inherit px-2 @xl:sticky @xl:left-0 @xl:z-[5]">
                         {flexRender(cell.column.columnDef.cell, cell.getContext())}
                       </td>
                     );
@@ -366,8 +366,8 @@ export function Grid({ tableId, fields, selectedField, onSchemaChanged, query, o
                       }}
                       onDoubleClick={() => startEdit({ row: r, col: c })}
                       className={cn(
-                        "relative h-11 max-w-60 border-b border-line bg-surface px-2 group-hover:bg-hover",
-                        c === 0 && "sticky left-[6.5rem] z-[5] border-r",
+                        "relative h-12 max-w-60 bg-inherit px-2",
+                        c === 0 && "@xl:sticky @xl:left-[6.5rem] @xl:z-[5]",
                         isActive && "outline-2 -outline-offset-2 outline-accent",
                       )}
                     >
@@ -391,7 +391,7 @@ export function Grid({ tableId, fields, selectedField, onSchemaChanged, query, o
                     </td>
                   );
                 })}
-                <td className="h-11 border-b border-line bg-surface group-hover:bg-hover" />
+                <td className="h-12 bg-inherit" />
               </tr>
             ))}
           </tbody>

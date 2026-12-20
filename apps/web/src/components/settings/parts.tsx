@@ -13,7 +13,7 @@ export const focusOnMount = (element: HTMLElement | null) => element?.focus();
 /** Row padding and spacing group each settings list. */
 export function List({ children }: { children: ReactNode }) {
   return (
-    <ul data-focus-inset className="space-y-1">
+    <ul data-focus-inset className="space-y-1 [&>li]:rounded-2xl [&>li:nth-child(odd)]:bg-row [&>li>a]:rounded-2xl">
       {children}
     </ul>
   );

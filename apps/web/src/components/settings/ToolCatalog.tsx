@@ -62,7 +62,7 @@ export function ToolCatalog({ onClose, onInstalled, onPickRunner }: Props) {
                   className="pl-9"
                 />
               </div>
-              <ul className="divide-y divide-line rounded-xl border border-line">
+              <ul className="space-y-0.5 rounded-xl bg-stripe p-1">
                 {entries.data?.map((e) => (
                   <li key={e.id}>
                     <button type="button" onClick={() => setEntry(e)} className="w-full px-4 py-3 text-left transition hover:bg-hover">

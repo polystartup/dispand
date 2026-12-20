@@ -9,7 +9,7 @@ import { api, orpc } from "../../lib/api.ts";
 import { choiceOf, parseMicros, type PriceChoice, priceInput, type SavedPrice } from "../settings/HarnessPrice.tsx";
 import { FormField } from "../settings/parts.tsx";
 import { MoneyInput } from "./MoneyInput.tsx";
-import { cell, SpendingSection } from "./Table.tsx";
+import { cell, SpendingSection, table } from "./Table.tsx";
 
 type Harness = Awaited<ReturnType<typeof api.spending.prices>>[number];
 const RATES = ["input", "output", "cacheRead", "cacheWrite"] as const;
@@ -43,7 +43,7 @@ export function Prices({ prices, manages }: { prices: Harness[]; manages: boolea
           <div key={harness.id}>
             <h3 className="mb-1 text-[15px] font-medium">{harness.name}</h3>
             <div className="overflow-x-auto">
-              <table aria-label={t("prices.of", { harness: harness.name })} className="w-full border-separate border-spacing-0 text-[14px]">
+              <table aria-label={t("prices.of", { harness: harness.name })} className={table}>
                 <thead>
                   <tr>
                     {[t("prices.model"), ...RATES.map((r) => t(`harnesses:cloud.rate.${r}`))].map((h) => (

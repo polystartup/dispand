@@ -265,7 +265,7 @@ export function AgentEditor({
               <Trans t={t} i18nKey="editor.noSkills" components={[<Link to="/settings/skills" className="underline" />]} />
             </p>
           ) : (
-            <ul className="divide-y divide-line rounded-xl border border-line">
+            <ul className="space-y-0.5 rounded-xl bg-stripe p-1">
               {packages.data?.map((p) => (
                 <li key={p.packageId}>
                   <label className="flex items-start gap-3 px-3 py-2 text-[14px]">
@@ -305,7 +305,7 @@ export function AgentEditor({
           {agentTools.length === 0 ? (
             <p className="text-[13px] text-faint">{t("editor.noTools")}</p>
           ) : (
-            <ul className="divide-y divide-line rounded-xl border border-line">
+            <ul className="space-y-0.5 rounded-xl bg-stripe p-1">
               {agentTools.map((tool) => (
                 <li key={tool.toolId} className="space-y-1.5 px-3 py-2 text-[14px]">
                   <div className="flex items-center justify-between gap-3">

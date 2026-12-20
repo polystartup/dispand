@@ -8,6 +8,37 @@ export type ConsultMode = "disabled" | "auto" | "whitelist";
 type OtherAgent = { id: string; name: string; plugin?: { name: string } | null; bundles: string[] };
 
 const MODES: ConsultMode[] = ["disabled", "auto", "whitelist"];
+
+/** Who an agent may ask (`consults`) or escalate to (`escalations`): none, anyone, or the ones picked. */
+export function ModeChoice({
+  labelledBy,
+  name,
+  keys,
+  mode,
+  onModeChange,
+}: {
+  labelledBy: string;
+  name: string;
+  keys: "consults" | "escalations";
+  mode: ConsultMode;
+  onModeChange: (mode: ConsultMode) => void;
+}) {
+  const { t } = useTranslation("agents");
+  return (
+    <div role="radiogroup" aria-labelledby={labelledBy} className="grid grid-cols-3 gap-1 rounded-xl bg-active p-1">
+      {MODES.map((m) => (
+        <label
+          key={m}
+          className={`flex cursor-pointer flex-col rounded-lg px-2 py-1.5 text-[13px] has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-3 has-[:focus-visible]:outline-accent ${mode === m ? "bg-surface font-medium shadow-card" : "text-muted"}`}
+        >
+          <input type="radio" name={name} value={m} checked={mode === m} onChange={() => onModeChange(m)} className="sr-only" />
+          <span>{t(`${keys}.modes.${m}.label`)}</span>
+          <span className="text-[12px] font-normal text-faint">{t(`${keys}.modes.${m}.text`)}</span>
+        </label>
+      ))}
+    </div>
+  );
+}
 /** What auto offers at most, as the server caps it. */
 const AUTO_CAP = 50;
 
@@ -48,18 +79,7 @@ export function ConsultList({
         {t("consults.title")}
       </h3>
       <p className="text-[12px] text-faint">{t("consults.line")}</p>
-      <div role="radiogroup" aria-labelledby="agent-consults" className="grid grid-cols-3 gap-1 rounded-xl border border-line p-1">
-        {MODES.map((m) => (
-          <label
-            key={m}
-            className={`flex cursor-pointer flex-col rounded-lg px-2 py-1.5 text-[13px] has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-3 has-[:focus-visible]:outline-accent ${mode === m ? "bg-hover font-medium" : "text-muted"}`}
-          >
-            <input type="radio" name="consult-mode" value={m} checked={mode === m} onChange={() => onModeChange(m)} className="sr-only" />
-            <span>{t(`consults.modes.${m}.label`)}</span>
-            <span className="text-[12px] font-normal text-faint">{t(`consults.modes.${m}.text`)}</span>
-          </label>
-        ))}
-      </div>
+      <ModeChoice labelledBy="agent-consults" name="consult-mode" keys="consults" mode={mode} onModeChange={onModeChange} />
       {mode === "auto" ? (
         <div className="space-y-1 text-[13px]">
           <p>{t(configures(bundles) ? "consults.auto" : "consults.autoLimited")}</p>
@@ -70,7 +90,7 @@ export function ConsultList({
         <p className="text-[13px] text-faint">{t(mode === "disabled" ? "consults.disabled" : "consults.none")}</p>
       ) : (
         <>
-          <ul className={`divide-y divide-line rounded-xl border border-line ${editable ? "" : "opacity-60"}`}>
+          <ul className={`space-y-0.5 rounded-xl bg-stripe p-1 ${editable ? "" : "opacity-60"}`}>
             {entries.map((e) => {
               const agent = agents.find((a) => a.id === e.agentId);
               const name = agent ? qualifiedName(agent.plugin?.name ?? null, agent.name) : e.agentId;

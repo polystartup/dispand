@@ -7,6 +7,8 @@ async function addField(page: Page, name: string, type: string) {
   await page.getByLabel("Field name").fill(name);
   await page.getByLabel("Type").selectOption({ label: type });
   await page.getByRole("button", { name: "Add field" }).click();
+  // The new column can appear while the previous field is still saving.
+  await expect(page.getByLabel("Field name")).toBeHidden();
   await expect(page.getByRole("columnheader", { name: new RegExp(name) })).toBeVisible();
 }
 
@@ -67,6 +69,14 @@ test("a table: fields, inline edits, rename, move, retype and delete", async ({ 
   await expect(cell(page, "Name")).toHaveText("Dispand");
   await expect(cell(page, "Short description")).toHaveText("Agents and workflows");
   await shots(page, "table-grid");
+
+  // A phone has no room for frozen columns. Keyboard navigation must reveal the whole next cell.
+  await page.setViewportSize({ width: 360, height: 780 });
+  await cell(page, "Name").click();
+  await page.keyboard.press("ArrowRight");
+  await expect(cell(page, "Short description")).toBeInViewport({ ratio: 0.99 });
+  await cell(page, "Short description").click({ trial: true });
+  await page.setViewportSize({ width: 1280, height: 720 });
 
   // Rename a field, then move it left.
   await page.getByRole("button", { name: "Field menu: Website URL" }).click();

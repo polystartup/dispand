@@ -339,7 +339,7 @@ function InstallForm({
       {preview.notImported.length > 0 && (
         <Section id="install-not-imported" title={t("install.notImported")}>
           <p className="text-[12px] text-faint">{t("install.notImportedNote")}</p>
-          <ul className="divide-y divide-line rounded-xl border border-line">
+          <ul className="space-y-0.5 rounded-xl bg-stripe p-1">
             {preview.notImported.map((n, i) => (
               <li key={i} className="px-3 py-2 text-[13px]">
                 <span className="text-muted">{t(`component.${n.component}`)} </span>

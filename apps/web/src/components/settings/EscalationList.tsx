@@ -1,14 +1,13 @@
 import { X } from "lucide-react";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useTranslation } from "react-i18next";
-import type { ConsultMode } from "./ConsultList.tsx";
+import { ModeChoice, type ConsultMode } from "./ConsultList.tsx";
 
 /** A picked person, as `agents.get` gives them: whether they are a member now and wrote a profile. */
 export type EscalationEntry = { userId: string; name?: string; member?: boolean; profile?: boolean };
 /** A member of the workspace, as `agents.people` gives them. */
 export type Member = { id: string; name: string; profile: boolean };
 
-const MODES: ConsultMode[] = ["disabled", "auto", "whitelist"];
 /** What auto offers at most, as the server caps it. */
 const AUTO_CAP = 50;
 
@@ -40,18 +39,7 @@ export function EscalationList({
         {t("escalations.title")}
       </h3>
       <p className="text-[12px] text-faint">{t("escalations.line")}</p>
-      <div role="radiogroup" aria-labelledby="agent-escalations" className="grid grid-cols-3 gap-1 rounded-xl border border-line p-1">
-        {MODES.map((m) => (
-          <label
-            key={m}
-            className={`flex cursor-pointer flex-col rounded-lg px-2 py-1.5 text-[13px] has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-3 has-[:focus-visible]:outline-accent ${mode === m ? "bg-hover font-medium" : "text-muted"}`}
-          >
-            <input type="radio" name="escalate-mode" value={m} checked={mode === m} onChange={() => onModeChange(m)} className="sr-only" />
-            <span>{t(`escalations.modes.${m}.label`)}</span>
-            <span className="text-[12px] font-normal text-faint">{t(`escalations.modes.${m}.text`)}</span>
-          </label>
-        ))}
-      </div>
+      <ModeChoice labelledBy="agent-escalations" name="escalate-mode" keys="escalations" mode={mode} onModeChange={onModeChange} />
       {mode === "auto" ? (
         <div className="space-y-1 text-[13px]">
           <p>{t("escalations.auto")}</p>
@@ -62,7 +50,7 @@ export function EscalationList({
         <p className="text-[13px] text-faint">{t(mode === "disabled" ? "escalations.disabled" : "escalations.none")}</p>
       ) : (
         <>
-          <ul className={`divide-y divide-line rounded-xl border border-line ${editable ? "" : "opacity-60"}`}>
+          <ul className={`space-y-0.5 rounded-xl bg-stripe p-1 ${editable ? "" : "opacity-60"}`}>
             {entries.map((e) => {
               const member = members.find((m) => m.id === e.userId);
               const name = member?.name ?? e.name ?? e.userId;
