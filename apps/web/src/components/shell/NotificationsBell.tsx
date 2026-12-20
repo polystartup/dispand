@@ -97,16 +97,16 @@ export function InboxRow({ onNavigate }: { onNavigate: () => void }) {
       onClick={onNavigate}
       aria-label={unknown ? t("inbox.unknownLabel") : pending > 0 ? t("inbox.waiting", { count: pending }) : t("inbox.label")}
       title={unknown ? t("inbox.unknown") : undefined}
-      className="flex min-h-11 w-full items-center gap-2.5 rounded-lg px-3 text-left text-[14px] text-fg transition hover:bg-hover"
+      className="flex min-h-11 w-full items-center gap-3 rounded-2xl px-3 text-left text-[0.96875rem] font-medium text-fg transition hover:bg-hover aria-[current=page]:bg-paper aria-[current=page]:shadow-card"
     >
-      <Inbox size={17} className="text-accent" aria-hidden />
+      <Inbox size={18} aria-hidden />
       <span className="flex-1">{t("inbox.label")}</span>
       {/* Read with the count as two words, "Inbox 1", as its name says them (WCAG's label in name). */}{" "}
       {unknown && <span aria-hidden className="size-2 rounded-full bg-danger" />}
       {pending > 0 && (
         <span
           data-testid="pending-badge"
-          className="grid min-w-4 place-items-center rounded-full bg-accent px-1 text-[10px] font-semibold leading-4 text-accent-foreground"
+          className="grid min-w-5 place-items-center rounded-full bg-primary px-1 text-xs font-semibold leading-5 text-primary-foreground"
         >
           {pending > 99 ? "99+" : pending}
         </span>
