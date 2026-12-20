@@ -148,5 +148,15 @@
       "doneList": "Abandon effectué : {{list}}.",
       "failed": "Impossible d’abandonner ces éléments. Réessayez."
     }
+  },
+  "planLimits": {
+    "title": "Limites des forfaits",
+    "text": "La part de chaque fenêtre d'utilisation des abonnements Claude ou ChatGPT que vos harnais CLI ont consommée, telle que leur runner l'a vue en dernier. Quand une fenêtre est épuisée, la CLI refuse le travail jusqu'à sa remise à zéro.",
+    "account": "{{cli}} sur {{runner}}",
+    "usedBy": "Utilisé par {{names}}",
+    "reached": "Limite atteinte : la CLI refuse le travail sur ce forfait jusqu'à la remise à zéro d'une fenêtre.",
+    "window": "Fenêtre",
+    "used": "Utilisé",
+    "resets": "Remise à zéro"
   }
 }
