@@ -73,7 +73,7 @@ function Choice({
   const { t } = useTranslation("plugins");
   const text = useText();
   return (
-    <fieldset aria-label={element.name} className="space-y-1.5 rounded-xl border border-border p-3 text-[13px]">
+    <fieldset aria-label={element.name} className="space-y-1.5 rounded-xl bg-stripe p-3 text-[13px]">
       <p>
         <span className="font-medium text-fg">{element.name}</span>{" "}
         <span className="text-faint">{t("removal.kindOf", { kind: t(`removal.kind.${element.kind}`) })}</span>

@@ -137,11 +137,7 @@ export function UpdatePlan({
             {t("update.conflicts")}
           </h3>
           {conflicts.map((c) => (
-            <fieldset
-              key={c.key}
-              aria-label={t("update.fieldOf", { name: c.name, field: label(t, c.field) })}
-              className="space-y-2 rounded-xl border border-border p-3"
-            >
+            <fieldset key={c.key} aria-label={t("update.fieldOf", { name: c.name, field: label(t, c.field) })} className="space-y-2 rounded-xl bg-stripe p-3">
               <p>
                 <span className="font-medium text-fg">{c.name}</span> <span className="text-faint">{t("update.dotField", { field: label(t, c.field) })}</span>
               </p>
@@ -229,7 +225,7 @@ export function UpdatePlan({
           <summary className="cursor-pointer font-medium text-muted">{t("update.wording", { count: wording.length })}</summary>
           <div className="mt-2 space-y-3">
             {wording.map((c) => (
-              <div key={c.key} className="space-y-1 rounded-xl border border-border p-3">
+              <div key={c.key} className="space-y-1 rounded-xl bg-stripe p-3">
                 <p>
                   <span className="font-medium text-fg">{c.name}</span> <span className="text-faint">{t("update.dotField", { field: label(t, c.field) })}</span>
                 </p>
@@ -313,7 +309,7 @@ export function TableChanges({
   return (
     <div className="space-y-3 text-[13px]">
       {tables.map((table) => (
-        <fieldset key={table.tableId} aria-label={table.name} className="space-y-1.5 rounded-xl border border-border p-3">
+        <fieldset key={table.tableId} aria-label={table.name} className="space-y-1.5 rounded-xl bg-stripe p-3">
           <p className="font-medium text-fg">{table.name}</p>
           {onStem && (
             <label className="flex items-start gap-2">

@@ -1,7 +1,11 @@
 import type { ReactNode } from "react";
 
 /** A cell of the Spending page's tables: a long name or model wraps; a table still too wide for a phone scrolls in its own box. */
-export const cell = "border-b border-line px-3 py-2 text-left align-top [overflow-wrap:anywhere]";
+export const cell = "px-3 py-2.5 text-left align-top [overflow-wrap:anywhere]";
+
+/** A table of the Spending page: every other row on a stripe, with no line between rows. */
+export const table =
+  "w-full border-separate border-spacing-0 text-[14px] [&_tbody>tr:nth-child(odd)>*]:bg-stripe [&_tbody>tr>*:first-child]:rounded-l-xl [&_tbody>tr>*:last-child]:rounded-r-xl";
 
 /** A section of the Spending page, named by its heading. */
 export function SpendingSection({ id, title, children }: { id: string; title: string; children: ReactNode }) {
@@ -29,7 +33,7 @@ export function SpendingTable({
 }) {
   return (
     <div className="overflow-x-auto">
-      <table aria-label={label} aria-labelledby={labelledBy} className="w-full border-separate border-spacing-0 text-[14px]">
+      <table aria-label={label} aria-labelledby={labelledBy} className={table}>
         <thead>
           <tr>
             {head.map((h) => (

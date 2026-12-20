@@ -350,7 +350,7 @@ export function NativeWorkspaceSkills({ harness, runner }: { harness: CliHarness
   const target = inventory.data?.targets?.find((x) => x.harness === harness.kind);
   const available = runner?.status === "online" && !inventory.error && !inventory.data?.error && target?.available;
   return (
-    <details className="border-t border-line px-5 py-3" onToggle={(event) => setExpanded(event.currentTarget.open)}>
+    <details className="px-5 py-3" onToggle={(event) => setExpanded(event.currentTarget.open)}>
       <summary className="cursor-pointer text-[13px] font-medium">{t("native.workspaceSkills", { name: harness.name })}</summary>
       <div className="mt-3 space-y-3">
         <p className="text-[13px] text-muted">{t("native.shared", { cli: cliLabels[harness.kind], runner: runner?.name ?? t("native.thisRunner") })}</p>

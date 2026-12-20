@@ -51,7 +51,7 @@ export function StemMarks({
         // A skill's file is named by its path.
         const label = labels[c.field] ?? c.field.replace(/^file:/, "");
         return (
-          <li key={c.id} className="space-y-1 rounded-xl border border-border p-3">
+          <li key={c.id} className="space-y-1 rounded-xl bg-stripe p-3">
             <p>
               <span className="font-medium text-fg">{label}</span>{" "}
               <span className="text-muted">

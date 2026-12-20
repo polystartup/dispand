@@ -1,8 +1,9 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
-import { Plus } from "lucide-react";
+import { Bot, Plus } from "lucide-react";
 import { z } from "zod";
 import { Button } from "@/components/ui/button";
+import { StemSprout } from "../components/assistant/StemGreeting.tsx";
 import { AgentSaved } from "../components/settings/AgentEditor.tsx";
 import { Empty, List } from "../components/settings/parts.tsx";
 import { PageHeader } from "../components/Placeholder.tsx";
@@ -34,7 +35,7 @@ function Agents() {
 
   return (
     <>
-      <div className="flex items-start justify-between gap-4">
+      <div className="mb-7 flex flex-wrap items-center justify-between gap-4 [&>header]:mb-0">
         <PageHeader title={t("list.title")} subtitle={t("list.subtitle")} />
         {loaded && agents.data.length > 0 && create}
       </div>
@@ -59,9 +60,12 @@ function Agents() {
         <List>
           {agents.data.map((a) => (
             <li key={a.id}>
-              <Link to="/settings/agents/$id" params={{ id: a.id }} className="flex items-center justify-between gap-4 px-5 py-4 transition hover:bg-hover">
-                <span className="truncate text-[15px] font-medium">{qualifiedName(a.plugin?.name ?? null, a.name)}</span>
-                <span className="truncate text-[13px] text-muted">{harnessName.get(a.harnessId)}</span>
+              <Link to="/settings/agents/$id" params={{ id: a.id }} className="flex items-center gap-3 px-5 py-4 transition hover:bg-hover">
+                <span className="grid size-10 shrink-0 place-items-center rounded-full bg-soft p-2 text-accent">
+                  {a.builtIn === "assistant" ? <StemSprout /> : <Bot size={20} aria-hidden />}
+                </span>
+                <span className="min-w-0 flex-1 truncate font-semibold">{qualifiedName(a.plugin?.name ?? null, a.name)}</span>
+                <span className="max-w-[40%] truncate text-sm text-muted">{harnessName.get(a.harnessId)}</span>
               </Link>
             </li>
           ))}

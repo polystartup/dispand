@@ -22,7 +22,7 @@ export function PollableActions({ toolId }: { toolId: string }) {
         {t("pollable.title")}
       </h2>
       <p className="text-[13px] text-muted">{t("pollable.text")}</p>
-      <ul className="divide-y divide-line rounded-xl border border-line">
+      <ul className="space-y-0.5 rounded-xl bg-stripe p-1">
         {actions.data.map((a) => (
           <li key={a.name} className="px-4 py-2.5">
             <label className="flex items-center gap-2 text-[13.5px]">

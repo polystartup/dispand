@@ -79,7 +79,7 @@ function TablePage() {
   if (!table.data) return <p className="text-[14px] text-muted">{t("table.loading")}</p>;
 
   return (
-    <>
+    <div data-wide>
       <Link to="/settings/data" className="mb-1 inline-flex min-h-11 items-center gap-1 text-[13px] text-muted hover:text-fg">
         <ChevronLeft size={14} aria-hidden /> {t("table.back")}
       </Link>
@@ -97,7 +97,7 @@ function TablePage() {
               e.currentTarget.blur();
             }
           }}
-          className="min-h-11 min-w-0 flex-1 rounded-lg bg-transparent px-1 text-[28px] font-semibold leading-tight tracking-tight outline-none hover:bg-hover focus:bg-hover"
+          className="min-h-11 min-w-0 flex-1 rounded-lg bg-transparent px-1 font-heading text-[1.75rem] font-semibold leading-tight tracking-[-0.035em] hover:bg-hover focus:bg-hover sm:text-[2.125rem]"
         />
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
@@ -170,6 +170,6 @@ function TablePage() {
           </div>
         </DialogContent>
       </Dialog>
-    </>
+    </div>
   );
 }
