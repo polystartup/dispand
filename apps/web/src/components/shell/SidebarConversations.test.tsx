@@ -161,7 +161,7 @@ test("a conversation seen finishing resolves its spinner into the check, only wh
     { ...row, id: "done", title: "Done", state: "completed" },
   ]);
   const { client } = show();
-  const status = (title: string) => screen.getByRole("link", { name: new RegExp(title) }).querySelectorAll("svg");
+  const status = (title: string) => screen.getByRole("link", { name: (name) => name.startsWith(title) }).querySelectorAll("svg");
   await screen.findByRole("link", { name: /Live/ });
   // Already done on load: the check alone, still.
   expect(status("Done")).toHaveLength(1);
