@@ -89,7 +89,7 @@ export function AddRunner({ onConnected, onCancel }: { onConnected: (runnerId: s
             <RadioGroup.Item
               key={key}
               value={key}
-              className="min-h-9 rounded-full border border-line px-3 text-[13.5px] text-muted hover:text-fg data-[state=checked]:border-primary data-[state=checked]:bg-soft data-[state=checked]:font-medium data-[state=checked]:text-fg"
+              className="min-h-9 rounded-full bg-secondary px-3 text-[13.5px] text-muted hover:text-fg data-[state=checked]:bg-primary data-[state=checked]:font-medium data-[state=checked]:text-primary-foreground"
             >
               {t(`addRunner.${key}.label`)}
             </RadioGroup.Item>

@@ -109,12 +109,7 @@ export function HarnessSheet({ harness, runners, type: chosen, runnerId, runId, 
           {type === null ? (
             <div className="grid gap-3">
               {TYPES.map((value) => (
-                <button
-                  key={value}
-                  type="button"
-                  onClick={() => setType(value)}
-                  className="rounded-xl border border-line px-4 py-3 text-left transition hover:bg-soft"
-                >
+                <button key={value} type="button" onClick={() => setType(value)} className="rounded-xl bg-stripe px-4 py-3 text-left transition hover:bg-soft">
                   <span className="block text-[15px] font-medium">{t(`sheet.type.${value}.label`)}</span>
                   <span className="block text-[13px] text-muted">{t(`sheet.type.${value}.text`)}</span>
                 </button>

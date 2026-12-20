@@ -110,7 +110,7 @@ export function MoveRunner({ runner }: { runner: Runner }) {
         </Select>
       </FormField>
       {confirming && target ? (
-        <div className="space-y-3 rounded-xl border border-line p-4">
+        <div className="space-y-3 rounded-xl bg-stripe p-4">
           <p>{t("move.confirm", { from: runner.name, to: target.name })}</p>
           <div className="flex gap-2">
             <Button type="button" disabled={move.isPending} onClick={() => void run(targetId)}>
