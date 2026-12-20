@@ -1,0 +1,23 @@
+# dispand
+
+Sets up [Dispand](https://github.com/polystartup/dispand) from your terminal.
+
+```sh
+npx dispand runner
+```
+
+adds a runner on this Mac: a VM that runs Dispand's agents in its sandbox. It:
+
+1. picks the VM tool: [Tart](https://tart.run) on Apple silicon (recommended) or
+   [Multipass](https://canonical.com/multipass), and installs it with Homebrew if it is missing;
+2. makes an Ubuntu VM and runs the runner's [`cloud-init.sh`](../../deploy/runner/cloud-init.sh) in
+   it (Docker, gVisor and the runner container);
+3. pairs the runner: it opens Dispand's approval page in your browser, where a manager of the
+   workspace checks the code and the machine and approves it;
+4. asks for the provider key its workers use (Anthropic or OpenAI, typed hidden), hands it to the
+   runner inside the VM, never through Dispand, and restarts the runner.
+
+Options: `--server <your Dispand's address>` (else it asks), `--name <VM name>` (default
+`dispand-runner`; another name for a second runner). It needs Node.js 26 or later.
+
+On Linux, Windows or a cloud, follow [`deploy/runner/README.md`](../../deploy/runner/README.md) for now.

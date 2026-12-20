@@ -1,0 +1,122 @@
+// `dispand runner`: a runner in a local VM. It makes the VM, runs `deploy/runner/cloud-init.sh` in it
+// (Docker, gVisor, the runner container), pairs it (the person approves it in Dispand, in the browser
+// it opens) and hands it the provider key its workers use, typed hidden and sent over the VM's own
+// exec, never through Dispand.
+
+/** Where `cloud-init.sh` comes from: the same script every target runs. */
+export const SCRIPTS = "https://raw.githubusercontent.com/polystartup/dispand/main/deploy/runner";
+/** The ARM64 Ubuntu image Tart clones, with its guest agent (`tart exec`). */
+export const TART_IMAGE = "ghcr.io/cirruslabs/ubuntu:latest";
+
+export type Tool = "tart" | "multipass";
+
+/** What the flow does to the machine and the person: real ones in `main.ts`, fakes in tests. */
+export type Io = {
+  /** Runs a command; `input` goes to its stdin; `onLine` sees its output as it comes (else it is shown). */
+  run(file: string, args: string[], options?: { input?: string; onLine?: (line: string) => void }): Promise<number>;
+  /** Starts a command that outlives this one (the VM). */
+  start(file: string, args: string[]): void;
+  has(file: string): Promise<boolean>;
+  ask(question: string): Promise<string>;
+  askHidden(question: string): Promise<string>;
+  open(url: string): Promise<void>;
+  say(text: string): void;
+};
+
+export class Stop extends Error {
+  override name = "Stop";
+}
+
+/** The local VM tools this machine runs, best first: Tart only on Apple silicon. */
+export function toolsFor(platform: string, arch: string): Tool[] {
+  if (platform !== "darwin") return [];
+  return arch === "arm64" ? ["tart", "multipass"] : ["multipass"];
+}
+
+const INSTALL: Record<Tool, { brew: string[]; page: string; label: string }> = {
+  tart: { brew: ["install", "cirruslabs/cli/tart"], page: "https://tart.run", label: "Tart" },
+  multipass: { brew: ["install", "--cask", "multipass"], page: "https://canonical.com/multipass/install", label: "Multipass" },
+};
+
+/** A command run in the VM, as root, through the tool's own exec. */
+function inVm(tool: Tool, name: string, command: string[]): [string, string[]] {
+  return tool === "tart" ? ["tart", ["exec", name, "sudo", ...command]] : ["multipass", ["exec", name, "--", "sudo", ...command]];
+}
+
+async function must(io: Io, what: string, file: string, args: string[], options?: Parameters<Io["run"]>[2]) {
+  if ((await io.run(file, args, options)) !== 0) throw new Stop(`${what} failed (${file} ${args[0]}).`);
+}
+
+async function pickTool(io: Io, tools: Tool[]): Promise<Tool> {
+  if (tools.length === 1) return tools[0]!;
+  io.say("Where does the runner go?");
+  tools.forEach((tool, i) => io.say(`  ${i + 1}. A ${INSTALL[tool].label} VM on this Mac${i === 0 ? " (recommended)" : ""}`));
+  const answer = (await io.ask(`Choose 1-${tools.length} [1]: `)).trim() || "1";
+  const tool = tools[Number(answer) - 1];
+  if (!tool) throw new Stop(`No choice ${answer}.`);
+  return tool;
+}
+
+async function ensureTool(io: Io, tool: Tool) {
+  if (await io.has(tool)) return;
+  const { brew, page, label } = INSTALL[tool];
+  if (!(await io.has("brew"))) throw new Stop(`${label} isn't installed: install it (${page}), then run this again.`);
+  const yes = (await io.ask(`${label} isn't installed. Install it with Homebrew (brew ${brew.join(" ")})? [Y/n] `)).trim().toLowerCase();
+  if (yes && yes !== "y" && yes !== "yes") throw new Stop(`Install ${label} (${page}), then run this again.`);
+  await must(io, `Installing ${label}`, "brew", brew);
+}
+
+async function makeVm(io: Io, tool: Tool, name: string) {
+  io.say(`Making the VM ${name}: a few minutes the first time.`);
+  if (tool === "tart") {
+    await must(io, "Getting the Ubuntu image", "tart", ["clone", TART_IMAGE, name]);
+    await must(io, "Sizing the VM", "tart", ["set", name, "--cpu", "4", "--memory", "8192", "--disk-size", "40"]);
+    io.start("tart", ["run", name, "--no-graphics"]);
+    await must(io, "Starting the VM", "tart", ["ip", name, "--wait", "180"], { onLine: () => {} });
+  } else {
+    await must(io, "Making the VM", "multipass", ["launch", "24.04", "--name", name, "--cpus", "4", "--memory", "8G", "--disk", "40G", "--timeout", "1200"]);
+  }
+}
+
+/** `server`: the Dispand the runner joins (its address, as the browser opens it). */
+export async function addRunner(io: Io, { server, name, platform, arch }: { server: string; name: string; platform: string; arch: string }) {
+  const tools = toolsFor(platform, arch);
+  if (!tools.length) throw new Stop("For now this sets up a runner on a Mac. On other machines, follow deploy/runner/README.md in the Dispand repository.");
+  const tool = await pickTool(io, tools);
+  await ensureTool(io, tool);
+  await makeVm(io, tool, name);
+
+  io.say("Installing Docker, gVisor and the runner in the VM.");
+  await must(io, "Installing the runner", ...inVm(tool, name, ["bash", "-c", `curl -fsSL ${SCRIPTS}/cloud-init.sh | bash`]));
+
+  // `pair` prints the approval link: opened here, and shown too in case no browser opens.
+  let opened = false;
+  await must(
+    io,
+    "Pairing",
+    ...inVm(tool, name, ["docker", "exec", "dispand-runner", "dispand-runner", "pair", "--server", server, "--root", "/var/lib/dispand-runner/work"]),
+    {
+      onLine: (line) => {
+        io.say(line);
+        const link = /https?:\/\/\S+\/pair\?code=[A-Z0-9-]+/.exec(line)?.[0];
+        if (link && !opened) {
+          opened = true;
+          void io.open(link);
+        }
+      },
+    },
+  );
+
+  const provider =
+    (await io.ask("Which provider key do its workers use: anthropic, openai, or none for now? [anthropic] ")).trim().toLowerCase() || "anthropic";
+  if (provider !== "none") {
+    if (provider !== "anthropic" && provider !== "openai") throw new Stop(`No provider ${provider}.`);
+    const key = await io.askHidden(`The ${provider} API key (hidden): `);
+    // On stdin, never argv: other processes in the VM would see it.
+    await must(io, "Setting the key", ...inVm(tool, name, ["docker", "exec", "-i", "dispand-runner", "dispand-runner", "model-key", provider]), {
+      input: `${key}\n`,
+    });
+  }
+  await must(io, "Restarting the runner", ...inVm(tool, name, ["docker", "restart", "dispand-runner"]), { onLine: () => {} });
+  io.say(`Done: the runner ${name} is on its way online in Dispand.`);
+}

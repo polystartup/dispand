@@ -1,0 +1,75 @@
+import { expect, test } from "vitest";
+import { addRunner, SCRIPTS, Stop, TART_IMAGE, toolsFor, type Io } from "./runner.ts";
+
+const LINK = "https://dispand.example/pair?code=ABCD-EFGH";
+
+/** Records what the flow runs and asks; `answers` in order; every command succeeds, and `pair` prints the link. */
+function fake(answers: string[], installed = ["tart", "multipass", "brew"]) {
+  const runs: { file: string; args: string[]; input?: string }[] = [];
+  const opened: string[] = [];
+  const said: string[] = [];
+  const started: string[][] = [];
+  const io: Io = {
+    run: async (file, args, options = {}) => {
+      runs.push({ file, args, ...(options.input === undefined ? {} : { input: options.input }) });
+      if (args.includes("pair")) {
+        options.onLine?.(`To pair this runner, open ${LINK}`);
+        options.onLine?.(`and approve it. ${LINK}`);
+      }
+      return 0;
+    },
+    start: (file, args) => started.push([file, ...args]),
+    has: async (file) => installed.includes(file),
+    ask: async () => answers.shift() ?? "",
+    askHidden: async () => answers.shift() ?? "",
+    open: async (url) => void opened.push(url),
+    say: (text) => void said.push(text),
+  };
+  return { io, runs, opened, said, started };
+}
+
+test("Tart on Apple silicon, Multipass on Intel Macs, nothing elsewhere yet", () => {
+  expect(toolsFor("darwin", "arm64")).toEqual(["tart", "multipass"]);
+  expect(toolsFor("darwin", "x64")).toEqual(["multipass"]);
+  expect(toolsFor("linux", "x64")).toEqual([]);
+});
+
+test("a Tart runner: the VM, the install, the pairing link opened once, and the key on stdin only", async () => {
+  const { io, runs, opened, started } = fake(["", "anthropic", "sk-SENTINEL"]);
+  await addRunner(io, { server: "https://dispand.example", name: "box", platform: "darwin", arch: "arm64" });
+  expect(runs.map((r) => [r.file, ...r.args].join(" "))).toEqual([
+    `tart clone ${TART_IMAGE} box`,
+    "tart set box --cpu 4 --memory 8192 --disk-size 40",
+    "tart ip box --wait 180",
+    `tart exec box sudo bash -c curl -fsSL ${SCRIPTS}/cloud-init.sh | bash`,
+    "tart exec box sudo docker exec dispand-runner dispand-runner pair --server https://dispand.example --root /var/lib/dispand-runner/work",
+    "tart exec box sudo docker exec -i dispand-runner dispand-runner model-key anthropic",
+    "tart exec box sudo docker restart dispand-runner",
+  ]);
+  expect(started).toEqual([["tart", "run", "box", "--no-graphics"]]);
+  expect(opened).toEqual([LINK]);
+  expect(runs.find((r) => r.args.includes("model-key"))?.input).toBe("sk-SENTINEL\n");
+  expect(JSON.stringify(runs.map((r) => r.args))).not.toContain("SENTINEL");
+});
+
+test("Multipass, installed with Homebrew when missing, and no key for now", async () => {
+  const { io, runs } = fake(["2", "", "none"], ["tart", "brew"]);
+  await addRunner(io, { server: "https://dispand.example", name: "box", platform: "darwin", arch: "arm64" });
+  expect(runs.map((r) => [r.file, ...r.args].slice(0, 4).join(" "))).toEqual([
+    "brew install --cask multipass",
+    "multipass launch 24.04 --name",
+    "multipass exec box --",
+    "multipass exec box --",
+    "multipass exec box --",
+  ]);
+  expect(runs.some((r) => r.args.includes("model-key"))).toBe(false);
+});
+
+test("a missing tool without Homebrew, a declined install or a failed step stops with what to do", async () => {
+  await expect(addRunner(fake([""], []).io, { server: "https://d", name: "b", platform: "darwin", arch: "x64" })).rejects.toThrow(/canonical\.com\/multipass/);
+  await expect(addRunner(fake(["n"], ["brew"]).io, { server: "https://d", name: "b", platform: "darwin", arch: "x64" })).rejects.toBeInstanceOf(Stop);
+  const failing = fake([]);
+  failing.io.run = async () => 1;
+  await expect(addRunner(failing.io, { server: "https://d", name: "b", platform: "darwin", arch: "x64" })).rejects.toThrow("Making the VM failed");
+  await expect(addRunner(fake([]).io, { server: "https://d", name: "b", platform: "linux", arch: "x64" })).rejects.toThrow(/deploy\/runner/);
+});
