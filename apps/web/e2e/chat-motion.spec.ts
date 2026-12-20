@@ -126,9 +126,18 @@ for (const motion of ["no-preference", "reduce"] as const) {
           .toEqual([["collapsible-down", ms(205)]]);
 
         // 11: the file settles in; only its upload label folds away once it is ready.
+        // Held until its label shows: a tiny file could otherwise be ready before there is a label to fold.
+        let release = () => {};
+        const held = new Promise<void>((resolve) => (release = resolve));
+        await page.route("**/api/rpc/files/hold", async (route) => {
+          await held;
+          await route.continue();
+        });
         const chooser = page.waitForEvent("filechooser");
         await chat.getByRole("button", { name: "Attach a file", exact: true }).click();
         await (await chooser).setFiles({ name: "week.png", mimeType: "image/png", buffer: PNG });
+        await expect(chat.getByText("Uploading…")).toBeVisible();
+        release();
         await expect(chat.getByRole("button", { name: "Remove this file" })).toBeVisible();
         await expect(chat.getByText("Uploading…")).toHaveCount(0);
         await expect.poll(async () => (await started(page, "duration-175")).map((s) => [s.name, s.duration])).toEqual([["enter", ms(175)]]);
