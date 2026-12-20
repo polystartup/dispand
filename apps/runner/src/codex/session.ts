@@ -1067,7 +1067,8 @@ export function startCodexSession(start: CodexSessionStart, cwd: string, session
     if (!reportLimits || !plan || n.method !== "account/rateLimits/updated") return;
     // Read as untyped: a shape this Codex doesn't send reports nothing, never throwing into the stdout listener all sessions share.
     const rateLimits = (n.params as Partial<typeof n.params> | undefined)?.rateLimits;
-    if (!rateLimits || (rateLimits.limitId ?? "codex") !== "codex" || (!rateLimits.primary && !rateLimits.secondary)) return;
+    if (!rateLimits || (rateLimits.limitId ?? "codex") !== "codex" || (!rateLimits.primary && !rateLimits.secondary && !rateLimits.rateLimitReachedType))
+      return;
     // Sparse: the runner keeps what was last reported of a window it leaves out (`Sessions`).
     reportLimits(codexPlanLimits({ rateLimits, ordinaryUsageAllowed: null }));
   }

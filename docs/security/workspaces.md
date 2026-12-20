@@ -158,7 +158,7 @@
   workspace: after that, they are a former member (`workflows/sharing.test.ts`); the Audit keeps the names. What a conversation's agent wrote
   in a row, a file or an e-mail is not made private by this: it is the workspace's.
   A runner's plan limits (`runners.list`, every member) are its subscription's own totals, as the workspace's spending
-  totals are: they name no person, agent or conversation, and they move with any use of that login, in Dispand or not.
+  totals are: they name no person, agent or conversation, count any use of that login, in Dispand or not, and are as old as the runner's last report.
 - **A workspace has one Stem, its default agent, and what each person does with it is theirs.** The database keeps one per
   workspace (`agents_one_assistant_idx`). It is the workspace's as any agent: every member reads and changes its page and its
   triggers, reads its budget, which only a manager changes, and reads its Jobs in no conversation (its scheduled review's). A person's conversations with it,
