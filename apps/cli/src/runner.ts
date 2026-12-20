@@ -3,12 +3,13 @@
 // it opens) and hands it the provider key its workers use, typed hidden and sent over the VM's own
 // exec, never through Dispand.
 
-/** Where `cloud-init.sh` comes from: the same script every target runs. */
-export const SCRIPTS = "https://raw.githubusercontent.com/polystartup/dispand/main/deploy/runner";
 /** The ARM64 Ubuntu image Tart clones, with its guest agent (`tart exec`). */
 export const TART_IMAGE = "ghcr.io/cirruslabs/ubuntu:latest";
 
 export type Tool = "tart" | "multipass";
+
+/** Saves the script from stdin, then runs it: run straight from stdin, a command in it that reads stdin would eat the rest. */
+const SAVE_AND_RUN = 'f="$(mktemp)" && cat > "$f" && bash "$f"; s=$?; rm -f "$f"; exit $s';
 
 /** What the flow does to the machine and the person: real ones in `main.ts`, fakes in tests. */
 export type Io = {
@@ -38,9 +39,9 @@ const INSTALL: Record<Tool, { brew: string[]; page: string; label: string }> = {
   multipass: { brew: ["install", "--cask", "multipass"], page: "https://canonical.com/multipass/install", label: "Multipass" },
 };
 
-/** A command run in the VM, as root, through the tool's own exec. */
-function inVm(tool: Tool, name: string, command: string[]): [string, string[]] {
-  return tool === "tart" ? ["tart", ["exec", name, "sudo", ...command]] : ["multipass", ["exec", name, "--", "sudo", ...command]];
+/** A command run in the VM, as root, through the tool's own exec; `stdin`: it reads ours. */
+function inVm(tool: Tool, name: string, command: string[], stdin = false): [string, string[]] {
+  return tool === "tart" ? ["tart", ["exec", ...(stdin ? ["-i"] : []), name, "sudo", ...command]] : ["multipass", ["exec", name, "--", "sudo", ...command]];
 }
 
 async function must(io: Io, what: string, file: string, args: string[], options?: Parameters<Io["run"]>[2]) {
@@ -78,8 +79,14 @@ async function makeVm(io: Io, tool: Tool, name: string) {
   }
 }
 
-/** `server`: the Dispand the runner joins (its address, as the browser opens it). */
-export async function addRunner(io: Io, { server, name, platform, arch }: { server: string; name: string; platform: string; arch: string }) {
+/**
+ * `server`: the Dispand the runner joins (its address, as the browser opens it). `cloudInit`: the
+ * `deploy/runner/cloud-init.sh` this installer was released with, run in the VM as is.
+ */
+export async function addRunner(
+  io: Io,
+  { server, name, platform, arch, cloudInit }: { server: string; name: string; platform: string; arch: string; cloudInit: string },
+) {
   const tools = toolsFor(platform, arch);
   if (!tools.length) throw new Stop("For now this sets up a runner on a Mac. On other machines, follow deploy/runner/README.md in the Dispand repository.");
   const tool = await pickTool(io, tools);
@@ -87,9 +94,10 @@ export async function addRunner(io: Io, { server, name, platform, arch }: { serv
   await makeVm(io, tool, name);
 
   io.say("Installing Docker, gVisor and the runner in the VM.");
-  await must(io, "Installing the runner", ...inVm(tool, name, ["bash", "-c", `curl -fsSL ${SCRIPTS}/cloud-init.sh | bash`]));
+  await must(io, "Installing the runner", ...inVm(tool, name, ["bash", "-c", SAVE_AND_RUN], true), { input: cloudInit });
 
-  // `pair` prints the approval link: opened here, and shown too in case no browser opens.
+  // `pair` prints the approval link, shown as is; the one opened is built from `server` and the code alone,
+  // so a server can't send the browser elsewhere.
   let opened = false;
   await must(
     io,
@@ -98,10 +106,10 @@ export async function addRunner(io: Io, { server, name, platform, arch }: { serv
     {
       onLine: (line) => {
         io.say(line);
-        const link = /https?:\/\/\S+\/pair\?code=[A-Z0-9-]+/.exec(line)?.[0];
-        if (link && !opened) {
+        const code = /\/pair\?code=([A-Z0-9]{4}-[A-Z0-9]{4})\b/.exec(line)?.[1];
+        if (code && !opened) {
           opened = true;
-          void io.open(link);
+          void io.open(`${server}/pair?code=${code}`);
         }
       },
     },
@@ -113,7 +121,7 @@ export async function addRunner(io: Io, { server, name, platform, arch }: { serv
     if (provider !== "anthropic" && provider !== "openai") throw new Stop(`No provider ${provider}.`);
     const key = await io.askHidden(`The ${provider} API key (hidden): `);
     // On stdin, never argv: other processes in the VM would see it.
-    await must(io, "Setting the key", ...inVm(tool, name, ["docker", "exec", "-i", "dispand-runner", "dispand-runner", "model-key", provider]), {
+    await must(io, "Setting the key", ...inVm(tool, name, ["docker", "exec", "-i", "dispand-runner", "dispand-runner", "model-key", provider], true), {
       input: `${key}\n`,
     });
   }

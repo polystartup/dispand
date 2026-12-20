@@ -3,7 +3,11 @@ import { spawn } from "node:child_process";
 import { arch, platform } from "node:os";
 import { parseArgs } from "node:util";
 import { createInterface } from "node:readline/promises";
+import { hiddenInput } from "./hidden.ts";
 import { addRunner, Stop, type Io } from "./runner.ts";
+
+/** `deploy/runner/cloud-init.sh` as this release has it, put in by `build.ts`. */
+declare const CLOUD_INIT: string;
 
 const USAGE = `Usage: npx dispand [runner] [--server <your Dispand's address>] [--name <VM name>]
 
@@ -33,21 +37,7 @@ const io: Io = {
       rl.close();
     }
   },
-  askHidden: async (question) => {
-    // Echo off while it is typed: the key never shows on screen.
-    const rl = createInterface({ input: process.stdin, output: process.stdout, terminal: true });
-    const write = (rl as unknown as { _writeToOutput: (s: string) => void })._writeToOutput.bind(rl);
-    let asking = true;
-    (rl as unknown as { _writeToOutput: (s: string) => void })._writeToOutput = (s) => (asking ? write(s) : undefined);
-    try {
-      const answer = rl.question(question);
-      asking = false;
-      return (await answer).trim();
-    } finally {
-      process.stdout.write("\n");
-      rl.close();
-    }
-  },
+  askHidden: (question) => hiddenInput(process.stdin, process.stdout, question),
   open: async (url) => {
     spawn(platform() === "darwin" ? "open" : "xdg-open", [url], { stdio: "ignore" }).on("error", () => {});
   },
@@ -69,7 +59,7 @@ try {
   }
   const server = (values.server ?? (await io.ask("Your Dispand's address (https://…): "))).trim().replace(/\/+$/, "");
   if (!/^https?:\/\/[^\s/]+/.test(server)) throw new Stop(`${server || "No address"} isn't a Dispand address: it starts with https://.`);
-  await addRunner(io, { server, name: values.name ?? "dispand-runner", platform: platform(), arch: arch() });
+  await addRunner(io, { server, name: values.name ?? "dispand-runner", platform: platform(), arch: arch(), cloudInit: CLOUD_INIT });
 } catch (err) {
   if (!(err instanceof Stop)) throw err;
   console.error(err.message);

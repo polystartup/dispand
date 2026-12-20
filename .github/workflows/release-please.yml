@@ -83,7 +83,8 @@ jobs:
         with:
           ref: ${{ needs.release-please.outputs.sha }}
       - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
-      - run: pnpm install --frozen-lockfile --filter dispand
-      - run: pnpm --filter dispand run build
+      # By folder: the workspace root is named dispand too.
+      - run: pnpm install --frozen-lockfile --filter ./apps/cli
+      - run: pnpm --filter ./apps/cli run build
       - run: npm publish --provenance --access public
         working-directory: apps/cli
