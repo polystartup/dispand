@@ -1,29 +1,28 @@
-/* Design tokens: Porcelain light, charcoal dark, blue actions. Light by default, dark through
+/* Design tokens: Opal. Opaque surfaces for overlays, tinted paper for the workspace. Light by default, dark through
    prefers-color-scheme, and `data-theme` (set from the user menu) overrides both. */
 :root {
   color-scheme: light;
   --bg: #fafbfd;
-  --surface: #fafbfd;
-  --soft: #edf0f5;
-  --surface-hover: rgba(0, 0, 0, 0.05);
-  --surface-active: rgba(0, 0, 0, 0.08);
-  --fg: #292e36;
-  --muted: #5d6571;
-  --faint: #5d6571;
-  --line: #d6dae1;
-  --input: #78818d;
+  --surface: #ffffff;
+  --soft: #e9eef6;
+  --surface-hover: rgba(38, 48, 80, 0.06);
+  --surface-active: rgba(38, 48, 80, 0.1);
+  --fg: #242630;
+  --muted: #41485c;
+  --faint: #41485c;
+  --line: #dce0eb;
+  --input: #777f94;
   --selected: #dce5f4;
-  --accent: #3c518f;
+  --accent: #30456d;
   --spectrum: linear-gradient(90deg, #ba4555, #c87824, #c8ac35, #6d963e, #2e9792, #477ac1, #8056b1);
   --stem-left: #88ab49;
   --stem-right: #2e9792;
   --stem-vein: #316d52;
   --accent-fg: #ffffff;
-  --danger: #d70015;
-  --success: #1d7934;
-  /* Content sits on the canvas. Only floating surfaces cast a shadow. */
-  --shadow: 0 0 transparent;
-  --shadow-pop: 0 0 0 0.5px rgba(0, 0, 0, 0.08), 0 12px 40px rgba(0, 0, 0, 0.16);
+  --danger: #941c3c;
+  --success: #07543f;
+  --shadow: 0 12px 31px -10px rgba(63, 53, 89, 0.09), 0 1px 5px rgba(58, 55, 72, 0.04);
+  --shadow-pop: 0 15px 44px -10px rgba(31, 32, 63, 0.2), 0 2px 6px rgba(31, 32, 63, 0.06);
   --font: "Hanken Grotesk", system-ui, -apple-system, "Segoe UI", sans-serif;
 }
 
@@ -31,24 +30,24 @@
   :root:not([data-theme="light"]) {
     color-scheme: dark;
     --bg: #1c1c1e;
-    --surface: #1c1c1e;
-    --soft: #29292d;
+    --surface: #282b3c;
+    --soft: #33374b;
     --surface-hover: rgba(255, 255, 255, 0.07);
     --surface-active: rgba(255, 255, 255, 0.11);
-    --fg: #f2f2f4;
-    --muted: #b7b7bd;
-    --faint: #b7b7bd;
-    --line: #45454c;
-    --input: #85858e;
+    --fg: #f7f6fe;
+    --muted: #c7c9dc;
+    --faint: #c7c9dc;
+    --line: #43485e;
+    --input: #9199b4;
     --selected: #334b6b;
-    --accent: #b5c7f5;
+    --accent: #d1cdf8;
     --spectrum: linear-gradient(90deg, #de8490, #dca262, #cfc47d, #a3bd7a, #7fbbb4, #91ade1, #baa0d5);
     --stem-left: #a3bd7a;
     --stem-right: #7fbbb4;
     --stem-vein: #588f72;
-    --accent-fg: #172744;
-    --danger: #ff453a;
-    --success: #30d158;
+    --accent-fg: #151928;
+    --danger: #ffacbb;
+    --success: #7cdfba;
     --shadow-pop: 0 0 0 0.5px rgba(255, 255, 255, 0.12), 0 12px 40px rgba(0, 0, 0, 0.6);
   }
 }
@@ -56,24 +55,24 @@
 :root[data-theme="dark"] {
   color-scheme: dark;
   --bg: #1c1c1e;
-  --surface: #1c1c1e;
-  --soft: #29292d;
+  --surface: #282b3c;
+  --soft: #33374b;
   --surface-hover: rgba(255, 255, 255, 0.07);
   --surface-active: rgba(255, 255, 255, 0.11);
-  --fg: #f2f2f4;
-  --muted: #b7b7bd;
-  --faint: #b7b7bd;
-  --line: #45454c;
-  --input: #85858e;
+  --fg: #f7f6fe;
+  --muted: #c7c9dc;
+  --faint: #c7c9dc;
+  --line: #43485e;
+  --input: #9199b4;
   --selected: #334b6b;
-  --accent: #b5c7f5;
+  --accent: #d1cdf8;
   --spectrum: linear-gradient(90deg, #de8490, #dca262, #cfc47d, #a3bd7a, #7fbbb4, #91ade1, #baa0d5);
   --stem-left: #a3bd7a;
   --stem-right: #7fbbb4;
   --stem-vein: #588f72;
-  --accent-fg: #172744;
-  --danger: #ff453a;
-  --success: #30d158;
+  --accent-fg: #151928;
+  --danger: #ffacbb;
+  --success: #7cdfba;
   --shadow-pop: 0 0 0 0.5px rgba(255, 255, 255, 0.12), 0 12px 40px rgba(0, 0, 0, 0.6);
 }
 
@@ -90,6 +89,8 @@
   --color-accent: var(--accent);
   --color-accent-fg: var(--accent-fg);
   --color-danger: var(--danger);
+  --color-warning: light-dark(#723700, #ffca88);
+  --color-stripe: light-dark(#f5f7fb, #222536);
   --color-success: var(--success);
   /* names the shadcn/ui components use */
   --color-background: var(--bg);
@@ -100,8 +101,8 @@
   --color-muted-foreground: var(--muted);
   --color-secondary: var(--surface-active);
   --color-secondary-foreground: var(--fg);
-  --color-primary: var(--accent);
-  --color-primary-foreground: var(--accent-fg);
+  --color-primary: light-dark(#242a39, #e0e9fa);
+  --color-primary-foreground: light-dark(#ffffff, #151928);
   --color-input: var(--input);
   --color-selected: var(--selected);
   --color-destructive: var(--danger);
@@ -110,6 +111,11 @@
   --shadow-card: var(--shadow);
   --shadow-pop: var(--shadow-pop);
   --font-sans: var(--font);
+  --font-heading: "Sora", var(--font);
+  --color-paper: light-dark(rgba(255, 255, 255, 0.9), #343746);
+  --color-row: light-dark(rgba(255, 255, 255, 0.55), rgba(255, 255, 255, 0.045));
+  --color-composer: light-dark(#ffffff, #34394c);
+  --shadow-composer: 0 20px 52px -13px rgba(30, 36, 67, 0.17), 0 3px 12px -4px rgba(57, 62, 87, 0.08);
 }
 
 html,

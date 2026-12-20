@@ -2,6 +2,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
+import { SaveButton } from "@/components/ui/save";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
 import { orpc } from "../../lib/api.ts";
@@ -66,9 +67,9 @@ function ProfileForm({ onDone }: { onDone: () => void }) {
         <DialogClose asChild>
           <Button variant="outline">{t("common:actions.cancel")}</Button>
         </DialogClose>
-        <Button disabled={!current.data || tooLong || save.isPending} onClick={() => save.mutate({ description: value })}>
+        <SaveButton type="button" pending={save.isPending} disabled={!current.data || tooLong} onClick={() => save.mutate({ description: value })}>
           {t("common:actions.save")}
-        </Button>
+        </SaveButton>
       </div>
     </>
   );

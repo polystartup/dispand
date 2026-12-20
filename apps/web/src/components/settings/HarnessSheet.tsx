@@ -5,6 +5,7 @@ import type { TFunction } from "i18next";
 import { useId, useState, type ComponentProps } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
+import { SaveButton } from "@/components/ui/save";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
@@ -304,9 +305,9 @@ function CliHarnessForm({ harness, runners, runnerId: connected, runId, step, se
             </p>
           )}
           <div className="flex items-center gap-2 pt-1">
-            <Button type="submit" disabled={busy || !name.trim() || !canSave}>
+            <SaveButton pending={busy} disabled={busy || !name.trim() || !canSave}>
               {harness ? t("sheet.save") : t("sheet.create")}
-            </Button>
+            </SaveButton>
             <Button type="button" variant="ghost" onClick={onClose}>
               {t("sheet.cancel")}
             </Button>

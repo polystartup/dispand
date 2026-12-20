@@ -67,9 +67,9 @@
       }
     },
     "cliNotReported": "{{runner}} n’a pas signalé {{cli}}.",
-    "cliTooOld": "{{cli}} {{version}} est trop ancien pour exécuter des Jobs ou des conversations : mettez-le à jour en version {{min}} ou ultérieure sur {{runner}}, puis actualisez les CLI dans les paramètres du runner.",
+    "cliTooOld": "{{cli}} {{version}} est trop ancien pour exécuter des Jobs ou des conversations : mettez-le à jour en version {{min}} ou ultérieure sur {{runner}}, puis actualisez les CLI dans Harnais › Runners.",
     "codexSignedIn": "Codex {{version}}, connecté.",
-    "codexSignedOut": "Codex {{version}}. Non connecté : lancez `codex login` sur {{runner}}, puis actualisez les CLI dans les paramètres du runner.",
+    "codexSignedOut": "Codex {{version}}. Non connecté : lancez `codex login` sur {{runner}}, puis actualisez les CLI dans Harnais › Runners.",
     "saveFailed": "Impossible d’enregistrer le harnais. Vérifiez les détails et réessayez.",
     "inUse": "Un agent utilise ce harnais. Supprimez ou déplacez d’abord l’agent.",
     "deleteFailed": "Impossible de supprimer le harnais.",
@@ -428,5 +428,22 @@
     "toolsHere": "Outils encore sur ce runner : {{names}}. Déplacez à nouveau quand ce qui les retient sera fini.",
     "abandon": "Déplacer {{name}} quand même, en abandonnant le parcours de son relevé et ses éléments en attente",
     "abandoned": "Le parcours du relevé de {{name}} et ses éléments en attente ont été abandonnés."
+  },
+  "planLimits": {
+    "label": "Forfait :",
+    "fiveHour": "5 heures",
+    "weekly": "Semaine",
+    "hours_one": "{{count}} heure",
+    "hours_other": "{{count}} heures",
+    "days_one": "{{count}} jour",
+    "days_other": "{{count}} jours",
+    "minutes_one": "{{count}} minute",
+    "minutes_other": "{{count}} minutes",
+    "ofModel": "{{window}} · {{model}}",
+    "used": "{{percent}} utilisé",
+    "usedResets": "{{percent}} utilisé, remis à zéro {{when}}",
+    "wasReset": "remis à zéro à {{time}}",
+    "reached": "Limite atteinte",
+    "asOf": "mis à jour {{when}}"
   }
 }

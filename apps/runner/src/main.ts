@@ -580,6 +580,7 @@ async function run(args: string[]) {
     skills: { server: config.server, token, stateDir: ownState, pluginServersDir: sharedState },
     codexCopies,
     personal: { checks: grantChecks, credential },
+    planLimits: (harness, limits) => conn.reply({ type: "plan.limits", harness, limits }),
   });
   // Stopping (within 10 s, well inside systemd's stop timeout): live CLIs are
   // aborted without errors, so Dispand resumes them once the runner is back.

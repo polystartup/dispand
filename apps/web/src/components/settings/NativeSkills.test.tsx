@@ -40,6 +40,7 @@ const runner = {
   runnerUpdate: "unavailable" as const,
   clis: {},
   tools: [],
+  planLimits: {},
   lastSeenAt: null,
 };
 const target: NonNullable<Native["targets"]>[number] = { harness: "codex", available: true, add: true, remove: true };

@@ -2,6 +2,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
+import { SaveButton } from "@/components/ui/save";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { orpc } from "../../lib/api.ts";
 import { selectClass } from "./NewFieldPopover.tsx";
@@ -74,18 +75,13 @@ export function PrimitiveDialog({
             )}
           </>
         )}
-        {save.error && (
-          <p role="alert" className="text-[13px] text-danger">
-            {save.error.message}
-          </p>
-        )}
         <div className="flex justify-end gap-2">
           <Button variant="ghost" onClick={() => onOpenChange(false)}>
             {t("primitive.cancel")}
           </Button>
-          <Button disabled={save.isPending} onClick={submit}>
+          <SaveButton type="button" mutation={save} onClick={submit}>
             {t("primitive.save")}
-          </Button>
+          </SaveButton>
         </div>
       </DialogContent>
     </Dialog>

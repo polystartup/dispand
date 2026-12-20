@@ -1,7 +1,7 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Button } from "@/components/ui/button";
+import { SaveButton } from "@/components/ui/save";
 import { Input } from "@/components/ui/input";
 import { orpc } from "../../lib/api.ts";
 import { useFormat } from "../../lib/format.ts";
@@ -40,17 +40,12 @@ export function FilesLimitSetting({ owns }: { owns: boolean }) {
           </label>
           <Input id="files-limit-mib" type="number" min={1} value={value} onChange={(e) => setTyped(e.target.value)} aria-invalid={!valid} className="w-32" />
           <span className="text-[13px] text-muted">{t("filesLimit.after")}</span>
-          <Button type="submit" variant="outline" disabled={!valid || n === current.data.mib || save.isPending}>
+          <SaveButton mutation={save} variant="outline" disabled={!valid || n === current.data.mib}>
             {t("filesLimit.save")}
-          </Button>
+          </SaveButton>
           {!valid && (
             <p role="alert" className="w-full text-[13px] text-danger">
               {t("filesLimit.range", { min: format.number(1) })}
-            </p>
-          )}
-          {save.error && (
-            <p role="alert" className="w-full text-[13px] text-danger">
-              {save.error.message}
             </p>
           )}
         </form>

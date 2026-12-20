@@ -17,9 +17,9 @@ test("dark: applies exactly where the dark tokens do: the user menu's choice, el
   // The destructive button's own `dark:` utility: Tailwind's scan of the app reads tests too, so a
   // class only this test used would ship in the app's stylesheet.
   const style = document.head.appendChild(document.createElement("style"));
-  style.textContent = css.build(["dark:bg-destructive/60"]);
+  style.textContent = css.build(["dark:text-primary-foreground"]);
   const probe = document.body.appendChild(document.createElement("p"));
-  probe.className = "dark:bg-destructive/60";
+  probe.className = "dark:text-primary-foreground";
   const root = document.documentElement;
   const dark: string[] = [];
   for (const system of ["light", "dark"]) {
@@ -32,7 +32,7 @@ test("dark: applies exactly where the dark tokens do: the user menu's choice, el
       if (choice) root.dataset.theme = choice;
       else delete root.dataset.theme;
       const tokensDark = rules.some((r) => r.style.getPropertyValue("color-scheme") === "dark" && root.matches(r.selectorText));
-      const variantDark = rules.some((r) => r.style.getPropertyValue("background-color") !== "" && probe.matches(r.selectorText));
+      const variantDark = rules.some((r) => r.style.getPropertyValue("color") !== "" && probe.matches(r.selectorText));
       expect({ state, variantDark }).toEqual({ state, variantDark: tokensDark });
       if (tokensDark) dark.push(state);
     }

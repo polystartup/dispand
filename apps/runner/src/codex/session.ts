@@ -23,6 +23,7 @@ import {
   type ToolArg,
   toolArgs,
   TOOL_TEXTS,
+  type PlanLimits,
 } from "@dispand/runner-protocol";
 import { CODEX_DENIAL_UNSUPPORTED, nativePermissions, nativeRuleForCall } from "../native-permissions.ts";
 import { codexDenied, codexDeniedEdit, sandboxDenied } from "../boundary.ts";
@@ -53,6 +54,7 @@ import type { Turn } from "./protocol/v2/Turn.ts";
 import { CodexRpc } from "./rpc.ts";
 import { failure, Told } from "../failure.ts";
 import { codexUsage } from "../usage.ts";
+import { codexPlanLimits } from "../plan-limits.ts";
 
 export type CodexSessionStart = Extract<SessionStart, { harness: "codex" }>;
 
@@ -67,6 +69,8 @@ export type CodexDeps = {
   modelBaseUrl?: string;
   /** A personal session's only model route: the supervisor's relay for its grant and the grant's token, which attaches the credential (`personal.ts`). */
   subscriptionRelay?: { url: string; grant: string };
+  /** Takes Codex's plan limits after each turn (`plan-limits.ts`), null on a key login. Never given a personal session. */
+  planLimits?: (limits: PlanLimits | null) => void;
   /** A sandboxed session's tools, connected by the supervisor: offered as dynamic tools, each call decided by the broker. */
   sessionTools?: SessionTools;
   /** Its environment, from `codexEnv`. */
@@ -1054,6 +1058,21 @@ export function startCodexSession(start: CodexSessionStart, cwd: string, session
   /** Questions about server requests, withdrawn when Codex resolves the request itself. */
   const requestAborts = new Map<RequestId, AbortController>();
 
+  /**
+   * The plan limits Codex learns with each model response (`account/rateLimits/updated`), for the machine's own login
+   * only: a personal session's are its subscriber's. Only Codex's own bucket: another names a model's. A key login clears them.
+   */
+  const reportLimits = deps.subscriptionRelay ? undefined : deps.planLimits;
+  function planLimitsUpdated(n: ServerNotification) {
+    if (!reportLimits || !plan || n.method !== "account/rateLimits/updated") return;
+    // Read as untyped: a shape this Codex doesn't send reports nothing, never throwing into the stdout listener all sessions share.
+    const rateLimits = (n.params as Partial<typeof n.params> | undefined)?.rateLimits;
+    if (!rateLimits || (rateLimits.limitId ?? "codex") !== "codex" || (!rateLimits.primary && !rateLimits.secondary && !rateLimits.rateLimitReachedType))
+      return;
+    // Sparse: the runner keeps what was last reported of a window it leaves out (`Sessions`).
+    reportLimits(codexPlanLimits({ rateLimits, ordinaryUsageAllowed: null }));
+  }
+
   function finish(event: HarnessEvent) {
     try {
       emit(event);
@@ -1112,7 +1131,10 @@ export function startCodexSession(start: CodexSessionStart, cwd: string, session
     try {
       const codex = await CodexRpc.spawn(deps.codexPath, { ...(deps.env ?? process.env), ...deps.mcp?.env }, cwd, stopCodex.signal, deps.launch);
       state.rpc = codex;
-      codex.onNotification(notifications.receive);
+      codex.onNotification((n) => {
+        planLimitsUpdated(n);
+        notifications.receive(n);
+      });
       codex.onServerRequest(requests);
       // Before any turn: its calls are reported with the right login.
       plan ||= await chatGptLogin(codex);
@@ -1122,6 +1144,7 @@ export function startCodexSession(start: CodexSessionStart, cwd: string, session
       state.threadId = thread.opening;
       // A ChatGPT account pays for OpenAI's own provider only: another provider (a key's) is billed per call.
       if (thread.provider !== "openai") plan = !!deps.subscriptionRelay;
+      if (!plan) reportLimits?.(null);
       usage.opened(thread.opening, thread.model, !start.resumeCliSessionId);
       if (!start.resumeCliSessionId) usage.sent(start.systemPrompt);
       // Until the owner's first message comes, the chat waits between turns, like after any turn.

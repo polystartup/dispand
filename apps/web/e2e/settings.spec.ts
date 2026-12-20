@@ -123,9 +123,14 @@ test("a runner pairs, a harness goes online and an agent is created", async ({ p
   await page.setViewportSize({ width: 360, height: 740 });
   const top = () => page.getByLabel("Name").evaluate((el) => el.getBoundingClientRect().top + window.scrollY);
   const before = await top();
-  await page.getByRole("button", { name: "Save" }).click();
+  const save = page.getByRole("button", { name: "Save" });
+  await save.click();
   await expect(page.getByText("Agent saved.")).toBeVisible();
   expect(await top()).toBe(before);
+  // The banner is at the top of a long form: the outcome is also beside the button the person pressed, in view.
+  const saved = save.locator("xpath=..").getByText("Saved", { exact: true });
+  await expect(saved).toBeVisible();
+  await expect(saved).toBeInViewport();
   // Starting Stem on a first launch is custom-setup.spec.ts's: here it may already run (`stem()`).
 });
 

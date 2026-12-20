@@ -588,3 +588,35 @@ test("Spending tables › a failed read of the month or the prices is said, and 
   expect((await screen.findByRole("alert")).textContent).toBe("Couldn't load all of this page. Reload it to try again.");
   expect(screen.getByRole("heading", { name: "This workspace" })).toBeTruthy();
 });
+
+test("Plan limits › each runner's CLI plan, the harnesses on it, each window's use and reset; none without a report", async () => {
+  const { runnerRow, cliHarness } = await import("../test/fixtures.ts");
+  const now = Date.now();
+  fake.runners.list.mockResolvedValue([
+    {
+      ...runnerRow({ name: "Workstation" }),
+      planLimits: {
+        codex: {
+          windows: [{ minutes: 10080, usedPercent: 92, resetsAt: now + 3 * 3_600_000 + 60_000 }],
+          reached: true,
+          reportedAt: new Date(now - 5 * 60_000).toISOString(),
+        },
+      },
+    },
+  ]);
+  fake.harnesses.list.mockResolvedValue([{ ...cliHarness({ name: "Codex builder", runnerId: "runner_1" }), kind: "codex" } as never]);
+  open(spendingOf(), "member");
+  expect(await screen.findByRole("heading", { name: "Codex on Workstation" })).toBeTruthy();
+  expect(screen.getByText("Used by Codex builder · updated 5 minutes ago")).toBeTruthy();
+  expect(screen.getByText("Limit reached: the CLI refuses work on this plan until a window resets.")).toBeTruthy();
+  expect(await tableRows("Codex on Workstation")).toEqual([["Weekly", "92%", "in 3 hours"]]);
+});
+
+test("Plan limits › no section when no runner reported a plan", async () => {
+  const { runnerRow } = await import("../test/fixtures.ts");
+  fake.runners.list.mockResolvedValue([runnerRow()]);
+  open(spendingOf());
+  await screen.findByRole("heading", { name: "This workspace" });
+  await vi.waitFor(() => expect(fake.runners.list).toHaveBeenCalled());
+  expect(screen.queryByRole("heading", { name: "Plan limits" })).toBeNull();
+});

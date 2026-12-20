@@ -2,6 +2,7 @@ import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
+import { SaveButton } from "@/components/ui/save";
 import { Input } from "@/components/ui/input";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Overridden } from "../settings/Overridden.tsx";
@@ -269,9 +270,9 @@ export function TriggerSheet({ agentId, trigger, onClose }: Props) {
             </p>
           )}
           <div className="flex items-center justify-between gap-3">
-            <Button type="submit" disabled={busy}>
+            <SaveButton pending={busy} disabled={busy}>
               {trigger ? t("sheet.save") : t("sheet.createButton")}
-            </Button>
+            </SaveButton>
             {trigger && !trigger.plugin && (
               <Button type="button" variant="ghost" className="text-danger" disabled={busy} onClick={() => remove.mutate({ id: trigger.id })}>
                 {t("sheet.delete")}

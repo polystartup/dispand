@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { useFormat } from "../../lib/format.ts";
 import { Button } from "@/components/ui/button";
+import { SaveButton } from "@/components/ui/save";
 import { Input } from "@/components/ui/input";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import type { api } from "../../lib/api.ts";
@@ -135,9 +136,9 @@ function InstallHttp({ entry, onInstalled }: { entry: Extract<Entry, { kind: "ht
           {error}
         </p>
       )}
-      <Button type="submit" disabled={install.isPending || !name.trim()}>
+      <SaveButton pending={install.isPending} disabled={!name.trim()}>
         {t("catalog.install")}
-      </Button>
+      </SaveButton>
     </form>
   );
 }

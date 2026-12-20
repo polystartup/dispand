@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import { PageHeader } from "../components/Placeholder.tsx";
 import { Budgets, JobLimits } from "../components/spending/BudgetTables.tsx";
 import { ByAgent, ByModel } from "../components/spending/Breakdowns.tsx";
+import { PlanLimits } from "../components/spending/PlanLimits.tsx";
 import { Prices } from "../components/spending/Prices.tsx";
 import { ThisMonth } from "../components/spending/ThisMonth.tsx";
 import { ThisWorkspace, TimeZoneAsk } from "../components/spending/ThisWorkspace.tsx";
@@ -45,6 +46,7 @@ function Spending() {
               <JobLimits limits={month.data.jobLimits} />
             </>
           )}
+          <PlanLimits />
           <ThisWorkspace spending={spending.data} manages={manages} />
           {prices.data && <Prices prices={prices.data} manages={manages} />}
         </div>

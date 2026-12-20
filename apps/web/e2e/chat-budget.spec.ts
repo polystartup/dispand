@@ -1,12 +1,11 @@
-import AxeBuilder from "@axe-core/playwright";
 import { expect as baseExpect, test } from "@playwright/test";
+import { axeViolations } from "./axe.ts";
 import { startFakeModel } from "./fake-model.ts";
 import { rpc } from "./fixtures.ts";
 import { openApp } from "./session.ts";
 
 const WAIT_MS = 20_000;
 const expect = baseExpect.configure({ timeout: WAIT_MS });
-const WCAG = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
 
 // The main project's owner and workspace are every spec's: what this one makes, it removes, and its
 // calls cost cents, far from the workspace's monthly budget.
@@ -78,15 +77,7 @@ test("a chat paused at its agent's budget says why, and a manager's top-up on a 
       return f.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
     });
     baseExpect(box.width).toBeGreaterThanOrEqual(form - 1);
-    await page.evaluate(() =>
-      Promise.all(
-        document
-          .getAnimations()
-          .filter((a) => a instanceof CSSTransition)
-          .map((a) => a.finished),
-      ),
-    );
-    baseExpect((await new AxeBuilder({ page }).include('[aria-label="Budgeted chat"]').withTags(WCAG).analyze()).violations).toEqual([]);
+    baseExpect(await axeViolations(page, '[aria-label="Budgeted chat"]')).toEqual([]);
 
     await page.screenshot({ path: test.info().outputPath("chat-budget-paused-phone.png"), fullPage: true });
     model.script(() => ({ text: "Second answer." }));

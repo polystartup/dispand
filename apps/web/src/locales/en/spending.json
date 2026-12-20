@@ -148,5 +148,15 @@
       "doneList": "Dropped {{list}}.",
       "failed": "Couldn't drop these items. Try again."
     }
+  },
+  "planLimits": {
+    "title": "Plan limits",
+    "text": "How much of each Claude or ChatGPT subscription's usage windows your CLI harnesses have used, as their runner last saw it. When a window is used up, the CLI refuses work until it resets.",
+    "account": "{{cli}} on {{runner}}",
+    "usedBy": "Used by {{names}}",
+    "reached": "Limit reached: the CLI refuses work on this plan until a window resets.",
+    "window": "Window",
+    "used": "Used",
+    "resets": "Resets"
   }
 }

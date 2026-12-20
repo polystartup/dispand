@@ -43,6 +43,7 @@ export const runnerRow = (
   lastSeenAt: null,
   clis: { sandboxed: true },
   tools: [],
+  planLimits: {},
   ...given,
 });
 

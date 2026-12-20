@@ -2,6 +2,8 @@
   "actions": {
     "cancel": "Annuler",
     "save": "Enregistrer",
+    "saving": "Enregistrement…",
+    "saved": "Enregistré",
     "close": "Fermer"
   },
   "errors": {

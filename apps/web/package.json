@@ -39,6 +39,7 @@
     "@dispand/domain": "workspace:*",
     "@electric-sql/pglite": "^0.5.17",
     "@fontsource-variable/hanken-grotesk": "^5.3.1",
+    "@fontsource-variable/sora": "^5.3.1",
     "@opentelemetry/api": "1.10.0",
     "@opentelemetry/instrumentation": "0.302.0",
     "@opentelemetry/instrumentation-http": "0.302.0",

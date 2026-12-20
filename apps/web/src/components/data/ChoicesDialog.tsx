@@ -4,6 +4,7 @@ import { Plus, X } from "lucide-react";
 import { type SubmitEvent, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
+import { SaveButton } from "@/components/ui/save";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { orpc } from "../../lib/api.ts";
@@ -89,18 +90,13 @@ export function ChoicesDialog({ field, onClose, onDone }: { field: FieldSchema; 
               {t("choices.removed", { names: removed.map((c) => `“${c.label}”`).join(", ") })}
             </p>
           )}
-          {save.error && (
-            <p role="alert" className="text-[13px] text-danger">
-              {save.error.message}
-            </p>
-          )}
           <div className="flex justify-end gap-2">
             <Button type="button" variant="ghost" onClick={onClose}>
               {t("fieldMenu.cancel")}
             </Button>
-            <Button type="submit" disabled={save.isPending || invalid || unchanged}>
+            <SaveButton mutation={save} disabled={invalid || unchanged}>
               {t("choices.save")}
-            </Button>
+            </SaveButton>
           </div>
         </form>
       </DialogContent>

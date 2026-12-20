@@ -61,6 +61,7 @@ export async function workspaceRunners(context: { db: Db; hub: RunnerHub; auth: 
       // The MCP servers in its own config, for runner tools.
       tools: runnersTable.tools,
       protocolVersion: runnersTable.protocolVersion,
+      planLimits: runnersTable.planLimits,
     })
     .from(runnersTable)
     .where(and(eq(runnersTable.workspaceId, context.access.workspaceId), isNull(runnersTable.revokedAt)))

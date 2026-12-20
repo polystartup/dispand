@@ -9,6 +9,7 @@ import { FilesLimitSetting } from "../components/settings/FilesLimitSetting.tsx"
 import { StrictPermissions } from "../components/settings/StrictPermissions.tsx";
 import { HarnessLimits } from "../components/settings/HarnessLimits.tsx";
 import { NativeWorkspaceSkills } from "../components/settings/NativeSkills.tsx";
+import { PlanLimitsLine } from "../components/settings/PlanLimits.tsx";
 import { cliVersion, HarnessSheet, harnessTabs, type Harness } from "../components/settings/HarnessSheet.tsx";
 import { Empty, List, NextStep, OutdatedRunners, StatusDot } from "../components/settings/parts.tsx";
 import { Tabs } from "../components/settings/Tabs.tsx";
@@ -117,6 +118,7 @@ function Harnesses() {
                   </span>
                   <StatusDot status={runner?.status ?? "offline"} />
                 </button>
+                <PlanLimitsLine runner={runner} kind={h.kind} />
                 <NativeWorkspaceSkills harness={h} runner={runner} />
               </li>
             );

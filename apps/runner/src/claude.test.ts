@@ -2708,6 +2708,45 @@ test("claude › each call is reported before the turn's end, under the login th
   }
 });
 
+test("claude › each turn, the plan's limits go out on a plan login, none on a key's", async () => {
+  const usage = {
+    rate_limits_available: true,
+    rate_limits: { seven_day: { utilization: 24, resets_at: "2026-12-25T22:00:00Z" }, five_hour: null },
+  };
+  const allowed = { type: "rate_limit_event", rate_limit_info: { status: "allowed", rateLimitType: "seven_day" } } as SDKMessage;
+  const rejected = { type: "rate_limit_event", rate_limit_info: { status: "rejected", rateLimitType: "seven_day" } } as SDKMessage;
+  const reports = async (account: Record<string, unknown>, source: string, deps: ClaudeDeps = {}) => {
+    const fake = fakeQuery(
+      async function* ({ next }) {
+        await next();
+        yield initFrom(source);
+        yield allowed;
+        yield rejected;
+        yield* threeCalls;
+        await next();
+      },
+      { account },
+    );
+    const asked = vi.fn(async () => usage);
+    const q = ((args: never) =>
+      Object.assign(fake.query(args), { usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET: asked })) as unknown as typeof query;
+    const planLimits = vi.fn();
+    const { session } = run(job, q, undefined, { planLimits, ...deps });
+    await session.done;
+    await vi.waitFor(() => expect(planLimits).toHaveBeenCalled());
+    return { planLimits, asked };
+  };
+  const plan = await reports(PLAN, "none");
+  // Read at the turn's first word, and again when a later request is refused: the latest read's word stands.
+  await vi.waitFor(() => expect(plan.planLimits.mock.lastCall?.[0]?.reached).toBe(true));
+  expect(plan.planLimits).toHaveBeenCalledWith({ windows: [{ minutes: 10080, usedPercent: 24, resetsAt: Date.parse("2026-12-25T22:00:00Z") }], reached: true });
+  expect(plan.asked).toHaveBeenCalledTimes(2);
+  expect(plan.asked).toHaveBeenCalledWith({ skipBehaviors: true });
+  const key = await reports(PLAN, "ANTHROPIC_API_KEY");
+  expect(key.planLimits).toHaveBeenCalledWith(null);
+  expect(key.asked).not.toHaveBeenCalled();
+});
+
 test("claude › the calls a turn's residual sums are those of its subagent the session saw (#785)", async () => {
   const fake = fakeQuery(async function* ({ next }) {
     await next();

@@ -4,6 +4,7 @@ import { Plus } from "lucide-react";
 import { type SubmitEvent, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
+import { SaveButton } from "@/components/ui/save";
 import { Input } from "@/components/ui/input";
 import { Empty, List } from "../components/settings/parts.tsx";
 import { DataTabs } from "../components/settings/ResourceTabs.tsx";
@@ -45,9 +46,9 @@ function Tables() {
         autoFocus
         className="w-56"
       />
-      <Button type="submit" disabled={create.isPending || name.trim() === ""}>
+      <SaveButton mutation={create} disabled={name.trim() === ""}>
         {t("tables.create")}
-      </Button>
+      </SaveButton>
     </form>
   ) : (
     <Button onClick={() => setNaming(true)}>
@@ -62,11 +63,6 @@ function Tables() {
         <PageHeader title={t("tables.title")} subtitle={t("tables.subtitle")} />
         {tables.data && tables.data.length > 0 && newTable}
       </div>
-      {create.error && (
-        <p role="alert" className="mb-4 text-[14px] text-danger">
-          {create.error.message}
-        </p>
-      )}
       {tables.error && (
         <p role="alert" className="text-[14px] text-danger">
           {t("tables.failed")}

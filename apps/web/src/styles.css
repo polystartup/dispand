@@ -31,6 +31,39 @@
   src: url("@fontsource-variable/hanken-grotesk/files/hanken-grotesk-latin-wght-italic.woff2") format("woff2");
 }
 
+@font-face {
+  font-family: "Sora";
+  font-style: normal;
+  font-weight: 100 800;
+  font-display: swap;
+  src: url("@fontsource-variable/sora/files/sora-latin-wght-normal.woff2") format("woff2");
+}
+
+/* One stationary backdrop behind navigation and work. The center stays quiet for text.
+   Full-page conversations cover the shell, so they paint the same backdrop themselves. */
+body::before,
+[data-workspace-canvas] {
+  --paper: light-dark(#fbfbfd, #1b1d2b);
+  background:
+    radial-gradient(ellipse 53% 63% at 56% 44%, var(--paper) 17%, transparent 93%),
+    radial-gradient(ellipse 32% 51% at 1% 17%, light-dark(#ffcdbd, #603b33), transparent 73%),
+    radial-gradient(ellipse 33% 48% at 14% 0%, light-dark(#ffe8ac, #504729), transparent 75%),
+    radial-gradient(ellipse 37% 40% at 42% -5%, light-dark(#e0f3ae, #38482e), transparent 71%),
+    radial-gradient(ellipse 30% 43% at 76% -6%, light-dark(#a1f2eb, #194b4c), transparent 78%),
+    radial-gradient(ellipse 25% 63% at 108% 22%, light-dark(#98cdfd, #233e60), transparent 84%),
+    radial-gradient(ellipse 37% 60% at 102% 96%, light-dark(#c9b6fc, #403458), transparent 74%),
+    radial-gradient(ellipse 40% 40% at 48% 109%, light-dark(#badbff, #2d4363), transparent 80%),
+    radial-gradient(ellipse 27% 56% at 1% 84%, light-dark(#edcbf7, #493552), transparent 80%), var(--paper);
+}
+
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+}
+
 /* The brand header owns the spectrum; it stays still while work runs. */
 .spectrum-header::after {
   content: "";

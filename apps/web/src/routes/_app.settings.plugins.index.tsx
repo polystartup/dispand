@@ -6,6 +6,7 @@ import { useDeferredValue, useEffect, useId, useRef, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { z } from "zod";
 import { Button } from "@/components/ui/button";
+import { SaveButton } from "@/components/ui/save";
 import { Input } from "@/components/ui/input";
 import { List } from "../components/settings/parts.tsx";
 import { PluginInstallSheet } from "../components/settings/PluginInstallSheet.tsx";
@@ -240,9 +241,9 @@ function Marketplaces({ link }: { link?: { source: string; kind: Kind } }) {
           maxLength={2000}
           className="h-9 min-w-0 flex-1 basis-64 rounded-lg bg-surface text-[14px]"
         />
-        <Button type="submit" disabled={add.isPending || !url.trim()}>
+        <SaveButton pending={add.isPending} disabled={!url.trim()}>
           {add.isPending ? t("markets.adding") : kind === "git" ? t("markets.addGit") : t("markets.addSite")}
-        </Button>
+        </SaveButton>
       </form>
       {error && (
         <p role="alert" className="text-[13px] text-danger">

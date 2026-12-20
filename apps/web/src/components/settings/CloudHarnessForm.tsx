@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
+import { SaveButton } from "@/components/ui/save";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
@@ -266,9 +267,9 @@ export function CloudHarnessForm({ harness, preset, onClose, onSaved }: Props) {
         </p>
       )}
       <div className="flex items-center gap-2 pt-1">
-        <Button type="submit" disabled={busy}>
+        <SaveButton pending={busy} disabled={busy}>
           {harness ? t("sheet.save") : t("sheet.create")}
-        </Button>
+        </SaveButton>
         <Button type="button" variant="ghost" onClick={onClose}>
           {t("sheet.cancel")}
         </Button>

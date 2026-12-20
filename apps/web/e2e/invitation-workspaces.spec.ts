@@ -1,5 +1,5 @@
-import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
+import { axeViolations } from "./axe.ts";
 import { rpc } from "./fixtures.ts";
 import { hydrated } from "./hydrated.ts";
 import { accountMenu, signIn } from "./session.ts";
@@ -10,7 +10,6 @@ import { accountMenu, signIn } from "./session.ts";
 const BASE = "http://localhost:3107";
 test.use({ baseURL: BASE });
 
-const WCAG = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
 const owner = { name: "Ada", email: "ada@example.com", password: "correct horse battery" };
 const recipient = { name: "Kim", email: "kim@example.test", password: "kim's own password" };
 type Workspace = { organizationId: string; workspaceId: string; name: string };
@@ -43,7 +42,7 @@ test("the owner invites a new person to two workspaces with a role in each, and 
   // This workspace is preselected as Member; Finance is added as Manager.
   await expect(dialog.getByLabel("Engineering")).toHaveValue("member");
   await dialog.getByLabel("Finance").selectOption("manager");
-  expect((await new AxeBuilder({ page }).include('[role="dialog"]').withTags(WCAG).analyze()).violations).toEqual([]);
+  expect(await axeViolations(page, '[role="dialog"]')).toEqual([]);
   await shot(page, "invite-several");
   await dialog.getByRole("button", { name: "Create link" }).click();
   const link = await page.getByRole("textbox", { name: "Invitation link" }).inputValue();
@@ -63,7 +62,7 @@ test("the owner invites a new person to two workspaces with a role in each, and 
     const workspaces = kim.getByRole("definition").filter({ has: kim.getByRole("list") });
     await expect(workspaces.getByRole("listitem")).toHaveText(["Engineering · Member", "Finance · Manager"]);
     await expect(kim.getByText("Ada", { exact: true })).toBeVisible();
-    expect((await new AxeBuilder({ page: kim }).withTags(WCAG).analyze()).violations).toEqual([]);
+    expect(await axeViolations(kim)).toEqual([]);
     await shot(kim, "invitation-several");
     await kim.getByLabel("Name").fill(recipient.name);
     await kim.getByLabel("Password").fill(recipient.password);
@@ -78,7 +77,7 @@ test("the owner invites a new person to two workspaces with a role in each, and 
     await menu.getByRole("menuitem", { name: "Workspace Engineering, switch workspace" }).click();
     const picker = kim.getByRole("dialog", { name: "Switch workspace" });
     await expect(picker.getByRole("button", { name: "Engineering" })).toHaveAttribute("aria-current", "true");
-    expect((await new AxeBuilder({ page: kim }).include('[role="dialog"]').withTags(WCAG).analyze()).violations).toEqual([]);
+    expect(await axeViolations(kim, '[role="dialog"]')).toEqual([]);
     const saved = kim.waitForResponse(
       (res) => res.url().endsWith("/api/auth/update-user") && res.ok() && res.request().postData()!.includes(finance.workspaceId),
     );
