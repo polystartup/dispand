@@ -217,6 +217,8 @@ const QuestionPart: ToolCallMessagePartComponent<{ questionId: string }> = ({ ar
   const stopping = useIsMutating(stop) > 0;
   const card = useRef<HTMLElement>(null);
   const [conflict, setConflict] = useState(false);
+  // Answered while shown: the form folds into its line. One answered before it was shown is only its line.
+  const [sawPending] = useState(q?.status === "pending");
   const refresh = () => void queryClient.invalidateQueries({ queryKey: orpc.questions.key() });
   const answer = useMutation({
     ...orpc.questions.answer.mutationOptions({
@@ -257,31 +259,45 @@ const QuestionPart: ToolCallMessagePartComponent<{ questionId: string }> = ({ ar
           ))}
       </ProposalCard>
     );
-  if (q.status === "answered")
-    return (
-      <>
-        <p className="px-1 text-right text-[12px] text-faint first-letter:uppercase">{answeredText}</p>
-        <div className="mr-6">
-          <ConsentPrompt question={q} />
-        </div>
-      </>
-    );
+  const answered = q.status === "answered";
   return (
-    <div className="rounded-3xl bg-paper p-4 shadow-card sm:p-6">
-      {conflict ? (
-        <p role="status" className="text-[14px] text-muted">
-          {t("conflict")}
-        </p>
-      ) : (
-        <QuestionForm
-          question={q}
-          busy={answer.isPending}
-          error={answer.error && !conflict ? answer.error.message : null}
-          onAnswer={theirs ? undefined : onAnswer}
-          inChat
-        />
+    <>
+      {/* Closed from the start (answered before it was shown), the form never mounts. */}
+      <Collapsible.Root open={!answered} className="contents">
+        <Collapsible.Content
+          inert={answered}
+          className="transition-opacity duration-210 ease-in-out data-[state=closed]:animate-collapsible-up data-[state=closed]:overflow-clip data-[state=closed]:opacity-0"
+        >
+          <div className="rounded-3xl bg-paper p-4 shadow-card sm:p-6">
+            {conflict ? (
+              <p role="status" className="text-[14px] text-muted">
+                {t("conflict")}
+              </p>
+            ) : (
+              <QuestionForm
+                question={q}
+                busy={answer.isPending}
+                error={answer.error && !conflict ? answer.error.message : null}
+                onAnswer={theirs ? undefined : onAnswer}
+                inChat
+              />
+            )}
+          </div>
+        </Collapsible.Content>
+      </Collapsible.Root>
+      {answered && (
+        <>
+          <p
+            className={`px-1 text-right text-[12px] text-faint first-letter:uppercase ${sawPending ? "animate-in fade-in-0 slide-in-from-bottom-1 duration-150 ease-out" : ""}`}
+          >
+            {answeredText}
+          </p>
+          <div className="mr-6">
+            <ConsentPrompt question={q} />
+          </div>
+        </>
       )}
-    </div>
+    </>
   );
 };
 
@@ -381,18 +397,25 @@ export function ChatInput(props: Omit<ComponentProps<typeof ComposerPrimitive.In
 
 export function ComposerQuote() {
   const { t } = useTranslation("chat");
+  const quoted = useAuiState((s) => !!s.composer.quote);
+  // Radix skips the opening on its first render: a quote already there (a draft given back) shows as it is.
   return (
-    <ComposerPrimitive.Quote aria-label={t("quotedText")} className="order-first flex w-full items-start gap-2 rounded-lg bg-hover p-3 text-sm text-muted">
-      <Quote size={16} className="mt-0.5 shrink-0" aria-hidden />
-      <ComposerPrimitive.QuoteText className="max-h-32 min-w-0 flex-1 overflow-y-auto whitespace-pre-wrap break-words" />
-      <ComposerPrimitive.QuoteDismiss
-        aria-label={t("removeQuote")}
-        title={t("removeQuote")}
-        className="grid size-11 shrink-0 place-items-center rounded-lg hover:bg-surface focus-visible:outline-2 focus-visible:outline-accent"
-      >
-        <X size={16} aria-hidden />
-      </ComposerPrimitive.QuoteDismiss>
-    </ComposerPrimitive.Quote>
+    // Closed, the content stays as a hidden element: the root is no box of its own, so nothing takes a place in the composer.
+    <Collapsible.Root open={quoted} className="contents">
+      <Collapsible.Content className="order-first w-full overflow-clip data-[state=open]:animate-collapsible-down data-[state=open]:duration-205">
+        <ComposerPrimitive.Quote aria-label={t("quotedText")} className="flex w-full items-start gap-2 rounded-lg bg-hover p-3 text-sm text-muted">
+          <Quote size={16} className="mt-0.5 shrink-0" aria-hidden />
+          <ComposerPrimitive.QuoteText className="max-h-32 min-w-0 flex-1 overflow-y-auto whitespace-pre-wrap break-words" />
+          <ComposerPrimitive.QuoteDismiss
+            aria-label={t("removeQuote")}
+            title={t("removeQuote")}
+            className="grid size-11 shrink-0 place-items-center rounded-lg hover:bg-surface focus-visible:outline-2 focus-visible:outline-accent"
+          >
+            <X size={16} aria-hidden />
+          </ComposerPrimitive.QuoteDismiss>
+        </ComposerPrimitive.Quote>
+      </Collapsible.Content>
+    </Collapsible.Root>
   );
 }
 
