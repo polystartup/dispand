@@ -162,14 +162,15 @@ summary {
   align-content: center;
 }
 
-/* Forced colours drop the shadows overlays float on (every one wears shadow-pop): give them back a system-coloured edge. */
+/* Forced colours drop the shadows overlays float on (every one wears shadow-pop): give them back a system-coloured edge.
+   !important beats the inline `outline: none` Radix puts on menu and select content. */
 @media (forced-colors: active) {
   .shadow-pop,
   [data-slot$="-content"],
   [role="dialog"],
   [role="menu"],
-  [role="listbox"] {
-    outline: 1px solid CanvasText;
+  [role="listbox"]:not(:empty) {
+    outline: 1px solid CanvasText !important;
   }
 }
 
