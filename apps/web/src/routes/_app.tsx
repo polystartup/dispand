@@ -122,7 +122,7 @@ function Shell() {
         }}
       />
       <Sheet open={open} onOpenChange={setOpen}>
-        <div className="min-h-dvh md:pl-64">
+        <div className="min-h-dvh md:pl-[calc(16rem+env(safe-area-inset-left))]">
           <header
             data-sky-header
             className={`sticky top-0 z-20 box-content flex h-12 items-center pt-[var(--top-gap)] gap-2 px-3 md:hidden ${open ? "" : "spectrum-header"}`}
@@ -144,7 +144,10 @@ function Shell() {
             </button>
           </header>
 
-          <aside aria-label={t("sidebar")} className="fixed inset-y-0 left-0 z-40 hidden w-64 md:block">
+          <aside
+            aria-label={t("sidebar")}
+            className="fixed inset-y-0 left-0 z-40 hidden w-[calc(16rem+env(safe-area-inset-left))] pl-[env(safe-area-inset-left)] md:block"
+          >
             <Sidebar user={user} onNavigate={() => {}} onSearch={openSearch} />
           </aside>
 
