@@ -166,7 +166,8 @@ async function pair(args: string[]) {
   const secret = randomBytes(32).toString("base64url");
   const post = async (path: string, body: unknown) => {
     try {
-      // nosemgrep: the server is the Dispand address the operator gave `pair`, on this machine
+      // the server is the Dispand address the operator gave `pair`, on this machine (a Semgrep SSRF false positive)
+      // nosemgrep
       return await fetch(new URL(path, server), {
         method: "POST",
         redirect: "error",
