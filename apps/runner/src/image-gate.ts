@@ -46,9 +46,9 @@ type Refusal = { reply: Reply } | { sessionId: string; event: HarnessEvent };
  * others (a stop or message for a session that isn't running) go on to `Sessions`, which says so.
  * A native plugin operation is refused even once verified: each session mounts its own plugins.
  */
-export function refuseLaunch(msg: ServerToRunner, verified: boolean): Refusal | undefined {
+export function refuseLaunch(msg: ServerToRunner): Refusal | undefined {
   if (msg.type === "plugin.request") return { reply: { type: "plugin.replied", requestId: msg.requestId, report: { error: NO_NATIVE_INSTALL } } };
-  if (verified || !LAUNCHES[msg.type]) return undefined;
+  if (!LAUNCHES[msg.type]) return undefined;
   const error = SANDBOX_PENDING;
   switch (msg.type) {
     case "session.start":

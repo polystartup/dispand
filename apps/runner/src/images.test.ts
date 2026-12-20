@@ -164,10 +164,11 @@ test("› every server-triggered launch is refused by the image until the sandbo
   }
 });
 
-test("› once verified, the image starts what the server asks but still installs no plugin on its machine", () => {
+test("› the image's answer to a native plugin operation is that it installs none, not the sandbox's wait", () => {
+  // `main.ts` asks this of every one, whether the self-test passed or not.
   const plugin: ServerToRunner = { type: "plugin.request", requestId: "q_plugin", operation: { action: "list" } };
-  expect(refuseLaunch(plugin, true)).toEqual({ reply: { type: "plugin.replied", requestId: "q_plugin", report: { error: NO_NATIVE_INSTALL } } });
-  expect(refuseLaunch({ type: "clis.request", requestId: "q_clis" }, true)).toBeUndefined();
+  expect(refuseLaunch(plugin)).toEqual({ reply: { type: "plugin.replied", requestId: "q_plugin", report: { error: NO_NATIVE_INSTALL } } });
+  expect(refuseLaunch({ type: "session.stop", sessionId: "ses_1" })).toBeUndefined();
 });
 
 test("› the image's wait for pairing ends on SIGTERM", async () => {
