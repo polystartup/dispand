@@ -118,7 +118,7 @@ test("add a marketplace, install a plugin's skills, see them in Skills and Insta
   await sheet.getByRole("checkbox", { name: /editor/ }).uncheck();
   await expect(sheet.getByLabel("Harness", { exact: true })).toBeHidden();
   await sheet.getByRole("checkbox", { name: /review-notes/ }).uncheck();
-  await expect(sheet.getByRole("checkbox", { name: /Install the complete native plugin/ })).toBeChecked();
+  await expect(sheet.getByText("Grant it to agents on their page.", { exact: false })).toBeVisible();
   // Nothing to install on a runner: the sheet closes on Install, its agents' sessions load the plugin.
   await clickAndWait(page, sheet.getByRole("button", { name: "Install" }), "plugins/install");
   await expect(sheet).toBeHidden();
@@ -220,7 +220,7 @@ test("add a Git repository of skills: one entry, installed like a plugin, then r
   await clickAndWait(page, page.getByRole("button", { name: "Install skill-repo" }), "plugins/preview");
   const sheet = page.getByRole("dialog");
   await expect(sheet.getByRole("checkbox", { name: /tidy-notes/ })).toBeChecked();
-  await expect(sheet.getByRole("checkbox", { name: /Install the complete native plugin/ })).not.toBeChecked();
+  await expect(sheet.getByText("This source provides workspace skills, without a complete native plugin.")).toBeVisible();
   await clickAndWait(page, sheet.getByRole("button", { name: "Install" }), "plugins/install");
   await expect(sheet).toBeHidden();
   await page.getByRole("link", { name: "Installed", exact: true }).click();

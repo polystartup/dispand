@@ -86,7 +86,8 @@ function InstallForm({
   const [servers, setServers] = useState(() => new Set<string>());
   const [agents, setAgents] = useState(() => new Set(preview.agents.map((a) => a.name)));
   const [harnessId, setHarnessId] = useState("");
-  const [native, setNative] = useState(preview.nativeAvailable);
+  // Kept whole for the agents a manager grants it on their page: nothing to choose here.
+  const native = preview.nativeAvailable;
   // Server name → `${VAR}` → value. Sent only for the ticked servers, never shown again.
   const [settings, setSettings] = useState<Record<string, Record<string, string>>>({});
   const [error, setError] = useState<string | null>(null);
@@ -178,13 +179,7 @@ function InstallForm({
         {preview.community ? (
           <CommunityNote />
         ) : (
-          <Check
-            checked={native}
-            disabled={!preview.nativeAvailable}
-            onChange={() => setNative((value) => !value)}
-            label={t("install.nativeLabel")}
-            detail={preview.nativeAvailable ? t("install.nativeDetail") : t("install.nativeUnavailable")}
-          />
+          <p className="text-[13px] text-muted">{native ? t("install.nativeDetail") : t("install.nativeUnavailable")}</p>
         )}
       </Section>
 

@@ -94,9 +94,9 @@ Status: Prototype
     unless you say otherwise. An agent, a tool or a table a workflow uses can only be kept, and so can a table
     whose rows a field of one of your tables names, until that field is deleted. Deleting an
     agent stops its active Jobs and keeps their history.
-    "Install the complete native plugin" keeps the whole plugin for the agents you grant it on
-    their page: with a CLI harness, their sessions load it whole, its hooks, commands and servers
-    included; with a cloud harness, they use only what was imported into the workspace.
+    A plugin is kept whole for the agents you grant it on their page: with a CLI harness on a
+    container runner, their sessions load it whole, its hooks, commands and servers included;
+    otherwise they use only what was imported into the workspace.
     A standard plugin's stdio server is set up as a tool on the runner you pick; that runner runs
     it only once you allow it there, with the `dispand-runner allow-plugin` line its tool's page
     shows, and again after any update that changes the plugin's files or its command. A conversation started from a chat trigger completes after 30 minutes
