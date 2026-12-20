@@ -157,8 +157,8 @@ function Shell() {
             side="left"
             showCloseButton={false}
             data-workspace-canvas
-            // Over a still page, under a light veil; it closes faster than it opens.
-            overlayClassName="bg-[rgb(28_33_56/0.19)] dark:bg-black/40 data-[state=open]:duration-190 data-[state=closed]:duration-165 ease-[ease-out]"
+            // Over a still page, under a light veil; it closes faster than it opens. The veil is an image: Safari would tint its bars with a color.
+            overlayClassName="bg-transparent bg-[linear-gradient(rgb(28_33_56/0.19),rgb(28_33_56/0.19))] dark:bg-[linear-gradient(rgb(0_0_0/0.4),rgb(0_0_0/0.4))] data-[state=open]:duration-190 data-[state=closed]:duration-165 ease-[ease-out]"
             className="w-64 max-w-[85vw] gap-0 border-0 p-0 pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] data-[state=open]:duration-245 data-[state=open]:ease-[cubic-bezier(.2,.8,.2,1)] data-[state=closed]:duration-175 data-[state=closed]:ease-[ease-in] md:hidden"
           >
             <SheetTitle className="sr-only">{t("menu")}</SheetTitle>

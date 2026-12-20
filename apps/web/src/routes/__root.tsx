@@ -66,8 +66,8 @@ function Document({ children }: { children: ReactNode }) {
         <script dangerouslySetInnerHTML={{ __html: themeInitScript }} />
         <HeadContent />
         {/* The sky's top (styles.css), one per scheme: `head` keeps only one meta of a name. */}
-        <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f0ebc8" />
-        <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#403d30" />
+        <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f1f0ea" />
+        <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#1f2433" />
       </head>
       <body>
         {children}
