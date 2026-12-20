@@ -45,7 +45,7 @@ function Item({ entry: { runId, agent, setup }, next, onChanged, onGone }: Props
     };
   }, [root]);
   return (
-    <article ref={root} aria-label={t("setup.entry", { title })} className="rounded-2xl bg-surface p-5 text-[14px] shadow-card">
+    <article ref={root} aria-label={t("setup.entry", { title })} className="rounded-3xl bg-paper p-4 sm:p-6 text-[14px] shadow-card">
       <p className="mb-3 flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-muted">
         <span className="rounded-full bg-hover px-2 py-0.5 text-[12px] font-medium text-fg">{t("setup.tag")}</span>
         <span>{agent.name}</span>
@@ -81,7 +81,7 @@ function Item({ entry: { runId, agent, setup }, next, onChanged, onGone }: Props
           <StepList data={setup} runId={runId} mine onDone={onChanged} />
         </Collapsible.Content>
       </Collapsible.Root>
-      <div className="-mb-2 mt-3 flex flex-wrap items-center gap-x-2 border-t border-line pt-2">
+      <div className="-mb-2 mt-3 flex flex-wrap items-center gap-x-2 pt-2">
         {/* Not disabled while it is said: that would drop the keyboard's focus. */}
         <Button type="button" variant="ghost" className="-ml-3" onClick={() => postpone.isPending || postpone.mutate({ runId })}>
           {t("setup.notNow")}

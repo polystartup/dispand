@@ -1381,6 +1381,14 @@ test.describe("French browser", () => {
       await page.screenshot({ path: testInfo.outputPath(`assistant-fr-${appearance}-${width}.png`), animations: "disabled" });
     }
 
+    // A tall draft and the toolbar can exceed the height left between both headers and the keyboard.
+    const phone = page.viewportSize()!;
+    await page.setViewportSize({ width: 640, height: 320 });
+    await box.fill(Array.from({ length: 8 }, () => draft).join("\n"));
+    await send.scrollIntoViewIfNeeded();
+    await expect(send).toBeInViewport({ ratio: 1 });
+    await box.fill(draft);
+    await page.setViewportSize(phone);
     await page.goto("/inbox");
     const scopeButton = page.getByRole("button", { name: /^\d+ modifications? proposées?$/ });
     const article = page.getByRole("article").filter({ has: scopeButton }).first();

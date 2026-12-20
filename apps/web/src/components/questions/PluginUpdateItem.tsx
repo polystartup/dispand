@@ -84,7 +84,7 @@ export function PluginUpdateItem({
           <li
             key={c.id}
             aria-label={t("plugins:update.fieldOf", { name: c.name ?? c.kind, field: field(c.field) })}
-            className="space-y-1 rounded-xl border border-border p-3"
+            className="space-y-1 rounded-xl bg-stripe p-3"
           >
             <p>
               <span className="font-medium text-fg">{c.name ?? c.kind}</span>{" "}

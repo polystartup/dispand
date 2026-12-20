@@ -477,7 +477,7 @@ export function Value({
   if (typeof value === "string") {
     // Shown whole, however long: this is what the owner approves.
     return value.includes("\n") || value.length > 80 ? (
-      <pre className="whitespace-pre-wrap break-words rounded-lg bg-hover p-2 font-sans text-[13px]">{value}</pre>
+      <pre className="whitespace-pre-wrap break-words font-sans text-sm leading-relaxed">{value}</pre>
     ) : (
       <span>{value === "" ? <span className="text-faint">{t("proposal.empty")}</span> : value}</span>
     );
@@ -630,13 +630,13 @@ export function ProposalItems({ proposal, only, label }: { proposal: ProposalVie
           <Trans t={t} i18nKey="proposal.recorded" values={{ plugin: proposal.plugin }} components={[<span className="font-medium text-fg" />]} />
         </p>
       )}
-      <ol aria-label={label ?? t("proposal.label")} className="min-w-0 space-y-3 [overflow-wrap:anywhere]">
+      <ol aria-label={label ?? t("proposal.label")} className="@container min-w-0 space-y-4 [overflow-wrap:anywhere]">
         {proposal.items.map((item, i) => {
           const names = namesAt(proposal.names, item);
           return only && !only.includes(i) ? null : (
-            <li key={i} className="rounded-xl border border-line p-3">
-              <p className="text-[14px] font-medium">
-                <span className="mr-1.5 text-faint">{i + 1}.</span>
+            <li key={i} className="rounded-2xl bg-row p-3 @md:p-4">
+              <p className="font-heading text-base font-semibold tracking-tight">
+                <span className="mr-1.5 text-accent">{i + 1}.</span>
                 {word(`proposal.titles.${item.tool}`, item.tool)}
                 {item.used && !item.pending && (
                   <span className={`ml-2 text-[12px] font-normal ${item.failed ? "text-danger" : "text-faint"}`}>
@@ -655,7 +655,7 @@ export function ProposalItems({ proposal, only, label }: { proposal: ProposalVie
                   {proposal.status === "asked" && <PagePreview page={item} />}
                 </div>
               ) : (
-                <dl className="mt-2 grid grid-cols-[fit-content(40%)_minmax(0,1fr)] gap-x-3 gap-y-1.5 text-[13px]">
+                <dl className="mt-2 grid grid-cols-1 gap-x-4 gap-y-1 text-sm @md:grid-cols-[fit-content(36%)_minmax(0,1fr)] @md:gap-y-2">
                   {Object.entries((item.input ?? {}) as Record<string, unknown>)
                     .filter(
                       ([name]) =>
@@ -666,7 +666,7 @@ export function ProposalItems({ proposal, only, label }: { proposal: ProposalVie
                     )
                     .map(([name, value]) => (
                       <div key={name} className="contents">
-                        <dt className="text-muted">{word(`proposal.labelsOf.${item.tool}.${name}`, word(`proposal.labels.${name}`, name))}</dt>
+                        <dt className="mt-2 text-muted @md:mt-0">{word(`proposal.labelsOf.${item.tool}.${name}`, word(`proposal.labels.${name}`, name))}</dt>
                         <dd className="min-w-0">
                           {/* A checkpoint's before is the one proposed, so it stays true once approved. */}
                           {(proposal.status === "draft" || proposal.status === "asked" || item.tool === "workspace_set_checkpoint") &&

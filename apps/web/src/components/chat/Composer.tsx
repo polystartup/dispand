@@ -102,7 +102,7 @@ export function ChatComposer({
           e.currentTarget.closest("form")?.requestSubmit();
         }
       }}
-      className={`${tools ? "w-full basis-full" : "flex-[1_1_12rem]"} min-h-11 min-w-0 resize-none bg-transparent px-2 py-2 text-base leading-relaxed sm:text-[15px] focus-visible:outline-hidden! placeholder:text-faint disabled:opacity-60`}
+      className={`${tools ? "w-full basis-full" : "flex-[1_1_12rem]"} min-h-11 min-w-0 resize-none bg-transparent px-2 py-2 text-base leading-relaxed focus-visible:outline-hidden! placeholder:text-faint disabled:opacity-60`}
     />
   );
   return (
@@ -113,12 +113,12 @@ export function ChatComposer({
         </p>
       )}
       {locked && (
-        <p id={lockedId} className="mx-auto mb-2 max-w-3xl px-1 text-[13px] text-muted wrap-anywhere">
+        <p id={lockedId} className="mx-auto mb-2 max-w-[50rem] px-1 text-[13px] text-muted wrap-anywhere">
           {locked}
         </p>
       )}
       {waiting && (
-        <p className="mx-auto mb-2 max-w-3xl px-1 text-[13px] text-muted">
+        <p className="mx-auto mb-2 max-w-[50rem] px-1 text-[13px] text-muted">
           <WaitingHint open={open} waiting={waiting} waitsFor={waitsFor} />
         </p>
       )}
@@ -126,7 +126,7 @@ export function ChatComposer({
       {runId && open && !waiting && <SetupBar runId={runId} />}
       <ComposerPrimitive.AttachmentDropzone asChild disabled={!open || waiting === "question" || busy}>
         <ComposerPrimitive.Root
-          className={`mx-auto flex w-full max-w-3xl flex-wrap items-end rounded-2xl border border-line bg-surface focus-within:border-accent has-[textarea:focus-visible]:ring-1 has-[textarea:focus-visible]:ring-accent data-[dragging=true]:border-accent data-[dragging=true]:bg-hover ${tools ? "gap-2 p-3" : "gap-1 p-2"}`}
+          className={`mx-auto flex w-full max-w-[50rem] flex-wrap items-end rounded-3xl bg-composer shadow-composer has-[textarea:focus-visible]:outline-2 has-[textarea:focus-visible]:outline-accent data-[dragging=true]:outline-2 data-[dragging=true]:outline-accent ${tools ? "gap-1 p-3 sm:px-4" : "gap-1 p-2"}`}
           onSubmit={(e) => {
             if (running) {
               e.preventDefault();
@@ -204,7 +204,7 @@ export function ChatComposer({
           </div>
         </ComposerPrimitive.Root>
       </ComposerPrimitive.AttachmentDropzone>
-      {!waiting && !locked && <p className="mx-auto mt-2 hidden max-w-3xl px-1 text-xs text-faint md:block">{t("hintSend")}</p>}
+      {!waiting && !locked && <p className="mx-auto mt-2 hidden max-w-[50rem] px-1 text-xs text-faint md:block">{t("hintSend")}</p>}
     </div>
   );
 }

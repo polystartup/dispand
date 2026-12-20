@@ -22,7 +22,7 @@ export function FailureItem({ failure }: { failure: FailureEntry }) {
   // A workflow run is named by its workflow, a Job by its agent.
   const from = failure.workflow?.name ?? failure.agent?.name ?? t("run");
   return (
-    <article aria-label={t("failure.label", { from })} className="rounded-2xl bg-surface p-5 shadow-card">
+    <article aria-label={t("failure.label", { from })} className="rounded-3xl bg-paper p-4 sm:p-6 shadow-card">
       <p className="mb-3 flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-muted">
         <span className="rounded-full bg-hover px-2 py-0.5 text-[12px] font-medium text-danger">{t("failure.tag")}</span>
         <span>{from}</span>

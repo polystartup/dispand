@@ -7,7 +7,6 @@ import { Button } from "@/components/ui/button";
 import { FailureItem } from "../components/questions/FailureItem.tsx";
 import { InboxItem } from "../components/questions/InboxItem.tsx";
 import { NoticeItem } from "../components/questions/NoticeItem.tsx";
-import { selectClass } from "../components/data/NewFieldPopover.tsx";
 import { Empty } from "../components/settings/parts.tsx";
 import { PageHeader } from "../components/Placeholder.tsx";
 import { notificationPermission } from "../components/shell/NotificationsBell.tsx";
@@ -111,18 +110,24 @@ function Inbox() {
   });
   return (
     <>
-      <PageHeader title={t("inbox.title")} subtitle={t("inbox.subtitle")} />
-      <label className="mb-6 flex items-center gap-2 text-[14px]">
-        <span className="text-muted">{t("inbox.actor")}</span>
-        <select className={selectClass} value={actor ?? ""} onChange={(e) => void navigate({ search: e.target.value ? { actor: e.target.value } : {} })}>
-          <option value="">{t("inbox.me")}</option>
-          {agents.data?.map((a) => (
-            <option key={a.id} value={a.id}>
-              {a.name}
-            </option>
-          ))}
-        </select>
-      </label>
+      <div className="mb-7 flex flex-wrap items-center justify-between gap-4 [&>header]:mb-0">
+        <PageHeader title={t("inbox.title")} subtitle={t("inbox.subtitle")} />
+        <label className="flex max-w-full items-center gap-3 text-sm [&>span]:shrink-0">
+          <span className="text-muted">{t("inbox.actor")}</span>
+          <select
+            className="min-h-11 min-w-0 max-w-48 rounded-xl bg-soft px-3 font-medium"
+            value={actor ?? ""}
+            onChange={(e) => void navigate({ search: e.target.value ? { actor: e.target.value } : {} })}
+          >
+            <option value="">{t("inbox.me")}</option>
+            {agents.data?.map((a) => (
+              <option key={a.id} value={a.id}>
+                {a.name}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
       {items.error && !items.data && <NotLoaded>{t("inbox.failed")}</NotLoaded>}
       {items.data && waitingNow.length === 0 && failed.length === 0 && (actor || (failures.data && toldList.data && setupList.data)) && (
         <Empty title={t(actor ? "inbox.agentEmptyTitle" : "inbox.emptyTitle")} text={t(actor ? "inbox.agentEmptyText" : "inbox.emptyText")}>
@@ -223,7 +228,7 @@ function BrowserOptIn() {
     }
   };
   return (
-    <div className="mt-8 flex items-center justify-between gap-4 rounded-2xl bg-surface px-5 py-4 shadow-card">
+    <div className="mt-8 flex flex-wrap items-center justify-between gap-4 rounded-3xl bg-paper px-5 py-4 shadow-card">
       <div>
         <p className="text-[15px] font-medium">{t("inbox.browser.title")}</p>
         <p className="text-[13px] text-muted">{t(`inbox.browser.${state === "off" ? "default" : state}`)}</p>

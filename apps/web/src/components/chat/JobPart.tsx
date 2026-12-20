@@ -41,7 +41,7 @@ export const JobPart: ToolCallMessagePartComponent<Record<string, never>, JobRef
   return (
     <section
       aria-label={name ? t("jobBy", { agent: name }) : t("job")}
-      className="flex min-w-0 flex-col gap-1 rounded-xl border border-line bg-surface p-3 text-[13px]"
+      className="flex min-w-0 flex-col gap-1 rounded-xl bg-surface p-3 shadow-card text-[13px]"
     >
       <p className="text-[12px] text-muted">{t("job")}</p>
       {unavailable ? (

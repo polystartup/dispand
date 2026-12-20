@@ -27,7 +27,7 @@ export function PageProposal({ page, names, asked }: { page: Item & { title: str
   const { changes } = page.input as { changes?: { pageId: string } };
   return (
     <>
-      <p className="text-[17px] leading-snug font-semibold tracking-[-0.01em]">
+      <p className="font-heading text-xl leading-snug font-semibold tracking-[-0.035em] sm:text-2xl">
         {changes ? t("proposal.page.changeTitle", { title: names[changes.pageId]?.name ?? page.title }) : t("proposal.page.title", { title: page.title })}
       </p>
       <PagePowers page={page} names={names} />
@@ -107,7 +107,7 @@ export function PagePreview({ page }: { page: Item }) {
   return (
     <div className="flex min-w-0 flex-col gap-2">
       {running ? (
-        <div role="group" aria-label={t("proposal.page.preview")} className="min-w-0 rounded-lg border border-line p-1">
+        <div role="group" aria-label={t("proposal.page.preview")} className="min-w-0 rounded-2xl bg-soft p-2">
           <ArtifactFrame code={code} onFailed={() => setFailed(true)} approved />
           {failed && (
             <p role="status" className="p-2 text-[13px] text-danger">
