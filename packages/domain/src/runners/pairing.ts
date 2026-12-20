@@ -49,16 +49,16 @@ const shownCode = (code: string) => `${code.slice(0, 4)}-${code.slice(4)}`;
  * the IPv6 /64, which one connection is commonly given whole. Anything else, as is.
  */
 function addressKey(address: string): string {
-  const ip = address.replace(/%.*$/, "");
+  const ip = address.split("%")[0]!;
   if (isIPv4(ip)) return ip;
   if (!isIPv6(ip)) return address;
   // The URL parser writes it canonically: lowercase hex groups, the longest run of zeros as `::`.
   const [head = "", tail] = new URL(`http://[${ip}]`).hostname.slice(1, -1).split("::");
   const split = (part = "") => (part ? part.split(":") : []);
   const groups = tail === undefined ? split(head) : [...split(head), ...split(tail)];
-  if (tail !== undefined) groups.splice(split(head).length, 0, ...Array<string>(8 - groups.length).fill("0"));
+  if (tail !== undefined) groups.splice(split(head).length, 0, ...new Array<string>(8 - groups.length).fill("0"));
   if (groups.slice(0, 5).every((g) => g === "0") && groups[5] === "ffff") {
-    const [hi, lo] = [parseInt(groups[6]!, 16), parseInt(groups[7]!, 16)];
+    const [hi, lo] = [Number.parseInt(groups[6]!, 16), Number.parseInt(groups[7]!, 16)];
     return [hi >> 8, hi & 255, lo >> 8, lo & 255].join(".");
   }
   return `${groups.slice(0, 4).join(":")}::/64`;
@@ -82,7 +82,8 @@ export async function requestPairing(db: Db, secret: string, machine: Machine, a
       if (key !== null) {
         // Counted and written under one lock per address: requests at once can't all pass the count. Not
         // waited for: a request that finds it held is refused, so a burst never holds connections waiting.
-        const result = await tx.execute(sql`select pg_try_advisory_xact_lock(hashtext(${`dispand:pairing:${key}`})) as "held"`);
+        const lockKey = `dispand:pairing:${key}`;
+        const result = await tx.execute(sql`select pg_try_advisory_xact_lock(hashtext(${lockKey})) as "held"`);
         if (!(result as unknown as { rows: { held: boolean }[] }).rows[0]?.held) {
           outcome("busy");
           throw new PairingRefused();
