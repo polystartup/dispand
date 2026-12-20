@@ -186,7 +186,7 @@ See [Tools](../tools/tools.md), [Skills](../tools/skills.md) and [Plugins](../to
 
 | What | Value | Changed in |
 | --- | --- | --- |
-| Pairing code | 8 characters, works once, expires after 15 minutes | Fixed |
+| Pairing code | Works once, expires after 10 minutes | Fixed |
 | Runner name | 100 characters | Fixed |
 | Sessions one runner holds at once | 1,000 | Fixed |
 | Claude Code on a runner | 2.1.248 or later | Fixed |

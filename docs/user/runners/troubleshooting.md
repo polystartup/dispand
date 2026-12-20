@@ -49,7 +49,7 @@ The runner was deleted in Dispand. Create a new runner with **Add runner**, pair
 
 ## Pairing never finishes
 
-See [Add a runner](add.md#when-pairing-fails). The usual causes: the code expired (15 minutes) or was already used, the server address is not `https://`, or the machine cannot pull the runner image yet.
+See [Add a runner](add.md#when-pairing-fails). The usual causes: the code expired (10 minutes) before a manager approved it, the server address is not `https://`, or the machine cannot pull the runner image yet.
 
 ## Every session is refused (container runner)
 

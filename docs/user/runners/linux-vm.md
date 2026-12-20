@@ -16,7 +16,7 @@ Open the account menu, then **Harnesses**, then the **Runners** tab, and choose 
 1. Installs Docker from Docker's official repository, unless `docker` is already on the machine.
 2. Installs gVisor (`runsc`) from gVisor's official repository, unless `runsc` is already there, and registers it with Docker.
 3. Starts the supervisor as the `dispand-runner` container with `--restart always`. Its state (pairing, CLI logins, model keys) is the `dispand-runner` Docker volume.
-4. Prints the pairing commands.
+4. Prints the pair command.
 
 Running the script again changes nothing. At its first start, the supervisor installs Claude Code from the npm registry onto the volume: no image holds it.
 
@@ -28,9 +28,9 @@ The supervisor gets the Docker socket, which is root on this machine, and its gr
 
 ## Choose the runner image
 
-Run the image the Add runner sheet names. It is built from your Dispand's own commit, `ghcr.io/polystartup/dispand-runner:sha-<first 7 characters of the commit>`. A runner and its server must speak a protocol your Dispand accepts, and `latest` follows `main`, so it can be ahead of your Dispand. Without an image, the script runs `latest`.
+The script runs `latest`. When you pair the runner, Dispand names the image built from its own commit, `ghcr.io/polystartup/dispand-runner:sha-<first 7 characters of the commit>`: a runner and its server must speak a protocol your Dispand accepts, and `latest` follows `main`, so it can be ahead of your Dispand. If the runner then shows as outdated, its card in **Harnesses**, then **Runners**, shows the command that moves it to that image (see [Update a runner](update.md)).
 
-Give the image to the script in one of these ways:
+To pin an image from the start (a release, or an image you build yourself from this one), give it to the script in one of these ways:
 
 - The `DISPAND_RUNNER_IMAGE` environment variable.
 - The file `/etc/dispand-runner/image`, which a cloud-init seed can write.
@@ -41,29 +41,29 @@ If the image is not published yet when the script starts, because Dispand is pub
 
 ## Set it up
 
-The sheet shows two ready-to-copy values, with your image filled in.
+The sheet shows two ready-to-copy values.
 
 **User data** is the text to give a new VM as its user data:
 
 ```sh
 #!/usr/bin/env bash
 set -euo pipefail
-curl -fsSL https://raw.githubusercontent.com/polystartup/dispand/<commit>/deploy/runner/cloud-init.sh | DISPAND_RUNNER_IMAGE=<image> bash
+curl -fsSL https://raw.githubusercontent.com/polystartup/dispand/<commit>/deploy/runner/cloud-init.sh | bash
 ```
 
 **Command to run on the VM** sets up a machine that already exists:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/polystartup/dispand/<commit>/deploy/runner/cloud-init.sh | sudo env DISPAND_RUNNER_IMAGE=<image> bash
+curl -fsSL https://raw.githubusercontent.com/polystartup/dispand/<commit>/deploy/runner/cloud-init.sh | sudo bash
 ```
 
-Dispand fills `<commit>` with its own commit, so a later change to `main` never reaches what you set up. Copy the text from the sheet rather than from this page, and keep its `DISPAND_RUNNER_IMAGE`: without it the script runs `latest`, which can be ahead of your Dispand.
+Dispand fills `<commit>` with its own commit, so a later change to `main` never reaches what you set up. Copy the text from the sheet rather than from this page.
 
 Wait for cloud-init to finish, which takes a few minutes. `cloud-init status --wait` tells you when it is done.
 
 ## Pair it
 
-Once the machine is up, pair the runner from an SSH or console session on it, as [Add a runner](add.md#steps) describes: under **2. Pair it** on the sheet, name the runner and choose **Add the runner**, then run the **Pair command** and the **Model key command** it shows (the model key command sets `anthropic`, for Claude Code: for Codex, replace `anthropic` with `openai`, and run it for both when harnesses use both CLIs). The pairing code works once and expires 15 minutes after you choose **Add the runner**. To use a subscription instead of a model key, see [Use your Claude or ChatGPT subscription](subscriptions.md).
+Once the machine is up, pair the runner from an SSH or console session on it, as [Add a runner](add.md#steps) describes: run the **Pair command** that **2. Pair it** on the sheet shows, approve the machine in the page it links to, then run the **Model key command** (the model key command sets `anthropic`, for Claude Code: for Codex, replace `anthropic` with `openai`, and run it for both when harnesses use both CLIs). To use a subscription instead of a model key, see [Use your Claude or ChatGPT subscription](subscriptions.md).
 
 ## Update or remove it
 
@@ -80,5 +80,5 @@ Then delete the runner in Dispand (see [Manage runners](manage.md)).
 ## Errors you may meet
 
 - `cloud-init.sh: run it as root` or `cloud-init.sh: Debian or Ubuntu only, not <id>`: run the script as root, on Debian or Ubuntu.
-- `the pairing code is unknown, used or expired: create a new one in Dispand`: see [When pairing fails](add.md#when-pairing-fails).
+- The pair command's code expires before you approve it: see [When pairing fails](add.md#when-pairing-fails).
 - The runner never comes online: see [Troubleshooting runners](troubleshooting.md).

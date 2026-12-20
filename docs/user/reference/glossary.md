@@ -129,7 +129,7 @@ On app.dispand.com, an organization groups several workspaces, and its plan sets
 
 **Page**: A small tool that an agent builds for your team, such as a refund tracker, shown after a person approves its version. A **widget page** is your own page of widgets. See [Pages](../data/pages.md).
 
-**Pairing code**: The code of 8 characters that pairs a machine with the workspace as a runner. It works once and expires after 15 minutes. See [Add a runner](../runners/add.md).
+**Pairing code**: The short code a runner's pair command shows with a link. A manager opens the link, checks that the page shows the same code and approves the machine, which pairs it with the workspace as a runner. It works once and expires after 10 minutes. See [Add a runner](../runners/add.md).
 
 **Permission mode**: How a CLI harness lets Claude Code or Codex act on the runner, such as **Ask before acting**. **Bypass permissions** works only when the runner's own configuration allows it. See [Harnesses](../agents/harnesses.md).
 

@@ -25,13 +25,13 @@ Open in Cloud Shell, with a repository outside Google's own list, opens a tempor
    - `<address>/32`, the addresses allowed to reach SSH (yours).
    - `<your SSH public key>`.
 
-   The sheet already holds your runner image. The commands are:
+   The commands are:
 
    ```sh
    cat > user-data.sh <<'EOF'
    #!/usr/bin/env bash
    set -euo pipefail
-   curl -fsSL https://raw.githubusercontent.com/polystartup/dispand/<commit>/deploy/runner/cloud-init.sh | DISPAND_RUNNER_IMAGE=<image> bash
+   curl -fsSL https://raw.githubusercontent.com/polystartup/dispand/<commit>/deploy/runner/cloud-init.sh | bash
    EOF
    gcloud compute networks create dispand-runner --subnet-mode=auto &&
    gcloud compute firewall-rules create dispand-runner-ssh --network=dispand-runner --direction=INGRESS \
@@ -68,7 +68,7 @@ Cloud-init takes a few minutes: `cloud-init status --wait` tells you when it is 
 
 Sign in from your own machine with `ssh dispand@<external IP>`. The console's **SSH** button and Cloud Shell cannot reach the VM, because they do not come from your addresses. In a project that enforces OS Login, the VM ignores the `ssh-keys` metadata: use `gcloud compute ssh dispand-runner --zone=<zone>` from your machine instead.
 
-Then pair the runner in that SSH session as [Add a runner](add.md#steps) describes: under **2. Pair it** on the sheet, name the runner and choose **Add the runner**, then run the **Pair command** and the **Model key command** it shows (the model key command sets `anthropic`, for Claude Code: for Codex, replace `anthropic` with `openai`, and run it for both when harnesses use both CLIs). The pairing code works once and expires 15 minutes after you choose **Add the runner**. See [Any Linux VM](linux-vm.md) for what the script installs.
+Then pair the runner in that SSH session as [Add a runner](add.md#steps) describes: run the **Pair command** that **2. Pair it** on the sheet shows, approve the machine in the page it links to, then run the **Model key command** (the model key command sets `anthropic`, for Claude Code: for Codex, replace `anthropic` with `openai`, and run it for both when harnesses use both CLIs). See [Any Linux VM](linux-vm.md) for what the script installs.
 
 ## Remove it
 

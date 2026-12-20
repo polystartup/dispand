@@ -98,7 +98,7 @@ Secrets are sealed with `DISPAND_SECRET_KEY`. Keep it, back it up apart from the
 
 A runner is a machine you control. Dispand treats a paired runner as your own computer: its limits contain mistakes, not a hostile runner.
 
-- **It authenticates with a revocable token**, never a session. A pairing code works once and expires after 15 minutes. When a manager deletes a runner in Dispand, its token is revoked and it ends its sessions.
+- **It authenticates with a revocable token**, never a session. A pairing request works once, needs a manager's approval in Dispand and expires after 10 minutes. When a manager deletes a runner in Dispand, its token is revoked and it ends its sessions.
 - **It does not trust the server blindly.** Its own configuration, which the server can't change, decides where sessions run (only fresh folders under its root) and whether permission bypass is allowed at all (`allowBypass`, off by default). The commands it starts for a session's tools come only from its own configuration.
 - **The container runner isolates each conversation** in a worker of its own: not root, a read-only image, no capabilities, and a route out only through its supervisor. It uses gVisor when available.
 - **A bare install does not isolate.** The CLIs run as the machine's user, with that user's own settings and sign-in.

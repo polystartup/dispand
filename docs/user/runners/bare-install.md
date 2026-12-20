@@ -17,14 +17,14 @@ A bare install has no worker containers. Agents run as that user and can read th
 - Node.js 26 or later on the `PATH`. Otherwise the installer stops with `install.sh: Node.js 26 or later is needed`.
 - Claude Code (`claude`) on the `PATH` for Claude Code harnesses. The installer warns if it is missing or too old. Codex (`codex`) is optional and only needed for Codex harnesses. Both must meet the [minimum CLI versions](update.md#minimum-cli-versions).
 - A way to reach your Dispand over HTTPS. Plain `http://` is accepted only for `localhost`, `127.0.0.0/8` and `::1`.
-- A pairing code. Get one from **Add runner** (see [Add a runner](add.md)), and ignore the container setup targets and the **Pair command** and **Model key command** the sheet shows: use only the **Pairing code**. The code works once and expires in 15 minutes. The sheet waits until the runner connects.
+- A manager of the workspace the runner joins, signed in to Dispand, to approve the machine. The installer shows a link and a short code that expire after 10 minutes. You don't need the **Add runner** sheet: its setup targets and commands are for container runners (see [Add a runner](add.md)).
 
 ## Install
 
 As the user who will run the agents:
 
 ```sh
-curl -fsSL https://dispand.example.com/runner/install.sh | DISPAND_PAIRING_CODE=<code> sh -s -- --server https://dispand.example.com
+curl -fsSL https://dispand.example.com/runner/install.sh | sh -s -- --server https://dispand.example.com
 ```
 
 Use your Dispand's address in both places.
@@ -42,7 +42,7 @@ Options:
 | `--native-plugins` | Turns on native plugin management on this machine. See below. |
 | `--update` | Updates an installed runner. See [Update a runner](update.md). |
 
-The pairing code comes from the `DISPAND_PAIRING_CODE` environment variable, never from the command line. The installer does everything that can fail before it spends the code.
+The installer does everything that can fail on the machine before it asks you to approve it. It then shows a link and a short code: open the link signed in as a manager, check that the page shows the same code and this machine, name the runner and approve it. Nothing is typed on the machine.
 
 The installer:
 
@@ -63,7 +63,7 @@ Open the account menu, then **Harnesses**, then the **Runners** tab: the runner 
 
 ## Run again after a failure
 
-If an install stops partway, run it again. If this server's token is already saved, the installer prints `Already paired with <server>: keeping the saved token.` and skips pairing. To pair again, after you deleted the runner in Dispand, delete `~/.config/dispand-runner/config.json` first and use a new code.
+If an install stops partway, run it again. If this server's token is already saved, the installer prints `Already paired with <server>: keeping the saved token.` and skips pairing. To pair again, after you deleted the runner in Dispand, delete `~/.config/dispand-runner/config.json` first and approve the new link.
 
 ## CLIs
 

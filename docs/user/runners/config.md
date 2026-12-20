@@ -93,7 +93,7 @@ A bare install has no `dispand-runner` command on the path. By default the servi
 
 | Command | What it does |
 | --- | --- |
-| `pair --server <url> --root <dir>` | Trades a pairing code for a token and writes the configuration. Reads the code from stdin or `DISPAND_PAIRING_CODE`. Repeat `--root` for more roots. See [Add a runner](add.md). |
+| `pair --server <url> --root <dir>` | Shows a link and a short code, waits while a manager approves the machine in Dispand, then collects its token and writes the configuration. Nothing is typed on the machine. The code expires after 10 minutes. Repeat `--root` for more roots. See [Add a runner](add.md). |
 | `run` | The service itself. On SIGTERM or SIGINT it stops its CLIs without reporting errors, saves its backlog and exits within 10 seconds. Dispand resumes the sessions when the runner is back. |
 | `model-key anthropic` or `openai` | Sets, or with an empty key removes, a model key. Reads it from stdin or `DISPAND_MODEL_KEY`. Restart afterwards. See [Model keys and machine logins](credentials.md). |
 | `sign-in codex [-- <flags>]` | Signs the runner's own Codex in to a ChatGPT subscription. Flags after `--` go to the login, such as `--device-auth`. |
@@ -110,7 +110,7 @@ Every command takes `--config <dir>` to name the configuration folder. Secrets a
 | --- | --- |
 | `DISPAND_HOST_ADDRESSES` | The machine's own addresses, when Docker's network is not the machine's (rootless Docker, Docker Desktop). Without them the runner refuses every session. |
 | `DISPAND_STATE_VOLUME` | The volume that holds the runner's state. Default `dispand-runner`. An absolute path names a bind mount's host folder. The run root must be inside `/var/lib/dispand-runner`. |
-| `DISPAND_RUNNER_IMAGE` | Read by `cloud-init.sh` and `compose.yaml` to choose the image. Not read by the runner. |
+| `DISPAND_RUNNER_IMAGE` | Read by `cloud-init.sh` and `compose.yaml` to pin the image (without it they run `latest`). Not read by the runner. |
 | `NPM_CONFIG_REGISTRY` | A mirror of the npm registry, used to install Claude Code. No setup target sets it: add it to the container's environment yourself. |
 | `DOCKER_GID` | In `compose.yaml`, the group ID of `/var/run/docker.sock`. |
 

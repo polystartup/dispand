@@ -123,5 +123,5 @@ containers: it stays on the project's internal network.
 
 ## Variables of runners
 
-Runners have their own variables (`DISPAND_PAIRING_CODE`, `DISPAND_RUNNER_IMAGE` and others). They
+Runners have their own variables (`DISPAND_RUNNER_IMAGE` and others). They
 are set on the runner's machine, not on the server: see [Runner configuration](../runners/config.md).

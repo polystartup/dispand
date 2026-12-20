@@ -1,6 +1,6 @@
 ---
 title: Add a runner
-description: Set up a machine, get a pairing code in Dispand, pair the runner and give it a model key so your agents can run Claude Code or Codex on it.
+description: Set up a machine, pair the runner by approving it in Dispand and give it a model key so your agents can run Claude Code or Codex on it.
 sidebar:
   order: 2
 ---
@@ -9,21 +9,18 @@ Adding a runner has two parts: you set up a machine, then you pair it with your 
 
 ## Before you start
 
-You need a Linux machine you control and can open an SSH or console session on. Each setup target below installs the same container image, `ghcr.io/polystartup/dispand-runner`, that Dispand built for its own version. A runner and its server must speak a compatible protocol, so always use the image **Add runner** names, not `latest`. See [Update a runner](update.md).
+You need a Linux machine you control and can open an SSH or console session on. Each setup target below installs the same container image, `ghcr.io/polystartup/dispand-runner`. It starts on `latest`. When you pair the runner, Dispand names the image built from its own commit: if the runner then shows as outdated, its card in **Harnesses**, then **Runners**, gives the command that moves it to that image. See [Update a runner](update.md). To pin an image from the start, see [Any Linux VM](linux-vm.md#choose-the-runner-image).
 
-:::caution[Set up the machine first]
-The pairing code is created only when you click **Add the runner**, and it expires 15 minutes later. Prepare the machine before you ask for a code.
-:::
+On a Mac, [Add a runner on a Mac](add-a-runner-on-a-mac.md) makes the machine and pairs it with one command.
 
 ## Steps
 
 1. Open the account menu, then **Harnesses**, then the **Runners** tab, and choose **Add runner**. From a CLI harness form you can also pick **Add a runner…** in the **Runner** list.
-2. Under **1. Set up a machine**, pick where the runner goes. The page shows the exact commands, values and links for that target, with the runner image filled in. Copy them from the app: they are pinned to your Dispand's own version.
+2. Under **1. Set up a machine**, pick where the runner goes. The page shows the exact commands, values and links for that target, with the commit of your Dispand filled in. Copy them from the app: they are pinned to your Dispand's own version.
 3. Set the machine up with that target's steps. The targets are listed below.
-4. Under **2. Pair it**, type a **Runner name** (up to 100 characters, for example the machine's host name) and choose **Add the runner**.
-5. Dispand shows a **Pairing code**, a **Pair command** and a **Model key command**. The code works once and expires in 15 minutes. Copy all three now: they go away as soon as the runner comes online, and the code is never shown again.
-6. On the machine, run the pair command. It asks for the code. Type or paste it. Case and spaces around it do not matter. The page shows **Waiting for the runner to come online…**. When the runner connects, the sheet closes. If you started from a harness form, you are back on that form with the new runner selected.
-7. Run the model key command on the machine. It asks for the provider key, then restarts the runner:
+4. Under **2. Pair it**, copy the **Pair command** and run it on the machine. It shows a link and a short code.
+5. Open the link in your browser, signed in to Dispand as a manager of the workspace the runner joins. Check that the page shows the same code and this machine, name the runner (up to 100 characters, for example the machine's host name) and approve it. Nothing is typed on the machine: it waits for your approval. The code expires after 10 minutes. The sheet shows **Waiting for a new runner to come online…**. When the runner connects, the sheet closes. If you started from a harness form, you are back on that form with the new runner selected.
+6. Run the **Model key command** on the machine. It asks for the provider key, then restarts the runner:
 
    ```sh
    sudo docker exec -it dispand-runner dispand-runner model-key anthropic && sudo docker restart dispand-runner
@@ -31,7 +28,7 @@ The pairing code is created only when you click **Add the runner**, and it expir
 
    The command shown is for Claude Code (`anthropic`). For Codex, use `openai` instead. See [Model keys and machine logins](credentials.md).
 
-Before you choose **Add the runner**, **Back** leaves the sheet without creating anything.
+**Back** leaves the sheet without creating anything.
 
 ## The eight targets
 
@@ -58,11 +55,11 @@ sudo docker exec -it dispand-runner dispand-runner pair --server https://dispand
 
 - `--server` is your Dispand's address. It must start with `https://`. Plain `http://` is accepted only for `localhost`, `127.0.0.0/8` or `::1`.
 - `--root` is the folder where sessions run. In the container, use the path shown.
-- The code is never passed on the command line, where other users could read it. The command asks for it, or reads the `DISPAND_PAIRING_CODE` environment variable.
-- Every local check runs before the code is spent, so a mistake in the roots or server address does not use up the code.
+- The command shows a link and a short code, and nothing is typed on the machine. It collects its token with a secret it never shows, once you approve it.
+- Every local check runs before it asks Dispand, so a mistake in the roots or server address does not use up a code.
 - A container runner that is not paired yet waits. It connects as soon as `pair` finishes, with no restart.
 
-When pairing works, the command prints `Paired as runner <id>.` and the path of the runner's configuration file.
+When you approve it, the command prints `Paired as runner <id>.` and the path of the runner's configuration file.
 
 :::tip
 If a model key was set earlier and you pair the runner again, the key and the other local settings (such as `allowBypass`) are kept.
@@ -72,11 +69,11 @@ If a model key was set earlier and you pair the runner again, the key and the ot
 
 | You see | What it means | What to do |
 | --- | --- | --- |
-| `dispand-runner: the pairing code is unknown, used or expired: create a new one in Dispand` | The code was already used, mistyped or older than 15 minutes. Dispand answers the same way for all three. | Delete the runner on the **Runners** tab (see [Manage runners](manage.md#delete-a-runner)) and choose **Add runner** again for a new code. |
+| The code expired, or the page says the request was refused | The code was not approved within 10 minutes, or the approval was refused. | Run the pair command again for a new link and code. |
 | `the server must use https (plain http only on localhost, 127.0.0.0/8 or ::1)` | The `--server` address is not HTTPS. | Use the `https://` address of your Dispand. |
-| **Waiting for the runner to come online…** never ends | The pair command was not run, the code expired, the address is wrong, or the machine is still pulling the image. | Check the machine: `sudo docker ps`, `sudo docker logs dispand-runner`. See [Troubleshooting runners](troubleshooting.md). |
+| **Waiting for a new runner to come online…** never ends | The pair command was not run or not approved, its code expired, the address is wrong, or the machine is still pulling the image. | Check the machine: `sudo docker ps`, `sudo docker logs dispand-runner`. See [Troubleshooting runners](troubleshooting.md). |
 
-The runner is created when you choose **Add the runner**, and its code is shown only in that sheet. If you close the sheet without the code, or the code expires before you pair, the runner stays in the list and can't be paired. Delete it (see [Manage runners](manage.md)) and add the runner again.
+The runner is created only when you approve it, so a pair command you never approved leaves nothing in the list.
 
 ## After pairing
 

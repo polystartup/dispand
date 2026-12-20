@@ -22,15 +22,14 @@ On the sheet, choose **Open the Linode form**. In [Cloud Manager](https://cloud.
 
 1. Create the firewall first, because the one the Linode form can create has no rules. Choose **Firewalls**, **Create Firewall**, **Custom Firewall**, inbound policy **Drop**, outbound **Accept**. Then on its **Rules**, choose **Add an Inbound Rule**: TCP, port 22, sources your addresses (`<address>/32`), action **Accept**, and **Save Changes**. Do not use the **Public** template: it lets SSH and ICMP in from anywhere.
 2. [Create a Linode](https://cloud.linode.com/linodes/create): **Ubuntu 24.04 LTS**, a region, **Shared CPU**, **Linode 4 GB** (2 vCPUs), and your SSH key.
-3. Expand **Add User Data** and paste the **User data** the sheet shows, with your runner image filled in:
+3. Expand **Add User Data** and paste the **User data** the sheet shows:
 
    ```sh
    #!/bin/bash
    set -euo pipefail
-   curl -fsSL https://raw.githubusercontent.com/polystartup/dispand/<commit>/deploy/runner/cloud-init.sh | DISPAND_RUNNER_IMAGE=<image> bash
+   curl -fsSL https://raw.githubusercontent.com/polystartup/dispand/<commit>/deploy/runner/cloud-init.sh | bash
    ```
 
-   Keep the `DISPAND_RUNNER_IMAGE` value: without it the script runs `latest`, which can be ahead of your Dispand.
 4. Under the networking options, pick the firewall of step 1 (**Public Interface Firewall** or **Assign Firewall**, depending on the account's interfaces), then choose **Create Linode**.
 
 ### With linode-cli
@@ -53,7 +52,7 @@ On an account that allows only configuration profile interfaces, replace the two
 
 Cloud-init takes a few minutes: `cloud-init status --wait` tells you when it is done. Sign in with `ssh root@<Linode address>`.
 
-Then pair the runner in that session as [Add a runner](add.md#steps) describes: under **2. Pair it** on the sheet, name the runner and choose **Add the runner**, then run the **Pair command** and the **Model key command** it shows (the model key command sets `anthropic`, for Claude Code: for Codex, replace `anthropic` with `openai`, and run it for both when harnesses use both CLIs), without their `sudo`: you are root. The pairing code works once and expires 15 minutes after you choose **Add the runner**. See [Any Linux VM](linux-vm.md) for what the script installs.
+Then pair the runner in that session as [Add a runner](add.md#steps) describes: run the **Pair command** that **2. Pair it** on the sheet shows, approve the machine in the page it links to, then run the **Model key command** (the model key command sets `anthropic`, for Claude Code: for Codex, replace `anthropic` with `openai`, and run it for both when harnesses use both CLIs), without the `sudo` they start with: you are root. See [Any Linux VM](linux-vm.md) for what the script installs.
 
 ## Remove it
 

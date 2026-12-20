@@ -43,12 +43,12 @@ In a new folder on the host, run the commands the sheet shows under **Commands t
 
 ```sh
 curl -fsSLO https://raw.githubusercontent.com/polystartup/dispand/<commit>/deploy/runner/compose/compose.yaml
-printf 'DOCKER_GID=%s\nDISPAND_RUNNER_IMAGE=%s\n' "$(stat -c %g /var/run/docker.sock)" "<image>" > .env
+printf 'DOCKER_GID=%s\n' "$(stat -c %g /var/run/docker.sock)" > .env
 docker compose up -d
 ```
 
 - `DOCKER_GID` is the group that owns the Docker socket. It is required: Compose stops with `set DOCKER_GID to the group id of /var/run/docker.sock` without it.
-- `DISPAND_RUNNER_IMAGE` is the image the sheet names, built from your Dispand's own commit. A runner must speak a protocol your Dispand accepts, and without this value Compose runs `ghcr.io/polystartup/dispand-runner:latest`, which follows `main`.
+- Compose runs `ghcr.io/polystartup/dispand-runner:latest`, which follows `main`. After pairing, Dispand names the image built from its own commit: if the runner shows as outdated, its card in **Harnesses**, then **Runners**, gives the command that moves it (see [Update a runner](update.md)). To pin an image from the start, add `DISPAND_RUNNER_IMAGE=<image>` to `.env`.
 - The container is named `dispand-runner`, so the same `docker exec -it dispand-runner ...` commands work on every target. It restarts always.
 
 On this target the sheet shows its commands without `sudo`, for a user in the host's `docker` group. Add `sudo` if yours is not.
@@ -68,7 +68,7 @@ That list does not follow the machine. Give it addresses that do not change. Whe
 
 ## Pair it
 
-Pair the runner on the host as [Add a runner](add.md#steps) describes: under **2. Pair it** on the sheet, name the runner and choose **Add the runner**, then run the **Pair command** and the **Model key command** it shows (the model key command sets `anthropic`, for Claude Code: for Codex, replace `anthropic` with `openai`, and run it for both when harnesses use both CLIs). The pairing code works once and expires 15 minutes after you choose **Add the runner**. In the Compose folder, `docker compose restart runner` restarts the runner too.
+Pair the runner on the host as [Add a runner](add.md#steps) describes: run the **Pair command** that **2. Pair it** on the sheet shows, approve the machine in the page it links to, then run the **Model key command** (the model key command sets `anthropic`, for Claude Code: for Codex, replace `anthropic` with `openai`, and run it for both when harnesses use both CLIs). In the Compose folder, `docker compose restart runner` restarts the runner too.
 
 ## Update it
 
