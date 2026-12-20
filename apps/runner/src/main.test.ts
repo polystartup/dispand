@@ -96,7 +96,8 @@ test("a valid pairing shows the approval link, collects with its own secret, and
       ["src/main.ts", "pair", "--config", join(base, "config"), "--server", url, "--root", join(base, "root")],
       { env: { ...process.env, HOME: join(base, "home"), CLAUDE_CONFIG_DIR: "", DISPAND_MACHINE_NAME: "build-box" } },
     );
-    expect(stdout).toContain("open https://dispand.test/pair?code=ABCD-EFGH");
+    // The link is built from --server, never from the server's `url`.
+    expect(stdout).toContain(`open ${url}/pair?code=ABCD-EFGH`);
     const [asked] = bodies["/runner/pair"] as { secret: string; machine: Record<string, string> }[];
     expect(asked!.secret).toMatch(/^[A-Za-z0-9_-]{43}$/);
     expect(asked!.machine).toMatchObject({ name: "build-box", os: expect.any(String), arch: expect.any(String), version: expect.any(String) });

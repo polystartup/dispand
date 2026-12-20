@@ -1,7 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Loader2 } from "lucide-react";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { z } from "zod";
 import { Button } from "@/components/ui/button";
@@ -30,36 +30,41 @@ function Pair() {
   const [typed, setTyped] = useState("");
   const manager = current?.role === "owner" || current?.role === "manager";
 
+  let body: ReactNode;
+  if (!manager)
+    body = (
+      <p role="alert" className="text-[14px] text-muted">
+        {t("pairing.managersOnly", { workspace: current?.name })}
+      </p>
+    );
+  else if (code) body = <Request key={code} code={code} />;
+  else
+    body = (
+      <form
+        className="space-y-4"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void navigate({ search: (prev) => ({ ...prev, code: typed.trim() }) });
+        }}
+      >
+        <FormField label={t("pairing.code")} htmlFor="pairing-code" hint={t("pairing.codeHint")}>
+          <Input id="pairing-code" value={typed} onChange={(e) => setTyped(e.target.value)} maxLength={32} autoComplete="off" required />
+        </FormField>
+        <Button type="submit" disabled={!typed.trim()}>
+          {t("pairing.continue")}
+        </Button>
+      </form>
+    );
+
   return (
     <div className="max-w-xl space-y-6">
       <PageHeader title={t("pairing.title")} subtitle={manager ? t("pairing.subtitle", { workspace: current?.name }) : undefined} />
-      {!manager ? (
-        <p role="alert" className="text-[14px] text-muted">
-          {t("pairing.managersOnly", { workspace: current?.name })}
-        </p>
-      ) : code ? (
-        <Request key={code} code={code} />
-      ) : (
-        <form
-          className="space-y-4"
-          onSubmit={(e) => {
-            e.preventDefault();
-            void navigate({ search: (prev) => ({ ...prev, code: typed.trim() }) });
-          }}
-        >
-          <FormField label={t("pairing.code")} htmlFor="pairing-code" hint={t("pairing.codeHint")}>
-            <Input id="pairing-code" value={typed} onChange={(e) => setTyped(e.target.value)} maxLength={32} autoComplete="off" required />
-          </FormField>
-          <Button type="submit" disabled={!typed.trim()}>
-            {t("pairing.continue")}
-          </Button>
-        </form>
-      )}
+      {body}
     </div>
   );
 }
 
-function Request({ code }: { code: string }) {
+function Request({ code }: Readonly<{ code: string }>) {
   const { t } = useTranslation(["harnesses", "common"]);
   const request = useQuery({ ...orpc.runners.pairing.queryOptions({ input: { code } }), retry: false });
   const [name, setName] = useState<string | null>(null);
@@ -155,7 +160,7 @@ function Request({ code }: { code: string }) {
 }
 
 /** Waits for the approved runner to come online (polling `runners.list` every 2 s), then links to it. */
-function Approved({ runnerId }: { runnerId: string }) {
+function Approved({ runnerId }: Readonly<{ runnerId: string }>) {
   const { t } = useTranslation("harnesses");
   const { data } = useQuery(orpc.runners.list.queryOptions({ refetchInterval: 2000 }));
   const runner = data?.find((r) => r.id === runnerId);
