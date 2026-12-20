@@ -7,7 +7,7 @@ import { parseRunnerMessage, type ServerToRunner } from "@dispand/runner-protoco
 import { expect, test, vi } from "vitest";
 import { WebSocketServer } from "ws";
 import { CLAUDE_CODE_LOCK, claudeCodeDir, WORKER_CLAUDE_CODE } from "./claude-code.ts";
-import { SANDBOX_PENDING } from "./image-gate.ts";
+import { NO_NATIVE_INSTALL, refuseLaunch, SANDBOX_PENDING } from "./image-gate.ts";
 
 const dockerfile = (path: string) => readFile(path, "utf8");
 const CLIS = /^COPY apps\/runner\/clis\/package\.json apps\/runner\/clis\/package-lock\.json \/opt\/dispand-clis\/$/m;
@@ -146,7 +146,8 @@ test("› every server-triggered launch is refused by the image until the sandbo
         { type: "clis.replied", requestId: "q_clis", error },
         { type: "commands.replied", requestId: "q_commands", error },
         { type: "models.replied", requestId: "q_models", error },
-        { type: "plugin.replied", requestId: "q_plugin", report: { error } },
+        // Not the sandbox's wait: the image never installs a plugin on its machine.
+        { type: "plugin.replied", requestId: "q_plugin", report: { error: NO_NATIVE_INSTALL } },
         { type: "tool.discovered", requestId: "q_discover", error },
         { type: "tool.called", requestId: "q_call", error },
         expect.objectContaining({ type: "event", sessionId: "s1", event: { type: "error", message: error } }),
@@ -161,6 +162,12 @@ test("› every server-triggered launch is refused by the image until the sandbo
     wss.close();
     await rm(base, { recursive: true, force: true });
   }
+});
+
+test("› once verified, the image starts what the server asks but still installs no plugin on its machine", () => {
+  const plugin: ServerToRunner = { type: "plugin.request", requestId: "q_plugin", operation: { action: "list" } };
+  expect(refuseLaunch(plugin, true)).toEqual({ reply: { type: "plugin.replied", requestId: "q_plugin", report: { error: NO_NATIVE_INSTALL } } });
+  expect(refuseLaunch({ type: "clis.request", requestId: "q_clis" }, true)).toBeUndefined();
 });
 
 test("› the image's wait for pairing ends on SIGTERM", async () => {

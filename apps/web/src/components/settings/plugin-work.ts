@@ -3,7 +3,7 @@ import { invalidatePaths, PLUGIN_WORK } from "../../lib/query-client.ts";
 
 /**
  * Reads again the plugin and what it is made of: its skills, tools and agents, and what its setup
- * makes (tables with their fields, and triggers). Rows, native installs and runners' inventories
+ * makes (tables with their fields, and triggers). Rows
  * aren't in it. For a failed write that may have changed a plugin in part; a mutation that
  * succeeds does it itself (`lib/query-client.ts`).
  */

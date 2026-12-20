@@ -6,7 +6,7 @@ import { api } from "../../lib/api.ts";
 import { refusal } from "../../lib/refusal.ts";
 import { type RemovalChoice, RemovalChoices, removalPlan } from "./PluginRemoval.tsx";
 import { RunsNatively } from "./PluginNative.tsx";
-import { NativeMoves, ReleaseNotes, startingTicks, TableChanges, UpdatePlan } from "./PluginUpdate.tsx";
+import { ReleaseNotes, startingTicks, TableChanges, UpdatePlan } from "./PluginUpdate.tsx";
 
 export type UpdatePreview = Awaited<ReturnType<typeof api.plugins.updatePreview>>;
 
@@ -52,7 +52,6 @@ export function PluginUpdateSheet({
           take,
           choices: plan.choices,
           tables,
-          native: preview.native.harnesses.map((h) => h.id),
           stem,
         }),
       );
@@ -120,7 +119,6 @@ export function PluginUpdateSheet({
               <RemovalChoices plan={plan} busy={busy} onChange={(key, choice) => setRemoving((prev) => ({ ...prev, [key]: choice }))} />
             </section>
           )}
-          <NativeMoves native={preview.native} />
           {preview.runsNatively.changed && <RunsNatively before={preview.runsNatively.before} after={preview.runsNatively.after} />}
           {error && (
             <p role="alert" className="text-[13px] text-danger">

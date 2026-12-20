@@ -206,8 +206,6 @@ test("a runner and its harness stay when the manager who registered them is dele
   await owner.db.delete(user).where(eq(user.id, "pat"));
   expect(await findRunnerByToken(owner.db, token)).toMatchObject({ id: runnerId, ownerId: null });
   expect(await owner.db.select({ ownerId: harnesses.ownerId }).from(harnesses).where(eq(harnesses.id, harness.id))).toEqual([{ ownerId: null }]);
-  // What installs on the machine stays its registrant's alone: with none, nobody.
-  await expect(call(router.runners.plugins, { runnerId, operation: { action: "list" } }, { context: owner })).rejects.toMatchObject({ code: "FORBIDDEN" });
   await owner.db.delete(harnesses).where(eq(harnesses.id, harness.id));
   await call(router.runners.revoke, { runnerId }, { context: owner });
   expect(await findRunnerByToken(owner.db, token)).toBeNull();

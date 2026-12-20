@@ -134,18 +134,10 @@ checkout when importing or updating. Legacy rows have null until updated. Nested
 reported as unsupported for native installation because Skillshare cannot reproduce their
 identity from the stored marketplace entry alone; they continue to supply workspace skills.
 
-A native install follows its plugin's updates (`plugins/native.ts`): `updatePreview` names the
-harnesses holding `dispand-<plugin id>` enabled and settled on each online runner, which stops
-the update on its screen; an install disabled or mid-change there, and a runner that couldn't be
-asked, are named as staying as they are. `update` moves only the harnesses the screen named
-(`native`, which requires the screen's `reviewed` token and so its commit) that still hold it,
-through `runners.workspacePlugin`: remove then add at the new commit, each previewed then
-applied. The add carries that commit's source key: a plugin another update moved meanwhile is
-refused as changed, removed there and not added. A disabled install is never moved, so it stays disabled. Nothing of the owner's is kept
-there: the native copy is never overridden. A shown harness that couldn't be moved, one holding it
-that wasn't shown, and any when a Job updated the plugin, are returned in `leftBehind`; the update
-stays applied, and the install is finished from that harness's workspace skills. An install made
-in the native client under another name isn't Dispand's and doesn't follow.
+An update moves no native install: Dispand installs none in a CLI account. A CLI session loads the
+revision of a plugin its agent is granted, and a revision that moved without its pin (a Job's
+update, an import made before revisions were kept) waits for a manager's approval on the plugin's
+page.
 
 
 Runner protocol 18 adds optional runner-action `denied` lists to session starts and permission

@@ -23,7 +23,6 @@ export const needsReview = (plan: {
   additions?: UpdateAddition[];
   removals?: unknown[];
   tables?: unknown[];
-  native?: NativeInstalls;
   runsNatively?: { changed: boolean };
   later?: unknown[];
 }) =>
@@ -33,30 +32,7 @@ export const needsReview = (plan: {
   (plan.additions?.length ?? 0) > 0 ||
   (plan.removals?.length ?? 0) > 0 ||
   (plan.tables?.length ?? 0) > 0 ||
-  (plan.native?.harnesses.length ?? 0) > 0 ||
   (plan.later?.length ?? 0) > 0;
-
-export type NativeInstalls = { harnesses: { id: string; name: string }[]; unchecked: { name: string; disabled?: true }[] };
-
-/** Where the plugin is installed natively: each install moves to the new version with the update. */
-export function NativeMoves({ native }: { native: NativeInstalls }) {
-  const { t } = useTranslation("plugins");
-  const { list } = useFormat();
-  if (!native.harnesses.length && !native.unchecked.length) return null;
-  return (
-    <section aria-labelledby="update-native" className="space-y-1 text-[13px]">
-      <h3 id="update-native" className="font-medium text-muted">
-        {t("update.nativeTitle")}
-      </h3>
-      {native.harnesses.length > 0 && <p>{t("update.nativeMoves", { harnesses: list(native.harnesses.map((h) => h.name)) })}</p>}
-      {native.unchecked.length > 0 && (
-        <p className="text-muted">
-          {t("update.nativeStays", { harnesses: list(native.unchecked.map((u) => (u.disabled ? t("update.disabledThere", { name: u.name }) : u.name))) })}
-        </p>
-      )}
-    </section>
-  );
-}
 
 type T = TFunction<"plugins">;
 

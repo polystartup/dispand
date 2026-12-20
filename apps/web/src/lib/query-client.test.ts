@@ -10,7 +10,6 @@ const fake = {
   agents: { list: vi.fn(async () => []) },
   widgets: { saveLayout: vi.fn(async () => ({})) },
   pages: { list: vi.fn(async () => []) },
-  runners: { plugins: vi.fn(async () => ({})), workspacePlugin: vi.fn(async () => ({})) },
   plugins: { uninstall: vi.fn(async () => ({})) },
 };
 const orpc = createTanstackQueryUtils(fake as never) as never as Record<
@@ -57,17 +56,6 @@ test("a mutation that changes more than its namespace reads those again too", as
   await settle();
   expect(fake.tools.list).toHaveBeenCalledTimes(1);
   expect(fake.agents.list).toHaveBeenCalledTimes(1);
-});
-
-test.each([["plugins", "uninstall"]])("a plugin's %s.%s reads every runner's plugin inventory again", async (namespace, procedure) => {
-  vi.clearAllMocks();
-  const { watch, run } = setup();
-  watch(orpc.runners!.plugins!.queryOptions({ input: { runnerId: "r1", operation: { action: "list" } } }));
-  await settle();
-  vi.clearAllMocks();
-  await run(orpc[namespace]![procedure]!);
-  await settle();
-  expect(fake.runners.plugins).toHaveBeenCalledTimes(1);
 });
 
 test("the queries are read again before the mutation's own callback runs", async () => {
@@ -205,9 +193,8 @@ test.each([
   ],
   [
     ["plugins", "uninstall"],
-    [...PLUGIN_WORK, "jobs", "runners.plugins"],
+    [...PLUGIN_WORK, "jobs"],
   ],
-  [["runners", "workspacePlugin"], []],
 ])("a successful %j reads again %j", (path, expected) => {
   expect(staleQueries([path, { type: "mutation" }])).toEqual(expected);
 });

@@ -1,8 +1,8 @@
-import { PluginOperation, PROTOCOL_VERSION, servedProtocol } from "@dispand/runner-protocol";
+import { PROTOCOL_VERSION, servedProtocol } from "@dispand/runner-protocol";
 import { ORPCError } from "@orpc/server";
 import { and, asc, eq, isNull } from "drizzle-orm";
 import { z } from "zod";
-import { harnesses, runners as runnersTable } from "../db/schema.ts";
+import { runners as runnersTable } from "../db/schema.ts";
 import type { Db } from "../db/client.ts";
 import type { Auth } from "../auth.ts";
 import { managerProcedure, memberProcedure } from "../rpc/context.ts";
@@ -12,7 +12,6 @@ import { imageUpdate, pairCommand, runnerImage } from "./image.ts";
 import { createRunner, revokeRunner } from "./pairing.ts";
 import { moveProcedures } from "./move.ts";
 import { subscriptionProcedures } from "./subscriptions.ts";
-import { workspacePlugin, workspaceSkills } from "./workspace-plugin.ts";
 import { message } from "../messages/index.ts";
 
 const Name = z.string().trim().min(1).max(100);
@@ -120,29 +119,6 @@ const revoke = managerProcedure.input(z.object({ runnerId: z.string() })).handle
   await context.engine.runnerRevoked(input.runnerId);
 });
 
-/**
- * Native plugin operations of any source, on the runner's own machine: only for the manager who
- * registered it, since what they install runs under that machine's account. A workspace's verified
- * plugins and skills go through `workspacePlugin`, for any manager.
- */
-const plugins = managerProcedure.input(z.object({ runnerId: z.string(), operation: PluginOperation })).handler(async ({ input, context }) => {
-  const runner = await requireRunner(context, input.runnerId);
-  if (runner.ownerId !== context.actorId) throw new ORPCError("FORBIDDEN", message("runners.registrantOnly"));
-  if ("targets" in input.operation) {
-    const available = await context.db
-      .select({ kind: harnesses.kind })
-      .from(harnesses)
-      .where(and(eq(harnesses.runnerId, runner.id), eq(harnesses.workspaceId, context.access.workspaceId), eq(harnesses.type, "cli")));
-    if (input.operation.targets.some((h) => !available.some((a) => a.kind === h))) throw new ORPCError("BAD_REQUEST", message("runners.targetNeedsHarness"));
-  }
-  try {
-    return (await context.hub.plugins(runner.id, { type: "plugin.request", requestId: newId("req"), operation: input.operation })).report;
-  } catch (error) {
-    if (!(error instanceof RunnerRequestFailed)) throw error;
-    throw new ORPCError("CONFLICT", message("runners.unavailable"));
-  }
-});
-
 const refreshClis = managerProcedure.input(z.object({ runnerId: z.string() })).handler(async ({ input, context }) => {
   const runner = await requireRunner(context, input.runnerId);
   try {
@@ -165,9 +141,6 @@ export const runners = {
   list,
   update,
   revoke,
-  plugins,
-  workspacePlugin,
-  workspaceSkills,
   installUpdate,
   refreshClis,
   ...subscriptionProcedures,

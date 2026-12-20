@@ -384,10 +384,10 @@
   },
   "nativePlugins": {
     "title": "Plugins natifs",
-    "detail": "Dans un runner conteneur, les conversations de cet agent exécutent chaque plugin autorisé en entier, hooks et serveurs compris, dans leur bac à sable.",
+    "detail": "Avec un harnais CLI, les sessions de cet agent exécutent chaque plugin autorisé en entier, hooks, commandes et serveurs compris (dans leur bac à sable sur un runner conteneur). Avec un harnais cloud, elles n’utilisent que les compétences et outils importés du plugin dans l’espace de travail.",
     "none": "Aucun plugin d’une marketplace n’est installé.",
     "noneGranted": "Aucun autorisé.",
-    "behind": "Ses derniers changements attendent l’approbation d’un gestionnaire de l’espace.",
+    "behind": "Ses derniers changements attendent l’approbation d’un gestionnaire sur la page du plugin.",
     "failed": "Impossible de charger les plugins natifs.",
     "saveFailed": "Impossible d’enregistrer les plugins natifs."
   },
