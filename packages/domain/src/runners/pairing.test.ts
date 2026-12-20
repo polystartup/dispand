@@ -132,7 +132,17 @@ test("list shows the workspace's runners only, and revoke hides them", async () 
   await context.db.insert(runners).values({ id: "runner_other", workspaceId: "ws_other", ownerId: "user_other", name: "Eve's" });
 
   expect(await call(router.runners.list, undefined, { context })).toEqual([
-    { id: runnerId, name: "Workstation", status: "offline", kind: "unknown", runnerUpdate: "unavailable", lastSeenAt: null, tools: [], clis: {} },
+    {
+      id: runnerId,
+      name: "Workstation",
+      status: "offline",
+      kind: "unknown",
+      runnerUpdate: "unavailable",
+      lastSeenAt: null,
+      tools: [],
+      clis: {},
+      planLimits: {},
+    },
   ]);
   await expect(call(router.runners.revoke, { runnerId: "runner_other" }, { context })).rejects.toMatchObject({
     code: "NOT_FOUND",
