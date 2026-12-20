@@ -41,12 +41,16 @@ test("an insert starts where the cards were, makes room with a natural decelerat
   expect(result.current.edges.map((e) => e.style?.opacity)).toEqual([0, 0]);
 
   // Halfway through the move, more than half the way: it decelerates.
-  act(() => vi.advanceTimersByTime(INSERT.move / 2));
+  act(() => {
+    vi.advanceTimersByTime(INSERT.move / 2);
+  });
   const y = result.current.nodes.find((n) => n.id === "d")!.position.y;
   expect(y).toBeGreaterThan(136 + 136 * 0.75);
   expect(y).toBeLessThan(272);
 
-  act(() => vi.advanceTimersByTime(400));
+  act(() => {
+    vi.advanceTimersByTime(400);
+  });
   expect(result.current.moving).toBe(false);
   expect(result.current.nodes).toBe(after.nodes);
   expect(result.current.edges).toBe(after.edges);
