@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { JOB_SERVER_NAME, JOB_TOOLS_SERVER, type PluginServer } from "@dispand/runner-protocol";
 import { runnerTarget } from "../plugins/runner-servers.ts";
-import { and, asc, eq, inArray, isNotNull } from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import type { RememberedPermissions } from "../agents/remember.ts";
 import { savedPermissions, toolPermissionTarget } from "../agents/tool-ask.ts";
 import { skillsAndTools } from "../agents/skills-and-tools.ts";
@@ -115,19 +115,42 @@ async function communityIn(db: Db | Tx, tooling: Pick<Tooling, "skills" | "nativ
   return new Set(rows.map((r) => r.id));
 }
 
+/**
+ * The skill packages and native plugin revisions `agentId` gives a session of `run`, read now: what its snapshot holds
+ * and the agent still has, plus what its person invoked there; the native plugins it is granted, with a kept revision,
+ * none in a restricted Job. None for an agent outside the run's workspace. `now`: the agent's skills and tools.
+ */
+async function holdings(db: Db, run: { workspaceId: string; snapshot: AgentSnapshot | null }, agentId: string) {
+  const [agent] = await db
+    .select({ id: agents.id })
+    .from(agents)
+    .where(and(eq(agents.id, agentId), eq(agents.workspaceId, run.workspaceId)));
+  if (!agent) return undefined;
+  const now = await skillsAndTools(db, agentId, run.snapshot?.invokedSkills);
+  const snapshot = run.snapshot;
+  const skills = now.skills.filter((s) => SKILL_NAME.test(s.name) && (!snapshot || snapshot.skills.some((k) => k.packageId === s.packageId)));
+  // A restricted Job (`only`) keeps nothing but its own server: no plugin runs in it.
+  const nativePlugins = snapshot?.only
+    ? []
+    : await db
+        .select({ pluginId: plugins.id, digest: sql<string>`${plugins.nativeDigest}` })
+        .from(agentNativePlugins)
+        .innerJoin(plugins, and(eq(plugins.id, agentNativePlugins.pluginId), eq(plugins.workspaceId, run.workspaceId), isNotNull(plugins.nativeDigest)))
+        .where(eq(agentNativePlugins.agentId, agentId))
+        .orderBy(asc(plugins.id))
+        .limit(MAX_SESSION_NATIVE_PLUGINS);
+  return { now, skills, nativePlugins };
+}
+
 async function permittedTooling(
   db: Db,
   run: { workspaceId: string; snapshot: AgentSnapshot | null; remembered?: RememberedPermissions },
   agentId: string,
 ): Promise<Tooling> {
-  const [agent] = await db
-    .select({ id: agents.id })
-    .from(agents)
-    .where(and(eq(agents.id, agentId), eq(agents.workspaceId, run.workspaceId)));
-  if (!agent) return { skills: [], runnerTools: [], httpTools: [], nativePlugins: [] };
-  const now = await skillsAndTools(db, agentId, run.snapshot?.invokedSkills);
+  const held = await holdings(db, run, agentId);
+  if (!held) return { skills: [], runnerTools: [], httpTools: [], nativePlugins: [] };
+  const { now, skills, nativePlugins } = held;
   const snapshot = run.snapshot;
-  const skills = now.skills.filter((s) => SKILL_NAME.test(s.name) && (!snapshot || snapshot.skills.some((k) => k.packageId === s.packageId)));
   const toolIds = now.tools.map((t) => t.toolId).filter((id) => !snapshot || snapshot.tools.some((t) => t.toolId === id));
   const rows = toolIds.length
     ? await db
@@ -177,16 +200,6 @@ async function permittedTooling(
       ...(t.runUnasked.length ? { runUnasked: t.runUnasked } : {}),
     });
   }
-  // A restricted Job (`only`) keeps nothing but its own server: no plugin runs in it.
-  const nativePlugins = snapshot?.only
-    ? []
-    : await db
-        .select({ pluginId: plugins.id, digest: plugins.nativeDigest })
-        .from(agentNativePlugins)
-        .innerJoin(plugins, and(eq(plugins.id, agentNativePlugins.pluginId), eq(plugins.workspaceId, run.workspaceId), isNotNull(plugins.nativeDigest)))
-        .where(eq(agentNativePlugins.agentId, agentId))
-        .orderBy(asc(plugins.id))
-        .limit(MAX_SESSION_NATIVE_PLUGINS);
   // Each plugin's servers Dispand manages as tools (its registered ones), read now: the runner
   // leaves them out of the plugin as the CLI loads it, so only the relayed copy ever runs.
   const managed = nativePlugins.length
@@ -211,7 +224,7 @@ async function permittedTooling(
     httpTools: permitted.filter((t) => t.kind === "http"),
     nativePlugins: nativePlugins.map((p) => ({
       pluginId: p.pluginId,
-      digest: p.digest!,
+      digest: p.digest,
       managedServers: managed
         .filter((m) => m.pluginId === p.pluginId)
         .map((m) => m.server!)
@@ -328,13 +341,15 @@ async function sessionAgent(db: Db, sessionId: string) {
 /**
  * The skill packages and native plugin revisions the session `sessionId` holds: what its start mounts, read as
  * `sessionTooling` reads it, community ones included (the fetch tells an unsteered session to start again steered).
- * What a runner may fetch for it (`skills/runner-access.ts`, `plugins/runner-servers.ts`).
+ * What a runner may fetch for it (`skills/runner-access.ts`, `plugins/native-for-runner.ts`).
  */
-export async function sessionHolds(db: Db, sessionId: string): Promise<Pick<Tooling, "skills" | "nativePlugins">> {
+type Holds = { skills: Tooling["skills"]; nativePlugins: { pluginId: string; digest: string }[] };
+
+export async function sessionHolds(db: Db, sessionId: string): Promise<Holds> {
   const found = await sessionAgent(db, sessionId);
   if (!found) return { skills: [], nativePlugins: [] };
-  const { skills, nativePlugins } = await permittedTooling(db, found.run, found.agentId);
-  return { skills: skills.slice(0, MAX_SESSION_SKILLS), nativePlugins };
+  const held = await holdings(db, found.run, found.agentId);
+  return held ? { skills: held.skills.slice(0, MAX_SESSION_SKILLS), nativePlugins: held.nativePlugins } : { skills: [], nativePlugins: [] };
 }
 
 /**
@@ -345,7 +360,7 @@ export async function sessionHolds(db: Db, sessionId: string): Promise<Pick<Tool
 export async function liveSessionHolding(
   db: Db,
   runnerId: string,
-  held: (holds: Pick<Tooling, "skills" | "nativePlugins">) => boolean,
+  held: (holds: Holds) => boolean,
   sessionId?: string,
 ): Promise<{ unsteered: boolean } | undefined> {
   const live = await db
@@ -354,7 +369,11 @@ export async function liveSessionHolding(
     .innerJoin(runs, eq(runs.id, stepRuns.runId))
     .innerJoin(runners, and(eq(runners.id, stepRuns.runnerId), eq(runners.workspaceId, runs.workspaceId)))
     .where(
-      and(eq(stepRuns.runnerId, runnerId), inArray(stepRuns.status, ACTIVE_STEP), sessionId ? eq(stepRuns.sessionId, sessionId) : isNotNull(stepRuns.sessionId)),
+      and(
+        eq(stepRuns.runnerId, runnerId),
+        inArray(stepRuns.status, ACTIVE_STEP),
+        sessionId ? eq(stepRuns.sessionId, sessionId) : isNotNull(stepRuns.sessionId),
+      ),
     );
   for (const session of live) if (held(await sessionHolds(db, session.sessionId!))) return { unsteered: session.unsteered };
   return undefined;

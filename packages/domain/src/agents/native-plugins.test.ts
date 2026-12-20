@@ -7,7 +7,7 @@ import { CliHarnessAdapter } from "../engine/cli-harness.ts";
 import { Engine } from "../engine/engine.ts";
 import { stepView } from "../engine/views.ts";
 import { toolingOf } from "../engine/tooling.ts";
-import { nativePluginForRunner } from "../plugins/runner-servers.ts";
+import { nativePluginForRunner } from "../plugins/native-for-runner.ts";
 import { packageForRunner } from "../skills/runner-access.ts";
 import { router } from "../rpc/router.ts";
 import { asCli, jobIdentity, ownerContext, personContext, recordingHub, runnerWithClis } from "../runners/test-support.ts";

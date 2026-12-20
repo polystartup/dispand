@@ -1,9 +1,8 @@
 import { PluginServer } from "@dispand/runner-protocol";
 import { contentDigest } from "@dispand/runner-protocol/digest";
 import { and, eq } from "drizzle-orm";
-import { type Db, inSnapshot, type Tx } from "../db/client.ts";
+import { type Db, type Tx } from "../db/client.ts";
 import { pluginFiles, pluginNativeFiles, plugins, tools } from "../db/schema.ts";
-import { liveSessionHolding } from "../engine/tooling.ts";
 import { stored } from "../messages/index.ts";
 import { meter, recordError, tracer } from "../telemetry/index.ts";
 
@@ -122,52 +121,4 @@ export function pluginForRunner(
       span.end();
     }
   });
-}
-
-/**
- * `GET /runner/native-plugins/<plugin id>?digest=<digest>`: the plugin's files at that native
- * revision, while a live session on that runner holds it at that revision (`liveSessionHolding`:
- * its agent is granted it, in the plugin's workspace, and it is still the pinned one); null
- * otherwise. Checked at each request: a session ended, a grant removed or a revision moved since
- * the start is a refusal. A community plugin's is never sent, whatever
- * the digest: a session started steered asks for none (`asRun`), so the one asking was started unsteered ("unsteered").
- */
-export function nativePluginForRunner(
-  db: Db,
-  runnerId: string,
-  pluginId: string,
-  digest: string,
-): Promise<{ files: { path: string; base64: string }[] } | "unsteered" | null> {
-  return traces.startActiveSpan(
-    "runner.native_plugin_files",
-    { attributes: { "dispand.runner.id": runnerId, "dispand.plugin.id": pluginId } },
-    async (span) => {
-      try {
-        // Under one snapshot: the mark, the digest and the files are of one moment.
-        const { granted, files } = await inSnapshot(db, async (tx) => {
-          const held = await liveSessionHolding(tx, runnerId, (h) => h.nativePlugins.some((p) => p.pluginId === pluginId && p.digest === digest));
-          const [granted] = held ? await tx.select({ community: plugins.community }).from(plugins).where(eq(plugins.id, pluginId)) : [];
-          return { granted, files: granted && !granted.community ? await pinnedFiles(tx, pluginId) : [] };
-        });
-        if (granted?.community) {
-          span.setAttribute("dispand.result", "unsteered");
-          counts.counter("dispand.runner.plugin_files").add(1, { "dispand.result": "unsteered" });
-          return "unsteered";
-        }
-        if (!granted) {
-          span.setAttribute("dispand.result", "not-found");
-          counts.counter("dispand.runner.plugin_files").add(1, { "dispand.result": "not-found" });
-          return null;
-        }
-        span.setAttributes({ "dispand.result": "sent", "dispand.files.count": files.length });
-        counts.counter("dispand.runner.plugin_files").add(1, { "dispand.result": "sent" });
-        return { files: files.map((f) => ({ path: f.path, base64: Buffer.from(f.content).toString("base64") })) };
-      } catch (err) {
-        recordError(span, "NativePluginFilesFailed");
-        throw err;
-      } finally {
-        span.end();
-      }
-    },
-  );
 }

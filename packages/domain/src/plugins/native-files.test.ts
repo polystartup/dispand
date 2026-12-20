@@ -5,7 +5,7 @@ import { expect, test } from "vitest";
 import { audit, pluginFiles, pluginNativeFiles, plugins as pluginsTable } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
 import { asCli, jobIdentity, liveSession, ownerContext, personContext, runnerWithClis } from "../runners/test-support.ts";
-import { nativePluginForRunner } from "./runner-servers.ts";
+import { nativePluginForRunner } from "./native-for-runner.ts";
 import { fixtureRepo, installReviewed, lawFirm, updatePlugin } from "./test-support.ts";
 
 const MCP = JSON.stringify({
