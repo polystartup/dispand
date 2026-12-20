@@ -1,6 +1,7 @@
 import { createHash, randomBytes, randomInt, timingSafeEqual } from "node:crypto";
+import { isIPv4, isIPv6 } from "node:net";
 import { ORPCError } from "@orpc/server";
-import { and, count, eq, gt, isNull, lt, or } from "drizzle-orm";
+import { and, count, eq, gt, isNull, lt, or, sql } from "drizzle-orm";
 import type { Db } from "../db/client.ts";
 import { recordAudit } from "../audit/record.ts";
 import { message } from "../messages/index.ts";
@@ -20,8 +21,7 @@ export type Machine = { name: string; os: string; arch: string; version: string 
 
 /** A request lives 10 minutes; an approval gives the machine 10 more to collect. */
 const PAIRING_TTL_MS = 10 * 60 * 1000;
-/** Pending requests across the install, and from one address: past these, new ones wait (the start is public). */
-const MAX_PENDING = 1000;
+/** Pending requests from one address (`addressKey`): past it, new ones wait (the start is public). */
 const MAX_PENDING_PER_ADDRESS = 5;
 // No 0/O, 1/I/L: the code may be read aloud or typed.
 const CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
@@ -45,33 +45,57 @@ export const normalizeCode = (code: string) => code.toUpperCase().replace(/[^A-Z
 const shownCode = (code: string) => `${code.slice(0, 4)}-${code.slice(4)}`;
 
 /**
+ * What requests from one client share a limit by: the IPv4 address (an IPv4-mapped IPv6 one too), or
+ * the IPv6 /64, which one connection is commonly given whole. Anything else, as is.
+ */
+function addressKey(address: string): string {
+  const ip = address.replace(/%.*$/, "");
+  if (isIPv4(ip)) return ip;
+  if (!isIPv6(ip)) return address;
+  // The URL parser writes it canonically: lowercase hex groups, the longest run of zeros as `::`.
+  const [head = "", tail] = new URL(`http://[${ip}]`).hostname.slice(1, -1).split("::");
+  const split = (part = "") => (part ? part.split(":") : []);
+  const groups = tail === undefined ? split(head) : [...split(head), ...split(tail)];
+  if (tail !== undefined) groups.splice(split(head).length, 0, ...Array<string>(8 - groups.length).fill("0"));
+  if (groups.slice(0, 5).every((g) => g === "0") && groups[5] === "ffff") {
+    const [hi, lo] = [parseInt(groups[6]!, 16), parseInt(groups[7]!, 16)];
+    return [hi >> 8, hi & 255, lo >> 8, lo & 255].join(".");
+  }
+  return `${groups.slice(0, 4).join(":")}::/64`;
+}
+
+/**
  * A machine asks to be paired, holding `secret` (it never shows it). Returns the short code a manager
  * approves it by. Public: runs in an empty scope (the table is install-wide; SYSTEM only reads), in no
- * workspace. Throws `PairingRefused` when too many requests are pending, from anyone or from `address`.
+ * workspace. Throws `PairingRefused` when too many requests from `address` (`addressKey`) are pending.
  */
 export async function requestPairing(db: Db, secret: string, machine: Machine, address: string | null) {
   const code = Array.from({ length: 8 }, () => CODE_ALPHABET[randomInt(CODE_ALPHABET.length)]).join("");
   const now = new Date();
   const expiresAt = new Date(now.getTime() + PAIRING_TTL_MS);
+  const key = address === null ? null : addressKey(address);
   await inScope({}, async () => {
     // Expired requests go first, whoever asks: nothing else would clear them.
     await db.delete(runnerPairRequests).where(lt(runnerPairRequests.expiresAt, now));
-    // Pending: neither approved nor refused (a refused request frees its place at once).
-    const waiting = and(isNull(runnerPairRequests.workspaceId), isNull(runnerPairRequests.refusedAt));
-    const [pending] = await db.select({ n: count() }).from(runnerPairRequests).where(waiting);
-    // By address only when the proxy gave one (`X-Real-IP`): without it, every request would share one.
-    const [fromHere] =
-      address === null
-        ? []
-        : await db
-            .select({ n: count() })
-            .from(runnerPairRequests)
-            .where(and(waiting, eq(runnerPairRequests.address, address)));
-    if ((pending?.n ?? 0) >= MAX_PENDING || (fromHere?.n ?? 0) >= MAX_PENDING_PER_ADDRESS) {
-      outcome("busy");
-      throw new PairingRefused();
-    }
-    await db.insert(runnerPairRequests).values({ id: newId("pair"), codeHash: sha256(code), secretHash: sha256(secret), machine, address, expiresAt });
+    await db.transaction(async (tx) => {
+      // By address only when the proxy gave one (`X-Real-IP`): without it, every request would share one.
+      if (key !== null) {
+        // Counted and written under one lock per address: requests at once can't all pass the count.
+        await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`dispand:pairing:${key}`}))`);
+        // Pending: neither approved nor refused (a refused request frees its place at once).
+        const [fromHere] = await tx
+          .select({ n: count() })
+          .from(runnerPairRequests)
+          .where(and(isNull(runnerPairRequests.workspaceId), isNull(runnerPairRequests.refusedAt), eq(runnerPairRequests.addressKey, key)));
+        if ((fromHere?.n ?? 0) >= MAX_PENDING_PER_ADDRESS) {
+          outcome("busy");
+          throw new PairingRefused();
+        }
+      }
+      await tx
+        .insert(runnerPairRequests)
+        .values({ id: newId("pair"), codeHash: sha256(code), secretHash: sha256(secret), machine, address, addressKey: key, expiresAt });
+    });
   });
   outcome("requested");
   return { code: shownCode(code), expiresAt };

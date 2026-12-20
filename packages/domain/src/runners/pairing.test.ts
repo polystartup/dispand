@@ -104,23 +104,37 @@ test("a request expires 10 minutes after it was made, and an approval 10 minutes
   expect(await context.db.select({ id: runnerPairRequests.id }).from(runnerPairRequests)).toHaveLength(2);
 });
 
-test("too many pending requests refuse a new one, from anyone or from one address; a refused one frees its place", async () => {
+test("5 pending requests from one address refuse a new one from it, not from another; a refused one frees its place", async () => {
   const context = await ownerContext();
-  const expiresAt = new Date(Date.now() + 60_000);
-  await context.db
-    .insert(runnerPairRequests)
-    .values(Array.from({ length: 1000 }, (_, i) => ({ id: `p${i}`, codeHash: `c${i}`, secretHash: `s${i}`, machine: MACHINE, expiresAt })));
-  await expect(requestPairing(context.db, secretOf(1), MACHINE, null)).rejects.toBeInstanceOf(PairingRefused);
-  await context.db.update(runnerPairRequests).set({ refusedAt: new Date() }).where(eq(runnerPairRequests.id, "p0"));
-  await requestPairing(context.db, secretOf(1), MACHINE, null);
-
-  const other = await ownerContext();
   const codes = [];
-  for (let i = 0; i < 5; i++) codes.push((await requestPairing(other.db, secretOf(10 + i), MACHINE, "192.0.2.9")).code);
-  await expect(requestPairing(other.db, secretOf(20), MACHINE, "192.0.2.9")).rejects.toBeInstanceOf(PairingRefused);
-  await requestPairing(other.db, secretOf(21), MACHINE, "192.0.2.10");
-  await refusePairing(other.db, other.ownerId, codes[0]!, other);
-  await requestPairing(other.db, secretOf(22), MACHINE, "192.0.2.9");
+  for (let i = 0; i < 5; i++) codes.push((await requestPairing(context.db, secretOf(10 + i), MACHINE, "192.0.2.9")).code);
+  await expect(requestPairing(context.db, secretOf(20), MACHINE, "192.0.2.9")).rejects.toBeInstanceOf(PairingRefused);
+  await requestPairing(context.db, secretOf(21), MACHINE, "192.0.2.10");
+  await refusePairing(context.db, context.ownerId, codes[0]!, context);
+  await requestPairing(context.db, secretOf(22), MACHINE, "192.0.2.9");
+  // No limit across the install: requests from many addresses all wait.
+  for (let i = 0; i < 30; i++) await requestPairing(context.db, secretOf(100 + i), MACHINE, `198.51.100.${i}`);
+});
+
+test("requests from one address at once: 5 wait, the rest are refused", async () => {
+  const context = await ownerContext();
+  const results = await Promise.allSettled(Array.from({ length: 12 }, (_, i) => requestPairing(context.db, secretOf(30 + i), MACHINE, "192.0.2.9")));
+  expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(5);
+  for (const r of results) if (r.status === "rejected") expect(r.reason).toBeInstanceOf(PairingRefused);
+  expect(await context.db.select({ id: runnerPairRequests.id }).from(runnerPairRequests)).toHaveLength(5);
+});
+
+test("an IPv6 /64 shares one limit, whatever the addresses in it; an IPv4-mapped address counts as its IPv4 one", async () => {
+  const context = await ownerContext();
+  for (const [i, address] of ["2001:db8:0:1::1", "2001:DB8:0:1::2", "2001:0db8:0000:0001:ffff::3", "2001:db8:0:1:a:b:c:d", "2001:db8::1:0:0:0:5"].entries())
+    await requestPairing(context.db, secretOf(40 + i), MACHINE, address);
+  await expect(requestPairing(context.db, secretOf(50), MACHINE, "2001:db8:0:1::99")).rejects.toBeInstanceOf(PairingRefused);
+  await requestPairing(context.db, secretOf(51), MACHINE, "2001:db8:0:2::1");
+  // The approval page shows the address as it came.
+  expect((await context.db.select({ address: runnerPairRequests.address }).from(runnerPairRequests)).map((r) => r.address)).toContain("2001:DB8:0:1::2");
+
+  for (let i = 0; i < 5; i++) await requestPairing(context.db, secretOf(60 + i), MACHINE, i % 2 ? "::ffff:192.0.2.7" : "192.0.2.7");
+  await expect(requestPairing(context.db, secretOf(70), MACHINE, "192.0.2.7")).rejects.toBeInstanceOf(PairingRefused);
 });
 
 test("a runner revoked before its machine collects can't be collected", async () => {
