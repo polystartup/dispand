@@ -428,5 +428,22 @@
     "toolsHere": "Runner tools still on this runner: {{names}}. Move again once what holds them ends.",
     "abandon": "Move {{name}} anyway, dropping its poll's walk and waiting items",
     "abandoned": "The walk of {{name}}'s poll and its waiting items were dropped."
+  },
+  "planLimits": {
+    "label": "Plan:",
+    "fiveHour": "5-hour",
+    "weekly": "Weekly",
+    "hours_one": "{{count}}-hour",
+    "hours_other": "{{count}}-hour",
+    "days_one": "{{count}}-day",
+    "days_other": "{{count}}-day",
+    "minutes_one": "{{count}}-minute",
+    "minutes_other": "{{count}}-minute",
+    "ofModel": "{{window}} · {{model}}",
+    "used": "{{percent}} used",
+    "usedResets": "{{percent}} used, resets {{when}}",
+    "wasReset": "reset at {{time}}",
+    "reached": "Limit reached",
+    "asOf": "updated {{when}}"
   }
 }

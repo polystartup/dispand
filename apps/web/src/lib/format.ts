@@ -16,6 +16,8 @@ export function formatters(language: string) {
     time: (date: Date | number | string, options: Intl.DateTimeFormatOptions = { timeStyle: "short" }) =>
       new Intl.DateTimeFormat(language, options).format(new Date(date)),
     number: (value: number, options?: Intl.NumberFormatOptions) => new Intl.NumberFormat(language, options).format(value),
+    /** A time from now in words: "in 3 hours", "2 minutes ago". */
+    relative: (value: number, unit: Intl.RelativeTimeFormatUnit) => new Intl.RelativeTimeFormat(language, { numeric: "auto" }).format(value, unit),
     /** US dollars, with cents only when the amount has some ("$10", "10 $US"), or always (`cents`). */
     usd: (dollars: number, cents = false) =>
       new Intl.NumberFormat(language, { style: "currency", currency: "USD", minimumFractionDigits: cents || !Number.isInteger(dollars) ? 2 : 0 }).format(
