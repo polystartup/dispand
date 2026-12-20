@@ -93,7 +93,7 @@ function CommunitySkills({ community }: Readonly<{ community: Community }>) {
   const format = useFormat();
   const commit = community.sha.slice(0, 7);
   return (
-    <section aria-labelledby="community-skills" className="space-y-2 rounded-lg border border-line p-3">
+    <section aria-labelledby="community-skills" className="space-y-2 rounded-xl bg-stripe p-3">
       <h3 id="community-skills" className="font-medium">
         {t("plugin.community.title")}
       </h3>
@@ -118,7 +118,7 @@ function CommunitySkills({ community }: Readonly<{ community: Community }>) {
         </dd>
       </dl>
       {community.skills.map((skill) => (
-        <div key={skill.name} className="space-y-1.5 border-t border-line pt-2">
+        <div key={skill.name} className="space-y-1.5 pt-2">
           <p className="font-medium">{skill.name}</p>
           <dl className="grid grid-cols-[max-content_1fr] gap-x-3 gap-y-1.5">
             <dt className="text-muted">{t("plugin.community.license")}</dt>

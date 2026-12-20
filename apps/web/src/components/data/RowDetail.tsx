@@ -91,7 +91,7 @@ export function RowDetail({ tableId, rowId, fields, onClose }: { tableId: string
   return (
     <Sheet open onOpenChange={(open) => !open && onClose()}>
       <SheetContent className="w-full gap-0 overflow-y-auto p-0 sm:max-w-lg">
-        <div className="border-b border-line px-6 py-5 pr-12">
+        <div className="px-6 py-5 pr-12">
           <SheetTitle className="truncate text-[20px] font-semibold">{title}</SheetTitle>
           <SheetDescription className="mt-1 text-[12px] text-muted">
             {row.data ? t("row.dates", { created: time(row.data.createdAt), updated: time(row.data.updatedAt) }) : t("common:loading")}
@@ -140,7 +140,7 @@ export function RowDetail({ tableId, rowId, fields, onClose }: { tableId: string
                 </section>
               );
             })}
-            <div className="border-t border-line pt-4">
+            <div className="pt-4">
               {confirmDelete ? (
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="text-[14px]">{t("row.confirm")}</span>

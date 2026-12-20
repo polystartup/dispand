@@ -48,7 +48,7 @@ function Cards({ tableId, title, rest, cover }: { tableId: string; title: FieldS
         {data.rows.map((row) => {
           const image = cover && (row.values[cover.id] as string[] | undefined)?.find((id) => data.attachments[id]?.image);
           return (
-            <li key={row.id} className="overflow-hidden rounded-xl border border-line">
+            <li key={row.id} className="overflow-hidden rounded-xl bg-stripe">
               {image && <img src={fileUrl(image)} alt={data.attachments[image]?.name ?? ""} className="aspect-video w-full object-cover" />}
               <div className="grid gap-1.5 p-3 text-[14px]">
                 <p className="truncate font-medium">

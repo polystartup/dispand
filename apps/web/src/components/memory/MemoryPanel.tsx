@@ -309,7 +309,7 @@ function EntrySheet({ where, entry, onClose, onMoved }: { where: MemoryScope; en
                   <dt className="text-muted">{t("typeLabel")}</dt>
                   <dd>{TYPES.some((x) => x === entry.type) ? t(`type.${entry.type}`) : entry.type}</dd>
                 </dl>
-                <pre className="whitespace-pre-wrap break-words rounded-lg border border-line bg-bg p-3 text-[13px]">{entry.body}</pre>
+                <pre className="whitespace-pre-wrap break-words rounded-lg bg-stripe p-3 text-[13px]">{entry.body}</pre>
                 {unread(entry) && (
                   <div className="text-[13px] text-muted">
                     <p className="font-medium text-fg">{t("notRead")}</p>

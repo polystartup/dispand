@@ -42,7 +42,7 @@ function Pages() {
         <List>
           {pages.map((page) => (
             <li key={page.id} className="rounded-lg pr-2">
-              <PageTitle page={page} built={page.built} pinButton inputClass="min-h-14.5 bg-surface px-5 text-[15px] ring-1 ring-line">
+              <PageTitle page={page} built={page.built} pinButton inputClass="min-h-14.5 border border-input bg-surface px-5 text-[15px]">
                 {(title) => (
                   <Link to="/p/$pageId" params={{ pageId: page.id }} className="min-w-0 flex-1 px-5 py-3 transition hover:bg-hover">
                     <span className="block truncate text-[15px] font-medium">{title}</span>
