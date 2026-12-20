@@ -85,3 +85,11 @@ test("a large graph stays steady, and so does anything but a single insert", () 
   rerender({ g: { nodes: [card("t", 0)], edges: [] } });
   expect(result.current.moving).toBe(false);
 });
+
+test("a change that isn't an insert ends one still playing", () => {
+  const { result, rerender } = mount();
+  rerender({ g: after });
+  expect(result.current.moving).toBe(true);
+  rerender({ g: { nodes: after.nodes.slice(0, 2), edges: [] } });
+  expect(result.current.moving).toBe(false);
+});

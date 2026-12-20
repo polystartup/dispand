@@ -58,6 +58,9 @@ export function useInsertMotion<N extends Node, E extends Edge>(nodes: N[], edge
       const links = new Set(seen.edges.map((e) => e.id));
       setMotion({ from: before, card: added[0]!.id, links: new Set(edges.filter((e) => !links.has(e.id)).map((e) => e.id)) });
       setElapsed(0);
+    } else {
+      // Anything else (a removal, a link, an insert into a large graph) ends one still playing.
+      setMotion(null);
     }
   }
 

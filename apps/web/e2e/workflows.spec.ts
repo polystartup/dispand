@@ -400,7 +400,7 @@ test("a step inserted on a link makes room along it, never on load, and at once 
     const agent = page.getByRole("menuitem", { name: "Agent" });
     await agent.waitFor();
     // The frames stop here: each `runFor` below draws the next one.
-    await page.clock.pauseAt(Date.now() + 60_000);
+    await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 60_000);
     await agent.click();
   };
   await page.getByRole("button", { name: "Add a step after Start" }).click();
