@@ -116,11 +116,16 @@ test("5 pending requests from one address refuse a new one from it, not from ano
   for (let i = 0; i < 30; i++) await requestPairing(context.db, secretOf(100 + i), MACHINE, `198.51.100.${i}`);
 });
 
-test("requests from one address at once: 5 wait, the rest are refused", async () => {
+test("requests from one address at once: no more than 5 wait, the rest are refused", async () => {
   const context = await ownerContext();
   const results = await Promise.allSettled(Array.from({ length: 12 }, (_, i) => requestPairing(context.db, secretOf(30 + i), MACHINE, "192.0.2.9")));
-  expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(5);
+  // One finding the address's lock held is refused too, rather than waiting for it.
+  const accepted = results.filter((r) => r.status === "fulfilled").length;
+  expect(accepted).toBeGreaterThan(0);
+  expect(accepted).toBeLessThanOrEqual(5);
   for (const r of results) if (r.status === "rejected") expect(r.reason).toBeInstanceOf(PairingRefused);
+  expect(await context.db.select({ id: runnerPairRequests.id }).from(runnerPairRequests)).toHaveLength(accepted);
+  for (let i = 0; i < 5; i++) await requestPairing(context.db, secretOf(50 + i), MACHINE, "192.0.2.9").catch(() => undefined);
   expect(await context.db.select({ id: runnerPairRequests.id }).from(runnerPairRequests)).toHaveLength(5);
 });
 

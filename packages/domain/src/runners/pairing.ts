@@ -80,8 +80,13 @@ export async function requestPairing(db: Db, secret: string, machine: Machine, a
     await db.transaction(async (tx) => {
       // By address only when the proxy gave one (`X-Real-IP`): without it, every request would share one.
       if (key !== null) {
-        // Counted and written under one lock per address: requests at once can't all pass the count.
-        await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`dispand:pairing:${key}`}))`);
+        // Counted and written under one lock per address: requests at once can't all pass the count. Not
+        // waited for: a request that finds it held is refused, so a burst never holds connections waiting.
+        const result = await tx.execute(sql`select pg_try_advisory_xact_lock(hashtext(${`dispand:pairing:${key}`})) as "held"`);
+        if (!(result as unknown as { rows: { held: boolean }[] }).rows[0]?.held) {
+          outcome("busy");
+          throw new PairingRefused();
+        }
         // Pending: neither approved nor refused (a refused request frees its place at once).
         const [fromHere] = await tx
           .select({ n: count() })

@@ -26,5 +26,9 @@ The runner then appears online in Dispand.
 To add a second runner, run the command again with `--name` and another VM name. If a
 VM of that name already exists, the command stops and tells you how to remove it.
 
+At most 5 machines from one network address can wait for approval at once. Past that,
+pairing stops with "Too many pending requests, try again later": approve or refuse the
+waiting ones, or wait 10 minutes for them to expire, then run the command again.
+
 If a step after the approval stops, the runner is still paired. The terminal shows the
 two commands that set its key, typed hidden, and restart it.
