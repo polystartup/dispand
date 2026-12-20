@@ -11,7 +11,8 @@ const drawer = (page: Page) =>
     Object.fromEntries(
       ["sheet-content", "sheet-overlay"].map((slot) => {
         const style = getComputedStyle(document.querySelector(`[data-slot="${slot}"]`)!);
-        return [slot, { duration: style.animationDuration, easing: style.animationTimingFunction, veil: style.backgroundColor }];
+        // The veil is painted as an image: a color there would tint Safari's bottom bar (styles.css).
+        return [slot, { duration: style.animationDuration, easing: style.animationTimingFunction, veil: style.backgroundImage, color: style.backgroundColor }];
       }),
     ),
   );
@@ -34,8 +35,13 @@ test.describe("light", () => {
   test("the phone drawer slides over a still page under a light veil, and closes faster than it opens", async ({ page }) => {
     await openDrawer(page);
     expect(await drawer(page)).toEqual({
-      "sheet-content": { duration: "0.245s", easing: "cubic-bezier(0.2, 0.8, 0.2, 1)", veil: expect.any(String) },
-      "sheet-overlay": { duration: "0.19s", easing: "ease-out", veil: "rgba(28, 33, 56, 0.19)" },
+      "sheet-content": { duration: "0.245s", easing: "cubic-bezier(0.2, 0.8, 0.2, 1)", veil: expect.any(String), color: expect.any(String) },
+      "sheet-overlay": {
+        duration: "0.19s",
+        easing: "ease-out",
+        veil: "linear-gradient(rgba(28, 33, 56, 0.19), rgba(28, 33, 56, 0.19))",
+        color: "rgba(0, 0, 0, 0)",
+      },
     });
     // Read on the frame it starts closing, before it is gone.
     const closing = await page.evaluate(async () => {
