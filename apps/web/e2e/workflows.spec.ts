@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { axeViolations } from "./axe.ts";
 import { hydrated } from "./hydrated.ts";
 import { writer } from "./fixtures.ts";
 import { openApp, openWorkspacePage } from "./session.ts";
@@ -379,4 +380,77 @@ test("a workflow is deleted from its menu, after a confirmation, and leaves the 
   await expect(page).toHaveURL(/\/settings\/workflows$/);
   await expect(page.getByRole("link", { name: /Throwaway/ })).toHaveCount(0);
   await expect(page.getByRole("link", { name: /Digest/ })).toBeVisible();
+});
+
+// An inserted step makes room along its link (insert-motion.ts), frozen frame by frame with the page's clock.
+test("a step inserted on a link makes room along it, never on load, and at once with reduced motion", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 960 });
+  await openApp(page);
+  await writer(page);
+  await page.goto("/settings/workflows");
+  await hydrated(page);
+  await page.getByRole("button", { name: "New workflow" }).click();
+  await expect(page).toHaveURL(/\/settings\/workflows\/wf_/);
+  await page.getByLabel("Workflow name").fill("Insert");
+  const card = (name: string) => page.locator(".react-flow__node").filter({ hasText: name });
+  const y = (name: string) => card(name).evaluate((el) => Number(/translate\([^,]+,\s*([-\d.]+)px\)/.exec((el as HTMLElement).style.transform)![1]));
+  const opacity = (name: string) => card(name).evaluate((el) => (el as HTMLElement).style.opacity);
+  const insert = async (from: string, to: string) => {
+    await page.getByRole("button", { name: `Add a step between ${from} and ${to}` }).click();
+    const agent = page.getByRole("menuitem", { name: "Agent" });
+    await agent.waitFor();
+    // The frames stop here: each `runFor` below draws the next one.
+    await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 60_000);
+    await agent.click();
+  };
+  await page.getByRole("button", { name: "Add a step after Start" }).click();
+  await page.getByRole("menuitem", { name: "Agent" }).click();
+  await expect(card("Step 1")).toBeVisible();
+  // Nothing plays on load.
+  await expect(page.locator(".react-flow__node[style*='opacity']")).toHaveCount(0);
+  const from = await y("Step 1");
+  await page.clock.install();
+
+  await insert("Start", "Step 1");
+  await expect(card("Step 2")).toBeAttached();
+  expect(await y("Step 1")).toBe(from);
+  expect(await opacity("Step 2")).toBe("0");
+  await page.clock.runFor(130);
+  const mid = await y("Step 1");
+  expect(mid).toBeGreaterThan(from);
+  await page.screenshot({ path: test.info().outputPath("insert-mid-light.png") });
+  await page.clock.runFor(400);
+  const to = await y("Step 1");
+  expect(to).toBeGreaterThan(mid);
+  expect(await opacity("Step 2")).toBe("");
+  await page.clock.resume();
+  // Settled, the canvas has no violation but its 20px "+" buttons' size, which this change doesn't touch.
+  const plus = (html: string) => html.includes('aria-label="Add a step');
+  const rest = (await axeViolations(page))
+    .map((v) => ({ ...v, nodes: ["target-size", "target-offset"].includes(v.id) ? v.nodes.filter((n) => !plus(n.html)) : v.nodes }))
+    .filter((v) => v.nodes.length > 0);
+  expect(rest).toEqual([]);
+
+  await page.emulateMedia({ colorScheme: "dark" });
+  await insert("Step 2", "Step 1");
+  await page.clock.runFor(130);
+  await page.screenshot({ path: test.info().outputPath("insert-mid-dark.png") });
+  await page.clock.runFor(400);
+  await page.clock.resume();
+  await page.emulateMedia({ colorScheme: "light" });
+
+  // Reduced motion: the new graph at once, with the frames still stopped.
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const before = await y("Step 1");
+  await insert("Step 3", "Step 1");
+  await expect(card("Step 4")).toBeAttached();
+  expect(await opacity("Step 4")).toBe("");
+  expect(await y("Step 1")).toBeGreaterThan(before);
+  await page.clock.resume();
+  await expect(page.getByRole("status")).toHaveText(/^Saved/);
+
+  await page.reload();
+  await hydrated(page);
+  await expect(card("Step 4")).toBeVisible();
+  await expect(page.locator(".react-flow__node[style*='opacity']")).toHaveCount(0);
 });
