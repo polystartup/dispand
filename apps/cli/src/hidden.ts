@@ -19,6 +19,8 @@ export function hiddenInput(stdin: Tty, stdout: NodeJS.WritableStream, question:
     let typed = "";
     const done = (then: () => void) => {
       stdin.off("keypress", onKey);
+      stdin.off("end", onEnd);
+      stdin.off("error", onEnd);
       stdin.setRawMode!(false);
       stdin.pause();
       stdout.write("\n");
@@ -31,6 +33,10 @@ export function hiddenInput(stdin: Tty, stdout: NodeJS.WritableStream, question:
       else if (key.name === "backspace") typed = typed.slice(0, -1);
       else if (!key.ctrl && !key.meta && text?.length === 1 && text >= " " && text !== "\u007f") typed += text;
     };
+    // The terminal closed before Enter: stop, the terminal restored.
+    const onEnd = () => done(() => reject(new Stop("The key wasn't typed.")));
     stdin.on("keypress", onKey);
+    stdin.once("end", onEnd);
+    stdin.once("error", onEnd);
   });
 }

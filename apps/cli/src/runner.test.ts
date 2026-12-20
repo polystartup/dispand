@@ -4,8 +4,8 @@ import { addRunner, Stop, TART_IMAGE, toolsFor, type Io } from "./runner.ts";
 const LINK = "https://dispand.example/pair?code=ABCD-EFGH";
 const CLOUD_INIT = "#!/usr/bin/env bash\necho cloud-init\n";
 
-/** Records what the flow runs and asks; `answers` in order; every command succeeds, and `pair` prints the link. */
-function fake(answers: string[], installed = ["tart", "multipass", "brew"]) {
+/** Records what the flow runs and asks; `answers` in order; no VM exists yet, every other command succeeds, and `pair` prints the link. */
+function fake(answers: string[], installed = ["tart", "multipass", "brew"], failing = (_args: string[]) => false) {
   const runs: { file: string; args: string[]; input?: string }[] = [];
   const opened: string[] = [];
   const said: string[] = [];
@@ -18,7 +18,7 @@ function fake(answers: string[], installed = ["tart", "multipass", "brew"]) {
         options.onLine?.("To pair this runner, open https://elsewhere.example/pair?code=ABCD-EFGH");
         options.onLine?.("and approve it. https://elsewhere.example/pair?code=ABCD-EFGH");
       }
-      return 0;
+      return args[0] === "get" || args[0] === "info" || failing(args) ? 1 : 0;
     },
     start: (file, args) => started.push([file, ...args]),
     has: async (file) => installed.includes(file),
@@ -40,6 +40,7 @@ test("a Tart runner: the VM, the install, the pairing link opened once, and the 
   const { io, runs, opened, started } = fake(["", "anthropic", "sk-SENTINEL"]);
   await addRunner(io, { server: "https://dispand.example", name: "box", platform: "darwin", arch: "arm64", cloudInit: CLOUD_INIT });
   expect(runs.map((r) => [r.file, ...r.args].join(" "))).toEqual([
+    "tart get box",
     `tart clone ${TART_IMAGE} box`,
     "tart set box --cpu 4 --memory 8192 --disk-size 40",
     "tart ip box --wait 180",
@@ -61,6 +62,7 @@ test("Multipass, installed with Homebrew when missing, and no key for now", asyn
   await addRunner(io, { server: "https://dispand.example", name: "box", platform: "darwin", arch: "arm64", cloudInit: CLOUD_INIT });
   expect(runs.map((r) => [r.file, ...r.args].slice(0, 4).join(" "))).toEqual([
     "brew install --cask multipass",
+    "multipass info box",
     "multipass launch 24.04 --name",
     "multipass exec box --",
     "multipass exec box --",
@@ -83,5 +85,28 @@ test("a missing tool without Homebrew, a declined install or a failed step stops
   );
   await expect(addRunner(fake([]).io, { server: "https://d", name: "b", platform: "linux", arch: "x64", cloudInit: CLOUD_INIT })).rejects.toThrow(
     /deploy\/runner/,
+  );
+});
+
+test("an existing VM of that name stops before anything is made, with how to remove it", async () => {
+  const { io, runs } = fake([]);
+  io.run = async (file, args) => (runs.push({ file, args }), 0);
+  await expect(addRunner(io, { server: "https://d", name: "box", platform: "darwin", arch: "x64", cloudInit: CLOUD_INIT })).rejects.toThrow(
+    "A VM named box already exists. Remove it (multipass delete --purge box) or choose another name with --name.",
+  );
+  expect(runs).toHaveLength(1);
+});
+
+test("a key step that fails after the approval says the runner is paired, and how to finish on that VM", async () => {
+  const { io } = fake(["", "openai", "sk-SENTINEL"], undefined, (args) => args.includes("model-key"));
+  const stopped = addRunner(io, { server: "https://dispand.example", name: "box", platform: "darwin", arch: "arm64", cloudInit: CLOUD_INIT });
+  await expect(stopped).rejects.toBeInstanceOf(Stop);
+  await expect(stopped).rejects.toThrow(
+    [
+      "Setting the key failed (tart exec).",
+      "The runner box is paired. To finish, set its key and restart it:",
+      "  tart exec -i -t box sudo docker exec -it dispand-runner dispand-runner model-key openai",
+      "  tart exec -i -t box sudo docker restart dispand-runner",
+    ].join("\n"),
   );
 });

@@ -17,7 +17,8 @@ adds a runner on this Mac: a VM that runs Dispand's agents in its sandbox. It:
 4. asks for the provider key its workers use (Anthropic or OpenAI, typed hidden: Ctrl-U clears what you typed), hands it to the
    runner inside the VM, never through Dispand, and restarts the runner.
 
-Options: `--server <your Dispand's address>` (else it asks), `--name <VM name>` (default
-`dispand-runner`; another name for a second runner). It needs Node.js 26 or later.
+Options: `--server <your Dispand's address>` (`https://`; else it asks), `--name <VM name>` (default
+`dispand-runner`; another name for a second runner: an existing VM of that name stops it). If a step
+after the approval stops, the runner stays paired and it prints the commands that finish it. It needs Node.js 26 or later.
 
 On Linux, Windows or a cloud, follow [`deploy/runner/README.md`](../../deploy/runner/README.md) for now.

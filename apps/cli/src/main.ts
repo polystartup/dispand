@@ -57,8 +57,11 @@ try {
     io.say("What do you want to set up?\n  1. A runner on this Mac");
     if (((await io.ask("Choose 1 [1]: ")).trim() || "1") !== "1") throw new Stop("Nothing else yet.");
   }
-  const server = (values.server ?? (await io.ask("Your Dispand's address (https://…): "))).trim().replace(/\/+$/, "");
-  if (!/^https?:\/\/[^\s/]+/.test(server)) throw new Stop(`${server || "No address"} isn't a Dispand address: it starts with https://.`);
+  const typed = (values.server ?? (await io.ask("Your Dispand's address (https://…): "))).trim();
+  // HTTPS only, checked before any VM is made: the runner takes plain HTTP for its own loopback alone,
+  // which in the VM is not this Mac.
+  const server = URL.canParse(typed) && new URL(typed).protocol === "https:" ? new URL(typed).origin : undefined;
+  if (!server) throw new Stop(`${typed || "No address"} isn't a Dispand address: it starts with https://.`);
   await addRunner(io, { server, name: values.name ?? "dispand-runner", platform: platform(), arch: arch(), cloudInit: CLOUD_INIT });
 } catch (err) {
   if (!(err instanceof Stop)) throw err;

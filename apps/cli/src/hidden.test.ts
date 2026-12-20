@@ -38,3 +38,11 @@ test("Ctrl-C stops, and no terminal refuses", async () => {
   await expect(answer).rejects.toBeInstanceOf(Stop);
   await expect(hiddenInput(new PassThrough(), new PassThrough(), "Key: ")).rejects.toBeInstanceOf(Stop);
 });
+
+test("a terminal closed before Enter stops, its raw mode undone", async () => {
+  const t = terminal();
+  const answer = hiddenInput(t.stdin, t.stdout, "Key: ");
+  t.stdin.end("sk-half");
+  await expect(answer).rejects.toThrow("The key wasn't typed.");
+  expect(t.stdin.modes).toEqual([true, false]);
+});

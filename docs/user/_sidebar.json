@@ -1,1 +1,4 @@
-[{ "label": "Workspace", "directory": "workspace" }]
+[
+  { "label": "Workspace", "directory": "workspace" },
+  { "label": "Runners", "directory": "runners" }
+]

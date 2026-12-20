@@ -67,7 +67,16 @@ async function ensureTool(io: Io, tool: Tool) {
   await must(io, `Installing ${label}`, "brew", brew);
 }
 
+/** The tool's commands for this VM: what says it exists, and how to remove it. */
+const VM: Record<Tool, { exists: (name: string) => string[]; remove: (name: string) => string }> = {
+  tart: { exists: (name) => ["get", name], remove: (name) => `tart stop ${name}; tart delete ${name}` },
+  multipass: { exists: (name) => ["info", name], remove: (name) => `multipass delete --purge ${name}` },
+};
+
 async function makeVm(io: Io, tool: Tool, name: string) {
+  // A VM of this name, from an earlier try, would make the tool fail with no hint of what to do.
+  if ((await io.run(tool, VM[tool].exists(name), { onLine: () => {} })) === 0)
+    throw new Stop(`A VM named ${name} already exists. Remove it (${VM[tool].remove(name)}) or choose another name with --name.`);
   io.say(`Making the VM ${name}: a few minutes the first time.`);
   if (tool === "tart") {
     await must(io, "Getting the Ubuntu image", "tart", ["clone", TART_IMAGE, name]);
@@ -109,22 +118,37 @@ export async function addRunner(
         const code = /\/pair\?code=([A-Z0-9]{4}-[A-Z0-9]{4})\b/.exec(line)?.[1];
         if (code && !opened) {
           opened = true;
-          void io.open(`${server}/pair?code=${code}`);
+          void io.open(new URL(`/pair?code=${code}`, server).href);
         }
       },
     },
   );
 
-  const provider =
-    (await io.ask("Which provider key do its workers use: anthropic, openai, or none for now? [anthropic] ")).trim().toLowerCase() || "anthropic";
-  if (provider !== "none") {
-    if (provider !== "anthropic" && provider !== "openai") throw new Stop(`No provider ${provider}.`);
-    const key = await io.askHidden(`The ${provider} API key (hidden): `);
-    // On stdin, never argv: other processes in the VM would see it.
-    await must(io, "Setting the key", ...inVm(tool, name, ["docker", "exec", "-i", "dispand-runner", "dispand-runner", "model-key", provider], true), {
-      input: `${key}\n`,
-    });
+  // Paired now: a step that stops from here says how to finish by hand, on the same VM.
+  // Typed by the person: Tart's exec needs -t for the hidden prompt; Multipass gives a terminal on its own.
+  const shown = (command: string) => (tool === "tart" ? `tart exec -i -t ${name} sudo ${command}` : `multipass exec ${name} -- sudo ${command}`);
+  let provider = "anthropic";
+  try {
+    provider = (await io.ask("Which provider key do its workers use: anthropic, openai, or none for now? [anthropic] ")).trim().toLowerCase() || "anthropic";
+    if (provider !== "none") {
+      if (provider !== "anthropic" && provider !== "openai") throw new Stop(`No provider ${provider}.`);
+      const key = await io.askHidden(`The ${provider} API key (hidden): `);
+      // On stdin, never argv: other processes in the VM would see it.
+      await must(io, "Setting the key", ...inVm(tool, name, ["docker", "exec", "-i", "dispand-runner", "dispand-runner", "model-key", provider], true), {
+        input: `${key}\n`,
+      });
+    }
+    await must(io, "Restarting the runner", ...inVm(tool, name, ["docker", "restart", "dispand-runner"]), { onLine: () => {} });
+  } catch (err) {
+    if (!(err instanceof Stop)) throw err;
+    throw new Stop(
+      [
+        err.message,
+        `The runner ${name} is paired. To finish, set its key and restart it:`,
+        `  ${shown(`docker exec -it dispand-runner dispand-runner model-key ${provider === "openai" ? provider : "anthropic"}`)}`,
+        `  ${shown("docker restart dispand-runner")}`,
+      ].join("\n"),
+    );
   }
-  await must(io, "Restarting the runner", ...inVm(tool, name, ["docker", "restart", "dispand-runner"]), { onLine: () => {} });
   io.say(`Done: the runner ${name} is on its way online in Dispand.`);
 }
