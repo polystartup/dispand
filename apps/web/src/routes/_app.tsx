@@ -141,7 +141,7 @@ function Shell() {
             </button>
           </header>
 
-          <aside aria-label={t("sidebar")} className="fixed inset-y-0 left-0 z-40 hidden w-64 border-r border-line bg-surface md:block">
+          <aside aria-label={t("sidebar")} className="fixed inset-y-0 left-0 z-40 hidden w-64 md:block">
             <Sidebar user={user} onNavigate={() => {}} onSearch={openSearch} />
           </aside>
 
@@ -153,6 +153,7 @@ function Shell() {
             }}
             side="left"
             showCloseButton={false}
+            data-workspace-canvas
             className="w-64 max-w-[85vw] gap-0 border-0 p-0 md:hidden"
           >
             <SheetTitle className="sr-only">{t("menu")}</SheetTitle>
@@ -165,7 +166,7 @@ function Shell() {
             className={
               assistant
                 ? "flex h-[calc(100dvh-3rem)] min-h-0 flex-col overflow-hidden md:h-dvh"
-                : "mx-auto max-w-4xl px-5 py-8 has-[[data-fills-screen]]:max-w-none has-[[data-fills-screen]]:p-0 md:px-12 md:py-14"
+                : "mx-auto max-w-4xl px-5 py-8 has-[[data-wide]]:max-w-6xl has-[[data-fills-screen]]:max-w-none has-[[data-fills-screen]]:p-0 md:px-12 md:py-14"
             }
           >
             <WhatWaitsHost navigations={router}>

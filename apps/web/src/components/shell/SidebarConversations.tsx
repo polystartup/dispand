@@ -30,15 +30,19 @@ function ConversationRow({ row, today, onNavigate }: { row: Conversation; today:
       {...conversationTarget(row)}
       onClick={onNavigate}
       aria-current={open ? "page" : undefined}
-      className={cn("block rounded-lg px-3 py-2 hover:bg-hover", open && "bg-active")}
+      className={cn("block rounded-2xl px-3 py-2.5 hover:bg-hover", open && "bg-paper shadow-card")}
     >
       <span className="flex flex-wrap items-baseline justify-between gap-x-2">
-        <span className="min-w-[4ch] flex-1 truncate text-sm leading-5 text-fg">{row.title ?? t("history.untitled")}</span>
-        <time title={format.dateTime(row.activityAt)} dateTime={row.activityAt.toISOString()} className="ml-auto shrink-0 text-xs tabular-nums text-muted">
+        <span className="min-w-[4ch] flex-1 truncate text-[0.9375rem] font-medium leading-5 text-fg">{row.title ?? t("history.untitled")}</span>
+        <time
+          title={format.dateTime(row.activityAt)}
+          dateTime={row.activityAt.toISOString()}
+          className="ml-auto shrink-0 text-[0.8125rem] tabular-nums text-muted"
+        >
           {time}
         </time>
       </span>
-      <span className="mt-0.5 flex min-w-0 items-center gap-1.5 text-xs text-muted">
+      <span className="mt-0.5 flex min-w-0 items-center gap-1.5 text-[0.8125rem] text-muted">
         <span className="min-w-0 truncate" title={agent}>
           {agent}
         </span>
@@ -86,7 +90,7 @@ function Audience({
         type="button"
         aria-expanded={expanded}
         onClick={() => setExpanded(!expanded)}
-        className="flex min-h-9 w-full items-center gap-1 rounded-lg px-3 text-left text-xs font-medium text-muted hover:bg-hover"
+        className="flex min-h-9 w-full items-center gap-1 rounded-xl px-3 text-left text-[0.8125rem] font-medium text-muted hover:bg-hover"
       >
         <Chevron size={14} aria-hidden />
         {t(`history.${scope}`)}
@@ -99,7 +103,7 @@ function Audience({
             from.current = rows.length;
             more();
           }}
-          className="min-h-9 rounded-lg px-3 text-xs font-medium text-accent hover:underline"
+          className="min-h-9 rounded-xl px-3 text-[0.8125rem] font-medium text-accent hover:underline"
         >
           {t("history.showMore")}
         </button>
@@ -132,21 +136,21 @@ export function SidebarConversations({ onNavigate }: { onNavigate: () => void })
   const mine = all.filter((row) => row.scope === "personal");
   const group = { today: feed.data?.today ?? "", onNavigate };
   return (
-    <section ref={region} aria-label={t("history.heading")} className="mt-4 border-t border-line pt-4">
-      <h2 className="px-3 pb-1 text-[13px] font-semibold text-fg">{t("history.heading")}</h2>
+    <section ref={region} aria-label={t("history.heading")} className="mt-6">
+      <h2 className="px-3 pb-1 text-[0.9375rem] font-semibold text-fg">{t("history.heading")}</h2>
       {feed.isError ? (
-        <div className="px-3 text-xs text-muted">
+        <div className="px-3 text-[0.8125rem] text-muted">
           <p role="status">{t("history.failed")}</p>
           <button type="button" onClick={() => void feed.refetch()} className="min-h-9 text-accent hover:underline">
             {t("history.retry")}
           </button>
         </div>
       ) : feed.isPending ? (
-        <p role="status" className="px-3 py-2 text-xs text-muted">
+        <p role="status" className="px-3 py-2 text-[0.8125rem] text-muted">
           {t("history.loading")}
         </p>
       ) : (
-        !feed.data.rows.length && <p className="px-3 pb-2 text-xs text-faint">{t("history.empty")}</p>
+        !feed.data.rows.length && <p className="px-3 pb-2 text-[0.8125rem] text-faint">{t("history.empty")}</p>
       )}
       <Audience
         scope="personal"
@@ -155,7 +159,11 @@ export function SidebarConversations({ onNavigate }: { onNavigate: () => void })
         {...group}
       />
       {/* Under the reader's own: Your work lists no one else's. */}
-      <Link to="/work" onClick={onNavigate} className="inline-flex min-h-9 items-center rounded-lg px-3 text-xs font-medium text-accent hover:underline">
+      <Link
+        to="/work"
+        onClick={onNavigate}
+        className="inline-flex min-h-9 items-center rounded-xl px-3 text-[0.8125rem] font-medium text-accent hover:underline"
+      >
         {t("history.viewAll")}
       </Link>
       <Audience scope="workspace" all={all} {...group} />
