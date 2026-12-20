@@ -49,6 +49,9 @@ for (const motion of ["no-preference", "reduce"] as const) {
       await openApp(page);
       const model = await startFakeModel(`motion-${motion}`);
       let end = () => {};
+      // What this spec changes on the chain's shared owner, put back in `finally`.
+      let restoreStem: () => Promise<unknown> = async () => {};
+      let harnessId: string | undefined;
       try {
         const hold = new Promise<void>((resolve) => (end = resolve));
         model.script(
@@ -63,20 +66,26 @@ for (const motion of ["no-preference", "reduce"] as const) {
           model: `motion-${motion}`,
           systemPrompt: "",
         });
+        harnessId = harness.id;
         // Free, so Stem's daily budget never pauses the turn whatever ran before.
         await rpc(page, "spending/setPrice", { harnessId: harness.id, model: `motion-${motion}`, price: { free: true } });
         await stem(page, harness.id);
         const { agentId } = await rpc<{ agentId: string }>(page, "agents/assistant");
-        const agent = await rpc<{ name: string; systemPrompt: string; skills: { packageId: string }[] }>(page, "agents/get", { id: agentId });
-        const skillPackageIds = agent.skills.map((s) => s.packageId);
-        await rpc(page, "agents/update", {
+        const agent = await rpc<{ name: string; systemPrompt: string; harnessId: string; skills: { packageId: string }[] }>(page, "agents/get", {
           id: agentId,
-          name: agent.name,
-          harnessId: harness.id,
-          systemPrompt: agent.systemPrompt,
-          skillPackageIds,
-          toolIds: [],
         });
+        // Stem chooses no tool of its own (its platform skill brings them), as the other specs set it.
+        const onHarness = (id: string) =>
+          rpc(page, "agents/update", {
+            id: agentId,
+            name: agent.name,
+            harnessId: id,
+            systemPrompt: agent.systemPrompt,
+            skillPackageIds: agent.skills.map((s) => s.packageId),
+            toolIds: [],
+          });
+        await onHarness(harness.id);
+        restoreStem = () => onHarness(agent.harnessId);
         // Stem's harness was read before it changed: a new load reads it.
         await openApp(page);
 
@@ -90,20 +99,26 @@ for (const motion of ["no-preference", "reduce"] as const) {
         // Gone once faded, and the field kept the focus (and so a phone its keyboard) throughout.
         await expect(chat.getByText("Let's get to work.")).toHaveCount(0);
         await expect(field).toBeFocused();
-        await expect.poll(() => started(page, "exit")).toEqual([{ name: "exit", duration: ms(300), focus: "Message" }]);
-        await expect.poll(() => started(page, "enter")).toEqual([{ name: "enter", duration: ms(300), focus: "Message" }]);
+        await expect.poll(() => started(page, "exit")).toEqual([{ name: "exit", duration: ms(110), focus: "Message" }]);
+        await expect.poll(() => started(page, "enter")).toEqual([{ name: "enter", duration: ms(120), focus: "Message" }]);
 
         // Away from the message, so its steps fold as the turn ends (WorkPart holds them under the pointer).
         await page.mouse.move(1, 1);
         await expect(chat.getByText(/^Thinking for/)).toBeVisible();
+        // What is above the work stays where it was as the steps fold under it.
+        const sent = chat.getByText("Review my workspace.", { exact: true });
+        const before = (await sent.boundingBox())!.y;
         end();
         await expect(chat.getByRole("button", { name: /^Worked for/ })).toHaveAttribute("aria-expanded", "false");
         await expect(chat.getByText("Two agents run the same report.")).toBeVisible();
         await expect.poll(async () => (await started(page, "collapsible-up")).map((s) => s.duration)).toEqual([ms(190)]);
         await expect(chat.getByRole("button", { name: /^lookup/ })).toHaveCount(0);
+        baseExpect((await sent.boundingBox())!.y).toBe(before);
         await noViolations(page);
       } finally {
         end();
+        await restoreStem();
+        if (harnessId) await rpc(page, "harnesses/delete", { id: harnessId }).catch(() => {});
         await model.close();
       }
     });
@@ -131,6 +146,7 @@ for (const motion of ["no-preference", "reduce"] as const) {
         await noViolations(page, "[aria-live='polite']:has([data-draw])");
       } finally {
         await rpc(page, "agents/delete", { id: agent.id }).catch(() => {});
+        await rpc(page, "harnesses/delete", { id: harness.id }).catch(() => {});
       }
     });
   });

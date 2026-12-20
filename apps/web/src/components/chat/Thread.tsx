@@ -562,8 +562,8 @@ function ChatThreadView({
   const questions = new Map((run?.questions ?? []).map((q) => [q.id, q]));
   const stacks = proposalStacks(messages, (id) => !!questions.get(id)?.proposalId);
   const root = useRef<HTMLDivElement>(null);
-  // Stem's first send: once the message shows, its greeting fades where it was as the message eases in. Only after a
-  // send here, so a conversation that loads shows at once. The app's reduced motion ends the fade at once (tokens.css).
+  // Stem's first send: once the message shows, its greeting fades where it was as the message fades in (the
+  // composer already waits at the bottom), and leaves when the message's fade, the longer, ends. Only after a send here, so a conversation that loads shows at once. The app's reduced motion ends the fade at once (tokens.css).
   const [greetingLeaves, setGreetingLeaves] = useState(false);
   const leaving = greetingLeaves && !empty;
   // An artifact's prompt goes after the draft, as the owner's words given back do (`ChatSessionHost`).
@@ -598,8 +598,7 @@ function ChatThreadView({
                     <div
                       aria-hidden={leaving || undefined}
                       inert={leaving}
-                      onAnimationEnd={(event) => event.target === event.currentTarget && setGreetingLeaves(false)}
-                      className={`flex min-h-36 shrink-0 flex-col items-center justify-center gap-5 px-4 text-center text-muted ${leaving ? "pointer-events-none absolute inset-x-0 top-1/2 -translate-y-1/2 animate-out fade-out-0 fill-mode-forwards duration-300 ease-out" : ""}`}
+                      className={`flex min-h-36 shrink-0 flex-col items-center justify-center gap-5 px-4 text-center text-muted ${leaving ? "pointer-events-none absolute inset-x-0 top-1/2 -translate-y-1/2 animate-out fade-out-0 fill-mode-forwards duration-110 ease-out" : ""}`}
                     >
                       {!centeredWelcome && <MessageSquare size={28} className="text-accent" aria-hidden />}
                       {removed ? (
@@ -614,7 +613,7 @@ function ChatThreadView({
                           <p className="max-w-64 text-[13px]">{t("sayHelloText")}</p>
                         </>
                       )}
-                      {stem && canSend && !removed && (
+                      {stem && canSend && !removed && !leaving && (
                         <AuiIf condition={(s) => !s.composer.text && !s.composer.quote}>
                           <div className="flex flex-wrap justify-center gap-2 px-4">
                             <ThreadPrimitive.Suggestions>
@@ -635,7 +634,8 @@ function ChatThreadView({
                   )}
                   <div
                     role="list"
-                    className={`mx-auto flex w-full max-w-[50rem] shrink-0 flex-col gap-4 ${centeredWelcome ? "px-5 sm:px-6" : ""} ${leaving ? "*:first:animate-in *:first:fade-in-0 *:first:slide-in-from-bottom-4 *:first:duration-300 *:first:ease-[cubic-bezier(0.16,1,0.3,1)]" : ""}`}
+                    className={`mx-auto flex w-full max-w-[50rem] shrink-0 flex-col gap-4 ${centeredWelcome ? "px-5 sm:px-6" : ""} ${leaving ? "*:first:animate-in *:first:fade-in-0 *:first:duration-120 *:first:ease-out" : ""}`}
+                    onAnimationEnd={(event) => event.target === event.currentTarget.firstElementChild && setGreetingLeaves(false)}
                   >
                     <ThreadPrimitive.Messages>{threadMessage}</ThreadPrimitive.Messages>
                   </div>

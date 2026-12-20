@@ -122,12 +122,13 @@ test("Stem's first send: its greeting stays, faded and out of reach, as the mess
   const greeting = screen.getByText("Describe your business.").closest("[inert]")!;
   expect(greeting.getAttribute("aria-hidden")).toBe("true");
   expect(document.activeElement).toBe(field);
-  // Its fade ends; jsdom has no AnimationEvent, so React listens for the prefixed name there. A leaf's animation ending
-  // inside it is not its own.
+  // It leaves once the message's fade ends; jsdom has no AnimationEvent, so React listens for the prefixed name there.
+  // Another animation ending (a leaf's, the greeting's own shorter fade) is not that one.
   const animationEnd = (el: Element) => act(() => void el.dispatchEvent(new Event("webkitAnimationEnd", { bubbles: true })));
   animationEnd(greeting.querySelector(".stem-mark")!);
-  expect(screen.getByText("Describe your business.")).toBeTruthy();
   animationEnd(greeting);
+  expect(screen.getByText("Describe your business.")).toBeTruthy();
+  animationEnd(screen.getAllByRole("listitem")[0]!);
   expect(screen.queryByText("Describe your business.")).toBeNull();
   expect(document.activeElement).toBe(field);
   // A conversation that loads, with no send here: its messages show at once.
