@@ -171,7 +171,7 @@ test("a chat switched to a harness on a runner where no agent is configured load
   );
   onTestFinished(() => engine.stop());
   const starts = () => sent.filter((m) => m.type === "session.start");
-  const package_ = (runner: string, session?: string) => packageForRunner(context.db, runner, packageId, session);
+  const package_ = (runner: string, session = "ses_none") => packageForRunner(context.db, runner, packageId, session);
   const native = (runner: string) => nativePluginForRunner(context.db, runner, "plugin_kept", DIGEST);
   // Before any session, no runner gets either, the agent's own harness's included.
   for (const runner of [origin, runnerId]) {

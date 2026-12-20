@@ -44,7 +44,7 @@ test("an explicit choice loads the package and its references only in this conve
   await vi.waitFor(() => expect(s.sent.some((m) => m.type === "session.start")).toBe(true));
   const start = s.sent.flatMap((m) => (m.type === "session.start" ? [m.start] : []))[0]!;
   expect(start.skills).toContainEqual({ name: "tidy", packageId: s.pkg.packageId });
-  expect(await packageForRunner(s.context.db, s.runnerId, s.pkg.packageId)).toMatchObject({
+  expect(await packageForRunner(s.context.db, s.runnerId, s.pkg.packageId, start.sessionId)).toMatchObject({
     files: expect.arrayContaining([expect.objectContaining({ path: "tidy/references/rules.md" })]),
   });
   expect((await readSkill(s.context.db, start.sessionId, { skill: "tidy", path: "references/rules.md" })).text).toBe("Trim cells");
@@ -77,7 +77,7 @@ test("a skill is invoked in the chat of any agent with configure, and of none wi
   const start = s.sent.flatMap((m) => (m.type === "session.start" ? [m.start] : []))[0]!;
   expect(start.skills).toContainEqual({ name: "tidy", packageId: s.pkg.packageId });
   // Its runner may fetch the package, which no agent has.
-  expect(await packageForRunner(s.context.db, s.runnerId, s.pkg.packageId)).toMatchObject({ name: "tidy" });
+  expect(await packageForRunner(s.context.db, s.runnerId, s.pkg.packageId, start.sessionId)).toMatchObject({ name: "tidy" });
 });
 
 test("a private skill invocation follows its conversation and authorizes no other conversation's session", async () => {
@@ -114,7 +114,7 @@ test("a private skill invocation follows its conversation and authorizes no othe
   expect(await packageForRunner(context.db, runnerId, pkg.packageId, old)).toMatchObject({ name: "tidy" });
   // The moving chat's own invocation goes with it to a runner no agent of it is on.
   await engine.setChatSelection(privateRun, { harnessId: next.id, model: null, effort: null }, member.ownerId);
-  expect(await packageForRunner(context.db, nextRunner.runnerId, pkg.packageId)).toBeNull();
+  expect(await packageForRunner(context.db, nextRunner.runnerId, pkg.packageId, old)).toBeNull();
   await engine.sendChat(privateRun, "Continue here");
   await engine.onHarnessEvent(old, { type: "session-ended" }, { runnerId, seq: 2 });
   const replacement = await vi.waitFor(() => {

@@ -166,7 +166,7 @@ test("Stem's Job gets the platform skill, on a runner and on a cloud harness", a
   await vi.waitFor(() => expect(sent.some((m) => m.type === "session.start")).toBe(true));
   const start = sent.flatMap((m) => (m.type === "session.start" ? [m.start] : []))[0]!;
   expect(start.skills).toEqual([{ packageId, name: PLATFORM_SKILL }]);
-  const fetched = await packageForRunner(context.db, runnerId, packageId);
+  const fetched = await packageForRunner(context.db, runnerId, packageId, start.sessionId);
   if (!fetched || fetched === "unsteered") throw new Error("the package was refused");
   expect(Object.fromEntries(fetched.files.map((f) => [f.path, Buffer.from(f.base64, "base64").toString()]))).toEqual(build);
 

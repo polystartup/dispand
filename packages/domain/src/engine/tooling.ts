@@ -372,7 +372,7 @@ export async function liveSessionHolding(
       and(
         eq(stepRuns.runnerId, runnerId),
         inArray(stepRuns.status, ACTIVE_STEP),
-        sessionId ? eq(stepRuns.sessionId, sessionId) : isNotNull(stepRuns.sessionId),
+        sessionId !== undefined ? eq(stepRuns.sessionId, sessionId) : isNotNull(stepRuns.sessionId),
       ),
     );
   for (const session of live) if (held(await sessionHolds(db, session.sessionId!))) return { unsteered: session.unsteered };

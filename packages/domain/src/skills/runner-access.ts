@@ -18,25 +18,25 @@ type SentPackage = { name: string; nativePlugin?: string; nativeKey?: string; fi
 
 /**
  * A skill package as `GET /runner/packages/<id>?session=<session id>` sends it to a runner: its name and files (base64).
- * Only a package of the runner's workspace that a live session on that runner holds (`liveSessionHolding`: `sessionId`
- * when given), checked at each fetch; null (404) for anything else, so a runner learns nothing about other packages and
- * keeps none past its sessions. A community one (`plugins/community.ts`) goes only to `sessionId`, started steered:
+ * Only a package of the runner's workspace that the live session `sessionId` on that runner holds (`liveSessionHolding`),
+ * checked at each fetch; null (404) for anything else, so a runner learns nothing about other packages and
+ * keeps none past its sessions. A community one (`plugins/community.ts`) goes only to a session started steered:
  * "unsteered" when it was started otherwise, the package having become a community one since. Under one snapshot: what
  * decides, its files and its native revision are of one moment, so an update committing meanwhile never goes out under
  * the mark before it.
  */
-export function packageForRunner(db: Db, runnerId: string, packageId: string, sessionId?: string): Promise<SentPackage | "unsteered" | null> {
+export function packageForRunner(db: Db, runnerId: string, packageId: string, sessionId: string): Promise<SentPackage | "unsteered" | null> {
   return inSnapshot(db, (tx) => packageNow(tx, runnerId, packageId, sessionId));
 }
 
-async function packageNow(db: Tx, runnerId: string, packageId: string, sessionId?: string): Promise<SentPackage | "unsteered" | null> {
+async function packageNow(db: Tx, runnerId: string, packageId: string, sessionId: string): Promise<SentPackage | "unsteered" | null> {
   const [pkg] = await db
     .select({ id: skillPackages.id, name: skillPackages.name, pluginId: skillPackages.pluginId, community: skillPackages.community })
     .from(skillPackages)
     .innerJoin(runners, eq(runners.workspaceId, skillPackages.workspaceId))
     .where(and(eq(skillPackages.id, packageId), eq(runners.id, runnerId)));
   const session = pkg ? await liveSessionHolding(db, runnerId, (held) => held.skills.some((s) => s.packageId === pkg.id), sessionId) : undefined;
-  if (!pkg || !session || (pkg.community && !sessionId)) return null;
+  if (!pkg || !session) return null;
   if (pkg.community && session.unsteered) return "unsteered";
   const files = await db.select({ path: skillFiles.path, content: skillFiles.content }).from(skillFiles).where(eq(skillFiles.packageId, pkg.id));
   const encoded = files.map((f) => ({ path: f.path, base64: Buffer.from(f.content).toString("base64") }));

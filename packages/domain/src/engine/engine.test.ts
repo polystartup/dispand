@@ -3070,7 +3070,7 @@ test("a Job whose agent moved to another runner still starts with its skill wher
   const runId = await engine.db.transaction((tx) =>
     engine.createJob(tx, { ownerId: context.ownerId, agentId: agent.id, triggerId: trigger.id, cause: { kind: "user", depth: 0 }, firing: { type: "manual" } }),
   );
-  expect(await packageForRunner(context.db, runnerId, packageId)).toBeNull();
+  expect(await packageForRunner(context.db, runnerId, packageId, "ses_none")).toBeNull();
   const other = await runnerWithClis(context, "Laptop");
   const elsewhere = await call(
     router.harnesses.create,

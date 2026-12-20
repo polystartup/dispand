@@ -185,9 +185,10 @@ sessions' steps, ended or not: a hostile one can spend its workspace's budgets, 
 workspace's Jobs until a manager raises them or revokes it.
 
 **Out of reach, and kept by the server without trusting it:** anything neither its token nor its
-sessions give it. Its token alone, whether or not a session runs, fetches only the files of what is
-placed on it: skills, plugins and chat attachments ([plugins.md](plugins.md) and
-[runner.md](runner.md) say which). Its events reach only the sessions the server started on it, a
+sessions give it. Its token fetches only the skills and plugin revisions a live session on it holds,
+for that session, and chat attachments ([plugins.md](plugins.md) and [runner.md](runner.md) say
+which): pointing a chat at a runner gives it that chat's agent's skills and plugins while the session
+runs, nothing more. Its events reach only the sessions the server started on it, a
 Job token gives only that Job's rights, and a tool the server calls runs only on an approval the
 server recorded or an action the agent lets run unasked ([agents.md](agents.md)).
 
