@@ -249,7 +249,7 @@ test("a confirmed cell edit is tinted once, never on load, and not at all with r
 
   const edit = async (value: string) => {
     await cell(page, "Name").dblclick();
-    await page.getByRole("textbox", { name: "Name" }).fill(value);
+    await page.getByRole("textbox", { name: "Name", exact: true }).fill(value);
     await page.keyboard.press("Enter");
     await expect(cell(page, "Name")).toHaveText(value);
   };

@@ -182,7 +182,7 @@ html:has([data-fills-screen]) {
     background-color: transparent;
   }
   66.667% {
-    background-color: color-mix(in srgb, var(--success) 22%, transparent);
+    background-color: light-dark(#b8e4d3, color-mix(in srgb, var(--success) 22%, transparent));
   }
   100% {
     background-color: transparent;

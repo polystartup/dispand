@@ -63,7 +63,8 @@ function SelectBox({ label, checked, onChange }: { label: string; checked: boole
 }
 
 /**
- * The tint of a confirmed edit (`[data-confirmed]` in styles.css): only for the latest edit of its
+ * The tint of the last confirmed edit (`[data-confirmed]` in styles.css), one at a time: a newer
+ * confirmation elsewhere takes it over, on purpose. It leaves the active cell's outline clear. Only for the latest edit of its
  * cell, and only if no read of the rows began since it was made, so neither a later edit nor a
  * reread is ever marked as confirmed. `edits` holds each cell's latest edit; every read clears it.
  */
@@ -104,7 +105,7 @@ function useConfirmedTint(tableId: string) {
 /** Behind a cell's value, its tint while it shows; a new confirmation of the cell starts it again. */
 function ConfirmedTint({ tint, cell }: { tint: ReturnType<typeof useConfirmedTint>; cell: string }) {
   if (tint.shown?.cell !== cell) return null;
-  return <span key={tint.shown.edit} aria-hidden data-confirmed="" className="pointer-events-none absolute inset-0" onAnimationEnd={tint.ended} />;
+  return <span key={tint.shown.edit} aria-hidden data-confirmed="" className="pointer-events-none absolute inset-0.5" onAnimationEnd={tint.ended} />;
 }
 
 export function Grid({ tableId, fields, selectedField, onSchemaChanged, query, onQueryChange, onOpenRow, requiredParent }: Props) {
