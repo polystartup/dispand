@@ -26,12 +26,10 @@ export const Route = createRootRoute({
   },
   head: () => ({
     // The page runs under a phone's status bar and home indicator (`viewport-fit=cover`): the sky fills them, and
-    // the bars that sit there pad themselves with the safe-area insets. The colors are the sky's top (styles.css).
+    // the bars that sit there pad themselves with the safe-area insets. The theme colors are in `Document`.
     meta: [
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1, viewport-fit=cover" },
-      { name: "theme-color", media: "(prefers-color-scheme: light)", content: "#f0ebc8" },
-      { name: "theme-color", media: "(prefers-color-scheme: dark)", content: "#403d30" },
       { name: "apple-mobile-web-app-status-bar-style", content: "black-translucent" },
       { title: "Dispand" },
     ],
@@ -67,6 +65,9 @@ function Document({ children }: { children: ReactNode }) {
       <head>
         <script dangerouslySetInnerHTML={{ __html: themeInitScript }} />
         <HeadContent />
+        {/* The sky's top (styles.css), one per scheme: `head` keeps only one meta of a name. */}
+        <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f0ebc8" />
+        <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#403d30" />
       </head>
       <body>
         {children}
