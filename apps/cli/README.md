@@ -14,7 +14,7 @@ adds a runner on this Mac: a VM that runs Dispand's agents in its sandbox. It:
    it (Docker, gVisor and the runner container);
 3. pairs the runner: it opens Dispand's approval page in your browser, where a manager of the
    workspace checks the code and the machine and approves it;
-4. asks for the provider key its workers use (Anthropic or OpenAI, typed hidden), hands it to the
+4. asks for the provider key its workers use (Anthropic or OpenAI, typed hidden: Ctrl-U clears what you typed), hands it to the
    runner inside the VM, never through Dispand, and restarts the runner.
 
 Options: `--server <your Dispand's address>` (else it asks), `--name <VM name>` (default

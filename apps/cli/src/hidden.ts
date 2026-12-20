@@ -14,7 +14,8 @@ export function hiddenInput(stdin: Tty, stdout: NodeJS.WritableStream, question:
     stdin.setEncoding("utf8");
     stdin.resume();
     let typed = "";
-    let escape = false;
+    // Inside an escape sequence: after ESC, after `ESC [` (CSI) or after `ESC O` (SS3).
+    let escape: "" | "esc" | "csi" | "ss3" = "";
     const done = (then: () => void) => {
       stdin.off("data", onData);
       stdin.setRawMode!(false);
@@ -26,12 +27,19 @@ export function hiddenInput(stdin: Tty, stdout: NodeJS.WritableStream, question:
       for (const c of chunk) {
         if (c === "\u0003") return done(() => reject(new Stop("Stopped.")));
         if (c === "\r" || c === "\n") return done(() => resolve(typed.trim()));
-        if (escape) {
-          // An escape sequence ends at its final letter or `~`.
-          escape = !/[A-Za-z~]/.test(c);
+        if (escape === "csi") {
+          if (c >= "@" && c <= "~") escape = "";
           continue;
         }
-        if (c === "\u001b") escape = true;
+        if (escape === "ss3") {
+          escape = "";
+          continue;
+        }
+        if (escape === "esc") {
+          escape = c === "[" ? "csi" : c === "O" ? "ss3" : "";
+          if (escape) continue;
+        }
+        if (c === "\u001b") escape = "esc";
         else if (c === "\u0015") typed = "";
         else if (c === "\u007f" || c === "\b") typed = typed.slice(0, -1);
         else if (c >= " ") typed += c;

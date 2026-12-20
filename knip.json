@@ -23,7 +23,7 @@
       "ignoreBinaries": ["codex"]
     },
     "apps/cli": {
-      "entry": ["src/main.ts", "build.ts"]
+      "entry": ["src/main.ts"]
     }
   }
 }
