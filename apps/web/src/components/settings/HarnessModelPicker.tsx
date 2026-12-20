@@ -79,7 +79,7 @@ function PickerColumn({
   }, [searching, setFilter]);
   return (
     <section ref={container} aria-label={title ?? t(`picker.columns.${column}`)} className={`min-w-0 p-1.5 ${className}`}>
-      <div className="mb-1 flex h-9 items-center border-b border-line">
+      <div className="mb-1 flex h-9 items-center">
         {searching ? (
           <>
             <input
@@ -94,7 +94,7 @@ function PickerColumn({
                   e.preventDefault();
                 }
               }}
-              className="h-full min-w-0 flex-1 bg-transparent px-1 text-sm outline-none focus-visible:border-b focus-visible:border-accent"
+              className="h-full min-w-0 flex-1 rounded-md bg-transparent px-1 text-sm focus-visible:outline-offset-0"
             />
             <button
               type="button"
@@ -168,7 +168,7 @@ function AgentChoices({ picker, query }: { picker: AgentPickerOptions; query: st
         if (plugin === null) return null;
         const expanded = !!query || !collapsed.has(plugin);
         return (
-          <div key={plugin} className="border-t border-line">
+          <div key={plugin} className="mt-1">
             <button
               type="button"
               aria-expanded={expanded}
@@ -188,7 +188,7 @@ function AgentChoices({ picker, query }: { picker: AgentPickerOptions; query: st
               <span className="ml-auto">{agents.length}</span>
             </button>
             {expanded && (
-              <div role="group" aria-label={plugin} className="ml-2 border-l border-line pl-1">
+              <div role="group" aria-label={plugin} className="ml-3">
                 {agents.map(choice)}
               </div>
             )}
@@ -283,7 +283,7 @@ function CustomModelField({
 }) {
   const { t } = useTranslation("agents");
   return (
-    <div className="flex flex-wrap items-center gap-2 border-t border-line px-3 py-2 text-xs text-muted">
+    <div className="m-1.5 flex flex-wrap items-center gap-2 rounded-lg bg-stripe px-3 py-2 text-xs text-muted">
       <label className="flex min-w-0 flex-1 items-center gap-2">
         <span>{label}</span>
         <Input
@@ -481,20 +481,12 @@ function PickerColumns({
         className={`grid ${efforts ? "grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]" : "grid-cols-1"} @min-[32rem]:grid-cols-[var(--picker-columns)]`}
       >
         {agents && (
-          <PickerColumn
-            {...header}
-            column="agents"
-            className="col-span-full border-b border-line @min-[32rem]:col-span-1 @min-[32rem]:border-b-0 @min-[32rem]:border-r"
-          >
+          <PickerColumn {...header} column="agents" className="col-span-full rounded-xl bg-stripe @min-[32rem]:col-span-1">
             {agents}
           </PickerColumn>
         )}
         {harnesses && (
-          <PickerColumn
-            {...header}
-            column="harnesses"
-            className="col-span-full border-b border-line @min-[32rem]:col-span-1 @min-[32rem]:border-b-0 @min-[32rem]:border-r"
-          >
+          <PickerColumn {...header} column="harnesses" className="col-span-full rounded-xl bg-stripe @min-[32rem]:col-span-1">
             {harnesses}
           </PickerColumn>
         )}
@@ -502,7 +494,7 @@ function PickerColumns({
           {models}
         </PickerColumn>
         {efforts && (
-          <PickerColumn {...header} column="reasoning" title={titles?.reasoning} className="border-l border-line">
+          <PickerColumn {...header} column="reasoning" title={titles?.reasoning} className="rounded-xl bg-stripe">
             {efforts}
           </PickerColumn>
         )}

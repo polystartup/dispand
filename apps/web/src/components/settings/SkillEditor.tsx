@@ -195,7 +195,7 @@ function SkillForm({ pkg, onClose }: { pkg?: Details; onClose: () => void }) {
           </ul>
         )}
         <div className="flex flex-wrap items-center gap-2">
-          <label className="inline-flex min-h-11 cursor-pointer items-center rounded-lg border border-line px-3 py-1.5 text-[13px] transition hover:bg-soft">
+          <label className="inline-flex min-h-11 cursor-pointer items-center rounded-lg bg-secondary px-3 py-1.5 text-[13px] text-secondary-foreground transition hover:bg-secondary/70 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-3 has-[:focus-visible]:outline-accent">
             {uploads ? t("editor.addFiles") : t("editor.replaceFiles")}
             <input
               type="file"

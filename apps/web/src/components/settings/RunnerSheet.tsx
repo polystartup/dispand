@@ -141,7 +141,7 @@ function EditRunner({ runner, onDone }: { runner: Runner; onDone: () => void }) 
         </p>
       )}
       {confirming ? (
-        <div className="space-y-3 rounded-xl border border-line p-4">
+        <div className="space-y-3 rounded-xl bg-stripe p-4">
           <p className="text-[14px]">{t("runnerSheet.confirm", { name: runner.name })}</p>
           {remains && <p className="text-[14px] text-danger">{t("runnerSheet.confirmWork")}</p>}
           <div className="flex gap-2">
