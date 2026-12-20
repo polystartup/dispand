@@ -145,7 +145,7 @@ export async function addRunner(
       [
         err.message,
         `The runner ${name} is paired. To finish, set its key and restart it:`,
-        `  printf 'Key: '; read -rs KEY; echo; printf '%s\\n' "$KEY" | ${shown(["docker", "exec", "-i", "dispand-runner", "dispand-runner", "model-key", provider === "openai" ? provider : "anthropic"], true)}; unset KEY`,
+        `  (printf 'Key: '; read -rs KEY; echo; printf '%s\\n' "$KEY" | ${shown(["docker", "exec", "-i", "dispand-runner", "dispand-runner", "model-key", provider === "openai" ? provider : "anthropic"], true)})`,
         `  ${shown(["docker", "restart", "dispand-runner"])}`,
       ].join("\n"),
     );
