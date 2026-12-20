@@ -437,6 +437,8 @@
     "hours_other": "{{count}} heures",
     "days_one": "{{count}} jour",
     "days_other": "{{count}} jours",
+    "minutes_one": "{{count}} minutes",
+    "minutes_other": "{{count}} minutes",
     "ofModel": "{{window}} · {{model}}",
     "used": "{{percent}} utilisé",
     "usedResets": "{{percent}} utilisé, remis à zéro {{when}}",

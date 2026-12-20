@@ -35,14 +35,19 @@ test("a plan's windows: each one's use and reset, nothing on its age while fresh
   );
 });
 
-test("a limit reached says so first; a reset since the report replaces the old percent; an old report says its age", () => {
+test("a limit reached says so first, until a window resets", () => {
+  line({ windows: [{ minutes: 90, usedPercent: 100, resetsAt: NOW + 30 * 60_000 }], reached: true, reportedAt: new Date(NOW).toISOString() });
+  expect(screen.getByText(/^Plan:/).textContent).toBe("Plan: Limit reached · 90-minute 100% used, resets in 30 minutes");
+});
+
+test("a reset since the report replaces the old percent, and an old report says its age", () => {
   line({
     windows: [{ minutes: 300, usedPercent: 100, resetsAt: NOW - HOUR }],
     reached: true,
     reportedAt: new Date(NOW - 2 * HOUR).toISOString(),
   });
-  expect(screen.getByText("Limit reached ·", { exact: false })).toBeTruthy();
-  expect(screen.getByText(/^Plan:/).textContent).toBe(`Plan: Limit reached · 5-hour reset at ${time(NOW - HOUR)} · updated 2 hours ago`);
+  // Refused at its last turn, but a window reset since: the CLI may well work again.
+  expect(screen.getByText(/^Plan:/).textContent).toBe(`Plan: 5-hour reset at ${time(NOW - HOUR)} · updated 2 hours ago`);
 });
 
 test("no report (a key login, or no run yet) shows nothing", () => {

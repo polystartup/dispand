@@ -39,7 +39,9 @@ export function usePlanText() {
           ? t("planLimits.weekly")
           : w.minutes % 1440 === 0
             ? t("planLimits.days", { count: w.minutes / 1440 })
-            : t("planLimits.hours", { count: Math.round(w.minutes / 60) });
+            : w.minutes % 60 === 0
+              ? t("planLimits.hours", { count: w.minutes / 60 })
+              : t("planLimits.minutes", { count: w.minutes });
     return w.model ? t("planLimits.ofModel", { window: length, model: w.model }) : length;
   };
   /** When `w` resets: relative within a day, else its date and time; undefined when the CLI didn't say. */
@@ -58,7 +60,9 @@ export function usePlanText() {
   /** How long ago `report` came, once that is past `OLD_REPORT_MS`. */
   const age = (report: PlanReport) =>
     now - Date.parse(report.reportedAt) > OLD_REPORT_MS ? t("planLimits.asOf", { when: relative(Date.parse(report.reportedAt) - now) }) : undefined;
-  return { window, age, resets, name };
+  /** Whether the CLI still refuses work: its last turn was refused, and no window has reset since. */
+  const reached = (report: PlanReport) => report.reached && !report.windows.some((w) => w.resetsAt !== undefined && w.resetsAt <= now);
+  return { window, reached, age, resets, name };
 }
 
 /** Under a CLI harness: its plan's windows, as its runner last reported them for that CLI. Nothing for a key login or before a report. */
@@ -66,11 +70,11 @@ export function PlanLimitsLine({ runner, kind }: { runner?: Runner; kind: CliKin
   const { t } = useTranslation("harnesses");
   const text = usePlanText();
   const report = runner?.planLimits[kind];
-  if (!report || (report.windows.length === 0 && !report.reached)) return null;
+  if (!report || (report.windows.length === 0 && !text.reached(report))) return null;
   const age = text.age(report);
   return (
     <p className="border-t border-line px-5 py-2 text-[13px] text-muted">
-      {t("planLimits.label")} {report.reached && <span className="font-medium text-danger">{t("planLimits.reached")} · </span>}
+      {t("planLimits.label")} {text.reached(report) && <span className="font-medium text-danger">{t("planLimits.reached")} · </span>}
       {report.windows
         .map((w) => {
           const shown = text.window(w);
