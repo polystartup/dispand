@@ -15,6 +15,9 @@ const idle: Save = { isPending: false, isSuccess: false, error: null, submittedA
 /** The latest attempt of one save, or of several that share a button (create or update). */
 const latest = (mutations: Save[]) => mutations.reduce((a, b) => (b.submittedAt > a.submittedAt ? b : a), idle);
 
+/** The attempts a control reports on, as a list. */
+const attempts = (mutation: Save | Save[] = []) => [mutation].flat();
+
 type Status = { mutation?: Save | Save[]; pending?: boolean; errorText?: string };
 
 /**
@@ -23,9 +26,9 @@ type Status = { mutation?: Save | Save[]; pending?: boolean; errorText?: string 
  * the TanStack Query mutation, or all that share the control; `pending` adds a save the form runs itself.
  * Its own for a control that isn't a button (a checkbox that saves as it is clicked).
  */
-export function SaveStatus({ mutation = [], pending: busy, errorText }: Status) {
+export function SaveStatus({ mutation, pending: busy, errorText }: Readonly<Status>) {
   const { t } = useTranslation();
-  const mutations = Array.isArray(mutation) ? mutation : [mutation];
+  const mutations = attempts(mutation);
   const pending = busy || mutations.some((m) => m.isPending);
   const { isSuccess, error, submittedAt } = latest(mutations);
   // The attempt whose "Saved" has timed out: a new attempt has another time.
@@ -39,21 +42,20 @@ export function SaveStatus({ mutation = [], pending: busy, errorText }: Status) 
   const status = useRef<HTMLSpanElement>(null);
   const alert = useRef<HTMLParagraphElement>(null);
   // A long form saved from its first field leaves the control, and so the outcome, out of view.
-  const outcome = pending ? null : saved ? "saved" : error ? "error" : null;
+  const outcome = !pending && (saved || Boolean(error));
   useEffect(() => {
     if (outcome) (alert.current ?? status.current)?.scrollIntoView?.({ block: "nearest" });
   }, [outcome, submittedAt]);
   return (
     <>
       <span ref={status} aria-live="polite" className="inline-flex items-center gap-1.5 text-[13px] text-muted">
-        {pending ? (
-          t("actions.saving")
-        ) : saved ? (
+        {pending && t("actions.saving")}
+        {!pending && saved && (
           <>
             <Check className="size-4 text-success" aria-hidden />
             {t("actions.saved")}
           </>
-        ) : null}
+        )}
       </span>
       {error && !pending && (
         <p ref={alert} role="alert" className="basis-full text-[13px] text-danger">
@@ -70,9 +72,16 @@ export function SaveStatus({ mutation = [], pending: busy, errorText }: Status) 
  * closes or leaves on success only ever shows the failure. A form that keeps its own outcome (not a
  * mutation) passes `pending` alone: the button spins, and the form says the rest.
  */
-export function SaveButton({ mutation, pending: busy, errorText, type = "submit", disabled, children, ...props }: ComponentProps<typeof Button> & Status) {
-  const mutations = mutation === undefined ? [] : Array.isArray(mutation) ? mutation : [mutation];
-  const pending = busy || mutations.some((m) => m.isPending);
+export function SaveButton({
+  mutation,
+  pending: busy,
+  errorText,
+  type = "submit",
+  disabled,
+  children,
+  ...props
+}: Readonly<ComponentProps<typeof Button> & Status>) {
+  const pending = busy || attempts(mutation).some((m) => m.isPending);
   return (
     // One item for any row it sits in: the failure goes under the button instead of squeezing its neighbours.
     <div className="inline-flex max-w-full flex-wrap items-center gap-2">
