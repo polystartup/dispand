@@ -53,7 +53,7 @@ export function NewPage({ className }: { className?: string }) {
           placeholder={t("page.titleLabel")}
           onChange={(e) => setTitle(e.target.value)}
           onKeyDown={(e) => e.key === "Escape" && cancel()}
-          className="min-h-11 w-full rounded-lg bg-surface px-3 text-[14px] ring-1 ring-line sm:w-auto sm:min-w-48 sm:flex-1"
+          className="min-h-11 w-full rounded-lg border border-input bg-surface px-3 text-[14px] sm:w-auto sm:min-w-48 sm:flex-1"
         />
         <SaveButton pending={create.isPending} disabled={title.trim() === ""}>
           {t("pages.create")}

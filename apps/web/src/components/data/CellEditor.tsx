@@ -21,7 +21,7 @@ type Props = {
   initialText?: string;
 };
 
-const inputClass = "min-h-11 w-full rounded-md border border-accent bg-surface px-2 py-1 text-[14px] outline-none";
+const inputClass = "min-h-11 w-full rounded-md border border-input bg-surface px-2 py-1 text-[14px]";
 
 /**
  * Edits one cell. Text is parsed with the field's rules (`parseCellText`): a value that doesn't
@@ -163,7 +163,7 @@ function SelectEditor({ field, value, onCommit, onCancel, inline }: Props) {
   return (
     // eslint-disable-next-line jsx-a11y/no-static-element-interactions -- Escape from any option closes the inline editor
     <div
-      className={cn("rounded-xl bg-surface p-1", inline ? "absolute left-0 top-0 z-20 min-w-48 shadow-pop" : "border border-line")}
+      className={cn("rounded-xl bg-surface p-1", inline ? "absolute left-0 top-0 z-20 min-w-48 shadow-pop" : "bg-stripe")}
       onKeyDown={(e) => {
         if (e.key === "Escape" && inline) {
           e.stopPropagation();
@@ -184,7 +184,7 @@ function SelectEditor({ field, value, onCommit, onCancel, inline }: Props) {
             }}
             onClick={() => onCommit(c.id)}
             onKeyDown={(e) => e.key === "Enter" && onCommit(c.id)}
-            className="flex min-h-11 cursor-pointer items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-[14px] outline-none hover:bg-hover focus:bg-hover"
+            className="flex min-h-11 cursor-pointer items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-[14px] hover:bg-hover focus:bg-hover focus-visible:outline-offset-[-2px]"
           >
             {c.label}
             {c.id === value && <Check size={14} aria-hidden />}

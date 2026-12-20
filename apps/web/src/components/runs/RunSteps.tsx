@@ -109,7 +109,7 @@ function Iterations({ loop, step, body, state, card }: { loop: LoopStep; step: S
   const latest = iterations.at(-1);
   const total = iterationCount(loop, step, state);
   return (
-    <ol className="ml-4 mt-3 flex flex-col gap-3 border-l-2 border-line pl-4" aria-label={t("iterations")}>
+    <ol className="ml-2 mt-3 flex flex-col gap-3 rounded-xl bg-stripe p-3" aria-label={t("iterations")}>
       {iterations.map((i) => (
         <li key={i}>
           <details open={i === latest}>

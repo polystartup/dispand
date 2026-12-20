@@ -382,7 +382,7 @@ function Confirm({ payload, onAnswer, busy }: Part<Extract<QuestionPayload, { ki
     <div className="flex flex-col gap-3">
       <p className="text-[15px]">{t("confirm.text")}</p>
       {entries.length > 0 && (
-        <dl className="divide-y divide-line overflow-hidden rounded-xl bg-hover text-[14px]">
+        <dl className="space-y-0.5 overflow-hidden rounded-xl bg-stripe p-1 text-[14px]">
           {entries.map(([k, v]) => (
             <div key={k} className="grid gap-1 px-3 py-2 sm:grid-cols-[10rem_1fr]">
               <dt className="font-medium text-muted">{k}</dt>
