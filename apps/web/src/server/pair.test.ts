@@ -44,6 +44,16 @@ test("a runner from before browser approval is told to update, with a 426", asyn
   expect(((await res.json()) as { error: string }).error).toContain("update the runner image");
 });
 
+test("past the requests one address may have waiting, a sixth is a 429", async () => {
+  const { db } = await ownerContext();
+  const ask = (n: number) =>
+    handlePair(json("/runner/pair", { secret: String(n).padStart(43, "s"), machine: MACHINE }, { "x-real-ip": "192.0.2.9" }), db, SERVER);
+  for (let n = 0; n < 5; n++) expect((await ask(n)).status).toBe(201);
+  const refused = await ask(5);
+  expect(refused.status).toBe(429);
+  expect(await refused.json()).toEqual({ error: "Too many pending requests, try again later" });
+});
+
 test("an 8 MiB chunked body is refused with 413 without being read whole", async () => {
   const { db } = await ownerContext();
   let pulled = 0;

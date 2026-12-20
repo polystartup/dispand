@@ -12,17 +12,7 @@ import pkg from "../package.json" with { type: "json" };
 import { createInterface } from "node:readline/promises";
 import { canonicalEntry, contentDigest } from "@dispand/runner-protocol/digest";
 import { checkPluginFiles, type FetchedPlugin, fetchPlugin, launchPluginServer } from "./plugin-servers.ts";
-import {
-  claudeEnv,
-  codexEnv,
-  configDir,
-  loadConfig,
-  PLUGIN_NAME,
-  loadToken,
-  machineConfigPaths,
-  runnerStateDir,
-  stateDir,
-} from "./config.ts";
+import { claudeEnv, codexEnv, configDir, loadConfig, PLUGIN_NAME, loadToken, machineConfigPaths, runnerStateDir, stateDir } from "./config.ts";
 import { callTool, credentialValues, discoverTool } from "./mcp.ts";
 import { PROXY_SPEC, PROXY_TOKEN, ProxySpec, runProxy } from "./mcp-proxy.ts";
 import { codexDenied } from "./boundary.ts";

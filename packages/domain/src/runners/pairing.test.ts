@@ -5,7 +5,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import { audit, harnesses, organizations, runnerPairRequests, runners, subscriptionChallenges, user, workspaces } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
 import { approvePairing, collectPairing, findRunnerByToken, PairingRefused, refusePairing, requestPairing } from "./pairing.ts";
-import { addRunner, ownerContext, pairRunner, personContext, recordScopes, runnerWithClis, secondWorkspace } from "./test-support.ts";
+import { addRunner, ownerContext, pairIn, pairRunner, personContext, recordScopes, runnerWithClis, secondWorkspace } from "./test-support.ts";
 import { ORGANIZATION_HEADER, WORKSPACE_HEADER } from "../workspace/authorize.ts";
 import { inScope, SYSTEM } from "../db/scope.ts";
 
@@ -186,6 +186,16 @@ test("pairing and reconnect retain the selected workspace", async () => {
       .sort(),
   ).toEqual(["workspace.runnerRegistered", "workspace.runnerRevoked"]);
   expect(await findRunnerByToken(context.db, token)).toBeNull();
+});
+
+test("a manager's approval without a request context pairs into the scope given, under the name given", async () => {
+  const context = await ownerContext();
+  const scope = { organizationId: context.organizationId, workspaceId: "sibling" };
+  await context.db.insert(workspaces).values({ id: scope.workspaceId, organizationId: scope.organizationId });
+  const { runnerId, token } = await pairIn(context.db, context.ownerId, scope, "Build box");
+  expect(await findRunnerByToken(context.db, token)).toMatchObject({ id: runnerId, workspaceId: "sibling" });
+  const [row] = await context.db.select({ name: runners.name }).from(runners).where(eq(runners.id, runnerId));
+  expect(row?.name).toBe("Build box");
 });
 
 test("collecting resolves the request's workspace under SYSTEM, then pairs in the runner's scope on the guarded db", { tags: ["pglite-only"] }, async () => {
