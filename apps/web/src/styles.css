@@ -85,28 +85,23 @@ body::before,
    as their color, under an opaque paper layer that hides it. The theme-color tags (routes/__root.tsx) hold the same. */
 :root {
   --sky-top: light-dark(#f1f0ea, #1f2433);
+  /* What the phone's bars leave above their content: the status bar's height. */
+  --top-gap: env(safe-area-inset-top);
 }
 /* On body, not html, so it still reaches the canvas, under the sky (body::before). */
 body {
   background: var(--sky-top);
 }
 
-/* iOS 26 home-screen apps start with a layout viewport short by the status bar: let the page claim the whole screen. */
+/* iOS 26 home-screen apps start with a layout viewport short by the status bar: the page claims the whole screen. */
 @media (display-mode: standalone) {
   html,
   body {
     min-height: min(100lvh, calc(100% + env(safe-area-inset-top)));
   }
-}
-
-/* iOS softens what scrolls under its status bar: the phone header stays fixed there, out of the page's flow. */
-@media (display-mode: standalone) and (width < 48rem) {
-  [data-sky-header] {
-    position: fixed;
-    inset-inline: 0;
-  }
-  :has(> [data-sky-header]) {
-    padding-top: calc(3rem + env(safe-area-inset-top));
+  /* It also blurs its top, about 30pt past the status bar: the phone's bars start their content below that. */
+  :root {
+    --top-gap: calc(env(safe-area-inset-top) + 1.25rem);
   }
 }
 

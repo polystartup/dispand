@@ -125,7 +125,7 @@ function Shell() {
         <div className="min-h-dvh md:pl-64">
           <header
             data-sky-header
-            className={`sticky top-0 z-20 box-content flex h-12 items-center pt-[env(safe-area-inset-top)] gap-2 px-3 md:hidden ${open ? "" : "spectrum-header"}`}
+            className={`sticky top-0 z-20 box-content flex h-12 items-center pt-[var(--top-gap)] gap-2 px-3 md:hidden ${open ? "" : "spectrum-header"}`}
           >
             <SheetTrigger asChild>
               <button type="button" aria-label={t("openMenu")} className="grid size-11 place-items-center rounded-lg text-fg transition hover:bg-hover">
@@ -170,7 +170,7 @@ function Shell() {
             tabIndex={-1}
             className={
               assistant
-                ? "flex h-[calc(100dvh-3rem-env(safe-area-inset-top))] min-h-0 flex-col overflow-hidden md:h-dvh"
+                ? "flex h-[calc(100dvh-3rem-var(--top-gap))] min-h-0 flex-col overflow-hidden md:h-dvh"
                 : "mx-auto max-w-4xl px-5 py-8 has-[[data-wide]]:max-w-6xl has-[[data-fills-screen]]:max-w-none has-[[data-fills-screen]]:p-0 md:px-12 md:py-14"
             }
           >
