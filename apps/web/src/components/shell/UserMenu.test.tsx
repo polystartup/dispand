@@ -67,3 +67,20 @@ test("the language icon opens the choices from the keyboard and keeps a save err
   expect(saveLanguage).toHaveBeenCalledWith("fr");
   expect((await screen.findByRole("alert")).textContent).toBe("Could not save the language. Try again.");
 });
+
+test("the theme chosen in the menu applies and is saved", async () => {
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <UserMenu user={{ name: "Ada", email: "ada@example.com", language: null }} />
+    </QueryClientProvider>,
+  );
+  const user = userEvent.setup();
+  await user.click(screen.getByRole("button", { name: /Account menu/ }));
+  screen.getByRole("menuitem", { name: "Theme (System)" }).focus();
+  await user.keyboard("{ArrowRight}");
+  await user.click(await screen.findByRole("menuitemradio", { name: "Dark" }));
+  expect(document.documentElement.dataset.theme).toBe("dark");
+  expect(localStorage.getItem("dispand-theme")).toBe("dark");
+  delete document.documentElement.dataset.theme;
+  localStorage.clear();
+});

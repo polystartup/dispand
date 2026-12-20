@@ -1,4 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
+import { axeViolations } from "./axe.ts";
+import { writer } from "./fixtures.ts";
 import { hydrated } from "./hydrated.ts";
 
 // The shell's motion: quick, decelerating, never in the way, and the final state at once with reduced motion.
@@ -57,3 +59,76 @@ test.describe("light", () => {
     expect(parseFloat(overlay!.duration)).toBeLessThan(0.001);
   });
 });
+
+/** Records each animation the page plays from script: what it animates and for how long. */
+const recordAnimations = (page: Page) =>
+  page.addInitScript(() => {
+    const played: { on: string | null | undefined; duration: unknown }[] = ((window as unknown as { played: unknown[] }).played = []);
+    const animate = Element.prototype.animate;
+    Element.prototype.animate = function (keyframes, options) {
+      const timing = typeof options === "object" ? options : { duration: options };
+      played.push({ on: timing.pseudoElement, duration: timing.duration });
+      return animate.call(this, keyframes, options);
+    };
+  });
+const played = (page: Page) => page.evaluate(() => (window as unknown as { played: unknown[] }).played.splice(0));
+
+for (const reducedMotion of ["no-preference", "reduce"] as const) {
+  test(`an agent's tab background moves to its neighbour, or fades after a jump (${reducedMotion})`, async ({ page }) => {
+    await page.emulateMedia({ reducedMotion });
+    await recordAnimations(page);
+    const { id } = await writer(page);
+    await page.goto(`/settings/agents/${id}?tab=triggers`);
+    await hydrated(page);
+    const tab = (name: string) => page.getByRole("tab", { name });
+    await expect(tab("Triggers")).toHaveAttribute("aria-selected", "true");
+    await tab("Jobs").click();
+    await expect(tab("Jobs")).toHaveAttribute("aria-selected", "true");
+    await tab("Settings").click();
+    await expect(tab("Settings")).toHaveAttribute("aria-selected", "true");
+    // Nothing moved as the page loaded: only the two changes, and none with reduced motion.
+    expect(await played(page)).toEqual(
+      reducedMotion === "reduce"
+        ? []
+        : [
+            { on: "::before", duration: 190 },
+            { on: "::before", duration: 140 },
+          ],
+    );
+    expect(await axeViolations(page)).toEqual([]);
+  });
+
+  test(`a theme chosen in the menu crossfades the palettes (${reducedMotion})`, async ({ page }) => {
+    await page.emulateMedia({ reducedMotion, colorScheme: "light" });
+    await page.goto("/settings/agents");
+    await hydrated(page);
+    await page.getByRole("button", { name: /Account menu/ }).click();
+    await page.getByRole("menuitem", { name: /^Theme/ }).click();
+    const dark = page.getByRole("menuitemradio", { name: "Dark" });
+    await expect(dark).toBeVisible();
+    // Watched from before the choice until the crossfade's two layers have played (3 s at most): their length.
+    const fade = page.evaluate(async () => {
+      const seen = new Set<string>();
+      const layers = () =>
+        document.getAnimations().flatMap((a) => {
+          const pseudo = (a.effect as KeyframeEffect).pseudoElement ?? "";
+          return pseudo.startsWith("::view-transition-old") || pseudo.startsWith("::view-transition-new")
+            ? [`${pseudo} ${String(a.effect?.getTiming().duration)}`]
+            : [];
+        });
+      for (const end = performance.now() + 3000; performance.now() < end; await new Promise(requestAnimationFrame)) {
+        const now = layers();
+        now.forEach((layer) => seen.add(layer));
+        if (seen.size >= 2 && now.length === 0) break;
+      }
+      return [...seen].sort();
+    });
+    await dark.click();
+    await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+    expect(await fade).toEqual(reducedMotion === "reduce" ? [] : ["::view-transition-new(root) 245", "::view-transition-old(root) 245"]);
+    await expect(page.locator("html")).not.toHaveAttribute("data-theme-fade");
+    expect(await axeViolations(page)).toEqual([]);
+    // Back to the system's, for the specs after this one.
+    await page.evaluate(() => localStorage.removeItem("dispand-theme"));
+  });
+}

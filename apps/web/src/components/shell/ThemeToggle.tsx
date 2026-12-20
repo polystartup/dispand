@@ -2,7 +2,7 @@ import { Monitor, Moon, Sun } from "lucide-react";
 import { useEffect, useState } from "react";
 import { DropdownMenuRadioGroup, DropdownMenuRadioItem } from "@/components/ui/dropdown-menu";
 import { useTranslation } from "react-i18next";
-import { readTheme, saveTheme, type Theme } from "../../lib/theme.ts";
+import { chooseTheme, readTheme, type Theme } from "../../lib/theme.ts";
 
 import { PreferenceMenu } from "./PreferenceMenu.tsx";
 
@@ -27,7 +27,7 @@ export function ThemeToggle() {
         value={theme}
         onValueChange={(value) => {
           setTheme(value as Theme);
-          saveTheme(value as Theme);
+          chooseTheme(value as Theme);
         }}
       >
         {options.map(({ value, label, Icon }) => (

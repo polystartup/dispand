@@ -179,6 +179,13 @@ summary {
   outline-offset: -2px;
 }
 
+/* A theme chosen in the menu (lib/theme.ts): the Opal palettes crossfade in place. */
+:root[data-theme-fade]::view-transition-old(root),
+:root[data-theme-fade]::view-transition-new(root) {
+  animation-duration: 245ms;
+  animation-timing-function: ease-out;
+}
+
 /* A sidebar row that just arrived opens its place (44px and the 4px above it), then shows its title. */
 @keyframes row-open {
   from {
