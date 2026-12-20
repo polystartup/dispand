@@ -134,8 +134,9 @@ checkout when importing or updating. Legacy rows have null until updated. Nested
 reported as unsupported for native installation because Skillshare cannot reproduce their
 identity from the stored marketplace entry alone; they continue to supply workspace skills.
 
-An update moves no native install: Dispand installs none in a CLI account. A CLI session loads the
-revision of a plugin its agent is granted, and a revision that moved without its pin (a Job's
+An update moves no native install: Dispand installs none in a CLI account. A CLI session on a
+container runner loads the revision of a plugin its agent is granted (one on a runner without a
+sandbox uses the skills and tools imported into the workspace), and a revision that moved without its pin (a Job's
 update, an import made before revisions were kept) waits for a manager's approval on the plugin's
 page.
 
