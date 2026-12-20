@@ -403,7 +403,7 @@ export class Subscriptions {
               JSON.stringify({ enrollmentId: reply.enrollmentId, identity: status.identity } satisfies Enrollment),
             );
           } catch {
-            return done({ ok: false, message: "Dispand bound the enrollment, but this runner couldn't record it: enroll again" });
+            return done({ ok: false, message: "Dispand bound the enrollment, but this runner couldn't record it: enroll again", spent: true });
           }
         }
         done(
