@@ -103,7 +103,7 @@ function useConfirmedTint(tableId: string) {
 }
 
 /** Behind a cell's value, its tint while it shows; a new confirmation of the cell starts it again. */
-function ConfirmedTint({ tint, cell }: { tint: ReturnType<typeof useConfirmedTint>; cell: string }) {
+function ConfirmedTint({ tint, cell }: Readonly<{ tint: ReturnType<typeof useConfirmedTint>; cell: string }>) {
   if (tint.shown?.cell !== cell) return null;
   return <span key={tint.shown.edit} aria-hidden data-confirmed="" className="pointer-events-none absolute inset-0.5" onAnimationEnd={tint.ended} />;
 }
