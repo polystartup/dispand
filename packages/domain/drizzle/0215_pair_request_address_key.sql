@@ -1,0 +1,1 @@
+ALTER TABLE "runner_pair_requests" ADD COLUMN "address_key" text;

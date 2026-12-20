@@ -258,6 +258,8 @@ export const runnerPairRequests = pgTable("runner_pair_requests", {
   // What the machine says about itself, and the address the request came from.
   machine: jsonb("machine").$type<{ name: string; os: string; arch: string; version: string }>().notNull(),
   address: text("address"),
+  // What the pending requests are counted by: the IPv4 address, or the IPv6 /64 (`runners/pairing.ts` `addressKey`).
+  addressKey: text("address_key"),
   expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
   // Set by the approval, together.
   workspaceId: text("workspace_id").references(() => workspaces.id, { onDelete: "cascade" }),
