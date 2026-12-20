@@ -40,6 +40,18 @@ test("a limit reached says so first, until a window resets", () => {
   expect(screen.getByText(/^Plan:/).textContent).toBe("Plan: Limit reached · 90-minute 100% used, resets in 30 minutes");
 });
 
+test("a full window that hasn't reset keeps the limit, whatever other window reset", () => {
+  line({
+    windows: [
+      { minutes: 300, usedPercent: 20, resetsAt: NOW - HOUR },
+      { minutes: 10080, usedPercent: 100, resetsAt: NOW + 3 * HOUR },
+    ],
+    reached: true,
+    reportedAt: new Date(NOW).toISOString(),
+  });
+  expect(screen.getByText(/^Plan:/).textContent).toMatch(/^Plan: Limit reached · /);
+});
+
 test("a reset since the report replaces the old percent, and an old report says its age", () => {
   line({
     windows: [{ minutes: 300, usedPercent: 100, resetsAt: NOW - HOUR }],
