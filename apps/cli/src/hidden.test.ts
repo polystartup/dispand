@@ -22,6 +22,15 @@ test("a key typed hidden: raw mode on then off, erased characters gone, nothing 
   expect(t.shown()).toBe("Key: \n");
 });
 
+test("Escape pressed alone drops only itself", async () => {
+  const t = terminal();
+  const answer = hiddenInput(t.stdin, t.stdout, "Key: ");
+  t.stdin.write("\u001b");
+  await new Promise((r) => setTimeout(r, 600)); // readline's wait before it reads a lone Escape
+  t.stdin.write("sk-abc\r");
+  expect(await answer).toBe("sk-abc");
+});
+
 test("Ctrl-C stops, and no terminal refuses", async () => {
   const t = terminal();
   const answer = hiddenInput(t.stdin, t.stdout, "Key: ");
