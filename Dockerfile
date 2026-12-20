@@ -46,7 +46,7 @@ RUN mkdir /notices \
  && node scripts/third-party-notices.ts /notices/THIRD_PARTY_NOTICES.md /out/node_modules \
       apps/web/dist/client/.vite/licenses.json apps/web/dist/server/.vite/licenses.json \
       apps/web/node_modules/tailwindcss apps/web/node_modules/tw-animate-css \
-      apps/web/node_modules/@fontsource-variable/hanken-grotesk
+      apps/web/node_modules/@fontsource-variable/hanken-grotesk apps/web/node_modules/@fontsource-variable/sora
 
 FROM node:26-slim@sha256:e4db4c914bf8ad241bd24804fc25d272d89bad97e68cdc8a1414862790a02c39
 ENV NODE_ENV=production PORT=3000

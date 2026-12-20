@@ -9,7 +9,7 @@ export function AuthCard({ title, subtitle, children }: { title: string; subtitl
           <span className="mb-5 grid size-14 place-items-center rounded-2xl bg-accent text-accent-foreground" aria-hidden>
             <Workflow size={28} />
           </span>
-          <h1 className="text-[26px] font-semibold tracking-tight">{title}</h1>
+          <h1 className="font-heading text-2xl font-semibold tracking-tight">{title}</h1>
           <p className="mt-1.5 text-[15px] text-muted">{subtitle}</p>
         </div>
         <div className="rounded-2xl bg-surface p-6 shadow-card">{children}</div>
@@ -18,7 +18,7 @@ export function AuthCard({ title, subtitle, children }: { title: string; subtitl
   );
 }
 
-const input = "min-h-11 w-full rounded-xl border border-line bg-bg px-3.5 py-2.5 text-[15px] transition placeholder:text-faint focus:border-accent";
+const input = "min-h-11 w-full rounded-xl border border-input bg-bg px-3.5 py-2.5 text-[15px] transition placeholder:text-faint focus:border-accent";
 
 export function Field({ label, ...props }: { label: string } & React.ComponentProps<"input">) {
   return (
