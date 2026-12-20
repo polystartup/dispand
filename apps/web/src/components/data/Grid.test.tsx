@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import "../../test/jsdom-shims.ts";
 import type { FieldSchema } from "@dispand/domain/data/fields";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, configure, render, screen, waitFor } from "@testing-library/react";
@@ -35,8 +36,9 @@ function setup(
   requiredParent?: FieldSchema,
   selectedField?: string,
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } }),
+  rows: Outputs["rows"]["list"]["rows"] = [],
 ) {
-  fake.rows.list.mockResolvedValue(page([]));
+  fake.rows.list.mockResolvedValue(page(rows));
   fake.rows.stream.mockResolvedValue((async function* () {})());
   render(
     <QueryClientProvider client={client}>
@@ -165,9 +167,7 @@ describe("a confirmed edit", () => {
   const tinted = () => [...document.querySelectorAll("[data-confirmed]")].map((s) => s.closest("[role=gridcell]")?.getAttribute("data-field"));
   const open = async () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    const user = setup([text("f_name", "Name"), text("f_note", "Note")], undefined, undefined, client);
-    fake.rows.list.mockResolvedValue(page([listed]));
-    await client.invalidateQueries();
+    const user = setup([text("f_name", "Name"), text("f_note", "Note")], undefined, undefined, client, [listed]);
     await screen.findByText("Agents");
     return { user, client };
   };
@@ -221,4 +221,21 @@ describe("a confirmed edit", () => {
     await client.invalidateQueries();
     await waitFor(() => expect(tinted()).toEqual([]));
   });
+});
+
+test("with reduced motion a confirmed edit gets no tint: the value is the confirmation", async () => {
+  const media = window.matchMedia;
+  window.matchMedia = ((query: string) => ({ matches: query.includes("reduce"), addEventListener: () => {}, removeEventListener: () => {} })) as never;
+  try {
+    const listed = { ...saved, values: { f_name: "Dispand", f_note: "Agents" } };
+    const user = setup([text("f_name", "Name"), text("f_note", "Note")], undefined, undefined, undefined, [listed]);
+    fake.rows.update.mockResolvedValue({ ...listed, values: { ...listed.values, f_note: "Notes" } });
+    await user.click(await screen.findByRole("gridcell", { name: "Agents" }));
+    await user.keyboard("Notes{Enter}");
+    await waitFor(() => expect(fake.rows.update).toHaveBeenCalledOnce());
+    await waitFor(() => expect(screen.getAllByRole("gridcell").map((c) => c.textContent)).toEqual(["Dispand", "Notes"]));
+    expect(document.querySelector("[data-confirmed]")).toBeNull();
+  } finally {
+    window.matchMedia = media;
+  }
 });

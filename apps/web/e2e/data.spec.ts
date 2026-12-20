@@ -282,11 +282,10 @@ test("a confirmed cell edit is tinted once, never on load, and not at all with r
   await expect(tint).toHaveCount(0);
 
   await page.emulateMedia({ reducedMotion: "reduce" });
+  // Reduced motion: once the server has confirmed, no tint at all; the value is the confirmation.
+  const confirmed = page.waitForResponse((r) => r.url().includes("/rows/update") && r.ok());
   await edit("North 3");
-  // Reduced motion: no tint to watch, the value is the confirmation.
-  if ((await tint.count()) > 0) {
-    expect(await animations()).toEqual([]);
-    expect(await tint.evaluate((el) => getComputedStyle(el).backgroundColor)).toBe("rgba(0, 0, 0, 0)");
-  }
+  await confirmed;
+  await expect(tint).toHaveCount(0);
   expect(await axeViolations(page)).toEqual([]);
 });

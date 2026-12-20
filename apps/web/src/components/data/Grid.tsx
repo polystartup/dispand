@@ -96,7 +96,8 @@ function useConfirmedTint(tableId: string) {
     },
     confirmed: (rowId: string, fieldId: string, edit: number) => {
       const cell = `${rowId}:${fieldId}`;
-      if (edits.current.get(cell) === edit) setShown({ cell, edit });
+      // With reduced motion there is nothing to play: the value shown is the confirmation.
+      if (edits.current.get(cell) === edit && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) setShown({ cell, edit });
     },
     ended: () => setShown(null),
   };
