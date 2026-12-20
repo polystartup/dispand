@@ -3,6 +3,7 @@ import { Link } from "@tanstack/react-router";
 import { FileText, Search, SquarePen } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { orpc } from "../../lib/api.ts";
+import { useChangedFrom } from "../../lib/changed-from.ts";
 import { NEW_CONVERSATION, useChatSessions } from "../../lib/chat-sessions-context.ts";
 import type { Language } from "../../lib/i18n.ts";
 import { useWorkspaces } from "../../lib/workspace.tsx";
@@ -26,6 +27,8 @@ export function Sidebar({
   const { current } = useWorkspaces();
   const pages = useQuery(orpc.pages.list.queryOptions());
   const pinned = pages.data?.flatMap((p) => (p.pinnedAt ? [{ ...p, pinnedAt: p.pinnedAt }] : [])).sort((a, b) => a.pinnedAt.getTime() - b.pinnedAt.getTime());
+  // Pinned since this sidebar loaded them: it opens a space for the page. Those there at first just show.
+  const pinnedBefore = useChangedFrom(pinned?.map((p) => p.id).join(" "));
   const sessions = useChatSessions();
   return (
     <div className="flex h-full flex-col px-4 pb-3 pt-4">
@@ -61,7 +64,14 @@ export function Sidebar({
         </Link>
         <InboxRow onNavigate={onNavigate} />
         {pinned?.map((p) => (
-          <Link key={p.id} to="/p/$pageId" params={{ pageId: p.id }} className={`${row} mt-1`} activeProps={active} onClick={onNavigate}>
+          <Link
+            key={p.id}
+            to="/p/$pageId"
+            params={{ pageId: p.id }}
+            className={`${row} mt-1 ${pinnedBefore !== undefined && !pinnedBefore.split(" ").includes(p.id) ? "overflow-hidden motion-safe:animate-[row-open_230ms_cubic-bezier(.16,1,.3,1)_100ms_backwards]" : ""}`}
+            activeProps={active}
+            onClick={onNavigate}
+          >
             <FileText size={18} className="shrink-0 text-fg" aria-hidden />
             <span className="truncate">{p.title}</span>
           </Link>

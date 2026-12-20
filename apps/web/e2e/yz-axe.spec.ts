@@ -633,6 +633,16 @@ for (const scheme of ["light", "dark"] as const) {
         },
       },
       {
+        name: "the navigation drawer on a phone",
+        route: () => "/assistant?run=new",
+        ready: welcome,
+        phone: true,
+        open: async (page) => {
+          await page.getByRole("button", { name: "Open menu" }).click();
+          return page.getByRole("dialog", { name: "Menu" });
+        },
+      },
+      {
         name: "the conversation settings sheet on a phone",
         route: () => "/assistant?run=new",
         ready: welcome,

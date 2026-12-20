@@ -179,6 +179,20 @@ summary {
   outline-offset: -2px;
 }
 
+/* A sidebar row that just arrived opens its place (44px and the 4px above it), then shows its title. */
+@keyframes row-open {
+  from {
+    height: 0;
+    min-height: 0;
+    margin-top: 0;
+    padding-block: 0;
+    opacity: 0;
+  }
+  to {
+    height: 2.75rem;
+  }
+}
+
 @keyframes pop {
   from {
     opacity: 0;

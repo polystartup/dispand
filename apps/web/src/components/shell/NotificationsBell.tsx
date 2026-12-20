@@ -5,6 +5,8 @@ import { useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import type { i18n as I18n } from "i18next";
 import { api, orpc } from "../../lib/api.ts";
+import { useChangedFrom } from "../../lib/changed-from.ts";
+import { cn } from "@/lib/utils";
 import { takeNew } from "../../lib/new-questions.ts";
 import { currentSubscription } from "../../lib/push.ts";
 
@@ -90,6 +92,11 @@ export function InboxRow({ onNavigate }: { onNavigate: () => void }) {
   const pending = data?.count ?? 0;
   // Without a count, say so rather than look like nothing waits.
   const unknown = !!error && !data;
+  const shown = (count: number) => (count > 99 ? "99+" : String(count));
+  // A count that changes in place shifts a step, up as it grows: the badge itself stays put. One just
+  // shown, or there when the page loaded, doesn't move.
+  const from = useChangedFrom(pending);
+  const shift = !!from && pending > 0 && shown(from) !== shown(pending) ? (pending > from ? "up" : "down") : undefined;
   // A link, not a button: a click before the page is hydrated still goes there.
   return (
     <Link
@@ -105,10 +112,28 @@ export function InboxRow({ onNavigate }: { onNavigate: () => void }) {
       {unknown && <span aria-hidden className="size-2 rounded-full bg-danger" />}
       {pending > 0 && (
         <span
+          // Keyed by what it shows, so each change plays again.
+          key={shift ? shown(pending) : undefined}
           data-testid="pending-badge"
-          className="grid min-w-5 place-items-center rounded-full bg-primary px-1 text-xs font-semibold leading-5 text-primary-foreground"
+          data-shift={shift}
+          // The count it leaves, drawn rather than written: the badge's text stays the count alone.
+          data-was={shift && shown(from!)}
+          className={cn(
+            "relative grid min-w-5 place-items-center overflow-hidden rounded-full bg-primary px-1 text-xs font-semibold leading-5 text-primary-foreground",
+            shift &&
+              "before:absolute before:inset-0 before:grid before:place-items-center before:content-[attr(data-was)] motion-reduce:before:hidden motion-safe:before:animate-out motion-safe:before:fill-mode-forwards motion-safe:before:fade-out motion-safe:before:duration-130 motion-safe:before:ease-[cubic-bezier(.16,1,.3,1)]",
+            shift === "up" ? "motion-safe:before:slide-out-to-top-2" : shift && "motion-safe:before:slide-out-to-bottom-2",
+          )}
         >
-          {pending > 99 ? "99+" : pending}
+          <span
+            className={cn(
+              shift &&
+                "ease-[cubic-bezier(.16,1,.3,1)] motion-safe:animate-in motion-safe:fade-in motion-safe:duration-165 motion-safe:delay-42 motion-safe:fill-mode-backwards",
+              shift === "up" ? "motion-safe:slide-in-from-bottom-2" : shift && "motion-safe:slide-in-from-top-2",
+            )}
+          >
+            {shown(pending)}
+          </span>
         </span>
       )}
     </Link>

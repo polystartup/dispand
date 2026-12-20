@@ -203,3 +203,34 @@ test("a browser that gets pushes shows no second notification from the open tab"
   await new Promise((resolve) => setTimeout(resolve, 50));
   expect(shown).toEqual([]);
 });
+
+test("the count shifts in place, up as it grows and down as it shrinks, but not as it loads or first shows", async () => {
+  fake.questions.count.mockResolvedValue({ count: 2 });
+  fake.questions.list.mockResolvedValue([]);
+  const push = streamed();
+  renderBell();
+  const el = () => screen.getByTestId("pending-badge");
+  await waitFor(() => expect(badge()).toBe("2"));
+  // Loaded with the page: it doesn't move.
+  expect(el().dataset.shift).toBeUndefined();
+  push(3);
+  await waitFor(() => expect(badge()).toBe("3"));
+  // The count left is drawn, not written: the badge reads the new count alone.
+  expect(el().dataset).toMatchObject({ shift: "up", was: "2" });
+  const shiftUp = el();
+  push(1);
+  await waitFor(() => expect(el().dataset).toMatchObject({ shift: "down", was: "3" }));
+  // A new badge for each change, so its shift plays again.
+  expect(el()).not.toBe(shiftUp);
+  // Every movement and its delay sits behind motion-safe; the drawn count is hidden with reduced motion.
+  const moves = [el(), el().firstElementChild!].flatMap((node) => node.className.split(" ").filter((c) => /animate-|slide-|fade-|delay-|duration-/.test(c)));
+  expect(moves.length).toBeGreaterThan(0);
+  expect(moves.every((c) => c.startsWith("motion-safe:"))).toBe(true);
+  expect(el().className).toContain("motion-reduce:before:hidden");
+  push(0);
+  await waitFor(() => expect(badge()).toBeUndefined());
+  push(4);
+  // Appearing from nothing, the badge shows without a shift.
+  await waitFor(() => expect(badge()).toBe("4"));
+  expect(el().dataset.shift).toBeUndefined();
+});
