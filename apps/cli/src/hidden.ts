@@ -36,8 +36,9 @@ export function hiddenInput(stdin: Tty, stdout: NodeJS.WritableStream, question:
           continue;
         }
         if (escape === "esc") {
+          // ESC with any other character is a Meta key (Option-arrows send `ESC b`, `ESC f`): drop both.
           escape = c === "[" ? "csi" : c === "O" ? "ss3" : "";
-          if (escape) continue;
+          continue;
         }
         if (c === "\u001b") escape = "esc";
         else if (c === "\u0015") typed = "";
