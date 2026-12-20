@@ -94,6 +94,7 @@ export class FakeRunner {
   /** Collects an approved request with its secret, connects and sends `hello`. */
   static async collect(page: Page, secret: string, clis: Hello["clis"] = { claude: MIN_CLAUDE }, tools: string[] = []): Promise<FakeRunner> {
     const server = new URL(page.url()).origin;
+    // nosemgrep: the test's own app, from the page it opened
     const res = await fetch(new URL("/runner/pair-collect", server), {
       method: "POST",
       headers: { "content-type": "application/json" },

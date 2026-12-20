@@ -53,6 +53,7 @@ const OTHERS: Record<string, string[]> = {
       "profile.get",
       "agents.people",
       "runners.setup",
+      "runners.pairing",
       "runners.subscriptions",
       "audit.traceUrl",
     ],
@@ -71,7 +72,7 @@ const CHANGES = new Set(
     "setFile removeFile setUp resetOverride addServer resolveConflict applyTableChange approveNative setScheduleEnabled saveLayout setPrimitive reorder",
     "retype editFiles upload hold authorize installFromCatalog addFromCatalog fillSettings tickSetupStep postponeSetup setPollable setActionEnabled invite acceptInvitation",
     "registerInvitation revokeInvitation removePerson setCheckpoint setFilesLimit setStrictPermissions assign unassign removeMember archiveMember",
-    "restoreMember transferOwnership setRetention deleteWorkspace stopJobs dropItems setBudget setJobLimit setTimeZone setPrice topUp",
+    "restoreMember transferOwnership setRetention deleteWorkspace stopJobs dropItems setBudget setJobLimit setTimeZone setPrice topUp approvePairing refusePairing",
   ].flatMap((line) => line.split(" ")),
 );
 
