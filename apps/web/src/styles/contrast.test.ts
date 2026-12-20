@@ -39,6 +39,28 @@ const luminance = (rgb: number[]) =>
   }, 0);
 const contrast = (a: number[], b: number[]) => (Math.max(luminance(a), luminance(b)) + 0.05) / (Math.min(luminance(a), luminance(b)) + 0.05);
 
+// The canvas is shared by the sidebar, chat and lists. Check the full-strength stops,
+// including where a focus ring crosses the spectrum at the edge of a phone.
+const canvas = readFileSync(join(import.meta.dirname, "../styles.css"), "utf8");
+const stops = [...canvas.matchAll(/light-dark\((#[0-9a-f]{6}), (#[0-9a-f]{6})\)/gi)];
+
+test.each([
+  ["light", ":root", 1],
+  ["dark", ':root[data-theme="dark"]', 2],
+] as const)("workspace text and focus remain legible on the %s canvas", (_, selector, channel) => {
+  const theme = block(selector);
+  expect(stops.length).toBeGreaterThan(1);
+  for (const stop of stops) {
+    const background = rgba(stop[channel]);
+    for (const name of ["--fg", "--muted", "--accent", "--success", "--danger"]) {
+      expect(contrast(rgba(theme[name]), background), `${name} on ${stop[channel]}`).toBeGreaterThanOrEqual(4.5);
+    }
+    for (const under of over(rgba(theme["--surface-hover"]), background)) {
+      expect(contrast(rgba(theme["--accent"]), under), `focus on ${stop[channel]}`).toBeGreaterThanOrEqual(3);
+    }
+  }
+});
+
 // The success colour marks a succeeded status in 13px text, which AA asks 4.5:1 of, and a step's
 // check and a runner's online dot (3:1), on the page, on cards and on hovered list rows.
 test.each([
