@@ -29,22 +29,22 @@ test("HarnessSheet › a runner whose Claude Code is too old says so, and what t
   expect(screen.getByText(/^Claude Code 2\.1\.0 is too old to run Jobs or chats: update it to 2\.1\.\d+ or later/)).toBeTruthy();
 });
 
-test("HarnessSheet › the bypass hint follows the runner's kind: its container's config, the bare install's, or both", () => {
+test("HarnessSheet › the bypass hint follows the runner's kind: none in the container, the bare install's opt-in, or both", () => {
   fake.harnesses.models.mockResolvedValue([]);
-  for (const [kind, shown, hidden] of [
-    ["container", "/var/lib/dispand-runner/.config/dispand-runner/config.json", "~/.config"],
-    ["bare", "~/.config/dispand-runner/config.json", "/var/lib/dispand-runner"],
-    ["unknown", "installed with install.sh, in ~/.config/dispand-runner/config.json", null],
+  for (const [kind, shown] of [
+    ["container", null],
+    ["bare", "On the runner machine, set allowBypass to true in ~/.config/dispand-runner/config.json"],
+    ["unknown", "A container runner allows it. On a runner installed with install.sh, set allowBypass to true"],
   ] as const) {
     render(
       <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
         <HarnessSheet harness={harness as never} runners={[runnerRow({ kind })]} onClose={() => {}} onSaved={() => {}} />
       </QueryClientProvider>,
     );
-    const hint = screen.getByText(/set allowBypass to true/).textContent;
-    expect(hint).toContain(shown);
-    if (hidden) expect(hint).not.toContain(hidden);
-    if (kind === "unknown") expect(hint).toContain("in a container, in /var/lib/dispand-runner/.config/dispand-runner/config.json");
+    const hint = screen.queryByText(/allowBypass/)?.textContent;
+    if (shown) expect(hint).toContain(shown);
+    else expect(hint).toBeUndefined();
+    expect(document.body.textContent).not.toContain("/var/lib/dispand-runner");
     cleanup();
   }
 });

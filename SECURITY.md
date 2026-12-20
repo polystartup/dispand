@@ -262,9 +262,12 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   [`hub.test.ts`](packages/domain/src/runners/hub.test.ts): "revoked runner token is refused at upgrade";
   [`connection.test.ts`](apps/runner/src/connection.test.ts): "a runner revoked in Dispand is told so when its connection closes, and at each reconnect refused after it";
   [`sessions.test.ts`](apps/runner/src/sessions.test.ts): "a revoked runner ends every live session and stops its CLI instead of keeping it for a reconnect; a lost connection keeps it".
-- **The runner does not trust the server blindly**: its own config decides where sessions run and whether they may bypass permissions.
+- **The runner does not trust the server blindly**: its own config decides where sessions run, and on the bare install whether they may bypass permissions.
+  The container runner allows bypass mode without that opt-in: each session runs in a worker container, which is the sandbox,
+  so bypass widens nothing past it; a manager still decides which harness runs in bypass mode.
   [`workdir.test.ts`](apps/runner/src/workdir.test.ts): "a per-run dir under a runs symlink out of the root is refused before anything is created";
-  [`claude.test.ts`](apps/runner/src/claude.test.ts): "bypass refused when allowBypass is false".
+  [`sessions.test.ts`](apps/runner/src/sessions.test.ts): "bypass refused on a bare runner without allowBypass, allowed in the container without it";
+  [`levels.test.ts`](packages/domain/src/rpc/levels.test.ts): "levels › a member reads the workspace's harnesses, whoever made them, and can't create, change or delete one or set its limit".
 - **Commands the runner starts for a session's tools come only from its own config.**
   [`mcp.test.ts`](apps/runner/src/mcp.test.ts): "an unknown runner tool is refused". For a plugin's server, see Plugins and skills below.
 

@@ -57,7 +57,8 @@
   `submit_outputs` tool of the in-process MCP server `dispand` (for a step outside a chat that
   expects none, the engine leaves its `outputs-accepted` aside and completes the step with the `result` that
   follows, the last message). `bypassPermissions` needs
-  `allowBypass: true` in the machine's config. Native approval callbacks stay active: the
+  `allowBypass: true` in the machine's config on the bare install; the container runner allows it
+  without, since each session's worker container is the sandbox. Native approval callbacks stay active: the
   runner automatically approves native commands and permitted file operations, while managed
   MCP actions still follow their per-agent permissions. Claude uses native `default` mode with
   bypass disabled; Codex uses `untrusted` with MCP server approval mode `prompt`, so read-only

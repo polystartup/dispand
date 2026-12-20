@@ -207,7 +207,8 @@
   one by one, unless a saved native allow rule matches. Codex questions with a secret are never asked; MCP elicitations are declined (but
   Codex's approval before an MCP tool call, below); a
   user `config.toml` never gains `projects.*.trust_level` from the runner. `bypassPermissions`
-  (Codex's `:danger-full-access`) needs `allowBypass`, as for Claude. Approval policy stays
+  (Codex's `:danger-full-access`) needs `allowBypass` on the bare install, as for Claude; the
+  container runner allows it without, its worker container being the sandbox. Approval policy stays
   `untrusted`; the runner automatically approves native commands without additional permissions
   and file changes that pass its protected-path checks.
   **Commands the runner starts for a session's tools come only from its own config.** A runner

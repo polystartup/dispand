@@ -402,6 +402,28 @@ test("a start refused for its permission mode creates no folder; the same run ke
   expect(fake.calls).toHaveLength(1);
 });
 
+test("bypass refused on a bare runner without allowBypass, allowed in the container without it", async () => {
+  const bypass = (sessionId: string): SessionStart => ({ ...start(sessionId, "run_a"), permissionMode: "bypassPermissions" });
+  const bare = await setup();
+  await bare.sessions.handle({ type: "session.start", start: bypass("ses_1") });
+  expect(bare.events).toEqual([["ses_1", { type: "error", message: expect.stringContaining("allowBypass") }]]);
+  expect(bare.fake.calls).toHaveLength(0);
+
+  // The container runner: its worker is the sandbox, so the session goes on to start one.
+  const base = await realpath(await mkdtemp(join(tmpdir(), "sessions-")));
+  made.push(base);
+  const events: [string, HarnessEvent][] = [];
+  const worker = vi.fn(() => new Promise<never>(() => {}));
+  const sessions = new Sessions(
+    { server: "https://dispand.test", roots: [join(base, "root")], allowBypass: false },
+    (sessionId, event) => events.push([sessionId, event]),
+    { sandbox: { runtime: "runsc", worker } as unknown as Sandbox, claude: {}, claudeVersion: "2.1.311", resumeMap: join(base, "s.json") },
+  );
+  void sessions.handle({ type: "session.start", start: bypass("ses_2") });
+  await vi.waitFor(() => expect(worker).toHaveBeenCalledTimes(1));
+  expect(events).toEqual([]);
+});
+
 test("a CLI that fails before reporting its session id leaves no folder behind", async () => {
   const base = await realpath(await mkdtemp(join(tmpdir(), "sessions-")));
   made.push(base);

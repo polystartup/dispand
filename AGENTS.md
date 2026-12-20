@@ -57,6 +57,7 @@ what happens then):
   being one of the few meant to be public, or a `member` procedure that changes what only a manager may.
 - Runner code that widens what the server may make it run: the runner's local config
   (`roots`, `allowBypass`) and its denied settings files must stay out of the server's reach.
+  The container runner allows bypass mode without `allowBypass` on purpose: its worker container is the sandbox.
 - A change to the runner protocol without a version bump.
 - Publishing any port in `deploy/compose.yaml` but the app's 3000 (which only the reverse proxy
   may reach), or reading a client-IP header other than `X-Real-IP`.

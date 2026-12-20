@@ -75,7 +75,8 @@ const move = managerProcedure
         const reason = problem && storedText(problem);
         if (reason && "key" in reason) throw new ORPCError("CONFLICT", message(reason.key, reason.values));
       }
-      const to = { id: target.id, name: target.name };
+      // The container runner allows bypass mode itself: only the bare install needs its local opt-in.
+      const to = { id: target.id, name: target.name, bypassOptIn: !target.clis.sandboxed };
       if (!list.length) return { list, to };
       await tx
         .update(harnesses)
@@ -116,7 +117,7 @@ const move = managerProcedure
     return {
       harnesses: moved.list.map(({ id, name }) => ({ id, name })),
       // What the target doesn't report, for the manager to check there.
-      bypass: moved.list.filter((h) => h.permissionMode === "bypassPermissions").map((h) => h.name),
+      bypass: moved.to.bypassOptIn ? moved.list.filter((h) => h.permissionMode === "bypassPermissions").map((h) => h.name) : [],
       codex: moved.list.some((h) => h.kind === "codex"),
       tools: toolsMoved,
     };

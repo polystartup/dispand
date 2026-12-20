@@ -21,8 +21,12 @@ import { cliLabels, FormField } from "./parts.tsx";
 
 export type Runner = Awaited<ReturnType<typeof api.runners.list>>[number];
 
-/** Where a runner allows bypass mode: the container runner's config is in its container. */
-const BYPASS_HINT = { container: "sheet.bypassHintContainer", bare: "sheet.bypassHint", unknown: "sheet.bypassHintEither" } as const;
+/** What a runner needs for bypass mode: the container runner allows it (its worker is the sandbox), the bare install needs its local opt-in. */
+const BYPASS_HINT = { container: undefined, bare: "sheet.bypassHint", unknown: "sheet.bypassHintEither" } as const;
+function bypassHint(t: TFunction<"harnesses">, runner?: Runner): string | undefined {
+  const key = BYPASS_HINT[runner?.kind ?? "unknown"];
+  return key && t(key);
+}
 export type Harness = Awaited<ReturnType<typeof api.harnesses.list>>[number];
 type CliHarness = Extract<Harness, { type: "cli" }>;
 
@@ -374,11 +378,7 @@ function PermissionField({
 }) {
   const { t } = useTranslation("harnesses");
   return (
-    <FormField
-      label={t("sheet.permissions")}
-      htmlFor="harness-permissions"
-      hint={permissionMode === "bypassPermissions" ? t(BYPASS_HINT[runner?.kind ?? "unknown"]) : undefined}
-    >
+    <FormField label={t("sheet.permissions")} htmlFor="harness-permissions" hint={permissionMode === "bypassPermissions" ? bypassHint(t, runner) : undefined}>
       <Select value={permissionMode} onValueChange={(v) => onChange(v as PermissionMode)}>
         <SelectTrigger id="harness-permissions" className="w-full">
           <SelectValue />

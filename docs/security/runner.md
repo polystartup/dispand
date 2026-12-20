@@ -57,8 +57,11 @@
   server can't change, decides where sessions may run: only in fresh per-run folders the runner creates,
   `<roots[0]>/runs/<runKey>` (refused if it exists; no symlink on the path from the root:
   `runs` is a real directory and the folder's real path is exactly `<root>/runs/<runKey>`; only resuming reuses a folder, and only for a CLI session id the runner itself recorded for
-  that run key, in its state dir, mode 0600), and whether `bypassPermissions` is allowed at all
-  (`allowBypass`, off by default). Claude Code always gets
+  that run key, in its state dir, mode 0600), and, on the bare install, whether `bypassPermissions` is allowed at all
+  (`allowBypass`, off by default). The container runner allows `bypassPermissions` without that opt-in:
+  each session runs in a worker container of its own, which is the sandbox, so bypass reaches nothing
+  past the worker, as native plugins there need only their per-agent grant. Only a manager sets a
+  harness's permission mode. Claude Code always gets
   `disableBypassPermissionsMode`: the runner implements native command/file bypass through its
   approval broker so managed MCP calls cannot skip their per-agent permission checks. Unresolved
   file paths still ask the owner. Sessions load the user's own Claude Code settings only,
