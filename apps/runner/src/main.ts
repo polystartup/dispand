@@ -4,7 +4,7 @@ import { discoverModels } from "./models.ts";
 // The runner's command line: `pair` once (install.sh runs it), then `run` (the systemd user unit).
 import { startUpdates } from "./updates.ts";
 import { execFile, spawn } from "node:child_process";
-import { arch, homedir, hostname, platform, release } from "node:os";
+import { homedir } from "node:os";
 import { accessSync, constants, existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { delimiter, join, resolve } from "node:path";
 import { parseArgs, promisify } from "node:util";
@@ -20,9 +20,7 @@ import {
   PLUGIN_NAME,
   loadToken,
   machineConfigPaths,
-  preparePairing,
   runnerStateDir,
-  serverUrl,
   stateDir,
 } from "./config.ts";
 import { callTool, credentialValues, discoverTool } from "./mcp.ts";
@@ -38,7 +36,7 @@ import { NativePlugins } from "./plugins.ts";
 import { prepareSkillshare } from "./skillshare.ts";
 import { shutdown } from "./shutdown.ts";
 import { writeDurable } from "./durable.ts";
-import { ENROLLMENT_CHALLENGE, keptConfig, PairStop, requestAndCollect } from "./pair.ts";
+import { ENROLLMENT_CHALLENGE, PairStop, pairCommand } from "./pair.ts";
 import { refuseLaunch, workerImage } from "./image-gate.ts";
 import { ensureClaudeCode } from "./claude-code.ts";
 import { detectRuntime, type Launch, Sandbox } from "./sandbox/worker.ts";
@@ -127,41 +125,9 @@ async function ownImage(): Promise<string | undefined> {
  * token is written), refused or expired.
  */
 async function pair(args: string[]) {
-  const { values } = parseArgs({
-    args,
-    options: { config: { type: "string" }, server: { type: "string" }, root: { type: "string", multiple: true } },
-  });
-  if (!values.server || !values.root?.length) fail(USAGE);
-  let server: string;
   try {
-    server = serverUrl(values.server);
-  } catch (err) {
-    fail((err as Error).message);
-  }
-  const roots = values.root.map((root) => resolve(root));
-  const dir = values.config ? resolve(values.config) : configDir();
-  const kept = keptConfig(dir);
-  // Every local check first: an approval is collected once, so nothing else may fail after it.
-  let pairing: ReturnType<typeof preparePairing>;
-  try {
-    pairing = preparePairing(dir, { server, roots, ...kept });
-  } catch (err) {
-    fail((err as Error).message);
-  }
-  try {
-    await requestAndCollect({
-      server,
-      dir,
-      pairing,
-      machine: {
-        name: (process.env.DISPAND_MACHINE_NAME || hostname()).slice(0, 100),
-        os: `${platform()} ${release()}`.slice(0, 100),
-        arch: arch(),
-        version: pkg.version,
-      },
-      ownImage,
-      log: (line) => console.log(line),
-    });
+    // The lines logged hold only what `pair.ts` checked: a code of its pattern, our registry's image.
+    await pairCommand(args, { usage: USAGE, ownImage, log: (line) => console.log(line) }); // NOSONAR
   } catch (err) {
     if (err instanceof PairStop) fail(err.message);
     throw err;

@@ -1,6 +1,9 @@
 import { randomBytes } from "node:crypto";
-import { join } from "node:path";
-import { loadConfig, type RunnerConfig } from "./config.ts";
+import { arch, hostname, platform, release } from "node:os";
+import { join, resolve } from "node:path";
+import { parseArgs } from "node:util";
+import pkg from "../package.json" with { type: "json" };
+import { configDir, loadConfig, preparePairing, type RunnerConfig, serverUrl } from "./config.ts";
 import { writeDurable } from "./durable.ts";
 
 /** The runner image the server named at pairing, in the config dir. */
@@ -10,6 +13,39 @@ export const ENROLLMENT_CHALLENGE = "enrollment-challenge";
 
 /** Why pairing stopped, said to the operator. */
 export class PairStop extends Error {}
+
+/**
+ * `pair`: asks the server to pair this machine, holding a secret it never shows, and says the link
+ * where a manager approves it; then waits, collecting with the secret, until it is approved (the
+ * token is written), refused or expired. Throws `PairStop` with what to tell the operator.
+ */
+export async function pairCommand(
+  args: string[],
+  o: { usage: string; ownImage: () => Promise<string | undefined>; log: (line: string) => void; every?: number },
+): Promise<void> {
+  const { values } = parseArgs({
+    args,
+    options: { config: { type: "string" }, server: { type: "string" }, root: { type: "string", multiple: true } },
+  });
+  if (!values.server || !values.root?.length) throw new PairStop(o.usage);
+  const dir = values.config ? resolve(values.config) : configDir();
+  let server: string;
+  let pairing: ReturnType<typeof preparePairing>;
+  try {
+    server = serverUrl(values.server);
+    // Every local check first: an approval is collected once, so nothing else may fail after it.
+    pairing = preparePairing(dir, { server, roots: values.root.map((root) => resolve(root)), ...keptConfig(dir) });
+  } catch (err) {
+    throw new PairStop((err as Error).message);
+  }
+  const machine = {
+    name: (process.env.DISPAND_MACHINE_NAME || hostname()).slice(0, 100),
+    os: `${platform()} ${release()}`.slice(0, 100),
+    arch: arch(),
+    version: pkg.version,
+  };
+  await requestAndCollect({ server, dir, pairing, machine, ...o });
+}
 
 /** What a re-pair keeps of the machine's config: what its owner set by hand. */
 export function keptConfig(dir: string): Pick<RunnerConfig, "allowBypass" | "mcpServers" | "pluginTargets" | "allowedPlugins" | "modelKeys"> {

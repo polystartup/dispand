@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, writeFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, test } from "vitest";
-import { ENROLLMENT_CHALLENGE, keptConfig, PairStop, requestAndCollect, SERVER_IMAGE } from "./pair.ts";
+import { ENROLLMENT_CHALLENGE, keptConfig, PairStop, pairCommand, requestAndCollect, SERVER_IMAGE } from "./pair.ts";
 
 const machine = { name: "box", os: "linux 6", arch: "x64", version: "1.0.0" };
 const closers: (() => void)[] = [];
@@ -103,4 +103,31 @@ test("a re-pair keeps what the owner set by hand; a first pairing keeps nothing"
   const modelKeys = { anthropic: "sk-ant-x" };
   writeFileSync(join(dir, "config.json"), JSON.stringify({ server: "https://d.test", token: "t", runnerId: "r", roots: [root], allowBypass: true, modelKeys }));
   expect(keptConfig(dir)).toEqual({ allowBypass: true, modelKeys });
+});
+
+test("pair: the command pairs into the config dir, keeping what the owner set by hand", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "pair-"));
+  const root = mkdtempSync(join(tmpdir(), "root-"));
+  const { url, bodies } = await dispand({ status: 200, body: { code: "ABCD-EFGH" } }, [
+    { status: 200, body: { runnerId: "runner_1", token: "tok", image: "ghcr.io/polystartup/dispand-runner:latest" } },
+  ]);
+  const lines: string[] = [];
+  await pairCommand(["--config", dir, "--server", url, "--root", root], {
+    usage: "usage",
+    ownImage: async () => undefined,
+    log: (l) => lines.push(l),
+    every: 1,
+  });
+  const config = JSON.parse(readFileSync(join(dir, "config.json"), "utf8"));
+  expect(config).toMatchObject({ server: url, token: "tok", runnerId: "runner_1", roots: [root], allowBypass: false });
+  expect((bodies["/runner/pair"] as { machine: { version: string } }[])[0]!.machine.version).toMatch(/^\d+\.\d+\.\d+/);
+  expect(lines.at(-1)).toContain("Paired as runner runner_1");
+});
+
+test("pair: missing arguments or a bad server stop before asking anything", async () => {
+  const usage = { usage: "usage", ownImage: async () => undefined, log: () => {} };
+  await expect(pairCommand(["--server", "https://d.test"], usage)).rejects.toEqual(new PairStop("usage"));
+  await expect(pairCommand(["--root", "/tmp"], usage)).rejects.toEqual(new PairStop("usage"));
+  const dir = mkdtempSync(join(tmpdir(), "pair-"));
+  await expect(pairCommand(["--config", dir, "--server", "ftp://d.test", "--root", dir], usage)).rejects.toBeInstanceOf(PairStop);
 });
