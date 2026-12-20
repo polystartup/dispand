@@ -1053,11 +1053,7 @@ export const NOT_TOOLS: string[] = [
   "runners.revoke",
   "runners.move",
   "runners.work",
-  // Native installation is an owner action, never a Job tool.
-  "runners.plugins",
   "runners.installUpdate",
-  "runners.workspacePlugin",
-  "runners.workspaceSkills",
   // A person's own subscription enrollment: theirs alone, never a Job's.
   "runners.startEnrollment",
   "runners.subscriptions",

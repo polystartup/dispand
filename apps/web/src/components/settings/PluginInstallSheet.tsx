@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useText } from "../../lib/message.ts";
@@ -10,7 +10,6 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "
 import { api, orpc } from "../../lib/api.ts";
 import { refusal } from "../../lib/refusal.ts";
 import { box, Check, FormField, Section, toggled } from "./parts.tsx";
-import { addNatively, installedOn, NativeProgress, NativeTargetPicker, type Progress, useNativeTargets } from "./NativeSkills.tsx";
 import { useDefinitionPicks } from "./PluginDefinitionPicks.tsx";
 import { CommunityNote, RunsNatively } from "./PluginNative.tsx";
 
@@ -77,11 +76,9 @@ function InstallForm({
   onClose: () => void;
   onChanged: (message: string) => void;
 }) {
-  const { t } = useTranslation(["plugins", "harnesses"]);
+  const { t } = useTranslation("plugins");
   const text = useText();
-  const queryClient = useQueryClient();
   const harnesses = useQuery(orpc.harnesses.list.queryOptions());
-  const runners = useQuery(orpc.runners.list.queryOptions());
   const install = useMutation(orpc.plugins.install.mutationOptions());
   const httpServers = preview.mcpServers.filter((s) => s.type === "http");
   const [skills, setSkills] = useState(() => new Set(preview.skills.map((s) => s.name)));
@@ -89,14 +86,8 @@ function InstallForm({
   const [servers, setServers] = useState(() => new Set<string>());
   const [agents, setAgents] = useState(() => new Set(preview.agents.map((a) => a.name)));
   const [harnessId, setHarnessId] = useState("");
-  const [native, setNative] = useState(preview.nativeAvailable);
-  const targets = useNativeTargets(harnesses.data ?? [], runners.data ?? []);
-  const [excludedTargets, setExcludedTargets] = useState(() => new Set<string>());
-  // Until every runner has said what it can take, an install would leave out targets it can.
-  const targetsLoading = harnesses.isPending || runners.isPending || targets.some((target) => target.loading);
-  const nativeTargets = new Set(targets.filter((target) => target.enabled && !excludedTargets.has(target.harness.id)).map((target) => target.harness.id));
-  // Workspace installation is committed once; failed native operations never resubmit it.
-  const [nativeProgress, setNativeProgress] = useState<Progress[] | null>(null);
+  // Kept whole for the agents a manager grants it on their page: nothing to choose here.
+  const native = preview.nativeAvailable;
   // Server name → `${VAR}` → value. Sent only for the ticked servers, never shown again.
   const [settings, setSettings] = useState<Record<string, Record<string, string>>>({});
   const [error, setError] = useState<string | null>(null);
@@ -115,10 +106,7 @@ function InstallForm({
         skills: preview.skills.map((s) => s.name).filter((n) => skills.has(n)),
         mcpServers,
         reviewed: preview.reviewed,
-        // The harnesses left out are kept with the wish: a later review never ticks the plugin there.
-        ...(native
-          ? { nativeInstall: true, nativeDeclined: targets.filter((target) => excludedTargets.has(target.harness.id)).map((target) => target.harness.id) }
-          : {}),
+        ...(native ? { nativeInstall: true } : {}),
         agents: preview.agents.map((a) => a.name).filter((n) => agents.has(n)),
         ...(agents.size > 0 ? { harnessId } : {}),
         settings: Object.fromEntries(mcpServers.flatMap((n) => (settings[n] ? [[n, settings[n]]] : []))),
@@ -132,39 +120,7 @@ function InstallForm({
         ...(result.setup?.waiting ?? []).map((w) => t("install.waiting", { definition: w.definition, reason: text(w.reason) })),
       ];
       setSetupNotes(notes);
-      // No target now: the native part waits, recorded with the install, for a CLI harness's review.
-      if (!native || !nativeTargets.size) {
-        if (!notes.length) onClose();
-        return;
-      }
-      const selected = (harnesses.data ?? []).flatMap((h) => (h.type === "cli" && nativeTargets.has(h.id) ? [h] : []));
-      setNativeProgress(selected.map((h) => ({ id: h.id, name: h.name, status: "installing" })));
-      const groups = new Map<string, typeof selected>();
-      for (const h of selected) groups.set(h.runnerId, [...(groups.get(h.runnerId) ?? []), h]);
-      await Promise.all(
-        [...groups.values()].map(async (group) => {
-          // With the commit the install's review covered: a plugin updated since isn't installed natively.
-          const report = await addNatively(
-            group.map((h) => h.id),
-            result.pluginId,
-            result.sourceKey,
-            t("install.nativeFailed"),
-          );
-          setNativeProgress((progress) =>
-            progress!.map((row) => {
-              const h = group.find((h) => h.id === row.id);
-              if (!h) return row;
-              const installed = installedOn(report, h.kind);
-              return {
-                ...row,
-                status: installed ? "installed" : "failed",
-                error: installed ? undefined : (report.error ?? t(report.blocked ? "install.nativeBlocked" : "install.nativeIncomplete")),
-              };
-            }),
-          );
-          await queryClient.invalidateQueries({ queryKey: orpc.runners.plugins.key({ input: { runnerId: group[0]!.runnerId } }) });
-        }),
-      );
+      if (!notes.length) onClose();
     } catch (e) {
       const message = refusal(e, t("install.failed"));
       if (typeof e === "object" && e !== null && "code" in e && e.code === "CONFLICT") onChanged(message);
@@ -175,7 +131,7 @@ function InstallForm({
   const { definitions } = preview;
   const defined = definitions.primitives.length + definitions.agents.length + definitions.triggers.length;
   const picked = skills.size + servers.size + agents.size;
-  if (nativeProgress || setupNotes.length) {
+  if (setupNotes.length) {
     return (
       <div className="space-y-4">
         <p className="text-[13px]">{t("install.done")}</p>
@@ -189,8 +145,7 @@ function InstallForm({
             </ul>
           </div>
         )}
-        <NativeProgress rows={nativeProgress ?? []} />
-        <Button type="button" disabled={!!nativeProgress?.some((row) => row.status === "installing")} onClick={onClose}>
+        <Button type="button" onClick={onClose}>
           {t("install.close")}
         </Button>
       </div>
@@ -224,27 +179,7 @@ function InstallForm({
         {preview.community ? (
           <CommunityNote />
         ) : (
-          <Check
-            checked={native}
-            disabled={!preview.nativeAvailable}
-            onChange={() => setNative((value) => !value)}
-            label={t("install.nativeLabel")}
-            detail={preview.nativeAvailable ? t("install.nativeDetail") : t("install.nativeUnavailable")}
-          />
-        )}
-        {native && (
-          <>
-            <p className="text-[13px] text-muted">{t("harnesses:native.warning")}</p>
-            {targets.length > 0 && (
-              <NativeTargetPicker targets={targets} selected={nativeTargets} onChange={(id) => setExcludedTargets((prev) => toggled(prev, id))} />
-            )}
-            {!targetsLoading && !targets.some((target) => target.enabled) && <p className="text-[13px] text-muted">{t("install.nativeWaits")}</p>}
-            {(harnesses.error || runners.error) && (
-              <p role="alert" className="text-[13px] text-danger">
-                {t("install.targetsFailed")}
-              </p>
-            )}
-          </>
+          <p className="text-[13px] text-muted">{native ? t("install.nativeDetail") : t("install.nativeUnavailable")}</p>
         )}
       </Section>
 
@@ -357,10 +292,7 @@ function InstallForm({
         </p>
       )}
       <div className="flex items-center gap-2">
-        <SaveButton
-          pending={install.isPending}
-          disabled={(picked === 0 && defined === 0 && !native) || (agents.size > 0 && !harnessId) || (native && targetsLoading)}
-        >
+        <SaveButton pending={install.isPending} disabled={(picked === 0 && defined === 0 && !native) || (agents.size > 0 && !harnessId)}>
           {install.isPending ? t("install.installing") : t("install.submit")}
         </SaveButton>
         <Button type="button" variant="ghost" onClick={onClose}>

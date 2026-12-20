@@ -2,7 +2,7 @@ import { call } from "@orpc/server";
 import { say } from "../messages/index.ts";
 import { eq, sql } from "drizzle-orm";
 import type { Db } from "../db/client.ts";
-import { expect, onTestFinished, test, vi } from "vitest";
+import { expect, onTestFinished, test } from "vitest";
 import { stopTelemetry } from "../telemetry/index.ts";
 import { captureTelemetry } from "../telemetry/testing.ts";
 import * as schema from "../db/schema.ts";
@@ -10,8 +10,6 @@ import { router } from "../rpc/router.ts";
 import { permissionsOf } from "../agents/test-support.ts";
 import { failingAudit, ownerContext } from "../runners/test-support.ts";
 import { startFakeMcp } from "../tools/test-server.ts";
-import { moveNative } from "./native.ts";
-import { pluginNativeKey } from "../skills/native.ts";
 import { installReviewed, lawFirm, lawFirmMarket, removePlugin } from "./test-support.ts";
 
 const AGENTS = ["Intake and research", "Drafting", "Matter upkeep"];
@@ -551,137 +549,6 @@ test("a table change that fails is reported and offered again; a field an update
     const [plugin] = await ctx.db.select({ created: schema.plugins.created }).from(schema.plugins).where(eq(schema.plugins.id, pluginId));
     expect(plugin!.created.from).toMatchObject({ "field:Matters.Fee": fee!.id });
     expect(plugin!.created.field).toContain(fee!.id);
-  } finally {
-    remove();
-  }
-});
-
-/** A runner whose native inventory holds the plugin on Claude Code, answering each native operation and recording it. */
-async function nativeRunner(ctx: Awaited<ReturnType<typeof setUp>>["ctx"], pluginId: string, fail?: "add", enabled = true) {
-  const { runnerId } = await call(router.runners.create, { name: "Desk" }, { context: ctx });
-  await ctx.db.insert(schema.harnesses).values({
-    id: "h_native",
-    ownerId: ctx.ownerId,
-    workspaceId: ctx.workspaceId,
-    name: "Claude Code",
-    runnerId,
-    kind: "claude-code",
-    permissionMode: "default",
-  });
-  const operations: string[] = [];
-  let installed = true;
-  vi.spyOn(ctx.hub, "isOnline").mockImplementation((id) => id === runnerId);
-  vi.spyOn(ctx.hub, "plugins").mockImplementation(async (_runner, msg) => {
-    const op = msg.operation;
-    const report = (r: object) => ({ type: "plugin.replied" as const, requestId: msg.requestId, report: r });
-    if (op.action === "list")
-      return report({ packages: installed ? [{ name: `dispand-${pluginId}`, harness: "claude-code", installed: true, enabled, pending: false }] : [] });
-    if (op.action !== "add" && op.action !== "remove") throw new Error("unexpected native operation");
-    operations.push(`${op.action}${op.dryRun ? " preview" : ""}`);
-    if (op.dryRun) return report({ revision: "rev", blocked: false, changes: [] });
-    if (op.action === "add" && fail === "add") return report({ error: "The native account refused it" });
-    installed = op.action === "add";
-    return report({ results: [{ name: op.name, harness: "claude-code", status: op.action === "add" ? "installed" : "removed" }] });
-  });
-  return operations;
-}
-
-test("an update names the harnesses holding the plugin natively and moves each install to the new commit", async () => {
-  const { ctx, pluginId, files, preview, publish, remove } = await setUp();
-  try {
-    const operations = await nativeRunner(ctx, pluginId);
-    publish({ [DRAFTING]: edited(files[DRAFTING]!, "Draft", "Write") });
-    const shown = await preview();
-    expect(shown.native).toEqual({ harnesses: [{ id: "h_native", name: "Claude Code" }], unchecked: [] });
-    // Native installs need an https source: this one, as the update writes it, gets one.
-    await ctx.db
-      .update(schema.plugins)
-      .set({ url: "https://example.com/law-firm.git", sha: "a".repeat(40), entryName: "law-firm", nativeRoot: "." })
-      .where(eq(schema.plugins.id, pluginId));
-    // Only what the screen showed moves, to the commit it showed.
-    const reviewed = pluginNativeKey({ url: "https://example.com/law-firm.git", sha: "a".repeat(40), entryName: "law-firm", nativeRoot: "." });
-    expect(await moveNative(ctx, pluginId, [], reviewed)).toMatchObject([{ name: "Claude Code", reason: say("plugins.update.notShown") }]);
-    expect(operations).toEqual([]);
-    expect(await moveNative(ctx, pluginId, ["h_native"], reviewed)).toEqual([]);
-    expect(operations).toEqual(["remove preview", "remove", "add preview", "add"]);
-  } finally {
-    remove();
-  }
-});
-
-test("a native move installs only the commit its update showed: a plugin moved meanwhile is removed there, not added", async () => {
-  const { ctx, pluginId, remove } = await setUp();
-  try {
-    const operations = await nativeRunner(ctx, pluginId);
-    const source = { url: "https://example.com/law-firm.git", entryName: "law-firm", nativeRoot: "." };
-    await ctx.db
-      .update(schema.plugins)
-      .set({ ...source, sha: "a".repeat(40) })
-      .where(eq(schema.plugins.id, pluginId));
-    // Another manager's update lands while the runner removes the old install.
-    const answer = vi.mocked(ctx.hub.plugins).getMockImplementation()!;
-    vi.mocked(ctx.hub.plugins).mockImplementation(async (runner, msg) => {
-      const reply = await answer(runner, msg);
-      if (msg.operation.action === "remove" && !msg.operation.dryRun)
-        await ctx.db
-          .update(schema.plugins)
-          .set({ sha: "b".repeat(40) })
-          .where(eq(schema.plugins.id, pluginId));
-      return reply;
-    });
-    const reviewed = pluginNativeKey({ ...source, sha: "a".repeat(40) });
-    expect(await moveNative(ctx, pluginId, ["h_native"], reviewed)).toMatchObject([{ name: "Claude Code", reason: { key: "plugins.install.changed" } }]);
-    expect(operations).toEqual(["remove preview", "remove"]);
-  } finally {
-    remove();
-  }
-});
-
-test("an offline runner is named as unchecked; a native step that fails leaves the plugin updated and its harness listed", async () => {
-  const { ctx, pluginId, files, preview, publish, remove } = await setUp();
-  try {
-    const operations = await nativeRunner(ctx, pluginId);
-    const { runnerId: offline } = await call(router.runners.create, { name: "Laptop" }, { context: ctx });
-    await ctx.db.insert(schema.harnesses).values({
-      id: "h_offline",
-      ownerId: ctx.ownerId,
-      workspaceId: ctx.workspaceId,
-      name: "Codex",
-      runnerId: offline,
-      kind: "codex",
-      permissionMode: "default",
-    });
-    publish({ [DRAFTING]: edited(files[DRAFTING]!, "Draft", "Write") });
-    const shown = await preview();
-    expect(shown.native.unchecked).toEqual([{ name: "Laptop" }]);
-    // Moving a native install needs the screen's token, whatever else the update holds.
-    await expect(call(router.plugins.update, { id: pluginId, native: ["h_native"] }, { context: ctx })).rejects.toMatchObject({ code: "CONFLICT" });
-    // The fixture's source is a local folder, which can't be installed natively: the add is refused.
-    const result = await call(router.plugins.update, { id: pluginId, reviewed: shown.reviewed, native: ["h_native"] }, { context: ctx });
-    expect(result.sha).toBe(shown.sha);
-    expect(result.leftBehind).toMatchObject([{ name: "Claude Code", reason: { key: "runners.noNativeSource" } }]);
-    expect(operations.at(-1)).toBe("remove");
-    const [plugin] = await ctx.db
-      .select({ sha: schema.plugins.sha, declined: schema.plugins.nativeDeclined })
-      .from(schema.plugins)
-      .where(eq(schema.plugins.id, pluginId));
-    expect(plugin!.sha).toBe(shown.sha);
-    // The removal was half of a move: no choice to leave this runner out.
-    expect(plugin!.declined).toEqual([]);
-  } finally {
-    remove();
-  }
-});
-
-test("a native install its owner disabled isn't moved: it is named as staying, and stays disabled", async () => {
-  const { ctx, pluginId, preview, publish, files, remove } = await setUp();
-  try {
-    const operations = await nativeRunner(ctx, pluginId, undefined, false);
-    publish({ [DRAFTING]: edited(files[DRAFTING]!, "Draft", "Write") });
-    const shown = await preview();
-    expect(shown.native).toEqual({ harnesses: [], unchecked: [{ name: "Claude Code", disabled: true }] });
-    await call(router.plugins.update, { id: pluginId, reviewed: shown.reviewed, native: ["h_native"] }, { context: ctx });
-    expect(operations).toEqual([]);
   } finally {
     remove();
   }

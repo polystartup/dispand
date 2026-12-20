@@ -28,7 +28,6 @@ import { ownRun } from "../tools/procedures.ts";
 import { setupReadiness } from "../platform/readiness.ts";
 import { MAX_DESCRIPTION } from "../skills/package.ts";
 import { resetFile, store, storeUpstream } from "../skills/procedures.ts";
-import { pluginNativeKey } from "../skills/native.ts";
 import { HeaderValue, insertTool, refreshActions, Reviewed } from "../tools/store.ts";
 import { hasPlaceholder, httpTool, skillPackageName, toolName } from "./components.ts";
 import { type UpdatableKind } from "./update.ts";
@@ -73,7 +72,7 @@ export async function readForReview(db: Db, workspaceId: string, input: z.infer<
   const market = await findMarketplace(db, workspaceId, input.marketplaceId);
   const read = await readEntry(market, findEntry(market, input.entryName), allowFile);
   const { contents, nativeRoot, nativeFiles } = read;
-  // As its install would mark it: its native version is then not to install (`workspacePlugin`).
+  // A community plugin is never installed whole (`plugins/community.ts`).
   const community = await fromDirectory(db, workspaceId, [market.url, read.url]);
   const runsNatively = nativeReview(undefined, nativeFiles);
   return {
@@ -99,10 +98,8 @@ const preview = memberProcedure
 const ServerSettings = z.record(z.string().max(100), HeaderValue).refine((s) => Object.keys(s).length <= 50, "At most 50 settings per MCP server");
 
 const InstallInput = EntryRef.extend({
-  /** Register the source for an owner-approved native install without importing components. */
+  /** Install the whole plugin, for the agents granted it, without importing components: its CLI sessions mount it whole. */
   nativeInstall: z.boolean().default(false),
-  /** With `nativeInstall`: the CLI harnesses the person left out, kept by runner and CLI so their review never ticks it there. */
-  nativeDeclined: z.array(z.string().max(64)).max(100).default([]),
   skills: z.array(z.string().max(64)).max(200).default([]),
   mcpServers: z.array(z.string().max(100)).max(100).default([]),
   agents: z.array(z.string().max(100)).max(100).default([]),
@@ -145,16 +142,6 @@ export const install = managerProcedure.input(InstallInput).handler(({ input, co
         .where(and(eq(harnesses.id, harnessId), eq(harnesses.workspaceId, context.access.workspaceId)));
       if (!harness) throw new ORPCError("NOT_FOUND", message("plugins.install.harnessNotFound"));
     }
-    // Only the workspace's own harnesses count: an unknown id records nothing.
-    const declined =
-      input.nativeInstall && input.nativeDeclined.length
-        ? (
-            await context.db
-              .selectDistinct({ runnerId: harnesses.runnerId, kind: harnesses.kind })
-              .from(harnesses)
-              .where(and(inArray(harnesses.id, input.nativeDeclined), eq(harnesses.workspaceId, context.access.workspaceId)))
-          ).flatMap((h) => (h.runnerId ? [{ runnerId: h.runnerId, kind: h.kind }] : []))
-        : [];
     const market = await findMarketplace(context.db, context.access.workspaceId, input.marketplaceId);
     const entry = findEntry(market, input.entryName);
     const { contents, files, nativeFiles, url, sha, nativeRoot } = await readEntry(market, entry, !!context.gitFileUrls);
@@ -200,14 +187,13 @@ export const install = managerProcedure.input(InstallInput).handler(({ input, co
           sha,
           nativeRoot: nativeRoot ?? null,
           nativeWanted: input.nativeInstall,
-          nativeDeclined: declined,
           community,
           layout: contents.layout,
           components: componentsOf(contents),
           definitions: contents.definitions,
           notImported: contents.notImported,
         });
-        // The native part installs on a CLI harness's review, now or once one is added: what was asked is kept for it.
+        // The whole plugin was asked for, for its agents' CLI sessions.
         if (input.nativeInstall)
           await recordAudit(tx, {
             workspaceId,
@@ -277,9 +263,7 @@ export const install = managerProcedure.input(InstallInput).handler(({ input, co
       throw err;
     }
     for (const tool of created.tools) await refreshActions(context.db, context.secrets, context.tools, tool);
-    // The native source of the commit the token covers: the native install that follows carries it, and is refused if the plugin moved since.
-    const sourceKey = pluginNativeKey({ url, sha, entryName: entry.name, nativeRoot: nativeRoot ?? null });
-    const made = { pluginId, toolIds: created.tools.map((t) => t.id), agentIds: created.agentIds, ...(sourceKey ? { sourceKey } : {}) };
+    const made = { pluginId, toolIds: created.tools.map((t) => t.id), agentIds: created.agentIds };
     if (!setupPicked) return { ...made, setup: undefined };
     // Set up as `setUp` does, from the definitions the token covers: an item refused leaves the plugin installed, and Set up goes on from there.
     const items = await setupItems(context.db, context.access.workspaceId, pluginId, input.setup!, true);

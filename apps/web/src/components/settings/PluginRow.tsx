@@ -49,7 +49,7 @@ export function PluginRow({ plugin: p, selected }: { plugin: Plugin; selected?: 
   // An update that needs the owner's eyes: what it would change, shown before it is applied.
   const [reviewing, setReviewing] = useState<UpdatePreview | null>(null);
   const [looking, setLooking] = useState(false);
-  const updated = (result: { sha: string; failed?: { name: string; reason: Text }[]; leftBehind?: { name: string; reason: Text }[] }) => {
+  const updated = (result: { sha: string; failed?: { name: string; reason: Text }[] }) => {
     void refresh();
     // What an element's own checks refused is said, not hidden.
     const sha = result.sha.slice(0, 7);
@@ -59,9 +59,7 @@ export function PluginRow({ plugin: p, selected }: { plugin: Plugin; selected?: 
       : result.sha === p.sha
         ? t("row.upToDate")
         : t("row.updated", { sha });
-    // A native install that didn't move: finished from its harness's workspace skills.
-    const native = result.leftBehind?.length ? t("row.leftBehind", { harnesses: list(result.leftBehind.map(item)) }) : "";
-    setNote(native ? [done, native] : [done]);
+    setNote([done]);
   };
   const [removing, setRemoving] = useState(false);
   const [error, setError] = useState<string | null>(null);

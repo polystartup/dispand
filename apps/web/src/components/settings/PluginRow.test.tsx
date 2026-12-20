@@ -16,7 +16,6 @@ const noChange: import("../../test/fake-api.ts").Outputs["plugins"]["updatePrevi
   removals: [],
   tables: [],
   releaseNotes: { from: null, to: "b".repeat(40), version: null, text: null },
-  native: { harnesses: [], unchecked: [] },
   runsNatively: { before: [], after: [], changed: false },
   names: {},
   reviewed: "r".repeat(64),
@@ -62,7 +61,7 @@ function mount(plugin: Parameters<typeof PluginRow>[0]["plugin"]) {
 
 test("a generated plugin lists what was created, by kind, has nothing to update, and says removing it keeps them", async () => {
   fake.plugins.uninstall.mockResolvedValue(undefined);
-  fake.plugins.uninstallPreview.mockResolvedValue({ elements: [], reviewed: "r".repeat(64), nativeName: "dispand-plugin_1", sourceKey: null });
+  fake.plugins.uninstallPreview.mockResolvedValue({ elements: [], reviewed: "r".repeat(64) });
   fake.harnesses.list.mockResolvedValue([]);
   fake.runners.list.mockResolvedValue([]);
   mount({
@@ -154,7 +153,6 @@ test("an update that changes only what runs natively stops on its screen, with t
     removals: [],
     tables: [],
     releaseNotes: { from: null, to: "b".repeat(40), version: null, text: null },
-    native: { harnesses: [], unchecked: [] },
     names: {},
     reviewed: "r".repeat(64),
   });
@@ -201,7 +199,6 @@ test("an update that rewords an agent or meets the owner's own change stops on i
     removals: [],
     tables: [],
     releaseNotes: { from: null, to: "b".repeat(40), version: null, text: null },
-    native: { harnesses: [], unchecked: [] },
     names: {},
     reviewed: "r".repeat(64),
   });
@@ -220,7 +217,6 @@ test("an update that rewords an agent or meets the owner's own change stops on i
     take: ["agent:a:systemPrompt"],
     choices: {},
     tables: {},
-    native: [],
     stem: [],
   });
   // What an element's own checks refused is said, not hidden.
@@ -238,7 +234,6 @@ test("after an update that adds elements, Set up opens: they are made from there
     removals: [],
     tables: [],
     releaseNotes: { from: null, to: "b".repeat(40), version: null, text: null },
-    native: { harnesses: [], unchecked: [] },
     names: {},
     reviewed: "r".repeat(64),
   });
@@ -248,7 +243,7 @@ test("after an update that adds elements, Set up opens: they are made from there
   await userEvent.click(screen.getByRole("button", { name: "Update law-firm" }));
   expect((await screen.findByRole("dialog")).textContent).toContain("New in this version");
   await userEvent.click(screen.getByRole("button", { name: "Update" }));
-  expect(fake.plugins.update.mock.calls[0]![0]).toEqual({ id: "plugin_1", reviewed: "r".repeat(64), take: [], choices: {}, tables: {}, native: [], stem: [] });
+  expect(fake.plugins.update.mock.calls[0]![0]).toEqual({ id: "plugin_1", reviewed: "r".repeat(64), take: [], choices: {}, tables: {}, stem: [] });
   expect((await screen.findByRole("dialog")).textContent).toContain("Set up law-firm");
 });
 
@@ -266,7 +261,6 @@ test("what a new version drops is on the update's screen with the removal's choi
     ],
     tables: [],
     releaseNotes: { from: null, to: "b".repeat(40), version: null, text: null },
-    native: { harnesses: [], unchecked: [] },
     names: {},
     reviewed: "r".repeat(64),
   });
@@ -284,7 +278,6 @@ test("what a new version drops is on the update's screen with the removal's choi
     take: [],
     choices: { "table:t1": "keep" },
     tables: {},
-    native: [],
     stem: [],
   });
 });

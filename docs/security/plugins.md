@@ -98,71 +98,27 @@
   revision the supervisor keeps, and the session refused goes on in a steered start. What was
   already sent when the mark lands stays, as it was read before the mark: a session keeps the
   plugin it loaded, or was sent, until its next start, as for a community skill, and a native
-  install under way on a CLI account completes. On the bare install, a native plugin sits in the CLI account,
-  where every unsteered session of that CLI loads it and no steered one does, so `workspacePlugin`
-  refuses to add a community plugin or skill there; removing one is always possible. One installed
-  there before it was marked stays, as it was read then, until a manager removes it or moves it
-  with an update: Dispand uninstalls nothing by itself. The grant, the install screen and the
-  harness's workspace skills say so.
-- **Native plugins are an explicit runner-local opt-in.** `runners.plugins`
-  and `runners.workspacePlugin` admit only the manager who registered the runner, and check CLI harness
-  membership. Neither is a Job tool. Protocol 15's native requests run only
-  the runner's bundled Skillshare executable by absolute path, from its home directory, with
-  explicit global scope. Runner builds pin the upstream version and SHA-256 of each Linux release
-  archive and ship its MIT license; dependency changes alter the runner build identity. Runtime
-  never downloads or upgrades a dependency independently. The local installer’s `--native-plugins`
-  option saves `pluginTargets: "managed"`; ordinary updates never enable native management.
-  Absent targets or `{}` disable it, and explicit maps retain operator-configured accounts.
-  The server and agents cannot change this local authorization. Once opted in, targets are managed
-  accounts in the runner's own protected config directory, bound to the same local CLI homes as sessions.
-  Personal Skillshare configuration is not edited. The server cannot set commands or account
-  config paths. The runner installation directory, including bundled executables, is excluded
-  from session roots. Complete plugin sources are credential-free HTTPS Git URLs, pinned to the
-  workspace source commit and entry identity; no server-selected local paths or other transports.
-  An install carries the native source key its manager reviewed (the harness list's, the install's
-  or the update's commit; a standalone package's content digest): the server refuses it as changed
-  when the plugin or package no longer gives that key, and otherwise sends the commit it checked,
-  read with the key. Another manager's update between the review and the install never lands on a
-  runner whose manager didn't see it; an update's move refused this way has removed the old copy
-  and leaves the harness on its workspace skills. The key pins a commit, not a review of its
-  native code: the harness list installs the commit the workspace holds, as listed, under the
-  whole-plugin warning, and shows no native code (the install and update screens show it only
-  for a native revision small enough to keep).
-  Protocol 24 carries the imported repository-relative folder for subdirectory plugins. The
-  runner verifies Skillshare selects that folder for every requested harness before preview
-  or apply. Source matching includes subdirectories and uses Skillshare discovery of the
-  binding's immutable commit; failed discovery cannot suppress workspace skill fallback.
-  Standalone workspace packages use `add-workspace`: bounded package-relative files, staged
-  atomically under the runner state directory at
-  `native-skills/<native-name>/<digest>/<native-name>/`. The session writer checks paths and
-  rewrites frontmatter, producing only a skills directory and its own manifest. The staged source
-  persists for Skillshare's reinstall lifecycle; it stays outside roots and cannot change CLI
-  settings. Mutations select explicit targets and require a preview revision. Complete native
-  plugins may execute their native hooks, commands and MCP integrations: the manager who registered the
-  runner approves that native lifecycle by selecting its targets and clicking Install after the whole-plugin warning.
-  The sheet then previews and applies that selected scope without reconfirmation; Skillshare’s
-  revision check still rejects changed state. A native install asked for when no CLI harness could
-  take it is only a recorded wish (`plugins.native_wanted`, an Audit row): it ticks the plugin by
-  default in a CLI harness's review, except on a runner and CLI the person left out at install or removed it from natively
-  (`plugins.native_declined`; a native install there clears it; each change of it is an Audit row, `plugin.nativeDeclined` or `plugin.nativeDeclineCleared`, with the runner's and a harness's ids, and none when it didn't change), which the review lists unticked. The review installs nothing until that manager confirms it under
-  the same warning, through the same path and source key. Workspace imports and native execution remain separate.
-  Skillshare config, data and state directories join the machine paths excluded from roots and session access. Custom
-  account config directories must be outside roots and protected locally like CLI homes. Native
-  replies expose a bounded projection, never raw paths, identifiers or error text. One operation
-  runs at a time, with bounded output and time; failures and partial outcomes are reported, never
-  automatically retried. Removing a native binding does not change workspace imports. Registration
-  does not imply successful resource loading. On each start/resume the runner omits a workspace
-  package only for a matching source key associated with its workspace entry: repository URL,
-  resolved commit and entry, or the standalone package content digest. The native binding must be installed,
-  enabled and free of pending operations or changed account/source context on that session's
-  harness. Missing, disabled, unknown, mismatched or unavailable native inventory retains the
-  stripped workspace copy. A Codex session always retains it: its sandbox hides Codex's home, so it couldn't read the installed
-  one's files. The installed plugin still loads, with its hooks, commands and servers, but each of its skills the session holds a copy of
-  is turned off for that thread (`nativeTwins` in `codex/skills.ts`), so the agent is told of one skill, the one it can read. A skill
-  the machine's owner turned off in Codex is off with its copy (`skillsOff`), in a steered session too: neither told to the agent nor run by its command, unless the
-  native inventory is unavailable: the runner can't tell whose copy it is then. The chat's picker, which
-  adds the workspace's skills itself, may still offer it: picked, it reaches the agent as plain text. Native execution failures never trigger automatic fallback or retries.
-  A locally overridden Skillshare target must name the same CLI account sessions use.
+  install under way on a CLI account completes. On the bare install, a plugin an earlier version
+  installed in the CLI account before it was marked stays there, loaded by every unsteered session
+  of that CLI and no steered one, until someone removes it on that machine: Dispand uninstalls
+  nothing by itself. The grant and the install screen say so.
+- **Dispand installs no plugin in a runner's CLI account.** A CLI session loads the plugins its
+  agent is granted, for that session (below). The server sends no native plugin request
+  (`plugin.request`) any more, and the container image answers one with an error
+  (`NO_NATIVE_INSTALL`), before and after its self-test. On the bare install, what an earlier
+  version installed with Skillshare stays until someone removes it on that machine: Dispand removes
+  nothing there by itself. At each start and resume the runner omits a workspace package only for a
+  binding installed, enabled, free of pending operations or changed context on that session's
+  harness, whose source key matches its workspace entry (repository URL, resolved commit and entry,
+  or a standalone package's content digest); anything else keeps the stripped workspace copy. A
+  Codex session always keeps it: its sandbox hides Codex's home, so it couldn't read the installed
+  one's files. The installed plugin still loads, with its hooks, commands and servers, but each of
+  its skills the session holds a copy of is turned off for that thread (`nativeTwins` in
+  `codex/skills.ts`), so the agent is told of one skill, the one it can read. A skill the machine's
+  owner turned off in Codex is off with its copy (`skillsOff`), in a steered session too, unless the
+  native inventory is unavailable: the runner can't tell whose copy it is then. Skillshare's config,
+  data and state directories stay excluded from roots and session access, and the server cannot
+  set its commands or account config paths.
 - **In the container runner, a native plugin runs in a conversation only when its agent holds a
   grant for it.** A workspace manager grants an agent native plugins (`agents.setNativePlugins`),
   never a member or a Job, even an approved one's, and each grant is an Audit row (ids and a

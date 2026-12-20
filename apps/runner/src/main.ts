@@ -470,8 +470,7 @@ async function run(args: string[]) {
       if (msg.type === "subscription.enrolled") return subscriptions.enrolled(msg);
       if (msg.type === "grant.checked") return grantChecks.checked(msg);
       if (msg.type === "grant.end") return sessions.endGrant(msg.grantId);
-      // shortcut: the image refuses every launch until its sandbox exists; the next slices start each in a worker.
-      // The image starts what the server asks only once this host passed its self-test; native plugin management, never yet.
+      // The image starts what the server asks only once this host passed its self-test, and no native plugin operation.
       const refused = image && (!verified || msg.type === "plugin.request") ? refuseLaunch(msg) : undefined;
       if (refused) return "reply" in refused ? conn.reply(refused.reply) : conn.emit(refused.sessionId, refused.event);
       if (msg.type === "clis.request") {

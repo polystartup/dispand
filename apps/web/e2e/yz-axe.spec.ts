@@ -663,8 +663,6 @@ for (const scheme of ["light", "dark"] as const) {
         const sheet = page.getByRole("dialog");
         await expect(sheet.getByRole("checkbox", { name: /legal-research/ })).toBeVisible();
         await scanned(page);
-        // No runner here to install it natively on.
-        await sheet.getByRole("checkbox", { name: /Install the complete native plugin/ }).uncheck();
         await sheet.getByRole("button", { name: "Install", exact: true }).click();
         await expect(sheet.getByText("Installed in the workspace.")).toBeVisible();
         await page.keyboard.press("Escape");

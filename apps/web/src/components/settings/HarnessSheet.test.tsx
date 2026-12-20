@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import "../../test/jsdom-shims.ts";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, test, vi } from "vitest";
 
@@ -139,7 +139,7 @@ test.each(["fast", "opus"])("HarnessSheet › Codex saves the listed or typed CL
   });
 });
 
-test("HarnessSheet › a new CLI harness reviews the plugins waiting for a native install, then is saved", async () => {
+test("HarnessSheet › a new CLI harness is saved at once: no plugin waits for it", async () => {
   const runner = { ...runnerRow(), clis: { sandboxed: true, codex: { version: "0.5.0", signedIn: true } } };
   const saved = {
     id: "harness_new",
@@ -152,31 +152,6 @@ test("HarnessSheet › a new CLI harness reviews the plugins waiting for a nativ
   };
   fake.harnesses.models.mockResolvedValue([]);
   fake.harnesses.create.mockResolvedValue(saved);
-  fake.runners.plugins.mockResolvedValue({ targets: [{ harness: "codex", available: true, add: true, remove: true }], packages: [] });
-  fake.runners.workspaceSkills.mockResolvedValue([
-    {
-      resource: { kind: "plugin", id: "plugin_1" },
-      name: "Docs kit",
-      nativeName: "dispand-plugin_1",
-      sourceKey: "docs",
-      skills: [],
-      unavailable: null,
-      nativeWanted: true,
-      community: false,
-      nativeDeclined: [],
-    },
-    {
-      resource: { kind: "plugin", id: "plugin_2" },
-      name: "Mail kit",
-      nativeName: "dispand-plugin_2",
-      sourceKey: "mail",
-      skills: [],
-      unavailable: null,
-      nativeWanted: false,
-      community: false,
-      nativeDeclined: [],
-    },
-  ]);
   const onSaved = vi.fn();
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
@@ -191,13 +166,5 @@ test("HarnessSheet › a new CLI harness reviews the plugins waiting for a nativ
   await user.click(screen.getByRole("combobox", { name: "Runner" }));
   await user.click(await screen.findByRole("option", { name: /Workstation/ }));
   await user.click(screen.getByRole("button", { name: "Create harness" }));
-  const list = await screen.findByRole("list", { name: "Plugins waiting for native install" });
-  expect(screen.getByRole("checkbox", { name: /Docs kit/ })).toHaveProperty("checked", true);
-  expect(screen.getByRole("checkbox", { name: /Mail kit/ })).toHaveProperty("checked", false);
-  expect(list).toBeTruthy();
-  expect(onSaved).not.toHaveBeenCalled();
-  // Nothing installed natively unless confirmed: closing the sheet keeps the harness, saved, and every plugin as it is.
-  await user.keyboard("{Escape}");
-  expect(onSaved).toHaveBeenCalledWith(saved, true);
-  expect(fake.runners.workspacePlugin).not.toHaveBeenCalled();
+  await waitFor(() => expect(onSaved).toHaveBeenCalledWith(saved, true));
 });

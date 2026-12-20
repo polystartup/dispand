@@ -174,29 +174,13 @@
   session's file tools and never editable. They are written again at each start or resume and
   removed when the session ends (and on the runner's start). A plugin error at init that names one
   of them ends the session; a duplicate name doesn't.
-- **Native skill selection (protocol 16):** the runner bundles checksum-pinned Skillshare
-  executables for Linux x86-64 and ARM64. Runner updates carry the tested dependency version
-  (`build.json` records it), with no runtime dependency downloads or system PATH lookup. The local
-  installer’s `--native-plugins` option sets `pluginTargets: "managed"`; ordinary updates preserve
-  this choice, with absence or `{}` keeping native management disabled. Managed accounts follow
-  the session CLI homes in a runner-private Skillshare config; explicit target maps retain
-  operator-configured accounts. The owner-only
-  `runners.workspacePlugin` resolves a workspace plugin or
-  standalone skill package and one or two CLI harness ids on the same runner, previews through
-  Skillshare, then applies only the reviewed revision. An install carries the `sourceKey` its
-  screen showed (from `runners.workspaceSkills`, the install or the update) and is refused as
-  changed when the plugin or package no longer gives it. Uninstall selects one harness. Complete plugins use their stored repository/commit/entry; standalone
-  packages use a persistent content-addressed skills-only plugin written by the session writer.
-  `runners.workspaceSkills` groups plugin skills together in the Harness inventory. Neither
-  procedure is exposed to agents. The install sheet’s initial Install click approves its selected
-  native targets, imports workspace components once, then automatically previews and applies a
-  combined operation per runner. Status is shown beside each harness; failures never repeat the
-  workspace import or successful native installations. At session start
-  and resume, `packageForRunner` supplies the stable native name and source key, and fresh native
-  inventory decides whether to omit the stripped copy. Only an installed, known-enabled matching
-  binding on the chosen harness, without pending or changed context, qualifies. Other states keep
-  the workspace copy. Complete plugin actions affect its hooks, commands and MCP integrations too;
-  the UI warns before apply. Native execution failures never retry with workspace skills.
+- **Native skills (protocol 16):** Dispand no longer installs a plugin in a CLI account (no
+  `plugin.request` from the server; the container image answers one with `NO_NATIVE_INSTALL`). The
+  bare runner keeps its checksum-pinned Skillshare executables only to read what an earlier version
+  installed: at session start and resume, `packageForRunner` supplies the stable native name and
+  source key, and fresh native inventory decides whether to omit the stripped copy. Only an
+  installed, known-enabled matching binding on the chosen harness, without pending or changed
+  context, qualifies. Other states keep the workspace copy. They go with the bare runner.
 - **Each CLI's usage, and holds (protocol 42, `apps/runner/src/usage.ts`):** every report goes
   out with the session's other events, through the backlog, before the end of its turn.
   - **Claude Code:** a main-loop call counts once, by message id, from its `message_start`

@@ -1970,7 +1970,7 @@ export const plugins = pgTable(
     nativeDigest: text("native_digest"),
     /** The commit `native_digest` was read at: behind `sha` once a Job's own update moved the code without its pin. */
     nativeSha: text("native_sha"),
-    /** Installed with "Install the complete native plugin": its native install waits for a CLI harness, ticked by default on each new one's review. */
+    /** Installed with its whole plugin kept for agents' grants (`nativeInstall`); read by nothing since the runner-wide install went. */
     nativeWanted: boolean("native_wanted").notNull().default(false),
     /** The runner / CLI pairs the person left out of that native install: never ticked by default in their review. */
     nativeDeclined: jsonb("native_declined").$type<{ runnerId: string; kind: string }[]>().notNull().default([]),
