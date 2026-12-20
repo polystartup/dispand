@@ -162,7 +162,7 @@ function Editor({ workflow }: { workflow: Workflow }) {
           value={name}
           maxLength={100}
           onChange={(e) => setName(e.target.value)}
-          className="min-h-11 min-w-0 flex-1 rounded-lg bg-transparent text-[28px] font-semibold leading-tight tracking-tight outline-none placeholder:text-faint focus-visible:outline-none"
+          className="min-h-11 min-w-0 flex-1 rounded-lg bg-transparent text-[28px] font-semibold leading-tight tracking-tight placeholder:text-faint"
           placeholder={t("editor.namePlaceholder")}
         />
         <span role="status" className={state === "error" ? "text-[13px] text-danger" : "text-[13px] text-muted"}>
@@ -187,7 +187,7 @@ function Editor({ workflow }: { workflow: Workflow }) {
           {t("editor.agentsFailed")}
         </p>
       )}
-      <div className="overflow-hidden rounded-2xl bg-surface/60 shadow-card ring-1 ring-line md:flex md:h-[640px]">
+      <div className="overflow-hidden rounded-2xl bg-surface/60 shadow-card md:flex md:h-[640px]">
         <div className="h-[420px] md:h-full md:min-w-0 md:flex-1">
           <Canvas
             def={def}
@@ -201,10 +201,7 @@ function Editor({ workflow }: { workflow: Workflow }) {
           />
         </div>
         {selected && (
-          <aside
-            aria-label={t("editor.stepSettings")}
-            className="border-t border-line bg-surface p-5 md:w-[340px] md:shrink-0 md:overflow-y-auto md:border-t-0 md:border-l"
-          >
+          <aside aria-label={t("editor.stepSettings")} className="bg-surface p-5 md:w-[340px] md:shrink-0 md:overflow-y-auto">
             <StepPanel
               key={selected}
               def={def}
