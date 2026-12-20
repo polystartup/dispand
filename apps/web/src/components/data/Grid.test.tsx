@@ -3,7 +3,7 @@ import type { FieldSchema } from "@dispand/domain/data/fields";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, configure, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 
 vi.mock("../../lib/api.ts", async () => (await import("../../test/fake-api.ts")).apiModule());
 const { fake } = await import("../../test/fake-api.ts");
@@ -30,10 +30,14 @@ const project: FieldSchema = { id: "f_project", name: "Project", type: "single-s
 const page = (rows: Outputs["rows"]["list"]["rows"]) => ({ rows, total: rows.length, attachments: {}, references: {} });
 const saved = { id: "row_1", tableId: "tbl_1", values: { f_name: "Dispand", f_note: "Agents" }, createdAt: new Date(), updatedAt: new Date() };
 
-function setup(fields: FieldSchema[], requiredParent?: FieldSchema, selectedField?: string) {
+function setup(
+  fields: FieldSchema[],
+  requiredParent?: FieldSchema,
+  selectedField?: string,
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } }),
+) {
   fake.rows.list.mockResolvedValue(page([]));
   fake.rows.stream.mockResolvedValue((async function* () {})());
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={client}>
       <Grid
@@ -148,4 +152,73 @@ test("a table of files only creates its row empty, to fill in its detail", async
   await user.click(await screen.findByRole("button", { name: "New row" }));
   await user.click(screen.getByRole("button", { name: "Create row" }));
   expect(fake.rows.create).toHaveBeenCalledExactlyOnceWith({ tableId: "tbl_1", values: {} });
+});
+
+// A confirmed edit tints its cell once (`data-confirmed`, styles.css `cell-confirmed`).
+describe("a confirmed edit", () => {
+  const listed = { ...saved, values: { f_name: "Dispand", f_note: "Agents" } };
+  const deferred = () => {
+    let resolve!: (row: typeof saved) => void;
+    const promise = new Promise<typeof saved>((r) => (resolve = r));
+    return { promise, resolve };
+  };
+  const tinted = () => [...document.querySelectorAll("[data-confirmed]")].map((s) => s.closest("[role=gridcell]")?.getAttribute("data-field"));
+  const open = async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const user = setup([text("f_name", "Name"), text("f_note", "Note")], undefined, undefined, client);
+    fake.rows.list.mockResolvedValue(page([listed]));
+    await client.invalidateQueries();
+    await screen.findByText("Agents");
+    return { user, client };
+  };
+  const edit = async (user: ReturnType<typeof setup>, value: string) => {
+    await user.click(screen.getByRole("gridcell", { name: /Agents|Notes|Later|Again/ }));
+    await user.keyboard(`${value}{Enter}`);
+  };
+
+  test("is tinted once the server confirms it, never on load", async () => {
+    const { user } = await open();
+    expect(tinted()).toEqual([]);
+    fake.rows.update.mockResolvedValue({ ...listed, values: { ...listed.values, f_note: "Notes" } });
+    await edit(user, "Notes");
+    await waitFor(() => expect(tinted()).toEqual(["Note"]));
+    // The row stays where it is and keeps the keyboard.
+    expect(screen.getAllByRole("gridcell").map((c) => c.textContent)).toEqual(["Dispand", "Notes"]);
+    expect(document.activeElement).toBe(screen.getByRole("grid"));
+  });
+
+  test("superseded by a later edit of the cell, only the later one is tinted", async () => {
+    const { user } = await open();
+    const first = deferred();
+    const second = deferred();
+    fake.rows.update.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+    await edit(user, "Notes");
+    await edit(user, "Later");
+    first.resolve({ ...listed, values: { ...listed.values, f_note: "Notes" } });
+    await waitFor(() => expect(fake.rows.update).toHaveBeenCalledTimes(2));
+    expect(tinted()).toEqual([]);
+    second.resolve({ ...listed, values: { ...listed.values, f_note: "Later" } });
+    await waitFor(() => expect(tinted()).toEqual(["Note"]));
+  });
+
+  test("a reread that began before the confirmation leaves it untinted, and one after clears the tint", async () => {
+    const { user, client } = await open();
+    const pending = deferred();
+    fake.rows.update.mockReturnValueOnce(pending.promise);
+    await edit(user, "Notes");
+    await user.keyboard("{Escape}");
+    fake.rows.list.mockResolvedValue(page([{ ...listed, values: { ...listed.values, f_note: "Notes" } }]));
+    void client.invalidateQueries();
+    pending.resolve({ ...listed, values: { ...listed.values, f_note: "Notes" } });
+    await waitFor(() => expect(client.isFetching()).toBe(0));
+    await waitFor(() => expect(client.isMutating()).toBe(0));
+    expect(tinted()).toEqual([]);
+
+    fake.rows.update.mockResolvedValue({ ...listed, values: { ...listed.values, f_note: "Again" } });
+    await edit(user, "Again");
+    await waitFor(() => expect(tinted()).toEqual(["Note"]));
+    await user.keyboard("{Escape}");
+    await client.invalidateQueries();
+    await waitFor(() => expect(tinted()).toEqual([]));
+  });
 });
