@@ -57,16 +57,17 @@ export function usePlanText() {
     const when = resets(w);
     return { name: name(w), percent, text: when ? t("planLimits.usedResets", { percent, when }) : t("planLimits.used", { percent }) };
   };
-  /** How long ago `report` came, once that is past `OLD_REPORT_MS`. */
-  const age = (report: PlanReport) =>
-    now - Date.parse(report.reportedAt) > OLD_REPORT_MS ? t("planLimits.asOf", { when: relative(Date.parse(report.reportedAt) - now) }) : undefined;
+  /** How long ago `report` came. */
+  const reported = (report: PlanReport) => t("planLimits.asOf", { when: relative(Date.parse(report.reportedAt) - now) });
+  /** The same, once that is past `OLD_REPORT_MS`. */
+  const age = (report: PlanReport) => (now - Date.parse(report.reportedAt) > OLD_REPORT_MS ? reported(report) : undefined);
   /** Whether the CLI still refuses work: its last turn was refused, and not every full window (any window, when none shows full) has reset since. */
   const reached = (report: PlanReport) => {
     const passed = (w: PlanReport["windows"][number]) => w.resetsAt !== undefined && w.resetsAt <= now;
     const full = report.windows.filter((w) => w.usedPercent >= 100);
     return report.reached && (full.length > 0 ? !full.every(passed) : !report.windows.some(passed));
   };
-  return { window, reached, age, resets, name };
+  return { window, reached, age, reported, resets, name };
 }
 
 /** Under a CLI harness: its plan's windows, as its runner last reported them for that CLI. Nothing for a key login or before a report. */
