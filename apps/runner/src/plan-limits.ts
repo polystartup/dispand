@@ -45,11 +45,15 @@ export function claudePlanLimits(usage: Pick<SDKControlGetUsageResponse, "rate_l
   return { windows: windows.slice(0, MAX_PLAN_WINDOWS), reached };
 }
 
-/** Codex's plan windows, from `account/rateLimits/read`. Named by their length, never by which slot they came in. */
-export function codexPlanLimits(read: Pick<GetAccountRateLimitsResponse, "rateLimits" | "ordinaryUsageAllowed">): PlanLimits {
+/**
+ * Codex's plan windows, from `account/rateLimits/read` or a sparse `account/rateLimits/updated`. Named by their length,
+ * never by which slot they came in; a window of `previous` the update leaves out stays.
+ */
+export function codexPlanLimits(read: Pick<GetAccountRateLimitsResponse, "rateLimits" | "ordinaryUsageAllowed">, previous?: PlanLimits): PlanLimits {
   const snapshot = read.rateLimits;
   const codex = (w: RateLimitWindow | null) =>
     w?.windowDurationMins && window(w.windowDurationMins, w.usedPercent, w.resetsAt === null ? undefined : at(w.resetsAt * 1000));
   const windows = [codex(snapshot.primary), codex(snapshot.secondary)].filter((w): w is PlanWindow => !!w);
-  return { windows, reached: snapshot.rateLimitReachedType != null || read.ordinaryUsageAllowed === false };
+  const kept = (previous?.windows ?? []).filter((old) => !windows.some((w) => w.minutes === old.minutes));
+  return { windows: [...windows, ...kept].slice(0, MAX_PLAN_WINDOWS), reached: snapshot.rateLimitReachedType != null || read.ordinaryUsageAllowed === false };
 }

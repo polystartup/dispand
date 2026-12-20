@@ -2713,12 +2713,14 @@ test("claude › each turn, the plan's limits go out on a plan login, none on a 
     rate_limits_available: true,
     rate_limits: { seven_day: { utilization: 24, resets_at: "2026-12-25T22:00:00Z" }, five_hour: null },
   };
+  const allowed = { type: "rate_limit_event", rate_limit_info: { status: "allowed", rateLimitType: "seven_day" } } as SDKMessage;
   const rejected = { type: "rate_limit_event", rate_limit_info: { status: "rejected", rateLimitType: "seven_day" } } as SDKMessage;
   const reports = async (account: Record<string, unknown>, source: string, deps: ClaudeDeps = {}) => {
     const fake = fakeQuery(
       async function* ({ next }) {
         await next();
         yield initFrom(source);
+        yield allowed;
         yield rejected;
         yield* threeCalls;
         await next();
@@ -2735,7 +2737,10 @@ test("claude › each turn, the plan's limits go out on a plan login, none on a 
     return { planLimits, asked };
   };
   const plan = await reports(PLAN, "none");
+  // Read at the turn's first word, and again when a later request is refused.
+  await vi.waitFor(() => expect(plan.planLimits.mock.calls.map(([limits]) => limits.reached)).toEqual([false, true]));
   expect(plan.planLimits).toHaveBeenCalledWith({ windows: [{ minutes: 10080, usedPercent: 24, resetsAt: Date.parse("2026-12-25T22:00:00Z") }], reached: true });
+  expect(plan.asked).toHaveBeenCalledTimes(2);
   expect(plan.asked).toHaveBeenCalledWith({ skipBehaviors: true });
   const key = await reports(PLAN, "ANTHROPIC_API_KEY");
   expect(key.planLimits).toHaveBeenCalledWith(null);

@@ -50,3 +50,19 @@ test("Codex's windows are named by their length, not their slot, and a refusal m
     }),
   ).toEqual({ windows: [{ minutes: 300, usedPercent: 100 }], reached: true });
 });
+
+test("a sparse Codex update keeps the windows it leaves out", () => {
+  const both = codexPlanLimits({
+    ordinaryUsageAllowed: true,
+    rateLimits: {
+      primary: { usedPercent: 40, windowDurationMins: 300, resetsAt: null },
+      secondary: { usedPercent: 10, windowDurationMins: 10080, resetsAt: null },
+      rateLimitReachedType: null,
+    } as never,
+  });
+  const update = { primary: { usedPercent: 45, windowDurationMins: 300, resetsAt: null }, secondary: null, rateLimitReachedType: null };
+  expect(codexPlanLimits({ ordinaryUsageAllowed: null, rateLimits: update as never }, both).windows).toEqual([
+    { minutes: 300, usedPercent: 45 },
+    { minutes: 10080, usedPercent: 10 },
+  ]);
+});

@@ -1096,26 +1096,28 @@ function claudeMetering(start: ClaudeSessionStart, deps: ClaudeDeps, emit: (e: H
 }
 
 /**
- * The plan limits the CLI reads from its provider (one request a turn, at the turn's first rate-limit event, while the CLI
+ * The plan limits the CLI reads from its provider (one request a turn, at the turn's first rate-limit event and again if a
+ * later one changes its word, while the CLI
  * still runs: a Job's session ends with its turn), for the machine's own login only: a personal session's are its
  * subscriber's. A key login clears them, once. A failed read (an SDK that renamed its experimental call) reports nothing.
  */
 function planLimitsReads(q: ReturnType<typeof query>, deps: ClaudeDeps, login: () => UsageLogin) {
   const report = deps.planLimits;
   if (!report || deps.subscriptionRelay) return {};
-  let read = false;
+  /** The status the turn's last read was for: a later request's other word (a refusal) is read again. */
+  let readFor: string | undefined;
   let cleared = false;
   return {
     rateLimit: (status: string) => {
-      if (read || login() === "key") return;
-      read = true;
+      if (status === readFor || login() === "key") return;
+      readFor = status;
       void Promise.resolve()
         .then(() => q.usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET({ skipBehaviors: true }))
         .then((usage) => report(claudePlanLimits(usage, status === "rejected")))
         .catch(() => undefined);
     },
     limitsRead: () => {
-      read = false;
+      readFor = undefined;
       if (login() === "key" && !cleared) report(null);
       cleared ||= login() === "key";
     },
