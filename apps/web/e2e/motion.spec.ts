@@ -69,7 +69,8 @@ for (const motion of ["no-preference", "reduce"] as const) {
         harnessId = harness.id;
         // Free, so Stem's daily budget never pauses the turn whatever ran before.
         await rpc(page, "spending/setPrice", { harnessId: harness.id, model: `motion-${motion}`, price: { free: true } });
-        await stem(page, harness.id);
+        // Stem as it is, or started on a lasting harness (Writer's), so what `finally` puts back outlives this spec.
+        await stem(page);
         const { agentId } = await rpc<{ agentId: string }>(page, "agents/assistant");
         const agent = await rpc<{ name: string; systemPrompt: string; harnessId: string; skills: { packageId: string }[] }>(page, "agents/get", {
           id: agentId,

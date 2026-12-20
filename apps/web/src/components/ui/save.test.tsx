@@ -48,6 +48,7 @@ test("SaveButton › draws its check only once the save is confirmed, a new one 
   expect(check()).toBeNull();
   // A new element, so its drawing runs again (styles.css).
   rerender(<SaveButton mutation={{ ...idle, isSuccess: true, submittedAt: 2 }}>Save</SaveButton>);
+  expect(check()).not.toBeNull();
   expect(check()).not.toBe(first);
   rerender(<SaveButton mutation={{ ...idle, error: new Error("boom"), submittedAt: 3 }}>Save</SaveButton>);
   expect(check()).toBeNull();
