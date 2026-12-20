@@ -1,3 +1,5 @@
+import { reducedMotion } from "./motion.ts";
+
 export type Theme = "system" | "light" | "dark";
 
 const KEY = "dispand-theme";
@@ -13,6 +15,17 @@ export function readTheme(): Theme {
     // storage unavailable: follow the system
   }
   return "system";
+}
+
+/** A theme chosen in the menu: the two palettes crossfade in place (styles/tokens.css), at once with reduced motion. */
+export function chooseTheme(theme: Theme): void {
+  if (!document.startViewTransition || reducedMotion()) return saveTheme(theme);
+  const root = document.documentElement;
+  root.dataset.themeFade = "";
+  const fade = document.startViewTransition(() => saveTheme(theme));
+  // A second choice before this one shows skips its fade: the theme is still saved.
+  fade.ready.catch(() => {});
+  void fade.finished.finally(() => delete root.dataset.themeFade);
 }
 
 export function saveTheme(theme: Theme): void {
