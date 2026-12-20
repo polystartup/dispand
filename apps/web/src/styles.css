@@ -40,9 +40,11 @@
 }
 
 /* One stationary backdrop behind navigation and work. The center stays quiet for text.
-   Full-page conversations cover the shell, so they paint the same backdrop themselves. */
+   Full-page conversations cover the shell, so they paint the same backdrop themselves. The phone
+   header paints the viewport's top strip of it, so it reads as open sky and hides what scrolls under. */
 body::before,
-[data-workspace-canvas] {
+[data-workspace-canvas],
+[data-sky-header] {
   --paper: light-dark(#fbfbfd, #1b1d2b);
   background:
     radial-gradient(ellipse 53% 63% at 56% 44%, var(--paper) 17%, transparent 93%),
@@ -54,6 +56,27 @@ body::before,
     radial-gradient(ellipse 37% 60% at 102% 96%, light-dark(#c9b6fc, #403458), transparent 74%),
     radial-gradient(ellipse 40% 40% at 48% 109%, light-dark(#badbff, #2d4363), transparent 80%),
     radial-gradient(ellipse 27% 56% at 1% 84%, light-dark(#edcbf7, #493552), transparent 80%), var(--paper);
+}
+
+/* On a phone the blooms are sized on the long side, so they stay round and airy, not edge slivers. */
+@media (width < 48rem) {
+  body::before,
+  [data-workspace-canvas],
+  [data-sky-header] {
+    background:
+      radial-gradient(ellipse 120vw 46vh at 52% 50%, var(--paper) 30%, transparent 75%),
+      radial-gradient(circle 46vmax at -6% 14%, light-dark(#ffcdbd, #603b33), transparent 72%),
+      radial-gradient(circle 38vmax at 30% -6%, light-dark(#ffe8ac, #504729), transparent 72%),
+      radial-gradient(circle 36vmax at 78% -8%, light-dark(#a1f2eb, #194b4c), transparent 72%),
+      radial-gradient(circle 40vmax at 112% 30%, light-dark(#98cdfd, #233e60), transparent 74%),
+      radial-gradient(circle 46vmax at 104% 98%, light-dark(#c9b6fc, #403458), transparent 72%),
+      radial-gradient(circle 42vmax at -8% 86%, light-dark(#edcbf7, #493552), transparent 74%), var(--paper);
+  }
+}
+
+/* The header always sits at the viewport's top, so one viewport-sized tile lines up with body::before. */
+[data-sky-header] {
+  background-size: 100vw 100dvh;
 }
 
 body::before {
@@ -85,6 +108,13 @@ body::before {
   height: 3px;
   background: var(--spectrum);
   pointer-events: none;
+}
+/* The phone bars' rule runs to both edges and fades there; the sidebar's stays inset. */
+@media (width < 48rem) {
+  header.spectrum-header::after {
+    inset-inline: 0;
+    mask: linear-gradient(90deg, transparent, #000 18%, #000 82%, transparent);
+  }
 }
 
 /* A built page scrolls in its own frame: the app behind it stays still, with no bounce. */
