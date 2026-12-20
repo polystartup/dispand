@@ -87,12 +87,13 @@ test("a submitted turn is not running until Codex acknowledges its start", async
   await s.session.done;
 });
 
-test("a ChatGPT login's plan limits go out as Codex learns them, Codex's own bucket only; an API key's clear them", async () => {
+test("a ChatGPT login's plan limits go out as Codex learns them, Codex's own bucket only, a malformed update skipped; an API key's clear them", async () => {
   const updated = (limitId: string, usedPercent: number) => ({
     notify: "account/rateLimits/updated",
     params: { rateLimits: { limitId, primary: { usedPercent, windowDurationMins: 10080, resetsAt: 1798324246 }, secondary: null, rateLimitReachedType: null } },
   });
-  const turns = [[updated("other_model", 90), updated("codex", 7), message("done")]];
+  // A shape this Codex doesn't type reports nothing, and the turn goes on.
+  const turns = [[{ notify: "account/rateLimits/updated", params: {} }, updated("other_model", 90), updated("codex", 7), message("done")]];
   const plan = vi.fn();
   const s = await run({ turns, deps: { planLimits: plan }, env: { FAKE_CODEX_ACCOUNT: JSON.stringify({ account: { type: "chatgpt" } }) } });
   await s.ended();

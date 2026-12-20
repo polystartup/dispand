@@ -1065,8 +1065,9 @@ export function startCodexSession(start: CodexSessionStart, cwd: string, session
   const reportLimits = deps.subscriptionRelay ? undefined : deps.planLimits;
   function planLimitsUpdated(n: ServerNotification) {
     if (!reportLimits || !plan || n.method !== "account/rateLimits/updated") return;
-    const { rateLimits } = n.params;
-    if ((rateLimits.limitId ?? "codex") !== "codex" || (!rateLimits.primary && !rateLimits.secondary)) return;
+    // Read as untyped: a shape this Codex doesn't send reports nothing, never throwing into the stdout listener all sessions share.
+    const rateLimits = (n.params as Partial<typeof n.params> | undefined)?.rateLimits;
+    if (!rateLimits || (rateLimits.limitId ?? "codex") !== "codex" || (!rateLimits.primary && !rateLimits.secondary)) return;
     // Sparse: the runner keeps what was last reported of a window it leaves out (`Sessions`).
     reportLimits(codexPlanLimits({ rateLimits, ordinaryUsageAllowed: null }));
   }
