@@ -7,8 +7,11 @@
   runner's boundary treats as the CLI's config. The runner checks every path with the same
   function again before it writes anything.
 - **Skill files reach a session readable, never editable, and outside every work folder.** A
-  runner gets a package from `GET /runner/packages/<id>` with its own token, and only one an agent
-  on that runner uses, or that a person invoked in a conversation on that runner (an agent whose harness is on that runner has it; 404 otherwise); a community
+  runner gets a package from `GET /runner/packages/<id>?session=<session id>` with its own token, and only
+  while a live session on that runner (the one it names: none named, none sent) holds it: the agent of that session's run enabled it, or the
+  conversation's person invoked it there (`engine/tooling.ts` `sessionHolds`, the start's own read), checked at each
+  fetch; 404 otherwise, and once that session has ended. No agent has to be configured on the runner: any runner that
+  runs a session of an agent that enabled a skill may receive it, for that session only. A community
   package only for a session it names that was started steered ([agents](agents.md)). It fetches before
   making the run folder, over the server URL its config allows, with no redirects and a capped
   body. It writes only `<plugin>/.claude-plugin/plugin.json` (its own `{ "name" }`) and
@@ -178,9 +181,10 @@
   path only, since its text is on the screen's other sections). Any change to the native revision
   makes an update stop on its screen, and the screen's token covers the whole revision, so one
   that moved since is refused. A runner gets
-  a revision's files (`GET /runner/native-plugins/<plugin id>?digest=`) only while one of its
-  agents, by its harness, holds a grant for that plugin in the plugin's workspace and that digest
-  is still the pinned one, checked at each request. The supervisor keeps a revision under
+  a revision's files (`GET /runner/native-plugins/<plugin id>?digest=`) only while a live session
+  on that runner holds it: the agent of that session's run is granted the plugin, in the plugin's workspace,
+  and that digest is still the pinned one (`sessionHolds`), checked at each request; 404 once the session has
+  ended. Where it may go follows the sessions; who moves the pin does not change. The supervisor keeps a revision under
   its own state folder's `native-plugins/<digest>` only after checking its files against the digest the start
   named (caps, safe paths, then the digest), written whole and read-only. Its safe paths are a skill
   package's, plus the plugin root's own `.mcp.json` (`isNativePluginPath`): a native revision is

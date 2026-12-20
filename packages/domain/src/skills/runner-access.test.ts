@@ -1,11 +1,11 @@
 import { call } from "@orpc/server";
 import { expect, test } from "vitest";
 import { router } from "../rpc/router.ts";
-import { harnessIn, ownerContext, secondWorkspace } from "../runners/test-support.ts";
+import { harnessIn, liveSession, ownerContext, secondWorkspace } from "../runners/test-support.ts";
 import { harnesses, runners, user } from "../db/schema.ts";
 import { packageForRunner } from "./runner-access.ts";
 
-test("a package no agent on this runner uses is 404 (null), and so is an unknown one", async () => {
+test("a package no live session on this runner holds is 404 (null), and so is an unknown one", async () => {
   const context = await ownerContext();
   await context.db.insert(runners).values({ id: "runner_1", workspaceId: context.workspaceId, ownerId: context.ownerId, name: "workstation" });
   const { packageId } = await call(
@@ -13,12 +13,12 @@ test("a package no agent on this runner uses is 404 (null), and so is an unknown
     { name: "hello-check", description: "Answers HELLO-CHECK.", instructions: "x", requiredToolIds: [] },
     { context },
   );
-  expect(await packageForRunner(context.db, "runner_1", packageId)).toBeNull();
-  expect(await packageForRunner(context.db, "runner_1", "skillpkg_missing")).toBeNull();
-  expect(await packageForRunner(context.db, "runner_other", packageId)).toBeNull();
+  expect(await packageForRunner(context.db, "runner_1", packageId, "ses_none")).toBeNull();
+  expect(await packageForRunner(context.db, "runner_1", "skillpkg_missing", "ses_none")).toBeNull();
+  expect(await packageForRunner(context.db, "runner_other", packageId, "ses_none")).toBeNull();
 });
 
-test("a package an agent on this runner uses is sent; on another runner it is not", async () => {
+test("a package a live session on this runner holds is sent, to that session; on another runner, or to another session, it is not", async () => {
   const context = await ownerContext();
   await context.db.insert(runners).values([
     { id: "runner_1", workspaceId: context.workspaceId, ownerId: context.ownerId, name: "workstation" },
@@ -38,21 +38,26 @@ test("a package an agent on this runner uses is sent; on another runner it is no
     { name: "hello-check", description: "Answers HELLO-CHECK.", instructions: "x", requiredToolIds: [] },
     { context },
   );
-  await call(router.agents.create, { name: "A", harnessId: "harness_1", systemPrompt: "", skillPackageIds: [packageId] }, { context });
-  expect(await packageForRunner(context.db, "runner_1", packageId)).toEqual({
+  const agent = await call(router.agents.create, { name: "A", harnessId: "harness_1", systemPrompt: "", skillPackageIds: [packageId] }, { context });
+  // The agent's harness on this runner gives it nothing: only a session does.
+  expect(await packageForRunner(context.db, "runner_1", packageId, "ses_none")).toBeNull();
+  const session = await liveSession(context.db, context, "runner_1", agent.id);
+  // Another session's name, or none, gets nothing.
+  for (const other of ["ses_other", ""]) expect(await packageForRunner(context.db, "runner_1", packageId, other)).toBeNull();
+  expect(await packageForRunner(context.db, "runner_1", packageId, session)).toEqual({
     name: "hello-check",
     nativePlugin: `dispand-${packageId}`,
     nativeKey: expect.stringMatching(/^workspace:[a-f0-9]{64}$/),
     files: [{ path: "hello-check/SKILL.md", base64: expect.any(String) }],
   });
-  expect(await packageForRunner(context.db, "runner_2", packageId)).toBeNull();
+  expect(await packageForRunner(context.db, "runner_2", packageId, session)).toBeNull();
   // The same package asked for by the runner of another workspace.
   await secondWorkspace(context);
   const other = await harnessIn(context.db, "ws_b", context.ownerId);
-  expect(await packageForRunner(context.db, other.runnerId, packageId)).toBeNull();
+  expect(await packageForRunner(context.db, other.runnerId, packageId, session)).toBeNull();
 });
 
-test("a runner gets the workspace's packages its agents use, whoever registered it, and never another workspace's", async () => {
+test("a runner gets the workspace's packages its sessions hold, whoever registered it, and never another workspace's", async () => {
   const context = await ownerContext();
   await context.db.insert(user).values({ id: "user_bo", name: "Bo", email: "bo@example.com" });
   await context.db.insert(runners).values({ id: "runner_1", workspaceId: context.workspaceId, ownerId: "user_bo", name: "workstation" });
@@ -70,10 +75,11 @@ test("a runner gets the workspace's packages its agents use, whoever registered 
     { name: "hello-check", description: "Answers HELLO-CHECK.", instructions: "x", requiredToolIds: [] },
     { context },
   );
-  await call(router.agents.create, { name: "A", harnessId: "harness_1", systemPrompt: "", skillPackageIds: [packageId] }, { context });
-  expect(await packageForRunner(context.db, "runner_1", packageId)).toMatchObject({ name: "hello-check" });
+  const agent = await call(router.agents.create, { name: "A", harnessId: "harness_1", systemPrompt: "", skillPackageIds: [packageId] }, { context });
+  const session = await liveSession(context.db, context, "runner_1", agent.id);
+  expect(await packageForRunner(context.db, "runner_1", packageId, session)).toMatchObject({ name: "hello-check" });
   // The same person's runner in another workspace gets nothing of this one.
   await secondWorkspace(context);
   const other = await harnessIn(context.db, "ws_b", context.ownerId);
-  expect(await packageForRunner(context.db, other.runnerId, packageId)).toBeNull();
+  expect(await packageForRunner(context.db, other.runnerId, packageId, session)).toBeNull();
 });

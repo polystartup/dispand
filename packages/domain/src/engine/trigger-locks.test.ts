@@ -277,7 +277,8 @@ const LISTED: Record<string, string[]> = {
   // A runner's tools moved: its poll triggers and their items through the helpers first.
   "runners/move-tools.ts": ["delete pollItems", "lockFires", "lockTriggers", "update triggers"],
   // A test helper's one run, and a question naming no agent.
-  "runners/test-support.ts": ["insert questions", "update runs"],
+  // `liveSession`: a running session written as rows, for what a runner may fetch.
+  "runners/test-support.ts": ["insert questions", "insert runs", "update runs"],
   // A test runner's Job: its agent may consult another (set up before the Job starts), and a consult it answers.
   "runners/test-support-runner.ts": ["insert agentConsults", "insert agentSkills", "insert questions", "update agents"],
   // One run's sealed token, rewritten by id.

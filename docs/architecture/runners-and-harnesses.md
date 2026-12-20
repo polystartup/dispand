@@ -165,8 +165,8 @@
   sends none yet. The runner refuses a start with MCP servers, or for Codex, before making its
   folder. Skills: before the run folder, it fetches each package from
   `GET /runner/packages/<id>?session=<session id>` (Bearer runner token; `packageForRunner` in
-  `skills/runner-access.ts` gives only a package an agent on that runner uses, which needs the
-  agent skills, so none yet). It then writes each one
+  `skills/runner-access.ts` gives only a package a live session on that runner holds, the one
+  the request names: what that session's start mounts, read at each fetch). It then writes each one
   read-only as a plugin under `ownStateDir()/sessions/<hash of the session id>/plugins/<name>`
   (`apps/runner/src/skills.ts`: the runner's own `.claude-plugin/plugin.json`, then
   `skills/<path>`, each `SKILL.md` rewritten by `canonicalSkillMd` with only `name` and

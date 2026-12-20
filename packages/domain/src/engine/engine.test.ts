@@ -3058,7 +3058,7 @@ test("a resume carries the tooling as it is then", async () => {
   expect(JSON.stringify(step!.start)).not.toMatch(/review|fetch/);
 });
 
-test("a start only carries the skill packages its runner may fetch", async () => {
+test("a Job whose agent moved to another runner still starts with its skill where it runs, and that runner is served it for that session only", async () => {
   const { context, engine, agent, packageId, withTooling, runnerId, starts } = await toolingSetup();
   const trigger = await call(
     router.triggers.create,
@@ -3066,11 +3066,11 @@ test("a start only carries the skill packages its runner may fetch", async () =>
     { context },
   );
   // The Job is created, then its agent moves to a harness on another runner: the Job still
-  // starts on the runner of its snapshot's harness, which is no longer served the package.
+  // starts on the runner of its snapshot's harness, with the skill its run holds.
   const runId = await engine.db.transaction((tx) =>
     engine.createJob(tx, { ownerId: context.ownerId, agentId: agent.id, triggerId: trigger.id, cause: { kind: "user", depth: 0 }, firing: { type: "manual" } }),
   );
-  expect(await packageForRunner(context.db, runnerId, packageId)).not.toBeNull();
+  expect(await packageForRunner(context.db, runnerId, packageId, "ses_none")).toBeNull();
   const other = await runnerWithClis(context, "Laptop");
   const elsewhere = await call(
     router.harnesses.create,
@@ -3078,10 +3078,11 @@ test("a start only carries the skill packages its runner may fetch", async () =>
     { context },
   );
   await call(router.agents.update, { ...withTooling, harnessId: elsewhere.id, toolIds: ["tool_gh"] }, { context });
-  expect(await packageForRunner(context.db, runnerId, packageId)).toBeNull();
   await engine.continueRun(runId);
   await vi.waitFor(() => expect(starts()).toHaveLength(1));
-  expect(starts()[0]).toMatchObject({ skills: [], mcpServers: [] });
+  expect(starts()[0]).toMatchObject({ skills: [{ packageId }] });
+  expect(await packageForRunner(context.db, runnerId, packageId, starts()[0]!.sessionId)).not.toBeNull();
+  expect(await packageForRunner(context.db, other.runnerId, packageId, starts()[0]!.sessionId)).toBeNull();
 });
 
 test("a Job's CLI session start names the actions that run unasked, at most 500; a workflow run's names none", async () => {

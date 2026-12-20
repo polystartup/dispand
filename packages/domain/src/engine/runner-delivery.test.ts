@@ -111,7 +111,7 @@ test("a package that became a community one after its session's start went unste
   expect(await fetched()).toBe("unsteered");
   await s.context.db.update(runs).set({ steeredAt: null }).where(eq(runs.id, s.runId));
   // Without a session of this runner named, nobody says it may have it.
-  for (const other of [undefined, "ses_other"]) expect(await packageForRunner(s.context.db, s.runnerId, "skillpkg_1", other)).toBeNull();
+  for (const other of ["", "ses_other"]) expect(await packageForRunner(s.context.db, s.runnerId, "skillpkg_1", other)).toBeNull();
   // The runner says it has no such session (`Sessions.start`): the Job goes on in a steered start, which gets the package.
   s.runner().emit(s.sessionId, SESSION_NOT_RUNNING);
   await waitFor(() => expect(starts()).toHaveLength(2));

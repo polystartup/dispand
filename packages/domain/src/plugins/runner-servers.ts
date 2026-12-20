@@ -1,8 +1,8 @@
 import { PluginServer } from "@dispand/runner-protocol";
 import { contentDigest } from "@dispand/runner-protocol/digest";
 import { and, eq } from "drizzle-orm";
-import { type Db, inSnapshot, type Tx } from "../db/client.ts";
-import { agentNativePlugins, agents, harnesses, pluginFiles, pluginNativeFiles, plugins, tools } from "../db/schema.ts";
+import { type Db, type Tx } from "../db/client.ts";
+import { pluginFiles, pluginNativeFiles, plugins, tools } from "../db/schema.ts";
 import { stored } from "../messages/index.ts";
 import { meter, recordError, tracer } from "../telemetry/index.ts";
 
@@ -121,68 +121,4 @@ export function pluginForRunner(
       span.end();
     }
   });
-}
-
-/** The plugin's pinned revision, and whether it is a community one, while an agent on the runner holds a grant for it. */
-async function grantedOnRunner(db: Db, runnerId: string, pluginId: string) {
-  const [granted] = await db
-    .select({ digest: plugins.nativeDigest, community: plugins.community })
-    .from(agentNativePlugins)
-    .innerJoin(agents, eq(agents.id, agentNativePlugins.agentId))
-    .innerJoin(harnesses, and(eq(harnesses.id, agents.harnessId), eq(harnesses.workspaceId, agents.workspaceId)))
-    .innerJoin(plugins, and(eq(plugins.id, agentNativePlugins.pluginId), eq(plugins.workspaceId, agents.workspaceId)))
-    .where(and(eq(agentNativePlugins.pluginId, pluginId), eq(harnesses.runnerId, runnerId)))
-    .limit(1);
-  return granted;
-}
-
-/** Whether the runner may fetch this pinned revision under a current agent grant. */
-export async function runnerHasNativeRevision(db: Db, runnerId: string, pluginId: string, digest: string) {
-  return (await grantedOnRunner(db, runnerId, pluginId))?.digest === digest;
-}
-
-/**
- * `GET /runner/native-plugins/<plugin id>?digest=<digest>`: the plugin's files at that native
- * revision, for a runner one of whose agents (by its harness) holds a grant for it, in the
- * plugin's workspace, while that is still its pinned revision; null otherwise. Checked at each
- * request: a grant removed or a revision moved since the start is a refusal. A community plugin's is never sent, whatever
- * the digest: a session started steered asks for none (`asRun`), so the one asking was started unsteered ("unsteered").
- */
-export function nativePluginForRunner(
-  db: Db,
-  runnerId: string,
-  pluginId: string,
-  digest: string,
-): Promise<{ files: { path: string; base64: string }[] } | "unsteered" | null> {
-  return traces.startActiveSpan(
-    "runner.native_plugin_files",
-    { attributes: { "dispand.runner.id": runnerId, "dispand.plugin.id": pluginId } },
-    async (span) => {
-      try {
-        // Under one snapshot: the mark, the digest and the files are of one moment.
-        const { granted, files } = await inSnapshot(db, async (tx) => {
-          const granted = await grantedOnRunner(tx, runnerId, pluginId);
-          return { granted, files: granted && !granted.community && granted.digest === digest ? await pinnedFiles(tx, pluginId) : [] };
-        });
-        if (granted?.community) {
-          span.setAttribute("dispand.result", "unsteered");
-          counts.counter("dispand.runner.plugin_files").add(1, { "dispand.result": "unsteered" });
-          return "unsteered";
-        }
-        if (granted?.digest !== digest) {
-          span.setAttribute("dispand.result", "not-found");
-          counts.counter("dispand.runner.plugin_files").add(1, { "dispand.result": "not-found" });
-          return null;
-        }
-        span.setAttributes({ "dispand.result": "sent", "dispand.files.count": files.length });
-        counts.counter("dispand.runner.plugin_files").add(1, { "dispand.result": "sent" });
-        return { files: files.map((f) => ({ path: f.path, base64: Buffer.from(f.content).toString("base64") })) };
-      } catch (err) {
-        recordError(span, "NativePluginFilesFailed");
-        throw err;
-      } finally {
-        span.end();
-      }
-    },
-  );
 }

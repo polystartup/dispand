@@ -11,8 +11,9 @@ export async function handlePackage(request: Request, db: Db, packageId: string)
   const token = auth.startsWith("Bearer ") ? auth.slice(7) : "";
   const runner = token && token.length <= 256 ? await findRunnerByToken(db, token) : null;
   if (!runner) return Response.json({ error: "Unknown runner" }, { status: 401 });
-  const session = new URL(request.url).searchParams.get("session") ?? undefined;
-  const pkg = packageId.length <= 200 ? await inScope(runner.scope, () => packageForRunner(db, runner.id, packageId, session)) : null;
+  const session = new URL(request.url).searchParams.get("session");
+  const pkg =
+    session && session.length <= 200 && packageId.length <= 200 ? await inScope(runner.scope, () => packageForRunner(db, runner.id, packageId, session)) : null;
   if (!pkg) return Response.json({ error: "Not found" }, { status: 404 });
   if (pkg === "unsteered") return Response.json({ error: "Session not started steered" }, { status: 409 });
   return Response.json(pkg, { headers: { "cache-control": "no-store" } });
