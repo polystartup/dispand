@@ -1,6 +1,7 @@
 import { useTranslation } from "react-i18next";
 import type { api } from "../../lib/api.ts";
 import { useFormat } from "../../lib/format.ts";
+import { cn } from "@/lib/utils";
 
 /** The workspace's limits and month, as `spending.workspace` reads them. */
 export type WorkspaceSpending = Awaited<ReturnType<typeof api.spending.workspace>>;
@@ -86,8 +87,13 @@ export function ThisMonth({ spending }: { spending: WorkspaceSpending }) {
       {month.limitMicros !== null && (
         // The words above carry the state; the bar only repeats it.
         <div aria-hidden="true" data-slot="spending-bar" className="mt-2 h-1.5 overflow-hidden rounded-full bg-active">
+          {/* The same node across reads: a new total moves the bar from the previous one, the first read sets it. */}
           <div
-            className={month.reached ? "h-full bg-danger" : "h-full bg-primary"}
+            data-slot="spending-fill"
+            className={cn(
+              "h-full transition-[width] duration-[335ms] ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none",
+              month.reached ? "bg-danger" : "bg-primary",
+            )}
             style={{ width: `${Math.min(100, Math.round((month.spentMicros / Math.max(month.limitMicros, 1)) * 100))}%` }}
           />
         </div>

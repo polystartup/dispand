@@ -24,6 +24,19 @@ test("a manager lowers the workspace's budget, and a member reads it as text", a
     await expect(settings.getByRole("status").filter({ hasText: "Saved." })).toBeVisible();
     await expect(page.getByText(/ left · resets on /)).toContainText(/^\$\d+\.\d\d left/);
     expect((await rpc<{ budget: { cents: number } }>(page, "spending/workspace")).budget.cents).toBe(2000);
+    // The bar eases from the previous total on a new read, never on load, and jumps with reduced motion.
+    await page.reload();
+    await hydrated(page);
+    const fill = page.locator("[data-slot='spending-fill']");
+    await expect(fill).toBeAttached();
+    expect(await fill.evaluate((el) => [el.getAnimations().length, getComputedStyle(el).transitionProperty, getComputedStyle(el).transitionDuration])).toEqual([
+      0,
+      "width",
+      "0.335s",
+    ]);
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    expect(await fill.evaluate((el) => getComputedStyle(el).transitionProperty)).toBe("none");
+    await page.emulateMedia({ reducedMotion: null });
 
     // A member: the same values, as text, and the page passes axe.
     const [scope] = await rpc<{ workspaceId: string; organizationId: string }[]>(page, "workspace/managed");

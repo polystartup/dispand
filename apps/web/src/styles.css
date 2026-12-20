@@ -170,6 +170,25 @@ html:has([data-fills-screen]) {
   }
 }
 
+/* A table cell's confirmed edit (Grid): a soft tint that rises and fades, behind the value. */
+@media (prefers-reduced-motion: no-preference) {
+  [data-confirmed] {
+    animation: cell-confirmed 1050ms ease-out;
+  }
+}
+@keyframes cell-confirmed {
+  0%,
+  33.333% {
+    background-color: transparent;
+  }
+  66.667% {
+    background-color: light-dark(#b8e4d3, color-mix(in srgb, var(--success) 22%, transparent));
+  }
+  100% {
+    background-color: transparent;
+  }
+}
+
 /* React Flow on the shell's tokens, in light and dark. */
 .react-flow {
   --xy-background-color: transparent;
