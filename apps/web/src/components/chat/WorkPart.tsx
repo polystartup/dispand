@@ -214,7 +214,12 @@ export const WorkPart: ToolCallMessagePartComponent<WorkArgs> = ({ args }) => {
           <ChevronRight size={14} aria-hidden className="motion-safe:transition-transform group-data-[state=open]:rotate-90" />
         </Collapsible.Trigger>
       )}
-      <Collapsible.Content className="pb-2" onFocus={() => setKept(true)} onClick={() => setKept(true)}>
+      {/* Folding, the steps close into the line above them; the app's reduced motion folds them at once (tokens.css). */}
+      <Collapsible.Content
+        className="pb-2 data-[state=closed]:animate-collapsible-up data-[state=closed]:overflow-clip data-[state=closed]:duration-190"
+        onFocus={() => setKept(true)}
+        onClick={() => setKept(true)}
+      >
         <Steps steps={args.steps} />
       </Collapsible.Content>
     </Collapsible.Root>

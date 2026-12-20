@@ -10,6 +10,7 @@ import {
   SuggestionPrimitive,
   Tools,
   groupPartByType,
+  useAuiEvent,
   useAuiState,
   type AppendMessage,
   type AssistantRuntime,
@@ -504,6 +505,12 @@ type Props = {
   firstMeeting?: boolean;
 };
 
+/** Calls `onSend` as the thread's composer sends: inside the runtime's provider, where its events are. */
+function OnSend({ onSend }: { onSend: () => void }) {
+  useAuiEvent("composer.send", onSend);
+  return null;
+}
+
 /** The conversation of a run's chat step, on assistant-ui's thread: the owner's and the agent's words, the tools it used, its questions. */
 export function ChatThread(props: Props) {
   return props.runtime ? <ChatThreadView {...props} runtime={props.runtime} /> : <LocalChatThread {...props} />;
@@ -555,6 +562,10 @@ function ChatThreadView({
   const questions = new Map((run?.questions ?? []).map((q) => [q.id, q]));
   const stacks = proposalStacks(messages, (id) => !!questions.get(id)?.proposalId);
   const root = useRef<HTMLDivElement>(null);
+  // Stem's first send: once the message shows, its greeting fades where it was as the message eases in. Only after a
+  // send here, so a conversation that loads shows at once. The app's reduced motion ends the fade at once (tokens.css).
+  const [greetingLeaves, setGreetingLeaves] = useState(false);
+  const leaving = greetingLeaves && !empty;
   // An artifact's prompt goes after the draft, as the owner's words given back do (`ChatSessionHost`).
   const draft = useCallback(
     (text: string, focus = false) => {
@@ -576,15 +587,20 @@ function ChatThreadView({
                 <ThreadPrimitive.Viewport
                   className={
                     centeredWelcome
-                      ? `flex min-h-24 flex-1 flex-col overflow-y-auto pt-3 pb-4 focus-visible:-outline-offset-2 ${empty ? "justify-center-safe" : ""}`
+                      ? `relative flex min-h-24 flex-1 flex-col overflow-y-auto pt-3 pb-4 focus-visible:-outline-offset-2 ${empty ? "justify-center-safe" : ""}`
                       : "min-h-0 flex-1 overflow-y-auto px-4 py-6"
                   }
                   // Nothing in an empty conversation takes the focus, and it can be taller than a small widget.
                   tabIndex={empty ? 0 : undefined}
                   aria-live="polite"
                 >
-                  {empty && (
-                    <div className="flex min-h-36 shrink-0 flex-col items-center justify-center gap-5 px-4 text-center text-muted">
+                  {(empty || leaving) && (
+                    <div
+                      aria-hidden={leaving || undefined}
+                      inert={leaving}
+                      onAnimationEnd={(event) => event.target === event.currentTarget && setGreetingLeaves(false)}
+                      className={`flex min-h-36 shrink-0 flex-col items-center justify-center gap-5 px-4 text-center text-muted ${leaving ? "pointer-events-none absolute inset-x-0 top-1/2 -translate-y-1/2 animate-out fade-out-0 fill-mode-forwards duration-300 ease-out" : ""}`}
+                    >
                       {!centeredWelcome && <MessageSquare size={28} className="text-accent" aria-hidden />}
                       {removed ? (
                         <p role="status" className="max-w-md text-sm">
@@ -617,7 +633,10 @@ function ChatThreadView({
                       {!removed && whoWillRead}
                     </div>
                   )}
-                  <div role="list" className={`mx-auto flex w-full max-w-[50rem] shrink-0 flex-col gap-4 ${centeredWelcome ? "px-5 sm:px-6" : ""}`}>
+                  <div
+                    role="list"
+                    className={`mx-auto flex w-full max-w-[50rem] shrink-0 flex-col gap-4 ${centeredWelcome ? "px-5 sm:px-6" : ""} ${leaving ? "*:first:animate-in *:first:fade-in-0 *:first:slide-in-from-bottom-4 *:first:duration-300 *:first:ease-[cubic-bezier(0.16,1,0.3,1)]" : ""}`}
+                  >
                     <ThreadPrimitive.Messages>{threadMessage}</ThreadPrimitive.Messages>
                   </div>
                   <div className={`mx-auto w-full max-w-[50rem] ${centeredWelcome ? "px-5 sm:px-6" : ""}`}>
@@ -650,6 +669,7 @@ function ChatThreadView({
                   <ArrowDown size={18} aria-hidden />
                 </ThreadPrimitive.ScrollToBottom>
                 {composer}
+                {stem && welcome && <OnSend onSend={() => setGreetingLeaves(empty)} />}
                 {canDraft && composer && (
                   <SelectionToolbarPrimitive.Root className="z-50 rounded-xl bg-surface p-1 shadow-pop">
                     <SelectionToolbarPrimitive.Quote className="flex min-h-11 items-center gap-2 rounded px-3 py-2 text-sm text-fg hover:bg-hover focus-visible:outline-2 focus-visible:outline-accent">
