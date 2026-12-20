@@ -28,7 +28,8 @@ COPY . .
 # the same commit in Settings; without it, Settings names `latest`.
 ARG DISPAND_WEB_SHELL=
 ARG DISPAND_COMMIT=
-RUN pnpm run build
+# The npm CLI (apps/cli) is not part of the image.
+RUN pnpm -r --filter "!./apps/cli" build
 # The web app with its production dependencies only, built output included. The server bundle
 # imports the domain package (and the domain the runner protocol): each gets its packed form,
 # compiled code and `exports` to it, as an entry installing the packages gets it.
