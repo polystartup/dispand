@@ -11,6 +11,7 @@ import {
   MIN_CLAUDE,
   ReceivedInputs,
   type ServerToRunner,
+  type PlanLimits,
   SESSION_ALREADY_RUNNING,
   SESSION_NOT_RUNNING,
   type SessionStart,
@@ -32,6 +33,7 @@ import { fallbackPackages, nativeSkillAliases, resolveSkillAlias } from "./nativ
 import type { NativePlugins } from "./plugins.ts";
 import { removeMemoryFiles, writeMemoryFiles } from "./memory.ts";
 import { usageStore } from "./usage.ts";
+import { withKeptWindows } from "./plan-limits.ts";
 import { copyAttachments } from "./attachments.ts";
 import { NATIVE_PLUGINS, type Sandbox, type Worker } from "./sandbox/worker.ts";
 import { connectTools, type SessionTools } from "./sandbox/tools.ts";
@@ -98,6 +100,8 @@ export type SessionsOptions = {
    * Personal subscriptions: Dispand's checks of each grant, and the credential an enrollment
    * spends (undefined when this runner holds no such enrollment). Without it, a grant is refused.
    */
+  /** Where each CLI's plan limits go after a session's turn (`plan.limits`): the machine's own login's only. */
+  planLimits?: (harness: SubscriptionHarness, limits: PlanLimits | null) => void;
   personal?: {
     checks: GrantChecks;
     credential(harness: SubscriptionHarness, enrollmentId: string): CredentialSource | undefined;
@@ -229,6 +233,8 @@ export class Sessions {
   /** The input numbers each session starting or live took (protocol 43): `hello` lists them. */
   private readonly inputs = new ReceivedInputs();
   private stopMessage = "";
+  /** What each CLI's plan limits were last reported as: Codex's sparse updates build on it. */
+  private readonly planReports = new Map<SubscriptionHarness, PlanLimits>();
   /** Each grant's relay and session, until that session has ended. */
   private readonly grants = new Map<string, { relay: GrantRelay; sessionId: string; runKey: string; worker?: Worker; retire: () => void }>();
   /** Bumped by each lost connection to Dispand (`disconnected`): tool grants that came before it may be outdated. */
@@ -281,6 +287,23 @@ export class Sessions {
     this.emit(sessionId, SESSION_NOT_RUNNING);
   }
   private droppedWhileFull = false;
+
+  /** Where a session's CLI sends its plan limits (`plan.limits`); a personal session's sends none (`claude.ts`, `codex/session.ts`). */
+  private planLimits(harness: SubscriptionHarness) {
+    const report = this.options.planLimits;
+    // Codex's updates are sparse, across all its sessions: each keeps the windows it leaves out. Claude Code's are whole.
+    const kept = (limits: PlanLimits | null) => (limits && harness === "codex" ? withKeptWindows(limits, this.planReports.get(harness)) : limits);
+    return report
+      ? {
+          planLimits: (limits: PlanLimits | null) => {
+            const sent = kept(limits);
+            if (sent) this.planReports.set(harness, sent);
+            else this.planReports.delete(harness);
+            report(harness, sent);
+          },
+        }
+      : {};
+  }
 
   /**
    * A grant is over (`grant.end`): its relay closes its streams and denies every later request,
@@ -812,6 +835,17 @@ export class Sessions {
       if (this.shuttingDown || stopped()) return await halt(); // Nothing is awaited from here until it is live.
       // Ended, or past its first deadline, while it prepared: it never launches.
       if (relay && (relay.revoked || relay.expired)) throw new Told(GRANT_ENDED);
+      // What either CLI's session gets alike.
+      const shared = {
+        ...(sessionTools ? { sessionTools } : {}),
+        allowBypass: this.config.allowBypass,
+        secrets: this.options.forbidden ?? [],
+        pluginRoots,
+        serverDirs,
+        permissionsCurrent,
+        ...this.planLimits(start.harness),
+        ...jobServer,
+      };
       const session =
         start.harness === "codex"
           ? startCodexSession(start, cwd, emit, {
@@ -826,11 +860,8 @@ export class Sessions {
                   }
                 : {}),
               ...(relay && worker?.relayUrl ? { subscriptionRelay: { url: worker.relayUrl, grant: relay.token } } : {}),
-              ...(sessionTools ? { sessionTools } : {}),
-              allowBypass: this.config.allowBypass,
-              secrets: this.options.forbidden ?? [],
+              ...shared,
               ...(pluginsDir ? { pluginsDir } : {}),
-              pluginRoots,
               ...(market
                 ? {
                     nativePlugins: {
@@ -842,11 +873,8 @@ export class Sessions {
                     nativeManaged: plugins.map((p, i) => ({ names: [...p.names, market.names[i]!], managed: p.managed })),
                   }
                 : {}),
-              serverDirs,
-              permissionsCurrent,
               skillAliases: aliases,
               ...(codexMcp ? { mcp: codexMcp } : {}),
-              ...jobServer,
             })
           : startClaudeSession(start, cwd, emit, {
               ...claude,
@@ -859,15 +887,9 @@ export class Sessions {
                 : {}),
               ...(worker ? { launch: worker.launch, env: { ...claude?.env, CLAUDE_CONFIG_DIR: worker.claudeConfigDir } } : {}),
               ...(relay && worker?.relayUrl ? { subscriptionRelay: { url: worker.relayUrl, grant: relay.token } } : {}),
-              secrets: this.options.forbidden ?? [],
-              allowBypass: this.config.allowBypass,
-              pluginRoots,
-              serverDirs,
-              permissionsCurrent,
               mcpServers: claudeMcp,
-              ...(sessionTools ? { sessionTools } : {}),
               usage: this.usage,
-              ...jobServer,
+              ...shared,
             });
       const send = session.send.bind(session);
       session.send = (text) => send(resolve(text));

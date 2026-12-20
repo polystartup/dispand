@@ -5,6 +5,7 @@ import { PluginOperation, PluginReport } from "./plugins.ts";
 import { MAX_RESULT_FILES } from "./files.ts";
 import { isAttachmentPath, isMemoryPath } from "./paths.ts";
 import { MAX_CLI_RULE_LENGTH } from "./rules.ts";
+import { PlanLimitsMessage } from "./limits.ts";
 import { Grant, SubscriptionRunnerToServer, SubscriptionServerToRunner, SubscriptionStatus } from "./subscriptions.ts";
 
 export const EFFORTS = ["low", "medium", "high"] as const;
@@ -48,11 +49,11 @@ export type HarnessCommand = z.infer<typeof HarnessCommands>[number];
  * Sent by the runner as the `Dispand-Protocol` header when it connects. Bumped by every change to
  * the messages; the hub turns away runners older than `OLDEST_PROTOCOL_VERSION`.
  */
-export const PROTOCOL_VERSION = 50;
+export const PROTOCOL_VERSION = 51;
 /**
  * The oldest runner the hub still takes: every message the server sends is one it parses and honors,
  * and what it sends lacks only fields the server can do without (48 added a call's `args`, 49 a command's
- * `enabled`, 50 a usage report's `calls`). A change an older runner can't parse or honor raises it to `PROTOCOL_VERSION`.
+ * `enabled`, 50 a usage report's `calls`, 51 the runner's `plan.limits`). A change an older runner can't parse or honor raises it to `PROTOCOL_VERSION`.
  */
 export const OLDEST_PROTOCOL_VERSION = 47;
 /** Whether the hub takes a runner that connects with protocol `version`. */
@@ -64,7 +65,7 @@ export const STEERED_START_PROTOCOL = 46;
  * test until this is set again, so whoever makes one bumps `PROTOCOL_VERSION`, and decides here
  * whether `OLDEST_PROTOCOL_VERSION` goes up with it (a runner before it can't parse or honor the change).
  */
-export const PROTOCOL_DIGEST = "sha256:4f1784d87c7d6cf74d8a01c40182d07f7a134ed78ad3e0efc6e730d20e8cd97c";
+export const PROTOCOL_DIGEST = "sha256:e3e6036e3813932ddc268ae6aa7341d1e8534f1d3d3f28cc8be4d1fe4d39286d";
 
 /** A message that isn't valid JSON or doesn't match the protocol. */
 export class ProtocolError extends Error {
@@ -431,6 +432,8 @@ export const RunnerToServer = z.discriminatedUnion("type", [
     hasMore: z.boolean().optional(),
     error: short().optional(),
   }),
+  /** A CLI's plan limits after a turn (protocol 51, `limits.ts`): the server keeps the latest per CLI. Not acked. */
+  PlanLimitsMessage,
   ...SubscriptionRunnerToServer,
 ]);
 export type RunnerToServer = z.infer<typeof RunnerToServer>;

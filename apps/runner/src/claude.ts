@@ -29,6 +29,7 @@ import {
   REQUEST_APPROVAL_DESCRIPTION,
   TOOL_TEXTS,
   toolArgs,
+  type PlanLimits,
   type UsageLogin,
 } from "@dispand/runner-protocol";
 import { ambiguousServer, ambiguousServerError, reservedTaken, reservedTakenError } from "./mcp.ts";
@@ -54,6 +55,7 @@ import type { SessionTools } from "./sandbox/tools.ts";
 import { nativePermissions, nativeRuleForCall } from "./native-permissions.ts";
 import { failure } from "./failure.ts";
 import { claudeUsage, type usageStore } from "./usage.ts";
+import { claudePlanLimits } from "./plan-limits.ts";
 
 export { BypassRefused };
 export type ClaudeSession = HarnessSession;
@@ -97,6 +99,8 @@ export type ClaudeDeps = {
   subscriptionRelay?: { url: string; grant: string };
   /** Where what each CLI session reported is kept: a resume subtracts it from the CLI's totals, which hold it again. */
   usage?: ReturnType<typeof usageStore>;
+  /** Takes the CLI's plan limits after each turn (`plan-limits.ts`), null on a key login. Never given a personal session. */
+  planLimits?: (limits: PlanLimits | null) => void;
 };
 
 /** The variables that would give the CLI a credential or another model route: a personal worker gets none of them. */
@@ -870,6 +874,9 @@ function claudeMessages(ctx: {
   tasks: (taskIds: string[]) => void;
   /** The init message's word on how the CLI reaches its models. */
   keySource: (apiKeySource: string | undefined) => void;
+  /** The plan's word on the turn's requests (its limits are read then), and the turn's end. */
+  rateLimit?: (status: string) => void;
+  limitsRead?: () => void;
 }) {
   const { start, deps, pluginRoots, nativePlugins, taken, emit, finish, turnStarted, turnEnded, input, usage } = ctx;
   const toolNames = new Map<string, string>();
@@ -926,10 +933,12 @@ function claudeMessages(ctx: {
           toolNames.delete(block.tool_use_id);
         }
       }
-    } else if (msg.type === "result") {
+    } else if (msg.type === "rate_limit_event") ctx.rateLimit?.(msg.rate_limit_info.status);
+    else if (msg.type === "result") {
       // Before the turn's end: what it used is reported with the turn.
       usage.result(msg.modelUsage);
       turnEnded(msg);
+      ctx.limitsRead?.();
     }
     // Not in the SDK's types: the CLI says when it starts a message it queued (`msg_lifecycle_v1`).
     const lifecycle = msg as { type: string; command_uuid?: unknown; state?: unknown };
@@ -1057,6 +1066,7 @@ function claudeHold(ctx: {
 function claudeMetering(start: ClaudeSessionStart, deps: ClaudeDeps, emit: (e: HarnessEvent) => boolean) {
   let plan = !!deps.subscriptionRelay;
   let keyed = false;
+  const login = (): UsageLogin => (plan && !keyed ? "plan" : "key");
   /** The CLI session the totals are kept under: the one resumed, then the one the CLI names. */
   let cliSession = start.resumeCliSessionId;
   // Kept once the report is in the backlog: a crash in between counts it again on a resume, never not at all.
@@ -1065,11 +1075,12 @@ function claudeMetering(start: ClaudeSessionStart, deps: ClaudeDeps, emit: (e: H
       // A report that didn't go out (the session had ended) is never kept as reported.
       if (emit(event) && cliSession) deps.usage?.save(cliSession, usage.totals());
     },
-    (): UsageLogin => (plan && !keyed ? "plan" : "key"),
+    () => login(),
     start.resumeCliSessionId ? deps.usage?.load(start.resumeCliSessionId) : undefined,
   );
   return {
     usage,
+    login,
     named: (cliSessionId: string) => void (cliSession = cliSessionId),
     /** The init message's word: a key in use makes every call a key's. */
     keySource: (source: string | undefined) => void (keyed = source !== undefined && source !== "none" && source !== "oauth"),
@@ -1081,6 +1092,38 @@ function claudeMetering(start: ClaudeSessionStart, deps: ClaudeDeps, emit: (e: H
           (info) => void (plan ||= !!info.subscriptionType && (info.apiProvider ?? "firstParty") === "firstParty"),
           () => undefined,
         ),
+  };
+}
+
+/**
+ * The plan limits the CLI reads from its provider (one request a turn, at the turn's first rate-limit event and again if a
+ * later one changes its word, while the CLI
+ * still runs: a Job's session ends with its turn), for the machine's own login only: a personal session's are its
+ * subscriber's. A key login clears them, once. A failed read (an SDK that renamed its experimental call) reports nothing.
+ */
+function planLimitsReads(q: ReturnType<typeof query>, deps: ClaudeDeps, login: () => UsageLogin) {
+  const report = deps.planLimits;
+  if (!report || deps.subscriptionRelay) return {};
+  /** The status the turn's last read was for: a later request's other word (a refusal) is read again. */
+  let readFor: string | undefined;
+  let reads = 0;
+  let cleared = false;
+  return {
+    rateLimit: (status: string) => {
+      if (status === readFor || login() === "key") return;
+      readFor = status;
+      // Only the latest read reports: an earlier one answering last would undo a refusal.
+      const n = ++reads;
+      void Promise.resolve()
+        .then(() => q.usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET({ skipBehaviors: true }))
+        .then((usage) => n === reads && report(claudePlanLimits(usage, status === "rejected")))
+        .catch(() => undefined);
+    },
+    limitsRead: () => {
+      readFor = undefined;
+      if (login() === "key" && !cleared) report(null);
+      cleared ||= login() === "key";
+    },
   };
 }
 
@@ -1220,6 +1263,7 @@ export function startClaudeSession(start: ClaudeSessionStart, cwd: string, sessi
     usage: metering.usage,
     keySource: metering.keySource,
     tasks: holding.tasks,
+    ...planLimitsReads(q, deps, metering.login),
   });
   const done = readToEnd({ q, read: messages.read, input, questions, finish, sessionId: start.sessionId, state });
 

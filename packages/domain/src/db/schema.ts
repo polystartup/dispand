@@ -1,5 +1,5 @@
 import type { RememberedPermissions, RememberOffer } from "../agents/remember.ts";
-import type { Answer, QuestionPayload, SessionToolPermissions, ToolArg } from "@dispand/runner-protocol";
+import type { Answer, PlanLimits, QuestionPayload, SessionToolPermissions, ToolArg } from "@dispand/runner-protocol";
 import type { NoticeAnswer, NoticePayload } from "../spending/items.ts";
 import type { CloudEvent, RecordToolResult, ToolMessageResult } from "../messages/record-result.ts";
 import type { ChatItem } from "../cloud/model-client.ts";
@@ -235,6 +235,8 @@ export const runners = pgTable(
       .default({}),
     // The MCP servers in the runner's own config, by name, from its last `hello`.
     tools: jsonb("tools").$type<string[]>().notNull().default([]),
+    // Each CLI's plan limits as the runner last reported them (`plan.limits`), with when they came: the machine's own login's.
+    planLimits: jsonb("plan_limits").$type<Partial<Record<"claude-code" | "codex", PlanLimits & { reportedAt: string }>>>().notNull().default({}),
     // The runner protocol it last connected with (or was refused for); null if it never connected.
     protocolVersion: integer("protocol_version"),
     // Highest event seq the hub has handled and acked.

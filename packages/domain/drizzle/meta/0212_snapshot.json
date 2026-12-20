@@ -1,6 +1,6 @@
 {
-  "id": "1beae5a6-3779-41ad-bee0-f9c12fb9ff6f",
-  "prevId": "7cdbd923-6bac-45f7-bf67-6b53ee26d258",
+  "id": "1cae7c86-59b3-4f39-a913-4d97fe711026",
+  "prevId": "5e18b9d2-547f-47e9-af9d-fc43997bbcbb",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -6339,6 +6339,13 @@
           "primaryKey": false,
           "notNull": true,
           "default": "'[]'::jsonb"
+        },
+        "plan_limits": {
+          "name": "plan_limits",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::jsonb"
         },
         "protocol_version": {
           "name": "protocol_version",

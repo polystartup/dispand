@@ -722,6 +722,7 @@ export class RunnerHub {
     if (msg.type === "hello") await this.hello(conn, msg);
     else if (msg.type === "subscription.enroll") await this.enroll(conn, msg);
     else if (msg.type === "grant.check") await (personalSwitch.on ? this.checkGrant(conn, msg) : this.refusePersonal(conn, msg));
+    else if (msg.type === "plan.limits") await this.planLimits(conn, msg);
     else if ("requestId" in msg) await this.reply(conn, msg);
     else await this.event(conn, state, msg);
     await this.catchUp(conn, state);
@@ -742,6 +743,14 @@ export class RunnerHub {
     const ttlMs = await checkGrant(this.db, conn.runnerId, msg.grantId);
     emitLog("runners", "info", "personal grant checked", { "dispand.runner.id": conn.runnerId, "dispand.result": ttlMs ? "ok" : "denied" });
     if (conn.ws.readyState === WebSocket.OPEN) await this.write(conn.ws, { type: "grant.checked", askId: msg.askId, ...(ttlMs ? { ttlMs } : {}) });
+  }
+
+  /** A CLI's plan limits after a turn: the latest replaces what came before, stamped as it arrives; none (a key login) clears them. */
+  private async planLimits(conn: Connection, msg: Extract<RunnerToServer, { type: "plan.limits" }>) {
+    const planLimits = msg.limits
+      ? sql`${runners.planLimits} || ${JSON.stringify({ [msg.harness]: { ...msg.limits, reportedAt: new Date().toISOString() } })}::jsonb`
+      : sql`${runners.planLimits} - ${msg.harness}::text`;
+    await this.db.update(runners).set({ planLimits }).where(eq(runners.id, conn.runnerId));
   }
 
   /** The runner confirms an enrollment challenge (`subscriptions.ts`): one reply, the same error whatever bound nothing. */
