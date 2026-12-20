@@ -15,7 +15,8 @@ function terminal() {
 test("a key typed hidden: raw mode on then off, erased characters gone, nothing echoed", async () => {
   const t = terminal();
   const answer = hiddenInput(t.stdin, t.stdout, "Key: ");
-  t.stdin.write("sk-SENTX\u007fINEL\r");
+  // A mistyped key cleared with Ctrl-U, an arrow key, the paste brackets and a tab: none of them in the key.
+  t.stdin.write("wrong\u0015sk-\u001b[DSENTX\u007f\u001b[200~INEL\u001b[201~\t\r");
   expect(await answer).toBe("sk-SENTINEL");
   expect(t.stdin.modes).toEqual([true, false]);
   expect(t.shown()).toBe("Key: \n");
