@@ -60,15 +60,14 @@ for (const motion of ["no-preference", "reduce"] as const) {
     // The main project's owner and workspace are every spec's: what this one makes, it removes.
     test("a queued message moves in, a quote unfolds, a file settles, an answer folds the question; none replays on load", async ({ page }) => {
       await openApp(page);
-      const created = await rpc<{ runnerId: string; pairingCode: string }>(page, "runners/create", { name: `Motion box (${motion})` });
-      const local = await FakeRunner.pair(page, created.pairingCode);
+      const local = await FakeRunner.pair(page, `Motion box (${motion})`);
       const own = await rpc<{ id: string }>(page, "pages/create", { title: `Motion chat (${motion})` });
       let agentId: string | undefined;
       let harnessId: string | undefined;
       try {
         const harness = await rpc<{ id: string }>(page, "harnesses/create", {
           name: `Motion CLI (${motion})`,
-          runnerId: created.runnerId,
+          runnerId: local.runnerId,
           kind: "claude-code",
           permissionMode: "default",
         });
@@ -172,7 +171,7 @@ for (const motion of ["no-preference", "reduce"] as const) {
         local.close();
         if (agentId) await rpc(page, "agents/delete", { id: agentId }).catch(() => {});
         if (harnessId) await rpc(page, "harnesses/delete", { id: harnessId }).catch(() => {});
-        await rpc(page, "runners/revoke", { runnerId: created.runnerId }).catch(() => {});
+        await rpc(page, "runners/revoke", { runnerId: local.runnerId }).catch(() => {});
         await rpc(page, "pages/delete", { id: own.id }).catch(() => {});
       }
     });
