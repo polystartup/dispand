@@ -52,6 +52,11 @@ test("a full window that hasn't reset keeps the limit, whatever other window res
   expect(screen.getByText(/^Plan:/).textContent).toMatch(/^Plan: Limit reached · /);
 });
 
+test("a refusal without windows says only that, with no stray separator", () => {
+  line({ windows: [], reached: true, reportedAt: new Date(NOW).toISOString() });
+  expect(screen.getByText(/^Plan:/).textContent).toBe("Plan: Limit reached");
+});
+
 test("a reset since the report replaces the old percent, and an old report says its age", () => {
   line({
     windows: [{ minutes: 300, usedPercent: 100, resetsAt: NOW - HOUR }],

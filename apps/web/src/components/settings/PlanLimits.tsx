@@ -75,17 +75,20 @@ export function PlanLimitsLine({ runner, kind }: { runner?: Runner; kind: CliKin
   const text = usePlanText();
   const report = runner?.planLimits[kind];
   if (!report || (report.windows.length === 0 && !text.reached(report))) return null;
-  const age = text.age(report);
+  const reached = text.reached(report);
+  // Only the parts there are, so no separator stands alone (a refusal without windows, a fresh report).
+  const parts = [
+    ...report.windows.map((w) => {
+      const shown = text.window(w);
+      return `${shown.name} ${shown.text}`;
+    }),
+    text.age(report),
+  ].filter((part) => part !== undefined);
   return (
     <p className="px-5 pb-4 text-[13px] text-muted">
-      {t("planLimits.label")} {text.reached(report) && <span className="font-medium text-danger">{t("planLimits.reached")} · </span>}
-      {report.windows
-        .map((w) => {
-          const shown = text.window(w);
-          return `${shown.name} ${shown.text}`;
-        })
-        .join(" · ")}
-      {age && ` · ${age}`}
+      {t("planLimits.label")} {reached && <span className="font-medium text-danger">{t("planLimits.reached")}</span>}
+      {reached && parts.length > 0 && " · "}
+      {parts.join(" · ")}
     </p>
   );
 }
