@@ -159,6 +159,17 @@ html:has([data-fills-screen]) {
   }
 }
 
+/* A save's check draws itself once, from its short stroke, beside "Saved" (ui/save.tsx). Reduced motion: drawn at once (tokens.css). */
+[data-draw] path {
+  stroke-dasharray: 24;
+  animation: draw 170ms ease-out backwards;
+}
+@keyframes draw {
+  from {
+    stroke-dashoffset: -24;
+  }
+}
+
 /* React Flow on the shell's tokens, in light and dark. */
 .react-flow {
   --xy-background-color: transparent;
