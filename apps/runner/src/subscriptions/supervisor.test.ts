@@ -209,7 +209,7 @@ test("a provider identity change is reported and confirms no enrollment", async 
     queueMicrotask(() => subs.enrolled({ type: "subscription.enrolled", askId: msg.askId, error: "the identity doesn't match the enrollment" }));
     return true;
   });
-  expect(await answer).toEqual({ ok: false, message: "Dispand bound nothing: the identity doesn't match the enrollment" });
+  expect(await answer).toEqual({ ok: false, message: "Dispand bound nothing: the identity doesn't match the enrollment", spent: true });
   // The enrollment carries the identity signed in now, never the earlier one.
   expect(sent).toEqual([expect.objectContaining({ type: "subscription.enroll", harness: "codex", identity: after[0]!.identity })]);
   expect(JSON.stringify(sent)).not.toContain(before);

@@ -7,7 +7,8 @@ import { join } from "node:path";
 import { subscriptionsDir } from "./supervisor.ts";
 
 export type Ask = { harness: string; challenge: string };
-export type Answer = { ok: boolean; message: string };
+/** `spent`: Dispand answered the challenge (or it was none), so it won't serve again. */
+export type Answer = { ok: boolean; message: string; spent?: boolean };
 
 export function controlSocket(configDir: string): string {
   return join(subscriptionsDir(configDir), "control.sock");

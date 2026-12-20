@@ -424,7 +424,7 @@ test("the bare install reports no subscription and refuses `enroll`: personal su
       (err: { stderr: string }) => err.stderr,
     );
     expect(refused).toContain("only in the container runner under gVisor");
-    // The challenge pairing stored is dropped once refused: the next `enroll` asks for a fresh one.
+    // The challenge pairing stored stays when it never reached Dispand, to try again (it goes once Dispand answers it: `spent`).
     await writeFile(join(base, "config", "enrollment-challenge"), challenge, { mode: 0o600 });
     const storedRefused = await promisify(execFile)(process.execPath, [resolve("src/main.ts"), "enroll", "--config", join(base, "config"), "codex"], {
       cwd: base,
@@ -434,7 +434,7 @@ test("the bare install reports no subscription and refuses `enroll`: personal su
       (err: { stderr: string }) => err.stderr,
     );
     expect(storedRefused).toContain("only in the container runner under gVisor");
-    expect(existsSync(join(base, "config", "enrollment-challenge"))).toBe(false);
+    expect(existsSync(join(base, "config", "enrollment-challenge"))).toBe(true);
     expect(received.map((r) => parseRunnerMessage(r).type)).not.toContain("subscription.enroll");
   } finally {
     runner.kill("SIGTERM");

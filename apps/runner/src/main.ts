@@ -381,8 +381,9 @@ async function enroll(args: string[]) {
   } catch {
     fail("can't reach the running runner: start it (`dispand-runner run`) and try again");
   }
-  // Spent once confirmed; once refused too (expired, or another person's), so the next try asks for a fresh one.
-  rmSync(stored, { force: true });
+  // Spent once Dispand answered it, bound or refused (expired, another person's): the next try asks for a fresh
+  // one. Kept when it never reached Dispand (not signed in yet, not connected), to try again.
+  if (answer.ok || answer.spent) rmSync(stored, { force: true });
   if (!answer.ok) fail(answer.message);
   console.log(answer.message);
 }
