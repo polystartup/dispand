@@ -85,7 +85,10 @@ body::before,
    as their color, under an opaque paper layer that hides it. The theme-color tags (routes/__root.tsx) hold the same. */
 :root {
   --sky-top: light-dark(#f0ebc8, #403d30);
-  background-color: var(--sky-top);
+}
+/* On body, not html, so it still reaches the canvas, under the sky (body::before). */
+body {
+  background: var(--sky-top);
 }
 
 /* iOS 26 home-screen apps start with a layout viewport short by the status bar: let the page claim the whole screen. */
