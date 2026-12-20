@@ -13,21 +13,25 @@ export const ENROLLMENT_CHALLENGE = "enrollment-challenge";
 
 /** Why pairing stopped, said to the operator. */
 export class PairStop extends Error {}
+const raise = (message: string): never => {
+  throw new PairStop(message);
+};
 
 /**
  * `pair`: asks the server to pair this machine, holding a secret it never shows, and says the link
  * where a manager approves it; then waits, collecting with the secret, until it is approved (the
- * token is written), refused or expired. Throws `PairStop` with what to tell the operator.
+ * token is written), refused or expired. Stops with what to tell the operator: `o.stop`, else throws `PairStop`.
  */
 export async function pairCommand(
   args: string[],
-  o: { usage: string; ownImage: () => Promise<string | undefined>; log: (line: string) => void; every?: number },
+  o: { usage: string; ownImage: () => Promise<string | undefined>; log: (line: string) => void; every?: number; stop?: (message: string) => never },
 ): Promise<void> {
+  const stop: (message: string) => never = o.stop ?? raise;
   const { values } = parseArgs({
     args,
     options: { config: { type: "string" }, server: { type: "string" }, root: { type: "string", multiple: true } },
   });
-  if (!values.server || !values.root?.length) throw new PairStop(o.usage);
+  if (!values.server || !values.root?.length) stop(o.usage);
   const dir = values.config ? resolve(values.config) : configDir();
   let server: string;
   let pairing: ReturnType<typeof preparePairing>;
@@ -36,7 +40,7 @@ export async function pairCommand(
     // Every local check first: an approval is collected once, so nothing else may fail after it.
     pairing = preparePairing(dir, { server, roots: values.root.map((root) => resolve(root)), ...keptConfig(dir) });
   } catch (err) {
-    throw new PairStop((err as Error).message);
+    stop((err as Error).message);
   }
   const machine = {
     name: (process.env.DISPAND_MACHINE_NAME || hostname()).slice(0, 100),
@@ -68,7 +72,7 @@ type Paired = { runnerId: string; token: string; image: string; enrollmentChalle
 /**
  * Asks `server` to pair this machine, holding a secret it never shows, and says the link where a manager
  * approves it; then collects with the secret every `every` ms until it is approved (the token is
- * committed), refused or expired. Throws `PairStop` with what to tell the operator, after `pairing.abort()`.
+ * committed), refused or expired. Stops as `pairCommand` does, after `pairing.abort()`.
  */
 export async function requestAndCollect(o: {
   server: string;
@@ -78,10 +82,11 @@ export async function requestAndCollect(o: {
   ownImage: () => Promise<string | undefined>;
   log: (line: string) => void;
   every?: number;
+  stop?: (message: string) => never;
 }): Promise<void> {
   const stop = (message: string): never => {
     o.pairing.abort();
-    throw new PairStop(message);
+    return (o.stop ?? raise)(message);
   };
   const secret = randomBytes(32).toString("base64url");
   const post = async (path: string, body: unknown) => {

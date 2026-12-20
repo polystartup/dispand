@@ -54,6 +54,20 @@ test("past the requests one address may have waiting, a sixth is a 429", async (
   expect(await refused.json()).toEqual({ error: "Too many pending requests, try again later" });
 });
 
+test("a database error is not taken for a full queue: it propagates", async () => {
+  const broken = new Error("db down");
+  // A database whose every call fails.
+  const db = new Proxy(
+    {},
+    {
+      get: () => () => {
+        throw broken;
+      },
+    },
+  ) as Parameters<typeof handlePair>[1];
+  await expect(handlePair(json("/runner/pair", { secret: SECRET, machine: MACHINE }), db, SERVER)).rejects.toBe(broken);
+});
+
 test("an 8 MiB chunked body is refused with 413 without being read whole", async () => {
   const { db } = await ownerContext();
   let pulled = 0;

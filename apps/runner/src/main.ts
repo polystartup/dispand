@@ -26,7 +26,7 @@ import { NativePlugins } from "./plugins.ts";
 import { prepareSkillshare } from "./skillshare.ts";
 import { shutdown } from "./shutdown.ts";
 import { writeDurable } from "./durable.ts";
-import { ENROLLMENT_CHALLENGE, PairStop, pairCommand } from "./pair.ts";
+import { ENROLLMENT_CHALLENGE, pairCommand } from "./pair.ts";
 import { refuseLaunch, workerImage } from "./image-gate.ts";
 import { ensureClaudeCode } from "./claude-code.ts";
 import { detectRuntime, type Launch, Sandbox } from "./sandbox/worker.ts";
@@ -115,13 +115,8 @@ async function ownImage(): Promise<string | undefined> {
  * token is written), refused or expired.
  */
 async function pair(args: string[]) {
-  try {
-    // The lines logged hold only what `pair.ts` checked: a code of its pattern, our registry's image.
-    await pairCommand(args, { usage: USAGE, ownImage, log: (line) => console.log(line) }); // NOSONAR
-  } catch (err) {
-    if (err instanceof PairStop) fail(err.message);
-    throw err;
-  }
+  // The lines logged hold only what `pair.ts` checked: a code of its pattern, our registry's image.
+  await pairCommand(args, { usage: USAGE, ownImage, log: (line) => console.log(line), stop: fail }); // NOSONAR
 }
 
 /**
