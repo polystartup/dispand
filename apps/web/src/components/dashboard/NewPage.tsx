@@ -5,6 +5,7 @@ import { useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
+import { SaveButton } from "@/components/ui/save";
 import { cn } from "@/lib/utils";
 import { orpc } from "../../lib/api.ts";
 
@@ -54,9 +55,9 @@ export function NewPage({ className }: { className?: string }) {
           onKeyDown={(e) => e.key === "Escape" && cancel()}
           className="min-h-11 w-full rounded-lg bg-surface px-3 text-[14px] ring-1 ring-line sm:w-auto sm:min-w-48 sm:flex-1"
         />
-        <Button type="submit" disabled={title.trim() === "" || create.isPending}>
+        <SaveButton pending={create.isPending} disabled={title.trim() === ""}>
           {t("pages.create")}
-        </Button>
+        </SaveButton>
         <Button type="button" variant="outline" disabled={create.isPending} onClick={cancel}>
           {t("common:actions.cancel")}
         </Button>

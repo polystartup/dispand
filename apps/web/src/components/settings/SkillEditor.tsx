@@ -3,6 +3,7 @@ import { X } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
+import { SaveButton } from "@/components/ui/save";
 import { Input } from "@/components/ui/input";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Textarea } from "@/components/ui/textarea";
@@ -235,9 +236,9 @@ function SkillForm({ pkg, onClose }: { pkg?: Details; onClose: () => void }) {
         </p>
       )}
       <div className="flex items-center gap-2 pt-1">
-        <Button type="submit" disabled={busy || !name.trim() || !description.trim()}>
+        <SaveButton pending={busy} disabled={busy || !name.trim() || !description.trim()}>
           {pkg ? t("editor.save") : t("editor.create")}
-        </Button>
+        </SaveButton>
         <Button type="button" variant="ghost" onClick={onClose}>
           {t("editor.cancel")}
         </Button>

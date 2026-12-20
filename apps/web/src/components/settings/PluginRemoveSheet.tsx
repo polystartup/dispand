@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
+import { SaveButton } from "@/components/ui/save";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { api, orpc } from "../../lib/api.ts";
 import { refusal } from "../../lib/refusal.ts";
@@ -135,9 +136,9 @@ function RemoveForm({ id, preview, onClose }: { id: string; preview: Preview; on
         </p>
       )}
       <div className="flex gap-2">
-        <Button type="submit" disabled={busy || harnesses.isPending || runners.isPending || targets.some((n) => n.loading)}>
+        <SaveButton pending={busy} disabled={busy || harnesses.isPending || runners.isPending || targets.some((n) => n.loading)}>
           {busy ? t("remove.removing") : t("remove.submit")}
-        </Button>
+        </SaveButton>
         <Button type="button" variant="ghost" disabled={busy} onClick={onClose}>
           {t("remove.cancel")}
         </Button>

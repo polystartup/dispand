@@ -1,7 +1,7 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { type KeyboardEvent, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Button } from "@/components/ui/button";
+import { SaveButton } from "@/components/ui/save";
 import { api, orpc } from "../../lib/api.ts";
 import { useFormat } from "../../lib/format.ts";
 import { refusal } from "../../lib/refusal.ts";
@@ -293,9 +293,9 @@ function Fields({ subject, name, read, onOutcome }: { subject: SpendingSubject; 
         </div>
       )}
       {!valid && <p className="text-[13px] text-danger">{t("spending:workspace.invalidAmount", { max: format.money.limit(MAX_CENTS) })}</p>}
-      <Button type="button" variant="outline" disabled={!ready} onClick={() => save.mutate()}>
+      <SaveButton type="button" pending={save.isPending} variant="outline" disabled={!ready} onClick={() => save.mutate()}>
         {t("spending.save")}
-      </Button>
+      </SaveButton>
     </div>
   );
 }

@@ -1,7 +1,7 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Button } from "@/components/ui/button";
+import { SaveButton } from "@/components/ui/save";
 import { Input } from "@/components/ui/input";
 import { orpc } from "../../lib/api.ts";
 import { useFormat } from "../../lib/format.ts";
@@ -99,18 +99,13 @@ export function DataRetention() {
           </p>
         </div>
         <div>
-          <Button type="submit" variant="outline" disabled={!changed || save.isPending}>
+          <SaveButton mutation={save} variant="outline" disabled={!changed}>
             {t("dataRetention.save")}
-          </Button>
+          </SaveButton>
         </div>
         {!valid && (
           <p role="alert" className="text-[13px] text-danger">
             {t("dataRetention.range", { min: format.number(1), max: format.number(MAX_DAYS) })}
-          </p>
-        )}
-        {save.error && (
-          <p role="alert" className="text-[13px] text-danger">
-            {save.error.message}
           </p>
         )}
       </form>

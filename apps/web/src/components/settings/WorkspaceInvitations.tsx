@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
+import { SaveButton } from "@/components/ui/save";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { api, orpc } from "../../lib/api.ts";
@@ -234,20 +235,15 @@ function InviteForm({ scope, names, choices, pending, onCreated }: InviteProps) 
             </select>
           </FormField>
         )}
-        {invite.error && (
-          <p role="alert" className="text-sm text-danger">
-            {refusal(invite.error, t("invitations.createFailed"))}
-          </p>
-        )}
         <div className="flex justify-end gap-2">
           <DialogClose asChild>
             <Button type="button" variant="outline">
               {t(invite.isPending ? "invitations.discard" : "common:actions.cancel")}
             </Button>
           </DialogClose>
-          <Button type="submit" disabled={invite.isPending || (choices && !picked.length)}>
+          <SaveButton mutation={invite} errorText={t("invitations.createFailed")} disabled={choices && !picked.length}>
             {t("invitations.create")}
-          </Button>
+          </SaveButton>
         </div>
       </form>
     </DialogContent>

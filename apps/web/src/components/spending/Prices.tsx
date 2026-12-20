@@ -3,6 +3,7 @@ import { RadioGroup } from "radix-ui";
 import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
+import { SaveButton } from "@/components/ui/save";
 import { Dialog, DialogClose, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { api, orpc } from "../../lib/api.ts";
 import { choiceOf, parseMicros, type PriceChoice, priceInput, type SavedPrice } from "../settings/HarnessPrice.tsx";
@@ -189,20 +190,13 @@ function PriceEditor({ harness, price, onDone, onClosed }: { harness: Harness; p
             {t("harnesses:cloud.invalidPrice")}
           </p>
         )}
-        {save.error && (
-          <p role="alert" className="text-[13px] text-danger">
-            {save.error.message}
-          </p>
-        )}
         <div className="flex justify-end gap-2">
           <DialogClose asChild>
             <Button type="button" variant="outline">
               {t("prices.cancel")}
             </Button>
           </DialogClose>
-          <Button type="submit" disabled={save.isPending}>
-            {t("prices.save")}
-          </Button>
+          <SaveButton mutation={save}>{t("prices.save")}</SaveButton>
         </div>
       </form>
     </DialogContent>

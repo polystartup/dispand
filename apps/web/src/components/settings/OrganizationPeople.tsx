@@ -2,6 +2,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
+import { SaveButton } from "@/components/ui/save";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { orpc, type api } from "../../lib/api.ts";
 import { List } from "./parts.tsx";
@@ -252,15 +253,15 @@ function MemberRow({
                 <option value="member">{t("people.role.member")}</option>
                 <option value="manager">{t("people.role.manager")}</option>
               </select>
-              <Button
-                type="submit"
+              <SaveButton
+                pending={busy}
                 size="sm"
                 variant="outline"
                 disabled={busy || !picked}
                 aria-label={t("organizationPeople.addPerson", { name: person.name })}
               >
                 {t("organizationPeople.add")}
-              </Button>
+              </SaveButton>
             </form>
           )}
         </>

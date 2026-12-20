@@ -3,7 +3,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { Plus } from "lucide-react";
 import { type SubmitEvent, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Button } from "@/components/ui/button";
+import { SaveButton } from "@/components/ui/save";
 import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { orpc } from "../../lib/api.ts";
@@ -114,14 +114,9 @@ export function NewFieldPopover({ tableId, onCreated }: { tableId: string; onCre
               </select>
             </label>
           )}
-          {create.error && (
-            <p role="alert" className="text-[13px] text-danger">
-              {create.error.message}
-            </p>
-          )}
-          <Button type="submit" disabled={create.isPending || name.trim() === "" || (type === "reference" && target === "")}>
+          <SaveButton mutation={create} disabled={name.trim() === "" || (type === "reference" && target === "")}>
             {t("newField.submit")}
-          </Button>
+          </SaveButton>
         </form>
       </PopoverContent>
     </Popover>

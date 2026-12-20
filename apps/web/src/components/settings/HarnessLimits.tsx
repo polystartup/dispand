@@ -1,7 +1,7 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Button } from "@/components/ui/button";
+import { SaveButton } from "@/components/ui/save";
 import { Input } from "@/components/ui/input";
 import { orpc } from "../../lib/api.ts";
 import { useFormat } from "../../lib/format.ts";
@@ -54,9 +54,9 @@ function LimitRow({ limit, manages }: { limit: Limit; manages: boolean }) {
             aria-invalid={!valid}
             className="w-20"
           />
-          <Button type="submit" variant="outline" disabled={!valid || n === limit.maxWorking || save.isPending}>
+          <SaveButton mutation={save} variant="outline" disabled={!valid || n === limit.maxWorking}>
             {t("limits.save")}
-          </Button>
+          </SaveButton>
         </form>
       ) : (
         <span className="text-[13px] text-muted">{t("limits.max", { max: limit.maxWorking })}</span>
@@ -64,11 +64,6 @@ function LimitRow({ limit, manages }: { limit: Limit; manages: boolean }) {
       {!valid && (
         <p role="alert" className="w-full text-[13px] text-danger">
           {t("checkpoint.range", { min: format.number(1), max: format.number(100) })}
-        </p>
-      )}
-      {save.error && (
-        <p role="alert" className="w-full text-[13px] text-danger">
-          {save.error.message}
         </p>
       )}
     </li>

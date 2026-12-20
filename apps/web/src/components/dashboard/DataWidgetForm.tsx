@@ -4,7 +4,7 @@ import { MAX_WIDGET_FIELDS } from "@dispand/domain/pages/config";
 import { useQuery } from "@tanstack/react-query";
 import { type SubmitEvent, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
-import { Button } from "@/components/ui/button";
+import { SaveButton } from "@/components/ui/save";
 import { orpc } from "../../lib/api.ts";
 import { selectClass } from "../data/NewFieldPopover.tsx";
 
@@ -144,9 +144,9 @@ export function DataWidgetForm({ kind, initial, submitLabel, pending, error, onS
           {error}
         </p>
       )}
-      <Button type="submit" disabled={pending || !table.data || count === 0}>
+      <SaveButton pending={pending} disabled={!table.data || count === 0}>
         {submitLabel}
-      </Button>
+      </SaveButton>
     </form>
   );
 }

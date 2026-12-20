@@ -57,7 +57,7 @@ test("a member reads an organization without a files limit as unlimited, not as 
 
 test("a limit above what the server allows is sent, and the server's reason is shown", async () => {
   fake.workspace.filesLimit.mockResolvedValue({ mib: 10_240 });
-  fake.workspace.setFilesLimit.mockRejectedValue(new Error("The files limit is at most 10240 MiB."));
+  fake.workspace.setFilesLimit.mockRejectedValue(Object.assign(new Error("The files limit is at most 10240 MiB."), { code: "BAD_REQUEST" }));
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
       <FilesLimitSetting owns />
