@@ -13,12 +13,17 @@
       ],
       "ignoreFiles": ["telemetry-requests.d.mts"],
       "ignoreDependencies": ["@dispand/runner"],
-      "ignoreIssues": { "src/components/ui/**": ["exports"] }
+      "ignoreIssues": {
+        "src/components/ui/**": ["exports"]
+      }
     },
     "apps/runner": {
       "entry": ["src/main.ts", "src/fixtures/{echo-mcp,fake-codex}.ts", "test/sandbox/{egress,model}-double.mjs"],
       "project": ["**/*.{js,mjs,cjs,jsx,ts,tsx,mts,cts}", "!src/codex/protocol/**"],
       "ignoreBinaries": ["codex"]
+    },
+    "apps/cli": {
+      "entry": ["src/main.ts"]
     }
   }
 }

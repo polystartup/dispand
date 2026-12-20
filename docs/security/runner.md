@@ -18,6 +18,16 @@
   only a manager approves, never a member or a Job, and a runner approved by mistake is revoked like any
   other. The runner keeps the image tag only when it names `ghcr.io/polystartup/dispand-runner`, and
   runs nothing from it: it only says when its own container runs another image.
+- **`npx dispand runner` runs the setup script it was released with, and the key never goes through
+  Dispand.** It runs on the person's Mac with their rights: it makes a local VM (Tart or Multipass,
+  installed with Homebrew only after they say yes) and runs in it, as root, the `cloud-init.sh`
+  bundled into that release of the package, never a script fetched at run time. The images it starts
+  from are tags, not digests (Tart's Ubuntu image, the runner image the script names), like the manual
+  setup's. It takes only an `https://` server address. The approval page it opens is built from that address and the code, never from a
+  link the server printed, so a server can't send the browser elsewhere. The provider key is typed
+  hidden and goes to the runner in the VM on the VM tool's own exec, on stdin (never argv), and
+  never to Dispand. The package is published to npm from CI with provenance (trusted publishing,
+  no stored token).
 - **Runners authenticate with a revocable token**, never a session. The token (32 random
   bytes) is shown once to the runner and stored as SHA-256. Every request body is capped at 1 MiB by the production server (11 MiB for
   `files.upload`, `files.hold`, `skills.create` and `skills.update`, and up to 20 files of 10 MiB in base64 for `/mcp/job/files`; a chunked body without a length is refused with 411). A runner is bound to its workspace before pairing.
