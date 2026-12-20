@@ -131,3 +131,43 @@ test("removing a pending upload does not resurrect it when the server finishes",
   expect(screen.queryByRole("img")).toBeNull();
   expect(screen.queryByRole("button", { name: "Remove this file" })).toBeNull();
 });
+
+test("a file added in the composer settles in and only its upload label goes once ready; a file given back with a draft shows as it is", async () => {
+  let resolve!: (held: { id: string; image: boolean }) => void;
+  const user = mount(() => new Promise((done) => (resolve = done)));
+  await user.click(screen.getByRole("button", { name: "Attach" }));
+  expect(await screen.findByRole("status")).toBeTruthy();
+  const tile = () => screen.getByRole("button", { name: "Remove this file" }).parentElement!;
+  expect(tile().className).toContain("animate-in");
+  resolve({ id: "att_ready", image: false });
+  await waitFor(() => expect(screen.queryByRole("status")).toBeNull());
+  expect(tile()).toBeTruthy();
+  cleanup();
+
+  function GivenBack() {
+    const runtime = useExternalStoreRuntime<ThreadMessageLike>({
+      convertMessage: (message) => message,
+      messages: [],
+      onNew: async () => {},
+      adapters: { attachments: heldAttachments(async () => ({ id: "unused", image: false })) },
+    });
+    return (
+      <AssistantRuntimeProvider runtime={runtime}>
+        <button
+          onClick={() => void runtime.thread.composer.addAttachment({ id: "att_back", type: "file", name: "back.txt", contentType: "text/plain", content: [] })}
+        >
+          Give back
+        </button>
+        <ComposerPrimitive.Attachments>{() => <ComposerAttachment />}</ComposerPrimitive.Attachments>
+      </AssistantRuntimeProvider>
+    );
+  }
+  render(
+    <I18nextProvider i18n={createI18n("en")}>
+      <GivenBack />
+    </I18nextProvider>,
+  );
+  await userEvent.setup().click(screen.getByRole("button", { name: "Give back" }));
+  expect(tile().className).not.toContain("animate-in");
+  expect(screen.queryByRole("status")).toBeNull();
+});

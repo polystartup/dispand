@@ -167,6 +167,24 @@ test("a question of the chat is answered in place through questions.answer, and 
   expect(screen.queryByText("Who is it for?")).toBeNull();
 });
 
+test("a question answered while shown folds into its line; answered before the chat opened, only its line shows; a failed send keeps the form", async () => {
+  const answered = question("q1", 1, { status: "answered", answer: { kind: "choice", answers: { "Who is it for?": "Me" } } });
+  const { user, update } = mount(run([], [question("q1", 1)]));
+  update(run([], [answered]));
+  expect(screen.getByText("You answered Me").className).toContain("animate-in");
+  cleanup();
+  mount(run([], [answered]));
+  expect(screen.getByText("You answered Me").className).not.toContain("animate-in");
+  expect(screen.queryByRole("radio")).toBeNull();
+  cleanup();
+  fake.questions.answer.mockRejectedValue(new Error("The runner is offline"));
+  mount(run([], [question("q1", 1)]));
+  await user.click(screen.getByRole("radio", { name: /Me/ }));
+  await user.click(screen.getByRole("button", { name: "Send answer" }));
+  expect(await screen.findByText("The runner is offline")).toBeTruthy();
+  expect(screen.getByRole("radio", { name: /Me/ })).toBeTruthy();
+});
+
 test("a question answered elsewhere first says so instead of taking a second answer", async () => {
   fake.questions.answer.mockRejectedValue(Object.assign(new Error("This question is no longer waiting for an answer"), { code: "CONFLICT" }));
   const { user } = mount(run([], [question("q1", 1)]));

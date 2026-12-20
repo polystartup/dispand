@@ -1,6 +1,6 @@
-import { AuiIf, ComposerPrimitive, QueueItemPrimitive, useAuiState } from "@assistant-ui/react";
+import { AuiIf, ComposerPrimitive, QueueItemPrimitive, useAuiEvent, useAuiState } from "@assistant-ui/react";
 import { Clock, CircleAlert, Pencil, SendHorizontal, X } from "lucide-react";
-import { useState } from "react";
+import { type RefObject, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { useStored } from "@/lib/message";
@@ -20,16 +20,21 @@ type Props = {
 /** The messages waiting for the agent's turn to end, above the composer: each can be edited or removed until it goes. */
 export function QueuedMessages(props: Props) {
   const { t } = useTranslation("chat");
+  // Once the reader sends here, what joins the queue moves in; what was queued before is just there.
+  const sent = useRef(false);
+  useAuiEvent("composer.send", () => {
+    sent.current = true;
+  });
   return (
     <AuiIf condition={(s) => s.composer.queue.length > 0}>
       <div role="list" aria-label={t("queuedMessages")} className="mx-auto mb-2 flex max-h-48 w-full max-w-3xl flex-col gap-1.5 overflow-y-auto">
-        <ComposerPrimitive.Queue>{() => <QueuedMessage {...props} />}</ComposerPrimitive.Queue>
+        <ComposerPrimitive.Queue>{() => <QueuedMessage {...props} sent={sent} />}</ComposerPrimitive.Queue>
       </div>
     </AuiIf>
   );
 }
 
-function QueuedMessage({ queued, onEdit, steering }: Props) {
+function QueuedMessage({ queued, onEdit, steering, sent }: Props & { sent: RefObject<boolean> }) {
   const { t } = useTranslation("chat");
   const stored = useStored();
   const id = useAuiState((s) => s.queueItem.id);
@@ -43,6 +48,7 @@ function QueuedMessage({ queued, onEdit, steering }: Props) {
   const failed = item?.state === "failed";
   const [draft, setDraft] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [moves] = useState(sent.current);
   async function save() {
     if (draft === null || !draft.trim()) return;
     setSaving(true);
@@ -51,7 +57,10 @@ function QueuedMessage({ queued, onEdit, steering }: Props) {
     if (saved) setDraft(null);
   }
   return (
-    <div role="listitem" className="flex flex-wrap items-start gap-2 rounded-xl bg-hover px-3 py-2 text-sm">
+    <div
+      role="listitem"
+      className={`flex flex-wrap items-start gap-2 rounded-xl bg-hover px-3 py-2 text-sm ${moves ? "animate-in fade-in-0 slide-in-from-bottom-3 duration-240 ease-out" : ""}`}
+    >
       {failed ? (
         <CircleAlert size={16} className="mt-0.5 shrink-0 text-danger" aria-hidden />
       ) : (
