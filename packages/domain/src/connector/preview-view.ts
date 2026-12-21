@@ -49,13 +49,11 @@ const RUNS = { cli: "Runs on your computer through Claude Code or Codex", cloud:
 export const stemPrompt = (draft: SetupDraft) =>
   `Deploy this ${draft.business} setup in this workspace, under the business name "${draft.business}". The draft, as JSON:\n\n${JSON.stringify(draft)}`;
 
-/** What an item makes, by name: its own, or for an item about another, that one's. */
+/** What an item makes, by name: its own, a catalog entry's, or else its tool's. */
 function subjectOf(items: ProposalItem[], index: number): string {
   const input = (items[index]!.input ?? {}) as Record<string, unknown>;
   if (typeof input.name === "string") return input.name;
-  if (typeof input.catalogId === "string") return catalogName(input.catalogId);
-  const ref = input.id as { $item?: unknown } | undefined;
-  return typeof ref?.$item === "number" ? subjectOf(items, ref.$item) : items[index]!.tool;
+  return typeof input.catalogId === "string" ? catalogName(input.catalogId) : items[index]!.tool;
 }
 
 /** The view's content for a checked draft and the items it maps to. */
@@ -70,7 +68,7 @@ export function setupView(draft: SetupDraft, items: ProposalItem[], connectUrl: 
     const c = t.config;
     if (c.kind === "schedule") return `${starts} on the schedule “${c.cron}” (${c.timezone}).`;
     if (c.kind === "primitive")
-      return `${starts} when a ${c.table} row is ${c.operations.join(" or ")}${c.fields && c.operations.includes("updated") ? `; an update counts only when it changes ${c.fields.join(", ")}` : ""}.`;
+      return `${starts} when a row of ${c.table} is ${c.operations.join(" or ")}${c.fields && c.operations.includes("updated") ? `; an update counts only when it changes ${c.fields.join(", ")}` : ""}.`;
     if (c.kind === "poll") return `${starts} when ${c.catalog === undefined ? "its tool" : catalogName(c.catalog)} has something new.`;
     if (c.kind === "manual") return `${starts} when someone asks for it.`;
     return `${starts}.`;
