@@ -277,6 +277,11 @@ Status: Prototype
     workspace can reach the directory. A skill any scanner flags, or with fewer than 100 installs, is never offered. What
     the search, a marketplace's list or a plugin's preview returns is outside text: the
     conversation then asks before every change, and works only on a cloud harness for now.
+    An install that sets `DISPAND_VISITOR_SKILL_SEARCH=1` also lets AI hosts search the directory
+    for anyone through `/mcp`'s preview, with at most three queries of four plain words each, from a
+    day's cache when it can, and within half of the directory's requests, so workspaces' own searches
+    keep the rest. That search records nothing and returns only each skill's repository, name, page
+    and numbers, never the directory's text.
     Stem proposes community skills; installing one is a proposal of its own. Its card shows where
     the skill is read from and the commit it installs at, its license, whether it holds scripts, the
     directory's installs and audits as last read, and every file, each opening to its plain text.

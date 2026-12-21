@@ -64,6 +64,7 @@ export { platformToolCaller } from "./platform/cloud.ts";
 export { handleJobMcp } from "./platform/mcp.ts";
 export { handleConnectorMcp } from "./connector/mcp.ts";
 export { memoryRateLimits } from "./connector/limits.ts";
+export { cachedFetch, DirectoryBudget, type DirectoryCache, memoryDirectoryCache } from "./connector/directory.ts";
 export { handleJobToolsMcp } from "./platform/tools-mcp.ts";
 export { handleJobFiles } from "./platform/job-files.ts";
 export { handleRunnerAttachment } from "./runners/attachments.ts";

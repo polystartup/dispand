@@ -53,7 +53,14 @@
   tool's description and the platform skill: words for kinds of work, never a name, a value or
   anything else from the conversation or the workspace), not a check. They go only to the
   directory the server names, read at each call; with it off, the call is refused before the Job
-  is steered. Lookalike letters of different scripts (a Latin and a Cyrillic "a") are not told
+  is steered. Where `DISPAND_VISITOR_SKILL_SEARCH=1` (off unless set), anyone's AI host also searches it
+  through `/mcp` (`directory_search`, `connector/directory.ts`): at most three queries of four words and
+  40 characters, letters (any script, NFKC-normalized), spaces and hyphens only, none invisible, refused
+  before anything is sent otherwise; the same client, filters and fetch; answers kept a day; within a
+  share of the directory's requests (half of what its rate-limit headers say is left, a fixed hourly
+  number without them, nothing during a 429's pause); and only checked fields back (repository, slug,
+  a page built from them, installs, how many scanners passed). It records nothing, so a call bearing a
+  Dispand connection token (`dc_`) is refused before any limit or fetch, to search with `skills_search`. Lookalike letters of different scripts (a Latin and a Cyrillic "a") are not told
   apart in the row: we accept that, as the words are the agent's own and short. The directory's answers are
   parsed to a fixed shape with capped sizes and a capped time; only skills on a GitHub repository
   (`owner/repo`) with at least 100 installs are kept, and a skill any scanner flags (a verdict

@@ -48,6 +48,13 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   No test checks that every procedure has a Zod schema.
 - **The preview tools on `/mcp` read no workspace, write nothing, call no model and fetch nothing**, for anyone, signed in or not;
   every tool call counts against its caller's address, or its vendor's published range, and a limit answers a tool error.
+  The one exception, `directory_search`, fetches only where the install turns it on: a few plain words to the skill
+  directory, within a share of its requests, checked fields back, nothing recorded, a Dispand connection refused first.
+  [`connector/directory.test.ts`](packages/domain/src/connector/directory.test.ts): "an install that doesn't turn the search on sends nothing",
+  "a Dispand connection's bearer is refused before any limit or fetch; any other bearer searches as a visitor",
+  "only a few generic words go out: anything else is refused before a fetch",
+  "the answer holds checked fields only, the fetch sees only the directory's paths, and a day's repeat sends nothing" and
+  "visitors' searches leave workspaces their share: past it, a visitor's search sends nothing while a workspace's goes out".
   [`connector/mcp.test.ts`](packages/domain/src/connector/mcp.test.ts): "an anonymous caller reaches the preview tools, the guide as a prompt and a resource, and nothing else, each tool titled and read-only",
   "every preview tool answers with no database and a fetch that throws", and "the limiter answers a tool error, never a 401, counts a junk bearer, and keeps an address's limit apart from a vendor's range".
 - **The setup preview view opens no channel to the model and loads nothing.** It lists no outside domain, sets every

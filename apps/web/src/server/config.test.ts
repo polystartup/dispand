@@ -24,6 +24,7 @@ test("production loads every setting and turns the rate limit on", () => {
     gitFileUrls: false,
     skillsDirectory: "https://skills.sh",
     connectUrl: "https://app.example/login",
+    visitorSkillSearch: false,
   });
   expect(loadServerConfig({ ...full, PORT: "8080", HOST: "0.0.0.0" }, "production")).toMatchObject({
     port: 8080,
@@ -133,4 +134,10 @@ test("DISPAND_CONNECT_URL is the sign-in page when unset, and an http(s) address
   expect(loadServerConfig({ ...full, DISPAND_CONNECT_URL: "https://example.com/connect" }, "production").connectUrl).toBe("https://example.com/connect");
   expect(() => loadServerConfig({ ...full, DISPAND_CONNECT_URL: "javascript:alert(1)" }, "production")).toThrow("DISPAND_CONNECT_URL");
   expect(() => loadServerConfig({ ...full, DISPAND_CONNECT_URL: "https://user:pass@example.com/" }, "production")).toThrow("DISPAND_CONNECT_URL");
+});
+
+test("DISPAND_VISITOR_SKILL_SEARCH turns the visitors' directory search on only when it is 1", () => {
+  expect(loadServerConfig(full, "production").visitorSkillSearch).toBe(false);
+  expect(loadServerConfig({ ...full, DISPAND_VISITOR_SKILL_SEARCH: "1" }, "production").visitorSkillSearch).toBe(true);
+  expect(loadServerConfig({ ...full, DISPAND_VISITOR_SKILL_SEARCH: "yes" }, "production").visitorSkillSearch).toBe(false);
 });

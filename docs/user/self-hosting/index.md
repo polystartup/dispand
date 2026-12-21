@@ -47,8 +47,9 @@ The app connects out to:
 - `github.com`, for the two built-in plugin marketplaces (`anthropics/claude-plugins-official` and
   `anthropics/skills`), when a manager refreshes one or a plugin is installed or updated from it,
   and the Git addresses and skill sites of the marketplaces and plugins you add;
-- `skills.sh`, the skill directory Stem searches. Set `DISPAND_SKILLS_DIRECTORY=` (empty) in `.env`
-  to turn the search off: see [Environment variables](configuration.md);
+- `skills.sh`, the skill directory Stem searches, and visitors' AI hosts too if you set
+  `DISPAND_VISITOR_SKILL_SEARCH=1`. Set `DISPAND_SKILLS_DIRECTORY=` (empty) in `.env` to turn every
+  search off: see [Environment variables](configuration.md);
 - the model providers of your cloud harnesses (`api.anthropic.com`, `api.openai.com`, or the base
   URL of an OpenAI-compatible server);
 - the tools, MCP servers and OAuth servers you add;

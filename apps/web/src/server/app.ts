@@ -15,6 +15,10 @@ import {
   lockDatabase,
   logError,
   memoryRateLimits,
+  cachedFetch,
+  DirectoryBudget,
+  type DirectoryCache,
+  memoryDirectoryCache,
   openUpgradeNotices,
   ownAddresses,
   platformToolCaller,
@@ -77,6 +81,8 @@ export type App = {
   traceUrl?: string;
   /** The skill directory Stem searches, with the fetch that reaches it; absent when the setting turns it off. */
   skillsDirectory?: SkillsDirectory;
+  /** The skill directory as visitors search it from `/mcp`, and the requests it may send: only where `DISPAND_VISITOR_SKILL_SEARCH` turns it on. */
+  directorySearch?: { dir: SkillsDirectory; budget: DirectoryBudget };
   /** The commit this build was made from, if it recorded one: Settings names the runner image built from it. */
   commit?: string;
   /** The app's public URL: OAuth tools' callback and client metadata document are there. */
@@ -114,6 +120,8 @@ export type BuildOptions = {
   deleteWorkspaces?: boolean;
   /** Where sign-in throttling counts attempts, for processes that share them; by default Better Auth's memory store. */
   rateLimitStorage?: BetterAuthRateLimitStorage;
+  /** Where visitors' directory searches are kept for a day; by default this process's memory. */
+  directoryCache?: DirectoryCache;
   /** Password reset by e-mail, for an edition that sends mail (`AuthOptions.resetEmail`); by default reset requests are refused. */
   resetEmail?: AuthOptions["resetEmail"];
   /** Asked before the engine works on a step's place, for processes that share one database; by default nothing is asked. */
@@ -136,6 +144,23 @@ const globalForApp = globalThis as { __dispandApp?: Promise<App>; __dispandBuilt
  * the push sender, none of them started. `setup: false` turns off first-run setup (another flow creates the people). A database adapter may give Better Auth's tables their own
  * login (`authDb`); by default they are on `db`. Nothing here migrates, recovers or starts a timer.
  */
+/**
+ * The skill directory as Stem searches it, and as visitors do where the install turns that on: one
+ * budget reads every answer's rate-limit headers, so visitors' searches leave workspaces their share.
+ */
+function directories(config: ServerConfig, cache?: DirectoryCache): Pick<App, "skillsDirectory" | "directorySearch"> {
+  if (!config.skillsDirectory) return {};
+  const fetchWith = config.mode === "production" ? guardedFetch(ownAddresses()) : fetch;
+  const budget = new DirectoryBudget();
+  const url = config.skillsDirectory;
+  return {
+    skillsDirectory: { url, fetch: budget.workspaces(fetchWith) },
+    ...(config.visitorSkillSearch
+      ? { directorySearch: { dir: { url, fetch: cachedFetch(budget.anonymous(fetchWith), cache ?? memoryDirectoryCache()) }, budget } }
+      : {}),
+  };
+}
+
 export function buildApp(db: Db, config: ServerConfig, options: BuildOptions = {}): App {
   const authDb = options.authDb ?? db;
   const auth = createAuth(authDb, {
@@ -189,9 +214,7 @@ export function buildApp(db: Db, config: ServerConfig, options: BuildOptions = {
     baseURL: config.baseURL,
     connectUrl: config.connectUrl,
     // Like tool calls, never the app's own addresses in production; no redirect is followed (`plugins/skills-directory.ts`).
-    ...(config.skillsDirectory
-      ? { skillsDirectory: { url: config.skillsDirectory, fetch: config.mode === "production" ? guardedFetch(ownAddresses()) : fetch } }
-      : {}),
+    ...directories(config, options.directoryCache),
     commit: COMMIT,
     appUrl: config.baseURL,
     // Polls call HTTP tools through the same connector, and runner tools through their runner.

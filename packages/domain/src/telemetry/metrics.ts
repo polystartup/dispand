@@ -76,6 +76,8 @@ export const METRICS = {
   "dispand.inbox.calls": ["dispand.inbox.tool", "dispand.result"],
   // A call of a preview tool on `/mcp` (`connector/mcp.ts`): its tool, and ok, problems (a draft's), or limited.
   "dispand.connector.preview_calls": ["dispand.connector.tool", "dispand.result"],
+  // A visitor's search of the skill directory (`connector/directory.ts`): ok, off, refused (out of shape), busy or connected. Never its words.
+  "dispand.connector.directory_searches": ["dispand.result"],
   // `proposal_apply` (`platform/call.ts`): every item made (done), some refused by an earlier call (partial), stopped at a refusal or at an item still being made, or refused at once.
   "dispand.proposals.applied": ["dispand.result"],
   // A plugin's setup run by its owner (`plugins/setup.ts`): every item made (done), stopped at a refusal, or failed.

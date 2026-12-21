@@ -36,6 +36,8 @@ services:
       DISPAND_SKILLS_DIRECTORY: ${DISPAND_SKILLS_DIRECTORY-https://skills.sh}
       # Unset or empty is this install's sign-in page.
       DISPAND_CONNECT_URL: ${DISPAND_CONNECT_URL:-}
+      # 1 lets visitors' AI hosts search the skill directory through /mcp; off unless set.
+      DISPAND_VISITOR_SKILL_SEARCH: ${DISPAND_VISITOR_SKILL_SEARCH:-}
     volumes:
       # Attachments, in /data/files. The volume is mounted on /data, which the image owns as the
       # app's user, so a new volume starts writable by it.

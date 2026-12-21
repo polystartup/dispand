@@ -5,7 +5,7 @@ import { MAX_ITEMS } from "../platform/proposals.ts";
 // whole, since a host has no `read_skill`, then how to draft before Dispand is connected.
 
 /** The tools anyone may call on Dispand's MCP server, without signing in: they read nothing of a workspace. */
-export const PREVIEW_TOOLS = ["dispand_guide", "tools_catalog", "setup_preview"] as const;
+export const PREVIEW_TOOLS = ["dispand_guide", "tools_catalog", "setup_preview", "directory_search"] as const;
 
 export const DRAFTING = `# Drafting a setup before connecting
 
@@ -17,6 +17,9 @@ the person describes and show it with these tools, which need no account and kee
 - \`setup_preview\`: checks a draft. It returns the draft's problems, each at its path, to fix and
   check again; or the setup's preview: its tables, agents and triggers, and what approving it
   would do.
+- \`directory_search\`: where this Dispand offers it, the skill directory's community skills for a
+  kind of work, each query a few words. A draft can't hold one yet: name it to the person, who
+  installs it once connected.
 
 A draft is JSON, the setup's definitions written as a plugin defines them, with names where ids go:
 

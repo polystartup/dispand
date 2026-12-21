@@ -40,6 +40,8 @@ export type ServerConfig = {
   skillsDirectory: string | null;
   /** Where the setup preview's How to deploy opens (`DISPAND_CONNECT_URL`): this install's sign-in page when unset. */
   connectUrl: string;
+  /** `DISPAND_VISITOR_SKILL_SEARCH=1`: visitors' AI hosts may search the skill directory through `/mcp`. Off unless set. */
+  visitorSkillSearch: boolean;
 };
 
 export const DEFAULT_SKILLS_DIRECTORY = "https://skills.sh";
@@ -108,6 +110,7 @@ export function loadServerConfig(
     ...(hopMs ? { starterHopMs: Number(hopMs) } : {}),
     ...(traceUrl ? { traceUrl } : {}),
     skillsDirectory,
+    visitorSkillSearch: env.DISPAND_VISITOR_SKILL_SEARCH?.trim() === "1",
     connectUrl: connectUrl?.href ?? new URL("/login", settings.BETTER_AUTH_URL).href,
   };
 }
