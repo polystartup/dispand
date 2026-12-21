@@ -122,7 +122,7 @@ function draftProblems(draft: SetupDraft): DraftProblem[] {
     else if (same(field.references, t.name)) add(`${at}.parent`, "A table can't be its own parent");
     else if (!table(field.references)!.primitive) add(`${at}.parent`, `Its parent table “${field.references}” isn't primitive`);
     // `tables_set_primitive` names the parent table, and takes the first field referencing it.
-    else if (t.fields.find((f) => f.type === "reference" && same(f.references!, field.references!)) !== field)
+    else if (t.fields.find((f) => f.type === "reference" && f.references !== undefined && same(f.references, field.references!)) !== field)
       add(`${at}.parent`, `Its parent “${field.name}” must be its first field referencing “${field.references}”`);
   });
 
@@ -170,7 +170,9 @@ function draftProblems(draft: SetupDraft): DraftProblem[] {
     }
   });
   draft.tools.forEach((t, i) => {
-    if (!used.has(t.name.toLowerCase())) add(`tools.${i}`, `No agent uses “${t.name}”`);
+    // An agent's `catalog:<id>` is always the catalog's entry.
+    if (t.name.toLowerCase().startsWith("catalog:")) add(`tools.${i}.name`, "A tool by URL isn't named catalog:…: rename it");
+    else if (!used.has(t.name.toLowerCase())) add(`tools.${i}`, `No agent uses “${t.name}”`);
   });
   return problems;
 }

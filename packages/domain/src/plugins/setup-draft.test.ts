@@ -251,5 +251,10 @@ test("a parent the setup can't make is a problem, never a throw", () => {
     d.tables[1]!.fields.push({ name: "Billed", type: "reference", references: "Clients" } as never);
     d.tables[1]!.parent = { field: "Billed", required: true };
   });
+  const afterIncomplete = withDraft((d) => d.tables[1]!.fields.unshift({ name: "Firm", type: "reference" } as never));
+  expect(problemsOf(afterIncomplete)).toEqual([{ path: "tables.1.fields.0", problem: "A reference field, and only it, names the table it references" }]);
+  expect(problemsOf(withDraft((d) => (d.tools[0]!.name = "Catalog:gmail")))).toEqual(
+    expect.arrayContaining([{ path: "tools.0.name", problem: "A tool by URL isn't named catalog:…: rename it" }]),
+  );
   expect(problemsOf(second)).toEqual([{ path: "tables.1.parent", problem: "Its parent “Billed” must be its first field referencing “Clients”" }]);
 });
