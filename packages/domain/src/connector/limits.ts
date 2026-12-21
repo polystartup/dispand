@@ -58,23 +58,28 @@ export function bucketOf(realIp: string | null): { vendor: string } | { address:
 /** Counts one preview call from `realIp` (`X-Real-IP`); the seconds to wait when it is over a limit, else null. */
 export async function previewCallRefused(storage: BetterAuthRateLimitStorage, realIp: string | null): Promise<number | null> {
   const bucket = bucketOf(realIp);
-  const counted =
-    "vendor" in bucket
-      ? [await storage.consume(`connector:vendor:${bucket.vendor}`, VENDOR_LIMIT)]
-      : [await storage.consume(`connector:address:${bucket.address}`, ADDRESS_LIMIT), await storage.consume("connector:others", OTHERS_LIMIT)];
-  const refused = counted.filter((c) => !c.allowed);
-  return refused.length ? Math.max(1, ...refused.map((c) => c.retryAfter ?? 1)) : null;
+  const own = await storage.consume(
+    "vendor" in bucket ? `connector:vendor:${bucket.vendor}` : `connector:address:${bucket.address}`,
+    "vendor" in bucket ? VENDOR_LIMIT : ADDRESS_LIMIT,
+  );
+  // Refused by its own limit, a call takes nothing of the share other addresses split.
+  const counted = own.allowed && !("vendor" in bucket) ? await storage.consume("connector:others", OTHERS_LIMIT) : own;
+  return counted.allowed ? null : Math.max(1, counted.retryAfter ?? 1);
 }
 
 /** The rate-limit storage of a single process: counts in memory, as Better Auth's own default does. */
 export function memoryRateLimits(): BetterAuthRateLimitStorage {
   const counts = new Map<string, { start: number; count: number }>();
+  let swept = Date.now();
   return {
     consume: async (key, rule) => {
       const now = Date.now();
       const window = rule.window * 1000;
-      // Forgets what is past its window, so addresses seen once don't pile up.
-      if (counts.size > 10_000) for (const [k, v] of counts) if (now - v.start >= window) counts.delete(k);
+      // Forgets, at most once a window, what is past it, so addresses seen once don't pile up.
+      if (now - swept >= window) {
+        swept = now;
+        for (const [k, v] of counts) if (now - v.start >= window) counts.delete(k);
+      }
       const at = counts.get(key);
       if (!at || now - at.start >= window) {
         counts.set(key, { start: now, count: 1 });

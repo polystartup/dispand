@@ -3,7 +3,7 @@ import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/cli
 import { expect, onTestFinished, test, vi } from "vitest";
 import { MAX_BYTES } from "../platform/proposals.ts";
 import { DISPAND_GUIDE, PREVIEW_TOOLS } from "./guide.ts";
-import { ADDRESS_LIMIT, memoryRateLimits, VENDOR_LIMIT } from "./limits.ts";
+import { ADDRESS_LIMIT, memoryRateLimits, OTHERS_LIMIT, VENDOR_LIMIT } from "./limits.ts";
 import { handleConnectorMcp, MAX_BODY_BYTES } from "./mcp.ts";
 
 const URL_ = "https://dispand.test/mcp";
@@ -161,4 +161,7 @@ test("the limiter answers a tool error, never a 401, counts a junk bearer, and k
   expect((await call("2001:db8:1:2:ffff::9"))[1].isError).toBe(true);
   for (let i = 0; i < ADDRESS_LIMIT.max + 1; i++) expect((await call("160.79.104.10"))[1].isError).toBeUndefined();
   expect(VENDOR_LIMIT.max).toBeGreaterThan(ADDRESS_LIMIT.max);
+  // Refused by its own limit, an address takes nothing of the share the others split.
+  for (let i = 0; i < OTHERS_LIMIT.max; i++) await call("198.51.100.7");
+  expect((await call("198.51.100.8"))[1].isError).toBeUndefined();
 });

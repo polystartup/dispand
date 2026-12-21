@@ -4,7 +4,7 @@ import { z } from "zod";
 import { errorKind, logError } from "../log.ts";
 import { ALL_TOOLS } from "../platform/call.ts";
 import { type DraftPreview, previewDraft } from "../plugins/setup-draft.ts";
-import { inSpan, meter, tracer } from "../telemetry/index.ts";
+import { emitLog, inSpan, meter, tracer } from "../telemetry/index.ts";
 import { searchCatalog } from "../tools/catalog.ts";
 import { DISPAND_GUIDE, PREVIEW_TOOLS } from "./guide.ts";
 import { previewCallRefused } from "./limits.ts";
@@ -105,6 +105,7 @@ function connectorServer(app: ConnectorApp, address: string | null): McpServer {
           const count = (result: string) => {
             span.setAttribute("dispand.result", result);
             calls.add(1, { "dispand.connector.tool": name, "dispand.result": result });
+            emitLog("connector", result === "limited" ? "warn" : "info", "connector.preview", { "dispand.connector.tool": name, "dispand.result": result });
           };
           const wait = await previewCallRefused(app.rateLimits, address);
           if (wait !== null) {
