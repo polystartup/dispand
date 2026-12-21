@@ -588,3 +588,49 @@ test("a plugin's setup is counted in the overview as access, though no agent's r
   const overview = within(document.querySelector("[data-overview]") as HTMLElement).getAllByRole("listitem");
   expect(overview.map((line) => line.textContent)).toEqual(["1 new agent can work on data in every table.", "1 change can give agents access."]);
 });
+
+test("a workflow's card says when it runs, the agents it starts, what each Tool step calls and sends, and the rows it overwrites", () => {
+  const def = {
+    trigger: { type: "schedule", field: { id: "n_when", key: "monday", type: "schedule", label: "Monday", cron: "0 9 * * 1", timezone: zone } },
+    steps: [
+      { id: "n_find", key: "open", type: "data", name: "Open requests", action: "find-rows", tableId: "table_1", filters: [], limit: 20 },
+      { id: "n_ask", key: "sum", type: "agent", name: "Summary", agentId: "agent_1", prompt: "Sum up." },
+      {
+        id: "n_send",
+        key: "send",
+        type: "tool",
+        name: "Send",
+        toolId: "tool_mail",
+        action: "notify",
+        inputs: [
+          { param: "channel", source: { type: "value", value: "#ops" } },
+          { param: "rows", source: { type: "output", nodeId: "n_find", name: "rows" } },
+        ],
+      },
+      { id: "n_mark", key: "mark", type: "data", name: "Mark", action: "update-row", tableId: "table_1", rowId: { type: "value", value: "row_1" }, inputs: [] },
+    ],
+    edges: [],
+  };
+  render(
+    <ProposalSummary
+      proposal={{
+        id: "prop_wf",
+        status: "asked",
+        outcome: "A weekly digest",
+        difference: "Today nothing is sent; then the open requests go to #ops every Monday.",
+        groups: null,
+        consequences: ["running", "access", "information", "loss"].map((kind) => ({ item: 0, kind: kind as "running" })),
+        items: [{ tool: "workflows_save", input: { name: "Digest", def }, refs: ["id"], used: false }],
+        names: { table_1: { kind: "table", name: "Requests" }, tool_mail: { kind: "tool", name: "Mail" }, agent_1: { kind: "agent", name: "Writer" } },
+      }}
+    />,
+  );
+  const card = screen.getByText("On approval").closest("[data-consequences]") as HTMLElement;
+  expect(within(card).getByText(/Every Monday at 09:00/)).toBeTruthy();
+  expect(card.textContent).toContain("Summary starts Writer agent_1 on every run.");
+  expect(card.textContent).toContain("Send calls notify of Mail tool_mail with its sign-in, without asking, on every run.");
+  expect(card.textContent).toContain("Send sends to notify of Mail tool_mail:");
+  expect(card.textContent).toContain("#ops");
+  expect(card.textContent).toContain("what Open requests gives as rows");
+  expect(card.textContent).toContain("Mark overwrites values of rows of Requests on every run, rows nobody sees here.");
+});
