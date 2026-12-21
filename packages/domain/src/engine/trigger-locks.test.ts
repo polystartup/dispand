@@ -246,6 +246,8 @@ const LISTED: Record<string, string[]> = {
   "pages/versions.ts": ["insert pageVersions"],
   // The Job's own run, alone in its transaction, so a conversation gets one setup card (`addSetupCard`).
   "platform/readiness.ts": ["lock runs update"],
+  // A manager's step's Approval, asked of the manager its person picked, after its `lockRun`.
+  "platform/manager-steps.ts": ["insert questions"],
   // One conversation's own row: "Not now", after its `lockRun`, and the end of it, under that lock or alone.
   "platform/setup-inbox.ts": ["update runs", "update runs"],
   // One agent, then its run, when a Job makes a table (`joinCreatedTable`); then their rows.
