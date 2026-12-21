@@ -157,3 +157,18 @@ test("the limiter answers a tool error, never a 401, counts a junk bearer, and k
   for (let i = 0; i < OTHERS_LIMIT.max; i++) await call("198.51.100.7");
   expect((await call("198.51.100.8"))[1].isError).toBeUndefined();
 });
+
+test("the memory limiter starts a new window once one is past, forgetting the addresses it held", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  try {
+    const storage = memoryRateLimits();
+    const rule = { window: 60, max: 1 };
+    expect((await storage.consume("a", rule)).allowed).toBe(true);
+    expect(await storage.consume("a", rule)).toEqual({ allowed: false, retryAfter: 60 });
+    vi.setSystemTime(Date.now() + 61_000);
+    expect((await storage.consume("b", rule)).allowed).toBe(true);
+    expect((await storage.consume("a", rule)).allowed).toBe(true);
+  } finally {
+    vi.useRealTimers();
+  }
+});
