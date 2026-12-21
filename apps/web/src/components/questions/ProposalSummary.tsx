@@ -8,7 +8,7 @@ import { Button } from "../ui/button.tsx";
 import { useDescribeSchedule } from "../workflow/panels/ScheduleTriggerPanel.tsx";
 import { pageOf, PageProposal } from "./PageProposal.tsx";
 import { PluginInstallItem } from "./PluginInstallItem.tsx";
-import { accessGroups, grantOf, labelOf, Permissions } from "./ProposalPermissions.tsx";
+import { accessGroups, grantOf, labelOf, List, Permissions } from "./ProposalPermissions.tsx";
 import {
   ChangeConfig,
   ConsultMode,
@@ -85,7 +85,7 @@ function Consequences({ proposal, brief }: { proposal: ProposalView; brief: bool
   const { t } = useTranslation("questions");
   const list = proposal.consequences ?? [];
   if (list.length === 0) return null;
-  const grants = list.flatMap((c) => (c.kind === "access" ? [grantOf(proposal.items[c.item]!)] : [])).filter((g) => g !== null);
+  const grants = list.flatMap((c) => (c.kind === "access" ? [grantOf(proposal.items[c.item]!, c.item)] : [])).filter((g) => g !== null);
   return (
     <PlainRefs value>
       <div data-consequences className="rounded-2xl bg-soft px-4 py-3 text-sm">
@@ -101,7 +101,7 @@ function Consequences({ proposal, brief }: { proposal: ProposalView; brief: bool
                 </dd>
               )}
               {list
-                .filter((c) => c.kind === kind && !(kind === "access" && grantOf(proposal.items[c.item]!)))
+                .filter((c) => c.kind === kind && !(kind === "access" && grantOf(proposal.items[c.item]!, c.item)))
                 .map((c) => (
                   <dd key={c.item} className="min-w-0">
                     <Consequence kind={kind} item={proposal.items[c.item]!} proposal={proposal} brief={brief} />
@@ -115,29 +115,62 @@ function Consequences({ proposal, brief }: { proposal: ProposalView; brief: bool
   );
 }
 
-/** What a change is about, by name: what it makes, or the thing it changes or deletes, as the server read it. */
+/** What a change is about, by name: what it makes, or the thing it changes or deletes, as the item reads it. */
 function subjectOf(item: Item, proposal: ProposalView): string | undefined {
   const input = (item.input ?? {}) as Record<string, unknown>;
-  return nameOf(item, proposal.names) ?? labelOf(input.id, proposal.items, proposal.names) ?? (typeof input.path === "string" ? input.path : undefined);
+  return (
+    nameOf(item, proposal.names) ??
+    labelOf(input.id, proposal.items, namesAt(proposal.names, item)) ??
+    (typeof input.path === "string" ? input.path : undefined)
+  );
 }
 
-/** What approving does in a few sentences, each with its icon: the agents given access by what they may do, then a count for every other kind. */
+/**
+ * What approving does in a few sentences, each with its icon: the agents given access by what they may do, then a count for
+ * every other kind. What an agent chose to call things is set in elements of their own (`<bdi>`), apart from the card's words.
+ */
 function Overview({ proposal, grants }: { proposal: ProposalView; grants: NonNullable<ReturnType<typeof grantOf>>[] }) {
   const { t } = useTranslation("questions");
   const word = useWord();
-  const format = useFormat();
   const list = proposal.consequences ?? [];
   const access = accessGroups(grants, proposal.items, proposal.names);
+  const named = (labels: string[]) => (
+    <List
+      nodes={labels.map((label) => (
+        <bdi>{label}</bdi>
+      ))}
+    />
+  );
   const sentences = [
     ...access.groups.map(({ isNew, count, bundles, tables }) => {
       const where =
-        tables === undefined
-          ? ""
-          : ` ${t("proposal.overview.inTables", { tables: tables === "all" ? t("proposal.allTables") : tables.length ? format.list(tables) : t("proposal.noTable") })}`;
-      const what = format.list(bundles.map((b) => word(`proposal.bundleWords.${b}`, b))) + where;
-      return { kind: "access" as const, text: t(`proposal.overview.${isNew ? "accessNew" : "accessChanged"}`, { count, what }) };
+        tables === undefined ? null : (
+          <Trans
+            t={t}
+            i18nKey="proposal.overview.inTables"
+            components={[<span>{tables === "all" ? t("proposal.allTables") : tables.length ? named(tables) : t("proposal.noTable")}</span>]}
+          />
+        );
+      // Only data is worked on in the tables named: changing tables and fields, and making proposals, reach the whole workspace.
+      const what = (
+        <List
+          nodes={bundles.map((b) =>
+            b === "data" && where ? (
+              <>
+                {word("proposal.bundleWords.data", b)} {where}
+              </>
+            ) : (
+              word(`proposal.bundleWords.${b}`, b)
+            ),
+          )}
+        />
+      );
+      return {
+        kind: "access" as const,
+        node: <Trans t={t} i18nKey={`proposal.overview.${isNew ? "accessNew" : "accessChanged"}` as never} count={count} components={[<span>{what}</span>]} />,
+      };
     }),
-    ...(access.others ? [{ kind: "access" as const, text: t("proposal.overview.accessOther", { count: access.others }) }] : []),
+    ...(access.others ? [{ kind: "access" as const, node: t("proposal.overview.accessOther", { count: access.others }) }] : []),
     ...(KINDS.filter((kind) => kind !== "access") as Exclude<Kind, "access">[])
       .filter((kind) => list.some((c) => c.kind === kind))
       .map((kind) => {
@@ -147,20 +180,22 @@ function Overview({ proposal, grants }: { proposal: ProposalView; grants: NonNul
         const subjects = items.map((item) => subjectOf(item, proposal));
         return {
           kind,
-          text: subjects.every((s) => s !== undefined)
-            ? t("proposal.overview.named", { what, names: format.list(subjects) })
-            : t("proposal.overview.bare", { what }),
+          node: subjects.every((s) => s !== undefined) ? (
+            <Trans t={t} i18nKey="proposal.overview.named" values={{ what }} components={[<span>{named(subjects)}</span>]} />
+          ) : (
+            t("proposal.overview.bare", { what })
+          ),
         };
       }),
   ];
   return (
     <ul data-overview className="mt-1 flex flex-col gap-1">
-      {sentences.map(({ kind, text }, i) => {
+      {sentences.map(({ kind, node }, i) => {
         const Icon = KIND_ICONS[kind];
         return (
           <li key={i} className="flex gap-3">
             <Icon aria-hidden className="size-5 shrink-0 text-accent" />
-            <span className="min-w-0 [overflow-wrap:anywhere]">{text}</span>
+            <span className="min-w-0 [overflow-wrap:anywhere]">{node}</span>
           </li>
         );
       })}

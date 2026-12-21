@@ -201,7 +201,7 @@ Status: Prototype
     A proposal's card leads with its outcome, in the person's words, and one sentence on the
     difference approving makes, both written by the agent. Under them, "On approval" states
     what Dispand reads from the changes themselves: an overview in a few plain sentences (for
-    example "3 new agents can read and change rows in Ventures and Work"), then who gains access
+    example "3 new agents can work on data in Ventures and Work"), then who gains access
     (one line for each permission, table, memory or tool action, naming every agent given it),
     who receives information, what starts running and when, what costs change and what will be
     lost (a kind that doesn't apply is left out). A single change shows its before and after; more

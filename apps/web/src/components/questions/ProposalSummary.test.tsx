@@ -206,9 +206,11 @@ test("each kind says what matters for it: recipients, what is lost for good, cos
     />,
   );
   expect(screen.getByText(/recorded in the plugin/)).toBeTruthy();
-  expect(screen.getByText("every table")).toBeTruthy();
-  expect(screen.getByText("read and change rows")).toBeTruthy();
-  expect(screen.getByText("change tables and fields")).toBeTruthy();
+  // The rights, apart from the overview above them.
+  const rights = within(document.querySelector("[data-consequences] dl") as HTMLElement);
+  expect(rights.getByText("every table")).toBeTruthy();
+  expect(rights.getByText("work on data")).toBeTruthy();
+  expect(rights.getByText("change tables and fields and make proposals")).toBeTruthy();
   expect(screen.getByText("Its own memory")).toBeTruthy();
   expect(screen.getByText("Only the agents picked")).toBeTruthy();
   expect(screen.getByText("Bookkeeper", { exact: false })).toBeTruthy();
@@ -313,6 +315,8 @@ test("what will be lost names a field as the item does: under the name the items
   expect(lost.textContent).toMatch(/Home \(now “Work”\)/);
   // The note is the card's own, apart from the name: a field named like it reads otherwise.
   expect(within(lost).getByText("(now “Work”)").tagName).toBe("SPAN");
+  // The overview names the field as the item does, not as it is called now.
+  expect(document.querySelector("[data-overview]")!.textContent).toBe("1 change deletes or replaces something: Home.");
 });
 
 const factory: ProposalView = {
@@ -381,8 +385,8 @@ test("the overview says in plain words who can do what, with no item numbers", (
   render(<ProposalSummary proposal={factory} />);
   const overview = within(document.querySelector("[data-overview]") as HTMLElement).getAllByRole("listitem");
   expect(overview.map((line) => line.textContent)).toEqual([
-    "3 new agents can read and change rows in Ventures and Work.",
-    "1 existing agent can now read and change rows in every table.",
+    "3 new agents can work on data in Ventures and Work.",
+    "1 existing agent can now work on data in every table.",
     "3 changes start something running: Monday, New row, and Weekly.",
   ]);
   // The overview and the detail never say "(item n)": the items are named, the numbers stay in the groups.
@@ -394,9 +398,9 @@ test("the overview says in plain words who can do what, with no item numbers", (
 
 test("the rights are grouped by what they give, each line naming every agent given it", () => {
   render(<ProposalSummary proposal={factory} />);
-  const rights = within(document.querySelector("[data-consequences]") as HTMLElement);
+  const rights = within(document.querySelector("[data-consequences] dl") as HTMLElement);
   // One line for the permission, not one block per agent.
-  const data = rights.getByText("read and change rows", { selector: "span.font-medium" }).parentElement!;
+  const data = rights.getByText("work on data", { selector: "span.font-medium" }).parentElement!;
   expect(data.textContent).toContain("Lead, SEO, Engineer, and Clerk");
   // One line for each table, listing the agents.
   const ventures = rights.getByText("Ventures", { selector: "li bdi" }).closest("li")!;
@@ -421,4 +425,56 @@ test("an agent given no permission at all says so on its own line", () => {
   );
   const rights = within(document.querySelector("[data-consequences]") as HTMLElement);
   expect(rights.getAllByText("none").map((line) => line.closest("li")!.textContent)).toEqual(["noneClerk", "noneClerk"]);
+});
+
+test("an agent named by several items counts once, and one left with nothing is not said to gain", () => {
+  const same = { tool: "agents_update", input: { id: "agent_1", bundles: ["data"], dataTables: "all" }, refs: ["id"], used: false };
+  render(
+    <ProposalSummary
+      proposal={{
+        ...factory,
+        consequences: [0, 1, 2, 3].map((item) => ({ item, kind: "access" as const })),
+        items: [
+          same,
+          same,
+          { tool: "agents_update", input: { id: "agent_2", bundles: [], dataTables: [] }, refs: ["id"], used: false },
+          { tool: "agents_create", input: { name: "Bare", bundles: [], dataTables: [] }, refs: [], used: false },
+        ],
+        names: { ...factory.names, agent_2: { kind: "agent", name: "Bookkeeper" } },
+      }}
+    />,
+  );
+  const overview = within(document.querySelector("[data-overview]") as HTMLElement).getAllByRole("listitem");
+  expect(overview.map((line) => line.textContent)).toEqual(["1 existing agent can now work on data in every table."]);
+});
+
+test("names in the overview are set apart from the card's words", () => {
+  render(<ProposalSummary proposal={factory} />);
+  const [line] = within(document.querySelector("[data-overview]") as HTMLElement).getAllByRole("listitem");
+  expect([...line!.querySelectorAll("bdi")].map((b) => b.textContent)).toEqual(["Ventures", "Work"]);
+});
+
+test("a new agent and a permission given to it by reference are one agent in the overview", () => {
+  render(
+    <ProposalSummary
+      proposal={{
+        ...factory,
+        consequences: [
+          { item: 0, kind: "access" },
+          { item: 1, kind: "access" },
+        ],
+        items: [
+          { tool: "agents_create", input: { name: "Scout", bundles: [], dataTables: "all" }, refs: [], used: false, creates: "agent" },
+          {
+            tool: "agents_set_tool_permission",
+            input: { agentId: { $item: 0 }, toolId: "tool_mail", action: "read_email", permission: "run" },
+            refs: ["agentId", "toolId"],
+            used: false,
+          },
+        ],
+      }}
+    />,
+  );
+  const overview = within(document.querySelector("[data-overview]") as HTMLElement).getAllByRole("listitem");
+  expect(overview.map((line) => line.textContent)).toEqual(["1 other agent also gets access, listed below."]);
 });
