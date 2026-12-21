@@ -30,7 +30,7 @@ export function grantOf(item: Item, index: number): Grant | null {
   if (item.tool !== "agents_create" && item.tool !== "agents_update") return null;
   const grant: Grant = {
     key: item.tool === "agents_create" ? `item:${index}` : keyOfAgent(input.id),
-    agent: item.tool === "agents_create" ? { name: String(input.name ?? "") } : { id: input.id },
+    agent: item.tool === "agents_create" ? { name: typeof input.name === "string" ? input.name : "" } : { id: input.id },
     bundles: Array.isArray(input.bundles) ? input.bundles.map(String) : undefined,
     // A new agent given no tables gets every one.
     tables: input.dataTables === undefined && item.tool === "agents_update" ? undefined : Array.isArray(input.dataTables) ? input.dataTables : "all",

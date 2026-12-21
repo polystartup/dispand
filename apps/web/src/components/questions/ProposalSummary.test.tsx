@@ -390,7 +390,7 @@ test("the overview says in plain words who can do what, with no item numbers", (
     "3 changes can start something running: Monday, New row, and Weekly.",
   ]);
   // The overview and the detail never say "(item n)": the items are named, the numbers stay in the groups.
-  const block = document.querySelector("[data-consequences]")!.textContent!;
+  const block = document.querySelector("[data-consequences]")!.textContent;
   expect(block).not.toMatch(/item \d/);
   expect(block).toContain("A change to the new table “Ventures”");
   expect(block).toContain("Create a trigger that starts Jobs of the new agent “SEO”.");
@@ -558,7 +558,7 @@ test("two new agents with one name keep their item numbers where one is given ri
       }}
     />,
   );
-  const block = document.querySelector("[data-consequences]")!.textContent!;
+  const block = document.querySelector("[data-consequences]")!.textContent;
   expect(block).toContain("Clerk (new, item 1)");
   expect(block).toContain("Clerk (new, item 2)");
   expect(block).toContain("the new agent “Clerk” (item 2)");

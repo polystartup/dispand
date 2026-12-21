@@ -171,7 +171,7 @@ function Overview({ proposal, grants }: { proposal: ProposalView; grants: NonNul
       };
     }),
     ...(access.others ? [{ kind: "access" as const, node: t("proposal.overview.accessOther", { count: access.others }) }] : []),
-    ...(KINDS.filter((kind) => kind !== "access") as Exclude<Kind, "access">[])
+    ...KINDS.filter((kind): kind is Exclude<Kind, "access"> => kind !== "access")
       .filter((kind) => list.some((c) => c.kind === kind))
       .map((kind) => {
         const items = list.filter((c) => c.kind === kind).map((c) => proposal.items[c.item]!);
