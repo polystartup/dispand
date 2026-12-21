@@ -517,6 +517,7 @@ test("every tool marked as a grant is refused without a proposal", async () => {
     "triggers_create",
     "triggers_delete",
     "triggers_update",
+    "workflows_save",
     "workspace_set_checkpoint",
   ]);
   const table = await call(router.tables.create, { name: "Clients" }, { context: s.context });
@@ -540,6 +541,10 @@ test("every tool marked as a grant is refused without a proposal", async () => {
     workspace_set_checkpoint: { checkpoint: 500, before: 100 },
     plugins_install: { marketplaceId: "mkt_x", entryName: "x", reviewed: "r".repeat(64) },
     marketplaces_add: { url: "acme/plugins" },
+    workflows_save: {
+      name: "Digest",
+      def: { trigger: { type: "manual", field: { id: "n_start", key: "start", type: "button", label: "Start" } }, steps: [], edges: [] },
+    },
   };
   for (const t of grants) expect(((await s.tool(t.name, inputs[t.name])) as { error: string }).error).toMatch(NEEDS);
 });

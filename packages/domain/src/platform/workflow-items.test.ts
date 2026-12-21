@@ -125,7 +125,10 @@ test("a broken definition and a bad schedule are refused as the editor refuses t
   const badSchedule = { ...scheduled, trigger: { type: "schedule", field: { ...scheduled.trigger.field, cron: "0 9 * *" } } };
   for (const def of [broken, badSchedule]) {
     const { id } = await call(router.workflows.create, { name: "Editor" }, { context: s.context });
-    const editor = await call(router.workflows.update, { id, name: "Editor", def: def as WorkflowDef }, { context: s.context }).catch((e: Error) => e.message);
+    const editor = await call(router.workflows.update, { id, name: "Editor", def: def as WorkflowDef }, { context: s.context }).then(
+      () => "saved",
+      (e: Error) => e.message,
+    );
     const proposed = await s.propose([{ tool: "workflows_save", input: { name: "Agent", def } }]);
     expect(proposed).toMatchObject({ ok: false, error: `Item 1 (workflows_save): ${editor}` });
   }

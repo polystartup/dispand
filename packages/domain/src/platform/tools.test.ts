@@ -122,7 +122,7 @@ test("the tools are exactly the data and configure ones, on tables, fields, rows
     PLATFORM_TOOLS.filter((t) => t.path.startsWith("jobs.") || t.path.startsWith("workflows."))
       .map((t) => t.path)
       .sort(),
-  ).toEqual(["jobs.def", "jobs.get", "jobs.list", "workflows.list"]);
+  ).toEqual(["jobs.def", "jobs.get", "jobs.list", "workflows.get", "workflows.list", "workflows.save"]);
   // Of harnesses, only their limits (with what each is, never its key): an agent never changes a harness's runner, model or key.
   expect(PLATFORM_TOOLS.filter((t) => t.path.startsWith("harnesses.")).map((t) => t.path)).toEqual(["harnesses.limits", "harnesses.setLimit"]);
   // Of spending's procedures, only these reads: an agent writes none, and changes what the workspace may spend through `SPENDING_PROPOSALS` alone.
