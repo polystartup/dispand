@@ -45,39 +45,6 @@ export function labelOf(value: unknown, items: Items, names: Names): string | un
   return isItemRef(value) ? nameOf(items[value.$item], names) : typeof value === "string" ? names[value]?.name : undefined;
 }
 
-const union = <T,>(a: T[] | undefined, b: T[] | undefined, key: (v: T) => string) =>
-  a === undefined || b === undefined ? (a ?? b) : [...new Map([...a, ...b].map((v) => [key(v), v])).values()];
-
-/**
- * One grant for each agent: all its items give it together. Items are made one by one, and an earlier one stays made if a later
- * one fails or never runs, so a later item that narrows or takes back a right hides none of the earlier ones.
- */
-export function mergeGrants(grants: Grant[]): Grant[] {
-  const merged = new Map<string, Grant>();
-  for (const grant of grants) {
-    const before = merged.get(grant.key);
-    merged.set(
-      grant.key,
-      before
-        ? {
-            ...before,
-            bundles: union(before.bundles, grant.bundles, String),
-            tables: before.tables === "all" || grant.tables === "all" ? "all" : union(before.tables, grant.tables, keyOf),
-            learns: union(before.learns, grant.learns, String),
-            runs: [...before.runs, ...grant.runs],
-          }
-        : grant,
-    );
-  }
-  return [...merged.values()];
-}
-
-/** A thing by its name, in an element of its own; one that names nothing of the person's shows its warning. */
-function Named({ value, items, names }: { value: unknown; items: Items; names: Names }) {
-  const label = labelOf(value, items, names);
-  return label === undefined ? <Id value={value} items={items} names={names} /> : <bdi>{label}</bdi>;
-}
-
 /** Elements joined as the language writes a list: "A, B and C". */
 export function List({ nodes }: { nodes: ReactNode[] }) {
   const { i18n } = useTranslation();
@@ -128,7 +95,7 @@ export function Permissions({ grants, items, names }: { grants: Grant[]; items: 
               : g.tables.map((value) => ({ key: keyOf(value), value })),
       ),
       show: (value: unknown) =>
-        value === "all" ? t("proposal.allTables") : value === NONE ? t("proposal.none") : <Named value={value} items={items} names={names} />,
+        value === "all" ? t("proposal.allTables") : value === NONE ? t("proposal.none") : <Id value={value} items={items} names={names} />,
     },
     {
       icon: Brain,
@@ -150,7 +117,7 @@ export function Permissions({ grants, items, names }: { grants: Grant[]; items: 
         const run = value as Grant["runs"][number];
         return (
           <>
-            <Named value={run.toolId} items={items} names={names} />: {t("proposal.runsWithout", { runs: format.list(run.runs) })}
+            <Id value={run.toolId} items={items} names={names} />: {t("proposal.runsWithout", { runs: format.list(run.runs) })}
           </>
         );
       },
@@ -200,20 +167,26 @@ function AgentName({ grant, items, names }: { grant: Grant; items: Items; names:
 export type AccessGroup = { isNew: boolean; count: number; bundles: string[]; tables: "all" | string[] | undefined };
 
 /**
- * The merged grants as the overview says them: the agents alike in what they may do and where, counted together; and how many
- * more agents are given something the sentences leave to the list (a table, a memory, a tool's actions) without a permission set.
+ * The grants as the overview says them, each as its item gives it (a bundle with the tables of the same item): the agents
+ * alike in what they may do and where, counted once each; and how many more agents are given something the sentences leave to
+ * the list (a table, a memory, a tool's actions) without a permission set by any item. Tables are told apart by what they are,
+ * not by their names.
  */
 export function accessGroups(grants: Grant[], items: Items, names: Names): { groups: AccessGroup[]; others: number } {
-  const groups = new Map<string, AccessGroup>();
+  const groups = new Map<string, AccessGroup & { agents: Set<string> }>();
   for (const grant of grants.filter((g) => g.bundles?.length)) {
+    const where = grant.tables === undefined || grant.tables === "all" ? grant.tables : grant.tables.map(keyOf);
     const tables = grant.tables === undefined || grant.tables === "all" ? grant.tables : grant.tables.map((v) => labelOf(v, items, names) ?? JSON.stringify(v));
     const isNew = "name" in grant.agent;
-    const key = JSON.stringify([isNew, grant.bundles, tables]);
-    const group = groups.get(key) ?? { isNew, count: 0, bundles: grant.bundles!, tables };
-    group.count += 1;
+    const key = JSON.stringify([isNew, grant.bundles, where]);
+    const group = groups.get(key) ?? { isNew, count: 0, bundles: grant.bundles!, tables, agents: new Set<string>() };
+    group.agents.add(grant.key);
+    group.count = group.agents.size;
     groups.set(key, group);
   }
+  const told = new Set(grants.filter((g) => g.bundles?.length).map((g) => g.key));
   // Something given, not taken away: an agent left with no table and no permission isn't one that gains.
   const gains = (g: Grant) => g.tables === "all" || (g.tables?.length ?? 0) > 0 || (g.learns?.length ?? 0) > 0 || g.runs.length > 0;
-  return { groups: [...groups.values()], others: grants.filter((g) => !g.bundles?.length && gains(g)).length };
+  const others = new Set(grants.filter((g) => gains(g) && !told.has(g.key)).map((g) => g.key));
+  return { groups: [...groups.values()], others: others.size };
 }

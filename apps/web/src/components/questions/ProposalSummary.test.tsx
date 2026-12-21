@@ -479,7 +479,7 @@ test("a new agent and a permission given to it by reference are one agent in the
   expect(overview.map((line) => line.textContent)).toEqual(["1 other agent also gets access, listed below."]);
 });
 
-test("an agent made and then narrowed by a later item still shows the broader right: the first item stays made if the second fails", () => {
+test("an agent made and then narrowed by a later item shows both rights: the first item stays made if the second fails", () => {
   render(
     <ProposalSummary
       proposal={{
@@ -498,4 +498,32 @@ test("an agent made and then narrowed by a later item still shows the broader ri
   );
   const overview = within(document.querySelector("[data-overview]") as HTMLElement).getAllByRole("listitem");
   expect(overview.map((line) => line.textContent)).toEqual(["1 new agent can work on data in every table."]);
+  const rights = within(document.querySelector("[data-consequences] dl") as HTMLElement);
+  expect(rights.getByText("every table").closest("li")!.textContent).toContain("Scout (new)");
+  // The later item names the agent by what it makes.
+  expect(rights.getByText(/Ventures/).closest("li")!.textContent).toContain("the new agent “Scout”");
+});
+
+test("tables of the same name are told apart by their detail, in the rights and in the overview", () => {
+  const detail = (text: string) => ({ text });
+  render(
+    <ProposalSummary
+      proposal={{
+        ...factory,
+        consequences: [0, 1].map((item) => ({ item, kind: "access" as const })),
+        items: ["table_a", "table_b"].map((table) => ({
+          tool: "agents_create",
+          input: { name: table, bundles: ["data"], dataTables: [table] },
+          refs: ["dataTables"],
+          used: false,
+        })),
+        names: { table_a: { kind: "table", name: "Orders", detail: detail("A") }, table_b: { kind: "table", name: "Orders", detail: detail("B") } },
+      }}
+    />,
+  );
+  // Two agents, two tables: never one line for "Orders".
+  expect(within(document.querySelector("[data-overview]") as HTMLElement).getAllByRole("listitem")).toHaveLength(2);
+  const rights = document.querySelector("[data-consequences] dl")!;
+  expect(rights.textContent).toContain("Orders (A)");
+  expect(rights.textContent).toContain("Orders (B)");
 });
