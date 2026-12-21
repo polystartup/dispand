@@ -158,6 +158,10 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   "levels › a member's schedule on a manager's Stem never acts as the manager".
 - **An agent changes what agents may do only as a person approved it, write by write.**
   [`proposals.test.ts`](packages/domain/src/platform/proposals.test.ts): "every tool marked as a grant is refused without a proposal".
+- **A workflow an agent saves shows what it does with nobody asked before anyone approves it.** Every trigger field type, step type and data
+  action is classified.
+  [`workflow-items.test.ts`](packages/domain/src/platform/workflow-items.test.ts): "every trigger field type, step type and data action is classified, and an unknown one shows unclassified",
+  "a steered Job's direct save asks; reading a workflow stays free".
 - **An agent changes the checkpoint only as a person who manages the workspace approved it.**
   [`checkpoint.test.ts`](packages/domain/src/platform/checkpoint.test.ts): "checkpoint › without an item a manager approved, no agent changes it",
   "checkpoint › an approval by someone who no longer manages applies nothing", "checkpoint › an approved item whose before has moved applies nothing".

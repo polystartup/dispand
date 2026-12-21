@@ -147,6 +147,15 @@
   or an approved `agents_create` or `agents_update` item. An entry never names an agent
   with `configure` for one without it, nor the agent itself; an agent with `configure` may name
   agents with it and without it (below), Stem as any other.
+  A workflow saved by an agent (`workflows_save`, a grant: a new workflow, or an existing one's
+  next version, checked as the editor's save is) runs with nobody asked at each step: its Tool steps call
+  their action with the tool's sign-in and no Approval, its data steps write rows inside the server. So
+  what approving it does is read from the definition, through one table that classifies every trigger
+  field type, step type and data action (`WORKFLOW_EFFECTS`, `workflows/model.ts`; a test enumerates the
+  model's and fails on one left out, and an unknown one shows as unclassified): a schedule runs it at
+  its time, a chat field and an agent step run the agent they name, a Tool step gives access (its action,
+  with the tool's sign-in) and information (each parameter with its written value or the step and field it
+  comes from), an update-row is a loss (rows nobody sees at approval, overwritten on every run).
   "Let Stem deal with it" hands an update's conflicts to one Job of Stem's that holds a
   single tool, `plugin_decide`, and nothing else of Dispand's (no row, configuration, proposal or
   memory tool, no skill, installed tool or consult), because its prompt carries the plugin's new

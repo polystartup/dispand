@@ -374,3 +374,68 @@ export function agentIdsOf(def: WorkflowDef): string[] {
 export function defaultWorkflowDef(triggerId: string): WorkflowDef {
   return { trigger: { type: "manual", field: { id: triggerId, key: "start", type: "button", label: "Start" } }, steps: [], edges: [] };
 }
+
+/**
+ * What a workflow does on every run with nobody asked, by node, as an approval card says it: a
+ * schedule or a chat starts it, an agent step or a chat runs its agent, a Tool step calls its action
+ * with the tool's sign-in and sends each parameter, an update-row overwrites rows nobody sees at
+ * approval. `unclassified`: a node of a type the tables below don't know.
+ */
+export type WorkflowEffect =
+  | { kind: "running"; nodeId: string; schedule: { cron: string; timezone: string } }
+  | { kind: "running"; nodeId: string; agentId: string }
+  | { kind: "access"; nodeId: string; toolId: string; action: string }
+  | { kind: "information"; nodeId: string; toolId: string; action: string; params: ToolInput[] }
+  | { kind: "loss"; nodeId: string; tableId: string }
+  | { kind: "unclassified"; nodeId: string };
+
+type Classes<U extends Record<K, string>, K extends string> = { [T in U[K]]: (node: Extract<U, Record<K, T>>) => WorkflowEffect[] };
+
+/**
+ * The one table of a workflow's consequences: each trigger field type, step type and data action
+ * (create-row, find-rows, a condition and a loop have none of their own: the changes list names
+ * each data step's table). A type added to the model fails to compile until it is classified here.
+ */
+export const WORKFLOW_EFFECTS: {
+  fields: Classes<Trigger["field"], "type">;
+  steps: Classes<Exclude<Step, DataStep>, "type">;
+  data: Classes<DataStep, "action">;
+} = {
+  fields: {
+    button: () => [],
+    chat: (f) => [{ kind: "running", nodeId: f.id, agentId: f.agentId }],
+    schedule: (f) => [{ kind: "running", nodeId: f.id, schedule: { cron: f.cron, timezone: f.timezone } }],
+  },
+  steps: {
+    agent: (s) => [{ kind: "running", nodeId: s.id, agentId: s.agentId }],
+    condition: () => [],
+    loop: () => [],
+    tool: (s) => [
+      { kind: "access", nodeId: s.id, toolId: s.toolId, action: s.action },
+      { kind: "information", nodeId: s.id, toolId: s.toolId, action: s.action, params: s.inputs },
+    ],
+  },
+  data: {
+    "create-row": () => [],
+    "update-row": (s) => [{ kind: "loss", nodeId: s.id, tableId: s.tableId }],
+    "find-rows": () => [],
+  },
+};
+
+/** Own entries only: a type's name is never read as one of Object's. */
+const classOf = <N>(table: object, key: string): ((node: N) => WorkflowEffect[]) | undefined =>
+  Object.hasOwn(table, key) ? (table as Record<string, (node: N) => WorkflowEffect[]>)[key] : undefined;
+
+/** Every consequence of the workflow `def`, read from its trigger field and its steps (`WORKFLOW_EFFECTS`). */
+export function workflowEffects(def: WorkflowDef): WorkflowEffect[] {
+  const field = def.trigger.field;
+  const unclassified = (nodeId: string): WorkflowEffect[] => [{ kind: "unclassified", nodeId }];
+  return [
+    ...(classOf<typeof field>(WORKFLOW_EFFECTS.fields, field.type)?.(field) ?? unclassified(field.id)),
+    ...def.steps.flatMap((s) =>
+      s.type === "data"
+        ? (classOf<DataStep>(WORKFLOW_EFFECTS.data, s.action)?.(s) ?? unclassified(s.id))
+        : (classOf<Step>(WORKFLOW_EFFECTS.steps, s.type)?.(s) ?? unclassified(s.id)),
+    ),
+  ];
+}

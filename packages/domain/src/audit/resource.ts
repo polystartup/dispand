@@ -15,7 +15,7 @@ export const RESOURCE_OF: Record<string, AuditResource> = {
   workspace: "workspace",
   triggers: "trigger",
   jobs: "job",
-  // A list of the workspace's workflows: no row of its own.
+  // The workspace's workflows: no resource type of their own yet; a save names the workflow's id.
   workflows: "workspace",
   tools: "tool",
   plugins: "plugin",

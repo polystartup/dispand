@@ -89,12 +89,14 @@ test("the tools are exactly the data and configure ones, on tables, fields, rows
     "triggers_get",
     "triggers_list",
     "triggers_update",
+    "workflows_get",
     "workflows_list",
+    "workflows_save",
     "workspace_checkpoint",
     "workspace_review",
     "workspace_set_checkpoint",
   ]);
-  expect(PLATFORM_TOOLS).toHaveLength(54);
+  expect(PLATFORM_TOOLS).toHaveLength(56);
   expect(
     PLATFORM_TOOLS.every((t) =>
       [

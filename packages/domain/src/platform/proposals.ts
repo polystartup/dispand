@@ -45,6 +45,9 @@ import { FieldWalk, madeId, type Shape } from "./proposal-fields.ts";
 import { tableScope } from "./rights.ts";
 import { splitSecretUrl } from "../tools/store.ts";
 import { configChecked, needsPrimitive } from "../triggers/model.ts";
+import { tableIdsOf } from "../workflows/data-steps.ts";
+import { agentIdsOf, type WorkflowDef, workflowEffects } from "../workflows/model.ts";
+import { toolIdsOf } from "../workflows/tool-steps.ts";
 import { readableRun } from "../workspace/access.ts";
 import { manages, placeOfRun } from "../workspace/authorize.ts";
 import { workspacePeopleRows } from "../workspace/people.ts";
@@ -947,6 +950,7 @@ const REFS: Record<string, Record<string, ProposalName["kind"]>> = {
   rows_create: { tableId: "table" },
   rows_update: { id: "row" },
   rows_delete: { ids: "row" },
+  workflows_save: { id: "workflow" },
 };
 
 /** The fields of an agent an update shows before and after. */
@@ -1050,7 +1054,7 @@ const asksOthers = (input: Input) =>
  * alone: never from the agent's words, so none can be left out. A tool missing here shows as
  * an unclassified change (`consequencesOf`).
  */
-export const CONSEQUENCES: Record<string, (input: Input, before: Input) => ConsequenceKind[]> = {
+export const CONSEQUENCES: Record<string, (input: Input, before: Input) => (ConsequenceKind | "unclassified")[]> = {
   rows_create: () => [],
   rows_update: () => [],
   rows_delete: () => ["loss"],
@@ -1100,6 +1104,12 @@ export const CONSEQUENCES: Record<string, (input: Input, before: Input) => Conse
   spending_set_job_limit: () => ["costs"],
   spending_set_price: () => ["costs"],
   spending_set_time_zone: () => ["costs"],
+  // It runs with nobody asked at each step: its classes are its nodes', from one table (`WORKFLOW_EFFECTS`).
+  workflows_save: (input) => {
+    // As the tool parsed it, `{ "$item": n }` kept where an id goes: read as it is, not parsed again.
+    const def = input.def as Partial<WorkflowDef> | undefined;
+    return def?.trigger?.field && Array.isArray(def.steps) ? [...new Set(workflowEffects(def as WorkflowDef).map((e) => e.kind))] : [];
+  },
 };
 
 const CLASSIFIED = new Map(Object.entries(CONSEQUENCES));
@@ -1228,6 +1238,12 @@ function pointsAt(item: ProposalItem, before: Record<string, unknown> | undefine
     points.push(["table", [...Object.values(onTables).flatMap(strings), ...starts.flatMap((s) => s.tableIds)]]);
     points.push(["agent", starts.map((s) => s.agentId)]);
     points.push(["trigger", startAgents ?? []], ["workflow", startWorkflows ?? []], ["page", strings(input.changes?.pageId)]);
+  }
+  // The agents, tools and tables a workflow's nodes name.
+  if (tool === "workflows_save") {
+    const def = input.def as WorkflowDef;
+    // A `{ "$item": n }` among them is named by its item.
+    points.push(["agent", agentIdsOf(def).flatMap(strings)], ["tool", toolIdsOf(def).flatMap(strings)], ["table", tableIdsOf(def).flatMap(strings)]);
   }
   // A primitive table's parent is a table too.
   if (tool === "tables_set_primitive") points.push(["table", strings(input.parent?.tableId)]);

@@ -285,7 +285,8 @@
       "rows_update": "Change values of a row",
       "rows_delete": "Delete rows",
       "memory_remove": "Remove an entry of a memory: later Jobs no longer start from it",
-      "pages_build": "Make a page"
+      "pages_build": "Make a page",
+      "workflows_save": "Save a workflow: its steps run with nobody asked"
     },
     "labelsOf": {
       "tables_create": {
@@ -399,7 +400,8 @@
       "rows_create": { "tableId": "Table", "values": "Values" },
       "rows_update": { "id": "Row", "values": "New values" },
       "rows_delete": { "ids": "Rows" },
-      "memory_remove": { "scope": "Memory", "tableId": "Table", "path": "Path" }
+      "memory_remove": { "scope": "Memory", "tableId": "Table", "path": "Path" },
+      "workflows_save": { "id": "Workflow", "name": "Name", "def": "Definition" }
     },
     "labels": {
       "id": "Agent",
@@ -459,7 +461,9 @@
       "rows_delete": "Delete these rows.",
       "memory_remove": "Remove the memory entry {{path}}.",
       "memory_remove_table": "Remove the memory entry {{path}} of <0/>.",
-      "pages_build": "Make the page {{title}}. Anyone in this workspace can open it."
+      "pages_build": "Make the page {{title}}. Anyone in this workspace can open it.",
+      "workflows_save": "Create the workflow {{name}}.",
+      "workflows_save_version": "Save a new version of the workflow <0/>, named {{name}}."
     },
     "was": "Was:",
     "becomes": "Becomes:",
@@ -575,6 +579,13 @@
       "agent": "Gives this agent third-party instructions: every change it makes asks you first."
     },
     "allTables": "every table",
+    "workflow": {
+      "starts": "{{step}} starts <0/> on every run.",
+      "calls": "{{step}} calls {{action}} of <0/> with its sign-in, without asking, on every run.",
+      "sends": "{{step}} sends to {{action}} of <0/>:",
+      "from": "what {{step}} gives as {{field}}",
+      "overwrites": "{{step}} overwrites values of rows of <0/> on every run, rows nobody sees here."
+    },
     "pollsEvery": "Polls <0/> every {{minutes}} minutes",
     "turnsOn": "It turns on.",
     "pollSends": "Each poll calls {{action}} with:",

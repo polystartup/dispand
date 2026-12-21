@@ -40,7 +40,7 @@ import {
 import { proposalView } from "../platform/proposals.ts";
 import { loadToolSchemas } from "../tools/executor.ts";
 import { newId } from "../ids.ts";
-import { message } from "../messages/index.ts";
+import { message, type Message } from "../messages/index.ts";
 import { acknowledgeFailure, failureOf, failuresOf, mayAcknowledge } from "../jobs/failures.ts";
 import { type InitialContext, inStreamScope, untilRefused, memberProcedure, signedInProcedure, notJob } from "../rpc/context.ts";
 import { prepared } from "../db/prepared.ts";
@@ -177,46 +177,76 @@ const create = memberProcedure.input(z.object({ name: Name })).handler(async ({ 
   return toWorkflow(row, def);
 });
 
-/** Saves the name, and the definition as a new version when it changed (runs keep theirs). */
-const update = memberProcedure.input(z.object({ id: z.string(), name: Name, def: WorkflowDef })).handler(async ({ input, context }) => {
-  const workflow = await find(context, input.id);
-  const [broken] = structuralIssues(input.def);
-  if (broken) throw new ORPCError("BAD_REQUEST", message(broken.message.key, broken.message.values));
-  // A schedule must be able to fire: its next time is computed in the same transaction.
-  const trigger = input.def.trigger;
-  const scheduleProblem = trigger.type === "schedule" ? cronProblem(trigger.field.cron, trigger.field.timezone) : null;
-  if (scheduleProblem) throw new ORPCError("BAD_REQUEST", message(scheduleProblem.key, scheduleProblem.values));
+/** Why the editor refuses to save `def`, read from it alone: a broken structure, or a schedule that can't fire. */
+export function definitionProblem(def: WorkflowDef): Message | null {
+  const [broken] = structuralIssues(def);
+  if (broken) return broken.message;
+  // A schedule must be able to fire: its next time is computed as it is saved.
+  const trigger = def.trigger;
+  return trigger.type === "schedule" ? cronProblem(trigger.field.cron, trigger.field.timezone) : null;
+}
+
+export const SaveInput = z.object({
+  id: z.string().optional().describe("The workflow to save a new version of (workflows_list gives the ids); left out, a new workflow"),
+  name: Name,
+  def: WorkflowDef.describe("The whole definition, as workflows_get gives it: its trigger, steps and the edges between them"),
+});
+
+/**
+ * Saves the name, and the definition as a new version when it changed (runs keep theirs); without
+ * an id, a new workflow at version 1. The editor's save and an agent's approved `workflows_save`.
+ */
+async function save(
+  context: Pick<InitialContext, "db" | "job" | "now"> & { actorId: string; access: { workspaceId: string } },
+  input: z.infer<typeof SaveInput>,
+) {
+  const workflow = input.id === undefined ? null : await find(context, input.id);
+  const problem = definitionProblem(input.def);
+  if (problem) throw new ORPCError("BAD_REQUEST", message(problem.key, problem.values));
   const now = (context.now ?? (() => new Date()))();
-  await requireAgents(context.db, workflow.workspaceId, input.def);
-  await requireTables(context.db, workflow.workspaceId, input.def);
-  await requireTools(context.db, workflow.workspaceId, input.def);
+  const workspaceId = context.access.workspaceId;
+  await requireAgents(context.db, workspaceId, input.def);
+  await requireTables(context.db, workspaceId, input.def);
+  await requireTools(context.db, workspaceId, input.def);
   const row = await context.db.transaction(async (tx) => {
-    await lockSchedule(tx, input.id);
+    if (!workflow) {
+      const id = newId("wf");
+      const [row] = await tx.insert(workflowsTable).values({ id, ownerId: context.actorId, workspaceId, name: input.name, currentVersion: 1 }).returning();
+      await tx.insert(workflowVersions).values({ workflowId: id, version: 1, ownerId: context.actorId, def: input.def });
+      await syncSchedule(tx, context.actorId, id, input.def, now);
+      return row!;
+    }
+    await lockSchedule(tx, workflow.id);
     // Locked: concurrent saves get consecutive versions.
-    const [current] = await tx.select().from(workflowsTable).where(eq(workflowsTable.id, input.id)).for("update");
+    const [current] = await tx.select().from(workflowsTable).where(eq(workflowsTable.id, workflow.id)).for("update");
     // Deleted meanwhile (an autosave racing the delete): nothing more is saved.
     if (current!.archivedAt) throw new ORPCError("NOT_FOUND", message("workflows.notFound"));
     const [stored] = await tx
       .select({ def: workflowVersions.def })
       .from(workflowVersions)
-      .where(and(eq(workflowVersions.workflowId, input.id), eq(workflowVersions.version, current!.currentVersion)));
+      .where(and(eq(workflowVersions.workflowId, workflow.id), eq(workflowVersions.version, current!.currentVersion)));
     let version = current!.currentVersion;
     if (canonical(stored!.def) !== canonical(input.def)) {
       version += 1;
-      await tx.insert(workflowVersions).values({ workflowId: input.id, version, ownerId: context.actorId, def: input.def });
+      await tx.insert(workflowVersions).values({ workflowId: workflow.id, version, ownerId: context.actorId, def: input.def });
     }
     const [row] = await tx
       .update(workflowsTable)
       .set({ name: input.name, currentVersion: version, updatedAt: new Date() })
-      .where(eq(workflowsTable.id, input.id))
+      .where(eq(workflowsTable.id, workflow.id))
       .returning();
     // The schedule starts its runs as the workflow's creator.
-    await syncSchedule(tx, workflow.ownerId, input.id, input.def, now);
+    await syncSchedule(tx, workflow.ownerId, workflow.id, input.def, now);
     return row!;
   });
   // As `get` gives it: the editor keeps the saved workflow as its cached `get`.
   return withSchedule(asReader(context), toWorkflow(row, input.def));
-});
+}
+
+const update = memberProcedure.input(SaveInput.required({ id: true })).handler(({ input, context }) => save(context, input));
+
+/** An agent's save, made only as an item of a proposal a person approved (`workflows_save`). */
+const saveProcedure = memberProcedure.input(SaveInput).handler(({ input, context }) => save(context, input));
 
 /**
  * Locks the workflow's schedule row, if any, before the workflow: the scheduler holds schedule
@@ -302,7 +332,7 @@ const get = memberProcedure.input(z.object({ id: z.string(), version: z.number()
   return { ...(await withSchedule(asReader(context), toWorkflow(row, await defOf(context.db, row.id, version)))), version };
 });
 
-export const workflows = { create, update, delete: remove, list, get, setScheduleEnabled };
+export const workflows = { create, update, save: saveProcedure, delete: remove, list, get, setScheduleEnabled };
 
 // Runs
 

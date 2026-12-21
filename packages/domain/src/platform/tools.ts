@@ -4,7 +4,10 @@ import { definedEscalateMode } from "../agents/escalations.ts";
 import { and, countDistinct, eq, inArray, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import type { Db } from "../db/client.ts";
-import { agents, fields, rows, runs, stepRuns, tables, triggers } from "../db/schema.ts";
+import { agents, fields, rows, runs, stepRuns, tables, triggers, workflows as workflowsTable, workflowVersions } from "../db/schema.ts";
+import { tableIdsOf } from "../workflows/data-steps.ts";
+import type { WorkflowDef } from "../workflows/model.ts";
+import { definitionProblem } from "../workflows/procedures.ts";
 import { router } from "../rpc/router.ts";
 import type { Bundle, TableScope } from "./bundles.ts";
 import { JOB } from "../triggers/model.ts";
@@ -284,6 +287,25 @@ async function wholeWorkspace(db: Db, workspaceId: string, input: unknown): Prom
         .where(and(eq(runs.id, id), eq(runs.workspaceId, workspaceId), eq(runs.source, "agent")))
     : [];
   return [job ? WHOLE_WORKSPACE : null];
+}
+
+/** A workflow's save touches the tables its data steps name, and those its current version names. */
+async function workflowTables(db: Db, workspaceId: string, input: unknown): Promise<(string | null)[]> {
+  const { id, def } = input as { id?: string; def: WorkflowDef };
+  const [current] = id
+    ? await db
+        .select({ def: workflowVersions.def })
+        .from(workflowsTable)
+        .innerJoin(workflowVersions, and(eq(workflowVersions.workflowId, workflowsTable.id), eq(workflowVersions.version, workflowsTable.currentVersion)))
+        .where(and(eq(workflowsTable.id, id), eq(workflowsTable.workspaceId, workspaceId)))
+    : [];
+  return [...tableIdsOf(def), ...(current ? tableIdsOf(current.def) : [])];
+}
+
+/** A definition the editor would refuse is refused as it is proposed, not once a person approved it. */
+async function definitionChecked(_app: PlatformApp, _job: JobIdentity, input: unknown): Promise<string | undefined> {
+  const problem = definitionProblem((input as { def: WorkflowDef }).def);
+  return problem ? sentence(problem) : undefined;
 }
 
 const NEEDS_PROPOSAL = "Needs the owner's approval first: list the call with propose, ask with request_approval, then make it exactly as listed.";
@@ -644,6 +666,18 @@ export const PLATFORM_TOOLS: PlatformTool[] = [
     },
   ),
   tool("workflows.list", "configure", "Lists the workflows, with their ids, names and when each was last changed.", { tables: none }),
+  tool(
+    "workflows.get",
+    "configure",
+    "Gives one workflow by its id: its name, version, whole definition (its trigger, steps and the edges between them), its schedule and latest scheduled runs.",
+    { tables: none, filter: englishStored },
+  ),
+  tool(
+    "workflows.save",
+    "configure",
+    `Saves a workflow: without an id a new one, with an id its next version, from the whole definition (read the current one with workflows_get). Its steps then run on every start with nobody asked: an agent step or a chat runs its agent, a Tool step calls its action with the tool's sign-in, a data step writes rows. Checked as the editor's save is: its links, a schedule that can fire, and agents, tables and tools of this workspace. ${NEEDS_PROPOSAL}`,
+    { tables: workflowTables, grant: true, shown: definitionChecked },
+  ),
   tool("tools.list", "configure", "Lists the tools (MCP servers) agents can be given, with their ids, addresses and actions. Header values are never shown.", {
     tables: none,
     filter: englishStored,
@@ -1146,7 +1180,6 @@ export const NOT_TOOLS: string[] = [
   "workflows.create",
   "workflows.update",
   "workflows.delete",
-  "workflows.get",
   "workflows.setScheduleEnabled",
   "runs.start",
   "runs.sendChat",
