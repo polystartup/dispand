@@ -2,7 +2,7 @@ import type { HarnessEvent } from "@dispand/runner-protocol";
 import { call } from "@orpc/server";
 import { and, eq, isNotNull, sql } from "drizzle-orm";
 import { expect, onTestFinished, test, vi } from "vitest";
-import { audit, messages, proposals, questions, setupSteps, stepRuns, tools } from "../db/schema.ts";
+import { agents, agentTools, audit, messages, proposals, questions, setupSteps, stepRuns, tools } from "../db/schema.ts";
 import { Engine } from "../engine/engine.ts";
 import { FakeAdapter } from "../engine/test-support.ts";
 import { router } from "../rpc/router.ts";
@@ -155,6 +155,29 @@ test("manager steps › the step sent to a manager reaches their Inbox, and appr
       .where(and(eq(audit.action, "platform.call"), sql`${audit.details}->>'tool' = 'tools_add_from_catalog'`)),
   ).toEqual([{ result: "ok" }]);
   await vi.waitFor(async () => expect(await w.wakes()).toBe(before + 1));
+});
+
+test("manager steps › a step's item referring to what the member's proposal makes is sent once that is made, naming it", async () => {
+  const w = await world();
+  const agent = { name: "Mailer", harnessId: w.harness.id, systemPrompt: "Answer mail." };
+  // The agent is the member's to make; giving it Gmail is the manager's.
+  const made = await w.propose([
+    { tool: "agents_create", input: agent },
+    GMAIL,
+    { tool: "agents_update", input: { ...agent, id: { $item: 0 }, toolIds: [{ $item: 1 }] } },
+  ]);
+  const [step] = await w.db.select({ id: setupSteps.id, manager: setupSteps.manager }).from(setupSteps);
+  expect(step!.manager!.items).toMatchObject([GMAIL, { tool: "agents_update", input: { ...agent, id: { $kept: 0 }, toolIds: [{ $item: 0 }] } }]);
+  // Not before the agent is made.
+  expect(await w.tool("setup_steps", { send: { stepId: step!.id, to: "mia" } })).toMatchObject({ ok: false, error: expect.stringContaining("first") });
+  await w.db.update(proposals).set({ status: "approved" }).where(eq(proposals.id, made.proposalId!));
+  expect(await w.tool("proposal_apply", { proposalId: made.proposalId })).toMatchObject({ ok: true });
+  expect(await w.tool("setup_steps", { send: { stepId: step!.id, to: "mia" } })).toMatchObject({ ok: true });
+  const [approval] = await w.db.select({ id: questions.id }).from(questions).where(isNotNull(questions.proposalId));
+  await call(router.questions.answer, { questionId: approval!.id, answer: { kind: "permission", decision: "allow" } }, { context: w.mia });
+  const [mailer] = await w.db.select({ id: agents.id }).from(agents).where(eq(agents.name, "Mailer"));
+  const [gmail] = await w.db.select({ id: tools.id }).from(tools).where(eq(tools.catalogId, "gmail"));
+  expect(await w.db.select({ toolId: agentTools.toolId }).from(agentTools).where(eq(agentTools.agentId, mailer!.id))).toEqual([{ toolId: gmail!.id }]);
 });
 
 test("manager steps › approved but cut short before its items were made, the step sent again makes them", async () => {
