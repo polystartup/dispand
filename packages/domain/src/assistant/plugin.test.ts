@@ -3,6 +3,7 @@ import { join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, test } from "vitest";
 import { PLUGIN_SKILL, pluginSkillFiles } from "./plugin-skill.ts";
+import { PLATFORM_SKILL_FILES } from "./skill.ts";
 
 // The plugin people install from this repository: its skill's files are committed, as built from
 // the platform skill, the draft's schema and the catalog. `vitest run <this file> --update` rewrites them.
@@ -34,4 +35,13 @@ test("the manifests name the plugin, track the repository's commits and add no s
   const marketplace = json(`${repo}.claude-plugin/marketplace.json`);
   expect(marketplace.plugins).toEqual([expect.objectContaining({ name: "dispand", source: "./plugins/dispand" })]);
   expect(marketplace.plugins).toEqual([expect.not.objectContaining({ version: expect.anything() })]);
+});
+
+test("Stem's own skill takes the draft as the plugin hands it over", () => {
+  // Both are wrapped prose: compare with their line breaks as spaces.
+  const flat = (text: string) => text.replace(/\s+/g, " ");
+  const handover = /one line, "([^"]+)"/.exec(flat(pluginSkillFiles().find((f) => f.path === "SKILL.md")!.text))![1]!;
+  expect(handover).toBe("Propose this Dispand setup draft:");
+  const setup = new TextDecoder().decode(PLATFORM_SKILL_FILES.find((f) => f.path === "dispand-platform/references/setup.md")!.content);
+  expect(flat(setup)).toContain(`"${handover}"`);
 });

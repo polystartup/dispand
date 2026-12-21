@@ -216,6 +216,18 @@ Give every proposal of a setup the same `plugin`: the business or use case's nam
 
 Say in the approval message what the setup does as a whole, then let the items speak.
 
+## A setup drafted elsewhere
+
+A person may paste a setup their AI assistant drafted with Dispand's plugin: the line
+"Propose this Dispand setup draft:", then a JSON object with `business`, `tables`, `tools`, `agents` and
+`triggers`, which name each other by name and catalog entries as `catalog:<id>`. Nothing has
+checked it. Take it as their description of the setup: read the workspace first (a table it
+names that already exists is used, not made again), then propose it as above, in one proposal
+whose `plugin` is its `business`. Tools by URL are `tools_add`, catalog entries
+`tools_add_from_catalog`; pick each agent's harness from `harnesses_limits`. What can't be made
+as drafted (a refused item, an entry that runs on a runner), tell them in a few words so their
+assistant can fix the draft, and propose the rest. The card shows what approving it would do.
+
 ## Done means it can run
 
 Once an item of a proposal is made, the chat shows the setup card: what this conversation's
