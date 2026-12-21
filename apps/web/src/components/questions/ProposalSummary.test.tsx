@@ -11,6 +11,9 @@ vi.mock("../../lib/workspace.tsx", () => ({
   useWorkspaces: () => ({ workspaces: [], current: { organizationId: "o", workspaceId: "w", name: "W", role: workspace.role } }),
 }));
 
+// What a plugin installs is shown by its own component, which reads the workspace's harnesses.
+vi.mock("./PluginInstallItem.tsx", () => ({ PluginInstallItem: () => null }));
+
 afterEach(() => {
   cleanup();
   workspace.role = "owner";
@@ -206,8 +209,11 @@ test("each kind says what matters for it: recipients, what is lost for good, cos
     />,
   );
   expect(screen.getByText(/recorded in the plugin/)).toBeTruthy();
-  expect(screen.getByText("every table")).toBeTruthy();
-  expect(screen.getByText("data and configure")).toBeTruthy();
+  // The rights, apart from the overview above them.
+  const rights = within(document.querySelector("[data-consequences] dl") as HTMLElement);
+  expect(rights.getByText("every table")).toBeTruthy();
+  expect(rights.getByText("work on data")).toBeTruthy();
+  expect(rights.getByText("change tables and fields and make proposals")).toBeTruthy();
   expect(screen.getByText("Its own memory")).toBeTruthy();
   expect(screen.getByText("Only the agents picked")).toBeTruthy();
   expect(screen.getByText("Bookkeeper", { exact: false })).toBeTruthy();
@@ -312,4 +318,273 @@ test("what will be lost names a field as the item does: under the name the items
   expect(lost.textContent).toMatch(/Home \(now “Work”\)/);
   // The note is the card's own, apart from the name: a field named like it reads otherwise.
   expect(within(lost).getByText("(now “Work”)").tagName).toBe("SPAN");
+  // The overview names the field as the item does, not as it is called now.
+  expect(document.querySelector("[data-overview]")!.textContent).toBe("1 change can delete or replace something: Home.");
+});
+
+const factory: ProposalView = {
+  id: "prop_factory",
+  status: "asked",
+  outcome: "Set up the factory",
+  difference: "Four agents work on the same tables.",
+  groups: null,
+  consequences: [
+    { item: 2, kind: "access" },
+    { item: 3, kind: "access" },
+    { item: 4, kind: "access" },
+    { item: 5, kind: "access" },
+    { item: 6, kind: "access" },
+    { item: 7, kind: "running" },
+    { item: 8, kind: "running" },
+    { item: 9, kind: "running" },
+  ],
+  items: [
+    { tool: "tables_create", input: { name: "Ventures" }, refs: [], used: false, creates: "table" },
+    { tool: "tables_create", input: { name: "Work" }, refs: [], used: false, creates: "table" },
+    ...["Lead", "SEO", "Engineer"].map((name) => ({
+      tool: "agents_create",
+      input: { name, bundles: ["data"], dataTables: [{ $item: 0 }, { $item: 1 }], selfLearning: ["agent"] },
+      refs: ["dataTables"],
+      used: false,
+      creates: "agent",
+    })),
+    {
+      tool: "agents_update",
+      input: { id: "agent_1", bundles: ["data"], dataTables: "all" },
+      refs: ["id"],
+      used: false,
+      tools: [{ toolId: "tool_mail", runs: ["send_email"] }],
+    },
+    {
+      tool: "agents_set_tool_permission",
+      input: { agentId: "agent_1", toolId: "tool_mail", action: "read_email", permission: "run" },
+      refs: ["agentId", "toolId"],
+      used: false,
+    },
+    {
+      tool: "triggers_create",
+      input: { agentId: "agent_1", name: "Monday", config: { kind: "schedule", cron: "0 9 * * 1", timezone: zone } },
+      refs: ["agentId"],
+      used: false,
+    },
+    // Things the items before it make are named, never numbered.
+    {
+      tool: "triggers_create",
+      input: { agentId: { $item: 2 }, name: "New row", config: { kind: "primitive", tableId: { $item: 0 }, operations: ["created"] } },
+      refs: ["agentId"],
+      used: false,
+    },
+    {
+      tool: "triggers_create",
+      input: { agentId: { $item: 3 }, name: "Weekly", config: { kind: "schedule", cron: "0 9 * * 1", timezone: zone } },
+      refs: ["agentId"],
+      used: false,
+    },
+  ],
+  names: { agent_1: { kind: "agent", name: "Clerk" }, tool_mail: { kind: "tool", name: "Mail" } },
+} as never;
+
+test("the overview says in plain words who can do what, with no item numbers", () => {
+  render(<ProposalSummary proposal={factory} />);
+  const overview = within(document.querySelector("[data-overview]") as HTMLElement).getAllByRole("listitem");
+  expect(overview.map((line) => line.textContent)).toEqual([
+    "3 new agents can work on data in Ventures and Work.",
+    "1 existing agent can now work on data in every table.",
+    "3 changes can start something running: Monday, New row, and Weekly.",
+  ]);
+  // The overview and the detail never say "(item n)": the items are named, the numbers stay in the groups.
+  const block = document.querySelector("[data-consequences]")!.textContent;
+  expect(block).not.toMatch(/item \d/);
+  expect(block).toContain("A change to the new table “Ventures”");
+  expect(block).toContain("Create a trigger that starts Jobs of the new agent “SEO”.");
+});
+
+test("the rights are grouped by what they give, each line naming every agent given it", () => {
+  render(<ProposalSummary proposal={factory} />);
+  const rights = within(document.querySelector("[data-consequences] dl") as HTMLElement);
+  // One line for the permission, not one block per agent.
+  const data = rights.getByText("work on data", { selector: "span.font-medium" }).parentElement!;
+  expect(data.textContent).toContain("Lead (new), SEO (new), Engineer (new), and Clerk");
+  // One line for each table, listing the agents.
+  const ventures = rights.getByText("Ventures", { selector: "li bdi" }).closest("li")!;
+  expect(ventures.textContent).toContain("Lead (new), SEO (new), and Engineer (new)");
+  expect(rights.getAllByText("Ventures", { selector: "li bdi" })).toHaveLength(1);
+  expect(rights.getByText("every table").closest("li")!.textContent).toContain("Clerk");
+  expect(rights.getByText("Its own memory").closest("li")!.textContent).toContain("Lead (new), SEO (new), and Engineer (new)");
+  // A tool's actions: the item's list and a single permission change are merged by action.
+  expect(rights.getByText(/Runs without asking: send_email/).closest("li")!.textContent).toContain("Clerk");
+  expect(rights.getByText(/Runs without asking: read_email/).closest("li")!.textContent).toContain("Clerk");
+});
+
+test("an agent given no permission at all says so on its own line", () => {
+  render(
+    <ProposalSummary
+      proposal={{
+        ...factory,
+        consequences: [{ item: 0, kind: "access" }],
+        items: [{ tool: "agents_update", input: { id: "agent_1", bundles: [], dataTables: [] }, refs: ["id"], used: false }],
+      }}
+    />,
+  );
+  const rights = within(document.querySelector("[data-consequences]") as HTMLElement);
+  expect(rights.getAllByText("none").map((line) => line.closest("li")!.textContent)).toEqual(["noneClerk agent_1", "noneClerk agent_1"]);
+});
+
+test("an agent named by several items counts once, and one left with nothing is not said to gain", () => {
+  const same = { tool: "agents_update", input: { id: "agent_1", bundles: ["data"], dataTables: "all" }, refs: ["id"], used: false };
+  render(
+    <ProposalSummary
+      proposal={{
+        ...factory,
+        consequences: [0, 1, 2, 3].map((item) => ({ item, kind: "access" as const })),
+        items: [
+          same,
+          same,
+          { tool: "agents_update", input: { id: "agent_2", bundles: [], dataTables: [] }, refs: ["id"], used: false },
+          { tool: "agents_create", input: { name: "Bare", bundles: [], dataTables: [] }, refs: [], used: false },
+        ],
+        names: { ...factory.names, agent_2: { kind: "agent", name: "Bookkeeper" } },
+      }}
+    />,
+  );
+  const overview = within(document.querySelector("[data-overview]") as HTMLElement).getAllByRole("listitem");
+  expect(overview.map((line) => line.textContent)).toEqual(["1 existing agent can now work on data in every table."]);
+});
+
+test("names in the overview are set apart from the card's words", () => {
+  render(<ProposalSummary proposal={factory} />);
+  const [line] = within(document.querySelector("[data-overview]") as HTMLElement).getAllByRole("listitem");
+  expect([...line!.querySelectorAll("bdi")].map((b) => b.textContent)).toEqual(["Ventures", "Work"]);
+});
+
+test("a new agent and a permission given to it by reference are one agent in the overview", () => {
+  render(
+    <ProposalSummary
+      proposal={{
+        ...factory,
+        consequences: [
+          { item: 0, kind: "access" },
+          { item: 1, kind: "access" },
+        ],
+        items: [
+          { tool: "agents_create", input: { name: "Scout", bundles: [], dataTables: "all" }, refs: [], used: false, creates: "agent" },
+          {
+            tool: "agents_set_tool_permission",
+            input: { agentId: { $item: 0 }, toolId: "tool_mail", action: "read_email", permission: "run" },
+            refs: ["agentId", "toolId"],
+            used: false,
+          },
+        ],
+      }}
+    />,
+  );
+  const overview = within(document.querySelector("[data-overview]") as HTMLElement).getAllByRole("listitem");
+  expect(overview.map((line) => line.textContent)).toEqual(["1 other agent also gets access, listed below."]);
+});
+
+test("an agent made and then narrowed by a later item shows both rights: the first item stays made if the second fails", () => {
+  render(
+    <ProposalSummary
+      proposal={{
+        ...factory,
+        consequences: [
+          { item: 2, kind: "access" },
+          { item: 3, kind: "access" },
+        ],
+        items: [
+          ...factory.items.slice(0, 2),
+          { tool: "agents_create", input: { name: "Scout", bundles: ["data"] }, refs: [], used: false, creates: "agent" },
+          { tool: "agents_update", input: { id: { $item: 2 }, dataTables: [{ $item: 0 }] }, refs: ["id", "dataTables"], used: false },
+        ],
+      }}
+    />,
+  );
+  const overview = within(document.querySelector("[data-overview]") as HTMLElement).getAllByRole("listitem");
+  expect(overview.map((line) => line.textContent)).toEqual(["1 new agent can work on data in every table."]);
+  const rights = within(document.querySelector("[data-consequences] dl") as HTMLElement);
+  expect(rights.getByText("every table").closest("li")!.textContent).toContain("Scout (new)");
+  // The later item names the agent by what it makes.
+  expect(rights.getByText(/Ventures/).closest("li")!.textContent).toContain("the new agent “Scout”");
+});
+
+test("tables of the same name are told apart by their detail, in the rights and in the overview", () => {
+  const detail = (text: string) => ({ text });
+  render(
+    <ProposalSummary
+      proposal={{
+        ...factory,
+        consequences: [0, 1].map((item) => ({ item, kind: "access" as const })),
+        items: ["table_a", "table_b"].map((table) => ({
+          tool: "agents_create",
+          input: { name: table, bundles: ["data"], dataTables: [table] },
+          refs: ["dataTables"],
+          used: false,
+        })),
+        names: { table_a: { kind: "table", name: "Orders", detail: detail("A") }, table_b: { kind: "table", name: "Orders", detail: detail("B") } },
+      }}
+    />,
+  );
+  // Two agents, two tables: never one line for "Orders", nor two overview sentences that read alike.
+  const overview = within(document.querySelector("[data-overview]") as HTMLElement).getAllByRole("listitem");
+  expect(overview.map((line) => line.textContent)).toEqual(["1 new agent can work on data in Orders (A).", "1 new agent can work on data in Orders (B)."]);
+  const rights = document.querySelector("[data-consequences] dl")!;
+  expect(rights.textContent).toContain("Orders (A)");
+  expect(rights.textContent).toContain("Orders (B)");
+});
+
+test("two new agents with one name keep their item numbers where one is given rights and one is scheduled", () => {
+  const twin = (tables: unknown) => ({
+    tool: "agents_create",
+    input: { name: "Clerk", bundles: ["data"], dataTables: tables },
+    refs: [],
+    used: false,
+    creates: "agent",
+  });
+  render(
+    <ProposalSummary
+      proposal={{
+        ...factory,
+        consequences: [
+          { item: 0, kind: "access" },
+          { item: 1, kind: "access" },
+          { item: 2, kind: "running" },
+        ],
+        items: [
+          twin("all"),
+          twin([]),
+          {
+            tool: "triggers_create",
+            input: { agentId: { $item: 1 }, name: "Nightly", config: { kind: "schedule", cron: "0 9 * * 1", timezone: zone } },
+            refs: ["agentId"],
+            used: false,
+          },
+        ],
+      }}
+    />,
+  );
+  const block = document.querySelector("[data-consequences]")!.textContent;
+  expect(block).toContain("Clerk (new, item 1)");
+  expect(block).toContain("Clerk (new, item 2)");
+  expect(block).toContain("the new agent “Clerk” (item 2)");
+});
+
+test("a plugin's setup is counted in the overview as access, though no agent's rights say it", () => {
+  render(
+    <ProposalSummary
+      proposal={{
+        ...factory,
+        consequences: [
+          { item: 0, kind: "access" },
+          { item: 2, kind: "access" },
+        ],
+        items: [
+          { tool: "plugins_install", input: { entryName: "Mail" }, refs: [], used: false },
+          factory.items[0]!,
+          { tool: "agents_create", input: { name: "Scout", bundles: ["data"], dataTables: "all" }, refs: [], used: false },
+        ],
+      }}
+    />,
+  );
+  const overview = within(document.querySelector("[data-overview]") as HTMLElement).getAllByRole("listitem");
+  expect(overview.map((line) => line.textContent)).toEqual(["1 new agent can work on data in every table.", "1 change can give agents access."]);
 });

@@ -1,5 +1,6 @@
 import type { Text } from "@dispand/domain";
 import { Link } from "@tanstack/react-router";
+import { createContext, use } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { useFormat } from "../../lib/format.ts";
 import { lineDiff } from "../../lib/line-diff.ts";
@@ -144,15 +145,24 @@ export function Targets({ value }: { value: unknown }) {
 
 /** `{ "$item": n }`: what item `n` of the same proposal creates; with `$field`, the Name field of the table it creates. */
 type ItemRefValue = { $item: number; $field?: "Name" };
-const isItemRef = (value: unknown): value is ItemRefValue =>
+export const isItemRef = (value: unknown): value is ItemRefValue =>
   typeof value === "object" && value !== null && !Array.isArray(value) && typeof (value as { $item?: unknown }).$item === "number";
 
+/** Whether another item makes a thing of the same kind and name: only its number tells them apart. */
+export function sharesName(items: Items, at: number, names: ProposalView["names"]): boolean {
+  const name = nameOf(items[at], names);
+  return name !== undefined && items.some((other, i) => i !== at && other.creates === items[at]?.creates && nameOf(other, names) === name);
+}
+
 /** What an item calls what it creates: its name, a server's, a catalog tool's entry's; none when it gives none (a reference). */
-function nameOf(item: Items[number] | undefined, names: ProposalView["names"]): string | undefined {
+export function nameOf(item: Items[number] | undefined, names: ProposalView["names"]): string | undefined {
   const input = (item?.input ?? {}) as { name?: unknown; server?: unknown; catalogId?: unknown };
   const name = input.name ?? input.server ?? (typeof input.catalogId === "string" ? names[input.catalogId]?.name : undefined);
   return typeof name === "string" && name !== "" ? name : undefined;
 }
+
+/** Set where a block summarises the proposal (the closed card's "On approval"): a new thing is named without its item's number. */
+export const PlainRefs = createContext(false);
 
 /**
  * A reference to an earlier item: before it is made, the new thing by the name its item gives it, its number beside it (by its
@@ -165,9 +175,17 @@ function ItemRef({ value, items, names }: { value: ItemRefValue; items: Items; n
   const item = items[at];
   const made = value.$field ? item?.nameFieldId : item?.createdId;
   const name = made ? undefined : nameOf(item, names);
+  // Two new things of a kind called alike are told apart by their numbers, wherever they are named.
+  const plain = use(PlainRefs) && !sharesName(items, at, names);
+  // Once made, it is the thing itself; before, the new thing by its name: the number only where nothing else names it.
+  if (plain && made && !value.$field) return <Ref id={made} names={names} />;
   if (name !== undefined) {
-    const kind = `proposal.newRef.${item?.creates}`;
-    const key = value.$field ? "proposal.newRef.nameField" : i18n.exists(`questions:${kind}`) ? kind : "proposal.newRef.thing";
+    const kind = `proposal.${plain ? "newRefPlain" : "newRef"}.${item?.creates}`;
+    const key = value.$field
+      ? `proposal.${plain ? "newRefPlain" : "newRef"}.nameField`
+      : i18n.exists(`questions:${kind}`)
+        ? kind
+        : `proposal.${plain ? "newRefPlain" : "newRef"}.thing`;
     // The agent's text in an element of its own: no character in it can move the item's number beside it.
     return (
       <span>

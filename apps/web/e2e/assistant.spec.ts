@@ -1,6 +1,6 @@
 import { createSocket } from "node:dgram";
 import { networkInterfaces } from "node:os";
-import { expect as baseExpect, test, type Page } from "@playwright/test";
+import { expect as baseExpect, test, type Locator, type Page } from "@playwright/test";
 import { startFakeMcp, type FakeMcp } from "../../../packages/domain/src/tools/test-server.ts";
 import { axeViolations } from "./axe.ts";
 import { lastResult, startFakeModel, type FakeModel } from "./fake-model.ts";
@@ -63,6 +63,24 @@ const ask = (message: string) => (m: Parameters<typeof lastResult>[0]) => ({
   call: { name: "request_approval", args: { message, proposal: lastResult<{ proposalId: string }>(m).proposalId } },
 });
 
+/** What approving does, as a person reads it before opening any group, in both themes and on a phone: the pictures of the pull request. */
+async function shootCard(page: Page, card: Locator) {
+  const size = page.viewportSize()!;
+  for (const [name, scheme, width] of [
+    ["light", "light", 1100],
+    ["dark", "dark", 1100],
+    ["phone", "light", 390],
+  ] as const) {
+    await page.emulateMedia({ colorScheme: scheme });
+    // Tall enough for the whole block, which the chat's own scrolling would otherwise cut.
+    await page.setViewportSize({ width, height: 2400 });
+    await card.locator("[data-consequences]").scrollIntoViewIfNeeded();
+    await page.screenshot({ path: test.info().outputPath(`approval-card-${name}.png`), animations: "disabled" });
+  }
+  await page.emulateMedia({ colorScheme: null });
+  await page.setViewportSize(size);
+}
+
 /** Approves the proposal shown in the chat, after checking it lists `count` items, each whole. */
 async function approve(page: Page, count: number, texts: string[]) {
   const chat = page.getByRole("region", { name: "Stem" });
@@ -72,6 +90,7 @@ async function approve(page: Page, count: number, texts: string[]) {
   const card = chat.getByRole("region", { name: "Proposal" }).last();
   // Several changes wait in one group when the agent named none: what approving does shows closed.
   await expect(card.getByText("On approval")).toBeVisible();
+  if (texts.includes("Other enabled actions ask")) await shootCard(page, card);
   if (count > 1) await card.getByRole("button", { name: `Review ${count} changes`, exact: true }).click();
   await expect(card.getByRole("list", { name: "What is proposed" }).getByRole("listitem")).toHaveCount(count);
   for (const text of texts) await expect(card).toContainText(text);
