@@ -1664,7 +1664,8 @@ test("a message sent while the managed-server check is pending starts no turn, a
       FAKE_CODEX_MCP_STATUS_DELAY: "1500",
     },
   });
-  await waitFor(async () => expect(await s.sent("mcpServerStatus/list")).toHaveLength(1));
+  // The check once the thread is open, the one that carries its id (an unsteered session lists before it opens, too).
+  await waitFor(async () => expect((await s.sent("mcpServerStatus/list")).at(-1)?.params).toMatchObject({ threadId: expect.any(String) }));
   s.session.send("hello");
   await s.ended();
   expect(s.events.find((e) => e.type === "error")).toMatchObject({ message: expect.stringContaining("notes") });
@@ -2118,6 +2119,20 @@ describe("Dispand's connector stays out of unsteered sessions", () => {
     expect(s.events.find((e) => e.type === "error")).toMatchObject({
       message: expect.stringContaining(`The MCP server ${server.name} is Dispand's own connector`),
     });
+    expect(await s.sent("turn/start")).toEqual([]);
+  });
+
+  test("a configured server turned off by its address that Codex still runs stops the session, named", async () => {
+    const s = await run({
+      start: { interactive: false },
+      deps: { dispand },
+      env: {
+        FAKE_CODEX_CONFIG: JSON.stringify({ mcp_servers: { mine: { url: "https://dispand.example/mcp" } } }),
+        FAKE_CODEX_MCP_STATUS: JSON.stringify({ data: [listed("mine", null, "https://dispand.example")], nextCursor: null }),
+      },
+    });
+    await s.ended();
+    expect(s.events.find((e) => e.type === "error")).toMatchObject({ message: expect.stringContaining("The MCP server mine is Dispand's own connector") });
     expect(await s.sent("turn/start")).toEqual([]);
   });
 

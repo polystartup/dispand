@@ -367,7 +367,8 @@
   session whose CLI loads one anyway stops before its first turn, naming it.
   **Codex**, unsteered, lists the servers its config would load before the thread starts, turns those off in the
   thread's config (`connectorOff` in `apps/runner/src/codex/session.ts`), lists them again once it is open, and stops,
-  naming what to remove, if one still runs. A steered or restricted session loads none of the user's servers or
+  naming what to remove, if one still runs. Codex lists a plugin's server only by its origin, and only by reaching it:
+  that first listing opens each server and reads its tools (the connector included), with no tool called and no turn. A steered or restricted session loads none of the user's servers or
   plugins anyway. A connector under another name and at another address, or one to another install, isn't detected:
   the docs say not to add any Dispand connector to a runner's machine user.
 

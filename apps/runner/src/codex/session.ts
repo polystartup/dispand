@@ -941,7 +941,13 @@ async function openThread(
   // loaded from a native plugin would skip the relay.
   const loaded = unsteered || (deps.nativeManaged?.length && !restricted) ? await loadedServers(codex, opening) : [];
   // Checked at use: what `connectorOff` couldn't turn off stops the session, named.
-  const connector = unsteered ? loaded.find((server) => server.runtimeStatus !== "disabled" && isConnector(server, deps.dispand)) : undefined;
+  const connector = unsteered
+    ? loaded.find(
+        (server) =>
+          server.runtimeStatus !== "disabled" &&
+          (isConnector(server, deps.dispand) || (server.pluginId === null && Object.hasOwn(off?.servers ?? {}, server.name))),
+      )
+    : undefined;
   if (connector) {
     console.error(`dispand-runner: session ${start.sessionId} loaded Dispand's connector: stopped`);
     return finish({ type: "error", message: connectorLoadedError(connector.name) });
