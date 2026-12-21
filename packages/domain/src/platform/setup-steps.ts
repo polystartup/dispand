@@ -1,7 +1,7 @@
 import { and, count, eq, inArray, isNotNull, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import { recordAudit, type calledBy } from "../audit/record.ts";
-import { setupSteps, stepRuns } from "../db/schema.ts";
+import { proposals, setupSteps, stepRuns } from "../db/schema.ts";
 import { lockRun, oweSetupWake } from "../engine/step-rows.ts";
 import { newId } from "../ids.ts";
 import { errorKind, logError } from "../log.ts";
@@ -48,7 +48,7 @@ export const AskStepsInput = z.object({
 type AskSteps = z.infer<typeof AskStepsInput>;
 
 export const SETUP_STEPS_DESCRIPTION =
-  "Lists on the chat's setup card what only the person can do, outside Dispand, before the setup works: each step with a title, a short line and instructions they can open. List them all in one call, before or after a proposal. Only what Dispand can't see: a tool's sign-in or settings, a model, a runner and a draft are on the card by themselves. Never ask for a key, a token or a password in a step, nor to send one in the chat. The person ticks each step: that is their word, you can't check it. Once the last required step is done, you are woken to carry on; an optional one (required false) holds nothing back. They may say they can't do one (cant): with an otherwise, you go on that way, as if it were done; without one, you are woken to find another way, and the setup waits until you remove it. To change a step that isn't done, remove it and add it again in the same call. Answers the steps with their ids and what the setup still needs.";
+  "Lists on the chat's setup card what only the person can do, outside Dispand, before the setup works: each step with a title, a short line and instructions they can open. List them all in one call, once the proposal is approved and applied (with no proposal, at once): while one waits for approval the call is refused, as its person would see the list before the setup exists. Only what Dispand can't see: a tool's sign-in or settings, a model, a runner and a draft are on the card by themselves. Never ask for a key, a token or a password in a step, nor to send one in the chat. The person ticks each step: that is their word, you can't check it. Once the last required step is done, you are woken to carry on; an optional one (required false) holds nothing back. They may say they can't do one (cant): with an otherwise, you go on that way, as if it were done; without one, you are woken to find another way, and the setup waits until you remove it. To change a step that isn't done, remove it and add it again in the same call. Answers the steps with their ids and what the setup still needs.";
 
 /** Its Audit row's details: how many steps it added, never their words. */
 export const askStepsDetails = (input: unknown) => ({ items: (input as AskSteps).add.length });
@@ -75,6 +75,12 @@ export function askSteps(app: PlatformApp, job: JobIdentity, input: AskSteps): P
         .where(and(eq(stepRuns.runId, job.runId), isNotNull(stepRuns.sessionId)))
         .limit(1);
       if (!step?.start?.interactive) return "Only a conversation lists steps for its person: this Job has no chat";
+      const [waiting] = await tx
+        .select({ id: proposals.id })
+        .from(proposals)
+        .where(and(eq(proposals.runId, job.runId), eq(proposals.status, "asked")))
+        .limit(1);
+      if (waiting) return "A proposal of this conversation waits for approval: list the steps once it is approved and applied";
       const open = and(eq(setupSteps.runId, job.runId), ne(setupSteps.state, "done"), inArray(setupSteps.id, remove));
       const reworded = sql<number>`count(*) filter (where ${setupSteps.required} and ${setupSteps.state} = 'open')`.mapWith(Number);
       const [found] = remove.length ? await tx.select({ n: count(), reworded }).from(setupSteps).where(open) : [{ n: 0, reworded: 0 }];

@@ -49,6 +49,10 @@ it, every time:
    (`gh`, a cloud provider's CLI, `git` pushing to a remote) is no tool of the workspace, so
    the card can't see it: give each its sign-in as a required step with `setup_steps`, so the
    setup isn't ready while one is missing.
+   Not for GitHub work that only reads or writes through GitHub (issues, pull requests, file
+   changes): add the catalog's GitHub tool (`tools_add_from_catalog`), whose token its owner enters on
+   the setup card, instead of asking for a machine-wide `gh` sign-in. Ask for `gh` only when the
+   agent must clone, build or test code on the runner.
 4. **Only the card approves.** A "yes" typed in the chat approves nothing and closes the
    proposal: tell them in one sentence to use the card's button, then propose it again and ask
    with the new id.

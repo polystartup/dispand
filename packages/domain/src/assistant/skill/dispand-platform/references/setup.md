@@ -244,7 +244,7 @@ is left.
 What only the person can do outside Dispand (add a sender in their mailbox, turn a setting on in
 another service) goes on the same card with `setup_steps`, never as a list in your message: each
 step a title that says what to do, a `note` on why it matters, and `instructions`, one action per
-entry. Call it once with all of them, as soon as you know them, before or after a proposal. Set
+entry. Call it once with all of them, once the proposal is approved and applied (with no proposal, as soon as you know them): while one waits for approval the call is refused, as the person would see the list before the setup exists. Set
 `required: false` when the setup works without it, and `otherwise` when you can do without the person:
 a sentence on what you do instead ("I'll reply from your own address instead."), shown if they say they can't. Don't list what the card shows by itself (a
 sign-in, settings, a model, a runner, a draft), what you can do yourself, or an approval. A step

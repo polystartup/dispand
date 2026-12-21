@@ -240,7 +240,7 @@
   creates an agent, table or trigger). States only: ids, names and kinds, but for `asked`: the
   steps the agent asked of its person (`setup_steps`, `platform/setup-steps.ts`; free, `configure`,
   a conversation only, at most 20), rows of the table of that name tied to the run, with the agent's
-  title, line and instructions. They add the card as an applied item does, without any proposal; an
+  title, line and instructions. They add the card as an applied item does, without any proposal, but never while a proposal of the conversation waits for its approval (the call is refused: its person would see the list before the setup exists); an
   open required one keeps `ready` false. The card shows their words as `AgentText` does. Their
   person ticks them with `tools.tickSetupStep` (their own run only, as `ownRun` says), audited as
   `conversation.stepTicked` and `conversation.stepUnticked` with the step's id and whether it is

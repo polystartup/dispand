@@ -98,6 +98,7 @@ test("every setup's approval message leads with its outcome, a runner CLI's sign
   expect(every).toMatch(/approval message starts with what the setup does for them[\s\S]*ends with the pages you'll build next/);
   expect(every).toMatch(/Never open with a rule/);
   expect(every).toMatch(/A CLI they run there[\s\S]*give each its sign-in as a required step with `setup_steps`/);
+  expect(every).toMatch(/catalog's GitHub tool[\s\S]*Ask for `gh` only when the\s+agent must clone, build or test code/);
   expect(every).toMatch(/A "yes" typed in the chat approves nothing[\s\S]*use the card's button, then propose it again/);
 });
 

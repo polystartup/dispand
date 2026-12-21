@@ -3,7 +3,7 @@ import { call } from "@orpc/server";
 import { and, eq, isNotNull, sql } from "drizzle-orm";
 import { expect, onTestFinished, test, vi } from "vitest";
 import type { AuditAction } from "../audit/model.ts";
-import { audit, messages, questions, runs, setupSteps, stepRuns } from "../db/schema.ts";
+import { audit, messages, proposals, questions, runs, setupSteps, stepRuns } from "../db/schema.ts";
 import { Engine } from "../engine/engine.ts";
 import { FakeAdapter } from "../engine/test-support.ts";
 import { router } from "../rpc/router.ts";
@@ -104,6 +104,16 @@ test("an agent lists steps with no proposal: the conversation gets one card, and
   expect(recorded.map((r) => r.details)).toContainEqual({ tool: "setup_steps", items: 2 });
   expect(recorded.at(-1)).toMatchObject({ jobId: w.runId, resourceType: "job", details: { setupStepId: sender!.id, elementKind: "required" } });
   expect(JSON.stringify(recorded)).not.toContain("sender");
+});
+
+test("steps are refused while a proposal of the conversation waits for approval, and listed once it is approved", async () => {
+  const w = await world();
+  await w.db.insert(proposals).values({ id: "prop_waiting", runId: w.runId, agentId: w.job.agentId, items: [], status: "asked" });
+  expect(await w.tool("setup_steps", { add: [SENDER] })).toMatchObject({ ok: false, error: expect.stringContaining("waits for approval") });
+  expect(await w.db.select().from(setupSteps).where(eq(setupSteps.runId, w.runId))).toHaveLength(0);
+  expect(await w.read()).toMatchObject({ asked: [] });
+  await w.db.update(proposals).set({ status: "approved" }).where(eq(proposals.id, "prop_waiting"));
+  expect(await w.ask([SENDER])).toHaveLength(1);
 });
 
 test("only the last required step wakes the agent, whatever is ticked twice or optional", async () => {
