@@ -109,7 +109,8 @@ test("a body past the cap is refused before it is parsed; a draft at its own cap
   };
   const client = await connect(app);
   const at = textOf(await client.callTool({ name: "setup_preview", arguments: { draft: padded(MAX_BYTES) } }));
-  expect(at).toMatch(/^Acme Law: /);
+  // Past the transport: refused by the items' own cap, not the draft's.
+  expect(at).toContain(`bytes as JSON: a setup is at most ${MAX_BYTES}`);
   const past = textOf(await client.callTool({ name: "setup_preview", arguments: { draft: padded(MAX_BYTES + 1) } }));
   expect(past).toContain(`It is ${MAX_BYTES + 1} bytes as JSON: a draft is at most ${MAX_BYTES}`);
 });
