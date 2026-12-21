@@ -159,6 +159,7 @@ test("the tools are exactly the data and configure ones, on tables, fields, rows
     "triggers_create",
     "triggers_delete",
     "triggers_update",
+    "workflows_save",
     "workspace_set_checkpoint",
   ]);
   // What needs a person, and what agents never touch, are named as not tools. Audit retention is
