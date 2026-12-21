@@ -841,6 +841,7 @@ export class Sessions {
       if (relay && (relay.revoked || relay.expired)) throw new Told(GRANT_ENDED);
       // What either CLI's session gets alike.
       const shared = {
+        dispand: this.config.server,
         ...(sessionTools ? { sessionTools } : {}),
         allowBypass: this.allowBypass,
         secrets: this.options.forbidden ?? [],

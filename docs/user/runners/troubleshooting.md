@@ -85,6 +85,10 @@ The runner installs Claude Code at its first start, from the npm registry. Until
 
 On a bare install, `Sign in to Codex on <runner>: run codex login there, then refresh the CLIs in runner settings.` On a container runner, a Codex harness needs the OpenAI model key instead: `dispand-runner model-key openai`.
 
+## A session stops on Dispand's own connector
+
+`The MCP server <name> is Dispand's own connector, which no session may load`. The runner leaves Dispand's connector out of every session, because it would act with your sign-in in every Job on that machine, but this one couldn't be left out. Remove that server, or the plugin that brings it, from the Claude Code or Codex configuration of the user the runner runs as. Don't add any Dispand connector there: use it from your own account on another machine.
+
 ## Bypass permissions is refused
 
 `bypassPermissions is not allowed by this runner's config (allowBypass)`. Set `allowBypass` to `true` on the machine and restart: see [Runner configuration](config.md#edit-the-configuration-in-the-container).

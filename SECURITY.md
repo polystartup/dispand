@@ -296,6 +296,13 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   "saved native rules pass the boundary first and never become SDK wildcard settings";
   [`session.test.ts`](apps/runner/src/codex/session.test.ts): "command approval asks and maps allow-always to acceptForSession; an execpolicy amendment is never sent",
   "a cat of the session's own skill files is accepted; any other command, shell, path or session asks".
+- **Dispand's own connector stays out of every session**: its plugin by name, a server named `dispand-connector`, a
+  configured server at the runner's own Dispand's `/mcp` or `/mcp/chatgpt`, a Codex plugin's server at its origin.
+  [`claude-parts.test.ts`](apps/runner/src/claude-parts.test.ts): "Dispand's connector is denied by name, by its own addresses and as the user's plugins bring it, and its plugin is off by name";
+  [`claude.test.ts`](apps/runner/src/claude.test.ts): "Dispand's connector loaded anyway (%s) stops the session at init; other servers run";
+  [`session.test.ts`](apps/runner/src/codex/session.test.ts): "the thread turns them off, and the other servers and plugins still load",
+  "one still loaded (%s) stops the session before any turn, named";
+  [`mcp.test.ts`](apps/runner/src/mcp.test.ts): "isConnectorUrl: its own /mcp and /mcp/chatgpt, whatever the host's case, an explicit default port, a trailing slash or a query".
 - **The runner's container image runs each session's CLI in a worker of its own.**
   [`contract.test.ts`](apps/runner/test/sandbox/contract.test.ts): "non-root, read-only image, no capability, no network, only its own storage and its own variables";
   [`launch-sites.test.ts`](apps/runner/src/sandbox/launch-sites.test.ts): "every process the runner starts is classified, and each worker site passes a worker's launch";
