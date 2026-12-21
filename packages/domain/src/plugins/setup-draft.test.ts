@@ -1,5 +1,4 @@
 import { PGlite } from "@electric-sql/pglite";
-import pg from "pg";
 import { expect, test, vi } from "vitest";
 import { plugins } from "../db/schema.ts";
 import { consequencesOf, MAX_BYTES, MAX_ITEMS } from "../platform/proposals.ts";
@@ -76,7 +75,6 @@ test("a draft is checked and mapped with a database and a fetch that throw", () 
     vi.spyOn(PGlite.prototype, "query").mockImplementation(refuse),
     vi.spyOn(PGlite.prototype, "exec").mockImplementation(refuse),
     vi.spyOn(PGlite.prototype, "transaction").mockImplementation(refuse),
-    vi.spyOn(pg.Client.prototype, "query").mockImplementation(refuse),
   ];
   try {
     const preview = ok(previewDraft(draft, harnessOf));
