@@ -180,6 +180,45 @@ test("manager steps › a step's item referring to what the member's proposal ma
   expect(await w.db.select({ toolId: agentTools.toolId }).from(agentTools).where(eq(agentTools.agentId, mailer!.id))).toEqual([{ toolId: gmail!.id }]);
 });
 
+test("manager steps › a member's agent kept as a draft keeps its other tools, its words and its tables", async () => {
+  const w = await world();
+  const fetch = await call(router.tools.addFromCatalog, { catalogId: "firecrawl" }, { context: w.owner });
+  const mailer = {
+    name: "Mailer",
+    harnessId: w.harness.id,
+    systemPrompt: "Answer mail.",
+    description: "Answers mail",
+    selfLearning: ["agent"],
+    dataTables: "all",
+  };
+  const made = await w.propose([GMAIL, { tool: "agents_create", input: { ...mailer, toolIds: [fetch.id, { $item: 0 }] } }]);
+  expect(made.managerStep).toMatchObject({ drafted: ["Mailer"] });
+  const [kept] = await w.db.select({ items: proposals.items }).from(proposals);
+  expect(kept!.items[0]!.input).toMatchObject({
+    name: "Mailer",
+    description: "Answers mail",
+    selfLearning: ["agent"],
+    tools: ["catalog:firecrawl", "catalog:gmail"],
+    tables: "all",
+  });
+});
+
+test("manager steps › approved, then refused as it is made, the step is sent anew", async () => {
+  const w = await world();
+  const stepId = (await w.propose([GMAIL])).managerStep!.stepId;
+  expect(await w.tool("setup_steps", { send: { stepId, to: "mia" } })).toMatchObject({ ok: true });
+  // Gmail is added another way meanwhile: the step's own can't be.
+  await call(router.tools.addFromCatalog, { catalogId: "gmail" }, { context: w.owner });
+  const [approval] = await w.db.select({ id: questions.id }).from(questions).where(isNotNull(questions.proposalId));
+  await call(router.questions.answer, { questionId: approval!.id, answer: { kind: "permission", decision: "allow" } }, { context: w.mia });
+  const [step] = await w.db.select({ state: setupSteps.state, manager: setupSteps.manager }).from(setupSteps);
+  expect(step).toMatchObject({ state: "open", manager: { stopped: true } });
+  expect((await w.read()).asked[0]!.manager!.sentTo).toBeNull();
+  expect(await w.tool("setup_steps", { send: { stepId, to: "Ada" } })).toMatchObject({ ok: true });
+  expect(await w.db.select({ id: questions.id }).from(questions).where(isNotNull(questions.proposalId))).toHaveLength(2);
+  expect((await w.read()).asked[0]!.manager!.sentTo).toBe(w.owner.ownerId);
+});
+
 test("manager steps › approved but cut short before its items were made, the step sent again makes them", async () => {
   const w = await world();
   const stepId = (await w.propose([GMAIL])).managerStep!.stepId;
