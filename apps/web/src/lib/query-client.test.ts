@@ -168,6 +168,10 @@ test.each([
     ["tools.setupReadiness", "questions.setups", "questions.count"],
   ],
   [
+    ["tools", "sendSetupStep"],
+    ["tools.setupReadiness", "questions.setups", "questions.count"],
+  ],
+  [
     ["tools", "postponeSetup"],
     ["questions.setups", "questions.count"],
   ],

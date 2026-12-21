@@ -1,6 +1,6 @@
 {
-  "id": "80635f99-e22b-4037-ade3-0aab7a6644ff",
-  "prevId": "3fd41c5d-fced-4512-a116-db19eb7452d3",
+  "id": "98b4d68c-ee45-4095-81fa-a57668839993",
+  "prevId": "f9cc6a83-1d4b-45e3-9010-0aa1015567d9",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -6235,6 +6235,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "address_key": {
+          "name": "address_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "expires_at": {
           "name": "expires_at",
           "type": "timestamp with time zone",
@@ -7464,6 +7470,12 @@
         "changed_at": {
           "name": "changed_at",
           "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "manager": {
+          "name": "manager",
+          "type": "jsonb",
           "primaryKey": false,
           "notNull": false
         }

@@ -1513,6 +1513,13 @@
       "when": 1797805334476,
       "tag": "0215_pair_request_address_key",
       "breakpoints": true
+    },
+    {
+      "idx": 216,
+      "version": "7",
+      "when": 1797870932211,
+      "tag": "0216_setup_manager_steps",
+      "breakpoints": true
     }
   ]
 }

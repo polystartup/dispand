@@ -1,5 +1,5 @@
 import { type Answer, storable, TEXT } from "@dispand/runner-protocol";
-import { and, asc, eq, inArray, isNull } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull } from "drizzle-orm";
 import { remember } from "../agents/remember.ts";
 import type { AuditActor } from "../audit/model.ts";
 import { recordAudit } from "../audit/record.ts";
@@ -267,6 +267,13 @@ export class QuestionFlow {
         return { q, step: null, root: await this.host.settleRoot(tx, q, answer, actor) };
       }
       await this.grantFromAnswer(tx, q, answer, by);
+      // An Approval no session asked (a manager's step sent, `platform/manager-steps.ts`): nothing to deliver; its run waits no more for it.
+      if (!q.stepRunId) {
+        out.push({ type: "question", question: questionView(q) });
+        const [last] = await tx.select({ id: stepRuns.id }).from(stepRuns).where(eq(stepRuns.runId, q.runId)).orderBy(desc(stepRuns.startedAt)).limit(1);
+        if (last) await this.host.syncWaiting(tx, last.id, q.runId, out);
+        return { q, step: null };
+      }
       return { q, step: await this.toSession(tx, q, out) };
     });
     if (settled && "refused" in settled) {

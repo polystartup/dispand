@@ -1,0 +1,143 @@
+import type { HarnessEvent } from "@dispand/runner-protocol";
+import { call } from "@orpc/server";
+import { and, eq, isNotNull, sql } from "drizzle-orm";
+import { expect, onTestFinished, test, vi } from "vitest";
+import { audit, messages, proposals, questions, setupSteps, stepRuns, tools } from "../db/schema.ts";
+import { Engine } from "../engine/engine.ts";
+import { FakeAdapter } from "../engine/test-support.ts";
+import { router } from "../rpc/router.ts";
+import { ownerContext, personContext, runnerWithClis } from "../runners/test-support.ts";
+import { callPlatformTool, type JobIdentity } from "./call.ts";
+
+// A member's setup goes ahead without what only a manager may approve: those items become a manager's step on its card,
+// which the member sends to a manager, whose approval makes them and wakes the conversation.
+
+/** A conversation of `person` (Lea, a member, or the owner, Ada) with Builder, an agent that configures; its first turn over. */
+async function world(person: "lea" | "owner" = "lea") {
+  const base = await ownerContext();
+  const { db, workspaceId } = base;
+  const { runnerId } = await runnerWithClis(base, "Runner");
+  const engine = new Engine(db, new FakeAdapter(), undefined, undefined, undefined, base.secrets);
+  onTestFinished(() => engine.stop());
+  const owner = { ...base, engine };
+  const mia = { ...(await personContext(base, "mia", "manager")), engine };
+  const lea = { ...(await personContext(base, "lea", "member")), engine };
+  const context = person === "lea" ? lea : owner;
+  const harness = await call(router.harnesses.create, { name: "Claude", runnerId, kind: "claude-code", permissionMode: "default" }, { context: owner });
+  const agent = await call(router.agents.create, { name: "Builder", harnessId: harness.id, systemPrompt: "", bundles: ["configure"] }, { context: owner });
+  const trigger = await call(
+    router.triggers.create,
+    { agentId: agent.id, name: "Go", instructions: "Help.", config: { kind: "manual", placement: "chat" } },
+    { context: owner },
+  );
+  const runId = await engine.startJob(trigger.id, context.ownerId);
+  const step = async () =>
+    (
+      await db
+        .select()
+        .from(stepRuns)
+        .where(and(eq(stepRuns.runId, runId), isNotNull(stepRuns.sessionId)))
+    )[0]!;
+  await vi.waitFor(async () => expect((await step()).startDeliveredAt).toBeTruthy());
+  const { sessionId } = await step();
+  let seq = 0;
+  const emit = (event: HarnessEvent) => engine.onHarnessEvent(sessionId!, event, { runnerId, seq: ++seq });
+  await emit({ type: "cli-session", cliSessionId: "history" });
+  await emit({ type: "turn-start", turnId: "first", interruptible: true });
+  await emit({ type: "text", delta: "Done." });
+  await emit({ type: "turn-end", turnId: "first" });
+  const job: JobIdentity = { runId, ownerId: context.ownerId, workspaceId, agentId: agent.id };
+  const tool = (name: string, input: unknown) => callPlatformTool(context, job, name, input);
+  const propose = async (items: unknown[]) => {
+    const made = await tool("propose", { outcome: "A mail desk", difference: "Mail is answered.", plugin: "Mail desk", items });
+    expect(made, JSON.stringify(made)).toMatchObject({ ok: true });
+    return (made as { output: { proposalId: string | null; managerStep?: { stepId: string; title: string; drafted: string[]; dropped: string[] } } }).output;
+  };
+  const read = () => call(router.tools.setupReadiness, { runId }, { context });
+  const wakes = async () =>
+    (
+      await db
+        .select({ id: messages.id })
+        .from(messages)
+        .where(and(eq(messages.runId, runId), sql`${messages.result}->>'kind' = 'event'`))
+    ).length;
+  return { db, owner, mia, lea, context, job, runId, harness, tool, propose, read, wakes };
+}
+
+const BUDGET = { tool: "spending_set_budget", input: { change: { scope: "workspace", cents: 9000 }, before: { period: "month", cents: 5000 } } };
+const GMAIL = { tool: "tools_add_from_catalog", input: { catalogId: "gmail" } };
+const setup = (harnessId: string) => [
+  BUDGET,
+  GMAIL,
+  { tool: "tables_create", input: { name: "Leads" } },
+  { tool: "agents_create", input: { name: "Mailer", harnessId, systemPrompt: "Answer mail.", toolIds: [{ $item: 1 }], dataTables: [{ $item: 2 }] } },
+  { tool: "triggers_create", input: { agentId: { $item: 3 }, name: "Daily", instructions: "Go.", config: { kind: "manual", placement: "button" } } },
+];
+
+test("manager steps › a member's setup with Gmail and a budget is proposed without them, its Gmail agent a draft, and a step holding both", async () => {
+  const w = await world();
+  const made = await w.propose(setup(w.harness.id));
+  expect(made.managerStep).toMatchObject({ title: "A manager adds a budget, Gmail", drafted: ["Mailer"], dropped: ["triggers_create"] });
+  const [kept] = await w.db.select({ items: proposals.items }).from(proposals).where(eq(proposals.id, made.proposalId!));
+  expect(kept!.items.map((i) => i.tool)).toEqual(["tables_create", "agents_draft"]);
+  expect(kept!.items[1]!.input).toMatchObject({ plugin: "Mail desk", name: "Mailer", harness: "cli", tools: ["catalog:gmail"], tables: ["Leads"] });
+  const [step] = await w.db.select().from(setupSteps).where(eq(setupSteps.id, made.managerStep!.stepId));
+  expect(step!.manager).toEqual({ items: [BUDGET, GMAIL], from: made.proposalId, plugin: "Mail desk" });
+  // On the card, for its person to send to a manager, who manages the workspace now.
+  const card = await w.read();
+  expect(card.asked).toMatchObject([{ id: step!.id, title: "A manager adds a budget, Gmail", state: "open", manager: { sentTo: null } }]);
+  expect(card.asked[0]!.manager!.managers.map((m) => m.name).sort()).toEqual(["Ada", "mia"]);
+  // Nobody ticks it: a manager's approval does it.
+  await expect(call(router.tools.tickSetupStep, { runId: w.runId, stepId: step!.id, state: "done" }, { context: w.lea })).rejects.toMatchObject({
+    code: "NOT_FOUND",
+  });
+});
+
+test("manager steps › a member's proposal of only a manager-only item becomes just the step", async () => {
+  const w = await world();
+  const made = await w.propose([GMAIL]);
+  expect(made.proposalId).toBeNull();
+  expect(made.managerStep).toMatchObject({ title: "A manager adds Gmail", drafted: [], dropped: [] });
+  expect(await w.db.select().from(proposals)).toEqual([]);
+});
+
+test("manager steps › the step sent to a manager reaches their Inbox, and approving it makes the items, completes the step and wakes the conversation", async () => {
+  const w = await world();
+  const made = await w.propose([GMAIL]);
+  const stepId = made.managerStep!.stepId;
+  // Its agent sends it to the manager its person named; nobody else may be picked.
+  expect(await w.tool("setup_steps", { send: { stepId, to: "Lea" } })).toMatchObject({ ok: false, error: expect.stringContaining("Ada, mia") });
+  expect(await w.tool("setup_steps", { send: { stepId, to: "mia" } })).toMatchObject({ ok: true });
+  expect(await w.tool("setup_steps", { send: { stepId, to: "Ada" } })).toMatchObject({ ok: false, error: expect.stringContaining("sent already") });
+  expect((await w.read()).asked[0]!.manager!.sentTo).toBe("mia");
+  const inbox = await call(router.questions.list, { status: "pending" }, { context: w.mia });
+  const approval = inbox.find((q) => q.proposal);
+  expect(approval).toMatchObject({ kind: "approval", proposal: { status: "asked" } });
+  // Lea's conversation stays hers: the manager reads the items, not the run.
+  expect(approval!.runId).toBeNull();
+  const before = await w.wakes();
+  await call(router.questions.answer, { questionId: approval!.id, answer: { kind: "permission", decision: "allow" } }, { context: w.mia });
+  expect(await w.db.select({ catalogId: tools.catalogId }).from(tools).where(eq(tools.catalogId, "gmail"))).toHaveLength(1);
+  const [step] = await w.db.select({ state: setupSteps.state }).from(setupSteps).where(eq(setupSteps.id, stepId));
+  expect(step!.state).toBe("done");
+  // Made as the manager approved it, each with its platform call's Audit row.
+  expect(
+    await w.db
+      .select({ result: audit.result })
+      .from(audit)
+      .where(and(eq(audit.action, "platform.call"), sql`${audit.details}->>'tool' = 'tools_add_from_catalog'`)),
+  ).toEqual([{ result: "ok" }]);
+  await vi.waitFor(async () => expect(await w.wakes()).toBe(before + 1));
+});
+
+test("manager steps › a manager's setup is unchanged, and spending items for a manager keep today's order and words", async () => {
+  const w = await world("owner");
+  const made = await w.propose(setup(w.harness.id));
+  expect(made.managerStep).toBeUndefined();
+  const [kept] = await w.db.select({ items: proposals.items }).from(proposals).where(eq(proposals.id, made.proposalId!));
+  expect(kept!.items.map((i) => i.tool)).toEqual(setup(w.harness.id).map((i) => i.tool));
+  expect(await w.db.select().from(setupSteps)).toEqual([]);
+  const late = await w.tool("propose", { outcome: "x", difference: "y", items: [{ tool: "tables_create", input: { name: "T" } }, BUDGET] });
+  expect(late).toMatchObject({ ok: false, error: expect.stringContaining("come first in a proposal, before any other write: move it up") });
+  expect(await w.db.select({ id: questions.id }).from(questions).where(isNotNull(questions.proposalId))).toEqual([]);
+});

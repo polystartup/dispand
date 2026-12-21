@@ -7,9 +7,10 @@ export default {
     {
       name: "no-circular",
       severity: "error",
-      comment: "Modules that import each other's values: which one runs first decides what the other sees. Move what they share into a module both import.",
+      comment:
+        "Modules that import each other's values: which one runs first decides what the other sees. Move what they share into a module both import. An `await import()` at use runs after both have loaded, so a cycle through one is none.",
       from: {},
-      to: { circular: true, viaOnly: { dependencyTypesNot: ["type-only"] } },
+      to: { circular: true, viaOnly: { dependencyTypesNot: ["type-only", "dynamic-import"] } },
     },
   ],
   options: {

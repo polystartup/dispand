@@ -1,0 +1,173 @@
+import { and, eq, isNotNull, ne, sql } from "drizzle-orm";
+import { recordAudit } from "../audit/record.ts";
+import { proposals, questions, runs, setupSteps, type ManagerStep } from "../db/schema.ts";
+import { recordInteraction } from "../engine/interactions.ts";
+import { lockRun, oweSetupWake } from "../engine/step-rows.ts";
+import { runBound } from "../engine/views.ts";
+import { newId } from "../ids.ts";
+import { errorKind, logError } from "../log.ts";
+import { inSpan, meter, tracer } from "../telemetry/index.ts";
+import { type Message, say } from "../messages/index.ts";
+import { manages } from "../workspace/authorize.ts";
+import { ALL_TOOLS, applyProposal, type JobIdentity, type PlatformApp } from "./call.ts";
+import { attachProposal, createProposal, managerNames } from "./proposals.ts";
+import { addSetupCard } from "./readiness.ts";
+import { allowed } from "./tools.ts";
+import { rightsOf } from "./rights.ts";
+
+// A manager's step (`platform/manager-items.ts`): what a member's setup left for a manager. Its person sends it to a
+// manager they pick, from the card or by asking the conversation's agent (`setup_steps`), as an Approval of those items in
+// that manager's Inbox, which no session waits on. Approved (through the one answer path, `questions/answer.ts`), Dispand
+// makes the items itself, in the conversation's run, each through `callPlatformTool` as the manager approved it; the step is
+// then done and the conversation woken, as a ticked step does.
+
+const traces = tracer("platform");
+const counts = meter("platform");
+
+/** The conversation's Job, as its items are proposed and made: its run, its person, its agent. */
+async function jobOf(db: PlatformApp["db"], runId: string): Promise<JobIdentity | null> {
+  const [run] = await db.select({ ownerId: runs.ownerId, workspaceId: runs.workspaceId, agentId: runs.agentId }).from(runs).where(eq(runs.id, runId));
+  return run?.ownerId && run.agentId ? { runId, ownerId: run.ownerId, workspaceId: run.workspaceId, agentId: run.agentId } : null;
+}
+
+/**
+ * Sends the manager's step `stepId` of `runId` to `to`, who manages the workspace now: its items, references to the member's
+ * proposal resolved to what that made, are proposed again as Dispand's, checked against the workspace now, and asked of
+ * them. Why not, or null once sent. `by`: who sends it, the conversation's person (or its Job for them). A proposal
+ * Dispand refuses (an item no longer fits the workspace) comes back as its words (`text`).
+ */
+export function sendManagerStep(
+  app: PlatformApp,
+  { runId, stepId, to, by }: { runId: string; stepId: string; to: string; by: string },
+): Promise<Message | { text: string } | null> {
+  return inSpan(traces, "platform.manager_step_send", { "dispand.job.id": runId }, errorKind, async (span) => {
+    const job = await jobOf(app.db, runId);
+    if (!job || job.ownerId !== by) return say("tools.managerStep.notFound");
+    const [step] = await app.db
+      .select({ manager: setupSteps.manager })
+      .from(setupSteps)
+      .where(and(eq(setupSteps.id, stepId), eq(setupSteps.runId, runId), ne(setupSteps.state, "done"), isNotNull(setupSteps.manager)));
+    const held = step?.manager;
+    if (!held) return say("tools.managerStep.notFound");
+    if (held.proposalId) {
+      const [asked] = await app.db.select({ status: proposals.status }).from(proposals).where(eq(proposals.id, held.proposalId));
+      if (asked?.status === "asked") return say("tools.managerStep.sent");
+    }
+    if (!(await manages(app.db, job.workspaceId, to))) return say("tools.managerStep.notManager", { managers: (await managerNames(app.db, runId)).join(", ") });
+    const items = await resolved(app.db, held);
+    if (!items) return say("tools.managerStep.needsSetup");
+    const rights = await rightsOf(app.db, job);
+    if (!rights) return say("tools.managerStep.over");
+    const made = await createProposal(
+      app,
+      job,
+      { tools: ALL_TOOLS.filter((t) => allowed(t, rights)), scope: rights.tables },
+      { items, ...(held.plugin ? { plugin: held.plugin } : {}) },
+      { to },
+    );
+    if ("error" in made) return { text: made.error };
+    const proposalId = made.proposalId!;
+    const sent = await app.db.transaction(async (tx) => {
+      await lockRun(tx, runId);
+      // Read again under the run's lock: of two sends at once, the second finds the first's.
+      const [now] = await tx
+        .select({ manager: setupSteps.manager })
+        .from(setupSteps)
+        .where(and(eq(setupSteps.id, stepId), ne(setupSteps.state, "done")));
+      if (!now?.manager || (now.manager.proposalId && now.manager.proposalId !== held.proposalId)) return false;
+      const questionId = newId("q");
+      const [row] = await tx
+        .insert(questions)
+        .values({
+          id: questionId,
+          ownerId: to,
+          addresseeId: to,
+          runId,
+          placement: "notifications",
+          kind: "approval",
+          payload: { kind: "permission", toolName: "request_approval", input: { proposal: proposalId }, canAlwaysAllow: false },
+          status: "pending",
+        })
+        .returning();
+      await attachProposal(tx, runId, questionId, { proposal: proposalId });
+      await tx.update(questions).set({ proposalId }).where(eq(questions.id, questionId));
+      await recordInteraction(tx, runBound(row!), "created");
+      await tx
+        .update(setupSteps)
+        .set({ manager: { ...now.manager, proposalId, to } })
+        .where(eq(setupSteps.id, stepId));
+      return true;
+    });
+    span.setAttribute("dispand.result", sent ? "sent" : "raced");
+    if (!sent) return say("tools.managerStep.sent");
+    counts.counter("dispand.setup.manager_steps").add(1, { "dispand.result": "sent" });
+    app.engine.questionChanged(job.workspaceId);
+    app.engine.attentionChanged(job.workspaceId, job.ownerId);
+    return null;
+  });
+}
+
+/** The step's items with each `{ "$kept": n }` as what item n of the member's proposal made; null when one wasn't made. */
+async function resolved(db: PlatformApp["db"], held: ManagerStep): Promise<ManagerStep["items"] | null> {
+  const [from] = held.from ? await db.select({ items: proposals.items }).from(proposals).where(eq(proposals.id, held.from)) : [];
+  let missing = false;
+  const resolve = (value: unknown): unknown => {
+    if (value !== null && typeof value === "object" && !Array.isArray(value) && Object.hasOwn(value, "$kept")) {
+      const made = from?.items[(value as { $kept: number }).$kept]?.createdId;
+      if (!made) missing = true;
+      return made ?? null;
+    }
+    if (Array.isArray(value)) return value.map(resolve);
+    if (value !== null && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, resolve(v)]));
+    return value;
+  };
+  const items = held.items.map((item) => ({ tool: item.tool, input: resolve(item.input) }));
+  return missing ? null : items;
+}
+
+/**
+ * Once the Approval `questionId` was approved: if it is a manager's step's, Dispand makes its items in the conversation's
+ * run, and with every one made, the step is done and the conversation woken. A stop leaves the step open, the conversation
+ * woken to tell its person. Never throws: the answer stands whatever happens here.
+ */
+export async function applyManagerStep(app: PlatformApp, questionId: string): Promise<void> {
+  // shortcut: a crash between the answer and this leaves the approved items unmade until the step is sent again; a
+  // retry pass over approved, unmade manager steps would close that, once one is seen.
+  await inSpan(traces, "platform.manager_step_apply", {}, errorKind, async (span) => {
+    const [found] = await app.db
+      .select({ stepId: setupSteps.id, runId: setupSteps.runId, proposalId: proposals.id, status: proposals.status })
+      .from(proposals)
+      .innerJoin(setupSteps, sql`${setupSteps.manager} ->> 'proposalId' = ${proposals.id}`)
+      .where(eq(proposals.questionId, questionId));
+    if (!found || found.status !== "approved") return;
+    const job = await jobOf(app.db, found.runId);
+    if (!job) return;
+    span.setAttribute("dispand.job.id", job.runId);
+    const applied = await applyProposal(app, job, found.proposalId);
+    const outcomes = applied.ok ? (applied.output as { items: { outcome: string }[] }).items : [];
+    const done = applied.ok && outcomes.every((o) => o.outcome === "made" || o.outcome === "made before");
+    span.setAttribute("dispand.result", done ? "made" : "stopped");
+    counts.counter("dispand.setup.manager_steps").add(1, { "dispand.result": done ? "made" : "stopped" });
+    await app.db.transaction(async (tx) => {
+      await lockRun(tx, job.runId);
+      if (done) {
+        await tx.update(setupSteps).set({ state: "done", changedAt: new Date() }).where(eq(setupSteps.id, found.stepId));
+        await recordAudit(tx, {
+          workspaceId: job.workspaceId,
+          ownerId: job.ownerId,
+          actor: { type: "job", runId: job.runId },
+          jobId: job.runId,
+          action: "conversation.stepTicked",
+          resource: { type: "job", id: job.runId },
+          details: { setupStepId: found.stepId, elementKind: "manager" },
+        });
+      }
+      await oweSetupWake(tx, job.runId, new Date());
+    });
+    await addSetupCard(app, job).catch((e: unknown) => logError("setup card not added", e, { ref: job.runId }));
+    app.engine.attentionChanged(job.workspaceId, job.ownerId);
+    await app.engine
+      .wakeChat(job.runId, { kind: "event", event: "steps-changed" }, job.ownerId)
+      .catch((error: unknown) => logError("setup wake failed", error, { ref: job.runId }));
+  }).catch((error: unknown) => logError("manager step not applied", error, { ref: questionId }));
+}

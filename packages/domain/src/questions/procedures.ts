@@ -364,9 +364,7 @@ const stream = memberProcedure.handler(async function* ({ context, signal }) {
 /** The Inbox's answer, through the one answer path (`questions/answer.ts`). */
 const answer = memberProcedure
   .input(z.object({ questionId: z.string(), answer: Answer }))
-  .handler(({ input, context }) =>
-    answerItem({ db: context.db, engine: context.engine, userId: context.actorId, workspaceId: context.access.workspaceId }, input.questionId, input.answer),
-  );
+  .handler(({ input, context }) => answerItem(context, { userId: context.actorId, workspaceId: context.access.workspaceId }, input.questionId, input.answer));
 
 /**
  * A personal action's subscriber consents to continue it with the answer another person gave

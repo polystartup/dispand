@@ -332,6 +332,7 @@ const step = (id: string, title: string, more = {}): Entry["setup"]["asked"][num
   state: "open",
   otherwise: null,
   changedAt: null,
+  manager: null,
   ...more,
 });
 const setupOf = (runId: string, title: string, asked: Entry["setup"]["asked"]): Entry => ({

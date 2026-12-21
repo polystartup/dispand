@@ -27,7 +27,7 @@ import { inSpan, meter, tracer } from "../telemetry/index.ts";
 import { signInOf } from "../tools/catalog.ts";
 import { refusedListing } from "../tools/mcp.ts";
 import type { JobIdentity, PlatformApp } from "./call.ts";
-import { CREATES, generatedName } from "./proposals.ts";
+import { CREATES, generatedName, managersOf } from "./proposals.ts";
 
 // Whether what a conversation's applied proposals made can run (`setup_readiness`, the setup
 // card). Read from the workspace's rows and which runners are connected, so the card says the
@@ -53,13 +53,40 @@ export type SetupStep =
 /** A step Dispand sees done: a tool signed in or set, or a draft set up, and when (null when it isn't recorded). */
 export type DoneStep = { kind: "tool" | "draft"; id: string; name: string; at: Date | null };
 
-/** A step the agent asked of its person (`setup_steps`): the agent's words, and the person's own word on whether it is done. */
-export type AskedStep = Pick<typeof setupSteps.$inferSelect, "id" | "title" | "note" | "instructions" | "otherwise" | "required" | "state" | "changedAt">;
+/**
+ * A step the agent asked of its person (`setup_steps`): the agent's words, and the person's own word on whether it is done.
+ * A manager's step (`platform/manager-steps.ts`) is Dispand's, done once a manager approved it: `manager` gives who may
+ * approve it now and, while its Approval waits, whom it was sent to.
+ */
+export type AskedStep = Pick<typeof setupSteps.$inferSelect, "id" | "title" | "note" | "instructions" | "otherwise" | "required" | "state" | "changedAt"> & {
+  manager: { managers: { userId: string; name: string }[]; sentTo: string | null } | null;
+};
 
 /** Whether an asked step still holds the setup back: a required one not done, unless its person can't and the agent said what it does instead. */
 export const holdsBack = (s: AskedStep): boolean => s.required && s.state !== "done" && !(s.state === "cant" && s.otherwise !== null);
 
-const askedSteps = (db: PlatformApp["db"], runIds: string[]): Promise<(AskedStep & { runId: string })[]> =>
+/** The asked steps of these runs, a manager's with who manages the workspace now and whom its waiting Approval asks. */
+async function askedSteps(db: PlatformApp["db"], runIds: string[]): Promise<(AskedStep & { runId: string })[]> {
+  const rows = await stepRows(db, runIds);
+  const sent = rows.flatMap((r) => (r.manager?.proposalId ? [r.manager.proposalId] : []));
+  const waiting = new Set(
+    sent.length
+      ? (
+          await db
+            .select({ id: proposals.id })
+            .from(proposals)
+            .where(and(inArray(proposals.id, sent), eq(proposals.status, "asked")))
+        ).map((p) => p.id)
+      : [],
+  );
+  const managing = rows.some((r) => r.manager) ? await managersOf(db, rows[0]!.runId) : [];
+  return rows.map(({ manager, ...r }) => ({
+    ...r,
+    manager: manager ? { managers: managing, sentTo: manager.proposalId && waiting.has(manager.proposalId) ? (manager.to ?? null) : null } : null,
+  }));
+}
+
+const stepRows = (db: PlatformApp["db"], runIds: string[]) =>
   db
     .select({
       runId: setupSteps.runId,
@@ -71,6 +98,7 @@ const askedSteps = (db: PlatformApp["db"], runIds: string[]): Promise<(AskedStep
       required: setupSteps.required,
       state: setupSteps.state,
       changedAt: setupSteps.changedAt,
+      manager: setupSteps.manager,
     })
     .from(setupSteps)
     .where(inArray(setupSteps.runId, runIds))

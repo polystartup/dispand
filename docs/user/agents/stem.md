@@ -46,13 +46,15 @@ For a change that needs a person, Stem, or any agent with the **Change tables an
 
 - Approving lets the agent make exactly the listed changes, once each.
 - Replying in the chat approves nothing. A reply asks for changes.
-- A change of what the workspace may spend goes through only when a manager approves it.
+- A change of what the workspace may spend goes through only when a manager approves it. If you don't manage the workspace, it becomes a manager's step (see Setup steps).
 
 The full rules are in [The Inbox](../inbox/inbox.md).
 
 ## Setup steps
 
 After a proposal, some steps can only be done by you: sign in to a tool, enter a tool's settings, connect a harness or a runner, or mark an outside step done. Stem shows them in a setup bar above the message box and in your Inbox. Each step has a button (**Sign in**, **Enter settings**, **Connect**, **See how**, **Set up** or **Mark as done**). Keys you enter go straight to the tool: the agent never sees them. In the Inbox, **Not now** takes the list out of the Inbox, and it stays in the conversation.
+
+If you don't manage the workspace, a setup that needs a manager goes ahead without those parts (a tool such as Gmail, a plugin, a budget). Agents that need them are kept as drafts, and the list gets a step such as "A manager adds Gmail". Pick a manager under it and choose **Send**, or ask Stem to send it to the manager you name. The step then reads "Sent to …" until that manager approves it in their Inbox. Once approved, the parts are added, the step is done and Stem carries on.
 
 ## Weekly review
 

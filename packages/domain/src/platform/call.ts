@@ -25,6 +25,7 @@ import {
   resolveRefs,
   takeItem,
   type ItemAt,
+  type ManagerStepMade,
 } from "./proposals.ts";
 import type { TableScope } from "./bundles.ts";
 import { addSetupCard } from "./readiness.ts";
@@ -93,6 +94,19 @@ const traces = tracer("platform");
 const counts = meter("platform");
 
 export type { JobIdentity };
+
+/** What the agent is told of a manager's step its proposal left (`createProposal`). */
+const managerStepNext = (step: ManagerStepMade) =>
+  [
+    `Only a person who manages the workspace can approve some of it, and this person doesn't: those items are left out, on the setup card as the step "${step.title}" (id ${step.stepId}).`,
+    step.drafted.length ? `Kept as drafts, since they need them: ${step.drafted.join(", ")}.` : "",
+    step.dropped.length
+      ? `Left out as they need those: ${step.dropped.join(", ")}: propose them again once the step is done (an agent's with agents_create under its draft's name).`
+      : "",
+    "Tell the person: they send the step to a manager they pick, from the card, or you send it with setup_steps (send, once what it needs of this proposal is made). You are woken once the manager approved and the items are made.",
+  ]
+    .filter(Boolean)
+    .join(" ");
 
 /** The tools the Job may use now; none once it is over. */
 export async function toolsOf(db: Db, job: JobIdentity): Promise<PlatformTool[]> {
@@ -215,13 +229,10 @@ async function attempt(app: PlatformApp, job: JobIdentity, tool: PlatformTool, i
     if (tool === PROPOSE) {
       const made = await createProposal(app, job, { tools: ALL_TOOLS.filter((t) => allowed(t, rights)), scope }, parsed.data);
       if ("error" in made) return refuse("invalid", made.error);
-      return done({
-        ok: true,
-        output: {
-          ...made,
-          next: `Now call the tool request_approval (in Claude Code it is mcp__dispand__request_approval, not a tool of the job server) with a message saying what you propose and why, and proposal: "${made.proposalId}". Once approved, call proposal_apply with proposalId "${made.proposalId}": it makes every call as listed, in order.`,
-        },
-      });
+      const asks = made.proposalId
+        ? `Now call the tool request_approval (in Claude Code it is mcp__dispand__request_approval, not a tool of the job server) with a message saying what you propose and why, and proposal: "${made.proposalId}". Once approved, call proposal_apply with proposalId "${made.proposalId}": it makes every call as listed, in order.`
+        : "Nothing is left for this person to approve, so there is no proposal.";
+      return done({ ok: true, output: { ...made, next: made.managerStep ? `${asks} ${managerStepNext(made.managerStep)}` : asks } });
     }
     if (tool === APPLY) return done(await applyProposal(app, job, (parsed.data as { proposalId: string }).proposalId));
     // Text from outside reaches only a session that can run steered: before an item is taken or anything is fetched.
@@ -348,7 +359,7 @@ type Outcome = {
  * the first refusal; nothing is undone (some items reach the network), and a later call goes on
  * from the first item not made.
  */
-function applyProposal(app: PlatformApp, job: JobIdentity, proposalId: string): Promise<ToolResult> {
+export function applyProposal(app: PlatformApp, job: JobIdentity, proposalId: string): Promise<ToolResult> {
   return traces.startActiveSpan("platform.proposal_apply", { attributes: { "dispand.job.id": job.runId } }, async (span): Promise<ToolResult> => {
     let result = "refused";
     try {

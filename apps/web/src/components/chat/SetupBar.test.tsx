@@ -35,6 +35,7 @@ const asked = (id: string, title: string, more = {}) => ({
   state: "open" as const,
   otherwise: null,
   changedAt: null,
+  manager: null,
   ...more,
 });
 type Setup = Awaited<ReturnType<typeof fake.tools.setupReadiness>>;

@@ -163,6 +163,13 @@
       "noValueSkipped": "“{{param}}” has no value (“{{step}}” was skipped).",
       "answeredError": "The tool answered with an error: {{text}}",
       "answeredNothing": "The tool answered with an error."
+    },
+    "managerStep": {
+      "notFound": "No manager's step of this conversation waits with that id.",
+      "sent": "It was sent already, and waits for that manager's answer.",
+      "notManager": "Send it to a person who manages the workspace: {{managers}}.",
+      "needsSetup": "It needs what the setup's own proposal makes: approve and apply that first, then send it.",
+      "over": "This conversation is over."
     }
   },
   "plugins": {

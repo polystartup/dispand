@@ -16,6 +16,7 @@ import {
   questions,
   runners,
   runs,
+  setupSteps,
   skillPackages,
   tables,
   tools as toolsTable,
@@ -51,6 +52,7 @@ import { toolIdsOf } from "../workflows/tool-steps.ts";
 import { readableRun } from "../workspace/access.ts";
 import { manages, placeOfRun } from "../workspace/authorize.ts";
 import { workspacePeopleRows } from "../workspace/people.ts";
+import { isConversation, leaveOut, managerStepTitle } from "./manager-items.ts";
 import type { JobIdentity, PlatformApp } from "./call.ts";
 import type { PlatformTool } from "./tools.ts";
 
@@ -426,23 +428,26 @@ async function guardedItem(db: Db, workspaceId: string, tool: string, input: unk
 /**
  * Why a change of what the workspace may spend could never be made as this Job would ask it: its
  * Approval goes to someone (`addresseeOf`, as the Approval reads it) who doesn't manage the
- * workspace. Names who does, for the agent to say; the write checks the approver again.
+ * workspace, and it is a single call stored for them (`proposeCall`). Names who does, for the agent to say; the write
+ * checks the approver again.
  */
-async function unapprovable(db: Db, job: JobIdentity): Promise<string | null> {
-  if (await manages(db, job.workspaceId, await addresseeOf(db, job.runId))) return null;
+async function unapprovable(db: Db, job: JobIdentity): Promise<string> {
   return `Only a person who manages the workspace can approve a change of what it may spend, and an approval you ask for goes to someone who doesn't. Tell them who can: ${(await managerNames(db, job.runId)).join(", ")}. One of them makes the change in Spending, or asks an agent for it in a chat of their own.`;
 }
 
-/** The names of the people who manage the workspace a run is in, now: whom to ask for what only they may approve. */
-export async function managerNames(db: Db | Tx, runId: string): Promise<string[]> {
+/** The people who manage the workspace a run is in, now: whom to ask for what only they may approve. */
+export async function managersOf(db: Db | Tx, runId: string): Promise<{ userId: string; name: string }[]> {
   const place = (await placeOfRun(db, runId))!;
   const managing = await workspacePeopleRows(
     db,
     place,
     and(isNull(user.archivedAt), or(eq(organizationMembers.role, "owner"), eq(workspaceMembers.role, "manager"))),
   );
-  return managing.map((p) => p.name);
+  return managing.map((p) => ({ userId: p.userId, name: p.name }));
 }
+
+/** Their names, for a refusal to say. */
+export const managerNames = async (db: Db | Tx, runId: string): Promise<string[]> => (await managersOf(db, runId)).map((p) => p.name);
 
 const everyString = (value: unknown, ok: (s: string) => boolean): boolean =>
   typeof value === "string"
@@ -460,20 +465,29 @@ export const proposable = (tool: PlatformTool): boolean =>
 /** What a Job may list: the tools it may use, within its tables. */
 type Reach = { tools: PlatformTool[]; scope: TableScope };
 
+/** What a member's proposal left for a manager (`platform/manager-items.ts`): the step that holds it, and what it changed. */
+export type ManagerStepMade = { stepId: string; title: string; drafted: string[]; dropped: string[] };
+
 /**
  * Stores the writes a Job's agent proposes, as a draft. Each must be a configuration write the
  * Job may use, with an input that tool accepts: it is kept as the tool parsed it, which is what
  * a later call is compared with. A reference to an earlier item is parsed as an id would be and
  * kept as the reference. Refused with the reason when it couldn't be shown whole.
+ *
+ * When its Approval goes to someone who doesn't manage the workspace, the agent's proposal leaves out what only a manager
+ * may make, for a manager's step on the conversation's setup card (`leaveOut`): with nothing else, there is no proposal
+ * (`proposalId` null), only the step. `{ to }`: Dispand's words, asked of `to` rather than the Job's addressee (a manager's step sent).
  */
 export async function createProposal(
   app: PlatformApp,
   job: JobIdentity,
   { tools, scope }: Reach,
   input: unknown,
-  words: "agent" | "server" = "agent",
-): Promise<{ proposalId: string } | { error: string }> {
+  as: "agent" | "server" | { to: string } = "agent",
+): Promise<{ proposalId: string | null; managerStep?: ManagerStepMade } | { error: string }> {
   const { db } = app;
+  const words = as === "agent" ? "agent" : "server";
+  const to = typeof as === "object" ? as.to : undefined;
   const parsed = (words === "agent" ? ProposeInput : SERVER_PROPOSAL).safeParse(input);
   if (!parsed.success) return { error: `propose needs items, each a tool's name and its input: ${issues(parsed.error)}` };
   if (parsed.data.items.length === 0) return { error: "A proposal lists at least one write" };
@@ -484,7 +498,11 @@ export async function createProposal(
   // What a reference stands for while its item is parsed: no text an agent could write.
   const nonce = randomBytes(12).toString("hex");
   const [run] = await db.select({ workspaceId: runs.workspaceId }).from(runs).where(eq(runs.id, job.runId));
-  const items: ProposalItem[] = [];
+  // Whom its Approval goes to, read now: a member's proposal of the agent's own leaves a manager's items out.
+  const managing = await manages(db, job.workspaceId, to ?? (await addresseeOf(db, job.runId)));
+  // Only a conversation has a setup card to hold the step: a Job with no chat is refused what only a manager may approve, as before.
+  const split = !managing && words === "agent" && (await isConversation(db, job.runId));
+  let items: ProposalItem[] = [];
   // What each item's names stand for: the fields as the items before it leave them, read in the card's order.
   const walk = new FieldWalk();
   const tablesNow = new Map<string, Promise<TableNow>>();
@@ -503,8 +521,7 @@ export async function createProposal(
       return {
         error: `${at}: changes of what the workspace may spend (budgets, limits per Job, prices, the time zone, the checkpoint) come first in a proposal, before any other write: move it up`,
       };
-    const nobody = tool.spending ? await unapprovable(db, job) : null;
-    if (nobody) return { error: `${at}: ${nobody}` };
+    if (tool.spending && !managing && !split) return { error: `${at}: ${await unapprovable(db, job)}` };
     // Each reference names an earlier item that creates something.
     const placeholders = new Map<string, ItemRef>();
     const place = (ref: ItemRef) => {
@@ -553,27 +570,55 @@ export async function createProposal(
     items.push(shown === undefined ? prepared : { ...prepared, shown });
     walk.apply(prepared, i);
   }
-  const groupsRefused = groupRefusal(items, parsed.data.groups);
+  let groups = parsed.data.groups;
+  const left = split
+    ? await leaveOut(
+        db,
+        job.workspaceId,
+        { items, groups, plugin: parsed.data.plugin },
+        (name) => tools.find((t) => t.name === name)?.manager === true,
+        tools.find((t) => t.name === "agents_draft")?.input,
+      )
+    : null;
+  if (left) ({ items, groups } = left);
+  const groupsRefused = groupRefusal(items, groups);
   if (groupsRefused) return { error: groupsRefused };
-  const { outcome, difference, groups } = parsed.data;
+  const { outcome, difference } = parsed.data;
   if (!everyString([items, parsed.data.plugin ?? "", outcome, difference, groups ?? []], storable))
     return { error: "The proposal holds a character Dispand can't store (NUL or a lone surrogate)" };
   if (Buffer.byteLength(JSON.stringify(items)) > MAX_BYTES)
     return { error: "The proposal is too large to show whole (at most 64 KiB): make several, or shorten the texts" };
-  const id = newId("prop");
-  await db.insert(proposals).values({
-    id,
-    ownerId: job.ownerId,
-    runId: job.runId,
-    agentId: job.agentId,
-    items,
-    plugin: parsed.data.plugin ?? null,
-    outcome: outcome ?? null,
-    difference: difference ?? null,
-    groups: groups ?? null,
+  const id = items.length ? newId("prop") : null;
+  const step = left?.step.length ? { id: newId("sts"), title: managerStepTitle(left.step) } : null;
+  await db.transaction(async (tx) => {
+    if (id)
+      await tx.insert(proposals).values({
+        id,
+        ownerId: job.ownerId,
+        runId: job.runId,
+        agentId: job.agentId,
+        items,
+        plugin: parsed.data.plugin ?? null,
+        outcome: outcome ?? null,
+        difference: difference ?? null,
+        groups: groups ?? null,
+      });
+    if (step)
+      await tx.insert(setupSteps).values({
+        id: step.id,
+        runId: job.runId,
+        title: step.title,
+        note: MANAGER_STEP_NOTE,
+        instructions: [],
+        required: true,
+        manager: { items: left!.step, from: id, plugin: parsed.data.plugin ?? null },
+      });
   });
-  return { proposalId: id };
+  return { proposalId: id, ...(step ? { managerStep: { stepId: step.id, title: step.title, drafted: left!.drafted, dropped: left!.dropped } } : {}) };
 }
+
+/** Under a manager's step's title: who does it, and how. */
+const MANAGER_STEP_NOTE = "Only a person who manages the workspace can approve these: send them to one.";
 
 /** A proposal Dispand stores for a Job (`proposeCall`): no words of the agent's, so its card opens with Dispand's intro. */
 const SERVER_PROPOSAL = ProposeInput.partial({ outcome: true, difference: true });
@@ -597,7 +642,9 @@ export async function proposeCall(
     .where(and(eq(proposals.runId, job.runId), eq(proposals.agentId, job.agentId), eq(proposals.status, "draft"), isNull(proposals.outcome)));
   const same = drafts.find((d) => d.items.length === 1 && d.items[0]!.tool === tool && canonical(d.items[0]!.input) === wanted);
   if (same) return { proposalId: same.id };
-  return createProposal(app, job, reach, { items: [{ tool, input }] }, "server");
+  const made = await createProposal(app, job, reach, { items: [{ tool, input }] }, "server");
+  // Dispand's own words never leave an item out: there is always a proposal.
+  return "error" in made ? made : { proposalId: made.proposalId! };
 }
 
 /** The keys whose id names what an item configures: a reference there puts it with the item that creates it. */

@@ -3,7 +3,7 @@ import { type Answer, type QuestionPayload, storable, TEXT } from "@dispand/runn
 import { and, eq, inArray, ne, or } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
 import { proposals, questions, runs, spending } from "../db/schema.ts";
-import type { Engine } from "../engine/engine.ts";
+import type { PlatformApp } from "../platform/call.ts";
 import { answerText } from "../engine/answers.ts";
 import { EngineError, passOn } from "../engine/errors.ts";
 import type { QuestionRow } from "../engine/views.ts";
@@ -64,10 +64,14 @@ export function check(payload: QuestionPayload, answer: Answer): Answer {
 }
 
 /** Who answers, and where: their Inbox in that workspace. */
-export type Answerer = { db: Db; engine: Engine; userId: string; workspaceId: string };
+export type Answerer = { userId: string; workspaceId: string };
 
-/** `answer`, given by `answerer` to the item `questionId` of their Inbox. Throws an ORPCError for a refusal. */
-export async function answerItem({ db, engine, userId, workspaceId }: Answerer, questionId: string, answer: Answer): Promise<void> {
+/**
+ * `answer`, given by `answerer` to the item `questionId` of their Inbox. Throws an ORPCError for a refusal. An approved
+ * manager's step is then made (`applyManagerStep`), whatever that gives: the answer stands.
+ */
+export async function answerItem(app: PlatformApp, { userId, workspaceId }: Answerer, questionId: string, answer: Answer): Promise<void> {
+  const { db, engine } = app;
   const [q] = await db
     .select()
     .from(questions)
@@ -102,6 +106,11 @@ export async function answerItem({ db, engine, userId, workspaceId }: Answerer, 
       if (err instanceof EngineError && err.code === "NOT_FOUND") throw new ORPCError("NOT_FOUND", passOn(err));
       throw err;
     });
+  if (q.proposalId && delivered.kind === "permission" && delivered.decision !== "deny") {
+    // Loaded here, not imported: the tools import the router, which imports this module's procedure.
+    const { applyManagerStep } = await import("../platform/manager-steps.ts");
+    await applyManagerStep(app, q.id);
+  }
 }
 
 /**

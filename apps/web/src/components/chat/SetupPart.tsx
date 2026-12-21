@@ -7,6 +7,7 @@ import { Collapsible } from "radix-ui";
 import { type ReactNode, useContext, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { type api, orpc } from "../../lib/api.ts";
 import { useFormat } from "../../lib/format.ts";
 import { rereadAfter } from "../../lib/waiting-setups.ts";
@@ -158,9 +159,13 @@ export function StepList({ data, runId, mine, onDone }: { data: Setup; runId: st
           </DetectedStep>
         ),
       )}
-      {data.asked.map((step) => (
-        <AskedStep key={step.id} step={step} runId={runId} mine={mine} />
-      ))}
+      {data.asked.map((step) =>
+        step.manager ? (
+          <ManagerStep key={step.id} step={step} manager={step.manager} runId={runId} mine={mine} />
+        ) : (
+          <AskedStep key={step.id} step={step} runId={runId} mine={mine} />
+        ),
+      )}
     </ul>
   );
 }
@@ -321,6 +326,73 @@ function AskedStep({ step, runId, mine }: { step: Setup["asked"][number]; runId:
       {tick.isError && (
         <p role="alert" className="pb-2 text-danger">
           {errorMessage(tick.error, t("setup.tickFailed"))}
+        </p>
+      )}
+    </li>
+  );
+}
+
+/**
+ * A manager's step: what the person's setup left out because only a manager may approve it. Nobody ticks it: its person
+ * sends it to a manager they pick, whose approval in their Inbox makes its items and marks it done.
+ */
+function ManagerStep({
+  step,
+  manager,
+  runId,
+  mine,
+}: {
+  step: Setup["asked"][number];
+  manager: NonNullable<Setup["asked"][number]["manager"]>;
+  runId: string;
+  mine: boolean;
+}) {
+  const { t } = useTranslation("chat");
+  const send = useMutation(orpc.tools.sendSetupStep.mutationOptions());
+  const [to, setTo] = useState("");
+  const done = step.state === "done";
+  const sentTo = manager.sentTo && (manager.managers.find((m) => m.userId === manager.sentTo)?.name ?? t("setup.aManager"));
+  const line = done ? t("setup.stepDone") : sentTo ? t("setup.sentTo", { name: sentTo }) : step.note;
+  return (
+    <li className="min-w-0 py-1">
+      <div className="flex min-w-0 items-center gap-1">
+        <span className="-ml-3 grid size-11 shrink-0 place-items-center text-muted">
+          {done ? <Check size={18} aria-hidden /> : <Square size={18} aria-hidden />}
+          {!done && <span className="sr-only">{t("setup.stepOpen")}</span>}
+        </span>
+        <span className="flex min-h-11 min-w-0 flex-1 flex-col justify-center px-2 py-1">
+          <span className={`block break-words text-[15px] ${done ? "text-muted" : "font-medium"}`}>{step.title}</span>
+          {line && <span className="block text-muted">{line}</span>}
+        </span>
+      </div>
+      {mine && !done && !sentTo && (
+        <form
+          className="flex flex-wrap items-center gap-2 pb-2 pl-3 sm:pl-10"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (to && !send.isPending) send.mutate({ runId, stepId: step.id, managerId: to });
+          }}
+        >
+          <Select value={to} onValueChange={setTo}>
+            <SelectTrigger aria-label={t("setup.pickManager")} className="min-w-48">
+              <SelectValue placeholder={t("setup.pickManager")} />
+            </SelectTrigger>
+            <SelectContent>
+              {manager.managers.map((m) => (
+                <SelectItem key={m.userId} value={m.userId}>
+                  {m.name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <Button type="submit" disabled={!to}>
+            {t("setup.sendToManager")}
+          </Button>
+        </form>
+      )}
+      {send.isError && (
+        <p role="alert" className="pb-2 text-danger">
+          {errorMessage(send.error, t("setup.sendFailed"))}
         </p>
       )}
     </li>
