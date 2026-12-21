@@ -24,15 +24,27 @@ export const STEM_NAME = messages.agent.assistant.name;
 
 const skillDirectory = fileURLToPath(new URL("./skill/", import.meta.url));
 
-/** The build's files of the platform skill, as `<skill>/<path>`. */
-export const PLATFORM_SKILL_FILES: SkillFile[] = globSync("**/*", { cwd: skillDirectory, withFileTypes: true })
+/** The platform skill as written, as `<skill>/<path>`, `{{assistant}}` written as Stem's name and its Stem-only marks kept. */
+export const PLATFORM_SKILL_SOURCE: { path: string; text: string }[] = globSync("**/*", { cwd: skillDirectory, withFileTypes: true })
   .filter((entry) => entry.isFile())
   .map((entry) => {
     const path = join(entry.parentPath, entry.name);
-    const text = readFileSync(path, "utf8").replaceAll("{{assistant}}", STEM_NAME);
-    return { path: relative(skillDirectory, path).split(sep).join("/"), content: new TextEncoder().encode(text) };
+    return { path: relative(skillDirectory, path).split(sep).join("/"), text: readFileSync(path, "utf8").replaceAll("{{assistant}}", STEM_NAME) };
   })
   .sort((a, b) => (a.path < b.path ? -1 : 1));
+
+// `<!-- stem-only -->…<!-- /stem-only -->` marks what only makes sense with Stem's tools: Stem
+// reads it without the marks, and the plugin's copy of the skill leaves it out.
+const STEM_ONLY_MARK = /<!-- \/?stem-only -->/g;
+
+/** The text without what only Stem may read, as the plugin ships it. */
+export const withoutStemOnly = (text: string) => text.replace(/<!-- stem-only -->[\s\S]*?<!-- \/stem-only -->/g, "").replace(/\n{3,}/g, "\n\n");
+
+/** The build's files of the platform skill, as `<skill>/<path>`. */
+export const PLATFORM_SKILL_FILES: SkillFile[] = PLATFORM_SKILL_SOURCE.map((f) => ({
+  path: f.path,
+  content: new TextEncoder().encode(f.text.replace(STEM_ONLY_MARK, "")),
+}));
 
 const { skills: SKILLS } = validatePackage(PLATFORM_SKILL_FILES);
 
