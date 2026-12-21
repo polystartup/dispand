@@ -13,10 +13,11 @@ import { INTERACTION } from "../triggers/model.ts";
 import { triggers } from "../triggers/procedures.ts";
 import { AgentFrontmatter, PrimitiveDefinition, TriggerDefinition } from "./definitions.ts";
 
-// A setup drafted outside a workspace (by a model in an AI host, before it connects): the same
-// definitions a plugin holds (`definitions.ts`), plus the business name and the MCP servers its
-// agents use by URL. Everything here is pure: it reads no database and fetches nothing, so it can
-// answer anyone. `previewDraft` checks a draft and maps it to the items Stem would propose for it,
+// A setup drafted outside a workspace (by the person's AI from the plugin's skill, pasted to Stem
+// or sent once they connect): the same definitions a plugin holds (`definitions.ts`), plus the
+// business name and the MCP servers its agents use by URL. Everything here is pure: it reads no
+// database and fetches nothing, so its checks don't depend on the workspace it lands in.
+// `previewDraft` checks a draft and maps it to the items Stem would propose for it,
 // in `setupItems`' order, with `{ "$item": n }` where an id goes.
 
 /** An MCP server outside the catalog, as Stem proposes one (`tools_add`): a name, its address, its transport. */
@@ -303,7 +304,7 @@ function draftItems(draft: SetupDraft, harnessOf: (agent: DraftAgent) => string)
  * JSON, and its items at most 60 and 64 KiB.
  */
 export function previewDraft(input: unknown, harnessOf: (agent: DraftAgent) => string): DraftPreview {
-  // An input that doesn't serialize (a cycle, a BigInt) is no draft a host could send.
+  // An input that doesn't serialize (a cycle, a BigInt) is no draft a model could send.
   let bytes: number;
   try {
     bytes = Buffer.byteLength(JSON.stringify(input) ?? "");
