@@ -796,11 +796,7 @@ export function codexThreadOptions(ctx: {
   const mcpServers =
     restricted || start.steered ? { ...Object.fromEntries(configured.map((name) => [name, { enabled: false }])), ...servers } : { ...off.servers, ...servers };
   const plugins: Record<string, JsonValue> = { ...nativePrompts };
-  for (const [id, entry] of Object.entries(off.plugins)) {
-    const prompts = (nativePrompts[id] ?? {}) as { mcp_servers?: Record<string, JsonValue> };
-    const servers = { ...prompts.mcp_servers, ...entry.mcp_servers };
-    plugins[id] = { ...prompts, ...entry, ...(Object.keys(servers).length ? { mcp_servers: servers } : {}) };
-  }
+  for (const [id, entry] of Object.entries(off.plugins)) plugins[id] = entry;
   const overrides = {
     cwd,
     model: start.model ?? null,
@@ -907,7 +903,7 @@ async function openThread(
   const configured = Object.keys(config.mcp_servers ?? {});
   // Unsteered, the user's servers and plugins load: Dispand's connector among them stays out.
   const unsteered = !restricted && !start.steered;
-  const off = unsteered ? connectorOff(config, await loadedServers(codex), deps.dispand) : undefined;
+  const off = unsteered ? connectorOff(config, deps.dispand) : undefined;
   // A reserved name is Dispand's alone, Job or not: a server of the user's taking it would get its exemptions.
   const clash = configured.find((name) => ours.includes(name) || RESERVED_SERVERS.includes(name));
   if (clash !== undefined) return finish({ type: "error", message: mcpNameRefused(clash) });
@@ -978,13 +974,13 @@ async function openThread(
 /** A server Codex lists (`mcpServerStatus/list`): with its plugin's id and its address's origin, if any. */
 type Loaded = { name: string; pluginId: string | null; httpOrigin: string | null; runtimeStatus: string | null };
 
-/** Every server Codex lists, for the thread `threadId` once it is open, else as its config would load them. */
-async function loadedServers(codex: CodexRpc, threadId?: string): Promise<Loaded[]> {
+/** Every server Codex lists for the open thread `threadId`. */
+async function loadedServers(codex: CodexRpc, threadId: string): Promise<Loaded[]> {
   const loaded: Loaded[] = [];
   let cursor: string | null = null;
   do {
     const page: { data: Loaded[]; nextCursor: string | null } = (await codex.request("mcpServerStatus/list", {
-      ...(threadId ? { threadId } : {}),
+      threadId,
       detail: "toolsAndAuthOnly",
       ...(cursor ? { cursor } : {}),
     })) as never;
@@ -1001,33 +997,25 @@ function isConnector(server: Loaded, dispand: string | undefined): boolean {
   return server.pluginId.split("@")[0] === CONNECTOR_PLUGIN || (!!dispand && server.httpOrigin === new URL(dispand).origin);
 }
 
-/** The thread config that turns Dispand's connector off: configured servers and plugins' servers, and its own plugin. */
+/** The thread config that turns Dispand's connector off: configured servers and its own plugin. */
 export type ConnectorOff = {
   servers: Record<string, { enabled: false }>;
-  plugins: Record<string, { enabled?: false; mcp_servers?: Record<string, { enabled: false }> }>;
+  plugins: Record<string, { enabled: false }>;
 };
 
 /**
- * What an unsteered thread turns off (checked with codex 0.179.0): a configured server named like the connector or at
- * its own Dispand's `/mcp` or `/mcp/chatgpt` (`isConnectorUrl`), Dispand's own plugin, and a plugin's server
- * named like it or at its Dispand's origin (Codex lists plugins' servers by origin only).
+ * What an unsteered thread turns off, from its config alone (checked with codex 0.179.0): a configured server named like
+ * the connector or at its own Dispand's `/mcp` or `/mcp/chatgpt` (`isConnectorUrl`), and Dispand's own plugin. Codex
+ * tells a plugin's server's origin only by reaching it, and before the thread it would do so without the thread's
+ * overrides (the account's apps included): one of those stops the session once the thread is open instead.
  */
-export function connectorOff(
-  config: { mcp_servers?: Record<string, unknown>; plugins?: Record<string, unknown> },
-  listed: Loaded[],
-  dispand: string | undefined,
-): ConnectorOff {
+export function connectorOff(config: { mcp_servers?: Record<string, unknown>; plugins?: Record<string, unknown> }, dispand: string | undefined): ConnectorOff {
   const off: ConnectorOff = { servers: {}, plugins: {} };
   for (const [name, server] of Object.entries(config.mcp_servers ?? {})) {
     const url = (server as { url?: unknown } | null)?.url;
     if (name === CONNECTOR_SERVER || (dispand && typeof url === "string" && isConnectorUrl(url, dispand))) off.servers[name] = { enabled: false };
   }
   for (const id of Object.keys(config.plugins ?? {})) if (id.split("@")[0] === CONNECTOR_PLUGIN) off.plugins[id] = { enabled: false };
-  for (const server of listed) {
-    if (server.pluginId === null || off.plugins[server.pluginId]?.enabled === false || !isConnector(server, dispand)) continue;
-    const entry = (off.plugins[server.pluginId] ??= {});
-    entry.mcp_servers = { ...entry.mcp_servers, [server.name]: { enabled: false } };
-  }
   return off;
 }
 

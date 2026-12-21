@@ -365,10 +365,12 @@
   **Claude Code** gets them in its settings (`connectorOff` in `apps/runner/src/claude.ts`: `deniedMcpServers` by name,
   by address and as each plugin the user's settings enable brings it, `enabledPlugins` off for Dispand's), and a
   session whose CLI loads one anyway stops before its first turn, naming it.
-  **Codex**, unsteered, lists the servers its config would load before the thread starts, turns those off in the
-  thread's config (`connectorOff` in `apps/runner/src/codex/session.ts`), lists them again once it is open, and stops,
-  naming what to remove, if one still runs. Codex lists a plugin's server only by its origin, and only by reaching it:
-  that first listing opens each server and reads its tools (the connector included), with no tool called and no turn. A steered or restricted session loads none of the user's servers or
+  **Codex**, unsteered, turns off in the thread's config the configured servers and Dispand's plugin that its config
+  names (`connectorOff` in `apps/runner/src/codex/session.ts`), lists the servers once the thread is open, and stops,
+  naming what to remove, if one still runs: a plugin's server by name or at that Dispand's origin among them. Codex
+  tells a plugin's server's origin only by reaching it, and a listing before the thread would do so without the
+  thread's overrides (the account's apps included).
+  A steered or restricted session loads none of the user's servers or
   plugins anyway. A connector under another name and at another address, or one to another install, isn't detected:
   the docs say not to add any Dispand connector to a runner's machine user.
 

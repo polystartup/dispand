@@ -1664,8 +1664,7 @@ test("a message sent while the managed-server check is pending starts no turn, a
       FAKE_CODEX_MCP_STATUS_DELAY: "1500",
     },
   });
-  // The check once the thread is open, the one that carries its id (an unsteered session lists before it opens, too).
-  await waitFor(async () => expect((await s.sent("mcpServerStatus/list")).at(-1)?.params).toMatchObject({ threadId: expect.any(String) }));
+  await waitFor(async () => expect(await s.sent("mcpServerStatus/list")).toHaveLength(1));
   s.session.send("hello");
   await s.ended();
   expect(s.events.find((e) => e.type === "error")).toMatchObject({ message: expect.stringContaining("notes") });
@@ -2051,7 +2050,7 @@ describe("Dispand's connector stays out of unsteered sessions", () => {
         local: { command: "x" },
       },
     };
-    expect(connectorOff(config, [], dispand).servers).toEqual({
+    expect(connectorOff(config, dispand).servers).toEqual({
       "dispand-connector": { enabled: false },
       upper: { enabled: false },
       port: { enabled: false },
@@ -2059,22 +2058,9 @@ describe("Dispand's connector stays out of unsteered sessions", () => {
     });
   });
 
-  test("a plugin carrying it, by name and by origin; its own plugin by name; other plugins' servers stay", () => {
-    const off = connectorOff(
-      { plugins: { "dispand@market": { enabled: true }, "other@market": { enabled: true } } },
-      [
-        listed("dispand-connector", "carrier@market", "https://elsewhere.example"),
-        listed("notes", "carrier@market", "https://dispand.example"),
-        listed("kept", "carrier@market", "https://other.example"),
-        listed("docs", "other@market", "https://other.example"),
-        listed("conn", "dispand@market", "https://dispand.example"),
-      ],
-      dispand,
-    );
-    expect(off.plugins).toEqual({
-      "dispand@market": { enabled: false },
-      "carrier@market": { mcp_servers: { "dispand-connector": { enabled: false }, notes: { enabled: false } } },
-    });
+  test("its own plugin by name; other plugins stay", () => {
+    const off = connectorOff({ plugins: { "dispand@market": { enabled: true }, "other@market": { enabled: true } } }, dispand);
+    expect(off.plugins).toEqual({ "dispand@market": { enabled: false } });
   });
 
   test("the thread turns them off, and the other servers and plugins still load", async () => {
@@ -2089,7 +2075,7 @@ describe("Dispand's connector stays out of unsteered sessions", () => {
         FAKE_CODEX_MCP_STATUS: JSON.stringify({
           data: [
             listed("mine", null, "https://dispand.example", "disabled"),
-            listed("notes", "carrier@m", "https://dispand.example", "disabled"),
+            listed("docs", "other@m", "https://other.example"),
             listed("other", null, "https://other.example"),
           ],
           nextCursor: null,
@@ -2100,7 +2086,9 @@ describe("Dispand's connector stays out of unsteered sessions", () => {
     const [thread] = await s.sent("thread/start");
     const config = (thread!.params as { config: { mcp_servers: Record<string, unknown>; plugins: Record<string, unknown> } }).config;
     expect(config.mcp_servers).toEqual({ mine: { enabled: false } });
-    expect(config.plugins).toEqual({ "dispand@m": { enabled: false }, "carrier@m": { mcp_servers: { notes: { enabled: false } } } });
+    expect(config.plugins).toEqual({ "dispand@m": { enabled: false } });
+    // Only the open thread's servers are listed: before it, Codex would reach them without its overrides.
+    expect((await s.sent("mcpServerStatus/list")).map((m) => m.params)).toEqual([expect.objectContaining({ threadId: expect.any(String) })]);
     s.session.stop("test finished");
     await s.session.done;
   });
