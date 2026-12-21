@@ -112,7 +112,7 @@ export function Permissions({ grants, items, names }: { grants: Grant[]; items: 
     {
       icon: Wrench,
       label: t("proposal.labels.toolIds"),
-      rows: group(grants, (g) => g.runs.map((run) => ({ key: JSON.stringify([keyOf(run.toolId), [...run.runs].sort()]), value: run }))),
+      rows: group(grants, (g) => g.runs.map((run) => ({ key: JSON.stringify([keyOf(run.toolId), [...run.runs].sort((a, b) => a.localeCompare(b))]), value: run }))),
       show: (value: unknown) => {
         const run = value as Grant["runs"][number];
         return (
