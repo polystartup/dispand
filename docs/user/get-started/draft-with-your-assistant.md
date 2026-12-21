@@ -1,0 +1,46 @@
+---
+title: Draft a setup with your AI assistant
+description: Install Dispand's plugin in Claude, Claude Code or Cowork, have your assistant draft a setup, then paste it to Stem to propose it.
+sidebar:
+  order: 5
+  label: Draft with your assistant
+---
+
+Dispand's plugin teaches your AI assistant to draft a setup: the tables, agents, triggers and
+tools that run a kind of recurring work. You describe the work in your assistant, then paste
+the draft to Stem in your workspace, which proposes it for you to approve.
+
+The plugin is skills only. Your assistant contacts no Dispand server and calls no Dispand tool,
+so nothing checks the draft until you paste it to Stem.
+
+## Install the plugin
+
+The plugin lives in Dispand's public repository, which is also its plugin marketplace.
+
+- In Claude Code, run `/plugin marketplace add polystartup/dispand`, then
+  `/plugin install dispand@dispand`.
+- In Claude or Cowork, add `polystartup/dispand` as a plugin marketplace from GitHub, then
+  install the `dispand` plugin.
+
+The plugin has no fixed version, so you get each change to the repository. Claude can sync the
+marketplace automatically. In Claude Code, run `/plugin marketplace update dispand`, or turn on
+auto-update for the marketplace.
+
+## Draft and propose a setup
+
+1. Tell your assistant what work you want done, for example "Draft a Dispand setup that triages
+   Acme's support e-mails every morning". It asks what it needs, then writes the draft.
+2. Ask for changes until the setup does what you want.
+3. Copy the draft whole. It starts with "Propose this Dispand setup draft:".
+4. Paste it to Stem in your workspace. If you have no workspace yet, set one up first
+   ([Hosted or self-hosted](hosted-or-self-hosted.md)).
+5. Stem proposes the setup. Read its card and approve it, or tell Stem what to change
+   ([Review a proposal](../workspace/review-a-proposal.md)).
+
+Nothing in your workspace changes until you approve the proposal. If Stem finds a problem in
+the draft, give the problem to your assistant: it fixes the draft and gives it to you again.
+
+:::note
+A draft holds no tool permissions, budgets, memory or rows. Stem proposes those once the setup
+is in. A tool's sign-in or key is entered on the tool's page in Dispand, never in the draft.
+:::

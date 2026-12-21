@@ -1,0 +1,12 @@
+{
+  "name": "dispand",
+  "owner": { "name": "Dispand" },
+  "metadata": { "description": "Dispand's plugin for AI assistants." },
+  "plugins": [
+    {
+      "name": "dispand",
+      "source": "./plugins/dispand",
+      "description": "Draft a Dispand setup (tables, agents, triggers and tools for a business's recurring work) to paste into Stem, Dispand's built-in assistant."
+    }
+  ]
+}
