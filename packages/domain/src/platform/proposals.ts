@@ -584,9 +584,10 @@ export async function createProposal(
   const groupsRefused = groupRefusal(items, groups);
   if (groupsRefused) return { error: groupsRefused };
   const { outcome, difference } = parsed.data;
-  if (!everyString([items, parsed.data.plugin ?? "", outcome, difference, groups ?? []], storable))
+  // The step's items are kept too, and asked of a manager later: the same limits hold for them.
+  if (!everyString([items, left?.step ?? [], parsed.data.plugin ?? "", outcome, difference, groups ?? []], storable))
     return { error: "The proposal holds a character Dispand can't store (NUL or a lone surrogate)" };
-  if (Buffer.byteLength(JSON.stringify(items)) > MAX_BYTES)
+  if (Buffer.byteLength(JSON.stringify(items)) > MAX_BYTES || Buffer.byteLength(JSON.stringify(left?.step ?? [])) > MAX_BYTES)
     return { error: "The proposal is too large to show whole (at most 64 KiB): make several, or shorten the texts" };
   const id = items.length ? newId("prop") : null;
   const step = left?.step.length ? { id: newId("sts"), title: managerStepTitle(left.step) } : null;

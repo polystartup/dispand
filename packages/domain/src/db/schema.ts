@@ -1406,7 +1406,15 @@ export const proposals = pgTable(
  * `{ "$kept": n }` to an item of the member's proposal (`from`), resolved when it is sent; the setup's business name; and,
  * once sent, the proposal asked of that manager (`proposalId`, `to`).
  */
-export type ManagerStep = { items: { tool: string; input: unknown }[]; from: string | null; plugin: string | null; proposalId?: string; to?: string };
+/** `stopped`: its approved items were not all made (one refused): it may be sent again. */
+export type ManagerStep = {
+  items: { tool: string; input: unknown }[];
+  from: string | null;
+  plugin: string | null;
+  proposalId?: string;
+  to?: string;
+  stopped?: true;
+};
 
 /** `cant`: its person said they can't do it. */
 export const SETUP_STEP_STATES = ["open", "done", "cant"] as const;

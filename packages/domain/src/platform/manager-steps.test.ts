@@ -8,6 +8,7 @@ import { FakeAdapter } from "../engine/test-support.ts";
 import { router } from "../rpc/router.ts";
 import { ownerContext, personContext, runnerWithClis } from "../runners/test-support.ts";
 import { callPlatformTool, type JobIdentity } from "./call.ts";
+import { stillSent } from "./readiness.ts";
 
 // A member's setup goes ahead without what only a manager may approve: those items become a manager's step on its card,
 // which the member sends to a manager, whose approval makes them and wakes the conversation.
@@ -99,6 +100,21 @@ test("manager steps › a member's proposal of only a manager-only item becomes 
   expect(made.proposalId).toBeNull();
   expect(made.managerStep).toMatchObject({ title: "A manager adds Gmail", drafted: [], dropped: [] });
   expect(await w.db.select().from(proposals)).toEqual([]);
+  // Its card is in the chat, to send it from, though nothing was made.
+  const cards = await w.db
+    .select({ id: messages.id })
+    .from(messages)
+    .where(and(eq(messages.runId, w.runId), sql`${messages.result}->>'kind' = 'setup'`));
+  expect(cards).toHaveLength(1);
+});
+
+test("manager steps › a step is out with its manager while its Approval waits or its items are being made: sent again once declined or stopped", () => {
+  const sent = { items: [GMAIL], from: null, plugin: null, proposalId: "prop_1", to: "mia" };
+  expect(stillSent(sent, "asked")).toBe(true);
+  expect(stillSent(sent, "approved")).toBe(true);
+  expect(stillSent({ ...sent, stopped: true }, "approved")).toBe(false);
+  expect(stillSent(sent, "declined")).toBe(false);
+  expect(stillSent({ ...sent, proposalId: undefined }, undefined)).toBe(false);
 });
 
 test("manager steps › the step sent to a manager reaches their Inbox, and approving it makes the items, completes the step and wakes the conversation", async () => {

@@ -76,6 +76,8 @@ export function askSteps(app: PlatformApp, job: JobIdentity, input: AskSteps): P
   return inSpan(traces, "platform.setup_steps", { "dispand.job.id": job.runId }, errorKind, async (span): Promise<ToolResult> => {
     const remove = [...new Set(input.remove)];
     if (!input.add.length && !remove.length && !input.send) return { ok: false, error: "Give steps to add, ids of open steps to remove, or a step to send" };
+    if (input.send && (input.add.length || remove.length))
+      return { ok: false, error: "Send a manager's step in a call of its own, without steps to add or remove" };
     if (input.send) {
       const send = input.send;
       const to = (await managersOf(app.db, job.runId)).filter((p) => p.name.toLowerCase() === send.to.toLowerCase());
@@ -88,7 +90,7 @@ export function askSteps(app: PlatformApp, job: JobIdentity, input: AskSteps): P
       const { sendManagerStep } = await import("./manager-steps.ts");
       const refused = await sendManagerStep(app, { runId: job.runId, stepId: send.stepId, to: to[0]!.userId, by: job.ownerId });
       if (refused) return { ok: false, error: "text" in refused ? refused.text : english(refused.key, refused.values) };
-      if (!input.add.length && !remove.length) return { ok: true, output: await readSetup(app, job) };
+      return { ok: true, output: await readSetup(app, job) };
     }
     const refused = await app.db.transaction(async (tx) => {
       await lockRun(tx, job.runId);

@@ -1,5 +1,6 @@
 import { and, eq, isNotNull, ne, sql } from "drizzle-orm";
 import { recordAudit } from "../audit/record.ts";
+import type { Tx } from "../db/client.ts";
 import { proposals, questions, runs, setupSteps, type ManagerStep } from "../db/schema.ts";
 import { recordInteraction } from "../engine/interactions.ts";
 import { lockRun, oweSetupWake } from "../engine/step-rows.ts";
@@ -9,9 +10,9 @@ import { errorKind, logError } from "../log.ts";
 import { inSpan, meter, tracer } from "../telemetry/index.ts";
 import { type Message, say } from "../messages/index.ts";
 import { manages } from "../workspace/authorize.ts";
-import { ALL_TOOLS, applyProposal, type JobIdentity, type PlatformApp } from "./call.ts";
+import { ALL_TOOLS, applyProposal, type JobIdentity, type PlatformApp, type ToolResult } from "./call.ts";
 import { attachProposal, createProposal, managerNames } from "./proposals.ts";
-import { addSetupCard } from "./readiness.ts";
+import { addSetupCard, stillSent } from "./readiness.ts";
 import { allowed } from "./tools.ts";
 import { rightsOf } from "./rights.ts";
 
@@ -28,6 +29,13 @@ const counts = meter("platform");
 async function jobOf(db: PlatformApp["db"], runId: string): Promise<JobIdentity | null> {
   const [run] = await db.select({ ownerId: runs.ownerId, workspaceId: runs.workspaceId, agentId: runs.agentId }).from(runs).where(eq(runs.id, runId));
   return run?.ownerId && run.agentId ? { runId, ownerId: run.ownerId, workspaceId: run.workspaceId, agentId: run.agentId } : null;
+}
+
+/** Whether the step is out with a manager (`stillSent`), its proposal read now. */
+async function outWithManager(db: PlatformApp["db"] | Tx, held: ManagerStep): Promise<boolean> {
+  if (!held.proposalId) return false;
+  const [sent] = await db.select({ status: proposals.status }).from(proposals).where(eq(proposals.id, held.proposalId));
+  return stillSent(held, sent?.status);
 }
 
 /**
@@ -49,10 +57,7 @@ export function sendManagerStep(
       .where(and(eq(setupSteps.id, stepId), eq(setupSteps.runId, runId), ne(setupSteps.state, "done"), isNotNull(setupSteps.manager)));
     const held = step?.manager;
     if (!held) return say("tools.managerStep.notFound");
-    if (held.proposalId) {
-      const [asked] = await app.db.select({ status: proposals.status }).from(proposals).where(eq(proposals.id, held.proposalId));
-      if (asked?.status === "asked") return say("tools.managerStep.sent");
-    }
+    if (await outWithManager(app.db, held)) return say("tools.managerStep.sent");
     if (!(await manages(app.db, job.workspaceId, to))) return say("tools.managerStep.notManager", { managers: (await managerNames(app.db, runId)).join(", ") });
     const items = await resolved(app.db, held);
     if (!items) return say("tools.managerStep.needsSetup");
@@ -74,7 +79,7 @@ export function sendManagerStep(
         .select({ manager: setupSteps.manager })
         .from(setupSteps)
         .where(and(eq(setupSteps.id, stepId), ne(setupSteps.state, "done")));
-      if (!now?.manager || (now.manager.proposalId && now.manager.proposalId !== held.proposalId)) return false;
+      if (!now?.manager || (await outWithManager(tx, now.manager))) return false;
       const questionId = newId("q");
       const [row] = await tx
         .insert(questions)
@@ -94,7 +99,7 @@ export function sendManagerStep(
       await recordInteraction(tx, runBound(row!), "created");
       await tx
         .update(setupSteps)
-        .set({ manager: { ...now.manager, proposalId, to } })
+        .set({ manager: { ...now.manager, proposalId, to, stopped: undefined } })
         .where(eq(setupSteps.id, stepId));
       return true;
     });
@@ -131,8 +136,8 @@ async function resolved(db: PlatformApp["db"], held: ManagerStep): Promise<Manag
  * woken to tell its person. Never throws: the answer stands whatever happens here.
  */
 export async function applyManagerStep(app: PlatformApp, questionId: string): Promise<void> {
-  // shortcut: a crash between the answer and this leaves the approved items unmade until the step is sent again; a
-  // retry pass over approved, unmade manager steps would close that, once one is seen.
+  // shortcut: a process crash between the answer and the end of this leaves the step out with its manager, its items
+  // unmade; a retry pass over approved, unstopped manager steps would close that, once one is seen.
   await inSpan(traces, "platform.manager_step_apply", {}, errorKind, async (span) => {
     const [found] = await app.db
       .select({ stepId: setupSteps.id, runId: setupSteps.runId, proposalId: proposals.id, status: proposals.status })
@@ -143,7 +148,8 @@ export async function applyManagerStep(app: PlatformApp, questionId: string): Pr
     const job = await jobOf(app.db, found.runId);
     if (!job) return;
     span.setAttribute("dispand.job.id", job.runId);
-    const applied = await applyProposal(app, job, found.proposalId);
+    // A throw counts as a stop: the step may then be sent again.
+    const applied = await applyProposal(app, job, found.proposalId).catch((): ToolResult => ({ ok: false, error: "not applied" }));
     const outcomes = applied.ok ? (applied.output as { items: { outcome: string }[] }).items : [];
     const done = applied.ok && outcomes.every((o) => o.outcome === "made" || o.outcome === "made before");
     span.setAttribute("dispand.result", done ? "made" : "stopped");
@@ -161,6 +167,12 @@ export async function applyManagerStep(app: PlatformApp, questionId: string): Pr
           resource: { type: "job", id: job.runId },
           details: { setupStepId: found.stepId, elementKind: "manager" },
         });
+      } else {
+        // Sent again once its person or their agent sorted out what stopped it.
+        await tx
+          .update(setupSteps)
+          .set({ manager: sql`${setupSteps.manager} || '{"stopped": true}'::jsonb` })
+          .where(eq(setupSteps.id, found.stepId));
       }
       await oweSetupWake(tx, job.runId, new Date());
     });

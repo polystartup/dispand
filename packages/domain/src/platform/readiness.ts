@@ -15,6 +15,7 @@ import {
   stepRuns,
   tools,
   triggers,
+  type ManagerStep,
   type ProposalItem,
 } from "../db/schema.ts";
 import { inRunScope } from "../db/scope.ts";
@@ -65,24 +66,26 @@ export type AskedStep = Pick<typeof setupSteps.$inferSelect, "id" | "title" | "n
 /** Whether an asked step still holds the setup back: a required one not done, unless its person can't and the agent said what it does instead. */
 export const holdsBack = (s: AskedStep): boolean => s.required && s.state !== "done" && !(s.state === "cant" && s.otherwise !== null);
 
-/** The asked steps of these runs, a manager's with who manages the workspace now and whom its waiting Approval asks. */
+/**
+ * Whether a manager's step is out with a manager (`sendManagerStep`): its Approval waits, or it was approved and its items
+ * are being made. Sent again only once declined, or stopped.
+ */
+export const stillSent = (manager: ManagerStep, status: string | undefined): boolean =>
+  !!manager.proposalId && (status === "asked" || (status === "approved" && !manager.stopped));
+
+/** The asked steps of these runs, a manager's with who manages the workspace now and whom it is out with. */
 async function askedSteps(db: PlatformApp["db"], runIds: string[]): Promise<(AskedStep & { runId: string })[]> {
   const rows = await stepRows(db, runIds);
   const sent = rows.flatMap((r) => (r.manager?.proposalId ? [r.manager.proposalId] : []));
-  const waiting = new Set(
+  const status = new Map(
     sent.length
-      ? (
-          await db
-            .select({ id: proposals.id })
-            .from(proposals)
-            .where(and(inArray(proposals.id, sent), eq(proposals.status, "asked")))
-        ).map((p) => p.id)
+      ? (await db.select({ id: proposals.id, status: proposals.status }).from(proposals).where(inArray(proposals.id, sent))).map((p) => [p.id, p.status])
       : [],
   );
   const managing = rows.some((r) => r.manager) ? await managersOf(db, rows[0]!.runId) : [];
   return rows.map(({ manager, ...r }) => ({
     ...r,
-    manager: manager ? { managers: managing, sentTo: manager.proposalId && waiting.has(manager.proposalId) ? (manager.to ?? null) : null } : null,
+    manager: manager ? { managers: managing, sentTo: stillSent(manager, status.get(manager.proposalId ?? "")) ? (manager.to ?? null) : null } : null,
   }));
 }
 

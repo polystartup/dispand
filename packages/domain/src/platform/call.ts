@@ -232,6 +232,8 @@ async function attempt(app: PlatformApp, job: JobIdentity, tool: PlatformTool, i
       const asks = made.proposalId
         ? `Now call the tool request_approval (in Claude Code it is mcp__dispand__request_approval, not a tool of the job server) with a message saying what you propose and why, and proposal: "${made.proposalId}". Once approved, call proposal_apply with proposalId "${made.proposalId}": it makes every call as listed, in order.`
         : "Nothing is left for this person to approve, so there is no proposal.";
+      // A manager's step is sent from the card: shown now, as an item made would show it.
+      if (made.managerStep) await showSetup(app, job);
       return done({ ok: true, output: { ...made, next: made.managerStep ? `${asks} ${managerStepNext(made.managerStep)}` : asks } });
     }
     if (tool === APPLY) return done(await applyProposal(app, job, (parsed.data as { proposalId: string }).proposalId));
@@ -339,6 +341,11 @@ async function steer(app: PlatformApp, job: JobIdentity, tool: PlatformTool): Pr
 async function setupCard(app: PlatformApp, job: JobIdentity, tool: PlatformTool): Promise<void> {
   // A page works as soon as it is made.
   if ((!tool.creates && !tool.grant) || tool.spending || tool === PAGES_BUILD) return;
+  await showSetup(app, job);
+}
+
+/** The conversation's setup card, added once, and its setup in its person's Inbox again. */
+async function showSetup(app: PlatformApp, job: JobIdentity): Promise<void> {
   await addSetupCard(app, job)
     .then(() => setupAsksAgain(app.db, job.runId))
     .catch((e: unknown) => logError("setup card not added", e, { ref: job.runId }));
