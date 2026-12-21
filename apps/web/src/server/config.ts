@@ -108,6 +108,6 @@ export function loadServerConfig(
     ...(hopMs ? { starterHopMs: Number(hopMs) } : {}),
     ...(traceUrl ? { traceUrl } : {}),
     skillsDirectory,
-    connectUrl: connectUrl?.href ?? new URL("/login", settings.BETTER_AUTH_URL!).href,
+    connectUrl: connectUrl?.href ?? new URL("/login", settings.BETTER_AUTH_URL).href,
   };
 }
