@@ -8,7 +8,7 @@ import { FakeAdapter } from "../engine/test-support.ts";
 import { router } from "../rpc/router.ts";
 import { ownerContext, personContext, runnerWithClis } from "../runners/test-support.ts";
 import { callPlatformTool, type JobIdentity } from "./call.ts";
-import { stillSent } from "./readiness.ts";
+import { sentState } from "./readiness.ts";
 
 // A member's setup goes ahead without what only a manager may approve: those items become a manager's step on its card,
 // which the member sends to a manager, whose approval makes them and wakes the conversation.
@@ -108,13 +108,13 @@ test("manager steps › a member's proposal of only a manager-only item becomes 
   expect(cards).toHaveLength(1);
 });
 
-test("manager steps › a step is out with its manager while its Approval waits or its items are being made: sent again once declined or stopped", () => {
+test("manager steps › a step sent waits while its Approval does; approved and unmade, sending it again makes its items; declined or stopped, it is sent anew", () => {
   const sent = { items: [GMAIL], from: null, plugin: null, proposalId: "prop_1", to: "mia" };
-  expect(stillSent(sent, "asked")).toBe(true);
-  expect(stillSent(sent, "approved")).toBe(true);
-  expect(stillSent({ ...sent, stopped: true }, "approved")).toBe(false);
-  expect(stillSent(sent, "declined")).toBe(false);
-  expect(stillSent({ ...sent, proposalId: undefined }, undefined)).toBe(false);
+  expect(sentState(sent, "asked")).toBe("waiting");
+  expect(sentState(sent, "approved")).toBe("approved");
+  expect(sentState({ ...sent, stopped: true }, "approved")).toBe("free");
+  expect(sentState(sent, "declined")).toBe("free");
+  expect(sentState({ ...sent, proposalId: undefined }, undefined)).toBe("free");
 });
 
 test("manager steps › the step sent to a manager reaches their Inbox, and approving it makes the items, completes the step and wakes the conversation", async () => {
@@ -144,6 +144,23 @@ test("manager steps › the step sent to a manager reaches their Inbox, and appr
       .where(and(eq(audit.action, "platform.call"), sql`${audit.details}->>'tool' = 'tools_add_from_catalog'`)),
   ).toEqual([{ result: "ok" }]);
   await vi.waitFor(async () => expect(await w.wakes()).toBe(before + 1));
+});
+
+test("manager steps › approved but cut short before its items were made, the step sent again makes them", async () => {
+  const w = await world();
+  const stepId = (await w.propose([GMAIL])).managerStep!.stepId;
+  expect(await w.tool("setup_steps", { send: { stepId, to: "mia" } })).toMatchObject({ ok: true });
+  // The answer recorded, the process gone before its items were made.
+  const [approval] = await w.db.select({ id: questions.id }).from(questions).where(isNotNull(questions.proposalId));
+  await w.mia.engine.answer(approval!.id, { kind: "permission", decision: "allow" }, { type: "user", userId: "mia" });
+  expect(await w.db.select({ catalogId: tools.catalogId }).from(tools).where(eq(tools.catalogId, "gmail"))).toEqual([]);
+  expect((await w.read()).asked[0]!.manager!.sentTo).toBeNull();
+  expect(await w.tool("setup_steps", { send: { stepId, to: "Ada" } })).toMatchObject({ ok: true });
+  expect(await w.db.select({ catalogId: tools.catalogId }).from(tools).where(eq(tools.catalogId, "gmail"))).toHaveLength(1);
+  const [step] = await w.db.select({ state: setupSteps.state }).from(setupSteps).where(eq(setupSteps.id, stepId));
+  expect(step!.state).toBe("done");
+  // Made from the approved proposal: no second Approval.
+  expect(await w.db.select({ id: proposals.id }).from(proposals)).toHaveLength(1);
 });
 
 test("manager steps › a manager's setup is unchanged, and spending items for a manager keep today's order and words", async () => {

@@ -67,11 +67,11 @@ export type AskedStep = Pick<typeof setupSteps.$inferSelect, "id" | "title" | "n
 export const holdsBack = (s: AskedStep): boolean => s.required && s.state !== "done" && !(s.state === "cant" && s.otherwise !== null);
 
 /**
- * Whether a manager's step is out with a manager (`sendManagerStep`): its Approval waits, or it was approved and its items
- * are being made. Sent again only once declined, or stopped.
+ * Where a manager's step sent (`sendManagerStep`) stands: its Approval `waiting`; `approved`, its items being made or
+ * left unmade by an apply cut short (sending it again makes them); or `free` to send, never sent, declined or stopped.
  */
-export const stillSent = (manager: ManagerStep, status: string | undefined): boolean =>
-  !!manager.proposalId && (status === "asked" || (status === "approved" && !manager.stopped));
+export const sentState = (manager: ManagerStep, status: string | undefined): "waiting" | "approved" | "free" =>
+  !manager.proposalId ? "free" : status === "asked" ? "waiting" : status === "approved" && !manager.stopped ? "approved" : "free";
 
 /** The asked steps of these runs, a manager's with who manages the workspace now and whom it is out with. */
 async function askedSteps(db: PlatformApp["db"], runIds: string[]): Promise<(AskedStep & { runId: string })[]> {
@@ -85,7 +85,9 @@ async function askedSteps(db: PlatformApp["db"], runIds: string[]): Promise<(Ask
   const managing = rows.some((r) => r.manager) ? await managersOf(db, rows[0]!.runId) : [];
   return rows.map(({ manager, ...r }) => ({
     ...r,
-    manager: manager ? { managers: managing, sentTo: stillSent(manager, status.get(manager.proposalId ?? "")) ? (manager.to ?? null) : null } : null,
+    manager: manager
+      ? { managers: managing, sentTo: sentState(manager, status.get(manager.proposalId ?? "")) === "waiting" ? (manager.to ?? null) : null }
+      : null,
   }));
 }
 

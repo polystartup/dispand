@@ -12,7 +12,7 @@ import { type Message, say } from "../messages/index.ts";
 import { manages } from "../workspace/authorize.ts";
 import { ALL_TOOLS, applyProposal, type JobIdentity, type PlatformApp, type ToolResult } from "./call.ts";
 import { attachProposal, createProposal, managerNames } from "./proposals.ts";
-import { addSetupCard, stillSent } from "./readiness.ts";
+import { addSetupCard, sentState } from "./readiness.ts";
 import { allowed } from "./tools.ts";
 import { rightsOf } from "./rights.ts";
 
@@ -31,11 +31,12 @@ async function jobOf(db: PlatformApp["db"], runId: string): Promise<JobIdentity 
   return run?.ownerId && run.agentId ? { runId, ownerId: run.ownerId, workspaceId: run.workspaceId, agentId: run.agentId } : null;
 }
 
-/** Whether the step is out with a manager (`stillSent`), its proposal read now. */
-async function outWithManager(db: PlatformApp["db"] | Tx, held: ManagerStep): Promise<boolean> {
-  if (!held.proposalId) return false;
-  const [sent] = await db.select({ status: proposals.status }).from(proposals).where(eq(proposals.id, held.proposalId));
-  return stillSent(held, sent?.status);
+/** Where the step stands (`sentState`), its proposal read now, with its Approval. */
+async function stateOf(db: PlatformApp["db"] | Tx, held: ManagerStep) {
+  const [sent] = held.proposalId
+    ? await db.select({ status: proposals.status, questionId: proposals.questionId }).from(proposals).where(eq(proposals.id, held.proposalId))
+    : [];
+  return { state: sentState(held, sent?.status), questionId: sent?.questionId ?? null };
 }
 
 /**
@@ -57,7 +58,13 @@ export function sendManagerStep(
       .where(and(eq(setupSteps.id, stepId), eq(setupSteps.runId, runId), ne(setupSteps.state, "done"), isNotNull(setupSteps.manager)));
     const held = step?.manager;
     if (!held) return say("tools.managerStep.notFound");
-    if (await outWithManager(app.db, held)) return say("tools.managerStep.sent");
+    const out = await stateOf(app.db, held);
+    if (out.state === "waiting") return say("tools.managerStep.sent");
+    // Approved, its items unmade (an apply cut short, or one still going): made now, through the same path.
+    if (out.state === "approved" && out.questionId) {
+      await applyManagerStep(app, out.questionId);
+      return null;
+    }
     if (!(await manages(app.db, job.workspaceId, to))) return say("tools.managerStep.notManager", { managers: (await managerNames(app.db, runId)).join(", ") });
     const items = await resolved(app.db, held);
     if (!items) return say("tools.managerStep.needsSetup");
@@ -79,7 +86,7 @@ export function sendManagerStep(
         .select({ manager: setupSteps.manager })
         .from(setupSteps)
         .where(and(eq(setupSteps.id, stepId), ne(setupSteps.state, "done")));
-      if (!now?.manager || (await outWithManager(tx, now.manager))) return false;
+      if (!now?.manager || (await stateOf(tx, now.manager)).state !== "free") return false;
       const questionId = newId("q");
       const [row] = await tx
         .insert(questions)
@@ -136,8 +143,7 @@ async function resolved(db: PlatformApp["db"], held: ManagerStep): Promise<Manag
  * woken to tell its person. Never throws: the answer stands whatever happens here.
  */
 export async function applyManagerStep(app: PlatformApp, questionId: string): Promise<void> {
-  // shortcut: a process crash between the answer and the end of this leaves the step out with its manager, its items
-  // unmade; a retry pass over approved, unstopped manager steps would close that, once one is seen.
+  // A process crash between the answer and the end of this leaves the items unmade: sending the step again makes them.
   await inSpan(traces, "platform.manager_step_apply", {}, errorKind, async (span) => {
     const [found] = await app.db
       .select({ stepId: setupSteps.id, runId: setupSteps.runId, proposalId: proposals.id, status: proposals.status })
@@ -152,6 +158,8 @@ export async function applyManagerStep(app: PlatformApp, questionId: string): Pr
     const applied = await applyProposal(app, job, found.proposalId).catch((): ToolResult => ({ ok: false, error: "not applied" }));
     const outcomes = applied.ok ? (applied.output as { items: { outcome: string }[] }).items : [];
     const done = applied.ok && outcomes.every((o) => o.outcome === "made" || o.outcome === "made before");
+    // Another apply of the same step is making them: it settles the step.
+    const busy = outcomes.some((o) => o.outcome === "being made");
     span.setAttribute("dispand.result", done ? "made" : "stopped");
     counts.counter("dispand.setup.manager_steps").add(1, { "dispand.result": done ? "made" : "stopped" });
     await app.db.transaction(async (tx) => {
@@ -167,7 +175,7 @@ export async function applyManagerStep(app: PlatformApp, questionId: string): Pr
           resource: { type: "job", id: job.runId },
           details: { setupStepId: found.stepId, elementKind: "manager" },
         });
-      } else {
+      } else if (!busy) {
         // Sent again once its person or their agent sorted out what stopped it.
         await tx
           .update(setupSteps)
