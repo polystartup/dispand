@@ -542,6 +542,7 @@
       "nameField": "le champ Name de la nouvelle table « <0/> »"
     },
     "bundleWords": { "data": "travailler sur les données", "configure": "modifier les tables et les champs et faire des propositions" },
+    "newAgent": "nouveau",
     "noTable": "aucune table",
     "overview": {
       "named": "{{what}} : <0/>.",

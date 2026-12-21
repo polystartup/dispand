@@ -202,7 +202,7 @@ Status: Prototype
     difference approving makes, both written by the agent. Under them, "On approval" states
     what Dispand reads from the changes themselves: an overview in a few plain sentences (for
     example "3 new agents can work on data in Ventures and Work"), then who gains access
-    (one line for each permission, table, memory or tool action, naming every agent given it),
+    (one line for each permission, table, memory or set of tool actions, naming every agent given it),
     who receives information, what starts running and when, what costs change and what will be
     lost (a kind that doesn't apply is left out). A single change shows its before and after; more
     wait in short groups the agent names after outcomes of the request, each change in one

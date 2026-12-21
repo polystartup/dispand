@@ -8,7 +8,7 @@ import { Button } from "../ui/button.tsx";
 import { useDescribeSchedule } from "../workflow/panels/ScheduleTriggerPanel.tsx";
 import { pageOf, PageProposal } from "./PageProposal.tsx";
 import { PluginInstallItem } from "./PluginInstallItem.tsx";
-import { accessGroups, grantOf, labelOf, List, Permissions } from "./ProposalPermissions.tsx";
+import { accessGroups, grantOf, labelOf, List, mergeGrants, Permissions } from "./ProposalPermissions.tsx";
 import {
   ChangeConfig,
   ConsultMode,
@@ -85,7 +85,7 @@ function Consequences({ proposal, brief }: { proposal: ProposalView; brief: bool
   const { t } = useTranslation("questions");
   const list = proposal.consequences ?? [];
   if (list.length === 0) return null;
-  const grants = list.flatMap((c) => (c.kind === "access" ? [grantOf(proposal.items[c.item]!, c.item)] : [])).filter((g) => g !== null);
+  const grants = mergeGrants(list.flatMap((c) => (c.kind === "access" ? [grantOf(proposal.items[c.item]!, c.item)] : [])).filter((g) => g !== null));
   return (
     <PlainRefs value>
       <div data-consequences className="rounded-2xl bg-soft px-4 py-3 text-sm">

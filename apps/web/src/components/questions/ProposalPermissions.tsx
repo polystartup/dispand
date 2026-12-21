@@ -17,7 +17,7 @@ export type Grant = {
   bundles?: string[];
   /** `all`, or the tables (ids or references to the items that create them): none when empty. */
   tables?: "all" | unknown[];
-  learns: string[];
+  learns?: string[];
   runs: { toolId: unknown; runs: string[] }[];
 };
 
@@ -26,7 +26,7 @@ export function grantOf(item: Item, index: number): Grant | null {
   const input = (item.input ?? {}) as Record<string, unknown>;
   const keyOfAgent = (id: unknown) => (isItemRef(id) ? `item:${id.$item}` : `id:${String(id)}`);
   if (item.tool === "agents_set_tool_permission")
-    return { key: keyOfAgent(input.agentId), agent: { id: input.agentId }, learns: [], runs: [{ toolId: input.toolId, runs: [String(input.action)] }] };
+    return { key: keyOfAgent(input.agentId), agent: { id: input.agentId }, runs: [{ toolId: input.toolId, runs: [String(input.action)] }] };
   if (item.tool !== "agents_create" && item.tool !== "agents_update") return null;
   const grant: Grant = {
     key: item.tool === "agents_create" ? `item:${index}` : keyOfAgent(input.id),
@@ -34,10 +34,10 @@ export function grantOf(item: Item, index: number): Grant | null {
     bundles: Array.isArray(input.bundles) ? input.bundles.map(String) : undefined,
     // A new agent given no tables gets every one.
     tables: input.dataTables === undefined && item.tool === "agents_update" ? undefined : Array.isArray(input.dataTables) ? input.dataTables : "all",
-    learns: Array.isArray(input.selfLearning) ? input.selfLearning.map(String) : [],
+    learns: Array.isArray(input.selfLearning) ? input.selfLearning.map(String) : undefined,
     runs: (item.tools ?? []).filter((tool) => tool.runs.length > 0),
   };
-  return grant.bundles || grant.tables || grant.learns.length || grant.runs.length ? grant : null;
+  return grant.bundles || grant.tables || grant.learns?.length || grant.runs.length ? grant : null;
 }
 
 /** A thing an item points at by its name: as the server read it, or the item that creates it; the id itself only where it names nothing. */
@@ -45,7 +45,26 @@ export function labelOf(value: unknown, items: Items, names: Names): string | un
   return isItemRef(value) ? nameOf(items[value.$item], names) : typeof value === "string" ? names[value]?.name : undefined;
 }
 
-const agentLabel = (grant: Grant, items: Items, names: Names) => ("name" in grant.agent ? grant.agent.name : labelOf(grant.agent.id, items, names));
+/** One grant for each agent, as the items in order leave it: a later item's setting replaces an earlier one's, a tool's actions add up. */
+export function mergeGrants(grants: Grant[]): Grant[] {
+  const merged = new Map<string, Grant>();
+  for (const grant of grants) {
+    const before = merged.get(grant.key);
+    merged.set(
+      grant.key,
+      before
+        ? {
+            ...before,
+            bundles: grant.bundles ?? before.bundles,
+            tables: grant.tables ?? before.tables,
+            learns: grant.learns ?? before.learns,
+            runs: [...before.runs, ...grant.runs],
+          }
+        : grant,
+    );
+  }
+  return [...merged.values()];
+}
 
 /** A thing by its name, in an element of its own; one that names nothing of the person's shows its warning. */
 function Named({ value, items, names }: { value: unknown; items: Items; names: Names }) {
@@ -108,7 +127,7 @@ export function Permissions({ grants, items, names }: { grants: Grant[]; items: 
     {
       icon: Brain,
       label: t("proposal.labels.selfLearning"),
-      rows: group(grants, (g) => g.learns.map((value) => ({ key: value, value }))),
+      rows: group(grants, (g) => (g.learns ?? []).map((value) => ({ key: value, value }))),
       show: (value: unknown) => (
         <>
           {word(`proposal.targets.${String(value)}`, String(value))}
@@ -120,7 +139,7 @@ export function Permissions({ grants, items, names }: { grants: Grant[]; items: 
     {
       icon: Wrench,
       label: t("proposal.labels.toolIds"),
-      rows: group(grants, (g) => g.runs.map((run) => ({ key: `${keyOf(run.toolId)}:${run.runs.join()}`, value: run }))),
+      rows: group(grants, (g) => g.runs.map((run) => ({ key: JSON.stringify([keyOf(run.toolId), [...run.runs].sort()]), value: run }))),
       show: (value: unknown) => {
         const run = value as Grant["runs"][number];
         return (
@@ -144,7 +163,11 @@ export function Permissions({ grants, items, names }: { grants: Grant[]; items: 
               <li key={i}>
                 <span className="block font-medium">{show(row.value)}</span>
                 <span className="block text-muted">
-                  <List nodes={row.grants.map((g, j) => agentLabelNode(g, items, names, j))} />
+                  <List
+                    nodes={row.grants.map((g, j) => (
+                      <AgentName key={j} grant={g} items={items} names={names} />
+                    ))}
+                  />
                 </span>
               </li>
             ))}
@@ -155,37 +178,36 @@ export function Permissions({ grants, items, names }: { grants: Grant[]; items: 
   );
 }
 
-function agentLabelNode(grant: Grant, items: Items, names: Names, key: number) {
-  const label = agentLabel(grant, items, names);
-  return label === undefined ? (
-    <Id key={key} value={"id" in grant.agent ? grant.agent.id : undefined} items={items} names={names} />
-  ) : (
-    <bdi key={key}>{label}</bdi>
-  );
+/** Who is given it: a new agent by its name, set apart from any existing agent of that name; an existing one as everywhere on the card (name and id). */
+function AgentName({ grant, items, names }: { grant: Grant; items: Items; names: Names }) {
+  const { t } = useTranslation("questions");
+  if ("name" in grant.agent)
+    return (
+      <>
+        <bdi>{grant.agent.name}</bdi> <span className="text-faint">({t("proposal.newAgent")})</span>
+      </>
+    );
+  return <Id value={grant.agent.id} items={items} names={names} />;
 }
 
 /** The agents given access that the overview tells apart: new or existing, with what they can do and where. */
 export type AccessGroup = { isNew: boolean; count: number; bundles: string[]; tables: "all" | string[] | undefined };
 
 /**
- * The grants as the overview says them: the agents alike in what they may do and where, counted together (once each, however
- * many items name them); and how many more agents are given something the sentences leave to the list (a table, a memory, a
- * tool's actions) without a permission set here.
+ * The merged grants as the overview says them: the agents alike in what they may do and where, counted together; and how many
+ * more agents are given something the sentences leave to the list (a table, a memory, a tool's actions) without a permission set.
  */
 export function accessGroups(grants: Grant[], items: Items, names: Names): { groups: AccessGroup[]; others: number } {
-  const groups = new Map<string, AccessGroup & { agents: Set<string> }>();
+  const groups = new Map<string, AccessGroup>();
   for (const grant of grants.filter((g) => g.bundles?.length)) {
     const tables = grant.tables === undefined || grant.tables === "all" ? grant.tables : grant.tables.map((v) => labelOf(v, items, names) ?? JSON.stringify(v));
     const isNew = "name" in grant.agent;
     const key = JSON.stringify([isNew, grant.bundles, tables]);
-    const group = groups.get(key) ?? { isNew, count: 0, bundles: grant.bundles!, tables, agents: new Set<string>() };
-    group.agents.add(grant.key);
-    group.count = group.agents.size;
+    const group = groups.get(key) ?? { isNew, count: 0, bundles: grant.bundles!, tables };
+    group.count += 1;
     groups.set(key, group);
   }
-  const told = new Set(grants.filter((g) => g.bundles?.length).map((g) => g.key));
   // Something given, not taken away: an agent left with no table and no permission isn't one that gains.
-  const gains = (g: Grant) => g.tables === "all" || (g.tables?.length ?? 0) > 0 || g.learns.length > 0 || g.runs.length > 0;
-  const others = new Set(grants.filter((g) => gains(g) && !told.has(g.key)).map((g) => g.key));
-  return { groups: [...groups.values()], others: others.size };
+  const gains = (g: Grant) => g.tables === "all" || (g.tables?.length ?? 0) > 0 || (g.learns?.length ?? 0) > 0 || g.runs.length > 0;
+  return { groups: [...groups.values()], others: grants.filter((g) => !g.bundles?.length && gains(g)).length };
 }

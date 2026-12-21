@@ -542,6 +542,7 @@
       "nameField": "the Name field of the new table “<0/>”"
     },
     "bundleWords": { "data": "work on data", "configure": "change tables and fields and make proposals" },
+    "newAgent": "new",
     "noTable": "no table",
     "overview": {
       "named": "{{what}}: <0/>.",

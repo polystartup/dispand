@@ -401,13 +401,13 @@ test("the rights are grouped by what they give, each line naming every agent giv
   const rights = within(document.querySelector("[data-consequences] dl") as HTMLElement);
   // One line for the permission, not one block per agent.
   const data = rights.getByText("work on data", { selector: "span.font-medium" }).parentElement!;
-  expect(data.textContent).toContain("Lead, SEO, Engineer, and Clerk");
+  expect(data.textContent).toContain("Lead (new), SEO (new), Engineer (new), and Clerk");
   // One line for each table, listing the agents.
   const ventures = rights.getByText("Ventures", { selector: "li bdi" }).closest("li")!;
-  expect(ventures.textContent).toContain("Lead, SEO, and Engineer");
+  expect(ventures.textContent).toContain("Lead (new), SEO (new), and Engineer (new)");
   expect(rights.getAllByText("Ventures", { selector: "li bdi" })).toHaveLength(1);
   expect(rights.getByText("every table").closest("li")!.textContent).toContain("Clerk");
-  expect(rights.getByText("Its own memory").closest("li")!.textContent).toContain("Lead, SEO, and Engineer");
+  expect(rights.getByText("Its own memory").closest("li")!.textContent).toContain("Lead (new), SEO (new), and Engineer (new)");
   // A tool's actions: the item's list and a single permission change are merged by action.
   expect(rights.getByText(/Runs without asking: send_email/).closest("li")!.textContent).toContain("Clerk");
   expect(rights.getByText(/Runs without asking: read_email/).closest("li")!.textContent).toContain("Clerk");
@@ -424,7 +424,7 @@ test("an agent given no permission at all says so on its own line", () => {
     />,
   );
   const rights = within(document.querySelector("[data-consequences]") as HTMLElement);
-  expect(rights.getAllByText("none").map((line) => line.closest("li")!.textContent)).toEqual(["noneClerk", "noneClerk"]);
+  expect(rights.getAllByText("none").map((line) => line.closest("li")!.textContent)).toEqual(["noneClerk agent_1", "noneClerk agent_1"]);
 });
 
 test("an agent named by several items counts once, and one left with nothing is not said to gain", () => {
@@ -477,4 +477,27 @@ test("a new agent and a permission given to it by reference are one agent in the
   );
   const overview = within(document.querySelector("[data-overview]") as HTMLElement).getAllByRole("listitem");
   expect(overview.map((line) => line.textContent)).toEqual(["1 other agent also gets access, listed below."]);
+});
+
+test("an agent made and then updated by a later item is shown as the updates leave it", () => {
+  render(
+    <ProposalSummary
+      proposal={{
+        ...factory,
+        consequences: [
+          { item: 2, kind: "access" },
+          { item: 3, kind: "access" },
+        ],
+        items: [
+          ...factory.items.slice(0, 2),
+          { tool: "agents_create", input: { name: "Scout", bundles: ["data"] }, refs: [], used: false, creates: "agent" },
+          { tool: "agents_update", input: { id: { $item: 2 }, dataTables: [{ $item: 0 }] }, refs: ["id", "dataTables"], used: false },
+        ],
+      }}
+    />,
+  );
+  const overview = within(document.querySelector("[data-overview]") as HTMLElement).getAllByRole("listitem");
+  expect(overview.map((line) => line.textContent)).toEqual(["1 new agent can work on data in Ventures."]);
+  const rights = within(document.querySelector("[data-consequences] dl") as HTMLElement);
+  expect(rights.queryByText("every table")).toBeNull();
 });
