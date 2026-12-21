@@ -34,11 +34,8 @@ const SRC = join(import.meta.dirname, "..");
 
 /** The uses: each file, what it does with an escalation. Each calls `checkEscalation` before going on. */
 const USES: Record<string, string[]> = {
-  "questions/procedures.ts": [
-    "listing (a closed one too, re-checked as its history is read)",
-    "counting (the bell and its stream)",
-    "answering (re-checked before its payload is read)",
-  ],
+  "questions/procedures.ts": ["listing (a closed one too, re-checked as its history is read)", "counting (the bell and its stream)"],
+  "questions/answer.ts": ["answering (re-checked before its payload is read)"],
   "workflows/conversations.ts": ["ranking conversations by pending questions the viewer can still answer"],
   "push/sender.ts": ["notifying, and each retry"],
 };
