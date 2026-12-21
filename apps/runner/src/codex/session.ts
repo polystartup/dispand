@@ -940,8 +940,7 @@ async function openThread(
   const connector = unsteered
     ? loaded.find(
         (server) =>
-          server.runtimeStatus !== "disabled" &&
-          (isConnector(server, deps.dispand) || (server.pluginId === null && Object.hasOwn(off?.servers ?? {}, server.name))),
+          server.runtimeStatus !== "disabled" && (isConnector(server, deps.dispand) || (!server.pluginId && Object.hasOwn(off?.servers ?? {}, server.name))),
       )
     : undefined;
   if (connector) {
@@ -993,7 +992,7 @@ async function loadedServers(codex: CodexRpc, threadId: string): Promise<Loaded[
 /** Whether a listed server is Dispand's connector: by its name, or a plugin's at its own Dispand's origin or of its own plugin. */
 function isConnector(server: Loaded, dispand: string | undefined): boolean {
   if (server.name === CONNECTOR_SERVER) return true;
-  if (server.pluginId === null) return false;
+  if (!server.pluginId) return false;
   return server.pluginId.split("@")[0] === CONNECTOR_PLUGIN || (!!dispand && server.httpOrigin === new URL(dispand).origin);
 }
 

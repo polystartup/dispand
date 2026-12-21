@@ -78,7 +78,9 @@ export function isConnectorUrl(url: string, server: string): boolean {
   } catch {
     return false;
   }
-  const at = u.origin + u.pathname.replace(/\/+$/, "");
+  let path = u.pathname;
+  while (path.endsWith("/")) path = path.slice(0, -1);
+  const at = u.origin + path;
   return [new URL("/mcp", server).href, new URL("/mcp/chatgpt", server).href].includes(at);
 }
 
