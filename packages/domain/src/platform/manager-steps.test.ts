@@ -7,7 +7,8 @@ import { Engine } from "../engine/engine.ts";
 import { FakeAdapter } from "../engine/test-support.ts";
 import { router } from "../rpc/router.ts";
 import { ownerContext, personContext, runnerWithClis } from "../runners/test-support.ts";
-import { callPlatformTool, type JobIdentity } from "./call.ts";
+import { ALL_TOOLS, callPlatformTool, type JobIdentity } from "./call.ts";
+import { managerStepTitle } from "./manager-items.ts";
 import { sentState } from "./readiness.ts";
 
 // A member's setup goes ahead without what only a manager may approve: those items become a manager's step on its card,
@@ -108,6 +109,12 @@ test("manager steps › a member's proposal of only a manager-only item becomes 
   expect(cards).toHaveLength(1);
 });
 
+test("manager steps › every item only a manager may make has its own words in a step's title", () => {
+  const managers = ALL_TOOLS.filter((t) => t.manager).map((t) => t.name);
+  expect(managers.length).toBeGreaterThan(10);
+  for (const name of managers) expect(managerStepTitle([{ tool: name, input: {} }]), name).not.toContain(name);
+});
+
 test("manager steps › a step sent waits while its Approval does; approved and unmade, sending it again makes its items; declined or stopped, it is sent anew", () => {
   const sent = { items: [GMAIL], from: null, plugin: null, proposalId: "prop_1", to: "mia" };
   expect(sentState(sent, "asked")).toBe("waiting");
@@ -123,6 +130,10 @@ test("manager steps › the step sent to a manager reaches their Inbox, and appr
   const stepId = made.managerStep!.stepId;
   // Its agent sends it to the manager its person named; nobody else may be picked.
   expect(await w.tool("setup_steps", { send: { stepId, to: "Lea" } })).toMatchObject({ ok: false, error: expect.stringContaining("Ada, mia") });
+  expect(await w.tool("setup_steps", { send: { stepId, to: "mia" }, add: [{ title: "Sign in", instructions: [] }] })).toMatchObject({
+    ok: false,
+    error: expect.stringContaining("in a call of its own"),
+  });
   expect(await w.tool("setup_steps", { send: { stepId, to: "mia" } })).toMatchObject({ ok: true });
   expect(await w.tool("setup_steps", { send: { stepId, to: "Ada" } })).toMatchObject({ ok: false, error: expect.stringContaining("sent already") });
   expect((await w.read()).asked[0]!.manager!.sentTo).toBe("mia");
