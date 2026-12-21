@@ -34,21 +34,25 @@ export class DirectoryBudget {
   private inflight = 0;
   constructor(private readonly now: () => number = Date.now) {}
 
-  private observe(res: Response) {
+  /** Reads an answer's headers; whether they gave the directory's count, which a request without them spends from. */
+  private observe(res: Response): boolean {
     const at = this.now();
     const limit = Number(res.headers.get("x-ratelimit-limit"));
     const remaining = Number(res.headers.get("x-ratelimit-remaining"));
     const reset = Number(res.headers.get("x-ratelimit-reset"));
-    if (res.headers.has("x-ratelimit-remaining") && Number.isFinite(remaining) && Number.isFinite(limit) && limit > 0) {
+    const counted = res.headers.has("x-ratelimit-remaining") && Number.isFinite(remaining) && Number.isFinite(limit) && limit > 0;
+    if (counted) {
       this.limit = limit;
       this.remaining = remaining;
       // Seconds from now, or an epoch time in seconds.
-      this.resetAt = Number.isFinite(reset) && reset > 0 ? (reset > 1e9 ? reset * 1000 : at + reset * 1000) : at + 60_000;
-    }
+      this.resetAt = at + 60_000;
+      if (Number.isFinite(reset) && reset > 0) this.resetAt = reset > 1e9 ? reset * 1000 : at + reset * 1000;
+    } else if (this.remaining !== undefined) this.remaining--;
     if (res.status === 429) {
       const after = Number(res.headers.get("retry-after"));
       this.pausedUntil = Math.max(this.resetAt, at + (Number.isFinite(after) && after > 0 ? after * 1000 : 60_000));
     }
+    return counted;
   }
 
   /** Whether an anonymous request may go out now. */

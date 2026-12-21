@@ -186,3 +186,13 @@ test("visitors' requests still in flight count against their share", async () =>
   await Promise.all(sent);
   expect(slow).toHaveBeenCalledTimes(2);
 });
+
+test("an answer without the directory's count still spends from the count it gave last", async () => {
+  const budget = new DirectoryBudget();
+  // 7 of 10 left: two visitors' requests above the half kept for workspaces.
+  await budget.workspaces(directory({ "x-ratelimit-limit": "10", "x-ratelimit-remaining": "8", "x-ratelimit-reset": "60" }).fetchWith)(`${DIR}/api/search?q=x`);
+  const bare = budget.anonymous(directory().fetchWith);
+  await bare(`${DIR}/api/search?q=a`);
+  await bare(`${DIR}/api/search?q=b`);
+  await expect(bare(`${DIR}/api/search?q=c`)).rejects.toThrow("busy");
+});
