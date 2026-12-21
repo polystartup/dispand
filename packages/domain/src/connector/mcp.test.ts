@@ -4,9 +4,10 @@ import { MAX_BYTES } from "../platform/proposals.ts";
 import { DISPAND_GUIDE, PREVIEW_TOOLS } from "./guide.ts";
 import { ADDRESS_LIMIT, memoryRateLimits, OTHERS_LIMIT, VENDOR_LIMIT } from "./limits.ts";
 import { handleConnectorMcp, MAX_BODY_BYTES } from "./mcp.ts";
+import { claudeViewDomain, PREVIEW_VIEW_URI, type SetupView } from "./preview-view.ts";
 
 const URL_ = "https://dispand.test/mcp";
-const appOf = () => ({ rateLimits: memoryRateLimits() });
+const appOf = () => ({ rateLimits: memoryRateLimits(), baseURL: "https://dispand.test", connectUrl: "https://dispand.test/login" });
 type App = ReturnType<typeof appOf>;
 
 /** An MCP client on the current revision, its requests going straight to the handler, from `ip`; `seen` records each request. */
@@ -57,7 +58,7 @@ test("an anonymous caller reaches the preview tools, the guide as a prompt and a
     expect(tool.annotations).toEqual({ readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false });
   }
   expect((await client.listPrompts()).prompts.map((p) => p.name)).toEqual(["dispand_guide"]);
-  expect((await client.listResources()).resources.map((r) => r.uri)).toEqual(["dispand://guide"]);
+  expect((await client.listResources()).resources.map((r) => r.uri)).toEqual(["dispand://guide", PREVIEW_VIEW_URI]);
   const prompt = await client.getPrompt({ name: "dispand_guide" });
   expect((prompt.messages[0]!.content as { text: string }).text).toBe(DISPAND_GUIDE);
   const resource = await client.readResource({ uri: "dispand://guide" });
@@ -171,4 +172,47 @@ test("the memory limiter starts a new window once one is past, forgetting the ad
   } finally {
     vi.useRealTimers();
   }
+});
+
+test("setup_preview shows its view: one inline page with no outside domain, at Claude's origin for this install, rendering the server's content", async () => {
+  // Claude's own example: https://example.com/mcp's views get this origin.
+  expect(claudeViewDomain("https://example.com/mcp")).toBe("c3d80a4ed901ee05b21755a88273b4a4.claudemcpcontent.com");
+  const client = await connect(appOf());
+  const tool = (await client.listTools()).tools.find((t) => t.name === "setup_preview")!;
+  expect(tool._meta).toMatchObject({ ui: { resourceUri: PREVIEW_VIEW_URI } });
+  expect((await client.listTools()).tools.filter((t) => t._meta?.ui)).toHaveLength(1);
+
+  const [page] = (await client.readResource({ uri: PREVIEW_VIEW_URI })).contents as { mimeType: string; text: string; _meta: unknown }[];
+  expect(page!.mimeType).toBe("text/html;profile=mcp-app");
+  expect(page!._meta).toEqual({
+    ui: { csp: { connectDomains: [], resourceDomains: [], frameDomains: [] }, domain: claudeViewDomain("https://dispand.test/mcp"), prefersBorder: true },
+  });
+  // The client inlined, its exports turned into the names the view uses; nothing loaded from elsewhere.
+  expect(page!.text.match(/<script\b/g)).toHaveLength(1);
+  expect(page!.text).toMatch(/const App=\w+,PostMessageTransport=\w+;/);
+  const markup = page!.text.replace(/<script type="module">[\s\S]*<\/script>/, "");
+  expect(markup).not.toMatch(/<script|\bsrc=|\bhref=|@import|url\(/);
+
+  const result = await client.callTool({ name: "setup_preview", arguments: { draft } });
+  const view = result.structuredContent as SetupView;
+  expect(view).toMatchObject({
+    business: "Acme Law",
+    tables: [{ name: "Clients", fields: ["Name", "Email"], startsJobs: true }],
+    agents: [{ name: "Intake", runs: "Needs an AI model", tables: "Clients", tools: ["Gmail", "case-law.example: an outside service"] }],
+    triggers: ["New client starts Intake when a Clients row is created."],
+    connectUrl: "https://dispand.test/login",
+  });
+  expect(view.consequences.map((c) => c.title)).toContain("Who gains access");
+  expect(view.needs).toEqual([
+    "A Dispand workspace: hosted, or your own install.",
+    "An AI model for Intake.",
+    "Your Gmail account.",
+    "Access to case-law.example.",
+  ]);
+  // Copy for Stem: the checked draft, whole, in the prompt Stem deploys.
+  const [, json] = /^Deploy this Acme Law setup in this workspace, under the business name "Acme Law"\. The draft, as JSON:\n\n(.*)$/s.exec(view.prompt)!;
+  expect(JSON.parse(json!)).toMatchObject(draft);
+
+  const problems = await client.callTool({ name: "setup_preview", arguments: { draft: { business: "Acme Law" } } });
+  expect(problems.structuredContent).toBeUndefined();
 });

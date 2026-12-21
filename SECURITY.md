@@ -50,6 +50,11 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   every tool call counts against its caller's address, or its vendor's published range, and a limit answers a tool error.
   [`connector/mcp.test.ts`](packages/domain/src/connector/mcp.test.ts): "an anonymous caller reaches the preview tools, the guide as a prompt and a resource, and nothing else, each tool titled and read-only",
   "every preview tool answers with no database and a fetch that throws", and "the limiter answers a tool error, never a 401, counts a junk bearer, and keeps an address's limit apart from a vendor's range".
+- **The setup preview view opens no channel to the model and loads nothing.** It lists no outside domain, sets every
+  string as text, renders only the result the server built (never the model's input), listens to its host frame alone,
+  and asks the host for nothing but to open the install's connect page.
+  [`connector/mcp.test.ts`](packages/domain/src/connector/mcp.test.ts): "setup_preview shows its view: one inline page with no outside domain, at Claude's origin for this install, rendering the server's content";
+  [`setup-preview-view.spec.ts`](apps/web/e2e/setup-preview-view.spec.ts) (end to end): "the setup preview view renders the server's result as text, follows the theme and sends nothing but its link".
 - **A page loads from, and connects to, the app's own origin only.**
   [`page-security.test.ts`](apps/web/src/server/page-security.test.ts): "a page keeps what it loads and where it sends to its own origin".
 - **An agent's text is shown formatted, and loads nothing.**

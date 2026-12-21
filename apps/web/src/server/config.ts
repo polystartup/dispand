@@ -38,6 +38,8 @@ export type ServerConfig = {
   traceUrl?: string;
   /** The skill directory Stem searches (`DISPAND_SKILLS_DIRECTORY`): skills.sh when unset, `null` (off) when set empty. */
   skillsDirectory: string | null;
+  /** Where the setup preview's How to deploy opens (`DISPAND_CONNECT_URL`): this install's sign-in page when unset. */
+  connectUrl: string;
 };
 
 export const DEFAULT_SKILLS_DIRECTORY = "https://skills.sh";
@@ -85,6 +87,10 @@ export function loadServerConfig(
   if (directory && (parsed?.protocol !== "https:" || !parsed.hostname || parsed.username || parsed.password || parsed.search || parsed.hash))
     throw new Error("DISPAND_SKILLS_DIRECTORY must be an https address with no credentials, query or fragment, or empty to turn the skill search off");
   const skillsDirectory = parsed ? `${parsed.origin}${parsed.pathname.replace(/\/+$/, "")}` : null;
+  const connect = env.DISPAND_CONNECT_URL?.trim() || undefined;
+  const connectUrl = connect ? URL.parse(connect) : null;
+  if (connect && (!/^https?:$/.test(connectUrl?.protocol ?? "") || connectUrl!.username || connectUrl!.password))
+    throw new Error("DISPAND_CONNECT_URL must be an http(s) address with no credentials");
   return {
     mode,
     databaseUrl: settings.DATABASE_URL!,
@@ -102,5 +108,6 @@ export function loadServerConfig(
     ...(hopMs ? { starterHopMs: Number(hopMs) } : {}),
     ...(traceUrl ? { traceUrl } : {}),
     skillsDirectory,
+    connectUrl: connectUrl?.href ?? new URL("/login", settings.BETTER_AUTH_URL!).href,
   };
 }

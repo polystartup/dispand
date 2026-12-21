@@ -24,6 +24,11 @@ vendor whose hosts call them (Anthropic's, kept in `connector/limits.ts`). Every
 range, so any of them can use that range's budget up, and the preview then answers its other customers with a tool
 error until the minute ends; nothing else of Dispand is slowed.
 
+A host shows `setup_preview`'s answer in the setup preview view, which the model's text can't reach: the view renders
+only what the server built from the checked draft, every string as text, lists no outside domain, and sends the host
+nothing but the request to open the install's connect page (`DISPAND_CONNECT_URL`). So a model led astray can't make
+it load, run or send anything, nor speak to itself through it.
+
 ## A signed-in person outside the workspace
 
 Someone with an account who isn't a member of the workspace or its organization, a removed member

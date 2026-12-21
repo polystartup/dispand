@@ -23,6 +23,7 @@ test("production loads every setting and turns the rate limit on", () => {
     filesDir: "/data/files",
     gitFileUrls: false,
     skillsDirectory: "https://skills.sh",
+    connectUrl: "https://app.example/login",
   });
   expect(loadServerConfig({ ...full, PORT: "8080", HOST: "0.0.0.0" }, "production")).toMatchObject({
     port: 8080,
@@ -125,4 +126,11 @@ test("DISPAND_SKILLS_DIRECTORY is skills.sh when unset, off when empty, and an h
   );
   for (const bad of ["http://skills.example", "https://user:pass@skills.example", "https://skills.example/?q=1", "skills.example"])
     expect(() => loadServerConfig({ ...full, DISPAND_SKILLS_DIRECTORY: bad }, "production"), bad).toThrow("DISPAND_SKILLS_DIRECTORY");
+});
+
+test("DISPAND_CONNECT_URL is the sign-in page when unset, and an http(s) address without credentials when set", () => {
+  expect(loadServerConfig({ ...full, DISPAND_CONNECT_URL: " " }, "production").connectUrl).toBe("https://app.example/login");
+  expect(loadServerConfig({ ...full, DISPAND_CONNECT_URL: "https://example.com/connect" }, "production").connectUrl).toBe("https://example.com/connect");
+  expect(() => loadServerConfig({ ...full, DISPAND_CONNECT_URL: "javascript:alert(1)" }, "production")).toThrow("DISPAND_CONNECT_URL");
+  expect(() => loadServerConfig({ ...full, DISPAND_CONNECT_URL: "https://user:pass@example.com/" }, "production")).toThrow("DISPAND_CONNECT_URL");
 });

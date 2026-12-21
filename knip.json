@@ -24,6 +24,9 @@
     },
     "apps/cli": {
       "entry": ["src/main.ts"]
+    },
+    "packages/domain": {
+      "entry": ["src/connector/view/*.js"]
     }
   }
 }

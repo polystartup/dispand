@@ -64,6 +64,7 @@ These go in `.env`.
 | `OTEL_SERVICE_NAME` | no | `dispand` | The service name that telemetry carries. |
 | `DISPAND_TRACE_URL` | no | unset | Where a trace opens in your tracing tool: an `http` or `https` address with `{traceId}` in it (`https://traces.example.com/trace/{traceId}`). Set, **Audit** links each row's trace id there. Unset, **Audit** shows the id with a copy button. |
 | `DISPAND_SKILLS_DIRECTORY` | no | `https://skills.sh` | The skill directory Stem searches for community skills. An `https` address with no credentials, query or fragment. Set it to an empty value (`DISPAND_SKILLS_DIRECTORY=`) to turn the search off. Each search runs without approval and sends its words there, shown in the conversation's row of the call; nothing is installed from it without a proposal. See [Skills](../tools/skills.md). |
+| `DISPAND_CONNECT_URL` | no | your install's sign-in page | Where **How to deploy** opens in the setup preview an AI host shows from this install's `/mcp`: a page that tells people how to reach your Dispand. An `http` or `https` address with no credentials. |
 | `DISPAND_GRAFANA_PASSWORD` | only with the telemetry example | none | The Grafana admin password of the [example stack](telemetry.md#example-stack). |
 
 Compose maps these names onto the app's: `DISPAND_HOST` becomes `BETTER_AUTH_URL`,
@@ -88,6 +89,7 @@ Compose-level variable above instead.
 | `HOST` | no | all interfaces | The address the app listens on. |
 | `DISPAND_TRACE_URL` | no | unset | As above. A wrong value fails the start with `DISPAND_TRACE_URL must be an http(s) URL with {traceId} in it`. |
 | `DISPAND_SKILLS_DIRECTORY` | no | `https://skills.sh` | As above. A wrong value fails the start with `DISPAND_SKILLS_DIRECTORY must be an https address with no credentials, query or fragment, or empty to turn the skill search off`. |
+| `DISPAND_CONNECT_URL` | no | `<BETTER_AUTH_URL>/login` | As above. A wrong value fails the start with `DISPAND_CONNECT_URL must be an http(s) address with no credentials`. |
 
 When a required variable is missing, the app prints `Missing settings: <names>` and exits. Like the
 errors above, this happens before the app listens, and Compose's `restart: unless-stopped` starts it

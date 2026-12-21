@@ -1,3 +1,4 @@
+import { RESOURCE_MIME_TYPE, registerAppResource, registerAppTool } from "@modelcontextprotocol/ext-apps/server";
 import { createMcpHandler, McpServer, type AuthInfo } from "@modelcontextprotocol/server";
 import type { BetterAuthRateLimitStorage } from "better-auth";
 import { z } from "zod";
@@ -8,6 +9,7 @@ import { emitLog, inSpan, meter, tracer } from "../telemetry/index.ts";
 import { searchCatalog } from "../tools/catalog.ts";
 import { DISPAND_GUIDE, PREVIEW_TOOLS } from "./guide.ts";
 import { previewCallRefused } from "./limits.ts";
+import { CONSEQUENCES, claudeViewDomain, PREVIEW_VIEW_URI, previewViewHtml, setupView, type SetupView } from "./preview-view.ts";
 
 // Dispand's MCP server for AI hosts (`/mcp`): stateless, on MCP 2026-07-28 and, for hosts that
 // still speak it, 2025-11-25. Anyone may call its preview tools, without signing in: they read no
@@ -23,18 +25,8 @@ const METHODS = new Set(["server/discover", "ping", "tools/list", "tools/call", 
 const traces = tracer("connector");
 const calls = meter("connector").counter("dispand.connector.preview_calls", { description: "Preview tool calls, by tool and outcome" });
 
-/** What the factory needs of the app: where calls are counted. */
-export type ConnectorApp = { rateLimits: BetterAuthRateLimitStorage };
-
-/** The consequence classes as the approval card titles them. */
-const CONSEQUENCES = {
-  access: "Who gains access",
-  instructions: "Who follows third-party instructions",
-  information: "Who receives information",
-  running: "What starts running, and when",
-  costs: "What costs change",
-  loss: "What will be lost",
-} as const;
+/** What the factory needs of the app: where calls are counted, the install's own URL and its connect page. */
+export type ConnectorApp = { rateLimits: BetterAuthRateLimitStorage; baseURL: string; connectUrl: string };
 
 /** `setup_preview`'s answer, as text a host's model reads: the problems to fix, or what the setup holds and would do. */
 export function previewText(preview: DraftPreview): string {
@@ -67,28 +59,37 @@ export function previewText(preview: DraftPreview): string {
 const text = (t: string, isError = false) => ({ content: [{ type: "text" as const, text: t }], ...(isError ? { isError } : {}) });
 const READ_ONLY = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
 
-/** Each preview tool's definition and answer. */
-const TOOLS: Record<(typeof PREVIEW_TOOLS)[number], { title: string; description: string; input: z.ZodType; run(input: unknown): string | null }> = {
+type Answer = { text: string; view?: SetupView };
+
+/** Each preview tool's definition and answer; `view`, a tool whose answer the setup preview view shows. */
+const TOOLS: Record<
+  (typeof PREVIEW_TOOLS)[number],
+  { title: string; description: string; input: z.ZodType; view?: true; run(input: unknown, app: ConnectorApp): Answer }
+> = {
   dispand_guide: {
     title: "Dispand guide",
     description: "Returns Dispand's guide: how Dispand works, and how to draft a setup for it and preview it before connecting a workspace.",
     input: z.object({}),
-    run: () => DISPAND_GUIDE,
+    run: () => ({ text: DISPAND_GUIDE }),
   },
   tools_catalog: {
     title: "Tool catalog",
     // Stem's own read, as its Jobs list it.
     description: ALL_TOOLS.find((t) => t.name === "tools_catalog")!.description,
     input: ALL_TOOLS.find((t) => t.name === "tools_catalog")!.input,
-    run: (input) => JSON.stringify(searchCatalog((input as { query?: string }).query)),
+    run: (input) => ({ text: JSON.stringify(searchCatalog((input as { query?: string }).query)) }),
   },
   setup_preview: {
     title: "Preview a setup",
     description:
       "Checks a drafted Dispand setup, as dispand_guide describes it. Returns its problems, each at its path, to fix and check again; or what the setup holds and what approving it would do.",
     input: z.object({ draft: z.record(z.string(), z.unknown()).describe("The draft: business, tables, tools, agents and triggers") }),
+    view: true,
     // The preview names no harness: one is picked when the setup is deployed.
-    run: (input) => previewText(previewDraft((input as { draft: unknown }).draft, () => "")),
+    run: (input, app) => {
+      const preview = previewDraft((input as { draft: unknown }).draft, () => "");
+      return { text: previewText(preview), ...("problems" in preview ? {} : { view: setupView(preview.draft, preview.items, app.connectUrl) }) };
+    },
   },
 };
 
@@ -96,28 +97,31 @@ function connectorServer(app: ConnectorApp, address: string | null): McpServer {
   const server = new McpServer({ name: "dispand", version: VERSION }, { capabilities: { tools: {}, prompts: {}, resources: {} } });
   for (const name of PREVIEW_TOOLS) {
     const tool = TOOLS[name];
-    server.registerTool(
-      name,
-      // The schema is Zod; the SDK's overloads can't follow one picked from a record.
-      { title: tool.title, description: tool.description, inputSchema: tool.input, annotations: READ_ONLY } as never,
-      (async (input: unknown) =>
-        inSpan(traces, "connector.preview", { "dispand.connector.tool": name }, errorKind, async (span) => {
-          const count = (result: string) => {
-            span.setAttribute("dispand.result", result);
-            calls.add(1, { "dispand.connector.tool": name, "dispand.result": result });
-            // A refused call is counted only: logging each would let a caller past its limit fill the logs.
-            if (result !== "limited") emitLog("connector", "info", "connector.preview", { "dispand.connector.tool": name, "dispand.result": result });
-          };
-          const wait = await previewCallRefused(app.rateLimits, address);
-          if (wait !== null) {
-            count("limited");
-            // A tool error, never a 401: a limit has nothing to sign in to.
-            return text(`Too many calls to Dispand's preview tools from here: try again in ${wait} seconds.`, true);
-          }
-          const answer = tool.run(input);
-          count(answer?.startsWith("The draft has problems.") ? "problems" : "ok");
-          return text(answer ?? "");
-        })) as never,
+    const config = { title: tool.title, description: tool.description, inputSchema: tool.input, annotations: READ_ONLY };
+    // The schema is Zod; the SDK's overloads can't follow one picked from a record.
+    const register = (handler: unknown) =>
+      tool.view
+        ? registerAppTool(server, name, { ...config, _meta: { ui: { resourceUri: PREVIEW_VIEW_URI } } } as never, handler as never)
+        : server.registerTool(name, config as never, handler as never);
+    register(async (input: unknown) =>
+      inSpan(traces, "connector.preview", { "dispand.connector.tool": name }, errorKind, async (span) => {
+        const count = (result: string) => {
+          span.setAttribute("dispand.result", result);
+          calls.add(1, { "dispand.connector.tool": name, "dispand.result": result });
+          // A refused call is counted only: logging each would let a caller past its limit fill the logs.
+          if (result !== "limited") emitLog("connector", "info", "connector.preview", { "dispand.connector.tool": name, "dispand.result": result });
+        };
+        const wait = await previewCallRefused(app.rateLimits, address);
+        if (wait !== null) {
+          count("limited");
+          // A tool error, never a 401: a limit has nothing to sign in to.
+          return text(`Too many calls to Dispand's preview tools from here: try again in ${wait} seconds.`, true);
+        }
+        const answer = tool.run(input, app);
+        count(answer.text.startsWith("The draft has problems.") ? "problems" : "ok");
+        // The view renders only this: what the server built from the checked draft.
+        return { ...text(answer.text), ...(answer.view ? { structuredContent: answer.view } : {}) };
+      }),
     );
   }
   server.registerPrompt("dispand_guide", { title: "Dispand guide", description: TOOLS.dispand_guide.description }, () => ({
@@ -129,6 +133,29 @@ function connectorServer(app: ConnectorApp, address: string | null): McpServer {
     { title: "Dispand guide", description: TOOLS.dispand_guide.description, mimeType: "text/markdown" },
     () => ({
       contents: [{ uri: GUIDE_URI, mimeType: "text/markdown", text: DISPAND_GUIDE }],
+    }),
+  );
+  registerAppResource(
+    server,
+    "Setup preview",
+    PREVIEW_VIEW_URI,
+    { title: "Setup preview", description: "Shows a checked setup draft: what it makes, what it would do and how to deploy it." },
+    () => ({
+      contents: [
+        {
+          uri: PREVIEW_VIEW_URI,
+          mimeType: RESOURCE_MIME_TYPE,
+          text: previewViewHtml(),
+          // No outside domain: the view loads, fetches and frames nothing. Its origin, as Claude computes it.
+          _meta: {
+            ui: {
+              csp: { connectDomains: [], resourceDomains: [], frameDomains: [] },
+              domain: claudeViewDomain(`${new URL(app.baseURL).origin}/mcp`),
+              prefersBorder: true,
+            },
+          },
+        },
+      ],
     }),
   );
   return server;

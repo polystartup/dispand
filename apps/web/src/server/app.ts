@@ -67,6 +67,10 @@ export type App = {
   deleteWorkspaces: boolean;
   /** Where `/mcp`'s preview calls are counted: `buildApp`'s `rateLimitStorage`, or this process's memory. */
   rateLimits: BetterAuthRateLimitStorage;
+  /** The install's public URL: the origin hosts give `/mcp`'s views is computed from it. */
+  baseURL: string;
+  /** Where the setup preview's How to deploy opens. */
+  connectUrl: string;
   /** Where attachment files' bytes live: `buildApp`'s `files`, or `DISPAND_FILES_DIR` on local disk. */
   files: FileStore;
   gitFileUrls: boolean;
@@ -182,6 +186,8 @@ export function buildApp(db: Db, config: ServerConfig, options: BuildOptions = {
     files,
     gitFileUrls: config.gitFileUrls,
     traceUrl: config.traceUrl,
+    baseURL: config.baseURL,
+    connectUrl: config.connectUrl,
     // Like tool calls, never the app's own addresses in production; no redirect is followed (`plugins/skills-directory.ts`).
     ...(config.skillsDirectory
       ? { skillsDirectory: { url: config.skillsDirectory, fetch: config.mode === "production" ? guardedFetch(ownAddresses()) : fetch } }

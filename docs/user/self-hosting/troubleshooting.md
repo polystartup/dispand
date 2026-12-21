@@ -35,6 +35,7 @@ again, until you fix the file and run `docker compose up -d`.
 | `DISPAND_SECRET_KEY_PREVIOUS must be 32 bytes, base64` | The same, or leave it empty. |
 | `DISPAND_TRACE_URL must be an http(s) URL with {traceId} in it` | Give a full address with `{traceId}`, or leave it empty. |
 | `DISPAND_SKILLS_DIRECTORY must be an https address with no credentials, query or fragment, or empty to turn the skill search off` | Fix the address, or set it empty. |
+| `DISPAND_CONNECT_URL must be an http(s) address with no credentials` | Give a full `https://` address, or leave it empty. |
 
 **The log repeats `app.start failed`.** The app couldn't open or migrate the database. It tries
 again every 5 seconds. The record names only the kind of error (and the database's error code, when
