@@ -41,7 +41,7 @@ export function previewText(preview: DraftPreview): string {
     `${draft.business}: ${draft.tables.length} tables, ${draft.agents.length} agents and ${draft.triggers.length} triggers.`,
     "",
     "Tables:",
-    ...draft.tables.map((t) => `- ${t.name}${t.primitive ? " (starts Jobs)" : ""}: Name${t.fields.map((f) => `, ${f.name}`).join("")}`),
+    ...draft.tables.map((t) => `- ${t.name}${t.primitive ? " (its rows can start Jobs)" : ""}: Name${t.fields.map((f) => `, ${f.name}`).join("")}`),
     "Agents:",
     ...draft.agents.map((a) => `- ${a.name}${a.tools.length ? `, using ${a.tools.map(tool).join(", ")}` : ""}`),
     "Triggers:",

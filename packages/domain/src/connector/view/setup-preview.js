@@ -36,7 +36,8 @@ function render(v) {
   main.id = "view";
   main.setAttribute("aria-live", "polite");
   main.append(el("h1", `${v.business}: draft`));
-  if (v.tables.length) main.append(section("Tables", list(v.tables.map((t) => `${t.name}${t.startsJobs ? " (starts Jobs)" : ""}: ${t.fields.join(", ")}`))));
+  if (v.tables.length)
+    main.append(section("Tables", list(v.tables.map((t) => `${t.name}${t.canStartJobs ? " (its rows can start Jobs)" : ""}: ${t.fields.join(", ")}`))));
   if (v.agents.length)
     main.append(
       section("Agents", list(v.agents.map((a) => `${a.name}. ${a.runs}. Works on ${a.tables}.${a.tools.length ? ` Uses ${a.tools.join("; ")}.` : ""}`))),
@@ -77,9 +78,15 @@ function render(v) {
 
 app.ontoolresult = (result) => {
   const v = result && result.structuredContent;
-  // A result with problems carries no view: the host's model fixes them first.
-  if (!v || typeof v.business !== "string" || typeof v.prompt !== "string" || typeof v.connectUrl !== "string" || !strings(v.triggers) || !strings(v.needs))
+  // A result with problems carries no view: the host's model fixes them first, and nothing older stays shown.
+  if (!v || typeof v.business !== "string" || typeof v.prompt !== "string" || typeof v.connectUrl !== "string" || !strings(v.triggers) || !strings(v.needs)) {
+    const main = el("main");
+    main.id = "view";
+    main.append(el("p", "Nothing to preview: this answer holds no checked draft.", "muted"));
+    view.replaceWith(main);
+    view = main;
     return;
+  }
   render(v);
 };
 app.onhostcontextchanged = setTheme;

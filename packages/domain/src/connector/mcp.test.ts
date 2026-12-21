@@ -197,7 +197,7 @@ test("setup_preview shows its view: one inline page with no outside domain, at C
   const view = result.structuredContent as SetupView;
   expect(view).toMatchObject({
     business: "Acme Law",
-    tables: [{ name: "Clients", fields: ["Name", "Email"], startsJobs: true }],
+    tables: [{ name: "Clients", fields: ["Name", "Email"], canStartJobs: true }],
     agents: [{ name: "Intake", runs: "Needs an AI model", tables: "Clients", tools: ["Gmail", "case-law.example: an outside service"] }],
     triggers: ["New client starts Intake when a Clients row is created."],
     connectUrl: "https://dispand.test/login",

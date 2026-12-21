@@ -30,7 +30,7 @@ export const CONSEQUENCES: Record<ConsequenceKind | "unclassified", string> = {
 /** What the view shows, all of it text. */
 export type SetupView = {
   business: string;
-  tables: { name: string; fields: string[]; startsJobs: boolean }[];
+  tables: { name: string; fields: string[]; canStartJobs: boolean }[];
   agents: { name: string; runs: string; tables: string; tools: string[] }[];
   triggers: string[];
   consequences: { title: string; subjects: string[] }[];
@@ -69,7 +69,8 @@ export function setupView(draft: SetupDraft, items: ProposalItem[], connectUrl: 
     const starts = `${t.name} starts ${t.agent}`;
     const c = t.config;
     if (c.kind === "schedule") return `${starts} on the schedule “${c.cron}” (${c.timezone}).`;
-    if (c.kind === "primitive") return `${starts} when a ${c.table} row is ${c.operations.join(" or ")}.`;
+    if (c.kind === "primitive")
+      return `${starts} when a ${c.table} row is ${c.operations.join(" or ")}${c.fields && c.operations.includes("updated") ? `; an update counts only when it changes ${c.fields.join(", ")}` : ""}.`;
     if (c.kind === "poll") return `${starts} when ${c.catalog === undefined ? "its tool" : catalogName(c.catalog)} has something new.`;
     if (c.kind === "manual") return `${starts} when someone asks for it.`;
     return `${starts}.`;
@@ -101,7 +102,7 @@ export function setupView(draft: SetupDraft, items: ProposalItem[], connectUrl: 
   ];
   return {
     business: draft.business,
-    tables: draft.tables.map((t) => ({ name: t.name, fields: ["Name", ...t.fields.map((f) => f.name)], startsJobs: !!t.primitive })),
+    tables: draft.tables.map((t) => ({ name: t.name, fields: ["Name", ...t.fields.map((f) => f.name)], canStartJobs: !!t.primitive })),
     agents: draft.agents.map((a) => ({
       name: a.name,
       runs: RUNS[a.harness ?? "cloud"],
