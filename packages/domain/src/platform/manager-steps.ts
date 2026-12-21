@@ -106,7 +106,8 @@ export function sendManagerStep(
       await recordInteraction(tx, runBound(row!), "created");
       await tx
         .update(setupSteps)
-        .set({ manager: { ...now.manager, proposalId, to, stopped: undefined } })
+        // The items as sent, in its proposal's order: what a later send reads against that proposal.
+        .set({ manager: { ...now.manager, items, proposalId, to, stopped: undefined } })
         .where(eq(setupSteps.id, stepId));
       return true;
     });
@@ -119,21 +120,36 @@ export function sendManagerStep(
   });
 }
 
-/** The step's items with each `{ "$kept": n }` as what item n of the member's proposal made; null when one wasn't made. */
+/**
+ * The step's items to propose: each `{ "$kept": n }` as what item n of the member's proposal made (null when one wasn't
+ * made). Sent again after an apply stopped, the items its last approval made are left out and a reference to one is what
+ * it made, so the new Approval holds only what is left.
+ */
 async function resolved(db: PlatformApp["db"], held: ManagerStep): Promise<ManagerStep["items"] | null> {
   const [from] = held.from ? await db.select({ items: proposals.items }).from(proposals).where(eq(proposals.id, held.from)) : [];
+  const [last] = held.stopped && held.proposalId ? await db.select({ items: proposals.items }).from(proposals).where(eq(proposals.id, held.proposalId)) : [];
+  const made = (i: number) => {
+    const item = last?.items[i];
+    return item?.usedAt && !item.pending && !item.failed ? item : null;
+  };
+  const left = held.items.flatMap((_, i) => (made(i) ? [] : [i]));
   let missing = false;
   const resolve = (value: unknown): unknown => {
-    if (value !== null && typeof value === "object" && !Array.isArray(value) && Object.hasOwn(value, "$kept")) {
-      const made = from?.items[(value as { $kept: number }).$kept]?.createdId;
-      if (!made) missing = true;
-      return made ?? null;
-    }
     if (Array.isArray(value)) return value.map(resolve);
-    if (value !== null && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, resolve(v)]));
-    return value;
+    if (value === null || typeof value !== "object") return value;
+    if (Object.hasOwn(value, "$kept")) {
+      const id = from?.items[(value as { $kept: number }).$kept]?.createdId;
+      if (!id) missing = true;
+      return id ?? null;
+    }
+    if (Object.hasOwn(value, "$item")) {
+      const { $item: n, ...rest } = value as { $item: number };
+      const done = made(n);
+      return done ? (done.createdId ?? null) : { ...rest, $item: left.indexOf(n) };
+    }
+    return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, resolve(v)]));
   };
-  const items = held.items.map((item) => ({ tool: item.tool, input: resolve(item.input) }));
+  const items = left.map((i) => ({ tool: held.items[i]!.tool, input: resolve(held.items[i]!.input) }));
   return missing ? null : items;
 }
 

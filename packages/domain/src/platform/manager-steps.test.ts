@@ -1,6 +1,6 @@
 import type { HarnessEvent } from "@dispand/runner-protocol";
 import { call } from "@orpc/server";
-import { and, eq, isNotNull, sql } from "drizzle-orm";
+import { and, desc, eq, isNotNull, sql } from "drizzle-orm";
 import { expect, onTestFinished, test, vi } from "vitest";
 import { agents, agentTools, audit, messages, proposals, questions, setupSteps, stepRuns, tools } from "../db/schema.ts";
 import { Engine } from "../engine/engine.ts";
@@ -137,6 +137,8 @@ test("manager steps › the step sent to a manager reaches their Inbox, and appr
   expect(await w.tool("setup_steps", { send: { stepId, to: "mia" } })).toMatchObject({ ok: true });
   expect(await w.tool("setup_steps", { send: { stepId, to: "Ada" } })).toMatchObject({ ok: false, error: expect.stringContaining("sent already") });
   expect((await w.read()).asked[0]!.manager!.sentTo).toBe("mia");
+  // The manager decides in their Inbox; the conversation's own steps go on meanwhile.
+  expect(await w.tool("setup_steps", { add: [{ title: "Add a sender", instructions: ["Open the settings."] }] })).toMatchObject({ ok: true });
   const inbox = await call(router.questions.list, { status: "pending" }, { context: w.mia });
   const approval = inbox.find((q) => q.proposal);
   expect(approval).toMatchObject({ kind: "approval", proposal: { status: "asked" } });
@@ -201,6 +203,49 @@ test("manager steps › a member's agent kept as a draft keeps its other tools, 
     tools: ["catalog:firecrawl", "catalog:gmail"],
     tables: "all",
   });
+});
+
+test("manager steps › sent anew after its apply stopped partway, it asks only for what is left, naming what was made", async () => {
+  const w = await world();
+  const agent = { name: "Mailer", harnessId: w.harness.id, systemPrompt: "Answer mail." };
+  const made = await w.propose([
+    { tool: "agents_create", input: agent },
+    GMAIL,
+    { tool: "agents_update", input: { ...agent, id: { $item: 0 }, toolIds: [{ $item: 1 }] } },
+  ]);
+  await w.db.update(proposals).set({ status: "approved" }).where(eq(proposals.id, made.proposalId!));
+  expect(await w.tool("proposal_apply", { proposalId: made.proposalId })).toMatchObject({ ok: true });
+  const [step] = await w.db.select({ id: setupSteps.id }).from(setupSteps);
+  expect(await w.tool("setup_steps", { send: { stepId: step!.id, to: "mia" } })).toMatchObject({ ok: true });
+  // Its Gmail was made, then the update stopped: as an apply that stopped partway leaves it.
+  const gmail = await call(router.tools.addFromCatalog, { catalogId: "gmail" }, { context: w.owner });
+  const [sent] = await w.db
+    .select({ id: proposals.id, items: proposals.items })
+    .from(proposals)
+    .where(isNotNull(proposals.questionId))
+    .orderBy(desc(proposals.createdAt))
+    .limit(1);
+  const usedAt = new Date().toISOString();
+  await w.db
+    .update(proposals)
+    .set({
+      status: "approved",
+      items: [
+        { ...sent!.items[0]!, usedAt, createdId: gmail.id },
+        { ...sent!.items[1]!, usedAt, failed: true },
+      ],
+    })
+    .where(eq(proposals.id, sent!.id));
+  await w.db.update(setupSteps).set({ manager: sql`${setupSteps.manager} || '{"stopped": true}'::jsonb` });
+  expect(await w.tool("setup_steps", { send: { stepId: step!.id, to: "mia" } })).toMatchObject({ ok: true });
+  const [again] = await w.db.select({ items: proposals.items }).from(proposals).orderBy(desc(proposals.createdAt)).limit(1);
+  const [mailer] = await w.db.select({ id: agents.id }).from(agents).where(eq(agents.name, "Mailer"));
+  expect(again!.items).toMatchObject([{ tool: "agents_update", input: { id: mailer!.id, toolIds: [gmail.id] } }]);
+  // The step now holds what was sent: stopped again, it is sent again whole.
+  const [now] = await w.db.select({ manager: setupSteps.manager }).from(setupSteps);
+  expect(now!.manager!.items).toMatchObject([{ tool: "agents_update", input: { id: mailer!.id, toolIds: [gmail.id] } }]);
+  // While its Approval waits, the conversation's agent can't remove it.
+  expect(await w.tool("setup_steps", { remove: [step!.id] })).toMatchObject({ ok: false, error: expect.stringContaining("Not found") });
 });
 
 test("manager steps › approved, then refused as it is made, the step is sent anew", async () => {

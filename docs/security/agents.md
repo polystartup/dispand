@@ -348,14 +348,18 @@
   proposal would be asked of someone who doesn't manage the workspace, `createProposal` leaves out
   every item only a manager may make (`PlatformTool.manager`), turns the agents that need one into
   drafts (a draft is a definition of the setup's plugin: it holds no right, so `agents.draft` is a
-  member's write, as `agents.create` is), and drops what names a left-out item or a draft. The left-out
+  member's write, as `agents.create` is), and drops what names a draft or a dropped item; any other
+  item naming a left-out one (an `agents_update` giving the agent the proposed tool) goes to the step
+  with it. A draft replaces one of the same name in the same setup's plugin, whoever's proposal made
+  that one: drafts run nothing, and making an agent of one is a proposal of its own. The left-out
   items go to a manager's step on the conversation's setup card (`platform/manager-steps.ts`), which
   no tick completes. Its person sends it to a manager they pick (`tools.sendSetupStep`, or the agent's
   `setup_steps` for them): the items, references to what the member's proposal made resolved, are
   proposed again as Dispand's and checked against the workspace then, and asked of that manager as an
   Approval no session waits on, which lists the items and nothing of the conversation. Only that
   manager's approval through the one answer path (below) makes them, each through `callPlatformTool`
-  as an item they approved, so every write still re-reads their role; the step is then done and the
+  as an item they approved (the write checks the role again as it would for any approved item: a
+  spending change its approver's, another manager procedure its Job's person's or approver's); the step is then done and the
   conversation woken.
 - **An Approval is answered through one path, its checks read at use.** The Inbox's answer, from the Inbox or a chat,
   goes through one function (`answerItem`, `questions/answer.ts`); what answers in a person's place later calls it too.

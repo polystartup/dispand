@@ -1,4 +1,5 @@
-import { and, count, eq, inArray, isNotNull, isNull, ne, sql } from "drizzle-orm";
+import { and, count, eq, inArray, isNotNull, isNull, ne, notExists, notInArray, sql } from "drizzle-orm";
+import type { Tx } from "../db/client.ts";
 import { z } from "zod";
 import { recordAudit, type calledBy } from "../audit/record.ts";
 import { proposals, setupSteps, stepRuns } from "../db/schema.ts";
@@ -72,6 +73,13 @@ export function readSetup(app: PlatformApp, job: JobIdentity): Promise<Readiness
 }
 
 /** `setup_steps`: adds steps to the conversation's list, and takes back those not done. */
+/** The proposals of the run's manager's steps sent: a manager decides them in their Inbox, and the conversation goes on. */
+const sentToManagers = (tx: Tx, runId: string) =>
+  tx
+    .select({ id: sql<string>`${setupSteps.manager} ->> 'proposalId'` })
+    .from(setupSteps)
+    .where(and(eq(setupSteps.runId, runId), sql`${setupSteps.manager} ->> 'proposalId' IS NOT NULL`));
+
 export function askSteps(app: PlatformApp, job: JobIdentity, input: AskSteps): Promise<ToolResult> {
   return inSpan(traces, "platform.setup_steps", { "dispand.job.id": job.runId }, errorKind, async (span): Promise<ToolResult> => {
     const remove = [...new Set(input.remove)];
@@ -103,10 +111,15 @@ export function askSteps(app: PlatformApp, job: JobIdentity, input: AskSteps): P
       const [waiting] = await tx
         .select({ id: proposals.id })
         .from(proposals)
-        .where(and(eq(proposals.runId, job.runId), eq(proposals.status, "asked")))
+        .where(and(eq(proposals.runId, job.runId), eq(proposals.status, "asked"), notInArray(proposals.id, sentToManagers(tx, job.runId))))
         .limit(1);
       if (waiting) return "A proposal of this conversation waits for approval: list the steps once it is approved and applied";
-      const open = and(eq(setupSteps.runId, job.runId), ne(setupSteps.state, "done"), inArray(setupSteps.id, remove));
+      // A manager's step whose Approval waits stays: its manager may still approve it.
+      const waitingOn = tx
+        .select({ id: proposals.id })
+        .from(proposals)
+        .where(and(sql`${proposals.id} = ${setupSteps.manager} ->> 'proposalId'`, eq(proposals.status, "asked")));
+      const open = and(eq(setupSteps.runId, job.runId), ne(setupSteps.state, "done"), inArray(setupSteps.id, remove), notExists(waitingOn));
       const reworded = sql<number>`count(*) filter (where ${setupSteps.required} and ${setupSteps.state} = 'open')`.mapWith(Number);
       const [found] = remove.length ? await tx.select({ n: count(), reworded }).from(setupSteps).where(open) : [{ n: 0, reworded: 0 }];
       if (found!.n !== remove.length) return "Not found: remove names a step that is done or isn't one of this conversation's. Nothing was changed";

@@ -46,7 +46,7 @@ For a change that needs a person, Stem, or any agent with the **Change tables an
 
 - Approving lets the agent make exactly the listed changes, once each.
 - Replying in the chat approves nothing. A reply asks for changes.
-- A change of what the workspace may spend goes through only when a manager approves it. If you don't manage the workspace, it becomes a manager's step (see Setup steps).
+- A change of what the workspace may spend goes through only when a manager approves it. If you don't manage the workspace, in a conversation it becomes a manager's step (see Setup steps).
 
 The full rules are in [The Inbox](../inbox/inbox.md).
 
