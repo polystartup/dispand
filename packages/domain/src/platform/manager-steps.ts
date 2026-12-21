@@ -32,11 +32,14 @@ async function jobOf(db: PlatformApp["db"], runId: string): Promise<JobIdentity 
 }
 
 /** Where the step stands (`sentState`), its proposal read now, with its Approval. */
-async function stateOf(db: PlatformApp["db"] | Tx, held: ManagerStep) {
+async function stateOf(db: PlatformApp["db"] | Tx, held: ManagerStep, workspaceId: string) {
   const [sent] = held.proposalId
     ? await db.select({ status: proposals.status, questionId: proposals.questionId }).from(proposals).where(eq(proposals.id, held.proposalId))
     : [];
-  return { state: sentState(held, sent?.status), questionId: sent?.questionId ?? null };
+  const state = sentState(held, sent?.status);
+  // Waiting on someone who no longer manages the workspace, who can't approve it: it may go to another.
+  const stranded = state === "waiting" && !(held.to && (await manages(db, workspaceId, held.to)));
+  return { state: stranded ? ("free" as const) : state, questionId: sent?.questionId ?? null, stranded };
 }
 
 /**
@@ -58,7 +61,7 @@ export function sendManagerStep(
       .where(and(eq(setupSteps.id, stepId), eq(setupSteps.runId, runId), ne(setupSteps.state, "done"), isNotNull(setupSteps.manager)));
     const held = step?.manager;
     if (!held) return say("tools.managerStep.notFound");
-    const out = await stateOf(app.db, held);
+    const out = await stateOf(app.db, held, job.workspaceId);
     if (out.state === "waiting") return say("tools.managerStep.sent");
     // Approved, its items unmade (an apply cut short, or one still going): made now, through the same path.
     if (out.state === "approved" && out.questionId) {
@@ -86,7 +89,22 @@ export function sendManagerStep(
         .select({ manager: setupSteps.manager })
         .from(setupSteps)
         .where(and(eq(setupSteps.id, stepId), ne(setupSteps.state, "done")));
-      if (!now?.manager || (await stateOf(tx, now.manager)).state !== "free") return false;
+      if (!now?.manager) return false;
+      const was = await stateOf(tx, now.manager, job.workspaceId);
+      if (was.state !== "free") return false;
+      // The Approval its earlier manager can no longer answer goes: this one replaces it.
+      if (was.stranded && was.questionId) {
+        const [gone] = await tx
+          .update(questions)
+          .set({ status: "expired" })
+          .where(and(eq(questions.id, was.questionId), eq(questions.status, "pending")))
+          .returning();
+        if (gone) await recordInteraction(tx, runBound(gone), "expired");
+        await tx
+          .update(proposals)
+          .set({ status: "declined" })
+          .where(and(eq(proposals.id, now.manager.proposalId!), eq(proposals.status, "asked")));
+      }
       const questionId = newId("q");
       const [row] = await tx
         .insert(questions)

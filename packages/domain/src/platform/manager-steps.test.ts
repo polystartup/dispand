@@ -2,7 +2,7 @@ import type { HarnessEvent } from "@dispand/runner-protocol";
 import { call } from "@orpc/server";
 import { and, desc, eq, isNotNull, sql } from "drizzle-orm";
 import { expect, onTestFinished, test, vi } from "vitest";
-import { agents, agentTools, audit, messages, proposals, questions, setupSteps, stepRuns, tools } from "../db/schema.ts";
+import { agents, agentTools, audit, messages, proposals, questions, setupSteps, stepRuns, tools, workspaceMembers } from "../db/schema.ts";
 import { Engine } from "../engine/engine.ts";
 import { FakeAdapter } from "../engine/test-support.ts";
 import { router } from "../rpc/router.ts";
@@ -246,6 +246,20 @@ test("manager steps › sent anew after its apply stopped partway, it asks only 
   expect(now!.manager!.items).toMatchObject([{ tool: "agents_update", input: { id: mailer!.id, toolIds: [gmail.id] } }]);
   // While its Approval waits, the conversation's agent can't remove it.
   expect(await w.tool("setup_steps", { remove: [step!.id] })).toMatchObject({ ok: false, error: expect.stringContaining("Not found") });
+});
+
+test("manager steps › sent to a manager who then stops managing, the step goes to another, and the first Approval goes", async () => {
+  const w = await world();
+  const stepId = (await w.propose([GMAIL])).managerStep!.stepId;
+  expect(await w.tool("setup_steps", { send: { stepId, to: "mia" } })).toMatchObject({ ok: true });
+  await w.db.update(workspaceMembers).set({ role: "member" }).where(eq(workspaceMembers.userId, "mia"));
+  expect((await w.read()).asked[0]!.manager!.sentTo).toBeNull();
+  expect(await w.tool("setup_steps", { send: { stepId, to: "Ada" } })).toMatchObject({ ok: true });
+  const sent = await w.db.select({ addresseeId: questions.addresseeId, status: questions.status }).from(questions).where(isNotNull(questions.proposalId));
+  expect(sent.sort((a, b) => a.status.localeCompare(b.status))).toEqual([
+    { addresseeId: "mia", status: "expired" },
+    { addresseeId: w.owner.ownerId, status: "pending" },
+  ]);
 });
 
 test("manager steps › approved, then refused as it is made, the step is sent anew", async () => {

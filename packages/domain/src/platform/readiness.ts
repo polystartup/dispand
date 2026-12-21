@@ -86,7 +86,13 @@ async function askedSteps(db: PlatformApp["db"], runIds: string[]): Promise<(Ask
   return rows.map(({ manager, ...r }) => ({
     ...r,
     manager: manager
-      ? { managers: managing, sentTo: sentState(manager, status.get(manager.proposalId ?? "")) === "waiting" ? (manager.to ?? null) : null }
+      ? {
+          managers: managing,
+          sentTo:
+            sentState(manager, status.get(manager.proposalId ?? "")) === "waiting" && managing.some((m) => m.userId === manager.to)
+              ? (manager.to ?? null)
+              : null,
+        }
       : null,
   }));
 }
