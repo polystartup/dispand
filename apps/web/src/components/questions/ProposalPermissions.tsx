@@ -2,7 +2,7 @@ import { Brain, ShieldCheck, Table2, Wrench } from "lucide-react";
 import { Fragment, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { useFormat } from "../../lib/format.ts";
-import { Id, isItemRef, nameOf, type ProposalView, useWord } from "./ProposalItems.tsx";
+import { Id, isItemRef, nameOf, sharesName, type ProposalView, useWord } from "./ProposalItems.tsx";
 
 type Item = ProposalView["items"][number];
 type Items = ProposalView["items"];
@@ -157,7 +157,10 @@ function AgentName({ grant, items, names }: { grant: Grant; items: Items; names:
   if ("name" in grant.agent)
     return (
       <>
-        <bdi>{grant.agent.name}</bdi> <span className="text-faint">({t("proposal.newAgent")})</span>
+        <bdi>{grant.agent.name}</bdi>{" "}
+        <span className="text-faint">
+          ({t(sharesName(items, Number(grant.key.slice(5)), names) ? "proposal.newAgentNumbered" : "proposal.newAgent", { n: Number(grant.key.slice(5)) + 1 })})
+        </span>
       </>
     );
   return <Id value={grant.agent.id} items={items} names={names} />;
@@ -177,7 +180,8 @@ export function accessGroups(grants: Grant[], items: Items, names: Names): { gro
   for (const grant of grants.filter((g) => g.bundles?.length)) {
     const where = grant.tables === undefined || grant.tables === "all" ? grant.tables : grant.tables.map(keyOf);
     const tables = grant.tables === undefined || grant.tables === "all" ? grant.tables : grant.tables.map((v) => labelOf(v, items, names) ?? JSON.stringify(v));
-    const isNew = "name" in grant.agent;
+    // An update of an agent an earlier item makes is as new as its creation.
+    const isNew = grant.key.startsWith("item:");
     const key = JSON.stringify([isNew, grant.bundles, where]);
     const group = groups.get(key) ?? { isNew, count: 0, bundles: grant.bundles!, tables, agents: new Set<string>() };
     group.agents.add(grant.key);

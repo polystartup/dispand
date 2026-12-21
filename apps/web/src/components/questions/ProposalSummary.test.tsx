@@ -316,7 +316,7 @@ test("what will be lost names a field as the item does: under the name the items
   // The note is the card's own, apart from the name: a field named like it reads otherwise.
   expect(within(lost).getByText("(now “Work”)").tagName).toBe("SPAN");
   // The overview names the field as the item does, not as it is called now.
-  expect(document.querySelector("[data-overview]")!.textContent).toBe("1 change deletes or replaces something: Home.");
+  expect(document.querySelector("[data-overview]")!.textContent).toBe("1 change can delete or replace something: Home.");
 });
 
 const factory: ProposalView = {
@@ -387,7 +387,7 @@ test("the overview says in plain words who can do what, with no item numbers", (
   expect(overview.map((line) => line.textContent)).toEqual([
     "3 new agents can work on data in Ventures and Work.",
     "1 existing agent can now work on data in every table.",
-    "3 changes start something running: Monday, New row, and Weekly.",
+    "3 changes can start something running: Monday, New row, and Weekly.",
   ]);
   // The overview and the detail never say "(item n)": the items are named, the numbers stay in the groups.
   const block = document.querySelector("[data-consequences]")!.textContent!;
@@ -526,4 +526,40 @@ test("tables of the same name are told apart by their detail, in the rights and 
   const rights = document.querySelector("[data-consequences] dl")!;
   expect(rights.textContent).toContain("Orders (A)");
   expect(rights.textContent).toContain("Orders (B)");
+});
+
+test("two new agents with one name keep their item numbers where one is given rights and one is scheduled", () => {
+  const twin = (tables: unknown) => ({
+    tool: "agents_create",
+    input: { name: "Clerk", bundles: ["data"], dataTables: tables },
+    refs: [],
+    used: false,
+    creates: "agent",
+  });
+  render(
+    <ProposalSummary
+      proposal={{
+        ...factory,
+        consequences: [
+          { item: 0, kind: "access" },
+          { item: 1, kind: "access" },
+          { item: 2, kind: "running" },
+        ],
+        items: [
+          twin("all"),
+          twin([]),
+          {
+            tool: "triggers_create",
+            input: { agentId: { $item: 1 }, name: "Nightly", config: { kind: "schedule", cron: "0 9 * * 1", timezone: zone } },
+            refs: ["agentId"],
+            used: false,
+          },
+        ],
+      }}
+    />,
+  );
+  const block = document.querySelector("[data-consequences]")!.textContent!;
+  expect(block).toContain("Clerk (new, item 1)");
+  expect(block).toContain("Clerk (new, item 2)");
+  expect(block).toContain("the new agent “Clerk” (item 2)");
 });

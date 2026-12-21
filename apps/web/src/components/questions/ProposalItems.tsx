@@ -148,6 +148,12 @@ type ItemRefValue = { $item: number; $field?: "Name" };
 export const isItemRef = (value: unknown): value is ItemRefValue =>
   typeof value === "object" && value !== null && !Array.isArray(value) && typeof (value as { $item?: unknown }).$item === "number";
 
+/** Whether another item makes a thing of the same kind and name: only its number tells them apart. */
+export function sharesName(items: Items, at: number, names: ProposalView["names"]): boolean {
+  const name = nameOf(items[at], names);
+  return name !== undefined && items.some((other, i) => i !== at && other.creates === items[at]?.creates && nameOf(other, names) === name);
+}
+
 /** What an item calls what it creates: its name, a server's, a catalog tool's entry's; none when it gives none (a reference). */
 export function nameOf(item: Items[number] | undefined, names: ProposalView["names"]): string | undefined {
   const input = (item?.input ?? {}) as { name?: unknown; server?: unknown; catalogId?: unknown };
@@ -165,11 +171,12 @@ export const PlainRefs = createContext(false);
 function ItemRef({ value, items, names }: { value: ItemRefValue; items: Items; names: ProposalView["names"] }) {
   const { t, i18n } = useTranslation("questions");
   const word = useWord();
-  const plain = use(PlainRefs);
   const at = value.$item;
   const item = items[at];
   const made = value.$field ? item?.nameFieldId : item?.createdId;
   const name = made ? undefined : nameOf(item, names);
+  // Two new things of a kind called alike are told apart by their numbers, wherever they are named.
+  const plain = use(PlainRefs) && !sharesName(items, at, names);
   // Once made, it is the thing itself; before, the new thing by its name: the number only where nothing else names it.
   if (plain && made && !value.$field) return <Ref id={made} names={names} />;
   if (name !== undefined) {
