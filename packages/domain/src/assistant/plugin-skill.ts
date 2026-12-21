@@ -63,8 +63,9 @@ function draftFormat(): string {
 A draft is one JSON object: the business it is for, then its tables, tools, agents and
 triggers, each named by its \`name\` and naming the others by theirs. Each name resolves inside
 the draft, or is a catalog entry as \`catalog:<id>\` ([tool-catalog.md](tool-catalog.md)). A draft
-makes at most ${MAX_ITEMS} items once ${STEM_NAME} maps it to its changes, and holds at most
-${MAX_BYTES / 1024} KiB as JSON.
+holds at most ${MAX_BYTES / 1024} KiB as JSON, and the changes ${STEM_NAME} maps it to at most ${MAX_ITEMS}
+items and ${MAX_BYTES / 1024} KiB: they repeat what the draft names, so keep a draft well under its own
+limit.
 
 Its JSON Schema:
 

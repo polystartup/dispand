@@ -57,8 +57,8 @@ test("the draft format is the draft's schema and its caps", () => {
   const format = text("references/draft-format.md");
   const json = /```json\n([\s\S]*)\n```/.exec(format)![1]!;
   expect(JSON.parse(json)).toEqual(z.toJSONSchema(SetupDraft, { io: "input", unrepresentable: "any" }));
-  expect(format).toContain(`at most ${MAX_ITEMS} items`);
-  expect(format).toContain(`${MAX_BYTES / 1024} KiB`);
+  expect(format).toContain(`at most ${MAX_BYTES / 1024} KiB as JSON`);
+  expect(format).toContain(`at most ${MAX_ITEMS}\nitems and ${MAX_BYTES / 1024} KiB`);
 });
 
 test("the catalog lists every entry a setup can add, and none that runs on a person's machine", () => {
