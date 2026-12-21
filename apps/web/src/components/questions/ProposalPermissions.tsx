@@ -45,7 +45,13 @@ export function labelOf(value: unknown, items: Items, names: Names): string | un
   return isItemRef(value) ? nameOf(items[value.$item], names) : typeof value === "string" ? names[value]?.name : undefined;
 }
 
-/** One grant for each agent, as the items in order leave it: a later item's setting replaces an earlier one's, a tool's actions add up. */
+const union = <T,>(a: T[] | undefined, b: T[] | undefined, key: (v: T) => string) =>
+  a === undefined || b === undefined ? (a ?? b) : [...new Map([...a, ...b].map((v) => [key(v), v])).values()];
+
+/**
+ * One grant for each agent: all its items give it together. Items are made one by one, and an earlier one stays made if a later
+ * one fails or never runs, so a later item that narrows or takes back a right hides none of the earlier ones.
+ */
 export function mergeGrants(grants: Grant[]): Grant[] {
   const merged = new Map<string, Grant>();
   for (const grant of grants) {
@@ -55,9 +61,9 @@ export function mergeGrants(grants: Grant[]): Grant[] {
       before
         ? {
             ...before,
-            bundles: grant.bundles ?? before.bundles,
-            tables: grant.tables ?? before.tables,
-            learns: grant.learns ?? before.learns,
+            bundles: union(before.bundles, grant.bundles, String),
+            tables: before.tables === "all" || grant.tables === "all" ? "all" : union(before.tables, grant.tables, keyOf),
+            learns: union(before.learns, grant.learns, String),
             runs: [...before.runs, ...grant.runs],
           }
         : grant,

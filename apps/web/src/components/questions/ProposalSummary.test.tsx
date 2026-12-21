@@ -479,7 +479,7 @@ test("a new agent and a permission given to it by reference are one agent in the
   expect(overview.map((line) => line.textContent)).toEqual(["1 other agent also gets access, listed below."]);
 });
 
-test("an agent made and then updated by a later item is shown as the updates leave it", () => {
+test("an agent made and then narrowed by a later item still shows the broader right: the first item stays made if the second fails", () => {
   render(
     <ProposalSummary
       proposal={{
@@ -497,7 +497,5 @@ test("an agent made and then updated by a later item is shown as the updates lea
     />,
   );
   const overview = within(document.querySelector("[data-overview]") as HTMLElement).getAllByRole("listitem");
-  expect(overview.map((line) => line.textContent)).toEqual(["1 new agent can work on data in Ventures."]);
-  const rights = within(document.querySelector("[data-consequences] dl") as HTMLElement);
-  expect(rights.queryByText("every table")).toBeNull();
+  expect(overview.map((line) => line.textContent)).toEqual(["1 new agent can work on data in every table."]);
 });
