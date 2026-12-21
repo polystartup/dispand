@@ -430,13 +430,18 @@ async function guardedItem(db: Db, workspaceId: string, tool: string, input: unk
  */
 async function unapprovable(db: Db, job: JobIdentity): Promise<string | null> {
   if (await manages(db, job.workspaceId, await addresseeOf(db, job.runId))) return null;
-  const place = (await placeOfRun(db, job.runId))!;
+  return `Only a person who manages the workspace can approve a change of what it may spend, and an approval you ask for goes to someone who doesn't. Tell them who can: ${(await managerNames(db, job.runId)).join(", ")}. One of them makes the change in Spending, or asks an agent for it in a chat of their own.`;
+}
+
+/** The names of the people who manage the workspace a run is in, now: whom to ask for what only they may approve. */
+export async function managerNames(db: Db | Tx, runId: string): Promise<string[]> {
+  const place = (await placeOfRun(db, runId))!;
   const managing = await workspacePeopleRows(
     db,
     place,
     and(isNull(user.archivedAt), or(eq(organizationMembers.role, "owner"), eq(workspaceMembers.role, "manager"))),
   );
-  return `Only a person who manages the workspace can approve a change of what it may spend, and an approval you ask for goes to someone who doesn't. Tell them who can: ${managing.map((p) => p.name).join(", ")}. One of them makes the change in Spending, or asks an agent for it in a chat of their own.`;
+  return managing.map((p) => p.name);
 }
 
 const everyString = (value: unknown, ok: (s: string) => boolean): boolean =>

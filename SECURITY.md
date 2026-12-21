@@ -162,13 +162,21 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   action is classified.
   [`workflow-items.test.ts`](packages/domain/src/platform/workflow-items.test.ts): "every trigger field type, step type and data action is classified, and an unknown one shows unclassified",
   "a steered Job's direct save asks; reading a workflow stays free".
+- **A person answers an Approval through one path, every check read at use.** The Inbox's answer goes through `answerItem`
+  (`questions/answer.ts`), which checks, in the transaction that records the answer, that the answerer is its addressee, that it
+  still waits (the first answer settles it), and that an Approval of a proposal holding an item only a manager may make (each item
+  tool marks it, as its procedure's `manager` middleware says) is approved only by someone who manages the workspace then;
+  anyone else is refused, told who does, and nothing is recorded or made. A decline makes nothing, so its addressee gives it.
+  [`answer.test.ts`](packages/domain/src/questions/answer.test.ts): "one answer path › an approver who stopped managing since it was asked is refused, naming who can, before anything is made",
+  "one answer path › the first answer settles: a second one is a conflict and changes nothing";
+  [`tools.test.ts`](packages/domain/src/platform/tools.test.ts): "every item tool marks whether its procedure is a manager's, as the procedure's own middleware says".
 - **An agent changes the checkpoint only as a person who manages the workspace approved it.**
   [`checkpoint.test.ts`](packages/domain/src/platform/checkpoint.test.ts): "checkpoint › without an item a manager approved, no agent changes it",
   "checkpoint › an approval by someone who no longer manages applies nothing", "checkpoint › an approved item whose before has moved applies nothing".
 - **An agent never raises its own limit, nor any other, unless a person who manages the workspace approved it.** Their role is read in
   the transaction that writes, and whoever the agent's Job acts for gives it nothing.
   [`spending-gate.test.ts`](packages/domain/src/platform/spending-gate.test.ts): every test, one per route (a direct call, a member's
-  approval, a role lost before or during the apply, a schedule, a consult, a steered conversation, an Approval that moved to someone else);
+  approval, a role lost before or during the apply, a schedule, a consult, a steered conversation, an Approval that moved to a member);
   [`procedures.test.ts`](packages/domain/src/spending/procedures.test.ts): "a Job, even one whose person manages the workspace, changes none of them";
   [`spending-proposals.test.ts`](packages/domain/src/platform/spending-proposals.test.ts): "spending proposals › a stale before is refused",
   "spending proposals › a removed override shows the limit its Jobs inherit, what it pauses, and applies only while it holds".

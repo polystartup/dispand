@@ -268,6 +268,7 @@ export const SPENDING_PROPOSALS: PlatformTool[] = (Object.keys(KINDS) as Name[])
   input: KINDS[name].input,
   tables: none,
   grant: true,
+  manager: true,
   spending: true,
   shown: (app, job, input) => shown(app, job, name, input as Input),
   run: (app, job, input, _rights, approved) => applied(app, job, name, input as Input, approved),

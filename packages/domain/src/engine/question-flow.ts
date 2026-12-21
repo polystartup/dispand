@@ -30,6 +30,9 @@ import { isRunBound, type Out, type QuestionRow, questionView, runBound, type St
 const counts = meter("engine");
 
 /** What a run's questions call on the engine and its parts, looked up when called. */
+/** A check an answer needs beyond the engine's own, read at use (`QuestionFlow.answer`): it refuses by throwing, which records nothing. */
+export type AnswerCheck = (tx: Tx, q: QuestionRow) => Promise<void>;
+
 type Host = {
   publish(out: Out[]): void;
   settled(out: Out[]): void;
@@ -233,7 +236,11 @@ export class QuestionFlow {
   }
 
   /** Records the owner's answer (once) and sends it to the session. */
-  async answer(questionId: string, answer: Answer, by?: AnsweredBy): Promise<void> {
+  /**
+   * `atUse`: what else this answer needs, read in its transaction with the question locked and still the answerer's
+   * (`questions/answer.ts`): what it throws refuses the answer, before anything is recorded.
+   */
+  async answer(questionId: string, answer: Answer, by?: AnsweredBy, atUse?: AnswerCheck): Promise<void> {
     await this.answerable(questionId, answer, by);
     const out: Out[] = [];
     const settled = await this.db.transaction(async (tx) => {
@@ -249,6 +256,7 @@ export class QuestionFlow {
           .where(and(eq(questions.id, questionId), eq(questions.status, "pending")))
           .for("update");
         if (locked && (await this.checkLocked(tx, runBound(locked), { type: "user", userId: by.userId }, out)) !== by.userId) return { refused: true as const };
+        if (locked && atUse) await atUse(tx, runBound(locked));
       }
       const recorded = await this.recordAnswer(tx, questionId, answer, by);
       if (!recorded) return undefined;

@@ -486,7 +486,9 @@ async function reread(db: Db, runId: string, rows: Extract<RunEvent, { type: "ch
 
 export function engineError(err: unknown): never {
   if (!(err instanceof EngineError)) throw err;
-  const code = { NOT_FOUND: "NOT_FOUND", INVALID: "BAD_REQUEST", CLOSED: "CONFLICT", NOT_PENDING: "CONFLICT", STOPPED: "CONFLICT" }[err.code];
+  const code = { NOT_FOUND: "NOT_FOUND", INVALID: "BAD_REQUEST", CLOSED: "CONFLICT", NOT_PENDING: "CONFLICT", STOPPED: "CONFLICT", FORBIDDEN: "FORBIDDEN" }[
+    err.code
+  ];
   throw new ORPCError(code, passOn(err));
 }
 

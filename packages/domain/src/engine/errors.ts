@@ -25,7 +25,7 @@ export class EngineError extends Error {
   /** What the page translates, when its text reaches a person (`message()`). */
   readonly data: Message;
   constructor(
-    readonly code: "NOT_FOUND" | "INVALID" | "CLOSED" | "NOT_PENDING" | "STOPPED",
+    readonly code: "NOT_FOUND" | "INVALID" | "CLOSED" | "NOT_PENDING" | "STOPPED" | "FORBIDDEN",
     detail: ReturnType<typeof message>,
   ) {
     super(detail.message);

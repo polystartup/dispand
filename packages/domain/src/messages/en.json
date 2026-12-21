@@ -339,6 +339,7 @@
       "cannotRemember": "This can't be remembered: the tool or its permission has changed since. Choose Allow or Deny without remembering it; the agent can then ask again.",
       "notPending": "This question is no longer waiting for an answer.",
       "answeredBy": "Already answered by {{name}}.",
+      "managerOnly": "Only a person who manages the workspace can approve this. Ask one who does ({{managers}}), or decline it.",
       "itemByItem": "Answer this Approval item by item, in the Inbox."
     }
   },
