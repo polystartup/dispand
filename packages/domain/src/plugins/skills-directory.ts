@@ -20,7 +20,8 @@ export const MAX_QUERIES = 8;
 const PER_QUERY = 8;
 /** Below this many installs a skill is left out (the directory's own advice: be cautious under 100). */
 export const MIN_INSTALLS = 100;
-const MAX_BYTES = 512 * 1024;
+/** The largest answer read from the directory. */
+export const MAX_DIRECTORY_BYTES = 512 * 1024;
 const TIMEOUT_MS = 30_000;
 const AUDITS_AT_ONCE = 4;
 
@@ -76,7 +77,7 @@ async function getJson(dir: SkillsDirectory, path: string, signal: AbortSignal, 
   let size = 0;
   for await (const chunk of res.body as AsyncIterable<Uint8Array>) {
     size += chunk.byteLength;
-    if (size > MAX_BYTES) {
+    if (size > MAX_DIRECTORY_BYTES) {
       await res.body.cancel().catch(() => undefined);
       throw new DirectoryError("too large");
     }

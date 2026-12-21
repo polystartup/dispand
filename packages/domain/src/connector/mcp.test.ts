@@ -55,7 +55,8 @@ test("an anonymous caller reaches the preview tools, the guide as a prompt and a
   expect(tools.map((t) => t.name)).toEqual([...PREVIEW_TOOLS]);
   for (const tool of tools) {
     expect(tool.title).toBeTruthy();
-    expect(tool.annotations).toEqual({ readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false });
+    // Only the directory's search reaches outside.
+    expect(tool.annotations).toEqual({ readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: tool.name === "directory_search" });
   }
   expect((await client.listPrompts()).prompts.map((p) => p.name)).toEqual(["dispand_guide"]);
   expect((await client.listResources()).resources.map((r) => r.uri)).toEqual(["dispand://guide", PREVIEW_VIEW_URI]);

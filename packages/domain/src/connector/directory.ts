@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { DirectoryError, type SkillsDirectory, searchDirectory } from "../plugins/skills-directory.ts";
+import { DirectoryError, MAX_DIRECTORY_BYTES, type SkillsDirectory, searchDirectory } from "../plugins/skills-directory.ts";
 import { meter } from "../telemetry/index.ts";
 
 // `directory_search`, the preview's search of the skill directory: for anyone, only where the
@@ -30,6 +30,8 @@ export class DirectoryBudget {
   private resetAt = 0;
   private pausedUntil = 0;
   private hour = { start: 0, sent: 0 };
+  /** Visitors' requests sent and not answered yet: the headers of an answer don't count them. */
+  private inflight = 0;
   constructor(private readonly now: () => number = Date.now) {}
 
   private observe(res: Response) {
@@ -53,7 +55,7 @@ export class DirectoryBudget {
   anonymousMay(): boolean {
     const at = this.now();
     if (at < this.pausedUntil) return false;
-    if (this.limit !== undefined && this.remaining !== undefined && at < this.resetAt) return this.remaining > this.limit * RESERVE;
+    if (this.limit !== undefined && this.remaining !== undefined && at < this.resetAt) return this.remaining - this.inflight > this.limit * RESERVE;
     if (at - this.hour.start >= 3_600_000) this.hour = { start: at, sent: 0 };
     return this.hour.sent < ANONYMOUS_HOURLY;
   }
@@ -72,10 +74,14 @@ export class DirectoryBudget {
     return async (input, init) => {
       if (!this.anonymousMay()) throw new DirectoryError("busy");
       this.hour.sent++;
-      if (this.remaining !== undefined) this.remaining--;
-      const res = await fetchWith(input, init);
-      this.observe(res);
-      return res;
+      this.inflight++;
+      try {
+        const res = await fetchWith(input, init);
+        this.observe(res);
+        return res;
+      } finally {
+        this.inflight--;
+      }
     };
   }
 }
@@ -101,6 +107,21 @@ export function memoryDirectoryCache(now: () => number = Date.now): DirectoryCac
   };
 }
 
+/** An answer's text, read no further than the directory client would. */
+async function capped(res: Response): Promise<string> {
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for await (const chunk of (res.body ?? []) as AsyncIterable<Uint8Array>) {
+    size += chunk.byteLength;
+    if (size > MAX_DIRECTORY_BYTES) {
+      await res.body?.cancel().catch(() => undefined);
+      throw new DirectoryError("too large");
+    }
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks).toString("utf8");
+}
+
 /** A fetch that answers a GET it answered within the day from `cache`: a found answer (200) or a missing audit (404). */
 export function cachedFetch(fetchWith: typeof fetch, cache: DirectoryCache): typeof fetch {
   return async (input, init) => {
@@ -112,7 +133,7 @@ export function cachedFetch(fetchWith: typeof fetch, cache: DirectoryCache): typ
     }
     const res = await fetchWith(input, init);
     if (res.status !== 200 && res.status !== 404) return res;
-    const body = res.status === 200 ? await res.text() : (await res.body?.cancel(), "");
+    const body = res.status === 200 ? await capped(res) : (await res.body?.cancel(), "");
     await cache.set(url, JSON.stringify({ status: res.status, body }));
     return new Response(res.status === 404 ? null : body, { status: res.status, headers: res.headers });
   };
@@ -135,13 +156,12 @@ export const DIRECTORY_BUSY = "The skill directory is busy. Name the skills you 
 export const DIRECTORY_CONNECTED = "This call carries a Dispand connection: search with skills_search.";
 
 /** The directory's search, as the preview gives it: the install's anonymous directory, or none when it's off. */
-export async function directorySearch(dir: SkillsDirectory | undefined, budget: DirectoryBudget, input: unknown): Promise<{ text: string; isError?: true }> {
+export async function directorySearch(dir: SkillsDirectory | undefined, input: unknown): Promise<{ text: string; isError?: true }> {
   const count = countDirectorySearch;
   if (!dir) return (count("off"), { text: DIRECTORY_OFF, isError: true });
   const parsed = DirectoryInput.safeParse(input);
   const queries = parsed.success ? parsed.data.queries.map((q) => Query.safeParse(q)) : [];
   if (!queries.length || queries.length > MAX_QUERIES || queries.some((q) => !q.success)) return (count("refused"), { text: DIRECTORY_SHAPE, isError: true });
-  if (!budget.anonymousMay()) return (count("busy"), { text: DIRECTORY_BUSY, isError: true });
   try {
     const found = await searchDirectory(
       dir,

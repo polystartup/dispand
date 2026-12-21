@@ -9,7 +9,7 @@ import type { SkillsDirectory } from "../plugins/skills-directory.ts";
 import { emitLog, inSpan, meter, tracer } from "../telemetry/index.ts";
 import { searchCatalog } from "../tools/catalog.ts";
 import { DISPAND_GUIDE, PREVIEW_TOOLS } from "./guide.ts";
-import { countDirectorySearch, DIRECTORY_CONNECTED, DirectoryBudget, DirectoryInput, directorySearch } from "./directory.ts";
+import { countDirectorySearch, DIRECTORY_CONNECTED, DirectoryInput, directorySearch } from "./directory.ts";
 import { previewCallRefused } from "./limits.ts";
 import { CONSEQUENCES, claudeViewDomain, PREVIEW_VIEW_URI, previewViewHtml, setupView, type SetupView } from "./preview-view.ts";
 
@@ -32,8 +32,8 @@ export type ConnectorApp = {
   rateLimits: BetterAuthRateLimitStorage;
   baseURL: string;
   connectUrl: string;
-  /** The skill directory as visitors search it, and the requests it may send; absent where the install keeps it off. */
-  directorySearch?: { dir: SkillsDirectory; budget: DirectoryBudget };
+  /** The skill directory as visitors search it, through its cache and their share of its requests; absent where the install keeps it off. */
+  directorySearch?: SkillsDirectory;
 };
 
 /** `setup_preview`'s answer, as text a host's model reads: the problems to fix, or what the setup holds and would do. */
@@ -92,8 +92,7 @@ const TOOLS: Record<
     description:
       "Searches the skill directory for community skills: each query a few words for a kind of work (letters, spaces and hyphens). Returns each skill's repository, name, page, installs and how many scanners passed it.",
     input: DirectoryInput,
-    // The budget of an install that keeps the search off is never read: it answers before.
-    run: (input, app) => directorySearch(app.directorySearch?.dir, app.directorySearch?.budget ?? new DirectoryBudget(), input),
+    run: (input, app) => directorySearch(app.directorySearch, input),
   },
   setup_preview: {
     title: "Preview a setup",
@@ -113,7 +112,12 @@ function connectorServer(app: ConnectorApp, address: string | null, connected: b
   const server = new McpServer({ name: "dispand", version: VERSION }, { capabilities: { tools: {}, prompts: {}, resources: {} } });
   for (const name of PREVIEW_TOOLS) {
     const tool = TOOLS[name];
-    const config = { title: tool.title, description: tool.description, inputSchema: tool.input, annotations: READ_ONLY };
+    const config = {
+      title: tool.title,
+      description: tool.description,
+      inputSchema: tool.input,
+      annotations: name === "directory_search" ? { ...READ_ONLY, openWorldHint: true } : READ_ONLY,
+    };
     // The schema is Zod; the SDK's overloads can't follow one picked from a record.
     const register = (handler: unknown) =>
       tool.view
@@ -125,7 +129,8 @@ function connectorServer(app: ConnectorApp, address: string | null, connected: b
           span.setAttribute("dispand.result", result);
           calls.add(1, { "dispand.connector.tool": name, "dispand.result": result });
           // A refused call is counted only: logging each would let a caller past its limit fill the logs.
-          if (result !== "limited") emitLog("connector", "info", "connector.preview", { "dispand.connector.tool": name, "dispand.result": result });
+          if (result !== "limited" && result !== "connected")
+            emitLog("connector", "info", "connector.preview", { "dispand.connector.tool": name, "dispand.result": result });
         };
         // A Dispand connection searches as the workspace does, which records what it found: refused before anything.
         if (name === "directory_search" && connected) {

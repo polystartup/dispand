@@ -1,6 +1,6 @@
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { expect, onTestFinished, test, vi } from "vitest";
-import { searchDirectory } from "../plugins/skills-directory.ts";
+import { MAX_DIRECTORY_BYTES, searchDirectory } from "../plugins/skills-directory.ts";
 import {
   ANONYMOUS_HOURLY,
   cachedFetch,
@@ -38,7 +38,7 @@ function appWith(fetchWith?: typeof fetch, budget = new DirectoryBudget()) {
     rateLimits: memoryRateLimits(),
     baseURL: "https://dispand.test",
     connectUrl: "https://dispand.test/login",
-    ...(fetchWith ? { directorySearch: { dir: { url: DIR, fetch: cachedFetch(budget.anonymous(fetchWith), memoryDirectoryCache()) }, budget } } : {}),
+    ...(fetchWith ? { directorySearch: { url: DIR, fetch: cachedFetch(budget.anonymous(fetchWith), memoryDirectoryCache()) } } : {}),
   };
 }
 
@@ -162,4 +162,27 @@ test("a 429 pauses visitors' searches, and without headers they send at most a f
   await expect(anonymous(`${DIR}/api/search?q=x`)).rejects.toThrow();
   now += 3_600_000;
   expect(hourly.anonymousMay()).toBe(true);
+});
+
+test("a reply past the directory's size cap is neither read whole nor kept", async () => {
+  const cache = memoryDirectoryCache();
+  const big = vi.fn(async () => new Response("x".repeat(MAX_DIRECTORY_BYTES + 1), { status: 200 }));
+  await expect(cachedFetch(big as unknown as typeof fetch, cache)(`${DIR}/api/search?q=x`)).rejects.toThrow("too large");
+  expect(await cache.get(`${DIR}/api/search?q=x`)).toBeUndefined();
+});
+
+test("visitors' requests still in flight count against their share", async () => {
+  const budget = new DirectoryBudget();
+  const limits = { "x-ratelimit-limit": "10", "x-ratelimit-remaining": "8", "x-ratelimit-reset": "60" };
+  // 7 of 10 left once a workspace's search is answered: two above the half kept for workspaces.
+  await budget.workspaces(directory(limits).fetchWith)(`${DIR}/api/search?q=x`);
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => (release = resolve));
+  const slow = vi.fn(async () => (await held, new Response("{}", { status: 200, headers: { ...limits, "x-ratelimit-remaining": "7" } })));
+  const anonymous = budget.anonymous(slow as unknown as typeof fetch);
+  const sent = [anonymous(`${DIR}/api/search?q=a`), anonymous(`${DIR}/api/search?q=b`)];
+  await expect(anonymous(`${DIR}/api/search?q=c`)).rejects.toThrow("busy");
+  release();
+  await Promise.all(sent);
+  expect(slow).toHaveBeenCalledTimes(2);
 });

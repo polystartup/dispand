@@ -82,7 +82,7 @@ export type App = {
   /** The skill directory Stem searches, with the fetch that reaches it; absent when the setting turns it off. */
   skillsDirectory?: SkillsDirectory;
   /** The skill directory as visitors search it from `/mcp`, and the requests it may send: only where `DISPAND_VISITOR_SKILL_SEARCH` turns it on. */
-  directorySearch?: { dir: SkillsDirectory; budget: DirectoryBudget };
+  directorySearch?: SkillsDirectory;
   /** The commit this build was made from, if it recorded one: Settings names the runner image built from it. */
   commit?: string;
   /** The app's public URL: OAuth tools' callback and client metadata document are there. */
@@ -155,9 +155,7 @@ function directories(config: ServerConfig, cache?: DirectoryCache): Pick<App, "s
   const url = config.skillsDirectory;
   return {
     skillsDirectory: { url, fetch: budget.workspaces(fetchWith) },
-    ...(config.visitorSkillSearch
-      ? { directorySearch: { dir: { url, fetch: cachedFetch(budget.anonymous(fetchWith), cache ?? memoryDirectoryCache()) }, budget } }
-      : {}),
+    ...(config.visitorSkillSearch ? { directorySearch: { url, fetch: cachedFetch(budget.anonymous(fetchWith), cache ?? memoryDirectoryCache()) } } : {}),
   };
 }
 
