@@ -352,7 +352,8 @@
   spending change), and a test enumerates the marks against the procedures. An approval of a proposal holding such an
   item passes only while its answerer manages the workspace: one who stopped since it was asked is refused, told the
   names of those who do, and nothing is recorded, so the Approval still waits and nothing is made. A decline makes
-  nothing and needs no role. The write still reads its approver's role again (`manager`, `approvedBy`).
+  nothing and needs no role. At the write, a spending change reads its approver's role again; another manager-only
+  procedure passes for a Job whose person manages the workspace, or whose approver does (`manager`, `approvedBy`).
 - **An agent changes what the workspace may spend only as a person who manages it approved.** Its monthly budget, its limit per Job, each
   agent's (Stem's included) and trigger's budget and limit per Job, the budget time zone and its models' prices are written by a person who manages the
   workspace, from their own session: every procedure of `spending/procedures.ts` refuses a Job

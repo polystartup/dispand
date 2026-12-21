@@ -173,7 +173,7 @@
     "intro": "The agent asks you to approve these changes. Approving lets it make exactly these, once each.",
     "says": "The agent says:",
     "notForYou": "This asks for a proposal to be approved. Only the person it was sent to can read and answer it.",
-    "forManagers": "Only someone who manages this workspace can approve a change of what it may spend. Ask one of them, or decline it.",
+    "forManagers": "Only someone who manages this workspace can approve a change of what it may spend. Ask one of them to make the change, or decline it.",
     "unattached": "This request names a proposal that isn't attached to it. Approving approves these words only: no listed change.",
     "label": "What is proposed",
     "none": "none",
