@@ -8,12 +8,21 @@ here, and by whether it takes that party further than this page says.
 
 **Reaches:** the pages and static files (the runner's installer among them), sign-in, the procedures that need no session (first-run setup and its
 status, a password reset with the setup code, a new account's preview and sign-up through an invitation), runner pairing
-(`POST /runner/pair` and `/runner/pair-collect`), the OAuth callback and client metadata, and the health check.
+(`POST /runner/pair` and `/runner/pair-collect`), the OAuth callback and client metadata, the health check, and
+the preview tools on `/mcp` (Dispand's guide, the tool catalog and a drafted setup's check), which an AI host calls
+before anyone connects a workspace.
 
 **What Dispand does:** every other procedure and endpoint asks for a session, a runner's token or a
 Job's token. Setup, and a password reset, need the server's setup code, and wrong codes and wrong sign-ins are throttled
 per `X-Real-IP`. A pairing request is collected only with its machine's secret, once a manager
 approved it; an invitation token is single-use or replaced on reissue; both expire. [browser.md](browser.md), [runner.md](runner.md), [workspaces.md](workspaces.md).
+
+The preview tools read no workspace, write nothing, call no model and fetch nothing: what a caller sends is checked and
+answered, never kept. A body past 1.25 MiB is refused before it is read. Their calls count per minute against the
+caller's address (an IPv6 /64), within a share all such addresses split, or against the published outbound range of a
+vendor whose hosts call them (Anthropic's, kept in `connector/limits.ts`). Every customer of that vendor calls from its
+range, so any of them can use that range's budget up, and the preview then answers its other customers with a tool
+error until the minute ends; nothing else of Dispand is slowed.
 
 ## A signed-in person outside the workspace
 

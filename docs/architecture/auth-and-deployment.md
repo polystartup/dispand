@@ -254,6 +254,15 @@
   them, with `loadServerConfig` and `closeApp`);
   the routes and the hub then use it. Only the app (started, and built) and its lock stay on
   `globalThis`, so dev reloads reuse them.
+- **MCP for AI hosts** (`/mcp`, `packages/domain/src/connector/mcp.ts`): Dispand's MCP server for hosts such as
+  Claude, on the MCP server SDK, stateless, answering MCP 2026-07-28 (the SDK refuses a request whose `Mcp-Method` or
+  `Mcp-Name` header differs from its body) and 2025-11-25. It lists the preview tools only (`dispand_guide`,
+  `tools_catalog`, `setup_preview`), with the guide also as a prompt and a resource (`dispand://guide`); they answer
+  without a session or a token, and a bearer token gives nothing yet. A body past 1.25 MiB is refused before it is
+  parsed (`server.ts`, and the SDK again). Calls are counted per address (`X-Real-IP`, an IPv6 /64) or per vendor
+  range in the app's `rateLimits`: `buildApp`'s `rateLimitStorage` (which an edition running several processes shares),
+  or this process's memory. Spans carry the method and the tool's name; the counter
+  `dispand.connector.preview_calls` the tool and its outcome.
 - **Health** (`GET /api/health`, `src/server/health.ts`): 200 once the app started and the
   database answers and, in a process whose scheduler runs, while a tick completed in the last 5
   minutes (`Scheduler.sinceTick`: a failed tick, one of whose claims failed included, doesn't count, the poll walks a tick began don't

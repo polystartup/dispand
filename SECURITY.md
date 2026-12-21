@@ -46,6 +46,10 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
 - **Every input is validated**, and what PostgreSQL can't store is refused before any query reads it.
   [`storable.test.ts`](packages/domain/src/rpc/storable.test.ts): "an input PostgreSQL can't store is refused before any query reads it, its field named".
   No test checks that every procedure has a Zod schema.
+- **The preview tools on `/mcp` read no workspace, write nothing, call no model and fetch nothing**, for anyone, signed in or not;
+  every call counts against its caller's address, or its vendor's published range, and a limit answers a tool error.
+  [`connector/mcp.test.ts`](packages/domain/src/connector/mcp.test.ts): "an anonymous caller reaches the preview tools, the guide as a prompt and a resource, and nothing else, each tool titled and read-only",
+  "every preview tool answers with a database and a fetch that throw", and "the limiter answers a tool error, never a 401, counts a junk bearer, and keeps an address's limit apart from a vendor's range".
 - **A page loads from, and connects to, the app's own origin only.**
   [`page-security.test.ts`](apps/web/src/server/page-security.test.ts): "a page keeps what it loads and where it sends to its own origin".
 - **An agent's text is shown formatted, and loads nothing.**
