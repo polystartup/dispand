@@ -205,6 +205,10 @@ export async function withCleanup<T>(work: Promise<T>, cleanUp: () => Promise<un
 
 export class Sessions {
   private readonly live = new Map<string, HarnessSession>();
+  /** Bypass mode: in the container runner each session runs in a worker container, the sandbox; the bare install needs `allowBypass`. */
+  private get allowBypass(): boolean {
+    return this.config.allowBypass || !!this.options.sandbox;
+  }
   /** Each live session's run folder: a chat message's files are copied there. */
   private readonly folders = new Map<string, string>();
   /** The skill packages each live session got as files (`writeSkills`), not through a native installation. */
@@ -618,7 +622,7 @@ export class Sessions {
     } else if (!atLeast(claudeVersion, MIN_CLAUDE)) {
       return emit({ type: "error", message: `Claude Code ≥ ${MIN_CLAUDE} required (found ${claudeVersion ?? "none"}): update claude on this machine` });
     }
-    if (start.permissionMode === "bypassPermissions" && !this.config.allowBypass) return emit({ type: "error", message: new BypassRefused().message });
+    if (start.permissionMode === "bypassPermissions" && !this.allowBypass) return emit({ type: "error", message: new BypassRefused().message });
     const sandbox = this.options.sandbox;
     // A personal action: only in a gVisor worker whose one model route is its grant's relay, on an enrollment this runner holds.
     let personal:
@@ -838,7 +842,7 @@ export class Sessions {
       // What either CLI's session gets alike.
       const shared = {
         ...(sessionTools ? { sessionTools } : {}),
-        allowBypass: this.config.allowBypass,
+        allowBypass: this.allowBypass,
         secrets: this.options.forbidden ?? [],
         pluginRoots,
         serverDirs,

@@ -102,6 +102,17 @@ test("runners.move › moves every harness, and every open step without a live s
   });
 });
 
+test("runners.move › a container target allows bypass mode itself: the receipt asks for no opt-in there", async () => {
+  const s = await setup();
+  await call(router.harnesses.create, { name: "Codex", kind: "codex", permissionMode: "bypassPermissions", runnerId: s.source }, { context: s.context });
+  await s.context.db
+    .update(runners)
+    .set({ clis: { claude: "2.1.248", codex: { version: "0.166.0", signedIn: true }, sandboxed: true, modelKeys: ["anthropic", "openai"] } })
+    .where(eq(runners.id, s.target));
+  const moved = await call(router.runners.move, { runnerId: s.source, targetId: s.target }, { context: s.context });
+  expect(moved).toMatchObject({ bypass: [], codex: true });
+});
+
 test("runners.move › refuses a target that lacks a harness's CLI or model key, or never connected, and a source that holds an enrollment", async () => {
   const s = await setup();
   const target = (clis: object, lastSeenAt: Date | null = new Date()) => s.context.db.update(runners).set({ clis, lastSeenAt }).where(eq(runners.id, s.target));

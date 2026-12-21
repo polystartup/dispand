@@ -43,7 +43,7 @@ export const PluginEntry = z.strictObject({
 
 /**
  * The machine's own rules for the runner, edited on the machine only: the server never changes
- * them. Sessions may only work under `roots`, and `bypassPermissions` needs `allowBypass`.
+ * them. Sessions may only work under `roots`, and on the bare install `bypassPermissions` needs `allowBypass` (the container's worker is the sandbox).
  */
 const RunnerConfig = z.object({
   server: z.string().refine(isAllowedServer, HTTPS_ONLY),

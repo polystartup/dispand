@@ -8,7 +8,7 @@ import type { JsonValue } from "./protocol/serde_json/JsonValue.ts";
 
 /** The permission profile Codex sessions run under, unless the machine allows bypass. */
 export const PROFILE = "dispand";
-/** Codex's built-in profile with no sandbox: only with `allowBypass`. */
+/** Codex's built-in profile with no sandbox: only with `allowBypass`, or in the container runner's worker. */
 export const BYPASS_PROFILE = ":danger-full-access";
 
 /**

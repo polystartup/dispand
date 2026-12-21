@@ -161,7 +161,9 @@ written by the supervisor and mounted read-only in its worker, that session's fo
   for a session id this runner recorded for that run key (`sessions.json`, mode 0600).
   Sessions load your user settings only: a run folder's own `.claude/` settings and hooks,
   `.mcp.json` and `CLAUDE.md` never load by themselves.
-- `allowBypass`: unless `true`, a session asking for `bypassPermissions` is refused.
+- `allowBypass`: on this bare install, unless `true`, a session asking for `bypassPermissions` is refused.
+  The container image allows `bypassPermissions` without it: each session runs in a worker
+  container of its own, which is the sandbox.
   When allowed, the runner automatically approves native commands and file operations, subject
   to its protected-path checks; unresolved file paths still ask. Managed Job tools still follow their per-agent Run / Ask settings.
   Claude Code always gets `permissions.disableBypassPermissionsMode: "disable"`: the runner
@@ -250,7 +252,7 @@ File changes outside the run folder, into its Codex config or instructions, or i
 machine's config are declined without a question; others ask, each one. The agent's questions
 become choice questions (one with a secret is never asked); MCP elicitations are declined, but
 Codex's approval before an MCP tool call, which asks the owner each time.
-Skills load as extra skill roots: call one as `$<skill>`. With `allowBypass`, a
+Skills load as extra skill roots: call one as `$<skill>`. With `allowBypass` (or in the container image), a
 `bypassPermissions` session runs on Codex's `:danger-full-access`. Approval policy stays
 `untrusted`; the runner automatically approves native commands and valid file changes.
 
