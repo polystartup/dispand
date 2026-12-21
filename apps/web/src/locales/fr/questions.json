@@ -555,6 +555,8 @@
       "accessNew_other": "{{count}} nouveaux agents peuvent <0/>.",
       "accessChanged_one": "{{count}} agent existant peut désormais <0/>.",
       "accessChanged_other": "{{count}} agents existants peuvent désormais <0/>.",
+      "access_one": "{{count}} modification peut donner un accès à des agents",
+      "access_other": "{{count}} modifications peuvent donner un accès à des agents",
       "instructions_one": "{{count}} modification apporte des instructions de tiers",
       "instructions_other": "{{count}} modifications apportent des instructions de tiers",
       "information_one": "{{count}} modification transmet des informations à d’autres",

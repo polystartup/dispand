@@ -169,7 +169,7 @@ function AgentName({ grant, items, names }: { grant: Grant; items: Items; names:
 }
 
 /** The agents given access that the overview tells apart: new or existing, with what they can do and where. */
-export type AccessGroup = { isNew: boolean; count: number; bundles: string[]; tables: "all" | string[] | undefined };
+export type AccessGroup = { isNew: boolean; count: number; bundles: string[]; tables: "all" | unknown[] | undefined };
 
 /**
  * The grants as the overview says them, each as its item gives it (a bundle with the tables of the same item): the agents
@@ -177,12 +177,11 @@ export type AccessGroup = { isNew: boolean; count: number; bundles: string[]; ta
  * the list (a table, a memory, a tool's actions) without a permission set by any item. Tables are told apart by what they are,
  * not by their names.
  */
-export function accessGroups(grants: Grant[], items: Items, names: Names): { groups: AccessGroup[]; others: number } {
+export function accessGroups(grants: Grant[]): { groups: AccessGroup[]; others: number } {
   const groups = new Map<string, AccessGroup & { agents: Set<string> }>();
   for (const grant of grants.filter((g) => g.bundles?.length)) {
-    const where = grant.tables === undefined || grant.tables === "all" ? grant.tables : grant.tables.map(keyOf);
-    const tables = grant.tables === undefined || grant.tables === "all" ? grant.tables : grant.tables.map((v) => labelOf(v, items, names) ?? JSON.stringify(v));
-    // An update of an agent an earlier item makes is as new as its creation.
+    const tables = grant.tables;
+    const where = tables === undefined || tables === "all" ? tables : tables.map(keyOf);
     const isNew = grant.key.startsWith("item:");
     const key = JSON.stringify([isNew, grant.bundles, where]);
     const group = groups.get(key) ?? { isNew, count: 0, bundles: grant.bundles!, tables, agents: new Set<string>() };

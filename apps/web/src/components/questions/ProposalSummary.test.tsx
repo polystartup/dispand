@@ -11,6 +11,9 @@ vi.mock("../../lib/workspace.tsx", () => ({
   useWorkspaces: () => ({ workspaces: [], current: { organizationId: "o", workspaceId: "w", name: "W", role: workspace.role } }),
 }));
 
+// What a plugin installs is shown by its own component, which reads the workspace's harnesses.
+vi.mock("./PluginInstallItem.tsx", () => ({ PluginInstallItem: () => null }));
+
 afterEach(() => {
   cleanup();
   workspace.role = "owner";
@@ -521,8 +524,9 @@ test("tables of the same name are told apart by their detail, in the rights and 
       }}
     />,
   );
-  // Two agents, two tables: never one line for "Orders".
-  expect(within(document.querySelector("[data-overview]") as HTMLElement).getAllByRole("listitem")).toHaveLength(2);
+  // Two agents, two tables: never one line for "Orders", nor two overview sentences that read alike.
+  const overview = within(document.querySelector("[data-overview]") as HTMLElement).getAllByRole("listitem");
+  expect(overview.map((line) => line.textContent)).toEqual(["1 new agent can work on data in Orders (A).", "1 new agent can work on data in Orders (B)."]);
   const rights = document.querySelector("[data-consequences] dl")!;
   expect(rights.textContent).toContain("Orders (A)");
   expect(rights.textContent).toContain("Orders (B)");
@@ -562,4 +566,25 @@ test("two new agents with one name keep their item numbers where one is given ri
   expect(block).toContain("Clerk (new, item 1)");
   expect(block).toContain("Clerk (new, item 2)");
   expect(block).toContain("the new agent “Clerk” (item 2)");
+});
+
+test("a plugin's setup is counted in the overview as access, though no agent's rights say it", () => {
+  render(
+    <ProposalSummary
+      proposal={{
+        ...factory,
+        consequences: [
+          { item: 0, kind: "access" },
+          { item: 2, kind: "access" },
+        ],
+        items: [
+          { tool: "plugins_install", input: { entryName: "Mail" }, refs: [], used: false },
+          factory.items[0]!,
+          { tool: "agents_create", input: { name: "Scout", bundles: ["data"], dataTables: "all" }, refs: [], used: false },
+        ],
+      }}
+    />,
+  );
+  const overview = within(document.querySelector("[data-overview]") as HTMLElement).getAllByRole("listitem");
+  expect(overview.map((line) => line.textContent)).toEqual(["1 new agent can work on data in every table.", "1 change can give agents access."]);
 });

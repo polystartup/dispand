@@ -200,7 +200,7 @@ Status: Prototype
     or a server that runs on a machine or needs a setting, is listed, and the agent is made without it.
     A proposal's card leads with its outcome, in the person's words, and one sentence on the
     difference approving makes, both written by the agent. Under them, "On approval" states
-    what Dispand reads from the changes themselves: an overview in a few plain sentences (for
+    what Dispand reads from the changes themselves: (with more than one change) an overview in a few plain sentences (for
     example "3 new agents can work on data in Ventures and Work"), then who gains access
     (one line for each permission, table, memory or set of tool actions, naming every agent given it),
     who receives information, what starts running and when, what costs change and what will be

@@ -6,8 +6,8 @@ description: Check the changes an agent wants to make, see who gains access and 
 When Stem asks to set up a workspace, open the conversation or find the Approval in
 **Inbox**. The first lines describe what the agent plans to do.
 
-1. Read **On approval** when it appears. It opens with a short overview of what
-   approving does. Under it, **Who gains access** has one line for each permission,
+1. Read **On approval** when it appears. With more than one change, it opens with a
+   short overview of what approving does. Under it, **Who gains access** has one line for each permission,
    table, memory and set of tool actions, naming every agent that gets it. For example, if
    Stem proposes new agents, check which tables they can use.
 2. Open each group to review its changes. A single change appears in full. On a

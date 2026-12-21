@@ -17,12 +17,14 @@ import {
   forManagers,
   Id,
   IRREVERSIBLE,
+  isItemRef,
   nameOf,
   namesAt,
   PlainRefs,
   ProposalItems,
   type ProposalView,
   Sentence,
+  sharesName,
   SPENDING,
   SpendingLine,
   useWord,
@@ -125,6 +127,19 @@ function subjectOf(item: Item, proposal: ProposalView): string | undefined {
   );
 }
 
+/** The tables as the items name them (a name with its detail, a new one by what makes it), each in an element of its own. */
+function TableList({ tables, items, names }: { tables: unknown[]; items: ProposalView["items"]; names: ProposalView["names"] }) {
+  return (
+    <List
+      nodes={tables.map((table, i) => {
+        // A new table by its name, unless another of that name is made too: then as everywhere on the card.
+        const label = isItemRef(table) && !sharesName(items, table.$item, names) ? labelOf(table, items, names) : undefined;
+        return <bdi key={i}>{label ?? <Id value={table} items={items} names={names} />}</bdi>;
+      })}
+    />
+  );
+}
+
 /**
  * What approving does in a few sentences, each with its icon: the agents given access by what they may do, then a count for
  * every other kind. What an agent chose to call things is set in elements of their own (`<bdi>`), apart from the card's words.
@@ -133,7 +148,9 @@ function Overview({ proposal, grants }: { proposal: ProposalView; grants: NonNul
   const { t } = useTranslation("questions");
   const word = useWord();
   const list = proposal.consequences ?? [];
-  const access = accessGroups(grants, proposal.items, proposal.names);
+  const access = accessGroups(grants);
+  // An access an agent's rights don't tell (a plugin's whole setup) is counted as any other kind is.
+  const granted = (c: { item: number; kind: Kind }) => c.kind === "access" && proposal.items[c.item]!.tool.startsWith("agents_");
   const named = (labels: string[]) => (
     <List
       nodes={labels.map((label) => (
@@ -148,7 +165,17 @@ function Overview({ proposal, grants }: { proposal: ProposalView; grants: NonNul
           <Trans
             t={t}
             i18nKey="proposal.overview.inTables"
-            components={[<span>{tables === "all" ? t("proposal.allTables") : tables.length ? named(tables) : t("proposal.noTable")}</span>]}
+            components={[
+              <span>
+                {tables === "all" ? (
+                  t("proposal.allTables")
+                ) : tables.length ? (
+                  <TableList tables={tables} items={proposal.items} names={proposal.names} />
+                ) : (
+                  t("proposal.noTable")
+                )}
+              </span>,
+            ]}
           />
         );
       // Only data is worked on in the tables named: changing tables and fields, and making proposals, reach the whole workspace.
@@ -171,22 +198,20 @@ function Overview({ proposal, grants }: { proposal: ProposalView; grants: NonNul
       };
     }),
     ...(access.others ? [{ kind: "access" as const, node: t("proposal.overview.accessOther", { count: access.others }) }] : []),
-    ...KINDS.filter((kind): kind is Exclude<Kind, "access"> => kind !== "access")
-      .filter((kind) => list.some((c) => c.kind === kind))
-      .map((kind) => {
-        const items = list.filter((c) => c.kind === kind).map((c) => proposal.items[c.item]!);
-        const what = t(`proposal.overview.${kind}`, { count: items.length });
-        // Said with what it is about, when every change names it.
-        const subjects = items.map((item) => subjectOf(item, proposal));
-        return {
-          kind,
-          node: subjects.every((s) => s !== undefined) ? (
-            <Trans t={t} i18nKey="proposal.overview.named" values={{ what }} components={[<span>{named(subjects)}</span>]} />
-          ) : (
-            t("proposal.overview.bare", { what })
-          ),
-        };
-      }),
+    ...KINDS.filter((kind) => list.some((c) => c.kind === kind && !granted(c))).map((kind) => {
+      const items = list.filter((c) => c.kind === kind && !granted(c)).map((c) => proposal.items[c.item]!);
+      const what = t(`proposal.overview.${kind}`, { count: items.length });
+      // Said with what it is about, when every change names it.
+      const subjects = items.map((item) => subjectOf(item, proposal));
+      return {
+        kind,
+        node: subjects.every((s) => s !== undefined) ? (
+          <Trans t={t} i18nKey="proposal.overview.named" values={{ what }} components={[<span>{named(subjects)}</span>]} />
+        ) : (
+          t("proposal.overview.bare", { what })
+        ),
+      };
+    }),
   ];
   return (
     <ul data-overview className="mt-1 flex flex-col gap-1">
