@@ -207,7 +207,8 @@ test("each kind says what matters for it: recipients, what is lost for good, cos
   );
   expect(screen.getByText(/recorded in the plugin/)).toBeTruthy();
   expect(screen.getByText("every table")).toBeTruthy();
-  expect(screen.getByText("data and configure")).toBeTruthy();
+  expect(screen.getByText("read and change rows")).toBeTruthy();
+  expect(screen.getByText("change tables and fields")).toBeTruthy();
   expect(screen.getByText("Its own memory")).toBeTruthy();
   expect(screen.getByText("Only the agents picked")).toBeTruthy();
   expect(screen.getByText("Bookkeeper", { exact: false })).toBeTruthy();
@@ -312,4 +313,112 @@ test("what will be lost names a field as the item does: under the name the items
   expect(lost.textContent).toMatch(/Home \(now “Work”\)/);
   // The note is the card's own, apart from the name: a field named like it reads otherwise.
   expect(within(lost).getByText("(now “Work”)").tagName).toBe("SPAN");
+});
+
+const factory: ProposalView = {
+  id: "prop_factory",
+  status: "asked",
+  outcome: "Set up the factory",
+  difference: "Four agents work on the same tables.",
+  groups: null,
+  consequences: [
+    { item: 2, kind: "access" },
+    { item: 3, kind: "access" },
+    { item: 4, kind: "access" },
+    { item: 5, kind: "access" },
+    { item: 6, kind: "access" },
+    { item: 7, kind: "running" },
+    { item: 8, kind: "running" },
+    { item: 9, kind: "running" },
+  ],
+  items: [
+    { tool: "tables_create", input: { name: "Ventures" }, refs: [], used: false, creates: "table" },
+    { tool: "tables_create", input: { name: "Work" }, refs: [], used: false, creates: "table" },
+    ...["Lead", "SEO", "Engineer"].map((name) => ({
+      tool: "agents_create",
+      input: { name, bundles: ["data"], dataTables: [{ $item: 0 }, { $item: 1 }], selfLearning: ["agent"] },
+      refs: ["dataTables"],
+      used: false,
+      creates: "agent",
+    })),
+    {
+      tool: "agents_update",
+      input: { id: "agent_1", bundles: ["data"], dataTables: "all" },
+      refs: ["id"],
+      used: false,
+      tools: [{ toolId: "tool_mail", runs: ["send_email"] }],
+    },
+    {
+      tool: "agents_set_tool_permission",
+      input: { agentId: "agent_1", toolId: "tool_mail", action: "read_email", permission: "run" },
+      refs: ["agentId", "toolId"],
+      used: false,
+    },
+    {
+      tool: "triggers_create",
+      input: { agentId: "agent_1", name: "Monday", config: { kind: "schedule", cron: "0 9 * * 1", timezone: zone } },
+      refs: ["agentId"],
+      used: false,
+    },
+    // Things the items before it make are named, never numbered.
+    {
+      tool: "triggers_create",
+      input: { agentId: { $item: 2 }, name: "New row", config: { kind: "primitive", tableId: { $item: 0 }, operations: ["created"] } },
+      refs: ["agentId"],
+      used: false,
+    },
+    {
+      tool: "triggers_create",
+      input: { agentId: { $item: 3 }, name: "Weekly", config: { kind: "schedule", cron: "0 9 * * 1", timezone: zone } },
+      refs: ["agentId"],
+      used: false,
+    },
+  ],
+  names: { agent_1: { kind: "agent", name: "Clerk" }, tool_mail: { kind: "tool", name: "Mail" } },
+} as never;
+
+test("the overview says in plain words who can do what, with no item numbers", () => {
+  render(<ProposalSummary proposal={factory} />);
+  const overview = within(document.querySelector("[data-overview]") as HTMLElement).getAllByRole("listitem");
+  expect(overview.map((line) => line.textContent)).toEqual([
+    "3 new agents can read and change rows in Ventures and Work.",
+    "1 existing agent can now read and change rows in every table.",
+    "3 changes start something running: Monday, New row, and Weekly.",
+  ]);
+  // The overview and the detail never say "(item n)": the items are named, the numbers stay in the groups.
+  const block = document.querySelector("[data-consequences]")!.textContent!;
+  expect(block).not.toMatch(/item \d/);
+  expect(block).toContain("A change to the new table “Ventures”");
+  expect(block).toContain("Create a trigger that starts Jobs of the new agent “SEO”.");
+});
+
+test("the rights are grouped by what they give, each line naming every agent given it", () => {
+  render(<ProposalSummary proposal={factory} />);
+  const rights = within(document.querySelector("[data-consequences]") as HTMLElement);
+  // One line for the permission, not one block per agent.
+  const data = rights.getByText("read and change rows", { selector: "span.font-medium" }).parentElement!;
+  expect(data.textContent).toContain("Lead, SEO, Engineer, and Clerk");
+  // One line for each table, listing the agents.
+  const ventures = rights.getByText("Ventures", { selector: "li bdi" }).closest("li")!;
+  expect(ventures.textContent).toContain("Lead, SEO, and Engineer");
+  expect(rights.getAllByText("Ventures", { selector: "li bdi" })).toHaveLength(1);
+  expect(rights.getByText("every table").closest("li")!.textContent).toContain("Clerk");
+  expect(rights.getByText("Its own memory").closest("li")!.textContent).toContain("Lead, SEO, and Engineer");
+  // A tool's actions: the item's list and a single permission change are merged by action.
+  expect(rights.getByText(/Runs without asking: send_email/).closest("li")!.textContent).toContain("Clerk");
+  expect(rights.getByText(/Runs without asking: read_email/).closest("li")!.textContent).toContain("Clerk");
+});
+
+test("an agent given no permission at all says so on its own line", () => {
+  render(
+    <ProposalSummary
+      proposal={{
+        ...factory,
+        consequences: [{ item: 0, kind: "access" }],
+        items: [{ tool: "agents_update", input: { id: "agent_1", bundles: [], dataTables: [] }, refs: ["id"], used: false }],
+      }}
+    />,
+  );
+  const rights = within(document.querySelector("[data-consequences]") as HTMLElement);
+  expect(rights.getAllByText("none").map((line) => line.closest("li")!.textContent)).toEqual(["noneClerk", "noneClerk"]);
 });

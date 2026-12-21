@@ -1,4 +1,4 @@
-import { Bot, ChevronDown, Layers, Table2 } from "lucide-react";
+import { Bot, ChevronDown, Coins, Ellipsis, Layers, Play, ScrollText, Send, ShieldCheck, Table2, Trash2 } from "lucide-react";
 import { Collapsible } from "radix-ui";
 import { useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
@@ -8,6 +8,7 @@ import { Button } from "../ui/button.tsx";
 import { useDescribeSchedule } from "../workflow/panels/ScheduleTriggerPanel.tsx";
 import { pageOf, PageProposal } from "./PageProposal.tsx";
 import { PluginInstallItem } from "./PluginInstallItem.tsx";
+import { accessGroups, grantOf, labelOf, Permissions } from "./ProposalPermissions.tsx";
 import {
   ChangeConfig,
   ConsultMode,
@@ -16,13 +17,15 @@ import {
   forManagers,
   Id,
   IRREVERSIBLE,
+  nameOf,
   namesAt,
+  PlainRefs,
   ProposalItems,
   type ProposalView,
   Sentence,
   SPENDING,
   SpendingLine,
-  Targets,
+  useWord,
   Value,
 } from "./ProposalItems.tsx";
 
@@ -70,42 +73,104 @@ export function ProposalSummary({ proposal }: { proposal: ProposalView }) {
   );
 }
 
+/** The icon of what each kind of consequence says on the overview. */
+const KIND_ICONS = { access: ShieldCheck, instructions: ScrollText, information: Send, running: Play, costs: Coins, loss: Trash2, unclassified: Ellipsis };
+
 /**
- * Every material consequence, on the closed card: by kind, each with the change it comes from.
+ * What approving does, on the closed card: first an overview in a few sentences, then the detail of each kind (the rights
+ * grouped by what they give, the rest change by change).
  * `brief`: the one change shows whole above, so only what each kind adds to it.
  */
 function Consequences({ proposal, brief }: { proposal: ProposalView; brief: boolean }) {
   const { t } = useTranslation("questions");
   const list = proposal.consequences ?? [];
   if (list.length === 0) return null;
+  const grants = list.flatMap((c) => (c.kind === "access" ? [grantOf(proposal.items[c.item]!)] : [])).filter((g) => g !== null);
   return (
-    <div data-consequences className="rounded-2xl bg-soft px-4 py-3 text-sm">
-      <p className="font-semibold">{t("proposal.consequences.title")}</p>
-      <dl className="mt-1 flex flex-col gap-2">
-        {KINDS.filter((kind) => list.some((c) => c.kind === kind)).map((kind) => (
-          <div key={kind}>
-            <dt className="text-muted">{t(`proposal.consequences.${kind}`)}</dt>
-            {list
-              .filter((c) => c.kind === kind)
-              .map((c) => (
-                <dd key={c.item} className="flex min-w-0 gap-1.5">
-                  {!brief && <span className="mt-1 shrink-0 text-faint">{c.item + 1}.</span>}
-                  <div className="min-w-0">
-                    <Consequence kind={kind} item={proposal.items[c.item]!} proposal={proposal} brief={brief} />
-                  </div>
+    <PlainRefs value>
+      <div data-consequences className="rounded-2xl bg-soft px-4 py-3 text-sm">
+        <p className="font-semibold">{t("proposal.consequences.title")}</p>
+        {!brief && <Overview proposal={proposal} grants={grants} />}
+        <dl className="mt-3 flex flex-col gap-2">
+          {KINDS.filter((kind) => list.some((c) => c.kind === kind)).map((kind) => (
+            <div key={kind}>
+              <dt className="text-muted">{t(`proposal.consequences.${kind}`)}</dt>
+              {kind === "access" && grants.length > 0 && (
+                <dd>
+                  <Permissions grants={grants} items={proposal.items} names={proposal.names} />
                 </dd>
-              ))}
-          </div>
-        ))}
-      </dl>
-    </div>
+              )}
+              {list
+                .filter((c) => c.kind === kind && !(kind === "access" && grantOf(proposal.items[c.item]!)))
+                .map((c) => (
+                  <dd key={c.item} className="min-w-0">
+                    <Consequence kind={kind} item={proposal.items[c.item]!} proposal={proposal} brief={brief} />
+                  </dd>
+                ))}
+            </div>
+          ))}
+        </dl>
+      </div>
+    </PlainRefs>
+  );
+}
+
+/** What a change is about, by name: what it makes, or the thing it changes or deletes, as the server read it. */
+function subjectOf(item: Item, proposal: ProposalView): string | undefined {
+  const input = (item.input ?? {}) as Record<string, unknown>;
+  return nameOf(item, proposal.names) ?? labelOf(input.id, proposal.items, proposal.names) ?? (typeof input.path === "string" ? input.path : undefined);
+}
+
+/** What approving does in a few sentences, each with its icon: the agents given access by what they may do, then a count for every other kind. */
+function Overview({ proposal, grants }: { proposal: ProposalView; grants: NonNullable<ReturnType<typeof grantOf>>[] }) {
+  const { t } = useTranslation("questions");
+  const word = useWord();
+  const format = useFormat();
+  const list = proposal.consequences ?? [];
+  const access = accessGroups(grants, proposal.items, proposal.names);
+  const sentences = [
+    ...access.groups.map(({ isNew, count, bundles, tables }) => {
+      const where =
+        tables === undefined
+          ? ""
+          : ` ${t("proposal.overview.inTables", { tables: tables === "all" ? t("proposal.allTables") : tables.length ? format.list(tables) : t("proposal.noTable") })}`;
+      const what = format.list(bundles.map((b) => word(`proposal.bundleWords.${b}`, b))) + where;
+      return { kind: "access" as const, text: t(`proposal.overview.${isNew ? "accessNew" : "accessChanged"}`, { count, what }) };
+    }),
+    ...(access.others ? [{ kind: "access" as const, text: t("proposal.overview.accessOther", { count: access.others }) }] : []),
+    ...(KINDS.filter((kind) => kind !== "access") as Exclude<Kind, "access">[])
+      .filter((kind) => list.some((c) => c.kind === kind))
+      .map((kind) => {
+        const items = list.filter((c) => c.kind === kind).map((c) => proposal.items[c.item]!);
+        const what = t(`proposal.overview.${kind}`, { count: items.length });
+        // Said with what it is about, when every change names it.
+        const subjects = items.map((item) => subjectOf(item, proposal));
+        return {
+          kind,
+          text: subjects.every((s) => s !== undefined)
+            ? t("proposal.overview.named", { what, names: format.list(subjects) })
+            : t("proposal.overview.bare", { what }),
+        };
+      }),
+  ];
+  return (
+    <ul data-overview className="mt-1 flex flex-col gap-1">
+      {sentences.map(({ kind, text }, i) => {
+        const Icon = KIND_ICONS[kind];
+        return (
+          <li key={i} className="flex gap-3">
+            <Icon aria-hidden className="size-5 shrink-0 text-accent" />
+            <span className="min-w-0 [overflow-wrap:anywhere]">{text}</span>
+          </li>
+        );
+      })}
+    </ul>
   );
 }
 
 /** One change's consequence: what it does in a sentence, and what of it matters for this kind. */
 function Consequence({ kind, item, proposal, brief }: { kind: Kind; item: Item; proposal: ProposalView; brief: boolean }) {
   const { t } = useTranslation("questions");
-  const format = useFormat();
   const input = (item.input ?? {}) as Record<string, unknown>;
   // As in the item itself: a field under the name the items before it give it, its name now beside it.
   const at = { items: proposal.items, names: namesAt(proposal.names, item) };
@@ -123,35 +188,8 @@ function Consequence({ kind, item, proposal, brief }: { kind: Kind; item: Item; 
           {IRREVERSIBLE.has(item.tool) && <p className="mt-1 font-medium text-danger">{t("proposal.undone")}</p>}
         </>
       )}
-      {kind === "access" &&
-        item.tools
-          ?.filter((tool) => tool.runs.length > 0)
-          .map((tool, i) => (
-            <p key={i} className="mt-1">
-              <Id value={tool.toolId} {...at} />: {t("proposal.runsWithout", { runs: format.list(tool.runs) })}
-            </p>
-          ))}
       {/* The rights its agents get, as the server reviewed them. */}
       {kind === "access" && item.tool === "plugins_install" && !brief && <PluginInstallItem input={item.input as never} shown={item.shown as never} />}
-      {kind === "access" && item.tool.startsWith("agents_") && Array.isArray(input.bundles) && (
-        <p className="mt-1 flex flex-wrap gap-1">
-          <span className="text-muted">{t("proposal.labels.bundles")}:</span>
-          <Value name="bundles" value={input.bundles} {...at} isRef={false} address={false} />
-        </p>
-      )}
-      {kind === "access" && item.tool.startsWith("agents_") && Array.isArray(input.selfLearning) && input.selfLearning.length > 0 && (
-        <div className="mt-1 flex flex-wrap gap-1">
-          <span className="text-muted">{t("proposal.labels.selfLearning")}:</span>
-          <Targets value={input.selfLearning} />
-        </div>
-      )}
-      {/* A new agent given no tables gets every one. */}
-      {kind === "access" && item.tool.startsWith("agents_") && (input.dataTables !== undefined || item.tool === "agents_create") && (
-        <p className="mt-1 flex flex-wrap gap-1">
-          <span className="text-muted">{t("proposal.labels.dataTables")}:</span>
-          {(input.dataTables ?? "all") === "all" ? t("proposal.allTables") : <Value name="dataTables" value={input.dataTables} {...at} isRef address={false} />}
-        </p>
-      )}
       {kind === "information" && item.tool.startsWith("agents_") && (
         <>
           {(asks(input.consultMode) || listed(input.consults)) && (
