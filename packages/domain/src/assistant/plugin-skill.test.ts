@@ -34,7 +34,11 @@ test("no file of the plugin's skill names a tool: unconnected, the person's AI h
     "directory_search",
   ];
   expect(tools.length).toBeGreaterThan(40);
-  for (const f of files) expect(tools.filter((tool) => new RegExp(`\\b${tool}\\b`).test(f.text)).map((tool) => `${f.path}: ${tool}`)).toEqual([]);
+  expect(tools.every((tool) => /^\w+$/.test(tool))).toBe(true);
+  for (const f of files) {
+    const words = new Set(f.text.match(/\w+/g));
+    expect(tools.filter((tool) => words.has(tool)).map((tool) => `${f.path}: ${tool}`)).toEqual([]);
+  }
 });
 
 test("the skill hands the draft over as text for Stem, and never says Dispand checked it", () => {
