@@ -144,6 +144,8 @@ async function resolved(db: PlatformApp["db"], held: ManagerStep): Promise<Manag
  */
 export async function applyManagerStep(app: PlatformApp, questionId: string): Promise<void> {
   // A process crash between the answer and the end of this leaves the items unmade: sending the step again makes them.
+  // shortcut: an item a crash left claimed reads "being made" for good, as it does for any proposal_apply; a claim with
+  // an age would let it be taken again, once one is seen.
   await inSpan(traces, "platform.manager_step_apply", {}, errorKind, async (span) => {
     const [found] = await app.db
       .select({ stepId: setupSteps.id, runId: setupSteps.runId, proposalId: proposals.id, status: proposals.status })
@@ -159,13 +161,24 @@ export async function applyManagerStep(app: PlatformApp, questionId: string): Pr
     const outcomes = applied.ok ? (applied.output as { items: { outcome: string }[] }).items : [];
     const done = applied.ok && outcomes.every((o) => o.outcome === "made" || o.outcome === "made before");
     // Another apply of the same step is making them: it settles the step.
-    const busy = outcomes.some((o) => o.outcome === "being made");
-    span.setAttribute("dispand.result", done ? "made" : "stopped");
-    counts.counter("dispand.setup.manager_steps").add(1, { "dispand.result": done ? "made" : "stopped" });
-    await app.db.transaction(async (tx) => {
+    if (outcomes.some((o) => o.outcome === "being made")) {
+      span.setAttribute("dispand.result", "busy");
+      return;
+    }
+    // Settled once, under the run's lock: of two applies, the one that finds the step open with this proposal.
+    const settled = await app.db.transaction(async (tx) => {
       await lockRun(tx, job.runId);
-      if (done) {
-        await tx.update(setupSteps).set({ state: "done", changedAt: new Date() }).where(eq(setupSteps.id, found.stepId));
+      const open = and(eq(setupSteps.id, found.stepId), ne(setupSteps.state, "done"), sql`${setupSteps.manager} ->> 'proposalId' = ${found.proposalId}`);
+      const [changed] = done
+        ? await tx.update(setupSteps).set({ state: "done", changedAt: new Date() }).where(open).returning({ id: setupSteps.id })
+        : // Sent again once its person or their agent sorted out what stopped it.
+          await tx
+            .update(setupSteps)
+            .set({ manager: sql`${setupSteps.manager} || '{"stopped": true}'::jsonb` })
+            .where(and(open, sql`(${setupSteps.manager} ->> 'stopped') IS NULL`))
+            .returning({ id: setupSteps.id });
+      if (!changed) return false;
+      if (done)
         await recordAudit(tx, {
           workspaceId: job.workspaceId,
           ownerId: job.ownerId,
@@ -175,15 +188,12 @@ export async function applyManagerStep(app: PlatformApp, questionId: string): Pr
           resource: { type: "job", id: job.runId },
           details: { setupStepId: found.stepId, elementKind: "manager" },
         });
-      } else if (!busy) {
-        // Sent again once its person or their agent sorted out what stopped it.
-        await tx
-          .update(setupSteps)
-          .set({ manager: sql`${setupSteps.manager} || '{"stopped": true}'::jsonb` })
-          .where(eq(setupSteps.id, found.stepId));
-      }
       await oweSetupWake(tx, job.runId, new Date());
+      return true;
     });
+    span.setAttribute("dispand.result", settled ? (done ? "made" : "stopped") : "settled");
+    if (!settled) return;
+    counts.counter("dispand.setup.manager_steps").add(1, { "dispand.result": done ? "made" : "stopped" });
     await addSetupCard(app, job).catch((e: unknown) => logError("setup card not added", e, { ref: job.runId }));
     app.engine.attentionChanged(job.workspaceId, job.ownerId);
     await app.engine
