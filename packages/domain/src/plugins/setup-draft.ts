@@ -117,8 +117,13 @@ function draftProblems(draft: SetupDraft): DraftProblem[] {
     const field = t.fields.find((f) => same(f.name, t.parent!.field));
     if (!t.primitive) add(`${at}.parent`, "Only a primitive table has a parent");
     else if (field?.type !== "reference") add(`${at}.parent`, `Its parent “${t.parent.field}” isn't one of its reference fields`);
-    else if (same(field.references!, t.name)) add(`${at}.parent`, "A table can't be its own parent");
-    else if (table(field.references!) && !table(field.references!)!.primitive) add(`${at}.parent`, `Its parent table “${field.references}” isn't primitive`);
+    // Its field's own problem (no table named, or none of the draft's) is listed above.
+    else if (field.references === undefined || !table(field.references)) return;
+    else if (same(field.references, t.name)) add(`${at}.parent`, "A table can't be its own parent");
+    else if (!table(field.references)!.primitive) add(`${at}.parent`, `Its parent table “${field.references}” isn't primitive`);
+    // `tables_set_primitive` names the parent table, and takes the first field referencing it.
+    else if (t.fields.find((f) => f.type === "reference" && same(f.references!, field.references!)) !== field)
+      add(`${at}.parent`, `Its parent “${field.name}” must be its first field referencing “${field.references}”`);
   });
 
   const used = new Set<string>();
@@ -186,10 +191,12 @@ function draftItems(draft: SetupDraft, harnessOf: (agent: DraftAgent) => string)
     items.push({ tool: "tables_create", input: { name: t.name } });
   }
   const tableNamed = (name: string) => tableOf.get(name.toLowerCase())!;
+  // By table and field name: either may hold a dot.
+  const fieldKey = (table: string, field: string) => JSON.stringify([table.toLowerCase(), field.toLowerCase()]);
   const fieldOf = new Map<string, Ref>();
   for (const t of draft.tables)
     for (const f of t.fields) {
-      fieldOf.set(`${t.name}.${f.name}`.toLowerCase(), ref());
+      fieldOf.set(fieldKey(t.name, f.name), ref());
       const input = {
         tableId: tableNamed(t.name),
         name: f.name,
@@ -221,7 +228,8 @@ function draftItems(draft: SetupDraft, harnessOf: (agent: DraftAgent) => string)
 
   const toolOf = new Map<string, Ref>();
   const pollTools = draft.triggers.flatMap((t) => (t.config.kind === "poll" && t.config.catalog !== undefined ? [`catalog:${t.config.catalog}`] : []));
-  for (const name of new Set([...ordered.flatMap((a) => a.tools), ...pollTools])) {
+  for (const name of [...ordered.flatMap((a) => a.tools), ...pollTools]) {
+    if (toolOf.has(name.toLowerCase())) continue;
     toolOf.set(name.toLowerCase(), ref());
     if (name.startsWith("catalog:")) items.push({ tool: "tools_add_from_catalog", input: { catalogId: name.slice("catalog:".length) } });
     else {
@@ -261,7 +269,7 @@ function draftItems(draft: SetupDraft, harnessOf: (agent: DraftAgent) => string)
     let config: Record<string, unknown> = t.config;
     if (t.config.kind === "primitive") {
       const { table, fields: named, ...rest } = t.config;
-      config = { ...rest, tableId: tableNamed(table), ...(named ? { fields: named.map((f) => fieldOf.get(`${table}.${f}`.toLowerCase())!) } : {}) };
+      config = { ...rest, tableId: tableNamed(table), ...(named ? { fields: named.map((f) => fieldOf.get(fieldKey(table, f))!) } : {}) };
     } else if (t.config.kind === "poll") {
       const { server: _, catalog, ...rest } = t.config;
       config = { ...rest, toolId: toolOf.get(`catalog:${catalog}`.toLowerCase())! };
@@ -278,15 +286,19 @@ function draftItems(draft: SetupDraft, harnessOf: (agent: DraftAgent) => string)
     else item.input = parsed.data;
   }
   if (problems.length) return { problems };
+  // As `createProposal` refuses them.
+  if (!items.length) return { problems: [{ path: "draft", problem: "It makes nothing: draft at least one table, agent or trigger" }] };
   if (items.length > MAX_ITEMS)
     return { problems: [{ path: "draft", problem: `It makes ${items.length} items: a setup makes at most ${MAX_ITEMS}. Split it` }] };
+  const bytes = Buffer.byteLength(JSON.stringify(items));
+  if (bytes > MAX_BYTES) return { problems: [{ path: "draft", problem: `Its items are ${bytes} bytes as JSON: a setup is at most ${MAX_BYTES}. Shorten it` }] };
   return { items };
 }
 
 /**
  * A draft's problems, for the model to fix, or the draft as parsed, the items Stem would propose
  * for it and what approving them would do. A draft is capped as a proposal is: at most 64 KiB as
- * JSON, and at most 60 items once mapped.
+ * JSON, and its items at most 60 and 64 KiB.
  */
 export function previewDraft(input: unknown, harnessOf: (agent: DraftAgent) => string): DraftPreview {
   // An input that doesn't serialize (a cycle, a BigInt) is no draft a host could send.

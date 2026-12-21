@@ -190,16 +190,20 @@ test("each name, catalog id and URL that doesn't hold gives its problem", () => 
   ]);
 });
 
-test("a draft is capped as a proposal is: 64 KiB as JSON and 60 items", () => {
-  const padded = (bytes: number) => {
-    const d = withDraft(() => {});
-    d.agents[1]!.systemPrompt = "";
-    d.agents[1]!.systemPrompt = "x".repeat(bytes - Buffer.byteLength(JSON.stringify(d)));
+test("a draft is capped as a proposal is: 64 KiB as JSON, and its items 60 and 64 KiB", () => {
+  // The prompt padded so that `measure` of the result is `bytes`: each "x" is one byte in both.
+  const padded = (bytes: number, measure: (d: typeof draft) => number) => {
+    const d = withDraft((d) => (d.agents[1]!.systemPrompt = ""));
+    d.agents[1]!.systemPrompt = "x".repeat(bytes - measure(d));
     return d;
   };
-  expect(Buffer.byteLength(JSON.stringify(padded(MAX_BYTES)))).toBe(MAX_BYTES);
-  expect(problemsOf(padded(MAX_BYTES))).toEqual([]);
-  expect(problemsOf(padded(MAX_BYTES + 1))).toEqual([
+  const itemBytes = (d: typeof draft) => Buffer.byteLength(JSON.stringify(ok(previewDraft(d, harnessOf)).items));
+  expect(itemBytes(padded(MAX_BYTES, itemBytes))).toBe(MAX_BYTES);
+  expect(problemsOf(padded(MAX_BYTES + 1, itemBytes))).toEqual([
+    { path: "draft", problem: `Its items are ${MAX_BYTES + 1} bytes as JSON: a setup is at most ${MAX_BYTES}. Shorten it` },
+  ]);
+  const draftBytes = (d: typeof draft) => Buffer.byteLength(JSON.stringify(d));
+  expect(problemsOf(padded(MAX_BYTES + 1, draftBytes))).toEqual([
     { path: "draft", problem: `It is ${MAX_BYTES + 1} bytes as JSON: a draft is at most ${MAX_BYTES}. Shorten it` },
   ]);
 
@@ -209,4 +213,43 @@ test("a draft is capped as a proposal is: 64 KiB as JSON and 60 items", () => {
   expect(problemsOf({ ...tables(MAX_ITEMS), tables: [...tables(MAX_ITEMS).tables.slice(1), { name: "P", primitive: true }] })).toEqual([
     { path: "draft", problem: `It makes ${MAX_ITEMS + 1} items: a setup makes at most ${MAX_ITEMS}. Split it` },
   ]);
+  expect(problemsOf({ business: "Acme" })).toEqual([{ path: "draft", problem: "It makes nothing: draft at least one table, agent or trigger" }]);
+});
+
+test("names are matched as setupItems matches them: case aside, and a dot is no separator", () => {
+  // Two agents naming one tool by URL in two cases share one item.
+  const shared = ok(
+    previewDraft(
+      withDraft((d) => d.agents[0]!.tools.push("case LAW")),
+      harnessOf,
+    ),
+  );
+  expect(shared.items.filter((i) => i.tool === "tools_add")).toHaveLength(1);
+  // A table "A.B" with field "C" and a table "A" with field "B.C": the trigger watches its own table's field.
+  const dotted = ok(
+    previewDraft(
+      {
+        business: "Acme",
+        tables: [
+          { name: "A.B", primitive: true, fields: [{ name: "C", type: "text" }] },
+          { name: "A", primitive: true, fields: [{ name: "B.C", type: "text" }] },
+        ],
+        agents: [{ name: "Clerk", systemPrompt: "" }],
+        triggers: [{ name: "Changed", agent: "Clerk", config: { kind: "primitive", table: "A.B", operations: ["updated"], fields: ["C"] } }],
+      },
+      harnessOf,
+    ),
+  );
+  expect(dotted.items.at(-1)!.input).toMatchObject({ config: { tableId: { $item: 0 }, fields: [{ $item: 2 }] } });
+});
+
+test("a parent the setup can't make is a problem, never a throw", () => {
+  expect(problemsOf(withDraft((d) => delete (d.tables[1]!.fields[0] as { references?: string }).references))).toEqual([
+    { path: "tables.1.fields.0", problem: "A reference field, and only it, names the table it references" },
+  ]);
+  const second = withDraft((d) => {
+    d.tables[1]!.fields.push({ name: "Billed", type: "reference", references: "Clients" } as never);
+    d.tables[1]!.parent = { field: "Billed", required: true };
+  });
+  expect(problemsOf(second)).toEqual([{ path: "tables.1.parent", problem: "Its parent “Billed” must be its first field referencing “Clients”" }]);
 });
