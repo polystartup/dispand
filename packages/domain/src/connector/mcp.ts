@@ -56,7 +56,7 @@ export function previewText(preview: DraftPreview): string {
     ...draft.triggers.map((t) => `- ${t.name}: ${t.config.kind}, starting ${t.agent}`),
     "",
     "What this setup would do:",
-    ...consequences.map((c) => `- ${CONSEQUENCES[c]}`),
+    ...(consequences.length ? consequences.map((c) => `- ${CONSEQUENCES[c]}`) : ["- Nothing the approval card warns about"]),
     "",
     "The draft, checked:",
     JSON.stringify(draft),
@@ -105,7 +105,8 @@ function connectorServer(app: ConnectorApp, address: string | null): McpServer {
           const count = (result: string) => {
             span.setAttribute("dispand.result", result);
             calls.add(1, { "dispand.connector.tool": name, "dispand.result": result });
-            emitLog("connector", result === "limited" ? "warn" : "info", "connector.preview", { "dispand.connector.tool": name, "dispand.result": result });
+            // A refused call is counted only: logging each would let a caller past its limit fill the logs.
+            if (result !== "limited") emitLog("connector", "info", "connector.preview", { "dispand.connector.tool": name, "dispand.result": result });
           };
           const wait = await previewCallRefused(app.rateLimits, address);
           if (wait !== null) {
