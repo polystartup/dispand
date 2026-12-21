@@ -12,3 +12,6 @@ your draft or selection.
 
 The colors around the edge of the workspace stay the same as work progresses.
 Check the words and icons beside a conversation for its status.
+
+On an iPhone, you can add Dispand to your Home Screen from Safari's **Share** menu. It
+then opens on its own, without Safari's bars, and its colors reach the top of the screen.

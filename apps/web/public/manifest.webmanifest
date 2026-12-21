@@ -1,0 +1,8 @@
+{
+  "name": "Dispand",
+  "short_name": "Dispand",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#fbfbfd",
+  "theme_color": "#f1f0ea"
+}
