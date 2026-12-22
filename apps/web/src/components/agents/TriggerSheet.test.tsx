@@ -504,3 +504,80 @@ test("recent fires › a change waiting for a budget names the budget the schedu
   expect(await screen.findByText("Waiting: its agent reached its budget")).toBeTruthy();
   expect(screen.queryByText("Waiting: the workspace reached its budget")).toBeNull();
 });
+
+test("TriggerSheet creates a webhook trigger and shows its URL once, then lists deliveries without their content", async () => {
+  const created = triggerRow({ id: "trigger_w", kind: "webhook", config: { kind: "webhook" }, webhookUrlAt: null, lastDeliveries: [] });
+  fake.triggers.create.mockResolvedValue(created);
+  fake.triggers.replaceUrl.mockResolvedValue({ path: "/hooks/Jq3bWm0x5wqfQhY1yXnP2rT8kLz4vA6sE9dG7cB0uIo" });
+  const { user, onClose } = mount();
+  await user.type(screen.getByLabelText("Name"), "Issues");
+  await user.click(screen.getByRole("radio", { name: "Webhook" }));
+  await user.type(screen.getByLabelText("Instructions"), "Triage the issue.");
+  await user.click(screen.getByRole("button", { name: "Create trigger" }));
+  expect(fake.triggers.create.mock.calls[0]![0]).toMatchObject({ config: { kind: "webhook" }, rateCap: 60 });
+  // The sheet stays open on the URL, made once.
+  const url = await screen.findByLabelText("Webhook URL");
+  expect((url as HTMLInputElement).value).toMatch(/\/hooks\/Jq3bWm0x5wqfQhY1yXnP2rT8kLz4vA6sE9dG7cB0uIo$/);
+  expect(fake.triggers.replaceUrl).toHaveBeenCalledTimes(1);
+  expect(onClose).not.toHaveBeenCalled();
+  // Replacing asks first.
+  await user.click(screen.getByRole("button", { name: "Replace URL" }));
+  expect(screen.getByText(/The current URL stops working at once/)).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: "Keep it" }));
+  expect(fake.triggers.replaceUrl).toHaveBeenCalledTimes(1);
+});
+
+test("TriggerSheet shows an existing webhook's URL only as when it was made, and its deliveries", async () => {
+  mount(
+    triggerRow({
+      kind: "webhook",
+      config: { kind: "webhook" },
+      webhookUrlAt: new Date("2026-12-01T10:00:00Z"),
+      lastDeliveries: [{ itemId: "key:guid-1", at: new Date("2026-12-02T10:00:00Z"), status: "started", bytes: 2150, runId: "run_1" }],
+    }),
+  );
+  expect(screen.queryByLabelText("Webhook URL")).toBeNull();
+  expect(screen.getByText(/^Made /)).toBeTruthy();
+  expect(screen.getByRole("link", { name: "Started a Job" }).getAttribute("href")).toBe("/settings/workflows/runs/run_1");
+  expect(screen.getByText(/2\.1 KB/)).toBeTruthy();
+});
+
+test("TriggerSheet copies a new webhook URL, or says to copy it by hand, and replaces it once confirmed", async () => {
+  const created = triggerRow({ id: "trigger_w", kind: "webhook", config: { kind: "webhook" }, webhookUrlAt: null, lastDeliveries: [] });
+  fake.triggers.create.mockResolvedValue(created);
+  fake.triggers.replaceUrl.mockResolvedValue({ path: "/hooks/Jq3bWm0x5wqfQhY1yXnP2rT8kLz4vA6sE9dG7cB0uIo" });
+  const { user } = mount();
+  await user.type(screen.getByLabelText("Name"), "Issues");
+  await user.click(screen.getByRole("radio", { name: "Webhook" }));
+  await user.type(screen.getByLabelText("Instructions"), "Triage the issue.");
+  await user.clear(screen.getByLabelText("At most, Jobs an hour"));
+  await user.type(screen.getByLabelText("At most, Jobs an hour"), "30");
+  await user.click(screen.getByRole("button", { name: "Create trigger" }));
+  expect(fake.triggers.create.mock.calls[0]![0]).toMatchObject({ rateCap: 30 });
+  await screen.findByLabelText("Webhook URL");
+  const copy = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error("refused"));
+  await user.click(screen.getByRole("button", { name: "Copy" }));
+  expect(await screen.findByText("Copied.")).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: "Copy" }));
+  expect(await screen.findByText("Select the URL and copy it.")).toBeTruthy();
+  expect(copy).toHaveBeenCalledTimes(2);
+  await user.click(screen.getByRole("button", { name: "Replace URL" }));
+  await user.click(screen.getAllByRole("button", { name: "Replace URL" }).at(-1)!);
+  await waitFor(() => expect(fake.triggers.replaceUrl).toHaveBeenCalledTimes(2));
+});
+
+test("TriggerSheet says what each webhook delivery did: waiting, or refused and why", async () => {
+  mount(
+    triggerRow({
+      kind: "webhook",
+      config: { kind: "webhook" },
+      webhookUrlAt: new Date("2026-12-01T10:00:00Z"),
+      lastDeliveries: [
+        { itemId: "key:a", at: new Date("2026-12-02T10:00:00Z"), status: "deferred" },
+        { itemId: "key:b", at: new Date("2026-12-02T11:00:00Z"), status: "refused", message: JSON.stringify({ key: "spending.waitingAt.agent" }) },
+      ],
+    }),
+  );
+  expect(screen.getByText("Waiting: the hour's cap is reached, or a Job is still going")).toBeTruthy();
+  expect(screen.getByText(/^Refused: /)).toBeTruthy();
+});

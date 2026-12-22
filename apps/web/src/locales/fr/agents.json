@@ -256,6 +256,10 @@
       "poll": {
         "label": "Interrogation",
         "hint": "Un outil est interrogé pour sa liste toutes les quelques minutes : chaque nouvel élément lance un Job, et le Job est informé de l’élément."
+      },
+      "webhook": {
+        "label": "Webhook",
+        "hint": "Un autre service appelle une URL, et chaque appel démarre un Job avec ce qu’il a envoyé."
       }
     },
     "problem": {
@@ -289,7 +293,8 @@
     "enabled": "Activé",
     "save": "Enregistrer",
     "createButton": "Créer le déclencheur",
-    "delete": "Supprimer le déclencheur"
+    "delete": "Supprimer le déclencheur",
+    "oneAtATimeWebhook": "Une livraison qui arrive pendant que le Job de ce déclencheur tourne encore attend qu’il se termine."
   },
   "poll": {
     "calling": "Appel de l’outil…",
@@ -444,5 +449,24 @@
     "empty": "Aucun résultat.",
     "custom": "Modèle personnalisé…",
     "apply": "Appliquer"
+  },
+  "webhook": {
+    "capHint": "Au-delà, les livraisons attendent leur tour et aucune n’est perdue. 100 au plus attendent : au-delà, l’expéditeur est invité à réessayer plus tard.",
+    "madeOnCreate": "L’URL est créée avec le déclencheur, et affichée une seule fois.",
+    "url": "URL du webhook",
+    "copy": "Copier",
+    "copied": "Copiée.",
+    "manual": "Sélectionnez l’URL et copiez-la.",
+    "once": "Copiez-la maintenant : Dispand ne l’affiche qu’une fois. Quiconque a cette URL peut démarrer les Jobs de cet agent avec le texte de son choix : gardez-la comme un mot de passe.",
+    "try": "Essayez :",
+    "madeAt": "Créée {{when}}.",
+    "none": "Pas encore d’URL.",
+    "make": "Créer l’URL",
+    "replace": "Remplacer l’URL",
+    "keep": "La garder",
+    "replaceConfirm": "Remplacer l’URL ? L’URL actuelle cesse de fonctionner aussitôt. Mettez à jour chaque service qui l’appelle.",
+    "notPublic": "Cette adresse n’est joignable que depuis votre réseau : un service sur internet ne peut pas l’appeler. Donnez une adresse publique à Dispand, ou utilisez un Poll.",
+    "latest": "Dernières livraisons",
+    "noDelivery": "Aucune livraison pour l’instant. Envoyez-en une depuis le service, ou avec la commande ci-dessus."
   }
 }

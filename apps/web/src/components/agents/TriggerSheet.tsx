@@ -16,14 +16,15 @@ import { FormField } from "../settings/parts.tsx";
 import { ScheduleTriggerPanel } from "../workflow/panels/ScheduleTriggerPanel.tsx";
 import { type PollForm, PollTriggerPanel } from "./PollTriggerPanel.tsx";
 import { type ChangeConfig, PrimitiveTriggerPanel } from "./PrimitiveTriggerPanel.tsx";
+import { WebhookTriggerPanel } from "./WebhookTriggerPanel.tsx";
 import type { Trigger } from "./TriggerList.tsx";
 import { Switch } from "@/components/ui/switch";
 
-type Starts = "chat" | "button" | "schedule" | "change" | "poll";
-const STARTS: Starts[] = ["chat", "button", "schedule", "change", "poll"];
+type Starts = "chat" | "button" | "schedule" | "change" | "poll" | "webhook";
+const STARTS: Starts[] = ["chat", "button", "schedule", "change", "poll", "webhook"];
 
 /** What a trigger's kind lets it become: a manual one moves between chat and button only. */
-const KINDS: Record<string, Starts[]> = { manual: ["chat", "button"], schedule: ["schedule"], primitive: ["change"], poll: ["poll"] };
+const KINDS: Record<string, Starts[]> = { manual: ["chat", "button"], schedule: ["schedule"], primitive: ["change"], poll: ["poll"], webhook: ["webhook"] };
 
 type Props = {
   agentId: string;
@@ -35,10 +36,13 @@ type Props = {
 const segment = "min-h-11 rounded-lg py-1.5 text-[13px] font-medium transition";
 
 /** Creates or edits one of an agent's triggers. A trigger keeps its kind: manual (chat or button), schedule or table change. Mount it only while open. */
-export function TriggerSheet({ agentId, trigger, onClose }: Props) {
+export function TriggerSheet({ agentId, trigger: given, onClose }: Props) {
   const { t } = useTranslation("agents");
   const done = () => onClose();
-  const create = useMutation(orpc.triggers.create.mutationOptions({ onSuccess: done }));
+  // A webhook trigger just created stays open, on its URL: it is shown once.
+  const [created, setCreated] = useState<Trigger | undefined>(undefined);
+  const trigger = given ?? created;
+  const create = useMutation(orpc.triggers.create.mutationOptions({ onSuccess: (made) => (made.config.kind === "webhook" ? setCreated(made) : done()) }));
   const update = useMutation(orpc.triggers.update.mutationOptions({ onSuccess: done }));
   const remove = useMutation(orpc.triggers.delete.mutationOptions({ onSuccess: done }));
   // Back to the plugin's value: the sheet closes, and opens again on the trigger as it is then.
@@ -53,7 +57,9 @@ export function TriggerSheet({ agentId, trigger, onClose }: Props) {
           ? "schedule"
           : trigger.config.kind === "poll"
             ? "poll"
-            : "change"
+            : trigger.config.kind === "webhook"
+              ? "webhook"
+              : "change"
       : "chat",
   );
   const [poll, setPoll] = useState<PollForm>(
@@ -90,6 +96,7 @@ export function TriggerSheet({ agentId, trigger, onClose }: Props) {
     if (!name.trim()) return setProblem(t("sheet.problem.name"));
     // The schedule panel keeps what is typed while it can't be saved: never save another schedule than the one shown.
     if (form.querySelector('[aria-invalid="true"]')) return setProblem(t("sheet.problem.schedule"));
+    if (starts === "webhook" && (!Number.isInteger(rateCap) || rateCap < 1 || rateCap > 1000)) return setProblem(t("sheet.problem.cap"));
     if (starts === "change") {
       if (!change.tableId) return setProblem(t("sheet.problem.table"));
       if (change.operations.length === 0) return setProblem(t("sheet.problem.operations"));
@@ -114,7 +121,7 @@ export function TriggerSheet({ agentId, trigger, onClose }: Props) {
       name: name.trim(),
       instructions,
       concurrency: oneAtATime ? ("one-at-a-time" as const) : ("parallel" as const),
-      ...(starts === "change" || starts === "poll" ? { rateCap } : {}),
+      ...(starts === "change" || starts === "poll" || starts === "webhook" ? { rateCap } : {}),
       config:
         starts === "schedule"
           ? { kind: "schedule" as const, ...schedule }
@@ -122,7 +129,9 @@ export function TriggerSheet({ agentId, trigger, onClose }: Props) {
             ? { kind: "primitive" as const, ...change }
             : starts === "poll"
               ? { kind: "poll" as const, ...poll, arguments: pollArguments }
-              : { kind: "manual" as const, placement: starts },
+              : starts === "webhook"
+                ? { kind: "webhook" as const }
+                : { kind: "manual" as const, placement: starts },
     };
     if (trigger) update.mutate({ id: trigger.id, ...fields, enabled });
     else create.mutate({ agentId, ...fields });
@@ -200,38 +209,22 @@ export function TriggerSheet({ agentId, trigger, onClose }: Props) {
               name={trigger.name}
             />
           )}
-          {starts === "poll" ? (
+          {starts === "webhook" ? (
+            <>
+              <WebhookTriggerPanel trigger={trigger} rateCap={rateCap} onRateCap={setRateCap} makeNow={!!created} />
+              <OneAtATime checked={oneAtATime} onChange={setOneAtATime} hint="oneAtATimeWebhook" />
+              {trigger && <Enabled enabled={enabled} onChange={setEnabled} />}
+            </>
+          ) : starts === "poll" ? (
             <>
               <PollTriggerPanel agentId={agentId} config={poll} rateCap={rateCap} polls={trigger?.lastPolls ?? []} onChange={setPoll} onRateCap={setRateCap} />
-              <label className="flex items-start gap-3 text-[14px]">
-                <input
-                  type="checkbox"
-                  checked={oneAtATime}
-                  onChange={(e) => setOneAtATime(e.target.checked)}
-                  className="mt-1 size-4 accent-[var(--color-accent)]"
-                />
-                <span>
-                  {t("sheet.oneAtATime")}
-                  <span className="block text-[12px] text-faint">{t("sheet.oneAtATimePoll")}</span>
-                </span>
-              </label>
+              <OneAtATime checked={oneAtATime} onChange={setOneAtATime} hint="oneAtATimePoll" />
               {trigger && <Enabled enabled={enabled} onChange={setEnabled} />}
             </>
           ) : starts === "change" ? (
             <>
               <PrimitiveTriggerPanel config={change} rateCap={rateCap} events={trigger?.lastEvents ?? []} onChange={setChange} onRateCap={setRateCap} />
-              <label className="flex items-start gap-3 text-[14px]">
-                <input
-                  type="checkbox"
-                  checked={oneAtATime}
-                  onChange={(e) => setOneAtATime(e.target.checked)}
-                  className="mt-1 size-4 accent-[var(--color-accent)]"
-                />
-                <span>
-                  {t("sheet.oneAtATime")}
-                  <span className="block text-[12px] text-faint">{t("sheet.oneAtATimeChange")}</span>
-                </span>
-              </label>
+              <OneAtATime checked={oneAtATime} onChange={setOneAtATime} hint="oneAtATimeChange" />
               {trigger && <Enabled enabled={enabled} onChange={setEnabled} />}
             </>
           ) : starts === "schedule" ? (
@@ -248,18 +241,7 @@ export function TriggerSheet({ agentId, trigger, onClose }: Props) {
                 onChange={({ cron, timezone }) => setSchedule({ cron, timezone })}
                 onPause={setEnabled}
               />
-              <label className="flex items-start gap-3 text-[14px]">
-                <input
-                  type="checkbox"
-                  checked={oneAtATime}
-                  onChange={(e) => setOneAtATime(e.target.checked)}
-                  className="mt-1 size-4 accent-[var(--color-accent)]"
-                />
-                <span>
-                  {t("sheet.oneAtATime")}
-                  <span className="block text-[12px] text-faint">{t("sheet.oneAtATimeSchedule")}</span>
-                </span>
-              </label>
+              <OneAtATime checked={oneAtATime} onChange={setOneAtATime} hint="oneAtATimeSchedule" />
             </>
           ) : (
             trigger && <Enabled enabled={enabled} onChange={setEnabled} />
@@ -292,6 +274,20 @@ function Enabled({ enabled, onChange }: { enabled: boolean; onChange: (enabled: 
     <label className="flex items-center justify-between gap-3 text-[14px]">
       {t("sheet.enabled")}
       <Switch aria-label={t("sheet.enabled")} checked={enabled} onChange={(e) => onChange(e.target.checked)} className="size-4 accent-[var(--color-accent)]" />
+    </label>
+  );
+}
+
+/** Whether a Job of the trigger waits for the one going: `hint` says what happens to a fire meanwhile, by kind. */
+function OneAtATime({ checked, onChange, hint }: { checked: boolean; onChange: (checked: boolean) => void; hint: string }) {
+  const { t } = useTranslation("agents");
+  return (
+    <label className="flex items-start gap-3 text-[14px]">
+      <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} className="mt-1 size-4 accent-[var(--color-accent)]" />
+      <span>
+        {t("sheet.oneAtATime")}
+        <span className="block text-[12px] text-faint">{t(`sheet.${hint}` as never)}</span>
+      </span>
     </label>
   );
 }

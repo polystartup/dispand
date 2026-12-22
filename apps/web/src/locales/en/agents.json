@@ -256,6 +256,10 @@
       "poll": {
         "label": "Poll",
         "hint": "A tool is asked for its list every few minutes: each new item starts a Job, and the Job is told the item."
+      },
+      "webhook": {
+        "label": "Webhook",
+        "hint": "Another service calls a URL, and each call starts a Job with what it sent."
       }
     },
     "problem": {
@@ -289,7 +293,8 @@
     "enabled": "Enabled",
     "save": "Save",
     "createButton": "Create trigger",
-    "delete": "Delete trigger"
+    "delete": "Delete trigger",
+    "oneAtATimeWebhook": "A delivery that comes while this trigger's Job is still going waits for it to end."
   },
   "poll": {
     "calling": "Calling the tool…",
@@ -444,5 +449,24 @@
     "empty": "No matches.",
     "custom": "Custom model…",
     "apply": "Apply"
+  },
+  "webhook": {
+    "capHint": "Past it, deliveries wait their turn and none is lost. At most 100 wait: past that, the sender is told to retry later.",
+    "madeOnCreate": "The URL is made when you create the trigger, and shown once.",
+    "url": "Webhook URL",
+    "copy": "Copy",
+    "copied": "Copied.",
+    "manual": "Select the URL and copy it.",
+    "once": "Copy it now: Dispand shows it only once. Anyone with this URL can start this agent's Jobs with text they choose, so keep it like a password.",
+    "try": "Try it:",
+    "madeAt": "Made {{when}}.",
+    "none": "No URL yet.",
+    "make": "Make URL",
+    "replace": "Replace URL",
+    "keep": "Keep it",
+    "replaceConfirm": "Replace the URL? The current URL stops working at once. Update every service that calls it.",
+    "notPublic": "This address can only be reached from your network: a service on the internet can't call it. Give Dispand a public address, or use a Poll.",
+    "latest": "Latest deliveries",
+    "noDelivery": "No delivery yet. Send one from the service, or with the command above."
   }
 }

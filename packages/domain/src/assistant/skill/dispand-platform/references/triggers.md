@@ -12,6 +12,7 @@ kinds:
 | `schedule` | `{ "kind": "schedule", "cron": "0 8 * * 1", "timezone": "Europe/Paris" }` | The cron expression falls due in that timezone: an IANA zone named after a city, the owner's own (the one your instructions name when they chat with you, else ask). A time missed while Dispand was down fires once when it is back. |
 | `primitive` | `{ "kind": "primitive", "tableId": "…", "operations": ["created", "updated"], "fields": ["…"] }` | A row of that primitive table is created, updated (a change to one of `fields`, or any field without them) or deleted. With `tableId` `job`, another agent's Job is `created`, `finished` or `failed` (no `fields`): the workspace's Jobs and those of a shared conversation, never a private conversation's. |
 | `poll` | `{ "kind": "poll", "toolId": "…", "action": "…", "arguments": {}, "itemsPath": "…", "idPath": "…", "interval": 300 }` | Every `interval` seconds (60 to 86400) the server calls the tool's action with `arguments` (`{{lastPoll}}` stands for the time of the newest item found), takes the list at `itemsPath` and starts one Job per item whose `idPath` it hasn't seen. |
+| `webhook` | `{ "kind": "webhook" }` | Another service calls the trigger's URL; each delivery starts one Job told what was sent: its body, content type and delivery id. Only a person makes the URL, from the trigger's settings: tell them to, once the trigger exists. You never see it. |
 
 The Job is told what fired it: a primitive trigger gives the operation, the row's id, the
 changed fields and their values before and after; a poll gives the item.
@@ -21,7 +22,7 @@ its agent's tables with `data`. Questions and Approvals start no Job. A poll cal
 an action the owner lets polls read, and that runs without asking for every agent holding the
 tool.
 
-A primitive or poll trigger starts at most `rateCap` Jobs an hour (60 by default); events and
+A primitive, poll or webhook trigger starts at most `rateCap` Jobs an hour (60 by default); events and
 items past it wait their turn.
 
 Creating, changing or deleting a trigger is a proposal item (see setup.md). Turning off a
