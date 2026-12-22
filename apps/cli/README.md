@@ -41,7 +41,7 @@ Compose. It checks Docker (running, Compose 2.24.4 or later), the port and the d
 anything; writes [`deploy/compose.yaml`](../../deploy/compose.yaml) as this release has it, an override
 that publishes the app on `127.0.0.1` only, and a `.env` of secrets made on the machine (readable only by
 you, never printed); starts the project, waits for its health check, and opens
-`http://localhost:<port>/setup`, the owner's sign-up. The setup code it asks for is `DISPAND_SETUP_CODE`
+`http://127.0.0.1:<port>/setup`, the owner's sign-up. The setup code it asks for is `DISPAND_SETUP_CODE`
 in that `.env`. An install already in the folder is started or opened, never rewritten, and a run cut
 short resumes with its secrets.
 

@@ -1,13 +1,16 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "vitest";
-import { atLeast, readEnv, selfHost, type HostIo } from "./self-host.ts";
+import { AMBIENT, atLeast, readEnv, selfHost, type HostIo } from "./self-host.ts";
 
 const COMPOSE = "name: dispand\nservices: {}\n";
 
 /** Docker answers as `docker` says (by the command's first words); the port is free unless `portTaken`. */
-function fake(docker: Record<string, { code: number; out: string }> = {}, { portTaken = false, answers = undefined as string[] | undefined } = {}) {
+function fake(
+  docker: Record<string, { code: number; out?: string; err?: string }> = {},
+  { portTaken = false, answers = undefined as string[] | undefined } = {},
+) {
   const runs: { cmd: string; cwd?: string }[] = [];
   const said: string[] = [];
   const opened: string[] = [];
@@ -16,10 +19,10 @@ function fake(docker: Record<string, { code: number; out: string }> = {}, { port
       const cmd = [file, ...args].join(" ");
       runs.push({ cmd, ...(cwd ? { cwd } : {}) });
       const key = Object.keys(docker).find((prefix) => cmd.startsWith(prefix));
-      if (key) return docker[key]!;
-      if (cmd.startsWith("docker version")) return { code: 0, out: "29.1.0\n" };
-      if (cmd.startsWith("docker compose version")) return { code: 0, out: "5.8.0\n" };
-      return { code: 0, out: "" };
+      if (key) return { out: "", err: "", ...docker[key]! };
+      if (cmd.startsWith("docker version")) return { code: 0, out: "29.1.0\n", err: "" };
+      if (cmd.startsWith("docker compose version")) return { code: 0, out: "5.8.0\n", err: "" };
+      return { code: 0, out: "", err: "" };
     },
     ask: answers ? async () => answers.shift() ?? "" : undefined,
     open: async (url) => (opened.push(url), true),
@@ -41,7 +44,7 @@ test("a fresh install: the files, secrets made here and never shown, the stack w
   const envText = readFileSync(join(dir, ".env"), "utf8");
   const env = readEnv(envText);
   expect(statSync(join(dir, ".env")).mode & 0o777).toBe(0o600);
-  expect(env).toMatchObject({ COMPOSE_PROJECT_NAME: "dispand-test", DISPAND_PORT: "3080", DISPAND_HOST: "localhost" });
+  expect(env).toMatchObject({ COMPOSE_PROJECT_NAME: "dispand-test", DISPAND_PORT: "3080", DISPAND_HOST: "127.0.0.1" });
   expect(env.DISPAND_SECRET_KEY).toMatch(/^[A-Za-z0-9+/]{43}=$/);
   expect(env.DISPAND_AUTH_SECRET).toMatch(/^[A-Za-z0-9+/]{43}=$/);
   expect(env.DISPAND_SETUP_CODE!.length).toBeGreaterThanOrEqual(16);
@@ -50,7 +53,7 @@ test("a fresh install: the files, secrets made here and never shown, the stack w
   expect(readFileSync(join(dir, "compose.override.yaml"), "utf8")).toContain('"127.0.0.1:${DISPAND_PORT:?}:3000"');
 
   expect(runs.find((r) => r.cmd.startsWith("docker compose up"))).toEqual({ cmd: "docker compose up --detach --wait --wait-timeout 300", cwd: dir });
-  expect(opened).toEqual(["http://localhost:3080/setup"]);
+  expect(opened).toEqual(["http://127.0.0.1:3080/setup"]);
   const secrets = ["DISPAND_AUTH_SECRET", "DISPAND_SECRET_KEY", "DISPAND_SETUP_CODE", "DISPAND_POSTGRES_PASSWORD"].map((name) => env[name]!);
   const everything = JSON.stringify({ runs, said, opened });
   for (const secret of secrets) expect(everything).not.toContain(secret);
@@ -68,7 +71,7 @@ test("a rerun keeps the install as it is, with its own port and project, and ope
   await selfHost(io, { ...options(dir), port: 4000, project: "other" });
   expect(readFileSync(join(dir, ".env"), "utf8")).toBe(before);
   expect(readFileSync(join(dir, "compose.override.yaml"), "utf8")).toBe("# mine\n");
-  expect(opened).toEqual(["http://localhost:3080/setup"]);
+  expect(opened).toEqual(["http://127.0.0.1:3080/setup"]);
   expect(said[0]).toContain("keeps its port 3080 and project dispand-test");
 });
 
@@ -111,7 +114,7 @@ test("a taken port, a missing or stopped Docker, an old Compose: each stops befo
   const cases: [ReturnType<typeof fake>, string][] = [
     [fake({}, { portTaken: true }), "--port 3090"],
     [fake({ "docker version": { code: 127, out: "" } }), "Docker isn't installed"],
-    [fake({ "docker version": { code: 1, out: "Cannot connect to the Docker daemon\n" } }), "Docker isn't running"],
+    [fake({ "docker version": { code: 1, err: "Cannot connect to the Docker daemon\n" } }), "Docker isn't running"],
     [fake({ "docker compose version": { code: 0, out: "2.20.0\n" } }), "Docker Compose 2.24.4 or later"],
   ];
   for (const [{ io }, message] of cases) {
@@ -139,4 +142,27 @@ test("versions compare by number, Compose 5 included", () => {
   expect(atLeast("v2.24.4-desktop.1", "2.24.4")).toBe(true);
   expect(atLeast("2.9.0", "2.24.4")).toBe(false);
   expect(atLeast("28.3.2", "28.3.3")).toBe(false);
+});
+
+test("a run cut short while staging .env leaves no secret behind and resumes as a fresh install", async () => {
+  const dir = newDir();
+  mkdirSync(dir);
+  writeFileSync(join(dir, ".env.12345.tmp"), "DISPAND_SETUP_CODE=half-written\n");
+  await selfHost(fake().io, options(dir));
+  expect(readdirSync(dir).sort()).toEqual([".env", "compose.override.yaml", "compose.yaml"]);
+});
+
+test("on Windows, a .env whose access can't be narrowed to this account is never written", async () => {
+  const dir = newDir();
+  const { io, runs } = fake({ icacls: { code: 5 } });
+  await expect(selfHost(io, { ...options(dir), platform: "win32" })).rejects.toThrow("readable by your account only");
+  expect(readdirSync(dir)).toEqual([]);
+  expect(runs.some((r) => r.cmd.startsWith("docker compose up"))).toBe(false);
+});
+
+test("every variable compose.yaml reads from the environment is kept out of the commands, so .env alone decides", () => {
+  const compose = readFileSync(join(import.meta.dirname, "../../../deploy/compose.yaml"), "utf8");
+  const names = [...compose.matchAll(/\$\{([A-Za-z0-9_]+)/g)].map((m) => m[1]!);
+  expect(names.length).toBeGreaterThan(5);
+  for (const name of names) expect(name).toMatch(AMBIENT);
 });

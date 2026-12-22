@@ -23,20 +23,28 @@ const MIN_FREE = 2 * 1024 ** 3;
 const WAIT_SECONDS = 300;
 const SECRETS = ["DISPAND_AUTH_SECRET", "DISPAND_SECRET_KEY", "DISPAND_SETUP_CODE", "DISPAND_POSTGRES_PASSWORD"] as const;
 
-const OVERRIDE = `# Written by npx dispand self-host: Dispand on this machine only, at http://localhost:<DISPAND_PORT>.
+/**
+ * What Compose reads from the environment for this project: `COMPOSE_*` and every variable `compose.yaml`
+ * names (a test checks they all match). Left out of the commands it runs, so a shell set up for another
+ * project can't change which files, project, port or secrets they use: `.env` alone decides.
+ */
+export const AMBIENT = /^(COMPOSE_|DISPAND_|OTEL_)/;
+
+// 127.0.0.1, not localhost: the one address Docker publishes on, so nothing else on ::1 answers in its place.
+const OVERRIDE = `# Written by npx dispand self-host: Dispand on this machine only, at http://127.0.0.1:<DISPAND_PORT>.
 # To expose it, put HTTPS in front of it: ${DOCS}/reverse-proxy.md
 services:
   app:
     ports: !override
       - "127.0.0.1:\${DISPAND_PORT:?}:3000"
     environment:
-      BETTER_AUTH_URL: http://localhost:\${DISPAND_PORT:?}
+      BETTER_AUTH_URL: http://127.0.0.1:\${DISPAND_PORT:?}
 `;
 
 /** What the flow does outside its own files: real ones in `hostIo`, fakes in tests. */
 export type HostIo = {
   /** Runs a command; `quiet`: its output is returned instead of shown. A missing command is code 127. */
-  run(file: string, args: string[], options?: { cwd?: string; quiet?: boolean }): Promise<{ code: number; out: string }>;
+  run(file: string, args: string[], options?: { cwd?: string; quiet?: boolean }): Promise<{ code: number; out: string; err: string }>;
   /** Undefined when nobody answers (no terminal): the defaults hold. */
   ask: ((question: string) => Promise<string>) | undefined;
   /** False when no browser could be started. */
@@ -73,7 +81,7 @@ function newEnv(project: string, port: number) {
     "# from your backups, and never replace it once the install has started.",
     `COMPOSE_PROJECT_NAME=${project}`,
     `DISPAND_PORT=${port}`,
-    "DISPAND_HOST=localhost",
+    "DISPAND_HOST=127.0.0.1",
     `DISPAND_AUTH_SECRET=${b64(32)}`,
     `DISPAND_SECRET_KEY=${b64(32)}`,
     `DISPAND_SETUP_CODE=${randomBytes(24).toString("base64url")}`,
@@ -82,9 +90,30 @@ function newEnv(project: string, port: number) {
   ].join("\n");
 }
 
-/** Never over an existing file: one there is from this install, or the person's. */
-function writeOnce(path: string, text: string) {
-  if (!existsSync(path)) writeFileSync(path, text, { flag: "wx" });
+/** Where `writeOnce` stages a file; one left by a run cut short is removed by the next. */
+const STAGED = /^(\.env|compose\.yaml|compose\.override\.yaml)\.\d+\.tmp$/;
+
+/**
+ * Never over an existing file (one there is from this install, or the person's). Written whole beside it,
+ * then linked in, so a run cut short leaves it whole or absent. `secret`: readable by this account only
+ * before anything is written to it.
+ */
+async function writeOnce(io: HostIo, platform: string, path: string, text: string, secret = false) {
+  if (existsSync(path)) return;
+  const tmp = `${path}.${process.pid}.tmp`;
+  try {
+    writeFileSync(tmp, "", { flag: "wx", mode: secret ? 0o600 : 0o644 });
+    // On Windows the mode is ignored: only this account keeps access, or nothing is written.
+    if (secret && platform === "win32") {
+      const acl = await io.run("icacls", [tmp, "/inheritance:r", "/grant:r", `${userInfo().username}:F`], { quiet: true });
+      if (acl.code !== 0)
+        throw new Stop(`Couldn't make ${path} readable by your account only (icacls): nothing was written. Choose another folder with --dir.`);
+    }
+    writeFileSync(tmp, text);
+    linkSync(tmp, path);
+  } finally {
+    rmSync(tmp, { force: true });
+  }
 }
 
 async function checkDocker(io: HostIo, platform: string) {
@@ -94,7 +123,7 @@ async function checkDocker(io: HostIo, platform: string) {
       "Docker isn't installed. Install Docker Desktop (macOS, Windows) or Docker Engine (Linux), https://docs.docker.com/get-started/get-docker/, then run this again.",
     );
   if (engine.code !== 0) {
-    const why = engine.out.trim().split("\n").at(-1) ?? "";
+    const why = engine.err.trim().split("\n").at(-1) ?? "";
     throw new Stop(
       `Docker isn't running, or doesn't let you in${why ? ` (${why})` : ""}. Start Docker Desktop, or on Linux the Docker service (sudo systemctl start docker) and check that your account may use it (docker version), then run this again.`,
     );
@@ -151,7 +180,8 @@ export async function selfHost(io: HostIo, options: SelfHostOptions) {
           `or put its .env back in ${dir} and run this again. To install another Dispand beside it, choose --project <name> and --port <port>.`,
         ].join("\n"),
       );
-    if (existsSync(dir) && readdirSync(dir).length) throw new Stop(`${dir} isn't empty and holds no Dispand install: choose another folder with --dir.`);
+    if (existsSync(dir) && readdirSync(dir).some((file) => !STAGED.test(file)))
+      throw new Stop(`${dir} isn't empty and holds no Dispand install: choose another folder with --dir.`);
   }
 
   const appRunning = existing ? (await services(io, dir)).some((s) => s.Service === "app" && s.State === "running") : false;
@@ -176,20 +206,12 @@ export async function selfHost(io: HostIo, options: SelfHostOptions) {
   if (!existing) {
     io.say(`Installing Dispand in ${dir}.`);
     mkdirSync(dir, { recursive: true, mode: 0o700 });
-    // Written whole beside it, then linked in: a run cut short leaves either no .env or a complete one.
-    const tmp = join(dir, `.env.${process.pid}.tmp`);
-    writeFileSync(tmp, newEnv(project, port), { flag: "wx", mode: 0o600 });
-    // On Windows the mode is ignored: only this account keeps access.
-    if (platform === "win32") await io.run("icacls", [tmp, "/inheritance:r", "/grant:r", `${userInfo().username}:F`], { quiet: true });
-    try {
-      linkSync(tmp, envPath);
-    } finally {
-      rmSync(tmp, { force: true });
-    }
   }
+  for (const file of readdirSync(dir)) if (STAGED.test(file)) rmSync(join(dir, file), { force: true });
+  if (!existing) await writeOnce(io, platform, envPath, newEnv(project, port), true);
   // Missing after a run cut short; else kept as they are, with the person's changes.
-  writeOnce(join(dir, "compose.yaml"), composeYaml);
-  writeOnce(join(dir, "compose.override.yaml"), OVERRIDE);
+  await writeOnce(io, platform, join(dir, "compose.yaml"), composeYaml);
+  await writeOnce(io, platform, join(dir, "compose.override.yaml"), OVERRIDE);
 
   io.say(appRunning ? "Dispand is running: checking its health." : "Starting Dispand. The first time, it downloads its images: a few minutes.");
   const up = await io.run("docker", ["compose", "up", "--detach", "--wait", "--wait-timeout", String(WAIT_SECONDS)], { cwd: dir });
@@ -207,12 +229,12 @@ export async function selfHost(io: HostIo, options: SelfHostOptions) {
   }
 
   // `/setup` until the owner exists (a run cut short may not have got there), then the app sends it to the sign-in page.
-  const url = `http://localhost:${port}/setup`;
+  const url = `http://127.0.0.1:${port}/setup`;
   const opened = await io.open(url);
   io.say(
     [
       "",
-      `Dispand is running at http://localhost:${port}, on this machine only. ${opened ? `Opened ${url} in your browser.` : `Open ${url} in your browser.`}`,
+      `Dispand is running at http://127.0.0.1:${port}, on this machine only. ${opened ? `Opened ${url} in your browser.` : `Open ${url} in your browser.`}`,
       "The first visit creates the owner account. It asks for a setup code: it is DISPAND_SETUP_CODE in",
       `  ${envPath}`,
       "Open that file to copy it. It isn't shown here, so it stays out of your terminal.",
@@ -232,15 +254,13 @@ export async function selfHost(io: HostIo, options: SelfHostOptions) {
   );
 }
 
-/** Whether nothing listens on `port` on either loopback a browser tries for localhost. */
+/** Whether nothing listens on `port` on 127.0.0.1. */
 async function portFree(port: number) {
-  const tryListen = (host: string) =>
-    new Promise<boolean>((resolve) => {
-      const server = createServer();
-      server.once("error", (err: NodeJS.ErrnoException) => resolve(err.code === "EADDRNOTAVAIL" || err.code === "EAFNOSUPPORT"));
-      server.listen({ port, host, exclusive: true }, () => server.close(() => resolve(true)));
-    });
-  return (await tryListen("127.0.0.1")) && (await tryListen("::1"));
+  return new Promise<boolean>((resolve) => {
+    const server = createServer();
+    server.once("error", () => resolve(false));
+    server.listen({ port, host: "127.0.0.1", exclusive: true }, () => server.close(() => resolve(true)));
+  });
 }
 
 function freeBytes(path: string) {
@@ -257,12 +277,14 @@ function freeBytes(path: string) {
 const hostIo = (interactive: boolean, ask: (question: string) => Promise<string>, open: (url: string) => Promise<boolean>): HostIo => ({
   run: (file, args, { cwd, quiet } = {}) =>
     new Promise((resolve) => {
-      const child = spawn(file, args, { cwd, stdio: ["ignore", quiet ? "pipe" : "inherit", quiet ? "pipe" : "inherit"] });
+      const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !AMBIENT.test(name)));
+      const child = spawn(file, args, { cwd, env, stdio: ["ignore", quiet ? "pipe" : "inherit", quiet ? "pipe" : "inherit"] });
       let out = "";
+      let err = "";
       child.stdout?.on("data", (chunk) => (out += chunk));
-      child.stderr?.on("data", (chunk) => (out += chunk));
-      child.on("error", (err: NodeJS.ErrnoException) => resolve({ code: err.code === "ENOENT" ? 127 : 1, out: "" }));
-      child.on("close", (code) => resolve({ code: code ?? 1, out }));
+      child.stderr?.on("data", (chunk) => (err += chunk));
+      child.on("error", (error: NodeJS.ErrnoException) => resolve({ code: error.code === "ENOENT" ? 127 : 1, out: "", err: "" }));
+      child.on("close", (code) => resolve({ code: code ?? 1, out, err }));
     }),
   ask: interactive ? ask : undefined,
   open,

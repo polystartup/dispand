@@ -26,7 +26,7 @@ when one is missing. It doesn't install Docker. Then it:
    made on your machine, readable only by your account;
 2. starts the project and waits up to 5 minutes for the app's health check. If a service doesn't
    become healthy, it names it and gives the `docker compose logs` command to read;
-3. opens `http://localhost:3000/setup` in your browser, where you
+3. opens `http://127.0.0.1:3000/setup` in your browser, where you
    [create the owner account](#create-the-owner-account).
 
 The setup screen asks for the setup code. The command doesn't print it: open
@@ -37,7 +37,7 @@ Options:
 | Option | Default | What it sets |
 | --- | --- | --- |
 | `--dir <folder>` | `~/.dispand/server` | Where the files go. |
-| `--port <port>` | `3000` | The port on `localhost`. A port in use stops the command: choose another. |
+| `--port <port>` | `3000` | The port on `127.0.0.1`. A port in use stops the command: choose another. |
 | `--project <name>` | `dispand` | The Compose project's name, which prefixes its containers and volumes. |
 
 Run without a terminal (in a script), it asks nothing and takes the defaults.

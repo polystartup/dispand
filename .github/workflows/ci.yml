@@ -73,7 +73,7 @@ jobs:
           dir="$RUNNER_TEMP/server"
           npx --yes --package="$tgz" dispand self-host --dir "$dir" --port 3080 < /dev/null
           [ "$(stat -c %a "$dir/.env")" = 600 ]
-          [ "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:3080/setup)" = 200 ]
+          [ "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3080/setup)" = 200 ]
           sum="$(sha256sum "$dir/.env")"
           npx --yes --package="$tgz" dispand self-host --dir "$dir" --port 3080 < /dev/null
           [ "$(sha256sum "$dir/.env")" = "$sum" ]

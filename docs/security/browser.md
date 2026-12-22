@@ -120,11 +120,11 @@
   can't guess a random code that way, and the owner can restart the app or close it to the network.
 - **`npx dispand self-host` makes the server's secrets on the machine and never shows them.** The four
   secrets come from Node's `crypto.randomBytes`, written to `.env` created readable by the person only
-  (mode 0600; on Windows, `icacls` removes inherited access), whole or not at all, never over an existing
+  (mode 0600; on Windows, `icacls` narrows it to the account before any secret is written, or nothing is), whole or not at all, never over an existing
   one. No secret is printed, logged, put in a command's arguments or a URL: Compose reads them from the
   file. The setup code is handed over by naming the file and the variable, which the person opens
   themselves, so it stays out of the terminal and its scrollback. The app is published on the loopback
-  only (`127.0.0.1:<port>`, at `http://localhost:<port>`). An existing install is never rewritten: a
+  only, and opened at that same address (`http://127.0.0.1:<port>`, never `localhost`, which may reach another listener on `::1`). The Compose commands it runs leave out the caller's `COMPOSE_*`, `DISPAND_*` and `OTEL_*` variables, so `.env` alone decides the project, files, port and secrets. An existing install is never rewritten: a
   `.env` missing a secret, or a Compose project's containers or volumes without our `.env`, stops it
   rather than give data new secrets, and it never deletes a volume. The Compose project it writes is
   `deploy/compose.yaml` bundled into that release of the package, never fetched at run time.
