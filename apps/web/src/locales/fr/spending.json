@@ -24,10 +24,15 @@
   "deleted": "{{name}} (supprimé)",
   "triggerOf": "{{name}}, un déclencheur de {{agent}}",
   "byAgent": {
-    "title": "Par agent",
-    "agent": "Agent",
+    "title": "Agents et déclencheurs",
+    "agent": "Nom",
+    "month": "Ce mois-ci",
+    "budget": "Budget",
     "noAgent": "Étapes sans agent",
-    "other": "Conversations, consultations et autre travail"
+    "other": "Conversations, consultations et autre travail",
+    "agentApplies": "Le budget de l'agent s'applique",
+    "setFor": "Définir un budget pour un autre agent",
+    "pick": "Choisir un agent"
   },
   "byModel": {
     "title": "Par harnais et modèle",
@@ -41,24 +46,22 @@
     "sizeEstimated": "Estimé d’après la taille"
   },
   "budgets": {
-    "title": "Budgets",
-    "subject": "Sujet",
-    "period": "Période",
-    "limit": "Limite",
-    "state": "État",
     "change": "Modifier",
     "workspace": "Cet espace de travail",
-    "day": "Jour",
-    "month": "Mois",
-    "none": "Aucun",
-    "under": "Sous sa limite",
-    "reachedAt": "Atteint à {{time}} · en pause jusqu’à {{reset}}",
-    "reached": "Atteint · en pause jusqu’à {{reset}}",
+    "none": "Aucun budget",
+    "under": "Sous le budget · remis à zéro {{reset}}",
+    "reachedAt": "Atteint à {{time}} · en pause jusqu'à {{reset}}",
+    "reached": "Atteint · en pause jusqu'à {{reset}}",
     "midnight": "minuit",
     "midnightZoned": "minuit ({{zone}})",
     "edit": "Modifier",
-    "editWorkspace": "Modifier le budget de cet espace de travail",
-    "editOf": "Modifier le budget de {{name}}"
+    "editOf": "Modifier le budget de {{name}}",
+    "shortAt": "Trop peu restant pour le prochain appel depuis {{time}} · en pause jusqu'à {{reset}}",
+    "short": "Trop peu restant pour le prochain appel · en pause jusqu'à {{reset}}",
+    "of_day": "{{spent}} sur {{limit}} aujourd'hui",
+    "of_month": "{{spent}} sur {{limit}} ce mois-ci",
+    "set": "Définir un budget",
+    "setOf": "Définir le budget de {{name}}"
   },
   "jobLimits": {
     "title": "Limites par Job",
@@ -68,7 +71,7 @@
     "workspace": "Valeur par défaut de l’espace de travail"
   },
   "prices": {
-    "title": "Prix",
+    "title": "Prix des modèles",
     "of": "Prix sur {{harness}}",
     "model": "Modèle, par million de jetons",
     "set": "Fixer",
@@ -77,11 +80,13 @@
     "editOf": "Modifier les prix de {{model}} sur {{harness}}",
     "reset": "Revenir au prix public",
     "save": "Enregistrer",
-    "cancel": "Annuler"
+    "cancel": "Annuler",
+    "unpriced_one": "{{count}} sans prix",
+    "unpriced_other": "{{count}} sans prix",
+    "allPriced": "Tous les modèles ont un prix"
   },
   "workspace": {
-    "title": "Cet espace de travail",
-    "budget": "Budget mensuel de cet espace de travail",
+    "title": "Limites par Job et réglages de l'espace",
     "budgetHint": "Une fois atteint, son travail est en pause jusqu’à la remise à zéro. Les éléments et les changements de tables attendent ; aucun n’est perdu.",
     "perMonth": "Par mois",
     "none": "Aucun",
@@ -95,10 +100,10 @@
     "checkpointValue": "Demander tous les {{jobs}} Jobs",
     "invalidAmount": "Un montant en dollars, jusqu’à {{max}}",
     "unknownZone": "Fuseau horaire inconnu.",
-    "lowered": "Cet espace de travail a dépensé {{spent}} ce mois-ci. À {{limit}}, son travail est en pause jusqu’au {{date}}.",
     "save": "Enregistrer",
     "saved": "Enregistré.",
-    "managersChange": "Les gestionnaires les modifient."
+    "managersChange": "Les gestionnaires les modifient.",
+    "brief": "{{limit}} par Job · {{zone}}"
   },
   "zone": {
     "title": "Dans quel fuseau horaire les budgets comptent-ils ?",
@@ -158,5 +163,66 @@
     "window": "Fenêtre",
     "used": "Utilisé",
     "resets": "Remise à zéro"
+  },
+  "summary": {
+    "title": "Budget de l'espace de travail",
+    "set": "Définir un budget",
+    "edit": "Modifier le budget récurrent",
+    "topUp": "Ajouter pour ce mois",
+    "noBudget": "Aucun budget mensuel",
+    "zero": "Budget de 0 $",
+    "zeroText": "Le travail compté sur le budget de cet espace reste en pause jusqu'à ce qu'un gestionnaire le relève.",
+    "used": "{{percent}} % utilisés",
+    "of": "{{spent}} sur {{limit}}",
+    "estimated": "Coût API estimé",
+    "included": "Inclus dans les abonnements, au prix catalogue",
+    "includedText": "Usage des forfaits partagés, valorisé au prix catalogue. Non facturé. Les forfaits personnels ne sont pas comptés ici.",
+    "tokens": "{{total}} jetons",
+    "tokenSplit": "{{input}} en entrée ({{cached}} en cache) · {{output}} en sortie"
+  },
+  "alert": {
+    "label": "{{name}} : travail en pause",
+    "title": "{{name}} retient du travail",
+    "topUp": "Ajouter pour cette période",
+    "edit": "Modifier le budget récurrent"
+  },
+  "editor": {
+    "reading": "Lecture du budget…",
+    "noBudget": "Aucun budget à compléter.",
+    "topUpTitle": "Ajouter au budget de {{name}} pour cette période",
+    "recurringTitle": "Budget récurrent de {{name}}",
+    "period": "Période du budget",
+    "noBudgetChoice": "Aucun budget",
+    "topUpLabel_day": "Ajouter pour aujourd'hui",
+    "topUpLabel_month": "Ajouter pour ce mois",
+    "amount_day": "Montant par jour",
+    "amount_month": "Montant par mois",
+    "topUpPreview_day": "La limite du jour passe à {{limit}}, dont {{left}} restants, jusqu'à la remise à zéro {{reset}}.",
+    "topUpPreview_month": "La limite du mois passe à {{limit}}, dont {{left}} restants, jusqu'à la remise à zéro {{reset}}.",
+    "recurringStays_day": "Ensuite, retour au budget récurrent de {{amount}} par jour.",
+    "recurringStays_month": "Ensuite, retour au budget récurrent de {{amount}} par mois.",
+    "none": "Aucun budget : seuls le budget de l'espace et la limite par Job plafonnent son travail. Supprimer un budget n'est pas le fixer à 0 $.",
+    "noneWorkspace": "Aucun budget mensuel : seuls les budgets d'agents et de déclencheurs et la limite par Job plafonnent les dépenses. Le supprimer n'est pas le fixer à 0 $.",
+    "zero": "0 $ met son travail en pause immédiatement, jusqu'à ce que quelqu'un le relève.",
+    "left_day": "{{spent}} dépensés aujourd'hui : il resterait {{left}} sur {{limit}} jusqu'à {{reset}}.",
+    "left_month": "{{spent}} dépensés ce mois-ci : il resterait {{left}} sur {{limit}} jusqu'à {{reset}}.",
+    "pauses_day": "{{spent}} déjà dépensés aujourd'hui : à {{limit}}, son travail serait en pause jusqu'à {{reset}}.",
+    "pauses_month": "{{spent}} déjà dépensés ce mois-ci : à {{limit}}, son travail serait en pause jusqu'à {{reset}}.",
+    "newPeriod_day": "Ce qu'il a déjà dépensé aujourd'hui compte. Remise à zéro {{reset}}.",
+    "newPeriod_month": "Ce qu'il a déjà dépensé ce mois-ci compte. Remise à zéro {{reset}}.",
+    "each_day": "Chaque jour : {{amount}}.",
+    "each_month": "Chaque mois : {{amount}}.",
+    "resetsOn": "le {{date}}",
+    "resetsMidnight": "à minuit",
+    "resetsMidnightZoned": "à minuit ({{zone}})",
+    "save": "Enregistrer le budget",
+    "topUpSave": "Ajouter",
+    "cancel": "Annuler",
+    "close": "Fermer",
+    "saved": "Enregistré. Rien d'autre ne retient son travail.",
+    "toppedUp": "Ajouté. Rien d'autre ne retient son travail.",
+    "stillHeld": "Enregistré, mais une limite retient encore une partie de son travail. Voir ce qui attend.",
+    "changed": "Ce budget a changé entre-temps. Vérifiez-le et réessayez.",
+    "failed": "Impossible d'enregistrer le budget. Réessayez."
   }
 }

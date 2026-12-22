@@ -42,7 +42,7 @@ Once answered, the Inbox keeps the item as "Went on", "Went on, without asking a
 Only managers change it.
 
 1. Open the account menu, then **Spending**.
-2. In **This workspace**, find **Checkpoint**.
+2. Select **Job limits and workspace settings**, then find **Checkpoint**.
 3. Type the number in "Ask every ... Jobs": a whole number from 1 to 100,000.
 4. Select **Save**.
 
@@ -54,9 +54,9 @@ A Job is bounded in several ways, each with its own place to change it:
 
 | Limit | Default | Range | Where to change it |
 | --- | --- | --- | --- |
-| Checkpoint | 100 Jobs per cause | 1 to 100,000 | **Spending**, **This workspace**, **Checkpoint** |
+| Checkpoint | 100 Jobs per cause | 1 to 100,000 | **Spending**, **Job limits and workspace settings**, **Checkpoint** |
 | Limit per Job | $5 (none for a chat) | up to $1,000,000 | **Spending**, or the agent's or trigger's **Spending** section |
-| Monthly budget of the workspace | $50 | none, or up to $1,000,000 | **Spending**, **This workspace** |
+| Monthly budget of the workspace | $50 | none, or up to $1,000,000 | **Spending**, **Workspace budget**, **Edit recurring budget** |
 | Budget of an agent or a trigger | none (Stem: $5 a day) | per day or per month | The agent's or trigger's **Spending** section |
 | Jobs an hour for a **Table change** or **Poll** trigger | 60 | 1 to 1000 | The trigger's settings |
 | Files kept by a Job | 100 files, 200 MiB | fixed | not configurable |

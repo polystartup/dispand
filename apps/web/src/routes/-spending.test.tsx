@@ -19,12 +19,12 @@ vi.mock("@tanstack/react-router", () => ({
   ),
 }));
 const { WorkspaceScope } = await import("../lib/workspace.tsx");
-const { ThisMonth } = await import("../components/spending/ThisMonth.tsx");
 const { Route } = await import("./_app.settings.spending.tsx");
 type Spending = Awaited<ReturnType<typeof fake.spending.workspace>>;
 type Month = Awaited<ReturnType<typeof fake.spending.month>>;
 type Budget = Month["budgets"][number];
 type Prices = Awaited<ReturnType<typeof fake.spending.prices>>;
+type AgentRead = Awaited<ReturnType<typeof fake.spending.agent>>;
 
 afterEach(() => {
   cleanup();
@@ -131,184 +131,7 @@ function open(spending: Spending, role: "owner" | "manager" | "member" = "owner"
 
 // The time zone field suggests zones: a combobox.
 const field = (name: string) => screen.getByRole<HTMLInputElement>(name === "Budget time zone" ? "combobox" : "textbox", { name });
-
-test("a manager changes the workspace's settings in one save", async () => {
-  const user = userEvent.setup();
-  open(spendingOf(), "manager");
-  await screen.findByRole("heading", { name: "This workspace" });
-  const typed = async (name: string, value: string) => {
-    await user.clear(field(name));
-    await user.type(field(name), value);
-  };
-  await typed("Monthly budget for this workspace", "180");
-  await typed("Limit per Job", "12.50");
-  await typed("Budget time zone", "America/Denver");
-  // Read again once saved, with the new values: the form starts again from them, and still says it saved.
-  fake.spending.workspace.mockResolvedValue(spendingOf({ budget: { cents: 18_000, period: "month" }, budgetSet: true, timeZone: "America/Denver" }));
-  await user.click(screen.getByRole("button", { name: "Save" }));
-  await screen.findByText("Saved.");
-  await vi.waitFor(() => expect(fake.spending.workspace).toHaveBeenCalledTimes(2));
-  expect(screen.getByText("Saved.")).toBeTruthy();
-  expect(fake.spending.setBudget.mock.calls.map((c) => c[0])).toEqual([{ scope: "workspace", cents: 18_000 }]);
-  expect(fake.spending.setJobLimit.mock.calls[0]![0]).toEqual({ scope: "workspace", cents: 1250 });
-  expect(fake.spending.setTimeZone.mock.calls[0]![0]).toEqual({ timeZone: "America/Denver" });
-});
-
-test("a manager removes the monthly budget, and nothing unchanged is sent", async () => {
-  const user = userEvent.setup();
-  open(spendingOf(), "owner");
-  const save = await screen.findByRole<HTMLButtonElement>("button", { name: "Save" });
-  expect(save.disabled).toBe(true);
-  await user.click(within(screen.getByRole("radiogroup", { name: "Monthly budget for this workspace" })).getByRole("radio", { name: "None" }));
-  expect(field("Monthly budget for this workspace").disabled).toBe(true);
-  await user.click(save);
-  await screen.findByText("Saved.");
-  expect(fake.spending.setBudget.mock.calls.map((c) => c[0])).toEqual([{ scope: "workspace", cents: null }]);
-  expect(fake.spending.setJobLimit).not.toHaveBeenCalled();
-  expect(fake.spending.setTimeZone).not.toHaveBeenCalled();
-});
-
-test("an amount that isn't one is refused before saving", async () => {
-  const user = userEvent.setup();
-  open(spendingOf(), "owner");
-  await user.clear(await screen.findByRole("textbox", { name: "Limit per Job" }));
-  await user.type(field("Limit per Job"), "5.555");
-  expect(screen.getByRole("alert").textContent).toBe("An amount in dollars, up to $1,000,000");
-  expect(screen.getByRole<HTMLButtonElement>("button", { name: "Save" }).disabled).toBe(true);
-});
-
-test("a member reads the settings as text, with who changes them", async () => {
-  open(spendingOf({ budget: null, budgetSet: true, timeZoneSet: false }, { limitMicros: null, leftMicros: null }), "member");
-  expect(await screen.findByText("Managers change these.")).toBeTruthy();
-  expect(screen.queryAllByRole("textbox")).toEqual([]);
-  expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
-  // Not asked for the time zone either: it is a manager's.
-  expect(screen.queryByRole("heading", { name: "Which time zone do budgets count in?" })).toBeNull();
-  const values = screen.getAllByRole("definition").map((d) => d.textContent);
-  expect(values).toEqual(["None", "$5", zone]);
-  expect(screen.getByText(/^No monthly budget for this workspace\./)).toBeTruthy();
-});
-
-test("lowering the budget below this month's spend says so before saving", async () => {
-  const user = userEvent.setup();
-  open(spendingOf({}, { spentMicros: 12_000_000, estimatedMicros: 12_000_000, leftMicros: 38_000_000 }), "owner");
-  await user.clear(await screen.findByRole("textbox", { name: "Monthly budget for this workspace" }));
-  await user.type(field("Monthly budget for this workspace"), "60");
-  expect(screen.queryByText(/^This workspace has spent/)).toBeNull();
-  await user.clear(field("Monthly budget for this workspace"));
-  await user.type(field("Monthly budget for this workspace"), "10");
-  expect(screen.getByText("This workspace has spent $12.00 this month. At $10, its work pauses until January 1.")).toBeTruthy();
-  expect(fake.spending.setBudget).not.toHaveBeenCalled();
-});
-
-test("the time zone is asked of a manager until one is saved, with the browser's filled in", async () => {
-  const user = userEvent.setup();
-  open(spendingOf({ timeZone: "UTC", timeZoneSet: false }), "manager");
-  const ask = (await screen.findByRole("heading", { name: "Which time zone do budgets count in?" })).closest("section")!;
-  expect(within(ask).getByRole<HTMLInputElement>("combobox", { name: "Budget time zone" }).value).toBe(zone);
-  await user.click(within(ask).getByRole("button", { name: "Save" }));
-  expect(fake.spending.setTimeZone.mock.calls[0]![0]).toEqual({ timeZone: zone });
-  cleanup();
-  open(spendingOf({ timeZone: "Europe/Paris", timeZoneSet: true }), "manager");
-  await screen.findByRole("heading", { name: "This workspace" });
-  expect(screen.queryByRole("heading", { name: "Which time zone do budgets count in?" })).toBeNull();
-});
-
-test("this month reads Estimated, Subscription use or the sum over its split, with the subscription-use line once when some shows", () => {
-  const subscriptionLine = /^Subscription use is what calls/;
-  const month = (m: Partial<Spending["month"]>) => render(<ThisMonth spending={spendingOf({}, m)} />);
-
-  month({ spentMicros: 9_840_000, estimatedMicros: 9_840_000, limitMicros: 10_000_000, leftMicros: 160_000 });
-  expect(screen.getByText("Estimated: $9.84 of $10")).toBeTruthy();
-  expect(screen.getByText("$0.16 left · resets on January 1")).toBeTruthy();
-  expect(screen.queryByText(subscriptionLine)).toBeNull();
-  expect(screen.getByText("Estimated from each model's price. Your provider's bill may differ.")).toBeTruthy();
-  cleanup();
-
-  month({ spentMicros: 13_000_000, subscriptionMicros: 13_000_000, limitMicros: 20_000_000, leftMicros: 7_000_000 });
-  expect(screen.getByText("Subscription use: $13.00 of $20")).toBeTruthy();
-  expect(screen.getAllByText(subscriptionLine)).toHaveLength(1);
-  cleanup();
-
-  month({ spentMicros: 152_660_000, estimatedMicros: 139_660_000, subscriptionMicros: 13_000_000, limitMicros: 180_000_000, leftMicros: 27_340_000 });
-  expect(screen.getByText("$152.66 of $180")).toBeTruthy();
-  expect(screen.getByText("$139.66 estimated, $13.00 subscription use")).toBeTruthy();
-  expect(screen.getAllByText(subscriptionLine)).toHaveLength(1);
-  cleanup();
-
-  month({
-    spentMicros: 10_000_000,
-    estimatedMicros: 10_000_000,
-    limitMicros: 10_000_000,
-    leftMicros: 0,
-    reached: true,
-    since: new Date("2026-12-29T10:00:00Z"),
-  });
-  expect(screen.getByText("Reached · its work pauses until January 1")).toBeTruthy();
-  expect(screen.getByText("Since December 29")).toBeTruthy();
-  cleanup();
-
-  month({});
-  expect(screen.getByText("Nothing spent yet this month.")).toBeTruthy();
-});
-
-test("a save sends every change before the first answers, and a refusal stays said once the rest is read again", async () => {
-  const user = userEvent.setup();
-  open(spendingOf(), "owner");
-  await user.clear(await screen.findByRole("textbox", { name: "Monthly budget for this workspace" }));
-  await user.type(field("Monthly budget for this workspace"), "180");
-  await user.clear(field("Limit per Job"));
-  await user.type(field("Limit per Job"), "10");
-  let answer!: () => void;
-  fake.spending.setBudget.mockImplementation(() => new Promise<undefined>((resolve) => (answer = () => resolve(undefined))));
-  fake.spending.setJobLimit.mockRejectedValue(new Error("Only a manager can change this."));
-  // The budget is saved, the limit isn't: read again, the form starts from the saved budget.
-  fake.spending.workspace.mockResolvedValue(spendingOf({ budget: { cents: 18_000, period: "month" }, budgetSet: true }));
-  await user.click(screen.getByRole("button", { name: "Save" }));
-  // Both went before the budget's answer: they name the workspace the tab was in when saved.
-  expect(fake.spending.setBudget).toHaveBeenCalledTimes(1);
-  expect(fake.spending.setJobLimit).toHaveBeenCalledTimes(1);
-  // The refusal came first, but the form reads them again only once the budget is answered too.
-  await new Promise((resolve) => setTimeout(resolve, 50));
-  expect(fake.spending.workspace).toHaveBeenCalledTimes(1);
-  answer();
-  await vi.waitFor(() => expect(fake.spending.workspace).toHaveBeenCalledTimes(2));
-  expect((await screen.findByRole("alert")).textContent).toBe("Only a manager can change this.");
-  expect(screen.queryByText("Saved.")).toBeNull();
-});
-
-test("a budget lowered to exactly this month's spend warns too: its work pauses at once", async () => {
-  const user = userEvent.setup();
-  open(spendingOf({}, { spentMicros: 12_000_000, estimatedMicros: 12_000_000, leftMicros: 38_000_000 }), "owner");
-  await user.clear(await screen.findByRole("textbox", { name: "Monthly budget for this workspace" }));
-  await user.type(field("Monthly budget for this workspace"), "12");
-  expect(screen.getByText(/^This workspace has spent \$12\.00 this month\. At \$12,/)).toBeTruthy();
-});
-
-test("the checkpoint, moved here from Harnesses, changes in the same save within its bounds, and members read it", async () => {
-  const user = userEvent.setup();
-  fake.workspace.checkpoint.mockResolvedValue({ checkpoint: 100 });
-  open(spendingOf(), "owner");
-  const jobs = await screen.findByRole<HTMLInputElement>("spinbutton", { name: "Checkpoint" });
-  expect(jobs.value).toBe("100");
-  expect(screen.getByText(/^After this many Jobs from one cause/)).toBeTruthy();
-  await user.clear(jobs);
-  await user.type(jobs, "0");
-  expect(screen.getByRole("alert").textContent).toBe("A whole number from 1 to 100,000");
-  expect(screen.getByRole<HTMLButtonElement>("button", { name: "Save" }).disabled).toBe(true);
-  await user.clear(jobs);
-  await user.type(jobs, "250");
-  await user.click(screen.getByRole("button", { name: "Save" }));
-  await screen.findByText("Saved.");
-  expect(fake.workspace.setCheckpoint.mock.calls[0]![0]).toEqual({ checkpoint: 250 });
-  expect(fake.spending.setBudget).not.toHaveBeenCalled();
-  cleanup();
-
-  open(spendingOf(), "member");
-  await screen.findByText("Managers change these.");
-  expect(await screen.findByText("Ask every 100 Jobs")).toBeTruthy();
-  expect(screen.queryByRole("spinbutton")).toBeNull();
-});
+const SETTINGS = "Job limits and workspace settings";
 
 /** A table's rows below its header, each as its cells' text. */
 async function tableRows(name: string) {
@@ -319,62 +142,404 @@ async function tableRows(name: string) {
     .map((row) => [...row.querySelectorAll("th, td")].map((c) => c.textContent));
 }
 
+/** The Agents and triggers list's rows, each as its text. */
+async function agentLines() {
+  const list = await screen.findByRole("list", { name: "Agents and triggers" });
+  return within(list)
+    .getAllByRole("listitem")
+    .map((li) => li.textContent);
+}
+
 /** "2:02 PM", as the page writes a time. */
 const time = (at: Date) => new Intl.DateTimeFormat("en", { timeStyle: "short" }).format(at);
+const spend = (dollars: number) => ({ estimatedMicros: dollars * 1_000_000, subscriptionMicros: 0 });
 
-test("Spending tables › each budget's state in words, and a removed workspace budget has none", async () => {
-  const reachedAt = new Date("2026-12-04T14:02:00Z");
-  open(spendingOf(), "owner", {
+/** `spending.agent`'s read of an agent with a $10 daily budget, of which `spent` dollars are spent. */
+const agentRead = (spent: number, over: Partial<NonNullable<AgentRead["budget"]>> = {}, others: AgentRead["others"] = []): AgentRead => ({
+  budget: {
+    period: "day",
+    cents: 1000,
+    spend: spend(spent),
+    limitMicros: 10_000_000,
+    leftMicros: Math.max(0, 10_000_000 - spent * 1_000_000),
+    reached: spent >= 10,
+    reachedAt: null,
+    resetsAt: dayEnd,
+    waiting: null,
+    ...over,
+  },
+  jobLimit: { cents: null, workspaceCents: 500 },
+  others,
+});
+
+test("Job limits and settings › a manager changes the limit per Job and the time zone in one save", async () => {
+  const user = userEvent.setup();
+  open(spendingOf(), "manager");
+  await screen.findByRole("heading", { name: SETTINGS });
+  const typed = async (name: string, value: string) => {
+    await user.clear(field(name));
+    await user.type(field(name), value);
+  };
+  await typed("Limit per Job", "12.50");
+  await typed("Budget time zone", "America/Denver");
+  fake.spending.workspace.mockResolvedValue(spendingOf({ jobLimitCents: 1250, timeZone: "America/Denver" }));
+  await user.click(screen.getByRole("button", { name: "Save" }));
+  await screen.findByText("Saved.");
+  expect(fake.spending.setJobLimit.mock.calls[0]![0]).toEqual({ scope: "workspace", cents: 1250 });
+  expect(fake.spending.setTimeZone.mock.calls[0]![0]).toEqual({ timeZone: "America/Denver" });
+  // The budget is the summary's own editor's, never this form's.
+  expect(fake.spending.setBudget).not.toHaveBeenCalled();
+});
+
+test("Job limits and settings › an amount that isn't one is refused before saving", async () => {
+  const user = userEvent.setup();
+  open(spendingOf(), "owner");
+  await user.clear(await screen.findByRole("textbox", { name: "Limit per Job" }));
+  await user.type(field("Limit per Job"), "5.555");
+  expect(screen.getByRole("alert").textContent).toBe("An amount in dollars, up to $1,000,000");
+  expect(screen.getByRole<HTMLButtonElement>("button", { name: "Save" }).disabled).toBe(true);
+});
+
+test("Job limits and settings › a member reads them as text, with the Jobs paused at each limit", async () => {
+  open(spendingOf({ budget: null, budgetSet: true, timeZoneSet: false }, { limitMicros: null, leftMicros: null }), "member", {
     month: monthOf({
-      budgets: [
-        { ...workspaceRow, spend: { estimatedMicros: 12_000_000, subscriptionMicros: 0 } },
-        agentRow({ spend: { estimatedMicros: 10_000_000, subscriptionMicros: 0 }, leftMicros: 0, reached: true, reachedAt }),
-        agentRow({ agentId: "agent_clerk", name: "Invoice clerk", period: "month", reached: true, resetsAt: monthEnd }),
-        triggerRow(),
-        triggerRow({ triggerId: "trg_gone", name: "Old mail", deleted: true, agentId: null, agentName: null }),
+      jobLimits: [
+        { scope: "workspace", cents: 500, paused: 3 },
+        { scope: "agent", agentId: "agent_weekly", name: "Weekly report", cents: 2000, paused: 0 },
+        {
+          scope: "trigger",
+          triggerId: "trg_invoice",
+          name: "New invoice",
+          deleted: false,
+          agentId: "agent_clerk",
+          agentName: "Invoice clerk",
+          cents: 300,
+          paused: 1,
+        },
+        { scope: "trigger", triggerId: "trg_gone", name: "Old mail", deleted: true, agentId: "agent_mail", agentName: "Mail triage", cents: 100, paused: 2 },
       ],
     }),
   });
-  expect(await tableRows("Budgets")).toEqual([
-    ["This workspace", "Month", "$12.00", "$50", "Under its limit", "Edit"],
-    ["Mail triage", "Day", "$10.00", "$10", `Reached at ${time(reachedAt)} · pauses until midnightSee what waits`, "Edit"],
-    ["Invoice clerk", "Month", "$0.00", "$10", "Reached · pauses until January 1See what waits", "Edit"],
-    ["New invoice, a trigger of Invoice clerk", "Day", "$0.00", "$40", "Under its limit", "Edit"],
-    ["Old mail (Deleted)", "Day", "$0.00", "$40", "Under its limit", ""],
+  expect(await screen.findByText("Managers change these.")).toBeTruthy();
+  expect(screen.getByText(`$5 per Job · ${zone}`)).toBeTruthy();
+  expect(screen.queryAllByRole("textbox")).toEqual([]);
+  expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
+  expect(screen.queryByRole("button", { name: /budget/i })).toBeNull();
+  // Not asked for the time zone either: it is a manager's.
+  expect(screen.queryByRole("heading", { name: "Which time zone do budgets count in?" })).toBeNull();
+  expect(screen.getAllByRole("definition").map((d) => d.textContent)).toEqual(["$5", zone]);
+  expect(await tableRows("Limits per Job")).toEqual([
+    ["Workspace default", "$5", "3"],
+    ["Weekly report", "$20", "0"],
+    ["New invoice, a trigger of Invoice clerk", "$3", "1"],
+    ["Old mail (Deleted)", "$1", "2"],
   ]);
-  // A reached row offers what waits, named for its subject.
-  expect(screen.getByRole("button", { name: "See what waits at Mail triage's budget" })).toBeTruthy();
-  expect(screen.getByRole("button", { name: "See what waits at Invoice clerk's budget" })).toBeTruthy();
-  expect(screen.getAllByRole("button", { name: /^See what waits/ })).toHaveLength(2);
+});
+
+test("Job limits and settings › the time zone is asked of a manager until one is saved, with the browser's filled in", async () => {
+  const user = userEvent.setup();
+  open(spendingOf({ timeZone: "UTC", timeZoneSet: false }), "manager");
+  const ask = (await screen.findByRole("heading", { name: "Which time zone do budgets count in?" })).closest("section")!;
+  expect(within(ask).getByRole<HTMLInputElement>("combobox", { name: "Budget time zone" }).value).toBe(zone);
+  await user.click(within(ask).getByRole("button", { name: "Save" }));
+  expect(fake.spending.setTimeZone.mock.calls[0]![0]).toEqual({ timeZone: zone });
+  cleanup();
+  open(spendingOf({ timeZone: "Europe/Paris", timeZoneSet: true }), "manager");
+  await screen.findByRole("heading", { name: SETTINGS });
+  expect(screen.queryByRole("heading", { name: "Which time zone do budgets count in?" })).toBeNull();
+});
+
+test("Job limits and settings › a save sends every change before the first answers, and a refusal stays said once the rest is read again", async () => {
+  const user = userEvent.setup();
+  open(spendingOf(), "owner");
+  await user.clear(await screen.findByRole("textbox", { name: "Limit per Job" }));
+  await user.type(field("Limit per Job"), "10");
+  await user.clear(field("Budget time zone"));
+  await user.type(field("Budget time zone"), "UTC");
+  let answer!: () => void;
+  fake.spending.setTimeZone.mockImplementation(() => new Promise<undefined>((resolve) => (answer = () => resolve(undefined))));
+  fake.spending.setJobLimit.mockRejectedValue(new Error("Only a manager can change this."));
+  fake.spending.workspace.mockResolvedValue(spendingOf({ timeZone: "UTC" }));
+  await user.click(screen.getByRole("button", { name: "Save" }));
+  expect(fake.spending.setTimeZone).toHaveBeenCalledTimes(1);
+  expect(fake.spending.setJobLimit).toHaveBeenCalledTimes(1);
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(fake.spending.workspace).toHaveBeenCalledTimes(1);
+  answer();
+  await vi.waitFor(() => expect(fake.spending.workspace).toHaveBeenCalledTimes(2));
+  expect((await screen.findByRole("alert")).textContent).toBe("Only a manager can change this.");
+  expect(screen.queryByText("Saved.")).toBeNull();
+});
+
+test("Job limits and settings › the checkpoint changes in the same save within its bounds, and members read it", async () => {
+  const user = userEvent.setup();
+  fake.workspace.checkpoint.mockResolvedValue({ checkpoint: 100 });
+  open(spendingOf(), "owner");
+  const jobs = await screen.findByRole<HTMLInputElement>("spinbutton", { name: "Checkpoint" });
+  expect(jobs.value).toBe("100");
+  await user.clear(jobs);
+  await user.type(jobs, "0");
+  expect(screen.getByRole("alert").textContent).toBe("A whole number from 1 to 100,000");
+  expect(screen.getByRole<HTMLButtonElement>("button", { name: "Save" }).disabled).toBe(true);
+  await user.clear(jobs);
+  await user.type(jobs, "250");
+  await user.click(screen.getByRole("button", { name: "Save" }));
+  await screen.findByText("Saved.");
+  expect(fake.workspace.setCheckpoint.mock.calls[0]![0]).toEqual({ checkpoint: 250 });
   cleanup();
 
-  open(spendingOf({ budget: null, budgetSet: true }, { limitMicros: null, leftMicros: null }), "owner", {
-    month: monthOf({ budgets: [{ ...workspaceRow, limitMicros: null }] }),
-  });
-  expect(await tableRows("Budgets")).toEqual([["This workspace", "Month", "$0.00", "None", "", "Edit"]]);
+  open(spendingOf(), "member");
+  await screen.findByText("Managers change these.");
+  expect(await screen.findByText("Ask every 100 Jobs")).toBeTruthy();
+  expect(screen.queryByRole("spinbutton")).toBeNull();
 });
 
-test("Spending tables › a Spend cell holding subscription use gives the split under its amount", async () => {
-  open(spendingOf(), "owner", {
+/** The Workspace budget section. */
+const summary = async () => (await screen.findByRole("heading", { name: "Workspace budget" })).closest("section")!;
+
+test("Workspace budget › percent used and dollars left, the two kinds labelled apart, and no budget, $0 and reached each in their words", async () => {
+  open(spendingOf({}, { spentMicros: 34_000_000, estimatedMicros: 26_000_000, subscriptionMicros: 8_000_000, leftMicros: 16_000_000 }), "member");
+  let s = await summary();
+  expect(within(s).getByText("68% used")).toBeTruthy();
+  expect(within(s).getByText("$34.00 of $50.00")).toBeTruthy();
+  expect(within(s).getByText("$16.00 left · resets on January 1")).toBeTruthy();
+  const kinds = within(s)
+    .getAllByRole("term")
+    .map((d) => d.textContent);
+  expect(kinds).toEqual(["Estimated API cost", "Included in subscriptions, at list price"]);
+  expect(within(s).getByText("$26.00")).toBeTruthy();
+  expect(within(s).getByText("$8.00")).toBeTruthy();
+  // Personal plans are said to be out of it.
+  expect(within(s).getByText(/Personal plans aren't counted here\./)).toBeTruthy();
+  // A member reads it: no editor.
+  expect(within(s).queryByRole("button", { name: /budget|Top up/ })).toBeNull();
+  cleanup();
+
+  open(spendingOf({ budget: null, budgetSet: true }, { limitMicros: null, leftMicros: null }));
+  s = await summary();
+  expect(within(s).getByText("No monthly budget")).toBeTruthy();
+  expect(within(s).queryByText(/% used/)).toBeNull();
+  expect(within(s).getByRole("button", { name: "Set budget" })).toBeTruthy();
+  expect(within(s).queryByRole("button", { name: "Top up this month" })).toBeNull();
+  cleanup();
+
+  open(spendingOf({ budget: { cents: 0, period: "month" }, budgetSet: true }, { limitMicros: 0, leftMicros: 0, reached: true }));
+  s = await summary();
+  expect(within(s).getByText("$0 budget")).toBeTruthy();
+  expect(within(s).queryByText(/% used/)).toBeNull();
+  cleanup();
+
+  open(spendingOf({}, { spentMicros: 50_000_000, estimatedMicros: 50_000_000, leftMicros: 0, reached: true, since: new Date("2026-12-29T10:00:00Z") }));
+  s = await summary();
+  expect(within(s).getByText("Reached · its work pauses until January 1")).toBeTruthy();
+  expect(within(s).getByText(/Since December 29/)).toBeTruthy();
+  cleanup();
+
+  open(spendingOf());
+  s = await summary();
+  expect(within(s).getByText("Nothing spent yet this month.")).toBeTruthy();
+  expect(within(s).getByText("0% used")).toBeTruthy();
+});
+
+test("Workspace budget › its bar is hidden from screen readers and moves from the previous total", async () => {
+  open(spendingOf({}, { spentMicros: 12_000_000, estimatedMicros: 12_000_000, leftMicros: 38_000_000 }));
+  const s = await summary();
+  const bar = s.querySelector("[data-slot='spending-bar']")!;
+  expect(bar.getAttribute("aria-hidden")).toBe("true");
+  const fill = s.querySelector<HTMLElement>("[data-slot='spending-fill']")!;
+  expect(fill.style.width).toBe("24%");
+  expect(fill.className).toContain("transition-[width]");
+  expect(fill.className).toContain("motion-reduce:transition-none");
+  expect(screen.queryByRole("progressbar")).toBeNull();
+});
+
+test("Workspace budget › its tokens open to each harness and model, with cached input and output, unpriced and plan rows said", async () => {
+  const user = userEvent.setup();
+  const model = (over: Partial<Month["byModel"][number]>): Month["byModel"][number] => ({
+    harnessId: "h_anthropic",
+    harnessName: "Anthropic",
+    model: "claude-x-preview",
+    planLogin: false,
+    notSet: true,
+    sizeEstimated: false,
+    inputTokens: 1_100_000,
+    cachedTokens: 900_000,
+    outputTokens: 40_000,
+    spend: { estimatedMicros: 2_420_000, subscriptionMicros: 0 },
+    ...over,
+  });
+  open(spendingOf({}, { spentMicros: 17_840_000, estimatedMicros: 4_840_000, subscriptionMicros: 13_000_000 }), "owner", {
     month: monthOf({
-      byAgent: [
-        {
-          agentId: "agent_weekly",
-          name: "Weekly report",
-          deleted: false,
-          spend: { estimatedMicros: 6_310_000, subscriptionMicros: 13_000_000 },
-          triggers: [],
-          other: { estimatedMicros: 6_310_000, subscriptionMicros: 13_000_000 },
-        },
+      byModel: [
+        model({}),
+        model({
+          harnessId: "h_cli",
+          harnessName: "Codex on studio",
+          model: "gpt-x",
+          planLogin: true,
+          spend: { estimatedMicros: 0, subscriptionMicros: 13_000_000 },
+        }),
+        model({ model: "claude-x", notSet: false, sizeEstimated: true }),
       ],
     }),
+    prices: pricesOf(),
   });
-  expect(await tableRows("By agent")).toEqual([["Weekly report", "$19.31$6.31 estimated, $13.00 subscription use"]]);
+  const toggle = await screen.findByRole("button", { name: /^3\.4M tokens\s*·\s*3\.3M in \(2\.7M cached\) · 120K out$/ });
+  expect(toggle.getAttribute("aria-expanded")).toBe("false");
+  await user.click(toggle);
+  expect(await tableRows("By harness and model")).toEqual([
+    ["Anthropic · claude-x-previewPrice not set: estimated at $4 / $20", "1.1M (900K) / 40K", "$2.42"],
+    [
+      "Codex on studio · gpt-xPrice not set: estimated at the list's highest ratesSubscription use",
+      "1.1M (900K) / 40K",
+      "$13.00$0.00 estimated, $13.00 subscription use",
+    ],
+    ["Anthropic · claude-xEstimated from size", "1.1M (900K) / 40K", "$2.42"],
+  ]);
+  expect(screen.getByText("1 without a price")).toBeTruthy();
+  expect(await tableRows("Prices on Anthropic")).toEqual([
+    ["claude-x-previewPrice not set: estimated at $4 / $20", "—", "—", "—", "—", "Set"],
+    ["claude-x", "$2", "$10", "$0.20", "$2.50", "Edit"],
+  ]);
+  expect(await tableRows("Prices on Local")).toEqual([["local-model", "This endpoint doesn’t charge", "Edit"]]);
 });
 
-test("Spending tables › each agent opens to its triggers and the rest of its work; a deleted one keeps its name", async () => {
+test("Budget editor › a recurring change previews what is left and when it resets, then says whether anything still holds the work", async () => {
   const user = userEvent.setup();
-  const spend = (dollars: number) => ({ estimatedMicros: dollars * 1_000_000, subscriptionMicros: 0 });
+  const spent = spendingOf({}, { spentMicros: 34_000_000, estimatedMicros: 34_000_000, leftMicros: 16_000_000 });
+  open(spent, "owner");
+  await user.click(within(await summary()).getByRole("button", { name: "Edit recurring budget" }));
+  const amount = await screen.findByRole<HTMLInputElement>("textbox", { name: "Amount per month" });
+  expect(amount.value).toBe("50");
+  await user.clear(amount);
+  await user.type(amount, "60");
+  expect(screen.getByText("$34.00 spent this month: $26.00 would be left of $60.00 until on January 1.")).toBeTruthy();
+  expect(screen.getByText("Each month: $60.")).toBeTruthy();
+  await user.clear(amount);
+  await user.type(amount, "34");
+  expect(screen.getByText("$34.00 already spent this month: at $34.00, its work would pause until on January 1.")).toBeTruthy();
+  await user.clear(amount);
+  await user.type(amount, "0");
+  expect(screen.getByText("$0 pauses its work at once, until someone raises it.")).toBeTruthy();
+  // Removing it isn't setting it to $0, and says so.
+  await user.click(screen.getByRole("radio", { name: "No budget" }));
+  expect(screen.getByText(/^No monthly budget: only agent and trigger budgets/)).toBeTruthy();
+  await user.click(screen.getByRole("radio", { name: "Per month" }));
+  await user.clear(screen.getByRole("textbox", { name: "Amount per month" }));
+  await user.type(screen.getByRole("textbox", { name: "Amount per month" }), "45,5");
+  fake.spending.workspace.mockResolvedValue(spendingOf({ budget: { cents: 4550, period: "month" } }, { limitMicros: 45_500_000 }));
+  await user.click(screen.getByRole("button", { name: "Save budget" }));
+  expect(await screen.findByText("Saved. Nothing else holds its work.")).toBeTruthy();
+  expect(fake.spending.setBudget.mock.calls.map((c) => c[0])).toEqual([{ scope: "workspace", cents: 4550 }]);
+  // Escape closes it and gives the focus back to its opener.
+  await user.keyboard("{Escape}");
+  await vi.waitFor(() => expect(document.activeElement?.textContent).toBe("Edit recurring budget"));
+});
+
+test("Budget editor › a period change with no matching total says what counts, never a number from another period", async () => {
+  const user = userEvent.setup();
+  fake.spending.agent.mockResolvedValue(agentRead(3));
+  open(spendingOf(), "owner", { month: monthOf({ budgets: [workspaceRow, agentRow({ spend: spend(3) })] }) });
+  await user.click(await screen.findByRole("button", { name: "Edit Mail triage's budget" }));
+  await user.click(await screen.findByRole("radio", { name: "Per month" }));
+  expect(screen.getByText("What it already spent this month counts toward it. It resets on January 1.")).toBeTruthy();
+  expect(screen.queryByText(/would be left/)).toBeNull();
+  // Another limit still holds its work once saved: said.
+  fake.spending.agent.mockResolvedValue(
+    agentRead(3, { period: "month", cents: 1000, resetsAt: monthEnd }, [
+      { scope: "workspace", period: "month", limitMicros: 50_000_000, leftMicros: 0, reached: true, resetsAt: monthEnd },
+    ] as AgentRead["others"]),
+  );
+  await user.click(screen.getByRole("button", { name: "Save budget" }));
+  expect(await screen.findByText("Saved, but a limit still holds some of its work. See what waits.")).toBeTruthy();
+  expect(fake.spending.setBudget.mock.calls[0]![0]).toEqual({ scope: "agent", agentId: "agent_mail", budget: { period: "month", cents: 1000 } });
+});
+
+test("Pause alert › a reached budget comes first, named, with what waits, a top-up and its recurring budget apart", async () => {
+  const user = userEvent.setup();
+  const reachedAt = new Date("2026-12-04T13:00:00Z");
+  const reached = triggerRow({ spend: spend(3), limitMicros: 3_000_000, leftMicros: 0, reached: true, reachedAt });
+  fake.spending.trigger.mockResolvedValue({ ...agentRead(3, { cents: 300, limitMicros: 3_000_000, leftMicros: 0, reached: true }), jobLimit: null });
+  open(spendingOf({}, { spentMicros: 34_000_000, estimatedMicros: 34_000_000, leftMicros: 16_000_000 }), "manager", {
+    month: monthOf({ budgets: [workspaceRow, reached] }),
+  });
+  const alert = await screen.findByRole("region", { name: "New invoice, a trigger of Invoice clerk: work paused" });
+  // Before the workspace budget.
+  expect(alert.compareDocumentPosition(await summary()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(within(alert).getByText("New invoice, a trigger of Invoice clerk holds work")).toBeTruthy();
+  expect(within(alert).getByText(`$3.00 of $3.00 today · Reached at ${time(reachedAt)} · pauses until midnight`)).toBeTruthy();
+  expect(within(alert).getByRole("button", { name: "See what waits at New invoice's budget" })).toBeTruthy();
+
+  await user.click(within(alert).getByRole("button", { name: "Top up this period" }));
+  const amount = await within(alert).findByRole<HTMLInputElement>("textbox", { name: "Add for today" });
+  expect(amount.value).toBe("1");
+  await user.clear(amount);
+  await user.type(amount, "2");
+  expect(within(alert).getByText("Today's limit becomes $5.00, with $2.00 left, until it resets at midnight.")).toBeTruthy();
+  expect(within(alert).getByText("Then it's back to the recurring $3 a day.")).toBeTruthy();
+  fake.spending.topUp.mockResolvedValue({ stillWaits: true });
+  await user.click(within(alert).getByRole("button", { name: "Top up" }));
+  expect(await within(alert).findByText("Saved, but a limit still holds some of its work. See what waits.")).toBeTruthy();
+  expect(fake.spending.topUp.mock.calls[0]![0]).toEqual({
+    subject: { scope: "trigger", triggerId: "trg_invoice" },
+    cents: 200,
+    seen: { period: "day", cents: 300, end: dayEnd },
+  });
+  expect(fake.spending.setBudget).not.toHaveBeenCalled();
+
+  // The recurring budget is its own action, with its own editor.
+  await user.click(within(alert).getByRole("button", { name: "Edit recurring budget" }));
+  expect(await within(alert).findByRole("textbox", { name: "Amount per day" })).toBeTruthy();
+  expect(within(alert).queryByRole("textbox", { name: "Add for today" })).toBeNull();
+});
+
+test("Pause alert › a top-up refused because the budget changed meanwhile says so", async () => {
+  const user = userEvent.setup();
+  fake.spending.agent.mockResolvedValue(agentRead(10));
+  open(spendingOf(), "owner", { month: monthOf({ budgets: [workspaceRow, agentRow({ spend: spend(10), leftMicros: 0, reached: true })] }) });
+  const alert = await screen.findByRole("region", { name: "Mail triage: work paused" });
+  await user.click(within(alert).getByRole("button", { name: "Top up this period" }));
+  fake.spending.topUp.mockRejectedValue(Object.assign(new Error("changed"), { code: "CONFLICT" }));
+  await user.click(await within(alert).findByRole("button", { name: "Top up" }));
+  expect((await within(alert).findByRole("alert")).textContent).toBe("This budget changed meanwhile. Check it and try again.");
+});
+
+test("Pause alert › a member sees what waits only; a deleted trigger's budget has no editor; none without a reached budget", async () => {
+  const gone = triggerRow({
+    triggerId: "trg_gone",
+    name: "Old mail",
+    deleted: true,
+    agentId: null,
+    agentName: null,
+    spend: spend(40),
+    leftMicros: 0,
+    reached: true,
+  });
+  open(spendingOf(), "member", { month: monthOf({ budgets: [workspaceRow, agentRow({ spend: spend(10), leftMicros: 0, reached: true }), gone] }) });
+  const alert = await screen.findByRole("region", { name: "Mail triage: work paused" });
+  expect(
+    within(alert)
+      .getAllByRole("button")
+      .map((b) => b.textContent),
+  ).toEqual(["See what waits"]);
+  cleanup();
+
+  open(spendingOf(), "owner", { month: monthOf({ budgets: [workspaceRow, gone] }) });
+  const deleted = await screen.findByRole("region", { name: "Old mail (Deleted): work paused" });
+  expect(
+    within(deleted)
+      .getAllByRole("button")
+      .map((b) => b.textContent),
+  ).toEqual(["See what waits"]);
+  cleanup();
+
+  open(spendingOf(), "owner", { month: monthOf({ budgets: [workspaceRow, agentRow()] }) });
+  await summary();
+  expect(screen.queryByRole("region", { name: /work paused/ })).toBeNull();
+});
+
+test("Agents and triggers › each agent's month beside its budget, opening to its triggers and other work; deleted ones keep their names", async () => {
+  const user = userEvent.setup();
   open(spendingOf(), "owner", {
     month: monthOf({
       byAgent: [
@@ -391,21 +556,67 @@ test("Spending tables › each agent opens to its triggers and the rest of its w
         },
         { agentId: "agent_gone", name: "Archivist", deleted: true, spend: spend(2), triggers: [], other: spend(2) },
         { agentId: null, name: "", deleted: true, spend: spend(1), triggers: [], other: spend(1) },
+        {
+          agentId: "agent_weekly",
+          name: "Weekly report",
+          deleted: false,
+          spend: { estimatedMicros: 6_310_000, subscriptionMicros: 13_000_000 },
+          triggers: [],
+          other: { estimatedMicros: 0, subscriptionMicros: 0 },
+        },
       ],
+      budgets: [workspaceRow, agentRow({ spend: spend(5) }), agentRow({ agentId: "agent_clerk", name: "Invoice clerk", period: "month", resetsAt: monthEnd })],
     }),
   });
-  expect(await tableRows("By agent")).toEqual([
-    ["Mail triage", "$5.00"],
-    ["Archivist (Deleted)", "$2.00"],
-    ["Steps with no agent", "$1.00"],
+  expect(await agentLines()).toEqual([
+    "Mail triageThis month: $5.00$5.00 of $10.00 today50%Under budget · resets midnightEdit",
+    "Archivist (Deleted)This month: $2.00No budget",
+    "Steps with no agentThis month: $1.00No budget",
+    "Weekly reportThis month: $19.31$6.31 estimated, $13.00 subscription useNo budgetSet budget",
+    // A budget with nothing spent yet this month still shows.
+    "Invoice clerkThis month: $0.00$0.00 of $10.00 this month0%Under budget · resets January 1Edit",
   ]);
   await user.click(screen.getByRole("button", { name: "Mail triage" }));
-  expect(screen.getByRole("button", { name: "Mail triage" }).getAttribute("aria-expanded")).toBe("true");
-  expect((await tableRows("By agent")).slice(1, 4)).toEqual([
-    ["New mail", "$3.00"],
-    ["Old mail (Deleted)", "$1.00"],
-    ["Chats, consults and other work", "$1.00"],
+  expect((await agentLines()).slice(1, 4)).toEqual([
+    "New mailThis month: $3.00No budgetSet budget",
+    "Old mail (Deleted)This month: $1.00No budget",
+    "Chats, consults and other workThis month: $1.00The agent's budget applies",
   ]);
+  expect(screen.getByRole("button", { name: "Edit Mail triage's budget" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Set New mail's budget" })).toBeTruthy();
+});
+
+test("Agents and triggers › a reached trigger opens its agent, says its state and offers what waits; members get no editor", async () => {
+  const reachedAt = new Date("2026-12-04T14:02:00Z");
+  open(spendingOf(), "member", {
+    month: monthOf({
+      byAgent: [
+        {
+          agentId: "agent_clerk",
+          name: "Invoice clerk",
+          deleted: false,
+          spend: spend(3),
+          triggers: [{ triggerId: "trg_invoice", name: "New invoice", deleted: false, spend: spend(3) }],
+          other: spend(0),
+        },
+      ],
+      budgets: [workspaceRow, triggerRow({ spend: spend(3), limitMicros: 3_000_000, leftMicros: 0, reached: true, reachedAt })],
+    }),
+  });
+  const lines = await agentLines();
+  expect(lines[1]).toBe(`New invoiceThis month: $3.00$3.00 of $3.00 today100%Reached at ${time(reachedAt)} · pauses until midnightSee what waits`);
+  expect(screen.queryByRole("button", { name: /^(Edit|Set) .*budget/ })).toBeNull();
+  expect(screen.queryByRole("combobox", { name: "Set a budget on another agent" })).toBeNull();
+});
+
+test("Agents and triggers › a manager sets a budget on an agent not listed, from the picker", async () => {
+  const { agentRow: agentOf } = await import("../test/fixtures.ts");
+  fake.agents.list.mockResolvedValue([agentOf({ id: "agent_new", name: "Researcher" })]);
+  fake.spending.agent.mockResolvedValue({ ...agentRead(0), budget: null });
+  open(spendingOf(), "owner", {
+    month: monthOf({ byAgent: [{ agentId: "agent_mail", name: "Mail triage", deleted: false, spend: spend(1), triggers: [], other: spend(1) }] }),
+  });
+  expect(await screen.findByRole("combobox", { name: "Set a budget on another agent" })).toBeTruthy();
 });
 
 /** Harness "Anthropic" with an unpriced model and a priced one, and an OpenAI-compatible endpoint with its own prices. */
@@ -432,123 +643,6 @@ const pricesOf = (): Prices => [
     models: [{ model: "local-model", rates: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, set: true, free: true, notSet: false }],
   },
 ];
-
-test('Spending tables › an unpriced model reads "Price not set: estimated at …" in the breakdown and in Prices', async () => {
-  const model = (over: Partial<Month["byModel"][number]>): Month["byModel"][number] => ({
-    harnessId: "h_anthropic",
-    harnessName: "Anthropic",
-    model: "claude-x-preview",
-    planLogin: false,
-    notSet: true,
-    sizeEstimated: false,
-    inputTokens: 1_100_000,
-    cachedTokens: 900_000,
-    outputTokens: 40_000,
-    spend: { estimatedMicros: 2_420_000, subscriptionMicros: 0 },
-    ...over,
-  });
-  open(spendingOf(), "owner", {
-    month: monthOf({
-      byModel: [
-        model({}),
-        // A CLI harness's model the list doesn't price: no prices to tell.
-        model({
-          harnessId: "h_cli",
-          harnessName: "Codex on studio",
-          model: "gpt-x",
-          planLogin: true,
-          spend: { estimatedMicros: 0, subscriptionMicros: 13_000_000 },
-        }),
-        model({ model: "claude-x", notSet: false, sizeEstimated: true }),
-      ],
-    }),
-    prices: pricesOf(),
-  });
-  expect(await tableRows("By harness and model")).toEqual([
-    ["Anthropic · claude-x-previewPrice not set: estimated at $4 / $20", "1.1M (900K) / 40K", "$2.42"],
-    [
-      "Codex on studio · gpt-xPrice not set: estimated at the list's highest ratesSubscription use",
-      "1.1M (900K) / 40K",
-      "$13.00$0.00 estimated, $13.00 subscription use",
-    ],
-    ["Anthropic · claude-xEstimated from size", "1.1M (900K) / 40K", "$2.42"],
-  ]);
-  expect(await tableRows("Prices on Anthropic")).toEqual([
-    ["claude-x-previewPrice not set: estimated at $4 / $20", "—", "—", "—", "—", "Set"],
-    ["claude-x", "$2", "$10", "$0.20", "$2.50", "Edit"],
-  ]);
-  expect(await tableRows("Prices on Local")).toEqual([["local-model", "This endpoint doesn’t charge", "Edit"]]);
-});
-
-test("Spending tables › edit buttons are named for their subject", async () => {
-  open(spendingOf(), "owner", { month: monthOf({ budgets: [workspaceRow, agentRow(), triggerRow()] }), prices: pricesOf() });
-  const link = async (name: string) => (await screen.findByRole("link", { name })).getAttribute("href");
-  expect(await link("Edit this workspace's budget")).toBe("#spending-budget");
-  expect(await link("Edit Mail triage's budget")).toBe("/settings/agents/agent_mail");
-  expect(await link("Edit New invoice's budget")).toBe("/settings/agents/agent_clerk");
-  expect(screen.getByRole("button", { name: "Set the prices of claude-x-preview on Anthropic" })).toBeTruthy();
-  expect(screen.getByRole("button", { name: "Edit the prices of claude-x on Anthropic" })).toBeTruthy();
-});
-
-test("Spending tables › members read prices and limits as text", async () => {
-  open(spendingOf(), "member", {
-    month: monthOf({
-      budgets: [workspaceRow, agentRow()],
-      jobLimits: [
-        { scope: "workspace", cents: 500, paused: 3 },
-        { scope: "agent", agentId: "agent_weekly", name: "Weekly report", cents: 2000, paused: 0 },
-        {
-          scope: "trigger",
-          triggerId: "trg_invoice",
-          name: "New invoice",
-          deleted: false,
-          agentId: "agent_clerk",
-          agentName: "Invoice clerk",
-          cents: 300,
-          paused: 1,
-        },
-        { scope: "trigger", triggerId: "trg_gone", name: "Old mail", deleted: true, agentId: "agent_mail", agentName: "Mail triage", cents: 100, paused: 2 },
-      ],
-    }),
-    prices: pricesOf(),
-  });
-  expect((await tableRows("Budgets"))[1]).toEqual(["Mail triage", "Day", "$0.00", "$10", "Under its limit"]);
-  expect(await tableRows("Limits per Job")).toEqual([
-    ["Workspace default", "$5", "3"],
-    ["Weekly report", "$20", "0"],
-    ["New invoice, a trigger of Invoice clerk", "$3", "1"],
-    ["Old mail (Deleted)", "$1", "2"],
-  ]);
-  expect(await tableRows("Prices on Anthropic")).toEqual([
-    ["claude-x-previewPrice not set: estimated at $4 / $20", "—", "—", "—", "—"],
-    ["claude-x", "$2", "$10", "$0.20", "$2.50"],
-  ]);
-  expect(screen.queryAllByRole("link", { name: /^Edit / })).toEqual([]);
-  expect(screen.queryAllByRole("button", { name: /prices of/ })).toEqual([]);
-});
-
-test("Spending tables › the month's bar is hidden from screen readers", async () => {
-  const { container } = render(<ThisMonth spending={spendingOf({}, { spentMicros: 12_000_000, estimatedMicros: 12_000_000, leftMicros: 38_000_000 })} />);
-  const bar = container.querySelector("[data-slot='spending-bar']");
-  expect(bar?.getAttribute("aria-hidden")).toBe("true");
-  expect((bar?.firstElementChild as HTMLElement | null | undefined)?.style.width).toBe("24%");
-  expect(screen.queryByRole("progressbar")).toBeNull();
-});
-
-// The bar eases from the previous total (the same node, its width changed); with reduced motion it jumps.
-test("Spending tables › a new total moves the month's bar from the previous one, and the amounts change at once", () => {
-  const read = (spent: number) => <ThisMonth spending={spendingOf({}, { spentMicros: spent, estimatedMicros: spent, leftMicros: 50_000_000 - spent })} />;
-  const { container, rerender } = render(read(12_000_000));
-  const fill = container.querySelector<HTMLElement>("[data-slot='spending-fill']")!;
-  expect(fill.style.width).toBe("24%");
-  expect(fill.className).toContain("transition-[width]");
-  expect(fill.className).toContain("duration-[335ms]");
-  expect(fill.className).toContain("motion-reduce:transition-none");
-  rerender(read(28_000_000));
-  expect(container.querySelector("[data-slot='spending-fill']")).toBe(fill);
-  expect(fill.style.width).toBe("56%");
-  expect(screen.getByText("$22.00 left · resets on January 1")).toBeTruthy();
-});
 
 test("Spending tables › a manager sets a model's own prices, says an endpoint doesn't charge, or takes the list price back", async () => {
   const user = userEvent.setup();
@@ -601,7 +695,7 @@ test("Spending tables › a failed read of the month or the prices is said, and 
     </WorkspaceScope>,
   );
   expect((await screen.findByRole("alert")).textContent).toBe("Couldn't load all of this page. Reload it to try again.");
-  expect(screen.getByRole("heading", { name: "This workspace" })).toBeTruthy();
+  expect(screen.getByRole("heading", { name: SETTINGS })).toBeTruthy();
 });
 
 test("Plan limits › each runner's CLI plan, the harnesses on it, each window's use and reset; none without a report", async () => {
@@ -631,7 +725,7 @@ test("Plan limits › no section when no runner reported a plan", async () => {
   const { runnerRow } = await import("../test/fixtures.ts");
   fake.runners.list.mockResolvedValue([runnerRow()]);
   open(spendingOf());
-  await screen.findByRole("heading", { name: "This workspace" });
+  await screen.findByRole("heading", { name: SETTINGS });
   await vi.waitFor(() => expect(fake.runners.list).toHaveBeenCalled());
   expect(screen.queryByRole("heading", { name: "Plan limits" })).toBeNull();
 });

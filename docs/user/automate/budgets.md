@@ -24,33 +24,41 @@ Amounts are in US dollars, with up to two decimals, up to $1,000,000.
 
 ## The Spending page
 
-Open the account menu, then **Spending**. It shows:
+Open the account menu, then **Spending**. From top to bottom it shows:
 
-- The current month, headed with its name: what the workspace spent since the month began, against its budget, and when it resets. Without a budget it says so: only the limit per Job and any agent or trigger budgets cap the spend.
-- **By agent** and **By harness and model**: where the spend went, with tokens in (cached) and out.
-- **Budgets**: one row per budget (the workspace, each agent and each trigger that has one), with its period, spend, limit and state. A budget that is reached shows "Reached" and when it resumes.
-- **Limits per Job**: the workspace default and each agent or trigger that has its own, with how many Jobs wait at the limit.
-- **This workspace**: the four workspace settings below.
-- **Prices**: the price of each model on each cloud harness.
+- A pause alert for each budget that holds work now, naming it, with what it spent against its limit and when it resets. It has **See what waits**, and for managers **Top up this period** and **Edit recurring budget**.
+- **Workspace budget**: the percent of this month's budget used, the amount of it, and the dollars left until it resets. Without a budget it says "No monthly budget"; with a budget of $0 it says "$0 budget". Below, the two kinds of spend it counts are labelled apart: **Estimated API cost**, estimated from each model's price (your provider's bill may differ), and **Included in subscriptions, at list price**, which isn't charged. Then the month's tokens: select them to see each harness and model, with its tokens in (of which cached) and out.
+- **Agents and triggers**: each agent's spend this month beside its own budget, in its own period, with its state. Select an agent to see its triggers and **Chats, consults and other work**. A reached budget has **See what waits**.
+- **Plan limits**: the Claude or ChatGPT subscriptions your runners use, with each usage window as the runner last reported it.
+- **Job limits and workspace settings**: the workspace default and each agent or trigger with its own limit per Job, with how many Jobs wait at each; then the workspace settings below.
+- **Model prices**: the price of each model on each cloud harness, with how many have no price.
 
 :::note[Subscription use]
 When a runner's CLI is signed in with a Claude or ChatGPT plan instead of a model key, its calls aren't charged to you. Dispand counts them at list prices as **Subscription use**, and budgets count it like any other spend, so runaway work can't use up the plan. See [Model keys and machine logins](../runners/credentials.md). A step that runs on a person's own subscription costs nothing here, and no budget holds it. See [Use your Claude or ChatGPT subscription](../runners/subscriptions.md).
 :::
 
-## Set the workspace limits
+## Change a budget from Spending
+
+You must be a manager. A budget changes in two separate ways, each with its own button and a preview before you save:
+
+- **Top up this period** (**Top up this month** on **Workspace budget**) lets the budget spend more until its next reset only. The preview says what this period's limit becomes, what is left and when it resets, then that the recurring budget comes back after that. Select **Top up**.
+- **Edit recurring budget** (or **Set budget** where there is none) changes the amount every period starts from: **Per day** (agents and triggers), **Per month**, or **No budget**. The preview says what was spent this period, what would be left and when it resets, or that the work would pause at once. Choosing another period says that what was already spent in that period counts too. **No budget** removes the budget, which isn't the same as $0: a $0 budget pauses the work until someone raises it. Select **Save budget**.
+
+Each opens beneath the row, the alert or **Workspace budget**. Escape or **Cancel** closes it. After saving it says "Saved. Nothing else holds its work." or, when a limit still holds some of it, "Saved, but a limit still holds some of its work. See what waits." If the budget changed meanwhile, a top-up says so and saves nothing.
+
+To set a budget on an agent that has none and isn't listed, pick it under **Set a budget on another agent**.
+
+## Set the workspace settings
 
 You must be a manager.
 
-1. Open **Spending** and go to **This workspace**.
-2. For **Monthly budget for this workspace**, choose **Per month** and type the amount, or choose **None** to remove it.
-3. For **Limit per Job**, type the amount.
-4. For **Budget time zone**, type an IANA zone such as `America/New_York`. The field suggests the zones your browser knows. Days and months reset at midnight there. Changing it moves the next reset; this month's spend stays.
-5. For **Checkpoint**, see [Checkpoints and limits](checkpoints.md).
-6. Select **Save**. The page says "Saved."
+1. Open **Spending** and select **Job limits and workspace settings**.
+2. For **Limit per Job**, type the amount.
+3. For **Budget time zone**, type an IANA zone such as `America/New_York`. The field suggests the zones your browser knows. Days and months reset at midnight there. Changing it moves the next reset; this month's spend stays.
+4. For **Checkpoint**, see [Checkpoints and limits](checkpoints.md).
+5. Select **Save**. The page says "Saved."
 
 Until a manager picks a time zone, the page asks managers "Which time zone do budgets count in?" with their browser's zone filled in. Select **Save** to confirm it. Until then, days and months count in UTC.
-
-If you lower the budget to what was already spent this month or less, a warning says so before you save: "This workspace has spent {spent} this month. At {limit}, its work pauses until {date}." The work pauses as soon as you save.
 
 Members see these values as text, with "Managers change these."
 
@@ -111,7 +119,7 @@ When a month passes 80% of the workspace's budget, managers get one notice in th
 
 By default, Dispand counts each call at the model's list price; a price a manager sets overrides it. For a model that isn't in its price list, it counts at the highest listed rate: the Job's page says "This model has no price set, so it counts at the highest listed rate." with **Set its price**, or **Ask a manager to set its price.** if you aren't a manager.
 
-To set the price of a model on a cloud harness, a manager opens **Spending**, finds **Prices**, and selects **Set** or **Edit** on the model. The choices are:
+To set the price of a model on a cloud harness, a manager opens **Spending**, selects **Model prices**, and selects **Set** or **Edit** on the model. The choices are:
 
 - **List price**, or **Reset to list price** to go back;
 - **Its own prices**: **Input**, **Output**, **Cache read** and **Cache write**, in dollars per million tokens, with up to six decimals;

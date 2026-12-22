@@ -9,7 +9,7 @@ import { api, orpc } from "../../lib/api.ts";
 import { choiceOf, parseMicros, type PriceChoice, priceInput, type SavedPrice } from "../settings/HarnessPrice.tsx";
 import { FormField } from "../settings/parts.tsx";
 import { MoneyInput } from "./MoneyInput.tsx";
-import { cell, SpendingSection, table } from "./Table.tsx";
+import { cell, SpendingFold, table } from "./Table.tsx";
 
 type Harness = Awaited<ReturnType<typeof api.spending.prices>>[number];
 const RATES = ["input", "output", "cacheRead", "cacheWrite"] as const;
@@ -36,8 +36,13 @@ export function Prices({ prices, manages }: { prices: Harness[]; manages: boolea
   const opener = useRef<HTMLButtonElement | null>(null);
   if (prices.length === 0) return null;
   const rate = (micros: number) => rateText(micros, i18n.language);
+  const unpriced = prices.reduce((n, h) => n + h.models.filter((m) => m.notSet).length, 0);
   return (
-    <SpendingSection id="spending-prices" title={t("prices.title")}>
+    <SpendingFold
+      id="spending-prices"
+      title={t("prices.title")}
+      brief={unpriced ? <span className="text-warning">{t("prices.unpriced", { count: unpriced })}</span> : t("prices.allPriced")}
+    >
       <div className="space-y-5">
         {prices.map((harness) => (
           <div key={harness.id}>
@@ -115,7 +120,7 @@ export function Prices({ prices, manages }: { prices: Harness[]; manages: boolea
           />
         )}
       </Dialog>
-    </SpendingSection>
+    </SpendingFold>
   );
 }
 
