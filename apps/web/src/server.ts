@@ -5,7 +5,7 @@ import type { Db } from "@dispand/domain";
 import { upgradeRunner } from "@dispand/domain/upgrade";
 import { MAX_RESULT_BODY_BYTES } from "@dispand/runner-protocol";
 import handler, { createServerEntry } from "@tanstack/react-start/server-entry";
-import { serve as listen, type Server } from "srvx";
+import { serve as listen, type Server, type ServerMiddleware } from "srvx";
 import { staticMiddleware } from "srvx/static";
 
 // For the production entry, which reads its settings through the bundle like the rest of the server.
@@ -79,9 +79,14 @@ const IDLE_CONNECTION_MS = 150_000;
  * (built and started, see `buildApp`), supplied with `setApp`; without one, the server opens,
  * migrates and starts its own right after listening (`startOwnApp`), and exits with code 1 when
  * another process runs the engine on its database. On SIGINT or SIGTERM it closes the runners'
- * sockets, the server, then the app, and exits.
+ * sockets, the server, then the app, and exits. `middleware`, from another entry, runs after the body caps and
+ * before the client files and the routes.
  */
-export async function serve(app: App | Promise<App> | undefined, config: ServerConfig): Promise<Server> {
+export async function serve(
+  app: App | Promise<App> | undefined,
+  config: ServerConfig,
+  { middleware = [] }: { middleware?: ServerMiddleware[] } = {},
+): Promise<Server> {
   // A failed start fails here, before listening.
   if (app) await setApp(await app);
   const server = listen({
@@ -92,7 +97,7 @@ export async function serve(app: App | Promise<App> | undefined, config: ServerC
     gracefulShutdown: false,
     node: { keepAliveTimeout: IDLE_CONNECTION_MS },
     // The client files are next to this bundle's directory (`dist/server` and `dist/client`).
-    middleware: [refuseLargeBodies, staticMiddleware({ dir: fileURLToPath(new URL("../client", import.meta.url)) })],
+    middleware: [refuseLargeBodies, ...middleware, staticMiddleware({ dir: fileURLToPath(new URL("../client", import.meta.url)) })],
     fetch: entry.fetch,
   });
   await server.ready();

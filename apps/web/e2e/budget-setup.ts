@@ -1,5 +1,5 @@
 import { type Page, test } from "@playwright/test";
-import type { FakeModel } from "./fake-model.ts";
+import type { FakeModel } from "@dispand/fakes/model";
 import { rpc } from "./fixtures.ts";
 
 /**

@@ -1,6 +1,6 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { axeViolations } from "./axe.ts";
-import { startFakeModel, type FakeModel } from "./fake-model.ts";
+import { startFakeModel, type FakeModel } from "@dispand/fakes/model";
 import { rpc } from "./fixtures.ts";
 import { hydrated } from "./hydrated.ts";
 import { openApp } from "./session.ts";

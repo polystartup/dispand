@@ -104,18 +104,19 @@ export async function pingDb(db: Db): Promise<void> {
  * or a node-postgres pool (a database adapter's). Either pool outlives a connection the database
  * ends (`keepUp`), even while a transaction begins (`releaseFailedBegin`). `tenancy` splits work that spans workspaces (default `shared`).
  */
-export async function openDb(client: string | Pool, options: { tenancy?: Tenancy } = {}): Promise<Db> {
-  const db = await driverFor(client);
+/** `pgliteData`: on a `pglite:` URL, a data directory PGlite's `dumpDataDir` saved, to start from instead of an empty one. */
+export async function openDb(client: string | Pool, options: { tenancy?: Tenancy; pgliteData?: Blob } = {}): Promise<Db> {
+  const db = await driverFor(client, options.pgliteData);
   if (options.tenancy) setTenancy(db, options.tenancy);
   return db;
 }
 
-async function driverFor(client: string | Pool): Promise<Db> {
+async function driverFor(client: string | Pool, pgliteData?: Blob): Promise<Db> {
   if (typeof client === "string" && client.startsWith("pglite:")) {
     const { PGlite } = await import("@electric-sql/pglite");
     const { drizzle } = await import("drizzle-orm/pglite");
     const location = client.slice("pglite://".length);
-    return drizzle(new PGlite(location === "memory" ? undefined : location), { schema });
+    return drizzle(new PGlite(location === "memory" ? undefined : location, pgliteData ? { loadDataDir: pgliteData } : {}), { schema });
   }
   const { drizzle, NodePgSession } = await import("drizzle-orm/node-postgres");
   const db = drizzle(client, { schema });

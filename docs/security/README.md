@@ -21,3 +21,4 @@ The cryptography Dispand uses, and what it leaves to the reverse proxy: [cryptog
 | The server and a runner: pairing, what the runner accepts, attachments, updates | [runner.md](runner.md) |
 | Plugin and skill authors, to the server and runners | [plugins.md](plugins.md) |
 | A session, to the machine it runs on: the file boundary, the container sandbox, egress, subscriptions, CLI permissions | [sessions.md](sessions.md) |
+| The demo (`npx dispand try`), to the computer it runs on and to a real install: its sign-in, its scripts, the network, the person's own settings | [demo.md](demo.md) |

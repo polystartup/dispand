@@ -18,6 +18,7 @@ COPY apps/runner/package.json apps/runner/
 COPY apps/web/package.json apps/web/
 COPY packages/domain/package.json packages/domain/
 COPY packages/runner-protocol/package.json packages/runner-protocol/
+COPY packages/fakes/package.json packages/fakes/
 RUN pnpm install --frozen-lockfile
 COPY . .
 # `.dockerignore` keeps every node_modules out of this copy, so it leaves the installed ones.

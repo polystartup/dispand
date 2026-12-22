@@ -5,6 +5,7 @@
     "apps/web": {
       "entry": [
         "src/shell/contract.ts",
+        "src/shell/try.tsx",
         "src/lib/lazy-route.ts",
         "public/sw.js",
         "e2e/auth.setup.ts",
@@ -23,7 +24,7 @@
       "ignoreBinaries": ["codex"]
     },
     "apps/cli": {
-      "entry": ["src/main.ts"]
+      "entry": ["src/main.ts", "src/try/server.ts", "test/*.mjs"]
     }
   }
 }

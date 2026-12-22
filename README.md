@@ -8,6 +8,7 @@ Dispand is an open-source, event-driven platform for running agents and automati
 any business domain. See `docs/PRODUCT.md` for what it is and `docs/ARCHITECTURE.md` for how it
 is built.
 
+Try it on your computer, with Node.js 26 and nothing else: `npx dispand try` (`docs/user/get-started/try-it.md`).
 Self-hosting (Docker Compose behind your reverse proxy): `docs/user/self-hosting/install.md`. Connecting mail:
 `docs/services/gmail.md` and `docs/services/microsoft-365.md`.
 Security: `SECURITY.md` and `docs/security/`.

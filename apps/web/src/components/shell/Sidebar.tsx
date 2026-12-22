@@ -1,3 +1,4 @@
+import shell from "#web-shell";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { FileText, Search, SquarePen } from "lucide-react";
@@ -8,6 +9,7 @@ import { NEW_CONVERSATION, useChatSessions } from "../../lib/chat-sessions-conte
 import type { Language } from "../../lib/i18n.ts";
 import { useWorkspaces } from "../../lib/workspace.tsx";
 import { InboxRow } from "./NotificationsBell.tsx";
+import { ShellPlace, useShellText } from "./ShellPlace.tsx";
 import { SidebarConversations } from "./SidebarConversations.tsx";
 import { UserMenu } from "./UserMenu.tsx";
 
@@ -30,6 +32,8 @@ export function Sidebar({
   // Pinned since this sidebar loaded them: it opens a space for the page. Those there at first just show.
   const pinnedBefore = useChangedFrom(pinned?.map((p) => p.id).join(" "));
   const sessions = useChatSessions();
+  const shellText = useShellText();
+  const Notice = shell.notice;
   return (
     <div className="flex h-full flex-col px-4 pb-3 pt-4">
       <div className="spectrum-header relative mb-5 flex items-center justify-between px-3 pb-3">
@@ -46,6 +50,11 @@ export function Sidebar({
           <Search size={18} aria-hidden />
         </button>
       </div>
+      {Notice && (
+        <ShellPlace fallback={() => null}>
+          <Notice t={shellText} />
+        </ShellPlace>
+      )}
       <nav aria-label={t("main")} className="-m-1.5 min-h-0 flex-1 overflow-y-auto p-1.5">
         {/* A link, not a button: a click before the page is hydrated still goes there. */}
         <Link

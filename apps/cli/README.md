@@ -3,6 +3,15 @@
 Sets up [Dispand](https://github.com/polystartup/dispand) from your terminal.
 
 ```sh
+npx dispand try
+```
+
+opens a disposable demo in your browser, signed in: a made-up business, scripted agents, an Approval
+waiting in the Inbox. It listens on `127.0.0.1` only, makes no network call, ignores your own
+Dispand settings and provider keys, and deletes its data when you press Ctrl-C. `--no-open` prints the
+sign-in link instead of opening the browser. See [Try Dispand on your computer](../../docs/user/get-started/try-it.md).
+
+```sh
 npx dispand runner
 ```
 

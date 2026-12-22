@@ -1,5 +1,5 @@
 import { expect as baseExpect, test, type Page } from "@playwright/test";
-import { startFakeModel, type FakeModel } from "./fake-model.ts";
+import { startFakeModel, type FakeModel } from "@dispand/fakes/model";
 import { openApp } from "./session.ts";
 import { rpc } from "./fixtures.ts";
 

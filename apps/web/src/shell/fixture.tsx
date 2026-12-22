@@ -2,10 +2,10 @@
 // with once: it fills every place of the contract, which it imports by its path, as an embedding
 // build's shell would import `@dispand/web/shell`.
 import { useState } from "react";
-import type { AccountMenuProps, Shell, SignInProps, WorkspaceSwitcherProps } from "./contract.ts";
+import type { AccountMenuProps, NoticeProps, Shell, SignInProps, WorkspaceSwitcherProps } from "./contract.ts";
 
 /** The places the tests make throw, to see their fallbacks. */
-export const failing = { workspaceSwitcher: false, accountMenu: false, signIn: false };
+export const failing = { workspaceSwitcher: false, accountMenu: false, signIn: false, notice: false };
 
 function WorkspaceSwitcher({ workspaces, current, switchTo, createWorkspace, t }: WorkspaceSwitcherProps) {
   const [refused, setRefused] = useState<string | null>(null);
@@ -36,7 +36,13 @@ function SignIn({ invitation, t }: SignInProps) {
   return <p>{t("fixture.signIn", { invitation: String(invitation) })}</p>;
 }
 
+function Notice({ t }: Readonly<NoticeProps>) {
+  if (failing.notice) throw new Error("The fixture's notice failed.");
+  return <p role="note">{t("fixture.notice")}</p>;
+}
+
 export default {
+  notice: Notice,
   workspaceSwitcher: WorkspaceSwitcher,
   accountMenu: AccountMenu,
   signIn: SignIn,
@@ -46,6 +52,7 @@ export default {
       "fixture.create": "Create Gamma",
       "fixture.entry": "Fixture entry",
       "fixture.signIn": "Fixture sign-in, invitation {{invitation}}",
+      "fixture.notice": "Fixture notice",
       "fixture.refused": "Refused by the fixture.",
       // A public key: it keeps its public text.
       "workspace.managerOnly": "The fixture's text, never shown.",
@@ -55,6 +62,7 @@ export default {
       "fixture.create": "Créer Gamma",
       "fixture.entry": "Entrée de la fixture",
       "fixture.signIn": "Connexion de la fixture, invitation {{invitation}}",
+      "fixture.notice": "Avis de la fixture",
       "fixture.refused": "Refusé par la fixture.",
     },
   },

@@ -61,6 +61,8 @@ export type SignInProps = {
   t: ShellText;
 };
 
+export type NoticeProps = { t: ShellText };
+
 /** The default export of the module `DISPAND_WEB_SHELL` names. Every place is optional. */
 export type Shell = {
   /** Replaces the sidebar's workspace switcher, shown with a single workspace too. */
@@ -71,6 +73,8 @@ export type Shell = {
   searchEntries?: (props: Pick<AccountMenuProps, "workspace" | "person" | "t">) => { href: string; label: string }[];
   /** Takes over the sign-in form of the sign-in page and of the invitation page; it finishes its own navigation. */
   signIn?: ComponentType<SignInProps>;
+  /** A short notice at the top of the sidebar, under the app's name, on every page of the app. */
+  notice?: ComponentType<NoticeProps>;
   /** Flat dotted keys per language, the shape `registerMessages` takes. A public key keeps its public text. */
   messages?: Partial<Record<"en" | "fr", Record<string, string>>>;
 };
