@@ -4,7 +4,7 @@ import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/cli
 import { eq } from "drizzle-orm";
 import { expect, onTestFinished, test } from "vitest";
 import type { Db } from "../db/client.ts";
-import { setTenancy, shared } from "../db/scope.ts";
+import { currentScope, inScope, setTenancy, shared, SYSTEM } from "../db/scope.ts";
 import {
   audit,
   connectorGrants,
@@ -236,6 +236,37 @@ test("tokens never reach spans, logs or metrics; the counters carry the known la
     attributes: { "dispand.connector.client": "other", "dispand.connector.end": "manager" },
   });
   expect(await t.metrics()).toContainEqual({ name: "dispand.connector.tool_calls", attributes: { "mcp.tool.name": "stem_start", "dispand.result": "ok" } });
+});
+
+test("a grant ends in its own place whatever its caller's: the hourly pass's, another workspace's, none", async () => {
+  const { db } = await install();
+  // A transaction keeps the scope it began in: where each one of the end begins is what a separate login would use.
+  const begun: unknown[] = [];
+  const transaction = db.transaction.bind(db);
+  const watched: Db = Object.assign(Object.create(db) as Db, {
+    transaction: (work: never, config?: never) => {
+      begun.push(currentScope());
+      return transaction(work, config);
+    },
+  });
+  const stores = { db: watched, authDb: watched };
+  const place = { userId: "pat", organizationId: "org", workspaceId: "ws" };
+  const by = { type: "user" as const, userId: "pat" };
+  for (const [id, caller] of [
+    ["g1", SYSTEM],
+    ["g2", { userId: "pat", organizationId: "org", workspaceId: "ws_other" }],
+    ["g3", undefined],
+  ] as const) {
+    await grant(db, id);
+    const end = () => endGrant(stores, id, "manager", by);
+    expect(await (caller ? inScope(caller, end) : end())).toBe(true);
+    expect(await ended(db, id)).toBe("manager");
+  }
+  expect(begun).toHaveLength(3);
+  // A grant that isn't there ends nothing, and begins no transaction.
+  expect(await endGrant(stores, "g_none", "manager", by)).toBe(false);
+  expect(begun).toHaveLength(3);
+  expect(begun.every((scope) => JSON.stringify(scope) === JSON.stringify(place))).toBe(true);
 });
 
 test("every end of a grant goes through the one end path: its callers are listed here", () => {

@@ -68,18 +68,20 @@ export async function holdsRefreshToken(authDb: Db, grantId: string, now: Date):
  * checked against it. Ending an ended grant does nothing; returns whether this call ended it.
  */
 export async function endGrant(stores: GrantStores, grantId: string, reason: GrantEndReason, by: AuditActor): Promise<boolean> {
+  // Its place read first, and the whole end run in it: a transaction keeps the scope it began in, whatever its caller's
+  // (the hourly pass's SYSTEM, the token endpoint's none, another workspace's request).
+  const [placed] = await inScope(SYSTEM, () => stores.db.select(placeOf).from(connectorGrants).where(eq(connectorGrants.id, grantId)));
+  if (!placed) return false;
   let done = false;
-  await withIdentity(
-    stores,
-    async (authTx) => {
-      if (!done) return;
-      await authTx.delete(oauthAccessToken).where(eq(oauthAccessToken.referenceId, grantId));
-      await authTx.delete(oauthRefreshToken).where(eq(oauthRefreshToken.referenceId, grantId));
-    },
-    async (tx) => {
-      const [placed] = await inScope(SYSTEM, () => tx.select(placeOf).from(connectorGrants).where(eq(connectorGrants.id, grantId)));
-      if (!placed) return;
-      await inScope(placed, async () => {
+  await inScope(placed, () =>
+    withIdentity(
+      stores,
+      async (authTx) => {
+        if (!done) return;
+        await authTx.delete(oauthAccessToken).where(eq(oauthAccessToken.referenceId, grantId));
+        await authTx.delete(oauthRefreshToken).where(eq(oauthRefreshToken.referenceId, grantId));
+      },
+      async (tx) => {
         const [grant] = await tx
           .update(connectorGrants)
           .set({ endedAt: new Date(), endReason: reason })
@@ -96,9 +98,9 @@ export async function endGrant(stores: GrantStores, grantId: string, reason: Gra
           details: { clientLabel: grant.label, reason },
         });
         ended.add(1, { "dispand.connector.client": labelKind(grant.label), "dispand.connector.end": reason });
-      });
-    },
-    "domainFirst",
+      },
+      "domainFirst",
+    ),
   );
   return done;
 }
