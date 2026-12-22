@@ -326,5 +326,36 @@
     "runnerLater": "{{agent}} s’exécute désormais sur {{runner}}. Après une pause dans cette conversation, elle y est envoyée en entier.",
     "address": "Le modèle de {{agent}} est maintenant à une autre adresse. Dès votre prochain message, toute la conversation y est envoyée."
   },
-  "agentUpdated": "Cet agent a été mis à jour depuis votre dernier message."
+  "agentUpdated": "Cet agent a été mis à jour depuis votre dernier message.",
+  "dictation": {
+    "start": "Dicter",
+    "stop": "Arrêter la dictée",
+    "listeningLocal": "À l'écoute sur cet appareil. Votre voix reste ici ; le message attend que vous l'envoyiez. Échap pour arrêter.",
+    "listeningOnline": "À l'écoute par le service vocal de {{maker}} : votre voix part chez {{maker}} pendant que vous parlez. Le message attend que vous l'envoyiez. Échap pour arrêter.",
+    "listeningOnline_unknown": "À l'écoute par le service vocal de ce navigateur : votre voix quitte cet appareil pendant que vous parlez. Le message attend que vous l'envoyiez. Échap pour arrêter.",
+    "askTitle": "Dicter avec le service vocal de {{maker}} ?",
+    "askTitle_unknown": "Dicter avec le service vocal de ce navigateur ?",
+    "askBody": "Le service vocal de {{maker}} transforme ce que vous dites en texte : pendant la dictée, votre voix peut quitter cet appareil et partir chez {{maker}}. Dispand ne reçoit jamais le son, seulement le texte que vous choisissez d'envoyer. Votre choix est gardé sur cet appareil jusqu'à votre déconnexion.",
+    "askBody_unknown": "Le service vocal de ce navigateur transforme ce que vous dites en texte : pendant la dictée, votre voix peut quitter cet appareil et partir chez l'entreprise qui le gère. Dispand ne reçoit jamais le son, seulement le texte que vous choisissez d'envoyer. Votre choix est gardé sur cet appareil jusqu'à votre déconnexion.",
+    "askDownload": "Ou téléchargez une fois la reconnaissance vocale sur cet appareil : votre voix y reste alors.",
+    "askLocalTitle": "Télécharger la reconnaissance vocale sur cet appareil ?",
+    "askLocalBody": "Ce navigateur reconnaît la parole sur cet appareil uniquement : votre voix y reste. Il faut la télécharger une fois.",
+    "download": "Télécharger sur cet appareil",
+    "downloading": "Téléchargement…",
+    "useOnline": "Utiliser le service de {{maker}}",
+    "useOnline_unknown": "Utiliser le service de ce navigateur",
+    "notNow": "Pas maintenant",
+    "stopOnline": "Ne plus utiliser le service de {{maker}}",
+    "stopOnline_unknown": "Ne plus utiliser ce service",
+    "problem": {
+      "denied": "Le micro est bloqué pour ce site. Autorisez-le dans les réglages du site de votre navigateur, puis appuyez de nouveau sur Dicter.",
+      "noMic": "Aucun micro trouvé. Branchez-en un, ou fermez l'application qui l'utilise, puis réessayez.",
+      "network": "Le service vocal est injoignable. Vérifiez votre connexion et réessayez, ou tapez votre message.",
+      "language": "La dictée n'est pas disponible dans cette langue sur ce navigateur. Tapez plutôt votre message.",
+      "noSpeech": "Aucune parole entendue. Appuyez sur Dicter et parlez de nouveau.",
+      "serviceOff": "La reconnaissance vocale est désactivée sur ce navigateur ou cet appareil. Sur Mac ou iPhone, activez Siri ou la Dictée dans les réglages du système ; ailleurs, vérifiez les réglages du navigateur.",
+      "download": "La reconnaissance vocale n'a pas pu être téléchargée sur cet appareil. Réessayez plus tard.",
+      "other": "La dictée s'est arrêtée de façon inattendue. Appuyez sur Dicter pour réessayer."
+    }
+  }
 }

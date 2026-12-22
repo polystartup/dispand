@@ -1,6 +1,6 @@
 ---
 title: Chat with agents
-description: Talk to any agent, attach files, use slash commands, quote messages, stop a turn, read cards, and learn when a chat completes and how to reopen it.
+description: Talk to any agent, attach files, dictate, use slash commands, quote messages, stop a turn, read cards, and learn when a chat completes and how to reopen it.
 sidebar:
   order: 4
 ---
@@ -40,6 +40,17 @@ A message takes at most 20 files of 10 MiB each, and a conversation keeps at mos
 ### Slash commands
 
 Type `/` at the start of a message to open the list of commands and skills. The list appears only in chats with an agent that has the **Change tables and fields** right, such as Stem. It lists the harness's own commands, on a CLI harness, and the skills installed in the workspace. On Codex only skills are listed, because Codex doesn't expose its built-in commands. Picking one puts it in the message box; nothing is sent until you send it.
+
+### Dictate a message
+
+Click the microphone by the message box (**Dictate**) and speak. Your words appear at the cursor in the message box as ordinary text, in the app's language, which you edit and send as if you had typed them. Saying "send" or "approve" only writes those words: dictation never sends, answers or approves anything. While it listens, a line under the message box says so and where your voice goes. Click the button again (**Stop dictation**) or press Esc to stop. Switching conversation, leaving the page or sending also stops it.
+
+Your browser turns speech into text, not Dispand, which never receives the audio:
+
+- Chrome on a computer and Firefox can do it on your device: your voice stays there. Chrome may first offer a one-time download (**Download to this device**), beside its online service.
+- Elsewhere, your browser sends your voice to its maker's service (Google for Chrome, Microsoft for Edge, Apple for Safari and every browser on iPhone and iPad, the phone's own service on Android). The first time on a device, Dispand asks before using it. Your answer is kept on that device until you sign out; while it listens, **Don't use … service** takes it back.
+
+The button isn't shown in a browser that can't recognize speech, such as Firefox on Android. If your browser blocks the microphone, allow it in the site's settings and click **Dictate** again.
 
 ### Quote a message
 

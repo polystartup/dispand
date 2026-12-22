@@ -326,5 +326,36 @@
     "runnerLater": "{{agent}} now runs on {{runner}}. After a pause in this conversation, all of it goes there.",
     "address": "{{agent}}'s model is now at another address. From your next message, the whole conversation goes there."
   },
-  "agentUpdated": "This agent was updated since your last message."
+  "agentUpdated": "This agent was updated since your last message.",
+  "dictation": {
+    "start": "Dictate",
+    "stop": "Stop dictation",
+    "listeningLocal": "Listening on this device. Your voice stays here; the message waits for you to send it. Esc to stop.",
+    "listeningOnline": "Listening through {{maker}}'s speech service: your voice goes to {{maker}} as you speak. The message waits for you to send it. Esc to stop.",
+    "listeningOnline_unknown": "Listening through this browser's speech service: your voice leaves this device as you speak. The message waits for you to send it. Esc to stop.",
+    "askTitle": "Dictate with {{maker}}'s speech service?",
+    "askTitle_unknown": "Dictate with this browser's speech service?",
+    "askBody": "{{maker}}'s speech service turns what you say into text: while you dictate, your voice may leave this device and go to {{maker}}. Dispand never receives the audio, only the text you choose to send. Your choice is kept on this device until you sign out.",
+    "askBody_unknown": "This browser's speech service turns what you say into text: while you dictate, your voice may leave this device and go to the company that runs it. Dispand never receives the audio, only the text you choose to send. Your choice is kept on this device until you sign out.",
+    "askDownload": "Or download speech recognition to this device once: your voice then stays on it.",
+    "askLocalTitle": "Download speech recognition to this device?",
+    "askLocalBody": "This browser recognizes speech on this device only: your voice stays on it. It needs a one-time download.",
+    "download": "Download to this device",
+    "downloading": "Downloading…",
+    "useOnline": "Use {{maker}}'s service",
+    "useOnline_unknown": "Use this browser's service",
+    "notNow": "Not now",
+    "stopOnline": "Don't use {{maker}}'s service",
+    "stopOnline_unknown": "Don't use this service",
+    "problem": {
+      "denied": "The microphone is blocked for this site. Allow it in your browser's site settings, then press Dictate again.",
+      "noMic": "No microphone was found. Connect one, or close the app that is using it, then try again.",
+      "network": "The speech service couldn't be reached. Check your connection and try again, or type your message.",
+      "language": "Dictation isn't available in this language in this browser. Type your message instead.",
+      "noSpeech": "No speech was heard. Press Dictate and speak again.",
+      "serviceOff": "Speech recognition is turned off in this browser or device. On a Mac or iPhone, turn on Siri or Dictation in the system settings; elsewhere, check your browser's settings.",
+      "download": "Speech recognition couldn't be downloaded to this device. Try again later.",
+      "other": "Dictation stopped unexpectedly. Press Dictate to try again."
+    }
+  }
 }
