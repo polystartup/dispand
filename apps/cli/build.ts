@@ -69,10 +69,19 @@ cpSync(`${webOut}/client`, "dist/try/client", { recursive: true, filter: (path) 
 // packages the server bundle holds (esbuild's inputs), those the web build's bundles hold (Vite's
 // lists), and those its stylesheet holds.
 const packages = new Set(Object.keys(bundled.metafile.inputs).flatMap((input) => /^(.*node_modules\/(?:@[^/]+\/)?[^/]+)\//.exec(input)?.[1] ?? []));
-const styles = ["tailwindcss", "tw-animate-css", "@fontsource-variable/hanken-grotesk", "@fontsource-variable/sora"].map((name) => `${web}/node_modules/${name}`);
+const styles = ["tailwindcss", "tw-animate-css", "@fontsource-variable/hanken-grotesk", "@fontsource-variable/sora"].map(
+  (name) => `${web}/node_modules/${name}`,
+);
 const notices = spawnSync(
   process.execPath,
-  ["../../scripts/third-party-notices.ts", "dist/THIRD_PARTY_NOTICES.md", `${webOut}/client/.vite/licenses.json`, `${webOut}/server/.vite/licenses.json`, ...styles, ...packages],
+  [
+    "../../scripts/third-party-notices.ts",
+    "dist/THIRD_PARTY_NOTICES.md",
+    `${webOut}/client/.vite/licenses.json`,
+    `${webOut}/server/.vite/licenses.json`,
+    ...styles,
+    ...packages,
+  ],
   { stdio: "inherit" },
 );
 if (notices.status !== 0) throw new Error("the third-party notices failed");
