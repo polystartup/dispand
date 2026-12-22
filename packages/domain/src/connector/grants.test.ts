@@ -130,7 +130,7 @@ test("a valid token passes the gate for its grant: Stem's tools and stem_start a
   const own = await toolsOf(db, { runId: conversation, ownerId: "pat", workspaceId: "ws", agentId: stem.agentId });
   expect(own.length).toBeGreaterThan(20);
   const listed = (await client.listTools()).tools;
-  expect(listed.map((t) => t.name)).toEqual(["stem_start", ...own.map((t) => t.name), "request_approval"]);
+  expect(listed.map((t) => t.name)).toEqual(["stem_start", ...own.map((t) => t.name), "request_approval", "answer_status"]);
   // Stem's own request_approval, its inputs unchanged.
   const approval = listed.find((t) => t.name === "request_approval")!;
   expect(approval.description).toBe(REQUEST_APPROVAL_DESCRIPTION);

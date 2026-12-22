@@ -12,7 +12,8 @@ It appears in the account menu once you have a connection.
 :::note
 A connected app reads and changes the workspace exactly as Stem would for you. When a change needs your
 approval, the app asks for it in your Dispand **Inbox** and gives you its link: approve or decline it there.
-For now, tell the app once you have answered, and it goes on.
+Once you approve, Dispand makes the change itself, and the app learns your answer, and your reason if you
+gave one, the next time it checks.
 :::
 
 ## Conversations in the app
