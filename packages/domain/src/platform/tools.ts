@@ -765,7 +765,7 @@ export const PROPOSE: PlatformTool = {
   name: "propose",
   bundle: "configure",
   description:
-    'Lists configuration writes for the owner to approve at once: those that need it (the tools that say so) and any other you want shown with them, each with the exact input. Where an id goes, { "$item": n } names what the earlier item n (from 0) creates. In a conversation that asks before every change, list all the changes left to make in one proposal, rows and memory included. Then ask with request_approval, giving the proposal\'s id; once approved, call proposal_apply with it.',
+    'Lists configuration writes for the owner to approve at once: those that need it (the tools that say so) and any other you want shown with them, each with the exact input. Where an id goes, { "$item": n } names what the earlier item n (from 0) creates, and { "$item": n, "$field": "Name" } the Name field of the table it creates. In a conversation that asks before every change, list all the changes left to make in one proposal, rows and memory included. Then ask with request_approval, giving the proposal\'s id; once approved, call proposal_apply with it.',
   input: ProposeInput,
   tables: none,
 };

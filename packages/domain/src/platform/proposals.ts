@@ -146,8 +146,8 @@ function mapRefs(value: unknown, to: (ref: unknown) => unknown): unknown {
   return value;
 }
 
-/** What a reference stands for while its item is parsed: no text an agent could write. */
-const placeholderOf = (nonce: string, ref: ItemRef) => `${nonce}${String(ref.$item)}${ref.$field ? `.${ref.$field}` : ""}`;
+/** What a reference stands for while its item is parsed: no text an agent could write, and an id's characters only (a node's `fieldId` takes no dot). */
+const placeholderOf = (nonce: string, ref: ItemRef) => `${nonce}${String(ref.$item)}${ref.$field ? `_${ref.$field}` : ""}`;
 
 /** `value` with each of these strings put back as the reference it stood for. */
 function restoreRefs(value: unknown, placeholders: Map<string, ItemRef>): unknown {
@@ -532,12 +532,16 @@ export async function createProposal(
     // Set in mapRefs' callback, which TypeScript can't follow: typed so it isn't narrowed to null.
     let wrong = null as string | null;
     const substituted = mapRefs(item.input, (ref) => {
-      const n = (ref as { $item: unknown }).$item;
+      const { $item: n, $field: field, ...rest } = ref as { $item: unknown; $field?: unknown };
       const named = typeof n === "number" ? items[n] : undefined;
-      if (Object.keys(ref as object).length !== 1 || !Number.isInteger(n)) wrong ??= `a reference is { "$item": n } alone, n an earlier item's index (from 0)`;
+      if (Object.keys(rest).length || !Number.isInteger(n) || (field !== undefined && field !== "Name"))
+        wrong ??= `a reference is { "$item": n } alone, n an earlier item's index (from 0), or { "$item": n, "$field": "Name" } for the Name field of the table it creates`;
       else if (!named) wrong ??= `{ "$item": ${String(n)} } must name an earlier item: this one is { "$item": ${i} }, the first is { "$item": 0 }`;
       else if (!tools.find((t) => t.name === named.tool)?.creates) wrong ??= `{ "$item": ${String(n)} } names ${named.tool}, which creates nothing to name`;
-      return place({ $item: n as number });
+      // A new table's Name field is made with it (`FIELD_EFFECTS`), and named by its item.
+      else if (field !== undefined && named.tool !== "tables_create")
+        wrong ??= `{ "$item": ${String(n)}, "$field": "Name" } names ${named.tool}, which makes no table`;
+      return place({ $item: n as number, ...(field === undefined ? {} : { $field: "Name" as const }) });
     });
     if (wrong) return { error: `${at}: ${wrong}` };
     const given = tool.input.safeParse(substituted);
@@ -552,9 +556,11 @@ export async function createProposal(
     const byId = await itemFieldIds(db, walk, now, { item: { tool: tool.name, input: restoreRefs(given.data, placeholders) }, data: given.data }, place);
     // A reference the agent gave, read back in its own words.
     if ("error" in byId) {
-      // Longest first: `<nonce>1` is the start of `<nonce>12` and of `<nonce>1.Name`.
+      // Longest first: `<nonce>1` is the start of `<nonce>12` and of `<nonce>1_Name`.
       const placed = [...placeholders].sort(([a], [b]) => b.length - a.length);
-      return { error: `${at}: ${placed.reduce((text, [placeholder, ref]) => text.replaceAll(placeholder, () => `{ "$item": ${ref.$item} }`), byId.error)}` };
+      return {
+        error: `${at}: ${placed.reduce((text, [placeholder, ref]) => text.replaceAll(placeholder, () => `{ "$item": ${ref.$item}${ref.$field ? `, "$field": "${ref.$field}"` : ""} }`), byId.error)}`,
+      };
     }
     const kept = restoreRefs(byId.input, placeholders);
     // A reference stands only where its text was kept whole: an id, not inside another text, nor a field's name.

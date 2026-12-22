@@ -6,6 +6,7 @@ import { ownerContext } from "../runners/test-support.ts";
 import type { PluginDefinitions } from "./definitions.ts";
 import { type DraftPreview, previewDraft } from "./setup-draft.ts";
 import { setupItems } from "./setup.ts";
+import { workflowEffects } from "../workflows/model.ts";
 
 const HARNESS = "harness_1";
 const harnessOf = () => HARNESS;
@@ -211,7 +212,7 @@ test("a draft is capped as a proposal is: 64 KiB as JSON, and its items 60 and 6
   expect(problemsOf({ ...tables(MAX_ITEMS), tables: [...tables(MAX_ITEMS).tables.slice(1), { name: "P", primitive: true }] })).toEqual([
     { path: "draft", problem: `It makes ${MAX_ITEMS + 1} items: a setup makes at most ${MAX_ITEMS}. Split it` },
   ]);
-  expect(problemsOf({ business: "Acme" })).toEqual([{ path: "draft", problem: "It makes nothing: draft at least one table, agent or trigger" }]);
+  expect(problemsOf({ business: "Acme" })).toEqual([{ path: "draft", problem: "It makes nothing: draft at least one table, agent, trigger or workflow" }]);
 });
 
 test("names are matched as setupItems matches them: case aside, and a dot is no separator", () => {
@@ -255,4 +256,125 @@ test("a parent the setup can't make is a problem, never a throw", () => {
     expect.arrayContaining([{ path: "tools.0.name", problem: "A tool by URL isn't named catalog:…: rename it" }]),
   );
   expect(problemsOf(second)).toEqual([{ path: "tables.1.parent", problem: "Its parent “Billed” must be its first field referencing “Clients”" }]);
+});
+
+/** A weekly workflow: Research runs, its answer becomes a client (Name and Email), a Gmail draft, and a matter's stage update. */
+const workflow = {
+  name: "Weekly digest",
+  def: {
+    trigger: { type: "schedule", field: { id: "t", key: "weekly", type: "schedule", label: "Weekly", cron: "0 9 * * 1", timezone: "Europe/Paris" } },
+    steps: [
+      { id: "a", key: "research", type: "agent", name: "Research", agentId: "research", prompt: "Find this week's rulings." },
+      {
+        id: "c",
+        key: "client",
+        type: "data",
+        name: "Client",
+        action: "create-row",
+        tableId: "Clients",
+        inputs: [
+          { fieldId: "Name", source: { type: "output", nodeId: "a", name: "answer" } },
+          { fieldId: "email", source: { type: "value", value: "a@example.com" } },
+        ],
+      },
+      {
+        id: "m",
+        key: "mail",
+        type: "tool",
+        name: "Mail",
+        toolId: "catalog:gmail",
+        action: "create_draft",
+        inputs: [{ param: "body", source: { type: "output", nodeId: "a", name: "answer" } }],
+      },
+      {
+        id: "u",
+        key: "stage",
+        type: "data",
+        name: "Stage",
+        action: "update-row",
+        tableId: "Matters",
+        rowId: { type: "value", value: "row_1" },
+        inputs: [{ fieldId: "Stage", source: { type: "value", value: "closed" } }],
+      },
+    ],
+    edges: [
+      { from: "t", to: "a" },
+      { from: "a", to: "c" },
+      { from: "c", to: "m" },
+      { from: "m", to: "u" },
+    ],
+  },
+};
+const withWorkflow = (change: (w: typeof workflow) => void = () => {}) => {
+  const w = structuredClone(workflow);
+  change(w);
+  return { ...structuredClone(draft), workflows: [w] };
+};
+
+test("a workflow is saved after the agents and tools it uses, its names as references", () => {
+  const preview = ok(previewDraft(withWorkflow(), harnessOf));
+  const at = (tool: string, name?: string) =>
+    preview.items.findIndex((i) => i.tool === tool && (name === undefined || (i.input as { name?: string }).name === name));
+  const saved = preview.items.at(-1)!;
+  expect(saved.tool).toBe("workflows_save");
+  expect(at("workflows_save")).toBeGreaterThan(at("triggers_create"));
+  const def = (saved.input as { def: { trigger: unknown; steps: Record<string, unknown>[] } }).def;
+  expect(def.steps[0]).toMatchObject({ agentId: { $item: at("agents_create", "Research") } });
+  // A table's Name field is made with it: its item stands for it.
+  expect(def.steps[1]).toMatchObject({
+    tableId: { $item: at("tables_create", "Clients") },
+    inputs: [{ fieldId: { $item: at("tables_create", "Clients"), $field: "Name" } }, { fieldId: { $item: at("fields_create", "Email") } }],
+  });
+  expect(def.steps[2]).toMatchObject({ toolId: { $item: at("tools_add_from_catalog") } });
+  expect(def.steps[3]).toMatchObject({ tableId: { $item: at("tables_create", "Matters") }, inputs: [{ fieldId: { $item: at("fields_create", "Stage") } }] });
+  expect(saved.input).toMatchObject({ name: "Weekly digest", def: { trigger: workflow.def.trigger, edges: workflow.def.edges } });
+});
+
+test("a workflow's item has the classes its definition has", () => {
+  const preview = ok(previewDraft(withWorkflow(), harnessOf));
+  const saved = preview.items.filter((i) => i.tool === "workflows_save");
+  const kinds = new Set(consequencesOf(saved).map((c) => c.kind));
+  expect(kinds).toEqual(new Set(workflowEffects(workflow.def as never).map((e) => e.kind)));
+  expect(kinds).toEqual(new Set(["running", "access", "information", "loss"]));
+  expect(new Set(preview.consequences)).toEqual(new Set(consequencesOf(preview.items).map((c) => c.kind)));
+});
+
+test("a tool only a workflow uses is added for it", () => {
+  const d = withWorkflow();
+  d.agents[0]!.tools = [];
+  const preview = ok(previewDraft(d, harnessOf));
+  expect(preview.items.filter((i) => i.tool === "tools_add_from_catalog")).toEqual([{ tool: "tools_add_from_catalog", input: { catalogId: "gmail" } }]);
+});
+
+test("each agent, table, field, tool and action a workflow names that doesn't hold gives its problem, as does a definition the editor refuses", () => {
+  const at = "workflows.0.def";
+  expect(problemsOf(withWorkflow((w) => (w.def.steps[0]!.agentId = "Clerk")))).toEqual([
+    { path: `${at}.steps.0.agentId`, problem: "“Clerk” isn't one of the draft's agents" },
+  ]);
+  expect(
+    problemsOf(
+      withWorkflow(
+        (w) => (w.def.trigger = { type: "manual", field: { id: "t", key: "chat", type: "chat", label: "Ask", agentId: "Clerk", prompt: "" } } as never),
+      ),
+    ),
+  ).toEqual([{ path: `${at}.trigger.field.agentId`, problem: "“Clerk” isn't one of the draft's agents" }]);
+  expect(problemsOf(withWorkflow((w) => (w.def.steps[1]!.tableId = "Invoices")))).toEqual([
+    { path: `${at}.steps.1.tableId`, problem: "“Invoices” isn't one of the draft's tables" },
+  ]);
+  expect(problemsOf(withWorkflow((w) => ((w.def.steps[1]!.inputs![1] as { fieldId: string }).fieldId = "Phone")))).toEqual([
+    { path: `${at}.steps.1.inputs.1.fieldId`, problem: "“Phone” isn't a field of “Clients”" },
+  ]);
+  expect(problemsOf(withWorkflow((w) => (w.def.steps[2]!.toolId = "catalog:nope")))).toEqual([
+    { path: `${at}.steps.2.toolId`, problem: "“catalog:nope” isn't an entry of Dispand's catalog: call tools_catalog for their ids" },
+  ]);
+  expect(problemsOf(withWorkflow((w) => (w.def.steps[2]!.action = "send_message")))).toEqual([
+    { path: `${at}.steps.2.action`, problem: "“send_message” isn't one of the actions of “catalog:gmail”" },
+  ]);
+  expect(problemsOf(withWorkflow((w) => (w.def.steps[2]!.toolId = "Case law")))).toEqual([
+    { path: `${at}.steps.2.toolId`, problem: "A tool the setup adds by URL lists its actions only once it is added: add this step afterwards" },
+  ]);
+  const [bad] = problemsOf(withWorkflow((w) => (w.def.trigger.field.cron = "every monday")));
+  expect(bad?.path).toBe(at);
+  expect(problemsOf(withWorkflow((w) => w.def.edges.push({ from: "u", to: "gone" })))).toEqual([{ path: at, problem: expect.any(String) }]);
+  expect(problemsOf(withWorkflow((w) => w.def.edges.push({ from: "u", to: "a" })))).toEqual([{ path: at, problem: expect.any(String) }]);
 });

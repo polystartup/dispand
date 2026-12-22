@@ -119,6 +119,49 @@ test("an approved item creates a workflow and a second its next version, as its 
   expect(await s.tool("workflows_save", { name: "Direct", def: withAgent(s.agent.id) })).toMatchObject({ ok: false, error: expect.stringMatching(/approval/) });
 });
 
+test("a workflow names the tables and fields the same proposal makes, a new table's Name field too", async () => {
+  const s = await setup();
+  const def: unknown = {
+    trigger: { type: "manual", field: { id: "n_start", key: "start", type: "button", label: "Start" } },
+    steps: [
+      {
+        id: "n_add",
+        key: "add",
+        type: "data",
+        name: "Add",
+        action: "create-row",
+        tableId: { $item: 0 },
+        inputs: [
+          { fieldId: { $item: 0, $field: "Name" }, source: { type: "value", value: "Acme" } },
+          { fieldId: { $item: 1 }, source: { type: "value", value: "new" } },
+        ],
+      },
+    ],
+    edges: [{ from: "n_start", to: "n_add" }],
+  };
+  const made = await s.apply([
+    { tool: "tables_create", input: { name: "Clients" } },
+    { tool: "fields_create", input: { tableId: { $item: 0 }, name: "Status", type: "text" } },
+    { tool: "workflows_save", input: { name: "Add a client", def } },
+  ]);
+  expect(made.output.items, JSON.stringify(made)).toMatchObject([{ outcome: "made" }, { outcome: "made" }, { outcome: "made" }]);
+  const [table] = await call(router.tables.list, undefined, { context: s.context });
+  const { fields } = await call(router.tables.get, { id: table!.id }, { context: s.context });
+  const [workflow] = await call(router.workflows.list, undefined, { context: s.context });
+  const saved = await call(router.workflows.get, { id: workflow!.id }, { context: s.context });
+  expect(saved.def.steps[0]).toMatchObject({
+    tableId: table!.id,
+    inputs: [{ fieldId: fields.find((f) => f.name === "Name")!.id }, { fieldId: fields.find((f) => f.name === "Status")!.id }],
+  });
+  // Only a table's item has a Name field to name.
+  const refused = await s.propose([
+    { tool: "tables_create", input: { name: "Leads" } },
+    { tool: "fields_create", input: { tableId: { $item: 0 }, name: "Stage", type: "text" } },
+    { tool: "workflows_save", input: { name: "Wrong", def: JSON.parse(JSON.stringify(def).replace('"$item":0,"$field"', '"$item":1,"$field"')) } },
+  ]);
+  expect(refused).toMatchObject({ ok: false, error: expect.stringContaining("which makes no table") });
+});
+
 test("a broken definition and a bad schedule are refused as the editor refuses them, before anyone is asked", async () => {
   const s = await setup();
   const broken = { ...withAgent(s.agent.id), edges: [{ from: "n_agent", to: "n_gone" }] };
