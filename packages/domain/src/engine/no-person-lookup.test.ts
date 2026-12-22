@@ -467,6 +467,13 @@ const ALLOWED: [string, string, string, number, Kind][] = [
     "identity",
   ],
   [
+    "engine/session-starts.ts",
+    "SessionStarts.wait",
+    'await recordAudit(tx, { workspaceId: run.workspaceId, ownerId: run.ownerId, actor: { type: "job", runId: run.id }, agentId: run.agentId, jobId: run.id, resource: { type: "job", id: run.id }, action: "job.queued", details: { harnessId: first.harnessId, harnessName: h?.name ?? "" }, });',
+    1,
+    "identity",
+  ],
+  [
     "platform/call.ts",
     "auditEntry",
     'return { ownerId: job.ownerId, actor: { type: "job", runId: job.runId }, agentId: job.agentId, jobId: job.runId, action: "platform.call", resource: tool ? auditResource(tool, input, ok ? seen.output : undefined) : { type: "workspace", id: null }, result: ok ? "ok" : seen.failed ? "failed" : "refused", details: { ...(tool ? { tool: tool.name } : {}), ...(seen.tableId ? { tableId: seen.tableId } : {}), ...(seen.taken ? { proposalId: seen.taken.proposalId, item: seen.taken.index } : {}), ...(seen.asked ? { proposalId: seen.asked } : {}), ...(seen.reason ? { reason: seen.reason } : {}), ...(ok ? seen.details : {}) } };',

@@ -102,6 +102,7 @@ Under the list, **Sessions at once** sets how many sessions of each harness may 
 - Past the limit, Jobs wait their turn. None is dropped.
 - A session holds its place while it works. A chat gives it back between turns, while it waits for your next message or for an answer to a Question.
 - The queue serves a person who is waiting first, then Jobs that resume, then new starts, each in arrival order.
+- A Job of an agent set to **Match tags** waits on every harness its tags match while all are busy. The first of them to free a place takes it, if the Job can still run there. A harness whose runner is offline is tried once the runner reconnects.
 - Raising the limit starts queued work at once, and lets agents spend more. Lowering it stops nothing that is running.
 - A runner that is offline doesn't fail a start. The start is sent again when the runner reconnects.
 

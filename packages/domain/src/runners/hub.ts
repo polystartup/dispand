@@ -42,6 +42,8 @@ export type HeldSession = { id: string; received: number };
  * `hello` retries.
  */
 type CaughtUpHandler = (runnerId: string, sessions: HeldSession[], connection: string) => Promise<void>;
+/** A runner's subscription became usable (enrolled, or signed in again): work waiting on it may go. */
+type SubscribedHandler = (runnerId: string) => Promise<void>;
 
 /** A session's numbered input (protocol 43): its start, a chat message or an answer. */
 export type NumberedInput = Extract<ServerToRunner, { n: number }>;
@@ -180,6 +182,7 @@ export class RunnerHub {
   private closing = false;
   private handler: EventHandler = async () => {};
   private caughtUpHandler: CaughtUpHandler = async () => {};
+  private subscribedHandler: SubscribedHandler = async () => {};
   /** `request`s waiting for their reply, by request id. */
   private readonly waiting = new Map<string, Waiting>();
   /** Last-seen writes of ended connections, until they settle: `close()` waits for them. */
@@ -442,6 +445,10 @@ export class RunnerHub {
 
   onCaughtUp(handler: CaughtUpHandler): void {
     this.caughtUpHandler = handler;
+  }
+
+  onSubscribed(handler: SubscribedHandler): void {
+    this.subscribedHandler = handler;
   }
 
   isOnline(runnerId: string): boolean {
@@ -776,6 +783,7 @@ export class RunnerHub {
       ? { type: "subscription.enrolled", askId: msg.askId, enrollmentId }
       : { type: "subscription.enrolled", askId: msg.askId, error: "This enrollment code is unknown, used or expired. Start a new enrollment in Dispand." };
     if (conn.ws.readyState === WebSocket.OPEN) await this.write(conn.ws, reply);
+    if (enrollmentId) await this.subscribedHandler(conn.runnerId);
   }
 
   private async hello(conn: Connection, msg: Extract<RunnerToServer, { type: "hello" }>) {
@@ -815,7 +823,8 @@ export class RunnerHub {
   private async reply(conn: Connection, msg: Reply) {
     const w = this.waiting.get(msg.requestId);
     if (w?.runnerId !== conn.runnerId || w.type !== msg.type) {
-      if (!w && msg.type === "clis.replied" && msg.clis?.subscriptions) await reportedSubscriptions(this.db, conn.runnerId, msg.clis.subscriptions);
+      if (!w && msg.type === "clis.replied" && msg.clis?.subscriptions && (await reportedSubscriptions(this.db, conn.runnerId, msg.clis.subscriptions)))
+        await this.subscribedHandler(conn.runnerId);
       return;
     }
     // Serialize inventory writes with hello on this runner's drain loop, including across reconnects.
@@ -824,7 +833,7 @@ export class RunnerHub {
         .update(runners)
         .set({ clis: sharedClis(msg.clis) })
         .where(eq(runners.id, conn.runnerId));
-      await reportedSubscriptions(this.db, conn.runnerId, msg.clis.subscriptions ?? []);
+      if (await reportedSubscriptions(this.db, conn.runnerId, msg.clis.subscriptions ?? [])) await this.subscribedHandler(conn.runnerId);
     }
     w.resolve(msg);
   }

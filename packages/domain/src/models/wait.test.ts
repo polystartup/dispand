@@ -1,0 +1,171 @@
+import { call } from "@orpc/server";
+import { and, eq } from "drizzle-orm";
+import { expect, onTestFinished, test } from "vitest";
+import { agents, harnesses, runners, stepRuns, subscriptionEnrollments } from "../db/schema.ts";
+import { Engine } from "../engine/engine.ts";
+import { JOB_STEP } from "../engine/job-def.ts";
+import { FakeAdapter } from "../engine/test-support.ts";
+import { router } from "../rpc/router.ts";
+import { reportedSubscriptions } from "../runners/subscriptions.ts";
+import { asCli, ownerContext, personContext, runnerWithClis } from "../runners/test-support.ts";
+import { captureTelemetry } from "../telemetry/testing.ts";
+import type { ModelRule } from "./match.ts";
+
+// A "Match tags" step waiting while every connection it matches is taken (`SessionStarts.wait`, `slots.ts`): Mia enrolled
+// her Codex subscription on two runners, Codex A on the first and Codex B on the second, each taking one session at a
+// time. The agent's rule takes only her subscription.
+
+const IDENTITY = `sha256:${"a".repeat(64)}`;
+
+async function setup(rule: (ids: { a: string; b: string }) => Partial<ModelRule> = () => ({})) {
+  const context = await ownerContext();
+  await personContext(context, "mia", "member");
+  const codex = async (name: string, enrollmentId: string) => {
+    const { runnerId } = await runnerWithClis(context, `Runner ${name}`);
+    await context.db
+      .update(runners)
+      .set({ clis: { codex: { version: "0.169.0", signedIn: true } } })
+      .where(eq(runners.id, runnerId));
+    const h = asCli(await call(router.harnesses.create, { name: `Codex ${name}`, runnerId, kind: "codex", permissionMode: "default" }, { context }));
+    await context.db.update(harnesses).set({ maxWorking: 1 }).where(eq(harnesses.id, h.id));
+    await context.db
+      .insert(subscriptionEnrollments)
+      .values({ id: enrollmentId, workspaceId: context.workspaceId, runnerId, userId: "mia", harness: "codex", identity: IDENTITY });
+    return { ...h, runnerId };
+  };
+  const a = await codex("A", "enr_a");
+  const b = await codex("B", "enr_b");
+  const trigger = async (harnessId: string, modelRule: ModelRule | null) => {
+    const agent = await call(router.agents.create, { name: `Clerk ${modelRule ? "rule" : "fixed"}`, harnessId, systemPrompt: "Be brief." }, { context });
+    await context.db.update(agents).set({ modelRule }).where(eq(agents.id, agent.id));
+    return call(
+      router.triggers.create,
+      { agentId: agent.id, name: "Go", instructions: "Sort the mail.", config: { kind: "manual", placement: "button" } },
+      { context },
+    );
+  };
+  const tagged = await trigger(a.id, { v: 1, class: [], provider: ["openai"], billing: ["user"], harness: [], effort: null, ...rule({ a: a.id, b: b.id }) });
+  const adapter = new FakeAdapter(["runnerOnline"]);
+  const engine = new Engine(context.db, adapter, undefined, undefined, undefined, context.secrets);
+  onTestFinished(() => engine.stop());
+  const stepOf = async (runId: string) =>
+    (
+      await context.db
+        .select()
+        .from(stepRuns)
+        .where(and(eq(stepRuns.runId, runId), eq(stepRuns.nodeId, JOB_STEP)))
+    )[0]!;
+  /** A Job of the rule's agent (or of `of`), as far as it went. */
+  const job = async (of: { id: string; agentId: string } = tagged) => {
+    const cause = { kind: "user" as const, depth: 0 };
+    const runId = await context.db.transaction((tx) =>
+      engine.createJob(tx, { ownerId: "mia", agentId: of.agentId, triggerId: of.id, cause, firing: { type: "manual" } }),
+    );
+    await engine.continueRun(runId);
+    await engine.idle();
+    return runId;
+  };
+  let seq = 0;
+  /** Ends the Job's session with a result: its slot frees. */
+  const finish = async (runId: string) => {
+    const started = adapter.starts.find((s) => s.start.runKey.startsWith(`${runId}-`))!;
+    const step = await stepOf(runId);
+    await engine.onHarnessEvent(started.start.sessionId, { type: "result", text: "Done." }, { runnerId: step.runnerId!, seq: ++seq });
+    await engine.idle();
+  };
+  const startsOf = (runId: string) => adapter.starts.filter((s) => s.start.runKey.startsWith(`${runId}-`)).length;
+  return { context, a, b, trigger, adapter, engine, job, finish, stepOf, startsOf };
+}
+
+test("with both its harnesses busy, the rule step waits on both and the first to free a slot serves it", async () => {
+  const telemetry = await captureTelemetry();
+  onTestFinished(() => telemetry.stop());
+  const { a, b, job, finish, stepOf } = await setup();
+  const first = await job();
+  const second = await job();
+  expect((await stepOf(first)).harnessId).toBe(a.id);
+  expect((await stepOf(second)).harnessId).toBe(b.id);
+  const third = await job();
+  const waiting = await stepOf(third);
+  expect(waiting.queuedAt).not.toBeNull();
+  expect(waiting.matched).toBeNull();
+  expect(new Set(waiting.candidates!.map((c) => c.harnessId))).toEqual(new Set([a.id, b.id]));
+  await finish(second);
+  const served = await stepOf(third);
+  expect(served).toMatchObject({ status: "running", harnessId: b.id, candidates: null, queuedAt: null });
+  expect(served.matched).toEqual({ harnessId: b.id, model: null, effort: null, billing: "user" });
+  expect(served.placement).toMatchObject({ kind: "personal", enrollmentId: "enr_b" });
+  const waits = (await telemetry.metrics()).filter((m) => m.name === "dispand.harness.queue_wait").map((m) => m.attributes);
+  expect(waits).toContainEqual({ "dispand.queue.class": "person", "dispand.queue.rule": true });
+});
+
+test("on one harness, a rule step and a Fixed step are served in the order they queued", async () => {
+  const { a, trigger, job, finish, stepOf, startsOf } = await setup();
+  const fixed = await trigger(a.id, null);
+  const first = await job();
+  const second = await job();
+  const rule = await job();
+  const plain = await job(fixed);
+  expect((await stepOf(plain)).queuedAt).not.toBeNull();
+  await finish(first);
+  expect(startsOf(rule)).toBe(1);
+  expect(startsOf(plain)).toBe(0);
+  await finish(rule);
+  expect(startsOf(plain)).toBe(1);
+  await finish(second);
+  expect((await stepOf(plain)).harnessId).toBe(a.id);
+});
+
+test("a waiting step passes over a harness whose connection stopped being available, and takes the next one to free", async () => {
+  const { context, a, b, job, finish, stepOf, startsOf } = await setup();
+  const first = await job();
+  const second = await job();
+  const third = await job();
+  await context.db.update(subscriptionEnrollments).set({ signInNeeded: true }).where(eq(subscriptionEnrollments.id, "enr_a"));
+  await finish(first);
+  expect(startsOf(third)).toBe(0);
+  expect((await stepOf(third)).queuedAt).not.toBeNull();
+  await finish(second);
+  expect(await stepOf(third)).toMatchObject({ status: "running", harnessId: b.id });
+  expect((await stepOf(third)).harnessId).not.toBe(a.id);
+});
+
+test("two slots freed at once hand the waiting step one of them, once", async () => {
+  const { context, a, b, job, finish, stepOf, startsOf } = await setup();
+  const first = await job();
+  const second = await job();
+  const third = await job();
+  await Promise.all([finish(first), finish(second)]);
+  expect(startsOf(third)).toBe(1);
+  expect([a.id, b.id]).toContain((await stepOf(third)).harnessId);
+  const working = await context.db.select().from(stepRuns).where(eq(stepRuns.working, true));
+  expect(working.map((s) => s.runId)).toEqual([third]);
+});
+
+test("a step whose only harness is offline starts when its runner says hello, with no slot freed", async () => {
+  const { a, adapter, engine, job, stepOf, startsOf } = await setup(({ a }) => ({ harness: [a] }));
+  adapter.online = false;
+  const runId = await job();
+  expect(startsOf(runId)).toBe(0);
+  expect((await stepOf(runId)).queuedAt).not.toBeNull();
+  // Woken by another runner's hello: still waiting.
+  await engine.wakeWaiting({ runnerId: "run_other" });
+  adapter.online = true;
+  await engine.reconcile(a.runnerId, []);
+  await engine.idle();
+  expect(startsOf(runId)).toBe(1);
+  expect(await stepOf(runId)).toMatchObject({ status: "running", harnessId: a.id });
+});
+
+test("a step waiting on a subscription to sign in again starts once its runner reports it signed in", async () => {
+  const { context, a, engine, job, stepOf, startsOf } = await setup(({ a }) => ({ harness: [a] }));
+  await context.db.update(subscriptionEnrollments).set({ signInNeeded: true }).where(eq(subscriptionEnrollments.id, "enr_a"));
+  const runId = await job();
+  expect(startsOf(runId)).toBe(0);
+  expect((await stepOf(runId)).queuedAt).not.toBeNull();
+  expect(await reportedSubscriptions(context.db, a.runnerId, [{ harness: "codex", identity: IDENTITY, signInNeeded: false }])).toBe(true);
+  await engine.wakeWaiting({ runnerId: a.runnerId });
+  await engine.idle();
+  expect(startsOf(runId)).toBe(1);
+  expect((await stepOf(runId)).placement).toMatchObject({ kind: "personal", enrollmentId: "enr_a" });
+});
