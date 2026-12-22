@@ -82,5 +82,7 @@
   "decisionChangesWith": "Modifications demandées par {{name}} : {{feedback}}",
   "inboxTitle": "Relire un brouillon de réponse : {{subject}}",
   "inboxFrom": "{{agent}} · {{time}}",
-  "openDraft": "Ouvrir le brouillon"
+  "openDraft": "Ouvrir le brouillon",
+  "askedOther": "{{agent}} a demandé à {{name}} de relire ce brouillon.",
+  "someoneElse": "quelqu'un d'autre"
 }

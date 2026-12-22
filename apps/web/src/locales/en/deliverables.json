@@ -82,5 +82,7 @@
   "decisionChangesWith": "Changes requested by {{name}}: {{feedback}}",
   "inboxTitle": "Review a reply draft: {{subject}}",
   "inboxFrom": "{{agent}} · {{time}}",
-  "openDraft": "Open draft"
+  "openDraft": "Open draft",
+  "askedOther": "{{agent}} asked {{name}} to review this draft.",
+  "someoneElse": "someone else"
 }

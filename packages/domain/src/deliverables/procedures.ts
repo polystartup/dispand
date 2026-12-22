@@ -12,7 +12,7 @@ import { type InitialContext, notJob, signedInProcedure } from "../rpc/context.t
 import { inReadableRun } from "../workspace/access.ts";
 import { act, type Outcome, readDeliverable, saveDeliverable, sendDeliverable } from "./drafts.ts";
 import { mailboxOf } from "./mailbox.ts";
-import { DraftEdit } from "./model.ts";
+import { DraftEdit, editable } from "./model.ts";
 import { onLatest, reviewState, reviewsOf } from "./reviews.ts";
 import { deliverableView, refusalOf, told } from "./views.ts";
 
@@ -87,6 +87,8 @@ const ofRun = signedInProcedure
             subject: latest!.content?.subject ?? null,
             firstLines: latest!.content ? latest!.content.body.split("\n").slice(0, 3).join("\n").slice(0, 300) : null,
             review: review ?? null,
+            // Formatted, or with attachments: read here, sent from Gmail.
+            editable: d.state === "draft" && !!latest!.content && editable(latest!.content),
           };
         }),
       );
@@ -112,7 +114,14 @@ const get = signedInProcedure
         view.review?.addresseeId,
         ...view.versions.flatMap((v) => [v.userId, v.review?.by?.type === "user" ? v.review.by.userId : null]),
       ]);
-      return { ...view, signer: signer ? { name: names[signer] ?? null } : null, isSigner: signer === context.ownerId, names };
+      return {
+        ...view,
+        signer: signer ? { name: names[signer] ?? null } : null,
+        isSigner: signer === context.ownerId,
+        // Only the person asked answers: anyone else who reads the run sees whom it waits for.
+        isAddressee: view.review?.addresseeId === context.ownerId,
+        names,
+      };
     }),
   );
 

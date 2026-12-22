@@ -208,6 +208,15 @@ const asked = {
   message: "Please check the tone.",
 };
 
+test("someone the request isn't for reads whom it waits for, with no way to answer it", async () => {
+  rows({});
+  fake.deliverables.get.mockResolvedValue(draft({ review: asked, isAddressee: false }));
+  mount("dlv_1");
+  expect(await screen.findByText(/asked Ana to review this draft/)).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Mark reviewed" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Request changes" })).toBeNull();
+});
+
 test("the review answer waits on unsaved edits, then marks the version read, or sends feedback to the agent", async () => {
   rows({});
   fake.deliverables.get.mockResolvedValue(draft({ review: asked }));
@@ -320,6 +329,13 @@ test("with nobody signed in, it says nobody can send", async () => {
   fake.deliverables.get.mockResolvedValue(draft({ isSigner: false, signer: null }));
   mount("dlv_1");
   expect(await screen.findByText("Nobody can send from office@firm.example until the Gmail tool is signed in again.")).toBeTruthy();
+});
+
+test("a closed card says a formatted draft is sent from Gmail; an editable one says nothing of it", async () => {
+  rows({ id: "d1", editable: false }, { id: "d2", subject: "Plain" });
+  mount();
+  expect(within(await card()).getByText(/Send it from Gmail\./)).toBeTruthy();
+  expect(within(await card("Plain")).queryByText(/Send it from Gmail/)).toBeNull();
 });
 
 test("a formatted draft is read-only: reviewed here, sent from Gmail", async () => {

@@ -112,6 +112,12 @@ test("reviews › the agent drafts, saves and asks; its person answers on the la
   expect(await w.tool("deliverables_request_review", { id: w.id, version: 2 })).toMatchObject({ ok: false, error: expect.stringContaining("version 2") });
   const q = (await w.request())!;
   expect(q).toMatchObject({ status: "pending", kind: "question", addresseeId: w.owner.ownerId, payload: { kind: "confirm-outputs" } });
+  // The Inbox finds it marked as a draft's review, and the run's drafts name it: what "Open draft" follows.
+  const inbox = (await call(router.questions.list, { status: "pending" }, { context: w.owner })) as unknown as { id: string; draftReview?: true }[];
+  expect(inbox.find((i) => i.id === q.id)).toMatchObject({ draftReview: true });
+  expect(await call(router.deliverables.ofRun, { runId: w.runId }, { context: w.owner })).toMatchObject([
+    { id: w.id, version: 2, editable: true, review: { questionId: q.id, version: 2, state: "open" } },
+  ]);
 
   // The Inbox's generic answer can't answer it: only the draft, on the version read there.
   expect(await codeOf(call(router.questions.answer, { questionId: q.id, answer: { kind: "confirm-outputs", confirmed: true } }, { context: w.owner }))).toBe(
@@ -183,7 +189,8 @@ test("reviews › only the tool's signer saves and sends; a send closes the open
   const edit = { ...draft, cc: [], bcc: [], body: "Lea's." };
   expect(await codeOf(call(router.deliverables.save, { id: w.id, base: 1, edit }, { context: w.lea }))).toBe("FORBIDDEN");
   expect(await codeOf(call(router.deliverables.send, { id: w.id, version: 1 }, { context: w.lea }))).toBe("FORBIDDEN");
-  expect(await call(router.deliverables.get, { id: w.id }, { context: w.lea })).toMatchObject({ isSigner: false, signer: { name: "Ada" } });
+  expect(await call(router.deliverables.get, { id: w.id }, { context: w.lea })).toMatchObject({ isSigner: false, isAddressee: false, signer: { name: "Ada" } });
+  expect(await call(router.deliverables.get, { id: w.id }, { context: w.owner })).toMatchObject({ isAddressee: true });
   // Signed in again by Lea: hers to save and send now, and no longer Ada's.
   w.signer.id = "lea";
   expect(await codeOf(call(router.deliverables.save, { id: w.id, base: 1, edit }, { context: w.owner }))).toBe("FORBIDDEN");

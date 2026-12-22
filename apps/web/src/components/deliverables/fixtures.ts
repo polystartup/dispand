@@ -26,6 +26,7 @@ export const draft = (given: Partial<Draft> = {}): Draft => ({
   review: null,
   signer: { name: "Ana" },
   isSigner: true,
+  isAddressee: true,
   names: { user_ana: "Ana", user_mia: "Mia" },
   ...given,
 });
@@ -38,6 +39,7 @@ export const summary = (given: Partial<Summary> = {}): Summary => ({
   subject: "Re: Invoice 2026-114 overdue",
   firstLines: "Hello,\n\nThe invoice is on its way.",
   review: null,
+  editable: true,
   ...given,
 });
 

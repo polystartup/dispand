@@ -21,6 +21,7 @@ import { useSharing } from "../../lib/sharing.ts";
 import { StoppedWork } from "../chat/StoppedWork.tsx";
 import { ChatThread, turnActionKey, useConsultsQuestion } from "../chat/Thread.tsx";
 import { RunDrafts } from "../deliverables/DraftCard.tsx";
+import { useDraftParam } from "../../lib/draft-param.ts";
 import { useStored } from "@/lib/message";
 import type { ChatSession } from "../../lib/chat-sessions.tsx";
 import { useChatSessions } from "../../lib/chat-sessions-context.ts";
@@ -486,8 +487,7 @@ function AfterChat({
   // Shown failed in the open chat (only an active session watches its run): its person has seen it.
   useSeenFailure(!theirs && run?.run.status === "failed" ? run.run.id : null);
   const goesOn = !locked && canReopen(run);
-  // The draft the Inbox's "Open draft" asks to show open: read from the address, which any host of the chat has.
-  const draft = new URLSearchParams(location.search).get("draft") ?? undefined;
+  const draft = useDraftParam();
   return (
     <>
       {chatStep?.status === "failed" && (

@@ -7,6 +7,7 @@ import { z } from "zod";
 import { WhoReads } from "../components/assistant/Sharing.tsx";
 import { JobAudit } from "../components/audit/AuditList.tsx";
 import { RunDrafts } from "../components/deliverables/DraftCard.tsx";
+import { useDraftParam } from "../lib/draft-param.ts";
 import { RunConsults } from "../components/runs/RunConsults.tsx";
 import { JobSpend } from "../components/runs/JobSpend.tsx";
 import { RunFailure } from "../components/runs/RunFailure.tsx";
@@ -63,8 +64,7 @@ function RunPage() {
   const stored = useStored();
   const format = useFormat();
   const { runId } = Route.useParams();
-  // Read from the address, as the chat does (`ChatSessionHost`).
-  const draft = new URLSearchParams(location.search).get("draft") ?? undefined;
+  const draft = useDraftParam();
   const check = useQuery({
     ...orpc.runs.access.queryOptions({ input: { runId } }),
     retry: false,

@@ -60,6 +60,12 @@ function useStateLine(d: Summary): string {
 function DraftCard({ draft, agent, defaultOpen }: { draft: Summary; agent: string; defaultOpen: boolean }) {
   const { t } = useTranslation("deliverables");
   const [open, setOpen] = useState(defaultOpen);
+  // Asked again from the address (the Inbox's "Open draft" to a conversation already shown): it opens, as it renders.
+  const [asked, setAsked] = useState(defaultOpen);
+  if (asked !== defaultOpen) {
+    setAsked(defaultOpen);
+    if (defaultOpen) setOpen(true);
+  }
   const line = useStateLine(draft);
   const detail = useId();
   const opener = useRef<HTMLButtonElement>(null);
@@ -83,7 +89,10 @@ function DraftCard({ draft, agent, defaultOpen }: { draft: Summary; agent: strin
     <article aria-label={t("card", { subject: title })} className="rounded-3xl bg-paper p-4 shadow-card sm:p-6">
       <h3 className="break-words text-[15px] font-semibold">{title}</h3>
       {draft.firstLines && <p className="mt-1 line-clamp-3 break-words text-[14px] text-muted">{draft.firstLines}</p>}
-      <p className="mt-2 text-[13px] text-muted">{line}</p>
+      <p className="mt-2 text-[13px] text-muted">
+        {line}
+        {draft.state === "draft" && draft.firstLines !== null && !draft.editable && <> · {t("sendFromGmail")}</>}
+      </p>
       <div className="mt-3">
         <Button ref={opener} variant="secondary" aria-expanded={open} aria-controls={detail} onClick={() => setOpen((o) => !o)}>
           {open ? t("close") : t("open")}

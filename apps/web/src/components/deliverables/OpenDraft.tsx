@@ -300,38 +300,44 @@ function ReviewRequest({ d, agent, dirty }: { d: Draft; agent: string; dirty: bo
   const blocked = dirty || d.stale !== undefined || answer.isPending;
   return (
     <section aria-label={t("review")} className="flex flex-col gap-2 rounded-xl bg-surface p-3">
-      <p className="font-medium">{t("asked", { agent })}</p>
+      <p className="font-medium">
+        {d.isAddressee ? t("asked", { agent }) : t("askedOther", { agent, name: (review.addresseeId && d.names[review.addresseeId]) || t("someoneElse") })}
+      </p>
       {review.message && <p className="whitespace-pre-wrap break-words text-muted">{review.message}</p>}
       {review.version !== latest.version && <p className="text-muted">{t("newer", { version: latest.version, asked: review.version })}</p>}
-      <div className="flex flex-wrap items-center gap-2">
-        <Button
-          disabled={blocked}
-          aria-describedby={`${field}-hint`}
-          onClick={() => answer.mutate({ questionId: review.questionId, version: latest.version, decision: "reviewed" })}
-        >
-          {t("markReviewed")}
-        </Button>
-        <Button variant="secondary" disabled={blocked} aria-expanded={asking} onClick={() => setAsking((a) => !a)}>
-          {t("requestChanges")}
-        </Button>
-      </div>
-      <p id={`${field}-hint`} className="text-[13px] text-muted">
-        {dirty ? t("saveToAnswer") : t("reviewHint", { version: latest.version })}
-      </p>
-      {asking && (
-        <div className="flex flex-col gap-2">
-          <FormField label={t("whatChange")} htmlFor={`${field}-feedback`}>
-            <Textarea id={`${field}-feedback`} value={feedback} onChange={(e) => setFeedback(e.target.value)} maxLength={10_000} />
-          </FormField>
-          <div>
+      {d.isAddressee && (
+        <>
+          <div className="flex flex-wrap items-center gap-2">
             <Button
-              disabled={blocked || !feedback.trim()}
-              onClick={() => answer.mutate({ questionId: review.questionId, version: latest.version, decision: "changes", feedback })}
+              disabled={blocked}
+              aria-describedby={`${field}-hint`}
+              onClick={() => answer.mutate({ questionId: review.questionId, version: latest.version, decision: "reviewed" })}
             >
-              {t("sendFeedback", { agent })}
+              {t("markReviewed")}
+            </Button>
+            <Button variant="secondary" disabled={blocked} aria-expanded={asking} onClick={() => setAsking((a) => !a)}>
+              {t("requestChanges")}
             </Button>
           </div>
-        </div>
+          <p id={`${field}-hint`} className="text-[13px] text-muted">
+            {dirty ? t("saveToAnswer") : t("reviewHint", { version: latest.version })}
+          </p>
+          {asking && (
+            <div className="flex flex-col gap-2">
+              <FormField label={t("whatChange")} htmlFor={`${field}-feedback`}>
+                <Textarea id={`${field}-feedback`} value={feedback} onChange={(e) => setFeedback(e.target.value)} maxLength={10_000} />
+              </FormField>
+              <div>
+                <Button
+                  disabled={blocked || !feedback.trim()}
+                  onClick={() => answer.mutate({ questionId: review.questionId, version: latest.version, decision: "changes", feedback })}
+                >
+                  {t("sendFeedback", { agent })}
+                </Button>
+              </div>
+            </div>
+          )}
+        </>
       )}
       {answer.error && (
         <p role="alert" className="text-danger">
