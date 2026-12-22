@@ -15,8 +15,8 @@ import type { WorkflowDef } from "../workflows/model.ts";
 // reader through every procedure and tool that gives a run. One in no conversation is the workspace's; one of a
 // conversation, its person's.
 
-const CAUSES: Record<JobCause["kind"], true> = { user: true, schedule: true, event: true, poll: true, consult: true, stem: true, page: true };
-const FIRINGS: Record<RunTrigger["type"], true> = { manual: true, schedule: true, event: true, poll: true, consult: true, stem: true };
+const CAUSES: Record<JobCause["kind"], true> = { user: true, schedule: true, event: true, poll: true, webhook: true, consult: true, stem: true, page: true };
+const FIRINGS: Record<RunTrigger["type"], true> = { manual: true, schedule: true, event: true, poll: true, webhook: true, consult: true, stem: true };
 
 const SECRET = "Should the merger with the other firm go ahead?";
 
@@ -147,6 +147,17 @@ async function starts(s: Made) {
       changes,
       { kind: "poll", triggerId: changes, itemId: "item", depth: 0 },
       { type: "poll", triggerId: changes, itemId: "item", toolId: "tool", action: "list", outputs: {} },
+    ),
+  );
+  add(
+    "workspace",
+    "a webhook's delivery",
+    await s.fire(
+      "ana",
+      clerk.id,
+      changes,
+      { kind: "webhook", triggerId: changes, itemId: "key:1", depth: 0 },
+      { type: "webhook", triggerId: changes, itemId: "key:1", outputs: {} },
     ),
   );
   add("workspace", "a workflow's form", await s.startFlow({ type: "manual", field: { id: "n_go", key: "go", type: "button", label: "Go" } }));

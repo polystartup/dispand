@@ -32,7 +32,7 @@ import { annotate, meter, recordError, spanEvent, tracer } from "../telemetry/in
 import { fillLastPoll, itemsOf, MAX_ITEM_BYTES, nextToken, noPolls, type PollCaller } from "../tools/poll.ts";
 import { pollProblemText } from "../tools/pollable.ts";
 import { signInOf } from "../tools/catalog.ts";
-import { canonicalJson, JOB, type TriggerConfig } from "../triggers/model.ts";
+import { canonicalJson, JOB, takesItems, type TriggerConfig } from "../triggers/model.ts";
 import { latestFireBetween, nextFireAfter } from "../workflows/schedule.ts";
 import {
   type Allowed,
@@ -61,7 +61,7 @@ import { EngineError } from "./errors.ts";
 import { runIssues } from "./problems.ts";
 import { newRoot, ROOT_STOPPED } from "./roots.ts";
 import { lockAgents, lockRoot, lockTriggers } from "./step-rows.ts";
-import { eventOutputs, jobOutputs, pollOutputs } from "./job-def.ts";
+import { eventOutputs, jobOutputs, pollOutputs, webhookOutputs } from "./job-def.ts";
 import { staleReservationScopes, triggerHold } from "../spending/holds.ts";
 import { reconcileHeldJobLimits } from "../spending/job-items.ts";
 import { releaseStaleReservations } from "../spending/reservations.ts";
@@ -111,7 +111,7 @@ type Claims = { started: string[]; failed: number };
 async function skipped(
   tx: Tx,
   trigger: Pick<TriggerRow, "id" | "ownerId" | "agentId" | "name">,
-  firing: "schedule" | "event" | "poll",
+  firing: "schedule" | "event" | "poll" | "webhook",
   reason: Skipped,
   extra: { eventId?: string; items?: number } = {},
 ) {
@@ -167,7 +167,7 @@ function dueTimes(cron: string, timezone: string, since: Date, now: Date): { at:
 type Fired = { runId: string | null; result: "started" | "already" | "skipped-overlap" | "refused" | EventFireStatus };
 
 /** One fire in its own span, counted by kind and result, with how late it was claimed. */
-function fired(kind: "workflow" | "trigger" | "event" | "job" | "poll", at: Date, now: Date, work: () => Promise<Fired>): Promise<string | null> {
+function fired(kind: "workflow" | "trigger" | "event" | "job" | "poll" | "webhook", at: Date, now: Date, work: () => Promise<Fired>): Promise<string | null> {
   return traces.startActiveSpan(
     "scheduler.fire",
     { attributes: { "dispand.fire.kind": kind, "dispand.fire.scheduled_for": at.toISOString() } },
@@ -216,6 +216,7 @@ type EventRow = typeof events.$inferSelect;
 type TriggerRow = typeof triggers.$inferSelect;
 type ItemRow = typeof pollItems.$inferSelect;
 type PollConfig = Extract<TriggerConfig, { kind: "poll" }>;
+type WebhookConfig = Extract<TriggerConfig, { kind: "webhook" }>;
 /**
  * A poll claimed by a tick, whose calls are made once the claim commits: `lastPoll` and
  * `startedAt` are its walk's (the one under way, else this claim's), `token` the next page's.
@@ -887,22 +888,36 @@ export class Scheduler {
   }
 
   /**
-   * Decides deferred items of one locked poll trigger: refused when it is off, out of scope when
-   * its agent may no longer read its action (checked again before any Job), else a Job for each
-   * of the first `room`, the rest left deferred.
+   * Decides deferred items of one locked poll or webhook trigger: refused when it is off, out of
+   * scope when a poll's agent may no longer read its action (checked again before any Job), else a
+   * Job for each of the first `room`, the rest left deferred.
    */
   private async fireItems(tx: Tx, trigger: TriggerRow, items: ItemRow[], now: Date, room: number): Promise<string[]> {
     const ids = items.map((i) => i.id);
     if (ids.length === 0) return [];
-    if (!trigger.enabled || trigger.config.kind !== "poll") {
+    if (!trigger.enabled || !takesItems(trigger.config.kind)) {
       await tx
         .update(pollItems)
         .set({ status: "refused", message: stored("engine.poll.triggerOff") })
         .where(inArray(pollItems.id, ids));
-      await skipped(tx, trigger, "poll", "refused", { items: ids.length });
+      await skipped(tx, trigger, trigger.kind === "webhook" ? "webhook" : "poll", "refused", { items: ids.length });
       return [];
     }
     const config = trigger.config;
+    // A webhook's delivery reads nothing on the agent's behalf: what it was sent is all its Job is told.
+    if (config.kind === "webhook") {
+      const started: string[] = [];
+      for (const item of items.slice(0, room)) {
+        try {
+          const runId = await fired("webhook", item.firstSeen, now, () => tx.transaction((sp) => this.fireItem(sp, trigger, config, item, now)));
+          if (runId) started.push(runId);
+        } catch (err) {
+          logError("scheduler.fireItem failed", err);
+        }
+      }
+      return started;
+    }
+    if (config.kind !== "poll") return [];
     const problem = await pollProblemText(tx, trigger.agentId, config.toolId, config.action);
     if (problem) {
       await tx.update(pollItems).set({ status: "out-of-scope", message: problem }).where(inArray(pollItems.id, ids));
@@ -947,15 +962,23 @@ export class Scheduler {
   }
 
   /** One item's Job, its row `started` in the same savepoint; `refused` with the engine's reason. */
-  private async fireItem(tx: Tx, trigger: TriggerRow, config: PollConfig, item: ItemRow, now: Date): Promise<Fired> {
+  private async fireItem(tx: Tx, trigger: TriggerRow, config: PollConfig | WebhookConfig, item: ItemRow, now: Date): Promise<Fired> {
     try {
+      const { itemId } = item;
       const runId = await tx.transaction((sp) =>
         this.engine.createJob(sp, {
           ownerId: trigger.ownerId,
           agentId: trigger.agentId,
           triggerId: trigger.id,
-          cause: { kind: "poll", triggerId: trigger.id, itemId: item.itemId, depth: 0 },
-          firing: { type: "poll", triggerId: trigger.id, itemId: item.itemId, toolId: config.toolId, action: config.action, outputs: pollOutputs(item) },
+          ...(config.kind === "webhook"
+            ? {
+                cause: { kind: "webhook", triggerId: trigger.id, itemId, depth: 0 },
+                firing: { type: "webhook", triggerId: trigger.id, itemId, outputs: webhookOutputs(item) },
+              }
+            : {
+                cause: { kind: "poll", triggerId: trigger.id, itemId, depth: 0 },
+                firing: { type: "poll", triggerId: trigger.id, itemId, toolId: config.toolId, action: config.action, outputs: pollOutputs(item) },
+              }),
         }),
       );
       await tx.update(pollItems).set({ status: "started", runId, startedAt: now }).where(eq(pollItems.id, item.id));
@@ -966,7 +989,7 @@ export class Scheduler {
         .update(pollItems)
         .set({ status: "refused", message: stored(err.data.key, err.data.values) })
         .where(eq(pollItems.id, item.id));
-      await skipped(tx, trigger, "poll", "refused", { items: 1 });
+      await skipped(tx, trigger, config.kind, "refused", { items: 1 });
       return { runId: null, result: "refused" };
     }
   }
@@ -1121,16 +1144,15 @@ export class Scheduler {
     await markWaiting(tx, trigger, hold?.by[0]);
     if (hold) return 0;
     const hourAgo = new Date(now.getTime() - HOUR_MS);
-    const [recent] =
-      trigger.kind === "poll"
-        ? await tx
-            .select({ jobs: count() })
-            .from(pollItems)
-            .where(and(eq(pollItems.triggerId, trigger.id), gt(pollItems.startedAt, hourAgo)))
-        : await tx
-            .select({ jobs: count() })
-            .from(eventFires)
-            .where(and(eq(eventFires.triggerId, trigger.id), gt(eventFires.startedAt, hourAgo)));
+    const [recent] = takesItems(trigger.kind)
+      ? await tx
+          .select({ jobs: count() })
+          .from(pollItems)
+          .where(and(eq(pollItems.triggerId, trigger.id), gt(pollItems.startedAt, hourAgo)))
+      : await tx
+          .select({ jobs: count() })
+          .from(eventFires)
+          .where(and(eq(eventFires.triggerId, trigger.id), gt(eventFires.startedAt, hourAgo)));
     const left = Math.max(0, trigger.rateCap - recent!.jobs);
     if (left === 0 || trigger.concurrency !== "one-at-a-time") return left;
     const [active] = await tx

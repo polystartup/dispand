@@ -105,7 +105,8 @@
     "trigger": {
       "created": "Trigger created",
       "updated": "Trigger changed",
-      "deleted": "Trigger deleted"
+      "deleted": "Trigger deleted",
+      "urlReplaced": "Webhook URL replaced"
     },
     "page": {
       "renamed": "Page renamed",
@@ -164,6 +165,9 @@
       "resumed": "Paused work went on",
       "jobLimitReached": "Job reached its limit per Job",
       "jobLimitAnswered": "Limit per Job answered"
+    },
+    "webhook": {
+      "received": "Webhook delivery received"
     }
   },
   "resource": {
@@ -316,6 +320,7 @@
     "platform": "Dispand tool calls",
     "tool": "Tool actions",
     "poll": "Polls",
+    "webhook": "Webhook deliveries",
     "event": "Row changes",
     "memory": "Memory writes",
     "agent": "Agents",

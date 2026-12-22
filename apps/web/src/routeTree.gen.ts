@@ -26,6 +26,7 @@ import { Route as AppWorkRouteImport } from "./routes/_app.work";
 import { Route as ApiHealthRouteImport } from "./routes/api/health";
 import { Route as FilesIdRouteImport } from "./routes/files/$id";
 import { Route as McpIndexRouteImport } from "./routes/mcp/index";
+import { Route as HooksSecretRouteImport } from "./routes/hooks/$secret";
 import { Route as McpJobRouteImport } from "./routes/mcp/job";
 import { Route as OauthCallbackRouteImport } from "./routes/oauth/callback";
 import { Route as OauthMetadataRouteImport } from "./routes/oauth/metadata";
@@ -146,6 +147,11 @@ const FilesIdRoute = FilesIdRouteImport.update({
 const McpIndexRoute = McpIndexRouteImport.update({
   id: "/mcp/",
   path: "/mcp/",
+  getParentRoute: () => rootRouteImport,
+} as any);
+const HooksSecretRoute = HooksSecretRouteImport.update({
+  id: "/hooks/$secret",
+  path: "/hooks/$secret",
   getParentRoute: () => rootRouteImport,
 } as any);
 const McpJobRoute = McpJobRouteImport.update({
@@ -350,6 +356,7 @@ export interface FileRoutesByFullPath {
   "/work": typeof AppWorkRoute;
   "/api/health": typeof ApiHealthRoute;
   "/files/$id": typeof FilesIdRoute;
+  "/hooks/$secret": typeof HooksSecretRoute;
   "/mcp/job": typeof McpJobRoute;
   "/oauth/callback": typeof OauthCallbackRoute;
   "/oauth/metadata": typeof OauthMetadataRoute;
@@ -404,6 +411,7 @@ export interface FileRoutesByTo {
   "/work": typeof AppWorkRoute;
   "/api/health": typeof ApiHealthRoute;
   "/files/$id": typeof FilesIdRoute;
+  "/hooks/$secret": typeof HooksSecretRoute;
   "/mcp/job": typeof McpJobRoute;
   "/oauth/callback": typeof OauthCallbackRoute;
   "/oauth/metadata": typeof OauthMetadataRoute;
@@ -461,6 +469,7 @@ export interface FileRoutesById {
   "/_app/work": typeof AppWorkRoute;
   "/api/health": typeof ApiHealthRoute;
   "/files/$id": typeof FilesIdRoute;
+  "/hooks/$secret": typeof HooksSecretRoute;
   "/mcp/job": typeof McpJobRoute;
   "/oauth/callback": typeof OauthCallbackRoute;
   "/oauth/metadata": typeof OauthMetadataRoute;
@@ -519,6 +528,7 @@ export interface FileRouteTypes {
     | "/work"
     | "/api/health"
     | "/files/$id"
+    | "/hooks/$secret"
     | "/mcp/job"
     | "/oauth/callback"
     | "/oauth/metadata"
@@ -573,6 +583,7 @@ export interface FileRouteTypes {
     | "/work"
     | "/api/health"
     | "/files/$id"
+    | "/hooks/$secret"
     | "/mcp/job"
     | "/oauth/callback"
     | "/oauth/metadata"
@@ -629,6 +640,7 @@ export interface FileRouteTypes {
     | "/_app/work"
     | "/api/health"
     | "/files/$id"
+    | "/hooks/$secret"
     | "/mcp/job"
     | "/oauth/callback"
     | "/oauth/metadata"
@@ -678,6 +690,7 @@ export interface RootRouteChildren {
   SetupRoute: typeof SetupRoute;
   ApiHealthRoute: typeof ApiHealthRoute;
   FilesIdRoute: typeof FilesIdRoute;
+  HooksSecretRoute: typeof HooksSecretRoute;
   McpJobRoute: typeof McpJobRoute;
   OauthCallbackRoute: typeof OauthCallbackRoute;
   OauthMetadataRoute: typeof OauthMetadataRoute;
@@ -815,6 +828,13 @@ declare module "@tanstack/react-router" {
       path: "/mcp";
       fullPath: "/mcp/";
       preLoaderRoute: typeof McpIndexRouteImport;
+      parentRoute: typeof rootRouteImport;
+    };
+    "/hooks/$secret": {
+      id: "/hooks/$secret";
+      path: "/hooks/$secret";
+      fullPath: "/hooks/$secret";
+      preLoaderRoute: typeof HooksSecretRouteImport;
       parentRoute: typeof rootRouteImport;
     };
     "/mcp/job": {
@@ -1157,6 +1177,7 @@ const rootRouteChildren: RootRouteChildren = {
   SetupRoute: SetupRoute,
   ApiHealthRoute: ApiHealthRoute,
   FilesIdRoute: FilesIdRoute,
+  HooksSecretRoute: HooksSecretRoute,
   McpJobRoute: McpJobRoute,
   OauthCallbackRoute: OauthCallbackRoute,
   OauthMetadataRoute: OauthMetadataRoute,

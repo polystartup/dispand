@@ -309,7 +309,10 @@ const LISTED: Record<string, string[]> = {
   // Another table: a tool's row, held by its save.
   "tools/store.ts": ["lock ? no key update"],
   // A trigger's creation names its agent, holding nothing. A trigger's edit: its row first, then its waiting items through `lockFires`, then the row's write.
-  "triggers/procedures.ts": ["insert triggers", "lock triggers update", "lockFires", "update pollItems", "update triggers"],
+  // A webhook URL's replacement: its row, then its write.
+  "triggers/procedures.ts": ["insert triggers", "lock triggers update", "lock triggers update", "lockFires", "update pollItems", "update triggers"],
+  // A webhook's delivery: its trigger held from changing (`key share`), then its item inserted. A URL's new hash: the caller holds the row.
+  "triggers/webhooks.ts": ["lock triggers key share", "update triggers"],
   // A conversation shared or no longer: its own row, after its `lockRun`.
   "workflows/sharing.ts": ["update runs"],
   // A workspace's deletion: its agents, their triggers, its runs and their fires, through the order's helpers, then its rows.

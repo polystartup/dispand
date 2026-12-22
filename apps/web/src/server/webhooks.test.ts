@@ -1,0 +1,31 @@
+import { ownerContext } from "@dispand/domain/test-support";
+import { expect, test } from "vitest";
+import { admitAddress, handleWebhook, MAX_REQUESTS_PER_ADDRESS } from "./webhooks.ts";
+
+const post = (body: BodyInit, headers: Record<string, string> = {}) =>
+  new Request("http://localhost/hooks/x", { method: "POST", body, headers, duplex: "half" } as RequestInit);
+
+test("an unknown URL, a body past 256 KiB and one that isn't text are refused, without a word that tells them apart", async () => {
+  const { db } = await ownerContext();
+  const unknown = await handleWebhook(post("{}"), db, "A".repeat(43));
+  expect(unknown.status).toBe(404);
+  expect(await unknown.text()).toBe("");
+  expect((await handleWebhook(post("x".repeat(256 * 1024 + 1)), db, "A".repeat(43))).status).toBe(413);
+  expect((await handleWebhook(post(new Uint8Array([0xff, 0xfe, 0x00])), db, "A".repeat(43))).status).toBe(415);
+});
+
+test("one address gets 120 requests a minute, any URL; an IPv6 /64 is one address", () => {
+  const now = 1_000_000;
+  for (let i = 0; i < MAX_REQUESTS_PER_ADDRESS; i++) expect(admitAddress(`2001:db8::${i}`, now)).toBe(true);
+  expect(admitAddress("2001:db8::ffff", now)).toBe(false);
+  expect(admitAddress("192.0.2.1", now)).toBe(true);
+  expect(admitAddress("2001:db8::1", now + 60_000)).toBe(true);
+});
+
+test("past its minute's requests, an address gets 429 before its body is read", async () => {
+  const { db } = await ownerContext();
+  for (let i = 0; i < MAX_REQUESTS_PER_ADDRESS; i++) admitAddress("198.51.100.7");
+  const limited = await handleWebhook(post("{}", { "x-real-ip": "198.51.100.7" }), db, "A".repeat(43));
+  expect(limited.status).toBe(429);
+  expect(limited.headers.get("retry-after")).toBe("60");
+});

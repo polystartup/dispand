@@ -2210,7 +2210,11 @@ export class Engine {
       let changed = false;
       const scheduledFor = run.trigger.type === "schedule" ? new Date(run.trigger.scheduledFor) : run.createdAt;
       const outputs =
-        run.trigger.type === "event" || run.trigger.type === "poll" || run.trigger.type === "consult" || run.trigger.type === "stem"
+        run.trigger.type === "event" ||
+        run.trigger.type === "poll" ||
+        run.trigger.type === "webhook" ||
+        run.trigger.type === "consult" ||
+        run.trigger.type === "stem"
           ? run.trigger.outputs
           : undefined;
       for (const [i, action] of nextActions(def, steps, { scheduledFor, ...(outputs ? { outputs } : {}) }).entries()) {

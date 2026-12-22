@@ -502,6 +502,8 @@ export type RunTrigger =
   | { type: "event"; eventId: string; outputs: Record<string, string> }
   /** A poll trigger's new item, with the action that found it and what the trigger node gives the Job: the item. */
   | { type: "poll"; triggerId: string; itemId: string; toolId: string; action: string; outputs: Record<string, string> }
+  /** A webhook trigger's delivery (`triggers/webhooks.ts`), with what the trigger node gives the Job: what was sent. */
+  | { type: "webhook"; triggerId: string; itemId: string; outputs: Record<string, string> }
   /** Another Job's consult (`engine/consults.ts`): its question row, and what the trigger node gives the Job (the question, who asks). */
   | { type: "consult"; questionId: string; outputs: Record<string, string> }
   /** An update's conflicts the owner handed to Stem (`plugins/resolve.ts`), as the trigger node gives them to the Job. */
@@ -528,6 +530,8 @@ export type JobCause = (
   | { kind: "event"; eventId: string; jobId?: string; rootJobId?: string }
   /** A poll's new item: always the root of its chain. */
   | { kind: "poll"; triggerId: string; itemId: string }
+  /** A webhook's delivery: always the root of its chain. */
+  | { kind: "webhook"; triggerId: string; itemId: string }
   /** A consult: the asking Job's question row, and that Job. */
   | { kind: "consult"; questionId: string; jobId: string }
   /** The owner handed an update's conflicts to Stem. */
@@ -536,7 +540,7 @@ export type JobCause = (
   | { kind: "page"; pageId: string }
 ) & { depth: number };
 
-export const ROOT_KINDS = ["user", "chat", "schedule", "event", "poll"] as const;
+export const ROOT_KINDS = ["user", "chat", "schedule", "event", "poll", "webhook"] as const;
 export type RootKind = (typeof ROOT_KINDS)[number];
 export const ROOT_STATES = ["going", "paused", "stopped"] as const;
 export type RootState = (typeof ROOT_STATES)[number];
@@ -914,7 +918,7 @@ export const conversationReads = pgTable(
 
 export const SCHEDULE_FIRE_STATUSES = ["started", "skipped-overlap", "refused"] as const;
 export type ScheduleFireStatus = (typeof SCHEDULE_FIRE_STATUSES)[number];
-export const TRIGGER_KINDS = ["manual", "schedule", "primitive", "poll"] as const;
+export const TRIGGER_KINDS = ["manual", "schedule", "primitive", "poll", "webhook"] as const;
 export type TriggerKind = (typeof TRIGGER_KINDS)[number];
 export const TRIGGER_CONCURRENCIES = ["parallel", "one-at-a-time"] as const;
 export type TriggerConcurrency = (typeof TRIGGER_CONCURRENCIES)[number];
@@ -955,6 +959,10 @@ export const triggers = pgTable(
     pluginComponent: text("plugin_component"),
     upstream: jsonb("upstream").$type<Record<string, unknown>>(),
     overridden: jsonb("overridden").$type<string[]>().notNull().default([]),
+    // A webhook trigger's URL secret, as its SHA-256 (hex); null: no URL, it receives nothing. The secret itself is never kept.
+    webhookSecretHash: text("webhook_secret_hash").unique(),
+    // When its current URL was made.
+    webhookUrlAt: timestamp("webhook_url_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
@@ -1840,7 +1848,8 @@ export type PollItemStatus = (typeof POLL_ITEM_STATUSES)[number];
  * told). A deferred item (past the rate cap, or one at a time with a Job going) is tried again
  * each tick from this row, whatever later polls return. A started one whose Job failed
  * transiently before calling a tool or asking anything is deferred again (`retryPollItem`). One a
- * person dropped while a budget held it (`stopped`) starts no Job.
+ * person dropped while a budget held it (`stopped`) starts no Job. A webhook trigger's deliveries
+ * are its items too (`triggers/webhooks.ts`): the item id is the delivery's key, the content its body.
  */
 export const pollItems = pgTable(
   "poll_items",

@@ -13,7 +13,7 @@ const Request_ = z.object({ secret: Secret, machine: z.object({ name: Text, os: 
 const Collect = z.object({ secret: Secret });
 
 /** Reads at most `max` bytes of the body (chunked or not), or null once it has more. */
-async function readLimited(request: Request, max: number): Promise<string | null> {
+export async function readLimited(request: Request, max: number): Promise<string | null> {
   if (Number(request.headers.get("content-length") ?? 0) > max) return null;
   if (!request.body) return "";
   const reader = request.body.getReader();

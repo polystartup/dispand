@@ -19,6 +19,7 @@ const NAME = "a name or a description: cosmetic";
 const MOVED = "where it runs: a line of its own says it (`movedOf`)";
 const WORK = "when and how much it works";
 const LISTED = "when its actions were listed: what was listed is in";
+const CALLER = "who may call a webhook's URL: never told to a Job";
 const SIGN_IN = "the state of a sign-in, refreshed on its own: who signed it in is in (`signed_in_at`)";
 
 /** What of those tables the hash leaves out, with why. A new column fails until it is in one or the other. */
@@ -36,6 +37,7 @@ const LEFT_OUT: Partial<Record<keyof typeof schema, Record<string, string>>> = {
   triggers: {
     ...{ ownerId: ROW, kind: ROW, enabled: "its instructions are the chat's, on or off", name: NAME, concurrency: WORK, rateCap: WORK, nextFireAt: WORK },
     ...{ lastCheckedAt: WORK, pollCursor: WORK, pluginId: ROW, pluginComponent: ROW, upstream: ROW, overridden: ROW, createdAt: ROW, updatedAt: ROW },
+    ...{ webhookSecretHash: CALLER, webhookUrlAt: CALLER },
   },
   skillPackages: { workspaceId: ROW, ownerId: ROW, name: NAME, pluginId: ROW, builtIn: ROW, createdAt: ROW, updatedAt: ROW },
   plugins: {

@@ -64,6 +64,8 @@ export const AUDIT_ACTIONS = [
   "trigger.created",
   "trigger.updated",
   "trigger.deleted",
+  "trigger.urlReplaced",
+  "webhook.received",
   "page.renamed",
   "page.deleted",
   "page.used",

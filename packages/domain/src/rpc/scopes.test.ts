@@ -117,7 +117,7 @@ test("a procedure refuses a Job only through notJob, and these are the procedure
     .filter((p) => p.middlewares.includes(notJob))
     .map((p) => p.path)
     .sort();
-  // A person's own acts: their workspaces, invitations, profile and subscriptions with their use, what they send a chat, who reads it, the artifacts they let run, the chat they open on an agent, whether it was changed since they wrote to it, a conversation's setup card, their setups in their Inbox, and the owner's say over plugins and native CLI rules.
+  // A person's own acts: a webhook URL they are shown once, their workspaces, invitations, profile and subscriptions with their use, what they send a chat, who reads it, the artifacts they let run, the chat they open on an agent, whether it was changed since they wrote to it, a conversation's setup card, their setups in their Inbox, and the owner's say over plugins and native CLI rules.
   expect(refusing).toEqual([
     "agents.chat",
     "agents.cliRules",
@@ -166,6 +166,7 @@ test("a procedure refuses a Job only through notJob, and these are the procedure
     "tools.sendSetupStep",
     "tools.setupReadiness",
     "tools.tickSetupStep",
+    "triggers.replaceUrl",
     "workspace.acceptInvitation",
     "workspace.contacts",
     "workspace.invitation",

@@ -37,6 +37,19 @@ export function pollOutputs(item: { itemId: string; content: string }): Record<s
   return { item_id: item.itemId, item: item.content };
 }
 
+export const WEBHOOK_PROMPT = [
+  "The delivery that started this Job:",
+  "- Id: {{trigger.delivery_id}}",
+  "- Content type: {{trigger.content_type}}",
+  "- Body: {{trigger.body}}",
+].join("\n");
+
+/** A webhook trigger node's outputs for one delivery: its key, its content type and its body as sent. */
+export function webhookOutputs(item: { itemId: string; content: string }): Record<string, string> {
+  const { contentType, body } = JSON.parse(item.content) as { contentType: string; body: string };
+  return { delivery_id: item.itemId, content_type: contentType, body };
+}
+
 /** A primitive trigger node's outputs for one event: ids as they are, the rest as JSON. */
 export function eventOutputs(event: {
   tableId: string;
@@ -139,7 +152,9 @@ export function jobDef(input: {
       ? `${trigger.instructions}\n\n${config.tableId === JOB ? JOB_PROMPT : CHANGE_PROMPT}`
       : config.kind === "poll"
         ? `${trigger.instructions}\n\n${POLL_PROMPT}`
-        : trigger.instructions;
+        : config.kind === "webhook"
+          ? `${trigger.instructions}\n\n${WEBHOOK_PROMPT}`
+          : trigger.instructions;
   return {
     trigger:
       config.kind === "schedule"

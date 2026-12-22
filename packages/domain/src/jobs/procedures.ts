@@ -97,7 +97,7 @@ function jobView({ run: r, agentName }: JobRow, readable: Set<string>) {
 
 /** What made a Job, as its reader sees it: another Job by its id only when they can open that one (`readableIds`). */
 function causeView(cause: JobCause, readable: Set<string>) {
-  if (cause.kind === "poll") return { kind: cause.kind, triggerId: cause.triggerId, depth: cause.depth };
+  if (cause.kind === "poll" || cause.kind === "webhook") return { kind: cause.kind, triggerId: cause.triggerId, depth: cause.depth };
   if (cause.kind !== "event" && cause.kind !== "consult") return cause;
   // The question is the asking Job's: it goes with its id.
   if (cause.kind === "consult") return readable.has(cause.jobId) ? cause : { kind: cause.kind, depth: cause.depth };

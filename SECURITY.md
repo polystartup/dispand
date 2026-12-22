@@ -210,6 +210,15 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   [`strict-permissions.test.ts`](packages/domain/src/agents/strict-permissions.test.ts): "with strict permissions, enabling an action again makes the tool's Always ask, and narrows the sessions already running".
 - **A poll is never a way around action approvals or an agent's tools.**
   [`pollable.test.ts`](packages/domain/src/tools/pollable.test.ts): "an action an agent must ask before using is never polled, whatever the owner allowed".
+- **A webhook URL starts only its own trigger's Job, as text, and is shown once.** `/hooks/<secret>` is public by design: its
+  secret (32 random bytes) is kept as its SHA-256, compared in constant time, never logged, traced or shown again; a person
+  makes or replaces it, never a Job. The body is outside text in a data block, as a polled item is, and picks no agent, tool or
+  setting. An unknown, wrong or disabled URL gets the same 404; the body is capped at 256 KiB before it is read, an address
+  at 120 requests a minute, a trigger at 100 deliveries waiting; Jobs follow the trigger's hourly cap and budgets.
+  [`webhooks.test.ts`](packages/domain/src/triggers/webhooks.test.ts): "an unknown, malformed, replaced or disabled URL is not found, and stores nothing",
+  "a repeated delivery, by its id, starts no second Job, even once its first was started; without an id each one does",
+  "past the waiting limit a delivery is refused; past the hour's cap they wait their turn";
+  [`apps/web/src/server/webhooks.test.ts`](apps/web/src/server/webhooks.test.ts): "an unknown URL, a body past 256 KiB and one that isn't text are refused, without a word that tells them apart".
 - **Memory steers the agents that work on data, never one that configures until a person accepts it.**
   [`read.test.ts`](packages/domain/src/memory/read.test.ts): "a Job that configures never gets, in its prompt, an entry an agent without configure wrote, until a person accepts it".
 - **A person's private memory with an agent is read by their conversations with it that aren't shared, and by them alone.** Such a conversation

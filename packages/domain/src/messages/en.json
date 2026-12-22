@@ -440,7 +440,8 @@
       "noFields": "A Job has no fields.",
       "argumentsTooLarge": "The arguments are larger than 16 KiB.",
       "pollSource": "A poll names one server or one catalog entry, not both."
-    }
+    },
+    "notWebhook": "Only a Webhook trigger has a URL."
   },
   "workflows": {
     "notFound": "This workflow doesn't exist.",

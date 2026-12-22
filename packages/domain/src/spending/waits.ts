@@ -6,6 +6,7 @@ import { stored } from "../messages/index.ts";
 import { byOf, type HeldBy, heldByMark, lastPaused } from "./audit.ts";
 import { heldBy } from "./holds.ts";
 import { budgetOf } from "./items.ts";
+import { takesItems } from "../triggers/model.ts";
 import { lockedZone } from "./periods.ts";
 import { type Applying, noRoom, periodState, type Subject } from "./scopes.ts";
 
@@ -41,7 +42,7 @@ type By = Exclude<HeldBy, { scope: "job" }>;
  * drop, read the holder each names (`itemHeldBy`).
  */
 export async function markWaiting(tx: Tx, trigger: { id: string; kind: string }, holder: Applying | undefined): Promise<void> {
-  const table = trigger.kind === "poll" ? pollItems : eventFires;
+  const table = takesItems(trigger.kind) ? pollItems : eventFires;
   const by = holder && byOf(holder);
   const flips = and(
     eq(table.triggerId, trigger.id),

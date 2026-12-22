@@ -219,7 +219,9 @@
       "schedule": "Planification",
       "schedulePaused": "Planification · En pause",
       "scheduleNext": "Planification · Prochaine : {{when}} ({{timezone}})",
-      "waitingForBudget": "En attente d’un budget"
+      "waitingForBudget": "En attente d’un budget",
+      "webhook": "Webhook",
+      "webhookPaused": "Webhook · En pause"
     },
     "fire": {
       "started": "lancé",
