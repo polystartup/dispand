@@ -11,7 +11,7 @@ Adding a runner has two parts: you set up a machine, then you pair it with your 
 
 You need a Linux machine you control and can open an SSH or console session on. Each setup target below installs the same container image, `ghcr.io/polystartup/dispand-runner`. It starts on `latest`. When you pair the runner, Dispand names the image built from its own commit: if the runner then shows as outdated, its card in **Harnesses**, then **Runners**, gives the command that moves it to that image. See [Update a runner](update.md). To pin an image from the start, see [Any Linux VM](linux-vm.md#choose-the-runner-image).
 
-On a Mac, [Add a runner on a Mac](add-a-runner-on-a-mac.md) makes the machine and pairs it with one command.
+On a Mac, [Add a runner on a Mac](add-a-runner-on-a-mac.md) makes the machine and pairs it with one command. On Linux, [Add a runner on Linux](add-a-runner-on-linux.md) does the same on the machine itself or in a VM.
 
 ## Steps
 

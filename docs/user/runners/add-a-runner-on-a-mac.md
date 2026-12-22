@@ -21,7 +21,8 @@ workspace to approve the runner.
    and type its API key. The key stays hidden while you type, and Ctrl-U clears it. It
    goes to the runner in the VM, not to Dispand. Type `none` to set it later.
 
-The runner then appears online in Dispand.
+The command then waits for the runner's sandbox self-test. When it passes on gVisor, the
+runner appears online in Dispand. If it fails, the command stops the runner and says so.
 
 To add a second runner, run the command again with `--name` and another VM name. If a
 VM of that name already exists, the command stops and tells you how to remove it.

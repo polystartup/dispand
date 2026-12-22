@@ -1,20 +1,20 @@
 ---
 title: Any Linux VM
-description: Set up a runner on any Debian or Ubuntu VM with cloud-init.sh, as cloud user data or by hand, then pair it.
+description: Set up a runner on any Debian, Ubuntu or Fedora VM with cloud-init.sh, as cloud user data or by hand, then pair it.
 sidebar:
   order: 3
 ---
 
-This is the base setup that most other targets reuse. A Debian or Ubuntu machine (amd64 or arm64) runs `cloud-init.sh`, which installs Docker and gVisor and starts the runner as a container named `dispand-runner`. Use it on any cloud that runs cloud-init, on a VM you host yourself, or on a machine you reach over SSH.
+This is the base setup that most other targets reuse. A Debian, Ubuntu or Fedora machine (amd64 or arm64) runs `cloud-init.sh`, which installs Docker and gVisor and starts the runner as a container named `dispand-runner`. Use it on any cloud that runs cloud-init, on a VM you host yourself, or on a machine you reach over SSH.
 
 Open the account menu, then **Harnesses**, then the **Runners** tab, and choose **Add runner** (see [Add a runner](add.md)). Under **1. Set up a machine**, pick **Any Linux VM**.
 
 ## What the script does
 
-`cloud-init.sh` must run as root on Debian or Ubuntu. It refuses to run as another user or on another distribution. It:
+`cloud-init.sh` must run as root on Debian, Ubuntu or Fedora. It refuses to run as another user or on another distribution. It:
 
-1. Installs Docker from Docker's official repository, unless `docker` is already on the machine.
-2. Installs gVisor (`runsc`) from gVisor's official repository, unless `runsc` is already there, and registers it with Docker.
+1. Installs Docker, unless `docker` is already on the machine: from Docker's official repository.
+2. Installs gVisor (`runsc`), unless `runsc` is already there: from gVisor's official repository on Debian and Ubuntu, gVisor's release, checked against its published checksum, on Fedora. It registers gVisor with Docker by adding its runtime to `/etc/docker/daemon.json` and keeps every other setting there. A copy of the file is saved first, as `daemon.json.<date and time>.bak` next to it. Docker reloads its settings without restarting, so running containers keep running.
 3. Starts the supervisor as the `dispand-runner` container with `--restart always`. Its state (pairing, CLI logins, model keys) is the `dispand-runner` Docker volume.
 4. Prints the pair command.
 
@@ -79,6 +79,6 @@ Then delete the runner in Dispand (see [Manage runners](manage.md)).
 
 ## Errors you may meet
 
-- `cloud-init.sh: run it as root` or `cloud-init.sh: Debian or Ubuntu only, not <id>`: run the script as root, on Debian or Ubuntu.
+- `cloud-init.sh: run it as root` or `cloud-init.sh: Debian, Ubuntu or Fedora only, not <id>`: run the script as root, on Debian, Ubuntu or Fedora.
 - The pair command's code expires before you approve it: see [When pairing fails](add.md#when-pairing-fails).
 - The runner never comes online: see [Troubleshooting runners](troubleshooting.md).

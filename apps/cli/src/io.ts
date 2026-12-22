@@ -1,5 +1,6 @@
 // What the commands do to the machine and the person: `io` is the real one, tests pass fakes.
 import { spawn } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { platform } from "node:os";
 import { createInterface } from "node:readline/promises";
 import { hiddenInput } from "./hidden.ts";
@@ -10,6 +11,8 @@ export type Io = {
   /** Starts a command that outlives this one (the VM). */
   start(file: string, args: string[]): void;
   has(file: string): Promise<boolean>;
+  /** A text file of this machine, or undefined when it can't be read. */
+  read(path: string): string | undefined;
   ask(question: string): Promise<string>;
   askHidden(question: string): Promise<string>;
   /** Opens `url` in the browser; false when no browser could be started (SSH, no display). */
@@ -44,6 +47,13 @@ export const io: Io = {
     new Promise((resolve) => {
       spawn("sh", ["-c", 'command -v "$1" >/dev/null', "sh", file], { stdio: "ignore" }).on("close", (code) => resolve(code === 0));
     }),
+  read: (path) => {
+    try {
+      return readFileSync(path, "utf8");
+    } catch {
+      return undefined;
+    }
+  },
   ask: async (question) => {
     const rl = createInterface({ input: process.stdin, output: process.stdout });
     try {

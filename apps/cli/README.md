@@ -15,22 +15,28 @@ sign-in link instead of opening the browser. See [Try Dispand on your computer](
 npx dispand runner
 ```
 
-adds a runner on this Mac: a VM that runs Dispand's agents in its sandbox. It:
+adds a runner on this Mac or Linux machine: a VM, or on Linux the machine's own Docker, that runs
+Dispand's agents in its gVisor sandbox. It:
 
-1. picks the VM tool: [Tart](https://tart.run) on Apple silicon (recommended) or
-   [Multipass](https://canonical.com/multipass), and installs it with Homebrew if it is missing;
-2. makes an Ubuntu VM and runs the runner's [`cloud-init.sh`](../../deploy/runner/cloud-init.sh) in
-   it (Docker, gVisor and the runner container);
+1. picks where it goes: on a Mac, [Tart](https://tart.run) on Apple silicon (recommended) or
+   [Multipass](https://canonical.com/multipass), installed with Homebrew if missing; on Linux, this
+   machine (Docker with gVisor, recommended: it lists what it will install or change, and asks before
+   anything runs as root) or Multipass, installed with snap if missing;
+2. makes an Ubuntu VM (or uses this machine) and runs the runner's
+   [`cloud-init.sh`](../../deploy/runner/cloud-init.sh) there (Docker, gVisor and the runner container);
 3. pairs the runner: it opens Dispand's approval page in your browser, where a manager of the
    workspace checks the code and the machine and approves it;
 4. asks for the provider key its workers use (Anthropic or OpenAI, typed hidden: Ctrl-U clears what you typed), hands it to the
-   runner inside the VM, never through Dispand, and restarts the runner.
+   runner directly, never through Dispand, and restarts the runner.
 
 Options: `--server <your Dispand's address>` (`https://`; else it asks), `--name <VM name>` (default
 `dispand-runner`; another name for a second runner: an existing VM of that name stops it). If a step
 after the approval stops, the runner stays paired and it prints the commands that finish it. It needs Node.js 26 or later.
 
-On Linux, Windows or a cloud, follow [`deploy/runner/README.md`](../../deploy/runner/README.md) for now.
+It then waits for the runner's sandbox self-test, which must pass on gVisor. On Linux, see
+[Add a runner on Linux](../../docs/user/runners/add-a-runner-on-linux.md) for the systems it runs on.
+
+On Windows or a cloud, follow [`deploy/runner/README.md`](../../deploy/runner/README.md) for now.
 
 ```sh
 npx dispand self-host
