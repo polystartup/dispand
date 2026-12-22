@@ -281,6 +281,9 @@ async function attach(
         .where(and(inArray(toolsTable.id, effective), eq(toolsTable.workspaceId, workspaceId), eq(toolsTable.kind, "runner")))
         .orderBy(asc(toolsTable.name))
     : [];
+  // Matched, its Jobs can still run its runner's tools only on one runner: they must share it.
+  const elsewhere = harnessRunnerId === undefined && runnerTools.find((t) => t.runnerId !== runnerTools[0]!.runnerId);
+  if (elsewhere) throw new ORPCError("BAD_REQUEST", message("agent.runnerElsewhere", { tool: elsewhere.name }));
   for (const tool of harnessRunnerId === undefined ? [] : runnerTools) {
     if (harnessRunnerId === null) throw new ORPCError("BAD_REQUEST", message("agent.runnerNeedsCli", { tool: tool.name }));
     if (tool.runnerId !== harnessRunnerId) throw new ORPCError("BAD_REQUEST", message("agent.runnerElsewhere", { tool: tool.name }));
@@ -421,6 +424,8 @@ const create = memberProcedure.input(AgentFields).handler(async ({ input, contex
     });
     await consults(tx, row!.workspaceId, row!.id, entries);
     await escalations(tx, row!.workspaceId, row!.id, people);
+    // A rule it is made with says who chose it, as a later change of it does.
+    if (row!.modelRule) await recordAgentUpdated(tx, calledBy(context), row!.id, ruleChange(row!.modelRule));
     // As saved: its row and its tables, read together.
     const [saved] = await agentsWithTables(tx).where(eq(agentsTable.id, row!.id));
     return saved!;

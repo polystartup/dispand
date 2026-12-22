@@ -111,7 +111,11 @@ test("a Fixed agent's Jobs are as before: no rule in the snapshot, nothing match
 
 test("an agent saves and clears its rule, refuses an empty one, and its Audit row counts the tags, never names them", async () => {
   const { context, codex, api } = await setup();
-  const agent = await call(router.agents.create, { name: "Scout", harnessId: codex.id, systemPrompt: "", skillPackageIds: [], toolIds: [] }, { context });
+  const agent = await call(
+    router.agents.create,
+    { name: "Scout", harnessId: codex.id, systemPrompt: "", skillPackageIds: [], toolIds: [], modelRule: rule({ provider: ["openai"] }) },
+    { context },
+  );
   const fields = { id: agent.id, name: "Scout", harnessId: codex.id, systemPrompt: "", skillPackageIds: [], toolIds: [] };
   const tagged = rule({ class: ["frontier", "standard"], billing: ["user"], harness: [api.id] });
   expect((await call(router.agents.update, { ...fields, modelRule: tagged }, { context })).modelRule).toEqual(tagged);
@@ -122,8 +126,10 @@ test("an agent saves and clears its rule, refuses an empty one, and its Audit ro
   const rows = await context.db
     .select({ details: audit.details })
     .from(audit)
-    .where(and(eq(audit.action, "agent.updated"), eq(audit.resourceId, agent.id)));
+    .where(and(eq(audit.action, "agent.updated"), eq(audit.resourceId, agent.id)))
+    .orderBy(audit.at);
   expect(rows.map((r) => r.details)).toEqual([
+    expect.objectContaining({ modelMode: "tags", classTags: 0, providerTags: 1, billingTags: 0, harnessTags: 0 }),
     expect.objectContaining({ modelMode: "tags", classTags: 2, providerTags: 0, billingTags: 1, harnessTags: 1 }),
     expect.not.objectContaining({ modelMode: expect.anything() }),
     expect.objectContaining({ modelMode: "fixed" }),
