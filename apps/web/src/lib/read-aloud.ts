@@ -1,5 +1,9 @@
 import type { AssistantRuntime, SpeechSynthesisAdapter } from "@assistant-ui/react";
 import type { i18n as I18n } from "i18next";
+import type { Nodes } from "mdast";
+import { fromMarkdown } from "mdast-util-from-markdown";
+import { gfmFromMarkdown } from "mdast-util-gfm";
+import { gfm } from "micromark-extension-gfm";
 import { useEffect } from "react";
 import { allowsOnline } from "./voice-choice.ts";
 
@@ -13,28 +17,43 @@ import { allowsOnline } from "./voice-choice.ts";
 
 /** The words of a message's Markdown as a person would read them; `code` stands for a code block. */
 export function spokenText(markdown: string, code: string): string {
-  return (
-    markdown
-      .replace(/^[ \t]{0,3}(```|~~~)[^\n]*\n[\s\S]*?(^[ \t]{0,3}\1[ \t]*$|(?![\s\S]))/gm, `\n${code}\n`)
-      .replace(/<details[\s\S]*?<\/details>/gi, "")
-      // An HTML block, which the message shows nothing of (AgentText skips HTML), up to the next blank line.
-      .replace(
-        /^[ \t]{0,3}(<!--|<\/?(address|article|aside|blockquote|details|div|dl|figure|footer|form|h[1-6]|header|hr|nav|ol|p|pre|section|summary|table|ul|script|style)(?=[\s/>]|$))[\s\S]*?(?=\n[ \t]*\n|(?![\s\S]))/gim,
-        "",
-      )
-      .replace(/<[^>]+>/g, "")
-      .replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1")
-      .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
-      .replace(/`([^`]*)`/g, "$1")
-      .replace(/https?:\/\/\S+/g, "")
-      .replace(/^[ \t]{0,3}(#{1,6}|>|[-*+]|\d+[.)])[ \t]+/gm, "")
-      .replace(/(\*\*|__|\*|_|~~)(?=\S)([\s\S]*?\S)\1/g, "$2")
-      .replace(/^[ \t]*([-*_][ \t]*){3,}$/gm, "")
-      .replace(/\|/g, " ")
-      .replace(/[ \t]+/g, " ")
-      .replace(/\n{3,}/g, "\n\n")
-      .trim()
-  );
+  // The parser AgentText renders with (GFM), so what is read is what is shown: HTML is skipped there too.
+  const tree = fromMarkdown(markdown, { extensions: [gfm()], mdastExtensions: [gfmFromMarkdown()] });
+  return words(tree, code)
+    .replace(/[ \t]+/g, " ")
+    .replace(/ *\n */g, "\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
+function words(node: Nodes, code: string): string {
+  switch (node.type) {
+    case "code":
+      return `\n\n${code}\n\n`;
+    case "html":
+    case "thematicBreak":
+    case "definition":
+    case "footnoteDefinition":
+    case "footnoteReference":
+      return "";
+    case "text":
+    case "inlineCode":
+      return node.value;
+    case "image":
+      return node.alt ?? "";
+    case "break":
+      return "\n";
+    case "link": {
+      // A bare address (an autolink, `www.…` included) is noise to a listener; a link's own words are read.
+      const label = node.children.map((n) => words(n, code)).join("");
+      return label && node.url.endsWith(label) ? "" : label;
+    }
+  }
+  if (!("children" in node)) return "";
+  const parts = node.children.map((n: Nodes) => words(n, code));
+  if (node.type === "tableRow") return `${parts.join(" ")}\n`;
+  // Blocks apart, so the voice pauses between them; the words inside a block run on.
+  return ["root", "blockquote", "list", "listItem", "table"].includes(node.type) ? parts.join("\n\n") : parts.join("");
 }
 
 const MARKS = {
