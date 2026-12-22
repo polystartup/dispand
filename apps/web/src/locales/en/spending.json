@@ -275,7 +275,7 @@
     "unpriced_one": "{{count}} call without a price, at the highest rates",
     "unpriced_other": "{{count}} calls without a price, at the highest rates",
     "nothing": "No use in these dates.",
-    "nothingCounted": "Nothing counted toward budgets in these dates. Personal subscriptions' use is under Subscription usage.",
+    "nothingCounted": "Nothing counted toward budgets in these dates. Personal subscriptions aren't included.",
     "reading": "Reading usage…"
   },
   "shares": {

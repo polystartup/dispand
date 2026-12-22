@@ -113,8 +113,8 @@ test("a person reads their own subscription's limits, tokens and value under You
   await page.setViewportSize({ width: 1024, height: 900 });
   await page.goto("/settings/spending#spending-subscriptions");
   await hydrated(page);
-  // Above, the workspace's usage counted none of it, and says where it is rather than that nothing was used.
-  await expect(page.getByText("Nothing counted toward budgets in these dates. Personal subscriptions' use is under Subscription usage.")).toBeVisible();
+  // Above, the workspace's usage counted none of it, and says so rather than that nothing was used.
+  await expect(page.getByText("Nothing counted toward budgets in these dates. Personal subscriptions aren't included.")).toBeVisible();
   const shares = page.getByRole("table", { name: "Subscription usage by person" });
   await expect(shares.getByRole("row").nth(1)).toContainText("All subscriptions");
   await expect(shares.getByRole("button", { name: /\(you\)/ })).toBeVisible();

@@ -589,7 +589,7 @@ test("Usage › only personal subscriptions' use in these dates: it counted noth
   fake.spending.usage.mockResolvedValue(usageOf({ rows: [usageRow({ credential: "personal", costMicros: 0, inputTokens: 1_000_000 })] }));
   open(spendingOf({ timeZone: "UTC" }), "member");
   const u = await usage();
-  expect(await within(u).findByText("Nothing counted toward budgets in these dates. Personal subscriptions' use is under Subscription usage.")).toBeTruthy();
+  expect(await within(u).findByText("Nothing counted toward budgets in these dates. Personal subscriptions aren't included.")).toBeTruthy();
   expect(within(u).queryByText("No use in these dates.")).toBeNull();
 });
 

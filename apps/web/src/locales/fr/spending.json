@@ -275,7 +275,7 @@
     "unpriced_one": "{{count}} appel sans prix, aux tarifs les plus élevés",
     "unpriced_other": "{{count}} appels sans prix, aux tarifs les plus élevés",
     "nothing": "Aucune utilisation à ces dates.",
-    "nothingCounted": "Rien de compté dans les budgets à ces dates. L'usage des abonnements personnels est sous Utilisation des abonnements.",
+    "nothingCounted": "Rien de compté dans les budgets à ces dates. Les abonnements personnels ne sont pas inclus.",
     "reading": "Lecture de l’utilisation…"
   },
   "shares": {
