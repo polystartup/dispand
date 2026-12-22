@@ -25,7 +25,7 @@ test("a Job's mail draft is reviewed, edited and sent from the Inbox, and the Jo
     permissionMode: "default",
   });
   server = await startFakeMcp([{ name: "create_draft" }]);
-  const tool = await rpc<{ id: string }>(page, "tools/create", { name: "Mail", url: server.url, transport: "streamable-http", headers: {} });
+  const tool = await rpc<{ id: string }>(page, "tools/create", { name: "Draft mail", url: server.url, transport: "streamable-http", headers: {} });
   const agent = await rpc<{ id: string }>(page, "agents/create", { name: "Mail clerk", harnessId: harness.id, systemPrompt: "", toolIds: [tool.id] });
   await rpc(page, "agents/setToolPermission", { agentId: agent.id, toolId: tool.id, action: "create_draft", permission: "run" });
   const trigger = await rpc<{ id: string }>(page, "triggers/create", {
@@ -70,4 +70,6 @@ test("a Job's mail draft is reviewed, edited and sent from the Inbox, and the Jo
   const read = await jobTool<{ state: string; versions: { version: number; review?: { state: string } }[] }>(page, token, "deliverables_get", { id: made.id });
   expect(read.state).toBe("sent");
   expect(read.versions[0]).toMatchObject({ version: 2, review: { state: "reviewed" } });
+  // The Job ends, so the specs after this one find none of it running.
+  runner.emit(start.sessionId, { type: "result", text: "Sent." });
 });
