@@ -49,3 +49,17 @@ test("ToolSignIn shows the client fields when asked for a client id", () => {
   expect(screen.getByLabelText("Client id")).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Enter a client id" })).toBeNull();
 });
+
+test("ToolSignIn says when the install provides a client, connects with it, and still lets the owner enter their own", async () => {
+  const connect = vi.fn();
+  render(<ToolSignIn status="authorize" clientId={null} providedClient onConnect={connect} />);
+  expect(screen.getByText(/Uses the Google client this install provides/)).toBeTruthy();
+  const user = userEvent.setup();
+  await user.click(screen.getByRole("button", { name: "Connect" }));
+  expect(connect).toHaveBeenLastCalledWith();
+  await user.click(screen.getByRole("button", { name: "Enter a client id" }));
+  expect(screen.queryByText(/Uses the Google client this install provides/)).toBeNull();
+  await user.type(screen.getByLabelText("Client id"), "own-id");
+  await user.click(screen.getByRole("button", { name: "Connect" }));
+  expect(connect).toHaveBeenLastCalledWith({ clientId: "own-id" });
+});

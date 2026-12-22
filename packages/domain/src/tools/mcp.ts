@@ -20,7 +20,17 @@ import { ToolError } from "./errors.ts";
 import { storedText } from "../messages/index.ts";
 import { BlockedAddressError } from "./network.ts";
 import type { ToolTransport } from "../db/schema.ts";
-import { createOAuthProvider, secureAddress, stateSecrets, type OAuthMode, type OAuthRequest, type OAuthState, type OAuthStore } from "./oauth-provider.ts";
+import {
+  createOAuthProvider,
+  providesClient,
+  secureAddress,
+  stateSecrets,
+  type OAuthMode,
+  type OAuthRequest,
+  type OAuthState,
+  type OAuthStore,
+  type ProvidedClient,
+} from "./oauth-provider.ts";
 
 export { ToolError } from "./errors.ts";
 
@@ -48,6 +58,8 @@ export type ToolTarget = {
   oauth?: OAuthStore;
   /** What its sign-in asks for, from its catalog entry; otherwise the SDK's choice from the server's metadata. */
   oauthRequest?: OAuthRequest;
+  /** The catalog entry it was added from: with its address, whether its sign-in is offered the install's provided client (`providesClient`). */
+  catalogId?: string | null;
 };
 
 /**
@@ -78,6 +90,8 @@ export type ToolConnector = {
   authorize(target: ToolTarget & { oauth: OAuthStore }): Promise<{ url: URL; pending: NonNullable<OAuthState["pending"]> } | null>;
   /** Hands the callback's parameters to the SDK (`finishAuth`), which exchanges the code with the flow's verifier. */
   finishAuthorization(target: ToolTarget & { oauth: OAuthStore }, pending: NonNullable<OAuthState["pending"]>, params: URLSearchParams): Promise<void>;
+  /** Whether a tool's sign-in would be offered the install's provided client: a person only learns that one is. */
+  providesClient?(tool: { catalogId?: string | null; url: string | null }): boolean;
 };
 
 /** Each schema, as JSON. */
@@ -299,20 +313,23 @@ export function httpsOnly(inner: typeof fetch): typeof fetch {
  * within the origin of the request (the SDK's own rule, for the transport and the flow alike), so
  * headers, codes, verifiers, client secrets and tokens never go to another host. A connection
  * reads at most 16 MiB. `appUrl` is the application's public URL, which OAuth tools need (the
- * callback and the client metadata document).
+ * callback and the client metadata document). `providedClient` is the install's OAuth client for
+ * the catalog's Gmail server (`ProvidedClient`), offered to that server's sign-in only.
  */
-export function createMcpConnector(opts: { fetch?: typeof fetch; appUrl?: string } = {}): ToolConnector {
+export function createMcpConnector(opts: { fetch?: typeof fetch; appUrl?: string; providedClient?: ProvidedClient } = {}): ToolConnector {
   const fetcher = opts.fetch ?? fetch;
   return {
     listActions,
     callAction,
     authorize,
     finishAuthorization,
+    providesClient: (tool) => opts.providedClient !== undefined && providesClient(tool),
   };
 
-  function provider(store: OAuthStore, mode: OAuthMode, secrets: Set<string>) {
+  /** The address is the one this connection goes to: the provided client is bound to it here, and to Google's issuer in the provider. */
+  function provider(target: ToolTarget, store: OAuthStore, mode: OAuthMode, secrets: Set<string>) {
     if (!opts.appUrl) throw new ToolError("tools.fail.needsAppUrl");
-    return createOAuthProvider(store, mode, opts.appUrl, secrets);
+    return createOAuthProvider(store, mode, opts.appUrl, secrets, providesClient(target) ? opts.providedClient : undefined);
   }
 
   /**
@@ -322,11 +339,11 @@ export function createMcpConnector(opts: { fetch?: typeof fetch; appUrl?: string
   async function using(target: ToolTarget, secrets: Set<string>) {
     if (!target.oauth) return undefined;
     for (const secret of stateSecrets(await target.oauth.read())) secrets.add(secret);
-    return provider(target.oauth, { kind: "use" }, secrets);
+    return provider(target, target.oauth, { kind: "use" }, secrets);
   }
 
   async function authorize(target: ToolTarget & { oauth: OAuthStore }) {
-    const oauth = provider(target.oauth, { kind: "authorize", ...(target.oauthRequest ? { request: target.oauthRequest } : {}) }, new Set());
+    const oauth = provider(target, target.oauth, { kind: "authorize", ...(target.oauthRequest ? { request: target.oauthRequest } : {}) }, new Set());
     try {
       if (target.oauthRequest) {
         // A catalog entry knows it signs in (Google's Gmail server lists its actions without a
@@ -373,7 +390,7 @@ export function createMcpConnector(opts: { fetch?: typeof fetch; appUrl?: string
 
   async function finishAuthorization(target: ToolTarget & { oauth: OAuthStore }, pending: NonNullable<OAuthState["pending"]>, params: URLSearchParams) {
     const host = new URL(target.url).host;
-    const oauth = provider(target.oauth, { kind: "finish", pending }, new Set());
+    const oauth = provider(target, target.oauth, { kind: "finish", pending }, new Set());
     const screen = screenedFetch(fetcher, () => undefined);
     const transport = transportFor(target, screen.fetch, oauth.provider) as StreamableHTTPClientTransport | SSEClientTransport;
     const finished = (async () => {

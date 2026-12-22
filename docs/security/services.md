@@ -31,6 +31,19 @@
   catalog entry's key goes with the token last read instead, so one typed before that token changed is
   cleared in the page. This guards against mistakes, not against a manager: the token is optional, and
   neither a new secret for the same client id nor signing in again with it changes the token.
+- **The install's Google OAuth client goes to Google alone.** An operator may set one
+  (`GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET`), the catalog's Gmail tool's client when
+  a workspace entered none; one a workspace enters always wins. The connector offers it only to a
+  tool made from the catalog's Gmail entry at exactly its address (`providesClient`), and the
+  provider hands it only when the authorization server the SDK resolved is Google's issuer
+  (`GOOGLE_ISSUER`), each time the SDK asks for a client: a custom tool, an edited or look-alike
+  address, or a server naming another authorization server never gets it. It is never stored in a
+  tool's state; the state records only its client id the tokens were obtained with, and a refresh
+  uses it only when that id is the one set now, else the tool asks to re-authorize. A callback
+  finishes with it only when its flow started with it. Its secret is redacted like the other OAuth
+  secrets (from what the server sends back, and from telemetry) and is never in a view, a log or
+  an error; a workspace's views say only that a client is provided. Its client id is public by
+  OAuth's design: it is in the authorization URL the browser is sent to.
 - **An OAuth tool's tokens, client secret and code verifier never leave the server.** They are
   sealed per tool, keyed by authorization server, and go only where the MCP SDK's flow sends
   them: the access token to the tool's URL, the rest to its authorization server's token

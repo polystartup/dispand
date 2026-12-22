@@ -38,6 +38,11 @@ export type ServerConfig = {
   traceUrl?: string;
   /** The skill directory Stem searches (`DISPAND_SKILLS_DIRECTORY`): skills.sh when unset, `null` (off) when set empty. */
   skillsDirectory: string | null;
+  /**
+   * The OAuth client the install provides for the catalog's Gmail tool (`GOOGLE_OAUTH_CLIENT_ID` and
+   * `GOOGLE_OAUTH_CLIENT_SECRET`, both or neither): used when a workspace entered none.
+   */
+  googleClient?: { client_id: string; client_secret: string };
 };
 
 export const DEFAULT_SKILLS_DIRECTORY = "https://skills.sh";
@@ -84,6 +89,11 @@ export function loadServerConfig(
   const parsed = directory ? URL.parse(directory) : null;
   if (directory && (parsed?.protocol !== "https:" || !parsed.hostname || parsed.username || parsed.password || parsed.search || parsed.hash))
     throw new Error("DISPAND_SKILLS_DIRECTORY must be an https address with no credentials, query or fragment, or empty to turn the skill search off");
+  // Optional, both or neither: empty is unset (Compose passes them through empty when they aren't given).
+  const googleId = env.GOOGLE_OAUTH_CLIENT_ID?.trim() || undefined;
+  const googleSecret = env.GOOGLE_OAUTH_CLIENT_SECRET?.trim() || undefined;
+  if ((googleId === undefined) !== (googleSecret === undefined))
+    throw new Error("GOOGLE_OAUTH_CLIENT_ID and GOOGLE_OAUTH_CLIENT_SECRET must be set together, or neither");
   const skillsDirectory = parsed ? `${parsed.origin}${parsed.pathname.replace(/\/+$/, "")}` : null;
   return {
     mode,
@@ -102,5 +112,6 @@ export function loadServerConfig(
     ...(hopMs ? { starterHopMs: Number(hopMs) } : {}),
     ...(traceUrl ? { traceUrl } : {}),
     skillsDirectory,
+    ...(googleId && googleSecret ? { googleClient: { client_id: googleId, client_secret: googleSecret } } : {}),
   };
 }

@@ -79,6 +79,7 @@
     "secretSet": "Défini : laissez vide pour le garder.",
     "secretHint": "Si le serveur en a donné un.",
     "enterClient": "Saisir un identifiant client",
+    "providedClient": "Utilise le client Google que fournit cette installation. Si Google refuse votre compte, saisissez plutôt votre propre client.",
     "needed": "{{tool}} a besoin que vous vous connectiez",
     "signInTo": "Se connecter à {{tool}}"
   },

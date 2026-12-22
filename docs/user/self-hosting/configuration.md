@@ -64,6 +64,8 @@ These go in `.env`.
 | `OTEL_SERVICE_NAME` | no | `dispand` | The service name that telemetry carries. |
 | `DISPAND_TRACE_URL` | no | unset | Where a trace opens in your tracing tool: an `http` or `https` address with `{traceId}` in it (`https://traces.example.com/trace/{traceId}`). Set, **Audit** links each row's trace id there. Unset, **Audit** shows the id with a copy button. |
 | `DISPAND_SKILLS_DIRECTORY` | no | `https://skills.sh` | The skill directory Stem searches for community skills. An `https` address with no credentials, query or fragment. Set it to an empty value (`DISPAND_SKILLS_DIRECTORY=`) to turn the search off. Each search runs without approval and sends its words there, shown in the conversation's row of the call; nothing is installed from it without a proposal. See [Skills](../tools/skills.md). |
+| `GOOGLE_OAUTH_CLIENT_ID` | no | unset | A Google Cloud OAuth client this install provides for the **Gmail** tool, so people can connect it without creating their own. Set it with `GOOGLE_OAUTH_CLIENT_SECRET`, or neither. Workspaces see only that a client is provided, and one a workspace enters is used instead. See [Gmail](../tools/gmail.md#a-client-the-install-provides). |
+| `GOOGLE_OAUTH_CLIENT_SECRET` | no | unset | The secret of that client. It is sent only to Google, never shown in the app. |
 | `DISPAND_GRAFANA_PASSWORD` | only with the telemetry example | none | The Grafana admin password of the [example stack](telemetry.md#example-stack). |
 
 Compose maps these names onto the app's: `DISPAND_HOST` becomes `BETTER_AUTH_URL`,
@@ -87,6 +89,7 @@ Compose-level variable above instead.
 | `PORT` | no | `3000` | The port the app listens on. The image sets it. |
 | `HOST` | no | all interfaces | The address the app listens on. |
 | `DISPAND_TRACE_URL` | no | unset | As above. A wrong value fails the start with `DISPAND_TRACE_URL must be an http(s) URL with {traceId} in it`. |
+| `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET` | no | unset | As above. Set only one of them and the start fails with `GOOGLE_OAUTH_CLIENT_ID and GOOGLE_OAUTH_CLIENT_SECRET must be set together, or neither`. Empty values count as unset. |
 | `DISPAND_SKILLS_DIRECTORY` | no | `https://skills.sh` | As above. A wrong value fails the start with `DISPAND_SKILLS_DIRECTORY must be an https address with no credentials, query or fragment, or empty to turn the skill search off`. |
 
 When a required variable is missing, the app prints `Missing settings: <names>` and exits. Like the

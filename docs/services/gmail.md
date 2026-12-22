@@ -2,7 +2,8 @@
 
 Dispand reaches Gmail in one of two ways, both from Plugins → Tools → Browse catalog. Either
 way it signs in with a Google Cloud OAuth client that you, the person running Dispand, register
-in your own Google Cloud project: Dispand ships no Google client of its own. Both ask Google for
+in your own Google Cloud project: Dispand ships no Google client of its own. For the hosted
+server, an install's operator may provide one instead (see "A client the install provides" below). Both ask Google for
 two scopes only: `gmail.readonly` (search and read) and `gmail.compose` (drafts and sending).
 
 | | **Gmail** (Google's hosted server) | **Gmail (on a runner)** |
@@ -81,6 +82,27 @@ Dispand asks Google for the two scopes alone, though Google's server says it sup
 scope, and for offline access (`access_type=offline`, with `prompt=consent`), so Google gives a
 refresh token and Dispand renews the sign-in by itself. The client secret and the tokens are
 sealed in Dispand's database and are never sent to the browser, a runner or an agent.
+
+## A client the install provides
+
+An operator may set `GOOGLE_OAUTH_CLIENT_ID` and `GOOGLE_OAUTH_CLIENT_SECRET` (both or neither,
+`docs/user/self-hosting/configuration.md`): a Web application client registered as above. The
+**Gmail** tool then connects without asking for a client, and says it uses the client the
+install provides.
+
+- **A client the workspace enters always wins.** Clearing it goes back to the provided one;
+  either change ends the sign-in (as entering a client always did).
+- **Bound to Google.** It is offered only to a tool made from the catalog's Gmail entry whose
+  address is exactly `https://gmailmcp.googleapis.com/mcp/v1`, and handed only when the
+  authorization server the SDK resolved is `https://accounts.google.com`, checked each time it is
+  asked for. A custom tool, an edited address, or a server naming another authorization server
+  signs in without it. It is never stored in the tool's state.
+- **Refreshes use the client that signed in.** The sealed state records the provided client's
+  id the tokens were obtained with. If the operator changes or removes the client, the next
+  refresh marks the tool "re-authorize" instead of failing.
+- **Refusals.** Google may refuse an account the client's consent screen doesn't admit (an
+  Internal app, test users). A refusal Google sends back says so and points to entering one's
+  own client; one Google shows on its own page is covered by the hint on the tool's page.
 
 ## Gmail on a runner
 

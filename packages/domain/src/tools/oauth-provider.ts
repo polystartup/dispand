@@ -10,6 +10,7 @@ import type {
 import { isLoopback } from "../harnesses/model.ts";
 import { ToolError } from "./errors.ts";
 import { countOAuth, newSignIn } from "./oauth-store.ts";
+import { rememberSecret } from "../telemetry/index.ts";
 
 /**
  * What Dispand keeps of a tool's OAuth sign-in, sealed whole (`tools/oauth.ts`). Client
@@ -27,9 +28,12 @@ export type OAuthState = {
    * registration; bound to the issuer it was first used with, and never sent to another.
    */
   entered?: { client_id: string; client_secret?: string; issuer?: string };
+  /** The id of the install's provided client the tokens were obtained with (`ProvidedClient`), never its secret: refreshes use it, or none. */
+  provided?: string;
   /** The flow under way: its `state`, PKCE verifier and the discovery made for it, until it expires. */
   /** `userId`: who started the flow; only they may finish it. `runId`: their conversation it started from (a setup card), which the callback returns to. */
-  pending?: { state: string; verifier?: string; discovery?: OAuthDiscoveryState; expiresAt: number; userId?: string; runId?: string };
+  /** `provided`: the id of the install's provided client the flow was started with, which alone may finish it. */
+  pending?: { state: string; verifier?: string; discovery?: OAuthDiscoveryState; expiresAt: number; userId?: string; runId?: string; provided?: string };
 };
 
 /** Reads and changes a tool's sealed state; `change` runs on the row locked, so two connections never lose a write. */
@@ -149,6 +153,23 @@ function authorizationUrl(url: URL): URL {
   return new URL(url);
 }
 
+/**
+ * The OAuth client an install's operator provides (`GOOGLE_OAUTH_CLIENT_ID` and `_SECRET`): the
+ * client of the catalog's Gmail server when the workspace entered none. The connector hands it only
+ * to a connection to that server's address (`providesClient`), and the provider only to Google's
+ * issuer, checked as the SDK asks for it; never saved in a tool's state.
+ */
+export type ProvidedClient = { client_id: string; client_secret: string };
+
+/** Google's authorization server, the only one the provided client is ever sent to. */
+export const GOOGLE_ISSUER = "https://accounts.google.com";
+
+/** The address of the catalog's Gmail server (`catalog.ts`), the only server whose sign-in is offered the provided client. */
+export const GMAIL_URL = "https://gmailmcp.googleapis.com/mcp/v1";
+
+/** Whether a tool's sign-in is offered the provided client: the catalog's Gmail entry at its address, exactly; a custom tool, or this one moved elsewhere, never. */
+export const providesClient = (tool: { catalogId?: string | null; url: string | null }) => tool.catalogId === "gmail" && tool.url === GMAIL_URL;
+
 /** The issuer of the tokens saved last, or the one an SDK call names. */
 const issuerOf = (state: OAuthState, ctx?: OAuthClientInformationContext) => ctx?.issuer ?? state.current;
 
@@ -175,12 +196,55 @@ function discard(
 }
 
 /**
+ * The provided client, for a tool with no entered client: to Google's issuer only. A sign-in
+ * starts with it; a callback finishes with it only when its flow started with this one; a refresh
+ * uses it only when the tokens were obtained with this one, and otherwise the tool asks to sign in
+ * again (the setting was changed or removed since). Stamped with its issuer, so the SDK neither
+ * saves it nor sends it to another (SEP-2352).
+ */
+/** A sign-in's authorization URL and the flow to record, once the SDK handed it; `provided`: the install's client it started with. */
+function startedFlow(flow: { state?: string; verifier?: string; discovery?: OAuthDiscoveryState; url?: URL }, provided: string | undefined) {
+  if (!flow.url || !flow.state) return undefined;
+  const pending = { state: flow.state, verifier: flow.verifier, discovery: flow.discovery, expiresAt: Date.now() + FLOW_TTL_MS, provided };
+  return { url: flow.url, pending };
+}
+
+/** Redacted from what the server sends back, and from telemetry, as a secret opened from the box is. */
+function redactProvided(provided: ProvidedClient, secrets: Set<string>) {
+  secrets.add(provided.client_secret);
+  rememberSecret(provided.client_secret);
+}
+
+async function providedFor(
+  store: OAuthStore,
+  mode: OAuthMode,
+  provided: ProvidedClient | undefined,
+  state: OAuthState,
+  ctx: OAuthClientInformationContext | undefined,
+) {
+  if (mode.kind === "use" && state.provided !== undefined && state.provided !== provided?.client_id) {
+    countOAuth("refresh", "reauthorize");
+    await store.reauthorize();
+    throw new ReauthorizeError("tools.fail.reauthorize");
+  }
+  if (!provided || !ctx) return undefined;
+  const fits = mode.kind === "authorize" || (mode.kind === "finish" ? mode.pending.provided : state.provided) === provided.client_id;
+  if (!fits) return undefined;
+  // Tokens obtained from Google never go to another authorization server the server names later.
+  if (ctx.issuer.replace(/\/$/, "") !== GOOGLE_ISSUER) {
+    if (mode.kind === "use") throw new ToolError("tools.fail.otherAuthServer");
+    return undefined;
+  }
+  return { ...provided, issuer: ctx.issuer };
+}
+
+/**
  * The SDK's `OAuthClientProvider` over a tool's sealed state. The SDK runs discovery, the client
  * metadata document or registration, PKCE, the resource indicator, the issuer checks and the
  * refresh; this only keeps what it hands over. `secrets` collects every token and client secret
  * it read or saved, so what the server sends back is redacted of them.
  */
-export function createOAuthProvider(store: OAuthStore, mode: OAuthMode, appUrl: string, secrets: Set<string>) {
+export function createOAuthProvider(store: OAuthStore, mode: OAuthMode, appUrl: string, secrets: Set<string>, provided?: ProvidedClient) {
   const request = mode.kind === "authorize" ? mode.request : undefined;
   const metadata = { ...clientMetadata(appUrl), ...(request ? { scope: request.scopes.join(" ") } : {}) };
   // The SDK refuses a metadata document's URL that isn't https: it registers instead (development).
@@ -194,6 +258,9 @@ export function createOAuthProvider(store: OAuthStore, mode: OAuthMode, appUrl: 
   let used: string | undefined;
   /** Authorize only: the flow, recorded once the SDK hands the authorization URL. */
   const flow: { state?: string; verifier?: string; discovery?: OAuthDiscoveryState; url?: URL } = {};
+  /** Whether this connection handed the provided client: the tokens it saves were obtained with it. */
+  let handed = false;
+  if (provided) redactProvided(provided, secrets);
   let discovered = false;
   let client = false;
   /** Use only: this connection's turn to refresh, held from the SDK's token read until it saves or gives up. */
@@ -239,6 +306,9 @@ export function createOAuthProvider(store: OAuthStore, mode: OAuthMode, appUrl: 
         });
         return { ...entered, issuer: ctx.issuer };
       }
+      const use = await providedFor(store, mode, provided, state, ctx);
+      if (use) client = handed = true;
+      if (use) return use;
       const info = state.issuers[issuer ?? ""]?.client;
       if (info) client = true;
       if (info?.client_secret) secrets.add(info.client_secret);
@@ -246,6 +316,8 @@ export function createOAuthProvider(store: OAuthStore, mode: OAuthMode, appUrl: 
     },
     async saveClientInformation(info, ctx) {
       client = true;
+      // The provided client is the install's: never kept in a tool's state, where it would outlive the setting.
+      if (provided && info.client_id === provided.client_id) return;
       if (info.client_secret) secrets.add(info.client_secret);
       await store.change((state) => {
         const issuer = issuerOf(state, ctx);
@@ -287,6 +359,8 @@ export function createOAuthProvider(store: OAuthStore, mode: OAuthMode, appUrl: 
         state.current = issuer;
         if (mode.kind !== "finish") return;
         newSignIn(state);
+        // Which client obtained them: refreshes use that one, or the tool asks to sign in again.
+        state.provided = handed ? provided!.client_id : undefined;
         if (mode.pending.discovery) state.discovery = mode.pending.discovery;
       });
       release();
@@ -340,10 +414,7 @@ export function createOAuthProvider(store: OAuthStore, mode: OAuthMode, appUrl: 
   return {
     provider,
     /** Authorize only: the authorization URL and the flow to record, once the SDK handed it. */
-    started: () =>
-      flow.url && flow.state
-        ? { url: flow.url, pending: { state: flow.state, verifier: flow.verifier, discovery: flow.discovery, expiresAt: Date.now() + FLOW_TTL_MS } }
-        : undefined,
+    started: () => startedFlow(flow, handed ? provided?.client_id : undefined),
     /** Discovery succeeded but no client could be had: the server supports neither metadata documents nor registration. */
     needsClient: () => discovered && !client,
     /** The connection ended: its refresh turn is given back, now or as soon as it comes. */

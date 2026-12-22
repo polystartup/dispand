@@ -118,7 +118,7 @@ export function unchangedSince(row: Row, reviewed: string | undefined) {
  * The owner's view: header names only, never their values (sealed or not). A secret URL shows
  * as its template, with `urlSet`.
  */
-function toView(row: Row, plugin: PluginRef | null, pluginServer: PluginServerView | null = null) {
+function toView(row: Row, providedClient: boolean, plugin: PluginRef | null, pluginServer: PluginServerView | null = null) {
   return {
     id: row.id,
     name: row.name,
@@ -134,6 +134,8 @@ function toView(row: Row, plugin: PluginRef | null, pluginServer: PluginServerVi
     // OAuth: connected, needs authorization, or re-authorize; and the client id the owner entered (its secret stays sealed).
     oauthStatus: row.auth === "oauth" ? (row.oauthStatus ?? "authorize") : null,
     enteredClientId: row.oauthClientId,
+    // Whether the install provides a client for its sign-in: never which one.
+    providedClient,
     // Whether it waits for its owner to sign in, and where in the app they do it.
     signIn: signInOf(row),
     signInPath: `/settings/tools?tool=${encodeURIComponent(row.id)}`,
@@ -152,7 +154,8 @@ function toView(row: Row, plugin: PluginRef | null, pluginServer: PluginServerVi
 export type ToolView = ReturnType<typeof toView>;
 
 /** The views of `rows`, with the plugin each came from. */
-export async function views(db: Db, rows: Row[]): Promise<ToolView[]> {
+/** `tools` says whether the install provides a client for a tool's sign-in. */
+export async function views({ db, tools }: { db: Db; tools: Pick<ToolConnector, "providesClient"> }, rows: Row[]): Promise<ToolView[]> {
   const ids = [...new Set(rows.flatMap((r) => (r.pluginId ? [r.pluginId] : [])))];
   const found = ids.length
     ? await db
@@ -178,12 +181,12 @@ export async function views(db: Db, rows: Row[]): Promise<ToolView[]> {
         plugin && PluginServer.safeParse({ tool: r.id, plugin: plugin.name, digest: plugin.digest, entry }).success
           ? { plugin: plugin.name, entry: entry!, digest: plugin.digest!, commandIsFile: file.length > 0 }
           : null;
-      return toView(r, plugin ? { id: plugin.id, name: plugin.name } : null, server);
+      return toView(r, r.auth === "oauth" && (tools.providesClient?.(r) ?? false), plugin ? { id: plugin.id, name: plugin.name } : null, server);
     }),
   );
 }
 
-export const view = async (db: Db, row: Row) => (await views(db, [row]))[0]!;
+export const view = async (context: Parameters<typeof views>[0], row: Row) => (await views(context, [row]))[0]!;
 
 /** Lower-cased names; two spellings of one name are refused. */
 export function normalize(headers: Record<string, string>): Record<string, string> {
@@ -272,7 +275,7 @@ export function toolTarget(row: Row, secrets: SecretBox): ToolTarget {
   );
   // A catalog entry's sign-in asks for its own scopes, not every one the server supports.
   const entry = row.auth === "oauth" ? catalogEntry(row.catalogId) : undefined;
-  const request = entry?.kind === "http" && entry.oauth ? { oauthRequest: entry.oauth } : {};
+  const request = entry?.kind === "http" && entry.oauth ? { oauthRequest: entry.oauth, catalogId: row.catalogId } : {};
   if (row.urlSealed === null) {
     // Checked at use: one still holding a secret in plain (not sealed yet) has it redacted from what the server sends back.
     const plain = splitSecretUrl(row.url).secretUrl;
@@ -530,5 +533,5 @@ export async function createTool(context: Pick<InitialContext, "db" | "secrets" 
     return made;
   });
   // A tool waiting for its sign-in (an OAuth tool, a catalog tool without its key) lists its actions once signed in.
-  return view(context.db, row.auth === "oauth" || signInOf(row) === "needed" ? row : await refreshActions(context.db, context.secrets, context.tools, row));
+  return view(context, row.auth === "oauth" || signInOf(row) === "needed" ? row : await refreshActions(context.db, context.secrets, context.tools, row));
 }

@@ -34,6 +34,9 @@ services:
       DISPAND_TRACE_URL: ${DISPAND_TRACE_URL:-}
       # Unset is skills.sh; set empty, the skill search is off.
       DISPAND_SKILLS_DIRECTORY: ${DISPAND_SKILLS_DIRECTORY-https://skills.sh}
+      # The Google OAuth client the catalog's Gmail tool signs in with when a workspace enters none; both or neither.
+      GOOGLE_OAUTH_CLIENT_ID: ${GOOGLE_OAUTH_CLIENT_ID:-}
+      GOOGLE_OAUTH_CLIENT_SECRET: ${GOOGLE_OAUTH_CLIENT_SECRET:-}
     volumes:
       # Attachments, in /data/files. The volume is mounted on /data, which the image owns as the
       # app's user, so a new volume starts writable by it.

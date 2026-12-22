@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "vitest";
-import { createOAuthProvider, refreshTurns, setRefreshLock, type OAuthState, type OAuthStore } from "./oauth-provider.ts";
+import { createOAuthProvider, GOOGLE_ISSUER, refreshTurns, setRefreshLock, type OAuthState, type OAuthStore } from "./oauth-provider.ts";
 
 afterEach(() => setRefreshLock(undefined));
 
@@ -111,4 +111,30 @@ test("oauth-provider: a lock that fails gives the turn back, and the tool's next
   expect(await next.provider.tokens(ctx)).toMatchObject({ refresh_token: "refresh-1" });
   next.release();
   expect(refreshTurns()).toBe(0);
+});
+
+test("oauth-provider: the install's client goes to Google's issuer only, is never kept, and a refresh elsewhere is refused", async () => {
+  const provided = { client_id: "operator-id", client_secret: "operator-s3cret-value" };
+  const store = memoryStore("tool-provided", []);
+  // Signing in: offered to Google, not to another issuer.
+  const signIn = createOAuthProvider(store, { kind: "authorize" }, "https://dispand.test", new Set(), provided);
+  expect(await signIn.provider.clientInformation({ issuer: ISSUER })).toBeUndefined();
+  expect(await signIn.provider.clientInformation({ issuer: GOOGLE_ISSUER })).toEqual({ ...provided, issuer: GOOGLE_ISSUER });
+  // Handed back by the SDK to save, it is never stored in the tool's state.
+  await signIn.provider.saveClientInformation!({ ...provided, issuer: GOOGLE_ISSUER }, { issuer: GOOGLE_ISSUER });
+  expect(JSON.stringify(store.state)).not.toContain(provided.client_secret);
+  // A refresh of tokens it obtained, at another issuer: refused, nothing handed.
+  store.state.provided = provided.client_id;
+  const use = createOAuthProvider(store, { kind: "use" }, "https://dispand.test", new Set(), provided);
+  await expect(use.provider.clientInformation({ issuer: ISSUER })).rejects.toMatchObject({ say: { key: "tools.fail.otherAuthServer" } });
+  expect(await use.provider.clientInformation({ issuer: `${GOOGLE_ISSUER}/` })).toMatchObject({ client_id: provided.client_id });
+  // A callback whose flow started with another client finishes without it.
+  const finish = createOAuthProvider(
+    store,
+    { kind: "finish", pending: { state: "s", expiresAt: 0, provided: "other-id" } },
+    "https://dispand.test",
+    new Set(),
+    provided,
+  );
+  expect(await finish.provider.clientInformation({ issuer: GOOGLE_ISSUER })).toBeUndefined();
 });
