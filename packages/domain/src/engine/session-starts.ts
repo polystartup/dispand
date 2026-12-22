@@ -29,7 +29,7 @@ import { startProblem } from "./problems.ts";
 import { othersValues, renderPrompt } from "./prompt-data.ts";
 import { rootGoing } from "./roots.ts";
 import { sessionHarness } from "./session-harness.ts";
-import type { Matched } from "../models/resolve.ts";
+import type { Waiting } from "../models/resolve.ts";
 import { next, refusedOf, take, type Refused } from "./slots.ts";
 import { isSteered, sessionTakesSteering } from "./steering.ts";
 import { steerByCommunity } from "./tooling.ts";
@@ -274,9 +274,9 @@ export class SessionStarts {
    * free a slot with its connection still available hands it, pinned. Their harnesses serve their queues right away,
    * in their order, for a slot freed since the match. Its start goes once handed, as a queued start's does.
    */
-  private async wait(run: RunRow, step: StepRow, { waiting: candidates, wake }: { waiting: Matched[]; wake: string[] }) {
+  private async wait(run: RunRow, step: StepRow, { waiting: candidates, wake }: { waiting: Waiting[]; wake: string[] }) {
     const cls: QueueClass = run.trigger.type === "manual" ? "person" : "new";
-    const [first] = candidates as [Matched];
+    const [first] = candidates as [Waiting];
     const handed = await this.db.transaction(async (tx) => {
       const [open] = await tx
         .select({ id: stepRuns.id })

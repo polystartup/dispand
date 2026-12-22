@@ -11,7 +11,7 @@ import { credentialProblem } from "./problems.ts";
 import { placementFor } from "../runners/grants.ts";
 import type { Placement } from "../db/schema.ts";
 import type { RunRow, StepRow } from "./views.ts";
-import { resolveRule, type Matched } from "../models/resolve.ts";
+import { resolveRule, type Matched, type Waiting } from "../models/resolve.ts";
 import { skillsAndTools } from "../agents/skills-and-tools.ts";
 
 const WORKSPACE: Placement = { kind: "workspace" };
@@ -57,7 +57,7 @@ export async function sessionHarness(
   online?: (runnerId: string) => boolean,
 ): Promise<
   | { systemPrompt: string; h: HarnessRow; harness: Harness; runnerRow?: RunnerRow; placement: Placement; matched?: Matched }
-  | { waiting: Matched[]; wake: string[] }
+  | { waiting: Waiting[]; wake: string[] }
   | { problem: string }
 > {
   // A snapshot no writer makes (a bug, a migration) fails the step rather than run on a guess.

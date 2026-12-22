@@ -169,3 +169,36 @@ test("a step waiting on a subscription to sign in again starts once its runner r
   expect(startsOf(runId)).toBe(1);
   expect((await stepOf(runId)).placement).toMatchObject({ kind: "personal", enrollmentId: "enr_a" });
 });
+
+test("a harness switched to skip approvals while the step waits is passed over: the rule never named it", async () => {
+  const { context, a, b, job, finish, stepOf, startsOf } = await setup();
+  const first = await job();
+  const second = await job();
+  const third = await job();
+  await context.db.update(harnesses).set({ permissionMode: "bypassPermissions" }).where(eq(harnesses.id, a.id));
+  await finish(first);
+  expect(startsOf(third)).toBe(0);
+  await finish(second);
+  expect(await stepOf(third)).toMatchObject({ status: "running", harnessId: b.id });
+});
+
+test("a restart leaves a waiting rule step to its runner's hello, never to a harness whose runner isn't back", async () => {
+  const { context, a, adapter, job, stepOf } = await setup(({ a }) => ({ harness: [a] }));
+  const first = await job();
+  const second = await job();
+  expect((await stepOf(second)).queuedAt).not.toBeNull();
+  // The first ended while the process was down: its place is free at boot.
+  await context.db.update(stepRuns).set({ working: false, status: "succeeded", finishedAt: new Date() }).where(eq(stepRuns.runId, first));
+  const offline = new FakeAdapter(["runnerOnline"]);
+  offline.online = false;
+  const restarted = new Engine(context.db, offline, undefined, undefined, undefined, context.secrets);
+  onTestFinished(() => restarted.stop());
+  await restarted.recover();
+  await restarted.idle();
+  expect((await stepOf(second)).queuedAt).not.toBeNull();
+  offline.online = true;
+  await restarted.reconcile(a.runnerId, []);
+  await restarted.idle();
+  expect(await stepOf(second)).toMatchObject({ status: "running", harnessId: a.id });
+  expect(adapter.starts.length + offline.starts.length).toBe(2);
+});

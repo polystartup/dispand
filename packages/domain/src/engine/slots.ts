@@ -1,8 +1,8 @@
-import { and, asc, count, eq, inArray, isNotNull, or, sql } from "drizzle-orm";
+import { and, asc, count, eq, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
 import { harnesses, runs, stepRuns, workspaces, type PendingAction, type QueueClass, type StepStatus } from "../db/schema.ts";
 import { refuses } from "../db/scope.ts";
-import { availableNow, type Matched } from "../models/resolve.ts";
+import { availableNow, type Waiting } from "../models/resolve.ts";
 import { meter, spanEvent } from "../telemetry/index.ts";
 import { organizationRefusal } from "../workspace/gate.ts";
 
@@ -94,14 +94,15 @@ export async function give(tx: Tx, stepId: string, refused: Refused): Promise<st
 }
 
 /** Hands the harness's free slots to its queued steps, in the queue's order; returns them, for what they wait to do once this commits. */
-export async function next(tx: Tx, harnessId: string, refused: Refused): Promise<string[]> {
+export async function next(tx: Tx, harnessId: string, refused: Refused, { rules = true } = {}): Promise<string[]> {
   const harness = await lockHarness(tx, harnessId);
-  return harness ? hand(tx, harness, refused) : [];
+  return harness ? hand(tx, harness, refused, rules) : [];
 }
 
 type HarnessRow = { id: string; kind: string; maxWorking: number };
 
-async function hand(tx: Tx, harness: HarnessRow, refused: Refused): Promise<string[]> {
+/** `rules`: whether rule steps waiting on several harnesses are served too (`SessionStarts.wait`). */
+async function hand(tx: Tx, harness: HarnessRow, refused: Refused, rules = true): Promise<string[]> {
   const free = harness.maxWorking - (await workingOn(tx, harness.id));
   const handed: string[] = [];
   // A harness is one workspace's: a refused organization's queue stays as it is, its places free,
@@ -115,7 +116,9 @@ async function hand(tx: Tx, harness: HarnessRow, refused: Refused): Promise<stri
       .innerJoin(runs, eq(runs.id, stepRuns.runId))
       .where(
         and(
-          or(eq(stepRuns.harnessId, harness.id), sql`${stepRuns.candidates} @> ${JSON.stringify([{ harnessId: harness.id }])}::jsonb`),
+          rules
+            ? or(eq(stepRuns.harnessId, harness.id), sql`${stepRuns.candidates} @> ${JSON.stringify([{ harnessId: harness.id }])}::jsonb`)
+            : and(eq(stepRuns.harnessId, harness.id), isNull(stepRuns.candidates)),
           isNotNull(stepRuns.queuedAt),
           inArray(runs.status, ["running", "waiting"]),
         ),
@@ -161,12 +164,12 @@ async function hand(tx: Tx, harness: HarnessRow, refused: Refused): Promise<stri
 }
 
 /** The first of a waiting rule step's connections on this harness that is available now (`availableNow`), with its credential. */
-async function candidateOn(tx: Tx, step: { id: string; runId: string; candidates: Matched[] | null }, harnessId: string) {
+async function candidateOn(tx: Tx, step: { id: string; runId: string; candidates: Waiting[] | null }, harnessId: string) {
   const [run] = await tx.select().from(runs).where(eq(runs.id, step.runId));
   for (const c of step.candidates ?? []) {
     if (c.harnessId !== harnessId || !run) continue;
     const placement = await availableNow(tx, run, step.id, c);
-    if (placement) return { matched: c, placement };
+    if (placement) return { matched: { harnessId: c.harnessId, model: c.model, effort: c.effort, billing: c.billing }, placement };
   }
   return null;
 }
