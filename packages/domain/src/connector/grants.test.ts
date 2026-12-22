@@ -44,7 +44,9 @@ async function install() {
   await db.insert(oauthClient).values({ id: "c1", clientId: CLIENT, redirectUris: ["https://claude.ai/api/mcp/auth_callback"] });
   // The workspace's Stem, whose conversations a connection holds; they start no session, so the engine runs none.
   await db.insert(runners).values({ id: "runner", workspaceId: "ws", ownerId: "pat", name: "laptop" });
-  await db.insert(harnesses).values({ id: "harness", ownerId: "pat", workspaceId: "ws", name: "Claude Code", runnerId: "runner", kind: "claude-code", permissionMode: "default" });
+  await db
+    .insert(harnesses)
+    .values({ id: "harness", ownerId: "pat", workspaceId: "ws", name: "Claude Code", runnerId: "runner", kind: "claude-code", permissionMode: "default" });
   await ensureAssistant(db, "pat", "harness", "ws");
   const engine = new Engine(db, {} as never);
   onTestFinished(() => engine.stop());
@@ -214,6 +216,16 @@ test("a token is refused once expired, revoked, bound to another resource or pas
       .from(oauthRefreshToken)
       .where(eq(oauthRefreshToken.referenceId, "live")),
   ).toEqual([{ id: "r-live", sessionId: null }]);
+});
+
+test("a tool call that fails is a tool error with a fixed sentence, never the error's own words", async () => {
+  const { db, app } = await install();
+  const token = await grant(db, "g1");
+  const failing = { ...app, engine: { createJob: () => Promise.reject(new Error("relation runs_internal does not exist")) } as never };
+  const result = await resultOf(await call(failing, token, "tools/call", { name: "stem_start", arguments: {} }));
+  expect(result.isError).toBe(true);
+  expect(JSON.stringify(result.content)).not.toContain("runs_internal");
+  expect(JSON.stringify(result.content)).toContain("Try again");
 });
 
 test("while the install refuses the grant's organization, a tool call is a tool error with its sentence", async () => {
