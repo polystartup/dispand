@@ -153,8 +153,8 @@ export class FakeRunner {
     }
   }
 
-  /** Answers a server request, or asks one (an enrollment's confirmation, `subscription.enroll`). */
-  reply(msg: Extract<RunnerToServer, { type: "tool.discovered" | "clis.replied" | "subscription.enroll" }>): void {
+  /** Answers a server request, asks one (an enrollment's confirmation, `subscription.enroll`), or reports a plan's limits. */
+  reply(msg: Extract<RunnerToServer, { type: "tool.discovered" | "clis.replied" | "subscription.enroll" | "plan.limits" }>): void {
     this.send(msg);
   }
 

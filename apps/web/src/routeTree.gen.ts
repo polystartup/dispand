@@ -21,6 +21,7 @@ import { Route as AppHelpRouteImport } from "./routes/_app.help";
 import { Route as AppInboxRouteImport } from "./routes/_app.inbox";
 import { Route as AppNotificationsRouteImport } from "./routes/_app.notifications";
 import { Route as AppPairRouteImport } from "./routes/_app.pair";
+import { Route as AppUsageRouteImport } from "./routes/_app.usage";
 import { Route as AppWorkRouteImport } from "./routes/_app.work";
 import { Route as ApiHealthRouteImport } from "./routes/api/health";
 import { Route as FilesIdRouteImport } from "./routes/files/$id";
@@ -120,6 +121,11 @@ const AppNotificationsRoute = AppNotificationsRouteImport.update({
 const AppPairRoute = AppPairRouteImport.update({
   id: "/pair",
   path: "/pair",
+  getParentRoute: () => AppRoute,
+} as any);
+const AppUsageRoute = AppUsageRouteImport.update({
+  id: "/usage",
+  path: "/usage",
   getParentRoute: () => AppRoute,
 } as any);
 const AppWorkRoute = AppWorkRouteImport.update({
@@ -340,6 +346,7 @@ export interface FileRoutesByFullPath {
   "/inbox": typeof AppInboxRoute;
   "/notifications": typeof AppNotificationsRoute;
   "/pair": typeof AppPairRoute;
+  "/usage": typeof AppUsageRoute;
   "/work": typeof AppWorkRoute;
   "/api/health": typeof ApiHealthRoute;
   "/files/$id": typeof FilesIdRoute;
@@ -393,6 +400,7 @@ export interface FileRoutesByTo {
   "/inbox": typeof AppInboxRoute;
   "/notifications": typeof AppNotificationsRoute;
   "/pair": typeof AppPairRoute;
+  "/usage": typeof AppUsageRoute;
   "/work": typeof AppWorkRoute;
   "/api/health": typeof ApiHealthRoute;
   "/files/$id": typeof FilesIdRoute;
@@ -449,6 +457,7 @@ export interface FileRoutesById {
   "/_app/inbox": typeof AppInboxRoute;
   "/_app/notifications": typeof AppNotificationsRoute;
   "/_app/pair": typeof AppPairRoute;
+  "/_app/usage": typeof AppUsageRoute;
   "/_app/work": typeof AppWorkRoute;
   "/api/health": typeof ApiHealthRoute;
   "/files/$id": typeof FilesIdRoute;
@@ -506,6 +515,7 @@ export interface FileRouteTypes {
     | "/inbox"
     | "/notifications"
     | "/pair"
+    | "/usage"
     | "/work"
     | "/api/health"
     | "/files/$id"
@@ -559,6 +569,7 @@ export interface FileRouteTypes {
     | "/inbox"
     | "/notifications"
     | "/pair"
+    | "/usage"
     | "/work"
     | "/api/health"
     | "/files/$id"
@@ -614,6 +625,7 @@ export interface FileRouteTypes {
     | "/_app/inbox"
     | "/_app/notifications"
     | "/_app/pair"
+    | "/_app/usage"
     | "/_app/work"
     | "/api/health"
     | "/files/$id"
@@ -768,6 +780,13 @@ declare module "@tanstack/react-router" {
       path: "/pair";
       fullPath: "/pair";
       preLoaderRoute: typeof AppPairRouteImport;
+      parentRoute: typeof AppRoute;
+    };
+    "/_app/usage": {
+      id: "/_app/usage";
+      path: "/usage";
+      fullPath: "/usage";
+      preLoaderRoute: typeof AppUsageRouteImport;
       parentRoute: typeof AppRoute;
     };
     "/_app/work": {
@@ -1067,6 +1086,7 @@ interface AppRouteChildren {
   AppInboxRoute: typeof AppInboxRoute;
   AppNotificationsRoute: typeof AppNotificationsRoute;
   AppPairRoute: typeof AppPairRoute;
+  AppUsageRoute: typeof AppUsageRoute;
   AppWorkRoute: typeof AppWorkRoute;
   AppIndexRoute: typeof AppIndexRoute;
   AppPPageIdRoute: typeof AppPPageIdRoute;
@@ -1100,6 +1120,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppInboxRoute: AppInboxRoute,
   AppNotificationsRoute: AppNotificationsRoute,
   AppPairRoute: AppPairRoute,
+  AppUsageRoute: AppUsageRoute,
   AppWorkRoute: AppWorkRoute,
   AppIndexRoute: AppIndexRoute,
   AppPPageIdRoute: AppPPageIdRoute,

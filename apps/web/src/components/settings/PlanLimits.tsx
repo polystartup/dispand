@@ -67,7 +67,7 @@ export function usePlanText() {
     const full = report.windows.filter((w) => w.usedPercent >= 100);
     return report.reached && (full.length > 0 ? !full.every(passed) : !report.windows.some(passed));
   };
-  return { window, reached, age, reported, resets, name };
+  return { window, reached, age, reported, resets, name, now };
 }
 
 /** Under a CLI harness: its plan's windows, as its runner last reported them for that CLI. Nothing for a key login or before a report. */

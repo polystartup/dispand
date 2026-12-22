@@ -90,6 +90,16 @@ Before each model request Dispand checks that the grant, the person and the enro
 
 If someone else answers a question in your personal step, the step goes on with your subscription only once you choose **Continue with this answer**. An agent's answer never continues it.
 
+## See your usage
+
+Open the account menu and choose **Your usage**. It shows only your own subscriptions in this workspace, one block per subscription, with its CLI and runner, so two subscriptions of one provider are told apart.
+
+- **Limits** comes first. For each usage window it shows what is left, when it resets, and, when its next reset is known, an even-pace mark: where you would be if you used it evenly. Select a window for its exact reset time, when the runner last saw it, and a reminder that your provider counts your use outside Dispand too. **Sign in again on its runner** and **No limits reported yet** have their own words.
+- **Tokens** and **Costs** show what your work in Dispand used, over **This month** or the last 7, 30 or 90 days, as a chart by day and rows by subscription and model (tokens in, of which cached, and out) or by day. **Costs** is that work's value at list price: your subscription includes it, you aren't charged for it, and no budget counts it. A removed subscription keeps its rows here. Days no longer kept say **Not kept**.
+- The provider and subscription choices stay as you switch between the three.
+
+The Spending page shows the workspace's share of subscription use; see [Budgets](../automate/budgets.md).
+
 ## What stays private
 
 The sign-in lives in a store only the runner's supervisor reads, apart from its configuration and model keys. No worker holds it. Dispand receives only which person, runner and sign-in are bound, never a token. It also receives how much of each of your plan's windows is used and when it resets, as your sessions see them: only you can read them, since they can count your use outside Dispand. Neither worker holds the subscription sign-in: each holds only a short-lived grant token (a request header for Codex, the OAuth token variable for Claude Code), which the relay checks with Dispand on every request. The runner's relay passes only Codex `POST /responses` and Claude Code `POST /v1/messages`.

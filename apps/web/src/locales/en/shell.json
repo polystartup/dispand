@@ -34,7 +34,8 @@
     "menu": "Account menu",
     "signOut": "Sign out",
     "signOutFailed": "Could not sign out. Try again.",
-    "profile": "Your profile"
+    "profile": "Your profile",
+    "usage": "Your usage"
   },
   "theme": {
     "label": "Theme",

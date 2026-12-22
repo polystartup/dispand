@@ -1,7 +1,7 @@
 import shell from "#web-shell";
 import { useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
-import { ArrowLeftRight, ChevronsUpDown, CircleHelp, LogOut, UserRound } from "lucide-react";
+import { ArrowLeftRight, ChevronsUpDown, CircleHelp, Gauge, LogOut, UserRound } from "lucide-react";
 import { useId, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import {
@@ -153,6 +153,14 @@ export function UserMenu({
           <DropdownMenuItem onSelect={() => setProfile(true)}>
             <UserRound aria-hidden /> {t("account.profile")}
           </DropdownMenuItem>
+          {workspace && onNavigate && (
+            <DropdownMenuItem asChild onSelect={onNavigate}>
+              <Link to="/usage">
+                <Gauge aria-hidden />
+                {t("account.usage")}
+              </Link>
+            </DropdownMenuItem>
+          )}
           <div className="flex items-center gap-1">
             <ThemeToggle />
             <LanguageChoice saved={user.language} />

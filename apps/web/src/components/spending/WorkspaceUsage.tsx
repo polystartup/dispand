@@ -15,7 +15,7 @@ export type View = "tokens" | "cost";
 
 /** Its slot in the chart's colours, by provider and never by rank: a filter never repaints the others. */
 const PROVIDER_SLOT: Record<string, number> = { anthropic: 0, openai: 1 };
-const slotOf = (provider: string | null) => PROVIDER_SLOT[provider ?? ""] ?? MAX_SERIES - 1;
+export const slotOf = (provider: string | null) => PROVIDER_SLOT[provider ?? ""] ?? MAX_SERIES - 1;
 /** A provider as a filter value: a deleted harness's calls have none, and Select reserves "". */
 const providerOf = (r: Row) => r.provider ?? "unknown";
 
@@ -23,7 +23,7 @@ const providerOf = (r: Row) => r.provider ?? "unknown";
 const counted = (r: Row) => r.credential === "key" || r.credential === "shared";
 
 /** Tokens processed: in (of which cached) and out. */
-const tokensOf = (r: Pick<Row, "inputTokens" | "outputTokens">) => r.inputTokens + r.outputTokens;
+export const tokensOf = (r: Pick<Row, "inputTokens" | "outputTokens">) => r.inputTokens + r.outputTokens;
 
 /**
  * Usage: the workspace's use over a date range, in tokens or in what it counted toward its budgets,
@@ -36,7 +36,7 @@ export function WorkspaceUsage({ timeZone }: { timeZone: string }) {
   const [view, setView] = useState<View>("tokens");
   const [provider, setProvider] = useState("all");
   const [range, setRange] = useState<Range>("month");
-  const [group, setGroup] = useState<"model" | "day">("model");
+  const [group, setGroup] = useState<Group>("model");
   const asked = rangeOf(range, timeZone);
   const read = useQuery({ ...orpc.spending.usage.queryOptions({ input: asked }), placeholderData: keepPreviousData });
   // The dates of the rows shown: the previous range's until the new one is read, never mixed.
@@ -113,33 +113,71 @@ export function WorkspaceUsage({ timeZone }: { timeZone: string }) {
             {view === "tokens" ? t("usage.tokensTotal", { total: shown(total) }) : t("usage.costTotal", { total: shown(total) })}
           </p>
           <p className="mb-3 text-[13px] text-muted">{view === "tokens" ? t("usage.tokensNote") : t("usage.costNote")}</p>
-          <Coverage from={from} keptFrom={keptFrom} />
-          <UsageChart
-            label={t("usage.chart", { from: shortDay(format, from), to: shortDay(format, to) })}
-            days={days}
-            series={series}
-            value={(d, key) => byDay.get(`${d}/${key}`) ?? 0}
+          <UsageTrend
+            from={from}
+            to={to}
             keptFrom={keptFrom}
-            format={shown}
+            series={series}
+            byDay={byDay}
+            shown={shown}
+            heading={view === "tokens" ? t("usage.tokenBreakdown") : t("usage.costBreakdown")}
+            group={group}
+            onGroup={setGroup}
           />
-          <div className="mt-5 flex flex-wrap items-center justify-between gap-2">
-            <h3 id="spending-usage-rows" className="text-[15px] font-medium">
-              {view === "tokens" ? t("usage.tokenBreakdown") : t("usage.costBreakdown")}
-            </h3>
-            <Choice<"model" | "day">
-              label={t("usage.groupBy")}
-              value={group}
-              options={[
-                { value: "model", label: t("usage.byModel") },
-                { value: "day", label: t("usage.byDay") },
-              ]}
-              onChange={setGroup}
-            />
-          </div>
-          {group === "model" ? <ModelRows rows={rows} measure={measure} total={total} /> : <DayRows days={days} rows={rows} keptFrom={keptFrom} />}
+          {group === "model" ? (
+            <ModelRows rows={rows} measure={measure} total={total} />
+          ) : (
+            <DayRows days={days} rows={rows} keptFrom={keptFrom} amount={(r) => r.costMicros} amountHead={t("usage.counted")} />
+          )}
         </>
       )}
     </SpendingSection>
+  );
+}
+
+export type Group = "model" | "day";
+
+/** The range's coverage, its chart by day and the heading of its rows, with how they are grouped. */
+export function UsageTrend(props: {
+  readonly from: Day;
+  readonly to: Day;
+  readonly keptFrom: Day | null;
+  readonly series: Series[];
+  readonly byDay: ReadonlyMap<string, number>;
+  readonly shown: (n: number) => string;
+  readonly heading: string;
+  readonly group: Group;
+  readonly onGroup: (g: Group) => void;
+}) {
+  const { t } = useTranslation("spending");
+  const format = useFormat();
+  const { from, to, keptFrom, byDay } = props;
+  return (
+    <>
+      <Coverage from={from} keptFrom={keptFrom} />
+      <UsageChart
+        label={t("usage.chart", { from: shortDay(format, from), to: shortDay(format, to) })}
+        days={daysOf(from, to)}
+        series={props.series}
+        value={(d, key) => byDay.get(`${d}/${key}`) ?? 0}
+        keptFrom={keptFrom}
+        format={props.shown}
+      />
+      <div className="mt-5 flex flex-wrap items-center justify-between gap-2">
+        <h3 id="spending-usage-rows" className="text-[15px] font-medium">
+          {props.heading}
+        </h3>
+        <Choice<Group>
+          label={t("usage.groupBy")}
+          value={props.group}
+          options={[
+            { value: "model", label: t("usage.byModel") },
+            { value: "day", label: t("usage.byDay") },
+          ]}
+          onChange={props.onGroup}
+        />
+      </div>
+    </>
   );
 }
 
@@ -148,10 +186,10 @@ const PERCENT: Intl.NumberFormatOptions = { style: "percent", maximumFractionDig
 const COMPACT: Intl.NumberFormatOptions = { notation: "compact", maximumFractionDigits: 1 };
 const WEEKDAY: Intl.DateTimeFormatOptions = { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" };
 
-const shortDay = (format: ReturnType<typeof useFormat>, d: Day) => format.date(dayDate(d), { month: "short", day: "numeric", timeZone: "UTC" });
+export const shortDay = (format: ReturnType<typeof useFormat>, d: Day) => format.date(dayDate(d), { month: "short", day: "numeric", timeZone: "UTC" });
 
 /** What the range starts before: days no longer kept are said, never shown as 0. */
-function Coverage({ from, keptFrom }: { from: Day; keptFrom: Day | null }) {
+export function Coverage({ from, keptFrom }: { from: Day; keptFrom: Day | null }) {
   const { t } = useTranslation("spending");
   const format = useFormat();
   if (keptFrom !== null && keptFrom <= from) return null;
@@ -209,17 +247,31 @@ function ModelRows({ rows, measure, total }: { rows: Row[]; measure: (r: Row) =>
   );
 }
 
-/** By day, latest first: its tokens and what it counted; a day no longer kept says so. */
-function DayRows({ days, rows, keptFrom }: { days: Day[]; rows: Row[]; keptFrom: Day | null }) {
+type DayRow = Pick<Row, "day" | "inputTokens" | "outputTokens">;
+
+/** By day, latest first: its tokens and `amount` (what it counted, or its value); a day no longer kept says so. */
+export function DayRows<R extends DayRow>({
+  days,
+  rows,
+  keptFrom,
+  amount,
+  amountHead,
+}: {
+  days: Day[];
+  rows: R[];
+  keptFrom: Day | null;
+  amount: (r: R) => number;
+  amountHead: string;
+}) {
   const { t } = useTranslation("spending");
   const format = useFormat();
   const sums = new Map<Day, { tokens: number; cost: number }>();
   for (const r of rows) {
     const s = sums.get(r.day) ?? { tokens: 0, cost: 0 };
-    sums.set(r.day, { tokens: s.tokens + tokensOf(r), cost: s.cost + r.costMicros });
+    sums.set(r.day, { tokens: s.tokens + tokensOf(r), cost: s.cost + amount(r) });
   }
   return (
-    <SpendingTable labelledBy="spending-usage-rows" head={[t("usage.day"), t("usage.tokens"), t("usage.counted")]}>
+    <SpendingTable labelledBy="spending-usage-rows" head={[t("usage.day"), t("usage.tokens"), amountHead]}>
       {[...days].reverse().map((d) => {
         const s = sums.get(d);
         const kept = keptFrom !== null && d >= keptFrom;
