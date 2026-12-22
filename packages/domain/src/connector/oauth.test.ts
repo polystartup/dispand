@@ -73,7 +73,7 @@ async function connect(app: Installed, grantId: string) {
     resource: MCP,
   });
   const navigation = await app.auth.handler(
-    new Request(`${API}/oauth2/authorize?${query}`, { headers: { cookie: app.headers.get("cookie")!, accept: "text/html" } }),
+    new Request(`${API}/oauth2/authorize?${query.toString()}`, { headers: { cookie: app.headers.get("cookie")!, accept: "text/html" } }),
   );
   const consentPage = new URL(navigation.headers.get("location")!, APP_URL);
   expect(consentPage.pathname).toBe("/connect");
@@ -137,15 +137,29 @@ test("a Connect through the real plugin: the code's tokens call /mcp, a refresh 
   expect(await endOf(app, "g1")).toEqual({ endedAt: null, endReason: null });
 });
 
-test("a JSON body at the token and revocation endpoints is refused before the plugin reads it", async () => {
+test("a JSON body, a repeated field or a token with a scheme is refused before the plugin reads it", async () => {
   const app = await install();
-  for (const path of ["/oauth2/token", "/oauth2/revoke"]) {
-    const res = await app.http(
-      new Request(`${API}${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ grant_type: "refresh_token" }) }),
-    );
+  const { refresh_token } = await connect(app, "g1");
+  const json = (path: string, body: object) =>
+    new Request(`${API}${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+  const twice = new Request(`${API}/oauth2/revoke`, {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: `token=dcr_other&token=${refresh_token}&client_id=${encodeURIComponent(CLAUDE)}`,
+  });
+  for (const request of [
+    json("/oauth2/token", { grant_type: "refresh_token", refresh_token, client_id: CLAUDE }),
+    json("/oauth2/revoke", { token: refresh_token, client_id: CLAUDE }),
+    twice,
+    form("/oauth2/revoke", { token: `Bearer ${refresh_token}`, client_id: CLAUDE }),
+  ]) {
+    const res = await app.http(request);
     expect(res.status).toBe(400);
     expect(await res.json()).toMatchObject({ error: "invalid_request" });
   }
+  // The token was never touched: it still refreshes.
+  expect((await refresh(app, refresh_token)).status).toBe(200);
+  expect(await endOf(app, "g1")).toEqual({ endedAt: null, endReason: null });
 });
 
 test("a rotated-out refresh token within the minute gets the same pair; a reuse after it ends every grant of that person and client", async () => {
@@ -280,7 +294,7 @@ test("a client document is fetched only for a signed-in person, and never from t
   const authorize = (clientId: string, cookie?: string) =>
     app.auth.handler(
       new Request(
-        `${API}/oauth2/authorize?${new URLSearchParams({ response_type: "code", client_id: clientId, redirect_uri: CALLBACK, code_challenge: "x".repeat(43), code_challenge_method: "S256", resource: MCP })}`,
+        `${API}/oauth2/authorize?${new URLSearchParams({ response_type: "code", client_id: clientId, redirect_uri: CALLBACK, code_challenge: "x".repeat(43), code_challenge_method: "S256", resource: MCP }).toString()}`,
         {
           headers: { accept: "text/html", ...(cookie ? { cookie } : {}) },
         },

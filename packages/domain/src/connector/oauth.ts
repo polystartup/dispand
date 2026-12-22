@@ -79,7 +79,13 @@ export function connectorAuthHandler(handler: (request: Request) => Promise<Resp
       if (request.method !== "POST" || !request.headers.get("content-type")?.startsWith("application/x-www-form-urlencoded")) {
         return answer(Response.json({ error: "invalid_request", error_description: "form-encoded body required" }, { status: 400 }));
       }
-      const form = new URLSearchParams(await request.clone().text());
+      const form = new URLSearchParams(await request.text());
+      // What the plugin reads is what the glue reads: each field once (RFC 6749 §3.1), a token bare (no
+      // scheme, no space), and the client in the body only, as a public client sends it.
+      const keys = [...form.keys()];
+      if (new Set(keys).size !== keys.length || /\s/.test(form.get("token") ?? "") || /\s/.test(form.get("refresh_token") ?? "")) {
+        return answer(Response.json({ error: "invalid_request" }, { status: 400 }));
+      }
       // Every token is a stored client's, and only a person's consent stores one: a client unknown here
       // is refused before the plugin looks it up, which would fetch its document on any caller's behalf.
       const clientId = form.get("client_id");
@@ -87,7 +93,10 @@ export function connectorAuthHandler(handler: (request: Request) => Promise<Resp
         return answer(Response.json({ error: "invalid_client" }, { status: 401 }));
       }
       const before = await presented(stores, endpoint === "token" ? form.get("refresh_token") : form.get("token"));
-      const response = await handler(request);
+      const headers = new Headers(request.headers);
+      headers.delete("authorization");
+      headers.delete("content-length");
+      const response = await handler(new Request(request.url, { method: "POST", headers, body: form.toString() }));
       if (before?.userId) {
         const [after] = await stores.authDb.select({ revoked: oauthRefreshToken.revoked }).from(oauthRefreshToken).where(eq(oauthRefreshToken.id, before.id));
         // The plugin deletes a family only for a revoked token presented again; a row gone otherwise was a grant ended meanwhile.
