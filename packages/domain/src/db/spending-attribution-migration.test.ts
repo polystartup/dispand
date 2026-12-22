@@ -4,14 +4,19 @@ import { closeDb, migrateDb, openDb } from "./client.ts";
 import { spendingCalls } from "./schema.ts";
 import { migrateTo } from "./upgrade-fixture.ts";
 
-test("an older call keeps what was recorded: its amount as its value, a personal one's person unknown, its provider from its harness while it exists", async () => {
+test("an older call keeps what was recorded: its amount as its value, a personal one's person unknown, its provider from its step's harness while it exists", async () => {
   const db = await openDb("pglite://memory");
   onTestFinished(() => closeDb(db));
   await migrateTo(db, "0216_setup_manager_steps");
   await db.execute(sql`alter table workspaces disable trigger workspaces_limit`);
   await db.execute(sql`insert into organizations (id) values ('org')`);
   await db.execute(sql`insert into workspaces (id, organization_id) values ('home', 'org')`);
-  await db.execute(sql`insert into harnesses (id, workspace_id, name, type, kind) values ('h_cli', 'home', 'Codex', 'cli', 'codex')`);
+  await db.execute(sql`insert into runs (id, workspace_id, version, status) values ('run', 'home', 1, 'succeeded')`);
+  // The harness is Claude Code now; the step kept it as it was then, Codex.
+  await db.execute(sql`insert into harnesses (id, workspace_id, name, type, kind) values ('h_cli', 'home', 'Claude', 'cli', 'claude-code')`);
+  await db.execute(
+    sql`insert into step_runs (id, run_id, node_id, status, harness) values ('step', 'run', 'n', 'succeeded', '{"id":"h_cli","kind":"codex"}'::jsonb)`,
+  );
   for (const [id, harness, cost, plan, personal] of [
     ["key", "h_cli", 300, false, false],
     ["plan", "h_cli", 200, true, false],
@@ -20,7 +25,7 @@ test("an older call keeps what was recorded: its amount as its value, a personal
   ] as const)
     await db.execute(
       sql`insert into spending_calls (id, workspace_id, at, run_id, step_run_id, harness_id, model, input_tokens, cache_read_tokens, cache_write_tokens, cache_write_1h_tokens, output_tokens, cost_micros, plan_login, personal)
-        values (${id}, 'home', now(), 'run', 'step', ${harness}, 'gpt', 1, 0, 0, 0, 1, ${cost}, ${plan}, ${personal})`,
+        values (${id}, 'home', now(), 'run', ${id === "gone" ? "step_swept" : "step"}, ${harness}, 'gpt', 1, 0, 0, 0, 1, ${cost}, ${plan}, ${personal})`,
     );
   await migrateDb(db);
   const rows = await db
