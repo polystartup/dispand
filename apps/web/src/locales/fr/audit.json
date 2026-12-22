@@ -170,6 +170,7 @@
       "received": "Livraison de webhook reçue"
     },
     "connector": {
+      "granted": "Application connectée",
       "revoked": "Application connectée déconnectée"
     }
   },

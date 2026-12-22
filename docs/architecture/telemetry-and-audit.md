@@ -154,8 +154,9 @@
   money, and subscription use apart. Stem's rows are written as any agent's, with their Job, agent
   and amounts; the ones written before migration 0184 had none of these, and still name no one. A change to an agent's budget or limit per Job is filed under that agent (`agentId`), with its name then
   (`agentName`), and one to a trigger's under its agent, with the trigger's id and name then
-  (`triggerId`, `triggerName`). **Connected apps** (`connector/grants.ts`): `connector.revoked`, on the `connector`
-  resource (the grant's id), filed under the grant's person in its workspace and written only by the one end path
+  (`triggerId`, `triggerName`). **Connected apps**: `connector.granted` (`connector/connect.ts`), written with the grant at the Connect press, with
+  the client's label; and `connector.revoked` (`connector/grants.ts`), each on the `connector`
+  resource (the grant's id), filed under the grant's person in its workspace; `connector.revoked` is written only by the one end path
   (`endGrant`), in the transaction that ends the grant, with the client's label (`clientLabel`, never its URL) and why
   (`reason`: `person`, `manager`, `reuse`, `expired`, `client`, `never-exchanged`, `access-lost`); a person or the
   scheduler (an end found at use: refresh tokens gone, access lost) is the actor.

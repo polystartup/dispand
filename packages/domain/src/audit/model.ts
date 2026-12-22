@@ -112,6 +112,7 @@ export const AUDIT_ACTIONS = [
   "budget.resumed",
   "budget.jobLimitReached",
   "budget.jobLimitAnswered",
+  "connector.granted",
   "connector.revoked",
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];

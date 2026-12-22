@@ -170,6 +170,7 @@
       "received": "Webhook delivery received"
     },
     "connector": {
+      "granted": "App connected",
       "revoked": "Connected app disconnected"
     }
   },

@@ -16,7 +16,7 @@ import { REFRESH_PREFIX } from "./provider.ts";
 const BASE = "/api/auth";
 /** Where the plugin's (and CIMD's) endpoints live, under `BASE`: `served.test.ts` checks every one is. */
 export const PLUGIN_PREFIXES = ["/oauth2/", "/admin/oauth2/", "/.well-known/"] as const;
-/** The plugin paths served over HTTP. Authorize and consent come with Dispand's consent page. */
+/** The plugin paths served over HTTP. Authorize and consent are Dispand's own (`connector/connect.ts`), which calls the plugin's server-side. */
 export const SERVED: ReadonlySet<string> = new Set(["/oauth2/token", "/oauth2/revoke"]);
 
 const traces = tracer("connector");
@@ -149,8 +149,10 @@ export async function authServerMetadataResponse(auth: Parameters<typeof oauthPr
   if (!plugin.ok) return plugin;
   const full = (await plugin.json()) as Record<string, unknown>;
   const metadata = Object.fromEntries(ADVERTISED.map((key) => [key, full[key]]));
+  // Authorize is Dispand's own page (`connector/connect.ts`): the plugin's stays unserved.
+  const authorization_endpoint = new URL("/connect/authorize", String(full.issuer)).href;
   return Response.json(
-    { ...metadata, revocation_endpoint_auth_methods_supported: ["none"] },
+    { ...metadata, authorization_endpoint, revocation_endpoint_auth_methods_supported: ["none"] },
     { headers: { "cache-control": plugin.headers.get("cache-control") ?? "no-store" } },
   );
 }

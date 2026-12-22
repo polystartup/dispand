@@ -57,7 +57,7 @@ const form = (path: string, body: Record<string, string>) =>
 
 /**
  * A whole Connect for the owner, as Dispand's consent page will make it: a navigation to authorize
- * (straight to the plugin, which B3's page fronts), the press binding a new grant, and the
+ * (straight to the plugin, as Dispand's consent page calls it), the press binding a new grant, and the
  * exchange over HTTP. Returns the grant and the host's tokens.
  */
 async function connect(app: Installed, grantId: string) {
@@ -325,7 +325,7 @@ test("the authorization server's metadata lists exactly what hosts may use", asy
   expect(res.status).toBe(200);
   expect(await res.json()).toEqual({
     issuer: API,
-    authorization_endpoint: `${API}/oauth2/authorize`,
+    authorization_endpoint: `${APP_URL}/connect/authorize`,
     token_endpoint: `${API}/oauth2/token`,
     revocation_endpoint: `${API}/oauth2/revoke`,
     scopes_supported: ["offline_access"],

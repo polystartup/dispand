@@ -63,8 +63,8 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   "tokens never reach spans, logs or metrics; the counters carry the known label and the reason only".
 - **The authorization server answers over HTTP only at its token and revocation endpoints, for a stored client, and
   says only what it does**: every other path of the OAuth provider plugin is refused before Better Auth sees it (a path
-  a plugin upgrade adds, and every spelling of one, included), a JSON body, a repeated field or a token with a scheme is refused, and a `client_id` nobody consented to is refused before the
-  plugin looks it up, so no anonymous request fetches a client's document. Its metadata lists public clients
+  a plugin upgrade adds, and every spelling of one, included), a JSON body, a repeated field or a token with a scheme is refused, and a `client_id` no signed-in person has opened a Connect
+  for is refused before the plugin looks it up, so no anonymous request fetches a client's document. Its metadata lists public clients
   (`none`), `authorization_code` and `refresh_token`, `offline_access` and S256 only: no introspection, UserInfo, ID
   token, `openid` or `private_key_jwt`. A client's document is fetched only for a signed-in person or a stored
   client, through a transport that refuses private addresses and redirects, and never from the install's own host.
@@ -78,6 +78,19 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   "a client document is fetched only for a signed-in person, and never from the install's own host",
   "a rotated-out refresh token within the minute gets the same pair; a reuse after it ends every grant of that person and client" and
   "the client revoking its refresh token ends its grant, and only that one".
+- **A code is issued only at a Connect press, bound to the grant it makes, for the browser that opened the request**:
+  authorize keeps a well-shaped request (a code with S256 for this install's `/mcp`, at most `offline_access`, each field
+  once and bounded) sealed in a cookie of its own scoped to `/connect`, and refuses any other on Dispand's page,
+  sending nothing back. The press is a same-origin POST with the person's session; the plugin verifies the client's
+  document and redirect again, the workspace is one the person may open now, with a model, and the grant, named by the
+  request's handle, is made once with its `connector.granted` row before the plugin issues the code bound to it. No
+  consent is kept that would let a later authorize skip the page, and a client's document can't ask to skip it.
+  [`connector/connect.test.ts`](packages/domain/src/connector/connect.test.ts): "a Connect: the page shows the request, the press grants once, binds the code to the grant and leaves no consent behind",
+  "a press from another site, without a session, or for a request this browser doesn't hold grants nothing",
+  "a request whose shape is wrong is refused before anything is kept or fetched",
+  "a redirect its document doesn't list goes nowhere: the page says the request can't be used",
+  "a client Dispand doesn't know shows its host and its own name only quoted; one that asks to skip consent isn't taken" and
+  "only workspaces the person may open are offered, each saying whether it has a model and who manages it".
 - **Dispand's views in an AI host open no channel to the model**: they declare no capability and register no app
   tool, never write the model's context or send it a message, render only the tool's result as text (never the input
   the host forwards), take host messages only from their parent, and load, connect to and frame no outside domain.
