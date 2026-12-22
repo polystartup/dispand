@@ -7,7 +7,7 @@ import type { Effort } from "../harnesses/model.ts";
 import { stored } from "../messages/index.ts";
 import { ownActor, placementFor } from "../runners/grants.ts";
 import { budgetHolds } from "../spending/holds.ts";
-import { meter } from "../telemetry/index.ts";
+import { emitLog, meter, spanEvent } from "../telemetry/index.ts";
 import { classOf } from "./catalog.ts";
 import { matches, type Candidate, type HarnessFacts, type ModelRule } from "./match.ts";
 
@@ -89,12 +89,21 @@ export async function resolveRule(
     // A subscription-only rule matches nothing for work with no requester of its own (`ownActor`), whatever is enrolled.
     const asker = subscriptionOnly && ((await ownActor(db, run, "claude-code")) ?? (await ownActor(db, run, "codex")));
     const why = !subscriptionOnly ? "other" : asker ? "subscription" : "noRequester";
+    spanEvent("models.rule", { "dispand.step.id": step.id, "dispand.result": "no_match" });
+    emitLog("models", "info", "model rule matched nothing", { "dispand.step.id": step.id, "dispand.reason": why, "dispand.count": rows.length });
     return { problem: stored(`engine.fail.noMatch.${why}`) };
   }
   resolved.add(1, {
     "dispand.result": chosen.blocked ? (chosen.blocked === "budget" ? "held" : "waiting") : "chosen",
     "dispand.billing.kind": chosen.billing,
     "dispand.model.class": classOf(chosen.model ?? "") ?? "none",
+  });
+  spanEvent("models.rule", { "dispand.step.id": step.id, "dispand.harness.id": chosen.harnessId, "dispand.result": chosen.blocked ?? "chosen" });
+  emitLog("models", "info", "model rule chose", {
+    "dispand.step.id": step.id,
+    "dispand.harness.id": chosen.harnessId,
+    "dispand.billing.kind": chosen.billing,
+    "dispand.count": candidates.length,
   });
   return { matched: { harnessId: chosen.harnessId, model: chosen.model, effort: rule.effort, billing: chosen.billing } };
 }
