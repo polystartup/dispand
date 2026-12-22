@@ -65,12 +65,25 @@ export async function runnerTakesSteering(db: Db | Tx, runnerId: string): Promis
 }
 
 /**
+ * A conversation held in an AI host (`connector/conversations.ts`): no session, so nothing runs on unsteered. Each call
+ * reads the steer mark as a cloud session's does (`callPlatformTool`), and a steered one changes nothing unapproved.
+ */
+export async function heldInHost(db: Db | Tx, runId: string): Promise<boolean> {
+  const [run] = await db
+    .select({ type: sql<string>`${runs.trigger}->>'type'` })
+    .from(runs)
+    .where(eq(runs.id, runId));
+  return run?.type === "connector";
+}
+
+/**
  * Whether steering text may reach the Job now: its one session step (its agent's, or a chat's trigger node), as last
  * started, runs on a cloud harness, or on a runner that takes a steered start (`runnerTakesSteering`) and not on a personal
  * subscription. Otherwise the Job keeps the same-side reach and gets no steering text: an older runner would run its session
  * as it was started.
  */
 export async function takesSteering(db: Db | Tx, runId: string): Promise<boolean> {
+  if (await heldInHost(db, runId)) return true;
   const started = await db
     .select({ harness: stepRuns.harness, placement: stepRuns.placement })
     .from(stepRuns)
@@ -86,6 +99,7 @@ export async function takesSteering(db: Db | Tx, runId: string): Promise<boolean
  * runs only there: a runner session started unsteered would read it before the engine could end it (`Engine.steerSession`).
  */
 export async function onCloudHarness(db: Db | Tx, runId: string): Promise<boolean> {
+  if (await heldInHost(db, runId)) return true;
   const started = await db
     .select({ harness: stepRuns.harness })
     .from(stepRuns)

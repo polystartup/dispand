@@ -759,3 +759,6 @@ paths never reach the browser; Codex skill inputs resolve paths only inside its 
   the last hour, else a new one. It is steered from its start when Stem carries community content. It ends as a stop
   does, with the Approvals waiting in it expired and their proposals withdrawn, when its person stops it, when the
   connection ends, when its person loses the workspace, or after 30 days unused with nothing waiting.
+  Every tool answers it as it answers Stem's cloud chat (`platform/stepless.test.ts`): a result from outside steers it
+  at the call that reads it, after which every change asks; its cards (shown Jobs, artifacts, its setup card) are kept
+  on the run, with no step; it counts as a conversation for setup steps and a manager's step.
