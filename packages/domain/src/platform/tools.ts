@@ -1298,4 +1298,9 @@ export const NOT_TOOLS: string[] = [
   "spending.setTimeZone",
   "spending.setPrice",
   "spending.topUp",
+  // Usage pages: a person's own subscriptions and who used which plan are read by people, not agents.
+  "spending.mine",
+  "spending.usage",
+  "spending.shares",
+  "spending.periodTotals",
 ];

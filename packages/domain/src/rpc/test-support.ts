@@ -30,6 +30,12 @@ const once = () => [undefined];
 const STATES = ["approval", "question", "failed", "paused", "queued", "stopped", "idle", "waiting", "completed", "working"];
 
 /** Every procedure that could tell of a conversation, and any other that takes nothing, with the inputs by which it would. */
+/** The days around now, for the reads by range. */
+const USAGE_RANGE = () => ({
+  from: new Date(Date.now() - 30 * 86_400_000).toISOString().slice(0, 10),
+  to: new Date(Date.now() + 86_400_000).toISOString().slice(0, 10),
+});
+
 export const READERS: Record<string, (s: Ids) => unknown[]> = {
   "runs.get": eachRun,
   "runs.stream": eachRun,
@@ -84,6 +90,10 @@ export const READERS: Record<string, (s: Ids) => unknown[]> = {
   "spending.trigger": (s) => s.triggers.map((triggerId) => ({ triggerId })),
   "spending.waits": (s) => [{ subject: { scope: "workspace" } }, ...s.agents.map((agentId) => ({ subject: { scope: "agent", agentId } }))],
   "spending.pastJobLimit": () => [{ subject: { scope: "workspace" }, cents: 1 }],
+  "spending.mine": () => [USAGE_RANGE()],
+  "spending.usage": () => [USAGE_RANGE()],
+  "spending.shares": () => [USAGE_RANGE()],
+  "spending.periodTotals": (s) => [{ scope: "workspace" }, ...s.agents.map((agentId) => ({ scope: "agent", agentId }))],
   "workspace.review": once,
   "system.status": once,
   "pages.list": once,

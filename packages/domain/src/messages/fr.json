@@ -924,6 +924,10 @@
     }
   },
   "spending": {
+    "range": {
+      "order": "La période se termine avant de commencer : choisissez une fin égale ou postérieure au début.",
+      "tooLong": "Choisissez une période de {{days}} jours au plus."
+    },
     "chatTrigger": "Une discussion n’a pas de limite par Job : donnez plutôt un budget à ce déclencheur.",
     "waitingAt": {
       "workspace": "En attente : l’espace de travail a atteint son budget",

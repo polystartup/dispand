@@ -924,6 +924,10 @@
     }
   },
   "spending": {
+    "range": {
+      "order": "The range ends before it starts: pick an end on or after its start.",
+      "tooLong": "Pick a range of at most {{days}} days."
+    },
     "chatTrigger": "A chat has no limit per Job: give this trigger a budget instead.",
     "waitingAt": {
       "workspace": "Waiting: the workspace reached its budget",

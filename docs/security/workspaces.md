@@ -158,7 +158,15 @@
   workspace: after that, they are a former member (`workflows/sharing.test.ts`); the Audit keeps the names. What a conversation's agent wrote
   in a row, a file or an e-mail is not made private by this: it is the workspace's.
   A personal subscription's plan limits (`subscription_limits`) are its subscriber's alone: no read gives them to anyone
-  else, a manager or SYSTEM included, since they can count use outside Dispand, and they go with the enrollment.
+  else, a manager or SYSTEM included, since they can count use outside Dispand, and they go with the enrollment
+  (`spending.mine` reads the caller's own, never a Job's). Subscription use by person (`spending.shares`) is named to a
+  person who manages the workspace: a member reads the totals, the shared and unknown parts, their own row, and everyone
+  else's personal use as one unnamed part. That split is decided in one place (`readsEveryone`), our working default.
+  Someone who may no longer open the workspace is never named: their use is one former members' part.
+  The workspace's usage by day (`spending.usage`) gives a member people's own and unknown use without its harness:
+  a CLI harness is one runner's, with one enrollment per CLI, so it would name its person. None of these
+  reads gives a title, a Job, an agent or a conversation: amounts, tokens and enrollment ids only. With one other
+  subscriber, a member can tell that person's amount from the unnamed part.
   A runner's plan limits (`runners.list`, every member) are its subscription's own totals, as the workspace's spending
   totals are: they name no person, agent or conversation, count any use of that login, in Dispand or not, and are as old as the runner's last report.
   A call on a person's own subscription records that person and enrollment when it is made (`spending_calls.user_id`,

@@ -18,6 +18,7 @@ import { jobSpending } from "./job.ts";
 import { monthReads } from "./reads.ts";
 import { dropWaiting, MAX_IDS, stillHeld, stoppable, whatWaits } from "./waits.ts";
 import { agentSpending, triggerSpending } from "./rows.ts";
+import { myUsage, PeriodSubject, periodTotals, readsEveryone, subscriptionShares, UsageRange, workspaceUsage } from "./usage.ts";
 import {
   budgetZone,
   type Change,
@@ -133,6 +134,37 @@ const job = memberProcedure.input(z.object({ runId: z.string() })).handler(async
   if (!cost) throw new ORPCError("NOT_FOUND", message("workflows.runNotFound"));
   return cost;
 });
+
+/** The caller's own subscriptions here, their windows and their use by day (`usage.ts`): a person's own only, never a Job's. */
+const mine = memberProcedure
+  .use(notJob)
+  .input(UsageRange)
+  .handler(({ input, context }) => myUsage(context.db, context.access, context.actorId, input, now(context)));
+
+/** The workspace's use by day, harness, model and credential (`usage.ts`): amounts, never whose. */
+const usage = memberProcedure
+  .input(UsageRange)
+  .handler(({ input, context }) =>
+    workspaceUsage(context.db, context.access.workspaceId, readsEveryone({ role: context.access.role, job: !!context.jobPlace }), input, now(context)),
+  );
+
+/** The workspace's subscription use as shares of its value, by person and enrollment (`usage.ts`): named to a manager. */
+const shares = memberProcedure
+  .input(UsageRange)
+  .handler(({ input, context }) =>
+    subscriptionShares(
+      context.db,
+      context.access,
+      { userId: context.actorId, everyone: readsEveryone({ role: context.access.role, job: !!context.jobPlace }) },
+      input,
+      now(context),
+    ),
+  );
+
+/** A budget subject's current day and month, to preview a new budget or a change of period (`usage.ts`). */
+const periodTotalsOf = memberProcedure
+  .input(PeriodSubject)
+  .handler(({ input, context }) => periodTotals(context.db, context.access.workspaceId, input, now(context)));
 
 /** Its cloud harnesses' models with their prices. */
 const prices = memberProcedure.handler(({ context }) => harnessPrices(context.db, context.access.workspaceId));
@@ -414,6 +446,10 @@ export const spending = {
   agent,
   trigger,
   waits,
+  mine,
+  usage,
+  shares,
+  periodTotals: periodTotalsOf,
   stopJobs,
   dropItems,
   prices,

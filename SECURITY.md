@@ -345,6 +345,11 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
 - **A personal subscription's plan limits are kept only for its active enrollment, and never mix with the machine's.**
   [`hub.test.ts`](packages/domain/src/runners/hub.test.ts): "a personal subscription's plan limits are kept for its active enrollment alone, apart from the runner's, and go with it";
   [`sessions-grants.test.ts`](apps/runner/src/sessions-grants.test.ts): "a personal session's plan limits go out under its enrollment, sparse per enrollment, never with the machine's login's".
+- **A person's own plan limits and calls are read by them alone; others' subscription use is named only to a manager.**
+  [`usage.test.ts`](packages/domain/src/spending/usage.test.ts): "my usage: my enrollments with their windows, a replaced one by its calls, and nobody else's, a manager's included";
+  "subscription shares: a manager reads everyone by name, a member only themselves with the rest unnamed";
+  "workspace usage: by day, harness, model and credential, its parts adding up, and no person in it";
+  "every read is refused to someone outside the workspace".
 - **A call is attributed to whoever paid for it when it is recorded, never later.** A personal call keeps the subscriber
   and enrollment its step was placed on; an older one, or a deleted person's, stays unknown; nothing is read from today's logins.
   [`cli.test.ts`](packages/domain/src/spending/cli.test.ts): "an enrollment replaced halfway keeps its calls: a report that comes late still names the one that served it";
