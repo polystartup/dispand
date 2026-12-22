@@ -180,3 +180,20 @@ test("declined, nothing is made and the reason comes back; another connection's 
   expect(other.isError).toBe(true);
   expect(other.structuredContent!.error).toMatch(/^Not found/);
 });
+
+test("approved after its connection ended, before the hourly pass expires it, nothing is made", async () => {
+  const s = await connected();
+  const proposed = await s.tool("propose", {
+    outcome: "Track leads",
+    difference: "A table for them.",
+    items: [{ tool: "tables_create", input: { name: "Leads" } }],
+  });
+  const { conversation } = proposed.structuredContent!;
+  const proposalId = (proposed.structuredContent!.result as { proposalId: string }).proposalId;
+  const { approval } = (await s.tool("request_approval", { message: "Create it?", proposal: proposalId, conversation })).structuredContent!.result as {
+    approval: string;
+  };
+  await s.db.update(connectorGrants).set({ endedAt: new Date(), endReason: "person" }).where(eq(connectorGrants.id, "g1"));
+  await call(router.questions.answer, { questionId: approval, answer: { kind: "permission", decision: "allow" } }, { context: s });
+  expect(await s.db.select().from(tables).where(eq(tables.name, "Leads"))).toEqual([]);
+});

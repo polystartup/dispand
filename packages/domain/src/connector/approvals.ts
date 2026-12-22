@@ -1,6 +1,6 @@
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import { approvalMessage } from "../cloud/builtins.ts";
-import { proposals, questions, runs } from "../db/schema.ts";
+import { connectorGrants, proposals, questions, runs } from "../db/schema.ts";
 import type { Engine } from "../engine/engine.ts";
 import { recordInteraction } from "../engine/interactions.ts";
 import { lockRun } from "../engine/step-rows.ts";
@@ -61,14 +61,18 @@ export async function requestApproval(app: ApprovalsApp, grant: ConnectorGrant, 
 
 const applied = meter("connector").counter("dispand.connector.applied", { description: "Approved proposals of connected apps' conversations, by outcome" });
 
-/** The proposal `questionId` asked for, its status, and the conversation it is of (null when it is no connector's). */
+/**
+ * The proposal `questionId` asked for, its status, and the conversation it is of: null when it is no connector's, or its
+ * connection has ended (the hourly pass expires its Approvals later; nothing is made for it meanwhile).
+ */
 async function hostProposal(db: Db, questionId: string) {
   const [found] = await db
-    .select({ proposalId: proposals.id, status: proposals.status, runId: runs.id, type: sql<string>`${runs.trigger}->>'type'` })
+    .select({ proposalId: proposals.id, status: proposals.status, runId: runs.id })
     .from(proposals)
     .innerJoin(runs, eq(runs.id, proposals.runId))
-    .where(eq(proposals.questionId, questionId));
-  return found?.type === "connector" ? found : null;
+    .innerJoin(connectorGrants, and(eq(connectorGrants.id, sql`${runs.trigger}->>'grantId'`), isNull(connectorGrants.endedAt)))
+    .where(and(eq(proposals.questionId, questionId), sql`${runs.trigger}->>'type' = 'connector'`));
+  return found ?? null;
 }
 
 /** Applies it as the conversation's Job, each item once (`applyProposal`); what was made, or why it stopped. */
