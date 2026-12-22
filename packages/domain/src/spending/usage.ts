@@ -355,6 +355,41 @@ export async function workspaceUsage(db: Db | Tx, workspaceId: string, everyone:
   };
 }
 
+type ByEnrollment = Map<string, Part & { provider: string | null }>;
+
+/** Subscription calls split into the runners' shared logins, unattributed personal use, and each person's by enrollment. */
+function splitShares(grouped: (TokenRow & { personal: boolean; userId: string | null; enrollmentId: string | null; provider: string | null })[]) {
+  let shared = EMPTY;
+  let unknown = EMPTY;
+  const byPerson = new Map<string, ByEnrollment>();
+  for (const r of grouped) {
+    const part = partOf(r);
+    if (!r.personal) shared = plus(shared, part);
+    else if (!r.userId || !r.enrollmentId) unknown = plus(unknown, part);
+    else {
+      const mine = byPerson.get(r.userId) ?? byPerson.set(r.userId, new Map()).get(r.userId)!;
+      const was = mine.get(r.enrollmentId);
+      mine.set(r.enrollmentId, { ...(was ? plus(was, part) : part), provider: r.provider });
+    }
+  }
+  return { shared, unknown, byPerson };
+}
+
+function enrollmentShare(
+  enrollmentId: string,
+  { provider, ...part }: Part & { provider: string | null },
+  live: { harness: SubscriptionHarness; runnerName: string | null } | undefined,
+) {
+  return {
+    enrollmentId,
+    harness: live?.harness ?? HARNESS_OF[provider ?? ""] ?? ("claude-code" as const),
+    runnerName: live?.runnerName ?? null,
+    live: !!live,
+    ...part,
+    share: null,
+  };
+}
+
 /**
  * `spending.shares`: the workspace's subscription use in the range (runners' own plan logins and people's own
  * subscriptions), as shares of its value. A person is named only while they may open the workspace, and to a reader who
@@ -379,19 +414,7 @@ export async function subscriptionShares(
     .from(spendingCalls)
     .where(and(at, or(eq(spendingCalls.personal, true), eq(spendingCalls.planLogin, true))))
     .groupBy(spendingCalls.personal, spendingCalls.userId, spendingCalls.enrollmentId, spendingCalls.provider);
-  let shared = EMPTY;
-  let unknown = EMPTY;
-  const byPerson = new Map<string, Map<string, Part & { provider: string | null }>>();
-  for (const r of grouped) {
-    const part = partOf(r);
-    if (!r.personal) shared = plus(shared, part);
-    else if (!r.userId || !r.enrollmentId) unknown = plus(unknown, part);
-    else {
-      const mine = byPerson.get(r.userId) ?? byPerson.set(r.userId, new Map()).get(r.userId)!;
-      const was = mine.get(r.enrollmentId);
-      mine.set(r.enrollmentId, { ...(was ? plus(was, part) : part), provider: r.provider });
-    }
-  }
+  const { shared, unknown, byPerson } = splitShares(grouped);
   const ids = [...byPerson.keys()];
   const names = new Map(
     ids.length ? (await db.select({ id: user.id, name: user.name }).from(user).where(inArray(user.id, ids))).map((u) => [u.id, u.name]) : [],
@@ -407,7 +430,7 @@ export async function subscriptionShares(
   let former = EMPTY;
   let total = plus(shared, unknown);
   for (const [userId, enrollments] of byPerson) {
-    const sum = [...enrollments.values()].reduce(plus, EMPTY);
+    const sum = [...enrollments.values()].reduce((s, e) => plus(s, e), EMPTY);
     total = plus(total, sum);
     const me = userId === reader.userId;
     if (!present.has(userId) && !me) former = plus(former, sum);
@@ -421,18 +444,7 @@ export async function subscriptionShares(
       name: names.get(userId) ?? "",
       me,
       ...sum,
-      enrollments: [...enrollments].map(([enrollmentId, e]) => {
-        const l = live.get(enrollmentId);
-        const { provider, ...part } = e;
-        return {
-          enrollmentId,
-          harness: l?.harness ?? HARNESS_OF[provider ?? ""] ?? "claude-code",
-          runnerName: l?.runnerName ?? null,
-          live: !!l,
-          ...part,
-          share: null,
-        };
-      }),
+      enrollments: [...enrollments].map(([enrollmentId, e]) => enrollmentShare(enrollmentId, e, live.get(enrollmentId))),
     });
   }
   // To a reader who doesn't read everyone, a former member is one of the others.
@@ -447,7 +459,7 @@ export async function subscriptionShares(
     ...cover,
     total: withShare(total),
     named: reader.everyone,
-    people: people.sort(order).map((p) => ({ ...withShare(p), enrollments: p.enrollments.sort(order).map(withShare) })),
+    people: people.toSorted(order).map((p) => ({ ...withShare(p), enrollments: p.enrollments.toSorted(order).map(withShare) })),
     others: others.calls ? withShare(others) : null,
     former: former.calls ? withShare(former) : null,
     shared: withShare(shared),
