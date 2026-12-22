@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { ProposalItem } from "../db/schema.ts";
 import { AgentFields, agents } from "../agents/procedures.ts";
+import { MAX_AGENT_TABLES } from "../platform/bundles.ts";
 import { definedConsultMode } from "../agents/consults.ts";
 import { definedEscalateMode } from "../agents/escalations.ts";
 import { fields, tables } from "../data/tables.ts";
@@ -9,6 +10,9 @@ import { type ConsequenceKind, consequencesOf, MAX_BYTES, MAX_ITEMS, MAX_PLUGIN,
 import { StorableText } from "../text.ts";
 import { catalogEntry } from "../tools/catalog.ts";
 import { tools } from "../tools/procedures.ts";
+import { BuildInput } from "../pages/build.ts";
+import type { Powers } from "../pages/powers.ts";
+import { MAX_PAGES, PageTitle } from "../pages/procedures.ts";
 import { INTERACTION } from "../triggers/model.ts";
 import { triggers } from "../triggers/procedures.ts";
 import { AgentStep, ConditionStep, DataFilter, DataInput, DataStep, LoopStep, ToolStep, Trigger, TriggerField, WorkflowDef } from "../workflows/model.ts";
@@ -21,7 +25,7 @@ import { GITHUB_REPO } from "./skills-directory.ts";
 
 // A setup drafted outside a workspace (by the person's AI from the plugin's skill, pasted to Stem
 // or sent once they connect): the same definitions a plugin holds (`definitions.ts`), plus the
-// business name, the MCP servers its agents use by URL and its workflows. Everything here is pure: it reads no
+// business name, the MCP servers its agents use by URL, its workflows and its pages. Everything here is pure: it reads no
 // database and fetches nothing, so its checks don't depend on the workspace it lands in.
 // `previewDraft` checks a draft and maps it to the items Stem would propose for it,
 // in `setupItems`' order, with `{ "$item": n }` where an id goes.
@@ -80,6 +84,29 @@ const DraftWorkflowDef = WorkflowDef.extend({
 });
 const DraftWorkflow = z.object({ name: SaveInput.shape.name, def: DraftWorkflowDef }).strict();
 
+// A page as planned: Stem writes its code once the setup is in, then proposes it alone, as it does its own
+// (`pages_build`). Its powers are a page's powers on the draft's tables, by name: never "all", which reaches
+// every table of the workspace, and nothing it starts, whose buttons and workflows the draft doesn't place.
+const DraftTables = (what: string) => z.array(Named("One of the draft's tables, by name")).min(1).max(MAX_AGENT_TABLES).optional().describe(what);
+const DraftPage = z
+  .object({
+    title: PageTitle.describe("Its name in the sidebar"),
+    purpose: StorableText(2000).trim().min(1).describe("What it is for and who uses it, from which Stem writes its code"),
+    tables: z.array(Named("One of the draft's tables, by name")).max(MAX_AGENT_TABLES).default([]).describe("The draft's tables it shows"),
+    powers: z
+      .strictObject({
+        read: DraftTables("The tables whose rows it reads"),
+        addRows: DraftTables("The tables it adds rows to"),
+        changeRows: DraftTables("The tables whose rows it changes"),
+        deleteRows: DraftTables("The tables whose rows it deletes, and every table with a reference field to one of them, whose cells it clears"),
+        changeTables: DraftTables("The tables it renames and whose fields it adds, changes and deletes"),
+        deleteTables: DraftTables("The tables it deletes with all their rows"),
+      } satisfies Partial<Record<keyof Powers, z.ZodType>>)
+      .default({})
+      .describe("What its code may do, each on the tables it needs and no more: a power left out is one it doesn't have"),
+  })
+  .strict();
+
 export const SetupDraft = z
   .object({
     /** The business or use case: what Stem's proposal names as its `plugin`. */
@@ -90,6 +117,7 @@ export const SetupDraft = z
     agents: list(DraftAgent),
     triggers: list(TriggerDefinition),
     workflows: list(DraftWorkflow),
+    pages: z.array(DraftPage).max(MAX_PAGES).default([]),
   })
   .strict();
 
@@ -106,6 +134,11 @@ export type DraftPreview =
       /** Stem's proposal for it: its `plugin` and its items, in order. */
       plugin: string;
       items: ProposalItem[];
+      /**
+       * Its pages, in order, as Stem proposes each once the setup is applied: one `pages_build` item each, with
+       * the code still to write (no `artifactId`), its `{ "$item": n }` naming the setup's `items`.
+       */
+      pages: ProposalItem[];
       /** What approving those items would do, by the card's classes (`consequencesOf`), each once. */
       consequences: ConsequenceKind[];
       /** The agents that would follow third-party instructions (their community skills), and so ask before each change they make. */
@@ -124,6 +157,7 @@ const INPUTS: Record<string, z.ZodType> = {
   marketplaces_add: marketplaces.add["~orpc"].inputSchema!,
   plugins_install: plugins.install["~orpc"].inputSchema!,
   workflows_save: SaveInput,
+  pages_build: BuildInput.omit({ artifactId: true, changes: true }).strict(),
 };
 
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
@@ -282,6 +316,25 @@ function draftProblems(draft: SetupDraft): DraftProblem[] {
       }
     });
   });
+  draft.pages.forEach((p, i) => {
+    const at = `pages.${i}`;
+    p.tables.forEach((name, j) => {
+      if (!table(name)) add(`${at}.tables.${j}`, `“${name}” isn't one of the draft's tables`);
+    });
+    for (const [power, names] of Object.entries(p.powers))
+      names.forEach((name, j) => {
+        if (!table(name)) add(`${at}.powers.${power}.${j}`, `“${name}” isn't one of the draft's tables`);
+      });
+    // As a page's proposal refuses it: deleting rows clears the cells that name them.
+    const { deleteRows } = p.powers;
+    if (deleteRows)
+      for (const t of draft.tables)
+        if (
+          !deleteRows.some((name) => same(name, t.name)) &&
+          t.fields.some((f) => f.references !== undefined && deleteRows.some((name) => same(name, f.references!)))
+        )
+          add(`${at}.powers.deleteRows`, `Deleting these rows clears the cells of “${t.name}” that name them: add “${t.name}” to deleteRows`);
+  });
   draft.tools.forEach((t, i) => {
     // An agent's `catalog:<id>` is always the catalog's entry.
     if (t.name.toLowerCase().startsWith("catalog:")) add(`tools.${i}.name`, "A tool by URL isn't named catalog:…: rename it");
@@ -295,10 +348,13 @@ type Ref = string | { $item: number };
 /**
  * The items Stem would propose for a checked draft, in `setupItems`' order: every table, every
  * field, what makes a table primitive, the tools the agents use, the agents (each after those it
- * consults), then the triggers and the workflows. The repositories of agents' community
+ * consults), then the triggers and the workflows. Each page follows as a proposal of its own. The repositories of agents' community
  * skills are added and their skills installed before the agents. `harnessOf` gives each agent's harness.
  */
-function draftItems(draft: SetupDraft, harnessOf: (agent: DraftAgent) => string): { items: ProposalItem[] } | { problems: DraftProblem[] } {
+function draftItems(
+  draft: SetupDraft,
+  harnessOf: (agent: DraftAgent) => string,
+): { items: ProposalItem[]; pages: ProposalItem[] } | { problems: DraftProblem[] } {
   const items: ProposalItem[] = [];
   const ref = (): Ref => ({ $item: items.length });
   const tableOf = new Map<string, Ref>();
@@ -432,13 +488,20 @@ function draftItems(draft: SetupDraft, harnessOf: (agent: DraftAgent) => string)
     items.push({ tool: "workflows_save", input: { name: w.name, def: { ...w.def, trigger: { ...trigger, field }, steps } } });
   }
 
+  const pages: ProposalItem[] = draft.pages.map((p) => {
+    const powers = Object.fromEntries(Object.entries(p.powers).map(([power, names]) => [power, names.map(tableNamed)]));
+    return { tool: "pages_build", input: { title: p.title, powers } };
+  });
+
   // Parsed as each tool takes it, references standing for ids, as a proposal's items are.
   const problems: DraftProblem[] = [];
-  for (const [i, item] of items.entries()) {
+  const parse = (item: ProposalItem, path: string) => {
     const parsed = parseWithRefs(INPUTS[item.tool]!, item.input);
-    if ("error" in parsed) problems.push({ path: `item ${i + 1} (${item.tool})`, problem: parsed.error });
+    if ("error" in parsed) problems.push({ path, problem: parsed.error });
     else item.input = parsed.data;
-  }
+  };
+  items.forEach((item, i) => parse(item, `item ${i + 1} (${item.tool})`));
+  pages.forEach((item, i) => parse(item, `pages.${i}`));
   if (problems.length) return { problems };
   // As `createProposal` refuses them.
   if (!items.length) return { problems: [{ path: "draft", problem: "It makes nothing: draft at least one table, agent, trigger or workflow" }] };
@@ -446,7 +509,7 @@ function draftItems(draft: SetupDraft, harnessOf: (agent: DraftAgent) => string)
     return { problems: [{ path: "draft", problem: `It makes ${items.length} items: a setup makes at most ${MAX_ITEMS}. Split it` }] };
   const bytes = Buffer.byteLength(JSON.stringify(items));
   if (bytes > MAX_BYTES) return { problems: [{ path: "draft", problem: `Its items are ${bytes} bytes as JSON: a setup is at most ${MAX_BYTES}. Shorten it` }] };
-  return { items };
+  return { items, pages };
 }
 
 /**
@@ -472,5 +535,5 @@ export function previewDraft(input: unknown, harnessOf: (agent: DraftAgent) => s
   if ("problems" in mapped) return mapped;
   const consequences = [...new Set(consequencesOf(mapped.items).map((c) => c.kind))].filter((k): k is ConsequenceKind => k !== "unclassified");
   const thirdParty = draft.agents.flatMap((a) => a.communitySkills.map((c) => ({ agent: a.name, ...c })));
-  return { draft, plugin: draft.business, items: mapped.items, consequences, thirdParty };
+  return { draft, plugin: draft.business, items: mapped.items, pages: mapped.pages, consequences, thirdParty };
 }

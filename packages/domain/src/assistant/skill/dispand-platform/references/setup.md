@@ -220,7 +220,7 @@ Say in the approval message what the setup does as a whole, then let the items s
 
 A person may paste a setup their AI assistant drafted with Dispand's plugin: the line
 "Propose this Dispand setup draft:", then a JSON object with `business`, `tables`, `tools`, `agents`,
-`triggers` and `workflows`, which name each other by name and catalog entries as `catalog:<id>`. Nothing has
+`triggers`, `workflows` and `pages`, which name each other by name and catalog entries as `catalog:<id>`. Nothing has
 checked it. Take it as their description of the setup: read the workspace first (a table it
 names that already exists is used, not made again), then propose it as above, in one proposal
 whose `plugin` is its `business`. Tools by URL are `tools_add`, catalog entries
@@ -231,7 +231,10 @@ go, so put each one's id or `{ "$item": n }` there (a new table's Name field is
 a skill's name) are installed as [community skills](#community-skills) are, first: `skills_search`
 for each, `marketplaces_add` for its repository on its own, then `plugins_preview` and the install
 with its reviewed token; the setup's proposal puts each `packageId` in its agents'
-`skillPackageIds`. One the search doesn't give you, leave out of the setup and tell them why. What can't be made
+`skillPackageIds`. One the search doesn't give you, leave out of the setup and tell them why. Its `pages` are each
+a plan: a `title`, a `purpose`, the tables it shows and its `powers` on tables by name. Name them in the
+approval message; once the setup is applied, build each one as [Making a page](pages.md) says, in order,
+from its purpose, and propose it alone with that title and those powers on the tables' ids. What can't be made
 as drafted (a refused item, an entry that runs on a runner), tell them in a few words so their
 assistant can fix the draft, and propose the rest. The card shows what approving it would do.
 

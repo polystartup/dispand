@@ -7,7 +7,7 @@ sidebar:
 ---
 
 Dispand's plugin teaches your AI assistant to draft a setup: the tables, agents, triggers,
-workflows and tools that run a kind of recurring work. You describe the work in your assistant, then paste
+workflows, pages and tools that run a kind of recurring work. You describe the work in your assistant, then paste
 the draft to Stem in your workspace, which proposes it for you to approve.
 
 The plugin is skills only. Your assistant contacts no Dispand server and calls no Dispand tool,
@@ -41,6 +41,10 @@ An agent in the draft may use community skills, named by their GitHub repository
 those first, each with an approval of its own: adding the repository, then installing its skills.
 It leaves out a skill the skill directory doesn't list, and says so. An agent given a community
 skill follows instructions from outside your workspace, so it asks you before each change it makes.
+
+A page in the draft is a plan: its name, what it is for, and what it may do on the draft's tables.
+Once the setup is in, Stem builds each page and proposes it on its own card, where you try it
+before you approve it.
 
 Nothing in your workspace changes until you approve a proposal. If Stem finds a problem in
 the draft, give the problem to your assistant: it fixes the draft and gives it to you again.

@@ -1,7 +1,7 @@
 # Dispand plugin
 
 This plugin teaches your AI assistant (Claude, Claude Code or Cowork) to draft a Dispand setup:
-the tables, agents, triggers, workflows and tools that run a kind of recurring work for a
+the tables, agents, triggers, workflows, pages and tools that run a kind of recurring work for a
 business. Describe the work; the assistant asks what it needs and writes the draft. Paste the draft to Stem, the
 assistant in your Dispand workspace: Stem proposes the setup there, and nothing changes until
 you approve it.
