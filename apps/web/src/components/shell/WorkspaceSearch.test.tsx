@@ -15,6 +15,10 @@ const navigate = vi.fn();
 vi.mock("@tanstack/react-router", () => ({ useNavigate: () => navigate }));
 const workspace: Workspace = { organizationId: "org", workspaceId: "ws", role: "member", name: "Support" };
 vi.mock("../../lib/workspace.tsx", () => ({ useWorkspaces: () => ({ current: workspace, workspaces: [workspace] }) }));
+// The shell's own account entries (a hosted shell has some) are destinations too.
+vi.mock("#web-shell", async (original) => ({
+  default: { ...((await original()) as { default: object }).default, searchEntries: () => [{ label: "Billing", href: "/billing" }] },
+}));
 const { WorkspaceSearch } = await import("./WorkspaceSearch.tsx");
 
 const empty: Outputs["search"]["resources"] = {
@@ -232,4 +236,17 @@ test("a workflow is found by name and opens its editor", async () => {
   const group = await screen.findByRole("group", { name: "Workflows" });
   await user.click(within(group).getByRole("option", { name: "Refund approvals" }));
   expect(navigate).toHaveBeenCalledWith({ to: "/settings/workflows/$id", params: { id: "wf" } });
+});
+
+test("an entry of the shell opens its address", async () => {
+  const assign = vi.fn();
+  vi.stubGlobal("location", { ...window.location, assign });
+  try {
+    const { user, box } = open();
+    await user.type(box, "Billing");
+    await user.click(await screen.findByRole("option", { name: "Billing" }));
+    expect(assign).toHaveBeenCalledWith("/billing");
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });

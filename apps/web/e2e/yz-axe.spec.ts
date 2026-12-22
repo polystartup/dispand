@@ -332,7 +332,7 @@ for (const scheme of ["light", "dark"] as const) {
           await page.getByRole("button", { name: "Search workspace" }).click();
           const search = page.getByRole("dialog", { name: "Search workspace" });
           await search.getByRole("combobox").fill("Memory");
-          await expect(search.getByRole("group", { name: "Settings", exact: true }).getByRole("option", { name: "Memory", exact: true })).toBeVisible();
+          await expect(search.getByRole("group", { name: "Go to", exact: true }).getByRole("option", { name: "Memory, Data", exact: true })).toBeVisible();
           return search;
         },
       },
