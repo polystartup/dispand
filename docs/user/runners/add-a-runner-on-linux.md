@@ -43,7 +43,7 @@ it can start one sandboxed worker per conversation. Use a machine, or a Multipas
 that runs nothing else you care about.
 :::
 
-The command runs on the systems it was tried on: Ubuntu 24.04, Debian 13 and Fedora 45,
+The command runs on the systems it was tried on: Ubuntu 24.04 and 26.04, Debian 13 and Fedora 45,
 on amd64 and arm64. On another system it stops and changes nothing. Choose a Multipass VM
 there, or [set the runner up by hand](#other-systems). Docker installed as a snap,
 rootless Docker, Docker Desktop and a Docker that labels containers for SELinux (Fedora's

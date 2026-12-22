@@ -8,7 +8,7 @@ import type { Io } from "./io.ts";
 import { Stop } from "./stop.ts";
 
 /** The systems this target was tried on (`/etc/os-release`'s ID and VERSION_ID), on amd64 and arm64: others are refused, never guessed. */
-export const TRIED: Record<string, string[]> = { ubuntu: ["24.04"], debian: ["13"], fedora: ["45"] };
+export const TRIED: Record<string, string[]> = { ubuntu: ["24.04", "26.04"], debian: ["13"], fedora: ["45"] };
 
 export const DOCS = "https://github.com/polystartup/dispand/blob/main/docs/user/runners/add-a-runner-on-linux.md";
 
