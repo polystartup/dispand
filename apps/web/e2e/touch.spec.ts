@@ -18,7 +18,7 @@ async function touchable(page: Page) {
 }
 
 let runner: FakeRunner | undefined;
-test.afterAll(() => runner?.close());
+test.afterEach(() => runner?.close());
 
 for (const width of [320, 390]) {
   test.describe(`${width}px wide`, () => {

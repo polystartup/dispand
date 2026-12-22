@@ -79,7 +79,7 @@ function PickerColumn({
   }, [searching, setFilter]);
   return (
     <section ref={container} aria-label={title ?? t(`picker.columns.${column}`)} className={`min-w-0 p-1.5 ${className}`}>
-      <div className="mb-1 flex min-h-11 items-center">
+      <div className="mb-1 flex h-11 items-center">
         {searching ? (
           <>
             <input

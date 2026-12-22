@@ -199,22 +199,25 @@ function Choice({ payload, onAnswer, busy }: Part<Extract<QuestionPayload, { kin
                 </span>
               </label>
             ))}
-            <label className="flex min-h-11 items-center gap-2.5 rounded-lg px-2 py-1.5">
-              <input
-                type={type}
-                name={name}
-                aria-label={t("other")}
-                checked={p.other}
-                onChange={() => update(i, q.multiSelect ? { other: !p.other } : { other: true, labels: [] })}
-                className="size-4 accent-[var(--color-accent)]"
-              />
+            <div className="flex items-center gap-1 rounded-lg pr-2">
+              {/* The choice is a 44px label of its own: a touch in the text field is a touch in the field. */}
+              <label className="grid size-11 shrink-0 cursor-pointer place-items-center">
+                <input
+                  type={type}
+                  name={name}
+                  aria-label={t("other")}
+                  checked={p.other}
+                  onChange={() => update(i, q.multiSelect ? { other: !p.other } : { other: true, labels: [] })}
+                  className="size-4 accent-[var(--color-accent)]"
+                />
+              </label>
               <Input
                 aria-label={t("otherFor", { question: q.question })}
                 placeholder={t("otherPlaceholder")}
                 value={p.text}
                 onChange={(e) => update(i, { text: e.target.value, other: true, ...(q.multiSelect ? {} : { labels: [] }) })}
               />
-            </label>
+            </div>
           </fieldset>
         );
       })}
