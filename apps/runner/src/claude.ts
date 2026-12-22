@@ -13,6 +13,7 @@ import {
   type PreToolUseHookInput,
   query,
   type SDKMessage,
+  type SDKRateLimitInfo,
   type SDKUserMessage,
   tool,
 } from "@anthropic-ai/claude-agent-sdk";
@@ -65,7 +66,7 @@ import type { SessionTools } from "./sandbox/tools.ts";
 import { nativePermissions, nativeRuleForCall } from "./native-permissions.ts";
 import { failure } from "./failure.ts";
 import { claudeUsage, type usageStore } from "./usage.ts";
-import { claudePlanLimits } from "./plan-limits.ts";
+import { claudeEventLimits, claudePlanLimits } from "./plan-limits.ts";
 
 export { BypassRefused };
 export type ClaudeSession = HarnessSession;
@@ -111,7 +112,7 @@ export type ClaudeDeps = {
   subscriptionRelay?: { url: string; grant: string };
   /** Where what each CLI session reported is kept: a resume subtracts it from the CLI's totals, which hold it again. */
   usage?: ReturnType<typeof usageStore>;
-  /** Takes the CLI's plan limits after each turn (`plan-limits.ts`), null on a key login. Never given a personal session. */
+  /** Takes the CLI's plan limits after each turn (`plan-limits.ts`), null on a key login; a personal session's, its subscription's. */
   planLimits?: (limits: PlanLimits | null) => void;
 };
 
@@ -920,7 +921,7 @@ function claudeMessages(ctx: {
   /** The init message's word on how the CLI reaches its models. */
   keySource: (apiKeySource: string | undefined) => void;
   /** The plan's word on the turn's requests (its limits are read then), and the turn's end. */
-  rateLimit?: (status: string) => void;
+  rateLimit?: (info: SDKRateLimitInfo) => void;
   limitsRead?: () => void;
 }) {
   const { start, deps, pluginRoots, nativePlugins, taken, emit, finish, turnStarted, turnEnded, input, usage } = ctx;
@@ -978,7 +979,7 @@ function claudeMessages(ctx: {
           toolNames.delete(block.tool_use_id);
         }
       }
-    } else if (msg.type === "rate_limit_event") ctx.rateLimit?.(msg.rate_limit_info.status);
+    } else if (msg.type === "rate_limit_event") ctx.rateLimit?.(msg.rate_limit_info);
     else if (msg.type === "result") {
       // Before the turn's end: what it used is reported with the turn.
       usage.result(msg.modelUsage);
@@ -1143,18 +1144,26 @@ function claudeMetering(start: ClaudeSessionStart, deps: ClaudeDeps, emit: (e: H
 /**
  * The plan limits the CLI reads from its provider (one request a turn, at the turn's first rate-limit event and again if a
  * later one changes its word, while the CLI
- * still runs: a Job's session ends with its turn), for the machine's own login only: a personal session's are its
- * subscriber's. A key login clears them, once. A failed read (an SDK that renamed its experimental call) reports nothing.
+ * still runs: a Job's session ends with its turn), for the machine's own login. A key login clears them, once. A failed
+ * read (an SDK that renamed its experimental call) reports nothing. A personal session asks nothing: its relay passes
+ * model requests only, so each rate-limit event's own window is its report (`claudeEventLimits`), for its subscriber.
  */
 function planLimitsReads(q: ReturnType<typeof query>, deps: ClaudeDeps, login: () => UsageLogin) {
   const report = deps.planLimits;
-  if (!report || deps.subscriptionRelay) return {};
+  if (!report) return {};
+  if (deps.subscriptionRelay)
+    return {
+      rateLimit: (info: SDKRateLimitInfo) => {
+        const limits = claudeEventLimits(info);
+        if (limits) report(limits);
+      },
+    };
   /** The status the turn's last read was for: a later request's other word (a refusal) is read again. */
   let readFor: string | undefined;
   let reads = 0;
   let cleared = false;
   return {
-    rateLimit: (status: string) => {
+    rateLimit: ({ status }: SDKRateLimitInfo) => {
       if (status === readFor || login() === "key") return;
       readFor = status;
       // Only the latest read reports: an earlier one answering last would undo a refusal.

@@ -6,6 +6,7 @@ export const METRICS = {
   "dispand.runner.model_lists": ["dispand.result"],
   // A grant check a runner sent while personal execution is off (`runners/hub.ts`): its message type.
   "dispand.runner.personal_refusals": ["dispand.message.type"],
+  "dispand.runner.personal_limits": ["dispand.result"],
   // Personal subscriptions (`runners/subscriptions.ts`): a challenge started, a confirmation that bound (ok) or bound nothing (refused), and an enrollment ended, by why.
   "dispand.runner.enrollment_challenges": [],
   "dispand.runner.enrollments": ["dispand.result"],

@@ -43,7 +43,7 @@
   owner's own machine: these limits contain its mistakes, not a hostile runner, which a workspace manager
   revokes. What it says its CLIs used (each model's counts and, from protocol 50, how many calls they sum) is
   taken as it says, within those bounds: a runner that reports less, or more calls, lowers what its own
-  workspace counts, as dropping a report already could. Its CLIs' plan limits (`plan.limits`, protocol 51) are only window lengths, percents, reset times, a model's display name and whether a limit was reached, for the machine's own login (never a personal subscription's); they are shown as reported and decide nothing. A runner older than the oldest protocol the server takes is refused (426) only once its token is
+  workspace counts, as dropping a report already could. Its CLIs' plan limits (`plan.limits`, protocol 51) are only window lengths, percents, reset times, a model's display name and whether a limit was reached, for the machine's own login; a personal subscription's (protocol 53) carry the same allowlist on their own message, naming its enrollment, and are kept only while that is this runner's CLI's enrollment, for its subscriber alone (a runner can't put them on another person's or runner's enrollment). They are shown as reported and decide nothing. A runner older than the oldest protocol the server takes is refused (426) only once its token is
   known, and a `tool.discovered` reply only answers a request sent to the runner that replies. A runner's events only reach the sessions the engine started on that runner; events
   for any other session are ignored, receipts included (protocol 43): a runner that claims to have
   taken inputs of its own sessions it never took only loses them, which it could already do by

@@ -71,7 +71,7 @@ export type CodexDeps = {
   modelBaseUrl?: string;
   /** A personal session's only model route: the supervisor's relay for its grant and the grant's token, which attaches the credential (`personal.ts`). */
   subscriptionRelay?: { url: string; grant: string };
-  /** Takes Codex's plan limits after each turn (`plan-limits.ts`), null on a key login. Never given a personal session. */
+  /** Takes Codex's plan limits after each turn (`plan-limits.ts`), null on a key login; a personal session's, its subscription's. */
   planLimits?: (limits: PlanLimits | null) => void;
   /** A sandboxed session's tools, connected by the supervisor: offered as dynamic tools, each call decided by the broker. */
   sessionTools?: SessionTools;
@@ -1121,10 +1121,11 @@ export function startCodexSession(start: CodexSessionStart, cwd: string, session
   const requestAborts = new Map<RequestId, AbortController>();
 
   /**
-   * The plan limits Codex learns with each model response (`account/rateLimits/updated`), for the machine's own login
-   * only: a personal session's are its subscriber's. Only Codex's own bucket: another names a model's. A key login clears them.
+   * The plan limits Codex learns with each model response (`account/rateLimits/updated`): the machine's own login's, or a
+   * personal session's subscription's, which `Sessions` sends for its subscriber alone. Only Codex's own bucket: another
+   * names a model's. A key login clears them.
    */
-  const reportLimits = deps.subscriptionRelay ? undefined : deps.planLimits;
+  const reportLimits = deps.planLimits;
   function planLimitsUpdated(n: ServerNotification) {
     if (!reportLimits || !plan || n.method !== "account/rateLimits/updated") return;
     // Read as untyped: a shape this Codex doesn't send reports nothing, never throwing into the stdout listener all sessions share.

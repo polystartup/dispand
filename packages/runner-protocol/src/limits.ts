@@ -1,10 +1,11 @@
 import { z } from "zod";
-import { string } from "./bounds.ts";
+import { id, string } from "./bounds.ts";
 import { SubscriptionHarness } from "./subscriptions.ts";
 
 // A CLI's plan limits (protocol 51): how much of each rolling window of the subscription the machine's CLI is signed in
 // with is used, as the CLI itself last said. Only this allowlist goes out: never an account id, a credential or a provider's
-// other data. A personal subscription's limits are never sent.
+// other data. A personal subscription's limits go out on their own message, naming its enrollment (protocol 53), from what
+// its sessions already learn (no request of their own), and only its subscriber reads them; never on the machine's.
 
 /** The most windows one report holds (Claude: 5-hour, weekly and a few models' weekly ones). */
 export const MAX_PLAN_WINDOWS = 10;
@@ -31,5 +32,14 @@ export const PlanLimits = z.strictObject({
 });
 export type PlanLimits = z.infer<typeof PlanLimits>;
 
-/** The runner's latest word on a CLI's plan limits: `limits` null when the CLI reaches its models with a key, not a plan. */
-export const PlanLimitsMessage = z.object({ type: z.literal("plan.limits"), harness: SubscriptionHarness, limits: PlanLimits.nullable() });
+/**
+ * The runner's latest word on a CLI's plan limits: `limits` null when the CLI reaches its models with a key, not a plan.
+ * With `enrollmentId`, a personal subscription's, learned by one of its sessions: Dispand keeps it only while that is
+ * the enrollment of this runner's CLI.
+ */
+export const PlanLimitsMessage = z.object({
+  type: z.literal("plan.limits"),
+  harness: SubscriptionHarness,
+  limits: PlanLimits.nullable(),
+  enrollmentId: id().min(1).optional(),
+});
