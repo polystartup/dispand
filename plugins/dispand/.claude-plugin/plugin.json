@@ -1,0 +1,9 @@
+{
+  "name": "dispand",
+  "description": "Draft a Dispand setup (tables, agents, triggers and tools for a business's recurring work) to paste into Stem, Dispand's built-in assistant.",
+  "author": { "name": "Dispand" },
+  "homepage": "https://github.com/polystartup/dispand",
+  "repository": "https://github.com/polystartup/dispand",
+  "license": "Apache-2.0",
+  "keywords": ["dispand", "agents", "automation", "setup"]
+}
