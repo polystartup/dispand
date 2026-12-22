@@ -317,7 +317,7 @@ export const oauthRefreshToken = pgTable(
   "oauth_refresh_token",
   {
     id: text("id").primaryKey(),
-    token: text("token").notNull().unique(),
+    token: text("token").notNull().unique(), // a hash: the plugin stores no token in clear
     userId: text("user_id")
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
@@ -334,7 +334,7 @@ export const oauthAccessToken = pgTable(
   "oauth_access_token",
   {
     id: text("id").primaryKey(),
-    token: text("token").unique(),
+    token: text("token").unique(), // a hash, as above
     userId: text("user_id").references(() => user.id, { onDelete: "cascade" }),
     ...issued("cascade"),
     refreshId: text("refresh_id").references(() => oauthRefreshToken.id, { onDelete: "cascade" }),
