@@ -142,7 +142,11 @@ const mine = memberProcedure
   .handler(({ input, context }) => myUsage(context.db, context.access, context.actorId, input, now(context)));
 
 /** The workspace's use by day, harness, model and credential (`usage.ts`): amounts, never whose. */
-const usage = memberProcedure.input(UsageRange).handler(({ input, context }) => workspaceUsage(context.db, context.access.workspaceId, input, now(context)));
+const usage = memberProcedure
+  .input(UsageRange)
+  .handler(({ input, context }) =>
+    workspaceUsage(context.db, context.access.workspaceId, readsEveryone({ role: context.access.role, job: !!context.jobPlace }), input, now(context)),
+  );
 
 /** The workspace's subscription use as shares of its value, by person and enrollment (`usage.ts`): named to a manager. */
 const shares = memberProcedure

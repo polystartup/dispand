@@ -750,7 +750,8 @@ export const spendingCalls = pgTable(
     // enrollment is no foreign key: a removed or replaced one keeps its calls.
     userId: text("user_id").references(() => user.id, { onDelete: "set null" }),
     enrollmentId: text("enrollment_id"),
-    // Its tokens at list prices, whoever pays (`cost_micros` is what it counts toward budgets). Null on an older personal call.
+    // Its tokens at the prices it was priced at, whoever pays: list prices for a CLI's calls, which no manager's price
+    // changes (`cost_micros` is what it counts toward budgets). Null on an older personal call.
     valueMicros: bigint("value_micros", { mode: "number" }),
     // The provider whose prices it took (`anthropic` for Claude Code, `openai` for Codex); null when it couldn't be told.
     provider: text("provider"),

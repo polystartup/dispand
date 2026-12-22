@@ -162,7 +162,9 @@
   (`spending.mine` reads the caller's own, never a Job's). Subscription use by person (`spending.shares`) is named to a
   person who manages the workspace: a member reads the totals, the shared and unknown parts, their own row, and everyone
   else's personal use as one unnamed part. That split is decided in one place (`readsEveryone`), our working default.
-  Someone who may no longer open the workspace is never named: their use is one former members' part. None of these
+  Someone who may no longer open the workspace is never named: their use is one former members' part.
+  The workspace's usage by day (`spending.usage`) gives a member people's own and unknown use without its harness:
+  a CLI harness is one runner's, with one enrollment per CLI, so it would name its person. None of these
   reads gives a title, a Job, an agent or a conversation: amounts, tokens and enrollment ids only. With one other
   subscriber, a member can tell that person's amount from the unnamed part.
   A runner's plan limits (`runners.list`, every member) are its subscription's own totals, as the workspace's spending

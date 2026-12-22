@@ -70,9 +70,9 @@ async function workspace() {
   ]);
   await owner.db.insert(spendingCalls).values([
     // Lea's first enrollment, replaced halfway, and her new one.
-    call$(owner, personal("lea", "enr_lea_old", 1_000_000)),
-    call$(owner, personal("lea", "enr_lea", 2_000_000)),
-    call$(owner, personal("max", "enr_max", 3_000_000)),
+    call$(owner, personal("lea", "enr_lea_old", 1_000_000, { harnessId: "h_lea" })),
+    call$(owner, personal("lea", "enr_lea", 2_000_000, { harnessId: "h_lea" })),
+    call$(owner, personal("max", "enr_max", 3_000_000, { harnessId: "h_max" })),
     // Zoe's, who has left since.
     call$(owner, personal("zoe", "enr_zoe", 500_000)),
     // A runner's own plan login: nobody's, whoever set up what ran on it.
@@ -186,8 +186,18 @@ test("workspace usage: by day, harness, model and credential, its parts adding u
     expect(u.rows.reduce((a, r) => a + r.costMicros, 0)).toBe(9_500_000);
     // A provider that can't be told stays unattributed.
     expect(u.rows.find((r) => r.credential === "key")!.provider).toBeNull();
-    expect(JSON.stringify(u)).not.toMatch(/lea|max|zoe|enr_/);
+    expect(JSON.stringify(u)).not.toMatch(/"lea"|"max"|zoe|enr_/);
   }
+  // A member reads people's own use without its harness, which is one runner's, so one person's.
+  const member = await call(router.spending.usage, RANGE, { context: at(lea) });
+  expect(member.rows.filter((r) => r.credential === "personal").map((r) => [r.harnessId, r.valueMicros, r.calls])).toEqual([[null, 6_500_000, 4]]);
+  expect(JSON.stringify(member)).not.toMatch(/h_lea|h_max/);
+  const manager = await call(router.spending.usage, RANGE, { context: at(owner) });
+  expect(manager.rows.filter((r) => r.credential === "personal").map((r) => [r.harnessId, r.valueMicros])).toEqual([
+    ["h_lea", 3_000_000],
+    ["h_max", 3_000_000],
+    [null, 500_000],
+  ]);
 });
 
 test("days are the budget time zone's, across a change of daylight saving time", async () => {

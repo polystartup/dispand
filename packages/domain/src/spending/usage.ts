@@ -24,8 +24,10 @@ import { periodOf } from "./periods.ts";
 // Usage over a date range, for a person's own subscriptions (`mine`) and for the workspace (`usage`,
 // `shares`), and a budget's current day and month (`periodTotals`). Amounts are in millionths of a
 // dollar. Two amounts never mix: `costMicros` is what a call counts toward the workspace's budgets
-// (0 on a person's own subscription), and `valueMicros` its tokens at list prices (a CLI's calls
-// always take them), whoever pays. A day is a calendar day in the workspace's budget time zone.
+// (0 on a person's own subscription), and `valueMicros` its tokens at the prices it was priced at,
+// whoever pays: list prices for every subscription call, a CLI's, which no manager's price changes. A
+// model without a price counts at its provider's dearest rates, in the shares too (`unpricedCalls`).
+// A day is a calendar day in the workspace's budget time zone.
 
 /** A calendar day in the workspace's budget time zone, `YYYY-MM-DD`. */
 export const LocalDay = z.iso.date();
@@ -102,13 +104,16 @@ export type UsageRow = Tokens & {
   model: string;
   credential: Credential;
   costMicros: number;
-  /** Its tokens at list prices, whoever paid. */
+  /** Its tokens at the prices it was priced at, whoever paid: list prices for a CLI's calls, which no manager's price changes. */
   valueMicros: number;
   unpricedCalls: number;
   estimatedCalls: number;
 };
 
-/** `spending.usage`: the workspace's use by day, harness, model and credential. Amounts only: no person, agent, Job or title. */
+/**
+ * `spending.usage`: the workspace's use by day, harness, model and credential. Amounts only: no person, agent, Job or
+ * title. A person's own subscription's and unknown use have no harness for a reader who doesn't read everyone.
+ */
 export type WorkspaceUsage = Coverage & { rows: UsageRow[] };
 
 /** One part of the workspace's subscription use, with its share of the whole subscription value here. */
@@ -302,8 +307,11 @@ export async function myUsage(db: Db | Tx, place: Place, userId: string, range: 
 const credentialOf = sql<Credential>`case when ${spendingCalls.personal} and ${spendingCalls.userId} is null then 'unknown'
   when ${spendingCalls.personal} then 'personal' when ${spendingCalls.planLogin} then 'shared' else 'key' end`;
 
-/** `spending.usage`: the workspace's calls in the range by day, harness, model and credential: amounts, never whose. */
-export async function workspaceUsage(db: Db | Tx, workspaceId: string, range: UsageRange, now: Date): Promise<WorkspaceUsage> {
+/**
+ * `spending.usage`: the workspace's calls in the range by day, harness, model and credential: amounts, never whose. To a
+ * reader who doesn't read everyone (`readsEveryone`), personal and unknown use come without their harness.
+ */
+export async function workspaceUsage(db: Db | Tx, workspaceId: string, everyone: boolean, range: UsageRange, now: Date): Promise<WorkspaceUsage> {
   const { cover, at, day, byDay } = await coverage(db, workspaceId, range, now);
   const grouped = await db
     .select({
@@ -322,23 +330,32 @@ export async function workspaceUsage(db: Db | Tx, workspaceId: string, range: Us
     .where(at)
     .groupBy(byDay, spendingCalls.harnessId, harnesses.name, spendingCalls.provider, spendingCalls.model, credentialOf)
     .orderBy(byDay, spendingCalls.model, spendingCalls.harnessId, credentialOf);
-  return {
-    ...cover,
-    rows: grouped.map((r) => {
-      const { unvaluedCalls: _, ...part } = partOf(r);
-      return {
-        day: r.day,
-        harnessId: r.harnessId,
-        harnessName: r.harnessName,
-        provider: r.provider,
-        model: r.model,
-        credential: r.credential,
-        costMicros: Number(r.costMicros),
-        estimatedCalls: Number(r.estimatedCalls),
-        ...part,
-      };
-    }),
-  };
+  const rows: UsageRow[] = [];
+  for (const r of grouped) {
+    const { unvaluedCalls: _, ...part } = partOf(r);
+    // A CLI harness is one runner's, which has one enrollment per CLI: to a reader who doesn't read everyone, a
+    // person's use by harness would be that person's. Theirs comes without it, one row per day, provider and model.
+    const hidden = !everyone && (r.credential === "personal" || r.credential === "unknown");
+    const row: UsageRow = {
+      day: r.day,
+      harnessId: hidden ? null : r.harnessId,
+      harnessName: hidden ? null : r.harnessName,
+      provider: r.provider,
+      model: r.model,
+      credential: r.credential,
+      costMicros: Number(r.costMicros),
+      estimatedCalls: Number(r.estimatedCalls),
+      ...part,
+    };
+    const same =
+      hidden &&
+      rows.find((o) => o.harnessId === null && o.day === row.day && o.provider === row.provider && o.model === row.model && o.credential === row.credential);
+    if (!same) rows.push(row);
+    else
+      for (const k of ["calls", "inputTokens", "cachedTokens", "outputTokens", "costMicros", "valueMicros", "unpricedCalls", "estimatedCalls"] as const)
+        same[k] += row[k];
+  }
+  return { ...cover, rows };
 }
 
 /**
