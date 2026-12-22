@@ -102,6 +102,12 @@ test("webhooks › while the install refuses its organization, a delivery is ref
   // Once it may be used again, the sender's retry is stored.
   lift();
   expect((await s.send("{}", "guid-1")).result).toBe("stored");
+  // With a signature check, an unsigned one is still refused as forged while refused, with no Audit row.
+  await call(router.triggers.setSignature, { id: s.trigger.id, preset: "hmac", secret: "shared" }, { context: s.context });
+  const audited = (await s.context.db.select().from(audit).where(eq(audit.action, "webhook.received"))).length;
+  refusing(s.context.db, s.context.organizationId, { key: "organization.refused", link: "https://example.com/billing" });
+  expect((await s.send("{}", "guid-2")).result).toBe("bad-signature");
+  expect(await s.context.db.select().from(audit).where(eq(audit.action, "webhook.received"))).toHaveLength(audited);
 });
 
 test("webhooks › past the waiting limit a delivery is refused; past the hour's cap they wait their turn", async () => {
