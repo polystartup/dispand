@@ -1546,7 +1546,8 @@ export class Engine {
     // Free slots go to the queued steps first, in the queue's order. The steps handed one, now or
     // just before the process stopped (`pending_action`), start as their runs advance below.
     const queuedOn = await this.db.selectDistinct({ harnessId: stepRuns.harnessId }).from(stepRuns).where(queuedStep);
-    for (const { harnessId } of queuedOn) if (harnessId) await this.db.transaction((tx) => next(tx, harnessId, this.refused));
+    // No runner is back yet: rule steps are left for their runners' hellos.
+    for (const { harnessId } of queuedOn) if (harnessId) await this.db.transaction((tx) => next(tx, harnessId, this.refused, { rules: false }));
     // And the other harnesses rule steps wait on (`SessionStarts.wait`).
     await this.wakeWaiting();
     const active = await this.db.select({ id: runs.id }).from(runs).where(activeRun);
@@ -1619,6 +1620,13 @@ export class Engine {
    * signed in again (`runners/subscriptions.ts`), budgets released. Only that runner's harnesses, or that workspace's.
    */
   async wakeWaiting(only: { runnerId?: string; workspaceId?: string } = {}): Promise<void> {
+    // A runner's own harnesses only: what waits elsewhere is never read for it.
+    if (only.runnerId) {
+      if (!(this.adapter.runnerOnline?.(only.runnerId) ?? true)) return;
+      const own = await this.db.select({ id: harnesses.id }).from(harnesses).where(eq(harnesses.runnerId, only.runnerId));
+      for (const { id } of own) await this.handedOn(await this.db.transaction((tx) => next(tx, id, this.refused)));
+      return;
+    }
     const waiting = await this.db
       .select({ candidates: stepRuns.candidates })
       .from(stepRuns)
@@ -1626,10 +1634,7 @@ export class Engine {
       .where(and(isNotNull(stepRuns.candidates), isNotNull(stepRuns.queuedAt), only.workspaceId ? eq(runs.workspaceId, only.workspaceId) : undefined));
     const ids = [...new Set(waiting.flatMap((w) => (w.candidates ?? []).map((c) => c.harnessId)))];
     if (!ids.length) return;
-    const rooms = await this.db
-      .select({ id: harnesses.id, runnerId: harnesses.runnerId })
-      .from(harnesses)
-      .where(and(inArray(harnesses.id, ids), only.runnerId ? eq(harnesses.runnerId, only.runnerId) : undefined));
+    const rooms = await this.db.select({ id: harnesses.id, runnerId: harnesses.runnerId }).from(harnesses).where(inArray(harnesses.id, ids));
     // An offline runner's harnesses wait for its hello: a connection is available only once it is connected.
     const online = rooms.filter((h) => !h.runnerId || (this.adapter.runnerOnline?.(h.runnerId) ?? true));
     for (const { id } of online) await this.handedOn(await this.db.transaction((tx) => next(tx, id, this.refused)));

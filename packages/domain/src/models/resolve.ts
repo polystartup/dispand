@@ -17,6 +17,8 @@ import { matches, type Candidate, type HarnessFacts, type ModelRule } from "./ma
 
 /** The connection a rule chose for a step: its harness, model (null: the harness's default), effort and who pays. */
 export type Matched = { harnessId: string; model: string | null; effort: Effort | null; billing: Candidate["billing"] };
+/** A connection a waiting step may be handed (`engine/slots.ts`), with its harness's runner and mode when it matched: a harness moved or switched since is passed over. */
+export type Waiting = Matched & { runnerId: string | null; bypass: boolean };
 
 const resolved = meter("models").counter("dispand.model_rule.resolved");
 const WORKSPACE: Placement = { kind: "workspace" };
@@ -32,7 +34,7 @@ export async function resolveRule(
   step: Pick<StepRow, "id">,
   rule: ModelRule,
   { toolIds, online }: { toolIds: string[]; online?: (runnerId: string) => boolean },
-): Promise<{ matched: Matched } | { waiting: Matched[]; wake: string[] } | { problem: string }> {
+): Promise<{ matched: Matched } | { waiting: Waiting[]; wake: string[] } | { problem: string }> {
   const facts = await factsOf(db, run, step, rule, { toolIds, online });
   const candidates = matches(rule, facts);
   const chosen = candidates.find((c) => !c.blocked) ?? (candidates.every((c) => c.blocked === "budget") ? candidates[0] : undefined);
@@ -43,7 +45,13 @@ export async function resolveRule(
     emitLog("models", "info", "model rule waits", { "dispand.step.id": step.id, "dispand.count": candidates.length });
     // `wake`: the harnesses to offer it a slot freed since the match; an offline runner's wait for its hello.
     const wake = [...new Set(candidates.filter((c) => c.blocked !== "offline").map((c) => c.harnessId))];
-    return { waiting: candidates.map(pinned), wake };
+    const ids = [...new Set(candidates.map((c) => c.harnessId))];
+    const runnerOf = new Map(
+      (await db.select({ id: harnesses.id, runnerId: harnesses.runnerId }).from(harnesses).where(inArray(harnesses.id, ids))).map((h) => [h.id, h.runnerId]),
+    );
+    const bypassed = new Set(facts.filter((f) => f.bypass).map((f) => f.id));
+    const waiting = candidates.map((c) => ({ ...pinned(c), runnerId: runnerOf.get(c.harnessId) ?? null, bypass: bypassed.has(c.harnessId) }));
+    return { waiting, wake };
   }
   if (!chosen) {
     const why = await noMatchReason(db, run, rule);
@@ -77,7 +85,7 @@ function outcome(chosen: Candidate): "chosen" | "held" {
  * the credential it would run on, or null to pass it over. Read in the handing transaction. Whether its runner is
  * connected is not asked: a start waits for the runner's return, as a Fixed step's does.
  */
-export async function availableNow(db: Db | Tx, run: RunRow, stepId: string, c: Matched): Promise<Placement | null> {
+export async function availableNow(db: Db | Tx, run: RunRow, stepId: string, c: Waiting): Promise<Placement | null> {
   const [row] = await db
     .select({ h: harnesses, runner: runners })
     .from(harnesses)
@@ -85,6 +93,9 @@ export async function availableNow(db: Db | Tx, run: RunRow, stepId: string, c: 
     .where(and(eq(harnesses.id, c.harnessId), eq(harnesses.workspaceId, run.workspaceId)));
   if (!row) return null;
   const { h, runner } = row;
+  // What the match read of it then: a harness moved to another runner (its runner-bound tools stay behind) or switched
+  // into or out of skipping approvals (matched only when named) is no longer what the rule chose.
+  if (h.runnerId !== c.runnerId || (h.permissionMode === "bypassPermissions") !== c.bypass) return null;
   if (!runner) return h.type === "cloud" && c.billing === "workspace" && !(await budgetHolds(db, stepId)) ? WORKSPACE : null;
   if (runner.revokedAt || runner.workspaceId !== run.workspaceId || !h.permissionMode) return null;
   if (c.billing === "user") {
