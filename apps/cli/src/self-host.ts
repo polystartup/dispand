@@ -25,10 +25,13 @@ const SECRETS = ["DISPAND_AUTH_SECRET", "DISPAND_SECRET_KEY", "DISPAND_SETUP_COD
 
 /**
  * What Compose reads from the environment for this project: `COMPOSE_*` and every variable `compose.yaml`
- * names (a test checks they all match). Left out of the commands it runs, so a shell set up for another
- * project can't change which files, project, port or secrets they use: `.env` alone decides.
+ * names, read from the file itself so a new one is covered too. Left out of the commands it runs, so a shell
+ * set up for another project can't change which files, project, port or secrets they use: `.env` alone decides.
  */
-export const AMBIENT = /^(COMPOSE_|DISPAND_|OTEL_)/;
+export function ambient(composeYaml: string) {
+  const names = new Set([...composeYaml.matchAll(/\$\{([A-Za-z0-9_]+)/g)].map((m) => m[1]!));
+  return (name: string) => name.startsWith("COMPOSE_") || names.has(name);
+}
 
 // 127.0.0.1, not localhost: the one address Docker publishes on, so nothing else on ::1 answers in its place.
 const OVERRIDE = `# Written by npx dispand self-host: Dispand on this machine only, at http://127.0.0.1:<DISPAND_PORT>.
@@ -290,10 +293,15 @@ function freeBytes(path: string) {
   }
 }
 
-const hostIo = (interactive: boolean, ask: (question: string) => Promise<string>, open: (url: string) => Promise<boolean>): HostIo => ({
+const hostIo = (
+  interactive: boolean,
+  ask: (question: string) => Promise<string>,
+  open: (url: string) => Promise<boolean>,
+  isAmbient: (name: string) => boolean,
+): HostIo => ({
   run: (file, args, { cwd, quiet } = {}) =>
     new Promise((resolve) => {
-      const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !AMBIENT.test(name)));
+      const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !isAmbient(name)));
       const child = spawn(file, args, { cwd, env, stdio: ["ignore", quiet ? "pipe" : "inherit", quiet ? "pipe" : "inherit"] });
       let out = "";
       let err = "";
@@ -326,6 +334,7 @@ export const run: Run = async (args, io: Io) => {
       Boolean(process.stdin.isTTY),
       (question) => io.ask(question),
       (url) => io.open(url),
+      ambient(COMPOSE_YAML),
     ),
     { dir, port, project, platform: platform(), composeYaml: COMPOSE_YAML },
   );

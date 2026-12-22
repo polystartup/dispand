@@ -124,7 +124,7 @@
   one. No secret is printed, logged, put in a command's arguments or a URL: Compose reads them from the
   file. The setup code is handed over by naming the file and the variable, which the person opens
   themselves, so it stays out of the terminal and its scrollback. The app is published on the loopback
-  only, and opened at that same address (`http://127.0.0.1:<port>`, never `localhost`, which may reach another listener on `::1`). The Compose commands it runs leave out the caller's `COMPOSE_*`, `DISPAND_*` and `OTEL_*` variables, so `.env` alone decides the project, files, port and secrets. It refuses a Docker endpoint other than a local socket (`unix://`, `npipe://`), whose app would not be the one the browser opens, and stops when Docker can't list the project's volumes and containers. An existing install is never rewritten: a
+  only, and opened at that same address (`http://127.0.0.1:<port>`, never `localhost`, which may reach another listener on `::1`). The Compose commands it runs leave out the caller's `COMPOSE_*` variables and every variable `compose.yaml` reads, so `.env` alone decides the project, files, port and secrets. It refuses a Docker endpoint other than a local socket (`unix://`, `npipe://`), whose app would not be the one the browser opens, and stops when Docker can't list the project's volumes and containers. An existing install is never rewritten: a
   `.env` missing a secret, or a Compose project's containers or volumes without our `.env`, stops it
   rather than give data new secrets, and it never deletes a volume. The Compose project it writes is
   `deploy/compose.yaml` bundled into that release of the package, never fetched at run time.

@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "vitest";
-import { AMBIENT, atLeast, readEnv, selfHost, type HostIo } from "./self-host.ts";
+import { ambient, atLeast, readEnv, selfHost, type HostIo } from "./self-host.ts";
 
 const COMPOSE = "name: dispand\nservices: {}\n";
 
@@ -168,5 +168,7 @@ test("every variable compose.yaml reads from the environment is kept out of the 
   const compose = readFileSync(join(import.meta.dirname, "../../../deploy/compose.yaml"), "utf8");
   const names = [...compose.matchAll(/\$\{([A-Za-z0-9_]+)/g)].map((m) => m[1]!);
   expect(names.length).toBeGreaterThan(5);
-  for (const name of names) expect(name).toMatch(AMBIENT);
+  const isAmbient = ambient(compose);
+  for (const name of [...names, "COMPOSE_FILE", "COMPOSE_PROJECT_NAME"]) expect(isAmbient(name)).toBe(true);
+  for (const name of ["PATH", "HOME", "DOCKER_HOST"]) expect(isAmbient(name)).toBe(false);
 });
