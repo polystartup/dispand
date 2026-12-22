@@ -50,7 +50,7 @@ async function install({ model = true } = {}) {
     },
   });
   if (model) await harnessIn(owner.db, owner.workspaceId, owner.ownerId);
-  const app = { db: owner.db, authDb: owner.db, auth, secrets: owner.secrets, engine: owner.engine, appUrl: APP_URL };
+  const app = { ...owner, authDb: owner.db, auth, appUrl: APP_URL };
   return { ...owner, auth, app, fetched, jar: new Map<string, string>() };
 }
 type Installed = Awaited<ReturnType<typeof install>>;

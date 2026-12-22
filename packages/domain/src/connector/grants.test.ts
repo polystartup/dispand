@@ -3,8 +3,10 @@ import { join } from "node:path";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { eq } from "drizzle-orm";
 import { expect, onTestFinished, test } from "vitest";
-import { ensureAssistant } from "../agents/builtin.ts";
+import { z } from "zod";
+import { ensureAssistant, findAssistant } from "../agents/builtin.ts";
 import type { Db } from "../db/client.ts";
+import { toolsOf } from "../platform/call.ts";
 import { currentScope, inScope, setTenancy, shared, SYSTEM } from "../db/scope.ts";
 import {
   audit,
@@ -26,7 +28,7 @@ import { testDb } from "../runners/test-support.ts";
 import { captureTelemetry } from "../telemetry/testing.ts";
 import { endGrant, storedToken } from "./grants.ts";
 import { memoryRateLimits } from "./limits.ts";
-import { handleConnectorMcp } from "./mcp.ts";
+import { type ConnectorApp, handleConnectorMcp } from "./mcp.ts";
 
 const APP_URL = "https://dispand.test";
 const MCP = `${APP_URL}/mcp`;
@@ -50,7 +52,8 @@ async function install() {
   await ensureAssistant(db, "pat", "harness", "ws");
   const engine = new Engine(db, {} as never);
   onTestFinished(() => engine.stop());
-  return { db, app: { db, authDb: db, engine, rateLimits: memoryRateLimits(), appUrl: APP_URL } };
+  // What a call of stem_start reads: no tool of the platform runs here.
+  return { db, app: { db, authDb: db, engine, rateLimits: memoryRateLimits(), appUrl: APP_URL } as unknown as ConnectorApp };
 }
 
 let tokens = 0;
@@ -106,7 +109,7 @@ const revokedRows = (db: Db) =>
 const ended = async (db: Db, id: string) =>
   (await db.select({ reason: connectorGrants.endReason }).from(connectorGrants).where(eq(connectorGrants.id, id)))[0]?.reason;
 
-test("a valid token passes the gate for its grant: exactly stem_start is listed, and it names the person and the workspace", async () => {
+test("a valid token passes the gate for its grant: Stem's tools and stem_start are listed, and stem_start names the person and the workspace", async () => {
   const { db, app } = await install();
   const token = await grant(db, "g1");
   const client = new Client({ name: "test", version: "1.0.0" }, { versionNegotiation: { mode: { pin: "2026-07-28" } } });
@@ -117,12 +120,23 @@ test("a valid token passes the gate for its grant: exactly stem_start is listed,
     }),
   );
   onTestFinished(() => client.close());
-  expect((await client.listTools()).tools.map((t) => t.name)).toEqual(["stem_start"]);
   const started = await client.callTool({ name: "stem_start", arguments: {} });
   expect(started.structuredContent).toEqual({ conversation: expect.stringMatching(/^run_/), person: "Pat", workspace: "Acme" });
+  // Exactly the tools of the conversation's own Job, each as Stem's harness gives it, with the handle added; and stem_start.
+  const conversation = (started.structuredContent as { conversation: string }).conversation;
+  const stem = (await findAssistant(db, "ws"))!;
+  const own = await inScope({ workspaceId: "ws" }, () => toolsOf(db, { runId: conversation, ownerId: "pat", workspaceId: "ws", agentId: stem.agentId }));
+  expect(own.length).toBeGreaterThan(20);
+  const listed = (await client.listTools()).tools;
+  expect(listed.map((t) => t.name)).toEqual(["stem_start", ...own.map((t) => t.name)]);
+  for (const tool of own) {
+    const schema = z.toJSONSchema(tool.input, { io: "input" }) as { properties?: Record<string, unknown> };
+    const shown = listed.find((t) => t.name === tool.name)!.inputSchema;
+    expect({ ...shown.properties }, tool.name).toEqual({ ...schema.properties, conversation: expect.objectContaining({ type: "string", maxLength: 64 }) });
+  }
   // The legacy revision too.
   const legacy = await resultOf(await call(app, token));
-  expect((legacy.tools as { name: string }[]).map((t) => t.name)).toEqual(["stem_start"]);
+  expect((legacy.tools as { name: string }[]).map((t) => t.name)).toEqual(listed.map((t) => t.name));
 });
 
 test("a removed person's token stops at once, and their grant ends as access lost, with its row", async () => {

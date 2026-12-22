@@ -33,6 +33,13 @@ themselves. A person who presses Connect anyway grants that client what their St
 chose, until they disconnect it. A connection attached in Claude as a channel connector in Claude Tag lets everyone in
 that channel act as the person: the page warns against it, and Dispand can't tell it from a person's own use.
 
+A connected AI app is a party of its own: it reads and writes exactly as its person's Stem would, in one of that
+person's Stem conversations, and nothing wider (`connector/conversations.ts`, [agents.md](agents.md)). Each call counts
+against its connection's budget and its person's (`connector/limits.ts`): past one, the call is a tool error and runs
+nothing. What the app's model read before Dispand steered its conversation stays with it: the app can start a new,
+unsteered conversation (`stem_start`) while still holding that text, as a person can start a new chat with Stem. A new
+conversation is steered again at its first result from outside, and Stem's rights bound it either way.
+
 ## Whoever holds a webhook URL
 
 A service a member wired to a Webhook trigger, or anyone the URL leaked to (a ticket, a log, a proxy).

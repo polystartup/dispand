@@ -51,7 +51,7 @@ async function install() {
   await ensureAssistant(owner.db, owner.ownerId, (await harnessIn(owner.db, owner.workspaceId, owner.ownerId)).harnessId, owner.workspaceId);
   const stores = { db: owner.db, authDb: owner.db };
   const http = connectorAuthHandler((request) => auth.handler(request), stores);
-  return { ...owner, auth, http, fetched, stores, app: { ...stores, engine: owner.engine, rateLimits: memoryRateLimits(), appUrl: APP_URL } };
+  return { ...owner, auth, http, fetched, stores, app: { ...owner, ...stores, rateLimits: memoryRateLimits(), appUrl: APP_URL } };
 }
 type Installed = Awaited<ReturnType<typeof install>>;
 

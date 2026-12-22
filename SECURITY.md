@@ -103,7 +103,12 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   it. Its handle is checked against the grant and its person at every call (another grant's is a missing one), it is
   steered at its start when Stem carries community content, and every end (its person's stop, its grant's end, its
   person leaving, 30 days unused with nothing waiting) expires the Approvals in it and withdraws their proposals.
-  Every tool answers it as Stem's cloud chat, and a result from outside steers it at that call.
+  Every tool answers it as Stem's cloud chat, and a result from outside steers it at that call. The connection lists
+  exactly the tools its conversation's Job holds, plus `stem_start`, and calls each as that Job (`callPlatformTool`),
+  within its connection's and its person's call rates.
+  [`connector/grants.test.ts`](packages/domain/src/connector/grants.test.ts): "a valid token passes the gate for its grant: Stem's tools and stem_start are listed, and stem_start names the person and the workspace";
+  [`connector/tools.test.ts`](packages/domain/src/connector/tools.test.ts): "steered by what it read from outside, a direct write asks instead, as in Stem's chat" and
+  "a connection past its rate answers a tool error, counted as limited, and runs nothing";
   [`platform/stepless.test.ts`](packages/domain/src/platform/stepless.test.ts): "every tool Stem has answers a connector conversation as it answers Stem's cloud chat" and
   "in a connector conversation, a result from outside steers it, as in Stem's cloud chat";
   [`connector/conversations.test.ts`](packages/domain/src/connector/conversations.test.ts): "another grant's handle, an ended conversation's or a made-up one is treated as missing",
