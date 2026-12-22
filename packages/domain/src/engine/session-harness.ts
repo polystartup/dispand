@@ -54,7 +54,7 @@ export async function sessionHarness(
   node: WorkflowNode,
   step: StepRow,
   /** Whether a runner is connected, as the hub sees it: a "Match tags" step prefers one that is. */
-  online: (runnerId: string) => boolean = () => true,
+  online?: (runnerId: string) => boolean,
 ): Promise<{ systemPrompt: string; h: HarnessRow; harness: Harness; runnerRow?: RunnerRow; placement: Placement; matched?: Matched } | { problem: string }> {
   // A snapshot no writer makes (a bug, a migration) fails the step rather than run on a guess.
   if (run.snapshot && !AgentSnapshot.safeParse(run.snapshot).success) return { problem: STATE_UNREADABLE };

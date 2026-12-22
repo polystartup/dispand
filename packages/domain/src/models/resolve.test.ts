@@ -4,7 +4,10 @@ import { expect, onTestFinished, test } from "vitest";
 import { agents, audit, harnesses, runners, runs, stepRuns, subscriptionEnrollments } from "../db/schema.ts";
 import { Engine } from "../engine/engine.ts";
 import { JOB_STEP } from "../engine/job-def.ts";
+import { CliHarnessAdapter } from "../engine/cli-harness.ts";
+import { RoutingAdapter } from "../engine/routing-adapter.ts";
 import { FakeAdapter } from "../engine/test-support.ts";
+import type { RunnerHub } from "../runners/hub.ts";
 import { router } from "../rpc/router.ts";
 import { asCli, ownerContext, personContext, runnerWithClis } from "../runners/test-support.ts";
 import { captureTelemetry } from "../telemetry/testing.ts";
@@ -39,7 +42,7 @@ async function setup() {
   await context.db
     .insert(subscriptionEnrollments)
     .values({ id: "enr_1", workspaceId: context.workspaceId, runnerId, userId: "mia", harness: "codex", identity: `sha256:${"a".repeat(64)}` });
-  const adapter = new FakeAdapter();
+  const adapter = new FakeAdapter(["runnerOnline"]);
   const engine = new Engine(context.db, adapter, undefined, undefined, undefined, context.secrets);
   onTestFinished(() => engine.stop());
   const setRule = (r: ModelRule | null) => context.db.update(agents).set({ modelRule: r }).where(eq(agents.id, agent.id));
@@ -146,4 +149,10 @@ test("an agent saves and clears its rule, refuses an empty one, and its Audit ro
     expect.objectContaining({ modelMode: "fixed" }),
   ]);
   expect(JSON.stringify(rows)).not.toContain(api.id);
+});
+
+test("the match sees a runner as connected as this process's hub does", () => {
+  const hub = { isOnline: (runnerId: string) => runnerId === "here" } as unknown as RunnerHub;
+  const routing = new RoutingAdapter(null as never, new CliHarnessAdapter(null as never, hub, null as never), new FakeAdapter() as never);
+  expect([routing.runnerOnline("here"), routing.runnerOnline("away")]).toEqual([true, false]);
 });

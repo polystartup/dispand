@@ -30,7 +30,7 @@ export async function resolveRule(
   run: RunRow,
   step: Pick<StepRow, "id">,
   rule: ModelRule,
-  { toolIds, online }: { toolIds: string[]; online: (runnerId: string) => boolean },
+  { toolIds, online }: { toolIds: string[]; online?: (runnerId: string) => boolean },
 ): Promise<{ matched: Matched } | { problem: string }> {
   const facts = await factsOf(db, run, step, rule, { toolIds, online });
   const candidates = matches(rule, facts);
@@ -77,7 +77,7 @@ async function factsOf(
   run: RunRow,
   step: Pick<StepRow, "id">,
   rule: ModelRule,
-  { toolIds, online }: { toolIds: string[]; online: (runnerId: string) => boolean },
+  { toolIds, online }: { toolIds: string[]; online?: (runnerId: string) => boolean },
 ): Promise<HarnessFacts[]> {
   const rows = await db
     .select({ h: harnesses, runner: runners })
@@ -108,7 +108,8 @@ async function factsOf(
       kind: h.kind,
       bypass: h.permissionMode === "bypassPermissions",
       model: h.model,
-      online: !runner || online(runner.id),
+      // Absent: no hub to ask (a reopening), so taken as connected.
+      online: !runner || (online?.(runner.id) ?? true),
       free: (await workingOn(db, h.id)) < h.maxWorking,
       // A cloud harness is the workspace's own credential; a CLI's needs its runner's model key for its provider.
       key: !runner || !(await credentialProblem(db, h.kind, runner, { kind: "workspace" })),
