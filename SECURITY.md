@@ -215,6 +215,10 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   makes or replaces it, never a Job. The body is outside text in a data block, as a polled item is, and picks no agent, tool or
   setting. An unknown, wrong or disabled URL gets the same 404; the body is capped at 256 KiB before it is read, an address
   at 120 requests a minute, a trigger at 100 deliveries waiting; Jobs follow the trigger's hourly cap and budgets.
+  With a signature check (GitHub, Stripe or HMAC), a delivery is stored only when its HMAC-SHA256 over the raw body matches
+  the signing secret a person typed (sealed, never shown again, set or removed by a person only); otherwise the same 404.
+  [`signatures.test.ts`](packages/domain/src/triggers/signatures.test.ts): each provider's published example;
+  [`webhooks.test.ts`](packages/domain/src/triggers/webhooks.test.ts): "with a signature check, only a signed delivery is stored; Stripe's are keyed by their event id";
   [`webhooks.test.ts`](packages/domain/src/triggers/webhooks.test.ts): "an unknown, malformed, replaced or disabled URL is not found, and stores nothing",
   "a repeated delivery, by its id, starts no second Job, even once its first was started; without an id each one does",
   "past the waiting limit a delivery is refused; past the hour's cap they wait their turn";

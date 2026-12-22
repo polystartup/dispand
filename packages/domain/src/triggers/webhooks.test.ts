@@ -9,6 +9,7 @@ import { FakeAdapter } from "../engine/test-support.ts";
 import { router } from "../rpc/router.ts";
 import { asCli, ownerContext, runnerWithClis } from "../runners/test-support.ts";
 import { MAX_IN_LINE, MAX_WAITING_DELIVERIES, receiveDelivery } from "./webhooks.ts";
+import type { SignatureHeaders } from "./signatures.ts";
 
 async function setup() {
   const context = await ownerContext();
@@ -24,8 +25,16 @@ async function setup() {
   );
   const { path } = await call(router.triggers.replaceUrl, { id: trigger.id }, { context });
   const secret = path.slice("/hooks/".length);
-  const send = (body: string, key: string | null = null, s = secret) =>
-    receiveDelivery(context.db, { secret: s, body, bytes: Buffer.byteLength(body), contentType: "application/json", key });
+  const send = (body: string, key: string | null = null, s = secret, signatures: Partial<SignatureHeaders> = {}) =>
+    receiveDelivery(context.db, context.secrets, {
+      secret: s,
+      body,
+      raw: Buffer.from(body),
+      signatures: { github: null, stripe: null, hmac: null, ...signatures },
+      bytes: Buffer.byteLength(body),
+      contentType: "application/json",
+      key,
+    });
   const jobs = () => context.db.select().from(runs).where(eq(runs.triggerId, trigger.id)).orderBy(asc(runs.createdAt));
   return { context, engine, trigger, secret, send, jobs, scheduler: new Scheduler(context.db, engine) };
 }
@@ -138,4 +147,51 @@ test("webhooks › a delivery waits briefly for another replica's delivery of it
   await new Promise((resolve) => setTimeout(resolve, 50));
   expect((await s.send("x", "guid-1")).result).toBe("stored");
   await other;
+});
+
+test("webhooks › with a signature check, only a signed delivery is stored; Stripe's are keyed by their event id", async () => {
+  const s = await setup();
+  const set = (input: { id: string; preset: "github" | "stripe" | "hmac"; secret: string } | { id: string; preset: null }) =>
+    call(router.triggers.setSignature, input, { context: s.context });
+  // GitHub's documented example.
+  await set({ id: s.trigger.id, preset: "github", secret: "It's a Secret to Everybody" });
+  const github = "sha256=757107ea0eb2509fc211221cce984b8a37570b6d7586c22c46f4379c8b043e17";
+  expect((await s.send("Hello, World!")).result).toBe("bad-signature");
+  expect((await s.send("Hello, World?", null, s.secret, { github })).result).toBe("bad-signature");
+  expect((await s.send("Hello, World!", "guid-1", s.secret, { github })).result).toBe("stored");
+  const refused = await s.context.db.select().from(audit).where(eq(audit.action, "webhook.received"));
+  expect(refused.filter((r) => r.result === "refused").map((r) => (r.details as { status: string }).status)).toEqual(["bad-signature", "bad-signature"]);
+  // The view tells the preset, never the secret.
+  const view = await call(router.triggers.get, { id: s.trigger.id }, { context: s.context });
+  expect(view).toMatchObject({ webhookSignature: "github" });
+  expect(JSON.stringify(view)).not.toContain("Everybody");
+  // Stripe: keyed by the event's id, whatever the headers say.
+  await set({ id: s.trigger.id, preset: "stripe", secret: "whsec_test_secret" });
+  const body = '{"id":"evt_test_1","type":"invoice.paid"}';
+  const stripe = "t=1798765432,v1=bc8c9e3ca61ef56f35dca679f1e7ad22a1023acba52b263701d3d93c36928b15";
+  const at = new Date(1798765432 * 1000);
+  const sendStripe = (key: string) =>
+    receiveDelivery(
+      s.context.db,
+      s.context.secrets,
+      {
+        secret: s.secret,
+        body,
+        raw: Buffer.from(body),
+        signatures: { github: null, stripe, hmac: null },
+        bytes: body.length,
+        contentType: "application/json",
+        key,
+      },
+      at,
+    );
+  expect((await sendStripe("a")).result).toBe("stored");
+  expect((await sendStripe("b")).result).toBe("duplicate");
+  const keys = await s.context.db.select({ itemId: pollItems.itemId }).from(pollItems).where(eq(pollItems.triggerId, s.trigger.id));
+  expect(keys.map((k) => k.itemId).sort()).toEqual(["key:evt_test_1", "key:guid-1"]);
+  // Removed: the URL alone is the key again.
+  await set({ id: s.trigger.id, preset: null });
+  expect((await s.send("{}")).result).toBe("stored");
+  // A person's only: no agent's tool reaches it.
+  expect(NOT_TOOLS).toContain("triggers.setSignature");
 });

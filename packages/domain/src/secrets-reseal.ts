@@ -2,7 +2,7 @@ import { and, eq, getTableName, gt, isNotNull, notLike, sql } from "drizzle-orm"
 import type { PgColumn, PgTable } from "drizzle-orm/pg-core";
 import type { Db } from "./db/client.ts";
 import { eachScope, type Scope } from "./db/scope.ts";
-import { harnesses, pushKeys, pushSubscriptions, runs, tools } from "./db/schema.ts";
+import { harnesses, pushKeys, pushSubscriptions, runs, tools, triggers } from "./db/schema.ts";
 import { workspaceScopes } from "./engine/discovery.ts";
 import { apiKeyAad } from "./harnesses/cloud.ts";
 import { errorKind, logError } from "./log.ts";
@@ -12,6 +12,7 @@ import { SecretError, type SecretBox } from "./secrets.ts";
 import { emitLog, inSpan, meter, tracer } from "./telemetry/index.ts";
 import { oauthAad } from "./tools/oauth-store.ts";
 import { headerAad, urlAad } from "./tools/store.ts";
+import { signingSecretAad } from "./triggers/signatures.ts";
 
 const traces = tracer("secrets");
 const reseals = meter("secrets").counter("dispand.secrets.reseals", { description: "Stored secrets sealed again under the current key at start-up, or left" });
@@ -88,6 +89,20 @@ const WORKSPACE_COLUMNS: Column[] = [
         .set({ oauthSealed: to })
         .where(and(eq(tools.id, id), eq(tools.oauthSealed, from)))
         .returning({ id: tools.id }),
+  },
+  {
+    kind: "trigger.signing_secret",
+    table: triggers,
+    id: triggers.id,
+    sealed: triggers.webhookSigningSecretSealed,
+    key: triggers.id,
+    aad: signingSecretAad,
+    rewrite: (db, id, from, to) =>
+      db
+        .update(triggers)
+        .set({ webhookSigningSecretSealed: to })
+        .where(and(eq(triggers.id, id), eq(triggers.webhookSigningSecretSealed, from)))
+        .returning({ id: triggers.id }),
   },
 ];
 

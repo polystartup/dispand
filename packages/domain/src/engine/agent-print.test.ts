@@ -37,7 +37,7 @@ const LEFT_OUT: Partial<Record<keyof typeof schema, Record<string, string>>> = {
   triggers: {
     ...{ ownerId: ROW, kind: ROW, enabled: "its instructions are the chat's, on or off", name: NAME, concurrency: WORK, rateCap: WORK, nextFireAt: WORK },
     ...{ lastCheckedAt: WORK, pollCursor: WORK, pluginId: ROW, pluginComponent: ROW, upstream: ROW, overridden: ROW, createdAt: ROW, updatedAt: ROW },
-    ...{ webhookSecretHash: CALLER, webhookUrlAt: CALLER },
+    ...{ webhookSecretHash: CALLER, webhookUrlAt: CALLER, webhookSignature: CALLER, webhookSigningSecretSealed: CALLER },
   },
   skillPackages: { workspaceId: ROW, ownerId: ROW, name: NAME, pluginId: ROW, builtIn: ROW, createdAt: ROW, updatedAt: ROW },
   plugins: {

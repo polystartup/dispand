@@ -2,7 +2,8 @@ import { createFileRoute } from "@tanstack/react-router";
 
 async function handle({ request, params }: { request: Request; params: { secret: string } }) {
   const [{ handleWebhook }, { getApp }] = await Promise.all([import("../../server/webhooks.ts"), import("../../server/app.ts")]);
-  return handleWebhook(request, (await getApp()).db, params.secret);
+  const { db, secrets } = await getApp();
+  return handleWebhook(request, db, secrets, params.secret);
 }
 
 export const Route = createFileRoute("/hooks/$secret")({

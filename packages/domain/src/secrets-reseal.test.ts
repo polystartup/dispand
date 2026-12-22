@@ -285,5 +285,6 @@ test("the pass reads every sealed column, and every place that seals is one it k
     "tools/procedures.ts",
     "tools/reseal.ts",
     "tools/store.ts",
+    "triggers/procedures.ts",
   ]);
 });

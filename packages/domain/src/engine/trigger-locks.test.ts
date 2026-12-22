@@ -283,8 +283,8 @@ const LISTED: Record<string, string[]> = {
   "runners/test-support.ts": ["insert questions", "insert runs", "update runs"],
   // A test runner's Job: its agent may consult another (set up before the Job starts), and a consult it answers.
   "runners/test-support-runner.ts": ["insert agentConsults", "insert agentSkills", "insert questions", "update agents"],
-  // One run's sealed token, rewritten by id.
-  "secrets-reseal.ts": ["update runs"],
+  // One run's sealed token, or one trigger's signing secret, rewritten by id while it still holds the value read.
+  "secrets-reseal.ts": ["update runs", "update triggers"],
   // Another table: a skill package.
   "skills/procedures.ts": ["lock ? update"],
   // Other tables: a budget's items and spending rows, and their Approvals, questions naming no agent.
@@ -309,8 +309,17 @@ const LISTED: Record<string, string[]> = {
   // Another table: a tool's row, held by its save.
   "tools/store.ts": ["lock ? no key update"],
   // A trigger's creation names its agent, holding nothing. A trigger's edit: its row first, then its waiting items through `lockFires`, then the row's write.
-  // A webhook URL's replacement: its row, then its write.
-  "triggers/procedures.ts": ["insert triggers", "lock triggers update", "lock triggers update", "lockFires", "update pollItems", "update triggers"],
+  // A webhook URL's replacement, and its signature check's: its row, then its write.
+  "triggers/procedures.ts": [
+    "insert triggers",
+    "lock triggers update",
+    "lock triggers update",
+    "lock triggers update",
+    "lockFires",
+    "update pollItems",
+    "update triggers",
+    "update triggers",
+  ],
   // A webhook's delivery: its trigger held from changing (`key share`), then its item inserted. A URL's new hash: the caller holds the row.
   "triggers/webhooks.ts": ["lock triggers key share", "update triggers"],
   // A conversation shared or no longer: its own row, after its `lockRun`.

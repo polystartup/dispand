@@ -132,12 +132,20 @@ What the service gets back:
 | Answer | When |
 | --- | --- |
 | `202` | The delivery is stored, or it is a repeat of one already stored. |
-| `404` | The URL is unknown, was replaced, or the trigger is off or deleted. |
+| `404` | The URL is unknown, was replaced, or the trigger is off or deleted; or, with **Check signatures** on, the signature is missing or wrong. |
 | `413` | The body is larger than 256 KiB. |
 | `415` | The body isn't text. |
 | `429` | Too many calls: 100 deliveries already wait for this trigger, or one address sent more than 120 calls in a minute. Try again later. Deliveries sent together (GitHub often sends several for one action) wait their turn, up to 3 seconds, instead of getting `429`. |
 
 A delivery sent again with the same id starts no second Job. Dispand reads the id from GitHub's `X-GitHub-Delivery` header, else from an `Idempotency-Key` header. Without either, every call is a new event, even with the same body: a service that sends the same body each time (a deploy hook, a ping) starts a Job each time. Such a service that retries after a lost answer can start a second Job for one event; to avoid it, have it send an `Idempotency-Key` header that stays the same across its retries of one event.
+
+**Check signatures** makes the trigger take only deliveries signed with a secret you share with the service, so a leaked URL alone starts nothing. Pick the service, type its **Signing secret**, and select **Save**:
+
+- **GitHub**: the secret you typed in GitHub's webhook settings. GitHub signs each delivery in `X-Hub-Signature-256`.
+- **Stripe**: the endpoint's signing secret, starting with `whsec_`. A signature older or newer than 5 minutes is refused, and a delivery sent again with the same event id starts no second Job.
+- **HMAC (X-Signature)**: for a sender you write yourself. It sends `X-Signature: sha256=<hex>`, the HMAC-SHA256 of the body, as sent, with the secret.
+
+Dispand never shows the secret again: the sheet says it is set, with **Replace secret** and **Remove check**. A delivery whose signature is missing or wrong gets `404` and is listed in the Audit as refused.
 
 **Replace URL** makes a new URL; the old one stops working at once, so update every service that calls it. Turning the trigger off makes its URL answer `404` until you turn it on again; deliveries already waiting are refused.
 

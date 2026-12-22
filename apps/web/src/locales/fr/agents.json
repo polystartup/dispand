@@ -467,6 +467,24 @@
     "replaceConfirm": "Remplacer l’URL ? L’URL actuelle cesse de fonctionner aussitôt. Mettez à jour chaque service qui l’appelle.",
     "notPublic": "Cette adresse n’est joignable que depuis votre réseau : un service sur internet ne peut pas l’appeler. Donnez une adresse publique à Dispand, ou utilisez un Poll.",
     "latest": "Dernières livraisons",
-    "noDelivery": "Aucune livraison pour l’instant. Envoyez-en une depuis le service, ou avec la commande ci-dessus."
+    "noDelivery": "Aucune livraison pour l’instant. Envoyez-en une depuis le service, ou avec la commande ci-dessus.",
+    "signature": {
+      "label": "Vérifier les signatures",
+      "none": "Aucune",
+      "github": "GitHub",
+      "stripe": "Stripe",
+      "hmac": "HMAC (X-Signature)",
+      "set": "Vérifie les signatures {{preset}}. Secret de signature : défini.",
+      "replace": "Remplacer le secret",
+      "remove": "Retirer la vérification",
+      "secret": "Secret de signature",
+      "save": "Enregistrer",
+      "cancel": "Annuler",
+      "hint": {
+        "github": "Le secret saisi dans les réglages du webhook sur GitHub.",
+        "stripe": "Le secret de signature de l'endpoint, qui commence par whsec_.",
+        "hmac": "L'expéditeur signe le corps en HMAC-SHA256 et envoie X-Signature: sha256=<hex>."
+      }
+    }
   }
 }

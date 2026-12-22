@@ -581,3 +581,19 @@ test("TriggerSheet says what each webhook delivery did: waiting, or refused and 
   expect(screen.getByText("Waiting: the hour's cap is reached, or a Job is still going")).toBeTruthy();
   expect(screen.getByText(/^Refused: /)).toBeTruthy();
 });
+
+test("TriggerSheet sets a webhook's signature check without submitting the sheet, then shows it only as set", async () => {
+  const webhook = { kind: "webhook" as const, config: { kind: "webhook" } as never, webhookUrlAt: new Date("2026-12-01T10:00:00Z"), lastDeliveries: [] };
+  fake.triggers.setSignature.mockResolvedValue({ ok: true });
+  const { user } = mount(triggerRow({ ...webhook, webhookSignature: null }));
+  await user.click(screen.getByRole("radio", { name: "GitHub" }));
+  await user.type(screen.getByLabelText("Signing secret"), "s3cret{Enter}");
+  expect(fake.triggers.setSignature.mock.calls[0]![0]).toEqual({ id: expect.any(String), preset: "github", secret: "s3cret" });
+  expect(fake.triggers.update).not.toHaveBeenCalled();
+  cleanup();
+  const again = mount(triggerRow({ ...webhook, webhookSignature: "github" }));
+  expect(screen.getByText("Checks GitHub signatures. Signing secret: set.")).toBeTruthy();
+  expect(screen.queryByLabelText("Signing secret")).toBeNull();
+  await again.user.click(screen.getByRole("button", { name: "Remove check" }));
+  expect(fake.triggers.setSignature.mock.calls[1]![0]).toEqual({ id: expect.any(String), preset: null });
+});
