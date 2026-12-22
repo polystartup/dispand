@@ -54,7 +54,8 @@ rootless Docker, Docker Desktop and a Docker that labels containers for SELinux 
 The command never replaces a runner. If this machine already has a paired runner, the
 command stops and changes nothing. If a `dispand-runner` container waits to be paired
 (an earlier run stopped before the approval, for example), the command keeps it and
-pairs it. If a run stops before the approval, run the command again: it picks up where it
+pairs it. If only the `dispand-runner` volume of a removed runner is left, the command stops
+and says how to remove it. If a run stops before the approval, run the command again: it picks up where it
 stopped. After the approval, finish with the commands it prints (see [After a stop](#after-a-stop)).
 
 ### When gVisor can't run here

@@ -33,7 +33,8 @@ function fake(
       if (args.includes("{{.State.StartedAt}}")) options.onLine?.("2026-12-22T10:00:00Z");
       if (args.includes("{{.State.Running}}")) options.onLine?.(stopped ? "false" : "true");
       if (args.some((arg) => arg.includes("docker logs"))) options.onLine?.(`dispand-runner: sandbox self-test passed on ${selfTest}`);
-      return args[0] === "get" || args[0] === "info" || failing(args) ? 1 : 0;
+      // No VM, and no dispand-runner volume, unless a test says otherwise.
+      return args[0] === "get" || args[0] === "info" || args.includes("volume") || failing(args) ? 1 : 0;
     },
     start: (file, args) => started.push([file, ...args]),
     has: async (file) => installed.includes(file),
@@ -152,9 +153,10 @@ test("this Linux machine: it says what changes, asks, then installs with sudo, p
   expect(said.join("\n")).toContain("add gVisor's runtime to /etc/docker/daemon.json, keeping all its settings (a copy is saved next to it first)");
   expect(said.join("\n")).toContain("Docker doesn't restart, and running containers keep running");
   expect(said.join("\n")).not.toContain("install Docker");
-  expect(runs.map((r) => [r.file, ...r.args].join(" ")).slice(0, 5)).toEqual([
+  expect(runs.map((r) => [r.file, ...r.args].join(" ")).slice(0, 6)).toEqual([
     "sudo -v",
     "sudo docker container inspect -f {{.State.Running}} dispand-runner",
+    "sudo docker volume inspect dispand-runner",
     `sudo bash -c f="$(mktemp)" && cat > "$f" && bash "$f"; s=$?; rm -f "$f"; exit $s`,
     `sudo sh -c ${PROBE}`,
     "sudo docker exec dispand-runner dispand-runner pair --server https://dispand.example --root /var/lib/dispand-runner/work",
@@ -221,6 +223,16 @@ test("where gVisor can't run, nothing is paired and a Multipass VM is offered in
   const probe = runs.findIndex((r) => r.args.includes(PROBE));
   expect(runs.slice(0, probe + 1).some((r) => r.args.includes("pair"))).toBe(false);
   expect(runs.find((r) => r.args.includes("pair"))?.file).toBe("multipass");
+});
+
+test("on this machine, the volume of a removed runner stops it before anything changes", async () => {
+  const { io, runs } = fake(["1", "y"], ["docker", "runsc"], (args) => args.includes("container"), { files: UBUNTU });
+  const run = io.run;
+  io.run = (file, args, options) => (args.includes("volume") ? Promise.resolve(0) : run(file, args, options));
+  await expect(addRunner(io, { server: "https://d.example", name: "dispand-runner", platform: "linux", arch: "x64", cloudInit: CLOUD_INIT })).rejects.toThrow(
+    /The volume dispand-runner, from an earlier runner, .*sudo docker volume rm dispand-runner/,
+  );
+  expect(runs.some((r) => r.args.includes("bash"))).toBe(false);
 });
 
 test("a self-test that never reports stops the runner too", async () => {

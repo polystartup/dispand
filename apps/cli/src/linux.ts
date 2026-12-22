@@ -76,5 +76,10 @@ export async function prepareHost(io: Io, root: boolean) {
         `A runner is already installed and paired on this machine (the dispand-runner container): nothing was changed. To set it up again, remove it (${asRoot(["docker", "rm", "-f", "dispand-runner"], root).flat().join(" ")}, then the volume dispand-runner) and delete it in Dispand.`,
       );
     io.say("A runner waiting to be paired is already on this machine: it is kept, and paired.");
+  } else if (docker && (await quiet(["docker", "volume", "inspect", "dispand-runner"])) === 0) {
+    // The state of a removed container, maybe paired: a new container would take it on, and pairing would replace it.
+    throw new Stop(
+      `The volume dispand-runner, from an earlier runner, is on this machine: nothing was changed. Remove it (${asRoot(["docker", "volume", "rm", "dispand-runner"], root).flat().join(" ")}, and delete that runner in Dispand if it was paired), then run this again.`,
+    );
   }
 }
