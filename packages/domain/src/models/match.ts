@@ -40,7 +40,7 @@ export type HarnessFacts = {
   online: boolean;
   /** It has a free slot now. */
   free: boolean;
-  /** A metered key serves it: a cloud harness's key, or its runner's model key for its provider. */
+  /** A metered key serves it: a cloud harness's key, or its runner's model key for its provider. An OpenAI-compatible endpoint is the workspace's, with a key or none. */
   key: boolean;
   /** A budget holds metered work of this Job now. */
   held: boolean;
@@ -80,10 +80,11 @@ export function matches(rule: ModelRule, harnesses: readonly HarnessFacts[]): Ca
     );
     const billings: Billing[] = [
       ...((h.kind === "claude-code" || h.kind === "codex") && h.enrollment ? ["user" as const] : []),
-      ...(h.key ? ["workspace" as const] : []),
+      ...(h.key || !provider ? ["workspace" as const] : []),
     ];
     for (const model of models) {
-      if (rule.class.length && !rule.class.includes(classOf(model ?? "") as never)) continue;
+      // Only a provider's own models have a class: an endpoint's model id that happens to match one doesn't.
+      if (rule.class.length && (!provider || !rule.class.includes(classOf(model ?? "") as never))) continue;
       for (const billing of billings) {
         if (rule.billing.length && !rule.billing.includes(billing)) continue;
         const blocked = !h.online

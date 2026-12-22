@@ -68,6 +68,10 @@ test("an OpenAI-compatible endpoint or a harness that skips approvals matches on
   ];
   expect(rows({ billing: ["workspace"] }, more).some((r) => r[0] === "h_gw" || r[0] === "h_yolo")).toBe(false);
   expect(rows({ harness: ["h_gw"] }, more)).toEqual([["h_gw", "anthropic/claude-opus-5-5", "workspace", "ok"]]);
+  // With no key, and with a model id that is a catalog's, it is still the workspace's and still has no class.
+  const keyless = more.map((h) => (h.id === "h_gw" ? { ...h, key: false, model: "gpt-6.3-astra" } : h));
+  expect(rows({ harness: ["h_gw"] }, keyless)).toEqual([["h_gw", "gpt-6.3-astra", "workspace", "ok"]]);
+  expect(rows({ harness: ["h_gw"], class: ["frontier"] }, keyless)).toEqual([]);
   expect(rows({ harness: ["h_yolo"], class: ["lightweight"] }, more)).toEqual([["h_yolo", "gpt-6-luna", "workspace", "ok"]]);
 });
 
