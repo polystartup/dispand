@@ -145,10 +145,10 @@ test("edits kept by this browser are restored with a notice, and Discard forgets
   );
   fake.deliverables.get.mockResolvedValue(draft());
   mount("dlv_1");
-  expect(((await screen.findByLabelText("Subject")) as HTMLInputElement).value).toBe("Mine");
+  expect((await screen.findByLabelText<HTMLInputElement>("Subject")).value).toBe("Mine");
   expect(screen.getByText(/^Unsaved edits from .* restored\.$/)).toBeTruthy();
   await userEvent.click(screen.getByRole("button", { name: "Discard my edits" }));
-  expect(((await screen.findByLabelText("Subject")) as HTMLInputElement).value).toBe("Re: Invoice 2026-114 overdue");
+  expect((await screen.findByLabelText<HTMLInputElement>("Subject")).value).toBe("Re: Invoice 2026-114 overdue");
   expect(localStorage.length).toBe(0);
   expect(screen.queryByText(/restored/)).toBeNull();
 });
@@ -195,7 +195,7 @@ test("Use version N discards the edits", async () => {
   );
   mount("dlv_1");
   await userEvent.click(await screen.findByRole("button", { name: "Use version 2" }));
-  expect(((await screen.findByLabelText("Subject")) as HTMLInputElement).value).toBe("From Gmail");
+  expect((await screen.findByLabelText<HTMLInputElement>("Subject")).value).toBe("From Gmail");
   expect(localStorage.length).toBe(0);
   expect(fake.deliverables.save).not.toHaveBeenCalled();
 });
@@ -217,14 +217,14 @@ test("the review answer waits on unsaved edits, then marks the version read, or 
   expect(screen.getByText("Please check the tone.")).toBeTruthy();
   expect(screen.getByText("Records that you read version 1. It doesn't send anything.")).toBeTruthy();
   await userEvent.type(screen.getByLabelText("Subject"), "!");
-  const mark = screen.getByRole("button", { name: "Mark reviewed" }) as HTMLButtonElement;
+  const mark = screen.getByRole<HTMLButtonElement>("button", { name: "Mark reviewed" });
   expect(mark.disabled).toBe(true);
-  expect((screen.getByRole("button", { name: "Request changes" }) as HTMLButtonElement).disabled).toBe(true);
+  expect(screen.getByRole<HTMLButtonElement>("button", { name: "Request changes" }).disabled).toBe(true);
   expect(screen.getByText("Save or discard your edits to answer.")).toBeTruthy();
   await userEvent.click(screen.getByRole("button", { name: "Discard my edits" }));
   expect(mark.disabled).toBe(false);
   await userEvent.click(screen.getByRole("button", { name: "Request changes" }));
-  const send = screen.getByRole("button", { name: "Send feedback to Invoice clerk" }) as HTMLButtonElement;
+  const send = screen.getByRole<HTMLButtonElement>("button", { name: "Send feedback to Invoice clerk" });
   expect(send.disabled).toBe(true);
   await userEvent.type(screen.getByLabelText("What should change?"), "Warmer");
   await userEvent.click(send);
@@ -296,7 +296,7 @@ test("Send waits on unsaved edits, and a version changed in Gmail says it wasn't
     draft({ versions: [{ version: 2, madeBy: "mailbox", userId: null, createdAt: new Date("2026-12-05T10:40:00Z"), content: content() }] }),
   );
   mount("dlv_1");
-  const send = (await screen.findByRole("button", { name: "Send…" })) as HTMLButtonElement;
+  const send = await screen.findByRole<HTMLButtonElement>("button", { name: "Send…" });
   await userEvent.type(screen.getByLabelText("Subject"), "!");
   expect(send.disabled).toBe(true);
   expect(screen.getByText("Save or discard your edits to send.")).toBeTruthy();
@@ -338,7 +338,7 @@ test("a formatted draft is read-only: reviewed here, sent from Gmail", async () 
   expect(screen.getByText("Send it from Gmail.")).toBeTruthy();
   expect(screen.getByRole("link", { name: "Open in Gmail" }).getAttribute("href")).toBe("https://mail.google.com/mail/?authuser=office%40firm.example#drafts");
   // It can still be reviewed.
-  expect((screen.getByRole("button", { name: "Mark reviewed" }) as HTMLButtonElement).disabled).toBe(false);
+  expect(screen.getByRole<HTMLButtonElement>("button", { name: "Mark reviewed" }).disabled).toBe(false);
 });
 
 test("a sign-in that expired keeps the edits and holds Save, Send and the answer", async () => {
@@ -347,9 +347,9 @@ test("a sign-in that expired keeps the edits and holds Save, Send and the answer
   mount("dlv_1");
   expect(await screen.findByText("Gmail needs you to sign in again as office@firm.example. Your edits are kept.")).toBeTruthy();
   await userEvent.type(screen.getByLabelText("Subject"), "!");
-  expect((screen.getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled).toBe(true);
-  expect((screen.getByRole("button", { name: "Send…" }) as HTMLButtonElement).disabled).toBe(true);
-  expect((screen.getByRole("button", { name: "Mark reviewed" }) as HTMLButtonElement).disabled).toBe(true);
+  expect(screen.getByRole<HTMLButtonElement>("button", { name: "Save" }).disabled).toBe(true);
+  expect(screen.getByRole<HTMLButtonElement>("button", { name: "Send…" }).disabled).toBe(true);
+  expect(screen.getByRole<HTMLButtonElement>("button", { name: "Mark reviewed" }).disabled).toBe(true);
 });
 
 test("someone else's expired sign-in names them, and an unreachable Gmail offers Retry", async () => {
@@ -393,7 +393,7 @@ test("a comma typed after an address stays in the field, and the card says which
   mount();
   expect(await screen.findByText("Reviewed · Version 1")).toBeTruthy();
   await userEvent.click(screen.getByRole("button", { name: "Open" }));
-  const to = (await screen.findByLabelText("To")) as HTMLInputElement;
+  const to = await screen.findByLabelText<HTMLInputElement>("To");
   await userEvent.type(to, ", ");
   expect(to.value).toBe("client@example.com, ");
   // Not yet an edit: nothing to save, nothing kept.
@@ -422,7 +422,7 @@ test("a version that arrives while the confirmation is open is never the one sen
   expect(await within(dialog).findByText("This draft changed since you confirmed. Nothing was sent.")).toBeTruthy();
   // It still lists what was confirmed, and sends nothing.
   expect(within(dialog).getByText("client@example.com")).toBeTruthy();
-  expect((within(dialog).getByRole("button", { name: "Send email" }) as HTMLButtonElement).disabled).toBe(true);
+  expect(within(dialog).getByRole<HTMLButtonElement>("button", { name: "Send email" }).disabled).toBe(true);
   expect(fake.deliverables.send).not.toHaveBeenCalled();
 });
 

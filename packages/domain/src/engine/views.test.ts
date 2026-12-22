@@ -25,6 +25,6 @@ test("an answered Approval no session waits on is never shown as needing recover
 });
 
 test("a draft's review request is marked, so no generic form is offered for it", () => {
-  expect(questionView({ ...answered(null), deliverableVersionId: "dv_1" } as QuestionRow)).toMatchObject({ draftReview: true });
+  expect(questionView({ ...answered(null), deliverableVersionId: "dv_1" })).toMatchObject({ draftReview: true });
   expect(questionView(answered(null))).not.toHaveProperty("draftReview");
 });
