@@ -46,6 +46,12 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
 - **Every input is validated**, and what PostgreSQL can't store is refused before any query reads it.
   [`storable.test.ts`](packages/domain/src/rpc/storable.test.ts): "an input PostgreSQL can't store is refused before any query reads it, its field named".
   No test checks that every procedure has a Zod schema.
+- **`/mcp` answers a request without a valid connector token only with the 401 and the OAuth metadata needed to sign in**:
+  no tool, prompt, resource or listing, and no lookup for a bearer not shaped as a connector token. The answer names the
+  install's own URL, never the request's host; past its caller's bucket (an address, or a vendor's published range) it is a 429.
+  [`connector/mcp.test.ts`](packages/domain/src/connector/mcp.test.ts): "without a valid connector token, every method, tool name and bearer gets the 401 pointing to the metadata, and nothing else",
+  "a connector-shaped token nobody issued gets the same 401, and the default verifier knows none" and
+  "past its bucket, a caller without a token gets a 429 with Retry-After; an address's limit stays apart from a vendor's range".
 - **A page loads from, and connects to, the app's own origin only.**
   [`page-security.test.ts`](apps/web/src/server/page-security.test.ts): "a page keeps what it loads and where it sends to its own origin".
 - **An agent's text is shown formatted, and loads nothing.**

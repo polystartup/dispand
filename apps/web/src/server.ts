@@ -59,9 +59,12 @@ export async function closeApp(): Promise<void> {
 // browsers and the runner always send the length. `/runner/pair` reads at most 1 KiB itself.
 const MAX_REQUEST_BODY_BYTES = 1024 * 1024;
 const MAX_UPLOAD_BODY_BYTES = 11 * 1024 * 1024;
+// `/mcp`'s largest legal call (the domain's `connector/mcp.ts`, where the SDK caps it again): kept here, as this entry loads no domain code.
+const MAX_CONNECTOR_BODY_BYTES = 1.25 * 1024 * 1024;
 const UPLOAD_PATHS = new Set(["/api/rpc/files/upload", "/api/rpc/files/hold", "/api/rpc/skills/create", "/api/rpc/skills/update"]);
 const capOf = (request: Request) => {
   const path = URL.parse(request.url)?.pathname ?? "";
+  if (path === "/mcp" || path === "/mcp/") return MAX_CONNECTOR_BODY_BYTES;
   return path === "/mcp/job/files" ? MAX_RESULT_BODY_BYTES : UPLOAD_PATHS.has(path) ? MAX_UPLOAD_BODY_BYTES : MAX_REQUEST_BODY_BYTES;
 };
 const refuseLargeBodies = (request: Request, next: () => Response | Promise<Response>) => {

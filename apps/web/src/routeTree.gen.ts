@@ -24,12 +24,14 @@ import { Route as AppPairRouteImport } from "./routes/_app.pair";
 import { Route as AppWorkRouteImport } from "./routes/_app.work";
 import { Route as ApiHealthRouteImport } from "./routes/api/health";
 import { Route as FilesIdRouteImport } from "./routes/files/$id";
+import { Route as McpIndexRouteImport } from "./routes/mcp/index";
 import { Route as McpJobRouteImport } from "./routes/mcp/job";
 import { Route as OauthCallbackRouteImport } from "./routes/oauth/callback";
 import { Route as OauthMetadataRouteImport } from "./routes/oauth/metadata";
 import { Route as RunnerPairRouteImport } from "./routes/runner/pair";
 import { Route as RunnerPairCollectRouteImport } from "./routes/runner/pair-collect";
 import { Route as RunnerUpdateRouteImport } from "./routes/runner/update";
+import { Route as DotwellKnownOauthProtectedResourceMcpRouteImport } from "./routes/[.]well-known/oauth-protected-resource/mcp";
 import { Route as AppPPageIdRouteImport } from "./routes/_app.p.$pageId";
 import { Route as AppSettingsMemoryRouteImport } from "./routes/_app.settings.memory";
 import { Route as AppSettingsPagesRouteImport } from "./routes/_app.settings.pages";
@@ -135,6 +137,11 @@ const FilesIdRoute = FilesIdRouteImport.update({
   path: "/files/$id",
   getParentRoute: () => rootRouteImport,
 } as any);
+const McpIndexRoute = McpIndexRouteImport.update({
+  id: "/mcp/",
+  path: "/mcp/",
+  getParentRoute: () => rootRouteImport,
+} as any);
 const McpJobRoute = McpJobRouteImport.update({
   id: "/mcp/job",
   path: "/mcp/job",
@@ -163,6 +170,11 @@ const RunnerPairCollectRoute = RunnerPairCollectRouteImport.update({
 const RunnerUpdateRoute = RunnerUpdateRouteImport.update({
   id: "/runner/update",
   path: "/runner/update",
+  getParentRoute: () => rootRouteImport,
+} as any);
+const DotwellKnownOauthProtectedResourceMcpRoute = DotwellKnownOauthProtectedResourceMcpRouteImport.update({
+  id: "/.well-known/oauth-protected-resource/mcp",
+  path: "/.well-known/oauth-protected-resource/mcp",
   getParentRoute: () => rootRouteImport,
 } as any);
 const AppPPageIdRoute = AppPPageIdRouteImport.update({
@@ -337,6 +349,8 @@ export interface FileRoutesByFullPath {
   "/runner/pair": typeof RunnerPairRoute;
   "/runner/pair-collect": typeof RunnerPairCollectRoute;
   "/runner/update": typeof RunnerUpdateRoute;
+  "/mcp/": typeof McpIndexRoute;
+  "/.well-known/oauth-protected-resource/mcp": typeof DotwellKnownOauthProtectedResourceMcpRoute;
   "/p/$pageId": typeof AppPPageIdRoute;
   "/settings/memory": typeof AppSettingsMemoryRoute;
   "/settings/pages": typeof AppSettingsPagesRoute;
@@ -389,6 +403,8 @@ export interface FileRoutesByTo {
   "/runner/pair-collect": typeof RunnerPairCollectRoute;
   "/runner/update": typeof RunnerUpdateRoute;
   "/": typeof AppIndexRoute;
+  "/mcp": typeof McpIndexRoute;
+  "/.well-known/oauth-protected-resource/mcp": typeof DotwellKnownOauthProtectedResourceMcpRoute;
   "/p/$pageId": typeof AppPPageIdRoute;
   "/settings/memory": typeof AppSettingsMemoryRoute;
   "/settings/pages": typeof AppSettingsPagesRoute;
@@ -443,6 +459,8 @@ export interface FileRoutesById {
   "/runner/pair-collect": typeof RunnerPairCollectRoute;
   "/runner/update": typeof RunnerUpdateRoute;
   "/_app/": typeof AppIndexRoute;
+  "/mcp/": typeof McpIndexRoute;
+  "/.well-known/oauth-protected-resource/mcp": typeof DotwellKnownOauthProtectedResourceMcpRoute;
   "/_app/p/$pageId": typeof AppPPageIdRoute;
   "/_app/settings/memory": typeof AppSettingsMemoryRoute;
   "/_app/settings/pages": typeof AppSettingsPagesRoute;
@@ -497,6 +515,8 @@ export interface FileRouteTypes {
     | "/runner/pair"
     | "/runner/pair-collect"
     | "/runner/update"
+    | "/mcp/"
+    | "/.well-known/oauth-protected-resource/mcp"
     | "/p/$pageId"
     | "/settings/memory"
     | "/settings/pages"
@@ -549,6 +569,8 @@ export interface FileRouteTypes {
     | "/runner/pair-collect"
     | "/runner/update"
     | "/"
+    | "/mcp"
+    | "/.well-known/oauth-protected-resource/mcp"
     | "/p/$pageId"
     | "/settings/memory"
     | "/settings/pages"
@@ -602,6 +624,8 @@ export interface FileRouteTypes {
     | "/runner/pair-collect"
     | "/runner/update"
     | "/_app/"
+    | "/mcp/"
+    | "/.well-known/oauth-protected-resource/mcp"
     | "/_app/p/$pageId"
     | "/_app/settings/memory"
     | "/_app/settings/pages"
@@ -648,6 +672,8 @@ export interface RootRouteChildren {
   RunnerPairRoute: typeof RunnerPairRoute;
   RunnerPairCollectRoute: typeof RunnerPairCollectRoute;
   RunnerUpdateRoute: typeof RunnerUpdateRoute;
+  McpIndexRoute: typeof McpIndexRoute;
+  DotwellKnownOauthProtectedResourceMcpRoute: typeof DotwellKnownOauthProtectedResourceMcpRoute;
   ApiAuthSplatRoute: typeof ApiAuthSplatRoute;
   ApiRpcSplatRoute: typeof ApiRpcSplatRoute;
   McpJobFilesRoute: typeof McpJobFilesRoute;
@@ -765,6 +791,13 @@ declare module "@tanstack/react-router" {
       preLoaderRoute: typeof FilesIdRouteImport;
       parentRoute: typeof rootRouteImport;
     };
+    "/mcp/": {
+      id: "/mcp/";
+      path: "/mcp";
+      fullPath: "/mcp/";
+      preLoaderRoute: typeof McpIndexRouteImport;
+      parentRoute: typeof rootRouteImport;
+    };
     "/mcp/job": {
       id: "/mcp/job";
       path: "/mcp/job";
@@ -805,6 +838,13 @@ declare module "@tanstack/react-router" {
       path: "/runner/update";
       fullPath: "/runner/update";
       preLoaderRoute: typeof RunnerUpdateRouteImport;
+      parentRoute: typeof rootRouteImport;
+    };
+    "/.well-known/oauth-protected-resource/mcp": {
+      id: "/.well-known/oauth-protected-resource/mcp";
+      path: "/.well-known/oauth-protected-resource/mcp";
+      fullPath: "/.well-known/oauth-protected-resource/mcp";
+      preLoaderRoute: typeof DotwellKnownOauthProtectedResourceMcpRouteImport;
       parentRoute: typeof rootRouteImport;
     };
     "/_app/p/$pageId": {
@@ -1102,6 +1142,8 @@ const rootRouteChildren: RootRouteChildren = {
   RunnerPairRoute: RunnerPairRoute,
   RunnerPairCollectRoute: RunnerPairCollectRoute,
   RunnerUpdateRoute: RunnerUpdateRoute,
+  McpIndexRoute: McpIndexRoute,
+  DotwellKnownOauthProtectedResourceMcpRoute: DotwellKnownOauthProtectedResourceMcpRoute,
   ApiAuthSplatRoute: ApiAuthSplatRoute,
   ApiRpcSplatRoute: ApiRpcSplatRoute,
   McpJobFilesRoute: McpJobFilesRoute,

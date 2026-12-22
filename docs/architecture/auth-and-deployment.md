@@ -254,6 +254,17 @@
   them, with `loadServerConfig` and `closeApp`);
   the routes and the hub then use it. Only the app (started, and built) and its lock stay on
   `globalThis`, so dev reloads reuse them.
+- **MCP for AI hosts** (`/mcp`, `packages/domain/src/connector/mcp.ts`): Dispand's MCP server for hosts such as
+  Claude, on the MCP server SDK, stateless, answering MCP 2026-07-28 (the SDK refuses a request whose `Mcp-Method` or
+  `Mcp-Name` header differs from its body) and 2025-11-25. Only a valid connector token gets past its sign-in gate, which
+  reads the headers only; none is issued yet. Any other request (no bearer, a bearer not shaped `dc_`, which is never
+  looked up, or an unknown one) gets a 401 whose `WWW-Authenticate` names the protected resource metadata
+  (`/.well-known/oauth-protected-resource/mcp`, RFC 9728: the resource, the issuer `<BETTER_AUTH_URL>/api/auth`, the
+  scope `offline_access`), both built from `BETTER_AUTH_URL`, never the request's host. Those answers are counted per
+  address (`X-Real-IP`, an IPv6 /64) or per vendor range in the app's `rateLimits` (`buildApp`'s `rateLimitStorage`,
+  which an edition running several processes shares, or this process's memory), a 429 past them. A body past 1.25 MiB
+  is refused before it is parsed (`server.ts`, and the SDK again). Spans carry the method and the outcome; the counter
+  `dispand.connector.requests` the outcome.
 - **Health** (`GET /api/health`, `src/server/health.ts`): 200 once the app started and the
   database answers and, in a process whose scheduler runs, while a tick completed in the last 5
   minutes (`Scheduler.sinceTick`: a failed tick, one of whose claims failed included, doesn't count, the poll walks a tick began don't
