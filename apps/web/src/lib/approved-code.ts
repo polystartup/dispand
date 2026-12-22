@@ -1,7 +1,7 @@
 import { randomId } from "./random-id.ts";
 
 /** Generative Frame's own script, which starts the frame: the same text in every frame, whatever its options (`approved-code.test.ts` checks it at each upgrade). */
-export const FRAME_SCRIPT = "sha256-96x/9UAHMN9huVwDWQ7vDXxCtWxDovA74yZFbOAq8mM=";
+export const FRAME_SCRIPT = "sha256-gDFzQRjxUyaNpvAhzi36h7OzccHGZqWS/aHZYFPraCw=";
 
 /**
  * An approved page's code and the policy its frame enforces, so that the only scripts that run are
