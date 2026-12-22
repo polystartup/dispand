@@ -118,6 +118,16 @@
   process's own, in memory, and a restart clears them, like the sign-in throttle's default store.
   **Accepted:** anyone who reaches the app can delay first-run setup by sending wrong codes; they
   can't guess a random code that way, and the owner can restart the app or close it to the network.
+- **`npx dispand self-host` makes the server's secrets on the machine and never shows them.** The four
+  secrets come from Node's `crypto.randomBytes`, written to `.env` created readable by the person only
+  (mode 0600; on Windows, `icacls` narrows it to the account before any secret is written, or nothing is), whole or not at all, never over an existing
+  one. No secret is printed, logged, put in a command's arguments or a URL: Compose reads them from the
+  file. The setup code is handed over by naming the file and the variable, which the person opens
+  themselves, so it stays out of the terminal and its scrollback. The app is published on the loopback
+  only, and opened at that same address (`http://127.0.0.1:<port>`, never `localhost`, which may reach another listener on `::1`). The Compose commands it runs leave out the caller's `COMPOSE_*` variables and every variable `compose.yaml` and its override read, so `.env` alone decides the project, files, port and secrets. It refuses a Docker endpoint other than a local socket (`unix://`, `npipe://`), whose app would not be the one the browser opens, and stops when Docker can't list the project's volumes and containers. An existing install is never rewritten: a
+  `.env` missing a secret, or a Compose project's containers or volumes without our `.env`, stops it
+  rather than give data new secrets, and it never deletes a volume. The Compose project it writes is
+  `deploy/compose.yaml` bundled into that release of the package, never fetched at run time.
 - **The setup code also resets a password.** Whoever runs the server can already change any row of its
   database, so `auth.resetPassword` (public) gives the setup code's holder no new power: with it, an
   address and a new password, it replaces that account's password and ends its sessions. It is the

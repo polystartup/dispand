@@ -9,10 +9,76 @@ sidebar:
 This page installs Dispand on one host that runs Docker Compose. You finish with an owner account
 and an empty workspace.
 
-You need Docker with the Compose plugin (2.24.4 or later), `openssl` to make secrets, and a reverse proxy for HTTPS
-(you set it up in step 5).
+## One command, on this machine
 
-## Install
+To try Dispand on your own computer (macOS, Linux, or Windows with Docker Desktop), run:
+
+```sh
+npx dispand self-host
+```
+
+You need Node.js 26 or later and Docker with Compose 2.24.4 or later, running. The command checks
+Docker, the port and the free disk space (2 GiB) before it changes anything, and says what to do
+when one is missing. It doesn't install Docker, and it uses only a Docker on this machine: if
+`docker context` or `DOCKER_HOST` points to another machine, it stops and says how to switch back. Then it:
+
+1. writes the Compose project in `~/.dispand/server`: the reference `compose.yaml` of its release, a
+   `compose.override.yaml` that publishes the app on this machine only, and a `.env` with secrets
+   made on your machine, readable only by your account;
+2. starts the project and waits up to 5 minutes for the app's health check. If a service doesn't
+   become healthy, it names it and gives the `docker compose logs` command to read;
+3. opens `http://127.0.0.1:3000/setup` in your browser, where you
+   [create the owner account](#create-the-owner-account).
+
+The setup screen asks for the setup code. The command doesn't print it: open
+`~/.dispand/server/.env` in an editor and copy the value of `DISPAND_SETUP_CODE`.
+
+Options:
+
+| Option | Default | What it sets |
+| --- | --- | --- |
+| `--dir <folder>` | `~/.dispand/server` | Where the files go. |
+| `--port <port>` | `3000` | The port on `127.0.0.1`. A port in use stops the command: choose another. |
+| `--project <name>` | `dispand` | The Compose project's name, which prefixes its containers and volumes. |
+
+Run without a terminal (in a script), it asks nothing and takes the defaults.
+
+Run it again whenever you like: it never replaces an install. When its folder holds an install, it
+keeps its secrets, port and data, starts it if it is stopped (it asks first in a terminal) and opens
+it. A run cut short resumes with the same secrets. If containers or volumes of a Compose project of
+that name exist but the folder has no `.env` for them, it stops and changes nothing: put that
+install's `.env` back in the folder, or choose another `--project` and `--port`. It never deletes a
+volume.
+
+From the folder, the usual Compose commands manage it: `docker compose stop` and
+`docker compose start`; [Back up and restore](backup.md) as for any install;
+`docker compose down` removes the containers and keeps the data, and `docker compose down --volumes`
+deletes the data for good. Keep a copy of `.env` apart from your backups.
+
+To upgrade, run `docker compose pull` and `docker compose up -d` in the folder: the app's image is
+`latest` unless you pin it ([Upgrade](upgrade.md#choose-and-verify-an-image)). The folder is not a
+clone, so `compose.yaml` stays as the command wrote it: when a release changes it, copy the new
+`deploy/compose.yaml` over it, then run `docker compose up -d`. Leave `.env` and
+`compose.override.yaml` as they are.
+
+The app is then reachable from this machine only, on plain HTTP: the command publishes it on
+`127.0.0.1`. On Linux, run Docker Engine 28.3.3 or later, as step 3 below explains, or neighbor hosts
+may reach it; the command warns about an older Engine. To reach it from other machines, put
+[HTTPS and a reverse proxy](reverse-proxy.md) in front of it, then, in the folder:
+
+1. In `.env`, set `DISPAND_HOST` to the name you serve Dispand at, without `https://`.
+2. In `compose.override.yaml`, remove the `environment:` and `BETTER_AUTH_URL` lines, and set the
+   port as [Close port 3000 to everyone but the proxy](reverse-proxy.md#close-port-3000-to-everyone-but-the-proxy)
+   shows for where your proxy runs.
+3. Run `docker compose up -d`, and sign in at the `https://` address.
+
+Runners in a VM or on another machine need that HTTPS address too: add one with
+`npx dispand runner` ([Add a runner on a Mac](../runners/add-a-runner-on-a-mac.md)).
+
+## Install by hand
+
+To install by hand, on a server, you need Docker with the Compose plugin (2.24.4 or later), `openssl` to make secrets, and a reverse proxy for HTTPS
+(you set it up in step 5).
 
 1. Get the reference Compose project. It is the `deploy` folder of the repository:
 

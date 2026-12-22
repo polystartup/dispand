@@ -53,6 +53,32 @@ jobs:
           RESULT: ${{ needs.postgres.result }}
         run: '[ "$RESULT" = success ]'
 
+  # `npx dispand self-host` from the packed CLI, as a person runs it without a terminal: a fresh install up to
+  # the owner's sign-up page, then a rerun over it, which keeps its .env. It pulls the `latest` image.
+  self-host:
+    name: Self-host installer
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+      - run: pnpm install --frozen-lockfile --filter "{./apps/cli}..."
+      - run: pnpm --filter ./apps/cli run build
+      - run: npm pack --pack-destination "$RUNNER_TEMP"
+        working-directory: apps/cli
+      - name: Install, then rerun over the install
+        run: |
+          set -euo pipefail
+          tgz="$(ls "$RUNNER_TEMP"/dispand-*.tgz)"
+          dir="$RUNNER_TEMP/server"
+          npx --yes --package="$tgz" dispand self-host --dir "$dir" --port 3080 < /dev/null
+          [ "$(stat -c %a "$dir/.env")" = 600 ]
+          [ "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3080/setup)" = 200 ]
+          sum="$(sha256sum "$dir/.env")"
+          npx --yes --package="$tgz" dispand self-host --dir "$dir" --port 3080 < /dev/null
+          [ "$(sha256sum "$dir/.env")" = "$sum" ]
+          docker ps --filter label=com.docker.compose.project=dispand --format '{{.Ports}}' | grep -q '^127.0.0.1:3080->3000/tcp'
+
   # The packed @dispand/web, domain and runner protocol, installed outside the repository as another
   # server installs them, then compiled and run there (apps/web/package-check/check.sh).
   packages:

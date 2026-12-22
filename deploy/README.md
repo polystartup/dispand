@@ -2,7 +2,10 @@
 
 `compose.yaml` is the reference Compose project: the app's Docker image and PostgreSQL, with their
 data in two named volumes. It runs on any host with Docker Compose, behind a reverse proxy that
-terminates TLS. The guide is in the user docs, in `docs/user/self-hosting/`:
+terminates TLS. To try it on your own computer, `npx dispand self-host` writes this project with its
+secrets, starts it on `127.0.0.1` and opens the owner's sign-up (see
+[One command, on this machine](../docs/user/self-hosting/install.md#one-command-on-this-machine)).
+The guide is in the user docs, in `docs/user/self-hosting/`:
 
 - [Install with Docker Compose](../docs/user/self-hosting/install.md)
 - [Environment variables](../docs/user/self-hosting/configuration.md)

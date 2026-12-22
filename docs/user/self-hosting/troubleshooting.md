@@ -20,7 +20,7 @@ and the state of the containers with `docker compose ps`. For runners, see
 **Compose refuses to start and names a required variable.** One of `DISPAND_HOST`, `DISPAND_AUTH_SECRET`,
 `DISPAND_SECRET_KEY`, `DISPAND_SETUP_CODE` or `DISPAND_POSTGRES_PASSWORD` isn't in `.env`, or you
 run Compose from a folder without it. The message names the variable. See
-[Install with Docker Compose](install.md#install).
+[Install with Docker Compose](install.md#install-by-hand).
 
 **The log says `Missing settings: ...`.** The app got no value for the names listed (for example
 `DATABASE_URL` when you changed it in `compose.override.yaml`) and exits. Compose starts it again and it exits
