@@ -244,7 +244,8 @@ test("tokens never reach spans, logs or metrics; the counters carry the known la
   const t = await captureTelemetry();
   onTestFinished(() => t.stop());
   const token = await grant(db, "g1");
-  await call(app, token, "tools/call", { name: "stem_start", arguments: {} });
+  // Its answer read: the call is done, its counter added, before the metrics are.
+  expect((await resultOf(await call(app, token, "tools/call", { name: "stem_start", arguments: {} }))).isError).toBeUndefined();
   await call(app, "dc_unknown-token-0123456789");
   await db.update(connectorGrants).set({ label: "evil.example" }).where(eq(connectorGrants.id, "g1"));
   await endGrant(app, "g1", "manager", { type: "user", userId: "pat" });

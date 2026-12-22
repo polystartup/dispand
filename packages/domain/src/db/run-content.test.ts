@@ -36,6 +36,7 @@ const LISTED: [string, string][] = [
   ["packages/domain/src/assistant/review.ts", RULE],
   ["packages/domain/src/audit/sweep.ts", COUNTS],
   ["packages/domain/src/auth.ts", "hands Better Auth the schema; it reads its own tables"],
+  ["packages/domain/src/connector/conversations.ts", "reads the grant's own person's conversations, by the grant, in their scope"],
   ["packages/domain/src/data/files.ts", RULE],
   ["packages/domain/src/data/tables.ts", COUNTS],
   ["packages/domain/src/harnesses/procedures.ts", COUNTS],
