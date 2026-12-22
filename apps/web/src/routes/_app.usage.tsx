@@ -41,12 +41,14 @@ function YourUsage() {
   const read = useQuery({ ...orpc.spending.mine.queryOptions({ input: asked! }), enabled: asked !== undefined, placeholderData: keepPreviousData });
   const mine = read.data;
   const enrollments = mine?.enrollments ?? [];
-  const ofProvider = enrollments.filter((e) => provider === "all" || e.provider === provider);
+  const providers = [...new Set(enrollments.map((e) => e.provider))].sort();
+  // A choice whose option is gone from this range's answer falls back to all, in the control too.
+  const chosen = providers.includes(provider as Provider) ? provider : "all";
+  const ofProvider = enrollments.filter((e) => chosen === "all" || e.provider === chosen);
   const picked = ofProvider.some((e) => e.enrollmentId === enrollment) ? enrollment : "all";
   const shown = ofProvider.filter((e) => picked === "all" || e.enrollmentId === picked);
   const ids = new Set(shown.map((e) => e.enrollmentId));
   const rows = (mine?.rows ?? []).filter((r) => ids.has(r.enrollmentId));
-  const providers = [...new Set(enrollments.map((e) => e.provider))].sort();
 
   return (
     <>
@@ -63,7 +65,7 @@ function YourUsage() {
           onChange={setView}
         />
         <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
-          <Select value={provider} onValueChange={(v) => setProvider(v as typeof provider)}>
+          <Select value={chosen} onValueChange={(v) => setProvider(v as typeof provider)}>
             <SelectTrigger aria-label={t("usage.providerFilter")} className="w-full sm:w-40">
               <SelectValue />
             </SelectTrigger>
@@ -113,7 +115,7 @@ function YourUsage() {
         <p className="text-[14px] text-muted">{t("usage.reading")}</p>
       ) : view === "limits" ? (
         <>
-          <MyLimits enrollments={shown.filter((e) => e.live)} />
+          {(enrollments.every((e) => !e.live) || shown.some((e) => e.live)) && <MyLimits enrollments={shown.filter((e) => e.live)} />}
           {shown.some((e) => !e.live) && <p className="mt-4 text-[13px] text-muted">{t("mine.removedNote")}</p>}
         </>
       ) : (
