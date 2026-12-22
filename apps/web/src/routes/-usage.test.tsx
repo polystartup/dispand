@@ -149,7 +149,7 @@ test("Filters › provider and subscription narrow the limits and stay as the vi
   await user.click(screen.getByRole("radio", { name: "Costs" }));
   expect(screen.getByText("$1.00 at list price")).toBeTruthy();
   expect(screen.getByText(/you aren't charged for it, and no budget counts it\./)).toBeTruthy();
-  expect((screen.getByRole("combobox", { name: "Provider" }) as HTMLElement).textContent).toBe("OpenAI");
+  expect(screen.getByRole("combobox", { name: "Provider" }).textContent).toBe("OpenAI");
 });
 
 test("History › days no longer kept and unpriced calls are said, never 0; a removed subscription keeps its use", async () => {

@@ -79,6 +79,7 @@ test("workspace settings follow account preferences and a single picker restores
   const items = within(menu).getAllByRole("menuitem");
   expect(items.map((i) => i.getAttribute("aria-label") ?? i.textContent?.trim())).toEqual([
     "Your profile",
+    "Your usage",
     "Theme (System)",
     "Language (Browser's language)",
     "Workspace Alpha, switch workspace",
