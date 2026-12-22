@@ -1,4 +1,5 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
+import { useState, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
@@ -9,8 +10,20 @@ import type { Trigger } from "./TriggerList.tsx";
  * Asks before a trigger is deleted: its saved name, the forms on pages that go with it (counted across the workspace,
  * never whose pages), and turning it off instead while it is on. Cancel comes first and has the focus.
  */
-export function DeleteTrigger({ trigger, onCancel, onDone }: { trigger: Trigger; onCancel: () => void; onDone: () => void }) {
+export function DeleteTrigger({
+  trigger,
+  opener,
+  onCancel,
+  onDone,
+}: {
+  trigger: Trigger;
+  /** The button that opened it, which gets the focus back once it closes. */
+  opener: RefObject<HTMLButtonElement | null>;
+  onCancel: () => void;
+  onDone: () => void;
+}) {
   const { t } = useTranslation("agents");
+  const [open, setOpen] = useState(true);
   // Read again at each opening (no cache kept once it closes): delete waits for a count of now.
   const forms = useQuery({ ...orpc.triggers.forms.queryOptions({ input: { id: trigger.id } }), gcTime: 0 });
   const remove = useMutation(orpc.triggers.delete.mutationOptions({ onSuccess: onDone }));
@@ -19,8 +32,15 @@ export function DeleteTrigger({ trigger, onCancel, onDone }: { trigger: Trigger;
   const busy = remove.isPending || turnOff.isPending;
   const error = remove.error?.message ?? turnOff.error?.message;
   return (
-    <Dialog open onOpenChange={(open) => !open && onCancel()}>
-      <DialogContent>
+    // Kept open while a request is under way, so what it answers is shown here.
+    <Dialog open={open} onOpenChange={(next) => !next && !busy && setOpen(false)}>
+      <DialogContent
+        onCloseAutoFocus={(e) => {
+          e.preventDefault();
+          opener.current?.focus();
+          onCancel();
+        }}
+      >
         <DialogTitle>{t("deleteTrigger.title", { name: trigger.name })}</DialogTitle>
         <DialogDescription>{t("deleteTrigger.text")}</DialogDescription>
         {forms.isPending ? (
@@ -42,7 +62,7 @@ export function DeleteTrigger({ trigger, onCancel, onDone }: { trigger: Trigger;
           </p>
         )}
         <div className="flex flex-wrap justify-end gap-2">
-          <Button variant="ghost" onClick={onCancel}>
+          <Button variant="ghost" disabled={busy} onClick={() => setOpen(false)}>
             {t("deleteTrigger.cancel")}
           </Button>
           {trigger.enabled && (

@@ -132,6 +132,8 @@ test("TriggerSheet › the delete confirmation cancels, or turns the trigger off
   await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
   expect(screen.queryByRole("dialog", { name: "Delete Go?" })).toBeNull();
   expect(onClose).not.toHaveBeenCalled();
+  // The focus goes back to the button that opened it.
+  expect(document.activeElement).toBe(screen.getByRole("button", { name: "Delete trigger" }));
 
   await user.click(screen.getByRole("button", { name: "Delete trigger" }));
   dialog = await screen.findByRole("dialog", { name: "Delete Go?" });
