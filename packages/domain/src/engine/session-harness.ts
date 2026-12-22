@@ -77,7 +77,8 @@ export async function sessionHarness(
   // choice for the conversation is a Fixed one and wins.
   const rule = baseAgent && !step.chatSelection ? baseAgent.modelRule : undefined;
   let matched: Matched | undefined;
-  if (rule && !step.matched) {
+  // Only a step holding or waiting for no slot: one queued on or holding a harness's slot from before the rule stays as it went.
+  if (rule && !step.matched && !step.working && !step.queuedAt) {
     const toolIds = (run.snapshot?.tools ?? (await skillsAndTools(db, node.agentId ?? "")).tools).map((t) => t.toolId);
     const got = await resolveRule(db, run, step, rule, { toolIds, online });
     if ("problem" in got) return got;
