@@ -210,7 +210,7 @@ function draftProblems(draft: SetupDraft): DraftProblem[] {
   draft.workflows.forEach((w, i) => {
     const at = `workflows.${i}.def`;
     // The editor's own check, on the definition as drafted: names stand where its ids go.
-    const problem = definitionProblem(w.def as unknown as WorkflowDef);
+    const problem = definitionProblem(w.def);
     if (problem) add(at, english(problem.key, problem.values));
     const agentProblem = (path: string, name: string) => {
       if (!has(draft.agents, name)) add(path, `“${name}” isn't one of the draft's agents`);
