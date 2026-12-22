@@ -37,9 +37,10 @@ jobs:
           build-args: WORKER_IMAGE=ghcr.io/polystartup/dispand-runner-worker@${{ steps.worker.outputs.digest }}
           load: true
           tags: ghcr.io/polystartup/dispand-runner:latest
-      # The hosted runner's Docker comes with settings of its own in daemon.json.
+      # Settings of Docker's own in daemon.json, which the hosted runner's image may or may not have.
       - name: First run
         run: |
+          [ -e /etc/docker/daemon.json ] || echo '{"log-level": "info"}' | sudo tee /etc/docker/daemon.json >/dev/null
           sudo cp /etc/docker/daemon.json "$RUNNER_TEMP/daemon.json"
           sudo deploy/runner/cloud-init.sh
       - name: Docker's own settings are kept, after a copy of them

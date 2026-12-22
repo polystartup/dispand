@@ -70,10 +70,12 @@ Resources:
             - - Fn::Sub: "#!/usr/bin/env bash\nexport DISPAND_RUNNER_IMAGE=${RunnerImage}\n"
               - |
                 #!/usr/bin/env bash
-                # Installs a Dispand runner on a Debian or Ubuntu VM: Docker and gVisor from their official
-                # repositories, then the runner's supervisor container, which restarts always. Run it as root,
-                # as the VM's user data or by hand; running it again changes nothing. It holds no secret and no
-                # server address: you pair the runner afterwards, in an SSH or console session.
+                # Installs a Dispand runner on a Debian, Ubuntu or Fedora machine: Docker and gVisor from their
+                # official sources, then the runner's supervisor container, which restarts always. Run it as root,
+                # as the VM's user data or by hand; running it again changes nothing. It keeps what is there: an
+                # installed Docker, its settings (gVisor's runtime is added to daemon.json, after a copy of it), and
+                # a dispand-runner container. It holds no secret and no server address: you pair the runner
+                # afterwards, in an SSH or console session.
                 set -euo pipefail
 
                 # The runner image: one to pin (DISPAND_RUNNER_IMAGE, or the file /etc/dispand-runner/image, which
@@ -82,15 +84,18 @@ Resources:
                 image="${DISPAND_RUNNER_IMAGE:-$(cat /etc/dispand-runner/image 2>/dev/null || true)}"
                 image="${image:-ghcr.io/polystartup/dispand-runner:latest}"
                 export DEBIAN_FRONTEND=noninteractive
+                # Where gVisor's binaries go on Fedora, which sudo's own PATH there leaves out.
+                export PATH="$PATH:/usr/local/bin"
 
                 if [ "$(id -u)" != 0 ]; then echo "cloud-init.sh: run it as root" >&2; exit 1; fi
                 # shellcheck source=/dev/null
                 . /etc/os-release
-                case "$ID" in debian | ubuntu) ;; *) echo "cloud-init.sh: Debian or Ubuntu only, not $ID" >&2; exit 1 ;; esac
-                arch="$(dpkg --print-architecture)"
+                case "$ID" in debian | ubuntu | fedora) ;; *) echo "cloud-init.sh: Debian, Ubuntu or Fedora only, not $ID" >&2; exit 1 ;; esac
 
                 # Adds an apt repository signed by the key at <key url>: <name> <key url> <repository>.
                 add_repo() {
+                  local arch
+                  arch="$(dpkg --print-architecture)"
                   apt-get update
                   apt-get install -y --no-install-recommends ca-certificates curl
                   install -m 0755 -d /etc/apt/keyrings
@@ -99,14 +104,37 @@ Resources:
                   apt-get update
                 }
 
-                if ! command -v docker >/dev/null; then
+                if command -v docker >/dev/null; then :
+                elif [ "$ID" = fedora ]; then
+                  # Docker's own packages, as on Debian and Ubuntu: Fedora's moby-engine labels containers for
+                  # SELinux, which gVisor refuses.
+                  curl -fsSL --proto '=https' --tlsv1.2 https://download.docker.com/linux/fedora/docker-ce.repo -o /etc/yum.repos.d/docker-ce.repo
+                  dnf install -y docker-ce docker-ce-cli containerd.io
+                else
                   add_repo docker "https://download.docker.com/linux/$ID/gpg" \
                     "https://download.docker.com/linux/$ID ${UBUNTU_CODENAME:-$VERSION_CODENAME} stable"
                   apt-get install -y docker-ce docker-ce-cli containerd.io
                 fi
                 systemctl enable --now docker
 
-                if ! command -v runsc >/dev/null; then
+                # `runsc install` (which gVisor's Debian package also runs) adds its runtime to daemon.json and keeps
+                # every other setting there; a copy of them comes first.
+                if [ -e /etc/docker/daemon.json ] && ! grep -q '"runsc"' /etc/docker/daemon.json; then
+                  cp -p /etc/docker/daemon.json "/etc/docker/daemon.json.$(date +%Y%m%d%H%M%S).bak"
+                fi
+                if command -v runsc >/dev/null; then :
+                elif [ "$ID" = fedora ]; then
+                  # No rpm repository: gVisor's release (runsc and the helpers it runs from gvisor-bin/ next to it, as
+                  # its Debian package lays them out), checked against its published checksum.
+                  dnf install -y bzip2
+                  (
+                    cd "$(mktemp -d)"
+                    url="https://storage.googleapis.com/gvisor/releases/release/latest/$(uname -m)"
+                    curl -fsSL --proto '=https' --tlsv1.2 -O "$url/gvisor.tar.bz2" -O "$url/gvisor.tar.bz2.sha512"
+                    sha512sum -c gvisor.tar.bz2.sha512
+                    tar -xjf gvisor.tar.bz2 --no-same-owner -C /usr/local/bin
+                  )
+                else
                   add_repo gvisor https://gvisor.dev/archive.key "https://storage.googleapis.com/gvisor/releases release main"
                   apt-get install -y runsc
                 fi
