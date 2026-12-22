@@ -19,8 +19,9 @@ npx dispand self-host
 
 You need Node.js 26 or later and Docker with Compose 2.24.4 or later, running. Before it changes
 anything, the command checks Node.js, Docker and Compose, that the images can be downloaded, the
-folder, the port and the free disk space (2 GiB), and lists the results. Every problem shows at
-once, each with what to do; then it stops, and you run it again once they are fixed. It doesn't install Docker, and it uses only a Docker on this machine: if
+folder, the port and the free disk space (2 GiB), and lists the results. Every problem it can see shows at
+once, each with what to do; then it stops, and you run it again once they are fixed. Some checks
+need Docker: while Docker or Compose is missing, they wait for the next run. It doesn't install Docker, and it uses only a Docker on this machine: if
 `docker context` or `DOCKER_HOST` points to another machine, it stops and says how to switch back. Then it:
 
 1. writes the Compose project in `~/.dispand/server`: the reference `compose.yaml` of its release, a
