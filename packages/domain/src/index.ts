@@ -69,6 +69,7 @@ export { handleConnectorMcp, protectedResourceMetadataResponse } from "./connect
 export { memoryRateLimits } from "./connector/limits.ts";
 export { authServerMetadataResponse, connectorAuthHandler } from "./connector/oauth.ts";
 export { beginConnect, describeConnect, dropPending, pressConnect, type ConnectView, type PressResult } from "./connector/connect.ts";
+export { sweepConversations } from "./connector/conversations.ts";
 export { sweepGrants } from "./connector/grants.ts";
 export { viewHtml, viewResource } from "./connector/view.ts";
 export { handleJobToolsMcp } from "./platform/tools-mcp.ts";
