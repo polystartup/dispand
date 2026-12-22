@@ -1,7 +1,8 @@
-import { and, asc, count, eq, inArray, isNotNull, sql } from "drizzle-orm";
+import { and, asc, count, eq, inArray, isNotNull, or, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
 import { harnesses, runs, stepRuns, workspaces, type PendingAction, type QueueClass, type StepStatus } from "../db/schema.ts";
 import { refuses } from "../db/scope.ts";
+import { availableNow, type Matched } from "../models/resolve.ts";
 import { meter, spanEvent } from "../telemetry/index.ts";
 import { organizationRefusal } from "../workspace/gate.ts";
 
@@ -87,7 +88,7 @@ export async function give(tx: Tx, stepId: string, refused: Refused): Promise<st
   const [row] = await tx.select({ harnessId: stepRuns.harnessId }).from(stepRuns).where(eq(stepRuns.id, stepId)).for("update");
   if (!row?.harnessId) return [];
   const harness = await lockHarness(tx, row.harnessId);
-  await tx.update(stepRuns).set({ working: false, queuedAt: null, queueClass: null, pendingAction: null }).where(eq(stepRuns.id, stepId));
+  await tx.update(stepRuns).set({ working: false, queuedAt: null, queueClass: null, pendingAction: null, candidates: null }).where(eq(stepRuns.id, stepId));
   spanEvent("engine.slot", { "dispand.slot.action": "give", "dispand.step.id": stepId, "dispand.harness.id": row.harnessId });
   return harness ? hand(tx, harness, refused) : [];
 }
@@ -106,35 +107,68 @@ async function hand(tx: Tx, harness: HarnessRow, refused: Refused): Promise<stri
   // A harness is one workspace's: a refused organization's queue stays as it is, its places free,
   // and nothing of another organization waits behind it.
   if (free > 0 && !(await refusedOn(tx, harness.id, refused))) {
-    // Only steps of runs still going: a run that failed left its queue (`Engine.fail`).
+    // Only steps of runs still going: a run that failed left its queue (`Engine.fail`). Its own queue, and the rule
+    // steps waiting on it among others (`models/resolve.ts`), read unlocked: each is locked once it is to be handed.
     const queued = await tx
-      .select({ id: stepRuns.id, queuedAt: stepRuns.queuedAt, queueClass: stepRuns.queueClass, pendingAction: stepRuns.pendingAction })
+      .select({ id: stepRuns.id, runId: stepRuns.runId, candidates: stepRuns.candidates })
       .from(stepRuns)
       .innerJoin(runs, eq(runs.id, stepRuns.runId))
-      .where(and(eq(stepRuns.harnessId, harness.id), isNotNull(stepRuns.queuedAt), inArray(runs.status, ["running", "waiting"])))
-      .orderBy(CLASS_ORDER, asc(stepRuns.queuedAt), asc(stepRuns.id))
-      .limit(free)
-      .for("update", { of: stepRuns, skipLocked: true });
+      .where(
+        and(
+          or(eq(stepRuns.harnessId, harness.id), sql`${stepRuns.candidates} @> ${JSON.stringify([{ harnessId: harness.id }])}::jsonb`),
+          isNotNull(stepRuns.queuedAt),
+          inArray(runs.status, ["running", "waiting"]),
+        ),
+      )
+      .orderBy(CLASS_ORDER, asc(stepRuns.queuedAt), asc(stepRuns.id));
     const now = new Date();
     for (const step of queued) {
+      if (handed.length >= free) break;
+      // A rule step takes this harness only through one of its connections still available here, pinned as it is handed.
+      const chosen = step.candidates ? await candidateOn(tx, step, harness.id) : null;
+      if (step.candidates && !chosen) continue;
+      // Handed meanwhile elsewhere, or being handed: passed over.
+      const [locked] = await tx
+        .select({ queuedAt: stepRuns.queuedAt, queueClass: stepRuns.queueClass, pendingAction: stepRuns.pendingAction })
+        .from(stepRuns)
+        .where(and(eq(stepRuns.id, step.id), isNotNull(stepRuns.queuedAt)))
+        .for("update", { skipLocked: true });
+      if (!locked) continue;
       await tx
         .update(stepRuns)
-        .set({ working: true, queuedAt: null, queueClass: null, pendingAction: step.pendingAction ?? { kind: "start" } })
+        .set({
+          working: true,
+          queuedAt: null,
+          queueClass: null,
+          pendingAction: locked.pendingAction ?? { kind: "start" },
+          ...(chosen ? { harnessId: harness.id, matched: chosen.matched, placement: chosen.placement, candidates: null } : {}),
+        })
         .where(eq(stepRuns.id, step.id));
       counts
         .histogram("dispand.harness.queue_wait", { unit: "ms", description: "From a step queued for a slot to its slot" })
-        .record(now.getTime() - step.queuedAt!.getTime(), { "dispand.queue.class": step.queueClass ?? "new" });
+        .record(now.getTime() - locked.queuedAt!.getTime(), { "dispand.queue.class": locked.queueClass ?? "new", "dispand.queue.rule": !!chosen });
       spanEvent("engine.slot", {
         "dispand.slot.action": "hand",
         "dispand.step.id": step.id,
         "dispand.harness.id": harness.id,
-        "dispand.queue.class": step.queueClass ?? "new",
+        "dispand.queue.class": locked.queueClass ?? "new",
       });
       handed.push(step.id);
     }
   }
   await gauges(tx, harness);
   return handed;
+}
+
+/** The first of a waiting rule step's connections on this harness that is available now (`availableNow`), with its credential. */
+async function candidateOn(tx: Tx, step: { id: string; runId: string; candidates: Matched[] | null }, harnessId: string) {
+  const [run] = await tx.select().from(runs).where(eq(runs.id, step.runId));
+  for (const c of step.candidates ?? []) {
+    if (c.harnessId !== harnessId || !run) continue;
+    const placement = await availableNow(tx, run, step.id, c);
+    if (placement) return { matched: c, placement };
+  }
+  return null;
 }
 
 function lockHarness(tx: Tx, harnessId: string): Promise<HarnessRow | undefined> {

@@ -101,7 +101,7 @@ test("with a limit of 1, three Jobs of one harness start one after the other as 
   const metrics = await t.metrics();
   expect(metrics).toContainEqual({ name: "dispand.harness.working", attributes: { "dispand.harness.id": harness.id, "dispand.harness.kind": "claude-code" } });
   expect(metrics).toContainEqual({ name: "dispand.harness.queued", attributes: { "dispand.harness.id": harness.id, "dispand.harness.kind": "claude-code" } });
-  expect(metrics).toContainEqual({ name: "dispand.harness.queue_wait", attributes: { "dispand.queue.class": "new" } });
+  expect(metrics).toContainEqual({ name: "dispand.harness.queue_wait", attributes: { "dispand.queue.class": "new", "dispand.queue.rule": false } });
   expect(await t.all()).not.toContain("Sort the mail");
 });
 
@@ -447,7 +447,10 @@ test("with a limit of 1, a Job waiting on a Question lets the next Job run, and 
   expect(await working()).toBe(1);
   await engine.stop();
   expect(adapter.answers.map(([, id]) => id)).toEqual(["rq_1", "rq_2"]);
-  expect(await t.metrics()).toContainEqual({ name: "dispand.harness.queue_wait", attributes: { "dispand.queue.class": "resume" } });
+  expect(await t.metrics()).toContainEqual({
+    name: "dispand.harness.queue_wait",
+    attributes: { "dispand.queue.class": "resume", "dispand.queue.rule": false },
+  });
   const all = await t.all();
   expect(all).not.toContain("Which repo");
   expect(all).not.toContain("Sort the mail");

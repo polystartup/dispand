@@ -1,0 +1,2 @@
+ALTER TABLE "step_runs" ADD COLUMN "candidates" jsonb;--> statement-breakpoint
+CREATE INDEX "step_runs_candidates_idx" ON "step_runs" USING gin ("candidates" jsonb_path_ops) WHERE "step_runs"."queued_at" is not null;
