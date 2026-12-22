@@ -4,7 +4,7 @@
 // opens the owner's sign-up page. An install already there is started or opened, never rewritten.
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { existsSync, linkSync, mkdirSync, readdirSync, readFileSync, rmSync, statfsSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, linkSync, openSync, mkdirSync, readdirSync, readFileSync, rmSync, statfsSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { homedir, platform, userInfo } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -101,17 +101,19 @@ const STAGED = /^(\.env|compose\.yaml|compose\.override\.yaml)\.\d+\.tmp$/;
 async function writeOnce(io: HostIo, platform: string, path: string, text: string, secret = false) {
   if (existsSync(path)) return;
   const tmp = `${path}.${process.pid}.tmp`;
+  // Written through the handle made with it, so a file put in its place meanwhile never gets the text.
+  const fd = openSync(tmp, "wx", secret ? 0o600 : 0o644);
   try {
-    writeFileSync(tmp, "", { flag: "wx", mode: secret ? 0o600 : 0o644 });
     // On Windows the mode is ignored: only this account keeps access, or nothing is written.
     if (secret && platform === "win32") {
       const acl = await io.run("icacls", [tmp, "/inheritance:r", "/grant:r", `${userInfo().username}:F`], { quiet: true });
       if (acl.code !== 0)
         throw new Stop(`Couldn't make ${path} readable by your account only (icacls): nothing was written. Choose another folder with --dir.`);
     }
-    writeFileSync(tmp, text);
+    writeFileSync(fd, text);
     linkSync(tmp, path);
   } finally {
+    closeSync(fd);
     rmSync(tmp, { force: true });
   }
 }
