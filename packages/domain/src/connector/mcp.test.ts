@@ -12,9 +12,10 @@ type App = ReturnType<typeof appOf>;
 
 /** A verifier that knows one token, for this resource, standing in for the connector tokens to come. */
 const TOKEN = "dc_test-token-0123456789";
+const KNOWN = new Set([TOKEN]);
 const oneToken: OAuthTokenVerifier = {
   verifyAccessToken: async (token) => {
-    if (token !== TOKEN) throw new OAuthError(OAuthErrorCode.InvalidToken, "Unknown token");
+    if (!KNOWN.has(token)) throw new OAuthError(OAuthErrorCode.InvalidToken, "Unknown token");
     return { token, clientId: "test", scopes: [], expiresAt: Math.floor(Date.now() / 1000) + 3600, resource: new URL(URL_) };
   },
 };
