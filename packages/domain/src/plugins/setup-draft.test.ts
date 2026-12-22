@@ -7,6 +7,7 @@ import type { PluginDefinitions } from "./definitions.ts";
 import { type DraftPreview, previewDraft } from "./setup-draft.ts";
 import { setupItems } from "./setup.ts";
 import { workflowEffects } from "../workflows/model.ts";
+import { MAX_PAGES } from "../pages/procedures.ts";
 
 const HARNESS = "harness_1";
 const harnessOf = () => HARNESS;
@@ -441,4 +442,60 @@ test("a community skill named out of shape, or twice for one agent, is a problem
       ]),
     ),
   ).toEqual([{ path: "agents.1.communitySkills.1", problem: "“Research” already has case-law from ACME/legal" }]);
+});
+
+/** An intake page: it lists the clients and their matters, and adds clients. */
+const page = {
+  title: "Intake desk",
+  purpose: "Lists clients and their matters, and adds a client.",
+  tables: ["Clients", "Matters"],
+  powers: { read: ["Clients", "Matters"], addRows: ["Clients"] },
+};
+const withPages = (...pages: unknown[]) => ({ ...structuredClone(draft), pages });
+
+test("each page follows the setup as a pages_build of its own, in the draft's order, its tables as the setup's items", () => {
+  const preview = ok(previewDraft(withPages(page, { title: "Notes", purpose: "A scratch pad." }), harnessOf));
+  // The setup's items are the draft's without pages: a page is a proposal of its own.
+  expect(preview.items).toEqual(ok(previewDraft(draft, harnessOf)).items);
+  const table = (name: string) => ({ $item: preview.items.findIndex((i) => i.tool === "tables_create" && (i.input as { name: string }).name === name) });
+  expect(preview.pages).toEqual([
+    { tool: "pages_build", input: { title: "Intake desk", powers: { read: [table("Clients"), table("Matters")], addRows: [table("Clients")] } } },
+    { tool: "pages_build", input: { title: "Notes", powers: {} } },
+  ]);
+});
+
+test("what a drafted page's card says is what Stem's own proposal of that page says", () => {
+  const preview = ok(previewDraft(withPages({ ...page, powers: { ...page.powers, deleteRows: ["Clients", "Matters"] } }), harnessOf));
+  // Once the setup is applied, each `{ "$item": n }` is the table its item made.
+  const { powers } = preview.pages[0]!.input as { powers: Record<string, unknown> };
+  const own = {
+    tool: "pages_build",
+    input: { artifactId: "artifact_1", title: "Intake desk", powers: JSON.parse(JSON.stringify(powers).replace(/\{"\$item":(\d+)\}/g, '"table_$1"')) },
+  };
+  expect(own.input.powers).toEqual({ read: ["table_0", "table_1"], addRows: ["table_0"], deleteRows: ["table_0", "table_1"] });
+  expect(consequencesOf(preview.pages)).toEqual(consequencesOf([own]));
+  expect(new Set(consequencesOf(preview.pages).map((c) => c.kind))).toEqual(new Set(["information", "loss"]));
+});
+
+test("a page naming a table or a power the draft doesn't have is a problem", () => {
+  expect(problemsOf(withPages({ ...page, tables: ["Invoices"] }))).toEqual([
+    { path: "pages.0.tables.0", problem: "“Invoices” isn't one of the draft's tables" },
+  ]);
+  expect(problemsOf(withPages({ ...page, powers: { changeRows: ["Clients", "Invoices"] } }))).toEqual([
+    { path: "pages.0.powers.changeRows.1", problem: "“Invoices” isn't one of the draft's tables" },
+  ]);
+  // Never every table of the workspace, nor what the draft doesn't place.
+  for (const powers of [{ read: "all" }, { startWorkflows: ["Weekly digest"] }, { createTables: true }, { publish: ["Clients"] }])
+    expect(problemsOf(withPages({ ...page, powers })).map((p) => p.path)[0]).toMatch(/^pages\.0\.powers/);
+  // Deleting a client clears its matters' Client cells: Matters must be named too, as a page's proposal refuses it.
+  expect(problemsOf(withPages({ ...page, powers: { deleteRows: ["Clients"] } }))).toEqual([
+    { path: "pages.0.powers.deleteRows", problem: "Deleting these rows clears the cells of “Matters” that name them: add “Matters” to deleteRows" },
+  ]);
+  expect(problemsOf(withPages({ ...page, title: "" })).map((p) => p.path)).toEqual(["pages.0.title"]);
+});
+
+test("a draft holds at most as many pages as a workspace", () => {
+  const notes = (n: number) => withPages(...Array.from({ length: n }, (_, i) => ({ title: `Notes ${i}`, purpose: "A scratch pad." })));
+  expect(ok(previewDraft(notes(MAX_PAGES), harnessOf)).pages).toHaveLength(MAX_PAGES);
+  expect(problemsOf(notes(MAX_PAGES + 1)).map((p) => p.path)).toEqual(["pages"]);
 });

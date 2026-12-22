@@ -1419,6 +1419,125 @@ Its JSON Schema:
         ],
         "additionalProperties": false
       }
+    },
+    "pages": {
+      "default": [],
+      "maxItems": 50,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100,
+            "description": "Its name in the sidebar"
+          },
+          "purpose": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2000,
+            "description": "What it is for and who uses it, from which Stem writes its code"
+          },
+          "tables": {
+            "default": [],
+            "description": "The draft's tables it shows",
+            "maxItems": 100,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100,
+              "description": "One of the draft's tables, by name"
+            }
+          },
+          "powers": {
+            "default": {},
+            "description": "What its code may do, each on the tables it needs and no more: a power left out is one it doesn't have",
+            "type": "object",
+            "properties": {
+              "read": {
+                "description": "The tables whose rows it reads",
+                "minItems": 1,
+                "maxItems": 100,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 100,
+                  "description": "One of the draft's tables, by name"
+                }
+              },
+              "addRows": {
+                "description": "The tables it adds rows to",
+                "minItems": 1,
+                "maxItems": 100,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 100,
+                  "description": "One of the draft's tables, by name"
+                }
+              },
+              "changeRows": {
+                "description": "The tables whose rows it changes",
+                "minItems": 1,
+                "maxItems": 100,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 100,
+                  "description": "One of the draft's tables, by name"
+                }
+              },
+              "deleteRows": {
+                "description": "The tables whose rows it deletes, and every table with a reference field to one of them, whose cells it clears",
+                "minItems": 1,
+                "maxItems": 100,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 100,
+                  "description": "One of the draft's tables, by name"
+                }
+              },
+              "changeTables": {
+                "description": "The tables it renames and whose fields it adds, changes and deletes",
+                "minItems": 1,
+                "maxItems": 100,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 100,
+                  "description": "One of the draft's tables, by name"
+                }
+              },
+              "deleteTables": {
+                "description": "The tables it deletes with all their rows",
+                "minItems": 1,
+                "maxItems": 100,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 100,
+                  "description": "One of the draft's tables, by name"
+                }
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "title",
+          "purpose"
+        ],
+        "additionalProperties": false
+      }
     }
   },
   "required": [

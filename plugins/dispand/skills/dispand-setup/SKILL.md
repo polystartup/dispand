@@ -1,6 +1,6 @@
 ---
 name: dispand-setup
-description: Draft a Dispand setup (the tables, agents, triggers, workflows and tools that run a business's recurring work) for the person to paste into Stem, Dispand's built-in assistant. Use it when someone wants Dispand's agents to do a kind of work for their business, or asks how Dispand would do it.
+description: Draft a Dispand setup (the tables, agents, triggers, workflows, pages and tools that run a business's recurring work) for the person to paste into Stem, Dispand's built-in assistant. Use it when someone wants Dispand's agents to do a kind of work for their business, or asks how Dispand would do it.
 ---
 
 # Drafting a Dispand setup
@@ -21,7 +21,7 @@ tool and no Dispand server to call: never call one, and never say you will.
    [references/workflows.md](references/workflows.md) for work that chains steps.
 2. Write the draft as one JSON object, exactly as
    [references/draft-format.md](references/draft-format.md) describes, with names where ids
-   would go. An agent uses a ready-made tool from
+   would go. Every table starts with a Name field of its own: leave it out of its `fields`. An agent uses a ready-made tool from
    [references/tool-catalog.md](references/tool-catalog.md) as `catalog:<id>`, and any other MCP
    server by its URL in the draft's `tools`. In a workflow's `def`, each `agentId`,
    `tableId`, `fieldId` and `toolId` holds a name too: an agent's, a table's, a field's of
@@ -31,9 +31,32 @@ tool and no Dispand server to call: never call one, and never say you will.
    repository as `owner/repo` and a skill's name in it, as the person names them. Nothing looks
    them up or reads them before the setup is in, so tell the person so, and that an agent given
    one follows third-party instructions and asks them before each change it makes.
-3. Leave out tool permissions, budgets, memory and rows: Stem proposes those once the
+3. Plan the pages people will open, if the work needs any (see Pages below).
+4. Leave out tool permissions, budgets, memory and rows: Stem proposes those once the
    setup is in.
-4. Show the person what the setup will do, in their words, and change the draft as they ask.
+5. Show the person what the setup will do, in their words, and change the draft as they ask.
+
+## Pages
+
+A page is a small tool every member of the workspace opens from their sidebar: a form that adds
+rows, a board of a table, a checklist. In the draft, a page is a plan, not code: its `title`
+(its name in the sidebar), its `purpose` (what it is for and who uses it, clearly enough to
+build it from), the draft's `tables` it shows, and its `powers`: what it may do, each on the
+draft's tables it needs, by name, and no more. A power left out is one it doesn't have.
+
+| Power | What it gives |
+| --- | --- |
+| `read` | reads the rows of these tables |
+| `addRows` | adds rows |
+| `changeRows` | changes values of rows |
+| `deleteRows` | deletes rows; name the tables with a reference field to them too, whose cells it clears |
+| `changeTables` | renames these tables, adds, changes and deletes their fields |
+| `deleteTables` | deletes these tables with their rows |
+
+Once the setup is in, Stem writes each page's code from its purpose and proposes it on its
+own: the person tries it and approves it then, and whoever opens it afterwards uses it with these
+powers and nothing asks again. So give only the powers the person wants every member to have.
+A page that starts an agent or a workflow is asked of Stem once the setup is in.
 
 ## Handing it over
 
