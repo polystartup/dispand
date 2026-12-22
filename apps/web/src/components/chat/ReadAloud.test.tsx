@@ -99,6 +99,7 @@ test("what is read is the message's words: no code, hidden details, addresses or
   expect(text).not.toMatch(/secret|caché|https|\*\*|\/files/);
   expect(spokenText("# Title\n\n- one\n- _two_\n\n> quoted\n\n| a | b |", "")).toBe("Title\n\none\ntwo\n\nquoted\n\n a b");
   expect(spokenText("```\nunclosed code", "Code.")).toBe("Code.");
+  expect(spokenText("<strong>Note</strong> this\n\n```\nx()\n```y\nz()", "Code.")).toBe("Note this\n\nCode.");
   expect(spokenText("Before\n\n  ```ts\n  x()\n  ```\n\n<div>\nhidden words\n</div>\n\nAfter", "Code.")).toBe("Before\n\nCode.\n\nAfter");
 });
 
@@ -130,6 +131,7 @@ test("one press reads one message, with a local voice of its language; nothing i
 
   await user.click(screen.getByRole("button", { name: "Pause reading" }));
   expect(synth.pause).toHaveBeenCalled();
+  synth.resume.mockClear();
   await user.click(screen.getByRole("button", { name: "Resume reading" }));
   expect(synth.resume).toHaveBeenCalled();
   await user.click(screen.getByRole("button", { name: "Stop reading" }));

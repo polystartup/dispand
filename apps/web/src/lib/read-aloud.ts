@@ -15,10 +15,13 @@ import { allowsOnline } from "./voice-choice.ts";
 export function spokenText(markdown: string, code: string): string {
   return (
     markdown
-      .replace(/^[ \t]{0,3}(```|~~~)[^\n]*\n[\s\S]*?(^[ \t]{0,3}\1[^\n]*$|(?![\s\S]))/gm, `\n${code}\n`)
+      .replace(/^[ \t]{0,3}(```|~~~)[^\n]*\n[\s\S]*?(^[ \t]{0,3}\1[ \t]*$|(?![\s\S]))/gm, `\n${code}\n`)
       .replace(/<details[\s\S]*?<\/details>/gi, "")
       // An HTML block, which the message shows nothing of (AgentText skips HTML), up to the next blank line.
-      .replace(/^[ \t]{0,3}<[A-Za-z!/][\s\S]*?(?=\n[ \t]*\n|(?![\s\S]))/gm, "")
+      .replace(
+        /^[ \t]{0,3}(<!--|<\/?(address|article|aside|blockquote|details|div|dl|figure|footer|form|h[1-6]|header|hr|nav|ol|p|pre|section|summary|table|ul|script|style)(?=[\s/>]|$))[\s\S]*?(?=\n[ \t]*\n|(?![\s\S]))/gim,
+        "",
+      )
       .replace(/<[^>]+>/g, "")
       .replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1")
       .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
