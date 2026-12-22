@@ -69,15 +69,17 @@
 }
 @keyframes stem-sheen {
   0%,
-  78%,
-  100% {
+  78% {
     opacity: 0.68;
   }
   38% {
     opacity: 1;
   }
-  75%,
+  75% {
+    background-position: 0 0;
+  }
   100% {
+    opacity: 0.68;
     background-position: 0 0;
   }
 }
