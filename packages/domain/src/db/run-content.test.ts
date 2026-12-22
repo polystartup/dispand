@@ -43,6 +43,7 @@ const LISTED: [string, string][] = [
   ["packages/domain/src/jobs/failures.ts", RULE],
   ["packages/domain/src/jobs/procedures.ts", RULE],
   ["packages/domain/src/jobs/show.ts", RULE],
+  ["packages/domain/src/models/resolve.ts", COUNTS],
   ["packages/domain/src/pages/build.ts", OWN_JOB],
   ["packages/domain/src/platform/approvals.ts", OWN_JOB],
   ["packages/domain/src/platform/cloud.ts", RUNNER],
