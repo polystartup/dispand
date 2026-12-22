@@ -41,7 +41,7 @@ function YourUsage() {
   const read = useQuery({ ...orpc.spending.mine.queryOptions({ input: asked! }), enabled: asked !== undefined, placeholderData: keepPreviousData });
   const mine = read.data;
   const enrollments = mine?.enrollments ?? [];
-  const providers = [...new Set(enrollments.map((e) => e.provider))].sort();
+  const providers = [...new Set(enrollments.map((e) => e.provider))].sort((a, b) => a.localeCompare(b));
   // A choice whose option is gone from this range's answer falls back to all, in the control too.
   const chosen = providers.includes(provider as Provider) ? provider : "all";
   const ofProvider = enrollments.filter((e) => chosen === "all" || e.provider === chosen);
@@ -135,7 +135,9 @@ function MyHistory({ mine, rows, view, format }: { mine: Mine; rows: Row[]; view
   const total = rows.reduce((n, r) => n + measure(r), 0);
   const byDay = new Map<string, number>();
   for (const r of rows) byDay.set(`${r.day}/${slotOf(r.provider)}`, (byDay.get(`${r.day}/${slotOf(r.provider)}`) ?? 0) + measure(r));
-  const series = [...new Set(rows.map((r) => r.provider))].sort().map((p) => ({ key: String(slotOf(p)), slot: slotOf(p), label: t(`usage.provider.${p}`) }));
+  const series = [...new Set(rows.map((r) => r.provider))]
+    .sort((a, b) => a.localeCompare(b))
+    .map((p) => ({ key: String(slotOf(p)), slot: slotOf(p), label: t(`usage.provider.${p}`) }));
   const enrollment = new Map(mine.enrollments.map((e) => [e.enrollmentId, e]));
   const groups = new Map<string, Row>();
   for (const r of rows) {
