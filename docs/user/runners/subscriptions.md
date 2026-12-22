@@ -1,11 +1,11 @@
 ---
 title: Use your Claude or ChatGPT subscription
-description: Sign your own Claude or ChatGPT subscription in on a container runner under gVisor and enroll it, so the Jobs and chats you start by hand run on it.
+description: Sign your own Claude or ChatGPT subscription in on a container runner under gVisor and enroll it, so your own work runs on it.
 sidebar:
   order: 12
 ---
 
-Instead of a workspace model key, a member can run their own Claude or ChatGPT subscription on a container runner. It serves only the work that person starts by hand. Everything else keeps using the runner's model key.
+Instead of a workspace model key, a member can run their own Claude or ChatGPT subscription on a container runner. It serves only that person's own work. Everything else keeps using the runner's model key.
 
 ## What you need
 
@@ -19,13 +19,13 @@ Any member can enroll their own subscription. You do not need to be a manager.
 Your subscription runs your own work on that runner, with that CLI's harness:
 
 - the Jobs and chats you start by hand,
-- the workflow runs you start yourself,
-- the consults your own Jobs make, when the Job at the start of their chain is one you started by hand.
+- the workflow runs you start yourself. Runs started on an older version of Dispand, which did not record who started them, stay on the model key,
+- the consults your own Jobs make, and the consults those make in turn, when every Job of the chain is yours and the first one is a Job or chat you started by hand.
 
 It is never used for:
 
 - Jobs started by a schedule, a table change or a poll, and the consults they make,
-- Jobs and workflow runs started by a page or by a Job,
+- Jobs and workflow runs started by a page, and workflow runs started by a Job,
 - other people's work.
 
 On Claude Code and Codex harnesses, all of those use the runner's model key and fail without one. Cloud harnesses use their own key. The credential is chosen once when a step is authorized and never switched. If your subscription cannot be used at that moment, the step pauses. It does not fall back to the workspace's key.

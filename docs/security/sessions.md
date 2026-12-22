@@ -94,10 +94,10 @@
   Dispand and confirms its one-time challenge on that runner (`dispand-runner enroll`), binding
   person, workspace, runner and provider identity (for Claude Code, a digest of the sign-in's own
   random id: a setup token can't read its account, so a new sign-in is a new identity); a changed
-  identity ends it. Only a Job the
-  enrolled person started by hand on that runner is placed on their subscription, chosen once and
-  never switched; schedules, triggers, events, polls, consults and workflows use the workspace's
-  credential, and an action that can't use its subscription any more pauses, mid-turn too (its
+  identity ends it. Only the enrolled
+  person's own work on that runner (as above) is placed on their subscription, chosen once and
+  never switched; schedules, triggers, events, polls, pages, other people's work, and the consults
+  and workflow runs that aren't the person's own use the workspace's credential, and an action that can't use its subscription any more pauses, mid-turn too (its
   grant ended: it goes on only on a fresh grant, every check passing again), never moving to
   another credential. Each personal action
   gets a short grant and a fresh worker whose only model route is its grant's relay on the
