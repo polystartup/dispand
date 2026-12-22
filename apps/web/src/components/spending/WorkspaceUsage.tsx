@@ -42,7 +42,7 @@ export function WorkspaceUsage({ timeZone }: { timeZone: string }) {
   // The dates of the rows shown: the previous range's until the new one is read, never mixed.
   const { from, to } = read.data ?? asked;
   const all = (read.data?.rows ?? []).filter(counted);
-  const providers = [...new Set(all.map(providerOf))].sort();
+  const providers = [...new Set(all.map(providerOf))].sort((a, b) => a.localeCompare(b));
   const selected = providers.includes(provider) ? provider : "all";
   const rows = all.filter((r) => selected === "all" || providerOf(r) === selected);
   const measure = (r: Row) => (view === "tokens" ? tokensOf(r) : r.costMicros);
