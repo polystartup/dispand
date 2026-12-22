@@ -353,7 +353,7 @@
       "network": "Le service vocal est injoignable. Vérifiez votre connexion et réessayez, ou tapez votre message.",
       "language": "La dictée n'est pas disponible dans cette langue sur ce navigateur. Tapez plutôt votre message.",
       "noSpeech": "Aucune parole entendue. Appuyez sur Dicter et parlez de nouveau.",
-      "serviceOff": "La reconnaissance vocale est désactivée sur ce navigateur ou cet appareil. Sur Mac ou iPhone, activez Siri ou la Dictée dans les Réglages ; ailleurs, vérifiez les réglages du navigateur.",
+      "serviceOff": "La reconnaissance vocale est désactivée sur ce navigateur ou cet appareil. Sur Mac ou iPhone, activez Siri ou la Dictée dans les réglages du système ; ailleurs, vérifiez les réglages du navigateur.",
       "download": "La reconnaissance vocale n'a pas pu être téléchargée sur cet appareil. Réessayez plus tard, ou utilisez le service en ligne.",
       "other": "La dictée s'est arrêtée de façon inattendue. Appuyez sur Dicter pour réessayer."
     }
