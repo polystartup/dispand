@@ -19,13 +19,22 @@
   other. The runner keeps the image tag only when it names `ghcr.io/polystartup/dispand-runner`, and
   runs nothing from it: it only says when its own container runs another image.
 - **`npx dispand runner` runs the setup script it was released with, and the key never goes through
-  Dispand.** It runs on the person's Mac with their rights: it makes a local VM (Tart or Multipass,
-  installed with Homebrew only after they say yes) and runs in it, as root, the `cloud-init.sh`
-  bundled into that release of the package, never a script fetched at run time. The images it starts
+  Dispand.** It runs on the person's Mac or Linux machine with their rights: it makes a local VM (Tart or
+  Multipass, installed with Homebrew or snap only after they say yes) and runs in it, as root, the
+  `cloud-init.sh` bundled into that release of the package, never a script fetched at run time. On
+  Linux it can instead run that script on the machine itself (`apps/cli/src/linux.ts`): only on a
+  system it was tried on, only after listing what will be installed or changed and getting a yes,
+  through `sudo`, which reads the password from the terminal itself (nothing is ever written to its
+  stdin but the script). The script adds gVisor's runtime to Docker's `daemon.json` after a copy of
+  it and keeps every other setting, never restarts Docker, and never replaces a `dispand-runner`
+  container: a paired one stops the command. That container then gets the host's Docker socket,
+  root on that machine, as with the Docker Compose target. The runner is paired only after gVisor
+  started a container there, and the command succeeds only when the runner's own sandbox self-test
+  passed on `runsc`; otherwise it stops the runner and says so, or, when stopping it fails, gives the commands that stop it. The images it starts
   from are tags, not digests (Tart's Ubuntu image, the runner image the script names), like the manual
   setup's. It takes only an `https://` server address. The approval page it opens is built from that address and the code, never from a
   link the server printed, so a server can't send the browser elsewhere. The provider key is typed
-  hidden and goes to the runner in the VM on the VM tool's own exec, on stdin (never argv), and
+  hidden and goes to the runner on the VM tool's own exec (or `sudo` on this machine), on stdin (never argv), and
   never to Dispand. The package is published to npm from CI with provenance (trusted publishing,
   no stored token).
 - **Runners authenticate with a revocable token**, never a session. The token (32 random

@@ -1,7 +1,8 @@
 name: Deploy runner
 
 # deploy/runner/cloud-init.sh, run on the job's VM with the supervisor image built from this
-# commit (tagged as the name the script runs, so it isn't pulled): gVisor is registered, the
+# commit (tagged as the name the script runs, so it isn't pulled): gVisor is registered and the
+# daemon.json settings already there are kept (after a copy), the
 # supervisor waits for pairing with the Docker socket, a second run changes nothing, and it runs the
 # image it is given (DISPAND_RUNNER_IMAGE, or /etc/dispand-runner/image), waiting for one that isn't
 # published yet.
@@ -36,8 +37,16 @@ jobs:
           build-args: WORKER_IMAGE=ghcr.io/polystartup/dispand-runner-worker@${{ steps.worker.outputs.digest }}
           load: true
           tags: ghcr.io/polystartup/dispand-runner:latest
+      # Settings of Docker's own in daemon.json, which the hosted runner's image may or may not have.
       - name: First run
-        run: sudo deploy/runner/cloud-init.sh
+        run: |
+          [ -e /etc/docker/daemon.json ] || echo '{"log-level": "info"}' | sudo tee /etc/docker/daemon.json >/dev/null
+          sudo cp /etc/docker/daemon.json "$RUNNER_TEMP/daemon.json"
+          sudo deploy/runner/cloud-init.sh
+      - name: Docker's own settings are kept, after a copy of them
+        run: |
+          sudo jq -e --slurpfile before "$RUNNER_TEMP/daemon.json" '. as $after | $before[0] | to_entries | all(.value == $after[.key])' /etc/docker/daemon.json
+          sudo sh -c 'cmp "$1" /etc/docker/daemon.json.*.bak' sh "$RUNNER_TEMP/daemon.json"
       - name: gVisor is registered and runs a container
         run: |
           docker info --format '{{json .Runtimes}}' | grep -q '"runsc"'
